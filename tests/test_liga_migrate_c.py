@@ -1503,10 +1503,12 @@ def _is_seen(path):
 #: смугою, тож ці id прибираються з ОБОХ боків порівняння — і лише вони (`test_stage_a_normalisation_is_narrow`).
 _STAGE_A_MOVED = frozenset(('home', 'palette', 'space', 'task', 'update', 'feedback', 'inspector'))
 _STAGE_A_ADDED = frozenset(('title',))
+#: Флоу 2 (етап А) додав кнопку режиму «Флоу» в смугу для ВСІХ просторів (не міграцією): знімка 0.18.0 її не мав, тож id прибирається з обох боків.
+_FLOW_2_ADDED = frozenset(('flow',))
 
 
 def _stage_a_bar(js):
-    js['bar_item_ids'] = [i for i in js['bar_item_ids'] if i not in _STAGE_A_MOVED | _STAGE_A_ADDED]
+    js['bar_item_ids'] = [i for i in js['bar_item_ids'] if i not in _STAGE_A_MOVED | _STAGE_A_ADDED | _FLOW_2_ADDED]
 
 
 class AfterMigrationParity4d3c(unittest.TestCase):
