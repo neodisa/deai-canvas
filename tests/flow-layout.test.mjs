@@ -602,3 +602,12 @@ test("v2: fitBest — кадри вписуються між T1 і T2: бере�
   const r = fitBest(b, { W: 1100, H: 900 }, W);
   assert.equal(r.s, T1);
 });
+
+test("v2: cols іде за зростанням c, хоч вузол вищої колонки стоїть у файлі раніше", () => {
+  const f = flowOf([{ id: "z", page: "c", pos: { col: 5, row: 0 } }, { id: "a", page: "a", pos: { col: 1, row: 0 } },
+    { id: "m", page: "b", pos: { col: 3, row: 0 } }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  const cs = L.cols.map((c) => c.c);
+  assert.deepEqual(cs, [1, 3, 5, 6], "порядок за номером клітинки, не за порядком у файлі (6 — віртуальна)");
+  assert.ok(L.cols.every((c, i, a) => i === 0 || c.x > a[i - 1].x), "x теж зростає");
+});
