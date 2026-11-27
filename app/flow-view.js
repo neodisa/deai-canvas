@@ -307,14 +307,20 @@ export function createFlowView(root, deps) {
     if (dead) return;
     ctx = layout(parsed, flowId, width ?? 1280);
     curT = -1;                       // вузли ставляться наново під t поточної камери
-    buildNodes();
     W = root.clientWidth; H = root.clientHeight;
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
        перечитує флоу, а вписувати щоразу — відібрати в людини її зум. Інший `scope` — вписуємо. */
-    if (sc !== scope) { scope = sc; needFit = true; }
+    if (sc !== scope) {
+      scope = sc; needFit = true;
+      /* Вибір, ховер і пульс належать СВОМУ флоу: на іншому той самий `id` вузла означав би зовсім інший вузол
+         (`a` є в кожному флоу), і вибір «воскресав» би там, де його ніхто не робив. */
+      selId = null; hovId = null; pulseId = null; pulseEnd = 0;
+      clearTimeout(pulseTimer);
+    }
     /* Політ скасовуємо лише коли вписуємо: `render()` оболонки йде на кожну подію, і скасований посеред шляху
        політ заморозив би камеру на проміжному масштабі. */
     if (needFit && canFit()) cancelFly();
+    buildNodes();                    // ПІСЛЯ скидання вибору іншого scope: reapply накладає те, що лишилось
     zoomBtn.title = tr("fvFit");          // мова могла змінитись
     if (needFit && canFit()) fitNow(0); else apply();
   }
@@ -330,10 +336,13 @@ export function createFlowView(root, deps) {
     for (const el of root.querySelectorAll(".hov")) el.classList.remove("hov");
     if (hovId) for (const el of refsOf(hovId)) el.classList.add("hov");
   }
-  function select(sel) { selId = sel?.type === "node" ? sel.id : null; paintSel(); }
-  function hover(id) { hovId = id || null; paintHov(); }
+  function select(sel) {
+    if (dead) return; selId = sel?.type === "node" ? sel.id : null; paintSel(); }
+  function hover(id) {
+    if (dead) return; hovId = id || null; paintHov(); }
 
   function focus(id, { pulse = false } = {}) {
+    if (dead) return;
     const top = String(id).split("#")[0];
     const b = boxAt(top, 1);
     clearTimeout(pulseTimer);
@@ -354,6 +363,7 @@ export function createFlowView(root, deps) {
   }
 
   function setOptions(partial) {
+    if (dead) return;
     opts = { ...opts, ...partial };
     try { storage.set(OPTS_KEY, JSON.stringify(opts)); } catch { /* сховище недоступне — тримаємо в памʼяті */ }
     if (ctx) { buildNodes(); apply(); }
@@ -377,8 +387,10 @@ export function createFlowView(root, deps) {
 
   return {
     show, select, hover, focus,
+    /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
+    pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),
-    fit: () => fitNow(0),
+    fit: () => { if (!dead) fitNow(0); },
     setOptions, options: () => ({ ...opts }),
     destroy,
   };

@@ -277,3 +277,109 @@ test("ctrl + колесо (щипок) масштабує з фактором 0.
   near((await cam(page)).s / s1, Math.exp(50 * 0.005), 0.01, "⌘: відношення масштабів");
   await page.close();
 });
+
+/* ── Step 0 (T8b): прогалини, через які виживали мутації T8a ── */
+
+test("show() іншого scope скидає вибір, ховер і пульс: той самий id на іншому флоу не воскресає", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.fv.select({ type: "node", id: "a" }); window.fv.hover("a"); window.fv.focus("a", { pulse: true }); });
+  assert.equal(await page.locator('.fv-node[data-node="a"].sel.hov.pulse').count(), 1, "стартова умова");
+  await page.evaluate(() => window.show({ scope: "it1|f|375" }));
+  assert.equal(await page.locator(".fv-node.sel, .fv-node.hov, .fv-node.pulse").count(), 0, "на іншому scope нічого не підсвічено");
+  await page.evaluate(() => window.show({ scope: "it1|f|1280" }));     // і назад — теж не воскресає
+  assert.equal(await page.locator(".fv-node.sel, .fv-node.hov, .fv-node.pulse").count(), 0);
+  await page.close();
+});
+
+test("після destroy() публічні методи нічого не армують і не кидають", async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    window.__armed = 0;
+    for (const k of ["setTimeout", "requestAnimationFrame"]) {
+      const orig = window[k].bind(window);
+      window[k] = (...a) => { window.__armed++; return orig(...a); };
+    }
+    window.fv.destroy();
+  });
+  const err = await page.evaluate(() => {
+    try {
+      window.fv.focus("a", { pulse: true }); window.fv.select({ type: "node", id: "a" }); window.fv.hover("a");
+      window.fv.setOptions({ x: 1 }); window.fv.fit(); window.show({});
+      return null;
+    } catch (e) { return String(e); }
+  });
+  assert.equal(err, null);
+  assert.equal(await page.evaluate(() => window.__armed), 0, "після destroy заведено таймер чи політ");
+  await page.close();
+});
+
+test("ptr.target — елемент під указівником у мить натискання", async () => {
+  const page = await open();
+  const r = await page.locator('.fv-node[data-node="a"]').boundingBox();
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  const same = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === window.fv.pointerTarget(),
+    [r.x + r.width / 2, r.y + r.height / 2]);
+  await page.mouse.up();
+  assert.ok(same, "pointerTarget не збігається з елементом під курсором");
+  assert.equal(await page.evaluate(() => window.fv.pointerTarget()), null, "після відпускання — порожньо");
+  await page.close();
+});
+
+test("мову змінено через setDeps — show() оновлює підказку кнопки «вписати»", async () => {
+  const page = await open();
+  assert.equal(await page.locator(".fv-zoom-pct").getAttribute("title"), "Показати весь флоу");
+  await page.evaluate(() => { const t0 = window.fv && null; window.setDeps({ t: (k, ...a) => (k === "fvFit" ? "FIT-XYZ" : k) }); window.show({}); });
+  assert.equal(await page.locator(".fv-zoom-pct").getAttribute("title"), "FIT-XYZ");
+  await page.close();
+});
+
+test("пульс, запущений до show() того самого scope, лишається одразу після нього", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.focus("a", { pulse: true }));
+  await page.evaluate(() => window.show({}));
+  assert.equal(await page.locator('.fv-node[data-node="a"].pulse').count(), 1);
+  await page.close();
+});
+
+test("⌘/ctrl + колесо над .fv-legend — preventDefault (інакше масштабується сторінка); без модифікатора — ні", async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    const lg = document.querySelector(".fv-legend");
+    lg.style.display = "block"; lg.textContent = "legend";           // порожня легенда прихована — подія до неї не дійде
+    window.__dp = [];
+    document.addEventListener("wheel", (e) => window.__dp.push(e.defaultPrevented));
+  });
+  const r = await page.locator(".fv-legend").boundingBox();
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.wheel(0, 50);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -50); await page.keyboard.up("Meta");
+  await page.waitForFunction(() => window.__dp.length >= 2);
+  assert.deepEqual(await page.evaluate(() => window.__dp), [false, true]);
+  await page.close();
+});
+
+test("destroy() знімає ВСІ слухачі root, зокрема обидва вказівникові", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => {
+    window.__ls = new Map();
+    const add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
+    const mine = (el) => el instanceof Element && el.id === "flow-root";
+    EventTarget.prototype.addEventListener = function (t, f, o) {
+      if (mine(this)) { const k = t + (o && (o === true || o.capture) ? "c" : ""); (window.__ls.get(k) ?? window.__ls.set(k, new Set()).get(k)).add(f); }
+      return add.call(this, t, f, o);
+    };
+    EventTarget.prototype.removeEventListener = function (t, f, o) {
+      if (mine(this)) window.__ls.get(t + (o && (o === true || o.capture) ? "c" : ""))?.delete(f);
+      return rem.call(this, t, f, o);
+    };
+  });
+  await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
+  await page.waitForFunction(() => window.fv && window.show);
+  const live = () => page.evaluate(() => [...window.__ls].filter(([, v]) => v.size).map(([k]) => k).sort());
+  const before = await live();
+  for (const k of ["wheel", "pointerdown", "pointermove", "pointerup", "pointercancel"]) assert.ok(before.includes(k), `слухач ${k} мусить бути`);
+  await page.evaluate(() => window.fv.destroy());
+  assert.deepEqual(await live(), [], "після destroy лишились слухачі root");
+  await page.close();
+});
