@@ -38,6 +38,11 @@ const MAX_LINKS = 300;
 // Стеля сирих <a>, що їдуть зі сторінки: інакше сторінка-каталог віддасть мегабайти. Стеля НА ВХОДІ, а не після
 // фільтра, інакше зовнішні посилання меню витіснили б внутрішні — тому друга стеля (`MAX_LINKS`) рахує вже прийняті.
 const MAX_RAW_LINKS = 5000;
+// Розмічені елементи: не більше MAX_FLOW (перші виграють), імена довші за MAX_FLOW_NAME пропускаємо (НЕ обрізаємо:
+// `el` ребра мусить збігатись із ім'ям дослівно), роль ріжемо до MAX_FLOW_ROLE.
+const MAX_FLOW = 500;
+const MAX_FLOW_NAME = 128;
+const MAX_FLOW_ROLE = 32;
 
 /** Розпізнавач посилань для `captureGeo`: шлях `/it-assets/…` → id відкривної сторінки ЦІЄЇ ітерації. Окремо від затвора,
  *  щоб його можна було перевірити без браузера. `tree` — сирі `pages` з `/api/iteration-pages`. */
@@ -48,23 +53,34 @@ export const makeLinkTo = (it, tree) => (pathname) => {
 
 /* Виконується В СТОРІНЦІ (page.evaluate): тут немає імпортів і немає змінних модуля — усе, що потрібно, приходить
    АРГУМЕНТОМ (`maxRaw`). Прямокутники — від документа (scrollX/Y), у тих самих координатах, що `els` якоря коментатора. */
-const FLOW_GEO = (maxRaw) => {
+const FLOW_GEO = (lim) => {
   const rect = (el) => { const r = el.getBoundingClientRect();
     return [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)]; };
-  const flow = {};
+  // Масив пар, а не обʼєкт: імена на кшталт `__proto__`/`constructor` не мають губитись; обʼєкт збирає Node.
+  const flow = [], at = new Map();
   for (const el of document.querySelectorAll("[data-flow-el]")) {
     const name = el.getAttribute("data-flow-el");
-    if (!name || flow[name]) continue;                      // перший виграє; дубль — справа автора сторінки
-    flow[name] = { r: rect(el), role: el.getAttribute("data-flow-role") || "" };
+    if (!name || name.length > lim.maxName) continue;
+    const r = rect(el), vis = r[2] > 0 && r[3] > 0;          // display:none / нульова ширина — прямокутника немає (`null`)
+    const prev = at.get(name);
+    if (prev) {                                              // перший ВИДИМИЙ виграє (прихована мобільна копія часто йде першою)
+      if (!prev.r && vis) { prev.r = r; prev.role = (el.getAttribute("data-flow-role") || "").slice(0, lim.maxRole); }
+      continue;
+    }
+    if (flow.length >= lim.maxFlow) continue;
+    const e = { r: vis ? r : null, role: (el.getAttribute("data-flow-role") || "").slice(0, lim.maxRole) };
+    at.set(name, e); flow.push([name, e]);
   }
-  const links = [], seenL = new Set();
+  const origin = location.origin, links = [], seenL = new Set();
   for (const a of document.querySelectorAll("a[href]")) {
-    let p; try { p = new URL(a.href).pathname; } catch { continue; }
+    let u; try { u = new URL(a.href); } catch { continue; }
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin !== origin) continue;   // чуже походження й javascript:/tel: — не наше
+    const p = u.pathname;
     const text = (a.textContent || "").trim().slice(0, 80), k = `${p}\n${text}`;
     if (seenL.has(k)) continue;                              // те саме посилання двічі (меню й підвал) — один запис
     seenL.add(k);
     links.push({ path: p, r: rect(a), text });
-    if (links.length >= maxRaw) break;                       // стеля: посилань на сторінці-каталозі буває тисячі
+    if (links.length >= lim.maxRaw) break;                   // стеля: посилань на сторінці-каталозі буває тисячі
   }
   return { flow, links };
 };
@@ -82,14 +98,16 @@ const FLOW_GEO = (maxRaw) => {
 export async function captureGeo(page, { linkTo = () => null } = {}) {
   await page.addScriptTag({ content: readFileSync(ANCHOR_BUNDLE, "utf8") });
   const g = await page.evaluate(() => window.CommentLayerAnchor.geometry(document.body));
-  const f = await page.evaluate(FLOW_GEO, MAX_RAW_LINKS);
+  const f = await page.evaluate(FLOW_GEO, { maxRaw: MAX_RAW_LINKS, maxFlow: MAX_FLOW, maxName: MAX_FLOW_NAME, maxRole: MAX_FLOW_ROLE });
+  const flow = Object.create(null);                          // без прототипа: `constructor`/`__proto__` — звичайні імена
+  for (const [name, e] of f.flow) flow[name] = e;
   const links = [];
   for (const l of f.links) {
     const to = linkTo(l.path);
     if (to) links.push({ to, r: l.r, text: l.text });
     if (links.length >= MAX_LINKS) break;                    // стеля прийнятих — ПІСЛЯ фільтра
   }
-  return { v: GEO_VERSION, els: g.els, truncated: g.truncated, flow: f.flow, links };
+  return { v: GEO_VERSION, els: g.els, truncated: g.truncated, flow, links };
 }
 
 /** Атомарно: унікальний `.tmp` + rename, як `writeManifest` — битого JSON посеред
