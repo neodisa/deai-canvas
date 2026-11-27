@@ -116,6 +116,11 @@ test("Поза флоу: sel для __loose, не для реального фл
   await page.evaluate(() => window.mount({ flowId: "loose" }));
   assert.equal(await page.locator(".ft-loose.sel").count(), 0);
   assert.equal(await page.locator('[data-flow-row="loose"].sel').count(), 1);
+  await page.evaluate(() => window.mount({ flowId: "a" }));
+  await page.evaluate(() => window.hl({ flowId: "__loose" }));
+  assert.equal(await page.locator(".ft-loose.sel").count(), 1, "setPanelHighlight знає __loose");
+  await page.evaluate(() => window.hl({ flowId: "loose" }));
+  assert.equal(await page.locator(".ft-loose.sel").count(), 0);
   await page.locator(".ft-loose").click();
   assert.ok((await ev(page)).some((x) => x.type === "loose-open"));
   await page.close();
