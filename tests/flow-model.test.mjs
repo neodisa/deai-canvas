@@ -653,3 +653,73 @@ test("framesOf: той самий кадр у двох флоу — перший
     { id: "g", nodes: [{ id: "b", page: "home", label: "Другий" }], edges: [] }]), FPAGES);
   assert.deepEqual(framesOf(r).map((x) => x.label), ["Перший"]);
 });
+
+// ═══ Ревʼю 0949da6 ═══
+
+test("pos неповний — законний у v1 і v3 (авторозкладка добере решту); порожній, дрібний, мінусовий — ні", () => {
+  const mk = (pos) => readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "home", pos }], edges: [] }]), FPAGES);
+  assert.deepEqual(mk({ col: 2 }).flows[0].nodes[0].pos, { col: 2 });
+  assert.deepEqual(mk({ row: 1 }).flows[0].nodes[0].pos, { row: 1 });
+  assert.deepEqual(mk({ col: 0, row: 3, extra: 9 }).flows[0].nodes[0].pos, { col: 0, row: 3 });
+  for (const bad of [{}, { col: -1 }, { col: 1, row: 0.5 }, { col: "1" }, "x", []]) {
+    const r = mk(bad);
+    assert.equal(r.flows[0].nodes[0].pos, null, JSON.stringify(bad));
+    assert.deepEqual(r.problems, [t("flowPosBad", "a")], JSON.stringify(bad));
+  }
+  const v1 = readFlows({ flows: [{ id: "x", nodes: [{ id: "a", page: "home", pos: { col: 2 } }], edges: [] }] }, FPAGES);
+  assert.deepEqual(v1.flows[0].nodes[0].pos, { col: 2 });
+  assert.deepEqual(v1.problems, []);
+});
+
+test("id вузла з `#` (v1) лишається кінцем ребра; `вузол#стан` працює далі", () => {
+  const r = readFlows({ flows: [{ id: "f", nodes: [{ id: "a#b", page: "home" }, { id: "c", page: "welcome" }],
+    edges: [{ from: "a#b", to: "c" }] }] }, FPAGES);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.flows[0].edges.length, 1);
+  assert.deepEqual([r.flows[0].edges[0].from, r.flows[0].edges[0].fromState, r.flows[0].edges[0].to], ["a#b", null, "c"]);
+});
+
+test("rawNode/rawFlow — індекси СИРОГО файла, також коли сусіди викинуті", () => {
+  const r = readFlows(v3([{ nodes: [], edges: [] },
+    { id: "f", nodes: [{ id: "bad", page: "ghost" }, { id: "ok", page: "home" }, { id: "bad2" }, { id: "ok2", page: "welcome" }], edges: [] }]), FPAGES);
+  assert.equal(r.flows.length, 1);
+  assert.equal(r.flows[0].rawFlow, 1);
+  assert.deepEqual(r.flows[0].nodes.map((n) => [n.id, n.rawNode]), [["ok", 1], ["ok2", 3]]);
+});
+
+test("v1: вигадані id смуг точні й не віднімають id, які автор написав сам далі", () => {
+  const raw = { flows: [{ nodes: [], edges: [] }, { id: "x", nodes: [], edges: [] }, { id: "x", nodes: [], edges: [] },
+    { id: "lane-3", nodes: [], edges: [] }, { nodes: [], edges: [] }] };
+  const r = readFlows(raw, FPAGES);
+  assert.deepEqual(r.flows.map((f) => f.id), ["lane-1", "x", "lane-3_", "lane-3", "lane-5"]);
+  assert.deepEqual(r.flows.map((f) => f.synth), [true, false, true, false, true]);
+  assert.deepEqual(r.problems, [t("flowLaneNoId", 1), t("flowLaneDupId", "x"), t("flowLaneNoId", 5)]);
+});
+
+test("v1: сторонній `kind` вузла й ребра ігнорується, як у старому читачі", () => {
+  const r = readFlows({ flows: [{ id: "f", nodes: [{ id: "a", page: "home", kind: "weird" }, { id: "b", page: "welcome", kind: "start" }],
+    edges: [{ from: "a", to: "b", kind: "jump" }, { from: "b", to: "a", kind: "branch" }] }] }, FPAGES);
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.flows[0].nodes.map((n) => n.kind), ["screen", "screen"]);
+  assert.deepEqual(r.flows[0].edges.map((e) => e.kind), ["go", "go"]);
+});
+
+test("pages.<id> не обʼєкт — проблема, а не мовчання", () => {
+  const r = readFlows(v3([], { pages: { home: "x" } }), FPAGES);
+  assert.deepEqual(r.pages, { home: { data: [] } });
+  assert.deepEqual(r.problems, [t("flowPagesDataItem", "home")]);
+});
+
+test("точні записи framesOf: екран, стан-сторінка (state null, своя page), стан за параметрами; підписи-запасні", () => {
+  const r = readFlows(v3([{ id: "fl", nodes: [{ id: "n", page: "signup", states: [
+    { id: "pg", page: "signup-taken" }, { id: "pr", state: { e: "1" } }] }, { id: "m", page: "home", state: { s: "x" } }], edges: [] }]), FPAGES);
+  assert.deepEqual(framesOf(r), [
+    { key: "signup", page: "signup", state: null, label: "Create account" },
+    { key: "signup-taken", page: "signup-taken", state: null, label: "Email taken" },
+    { key: shotKey("signup", { e: "1" }), page: "signup", state: { e: "1" }, label: "pr" },
+    { key: shotKey("home", { s: "x" }), page: "home", state: { s: "x" }, label: "Home" },
+  ]);
+  assert.deepEqual(r.flows[0].nodes[0].states.map((x) => [x.page, x.state]), [["signup-taken", null], [null, { e: "1" }]]);
+  assert.equal(r.flows[0].title, "fl");
+  assert.equal(readFlows(v3([{ id: "q", title: "Заголовок", nodes: [], edges: [] }]), FPAGES).flows[0].title, "Заголовок");
+});
