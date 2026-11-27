@@ -54,6 +54,9 @@ test("m=f — режим «Флоу», fl — відкритий флоу; ст�
   assert.equal(old.v ?? null, null, "v більше не віддається — лише перекладається в m");
   assert.equal(parseLocation("#it=it2&v=flow&m=o").m, "f", "порядок ключів не важливий");
   assert.equal(parseLocation("#it=it2&v=flow").m, null, "v=flow без m=o нічого не значить");
+  assert.equal(parseLocation("#fl=a&m=f").fl, "a", "fl до m: порядок ключів не важливий");
+  assert.equal(parseLocation("#v=flow&m=o").m, "f", "v до m: порядок ключів не важливий");
+  assert.equal(parseLocation("#m=o&v=flow").m, "f");
   assert.equal(parseLocation("#it=it2&m=o").m, "o");
   assert.equal(parseLocation("#it=it2&m=o&fl=x").fl, null, "fl лише при m=f");
   assert.equal(parseLocation("#it=it2&fl=x").fl, null, "fl без m=f не живе");
