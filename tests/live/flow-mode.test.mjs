@@ -1515,3 +1515,266 @@ test("«Флоу»: пізня відповідь запису й згортан
     await page.close();
   });
 });
+
+/* ── T16: наскрізний сценарій «Флоу» — ОДНА реалістична прогулянка: задача з чотирма сторінками (одна довга, дві з розміченими елементами),
+   `flow.json` v3 з двома флоу (`b` вкладений у `a`), справжні знімки (`runShoot`). Кроки — за пунктами плану; порядок — за залежностями:
+   спершу те, що лише читає файл, потім записи (п. 6), потім перезапис файла (п. 11, п. 9, п. 5). ── */
+const T16_HTML = (id) => {
+  const el = id === "holovna"
+    ? `<a data-flow-el="more" href="../poshuk/index.html" style="position:absolute;left:100px;top:1900px;width:200px;height:50px;background:#18a;color:#fff">Далі</a>`
+    : id === "poshuk"
+      ? `<a data-flow-el="go" href="../dovidka/index.html" style="position:absolute;left:100px;top:140px;width:200px;height:50px;background:#e11;color:#fff">Знайти</a>` : "";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;position:relative;height:${id === "holovna" ? 3000 : 800}px">
+<div style="height:100px;background:repeating-linear-gradient(37deg,#e11 0 10px,#18a 10px 20px,#2c3 20px 30px,#fd0 30px 40px)"></div><h1>${id}</h1>${el}</body></html>`;
+};
+const T16_FLOWS = { version: 3, flows: [
+  { id: "a", title: "A", nodes: [
+    { id: "s", kind: "start", pos: { col: 0, row: 0 } },
+    { id: "h", page: "holovna", pos: { col: 1, row: 0 } },
+    { id: "p", page: "poshuk", pos: { col: 2, row: 0 } },
+    { id: "d", page: "dovidka", pos: { col: 3, row: 0 } },
+    { id: "e", kind: "end", pos: { col: 4, row: 0 } }],
+  edges: [{ from: "s", to: "h" }, { from: "h", to: "p", el: "more" }, { from: "p", to: "d", el: "go" }, { from: "d", to: "e" }] },
+  { id: "b", title: "B", parent: "a", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "k", page: "kontakty", pos: { col: 1, row: 0 } }],
+    edges: [{ from: "s", to: "k" }] },
+] };
+
+test("наскрізний сценарій «Флоу»: чотири сторінки, два флоу, справжні знімки", async (t) => {
+  const { dir, it1 } = taskFixture({ html: T16_HTML, pages: ["holovna", "poshuk", "dovidka", "kontakty"] });
+  cpSync(it1, path.join(dir, "iterations", "it2"), { recursive: true });                 // it2 — без flow.json (п. 5, п. 9)
+  writeFileSync(path.join(dir, "iterations.json"), JSON.stringify({ iterations: [
+    { id: "it1", date: "24.08.2026 12:00", note: "a", published: true }, { id: "it2", date: "25.08.2026 12:00", note: "b", published: true }] }));
+  const { child, url } = await startServer(dir, { portBase: PORT_BASE + 1100 });
+  t.after(() => child.kill());
+  const shoot = (vp) => runShoot({ dir: it1, it: "it1", url, all: true, now: "26.11.2026 12:00", launch: () => chromium.launch(), onProgress: () => {}, ...(vp ? { vp } : {}) });
+  assert.deepEqual((await shoot()).failed, [], "знімки 1280");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: VIEW });
+  t.after(() => page.close());
+  const putIt = (flow, it) => page.evaluate(async ([flow, it]) => {
+    const g = await (await fetch(`/api/flow?it=${it}`)).json();
+    return (await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ it, flow, rev: g.rev }) })).json();
+  }, [flow, it]);
+  const revOf = (it = "it1") => page.evaluate(async (it) => (await (await fetch(`/api/flow?it=${it}`, { cache: "no-store" })).json()).rev, it);
+  const hash = () => page.evaluate(() => location.hash);
+  const crumbs = () => page.locator("#flow-head .fv-crumbs").innerText();
+  const openAt = async (h) => {
+    await page.goto(`${url}/app/${h}`);
+    await page.reload();
+    await page.waitForSelector("#flow-head");
+  };
+  await page.goto(`${url}/app/`);
+  await page.waitForSelector('[data-act="mode"][data-val="flow"]');
+  await putIt(T16_FLOWS, "it1");
+
+  /* п. 1: адреса відкриває «Флоу» з флоу b; перемикач показує «Флоу» активним */
+  await openAt("#it=it1&m=f&fl=b");
+  await page.waitForSelector("#flow-root .fv-node");
+  await pressedIs(page, "flow");
+  assert.equal(await flowBtn(page).getAttribute("aria-pressed"), "true");
+  assert.match(await crumbs(), /A\s*\/\s*B/, "крихти «A / B»");
+  assert.equal(await page.locator('[data-flow-row="b"].sel').count(), 1, "відкритий флоу b у дереві");
+
+  /* п. 2: дерево — b під a з відступом; каретка згортає й розгортає; клік по a; «Назад» повертає b */
+  const nmX = async (id) => (await page.locator(`[data-flow-row="${id}"] .ft-nm`).boundingBox()).x;
+  assert.ok(await nmX("b") > await nmX("a") + 5, "b зі відступом під a");
+  await page.locator('[data-chev="a"]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-flow-row="b"]'));
+  await page.locator('[data-chev="a"]').click();
+  await page.waitForSelector('[data-flow-row="b"]');
+  await page.locator('[data-flow-row="a"]').click();
+  await page.waitForFunction(() => /fl=a/.test(location.hash));
+  await page.waitForFunction(() => document.querySelector("#flow-head .fv-crumbs")?.innerText.trim() === "A");
+  await page.click('[data-act="navback"]');
+  await page.waitForFunction(() => /fl=b/.test(location.hash));
+  await page.waitForFunction(() => /A\s*\/\s*B/.test(document.querySelector("#flow-head .fv-crumbs")?.innerText ?? ""));
+
+  /* п. 3: «Вписати» на малому флоу — кадри; ⌘ + колесо від себе до кінця — схема */
+  await page.locator("#flow-root .fv-zoom-pct").click();
+  await settledFlowCam(page);
+  assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "мале флоу після «Вписати» — на рівні «кадри»");
+  for (let i = 0; i < 14 && !(await page.locator(".fv-stage.at-schema").count()); i++) await zoomFlow(page, 1 / 1.6);
+  assert.equal(await page.locator(".fv-stage.at-schema.schema").count(), 1, "далеко — схема");
+
+  /* п. 4: зблизька стрілка з розміченої кнопки починається на її правому краї; довга сторінка з джерелом нижче першого екрана — розгорнута */
+  await page.locator('[data-flow-row="a"]').click();
+  await page.waitForFunction(() => /fl=a/.test(location.hash));
+  await page.waitForSelector('#flow-root .fv-node[data-node="p"]');
+  await settledFlowCam(page);
+  await zoomToFrames(page);
+  const pct = async () => Number((await page.locator("#flow-root .fv-zoom-pct").textContent()).replace(/\D/g, ""));
+  const pct1280 = await pct();
+  await page.locator('[data-layer-ref="p"]').click();                      // камера до p: сусідні ребра в межах екрана
+  await settledFlowCam(page);
+  await page.waitForSelector('#flow-root .fv-node[data-node="h"].full', { state: "attached", timeout: 8000 });
+  const frameBox = async (id) => { const b = await page.locator(`#flow-root .fv-node[data-node="${id}"] > .fv-frame`).boundingBox(); return { ...b, s: b.width / 1280 }; };
+  const startOf = (i) => page.evaluate((n) => {
+    const p = document.querySelector(`#flow-root .fv-edges path.e[data-e="${n}"]`);
+    if (!p) return null;
+    const pt = p.getPointAtLength(0), m = p.getScreenCTM();
+    return [m.a * pt.x + m.c * pt.y + m.e, m.b * pt.x + m.d * pt.y + m.f];
+  }, i);
+  const fp = await frameBox("p"), st = await startOf(2);                    // ребро p → d з елемента `go` (100…300 × 140…190)
+  assert.ok(st, "стрілка p → d намальована");
+  assert.ok(Math.abs(st[0] - (fp.x + 300 * fp.s)) < 3, `початок на правому краї кнопки: ${st[0]} проти ${fp.x + 300 * fp.s}`);
+  assert.ok(Math.abs(st[1] - (fp.y + 165 * fp.s)) < 3, `початок на висоті кнопки: ${st[1]} проти ${fp.y + 165 * fp.s}`);
+
+  /* п. 7 і п. 8: «Огляд» — сітка кадрів без вибору «сітка / флоу»; колесо над «Флоу» не рухає прихований світ «Огляду»; назад у «Флоу» — той самий флоу */
+  await page.locator('[data-act="mode"][data-val="overview"]').click();
+  await pressedIs(page, "overview");
+  await page.waitForSelector("#canvas:not([hidden]) .cv-card");
+  assert.ok(await page.locator("#canvas .cv-card").count() >= 4, "сітка кадрів");
+  assert.equal(await page.locator('#bar [data-act="canvasview"], #bar [data-act="cview"]').count(), 0, "вибору «сітка / флоу» нема");
+  assert.doesNotMatch(await page.locator("#bar").innerText(), /Сітка/);
+  await page.waitForFunction(() => document.getElementById("world").style.transform);
+  const camOverview = await settledCam(page);
+  await flowBtn(page).click();
+  await pressedIs(page, "flow");
+  await page.waitForSelector("#flow-root .fv-node");
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -600); await page.keyboard.up("Meta");
+  await page.waitForTimeout(300);
+  await page.locator('[data-act="mode"][data-val="overview"]').click();
+  await pressedIs(page, "overview");
+  await page.waitForSelector("#canvas:not([hidden])");
+  assert.equal(await worldCam(page), camOverview, "п. 8: камера «Огляду» не змінилась");
+  await flowBtn(page).click();
+  await pressedIs(page, "flow");
+  await page.waitForFunction(() => /fl=a/.test(location.hash));
+
+  /* п. 10: перевірки рівня флоу — бейдж «⚠ N» у заголовку; перевірки вузлів — крапка на рядку шару з текстом у title */
+  assert.deepEqual(await page.locator("#flow-head .fv-checks-list li").allTextContents(), [], "повний флоу a — без перевірок і бейджа");
+  await page.locator('[data-flow-row="b"]').click();
+  await page.waitForFunction(() => /fl=b/.test(location.hash));
+  await page.waitForSelector("#flow-head .fv-checks");
+  assert.match(await page.locator("#flow-head .fv-checks").textContent(), /⚠\s*[1-9]/);
+  await page.locator("#flow-head .fv-checks").click();
+  const items = await page.$$eval("#flow-head .fv-checks-list li", (l) => l.map((x) => x.textContent));
+  assert.ok(items.length >= 2, `перелік: ${JSON.stringify(items)}`);
+  const dotTitle = await page.locator('[data-layer-ref="k"] .ft-w').getAttribute("title");
+  assert.ok(dotTitle && items.includes(dotTitle.split("\n")[0]), `крапка на рядку k з текстом перевірки в title: ${dotTitle}`);
+  await page.keyboard.press("Escape");
+
+  /* п. 13: ⌘F не перехоплюється; C не відкриває коментарі; чистий перегляд ховає #flow-head */
+  const prevented = await page.evaluate(() => {
+    const ev = new KeyboardEvent("keydown", { code: "KeyF", key: "f", metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  assert.equal(prevented, false, "⌘F лишається рідним пошуком браузера");
+  await page.keyboard.press("c");
+  assert.equal(await page.locator("#cmt-panel:visible").count(), 0, "C не відкриває коментарі");
+  await page.keyboard.press("Shift+Meta+Backslash");
+  await page.waitForFunction(() => document.documentElement.classList.contains("cv-clean"));
+  assert.equal(await page.locator("#flow-head").isVisible(), false, "чистий перегляд ховає #flow-head");
+  await page.keyboard.press("Shift+Meta+Backslash");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("cv-clean"));
+
+  /* п. 12: перемикач пристрою 1280 → 375: полотно перебудовується з кадрами 375, пороги зуму інші; знімків 375 ще нема — `.fv-noshot`, після зйомки — кадри */
+  await page.locator('[data-flow-row="a"]').click();
+  await page.waitForFunction(() => /fl=a/.test(location.hash));
+  await page.locator("#flow-root .fv-zoom-pct").click();
+  await settledFlowCam(page);
+  assert.equal(await page.locator(".fv-stage.schema").count(), 1, "1280: п'ять екранів у вписаному вигляді — схема");
+  const srcs1280 = await page.$$eval("#flow-root img.fv-img", (is) => is.map((i) => i.getAttribute("src")));
+  assert.ok(srcs1280.length && srcs1280.every((s) => !/%40375|@375/.test(s)), `знімки 1280: ${JSON.stringify(srcs1280)}`);
+  await page.locator('[data-act="vp"][data-val="mobile"]').click();
+  await page.waitForFunction(() => localStorage.getItem("dc-canvas-viewport") === "375");
+  await page.waitForSelector("#flow-root .fv-noshot", { state: "attached" });
+  assert.equal(await page.locator("#flow-root img.fv-img").count(), 0, "знімків 375 ще нема — лише заглушки");
+  await settledFlowCam(page);
+  await zoomToFrames(page);
+  const pct375 = await pct();
+  assert.ok(pct375 > pct1280 * 1.5, `пороги зуму від ширини кадру: «кадри» на 375 з ${pct375}% проти ${pct1280}% на 1280`);
+  assert.deepEqual((await shoot(375)).failed, [], "знімки 375");
+  await page.reload();
+  await page.waitForSelector("#flow-root .fv-node");
+  await settledFlowCam(page);
+  await zoomToFrames(page);
+  await page.waitForFunction(() => [...document.querySelectorAll("#flow-root img.fv-img")].some((i) => /%40375|@375/.test(i.getAttribute("src") ?? "") && i.naturalWidth > 0), null, { timeout: 8000 });
+  const w375 = await page.$$eval("#flow-root img.fv-img", (is) => is.filter((i) => i.naturalWidth > 0).map((i) => i.naturalWidth));
+  assert.ok(w375.length && w375.every((w) => w === 375), `кадри 375 мають ширину 375: ${JSON.stringify(w375)}`);
+  await page.locator('[data-act="vp"][data-val="desktop"]').click();
+  await page.waitForFunction(() => localStorage.getItem("dc-canvas-viewport") !== "375");
+
+  /* п. 6: перетягування вузла в іншу клітинку — новий `pos` на диску й нова `rev`; файл дописано між читанням і записом — позиція лягла, дописане не загублено;
+     вузол прибрано між читанням і записом — тост, файл не затерто */
+  await page.locator('[data-flow-row="a"]').click();
+  await page.waitForFunction(() => /fl=a/.test(location.hash));
+  await page.locator("#flow-root .fv-zoom-pct").click();
+  await settledFlowCam(page);
+  const swapSE = async () => {
+    const a = midOf(await sizedBox(faceOf(page, "s"), "s")), e = midOf(await sizedBox(faceOf(page, "e"), "e"));
+    await dragTo(page, a, e); await page.mouse.up();
+  };
+  const rev0 = await revOf();
+  await swapSE();
+  let disk = await waitDisk(page, (f) => f.flows[0].nodes.find((n) => n.id === "s")?.pos?.col === 4);
+  assert.deepEqual(disk.flows[0].nodes.find((n) => n.id === "e").pos, { col: 0, row: 0 });
+  assert.notEqual(await revOf(), rev0, "rev змінилась");
+  let injected = false;
+  await page.route("**/api/flow-save", async (route) => {                     // агент дописує флоу ПЕРЕД нашим записом
+    if (!injected) {
+      injected = true;
+      await page.evaluate(async () => {
+        const g = await (await fetch("/api/flow?it=it1")).json();
+        await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ it: "it1", flow: { ...g.flow, flows: [...g.flow.flows, { id: "agent-added", nodes: [], edges: [] }] }, rev: g.rev }) });
+      });
+    }
+    await route.continue();
+  });
+  await swapSE();                                                             // назад: s → col 0
+  disk = await waitDisk(page, (f) => f.flows[0].nodes.find((n) => n.id === "s")?.pos?.col === 0);
+  assert.ok(disk.flows.some((f) => f.id === "agent-added"), "дописане агентом не загублено");
+  await page.unroute("**/api/flow-save");
+  injected = false;
+  await page.route("**/api/flow-save", async (route) => {                     // агент прибирає вузол d ПЕРЕД нашим записом
+    if (!injected) {
+      injected = true;
+      await page.evaluate(async () => {
+        const g = await (await fetch("/api/flow?it=it1")).json();
+        const f = g.flow.flows[0];
+        await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ it: "it1", flow: { ...g.flow, flows: [{ ...f, nodes: f.nodes.filter((n) => n.id !== "d"), edges: f.edges.filter((x) => x.from !== "d" && x.to !== "d") }, ...g.flow.flows.slice(1)] }, rev: g.rev }) });
+      });
+    }
+    await route.continue();
+  });
+  const dd = midOf(await sizedBox(faceOf(page, "d"), "d")), ee = midOf(await sizedBox(faceOf(page, "e"), "e"));
+  await dragTo(page, dd, ee); await page.mouse.up();
+  await page.waitForSelector("#cv-toast.show");
+  assert.match(await page.locator("#cv-toast").textContent(), /не збережено/);
+  disk = await diskFlow(page);
+  assert.equal(disk.flows[0].nodes.some((n) => n.id === "d"), false, "правку агента не перезаписано");
+  await page.unroute("**/api/flow-save");
+
+  /* п. 11: XSS — назва флоу, підпис вузла, підпис стану й підпис ребра з `<img onerror>` лише текстом: дерево, шари, крихти, заголовок, полотно */
+  await putIt({ version: 3, flows: [
+    { id: "x", title: evil, nodes: [{ id: "s", kind: "start", label: evil, pos: { col: 0, row: 0 } }, { id: "n", page: "poshuk", label: evil, pos: { col: 1, row: 0 }, states: [{ id: "q", label: evil, state: { mode: "empty" } }] }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }],
+      edges: [{ from: "s", to: "n", label: evil }, { from: "n", to: "e" }] }] }, "it1");
+  await openAt("#it=it1&m=f&fl=x");
+  await page.waitForSelector("#flow-root .fv-node");
+  await settledFlowCam(page);
+  await zoomToFrames(page);
+  await page.locator("#flow-head .fv-checks").click().catch(() => {});
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__xss ?? null), null, "обробник не виконався");
+  for (const sel of ["#pages-panel", "#flow-head", "#flow-root"]) assert.equal(await page.locator(`${sel} img[src="x"]`).count(), 0, `${sel}: розмітка не зʼявилась`);
+  assert.ok((await page.locator("#pages-panel").innerText()).includes("<img"), "у дереві й шарах — лише текст");
+  assert.ok((await page.locator("#flow-head").innerText()).includes("<img"), "у заголовку — лише текст");
+
+  /* п. 5 і п. 9: ітерація без flow.json — чернетка з бейджем, адреса без fl; побитий файл — перелік проблем без чернетки; flows:[] — чернетка з бейджем */
+  await openAt("#it=it2&m=f");
+  await page.waitForSelector("#flow-head .fv-draft-badge");
+  assert.ok(await page.locator("#flow-root .fv-node").count() >= 4, "чернетка з посилань: Старт і сторінки");
+  assert.doesNotMatch(await hash(), /fl=/);
+  await putIt({ version: 3, flows: [{ nodes: [] }] }, "it2");
+  await openAt("#it=it2&m=f");
+  await page.waitForSelector("#flow-root #cv-flow-problems");
+  assert.equal(await page.locator("#flow-head .fv-draft-badge").count(), 0, "п. 9: побитий файл — без бейджа чернетки");
+  assert.equal(await page.locator("#flow-root .fv-node").count(), 0, "п. 9: без чернетки");
+  await putIt({ version: 3, flows: [] }, "it2");
+  await openAt("#it=it2&m=f");
+  await page.waitForSelector("#flow-head .fv-draft-badge");
+});
