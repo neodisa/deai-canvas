@@ -3,6 +3,8 @@
  * ⌥M між «Макетом» і останнім режимом полотна, коментарі у «Флоу» вимкнені. Наповнення полотна — T13c-2/T13c-3.
  */
 import assert from "node:assert/strict";
+import { chmodSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { chromium } from "playwright";
@@ -798,7 +800,7 @@ async function waitDisk(page, pred, ms = 8000) {
 const SE = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "e", kind: "end", pos: { col: 1, row: 0 } }], edges: [{ from: "s", to: "e" }] }] };
 
 test("«Флоу»: запис pos, панель, звʼязок, чистий перегляд", async (t) => {
-  const { dir } = taskFixture({ html: PAGE, pages: ["holovna", "poshuk", "dovidka"] });
+  const { dir, it1 } = taskFixture({ html: PAGE, pages: ["holovna", "poshuk", "dovidka"] });
   const { child, url } = await startServer(dir, { portBase: PORT_BASE + 800 });
   t.after(() => child.kill());
   const browser = await chromium.launch();
@@ -925,6 +927,43 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     const disk = await diskFlow(page);
     assert.equal(disk.flows[0].nodes[0].page, "dovidka", "підміна агента на диску");
     assert.deepEqual(disk.flows[0].nodes.map((n) => n.pos), [{ col: 0, row: 0 }, { col: 1, row: 0 }], "позиції не чіпали");
+    await page.close();
+  });
+
+  await t.test("агент ДОПИСАВ на початок флоу з тими самими id вузлів: позиція лягає у свій флоу (за id), чужий не чіпано байт у байт", async () => {
+    const page = await fresh(SE);
+    await agentBefore(page, (f) => ({ ...f, flows: [{ id: "agent-first", title: "Чужий", nodes: [{ id: "s", kind: "start" }, { id: "e", kind: "end" }], edges: [{ from: "s", to: "e" }] }, ...f.flows] }));
+    await swapSE(page);
+    const disk = await waitDisk(page, (f) => f.flows.find((x) => x.id === "f")?.nodes.find((n) => n.id === "s")?.pos?.col === 1);
+    const mine = disk.flows.find((x) => x.id === "f");
+    assert.deepEqual(mine.nodes.find((n) => n.id === "s").pos, { col: 1, row: 0 });
+    assert.deepEqual(mine.nodes.find((n) => n.id === "e").pos, { col: 0, row: 0 });
+    assert.equal(JSON.stringify(disk.flows.find((x) => x.id === "agent-first")),
+      JSON.stringify({ id: "agent-first", title: "Чужий", nodes: [{ id: "s", kind: "start" }, { id: "e", kind: "end" }], edges: [{ from: "s", to: "e" }] }),
+      "чужий флоу змінено (позицію записано не туди, куди треба)");
+    assert.deepEqual(disk.flows.map((x) => x.id), ["agent-first", "f"], "нічого не втрачено й порядок агента лишився");
+    await page.close();
+  });
+
+  await t.test("збій запису на диск ВИДНО: тост «Позиція не збереглась», вузол вертається в свою клітинку, файл цілий", async () => {
+    const page = await fresh(SE);
+    const s0 = midOf(await sizedBox(faceOf(page, "s"), "s"));
+    const wasFile = readFileSync(path.join(it1, "flow.json"), "utf8");
+    /* Запис атомарний (заміна файла), тож 0444 на САМОМУ файлі збій не дав би: знімаємо право писати з теки ітерації. */
+    chmodSync(it1, 0o500);
+    try {
+      await swapSE(page);
+      await page.waitForSelector("#cv-toast.show", { timeout: 10000 });
+      assert.match(await page.locator("#cv-toast").textContent(), /Позиція не збереглась/);
+      assert.ok(await page.locator("#cv-toast").isVisible(), "тост невидимий");
+      await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-node").length === 2);
+      await page.waitForTimeout(400);
+      const s1 = midOf(await sizedBox(faceOf(page, "s"), "s після збою"));
+      assert.ok(Math.abs(s1.x - s0.x) < 3 && Math.abs(s1.y - s0.y) < 3, `вузол не повернувся: ${JSON.stringify(s0)} → ${JSON.stringify(s1)}`);
+    } finally {
+      chmodSync(it1, 0o700);          // інакше тека лишається битою для наступних
+    }
+    assert.equal(readFileSync(path.join(it1, "flow.json"), "utf8"), wasFile, "файл на диску змінився, хоч запис мусив упасти");
     await page.close();
   });
 

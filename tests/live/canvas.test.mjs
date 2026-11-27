@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
 import { chromium } from "playwright";
 
-import { CARD_W, FLOW_LEFT, GAP, ROW_TITLE_TOP } from "../../app/canvas-geom.js";
+import { CARD_W, GAP, ROW_TITLE_TOP } from "../../app/canvas-geom.js";
 import { readManifest } from "../../bin/shots-manifest.mjs";
 import { runShoot } from "../../bin/shoot.mjs";
 import { hermeticLiga, MODULE_ADAPTER_GLOB } from "./_liga-supabase.mjs";
@@ -31,18 +31,6 @@ async function selectIteration(page, id) {
     { timeout: 10000 },
   );
 }
-
-/**
- * Світовий `left` кадру в колонці `col` флоу-виду — тим самим кроком і тим самим
- * зсувом, якими його ставить розкладка.
- *
- * З КОНСТАНТ, а не числом: колонка друга — це «кадр плюс зазор», і поки число
- * стояло тут руками (`"1376px"`), зміна зазору червоніла перевіркою драгу з
- * «1376 !== 1480», ніби зламалась фіча, якої ніхто не торкався. Дзеркалом коду це
- * не стає: перевіряється тут не арифметика, а те, що кадр СТОЇТЬ у колонці, яку
- * йому поклали руками, і що після перезавантаження він у ній лишився.
- */
-const colX = (col) => `${FLOW_LEFT + col * (CARD_W + GAP)}px`;
 
 /* База порту саме цього файлу: `node --test` крутить файли паралельно, і спільна
    база з shoot.test.mjs дала б колізію портів. */
@@ -630,67 +618,12 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
       `кнопка каже ${shown}, а натискання знімe ${report.stale.length}: ${report.stale.join(", ")}`);
   });
 
-  await t.test("I0. «Флоу»: без flow.json неактивна, з ним перемикається", async () => {
-    /* НЕ через спільний `overview()`: той чекає `.cv-card img`, а після H
-       найновіша ітерація (it2) навмисно БЕЗ жодного знімка — свіжий `page.goto`
-       вибирає саме її (остання в списку), і чекання картинки висить до
-       таймауту незалежно від того, є перемикач чи нема. Кнопка «Флоу» лежить
-       у смузі за умовою `mode === 'canvas'`, знімки їй ні до чого — тож і
-       перевірці досить дочекатися самого режиму «Огляд», без картки.
-
-       it2 заодно закриває невиконаний пункт спеки: `flow.json` у неї немає, тобто
-       граф малювати НЕМА З ЧОГО — кнопка мусить бути неактивною з причиною в
-       тултіпі, а не вести на полотно, де лишились одні «не у флоу» (і звідки, поки
-       кнопка липла до `canvasView`, не було чим вийти). Перемикається вона на it1,
-       де граф є — його поклала H2. */
-    const page = await browser.newPage({ viewport: VIEW });
-    await page.goto(`${url}/app/`);
-    await page.getByRole("button", { name: /Огляд/ }).click();
-    const toggle = page.getByRole("button", { name: /Флоу/ });
-    await toggle.waitFor();
-    assert.equal(await toggle.isDisabled(), true,
-      "без flow.json кнопка «Флоу» мусить бути неактивною");
-    /* Смуга (Task 3): причина вимкнення тепер ВИДИМИЙ текст усередині самої
-       кнопки (`.dd-why`), а не лише в `title` — так вимагає спека («причина
-       видима скрізь, де контрол вимкнений»), і так само це стереже юніт
-       «вимкнений пункт несе причину класом dd-why, не лише title»
-       (`tests/shell-bar.test.mjs`). Тому тут читаємо текст кнопки, а не
-       атрибут `title`, який тепер несе лише підпис («Флоу»). */
-    assert.match(await toggle.innerText(), /flow\.json/,
-      "неактивна кнопка мусить казати ЧОМУ вона неактивна — видимим текстом");
-
-    await selectIteration(page, "it1");
-    await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-    await toggle.click();
-    // Підпис мусить стати зворотним: інакше незрозуміло, у якому ти виді
-    await page.getByRole("button", { name: /Сітка/ }).waitFor();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-
-    /* А тепер пастка, яку робить сама «неактивна кнопка»: вид `flow` навмисно
-       ЛИПКИЙ, і перемикання на ітерацію без `flow.json` лишало б нас у графі, з
-       якого нема чим вийти — кнопка ж неактивна. Тому вид мусить відступити в
-       сітку сам, і сказати про це підписом. */
-    await selectIteration(page, "it2");
-    await page.waitForFunction(() => !document.querySelector(".cv-band")
-      && document.querySelector("#world .cv-card"), null, { timeout: 15000 });
-    assert.equal(await page.getByRole("button", { name: /Флоу/ }).isDisabled(), true,
-      "без flow.json кнопка мусить бути неактивною і після переходу з графа");
-
-    /* Але сам ВИБІР дизайнера при цьому не забуто: назад на ітерацію з графом —
-       і граф знову на екрані, без другого натискання. */
-    await selectIteration(page, "it1");
-    await page.locator(".cv-band").first().waitFor({ timeout: 20000 });
-    await page.getByRole("button", { name: /Сітка/ }).click();
-    await page.getByRole("button", { name: /Флоу/ }).waitFor();
-    await page.close();
-  });
-
   await t.test("I1. побитий flow.json видно на полотні, а не 3.2 секунди в тості",
                async () => {
     /* Тост гасне за 3.2с, і після цього ТРИ різні стани виглядають однаково:
        файла немає / файл є, але вузли не вцілили / файл нечитний. Постійна
-       поверхня — панель скарг (плюс кнопка «Флоу» з тултіпом). Стан «файла немає»
-       перевіряє I0 на it2, тут — два інші. */
+       поверхня — панель скарг. Стан «файла немає» тепер показує режим «Флоу» чернеткою
+       (`flow-mode.test.mjs`), тут — два інші. */
     const flowPath = path.join(it1, "flow.json");
     const openIt1 = async () => {
       const page = await browser.newPage({ viewport: VIEW });
@@ -709,13 +642,10 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await bad.locator("#cv-flow-problems").waitFor({ state: "visible", timeout: 15000 });
     assert.match(await bad.locator("#cv-flow-problems").textContent(), /не читається/,
       "нечитний flow.json не називає причини на полотні");
-    assert.equal(await bad.getByRole("button", { name: /Флоу/ }).isDisabled(), true,
-      "графа немає — кнопка «Флоу» мусить бути неактивною");
     await bad.close();
 
-    /* 2. Файл читається, але вузол не вцілив, і ми в СІТЦІ. Свій `readFlow` канвас
-          у сітці не кличе взагалі — отже скарги серверної перевірки тут ЄДИНЕ
-          джерело причин, а `freshen()` викидав їх разом з усім звітом. */
+    /* 2. Файл читається, але вузол не вцілив, і ми в СІТЦІ: скарга приходить із серверної
+          перевірки й з розбору `readFlows` у сітці. */
     writeFileSync(flowPath, JSON.stringify({ flows: [
       { id: "f", title: "Описка", nodes: [{ id: "n1", page: "nemaje-takoji" }], edges: [] },
     ] }));
@@ -723,8 +653,6 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await typo.locator("#cv-flow-problems").waitFor({ state: "visible", timeout: 15000 });
     assert.match(await typo.locator("#cv-flow-problems").textContent(), /nemaje-takoji/,
       "скарги серверної перевірки не доїхали до панелі");
-    assert.equal(await typo.getByRole("button", { name: /Флоу/ }).isDisabled(), false,
-      "файл читається — граф малювати є з чого, кнопка мусить бути активною");
 
     /* 3. І скарга не сміє переїхати на ЧУЖУ ітерацію: в it2 `flow.json` немає
           зовсім, тобто скаржитись нема на що. Перелік, що лишився з минулої
@@ -739,7 +667,7 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
 
   await t.test("I1b. у СІТЦІ скарги розбору видно й тоді, коли серверна перевірка впала",
                async () => {
-    /* Дірка, яку це стереже. У сітці канвас ТЕЖ кличе свій `readFlow`
+    /* Дірка, яку це стереже. У сітці канвас ТЕЖ кличе свій `readFlows`
        (`flowNodesForGrid` — ряд бере з нього стани сторінки), але його
        `problems` нікуди не йшли: `paintFlowProblems` виходив з того, що в сітці
        розбору немає взагалі, і причина в його коментарі застаріла ще до злиття.
@@ -760,10 +688,8 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.locator("#cv-flow-problems").waitFor({ state: "visible", timeout: 15000 });
     assert.match(await page.locator("#cv-flow-problems").textContent(), /nemaje-takoji/,
       "у сітці скарга розбору не показана, а серверної перевірки немає — граф побитий мовчки");
-    /* І це СІТКА, а не флоу: без цього рядка перевірка стерегла б чужий вид, де
-       скарги й так доїжджали. */
+    // І це СІТКА: ряди з підписами.
     assert.ok(await page.locator(".cv-row-title").count() > 0, "вид не сітковий");
-    assert.equal(await page.locator(".cv-band").count(), 0, "вид не сітковий");
     await page.close();
   });
 
@@ -817,241 +743,42 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.close();
   });
 
-  await t.test("I. флоу-вид: смуги, «не у флоу», скарги і підпис як ТЕКСТ", async () => {
-    /* Підпис вузла — єдине місце канваса, куди текст приходить із файла, який
-       пишуть РУКАМИ. Тому він тут із розміткою: `esc()` на підписі картки досі не
-       перевіряло ніщо (дірка, знайдена мутаційно у 8a), а мовчазне виконання
-       `<img onerror>` із `flow.json` — це вже не косметика.
+  /* Свій `flow.json` для I3 і як нейтральна «база» для сіткових перевірок нижче: два вузли в ряд,
+     без станів. Пишемо ДО відкриття браузера. */
+  const flowKL = () => writeFileSync(path.join(it1, "flow.json"), JSON.stringify({
+    flows: [{ id: "f", title: "Пошук закону", nodes: [
+      { id: "n1", page: "holovna" },
+      { id: "n2", page: "poshuk" },
+    ], edges: [{ from: "n1", to: "n2", label: "шукає" }] }],
+  }));
 
-       Дві смуги з ОДНАКОВИМ id вузла («n1») — навмисно: `readFlow` вимагає
-       унікальності id лише В МЕЖАХ смуги, тож спільна мапа «id → кадр» на всі
-       смуги склеїла б їх в один DOM-елемент. `appendChild` не копіює, а ПЕРЕНОСИТЬ,
-       і кадр просто зник би з першої смуги. */
-    const LABEL = '<img src=x onerror="document.title=\'ЗЛАМАНО\'">Порожньо & <b>жирно</b>';
-    writeFileSync(path.join(it1, "flow.json"), JSON.stringify({ flows: [
-      { id: "f1", title: "Пошук закону", nodes: [
-        { id: "n1", page: "holovna" },
-        { id: "n2", page: "poshuk", label: LABEL },
-        // Стан того самого екрана: свій ключ кадру, а знімка в нього нема — саме
-        // це відрізняє `key: node.key` від `key: node.page` у `cardEl`.
-        { id: "n4", page: "holovna", state: { state: "empty" } },
-        // Вузол на сторінку, якої нема: мусить бути ВИДНО в переліку, а не в консолі.
-        { id: "n3", page: "<b>nemaje</b>" },
-      ], edges: [{ from: "n1", to: "n2", label: "шукає" }] },
-      { id: "f2", title: "Друга <b>смуга</b>", nodes: [{ id: "n1", page: "holovna" }], edges: [] },
-    ] }));
+  await t.test("I3. «Відкрити» в СІТЦІ: кадр стану веде в свій стан, а «Пошук» — без чужого стану", async () => {
+    /* Дві речі одним рухом, бо історія одна. 1) Кадр стану в сітці (його додає граф `flow.json`) відкриває
+       ТОЙ САМИЙ екран: ключ кадру стану — `сторінка~хеш`, і поки `openCard` клав його в `pickedPage`, такої
+       сторінки не існувало — `loadPages()` мовчки скидала вибір на першу (колишній I2, тепер на сітці).
+       2) Наступний «Відкрити» на звичайній сторінці не тягне стан із минулого.
 
-    /* Власна навігація, без `overview()`: після H найновіша ітерація it2 лишилась
-       БЕЗ жодного кадру, а обирається за замовчуванням саме вона — спільний хелпер
-       чекав би `.cv-card img`, якого там не буде ніколи, і 30 секунд таймауту
-       виглядали б як провал фічі. Тому ітерацію обираємо явно. */
-    const page = await browser.newPage({ viewport: VIEW });
-    await page.goto(`${url}/app/`);
-    await page.getByRole("button", { name: /Огляд/ }).click();
-    await page.locator(".cv-card").first().waitFor();
-    await selectIteration(page, "it1");
-    await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-
-    // Смуга на кожен сценарій, із підписом. Смуга нульової ширини (`width:100%`
-    // на абсолютному `#world`) невидима, тому ширину теж питаємо.
-    assert.equal(await page.locator(".cv-band").count(), 2, "смуга на кожен сценарій");
-    // Підпис смуги — теж рядок із файла, який пишуть руками, тому теж ТЕКСТОМ.
-    assert.deepEqual(
-      await page.locator(".cv-band-title").allTextContents(),
-      ["Пошук закону", "Друга <b>смуга</b>"]);
-    const bandW = await page.locator(".cv-band").first()
-      .evaluate((el) => el.getBoundingClientRect().width);
-    assert.ok(bandW > 0, `смуга нульової ширини (${bandW}px) — її не видно`);
-
-    /* Підкладка мусить бути РАМКОЮ навколо кадрів, а не обведенням по їхньому
-       габариту: дизайнер попросив «пікселів по 100 або більше» згори й знизу
-       (25.08.2026), і живі числа зараз — 200 з боків, 240 згори, 200 знизу
-       (`canvas-geom.js`). Міряємо не самі числа, а те, що поле Є з усіх боків:
-       перевірка, яка повторює константу, ламається на кожній зміні смаку, а
-       підкладка по габариту — це та сама помилка, від якої правка й лікує.
-
-       Друге твердження — не косметика зовсім: між смугами мусить лишатись ЩІЛИНА.
-       Поля розсовують підкладку назовні, а відстань між смугами дає розкладка — і
-       поки вона була жорстким `gap * 2`, поля сусідніх смуг спершу перекривались
-       (на полях 240/200 — накладка 40px, виміряно на демо-графі блогу), а після
-       зменшення полів лишали між підкладками 40px, тобто 2px екрана на bird-view:
-       дві смуги читались одним блоком. Тому відстань стала параметром
-       (`bandGap`), і саме її тут і стережемо. */
-    const pads = await page.evaluate(() => {
-      const rect = (el) => el.getBoundingClientRect();
-      return [...document.querySelectorAll(".cv-band")].map((band) => {
-        const b = rect(band);
-        const own = [...document.querySelectorAll("#world .cv-card")]
-          .map(rect)
-          .filter((c) => c.top >= b.top && c.bottom <= b.bottom);
-        return {
-          scale: +document.getElementById("world").style.transform
-            .match(/scale\(([\d.]+)\)/)[1],
-          band: { top: b.top, bottom: b.bottom },
-          l: Math.min(...own.map((c) => c.left - b.left)),
-          r: Math.min(...own.map((c) => b.right - c.right)),
-          t: Math.min(...own.map((c) => c.top - b.top)),
-          b: Math.min(...own.map((c) => b.bottom - c.bottom)),
-        };
-      });
-    });
-    for (const [i, pad] of pads.entries()) {
-      for (const side of ["l", "r", "t", "b"]) {
-        const world = pad[side] / pad.scale;
-        assert.ok(world > 40,
-          `смуга ${i}: поле ${side} — ${world.toFixed(0)}px світу, підкладка йде по габариту кадрів`);
-      }
-    }
-    /* Підпис смуги мусить лежати ПОВЕРХ кадрів. На дрібному зумі кегль у нього
-       великий (див. Z), і коробка неминуче накриває верх першого кадру — а поки
-       підпис жив усередині підкладки, тобто ПЕРЕД кадрами в DOM, кадр зʼїдав його
-       хвіст: на демо-графі блогу з «Читач шукає статтю» лишалось «Читач шукає ст»
-       (знайдено оком, 25.08.2026). Порядок у DOM і невідʼємний z-index — це рівно
-       те, чим у CSS вирішується, хто поверх кого, коли обидва абсолютні. */
-    const layer = await page.evaluate(() => {
-      const kids = [...document.getElementById("world").children];
-      const title = kids.findIndex((el) => el.classList.contains("cv-band-title"));
-      /* Кадри СМУГ, а не всі: рядок «не у флоу» додається після підписів (він під
-         смугами й накрити підпис не може ніяк), і рахувати його тут означало б
-         вимагати порядку, який нічого не стереже. */
-      const lastCard = kids.reduce((at, el, i) => (el.classList.contains("cv-card")
-        && !el.classList.contains("cv-orphan") ? i : at), -1);
-      return { title, lastCard,
-               z: getComputedStyle(kids[title]).zIndex };
-    });
-    assert.ok(layer.title > layer.lastCard,
-      `підпис смуги (${layer.title}) малюється раніше за кадр (${layer.lastCard}) — кадр його накриє`);
-    assert.ok(layer.z === "auto" || Number(layer.z) >= 0,
-      `підпис смуги задвинуто під кадри z-index-ом (${layer.z})`);
-
-    for (let i = 1; i < pads.length; i += 1) {
-      const between = (pads[i].band.top - pads[i - 1].band.bottom) / pads[i].scale;
-      assert.ok(between > 100,
-        `між смугами ${i - 1} і ${i} лишилось ${between.toFixed(0)}px світу — `
-        + 'підкладки злиплись в одну пляму');
-    }
-
-    /* Кадри стоять ТАМ, ДЕ СКАЗАЛА чиста розкладка. Третій кадр — це стан, ранг 0,
-       тобто ліва колонка під першим. Сіткова розкладка (якщо `relayoutAll()`
-       забуде розвилку по виду) поставила б кадри РЯДАМИ СТОРІНОК — стан поруч зі
-       своєю сторінкою — і без зсуву на поле смуги, тобто від нуля світу. */
-    const lefts = await page.locator(".cv-card:not(.cv-orphan)")
-      .evaluateAll((els) => els.map((el) => el.style.left));
-    assert.deepEqual(lefts, [colX(0), colX(1), colX(0), colX(0)],
-      "граф розкладено не чистою розкладкою флоу");
-
-    /* Ключ кадру = сторінка+стан: у вузла-стану свого знімка нема, і він мусить
-       чесно сказати про це заглушкою. З `key: node.page` він узяв би кадр
-       звичайної «Головної» і мовчки показав не той екран. */
-    assert.equal(await page.locator(".cv-card:not(.cv-orphan) .cv-card-ph").count(), 1);
-
-    /* «Вписати все» мусить вписати САМЕ ВСЕ: смуги з лейнами під стрілки, підпис
-       над першою смугою і рядок «не у флоу» під ними. Габарит, порахований по
-       самих кадрах (як пропонував план), зрізав би камерою і підпис зверху, і
-       лейни знизу — тобто рівно те місце, куди Task 9 малює стрілки. */
-    const outside = await page.evaluate(() => {
-      const box = document.getElementById("canvas").getBoundingClientRect();
-      return [...document.querySelectorAll("#world *")].filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.left < box.left - 1 || r.top < box.top - 1
-          || r.right > box.right + 1 || r.bottom > box.bottom + 1;
-      }).map((el) => `${el.className}@${Math.round(el.getBoundingClientRect().top)}`);
-    });
-    assert.deepEqual(outside, [], "«вписати все» лишило частину графа за краєм");
-
-    // Сторінка поза графом не зникає з полотна, а йде окремою групою.
-    assert.equal(await page.locator(".cv-orphans-title").textContent(), "не у флоу — 1");
-    /* Підписи мусять лежати В ОДИН рядок. `#world` спозиційований абсолютно і
-       ширини не має, тож без `white-space:nowrap` кожне слово переноситься на
-       свій рядок, підпис стає вузьким стовпчиком і сповзає на кадри під ним —
-       саме так це й виглядало до правки. */
-    const tall = await page.locator(".cv-band-title, .cv-orphans-title")
-      .evaluateAll((els) => els.filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width <= r.height;
-      }).map((el) => el.textContent));
-    assert.deepEqual(tall, [], "підпис перенесло на кілька рядків");
-    assert.equal(await page.locator(".cv-orphan").count(), 1);
-    assert.ok((await page.locator(".cv-orphan .cv-card-head").textContent()).includes("Нова"));
-
-    // Викинуте `readFlow` мусить бути ВИДНО, а не лежати в консолі.
-    await page.locator("#cv-flow-problems").waitFor({ state: "visible", timeout: 10000 });
-    const problems = await page.locator("#cv-flow-problems").textContent();
-    // Ім'я зниклої сторінки приходить із того самого файла — і в перелік теж
-    // мусить лягти текстом, а не розміткою.
-    assert.ok(problems.includes("<b>nemaje</b>"), `перелік не називає вузол: ${problems}`);
-
-    /* Підпис із файла — ТЕКСТОМ. Три твердження, бо кожне ловить своє: текст
-       цілий (розмітку не з'їв парсер), тега в голові немає (її не виконали),
-       заголовок документа не змінився (`onerror` не вистрілив). */
-    const head = await page.locator(".cv-card:not(.cv-orphan) .cv-card-head").nth(1)
-      .textContent();
-    assert.ok(head.includes(LABEL), `підпис показано не текстом: ${head}`);
-    assert.equal(await page.locator(".cv-card-head img, .cv-card-head b").count(), 0,
-      "розмітку з flow.json виконано, а не показано");
-    assert.notEqual(await page.title(), "ЗЛАМАНО");
-
-    /* Назад у сітку: смуг і кадрів «не у флоу» більше немає.
-
-       А ось СКАРГИ лишаються, і це зміна після ревʼю: вони про `flow.json`, а не
-       про вид. У сітці свій `readFlow` канвас не кличе, тож перелік тримається на
-       скаргах серверної перевірки — і зникав разом із видом, забираючи єдину
-       причину для того, хто дивиться на сітку (а лічильник «Перезняти» рахує при
-       цьому той самий граф). Те, за чим стояла колишня перевірка «у сітці
-       порожньо» — що перелік не переїжджає на ЧУЖИЙ граф, — тримає I1.
-
-       Чекаємо саме зникнення смуг, а не `.cv-card img`: `render()` асинхронний,
-       а кадри флоу-виду теж картинки — локатор знайшов би СТАРІ й перевірка
-       читала б холст, який ще не перебудували. */
-    await page.getByRole("button", { name: /Сітка/ }).click();
-    await page.waitForFunction(() => !document.querySelector(".cv-band")
-      && document.querySelector("#world .cv-card"), null, { timeout: 10000 });
-    assert.equal(await page.locator("#cv-flow-problems").isVisible(), true,
-      "перелік скарг зник разом із видом, хоч скаржиться він на файл");
-    assert.match(await page.locator("#cv-flow-problems").textContent(), /nemaje/,
-      "у сітці перелік більше не називає, який вузол викинуто");
-    assert.equal(await page.locator(".cv-orphan").count(), 0);
-  });
-
-  await t.test("I2. «Відкрити» на вузлі зі станом веде в ТОЙ САМИЙ стан", async () => {
-    /* Кадр вузла-стану знімається під ВЛАСНИМ ключем (`сторінка~хеш`), і саме цей
-       ключ лежав у `cards[].id`. Поки `openCard` клав його в `pickedPage`, такої
-       сторінки не існувало: `loadPages()` мовчки скидала вибір на першу — кадр
-       показував одне, живий вид інше. Нічого не падало, тому перевірка окрема.
-
-       Селектор `.cv-band .cv-card` (як стояв у плані) тут не працює: кадри лежать
-       у `#world` зі світовими координатами, а смуга їм СУСІД, а не батько —
-       вкладеного кадру в неї немає жодного. Адресуємо кадр підписом вузла. */
+       Перевірок A-C для цього не досить, і це виміряно: прибери `page` із запису сіткової картки — усі три
+       лишаються зелені (кожна тисне ПЕРШИЙ кадр і чекає `holovna`, а мовчазний відкат дає ту саму відповідь).
+       Тому другий кадр — «Пошук», а не перший. */
     writeFileSync(path.join(it1, "flow.json"), JSON.stringify({ flows: [
       { id: "f", title: "Пошук", nodes: [
         { id: "n1", page: "holovna" },
-        { id: "n2", page: "poshuk", state: { state: "empty" },
-          label: "Нічого не знайдено" },
+        { id: "n2", page: "poshuk", state: { state: "empty" }, label: "Нічого не знайдено" },
       ], edges: [{ from: "n1", to: "n2", label: "коли не знайшлось" }] },
     ] }));
-
-    /* Власна навігація, не `overview()`: після H найновіша ітерація it2 лишилась
-       без жодного кадру, а обирається за замовчуванням саме вона — хелпер чекав би
-       `.cv-card img` до таймауту, і це виглядало б як провал фічі. */
     const page = await browser.newPage({ viewport: VIEW });
     await page.goto(`${url}/app/`);
     await page.getByRole("button", { name: /Огляд/ }).click();
     await page.locator(".cv-card").first().waitFor();
     await selectIteration(page, "it1");
     await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
+    assert.ok(await page.locator(".cv-row-title").count() > 0, "«Огляд» мусить бути сіткою");
 
-    const card = page.locator(".cv-card").filter({ hasText: "Нічого не знайдено" });
-    assert.equal(await card.count(), 1, "кадр вузла-стану адресується неоднозначно");
-
-    // Натискання СПРАВЖНЄ, як в A: холст бере pointer capture, і програмний клік
-    // ішов би не тим шляхом, ніж рука.
-    await press(page, card.locator(".cv-open"));
-
+    const stateCard = page.locator(".cv-card").filter({ hasText: "Нічого не знайдено" });
+    assert.equal(await stateCard.count(), 1, "кадр стану з графа мусить стояти в сітці один раз");
+    // Натискання СПРАВЖНЄ, як в A: холст бере pointer capture, і програмний клік ішов би не тим шляхом.
+    await press(page, stateCard.locator(".cv-open"));
     const srcHas = (re) => page.waitForFunction((rx) => new RegExp(rx).test(
       document.getElementById("frame")?.getAttribute("src") || ""), re, { timeout: 5000 });
     try {
@@ -1063,290 +790,17 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
         + await page.locator("#frame").getAttribute("src"));
     }
 
-    /* Панель мусить підсвітити ТУ САМУ сторінку. Інакше вибір у панелі й вміст
-       iframe розходяться, і незрозуміло, що ти зараз правиш. */
-    assert.equal(await page.locator(".row--sel .row-name").textContent(), "Пошук");
-
-    /* Стан не сміє ПРИЛИПАТИ до наступного вибору. Клік по тому самому рядку
-       панелі — найгостріший випадок: сторінка не змінилась, тож охорона «скинути
-       стан, коли змінилась сторінка» тут не спрацює зовсім, а дизайнер, що клікнув
-       «Пошук», чекає звичайний пошук, а не «нічого не знайдено». */
-    await page.locator('.row[data-page="poshuk"]').click();
-    await page.waitForFunction(() => {
-      const src = document.getElementById("frame")?.getAttribute("src") || "";
-      return /[?&]page=poshuk(&|$)/.test(src) && !/state=empty/.test(src);
-    }, null, { timeout: 5000 });
-  });
-
-  await t.test("I3. «Відкрити» в СІТЦІ бере свій кадр і без чужого стану", async () => {
-    /* Дві речі одним рухом, бо історія одна: у сітці «Відкрити» мусить відкрити
-       ТОЙ кадр, по якому клікнули, і без стану, що лишився від флоу.
-
-       Перевірок A-C для цього не досить, і це виміряно: прибери `page` із запису
-       сіткової картки — усі три лишаються зелені. Кожна тисне ПЕРШИЙ кадр і чекає
-       `holovna`, а `openCard` з биттям кладе в `pickedPage` `undefined`, після чого
-       `loadPages()` мовчки скидає вибір на першу сторінку — знов на `holovna`.
-       Тобто найгучніший спосіб зламати кнопку не видно жодній із них.
-
-       Тут же ловиться і прилипання стану на іншому шляху, ніж в I2: не через
-       панель, а через повернення в «Огляд» і перемикання виду. */
-    const page = await browser.newPage({ viewport: VIEW });
-    await page.goto(`${url}/app/`);
-    await page.getByRole("button", { name: /Огляд/ }).click();
-    await page.locator(".cv-card").first().waitFor();
-    await selectIteration(page, "it1");
-    await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-
-    // Спершу набираємо стан: flow.json від I2 лежить на місці.
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-    await press(page, page.locator(".cv-card").filter({ hasText: "Нічого не знайдено" })
-      .locator(".cv-open"));
-    await page.waitForFunction(() => /state=empty/.test(
-      document.getElementById("frame")?.getAttribute("src") || ""), null, { timeout: 5000 });
-
-    // Назад у «Огляд» і в сітку.
+    // Назад в «Огляд». Клік по «Пошуку» — не по стану: стан не сміє прилипнути.
     await toOverview(page).click();
-    await page.getByRole("button", { name: /Сітка/ }).click();
-    await page.waitForFunction(() => !document.querySelector(".cv-band")
-      && document.querySelector("#world .cv-card"), null, { timeout: 10000 });
-
-    // Другий кадр сітки — «Пошук». Саме НЕ перший: на першому мовчазний відкат
-    // `loadPages()` дає ту саму відповідь, що й справна кнопка.
-    await press(page, page.locator(".cv-card").filter({ hasText: "Пошук" }).locator(".cv-open"));
+    await page.locator(".cv-card").first().waitFor();
+    await press(page, page.locator(".cv-card").filter({ hasText: "Пошук" }).first().locator(".cv-open"));
     await page.waitForFunction(() => {
       const src = document.getElementById("frame")?.getAttribute("src") || "";
       return /[?&]page=poshuk(&|$)/.test(src) && !/state=empty/.test(src);
     }, null, { timeout: 5000 });
+    await page.close();
+    flowKL();       // база для сіткових перевірок нижче: два вузли, без станів
   });
-  await t.test("J. стрілки не відклеюються від кадрів на зумі й пані", async () => {
-    /* Свій `flow.json`: три вузли в ряд дають І пряме ребро (сусідні колонки),
-       І довге (через дві) — це різні гілки розкладки, і малюються вони різними
-       шляхами. `nova` знімка не має ще з G, тож третій кадр — заглушка; для
-       геометрії це байдуже, а різні висоти кадрів навіть корисні: пряме ребро
-       між різновисокими кадрами похиле, і промах повз край видно одразу. */
-    writeFileSync(path.join(it1, "flow.json"), JSON.stringify({ flows: [
-      { id: "f", title: "Пошук закону", nodes: [
-        { id: "n1", page: "holovna" },
-        { id: "n2", page: "poshuk" },
-        { id: "n3", page: "nova" },
-      ], edges: [
-        { from: "n1", to: "n2", label: "шукає" },
-        { from: "n2", to: "n3", label: "відкриває" },
-        // Через дві колонки: вниз, лейном під смугою і вгору у нижній край цілі.
-        { from: "n1", to: "n3", label: "одразу" },
-      ] },
-    ] }));
-
-    /* Власна навігація, не `overview()`: після H найновіша ітерація it2 лишилась
-       без жодного кадру, а обирається саме вона — хелпер чекав би `.cv-card img`
-       до таймауту, і це виглядало б як провал фічі. */
-    const page = await browser.newPage({ viewport: VIEW });
-    await page.goto(`${url}/app/`);
-    await page.getByRole("button", { name: /Огляд/ }).click();
-    await page.locator(".cv-card").first().waitFor();
-    await selectIteration(page, "it1");
-    await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-    /* `attached`, а не `visible`: у горизонтальної лінії габаритний прямокутник
-       нульової висоти, і Playwright вважає її схованою, хоч намальована вона
-       звичайнісінько. Наконечник — інша річ, у нього є справжня площа, і його
-       видимість нижче питаємо вже прямо. */
-    await page.locator(".cv-edge").first().waitFor({ state: "attached", timeout: 10000 });
-
-    // Стрілка на КОЖЕН перехід і підпис на кожне назване ребро: граф, який
-    // домальовує половину переходів, читається як повний і бреше.
-    assert.equal(await page.locator(".cv-edge").count(), 3, "стрілка не на кожен перехід");
-    // Без наконечника лінія не каже, КУДИ веде перехід, — це вже не граф.
-    assert.equal(await page.locator(".cv-arrow").count(), 3, "ребро без наконечника");
-    assert.ok(await page.locator(".cv-arrow").first().isVisible(), "наконечник не намалювався");
-    assert.deepEqual(await page.locator(".cv-edges text").allTextContents(),
-      ["шукає", "відкриває", "одразу"], "підписи ребер загубились");
-
-    /* Стик «стрілка → кадр» міряємо НА ЕКРАНІ, а не по числах із `d` і
-       `style.left`. Світові числа рівні між собою й тоді, коли шар стрілок висить
-       ПОЗА `#world` і трансформу світу не бере зовсім — тобто перевірка, написана
-       по них (як пропонував план), лишається зеленою рівно в тому випадку, від
-       якого мусить стерегти. Екранні координати беремо в самого браузера:
-       `getScreenCTM()` враховує CSS-трансформ предків. */
-    const gap = () => page.evaluate(() => {
-      const p = document.querySelector(".cv-edge");
-      const end = p.getPointAtLength(p.getTotalLength()).matrixTransform(p.getScreenCTM());
-      // Кадр цілі першого ребра — другий у смузі (кадри лежать у `#world`, смуга
-      // їм сусід, а не батько, тож `.cv-band .cv-card` не знайшов би нічого).
-      const r = document.querySelectorAll("#world .cv-card")[1].getBoundingClientRect();
-      return { dx: end.x - r.left, dy: end.y - (r.top + r.height / 2),
-               t: document.getElementById("world").style.transform };
-    });
-    const near = (g, when) => assert.ok(Math.abs(g.dx) < 2 && Math.abs(g.dy) < 2,
-      `${when}: кінець стрілки за ${g.dx.toFixed(1)}×${g.dy.toFixed(1)}px від краю кадру`);
-
-    const fit = await gap();
-    near(fit, "у «вписати все»");
-
-    /* Підпис мусить триматись СВОЄЇ лінії. Друге ребро похиле — кадр «Нова»
-       знімка не має і нижчий за сусіда, — а план ставив підпис по `y` ПОЧАТКУ
-       відрізка, тобто відносив його від лінії на піврізниці висот. Міряємо у
-       світових координатах (екранні залежали б від зуму): беремо середину лінії
-       і повертаємо низ підпису в ту саму систему зворотною матрицею. */
-    const stray = await page.evaluate(() => {
-      const p = document.querySelectorAll(".cv-edge")[1];
-      const mid = p.getPointAtLength(p.getTotalLength() / 2);
-      const r = document.querySelectorAll(".cv-edges text")[1].getBoundingClientRect();
-      const low = new DOMPoint(r.left + r.width / 2, r.bottom)
-        .matrixTransform(p.getScreenCTM().inverse());
-      return { dx: low.x - mid.x, dy: mid.y - low.y };
-    });
-    assert.ok(Math.abs(stray.dx) < 40,
-      `підпис поїхав уздовж лінії на ${stray.dx.toFixed(0)}px світу`);
-    assert.ok(stray.dy > 0 && stray.dy < 40,
-      `підпис лежить не над своєю лінією, а за ${stray.dy.toFixed(0)}px світу від неї`);
-
-    /* І підпис ДОВГОГО ребра (третє: через дві колонки). У нього ШІСТЬ точок —
-       бік джерела, зазор, лейн під смугою, зазор, бік цілі, — і назвати він
-       мусить саме лейн. На стояку підпис висів би за сотні px убік від лінії,
-       яку називає.
-
-       Доказу цьому не було зовсім: мутація `const long = false` лишала всі 25
-       живих перевірок зеленими — пряме ребро (індекс 1) міряє `stray` вище, а до
-       довгого не дотягувався ніхто. Тому точки беремо з самого `d`: вибір
-       відрізка в `app.js` — це індекс, і перевіряти треба саме індекс.
-
-       Лейн шукаємо САМІ, найнижчим горизонтальним відрізком шляху, а не тим
-       самим індексом, що в `app.js`: перевірка, яка повторює арифметику коду,
-       зеленіє разом із будь-якою його помилкою. */
-    const longLabel = await page.evaluate(() => {
-      const p = document.querySelectorAll(".cv-edge")[2];
-      const pts = p.getAttribute("d").match(/-?[\d.]+,-?[\d.]+/g)
-        .map((s) => s.split(",").map(Number));
-      const r = document.querySelectorAll(".cv-edges text")[2].getBoundingClientRect();
-      const low = new DOMPoint(r.left + r.width / 2, r.bottom)
-        .matrixTransform(p.getScreenCTM().inverse());
-      return { pts, x: low.x, y: low.y };
-    });
-    assert.ok(longLabel.pts.length >= 6,
-      `третє ребро не йде зазорами, перевіряти нічого: ${JSON.stringify(longLabel.pts)}`);
-    const segs = longLabel.pts.slice(1).map((q, i) => [longLabel.pts[i], q]);
-    // Лейн — єдиний горизонтальний відрізок ПІД смугою, тобто найнижчий із них.
-    const lane = segs.filter(([u, v]) => u[1] === v[1])
-                     .reduce((low, seg) => (seg[0][1] > low[0][1] ? seg : low));
-    const laneMidX = (lane[0][0] + lane[1][0]) / 2;
-    const laneY = lane[0][1];
-    assert.ok(Math.abs(longLabel.x - laneMidX) < 60,
-      `підпис довгого ребра не на середині лейна: ${longLabel.x.toFixed(0)} проти `
-      + `${laneMidX.toFixed(0)} світу`);
-    assert.ok(laneY - longLabel.y > 0 && laneY - longLabel.y < 40,
-      `підпис довгого ребра за ${(laneY - longLabel.y).toFixed(0)}px світу від свого лейна`);
-
-    const box = await page.locator("#canvas").boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await zoomWheel(page, 0, -240);
-    await page.waitForTimeout(900);            // довше за життя циклу камери
-    const zoomed = await gap();
-    // Не порожня перевірка: камера справді поїхала, отже стик міряємо на іншому зумі.
-    assert.notEqual(zoomed.t, fit.t, "колесо мусить змінювати трансформ");
-    near(zoomed, "після зуму");
-
-    // І пан: кадри й стрілки мусять їхати одним рухом, а не двома.
-    // Поза кнопкою «Вмістити все» (вона з 0.25.0 ловить вказівник у лівому нижньому куті).
-    await page.mouse.move(box.x + 24, box.y + box.height - 100);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 220, box.y + box.height - 200, { steps: 8 });
-    await page.mouse.up();
-    const panned = await gap();
-    assert.notEqual(panned.t, zoomed.t, "драг мусить зсувати трансформ");
-    near(panned, "після пані");
-
-    /* Ціна життя у світі: товщина лінії масштабується разом із ним. Без
-       `non-scaling-stroke` на 6% зумі стрілка тонша за піксель і зникає, а на
-       250% стає брусом. */
-    assert.equal(await page.evaluate(() =>
-      getComputedStyle(document.querySelector(".cv-edge")).vectorEffect),
-      "non-scaling-stroke", "лінію не виведено з-під масштабу світу");
-
-    /* Підпис мусить стояти НА ПЛАШЦІ — суцільній підкладці з заокругленням, а не
-       в «гало» з товстого обведення (`paint-order:stroke`), яке стояло тут до
-       раунду правок 25.08.2026. Обведення лишає між літерами просвіти фону, і на
-       кадрі підпис читається плямами; дизайнер попросив плашку.
-
-       Стара перевірка вимагала рівно гало (`paint-order` + товщина ≥ 4px) —
-       тобто СУПЕРЕЧИЛА новій вимозі. Знято свідомо, а не «підігнано»: вимога
-       змінилась, і разом із нею змінилось, що саме тут доводиться.
-
-       Міряємо ГЕОМЕТРІЄЮ, а не наявністю тега: плашка, менша за текст, і плашка
-       поверх тексту виглядають у розмітці однаково правильно. */
-    const plaque = await page.evaluate(() => {
-      const text = document.querySelectorAll(".cv-edges text")[0];
-      const rect = text.previousElementSibling;
-      const ts = getComputedStyle(text);
-      if (!rect || rect.tagName.toLowerCase() !== "rect") {
-        return { tag: rect ? rect.tagName.toLowerCase() : null };
-      }
-      const t = text.getBBox(), r = rect.getBBox();
-      const rs = getComputedStyle(rect);
-      return {
-        tag: "rect",
-        pad: { l: t.x - r.x, r: (r.x + r.width) - (t.x + t.width),
-               t: t.y - r.y, b: (r.y + r.height) - (t.y + t.height) },
-        fill: rs.fill, opacity: parseFloat(rs.fillOpacity),
-        rx: parseFloat(rect.getAttribute("rx") || "0"),
-        // Текст мусить іти ПІСЛЯ плашки: у SVG пізніший малюється поверх.
-        under: rect.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : 0,
-        strokeW: ts.stroke === "none" ? 0 : parseFloat(ts.strokeWidth),
-      };
-    });
-    assert.equal(plaque.tag, "rect", `під підписом не плашка, а ${plaque.tag}`);
-    for (const [side, v] of Object.entries(plaque.pad)) {
-      assert.ok(v > 2, `плашка обрізає підпис із боку ${side} (${v.toFixed(1)}px)`);
-    }
-    assert.notEqual(plaque.fill, "none", "плашка безбарвна — текст лягає просто на лінію");
-    assert.ok(plaque.opacity > 0.85, `плашка напівпрозора (${plaque.opacity})`);
-    assert.ok(plaque.rx > 0, "плашка без заокруглення");
-    assert.equal(plaque.under, 1, "плашка намальована ПОВЕРХ свого ж підпису");
-    assert.ok(plaque.strokeW < 2,
-      `гало лишилось разом із плашкою (обведення ${plaque.strokeW}px)`);
-
-    /* І плашка не сміє зʼїдати ЧУЖУ стрілку: у SVG порядок документа = порядок
-       малювання, тож усі лінії й наконечники мусять стояти ПЕРЕД усіма плашками.
-       Малювати підпис одразу за своїм ребром (як стояло до правки) означає, що
-       наступне ребро прокреслює попередню плашку наскрізь. */
-    const order = await page.evaluate(() => {
-      const kids = [...document.querySelector(".cv-edges").children]
-        .map((el) => el.tagName.toLowerCase());
-      return { lastPath: kids.lastIndexOf("path"), firstRect: kids.indexOf("rect") };
-    });
-    assert.ok(order.firstRect > order.lastPath,
-      `лінія №${order.lastPath} малюється поверх плашки №${order.firstRect}`);
-  });
-
-  /* Свій `flow.json` на K і L: два вузли в ряд (щоб колонка була ОДНА чужа, і
-     промах по ній був видно) плюс `nova`, яка у графі не описана — тобто чесна
-     група «не у флоу» для L. Пишемо ДО відкриття браузера. */
-  const flowKL = () => writeFileSync(path.join(it1, "flow.json"), JSON.stringify({
-    flows: [{ id: "f", title: "Пошук закону", nodes: [
-      { id: "n1", page: "holovna" },
-      { id: "n2", page: "poshuk" },
-    ], edges: [{ from: "n1", to: "n2", label: "шукає" }] }],
-  }));
-
-  /** Флоу-вид it1 у свіжій вкладці. Своя навігація, не `overview()`: після H
-      найновіша ітерація it2 лишилась БЕЗ кадрів, а обирається саме вона — хелпер
-      чекав би `.cv-card img` до таймауту, і це виглядало б як провал фічі. */
-  async function flowView() {
-    const page = await browser.newPage({ viewport: VIEW });
-    await page.goto(`${url}/app/`);
-    await page.getByRole("button", { name: /Огляд/ }).click();
-    await page.locator(".cv-card").first().waitFor();
-    await selectIteration(page, "it1");
-    await page.locator(".cv-card img").first().waitFor({ timeout: 20000 });
-    // Та сама передумова, що в `gridView` — див. коментар там.
-    await shotsSettled(page);
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-    return page;
-  }
-
   /** Тягнути мишею з точки в точку — справжніми подіями, як в A/C. */
   async function dragFrom(page, [x1, y1], [x2, y2]) {
     await page.mouse.move(x1, y1);
@@ -1355,236 +809,11 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.mouse.up();
   }
 
-  const flowFile = () => JSON.parse(readFileSync(path.join(it1, "flow.json"), "utf8"));
-  /** Дочекатись, поки `pos` доїде НА ДИСК. Запис атомарний (`os.replace`), тож
-      напівзаписаного файла тут не побачити — або старий, або новий. */
-  async function posOnDisk2(flowId, nodeId) {
-    for (let i = 0; i < 40; i += 1) {
-      const flow = flowFile().flows.find((f) => f.id === flowId);
-      const node = flow?.nodes.find((n) => n.id === nodeId);
-      if (node?.pos) return node.pos;
-      await new Promise((done) => setTimeout(done, 250));
-    }
-    return null;
-  }
-  const posOnDisk = (nodeId) => posOnDisk2("f", nodeId);
-
-  await t.test("K. перетягнутий вузол лишається на місці після перезавантаження", async () => {
-    /* Найдорожчий можливий баг тут — мовчазна втрата роботи дизайнера: він тягне
-       вузол, бачить його на новому місці, а наступне перезавантаження все
-       вертає. Тому перевірка доводить не «картка поїхала в DOM», а ТРИ речі:
-       позиція доїхала НА ДИСК, вона записана позицією в колонці (`{col,row}`, не
-       пікселем) і після перезавантаження кадр стоїть там, куди його поклали. */
-    flowKL();
-    const page = await flowView();
-    const card = (name) => page.locator(".cv-card").filter({ hasText: name });
-    const leftOf = (name) => card(name).evaluate((el) => el.style.left);
-
-    /* Спершу — тіло кадру мусить лишитись ПАНОВОЮ поверхнею. Це основний жест
-       холста: якби ручкою став увесь кадр, полотно не зсунути, ткнувши в кадр, а
-       кадрами воно заповнене майже все. */
-    const before = await transform(page);
-    const body = await card("Головна").locator(".cv-card-body").boundingBox();
-    await dragFrom(page, [body.x + body.width / 2, body.y + body.height / 2],
-                   [body.x + body.width / 2 - 140, body.y + body.height / 2 - 70]);
-    const panned = await transform(page);
-    assert.notEqual(panned, before, "драг по тілу кадру мусить панувати полотно");
-    assert.equal(await leftOf("Головна"), colX(0), "драг по тілу зсунув сам вузол");
-
-    // А тепер за ГОЛОВУ — у чужу колонку, під сусідній вузол.
-    const head = await card("Головна").locator(".cv-card-head").boundingBox();
-    const target = await card("Пошук").boundingBox();
-    // +30px від лівого краю: «Відкрити» висить на правому (`margin-left:auto`),
-    // а зачепивши її, драг не почнеться зовсім.
-    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
-                   [target.x + 30, target.y + target.height + 40]);
-
-    /* Головне: позиція доїхала НА ДИСК — і саме позицією в колонці. Піксель тут
-       був би тихою бомбою: перезнятий довший кадр зсунув би всі руками
-       поставлені вузли, і робота пропала б без жодної помилки. */
-    assert.deepEqual(await posOnDisk("n1"), { col: 1, row: 1 },
-      `на диску не та позиція: ${JSON.stringify(flowFile().flows[0].nodes[0])}`);
-
-    /* Камера мусить лишитись ТАМ, ДЕ її поставила рука. `saveNodePos`
-       перемальовує холст, а перемальовка кінчається `fitAll()` — без окремого
-       відновлення полотно стрибало б у «вписати все» після кожного драгу, рівно
-       посеред розкладання графа. */
-    await page.waitForFunction(() => document.getElementById("cv-toast")
-      ?.classList.contains("show"), null, { timeout: 10000 });
-    assert.equal(await transform(page), panned, "холст стрибнув після збереження");
-
-    // І перевірка, за якою вся ця задача: ПЕРЕЗАВАНТАЖЕННЯ.
-    const page2 = await flowView();
-    const card2 = (name) => page2.locator(".cv-card").filter({ hasText: name });
-    const box = async (name) => card2(name).evaluate((el) =>
-      ({ left: el.style.left, top: parseFloat(el.style.top) }));
-    const moved = await box("Головна");
-    const stay = await box("Пошук");
-    // Друга колонка. Ранг поставив би вузол у нульову.
-    assert.equal(moved.left, colX(1), "вузол вернувся в колонку рангу");
-    assert.equal(stay.left, colX(1), "сусід мусить лишитись у своїй колонці");
-    assert.ok(moved.top > stay.top,
-      `ряд не пережив перезавантаження: ${moved.top} мусив бути нижче за ${stay.top}`);
-  });
-
-  await t.test("K-rev. T3: драг вузла переживає ревізію — файл дописано між читанням і записом", async () => {
-    /* `flow-save` вимагає `rev`. Агент дописав файл ПЕРЕД нашим записом: `rev` у запиті застарів, сервер відповідає
-       `409 stale`, клієнт мусить один раз перечитати, покласти позицію у СВІЖИЙ граф і записати знову — не загубивши
-       того, що дописав агент. Без цього драг після будь-якої правки агента мовчки не зберігався б. */
-    flowKL();
-    const page = await flowView();
-    let injected = false;
-    await page.route("**/api/flow-save", async (route) => {
-      if (!injected) {
-        injected = true;
-        await page.evaluate(async () => {
-          const g = await (await fetch("/api/flow?it=it1")).json();
-          const flow = { ...g.flow, flows: [...g.flow.flows, { id: "agent-added", nodes: [], edges: [] }] };
-          await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ it: "it1", flow, rev: g.rev }) });
-        });
-      }
-      await route.continue();
-    });
-    const card = (name) => page.locator(".cv-card").filter({ hasText: name });
-    const head = await card("Головна").locator(".cv-card-head").boundingBox();
-    const target = await card("Пошук").boundingBox();
-    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
-                   [target.x + 30, target.y + target.height + 40]);
-    assert.deepEqual(await posOnDisk("n1"), { col: 1, row: 1 }, "позиція лягла після одного перечитування");
-    assert.ok(flowFile().flows.some((f) => f.id === "agent-added"), "дописане агентом не загублено");
-    assert.ok(injected, "перехоплення не спрацювало — тест нічого не довів");
-    await page.close();
-  });
-
-  /** Драг вузла «Головна» під перехопленим `flow-save`: `tamper(flow)` міняє файл НА ДИСКУ перед першим записом,
-      тож `rev` застарілий і клієнт мусить заново знайти вузол. Повертає файл після жесту. */
-  async function dragWithTamper(tamper) {
-    flowKL();
-    const page = await flowView();
-    let injected = false;
-    await page.route("**/api/flow-save", async (route) => {
-      if (!injected) {
-        injected = true;
-        const body = JSON.stringify(tamper(flowFile()));
-        await page.evaluate(async (flowJson) => {
-          const g = await (await fetch("/api/flow?it=it1")).json();
-          await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ it: "it1", flow: JSON.parse(flowJson), rev: g.rev }) });
-        }, body);
-      }
-      await route.continue();
-    });
-    const card = (name) => page.locator(".cv-card").filter({ hasText: name });
-    const head = await card("Головна").locator(".cv-card-head").boundingBox();
-    const target = await card("Пошук").boundingBox();
-    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
-                   [target.x + 30, target.y + target.height + 40]);
-    await page.waitForTimeout(1500);
-    assert.ok(injected, "перехоплення не спрацювало — тест нічого не довів");
-    await page.close();
-    return flowFile();
-  }
-
-  await t.test("K-rev2. J1: цілий флоу дописано НА ПОЧАТОК — позиція лягає у свій вузол, а не в чужий на старому індексі", async () => {
-    const disk = await dragWithTamper((f) => {
-      f.flows.unshift({ id: "agent-first", title: "Чужий", nodes: [{ id: "n1", page: "holovna" }, { id: "n2", page: "poshuk" }], edges: [] });
-      return f;
-    });
-    const mine = disk.flows.find((f) => f.id === "f");
-    assert.deepEqual(mine.nodes.find((n) => n.id === "n1").pos, { col: 1, row: 1 }, "позиція не дійшла до свого вузла");
-    const other = disk.flows.find((f) => f.id === "agent-first");
-    assert.ok(other.nodes.every((n) => n.pos === undefined), "позицію записано в чужу смугу на старому індексі");
-  });
-
-  await t.test("K-rev3. вузол у свіжому файлі став іншою сторінкою — відмова, нічого не записано", async () => {
-    const disk = await dragWithTamper((f) => { f.flows[0].nodes[0].page = "poshuk"; return f; });
-    assert.ok(disk.flows.flatMap((f) => f.nodes).every((n) => n.pos === undefined), "позицію записано попри інший вузол");
-    assert.equal(disk.flows[0].nodes[0].page, "poshuk", "чужу правку агента затерто");
-  });
-
-  await t.test("O. зум і одразу драг: вузол не їде разом із камерою", async () => {
-    /* Живий цикл камери пише `cvx/cvy/cvscale` кадр за кадром. Якщо його не
-       вбити на `pointerdown`, то під час драгу світ ще їде до старої цілі —
-       кадр тікає з-під курсора, лягає не в ту колонку, і на диск іде саме та,
-       НЕ ТА позиція. Зумимо РІВНО під курсором (`zoomAt` тримає точку під ним
-       на місці, тож ручка з-під нього не тікає) і тиснемо одразу, не чекаючи. */
-    const page = await flowView();
-    const head = await page.locator(".cv-card").filter({ hasText: "Головна" })
-      .locator(".cv-card-head").boundingBox();
-    const grab = [head.x + 30, head.y + head.height / 2];
-    await page.mouse.move(grab[0], grab[1]);
-    await zoomWheel(page, 0, -240);
-    await page.mouse.down();                       // ЖОДНОГО чекання: цикл ще їде
-    const atDown = await transform(page);
-    await page.mouse.move(grab[0] + 40, grab[1] + 15);
-    await page.waitForTimeout(500);                // помітна частина життя циклу
-    await page.mouse.move(grab[0] + 80, grab[1] + 30);
-    assert.equal(await transform(page), atDown,
-      "цикл камери не вбито: світ їде під час драгу вузла");
-    await page.mouse.up();
-    /* Не порожня перевірка: кадр справді тягнеться, а не стоїть. Порівнюємо з
-       ЙОГО домом (`colX(0)`), а не з нулем: вміст флоу зсунутий на поле смуги, тож
-       «не нуль» стало б правдою і для кадру, який не рухався зовсім. */
-    assert.notEqual(await page.locator(".cv-card").filter({ hasText: "Головна" })
-      .evaluate((el) => el.style.left), colX(0), "кадр не поїхав зовсім");
-  });
-
-  await t.test("O2. скасований жест не лишає вузол у руці", async () => {
-    /* `pointercancel` — системний свайп, вирване вікно, втрачений вказівник. Ручку
-       він мусить відпустити: інакше наступний рух мишею БЕЗ кнопки тягне кадр, а
-       `pointerup` пише позицію у файл — запис без жесту, тобто чужа робота на диску.
-
-       Доказу цьому не було зовсім: мутація «прибрати рядок `pointercancel`»
-       лишала всі 25 живих перевірок зеленими. Подію дзвонимо самі — системного
-       скасування Playwright не вміє, а обробник дивиться лише на сам факт події.
-       Мишу при цьому НЕ відпускаємо заздалегідь: справжній `pointerup` після
-       скасування — це і є той шлях, яким позиція їхала на диск. */
-    flowKL();
-    const page = await flowView();
-    const card = page.locator(".cv-card").filter({ hasText: "Головна" });
-    const head = await card.locator(".cv-card-head").boundingBox();
-    // +30px від лівого краю: «Відкрити» висить на правому, зачепивши її, драг не почнеться.
-    const grab = [head.x + 30, head.y + head.height / 2];
-
-    await page.mouse.move(grab[0], grab[1]);
-    await page.mouse.down();
-    await page.mouse.move(grab[0] + 120, grab[1] + 60, { steps: 6 });
-    // Кадр справді в руці — інакше все нижче зелене задарма.
-    const dragged = await card.evaluate((el) => el.style.left);
-    // Дім кадру — колонка 0 зі зсувом на поле смуги, а не нуль світу.
-    assert.notEqual(dragged, colX(0), "кадр не поїхав зовсім — жесту не було");
-
-    await page.evaluate(() => document.getElementById("canvas")
-      .dispatchEvent(new PointerEvent("pointercancel", { bubbles: true })));
-
-    await page.mouse.move(grab[0] + 320, grab[1] + 200, { steps: 6 });
-    assert.equal(await card.evaluate((el) => el.style.left), dragged,
-      "після скасування кадр і далі їде за мишею");
-    await page.mouse.up();
-
-    /* І на диск не поїхало нічого: ні `pos`, ні тост «Позицію збережено». Тост
-       перевіряємо теж, бо він означав би, що запит таки пішов — просто цього разу
-       не долетів. */
-    await page.waitForTimeout(1200);
-    const n1 = flowFile().flows[0].nodes.find((n) => n.id === "n1");
-    assert.equal(n1.pos, undefined,
-      `позиція доїхала на диск без жесту: ${JSON.stringify(n1)}`);
-    assert.equal(await page.evaluate(() => document.getElementById("cv-toast")
-      ?.classList.contains("show") ?? false), false,
-      "після скасованого жесту канвас звітує про збереження");
-  });
-
-  await t.test("L. де ручки немає: сітка пане, а «не у флоу» каже про це вголос", async () => {
-    const page = await flowView();
-
-    /* 1. У СІТЦІ голова кадру — звичайна пановна поверхня: `pos` там не має
-       сенсу взагалі, кадри розкладає `rowsLayout` рядами сторінок. Без умови
-       `canvasView === 'flow'` голова тягла б вузол і в сітці, а `saveNodePos`
-       писав би туди `pos`, якого ніхто не читає. */
-    await page.getByRole("button", { name: /Сітка/ }).click();
-    await page.waitForFunction(() => !document.querySelector(".cv-band")
-      && document.querySelector("#world .cv-card"), null, { timeout: 10000 });
+  await t.test("L. сітка: голова кадру пане полотно, а не тягне кадр", async () => {
+    /* У СІТЦІ голова кадру — звичайна пановна поверхня: кадри розкладає `rowsLayout` рядами сторінок,
+       і ручки вузла тут нема (вона жила лише в колишньому флоу-виді «Огляду»; тепер «Флоу» — окремий
+       режим із власним драгом). Регресія, яку це стереже: голова знову починає тягти кадр. */
+    const page = await gridView();
     const gridCard = page.locator("#world .cv-card").first();
     const before = await transform(page);
     const gh = await gridCard.locator(".cv-card-head").boundingBox();
@@ -1595,109 +824,7 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
       "у сітці голова кадру мусить панувати полотно");
     assert.equal(await gridCard.evaluate((el) => el.style.left), left0,
       "у сітці драг за голову зсунув сам кадр");
-
-    /* 2. Кадр із групи «не у флоу» у графі не описаний — позицію писати НЕМА
-       КУДИ. Тихий тост «Позицію збережено» тут був би найгіршим із можливих:
-       кадр вернеться на місце після перемальовки, а дизайнер не дізнається чому. */
-    await page.getByRole("button", { name: /Флоу/ }).click();
-    await page.locator(".cv-band").first().waitFor({ timeout: 10000 });
-    const orphan = page.locator(".cv-orphan").first();
-    const wasFile = readFileSync(path.join(it1, "flow.json"), "utf8");
-    const oh = await orphan.locator(".cv-card-head").boundingBox();
-    await dragFrom(page, [oh.x + 30, oh.y + oh.height / 2],
-                   [oh.x + 30 + 180, oh.y + oh.height / 2 - 60]);
-    await page.waitForFunction(() => {
-      const t = document.getElementById("cv-toast");
-      return t?.classList.contains("show") && /не у флоу/.test(t.textContent);
-    }, null, { timeout: 10000 });
-    assert.equal(readFileSync(path.join(it1, "flow.json"), "utf8"), wasFile,
-      "драг кадру поза графом переписав flow.json");
-    // Перемальовка мусила вернути кадр на його місце в рядку «не у флоу» — тобто
-    // в перший стовпчик, зсунутий на те саме поле, що й кадри смуг.
-    await page.waitForFunction((home) => {
-      const el = document.querySelector(".cv-orphan");
-      return el && el.style.left === home;
-    }, colX(0), { timeout: 10000 });
-  });
-
-  await t.test("N. той самий екран у двох сценаріях: драг чіпає лише свою смугу",
-               async () => {
-    /* Одна сторінка в двох сценаріях — річ звичайна (той самий вхід у двох
-       історіях). Драг мусить лягти В СВІЙ вузол: пошук вузла по ключу кадру в
-       усіх смугах (як у плані) писав би `pos` у кожну, і поїхав би заодно кадр,
-       якого дизайнер не торкався. Ряд тут теж показовий: кадри лежать у спільному
-       `#world`, тож без звірки смуги «вище» лічився б і вузол ПЕРШОЇ смуги — ряд
-       вийшов би 1 замість 0. */
-    writeFileSync(path.join(it1, "flow.json"), JSON.stringify({ flows: [
-      { id: "f1", title: "Перший", nodes: [
-        { id: "n1", page: "holovna" }, { id: "n2", page: "poshuk" },
-      ], edges: [{ from: "n1", to: "n2" }] },
-      { id: "f2", title: "Другий", nodes: [{ id: "n1", page: "holovna" }], edges: [] },
-    ] }));
-    const page = await flowView();
-    const holovna = page.locator(".cv-card").filter({ hasText: "Головна" });
-    assert.equal(await holovna.count(), 2, "той самий екран мусить бути в обох смугах");
-
-    /* Тягнемо кадр ДРУГОЇ смуги (у DOM смуги йдуть по порядку) у другу колонку.
-       Цільовий x беремо з кадру «Пошук» першої смуги — він саме там і стоїть, а
-       рахувати піксель від масштабу камери було б крихко. */
-    const head = await holovna.nth(1).locator(".cv-card-head").boundingBox();
-    const col1 = await page.locator(".cv-card").filter({ hasText: "Пошук" }).boundingBox();
-    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
-                   [col1.x + 30, head.y + head.height / 2]);
-
-    assert.deepEqual(await posOnDisk2("f2", "n1"), { col: 1, row: 0 },
-      "ряд порахований по чужій смузі або колонка не та");
-    const first = flowFile().flows[0].nodes.find((n) => n.id === "n1");
-    assert.equal(first.pos, undefined,
-      `драг переставив вузол ЧУЖОЇ смуги: ${JSON.stringify(first)}`);
-  });
-
-  await t.test("M. збій запису кричить у канвасі, а не гасне тостом", async () => {
-    /* Помилку диска сервер віддає ТІЛОМ `{ok:false, error}` зі СТАТУСОМ 200 —
-       навмисно, щоб канвас показав причину, а не «мережа впала». Отже `post` на
-       ній не кидає, і код, який спирається лише на `catch` (як у плані), показав
-       би «Позицію збережено» там, де на диску лишився старий граф. Це найдорожчий
-       баг цієї фічі: кадр стоїть на новому місці, наступне перезавантаження все
-       вертає, а причини дизайнер не дізнається.
-
-       Тому ламаємо запис по-справжньому — знімаємо з теки ітерації право писати. */
-    flowKL();
-    const page = await flowView();
-    /* Гучно — але НЕ діалогом браузера. `alert()` вимикається тією ж галочкою,
-       що й `prompt()` (причина — у шапці `app/ask.js`), і після неї не показує
-       нічого; на цьому повідомленні ціна найвища — воно про втрачену роботу.
-       Заміна — `tell()`, той самий оверлей канваса. */
-    const dialogs = [];
-    page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss(); });
-    const wasFile = readFileSync(path.join(it1, "flow.json"), "utf8");
-    chmodSync(it1, 0o500);
-    try {
-      const head = await page.locator(".cv-card").filter({ hasText: "Головна" })
-        .locator(".cv-card-head").boundingBox();
-      await dragFrom(page, [head.x + 30, head.y + head.height / 2],
-                     [head.x + 330, head.y + head.height / 2 + 90]);
-      /* Спершу даємо ОБОМ шляхам відпрацювати, тоді перевіряємо діалог, і лише
-         потім чекаємо поле. З `alert()` у коді оверлея не буде ніколи, і єдиним
-         слідом лишився б таймаут — факт без причини. */
-      const said = page.locator(".cv-ask-title");   // етап В: питання/повідомлення — заголовок `h2.cv-ask-title`
-      await said.waitFor({ timeout: 10000 }).catch(() => {});
-      assert.deepEqual(dialogs, [], "збій запису пішов у діалог браузера, а не в канвас");
-      await said.waitFor({ timeout: 3000 });
-      const text = await said.textContent();
-      assert.match(text, /Позиція не збереглась/);
-      // І причина в тексті, а не «щось не так»: лагодити доведеться саме диск.
-      assert.match(text, /flow\.json/);
-      /* І це не тост: тост гасне за 3.2с, а тут дизайнер мусить помітити втрату.
-         Перевіряємо саме відсутність похвали «Позицію збережено» — вона й була
-         б тим тихим шляхом, яким збій колись губився. */
-      assert.equal(await page.locator("#cv-toast.show").filter({ hasText: "збережено" }).count(),
-        0, "збій показано тостом «Позицію збережено»");
-    } finally {
-      chmodSync(it1, 0o700);          // інакше тека лишається битою для наступних
-    }
-    assert.equal(readFileSync(path.join(it1, "flow.json"), "utf8"), wasFile,
-      "граф на диску таки змінився, хоч запис мусив упасти");
+    await page.close();
   });
 
   /** «Огляд» it1 у СІТЦІ, свіжою вкладкою. Своя навігація, не `overview()`: після
@@ -1801,47 +928,6 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.waitForTimeout(500);
     assert.equal(await transform(page), moved,
       "ресайз вікна відкинув камеру з кадру — переліт не позначив камеру рухомою");
-    await page.close();
-  });
-
-  await t.test("U. флоу: той самий екран у двох смугах — камера веде до першого",
-               async () => {
-    /* Одна сторінка в двох сценаріях — річ звичайна (той самий екран у двох
-       історіях), тобто в рядка панелі буває ДВА кадри. Ведемо до першого в
-       порядку читання: порядок мусить бути детермінованим, інакше повторний клік
-       по тому ж рядку кидає камеру між копіями. */
-    writeFileSync(path.join(it1, "flow.json"), JSON.stringify({ flows: [
-      { id: "f1", title: "Перший", nodes: [
-        { id: "n1", page: "holovna" }, { id: "n2", page: "poshuk" },
-      ], edges: [{ from: "n1", to: "n2" }] },
-      { id: "f2", title: "Другий", nodes: [{ id: "n1", page: "poshuk" }], edges: [] },
-    ] }));
-    const page = await flowView();
-    await page.waitForTimeout(600);            // хай камера сяде у fit
-    const fit = await transform(page);
-
-    const copies = page.locator(".cv-card").filter({ hasText: "Пошук" });
-    assert.equal(await copies.count(), 2, "той самий екран мусить бути в обох смугах");
-    // Світові `top` обох копій: перша смуга вище за другу
-    const tops = await copies.evaluateAll((els) => els.map((el) => parseFloat(el.style.top)));
-
-    await page.locator('.row[data-page="poshuk"]').click();
-    await page.waitForTimeout(900);
-
-    assert.notEqual(await transform(page), fit, "у флоу-виді переліт не відбувся");
-    const which = await copies.evaluateAll((els) =>
-      els.map((el) => el.classList.contains("sel")));
-    assert.equal(which.filter(Boolean).length, 1,
-      `підсвічено ${which.filter(Boolean).length} копій замість однієї`);
-    const picked = which.indexOf(true);
-    assert.ok(tops[picked] === Math.min(...tops),
-      `камера пішла до копії на ${tops[picked]}, а вище стоїть ${Math.min(...tops)}`);
-
-    // І та копія справді у вьюпорті, а не просто позначена класом
-    const g = await geomOf(page, "Пошук");
-    assert.ok(g.card.top > g.canvas.top && g.card.top - g.canvas.top < 120,
-      `верх кадру на ${g.card.top - g.canvas.top}px від краю полотна`);
-    assert.ok(g.card.w > g.canvas.w * 0.8, `кадр ${g.card.w}px на полотні ${g.canvas.w}px`);
     await page.close();
   });
 
@@ -2036,20 +1122,6 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
       `швидко ${fast.toFixed(2)}× проти повільно ${slow.toFixed(2)}× — щиглики не накопичуються`);
   });
 
-  /* Свій `flow.json` на X/Y/Z: дві смуги з ПІДПИСАНИМИ ребрами. Підписи тут
-     несущі двічі — вони і є той селектований текст, з якого починається виділення
-     (X), і вони ж дають плашки, які видно на середньому зумі. */
-  const flowXYZ = () => writeFileSync(path.join(it1, "flow.json"), JSON.stringify({
-    flows: [
-      { id: "f1", title: "Читач шукає статтю", nodes: [
-        { id: "n1", page: "holovna" }, { id: "n2", page: "poshuk" },
-      ], edges: [{ from: "n1", to: "n2", label: "шукає статтю" }] },
-      { id: "f2", title: "Друга смуга", nodes: [
-        { id: "m1", page: "poshuk" }, { id: "m2", page: "holovna" },
-      ], edges: [{ from: "m1", to: "m2", label: "вертається" }] },
-    ],
-  }));
-
   await t.test("X. протяг по полотну не виділяє нічого", async () => {
     /* Скарга дизайнера: кадри синіють, щойно потягнеш полотно. Це не наш стиль, а
        ВИДІЛЕННЯ браузера: `pointerdown` на полотні дефолтну дію не гасить, тож
@@ -2060,8 +1132,7 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
 
        Тягнемо ЗВІДКИ ТЯГНУТЬ полотно — з тіла кадру (K: тіло лишається пановою
        поверхнею) і з фону полотна: під діапазон там потрапляє підказка внизу. */
-    flowXYZ();
-    const page = await flowView();
+    const page = await gridView();
     await page.waitForTimeout(600);
     const canvas = await page.locator("#canvas").boundingBox();
 
@@ -2110,7 +1181,7 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     /* Дизайнер попросив індикатор масштабу, як у референсі. Дрібниця, але без неї
        на bird-view незрозуміло, наскільки далеко відʼїхав, а «вписати все» дає
        різний масштаб на різних графах. */
-    const page = await flowView();
+    const page = await gridView();
     await page.waitForTimeout(600);
     const shown = () => page.evaluate(() => {
       const el = document.getElementById("cv-zoom");
@@ -2163,20 +1234,20 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.close();
   });
 
-  await t.test("Z. підпис смуги читний на будь-якому зумі, а змінна пишеться лише на зміні",
+  await t.test("Z. підпис ряду читний на будь-якому зумі, а змінна пишеться лише на зміні",
                async () => {
-    /* Підпис смуги живе У СВІТІ, тобто масштабується разом із ним: на «вписати
-       все» демо-графа (масштаб 0.05) 22px світу — це 1.1px екрана, тобто підпису
+    /* Підпис ряду сітки живе У СВІТІ, тобто масштабується разом із ним: на «вписати
+       все» (масштаб 0.05) 22px світу — це 1.1px екрана, тобто підпису
        немає зовсім. Лікуємо кеглем через `calc()` від CSS-змінної з масштабом.
 
        Ціна рішення була відома ще зі спеки: змінну на `#world` треба писати ЛИШЕ
        при реальній зміні значення, інакше щокадру інвалідується стиль усім
        спадкоємцям. Тому друга половина перевірки — лічильник записів на панорамі:
        масштаб там не змінюється жодного разу, отже й записів мусить бути НУЛЬ. */
-    const page = await flowView();
+    const page = await gridView();
     await page.waitForTimeout(700);
     const title = () => page.evaluate(() => {
-      const el = document.querySelector(".cv-band-title");
+      const el = document.querySelector(".cv-row-title");
       const scale = +document.getElementById("world").style.transform
         .match(/scale\(([\d.]+)\)/)[1];
       return { scale, screen: el.getBoundingClientRect().height,
@@ -2231,10 +1302,10 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await page.close();
   });
 
-  await t.test("AA. межа кадру, шов голови і кільце смуги — рівно ~1px екрана " +
+  await t.test("AA. межа кадру і шов голови — рівно ~1px екрана " +
                "на будь-якому зумі", async () => {
-    /* `.cv-card`, `.cv-card-head` (шов ЗНИЗУ, не рамка з усіх боків — box-shadow
-       тут не годиться, він обвів би голову звідусіль) і `.cv-band` стояли на
+    /* `.cv-card` і `.cv-card-head` (шов ЗНИЗУ, не рамка з усіх боків — box-shadow
+       тут не годиться, він обвів би голову звідусіль) стояли на
        `border: 1px` — межа СВІТОВОГО розміру: на bird-view (масштаб буває 0.06)
        вона підпіксельна й мерехтить, на зумі 2.5+ розпухає до кількох екранних
        пікселів. Контр-масштабування рахує ЕКРАННУ товщину як (товщина у
@@ -2244,7 +1315,7 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
        тому байдуже, що з трьох рішень стоїть у якому правилі.
 
        `--cv-scale` читаємо з computed style САМОГО елемента з межею (`.cv-card`,
-       `.cv-card-head`, `.cv-band`), а НЕ з `document.documentElement`: змінну
+       `.cv-card-head`), а НЕ з `document.documentElement`: змінну
        пише `applyT()` на `#world` inline-стилем (`world.style.setProperty`), а
        custom property успадковується ВНИЗ по дереву — `<html>`, будучи ПРЕДКОМ
        `#world`, її взагалі не бачить. Читання з предка дало б порожній рядок на
@@ -2294,18 +1365,6 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     assertHairline("межа кадру на зумі", await screenPx(grid, ".cv-card"));
     assertHairline("шов голови на зумі", await screenPx(grid, ".cv-card-head"));
     await grid.close();
-
-    // Флоу-вид: та сама арифметика для `.cv-band` — своя вкладка, бо смуги в
-    // сітці не буває.
-    const flow = await flowView();
-    await flow.waitForTimeout(700);
-    assertHairline("рамка смуги на fit", await screenPx(flow, ".cv-band"));
-    const fc = await flow.locator("#canvas").boundingBox();
-    await flow.mouse.move(fc.x + fc.width / 2, fc.y + fc.height / 2);
-    for (let i = 0; i < 8; i += 1) await zoomWheel(flow, 0, -120);
-    await flow.waitForTimeout(1200);
-    assertHairline("рамка смуги на зумі", await screenPx(flow, ".cv-band"));
-    await flow.close();
   });
 
   /**
@@ -2541,7 +1600,7 @@ test("полотно не малює фейкові «немає сторінк�
      валідний `flow.json`: якби перевірка малювала граф ЗАСТАРІЛИМ (`flowRaw`
      від `it1` — рівно та регресія, яку лагодить Important 2, звужуючи ранній
      `return` у `loadPages`), видимий симптом був би той самий — тест мусить
-     ловити САМ БАГ (гейт `!pagesError` у `effView()`), а не випадковий збіг
+     ловити САМ БАГ (гейт `!pagesError` у `flowNodesForGrid`), а не випадковий збіг
      «flowRaw порожній для it2». */
   const html = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head>`
     + `<body><h1>${id}</h1></body></html>`;
@@ -2577,8 +1636,7 @@ test("полотно не малює фейкові «немає сторінк�
   // Останню ітерацію обирає інструмент за замовчуванням — фіксуємо явно.
   await selectIteration(page, "it1");
   await page.locator(".cv-card").first().waitFor();
-  await page.getByRole("button", { name: /Флоу/ }).click();
-  await page.locator(".cv-band").first().waitFor({ timeout: 15000 });
+  await page.locator(".cv-row-title").first().waitFor({ timeout: 15000 });
   assert.equal(await page.locator("#cv-flow-problems").isVisible(), false,
     "цілий flow.json не мав дати жодної скарги ще ДО збою переліку сторінок");
 
@@ -2591,16 +1649,8 @@ test("полотно не малює фейкові «немає сторінк�
     return panel && /не завантажились/.test(panel.textContent || "");
   }, null, { timeout: 20000 });
 
-  assert.equal(await page.locator(".cv-band").count(), 0,
-    "полотно лишилось у флоу-виді на зламаному переліку сторінок — мусило відступити в сітку");
   assert.equal(await page.locator("#cv-flow-problems").isVisible(), false,
     "полотно намалювало «немає сторінки» на транзиентному збої переліку сторінок, хоча flow.json цілий");
-  /* Смуга (Task 3): «Флоу»/«Сітка» — не один перемикач з підписом, що
-     міняється, а сегмент із ДВОХ окремих кнопок, обидві завжди в DOM. Регекс
-     `/Флоу|Сітка/` тепер збігається з ОБОМА (строгий режим Playwright кидає
-     помилку), тож питаємо саме «Флоу» — це вона мусить стати неактивною. */
-  assert.equal(await page.getByRole("button", { name: /Флоу/ }).isDisabled(), true,
-    "кнопка «Флоу» мала стати неактивною — звірити граф зі сторінками нема з чим");
 });
 
 test("зміна ЗАДАЧІ вписує камеру заново: id ітерацій пер-задачні", async (t) => {
@@ -2794,8 +1844,7 @@ test("AC. сітка: ряд = сторінка з її станами й діт
   assert.deepEqual(titles.map((t2) => t2.x), [0, 0, 0], "підпис стоїть над лівим краєм ряду");
   /* Ряди зсунуті вниз рівно на місце під підпис. Без зсуву підпис першого ряду
      сідає ВИЩЕ нуля світу, а `#world` відʼємних координат не має: «вписати все»
-     рахує габарит від нуля і все, що вище, зрізає (та сама причина, що в
-     `FLOW_TOP`, і той самий інваріант, що стереже перевірка I у флоу). */
+     рахує габарит від нуля і все, що вище, зрізає. */
   assert.equal(rows[0].y, ROW_TITLE_TOP,
     "перший ряд мусить бути зсунутий вниз на місце під підпис");
   assert.ok(titles.every((t2) => t2.top >= 0),
