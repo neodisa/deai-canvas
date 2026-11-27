@@ -28,8 +28,14 @@ test("обчислювач: бінарні + і − у calc() лише з про
   }
 });
 
-test("простір імен: tokens.css оголошує лише `--ds-*` і нічого не фарбує сам", () => {
-  const clean = stripMedia(stripComments(TOKENS)).replace(/@font-face\s*\{[^}]*\}/g, "");
+test("простір імен: tokens.css оголошує лише `--ds-*` і нічого не фарбує сам — і всередині `@media` теж", () => {
+  const css = stripComments(TOKENS);
+  /* at-правила — рівно ці два: нове (`@import`, `@supports`, ще одне `@media`) обчислювач не бачить або бачить
+     криво (stripMedia знає лише один рівень вкладення), тож спершу навчіть його, потім додайте сюди */
+  const atRules = [...css.matchAll(/@[\w-]+[^{;]*/g)].map((m) => m[0].trim().replace(/\s+/g, " "));
+  assert.deepEqual(atRules, ["@font-face", "@media (prefers-reduced-motion:reduce)"]);
+  /* заголовок `@media` розгортаємо, а не вирізаємо блок: оголошення всередині теж мусять бути `--ds-*` */
+  const clean = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@media[^{]*\{/g, "");
   const decls = [...clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) =>
     m[2].split(";").map((d) => d.trim()).filter(Boolean).map((d) => d.split(":")[0].trim()));
   assert.ok(decls.length > 80, `знайдено лише ${decls.length} оголошень — парсер сліпий`);
