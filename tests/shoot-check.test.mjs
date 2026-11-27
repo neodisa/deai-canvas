@@ -932,3 +932,58 @@ test("кадр без геометрії йде в перезйомку, але 
   assert.equal(readManifest(dir).shots.holovna.stale, false, "бейдж «застаріло» на незміненому дизайні");
 });
 
+
+/* --- затвор: перевірка флоу — підказка в кінці зʼємки (флоу 2, етап А, T14) --- */
+
+/** Флоу без Фініша на двох кадрах: рівно одна перевірка (`no-end`). */
+const FLOW_BEZ_FINISHA = { version: 3, flows: [{ id: "f", nodes: [
+  { id: "s", kind: "start" }, { id: "h", page: "holovna" }, { id: "p", page: "poshuk" },
+], edges: [{ from: "s", to: "h" }, { from: "h", to: "p" }, { from: "p", to: "h" }] }] };
+
+test("затвор: зʼємка несе рядок FLOW CHECK, а код виходу зʼємки не міняється", async () => {
+  const dir = iterFixture();
+  const report = await runShoot({ dir, it: "it1", url: "http://x", all: true, now: NOW, onProgress: () => {},
+    fetchJson: fetchWithFlow(FLOW_BEZ_FINISHA), launch: () => fakeBrowser(Buffer.alloc(8000, 0x61)) });
+  assert.equal(report.flowCheck, "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1");
+  assert.deepEqual(report.failed, [], "перевірка — підказка, не збій зйомки");
+});
+
+test("затвор: без flow.json — нічого", async () => {
+  const dir = iterFixture();
+  const report = await runShoot({ dir, it: "it1", url: "http://x", all: true, now: NOW, onProgress: () => {},
+    fetchJson: fetchWithFlow(null), launch: () => fakeBrowser(Buffer.alloc(8000, 0x61)) });
+  assert.equal(report.flowCheck, null);
+});
+
+test("затвор: порожній прогін (усе свіже, браузера немає) теж несе FLOW CHECK", async () => {
+  const dir = iterFixture();
+  const fetchJson = fetchWithFlow(FLOW_BEZ_FINISHA);
+  const { nodes } = await nodeList({ url: "http://x", it: "it1", fetchJson });
+  const stamps = stampsFor(dir, nodes);
+  touchShots(dir, nodes.map((n) => n.key));
+  writeManifest(dir, { checkedAt: null,
+    shots: Object.fromEntries(nodes.map((n) => [n.key, { geo: GEO_OK, stamp: stamps[n.key] }])) });
+  const launch = () => { throw new Error("браузер не мав запускатись"); };
+  const report = await runShoot({ dir, it: "it1", url: "http://x", now: NOW, fetchJson, launch, onProgress: () => {} });
+  assert.deepEqual(report.shot, []);
+  assert.equal(report.flowCheck, "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1");
+});
+
+test("затвор: геометрія береться з диска типової ширини; нечитний файл — null, не збій", async () => {
+  const dir = iterFixture();
+  const fetchJson = fetchWithFlow({ version: 3, flows: [{ id: "f", nodes: [
+    { id: "s", kind: "start" }, { id: "h", page: "holovna" }, { id: "p", page: "poshuk" }, { id: "e", kind: "end" }],
+    edges: [{ from: "s", to: "h" }, { from: "h", to: "p" }, { from: "p", to: "e" }] }] });
+  const { nodes } = await nodeList({ url: "http://x", it: "it1", fetchJson });
+  const stamps = stampsFor(dir, nodes);
+  touchShots(dir, nodes.map((n) => n.key));
+  // `holovna` має елемент без стрілки (el-nowhere) у файлі геометрії; `poshuk` — биту геометрію
+  writeFileSync(path.join(dir, "shots", "holovna.geo.json"),
+    JSON.stringify({ v: 3, els: [], flow: { save: { r: [0, 0, 1, 1], role: "" } }, links: [] }));
+  writeFileSync(path.join(dir, "shots", "poshuk.geo.json"), "{биття");
+  writeManifest(dir, { checkedAt: null,
+    shots: Object.fromEntries(nodes.map((n) => [n.key, { geo: GEO_OK, stamp: stamps[n.key] }])) });
+  const launch = () => { throw new Error("браузер не мав запускатись"); };
+  const report = await runShoot({ dir, it: "it1", url: "http://x", now: NOW, fetchJson, launch, onProgress: () => {} });
+  assert.equal(report.flowCheck, "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1");
+});

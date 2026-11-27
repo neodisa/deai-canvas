@@ -16,13 +16,14 @@
  * `--check` не відкриває браузер: перезважує штампи й пише stale у манифест. Це
  * єдина реалізація хешу в проєкті — `serve.py` штампи НЕ рахує, лише читає манифест.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkFlows } from "../app/flow-check.js";
 import { readFlows, framesOf, stateQuery } from "../app/flow-model.js";
-import { kindOf } from "../app/tree-model.js";
 import { CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, frameKey, splitFrameKey } from "../app/viewport.js";
+import { openablePages, summaryLine } from "./flow-check.mjs";
 import { markStale, readManifest, shotSha, shotsDir, staleIds, writeManifest } from "./shots-manifest.mjs";
 import { progressLine } from "./shots-progress.mjs";
 import { captureGeo, geoMissingIds, makeLinkTo, writeGeo } from "./shots-geo.mjs";
@@ -60,19 +61,9 @@ const getJson = async (url) => {
  */
 export async function nodeList({ url, it, fetchJson = getJson }) {
   const { pages } = await fetchJson(`${url}/api/iteration-pages?it=${encodeURIComponent(it)}`);
-  const out = [];
-  const walk = (list, parentKind = null) => {
-    for (const page of list ?? []) {
-      const kind = kindOf(page, parentKind);
-      // тека — організатор у панелі слоїв: не відкривається й не знімається
-      if (kind !== "folder") {
-        out.push({ key: page.id, page: page.id, name: page.name,
-                   rel: page.id === "main" ? "" : page.id, query: "" });
-      }
-      walk(page.children, kind);
-    }
-  };
-  walk(pages);
+  // Правило «що відкривається» — в одному місці з агентською перевіркою флоу (`bin/flow-check.mjs`).
+  const out = openablePages(pages).map((p) => ({ key: p.id, page: p.id, name: p.name,
+                                                  rel: p.id === "main" ? "" : p.id, query: "" }));
 
   /* Граф читаємо ПРОТИ вже зібраного плаского переліку сторінок — саме такий
      контракт у `readFlow`. Вузол на неіснуючу сторінку (чи на теку-групу, якої
@@ -106,7 +97,8 @@ export async function nodeList({ url, it, fetchJson = getJson }) {
     out.push({ key: fr.key, page: fr.page, name: fr.label,
                rel: base.rel, query: stateQuery(fr.state) });
   }
-  return { nodes: out, problems: parsed.problems, tree: pages };
+  // `hasFlow` — файл Є: без нього затвор мовчить (інакше кожна сторінка була б `page-outside`).
+  return { nodes: out, problems: parsed.problems, tree: pages, parsed, hasFlow: flow != null };
 }
 
 /**
@@ -241,6 +233,20 @@ export async function runCheck({ dir, it, url, now, fetchJson, vp = CANVAS_W }) 
 }
 
 /**
+ * Затвор флоу (спека §10): та сама перевірка, що в `bin/flow-check.mjs` і на полотні, лише геометрія — зі щойно
+ * записаних `<ключ>.geo.json` ТИПОВОЇ ширини (ключ без `@`; прогін вужчої ширини їх не чіпає, а перевірка їх не читає).
+ * Нечитний чи відсутній файл — `null`, не збій. Це підказка, а не збій зйомки: код виходу не залежить від неї.
+ * Друкує CLI (а не `runShoot`), бо `--json` віддає звіт у stdout цілим.
+ */
+export function flowCheckLine({ dir, it, parsed, hasFlow }) {
+  if (!hasFlow) return null;
+  const geoOf = (key) => {
+    try { return JSON.parse(readFileSync(path.join(shotsDir(dir), `${key}.geo.json`), "utf8")); } catch { return null; }
+  };
+  return summaryLine(checkFlows(parsed, geoOf), it);
+}
+
+/**
  * Знімає вузли й пише манифест. За замовчуванням — ЛИШЕ ЗАСТАРІЛІ: повний
  * перезнім не тільки довгий, він ще й робить застарілими всі коментарі на
  * полотні, тобто повертає рев'юеру роботу, яку той уже закрив.
@@ -255,7 +261,7 @@ export async function runCheck({ dir, it, url, now, fetchJson, vp = CANVAS_W }) 
 export async function runShoot({ dir, it, url, all = false, only = null, now, fetchJson, launch,
                                  vp = CANVAS_W, motion = false,
                                  onProgress = (ev) => process.stderr.write(progressLine(ev)) }) {
-  const { nodes, problems, tree } = await nodeList({ url, it, fetchJson });
+  const { nodes, problems, tree, parsed, hasFlow } = await nodeList({ url, it, fetchJson });
   // Посилання в геометрії несуть id сторінки цієї ітерації (T4 флоу 2): розпізнавач знає дерево, браузер — ні.
   const linkTo = makeLinkTo(it, tree);
   /* Та сама охорона, що в `runCheck`, і з тієї ж причини: помилка в `--it` чи `--url`
@@ -310,6 +316,8 @@ export async function runShoot({ dir, it, url, all = false, only = null, now, fe
     // Скарги на сам `flow.json` — окремо від `failed`: там кадри, які намагались
     // зняти й не змогли, а тут вузли, які до зʼємки навіть не дійшли.
     problems,
+    /* Підказка затвора: рядок `FLOW CHECK: N — …` або `null` (див. `flowCheckLine`). Заповнюється ПІСЛЯ зйомки. */
+    flowCheck: null,
     // Що НЕ перезняли — друкуємо завжди: тиха повнота це головний спосіб
     // збрехати про інкрементальний прогін. За ключем, а не за тожністю обʼєктів.
     left: nodes.filter((n) => !wantedKeys.has(frameKey(n.key, vp))).map((n) => frameKey(n.key, vp)),
@@ -320,6 +328,7 @@ export async function runShoot({ dir, it, url, all = false, only = null, now, fe
   if (wanted.length === 0) {
     writeManifest(dir, markStale(manifest, stamps, now));
     onProgress({ ev: "done", shot: 0, failed: 0 });
+    report.flowCheck = flowCheckLine({ dir, it, parsed, hasFlow });
     return report;
   }
 
@@ -477,6 +486,7 @@ export async function runShoot({ dir, it, url, all = false, only = null, now, fe
   }
   writeManifest(dir, markStale(manifest, stamps, now));
   onProgress({ ev: "done", shot: report.shot.length, failed: report.failed.length });
+  report.flowCheck = flowCheckLine({ dir, it, parsed, hasFlow });
   return report;
 }
 
@@ -560,6 +570,7 @@ if (invokedDirectly) {
       // Скарги на граф — після кадрів і окремим префіксом: це інший файл і інша
       // причина, ніж кадр, що не знявся, і злипнутись вони не мусять.
       for (const bad of report.problems) console.log(`FLOW.JSON: ${bad}`);
+      if (report.flowCheck) console.log(report.flowCheck);
     }
     process.exit(report.failed.length ? 1 : 0);
   } catch (err) {

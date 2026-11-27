@@ -36,3 +36,17 @@ back. Answer `{"ok": true}`, or `{"ok": false, "error"}` when the file could not
   duplicate id, a loop) and keeps the rest, the problems are in `report.problems` of `POST /api/shoot`; `bin/shoot.mjs` run without `--json` also prints them as
   `FLOW.JSON:` lines. Pages that appear in no node are shown as «not in a flow».
 - Screenshots of the nodes are taken with the topic `shots`; a node with a `state` gets its own frame.
+
+## Check
+
+    node bin/flow-check.mjs --it itN [--url http://127.0.0.1:8765] [--task <task-id>] [--json]
+
+Runs the same checks the canvas draws on the flow map (no start or finish, an unreachable screen, a decision without two
+branches, an element marked in the page that no arrow uses, and so on), against the running canvas. `--task` sends
+`X-Canvas-Task`; without it the current task is used. Every problem is a line: `FLOW.JSON: <reading problem>` or
+`CHECK <code> <flow>: <text>`; `--json` prints `{"problems": [...], "checks": [...]}` instead. Elements are judged by the
+geometry of the default-width frame only. No `flow.json` means nothing to check.
+
+Exit code: `0` clean, `1` there are problems or checks, `2` the canvas does not answer (or `--it` is missing).
+A screenshot run (`bin/shoot.mjs`) ends with `FLOW CHECK: <n> — node bin/flow-check.mjs --it itN` when there is something
+to check; it never changes the exit code of the run.
