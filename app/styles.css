@@ -517,7 +517,21 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
   user-select:none;-webkit-user-select:none}
 /* «Флоу» (T13c-1): сусід полотна в тій самій області; без `display` — ховається атрибутом `hidden`. */
 #flow-root{position:fixed;top:var(--h-top);left:0;right:0;bottom:0;overflow:hidden;background:var(--bg)}
-.flow-head{position:relative}
+.flow-head{position:absolute;left:0;right:0;top:0;height:var(--flow-head-h);z-index:3;display:flex;align-items:center;gap:12px;
+  padding:0 14px;box-sizing:border-box;font-size:13px;color:var(--text);background:var(--bg);border-bottom:1px solid var(--border)}
+#flow-root{--flow-head-h:40px}
+.fv-host{position:absolute;left:0;right:0;top:var(--flow-head-h);bottom:0}
+#flow-root .cv-flow-problems{top:calc(var(--flow-head-h) + 12px)}
+#flow-root .fv-err{position:absolute;left:0;right:0;top:var(--flow-head-h);padding:24px;color:var(--dim);font-size:13px}
+.fv-crumbs{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fv-draft-badge{padding:2px 8px;border-radius:999px;font-size:11.5px;color:var(--local-pin);
+  background:color-mix(in oklch,var(--local-pin) 14%,var(--bg));border:1px solid color-mix(in oklch,var(--local-pin) 45%,var(--bg))}
+.fv-checks-wrap{position:relative;margin-left:auto}
+.fv-checks{padding:2px 8px;border-radius:999px;font-size:12px;color:var(--open);cursor:pointer;
+  background:color-mix(in oklch,var(--open) 12%,var(--bg));border:1px solid color-mix(in oklch,var(--open) 40%,var(--bg))}
+.fv-checks-list{position:absolute;right:0;top:calc(100% + 6px);z-index:6;margin:0;padding:8px 12px 8px 26px;min-width:240px;max-width:420px;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--r-sm);box-shadow:0 6px 22px rgba(0,0,0,.14);font-size:12.5px;line-height:1.4}
+.fv-checks-list[hidden]{display:none}
 /* Картинку кадру браузер тягне СВОЇМ жестом (native drag), і виділення до цього
    стосунку не має: без цього кадр «відтягується» з полотна як файл. Атрибут
    `draggable="false"` на самому `<img>` ставить `cardEl` — тут лишається стиль,

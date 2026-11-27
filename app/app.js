@@ -12,7 +12,10 @@ import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
-import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery, LOOSE_ID, DRAFT_ID } from './flow-model.js';
+import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
+import { checkFlows } from './flow-check.js';
+import { flowTree, flowCrumbs, flowChecks, crumbsHTML } from './flow-tree.js';
+import { createFlowView } from './flow-view.js';
 import { flowLayout } from './flow-layout.js';
 import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
@@ -8966,9 +8969,170 @@ function maybeAutoShoot() {
 
 /* `keepFrame` — лише в «робочому вигляді»: рамка не переприсвоюється (кожне присвоєння `frame.src` перезавантажує
    документ). Для «Огляду» не діє: полотно перебудовується завжди, рамка там схована. */
-/** «Флоу» (каркас T13c-1): очищає `#flow-root`; побудову полотна й заголовка наповнюють T13c-2/T13c-3. */
-function buildFlow(task) {
+/* ===== «Флоу» (Flow 2а, T13c-2): полотно `createFlowView` у `#flow-root`, заголовок, перевірки ===== */
+let flowView = null, flowHostEl = null, flowGen = 0;
+let flowShown = null;                 // розібраний файл, який зараз на полотні (для `flowTitle`)
+let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із полотна; панель їх малює в T13c-3
+/** Геометрія кадрів для перевірок і чернетки: `ключ кадру` → `{sha, v, done}`. Ключ версії — `sha` кадру з манифеста: перезйомка → нова
+ *  геометрія. `v` — `null`, коли геометрії нема (кадру нема / 404 / нечитна): тоді про елементи не судимо. */
+const flowGeo = new Map();
+let flowGeoVer = 0;                   // росте, коли приїхала НОВА геометрія: за ним видно, чи треба перемалювати перевірки й чернетку
+const flowGeoKey = (fkey) => `${picked}|${fkey}`;
+function flowGeoPeek(fkey) {
+  const e = flowGeo.get(flowGeoKey(fkey));
+  return e && e.done && e.sha === (shotManifest.shots?.[fkey]?.sha ?? '') ? e.v : null;
+}
+function flowGeoLoad(fkey) {
+  const shot = shotManifest.shots?.[fkey];
+  if (!shot) return Promise.resolve(null);
+  const k = flowGeoKey(fkey), sha = shot.sha || '';
+  const old = flowGeo.get(k);
+  if (old && old.sha === sha) return old.p;
+  const e = { sha, v: null, done: false, p: null };
+  const it = picked;
+  e.p = fetch(`/shot-geo?it=${encodeURIComponent(it)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(sha)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { e.v = d && typeof d === 'object' && !Array.isArray(d) ? d : null; e.done = true; if (e.v) flowGeoVer++; return e.v; })
+    .catch(() => { if (flowGeo.get(k) === e) flowGeo.delete(k); return null; });   // мережа впала — не «нема», а «спробуй наступного разу»
+  flowGeo.set(k, e);
+  return e.p;
+}
+/** Клавіші полотна «Флоу» вимкнені, коли їх чекає щось інше (спека T13c-2). */
+function flowKeysEnabled(ev) {
+  return mode3() === 'flow' && !homeOpen && !paletteOverlay && !shellModalOpen() && !typingIn(ev, document)
+    && !cmtOpen && !ev.repeat && !ev.isComposing;
+}
+function ensureFlowView() {
+  if (flowView) return flowView;
+  flowHostEl = document.createElement('div');
+  flowHostEl.className = 'fv-host';
+  flowRootEl.appendChild(flowHostEl);
+  flowHeadEl.addEventListener('click', (ev) => {
+    const b = ev.target.closest?.('.ft-crumb[data-flow]');
+    if (b) { openFlow(b.dataset.flow); return; }
+    if (ev.target.closest?.('.fv-checks')) flowHeadEl.querySelector('.fv-checks-list')?.toggleAttribute('hidden');
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') flowHeadEl.querySelector('.fv-checks-list')?.setAttribute('hidden', '');
+  });
+  flowView = createFlowView(flowHostEl, {
+    t,
+    shotSrc(key) {
+      const fkey = frameKey(key, canvasW), shot = shotManifest.shots?.[fkey];
+      /* `v` = `shotVersion(shot)` (хеш байтів кадру): ПЕРЕЗЙОМКА міняє URL — інакше запамʼятоване «битим» посилання
+         тримало б кадр на «немає знімка» до перезавантаження. */
+      return shot ? `/shot?it=${encodeURIComponent(picked)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(shotVersion(shot))}` : null;
+    },
+    shotInfo(key) {
+      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
+      return shot ? { stale: !!shot.stale, problem: shot.problem ?? null } : null;
+    },
+    shotSize(key) {
+      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
+      const w = shot ? num(shot.w) : null, h = shot ? num(shot.h) : null;
+      return w && h ? { w, h } : null;
+    },
+    geoOf: (key) => flowGeoLoad(frameKey(key, canvasW)),
+    flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
+    onOpenFlow: (id) => openFlow(id),
+    onOpenPage: (page, state) => { pickedPage = page; pickedState = state || null; BAR_ACTIONS.mode('layout'); },
+    onSelect: (sel) => { flowSelRef = sel ?? null; },
+    onHover: (id) => { flowHoverRef = id ?? null; },
+    onSavePos: async () => false,        // справжнє — T13c-3
+    keysEnabled: flowKeysEnabled,
+    storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
+  });
+  return flowView;
+}
+/** Заголовок полотна: крихти, бейдж чернетки, бейдж перевірок. Увесь текст з даних — через `textContent` (крихти екранує `esc`). */
+function paintFlowHead(shown, state, checks) {
   flowHeadEl.textContent = '';
+  const crumbs = document.createElement('span');
+  crumbs.className = 'fv-crumbs';
+  crumbs.innerHTML = crumbsHTML(flowCrumbs(shown, flowId));   // `crumbsHTML` екранує назви
+  flowHeadEl.append(crumbs);
+  if (state === 'draft') {
+    const b = document.createElement('span');
+    b.className = 'fv-draft-badge';
+    b.textContent = t('fvDraftBadge');
+    flowHeadEl.append(b);
+  }
+  const { flowLevel, byRef } = flowChecks(checks, flowId);
+  const list = [...flowLevel, ...[...byRef.values()].flat()];
+  if (list.length) {
+    const wrap = document.createElement('span');
+    wrap.className = 'fv-checks-wrap';
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'fv-checks';
+    btn.title = t('flowChecksTitle');
+    btn.textContent = `⚠ ${list.length}`;
+    const ul = document.createElement('ul');
+    ul.className = 'fv-checks-list'; ul.hidden = true;
+    for (const c of list) { const li = document.createElement('li'); li.textContent = c.text; ul.append(li); }
+    wrap.append(btn, ul);
+    flowHeadEl.append(wrap);
+  }
+}
+/** Що на полотні «Флоу»: вибір флоу (адреса → `dc-flow-last` → перший корінь → чернетка), перевірки, заголовок. Полотно показується ОДРАЗУ;
+ *  геометрія кадрів приїжджає після — тоді вид і перевірки перемальовуються (камера та сама: той самий `scope`). */
+function buildFlow(task) {
+  const gen = ++flowGen;
+  flowHeadEl.textContent = '';
+  const view = ensureFlowView();
+  flowRootEl.querySelector('.fv-err')?.remove();
+  if (pagesError) {
+    /* Перелік сторінок не завантажився: звіряти граф нема з чим, а вигадані «немає сторінки» збрехали б. Смуга каже «Флоу», тож у сітку
+       не відступаємо — кажемо причину. */
+    flowHostEl.hidden = true;
+    view.show({ parsed: null, flowId: null, width: canvasW, scope: null, checks: [], readonly: true });
+    const err = document.createElement('div');
+    err.className = 'fv-err';
+    err.textContent = t('errPagesLoadFailed', pagesError);
+    flowRootEl.append(err);
+    nodeProblems = []; paintFlowProblems();
+    return;
+  }
+  flowHostEl.hidden = false;
+  const flat = flattenPages(panelPages).filter((f) => f.kind !== 'folder');
+  const openable = flat.map((f) => ({ id: f.page.id, name: f.page.name }));
+  const parentOfId = new Map(flat.map((f) => [f.page.id, f.parent]));
+  const parsed = readFlows(flowRaw, openable);
+  const state = flowStateOf(flowRaw, flowError, parsed);
+  nodeProblems = parsed.problems;
+  const typical = (key) => flowGeoPeek(frameKey(key, CANVAS_W));
+  const draftLinks = (id) => { const g = typical(id); return g && Array.isArray(g.links) ? g.links : null; };
+
+  const paint = () => {
+    if (gen !== flowGen || mode3() !== 'flow') return;
+    let shown = parsed;
+    if (state === 'draft') {
+      shown = { ...parsed, flows: [draftFlow(openable, draftLinks, (id) => parentOfId.get(id) ?? null)] };
+      flowId = DRAFT_ID;
+    } else if (state === 'broken') {
+      flowId = null;
+    } else {
+      const ids = new Set(parsed.flows.map((f) => f.id));
+      let last = null;
+      try { last = localStorage.getItem(flowLastKey()); } catch (e) { last = null; }
+      if (flowId === LOOSE_ID) { /* «Поза флоу» — свідомий вибір (дерево, T13c-3) */ }
+      else if (!(flowId && ids.has(flowId))) flowId = last && ids.has(last) ? last : (flowTree(parsed)[0]?.id ?? parsed.flows[0]?.id ?? null);
+      if (flowId === LOOSE_ID) shown = { ...parsed, flows: [...parsed.flows, looseFlow(parsed.orphans)] };
+    }
+    flowShown = shown;
+    const checks = state === 'flows' ? checkFlows(parsed, typical) : [];
+    paintFlowHead(shown, state, checks);
+    view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shown.flows.find((f) => f.id === flowId)?.readonly });
+    paintFlowProblems();
+  };
+  paint();   // `flowId` міг змінитись (вибір за замовчуванням, відкинутий `fl`): адресу перепише `nav.sync()` наприкінці `render()`
+  /* Геометрія кадрів ТИПОВОЇ ширини (незалежно від ширини полотна): на вужчих елементи можуть бути сховані, і перевірка збрехала б
+     `el-missing`. Приїхала нова — перемальовуємо один раз. */
+  const before = flowGeoVer;
+  const keys = new Set([...framesOf(parsed).map((f) => f.key), ...(state === 'draft' ? openable.map((p) => p.id) : [])]);
+  Promise.all([...keys].map((k) => flowGeoLoad(frameKey(k, CANVAS_W)))).then(() => {
+    if (flowGeoVer !== before) paint();
+  });
 }
 /** Відкрити флоу: запис стека (`nav.sync()` стоїть наприкінці `render()`), `dc-flow-last:<задача>/<it>` — для наступного відкриття. Кличе дерево (T13c-3). */
 function openFlow(id) {
@@ -9763,8 +9927,10 @@ function paintFlowProblems() {
     el = document.createElement('div');
     el.id = 'cv-flow-problems';
     el.className = 'cv-flow-problems';
-    canvasEl.appendChild(el);
   }
+  /* Перелік живе там, де зараз видно полотно: у «Флоу» — у `#flow-root` (він сусід `#canvas`, і прихований `#canvas` забрав би перелік з очей). */
+  const host = mode === 'canvas' && canvasView === 'flow' ? flowRootEl : canvasEl;
+  if (el.parentNode !== host) host.appendChild(el);
   el.innerHTML = `<b>${t('canvasFlowProblemsHeading', list.length)}</b><ul>`
     + list.map((p) => `<li>${esc(p)}</li>`).join('') + '</ul>';
   el.hidden = false;

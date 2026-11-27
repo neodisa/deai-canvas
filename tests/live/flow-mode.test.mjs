@@ -32,6 +32,15 @@ async function settledCam(page) {
 const flowBtn = (page) => page.locator('[data-act="mode"][data-val="flow"]');
 const pressedIs = (page, v) => page.waitForFunction((x) => document.querySelector(`[data-act="mode"][data-val="${x}"]`)?.getAttribute("aria-pressed") === "true", v);
 
+const put = (page, flow) => page.evaluate(async (flow) => {
+  const g = await (await fetch("/api/flow?it=it1")).json();
+  return (await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ it: "it1", flow, rev: g.rev }) })).json();
+}, flow);
+const evil = '<img src=x onerror="window.__xss=1">';
+const flowOf = (id, nodes = [{ id: "s", kind: "start" }, { id: "e", kind: "end" }], edges = [{ from: "s", to: "e" }], extra = {}) => ({ id, nodes, edges, ...extra });
+const worldCam = (page) => page.evaluate(() => document.getElementById("world").style.transform);
+
 test("режим «Флоу» в оболонці", async (t) => {
   const { dir } = taskFixture({ html: PAGE, pages: ["holovna", "poshuk"] });
   const { child, url } = await startServer(dir, { portBase: PORT_BASE });
@@ -130,6 +139,91 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.close();
   });
 
+  await t.test("без flow.json і з flows:[] — чернетка з бейджем; адреса без fl", async () => {
+    const page = await openApp(browser, url);
+    await flowBtn(page).click();
+    await page.waitForSelector("#flow-root .fv-world", { state: "attached" });
+    await page.waitForSelector("#flow-head .fv-draft-badge");
+    assert.ok(await page.locator("#flow-head .fv-draft-badge").isVisible(), "бейдж «агент ще не описав»");
+    assert.ok(await page.locator("#flow-root .fv-node").count() >= 2, "чернетка малює вузли (Старт + сторінки)");
+    assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=/);
+    await put(page, { version: 3, flows: [] });
+    await page.reload();
+    await page.waitForSelector("#flow-head .fv-draft-badge");
+    await page.close();
+  });
+
+  await t.test("побитий/весь-викинутий flow.json — перелік проблем, чернетки й бейджа НЕМАЄ", async () => {
+    const page = await openApp(browser, url);
+    await put(page, { version: 3, flows: [{ nodes: [] }] });
+    await flowBtn(page).click();
+    await page.waitForSelector("#flow-root #cv-flow-problems");
+    assert.equal(await page.locator("#flow-head .fv-draft-badge").count(), 0);
+    assert.equal(await page.locator("#flow-root .fv-node").count(), 0);
+    await page.close();
+  });
+
+  await t.test("перевірки: рівень флоу — бейдж «⚠ N» у заголовку з текстами; текст — текстом", async () => {
+    const page = await openApp(browser, url);
+    await put(page, { version: 3, flows: [{ id: "f", title: evil, nodes: [{ id: "s", kind: "start" }], edges: [] }] });
+    await flowBtn(page).click();
+    await page.waitForSelector("#flow-head .fv-checks");
+    assert.match(await page.locator("#flow-head .fv-checks").textContent(), /[1-9]/);
+    await page.locator("#flow-head .fv-checks").click();
+    assert.ok(await page.locator("#flow-head .fv-checks-list li").count() >= 1, "перелік текстів перевірок");
+    assert.equal(await page.evaluate(() => window.__xss), undefined);
+    assert.equal(await page.locator("#flow-head img").count(), 0);
+    assert.equal(await page.locator("#flow-root img[src=x]").count(), 0);
+    await page.close();
+  });
+
+  await t.test("колесо над полотном «Флоу» НЕ рухає прихований світ «Огляду» (#flow-root — сусід #canvas)", async () => {
+    const page = await openApp(browser, url);
+    await put(page, { version: 3, flows: [flowOf("f")] });
+    await page.locator('[data-act="mode"][data-val="overview"]').click();
+    await page.waitForSelector("#canvas:not([hidden])");
+    await page.waitForFunction(() => document.getElementById("world").style.transform);
+    const before = await worldCam(page);
+    await flowBtn(page).click();
+    await page.waitForSelector("#flow-root .fv-world", { state: "attached" });
+    const box = await page.locator("#flow-root").boundingBox();
+    await page.mouse.move(box.x + 300, box.y + 300);
+    await page.keyboard.down("Meta"); await page.mouse.wheel(0, -600); await page.keyboard.up("Meta");
+    await page.locator('[data-act="mode"][data-val="overview"]').click();
+    await page.waitForSelector("#canvas:not([hidden])");
+    assert.equal(await worldCam(page), before, "камера «Огляду» не змінилась");
+    await page.close();
+  });
+
+  await t.test("fl з адреси — недовірене: невідомий → перший флоу; dc-flow-last:<задача>:<it> — запасний", async () => {
+    const page = await openApp(browser, url);
+    await put(page, { version: 3, flows: [flowOf("f"), flowOf("g")] });
+    await page.goto(`${url}/app/#it=it1&m=f&fl=zzz`);
+    await page.reload();
+    await page.waitForSelector("#flow-root .fv-world", { state: "attached" });
+    await page.waitForFunction(() => /fl=f(&|$)/.test(location.hash));
+    assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=zzz/);
+    await page.evaluate(() => localStorage.setItem("dc-flow-last:fixture:it1", "g"));
+    await page.evaluate(() => history.replaceState(null, "", "#it=it1&m=f&fl=nope"));
+    await page.reload();
+    await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash));
+    await page.close();
+  });
+
+  await t.test("геометрія для перевірок — лише типової ширини (без @), навіть коли полотно на 375", async () => {
+    const page = await openApp(browser, url);
+    const urls = [];
+    page.on("request", (r) => { if (/\/shot-geo\?/.test(r.url())) urls.push(decodeURIComponent(r.url())); });
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "375"));
+    await put(page, { version: 3, flows: [flowOf("f", [{ id: "s", kind: "start" }, { id: "a", page: "holovna" }, { id: "e", kind: "end" }], [{ from: "s", to: "a" }, { from: "a", to: "e" }])] });
+    await page.reload();
+    await flowBtn(page).click();
+    await page.waitForSelector("#flow-root .fv-world", { state: "attached" });
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => /shot-geo/.test(e.name)));
+    assert.ok(urls.some((u) => /node=holovna&/.test(u)), `запиту геометрії типової ширини нема: ${urls.join(" | ")}`);
+    await page.close();
+  });
+
   await t.test("⌥M: з «Флоу» → «Макет» → знову «Флоу» (запамʼятований режим полотна); з «Огляду» → «Макет» → «Огляд»", async () => {
     const page = await openApp(browser, url);
     await page.evaluate(() => localStorage.removeItem("dc-mode"));
@@ -198,6 +292,7 @@ test("режим «Флоу» в оболонці", async (t) => {
   await t.test("Назад/Вперед і зміна хеша вручну (hashchange) доходять до «Флоу» і ставлять id флоу", async () => {
     const page = await openApp(browser, url);
     await page.waitForFunction(() => /it=it1/.test(location.hash));
+    await put(page, { version: 3, flows: [flowOf("aaa"), flowOf("bbb")] });
     await page.evaluate(() => { location.hash = "#it=it1&m=f&fl=aaa"; });
     await pressedIs(page, "flow");
     await page.waitForFunction(() => /fl=aaa/.test(location.hash));
@@ -297,13 +392,20 @@ test("флоу не переходить між задачами з однако
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: VIEW });
-  await page.goto(`${url}/app/#sp=studio&t=ta&it=it1&m=f&fl=aaa`);
+  const sw = (id) => page.evaluate((id) => fetch("/api/task-switch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.status), id);
+  await page.goto(`${url}/app/`);
+  await page.waitForSelector("#bar");
+  const both = { version: 3, flows: [flowOf("aaa"), flowOf("bbb")] };
+  await sw("ta"); await put(page, both);
+  await sw("tb"); await put(page, both);      // у задачі B ті самі id флоу, і та сама ітерація it1
+  await sw("ta");
+  await page.goto(`${url}/app/#sp=studio&t=ta&it=it1&m=f&fl=bbb`);
   await pressedIs(page, "flow");
-  await page.waitForFunction(() => /t=ta/.test(location.hash) && /fl=aaa/.test(location.hash));
+  await page.waitForFunction(() => /t=ta/.test(location.hash) && /fl=bbb/.test(location.hash));
   await page.click('#tabs [data-act="home"]');
   await page.click('#th-grid .th-card[data-id="tb"]');
-  await page.waitForFunction(() => /t=tb/.test(location.hash));
-  await page.waitForFunction(() => !/fl=aaa/.test(location.hash), null, { timeout: 5000 });
-  assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=/, "флоу задачі A не лишився в адресі задачі B");
+  /* Проміжний `render()` під час перемикання може на мить лишити стару адресу — важить усталений стан. */
+  await page.waitForFunction(() => /t=tb/.test(location.hash) && /m=f/.test(location.hash) && /fl=aaa/.test(location.hash), null, { timeout: 8000 });
+  assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=bbb/, "у задачі B — її перший флоу, а не вибраний у задачі A");
   await page.close();
 });
