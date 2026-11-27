@@ -167,6 +167,13 @@ function paint(el) {
   const { parsed, flowId, folded, foldedLayers, problemsByRef, sel, hover } = o;
   const T = o.t || tr;
   const scroll = new Map([...el.querySelectorAll("[data-ft-sec]")].map((x) => [x.dataset.ftSec, x.querySelector(".ft-list")?.scrollTop ?? 0]));
+  const FOCUS_ATTRS = ["data-chev", "data-lchev", "data-flow-row", "data-layer-ref", "data-loose", "data-ft-head"];
+  const ae = document.activeElement;
+  let focus = null;                                // що мало фокус: атрибут і значення (вузол буде замінено)
+  if (ae && ae !== el && el.contains(ae)) {
+    const attr = FOCUS_ATTRS.find((a) => ae.hasAttribute(a));
+    if (attr) focus = { attr, value: ae.getAttribute(attr) };
+  }
   const tree = flowTree(parsed);
   const rows = treeRows(tree, folded);
   let h = `<section class="ft-sec${el._ftShut ? " shut" : ""}" data-ft-sec="flows"><div class="ft-h" data-ft-head role="button" tabindex="0" aria-expanded="${el._ftShut ? "false" : "true"}">`
@@ -192,6 +199,7 @@ function paint(el) {
     const list = sec.querySelector(".ft-list");
     if (list) list.scrollTop = scroll.get(sec.dataset.ftSec) ?? 0;
   }
+  if (focus) el.querySelector(`[${focus.attr}="${CSS.escape(focus.value)}"]`)?.focus({ preventScroll: true });
 }
 
 /** Підсвітка без перерендеру: лише перемикає класи `sel`/`hv` на наявних рядках (вузли ті самі, прокрутка й фокус цілі).
@@ -266,7 +274,7 @@ function bind(el) {
   });
 }
 
-/** Рендер у контейнер секцій лівої панелі. Події — делегуванням на `el` (`flow-open`, `layer-select`,
+/** Рендер у контейнер секцій лівої панелі. `sel`/`hover` з `opts` ПЕРЕМАГАЮТЬ те, що запамʼятав `setPanelHighlight`: оболонка передає `sel` у кожному повному рендері. Події — делегуванням на `el` (`flow-open`, `layer-select`,
  *  `layer-hover`, `loose-open`, `fold-change`); згортання тримає й зберігає сама (`foldedKey`/`foldedLayersKey` — необовʼязкові). */
 export function renderFlowPanel(el, opts) {
   const prev = el._ft;

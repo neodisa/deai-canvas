@@ -144,3 +144,25 @@ test("клавіатура: Enter/Space на рядку — як клік; на 
   assert.equal(await page.locator('[data-ft-head]').getAttribute("aria-expanded"), "false");
   await page.close();
 });
+
+test("фокус переживає перемальовку: шеврон і заголовок секції", async () => {
+  const page = await open();
+  await page.locator('[data-flow-row="a"] [data-chev]').focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-chev")), "a", "фокус шеврона загублено");
+  await page.locator('[data-layer-ref="n"] [data-lchev]').focus();
+  await page.keyboard.press("Space");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-lchev")), "n");
+  await page.locator("[data-ft-head]").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-ft-head")), true, "фокус заголовка загублено");
+  await page.close();
+});
+
+test("фокус рядка переживає повний рендер оболонки", async () => {
+  const page = await open();
+  await page.locator('[data-layer-ref="z"]').focus();
+  await page.evaluate(() => window.mount({ sel: "z" }));
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-layer-ref")), "z");
+  await page.close();
+});
