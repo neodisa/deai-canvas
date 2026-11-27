@@ -41,3 +41,9 @@ nothing was running.
 time it was taken, its `stamp` (a hash of the mockup it was taken from), `stale` (the mockup changed after the shot) and
 `stable` (`false`: the page kept moving while it was shot, do not trust the frame). Frame keys are the page ids; a state of a flow
 node is `<page>~<hash>`, and a width other than 1280 adds `@<width>`.
+
+Next to each frame lies its geometry `shots/<frame key>.geo.json`, version 3 (an older version is quietly re-shot). Besides the
+page elements it has two fields. `flow` is `{"<name>": {"r": [x, y, w, h] or null, "role": "…"}}`: the elements marked
+`data-flow-el` in the page (`null` when hidden or zero-size; at most 500 per page; see `flow.md`). `links` is
+`[{"to": "<page id>", "r": [...], "text": "…"}]`: the same-origin `http(s)` `a[href]` links that lead to another openable page or
+state of the same iteration (external, `javascript:` and `tel:` links are ignored, the same path and text merge, at most 300).
