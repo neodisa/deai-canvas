@@ -67,6 +67,17 @@ test("тека за kind (без isGroup) теж не знімається, а �
   assert.deepEqual(nodes.map((n) => n.key), ["holovna", "poshuk"]);
 });
 
+test("v3: стан за параметрами — окремий кадр з точними полями; стан-сторінка не дублюється", async () => {
+  const pages = { pages: [{ id: "holovna", name: "Головна" }, { id: "signup", name: "Реєстрація" }, { id: "taken", name: "Зайнято" }] };
+  const flow = { version: 3, flows: [{ id: "f", nodes: [{ id: "n", page: "signup", states: [
+    { id: "pg", page: "taken" }, { id: "pr", state: { error: "1" }, label: "Помилка" }] }], edges: [] }] };
+  const fetchJson = async (u) => (u.includes("/api/flow") ? { flow } : pages);
+  const { nodes } = await nodeList({ url: "http://x", it: "it1", fetchJson });
+  assert.deepEqual(nodes.map((n) => n.key), ["holovna", "signup", "taken", shotKey("signup", { error: "1" })]);
+  assert.deepEqual(nodes[3], { key: shotKey("signup", { error: "1" }), page: "signup", name: "Помилка",
+    rel: "signup", query: "&error=1" });
+});
+
 test("перелік вузлів пропускає групи-організатори й тримає порядок дерева", async () => {
   const { nodes } = await nodeList({ url: "http://x", it: "it1", fetchJson: fakeFetch });
   assert.deepEqual(nodes.map((n) => n.key), ["holovna", "poshuk"]);

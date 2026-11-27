@@ -340,3 +340,305 @@ export function readFlow(raw, pages) {
 
   return { flows, problems, orphans: pages.filter((p) => !used.has(p.id)) };
 }
+
+/* ═══ Флоу 2, етап А: `flow.json` v3 і v1 ═══
+   Стара `readFlow` вище лишається для `buildFlowView` до T13d; нова читає обидва формати
+   й нічого не знає про ранги (розкладка рахує їх сама, без зворотних ребер). */
+
+const NODE_KINDS = new Set(["screen", "start", "end", "decision", "sub"]);
+const EDGE_KINDS = new Set(["go", "when", "branch", "back"]);
+const ROUTES = new Set(["elbow", "curve", "straight"]);
+const SIDES = new Set(["L", "R", "T", "B"]);
+const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+/* `pos` може бути НЕПОВНИМ (`{col: 2}`, `{row: 1}`): так правлять файл руками, і стара розкладка це приймала.
+   Чого немає — те авторозкладка вирішує сама. Порожній обʼєкт, дроби, мінус — не клітинка (`undefined`). */
+const cellOf = (p) => {
+  if (!isObj(p)) return undefined;
+  const out = {};
+  for (const k of ["col", "row"]) {
+    if (p[k] === undefined) continue;
+    if (!Number.isInteger(p[k]) || p[k] < 0) return undefined;
+    out[k] = p[k];
+  }
+  return "col" in out || "row" in out ? out : undefined;
+};
+const str = (x) => (typeof x === "string" && x !== "" ? x : null);
+
+/**
+ * `flow.json` v3 (і v1 без `version`) проти ПЛАСКОГО переліку відкривних сторінок
+ * (той самий контракт, що в `readFlow`: без дерева й без тек).
+ *
+ * Дисципліна та сама: нічого не лагодимо мовчки, усе викинуте — в `problems`
+ * дослівно, зламаний флоу падає сам. Петлі законні: ребра назад бувають, а ранги
+ * рахує розкладка, тож читання кола не судить.
+ */
+export function readFlows(raw, pages) {
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  const problems = [];
+  const out = { version: 3, pages: {}, flows: [], problems, orphans: [] };
+  const finish = () => {
+    const used = new Set(framesOf(out).map((f) => f.page));
+    out.orphans = pages.filter((p) => !used.has(p.id));
+    return out;
+  };
+  if (raw === undefined || raw === null) return finish();
+  if (!isObj(raw)) { problems.push(t("flowRootNotObject")); return finish(); }
+  if (!("flows" in raw)) { problems.push(t("flowRootNoFlows")); return finish(); }
+  if (!Array.isArray(raw.flows)) { problems.push(t("flowFlowsNotList")); return finish(); }
+  if (raw.version !== undefined && raw.version !== 1 && raw.version !== 3) {
+    problems.push(t("flowBadVersion", raw.version));
+    out.version = null;                 // версію не вгадуємо
+    return finish();
+  }
+  out.version = raw.version === 3 ? 3 : 1;
+  out.pages = readPagesInfo(raw.pages, byId, problems);
+  const seenFlow = new Set();
+  /* У v1 id смуги НЕ був обовʼязковим (0.40 читає смуги без нього), тож відсутній, повторний чи
+     зарезервований (`__…`) id не викидає смугу — інакше `pos`, поставлені власником, зникли б із
+     полотна. Смузі дається id `lane-<N>`, проблема лишається. У v3 id обовʼязковий: такі флоу викинуто. */
+  /* Справжні id автора резервуємо ЗАВЧАСНО: інакше вигаданий `lane-3` забрав би id, який автор написав сам далі
+     у файлі, і ЙОГО смугу перейменували б. */
+  const reserved = new Set(raw.flows.filter((f) => isObj(f) && str(f.id) && !f.id.startsWith("__")).map((f) => f.id));
+  const lane = (n) => { let id = `lane-${n}`; while (seenFlow.has(id) || reserved.has(id)) id += "_"; return id; };
+  for (const [i, f] of raw.flows.entries()) {
+    const at = f?.id ? t("flowAt", f.id) : t("flowAtIndex", i + 1);
+    if (!isObj(f)) { problems.push(t("flowNotObject", at)); continue; }
+    let id = f.id, synth = false;
+    if (typeof id !== "string" || !id) {
+      if (out.version === 3) { problems.push(t("flowNoId", at)); continue; }
+      problems.push(t("flowLaneNoId", i + 1)); id = lane(i + 1); synth = true;
+    } else if (id.startsWith("__")) {
+      problems.push(t("flowIdReserved", id));
+      if (out.version === 3) continue;
+      id = lane(i + 1); synth = true;
+    } else if (seenFlow.has(id)) {
+      if (out.version === 3) { problems.push(t("flowDupFlowId", id)); continue; }
+      problems.push(t("flowLaneDupId", id)); id = lane(i + 1); synth = true;
+    }
+    const one = readOne(f, id, at, byId, problems, out.version === 3);
+    if (!one) continue;
+    one.rawFlow = i;
+    one.synth = synth;
+    seenFlow.add(id);
+    out.flows.push(one);
+  }
+  resolveParents(out.flows, problems);
+  for (const f of out.flows) for (const n of f.nodes) {
+    if (n.kind === "sub" && !seenFlow.has(n.flow)) problems.push(t("flowSubUnknown", n.id, n.flow));
+  }
+  return finish();
+}
+
+/** Одна смуга/флоу; `null` лише коли `nodes`/`edges` не списки (як у `readFlow`). */
+function readOne(f, id, at, byId, problems, v3) {
+  const rawNodes = f.nodes ?? [];
+  if (!Array.isArray(rawNodes)) { problems.push(t("flowNodesNotList", at)); return null; }
+  const rawEdges = f.edges ?? [];
+  if (!Array.isArray(rawEdges)) { problems.push(t("flowEdgesNotList", at)); return null; }
+
+  const nodes = [];
+  const byNode = new Map();           // id вузла → вузол
+  const seen = new Map();             // ключ кадру екрана → id вузла
+  for (const [j, node] of rawNodes.entries()) {
+    const who = node?.id ? t("flowNode", node.id) : t("flowNodeIndex", j + 1, at);
+    if (!isObj(node)) { problems.push(t("flowNodeNotObject", who)); continue; }
+    /* `id` ПЕРЕД дублями: забутий рядок `"id"` — найімовірніша описка, і скарга мусить назвати саме її. */
+    if (typeof node.id !== "string" || node.id === "") { problems.push(t("flowNoId", who)); continue; }
+    if (byNode.has(node.id)) { problems.push(t("flowDupId", who)); continue; }
+    // у v1 `kind` вузла не існував: сторонній `kind` старий читач ігнорував, ми теж
+    const kind = !v3 || node.kind === undefined || node.kind === null ? "screen" : node.kind;
+    if (!NODE_KINDS.has(kind)) { problems.push(t("flowNodeKind", node.id, kind)); continue; }
+    const n = { id: node.id, kind, label: "", page: null, state: null, key: null, states: [], flow: null,
+                pos: null, rawNode: j, draft: node.draft === true, removing: node.removing === true };
+    if (kind === "screen") {
+      const page = byId.get(node.page);
+      if (!page) { problems.push(t("flowNoPage", who, node.page)); continue; }
+      // `kindOf`, а не «isGroup»: явний kind сильніший за легасі-isGroup — як у `readFlow` і `pages_model.kind_of`
+      if (kindOf(page) === "folder") { problems.push(t("flowIsGroup", who, node.page)); continue; }
+      try { checkState(node.state); } catch (e) { problems.push(`${who}: ${e.message}`); continue; }
+      const key = shotKey(node.page, node.state);
+      if (seen.has(key)) { problems.push(t("flowDupScreen", seen.get(key), node.id, node.page)); continue; }
+      seen.set(key, node.id);
+      n.page = node.page;
+      n.state = node.state ?? null;
+      n.key = key;
+      n.label = str(node.label) || page.name;
+      n.states = readStates(node, byId, problems);
+    } else if (kind === "start") {
+      n.label = str(node.label) || t("flowStart");
+    } else if (kind === "end") {
+      n.label = str(node.label) || t("flowEnd");
+    } else if (kind === "decision") {
+      n.label = str(node.label) || "?";
+    } else {                          // sub
+      if (!str(node.flow)) { problems.push(t("flowSubNoFlow", node.id)); continue; }
+      n.flow = node.flow;
+      n.label = typeof node.label === "string" ? node.label : "";   // назву флоу підставляє полотно
+    }
+    if (node.pos !== undefined && node.pos !== null) {
+      const cell = cellOf(node.pos);
+      if (cell) n.pos = cell; else problems.push(t("flowPosBad", node.id));
+    }
+    byNode.set(node.id, n);
+    nodes.push(n);
+  }
+
+  const edges = [];
+  for (const [j, e] of rawEdges.entries()) {
+    if (!isObj(e)) { problems.push(t("flowEdgeNotObject", j + 1, at)); continue; }
+    const a = resolveRef(e.from, byNode), b = resolveRef(e.to, byNode);
+    if (!a || !b) { problems.push(t("flowEdgeNoNode", e.from, e.to)); continue; }
+    // самопосилання — це ТОЙ САМИЙ кінець (вузол І стан): `n#st → n` законне «назад»
+    if (a.node.id === b.node.id && a.st === b.st) { problems.push(t("flowEdgeSelf", e.from, e.to)); continue; }
+    // у v1 вид ребра необовʼязковий і не судиться: невідомий (чи `branch`, якого там не було) — звичайне `go`
+    let kind = e.kind === undefined || e.kind === null ? "go" : e.kind;
+    if (!v3 && (!EDGE_KINDS.has(kind) || kind === "branch")) kind = "go";
+    if (!EDGE_KINDS.has(kind)) { problems.push(t("flowEdgeKind", e.from, e.to, kind)); continue; }
+    if (kind === "branch" && a.node.kind !== "decision") { problems.push(t("flowBranchNotDecision", e.from, e.to)); continue; }
+    let route = null;
+    if (e.route !== undefined && e.route !== null) {
+      if (ROUTES.has(e.route)) route = e.route; else problems.push(t("flowRouteBad", e.from, e.to));
+    }
+    let fromSide = null, toSide = null, sideBad = false;
+    if (e.fromSide !== undefined && e.fromSide !== null) { if (SIDES.has(e.fromSide)) fromSide = e.fromSide; else sideBad = true; }
+    if (e.toSide !== undefined && e.toSide !== null) { if (SIDES.has(e.toSide)) toSide = e.toSide; else sideBad = true; }
+    if (sideBad) problems.push(t("flowSideBad", e.from, e.to));
+    edges.push({ from: a.node.id, fromState: a.st, to: b.node.id, toState: b.st, kind,
+                 el: str(e.el), gesture: v3 ? str(e.gesture) : null, label: str(e.label), when: str(e.when),
+                 route, fromSide, toSide, draft: e.draft === true, removing: e.removing === true });
+  }
+
+  let path = [];
+  if (Array.isArray(f.path)) {
+    for (const x of f.path) {
+      if (byNode.has(x)) path.push(x); else problems.push(t("flowPathUnknown", id, x));
+    }
+  }
+  return { id, title: str(f.title) || id, parent: str(f.parent), path, rawFlow: -1, synth: false, nodes, edges,
+           draft: f.draft === true, removing: f.removing === true, parentRaw: f.parent };
+}
+
+/** `вузол` або `вузол#стан` → {node, st}; `null`, коли вузла чи стану немає. Розбір за ПЕРШИМ `#`. */
+function resolveRef(s, byNode) {
+  if (typeof s !== "string") return null;
+  /* Спершу ТОЧНИЙ збіг із id вузла: у v1 id міг містити `#` (`a#b`), і розбір за `#` одразу
+     зробив би такий вузол недосяжним для ребер. Лише потім — `вузол#стан`. */
+  if (byNode.has(s)) return { node: byNode.get(s), st: null };
+  const i = s.indexOf("#");
+  const node = byNode.get(i < 0 ? s : s.slice(0, i));
+  if (!node) return null;
+  if (i < 0) return { node, st: null };
+  const st = s.slice(i + 1);
+  return node.states.some((x) => x.id === st) ? { node, st } : null;
+}
+
+/** `states` екрана: рівно одне з `page`/`state`; однакові ключі кадру НЕ викидаємо — про це каже `checkFlows`. */
+function readStates(node, byId, problems) {
+  if (node.states === undefined || node.states === null) return [];
+  if (!Array.isArray(node.states)) { problems.push(t("flowStatesNotList", node.id)); return []; }
+  const states = [];
+  const ids = new Set();
+  for (const [k, st] of node.states.entries()) {
+    const idx = t("flowStateWhoIndex", k + 1, node.id);
+    if (!isObj(st)) { problems.push(t("flowNodeNotObject", idx)); continue; }
+    const who = str(st.id) ? t("flowStateWho", st.id, node.id) : idx;
+    if (!str(st.id)) { problems.push(t("flowNoId", who)); continue; }
+    if (ids.has(st.id)) { problems.push(t("flowStateDupId", who)); continue; }
+    const hasPage = st.page !== undefined && st.page !== null;
+    const hasState = st.state !== undefined && st.state !== null;
+    if (hasPage === hasState) { problems.push(t("flowStateOneOf", st.id, node.id)); continue; }
+    let key, label;
+    if (hasPage) {
+      const page = byId.get(st.page);
+      if (!page) { problems.push(t("flowNoPage", who, st.page)); continue; }
+      if (kindOf(page) === "folder") { problems.push(t("flowIsGroup", who, st.page)); continue; }
+      key = shotKey(st.page, null);
+      label = str(st.label) || page.name;
+    } else {
+      try { checkState(st.state); } catch (e) { problems.push(`${who}: ${e.message}`); continue; }
+      key = shotKey(node.page, st.state);
+      label = str(st.label) || st.id;
+    }
+    ids.add(st.id);
+    states.push({ id: st.id, page: hasPage ? st.page : null, state: hasState ? st.state : null, key, label });
+  }
+  return states;
+}
+
+/**
+ * Невідомий батько — на верхній рівень. Коло: йдемо вгору від кожного флоу; коло розриваємо лише у ТОГО флоу,
+ * до якого прийшли назад (він у колі). Флоу, що лише висить під колом, не чіпаємо — коло розірве його власний член.
+ */
+function resolveParents(flows, problems) {
+  const byId = new Map(flows.map((f) => [f.id, f]));
+  for (const f of flows) {
+    if (f.parent === null) {
+      if (f.parentRaw !== undefined && f.parentRaw !== null && f.parentRaw !== "") problems.push(t("flowParentUnknown", f.id, f.parentRaw));
+    } else if (!byId.has(f.parent)) {
+      problems.push(t("flowParentUnknown", f.id, f.parent));
+      f.parent = null;
+    }
+  }
+  for (const f of flows) {
+    const seen = new Set([f.id]);
+    for (let p = f.parent; p !== null; p = byId.get(p).parent) {
+      if (p === f.id) { problems.push(t("flowParentLoop", f.id)); f.parent = null; break; }
+      if (seen.has(p)) break;
+      seen.add(p);
+    }
+  }
+  for (const f of flows) delete f.parentRaw;
+}
+
+/** Читання сторінкових відомостей (`pages.<id>.data`): лише відомі сторінки й лише рядки. */
+function readPagesInfo(raw, byId, problems) {
+  if (!isObj(raw)) return {};
+  const out = {};
+  for (const [id, v] of Object.entries(raw)) {
+    if (!byId.has(id)) { problems.push(t("flowPagesUnknown", id)); continue; }
+    if (!isObj(v)) { problems.push(t("flowPagesDataItem", id)); out[id] = { data: [] }; continue; }
+    const data = v.data;
+    if (data === undefined) { out[id] = { data: [] }; continue; }
+    const list = Array.isArray(data) ? data.filter((x) => typeof x === "string") : [];
+    if (!Array.isArray(data) || list.length !== data.length) problems.push(t("flowPagesDataItem", id));
+    out[id] = { data: list };
+  }
+  return out;
+}
+
+/** Усі кадри флоу без повторів: екрани й стани. Споживачі — затвор, сітка «Огляду», полотно. */
+export function framesOf(parsed) {
+  const seen = new Map();
+  const add = (key, page, state, label) => { if (!seen.has(key)) seen.set(key, { key, page, state: state ?? null, label }); };
+  for (const f of parsed.flows) for (const n of f.nodes) {
+    if (n.kind !== "screen") continue;
+    add(n.key, n.page, n.state, n.label);
+    for (const s of n.states) add(s.key, s.page ?? n.page, s.page ? null : s.state, s.label);
+  }
+  return [...seen.values()];
+}
+
+/** Основний шлях для N / Shift+N (і «Пройти» етапу В): `path` з файла, інакше найкоротший від Старт до найближчого
+ *  Фініша по `go` і `branch` (стани — їхнім екраном). Немає Старт чи Фініш не досяжний — `[]`. */
+export function mainPath(flow) {
+  if (flow.path.length) return flow.path;
+  const start = flow.nodes.find((n) => n.kind === "start");
+  if (!start) return [];
+  const kind = new Map(flow.nodes.map((n) => [n.id, n.kind]));
+  const prev = new Map([[start.id, null]]);
+  const q = [start.id];
+  while (q.length) {
+    const id = q.shift();
+    if (kind.get(id) === "end") {
+      const out = [];
+      for (let x = id; x !== null; x = prev.get(x)) out.unshift(x);
+      return out;
+    }
+    for (const e of flow.edges) {
+      if (e.from !== id || (e.kind !== "go" && e.kind !== "branch") || prev.has(e.to)) continue;
+      prev.set(e.to, id);
+      q.push(e.to);
+    }
+  }
+  return [];
+}
