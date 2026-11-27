@@ -21,14 +21,18 @@ if (UPDATE) {
 }
 const base = JSON.parse(readFileSync(SNAP, "utf8")).counts;
 
-test("лічильник не сліпий: на зразку рахує кожен клас рівно раз, токени й визначення токенів — ні", () => {
+test("лічильник не сліпий: на зразку рахує кожен клас, токени й визначення токенів — ні", () => {
   const sample = ".a{font-size:12px;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:opacity .16s ease;"
     + "z-index:90;color:#fff;text-transform:uppercase}"
     + ".b{font-size:var(--ds-fs-2);border-radius:var(--ds-r-1);box-shadow:var(--ds-e-1);"
     + "transition:opacity var(--ds-d-1) var(--ds-ease-out);z-index:var(--ds-z-pop);color:var(--ds-fg-1);--x:#fff;border-radius:0}"
+    + ".d{color:oklch(.5 .1 30);background:oklch(.5 calc(.1*var(--sp-k)) var(--sp-h));font:600 13px/1.4 system-ui}"
+    + ".e{font:600 var(--ds-fs-3)/18px system-ui;background:color-mix(in oklch,var(--ds-fg-1) 6%,transparent)}"
     + "/* .c{font-size:99px} */";
+  /* .d: oklch літералом — колір; oklch на токенах (`var(` в аргументах) — ні; кегль у шорткаті `font` — font-size.
+     .e: px лише у висоті рядка після `/` — не кегль; color-mix на токенах — не колір. */
   assert.deepEqual(countLiterals(sample),
-    { "font-size": 1, radius: 1, shadow: 1, duration: 1, easing: 1, "z-index": 1, color: 2, uppercase: 1 });
+    { "font-size": 2, radius: 1, shadow: 1, duration: 1, easing: 1, "z-index": 1, color: 3, uppercase: 1 });
 });
 
 test("знімок покриває всі класи і styles.css справді має літерали (інакше храповик нічого не тримає)", () => {
