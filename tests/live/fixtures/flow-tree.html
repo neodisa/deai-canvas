@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Флоу: ліва панель (фікстура живих тестів)</title>
+<link rel="stylesheet" href="../../../app/styles.css">
+<style>html,body{margin:0;height:100%;background:var(--s0)}#p{width:260px;height:300px;display:flex;flex-direction:column}</style>
+</head>
+<body>
+<!-- Контракт: `window.mount(opts)` — рендер панелі в #p; `window.events` — усі події панелі; `window.hl(opts)` — setPanelHighlight. -->
+<div id="p"></div>
+<script type="module">
+import { renderFlowPanel, setPanelHighlight } from "../../../app/flow-tree.js";
+import { readFlows } from "../../../app/flow-model.js";
+
+const PAGES = [{ id: "x", name: "X" }];
+const many = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, title: `F${i}`, nodes: [], edges: [] }));
+window.parsed = readFlows({ version: 3, flows: [
+  { id: "a", title: "A", nodes: [{ id: "s", kind: "start" }, { id: "n", page: "x", states: [{ id: "e", state: { e: "1" } }] }, { id: "z", kind: "end" }],
+    edges: [{ from: "s", to: "n" }, { from: "n", to: "z" }], path: ["s", "n", "z"] },
+  { id: "b", title: "B", parent: "a", nodes: [], edges: [] },
+  { id: "loose", title: "L", nodes: [], edges: [] },
+  ...many] }, [...PAGES, { id: "y", name: "Y" }]);
+window.events = [];
+const el = document.getElementById("p");
+for (const n of ["flow-open", "layer-select", "layer-hover", "loose-open", "fold-change"]) el.addEventListener(n, (e) => window.events.push({ type: n, ...e.detail }));
+window.mount = (o) => renderFlowPanel(el, { parsed: window.parsed, flowId: "a", problemsByRef: new Map(), ...o });
+window.hl = (o) => setPanelHighlight(el, o);
+</script>
+</body>
+</html>

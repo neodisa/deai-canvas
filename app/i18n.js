@@ -83,6 +83,21 @@ const UK = {
   flowLayRank: (id, col) => `вузол ${id}: ранг ${col} непридатний`,
   flowLayPosCol: (id, col) => `вузол ${id}: pos.col ${col} непридатний`,
   flowLayPosRow: (id, row) => `вузол ${id}: pos.row ${row} непридатний`,
+  fvFit: 'Показати весь флоу',
+  fvNoShot: 'кадру цієї ширини ще немає',
+  fvStale: 'застаріло',
+  fvFlowK: 'Флоу',
+  fvSubScreens: (n) => `${n} ${plural(n, 'екран', 'екрани', 'екранів')}`,
+  fvSubEmpty: 'порожній',
+  fvSubOut: (n) => (n ? `флоу · ${n} ${plural(n, 'екран', 'екрани', 'екранів')}` : 'флоу'),
+  fvMoreStates: (n) => `+${n} ${plural(n, 'стан', 'стани', 'станів')}`,
+
+  // flow-tree.js — ліва панель: дерево флоу й шари відкритого флоу
+  ftFlows: 'Флоу',
+  ftLayers: 'Шари',
+  ftLoose: 'Поза флоу',
+  ftToggle: 'Згорнути або розгорнути',
+  ftSteps: (n) => `${n} ${plural(n, 'крок', 'кроки', 'кроків')}`,
 
   // layout.js — охоронець розкладки рядів
   layoutCardHeight: (id, h) => `картка ${id}: висота ${h} непридатна`,
@@ -1720,6 +1735,20 @@ const EN = {
   flowLayRank: (id, col) => `node ${id}: rank ${col} invalid`,
   flowLayPosCol: (id, col) => `node ${id}: pos.col ${col} invalid`,
   flowLayPosRow: (id, row) => `node ${id}: pos.row ${row} invalid`,
+  fvFit: 'Fit the whole flow',
+  fvNoShot: 'no frame at this width yet',
+  fvStale: 'outdated',
+  fvFlowK: 'Flow',
+  fvSubScreens: (n) => `${n} ${n === 1 ? 'screen' : 'screens'}`,
+  fvSubEmpty: 'empty',
+  fvSubOut: (n) => (n ? `flow · ${n} ${n === 1 ? 'screen' : 'screens'}` : 'flow'),
+  fvMoreStates: (n) => `+${n} ${n === 1 ? 'state' : 'states'}`,
+
+  ftFlows: 'Flows',
+  ftLayers: 'Layers',
+  ftLoose: 'Outside flows',
+  ftToggle: 'Collapse or expand',
+  ftSteps: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
 
   layoutCardHeight: (id, h) => `card ${id}: height ${h} invalid`,
 

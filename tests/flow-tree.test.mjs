@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFlows, LOOSE_ID } from "../app/flow-model.js";
+import { t } from "../app/i18n.js";
+import {
+  flowTree, treeRows, layerRows, flowCrumbs, flowChecks, rowHTML, layerHTML, crumbsHTML,
+} from "../app/flow-tree.js";
+
+const parsed = readFlows({ version: 3, flows: [
+  { id: "a", title: "A", nodes: [{ id: "s", kind: "start" }], edges: [] },
+  { id: "b", title: "B", parent: "a", nodes: [], edges: [] },
+  { id: "c", title: "C", parent: "b", nodes: [], edges: [] },
+  { id: "d", title: "D", nodes: [], edges: [] }] }, []);
+
+test("дерево будь-якої глибини, порядок — як у файлі", () => {
+  const rows = treeRows(flowTree(parsed), new Set());
+  assert.deepEqual(rows.map((r) => `${r.depth}:${r.id}`), ["0:a", "1:b", "2:c", "0:d"]);
+});
+
+test("згорнутий вузол ховає всіх нащадків", () => {
+  assert.deepEqual(treeRows(flowTree(parsed), new Set(["a"])).map((r) => r.id), ["a", "d"]);
+});
+
+test("рядок дерева: hasKids, open, steps (кількість вузлів)", () => {
+  const rows = treeRows(flowTree(parsed), new Set(["b"]));
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.equal(by.a.hasKids, true);
+  assert.equal(by.a.open, true);
+  assert.equal(by.a.steps, 1);
+  assert.equal(by.b.open, false);
+  assert.equal(by.d.hasKids, false);
+  assert.equal(by.c, undefined, "нащадок згорнутого b схований");
+});
+
+const P = readFlows({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" },
+  { id: "n", page: "x", states: [{ id: "e", state: { e: "1" }, label: "Err" }] }, { id: "z", kind: "end" }],
+  edges: [{ from: "s", to: "n" }, { from: "n", to: "z" }], path: ["s", "n", "z"] }] }, [{ id: "x", name: "X" }]);
+
+test("шари: вузли шляху мають номер кроку, стани вкладені", () => {
+  assert.deepEqual(layerRows(P.flows[0]).map((r) => `${r.depth}:${r.ref}:${r.step ?? "-"}`),
+    ["0:s:1", "0:n:2", "1:n#e:-", "0:z:3"]);
+});
+
+test("шари: вузол поза шляхом без номера; нумерація шляху не зсувається", () => {
+  const p = readFlows({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" },
+    { id: "side", page: "x" }, { id: "n", page: "y" }, { id: "z", kind: "end" }],
+    edges: [{ from: "s", to: "n" }, { from: "n", to: "z" }], path: ["s", "n", "z"] }] },
+  [{ id: "x", name: "X" }, { id: "y", name: "Y" }]);
+  const rows = layerRows(p.flows[0]);
+  const step = Object.fromEntries(rows.map((r) => [r.ref, r.step]));
+  assert.deepEqual(step, { s: 1, n: 2, z: 3, side: null });
+});
+
+test("шари: згорнутий вузол ховає свої стани", () => {
+  const rows = layerRows(P.flows[0], new Set(["n"]));
+  assert.deepEqual(rows.map((r) => r.ref), ["s", "n", "z"]);
+  assert.equal(rows.find((r) => r.ref === "n").open, false);
+  assert.equal(rows.find((r) => r.ref === "n").hasKids, true);
+});
+
+test("шари: тип і підпис рядків", () => {
+  const rows = layerRows(P.flows[0]);
+  assert.deepEqual(rows.map((r) => `${r.kind}:${r.label}`), ["start:Старт", "screen:X", "state:Err", "end:Фініш"]);
+});
+
+test("крихти: від кореня до флоу; невідомий — порожньо", () => {
+  assert.deepEqual(flowCrumbs(parsed, "c").map((x) => x.title), ["A", "B", "C"]);
+  assert.deepEqual(flowCrumbs(parsed, "d").map((x) => x.id), ["d"]);
+  assert.deepEqual(flowCrumbs(parsed, "zzz"), []);
+});
+
+test("flowChecks: перевірки рівня флоу (ref null) окремо від перевірок вузлів; чужий флоу не мішає", () => {
+  const checks = [{ code: "no-end", flow: "a", ref: null, text: "нема Фініша" },
+    { code: "dead-end", flow: "a", ref: "n", text: "глухий кут" },
+    { code: "dead-end", flow: "a", ref: "n#e", text: "стан" },
+    { code: "no-start", flow: "b", ref: null, text: "чуже" }];
+  const r = flowChecks(checks, "a");
+  assert.deepEqual(r.flowLevel.map((c) => c.code), ["no-end"]);
+  assert.deepEqual([...r.byRef.keys()].sort(), ["n", "n#e"]);
+});
+
+test("flowChecks: кілька перевірок на один ref збираються разом", () => {
+  const r = flowChecks([{ code: "x", flow: "a", ref: "n", text: "1" }, { code: "y", flow: "a", ref: "n", text: "2" }], "a");
+  assert.deepEqual(r.byRef.get("n").map((c) => c.code), ["x", "y"]);
+});
+
+test("порожні входи: нема флоу, нема перевірок", () => {
+  const empty = readFlows({ version: 3, flows: [] }, []);
+  assert.deepEqual(flowTree(empty), []);
+  assert.deepEqual(treeRows([], new Set()), []);
+  assert.deepEqual(flowCrumbs(empty, "a"), []);
+  const r = flowChecks([], "a");
+  assert.deepEqual(r.flowLevel, []);
+  assert.equal(r.byRef.size, 0);
+});
+
+test("цикл батьків у сирому вході не зациклює дерево й крихти", () => {
+  const bad = { flows: [{ id: "x", title: "X", parent: "y", nodes: [] }, { id: "y", title: "Y", parent: "x", nodes: [] }] };
+  const rows = treeRows(flowTree(bad), new Set());
+  assert.deepEqual(rows.map((r) => r.id).sort(), ["x", "y"]);
+  assert.ok(flowCrumbs(bad, "x").length <= 2);
+  const self = { flows: [{ id: "s", title: "S", parent: "s", nodes: [] }] };
+  assert.deepEqual(treeRows(flowTree(self), new Set()).map((r) => r.id), ["s"]);
+  assert.deepEqual(flowCrumbs(self, "s").map((x) => x.id), ["s"]);
+});
+
+test("батько, якого нема, — флоу стає коренем", () => {
+  const orphan = { flows: [{ id: "x", title: "X", parent: "nope", nodes: [] }] };
+  assert.deepEqual(treeRows(flowTree(orphan), new Set()).map((r) => `${r.depth}:${r.id}`), ["0:x"]);
+});
+
+const evil = '<img src=x onerror="window.__xss=1">';
+
+test("розмітка з даних — текстом: назва флоу, підпис шару, текст проблеми, крихта", () => {
+  const rh = rowHTML({ id: "a", title: evil, depth: 0, hasKids: false, open: true, steps: 1 }, { sel: false, hover: false });
+  const lh = layerHTML({ ref: "n", label: evil, kind: "screen", depth: 0, step: null }, { problems: [{ text: evil }], sel: false, hover: false });
+  const ch = crumbsHTML([{ id: "a", title: evil }]);
+  for (const h of [rh, lh, ch]) {
+    assert.doesNotMatch(h, /<img/);
+    assert.match(h, /&lt;img/);
+  }
+});
+
+test("id і ref з лапками не виходять з атрибута", () => {
+  const id = 'a" onmouseover="x';
+  const rh = rowHTML({ id, title: "t", depth: 0, hasKids: true, open: true, steps: 0 }, { sel: false, hover: false });
+  const lh = layerHTML({ ref: id, label: "t", kind: "screen", depth: 0, step: 1, hasKids: true, open: true }, { problems: [], sel: false, hover: false });
+  const ch = crumbsHTML([{ id, title: "p" }, { id: "z", title: "z" }]);
+  for (const h of [rh, lh, ch]) {
+    assert.doesNotMatch(h, /" onmouseover="/);
+    assert.match(h, /&quot; onmouseover=/);
+  }
+});
+
+test("крапка проблеми: тексти — у title, екрановані; без проблем крапки немає", () => {
+  const dot = layerHTML({ ref: "n", label: "N", kind: "screen", depth: 0, step: null }, { problems: [{ text: 'a"b' }, { text: "c" }], sel: false, hover: false });
+  assert.match(dot, /class="ft-w"[^>]*title="a&quot;b\nc"/);
+  const none = layerHTML({ ref: "n", label: "N", kind: "screen", depth: 0, step: null }, { problems: [], sel: false, hover: false });
+  assert.doesNotMatch(none, /ft-w/);
+});
+
+test("рядок: відступ за глибиною, вибраний і ховер — класами, крок показано", () => {
+  const rh = rowHTML({ id: "a", title: "A", depth: 2, hasKids: false, open: true, steps: 3 }, { sel: true, hover: true });
+  assert.match(rh, /--d:2/);
+  assert.match(rh, /class="ft-row[^"]*\bsel\b/);
+  assert.doesNotMatch(rh, /\bon\b/);
+  assert.match(rh, /class="ft-row[^"]*\bhv\b/);
+  assert.match(rh, /data-flow-row="a"/);
+  const lh = layerHTML({ ref: "n", label: "N", kind: "screen", depth: 0, step: 7 }, { problems: [], sel: false, hover: false });
+  assert.match(lh, /ft-mt[^>]*>7</);
+  assert.match(lh, /data-layer-ref="n"/);
+  const noStep = layerHTML({ ref: "n", label: "N", kind: "screen", depth: 0, step: null }, { problems: [], sel: false, hover: false });
+  assert.doesNotMatch(noStep, /ft-mt/);
+});
+
+test("крихти: останній — поточний (не кнопка), попередні — кнопки", () => {
+  const h = crumbsHTML([{ id: "a", title: "A" }, { id: "b", title: "B" }]);
+  assert.match(h, /<button[^>]*data-flow="a"[^>]*>A</);
+  assert.doesNotMatch(h, /<button[^>]*data-flow="b"/);
+  assert.match(h, /<b>B<\/b>/);
+  assert.equal(crumbsHTML([]), "");
+});
+
+const L = (row, o = {}) => layerHTML({ ref: "n", label: "N", kind: "screen", depth: 0, step: null, ...row }, { problems: [], sel: false, hover: false, ...o });
+
+test("LOOSE_ID — зарезервований `__loose`", () => { assert.equal(LOOSE_ID, "__loose"); });
+
+test("контракт для T13c: атрибути й клас sel; без застарілих data-flow/data-ref на рядках", () => {
+  const rh = rowHTML({ id: "a", title: "A", depth: 0, hasKids: true, open: true, steps: 1 }, { sel: true, hover: false });
+  assert.match(rh, /^<div class="ft-row sel" data-flow-row="a"/);
+  assert.doesNotMatch(rh, / data-flow="/);
+  const lh = L({}, { sel: true });
+  assert.match(lh, /data-layer-ref="n"/);
+  assert.doesNotMatch(lh, / data-ref="/);
+  assert.match(lh, /class="[^"]*\bsel\b/);
+});
+
+test("клавіатура: рядки й шеврони фокусні, aria-expanded лише для рядків із дітьми", () => {
+  const kids = rowHTML({ id: "a", title: "A", depth: 0, hasKids: true, open: false, steps: 1 }, { sel: false, hover: false });
+  assert.match(kids, /role="treeitem" tabindex="0" aria-expanded="false"/);
+  assert.match(kids, /class="ft-chev shut"[^>]*role="button" tabindex="0" aria-label="/);
+  const leaf = rowHTML({ id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 1 }, { sel: false, hover: false });
+  assert.doesNotMatch(leaf, /aria-expanded/);
+  assert.match(leaf, /class="ft-chev none"/);
+  assert.doesNotMatch(leaf, /class="ft-chev none"[^>]*tabindex/);
+  assert.match(L({}), /role="treeitem" tabindex="0"/);
+});
+
+test("ft-chev none — лише для рядків без дітей", () => {
+  assert.doesNotMatch(L({ hasKids: true, open: true }), /ft-chev none/);
+  assert.match(L({ hasKids: false }), /ft-chev none/);
+  assert.doesNotMatch(rowHTML({ id: "a", title: "A", depth: 0, hasKids: true, open: true, steps: 1 }, { sel: false, hover: false }), /ft-chev none/);
+});
+
+test("kind із прототипного ланцюга не дає функції в розмітці: запасна іконка", () => {
+  for (const kind of ["toString", "__proto__", "constructor", "hasOwnProperty"]) {
+    const h = L({ kind });
+    assert.doesNotMatch(h, /function|\[native|undefined/);
+    assert.match(h, /<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect/, kind);
+  }
+});
+
+test("шари поза шляхом: спершу вузли шляху (за порядком шляху), потім решта — як у файлі", () => {
+  const p = readFlows({ version: 3, flows: [{ id: "f", nodes: [{ id: "q1", page: "x" }, { id: "z", kind: "end" },
+    { id: "q2", page: "y" }, { id: "s", kind: "start" }], edges: [{ from: "s", to: "z" }], path: ["s", "z"] }] },
+  [{ id: "x", name: "X" }, { id: "y", name: "Y" }]);
+  assert.deepEqual(layerRows(p.flows[0]).map((r) => r.ref), ["s", "z", "q1", "q2"]);
+});
+
+test("depth: від’ємне й нечислове стискається до 0", () => {
+  assert.match(rowHTML({ id: "a", title: "A", depth: -3, hasKids: false, open: true, steps: 1 }, { sel: false, hover: false }), /--d:0/);
+  assert.match(L({ depth: "abc" }), /--d:0/);
+  assert.match(L({ depth: 2 }), /--d:2/);
+});
+
+test("title лічильника кроків — тільки екранований текст ftSteps; нуль кроків — без числа", () => {
+  const h = rowHTML({ id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 0 }, { sel: false, hover: false });
+  assert.match(h, /<span class="ft-mt" title="[^"]*"><\/span>/);
+  const h2 = rowHTML({ id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 3 }, { sel: false, hover: false });
+  assert.ok(h2.includes(`title="${t("ftSteps", 3)}"`));
+  assert.match(h2, /ft-mt" title="[^"]*">3</);
+});
+
+test("шар без open у рядку вважається відкритим: aria-expanded=true", () => {
+  assert.match(L({ hasKids: true }), /aria-expanded="true"/);
+  assert.match(L({ hasKids: true, open: false }), /aria-expanded="false"/);
+});
+
+test("flowChecks: undefined ref — рівень флоу, не byRef", () => {
+  const r = flowChecks([{ code: "x", flow: "a", text: "t" }], "a");
+  assert.equal(r.flowLevel.length, 1);
+  assert.equal(r.byRef.size, 0);
+});
+
+test("крихти: без title — id", () => {
+  const p = { flows: [{ id: "q", nodes: [] }] };
+  assert.deepEqual(flowCrumbs(p, "q"), [{ id: "q", title: "q" }]);
+  assert.equal(treeRows(flowTree(p), new Set())[0].title, "q");
+});
