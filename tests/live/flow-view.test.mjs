@@ -1420,3 +1420,242 @@ test("T10a: типово «Дані» й «Переходи» сховані, «
   assert.ok((await groupsOf(page)).includes("go"), "збережене налаштування вмикає шар");
   await page.close();
 });
+
+/* ── Ревʼю T9: мультитач, злиття відповідей геометрії, проби мутантів ── */
+
+const wheelAt = (page, dy, meta, dx = 0) => page.evaluate(([dy, meta, dx]) => document.querySelector("#flow-root").dispatchEvent(
+  new WheelEvent("wheel", { deltaY: dy, deltaX: dx, metaKey: meta, clientX: 700, clientY: 400, bubbles: true, cancelable: true })), [dy, meta, dx]);
+const edgeDs = (page) => page.evaluate(() => [...document.querySelectorAll(".fv-edges path.e")].map((p) => `${p.getAttribute("d")}|${p.parentNode.style.display}`));
+/* Чи збігається те, що намальовано (можливо, лише зсувом шарів), із свіжим повним малюванням: `setOptions({})` → buildNodes → ver++. */
+async function staleness(page) {
+  const live = await edgeDs(page);
+  await page.evaluate(() => window.fv.setOptions({}));
+  const fresh = await edgeDs(page);
+  return JSON.stringify(live) === JSON.stringify(fresh) ? null : { live, fresh };
+}
+const selEvents = (page) => page.evaluate(() => window.events.filter((e) => e.type === "select"));
+const midOfEdge = (page, i) => page.evaluate((n) => {
+  const p = document.querySelector(`.fv-edges g[data-e="${n}"] .fv-hit`), q = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+  return { x: q.x * m.a + m.e, y: q.y * m.d + m.f };
+}, i);
+const T9_EDGES = [{ from: "a", to: "b#s1", kind: "when", when: "x" }, { from: "b#s1", to: "b", kind: "back" }, { from: "a", to: "b", label: "L", kind: "branch" }];
+
+test("T9 ревʼю: мультитач — другий палець не перекриває перший: ні вибору під ним, ні пана, ні скидання жесту", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const a = await frameOf(page, "a");
+  const fire = (steps) => page.evaluate((st) => {
+    const root = document.querySelector("#flow-root");
+    const na = document.querySelector('.fv-node[data-node="a"] > .fv-frame');
+    const tgt = { na, root };
+    for (const [type, id, x, y, t] of st) tgt[t].dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  }, steps);
+  const x = a.x + 50, y = a.y + 50;
+  await fire([["pointerdown", 1, x, y, "na"], ["pointerup", 1, x, y, "na"]]);     // a вибрано
+  assert.equal(await page.locator('.fv-node[data-node="a"].sel').count(), 1);
+  await page.evaluate(() => { window.events.length = 0; });
+  /* Палець 1 лежить на a, палець 2 торкається тла, палець 1 піднято: вибір лишається a (а не тло, що під пальцем 2). */
+  await fire([["pointerdown", 1, x, y, "na"], ["pointerdown", 2, 700, 880, "root"], ["pointerup", 1, x, y, "root"]]);
+  assert.deepEqual(await selEvents(page), [], "палець 2 не мусить знімати вибір");
+  assert.equal(await page.locator('.fv-node[data-node="a"].sel').count(), 1);
+  /* Рух і відпускання ЧУЖОГО пальця не пан і не кінець жесту. */
+  await fire([["pointerdown", 1, 700, 880, "root"], ["pointerdown", 2, 300, 300, "root"], ["pointermove", 2, 500, 500, "root"]]);
+  const before = await cam(page);
+  assert.deepEqual(await cam(page), before);
+  await fire([["pointerup", 2, 500, 500, "root"]]);
+  assert.notEqual(await page.evaluate(() => window.fv.pointerTarget()), null, "палець 2 відпущено — жест пальця 1 живий");
+  await fire([["pointermove", 1, 790, 880, "root"]]);
+  const after = await cam(page);
+  assert.ok(Math.abs(after.x - before.x - 90) <= 1, `палець 1 панорамує на 90: ${before.x} → ${after.x}`);
+  await fire([["pointerup", 1, 790, 880, "root"]]);
+  assert.equal(await page.evaluate(() => window.fv.pointerTarget()), null);
+  await page.close();
+});
+
+test("T9 ревʼю: зум у кадрах — стрілки збігаються зі свіжим малюванням (швидкий шлях не діє, коли змінився масштаб)", async () => {
+  const page = await open();
+  await showRaw(page, rawT9(T9_EDGES));
+  for (let i = 0; i < 4; i++) await wheelAt(page, -20, true);
+  assert.equal(await staleness(page), null);
+  await page.close();
+});
+
+test("T9 ревʼю: перетин схема↔кадри колесом — стрілки збігаються зі свіжим малюванням (t у швидкому шляху)", async () => {
+  const page = await open();
+  await showRaw(page, rawT9(T9_EDGES));
+  const t0 = await page.evaluate(() => document.querySelector(".fv-world").style.getPropertyValue("--t"));
+  for (let i = 0; i < 12; i++) await wheelAt(page, 40, true);
+  assert.notEqual(await page.evaluate(() => document.querySelector(".fv-world").style.getPropertyValue("--t")), t0, "морф справді відбувся");
+  assert.equal(await staleness(page), null);
+  await page.close();
+});
+
+test("T9 ревʼю: великий зсув (понад запас) не лишає сховані ребра сховани́ми — швидкий шлях має межу PAN_FAST", async () => {
+  const page = await open();
+  const nodes = Array.from({ length: 5 }, (_, i) => ({ id: `n${i}`, page: ["welcome", "signup", "home", "long", "signup-taken"][i], pos: { col: i * 4, row: 0 } }));
+  await showRaw(page, rawT9(Array.from({ length: 4 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` })), nodes));
+  for (let i = 0; i < 20; i++) await wheelAt(page, -30, true);
+  const hidden = (await edgeDs(page)).map((x) => x.endsWith("|none"));
+  assert.ok(hidden.some(Boolean), `передумова: до зсуву якесь ребро сховане за запасом ${JSON.stringify(hidden)}`);
+  await wheelAt(page, 0, false, -1500);
+  const after = (await edgeDs(page)).map((x) => x.endsWith("|none"));
+  assert.notDeepEqual(after, hidden, "зсув на 1500 px відкрив інші ребра — це повне малювання, а не зсув шару");
+  assert.equal(await staleness(page), null);
+  await page.close();
+});
+
+test("T9 ревʼю: перетягування понад поріг не вибирає; клік після перетягування — вибирає; права й середня кнопки не вибирають", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const f = await frameOf(page, "a");
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.move(f.x + 50, f.y + 50); await page.mouse.down(); await page.mouse.move(f.x + 90, f.y + 50, { steps: 5 }); await page.mouse.up();
+  assert.deepEqual(await selEvents(page), [], "перетягування — це пан, а не клік");
+  await page.mouse.click(f.x + 90, f.y + 50, { button: "right" });
+  await page.mouse.click(f.x + 90, f.y + 50, { button: "middle" });
+  assert.deepEqual(await selEvents(page), [], "права й середня кнопки");
+  const f2 = await frameOf(page, "a");
+  await page.mouse.click(f2.x + 50, f2.y + 50);
+  assert.equal((await selEvents(page)).length, 1, "наступний клік — звичайний вибір (перетягування не лишило жест «поза кліком»)");
+  await page.close();
+});
+
+test("T9 ревʼю: подвійний клік по sub — лише по тому самому вузлу й поруч; повторний клік по вибраному onSelect не кличе", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({}));
+  const c = await rectOf(page, '.fv-node[data-node="x"] > .fv-sub-card'), a = await frameOf(page, "a");
+  const opens = () => page.evaluate(() => window.events.filter((e) => e.type === "openFlow").length);
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.click(a.x + 20, a.y + 20); await page.mouse.click(c.x + 20, c.y + 20);
+  assert.equal(await opens(), 0, "два кліки по різних вузлах — не подвійний");
+  await page.waitForTimeout(450);
+  await page.mouse.click(c.x + 5, c.y + 5); await page.mouse.click(c.x + c.w - 5, c.y + c.h - 5);
+  assert.equal(await opens(), 0, "два кліки далеко один від одного — не подвійний");
+  await page.waitForTimeout(450);
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.click(c.x + 20, c.y + 20);
+  assert.equal((await selEvents(page)).length, 0, "x уже вибраний (попередній клік): onSelect не повторюється");
+  await page.close();
+});
+
+test("T9 ревʼю: два кліки в одній точці, але по різних цілях (ребро, потім sub), — не подвійний клік по sub", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({}));
+  const c = await rectOf(page, '.fv-node[data-node="x"] > .fv-sub-card');
+  await page.evaluate(([x, y]) => {
+    window.events.length = 0;
+    const click = (el) => { for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true })); };
+    click(document.querySelector('.fv-edges g[data-e="4"] .fv-hit'));          // b → x: ребро
+    click(document.querySelector('.fv-node[data-node="x"] > .fv-sub-card'));   // тут же, за 0 мс, — інша ціль
+  }, [c.x + 30, c.y + 30]);
+  assert.equal(await page.evaluate(() => window.events.filter((e) => e.type === "openFlow").length), 0, "інший ключ цілі — не подвійний клік");
+  await page.close();
+});
+
+for (const [name, edge, tMap, want] of [
+  ["маркер жесту", { from: "a", to: "b", gesture: "context", label: "L" }, (k) => (k === "fvGestureContext" ? "RMB" : k), /RMB/],
+  ["умова", { from: "a", to: "b", kind: "when", when: "q" }, (k, ...a) => (k === "fvWhen" ? `IF ${a[0]}` : k), /IF q/],
+]) {
+  test(`T9 ревʼю: підпис ребра перебудовується зі зміною мови (${name} — переклад входить у підпис ребер)`, async () => {
+    const page = await open();
+    const raw = rawT9([edge]);
+    await showRaw(page, raw, { scope: "lang|f|1280" });
+    const t0 = await page.locator(".fv-lbl").first().textContent();
+    await page.evaluate((src) => window.setDeps({ t: eval(`(${src})`) }), tMap.toString());
+    await showRaw(page, raw, { scope: "lang|f|1280" });
+    const t1 = await page.locator(".fv-lbl").first().textContent();
+    assert.notEqual(t0, t1);
+    assert.match(t1, want);
+    await page.close();
+  });
+}
+
+test("T9 ревʼю: пізня відповідь геометрії не затирає свіжішу (номер запиту)", async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    window.__res = [];
+    window.setDeps({ geoOf: (k) => (k !== "welcome" ? Promise.resolve(null) : new Promise((r) => window.__res.push(r))) });
+  });
+  const raw = rawT9([{ from: "a", to: "b", el: "next" }]);
+  await showRaw(page, raw, { scope: "seq|f|1280" });
+  await showRaw(page, raw, { scope: "seq|f|1280" });
+  const old = { v: 3, flow: { next: { r: [100, 100, 100, 50], role: "" } }, links: [] }, nw = { v: 3, flow: { next: { r: [1000, 100, 200, 50], role: "" } }, links: [] };
+  await page.evaluate((g) => window.__res[1](g), nw);
+  await page.waitForTimeout(80);
+  const d1 = await edgeDs(page);
+  await page.evaluate((g) => window.__res[0](g), old);
+  await page.waitForTimeout(80);
+  assert.deepEqual(await edgeDs(page), d1, "стара відповідь затерла нову");
+  await page.close();
+});
+
+test("T9 ревʼю: гістерезис ховера діє й над кадром стану", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const st = await rectOf(page, '.fv-state[data-ref="b#s1"] > .fv-frame');
+  await page.mouse.move(st.x + st.w / 2, st.y + st.h / 2, { steps: 2 });
+  await page.waitForSelector('.fv-state[data-ref="b#s1"].hov');
+  await page.mouse.move(st.x + st.w / 2, st.b + 30, { steps: 4 });
+  assert.equal(await page.locator('.fv-state[data-ref="b#s1"].hov').count(), 1, "30 px під кадром стану — ховер лишається");
+  await page.close();
+});
+
+test("T9 ревʼю: вибране ребро не тьмяніє, коли ховериш інше; ховер ребра гасить ховер вузла (onHover(null))", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }, { from: "a", to: "b#s1" }]));
+  const p0 = await midOfEdge(page, 0);
+  await page.mouse.click(p0.x, p0.y);
+  const p1 = await midOfEdge(page, 1);
+  await page.mouse.move(p1.x, p1.y, { steps: 3 });
+  await page.waitForSelector('.fv-edges g[data-e="1"].hl');
+  assert.equal(await page.locator('.fv-edges g[data-e="0"].dim').count(), 0, "вибране ребро не мусить тьмяніти");
+  assert.equal(await page.locator('.fv-edges g[data-e="0"].sel').count(), 1);
+  await page.close();
+
+  const pg = await open();
+  await showRaw(pg, rawT9([{ from: "a", to: "b" }]));
+  const a = await frameOf(pg, "a");
+  await pg.mouse.move(a.x + 50, a.y + 50, { steps: 2 });
+  await pg.waitForSelector('.fv-node[data-node="a"].hov');
+  await pg.evaluate(() => { window.events.length = 0; });
+  const m = await midOfEdge(pg, 0);
+  await pg.mouse.move(m.x, m.y, { steps: 5 });
+  await pg.waitForSelector('.fv-edges g[data-e="0"].hl');
+  assert.equal(await pg.locator(".fv-node.hov").count(), 0, "ховер вузла знято, коли ховер перейшов на ребро");
+  assert.deepEqual(await pg.evaluate(() => window.events.filter((e) => e.type === "hover")), [{ type: "hover", id: null }]);
+  await pg.close();
+});
+
+test("T9 ревʼю: відповідь геометрії малюється в наступному кадрі, а не синхронно; рівна за вмістом (інший обʼєкт) нічого не перемальовує", async () => {
+  const page = await open();
+  const raw = rawT9([{ from: "a", to: "b", el: "next" }]);
+  await page.evaluate(() => {
+    window.__res = [];
+    window.setDeps({ geoOf: (k) => (k !== "welcome" ? Promise.resolve(null) : new Promise((r) => window.__res.push(r))) });
+  });
+  await showRaw(page, raw, { scope: "co|f|1280" });
+  const geo = () => ({ v: 3, flow: { next: { r: [1000, 100, 200, 50], role: "" } }, links: [] });
+  const d0 = await edgeDs(page);
+  const syncSame = await page.evaluate((g) => {
+    window.__res[0](g);
+    return Promise.resolve().then(() => Promise.resolve()).then(() => [...document.querySelectorAll(".fv-edges path.e")].map((p) => `${p.getAttribute("d")}|${p.parentNode.style.display}`));
+  }, geo());
+  assert.deepEqual(syncSame, d0, "до кадру rAF стрілка ще стара: відповіді не малюють синхронно");
+  await page.waitForFunction((d) => JSON.stringify([...document.querySelectorAll(".fv-edges path.e")].map((p) => `${p.getAttribute("d")}|${p.parentNode.style.display}`)) !== d, JSON.stringify(d0));
+  const d1 = await edgeDs(page);
+  await page.evaluate(() => { window.__res.length = 0; });
+  await showRaw(page, raw, { scope: "co|f|1280" });                   // той самий scope: камера та сама
+  const mut = await page.evaluate(async (g) => {
+    const p = document.querySelector(".fv-edges path.e");
+    let n = 0;
+    const mo = new MutationObserver((l) => { n += l.length; });
+    mo.observe(p, { attributes: true });
+    window.__res[0](g);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    mo.disconnect();
+    return n;
+  }, geo());
+  assert.equal(mut, 0, "геометрія рівна за вмістом: стрілки не перемальовуються");
+  assert.deepEqual(await edgeDs(page), d1);
+  await page.close();
+});

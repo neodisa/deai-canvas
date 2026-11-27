@@ -103,6 +103,8 @@ export function createFlowView(root, deps) {
   let edgeRecs = [], edgeSig = null;
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
+  const geoSig = new Map();         // ключ кадру → підпис вмісту геометрії: однакова за вмістом (нові обʼєкти) не перемальовує нічого
+  let frameRaf = 0;
   const routeCache = new Map();
   try { opts = mergeOpts(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null")); } catch { /* зіпсоване — типові */ }
   const belowH = new Map();         // id екрана → виміряна висота «під кадром» (анатомія + стани), світові px: її резервує розкладка
@@ -335,12 +337,20 @@ export function createFlowView(root, deps) {
     }));
   }
 
+  /** Відповіді геометрії одного кадру rAF малюються разом: анатомія (нові елементи → висота), розкладка й стрілки — один раз. */
+  function flushFrame() {
+    frameRaf = 0;
+    if (dead || !ctx) return;
+    refreshAnatomy();
+    draw();
+  }
   /** Геометрія кадру прийшла чи змінилась: з'явились/зникли елементи → рядки анатомії, а з ними й висота. */
   function refreshAnatomy() {
     if (!ctx) return;
     for (const n of ctx.flow.nodes) if (n.kind === "screen") { const el = nodeEls.get(n.id); if (el) paintAnatomy(part(el, ".fv-below > .fv-els"), n); }
     relayout();
   }
+  const scheduleFrame = () => { if (!frameRaf && !dead) frameRaf = requestAnimationFrame(flushFrame); };
 
   /* Ромб: підпис і всередині (кадри), і під ромбом (схема) — що видно, вирішує `--t`. */
   const makeDecision = (el) => el.append(mk("div", "fv-dec"), mk("div", "fv-dq-in"), mk("div", "fv-dq-out"));
@@ -503,7 +513,9 @@ export function createFlowView(root, deps) {
   function wantGeo() {
     if (!ctx || !deps.geoOf) return;
     const keys = new Set();
-    for (const n of ctx.flow.nodes) if (n.kind === "screen") { keys.add(n.key); for (const st of n.states) keys.add(st.key); }
+    for (const n of ctx.flow.nodes) if (n.kind === "screen") {
+      keys.add(n.key); for (const st of n.states) keys.add(st.key);
+    }
     for (const key of keys) {
       if (!key) continue;
       const seq = (geoSeq.get(key) ?? 0) + 1;
@@ -513,9 +525,14 @@ export function createFlowView(root, deps) {
       p.then((g) => {
         if (dead || geoSeq.get(key) !== seq) return;
         const v = g && typeof g === "object" ? g : null;
-        if (geoCache.has(key) && geoCache.get(key) === v) return;
-        geoCache.set(key, v); refreshAnatomy(); ver++; draw();
-      }, () => { /* геометрії нема — стрілка від середини сторони кадру */ });
+        if (geoCache.has(key) && geoCache.get(key) === v) return;    // те саме посилання (зокрема `null`) — без підпису
+        let sig;
+        try { sig = JSON.stringify(v); } catch { sig = null; }      // циклічне — лише за посиланням
+        if (geoCache.has(key) && sig !== null && geoSig.get(key) === sig) return;
+        geoCache.set(key, v); geoSig.set(key, sig);
+        ver++;                                                      // стрілки застаріли негайно; малюємо разом за кадр
+        scheduleFrame();
+      }).catch(() => { /* геометрії нема (або відповідь не вдалося розібрати) — стрілка від середини сторони кадру */ });
     }
   }
 
@@ -956,14 +973,15 @@ export function createFlowView(root, deps) {
 
   let ptr = null;
   function onDown(e) {
-    if (e.button !== 0 || e.target.closest?.(UI)) return;
+    if (e.button !== 0 || e.target.closest?.(UI) || (ptr && ptr.id !== e.pointerId)) return;     // другий палець не перекриває перший
     /* `target` — для T9: під захопленням указівника `click` падає на `root`, тож клік по вузлу/ребру виводиться
        з `pointerup` і цього елемента. */
-    ptr = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, target: e.target };
+    ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, target: e.target };
     try { root.setPointerCapture(e.pointerId); } catch { /* синтетична подія без активного вказівника */ }
   }
   function onMove(e) {
     if (!ptr) { hoverAt(e); return; }
+    if (e.pointerId !== ptr.id) return;
     const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
     if (!ptr.moved && Math.hypot(dx, dy) > 4) {       // менше 4 px — це клік, а не пан
       ptr.moved = true;
@@ -975,7 +993,7 @@ export function createFlowView(root, deps) {
     apply();
   }
   function onUp(e) {
-    if (!ptr) return;
+    if (!ptr || e.pointerId !== ptr.id) return;
     const p = ptr;
     ptr = null;
     stage.classList.remove("panning");
@@ -1180,6 +1198,7 @@ export function createFlowView(root, deps) {
     dead = true;
     cancelFly();
     clearTimeout(pulseTimer);
+    cancelAnimationFrame(frameRaf); frameRaf = 0;
     ro.disconnect();
     root.removeEventListener("wheel", onWheel);
     root.removeEventListener("pointerdown", onDown);
@@ -1189,7 +1208,7 @@ export function createFlowView(root, deps) {
     root.removeEventListener("pointerleave", onLeave);
     document.removeEventListener("keydown", onKey);
     zoomBtn.removeEventListener("click", onZoomBtn);
-    nodeEls.clear(); belowH.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); routeCache.clear();
+    nodeEls.clear(); belowH.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); geoSig.clear(); routeCache.clear();
     root.classList.remove("fv-root");
     root.replaceChildren();
   }
