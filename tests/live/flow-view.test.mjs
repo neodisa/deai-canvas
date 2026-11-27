@@ -686,3 +686,489 @@ test("T8b: підфлоу — кроки перемальовуються зі �
   assert.deepEqual(sz, [640, 400], "половина кадру 1280×800");
   await page.close();
 });
+
+/* ── T9: стрілки з елементів, підписи, ховер і вибір ── */
+
+/* Екранний прямокутник елемента відносно root (root стоїть у (0,0), але віднімаємо його явно). */
+const rectOf = (page, sel) => page.evaluate((s) => {
+  const r = document.querySelector(s).getBoundingClientRect(), b = document.querySelector("#flow-root").getBoundingClientRect();
+  return { x: r.x - b.x, y: r.y - b.y, w: r.width, h: r.height, r: r.right - b.x, b: r.bottom - b.y };
+}, sel);
+const frameOf = (page, id) => rectOf(page, `.fv-node[data-node="${id}"] > .fv-frame`);
+/* Точки шляху `d` (усі пари чисел: кінці відрізків і керувальні точки заокруглень — вони лежать на кутах). */
+const ptsOf = (page, i) => page.evaluate((n) => {
+  const d = document.querySelector(`.fv-edges path.e[data-e="${n}"]`).getAttribute("d");
+  const nums = d.match(/-?\d+(?:\.\d+)?/g).map(Number), out = [];
+  for (let k = 0; k + 1 < nums.length; k += 2) out.push([nums[k], nums[k + 1]]);
+  return out;
+}, i);
+/* Геометрія кадрів: `welcome` має кнопку `next`. Ключ кадру екрана `a` — `welcome`. */
+const GEO_NEXT = { v: 3, flow: { next: { r: [1000, 100, 200, 50], role: "" }, extra: { r: [100, 500, 300, 60], role: "" } }, links: [] };
+const withGeo = (page, geo) => page.evaluate((g) => window.setDeps({ geoOf: (k) => Promise.resolve(k === "welcome" ? g : null) }), geo);
+const rawT9 = (edges, nodes) => ({ version: 3, flows: [{ id: "f",
+  nodes: nodes ?? [{ id: "a", page: "welcome", pos: { col: 0, row: 0 } },
+    { id: "b", page: "signup", pos: { col: 1, row: 0 }, states: [{ id: "s1", page: "signup-taken" }] }],
+  edges }] });
+/* Свій `scope` на кожен показ: той самий scope лишив би камеру від попереднього флоу (схема замість кадрів). */
+const showRaw = (page, raw, patch = {}) => page.evaluate(([r, p]) =>
+  window.show({ parsed: window.mkParsed(r), scope: window.__lastScope = p.scope ?? `t9-${window.__sc = (window.__sc ?? 0) + 1}|f|1280`, ...p }), [raw, patch]);
+const edgeD = (page, i) => page.locator(`.fv-edges path.e[data-e="${i}"]`).getAttribute("d");
+
+test("T9: стрілка з кнопки — початок на правому краї елемента next (масштаб вузла), геометрія приходить після show()", async () => {
+  const page = await open();
+  await withGeo(page, GEO_NEXT);
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next" }]));
+  assert.equal(await stageHas(page, "schema"), false, "кадри, а не схема");
+  const f = await frameOf(page, "a"), k = f.w / 1280;
+  const want = [f.x + 1200 * k, f.y + 125 * k];
+  await page.waitForFunction(([x, y]) => {
+    const m = document.querySelector('.fv-edges path.e[data-e="0"]')?.getAttribute("d")?.match(/^M(-?[\d.]+),(-?[\d.]+)/);
+    return m && Math.abs(+m[1] - x) <= 2 && Math.abs(+m[2] - y) <= 2;
+  }, want, { timeout: 3000 });
+  await page.close();
+});
+
+test("T9: прямокутник елемента масштабується до ширини вузла: shotSize 2560 для кадру 1280; кадр стану вдвічі вужчий за екран", async () => {
+  const page = await open();
+  await page.evaluate(() => window.setDeps({
+    shotSize: (k) => (k === "welcome" ? { w: 2560, h: 1600 } : { w: 1280, h: 800 }),
+    geoOf: (k) => Promise.resolve(k === "welcome" ? { v: 3, flow: { next: { r: [2000, 200, 400, 100], role: "" } }, links: [] }
+      : k === "signup-taken" ? { v: 3, flow: { retry: { r: [1000, 100, 200, 50], role: "" } }, links: [] } : null),
+  }));
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next" }, { from: "b#s1", to: "a", el: "retry" }]));
+  const f = await frameOf(page, "a"), st = await rectOf(page, '.fv-state[data-ref="b#s1"] > .fv-frame');
+  const want0 = [f.x + 2400 * (f.w / 2560), f.y + 250 * (f.w / 2560)];
+  const want1 = [st.x + 1000 * (st.w / 1280), st.y + 125 * (st.w / 1280)];      // ціль зліва — вихід з лівого краю елемента
+  await page.waitForFunction(([x0, y0, x1, y1]) => {
+    const q = (i) => document.querySelector(`.fv-edges path.e[data-e="${i}"]`)?.getAttribute("d")?.match(/^M(-?[\d.]+),(-?[\d.]+)/);
+    const a = q(0), b = q(1);
+    return a && b && Math.abs(+a[1] - x0) <= 2 && Math.abs(+a[2] - y0) <= 2 && Math.abs(+b[1] - x1) <= 2 && Math.abs(+b[2] - y1) <= 2;
+  }, [...want0, ...want1], { timeout: 3000 });
+  await page.close();
+});
+
+test("T9: r: null і ім'я елемента з прототипа — початок на середині сторони кадру; Object.hasOwn, не geo.flow[el]", async () => {
+  const page = await open();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await withGeo(page, { v: 3, flow: { hidden: { r: null, role: "" } }, links: [] });
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "hidden" }, { from: "a", to: "b", el: "toString" }]));
+  const f = await frameOf(page, "a");
+  await page.waitForTimeout(150);
+  for (const i of [0, 1]) {
+    const p = await ptsOf(page, i);
+    near(p[0][0], f.r, 2, `ребро ${i}: початок на правому краї кадру`);
+    near(p[0][1], f.y + f.h / 2, 2, `ребро ${i}: на середині сторони`);
+  }
+  /* Той, хто читає `geo.flow[el]`, прочитав би успадковане `r` з Object.prototype для `toString`. */
+  /* Забруднення прототипа — і показ, і читання результату в ОДНОМУ виклику (серіалізація Playwright на забрудненому Object ламається). */
+  const d0 = await page.evaluate(async (r) => {
+    Object.prototype.r = [0, 0, 10, 10];
+    try {
+      window.show({ parsed: window.mkParsed(r), scope: "proto|f|1280" });
+      await new Promise((res) => setTimeout(res, 200));
+      return document.querySelector('.fv-edges path.e[data-e="0"]').getAttribute("d");
+    } finally { delete Object.prototype.r; }
+  }, rawT9([{ from: "a", to: "b", el: "toString" }]));
+  near(Number(d0.match(/^M(-?[\d.]+)/)[1]), f.r, 2, "успадковане r не береться за прямокутник елемента");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("T9: стрілка до стану під своїм екраном — кадр не перетинає, іде праворуч від нього, у стан заходить згори", async () => {
+  const page = await open();
+  await withGeo(page, null);
+  await page.evaluate(() => window.setDeps({ geoOf: (k) => Promise.resolve(k === "signup" ? { v: 3, flow: { more: { r: [900, 300, 200, 50], role: "" } }, links: [] } : null) }));
+  await showRaw(page, rawT9([{ from: "b", to: "b#s1", el: "more" }, { from: "b", to: "b#s1" }]));
+  await page.waitForTimeout(150);
+  const f = await frameOf(page, "b");
+  const st = await rectOf(page, '.fv-state[data-ref="b#s1"] > .fv-frame');
+  for (const i of [0, 1]) {
+    const p = await ptsOf(page, i);
+    for (const q of p.slice(1, -1)) assert.ok(q[0] > f.r + 1 || q[0] < f.x - 1 || q[1] < f.y - 1 || q[1] > f.b + 1, `ребро ${i}: точка ${q} у кадрі ${JSON.stringify(f)}`);
+    assert.ok(Math.max(...p.map((q) => q[0])) > f.r + 5, `ребро ${i}: іде праворуч від кадру`);
+    const [pen, last] = [p[p.length - 2], p[p.length - 1]];
+    assert.ok(Math.abs(pen[0] - last[0]) < 0.6 && last[1] > pen[1], `ребро ${i}: остання ланка вертикальна, донизу`);
+    assert.ok(last[0] > st.x && last[0] < st.r, `ребро ${i}: у межах ширини кадру стану (дві стрілки в одну сторону розходяться, а не злипаються)`);
+    near(last[1], st.y, 2, `ребро ${i}: на верхній край кадру стану`);
+  }
+  await page.close();
+});
+
+test("T9: toSide: T — вхід згори, L — зліва; без поля — за домінантною віссю (зліва)", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b", toSide: "T" }, { from: "a", to: "b", toSide: "L" }, { from: "a", to: "b" }, { from: "a", to: "b", toSide: "B" }]));
+  await page.waitForTimeout(100);
+  const f = await frameOf(page, "b");
+  const end = async (i) => (await ptsOf(page, i)).at(-1);
+  const t = await end(0), l = await end(1), auto = await end(2), bt = await end(3);
+  near(t[1], f.y, 2, "T: верхній край"); near(t[0], f.x + f.w / 2, 3, "T: по центру");
+  near(l[0], f.x, 2, "L: лівий край"); near(l[1], f.y + f.h / 2, 3, "L: на середині");
+  near(auto[0], f.x, 2, "без поля: лівий край"); near(auto[1], f.y + f.h / 2, 3, "без поля: на середині");
+  near(bt[1], f.b, 2, "B: нижній край");
+  await page.close();
+});
+
+test("T9: fromSide: L — початок на лівому краї кадру-джерела", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b", fromSide: "L" }, { from: "a", to: "b", fromSide: "T" }]));
+  await page.waitForTimeout(100);
+  const f = await frameOf(page, "a");
+  const p0 = (await ptsOf(page, 0))[0], p1 = (await ptsOf(page, 1))[0];
+  near(p0[0], f.x, 2, "fromSide L"); near(p0[1], f.y + f.h / 2, 3, "посередині");
+  near(p1[1], f.y, 2, "fromSide T"); near(p1[0], f.x + f.w / 2, 3, "по центру");
+  await page.close();
+});
+
+test("T9: здалеку (schema) ребра back — у шарі під картками; у кадрах — у верхньому шарі", async () => {
+  const page = await open();
+  const nodes = Array.from({ length: 10 }, (_, i) => ({ id: "n" + i, page: "welcome", state: { q: String(i) }, pos: { col: i, row: 0 } }));
+  const edges = [...Array.from({ length: 9 }, (_, i) => ({ from: "n" + i, to: "n" + (i + 1) })), { from: "n6", to: "n2", kind: "back" }];
+  await showRaw(page, { version: 3, flows: [{ id: "f", nodes, edges }] }, { width: 375, scope: "bk|f|375" });
+  assert.equal(await stageHas(page, "schema"), true, "схема");
+  assert.equal(await page.locator('svg.fv-edges-under path.e[data-e="9"]').count(), 1, "back під картками");
+  assert.equal(await page.locator('svg.fv-edges:not(.fv-edges-under) path.e[data-e="9"]').count(), 0);
+  assert.equal(await page.locator('svg.fv-edges-under path.e[data-e="0"]').count(), 0, "прямі — над картками");
+  assert.equal(await page.evaluate(() => {
+    const u = document.querySelector("svg.fv-edges-under"), w = document.querySelector(".fv-world");
+    return !!(u.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }), true, "svg.fv-edges-under стоїть у DOM перед .fv-world");
+  const bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".fv-node")].map((n) => n.getBoundingClientRect().bottom)));
+  const back = await ptsOf(page, 9);
+  assert.ok(Math.max(...back.map((q) => q[1])) > bottom + 10, "назад у схемі — U під усіма картками, а не вздовж їхніх нижніх країв");
+  await showRaw(page, rawT9([{ from: "b#s1", to: "b", kind: "back" }, { from: "a", to: "b" }]), { scope: "fr|f|1280" });
+  assert.equal(await stageHas(page, "schema"), false);
+  assert.equal(await page.locator('svg.fv-edges:not(.fv-edges-under) path.e[data-e="0"]').count(), 1, "у кадрах back — над картками");
+  await page.close();
+});
+
+test("T9: крива (route: curve), що різала б кадр між кінцями, йде дугою над ним", async () => {
+  const page = await open();
+  const nodes = ["a", "b", "c"].map((id, i) => ({ id, page: ["welcome", "signup", "home"][i], pos: { col: i, row: 0 } }));
+  await showRaw(page, { version: 3, flows: [{ id: "f", nodes, edges: [{ from: "a", to: "c", route: "curve" }] }] });
+  const fb = await frameOf(page, "b");
+  const inside = await page.evaluate((f) => {
+    const p = document.querySelector('.fv-edges path.e[data-e="0"]'), L = p.getTotalLength(), m = p.getScreenCTM();
+    let hit = 0;
+    for (let i = 1; i < 40; i++) { const q = p.getPointAtLength(L * i / 40), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (x > f.x && x < f.r && y > f.y && y < f.b) hit++; }
+    return hit;
+  }, fb);
+  assert.equal(inside, 0, "крива не заходить у кадр b");
+  await page.close();
+});
+
+test("T9: ховер ребра — клас hl на ребрі, onHover вузла не кличеться", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const mid = await page.evaluate(() => {
+    const p = document.querySelector('.fv-edges g[data-e="0"] .fv-hit'), q = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+    return { x: q.x * m.a + m.e, y: q.y * m.d + m.f };
+  });
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.move(mid.x - 20, mid.y - 60);
+  await page.mouse.move(mid.x, mid.y, { steps: 3 });
+  await page.waitForSelector('.fv-edges g[data-e="0"].hl');
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "hover" && e.id !== null)), []);
+  await page.close();
+});
+
+test("T9: ховер вузла — клас hov, onHover(id), підписи всіх його ребер видно; указівник пішов — знято й onHover(null)", async () => {
+  const page = await open();
+  await withGeo(page, GEO_NEXT);
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next", label: "Далі" }, { from: "b", to: "a", el: "x", label: "Назад", kind: "back" }]));
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('.fv-labels .fv-lbl[data-e="0"].off').count(), 1, "ребро з кнопкою без ховера мовчить");
+  const f = await frameOf(page, "a");
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.move(f.x + f.w / 2, f.y + f.h / 2, { steps: 3 });
+  await page.waitForSelector('.fv-node[data-node="a"].hov');
+  assert.ok(await page.evaluate(() => window.events.some((e) => e.type === "hover" && e.id === "a")), "deps.onHover('a')");
+  for (const i of [0, 1])
+    assert.equal(await page.locator(`.fv-labels .fv-lbl[data-e="${i}"]:not(.off):not(.cull):not(.dim)`).count(), 1, `підпис ребра ${i} видно`);
+  await page.mouse.move(5, 880, { steps: 3 });
+  await page.waitForSelector('.fv-node[data-node="a"]:not(.hov)');
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "hover").at(-1)), { type: "hover", id: null });
+  await page.close();
+});
+
+test("T9: гістерезис 44 px — за межами кадру на 30 px ховер лишається, на 70 px — знято", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const f = await frameOf(page, "a");
+  assert.ok(f.x > 80, `місце ліворуч від кадру (x=${f.x})`);
+  await page.mouse.move(f.x + f.w / 2, f.y + f.h / 2, { steps: 2 });
+  await page.waitForSelector('.fv-node[data-node="a"].hov');
+  await page.mouse.move(f.x - 30, f.y + f.h / 2, { steps: 4 });
+  assert.equal(await page.locator('.fv-node[data-node="a"].hov').count(), 1, "30 px — ще біля вузла");
+  await page.mouse.move(f.x - 70, f.y + f.h / 2, { steps: 4 });
+  await page.waitForSelector('.fv-node[data-node="a"]:not(.hov)');
+  await page.close();
+});
+
+test("T9: клік по вузлу — вибір: sel, чотири ручки 8×8 у кутах, onSelect; readonly — ручок немає; Esc знімає вибір", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const f = await frameOf(page, "a");
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.click(f.x + f.w / 2, f.y + f.h / 2);
+  await page.waitForSelector('.fv-node[data-node="a"].sel');
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select")), [{ type: "select", sel: { type: "node", id: "a" } }]);
+  const hs = await page.locator('.fv-node[data-node="a"] > .fv-handle').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; }));
+  assert.equal(hs.length, 4);
+  for (const h of hs) { near(h.w, 8, 0.6, "ширина ручки"); near(h.h, 8, 0.6, "висота ручки"); }
+  const corners = [[f.x, f.y], [f.r, f.y], [f.x, f.b], [f.r, f.b]];
+  for (const [cx, cy] of corners) assert.ok(hs.some((h) => Math.abs(h.x - cx) <= 1.5 && Math.abs(h.y - cy) <= 1.5), `ручка в куті ${cx},${cy}`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".fv-node.sel", { state: "detached" });
+  assert.equal(await page.locator(".fv-handle").count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select").at(-1)), { type: "select", sel: null });
+  await page.evaluate((r) => window.show({ parsed: window.mkParsed(r), scope: window.__lastScope, readonly: true }), rawT9([{ from: "a", to: "b" }]));
+  await page.mouse.click(f.x + f.w / 2, f.y + f.h / 2);
+  await page.waitForSelector('.fv-node[data-node="a"].sel');
+  assert.equal(await page.locator(".fv-handle").count(), 0, "у readonly ручок немає");
+  await page.close();
+});
+
+test("T9: Esc споживається лише коли keysEnabled і вибір є; інакше подію не чіпаємо", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const f = await frameOf(page, "a");
+  await page.evaluate(() => { window.__esc = []; document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.__esc.push(e.defaultPrevented); }); });
+  await page.keyboard.press("Escape");                                   // вибору немає
+  await page.mouse.click(f.x + f.w / 2, f.y + f.h / 2);
+  await page.waitForSelector('.fv-node[data-node="a"].sel');
+  await page.evaluate(() => window.setDeps({ keysEnabled: () => false }));
+  await page.keyboard.press("Escape");                                   // keysEnabled = false
+  assert.equal(await page.locator('.fv-node[data-node="a"].sel').count(), 1, "вибір лишився");
+  await page.evaluate(() => window.setDeps({ keysEnabled: () => true }));
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".fv-node.sel", { state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.__esc), [false, false, true]);
+  await page.close();
+});
+
+test("T9: клік по стрілці — вибір ребра (onSelect {edge, індекс}); клік по тлу знімає; подвійний клік по sub — onOpenFlow", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  const mid = await page.evaluate(() => {
+    const p = document.querySelector('.fv-edges g[data-e="0"] .fv-hit'), L = p.getTotalLength(), q = p.getPointAtLength(L / 2);
+    const m = p.getScreenCTM(); return { x: q.x * m.a + m.e, y: q.y * m.d + m.f };
+  });
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.click(mid.x, mid.y);
+  await page.waitForSelector('.fv-edges g[data-e="0"].sel');
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select")), [{ type: "select", sel: { type: "edge", id: 0 } }]);
+  await page.mouse.click(700, 880);
+  await page.waitForSelector(".fv-edges g.sel", { state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select").at(-1)), { type: "select", sel: null });
+  await page.evaluate(() => window.show({}));                            // типовий флоу: є вкладений x → g
+  const c = await rectOf(page, '.fv-node[data-node="x"] > .fv-sub-card');
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.mouse.dblclick(c.x + c.w / 2, c.y + c.h / 2);
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "openFlow")), [{ type: "openFlow", id: "g" }]);
+  await page.close();
+});
+
+test("T9: focus(id, {pulse}) — клас pulse є й знімається; без pulse — немає", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.focus("a", { pulse: true }));
+  await page.waitForSelector('.fv-node[data-node="a"].pulse');
+  await page.waitForSelector('.fv-node[data-node="a"]:not(.pulse)', { timeout: 3000 });
+  await page.evaluate(() => window.fv.focus("b"));
+  assert.equal(await page.locator(".fv-node.pulse").count(), 0);
+  await page.close();
+});
+
+test("T9: select({node, id:'b#s1'}) підсвічує кадр стану без onSelect", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.events.length = 0; window.fv.select({ type: "node", id: "b#s1" }); });
+  assert.equal(await page.locator('.fv-state[data-ref="b#s1"].sel').count(), 1);
+  assert.equal(await page.evaluate(() => window.events.filter((e) => e.type === "select").length), 0);
+  await page.close();
+});
+
+test("T9: focus() повертає Promise, що вирішується по закінченні польоту камери; без польоту — одразу", async () => {
+  const page = await open();
+  const r = await page.evaluate(async () => {
+    const out = {};
+    const t0 = performance.now();
+    const p = window.fv.focus("b");
+    out.isPromise = typeof p?.then === "function";
+    await p;
+    out.ms = performance.now() - t0;
+    const c1 = window.fv.camera();
+    await new Promise((res) => setTimeout(res, 120));
+    const c2 = window.fv.camera();
+    out.moved = Math.abs(c1.x - c2.x) + Math.abs(c1.y - c2.y) + Math.abs(c1.s - c2.s);
+    const t1 = performance.now();
+    await window.fv.focus("немає-такого");
+    out.noFlight = performance.now() - t1;
+    return out;
+  });
+  assert.equal(r.isPromise, true);
+  assert.ok(r.ms > 200, `політ дійшов до кінця (${r.ms.toFixed(0)} мс)`);
+  assert.ok(r.moved < 0.01, `після resolve камера стоїть (зсув ${r.moved})`);
+  assert.ok(r.noFlight < 60, `без польоту — одразу (${r.noFlight.toFixed(0)} мс)`);
+  await page.close();
+});
+
+test("T9: focus() перерваний новим польотом чи жестом — Promise усе одно вирішується", async () => {
+  const page = await open();
+  const r = await page.evaluate(async () => {
+    const first = window.fv.focus("a");
+    const second = window.fv.focus("b");
+    const both = await Promise.race([Promise.all([first, second]).then(() => "ok"), new Promise((res) => setTimeout(() => res("hang"), 2500))]);
+    return both;
+  });
+  assert.equal(r, "ok");
+  await page.close();
+});
+
+test("T9: текст — текстом: підпис ребра, when і маркер жесту з розміткою не виконуються; kind не стає класом", async () => {
+  const page = await open();
+  const raw = window_evil(EVIL);
+  await page.evaluate(([r, evil]) => {
+    r.flows[0].edges.push({ from: "b", to: "a", gesture: evil, label: "x" });
+    window.show({ parsed: window.mkParsed(r) });
+  }, [raw, EVIL]);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.equal(await page.locator("#flow-root .fv-labels img, #flow-root .fv-labels b").count(), 0);
+  const txt = await page.locator("#flow-root .fv-labels").textContent();
+  assert.ok(txt.includes(EVIL), "розмітка — лише текст");
+  await page.evaluate(() => {
+    const p = window.mkParsed({ version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "welcome" }, { id: "b", page: "signup" }], edges: [{ from: "a", to: "b", label: "L" }] }] });
+    p.flows[0].edges[0].kind = "go evil-class";
+    window.show({ parsed: p, scope: "k|f|1280" });
+  });
+  assert.equal(await page.locator(".fv-edges .evil-class, .fv-labels .evil-class").count(), 0);
+  assert.equal(await page.locator('.fv-edges path.e.k-go[data-e="0"]').count(), 1, "невідомий kind — звичайне go");
+  await page.close();
+});
+const window_evil = (evil) => ({ version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "welcome" }, { id: "b", page: "signup" }],
+  edges: [{ from: "a", to: "b", label: evil, kind: "when", when: evil }] }] });
+
+test("T9: маркер жесту на підписі ребра — «ПКМ» для context, невідоме значення текстом, без gesture — немає", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b", gesture: "context", label: "Видалити", kind: "when", when: "є права" },
+    { from: "a", to: "b", gesture: "swipe", label: "Далі", kind: "when", when: "є права" }, { from: "b", to: "a", label: "Назад", kind: "when", when: "ні" }]));
+  const t = (i) => page.locator(`.fv-labels .fv-lbl[data-e="${i}"]`).textContent();
+  assert.match(await t(0), /^ПКМ/);
+  assert.match(await t(1), /^swipe/);
+  assert.doesNotMatch(await t(2), /ПКМ|swipe/);
+  assert.equal(await page.locator('.fv-labels .fv-lbl[data-e="2"] .fv-gs').count(), 0);
+  await page.evaluate(() => window.setDeps({ t: (k, ...a) => (k === "fvGestureContext" ? "Right-click" : k) }));
+  await page.evaluate(() => window.show({}));
+  await showRaw(page, rawT9([{ from: "a", to: "b", gesture: "context", label: "Del", kind: "when", when: "x" }]));
+  assert.match(await t(0), /^Right-click/);
+  await page.close();
+});
+
+test("T9: геометрія, що відхилила (reject) або кинула, не валить полотно — стрілка від середини кадру", async () => {
+  const page = await open();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.evaluate(() => window.setDeps({ geoOf: () => Promise.reject(new Error("збій")) }));
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next" }]));
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.setDeps({ geoOf: () => { throw new Error("синхронно"); } }));
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next" }]), { scope: "g|f|1280" });
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.fv-edges path.e[data-e="0"]').count(), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("T9: чисте панорамування — стрілки й підписи їдуть разом із вузлами (±0.5 px), без стрибків", async () => {
+  const page = await open();
+  await withGeo(page, GEO_NEXT);
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next", label: "Далі", kind: "when", when: "так" }]));
+  await page.waitForTimeout(150);
+  const before = { f: await frameOf(page, "b"), e: await rectOf(page, '.fv-edges path.e[data-e="0"]'), l: await rectOf(page, '.fv-labels .fv-lbl[data-e="0"]') };
+  await page.mouse.move(600, 850);
+  await page.mouse.down();
+  await page.mouse.move(640, 870, { steps: 4 });
+  await page.mouse.up();
+  const after = { f: await frameOf(page, "b"), e: await rectOf(page, '.fv-edges path.e[data-e="0"]'), l: await rectOf(page, '.fv-labels .fv-lbl[data-e="0"]') };
+  for (const k of ["f", "e", "l"]) {
+    near(after[k].x - before[k].x, 40, 0.5, `${k}: зсув x`);
+    near(after[k].y - before[k].y, 20, 0.5, `${k}: зсув y`);
+  }
+  await page.close();
+});
+
+test("T9: маршрутизуються лише видимі ребра; решта не малюється", async () => {
+  const page = await open();
+  const n = 40;
+  const nodes = Array.from({ length: n }, (_, i) => ({ id: "n" + i, page: "welcome", state: { q: String(i) }, pos: { col: i, row: 0 } }));
+  const edges = Array.from({ length: n - 1 }, (_, i) => ({ from: "n" + i, to: "n" + (i + 1) }));
+  await showRaw(page, { version: 3, flows: [{ id: "f", nodes, edges }] }, { scope: "long|f|1280" });
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 700, box.y + 450);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -430); await page.keyboard.up("Meta");
+  await page.waitForTimeout(200);
+  assert.equal(await stageHas(page, "schema"), false, "кадри");
+  const drawn = await page.locator(".fv-edges path.e[d]").evaluateAll((els) => els.filter((e) => e.closest("g")?.style.display !== "none" && e.getAttribute("d")).length);
+  assert.ok(drawn > 0 && drawn < n - 1, `намальовано ${drawn} із ${n - 1}`);
+  await page.close();
+});
+
+/* Розкидані кадри (26 вузлів у сітці 8×4, 14 довгих ребер) — на такому стелю коридорів `elbow` (24 кандидати) вичерпано, і порядок
+   `boxes` вирішує, які коридори взагалі розглядаються. Генератор — сталий (LCG), тож тест відтворюваний. */
+const scatter = (seed) => {
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const cells = [];
+  for (let c = 0; c < 8; c++) for (let r = 0; r < 4; r++) cells.push([c, r]);
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  const nodes = cells.slice(0, 26).map(([c, r], i) => (i % 3 === 2 ? { id: "d" + i, kind: "decision", pos: { col: c, row: r } }
+    : { id: "n" + i, page: "welcome", state: { q: String(i) }, pos: { col: c, row: r } }));
+  const ids = nodes.map((n) => n.id), edges = [];
+  for (let k = 0; k < 14; k++) {
+    const a = ids[Math.floor(rnd() * ids.length)], b = ids[Math.floor(rnd() * ids.length)];
+    if (a !== b) edges.push({ from: a, to: b, kind: a[0] === "d" ? "branch" : "go" });
+  }
+  return { nodes, edges };
+};
+
+test("T9: порядок вузлів у файлі не міняє маршрути (кадри для маршрутизатора — за id)", async () => {
+  const page = await open();
+  const paths = async (nodes, edges, scope) => {
+    await showRaw(page, { version: 3, flows: [{ id: "f", nodes, edges }] }, { scope });
+    return page.evaluate(() => [...document.querySelectorAll(".fv-edges path.e")].sort((a, b) => a.dataset.e - b.dataset.e)
+      .map((p) => (p.closest("g").style.display === "none" ? "-" : p.getAttribute("d"))));
+  };
+  for (const seed of [11, 17, 23]) {
+    const { nodes, edges } = scatter(seed);
+    const a = await paths(nodes, edges, `o${seed}a|f|1280`);
+    const b = await paths(nodes.slice().reverse(), edges, `o${seed}b|f|1280`);
+    assert.ok(a.length > 5 && a.every((d) => d && d !== "-"), "усі ребра намальовано");
+    assert.deepEqual(b, a, `seed ${seed}: зворотний порядок вузлів дав інші маршрути`);
+  }
+  await page.close();
+});
+
+test("T9: destroy() знімає слухача keydown з document (облік додавань і зняттів)", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => {
+    window.__dk = new Set();
+    const add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.addEventListener = function (t, f, o) { if (this === document && t === "keydown") window.__dk.add(f); return add.call(this, t, f, o); };
+    EventTarget.prototype.removeEventListener = function (t, f, o) { if (this === document && t === "keydown") window.__dk.delete(f); return rem.call(this, t, f, o); };
+  });
+  await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
+  await page.waitForFunction(() => window.fv && window.show);
+  assert.equal(await page.evaluate(() => window.__dk.size), 1, "полотно слухає Esc на document");
+  await page.evaluate(() => window.fv.destroy());
+  assert.equal(await page.evaluate(() => window.__dk.size), 0, "після destroy слухача keydown не лишилось");
+  await page.close();
+});
+
+test("T9: destroy() знімає слухача клавіатури: Esc після destroy нічого не робить", async () => {
+  const page = await open();
+  await showRaw(page, rawT9([{ from: "a", to: "b" }]));
+  await page.evaluate(() => { window.fv.select({ type: "node", id: "a" }); });
+  await page.evaluate(() => { window.__esc = []; document.addEventListener("keydown", (e) => window.__esc.push(e.defaultPrevented)); window.fv.destroy(); });
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await page.evaluate(() => window.__esc), [false]);
+  await page.close();
+});

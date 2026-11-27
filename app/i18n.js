@@ -91,6 +91,8 @@ const UK = {
   fvSubEmpty: 'порожній',
   fvSubOut: (n) => (n ? `флоу · ${n} ${plural(n, 'екран', 'екрани', 'екранів')}` : 'флоу'),
   fvMoreStates: (n) => `+${n} ${plural(n, 'стан', 'стани', 'станів')}`,
+  fvWhen: (text) => `⚡ якщо ${text}`,
+  fvGestureContext: 'ПКМ',
 
   // flow-tree.js — ліва панель: дерево флоу й шари відкритого флоу
   ftFlows: 'Флоу',
@@ -1737,6 +1739,8 @@ const EN = {
   fvSubEmpty: 'empty',
   fvSubOut: (n) => (n ? `flow · ${n} ${n === 1 ? 'screen' : 'screens'}` : 'flow'),
   fvMoreStates: (n) => `+${n} ${n === 1 ? 'state' : 'states'}`,
+  fvWhen: (text) => `⚡ if ${text}`,
+  fvGestureContext: 'Right-click',
 
   ftFlows: 'Flows',
   ftLayers: 'Layers',
