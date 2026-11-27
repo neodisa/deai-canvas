@@ -29,35 +29,60 @@ function resolve(vars, value, depth = 0) {
   });
 }
 
-/** `calc(...)` з числами → число. expr = term (± term)*; term = factor (×÷ factor)*; factor = число | (expr) | −factor. */
+/** Токени `calc()` за правилами CSS, ДО того як пробіли зникнуть: знак упритул перед цифрою — частина числа
+    (`-2`, `-.02`), інакше `+`/`-` — оператор. Кожен токен пам'ятає, чи стояв перед ним пробіл; останній — кінець (""). */
+function calcTokens(src) {
+  const re = /\s+|calc\(|\(|\)|[*/]|[+-]?(?:\d+\.?\d*|\.\d+)|[+-]/y;
+  const out = [];
+  let ws = false;
+  while (re.lastIndex < src.length) {
+    const at = re.lastIndex;
+    const m = re.exec(src);
+    if (!m) throw new Error(`не calc() у позиції ${at}: ${src}`);
+    if (/^\s/.test(m[0])) { ws = true; continue; }
+    out.push({ t: m[0] === "calc(" ? "(" : m[0], ws });
+    ws = false;
+  }
+  out.push({ t: "", ws });
+  return out;
+}
+
+/** `calc(...)` з числами → число. expr = term (± term)*; term = factor (×÷ factor)*; factor = число | (expr) | −(expr).
+    Як у CSS: бінарні `+` і `-` — лише з пробілами з обох боків, тож `calc(.162-.02*x)` кидає (браузер відкинув би
+    таке значення, а охоронці контрасту пройшли б зеленими); `*` і `/` пробілів не вимагають. `-calc(…)` — зручність
+    обчислювача, не CSS. */
 export function calcNumber(src) {
-  const s = src.replace(/calc\(/g, "(").replace(/\s+/g, "");
+  const tk = calcTokens(src);
   let i = 0;
+  const at = () => tk[i].t;
   function factor() {
-    if (s[i] === "-") { i++; return -factor(); }
-    if (s[i] === "(") {
+    if (at() === "-" && tk[i + 1].t === "(" && !tk[i + 1].ws) { i++; return -factor(); }
+    if (at() === "(") {
       i++;
       const v = expr();
-      if (s[i++] !== ")") throw new Error(`немає ")" у ${src}`);
+      if (tk[i++].t !== ")") throw new Error(`немає ")" у ${src}`);
       return v;
     }
-    const m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
-    if (!m) throw new Error(`не число в позиції ${i}: ${src}`);
-    i += m[0].length;
-    return Number(m[0]);
+    if (!/^[+-]?(\d|\.\d)/.test(at())) throw new Error(`не число в токені ${i}: ${src}`);
+    return Number(tk[i++].t);
   }
   function term() {
     let v = factor();
-    while (s[i] === "*" || s[i] === "/") { const op = s[i++]; const r = factor(); v = op === "*" ? v * r : v / r; }
+    while (at() === "*" || at() === "/") { const op = tk[i++].t; const r = factor(); v = op === "*" ? v * r : v / r; }
     return v;
   }
   function expr() {
     let v = term();
-    while (s[i] === "+" || s[i] === "-") { const op = s[i++]; const r = term(); v = op === "+" ? v + r : v - r; }
+    while (at() === "+" || at() === "-") {
+      if (!tk[i].ws || !tk[i + 1].ws) throw new Error(`«${at()}» у calc() без пробілів з обох боків — CSS таке відкидає: ${src}`);
+      const op = tk[i++].t;
+      const r = term();
+      v = op === "+" ? v + r : v - r;
+    }
     return v;
   }
   const v = expr();
-  if (i !== s.length) throw new Error(`зайве після позиції ${i}: ${src}`);
+  if (at() !== "") throw new Error(`зайве після токена ${i}: ${src}`);
   return v;
 }
 

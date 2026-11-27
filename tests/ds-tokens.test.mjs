@@ -18,7 +18,14 @@ test("обчислювач: calc рахує дужки, пріоритет і у
   assert.equal(calcNumber("calc((1 + 2)*3)"), 9);
   assert.equal(calcNumber("calc(.05*1.4 + .02)").toFixed(3), "0.090");
   assert.equal(calcNumber("-calc(2/4)"), -0.5);
+  assert.equal(calcNumber("calc(1 * -2)"), -2);
   assert.throws(() => calcNumber("calc(1 +)"));
+});
+
+test("обчислювач: бінарні + і − у calc() лише з пробілами з обох боків — як у CSS (інакше браузер відкине значення)", () => {
+  for (const bad of ["calc(.162-.02*.5)", "calc(.162 -.02*.5)", "calc(.162- .02*.5)", "calc(1+2)", "calc(1 -(2))"]) {
+    assert.throws(() => calcNumber(bad), undefined, bad);
+  }
 });
 
 test("простір імен: tokens.css оголошує лише `--ds-*` і нічого не фарбує сам", () => {
