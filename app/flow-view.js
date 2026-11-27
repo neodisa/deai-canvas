@@ -1226,6 +1226,7 @@ export function createFlowView(root, deps) {
     const el = nodeEls.get(ptr.node);
     if (!el) { ptr.node = null; stage.classList.add("panning"); return; }   // вузол зник посеред жесту: тягнемо тло
     ptr.drag = true;
+    last = null;                                  // перетягування не стає першим кліком подвійного
     ptr.flowId = ctx?.flow.id ?? null;            // жест належить СВОМУ флоу: show() іншого (чи readonly) його скасовує
     ptr.o0 = offs.get(ptr.node) ?? { x: 0, y: 0 };   // вузол із очікуваним збереженням стартує з поточної видимої позиції
     settling.delete(ptr.node);                    // новий жест перебиває попереднє «очікування збереження»
@@ -1438,10 +1439,23 @@ export function createFlowView(root, deps) {
     const key = ei !== null ? `e${ei}` : ref ? `n${ref}` : null, now = performance.now();
     const dbl = key && last && last.key === key && now - last.t < DBL_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
     last = dbl || !key ? null : { key, t: now, x: e.clientX, y: e.clientY };
-    if (dbl && ref) {
-      const n = ctx?.byId.get(ref);
-      if (n?.kind === "sub" && n.flow) deps.onOpenFlow?.(n.flow);
+    if (dbl && ref) openByRef(ref);
+  }
+  /** Подвійний клік: підфлоу — його флоу; екран — на схемі лише летимо до нього, на кадрах відкриваємо сторінку; кадр стану — його сторінку
+   *  (параметричний стан без власної сторінки — сторінку екрана + id стану). Ромб, Старт, Фініш — нічого. Відкриття лише читає. */
+  function openByRef(ref) {
+    const [top, st] = ref.split("#"), n = ctx?.byId.get(top);
+    if (!n) return;
+    if (n.kind === "sub") { if (n.flow) deps.onOpenFlow?.(n.flow); return; }
+    if (n.kind !== "screen") return;
+    if (st !== undefined) {
+      if (curT < 0.5) return;                                   // кадри станів видно лише на кадрах
+      const sd = n.states.find((x) => x.id === st);
+      if (sd) deps.onOpenPage?.(sd.page ?? n.page, sd.page ? null : sd.id);
+      return;
     }
+    if (curT < 0.5) focus(top);
+    else deps.onOpenPage?.(n.page, null);
   }
   /** Esc знімає вибір — лише коли оболонка дозволила клавіші й вибір є; інакше подію не чіпаємо (драбинка Escape оболонки). */
   function onKey(e) {
