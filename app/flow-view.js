@@ -7,6 +7,7 @@
  * T8a), тож той самий код живе і в оболонці, і в окремій фікстурі живих тестів.
  */
 import { t as tDefault } from "./i18n.js";
+import { stateQuery } from "./flow-model.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, placeCells, zoomT } from "./flow-layout.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
@@ -84,7 +85,7 @@ export function createFlowView(root, deps) {
     /* Висота ряду в кадрах: `FOLD` — кадр першого екрана. Анатомія й стани (T10a) і довга сторінка (T10b)
        додадуть своє через `nearH`; поки що кадр без знімка й кадр зі знімком однакові. */
     const L = gridLayout(flow, cells, d, () => d.FOLD);
-    return { flow, width, d, cells, L };
+    return { flow, parsed, width, d, cells, L };
   }
 
   const boxAt = (id, tt) => {
@@ -106,12 +107,138 @@ export function createFlowView(root, deps) {
   }
 
   /* ── вузли ──
-     Тимчасові прямокутники з підписом: каркас лише показує, де стоїть кожен вузол на поточному t, щоб було
-     що тягати камерою. Справжні вузли (кадри, ромби, пігулки) — T8b. Текст — `textContent`, ніколи HTML. */
+     `show()` іде на КОЖЕН `render()` оболонки, тож вузли не перебудовуються, а ДИФАЮТЬСЯ за `data-node`:
+     елемент (разом із `<img>`) живе, доки живе вузол, і чіпається лише те, що справді змінилось. Інакше
+     кожна подія оболонки скидала б декодування кадрів — мигання. Текст усюди `textContent`, ніколи HTML. */
+  const nodeEls = new Map();
+
+  const mk = (tag, cls, ...kids) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    el.append(...kids);
+    return el;
+  };
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  const part = (el, sel) => el.querySelector(`:scope > ${sel}`);
+
+  /** Кадр: `<img>`, коли знімок є, інакше чесне «кадру ще немає» (причину збою, якщо є, — теж). Зйомку
+   *  запускає оболонка, полотно лише показує стан. */
+  function paintFrame(frame, key) {
+    const src = deps.shotSrc?.(key) ?? null;
+    let img = part(frame, "img.fv-img"), no = part(frame, ".fv-noshot");
+    if (src) {
+      no?.remove();
+      if (!img) {
+        img = mk("img", "fv-img");
+        img.alt = ""; img.draggable = false; img.decoding = "async";
+        frame.prepend(img);
+      }
+      if (img.getAttribute("src") !== src) img.src = src;
+      return;
+    }
+    img?.remove();
+    if (!no) { no = mk("div", "fv-noshot", mk("div", "fv-ns-t"), mk("div", "fv-ns-p")); frame.prepend(no); }
+    setText(part(no, ".fv-ns-t"), tr("fvNoShot"));
+    const pr = deps.shotInfo?.(key)?.problem;
+    setText(part(no, ".fv-ns-p"), pr ? (typeof pr === "string" ? pr : String(pr.message ?? pr)) : "");
+  }
+
+  /** Підпис над кадром: назва + бейдж «застаріло», якщо знімок старіший за вміст. */
+  function paintHead(head, label, key) {
+    setText(part(head, ".fv-t"), label);
+    const stale = !!deps.shotInfo?.(key)?.stale;
+    let bdg = part(head, ".fv-bdg");
+    if (stale) {
+      if (!bdg) { bdg = mk("span", "fv-bdg"); head.append(bdg); }
+      setText(bdg, tr("fvStale"));
+    } else bdg?.remove();
+  }
+
+  const stateText = (st) => {
+    const q = st ? stateQuery(st) : "";
+    return q ? q.slice(1) : "";
+  };
+
+  function makeScreen(el) {
+    el.append(
+      mk("div", "fv-head", mk("span", "fv-t")),
+      mk("div", "fv-frame"),
+      mk("div", "fv-sc",
+        mk("div", "fv-sc-bar", mk("i"), mk("i"), mk("i")),
+        mk("div", "fv-sc-body", mk("div", "fv-sc-t"), mk("div", "fv-sc-s"), mk("div", "fv-sc-n"))),
+      /* Під кадром: анатомія (T10a) і стани. Обгортка, а не два абсолютні блоки, — вони йдуть один за одним. */
+      mk("div", "fv-below", mk("div", "fv-els"), mk("div", "fv-sts")));
+  }
+
+  function paintScreen(el, n) {
+    const label = n.label ?? n.id;
+    paintHead(part(el, ".fv-head"), label, n.key);
+    paintFrame(part(el, ".fv-frame"), n.key);
+    const body = part(el, ".fv-sc > .fv-sc-body");
+    setText(part(body, ".fv-sc-t"), label);
+    setText(part(body, ".fv-sc-s"), stateText(n.state));
+    setText(part(body, ".fv-sc-n"), n.states.length ? tr("fvMoreStates", n.states.length) : "");
+    /* Стани — рядок кадрів під екраном, дифом за `data-ref`: вузлами сітки вони не стають. */
+    const box = part(el, ".fv-below > .fv-sts");
+    const have = new Map([...box.children].map((c) => [c.dataset.ref, c]));
+    const want = new Set();
+    for (const st of n.states) {
+      const ref = `${n.id}#${st.id}`;
+      want.add(ref);
+      let se = have.get(ref);
+      if (!se) {
+        se = mk("div", "fv-state", mk("div", "fv-head", mk("span", "fv-t")), mk("div", "fv-frame"));
+        se.dataset.ref = ref;
+        box.append(se);
+      }
+      paintHead(part(se, ".fv-head"), st.label ?? st.id, st.key);
+      paintFrame(part(se, ".fv-frame"), st.key);
+    }
+    for (const [ref, se] of have) if (!want.has(ref)) se.remove();
+  }
+
+  /* Ромб: підпис і всередині (кадри), і під ромбом (схема) — що видно, вирішує `--t`. */
+  const makeDecision = (el) => el.append(mk("div", "fv-dec"), mk("div", "fv-dq-in"), mk("div", "fv-dq-out"));
+  function paintDecision(el, n) {
+    setText(part(el, ".fv-dq-in"), n.label);
+    setText(part(el, ".fv-dq-out"), n.label);
+  }
+
+  const makeTerm = (el) => el.append(mk("div", "fv-term"));
+  const paintTerm = (el, n) => setText(part(el, ".fv-term"), n.label);
+
+  /* Вкладений флоу: назва — `label` вузла, інакше назва флоу від викликача; кроки — значки екранів і ромбів. */
+  const makeSub = (el) => el.append(
+    mk("div", "fv-sub-card", mk("div", "fv-sub-k"), mk("div", "fv-sub-t"), mk("div", "fv-sub-steps")),
+    mk("div", "fv-sub-sc"));
+  function paintSub(el, n) {
+    const title = n.label || deps.flowTitle?.(n.flow) || n.flow;
+    const card = part(el, ".fv-sub-card");
+    setText(part(card, ".fv-sub-k"), tr("fvFlowK"));
+    setText(part(card, ".fv-sub-t"), title);
+    setText(part(el, ".fv-sub-sc"), title);
+    const kids = (ctx.parsed?.flows?.find((f) => f.id === n.flow)?.nodes ?? []).filter((k) => k.kind === "screen" || k.kind === "decision");
+    const steps = part(card, ".fv-sub-steps");
+    const sig = kids.map((k) => (k.kind === "decision" ? "d" : "s")).join("");
+    if (steps.dataset.sig !== sig) {
+      steps.dataset.sig = sig;
+      steps.replaceChildren(...kids.flatMap((k, i) => [...(i ? [mk("b")] : []), mk("i", k.kind === "decision" ? "d" : "")]));
+    }
+  }
+
+  const KINDS = {
+    screen: { make: makeScreen, paint: paintScreen },
+    decision: { make: makeDecision, paint: paintDecision },
+    start: { make: makeTerm, paint: paintTerm },
+    end: { make: makeTerm, paint: paintTerm },
+    sub: { make: makeSub, paint: paintSub },
+  };
+
   function placeNodes() {
     if (!ctx) return;
-    for (const el of world.children) {
-      const b = boxAt(el.dataset.node, curT);
+    for (const [id, el] of nodeEls) {
+      const b = boxAt(id, curT);
+      el.hidden = !b;                  // вузол без клітинки (лишився від попередньої розкладки) не стоїть у нулі
       if (!b) continue;
       el.style.left = `${b.x}px`; el.style.top = `${b.y}px`;
       el.style.width = `${b.w}px`; el.style.height = `${b.h}px`;
@@ -119,30 +246,37 @@ export function createFlowView(root, deps) {
   }
 
   function buildNodes() {
-    world.replaceChildren();
-    if (!ctx) return;
-    for (const n of ctx.flow.nodes) {
-      const el = document.createElement("div");
-      el.className = `fv-node fv-${n.kind}`;
-      el.dataset.node = n.id;
-      const head = document.createElement("div");
-      head.className = "fv-head";
-      head.textContent = n.label ?? n.id;
-      el.append(head);
-      world.append(el);
+    const keep = new Set();
+    if (ctx) for (const n of ctx.flow.nodes) {
+      const k = KINDS[n.kind];
+      if (!k) continue;
+      keep.add(n.id);
+      let el = nodeEls.get(n.id);
+      if (el && el.dataset.kind !== n.kind) { el.remove(); el = null; }     // той самий id, інший вигляд — перебудувати
+      if (!el) {
+        el = mk("div", `fv-node fv-${n.kind}`);
+        el.dataset.node = n.id; el.dataset.kind = n.kind;
+        k.make(el);
+        nodeEls.set(n.id, el);
+        world.append(el);
+      }
+      k.paint(el, n);
     }
+    for (const [id, el] of nodeEls) if (!keep.has(id)) { el.remove(); nodeEls.delete(id); }
     placeNodes();
     reapply();
   }
 
-  /* Вибір, ховер і пульс живуть у модулі й накладаються після кожної перебудови вузлів. */
+  /* Вибір, ховер і пульс живуть у модулі й накладаються після кожної зміни вузлів. Пульс знімаємо з усіх,
+     крім свого вузла, поки він ще триває: елементи переживають `show()`, а з ними й клас. */
   function reapply() {
     paintSel(); paintHov();
+    clearTimeout(pulseTimer);
     const left = pulseEnd - performance.now();
-    const el = pulseId && world.querySelector(`.fv-node[data-node="${CSS.escape(pulseId)}"]`);
+    const el = pulseId ? nodeEls.get(pulseId) : null;
+    for (const p of world.querySelectorAll(".pulse")) if (p !== el || left <= 0) p.classList.remove("pulse");
     if (el && left > 0) {
       el.classList.add("pulse");
-      clearTimeout(pulseTimer);
       pulseTimer = setTimeout(() => el.classList.remove("pulse"), left);
     }
   }
@@ -153,6 +287,8 @@ export function createFlowView(root, deps) {
     world.style.setProperty("--k", String(1 / cam.s));
     world.style.setProperty("--t", String(Math.max(curT, 0)));
     world.style.setProperty("--fw", `${FW()}px`);
+    world.style.setProperty("--fh", `${ctx?.d.FOLD ?? 800}px`);
+    world.style.setProperty("--f", String(ctx?.d.F ?? 1));
     stage.classList.toggle("micro", FW() * cam.s < 90);
     stage.style.backgroundSize = `${gridStep()}px ${gridStep()}px`;
     stage.style.backgroundPosition = `${cam.x}px ${cam.y}px`;
@@ -193,6 +329,9 @@ export function createFlowView(root, deps) {
         cam.y -= (after.y - before.y) * cam.s;
       }
       stage.classList.toggle("schema", tt < 0.5);
+      /* Крайні положення окремо: лише там відповідний шар повністю прозорий і його можна ховати з доступу. */
+      stage.classList.toggle("at-schema", tt === 0);
+      stage.classList.toggle("at-frames", tt === 1);
     }
     setWorld();
   }
@@ -381,6 +520,7 @@ export function createFlowView(root, deps) {
     root.removeEventListener("pointerup", onUp);
     root.removeEventListener("pointercancel", onUp);
     zoomBtn.removeEventListener("click", onZoomBtn);
+    nodeEls.clear();
     root.classList.remove("fv-root");
     root.replaceChildren();
   }

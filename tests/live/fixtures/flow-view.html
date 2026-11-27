@@ -40,7 +40,8 @@ window.BASE = {
 window.evilRaw = (evil) => ({ version: 3, flows: [
   { id: "f", title: evil, nodes: [
     { id: "a", page: "welcome", label: evil, states: [{ id: "s1", page: "signup-taken", label: evil }] },
-    { id: "b", page: "home" }, { id: "x", kind: "sub", flow: "g", label: evil }],
+    { id: "b", page: "home" }, { id: "x", kind: "sub", flow: "g", label: evil },
+    { id: "d", kind: "decision", label: evil }, { id: "t", kind: "start", label: evil }],
     edges: [{ from: "a", to: "b", label: evil, el: "go" }, { from: "a", to: "x", kind: "when", when: evil }] },
   { id: "g", title: evil, parent: "f", nodes: [], edges: [] }] });
 

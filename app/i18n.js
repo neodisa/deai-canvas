@@ -84,6 +84,10 @@ const UK = {
   flowLayPosCol: (id, col) => `вузол ${id}: pos.col ${col} непридатний`,
   flowLayPosRow: (id, row) => `вузол ${id}: pos.row ${row} непридатний`,
   fvFit: 'Показати весь флоу',
+  fvNoShot: 'кадру цієї ширини ще немає',
+  fvStale: 'застаріло',
+  fvFlowK: 'Флоу',
+  fvMoreStates: (n) => `+${n} ${plural(n, 'стан', 'стани', 'станів')}`,
 
   // layout.js — охоронець розкладки рядів
   layoutCardHeight: (id, h) => `картка ${id}: висота ${h} непридатна`,
@@ -1706,6 +1710,10 @@ const EN = {
   flowLayPosCol: (id, col) => `node ${id}: pos.col ${col} invalid`,
   flowLayPosRow: (id, row) => `node ${id}: pos.row ${row} invalid`,
   fvFit: 'Fit the whole flow',
+  fvNoShot: 'no frame at this width yet',
+  fvStale: 'outdated',
+  fvFlowK: 'Flow',
+  fvMoreStates: (n) => `+${n} ${n === 1 ? 'state' : 'states'}`,
 
   layoutCardHeight: (id, h) => `card ${id}: height ${h} invalid`,
 
