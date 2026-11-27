@@ -89,6 +89,12 @@ const UK = {
   fvFlowK: 'Флоу',
   fvMoreStates: (n) => `+${n} ${plural(n, 'стан', 'стани', 'станів')}`,
 
+  // flow-tree.js — ліва панель: дерево флоу й шари відкритого флоу
+  ftFlows: 'Флоу',
+  ftLayers: 'Шари',
+  ftLoose: 'Поза флоу',
+  ftSteps: (n) => `${n} ${plural(n, 'крок', 'кроки', 'кроків')}`,
+
   // layout.js — охоронець розкладки рядів
   layoutCardHeight: (id, h) => `картка ${id}: висота ${h} непридатна`,
 
@@ -1714,6 +1720,11 @@ const EN = {
   fvStale: 'outdated',
   fvFlowK: 'Flow',
   fvMoreStates: (n) => `+${n} ${n === 1 ? 'state' : 'states'}`,
+
+  ftFlows: 'Flows',
+  ftLayers: 'Layers',
+  ftLoose: 'Outside flows',
+  ftSteps: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
 
   layoutCardHeight: (id, h) => `card ${id}: height ${h} invalid`,
 
