@@ -12,7 +12,7 @@ import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
-import { readFlow, shotKey, shotVersion, stateQuery } from './flow-model.js';
+import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery } from './flow-model.js';
 import { flowLayout } from './flow-layout.js';
 import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
@@ -9340,7 +9340,7 @@ function buildGridView(pageTree, openable) {
 function flowNodesForGrid(openable) {
   if (!flowRaw) return [];
   try {
-    const parsed = readFlow(flowRaw, openable.map((f) => ({ id: f.page.id, name: f.page.name })));
+    const parsed = readFlows(flowRaw, openable.map((f) => ({ id: f.page.id, name: f.page.name })));
     /* Скарги розбору — у ту саму скриньку, що й у флоу-виді. Доти сітка їх
        мовчки викидала, а `paintFlowProblems` пояснював це тим, що «свій
        `readFlow` канвас там не кличе взагалі», — після появи цієї функції
@@ -9355,7 +9355,8 @@ function flowNodesForGrid(openable) {
        панеллю скарг. Знайдено не міркуванням, а червоним живим тестом
        «полотно не малює фейкові „немає сторінки“». */
     if (!pagesError) nodeProblems = parsed.problems;
-    return parsed.flows.flatMap((f) => f.nodes);
+    // кадри екранів і станів без повторів: `buildRows` чекає `{key, page, state, label}`
+    return framesOf(parsed);
   } catch (e) {
     return [];
   }

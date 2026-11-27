@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readFlow, stateQuery } from "../app/flow-model.js";
+import { readFlows, framesOf, stateQuery } from "../app/flow-model.js";
 import { kindOf } from "../app/tree-model.js";
 import { CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, frameKey, splitFrameKey } from "../app/viewport.js";
 import { markStale, readManifest, shotSha, shotsDir, staleIds, writeManifest } from "./shots-manifest.mjs";
@@ -95,18 +95,16 @@ export async function nodeList({ url, it, fetchJson = getJson }) {
      Описка ВНУТРІ читного файла (вузол на неіснуючу сторінку) лишається
      попередженням: там файл прочитано, і перелік станів повний. */
   if (error) throw new Error(`${error} — перелік кадрів неповний, манифест не чіпаємо`);
-  const parsed = readFlow(flow, out.map((n) => ({ id: n.page, name: n.name })));
+  const parsed = readFlows(flow, out.map((n) => ({ id: n.page, name: n.name })));
   const have = new Set(out.map((n) => n.key));
-  for (const f of parsed.flows) {
-    for (const node of f.nodes) {
-      // Вузол без стану — це вже наявна сторінка; і той самий стан у двох смугах
-      // це один кадр, а не два.
-      if (have.has(node.key)) continue;
-      have.add(node.key);
-      const base = out.find((n) => n.page === node.page);
-      out.push({ key: node.key, page: node.page, name: node.label,
-                 rel: base.rel, query: stateQuery(node.state) });
-    }
+  /* Кадри беремо з `framesOf`: екрани І стани під ними (стан-сторінка вже в `out` за своїм id, стан за
+     параметрами дає `сторінка~хеш`). Кадр, що вже є, пропускаємо — той самий стан у двох флоу це один кадр. */
+  for (const fr of framesOf(parsed)) {
+    if (have.has(fr.key)) continue;
+    have.add(fr.key);
+    const base = out.find((n) => n.page === fr.page);
+    out.push({ key: fr.key, page: fr.page, name: fr.label,
+               rel: base.rel, query: stateQuery(fr.state) });
   }
   return { nodes: out, problems: parsed.problems };
 }
