@@ -12,10 +12,10 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
  *  Особу вузла визначають `id` ТА `page`: агент міг дописати флоу чи вузли попереду, і індекс уже вказує на інше.
  *  Смуга — за власним `id` (рівно ОДНА з таким id; дубль id — двозначність → `null`), смуга v1 без id (`synth`) — лише
  *  за індексом смуги. Вузол у смузі — рівно ОДИН із таким `id` (дубль → `null`), і його `page` мусить збігтись.
- *  `nodeId` чи `page` не задано — `null`. Індекс вузла (`rawNode`) тут не довіряємо: id+page надійніші за позицію. */
+ *  `nodeId` чи `page` не задано (`undefined`) — `null`; `page === null` — вузол без сторінки: у файлі такий один із цим id і без `page`. Індекс вузла (`rawNode`) тут не довіряємо: id+page надійніші за позицію. */
 export function locate(raw, ref) {
   const flows = Array.isArray(raw?.flows) ? raw.flows : [];
-  if (ref.nodeId === undefined || ref.nodeId === null || ref.page === undefined || ref.page === null) return null;
+  if (ref.nodeId === undefined || ref.nodeId === null || ref.page === undefined) return null;
   const hasNodes = (f) => isObj(f) && Array.isArray(f.nodes);
   let flow = null;
   if (ref.synth) {
@@ -26,7 +26,10 @@ export function locate(raw, ref) {
   }
   if (!flow) return null;
   const withId = flow.nodes.filter((n) => isObj(n) && n.id === ref.nodeId);
-  if (withId.length !== 1 || withId[0].page !== ref.page) return null;
+  if (withId.length !== 1) return null;
+  /* `page: null` — вузол без сторінки (Старт, Фініш, рішення, під-флоу): у файлі поля нема або воно `null`. */
+  const same = ref.page === null ? withId[0].page === undefined || withId[0].page === null : withId[0].page === ref.page;
+  if (!same) return null;
   return { flow, node: withId[0] };
 }
 

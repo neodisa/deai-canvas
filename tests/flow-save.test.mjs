@@ -50,6 +50,28 @@ test("locate: смуга v1 з ПОВТОРНИМ id (вигаданий `lane-3
   assert.equal(locate(r, { ...ref, synth: false }), null, "без synth з readFlows запис у такі смуги тихо не працював би (C1)");
 });
 
+test("locate: вузол без сторінки (Старт/Фініш/рішення) — ref.page === null знаходить його; page undefined — «поле забули», null", () => {
+  const r = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "e", kind: "end", page: null }, { id: "p", page: "x" }], edges: [] }] };
+  const ref = (nodeId, page) => ({ rawFlow: 0, rawNode: 0, flowId: "f", nodeId, page, synth: false });
+  assert.equal(locate(r, ref("s", null)).node, r.flows[0].nodes[0]);
+  assert.equal(locate(r, ref("e", null)).node, r.flows[0].nodes[1], "page: null у файлі — теж «без сторінки»");
+  assert.equal(locate(r, ref("s", undefined)), null, "undefined — забуте поле, відмова");
+  assert.equal(locate(r, ref("p", null)), null, "вузол ЗІ сторінкою не знаходиться як безсторінковий");
+  assert.equal(locate(r, ref("s", "x")), null, "безсторінковий не знаходиться за чужою сторінкою");
+});
+
+test("locate: безсторінковий вузол із повторним id — двозначність, null", () => {
+  const r = { flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "s", kind: "end" }], edges: [] }] };
+  assert.equal(locate(r, { rawFlow: 0, rawNode: 0, flowId: "f", nodeId: "s", page: null, synth: false }), null);
+});
+
+test("applyCells пише pos у безсторінковий вузол", () => {
+  const r = applyCells({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }], edges: [] }] },
+    [{ ref: { rawFlow: 0, rawNode: 0, flowId: "f", nodeId: "s", page: null, synth: false }, cell: { col: 3, row: 1 } }]);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.raw.flows[0].nodes[0].pos, { col: 3, row: 1 });
+});
+
 test("v1-файл лишається v1: applyCells НЕ додає version", () => {
   const r = applyCells({ flows: [{ id: "f", nodes: [{ id: "a", page: "x" }] }] },
     [{ ref: { rawFlow: 0, rawNode: 0, flowId: "f", nodeId: "a", page: "x", synth: false }, cell: { col: 1, row: 1 } }]);
