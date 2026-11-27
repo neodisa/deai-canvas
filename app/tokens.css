@@ -1,0 +1,99 @@
+/* Deai — дизайн-система v2: шари токенів (Visual v2, крок 0; спека docs/superpowers/specs/2026-11-27-visual-v2-design.md).
+   Шар 1 — примітиви (шкали й входи генератора). Шар 2 — семантичні ролі, обчислені в OKLCH із входів чистим CSS
+   (`oklch()` + `calc()` + `color-mix()`), як за рецептом Linear: база, акцент, контраст. Шар 3 — приватні змінні
+   компонентів `--_*` — живе на селекторах компонентів у styles.css, не тут.
+   Усе тут — під префіксом `--ds-*`: файл стоїть поруч зі styles.css і не перекриває жодного наявного імені. Сам він
+   нічого не фарбує (лише власні властивості й @font-face; охоронець `tests/ds-tokens.test.mjs`), доки правило не
+   візьме `var(--ds-*)`. Рішення власника 27.11.2026: колір простору — акцент; світла тема інтерфейсу — пізніше
+   (крок 10); сцена за замовчуванням — світла; шрифт — Inter. */
+
+/* ───── Шар 1 · примітиви ───── */
+:root{
+  --ds-font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --ds-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  /* тип: п'ять кеглів, три ваги; Inter з віссю `opsz` сам переходить у Display-накреслення на 20 px */
+  --ds-fs-1:11px;--ds-lh-1:14px;--ds-tr-1:.01em;
+  --ds-fs-2:12px;--ds-lh-2:16px;--ds-tr-2:.005em;
+  --ds-fs-3:13px;--ds-lh-3:18px;--ds-tr-3:0em;
+  --ds-fs-4:15px;--ds-lh-4:20px;--ds-tr-4:-.006em;
+  --ds-fs-5:20px;--ds-lh-5:26px;--ds-tr-5:-.016em;
+  --ds-fw-1:400;--ds-fw-2:500;--ds-fw-3:600;
+  /* радіуси: три + пігулка; вкладене — на крок менше (меню 10 з падінгом 4 → пункт 6) */
+  --ds-r-1:4px;--ds-r-2:6px;--ds-r-3:10px;--ds-r-full:999px;
+  /* відступи: сітка 4 px із півкроками 2 і 6 для щільних рядків */
+  --ds-g-1:2px;--ds-g-2:4px;--ds-g-3:6px;--ds-g-4:8px;--ds-g-5:12px;--ds-g-6:16px;--ds-g-7:24px;--ds-g-8:32px;
+  /* висоти: контрол завбільшки з поле вводу — `--ds-ctl` (32, як у Figma UI3); 24/28 — лише вкладене в інший
+     контрол; 36 — острівець і рядки ⌘K; смуга вкладок 40; заголовок контентної панелі 52 */
+  --ds-h-1:24px;--ds-h-2:28px;--ds-h-3:32px;--ds-h-4:36px;--ds-h-tabs:40px;--ds-h-head:52px;
+  --ds-ctl:var(--ds-h-3);
+  /* рух: чотири тривалості × множник часу; три криві; множник відстані (0 при reduced motion) */
+  --ds-motion:1;--ds-move:1;
+  --ds-d-1:calc(100ms*var(--ds-motion));--ds-d-2:calc(160ms*var(--ds-motion));
+  --ds-d-3:calc(240ms*var(--ds-motion));--ds-d-4:calc(320ms*var(--ds-motion));
+  --ds-ease-out:cubic-bezier(.2,.8,.2,1);--ds-ease-in-out:cubic-bezier(.6,0,.2,1);--ds-ease-in:cubic-bezier(.4,0,1,1);
+  /* z: імена, а не числа */
+  --ds-z-canvas:1;--ds-z-panel:20;--ds-z-island:60;--ds-z-bar:100;--ds-z-pop:200;--ds-z-overlay:300;--ds-z-toast:400;--ds-z-tip:500;
+  /* входи генератора: нейтраль із шепотом шавлії логотипа; контраст 0…1 (1 — висококонтрастна, налаштування пізніше) */
+  --ds-base-h:162;--ds-base-c:.005;
+  --ds-contrast:.5;
+  /* колір простору — лише відтінок і хрома; світлоту дає генератор. Акцент = колір простору (рішення 27.11.2026) */
+  --ds-space-h:162;--ds-space-c:.05;
+  --ds-acc-h:var(--ds-space-h);--ds-acc-c:var(--ds-space-c);
+}
+/* `data-space-color` на <html> ставить app.js (той самий атрибут, що веде `--sp-h`/`--sp-k` у styles.css);
+   відтінок і хрома дорівнюють `--space-N` зі styles.css — охоронець звіряє. */
+:root[data-space-color="space-1"]{--ds-space-h:162;--ds-space-c:.05}
+:root[data-space-color="space-2"]{--ds-space-h:240;--ds-space-c:.07}
+:root[data-space-color="space-3"]{--ds-space-h:80;--ds-space-c:.08}
+:root[data-space-color="space-4"]{--ds-space-h:30;--ds-space-c:.08}
+:root[data-space-color="space-5"]{--ds-space-h:300;--ds-space-c:.07}
+:root[data-space-color="space-6"]{--ds-space-h:200;--ds-space-c:.06}
+
+/* ───── Шар 2 · семантичні ролі (темна тема інтерфейсу; світла — крок 10) ───── */
+:root{
+  /* поверхні: одна драбина піднесення; навігація (base) найнижче й «відступає» */
+  --ds-bg-base:oklch(calc(.162 - .02*var(--ds-contrast)) var(--ds-base-c) var(--ds-base-h));
+  --ds-bg-panel:oklch(calc(.198 - .01*var(--ds-contrast)) var(--ds-base-c) var(--ds-base-h));
+  --ds-bg-raised:oklch(.236 var(--ds-base-c) var(--ds-base-h));
+  --ds-bg-overlay:oklch(.252 var(--ds-base-c) var(--ds-base-h));
+  --ds-bg-sunken:oklch(calc(.178 - .015*var(--ds-contrast)) var(--ds-base-c) var(--ds-base-h));
+  /* текст та іконки: чотири сходинки; 4 — лише вимкнене й декор, не текст, який треба прочитати */
+  --ds-fg-1:oklch(calc(.945 + .04*var(--ds-contrast)) calc(var(--ds-base-c)*.6) var(--ds-base-h));
+  --ds-fg-2:oklch(calc(.78 + .08*var(--ds-contrast)) calc(var(--ds-base-c)*.8) var(--ds-base-h));
+  --ds-fg-3:oklch(calc(.645 + .08*var(--ds-contrast)) var(--ds-base-c) var(--ds-base-h));
+  --ds-fg-4:oklch(calc(.50 + .06*var(--ds-contrast)) var(--ds-base-c) var(--ds-base-h));
+  /* межі й стани — напівпрозорі «чорнила»: працюють на будь-якій поверхні */
+  --ds-line-1:color-mix(in oklch,var(--ds-fg-1) calc(7% + 6%*var(--ds-contrast)),transparent);
+  --ds-line-2:color-mix(in oklch,var(--ds-fg-1) calc(13% + 8%*var(--ds-contrast)),transparent);
+  --ds-hover:color-mix(in oklch,var(--ds-fg-1) 6%,transparent);
+  --ds-press:color-mix(in oklch,var(--ds-fg-1) 10%,transparent);
+  /* акцент: основна дія, виділення, фокус — і більше нічого */
+  --ds-accent:oklch(.82 var(--ds-acc-c) var(--ds-acc-h));
+  --ds-accent-hover:oklch(.865 calc(var(--ds-acc-c)*.9) var(--ds-acc-h));
+  --ds-on-accent:oklch(.17 calc(var(--ds-acc-c)*.4) var(--ds-acc-h));
+  --ds-accent-text:oklch(.84 calc(var(--ds-acc-c)*1.05) var(--ds-acc-h));
+  --ds-selected:color-mix(in oklch,var(--ds-accent) 15%,transparent);
+  --ds-focus:oklch(.80 calc(var(--ds-acc-c)*1.2 + .02) var(--ds-acc-h));
+  /* маркер простору: чип простору, внутрішній квадрат логотипа, крапка вкладки */
+  --ds-marker:oklch(.76 calc(var(--ds-space-c)*1.25) var(--ds-space-h));
+  /* сталі значення — не залежать від простору */
+  --ds-ok:oklch(.78 .13 155);--ds-warn:oklch(.82 .12 78);--ds-danger:oklch(.70 .15 25);
+  --ds-pin:oklch(.62 .19 285);   /* лише піни коментарів */
+  --ds-pick:oklch(.64 .17 255);  /* лише виділення елемента на полотні */
+  /* глибина: блік зверху + м'яка тінь; межі окремо (`--ds-line-*`) */
+  --ds-e-1:inset 0 1px 0 0 oklch(1 0 0/.045),0 1px 2px oklch(0 0 0/.28);
+  --ds-e-2:inset 0 1px 0 0 oklch(1 0 0/.06),0 10px 28px -6px oklch(0 0 0/.55),0 2px 6px -2px oklch(0 0 0/.35);
+  --ds-e-3:inset 0 1px 0 0 oklch(1 0 0/.07),0 28px 70px -14px oklch(0 0 0/.7),0 4px 12px -4px oklch(0 0 0/.4);
+  /* сцена під макетами: світла за замовчуванням (рішення 27.11.2026), темна — `data-scene="dark"` */
+  --ds-stage:oklch(.955 .003 var(--ds-base-h));--ds-stage-dot:oklch(.86 .004 var(--ds-base-h));
+  --ds-stage-fg-1:oklch(.27 .006 var(--ds-base-h));--ds-stage-fg-2:oklch(.47 .006 var(--ds-base-h));
+  --ds-stage-raised:oklch(1 0 0);--ds-stage-line:oklch(0 0 0/.13);
+}
+:root[data-scene="dark"]{
+  --ds-stage:oklch(.172 .002 var(--ds-base-h));--ds-stage-dot:color-mix(in oklch,var(--ds-fg-1) 9%,transparent);
+  --ds-stage-fg-1:oklch(.93 .003 var(--ds-base-h));--ds-stage-fg-2:oklch(.70 .004 var(--ds-base-h));
+  --ds-stage-raised:oklch(.27 .004 var(--ds-base-h));--ds-stage-line:oklch(1 0 0/.14);
+}
+
+/* reduced motion: час лишається (згасання й далі кажуть «стан змінився»), відстань — нуль */
+@media (prefers-reduced-motion:reduce){:root{--ds-move:0}}
