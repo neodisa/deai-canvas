@@ -728,6 +728,25 @@ test("T9: стрілка з кнопки — початок на правому 
   await page.close();
 });
 
+test("T9: прямокутник елемента масштабується до ширини вузла: shotSize 2560 для кадру 1280; кадр стану вдвічі вужчий за екран", async () => {
+  const page = await open();
+  await page.evaluate(() => window.setDeps({
+    shotSize: (k) => (k === "welcome" ? { w: 2560, h: 1600 } : { w: 1280, h: 800 }),
+    geoOf: (k) => Promise.resolve(k === "welcome" ? { v: 3, flow: { next: { r: [2000, 200, 400, 100], role: "" } }, links: [] }
+      : k === "signup-taken" ? { v: 3, flow: { retry: { r: [1000, 100, 200, 50], role: "" } }, links: [] } : null),
+  }));
+  await showRaw(page, rawT9([{ from: "a", to: "b", el: "next" }, { from: "b#s1", to: "a", el: "retry" }]));
+  const f = await frameOf(page, "a"), st = await rectOf(page, '.fv-state[data-ref="b#s1"] > .fv-frame');
+  const want0 = [f.x + 2400 * (f.w / 2560), f.y + 250 * (f.w / 2560)];
+  const want1 = [st.x + 1000 * (st.w / 1280), st.y + 125 * (st.w / 1280)];      // ціль зліва — вихід з лівого краю елемента
+  await page.waitForFunction(([x0, y0, x1, y1]) => {
+    const q = (i) => document.querySelector(`.fv-edges path.e[data-e="${i}"]`)?.getAttribute("d")?.match(/^M(-?[\d.]+),(-?[\d.]+)/);
+    const a = q(0), b = q(1);
+    return a && b && Math.abs(+a[1] - x0) <= 2 && Math.abs(+a[2] - y0) <= 2 && Math.abs(+b[1] - x1) <= 2 && Math.abs(+b[2] - y1) <= 2;
+  }, [...want0, ...want1], { timeout: 3000 });
+  await page.close();
+});
+
 test("T9: r: null і ім'я елемента з прототипа — початок на середині сторони кадру; Object.hasOwn, не geo.flow[el]", async () => {
   const page = await open();
   const errors = [];
@@ -1125,6 +1144,22 @@ test("T9: порядок вузлів у файлі не міняє маршру
     assert.ok(a.length > 5 && a.every((d) => d && d !== "-"), "усі ребра намальовано");
     assert.deepEqual(b, a, `seed ${seed}: зворотний порядок вузлів дав інші маршрути`);
   }
+  await page.close();
+});
+
+test("T9: destroy() знімає слухача keydown з document (облік додавань і зняттів)", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => {
+    window.__dk = new Set();
+    const add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.addEventListener = function (t, f, o) { if (this === document && t === "keydown") window.__dk.add(f); return add.call(this, t, f, o); };
+    EventTarget.prototype.removeEventListener = function (t, f, o) { if (this === document && t === "keydown") window.__dk.delete(f); return rem.call(this, t, f, o); };
+  });
+  await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
+  await page.waitForFunction(() => window.fv && window.show);
+  assert.equal(await page.evaluate(() => window.__dk.size), 1, "полотно слухає Esc на document");
+  await page.evaluate(() => window.fv.destroy());
+  assert.equal(await page.evaluate(() => window.__dk.size), 0, "після destroy слухача keydown не лишилось");
   await page.close();
 });
 
