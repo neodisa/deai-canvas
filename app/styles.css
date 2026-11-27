@@ -2399,6 +2399,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-node.full .fv-more{color:var(--muted)}
 .fv-node.full .fv-more::after{content:"⌃"}
 .fv-more:hover{background:var(--g50)}
+.fv-more:focus-visible{outline:calc(2px*var(--k)) solid var(--sel-ink);outline-offset:calc(-3px*var(--k))}
 .fv-stage:not(.at-frames) .fv-more{pointer-events:none}
 .fv-stage.at-schema .fv-more{visibility:hidden}
 .fv-els{margin-top:calc(var(--fw)*.022 + 10px);font-size:clamp(19px,calc(var(--fw)*.05),26px);line-height:1.3;border-radius:calc(4px*var(--k));
@@ -2484,12 +2485,14 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-show-btn:hover{background:var(--s2)}
 /* «Показати»: панель праворуч під кнопкою; ширина — під найдовший підпис, а не під сторінку. */
 .fv-legend{position:absolute;right:14px;top:48px;z-index:8;display:none;box-sizing:border-box;width:300px;max-width:calc(100% - 28px);padding:6px;
-  background:var(--s1);color:var(--hi);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px rgba(0,0,0,.35);font-size:13px}
+  background:var(--s1);color:var(--hi);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px rgba(0,0,0,.35);font-size:13px;
+  max-height:calc(100% - 62px);overflow:auto}
 .fv-legend.open{display:block}
 .fv-legend h6{margin:8px 8px 4px;font-size:11px;letter-spacing:.05em;color:var(--mid);font-weight:500;text-transform:uppercase}
 .fv-legend h6:first-child{margin-top:4px}
 .fv-lg-line{display:flex;align-items:center;gap:10px;padding:5px 8px}
-.fv-lg-s{flex:none;overflow:visible}
+/* Зразки лежать на ТЕМНІЙ панелі: світліші за лінії на полотні (контраст ≥ 3:1). */
+.fv-lg-s{flex:none;overflow:visible;--fv-edge:var(--mid);--fv-back:var(--dim);--fv-amber:var(--open)}
 .fv-lg-s path{fill:none}
 .fv-lg-s .e{stroke-width:1.8;stroke:var(--fv-edge)}
 .fv-lg-s .e.k-when{stroke:var(--fv-amber);stroke-dasharray:6 4}

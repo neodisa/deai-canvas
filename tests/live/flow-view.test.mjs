@@ -2609,3 +2609,186 @@ test("T11: мінікарту не показано, коли показуват
   assert.equal(await page.locator(".fv-mini").isVisible(), true, "розмір повернувся — мінікарта теж");
   await page.close();
 });
+
+/* ───────── T10b: правки за ревʼю ───────── */
+const strokeContrast = (page, sel) => page.evaluate((s) => {
+  const rgb = (css) => { const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); c.fillStyle = "#000"; c.fillStyle = css; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const el = document.querySelector(s), bg = rgb(getComputedStyle(document.querySelector(".fv-legend")).backgroundColor), fg = rgb(getComputedStyle(el).stroke);
+  const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}, sel);
+
+test("T10b-fix I1: сховище, що кидає на читанні й записі (приватний режим), не ламає show() і розгортання", async () => {
+  const page = await open({ width: 1600, height: 1500 });
+  await longDeps(page);
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.evaluate(() => window.setDeps({ storage: { get: () => { throw new Error("SecurityError"); }, set: () => { throw new Error("QuotaExceeded"); } } }));
+  await showRaw(page, longRaw(), { scope: "thr|f|1280" });
+  assert.equal(await page.locator(".fv-node").count() >= 2, true, "вузли намальовано");
+  await page.locator(moreOf()).click();
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  assert.deepEqual(errs, []);
+  await page.close();
+});
+
+test("T10b-fix I2: сховище — без id видалених вузлів і не-рядків; стеля читання 500", async () => {
+  const page = await open({ width: 1600, height: 1500 });
+  await longDeps(page);
+  await page.evaluate(() => localStorage.setItem("dc-flow-full:gc:f", JSON.stringify(["a", "gone", 5, { x: 1 }])));
+  await showRaw(page, longRaw(), { scope: "gc|f|1280" });
+  await page.locator(moreOf()).click();                        // згорнути
+  await page.locator(moreOf()).click();                        // розгорнути
+  const stored = JSON.parse(await storedFull(page, "dc-flow-full:gc:f"));
+  assert.deepEqual(stored, ["a"], "лише наявні вузли, лише рядки");
+  const many = Array.from({ length: 600 }, (_, i) => (i === 550 ? "a" : `n${i}`));
+  await page.evaluate((m) => localStorage.setItem("dc-flow-full:cap:f", JSON.stringify(m)), many);
+  await showRaw(page, longRaw(), { scope: "cap|f|1280" });
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".fv-node[data-node=a].full").count(), 0, "понад 500 записів не читаємо");
+  await page.close();
+});
+
+test("T10b-fix I3: авторозгортання після приходу геометрії перевписує камеру; після жесту користувача — ні", async () => {
+  const geoLate = (page) => page.evaluate((g) => window.setDeps({ geoOf: (k) => (k === "long" ? new Promise((r) => setTimeout(() => r(g), 250)) : Promise.resolve(null)) }), NEXT_AT(900));
+  let page = await open({ width: 1600, height: 640 });
+  await longDeps(page); await geoLate(page);
+  await showRaw(page, longRaw(), { scope: "rf1|f|1280" });
+  await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
+  await page.waitForTimeout(900);
+  let c = await cam(page), fr = await frameOf(page, "a");
+  assert.ok(fr.y >= -1 && fr.b <= c.H + 1, `розгорнутий кадр у межах стадії: ${fr.y}…${fr.b} із ${c.H}`);
+  await page.close();
+  page = await open({ width: 1600, height: 640 });
+  await longDeps(page); await geoLate(page);
+  await showRaw(page, longRaw(), { scope: "rf2|f|1280" });
+  await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 20, bubbles: true, cancelable: true })));
+  const touched = await cam(page);
+  await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
+  await page.waitForTimeout(900);
+  assert.deepEqual(await cam(page), touched, "користувач уже рухав камеру — не відбираємо її");
+  await page.close();
+});
+
+test("T10b-fix: зразки ліній у легенді контрастні на темній панелі (≥ 3:1)", async () => {
+  const page = await open();
+  await legendOpen(page);
+  for (const k of ["go", "back", "when", "branch"]) assert.ok(await strokeContrast(page, `.fv-lg-s .e.k-${k}`) >= 3, `лінія ${k}`);
+  for (const k of ["go", "back"]) assert.ok(await strokeContrast(page, `.fv-lg-s .head.k-${k}`.replace(".head", ".e")) >= 3);
+  await page.close();
+});
+
+test("T10b-fix: плашка — кнопка (role, tabindex, aria-expanded) з клавіатури: Enter і Пробіл перемикають", async () => {
+  const page = await openLong("ax|f|1280");
+  const more = page.locator(moreOf());
+  await more.waitFor();
+  assert.equal(await more.getAttribute("role"), "button");
+  assert.equal(await more.getAttribute("tabindex"), "0");
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  assert.equal(await more.getAttribute("aria-expanded"), "true");
+  await page.keyboard.press("Space");
+  await waitH(page, "a", 800 * (await cam(page)).s);
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  await page.close();
+});
+
+test("T10b-fix: легенда — dialog з назвою; кнопка має aria-haspopup/aria-controls; aria-expanded іде за станом (відкрито кліком, закрито кліком по тлу)", async () => {
+  const page = await open();
+  const btn = page.locator(".fv-show-btn"), lg = page.locator(".fv-legend");
+  assert.equal(await lg.getAttribute("role"), "dialog");
+  assert.equal(await lg.getAttribute("aria-label"), "Показати");
+  assert.equal(await btn.getAttribute("aria-haspopup"), "dialog");
+  const id = await lg.getAttribute("id");
+  assert.ok(id && (await btn.getAttribute("aria-controls")) === id, "aria-controls указує на легенду");
+  assert.equal(await btn.getAttribute("aria-expanded"), "false");
+  await btn.click();
+  assert.equal(await btn.getAttribute("aria-expanded"), "true");
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.click(box.x + 40, box.y + box.height - 40);
+  assert.equal(await btn.getAttribute("aria-expanded"), "false", "клік по тлу закрив і зняв aria-expanded");
+  await page.close();
+});
+
+test("T10b-fix: «Анатомія» вимкнена — прапорці п'яти шарів disabled (а не лише pointer-events:none)", async () => {
+  const page = await open();
+  await legendOpen(page);
+  await lgBox(page, "els").uncheck();
+  assert.equal(await page.locator(".fv-lg-an input:not(:disabled)").count(), 0);
+  await lgBox(page, "els").check();
+  assert.equal(await page.locator(".fv-lg-an input:disabled").count(), 0);
+  await page.close();
+});
+
+test("T10b-fix: на низькому root легенда не виходить за нього й прокручується", async () => {
+  const page = await open({ width: 1440, height: 300 });
+  await legendOpen(page);
+  const r = await page.evaluate(() => { const l = document.querySelector(".fv-legend"), b = l.getBoundingClientRect(); return { b: b.bottom, sh: l.scrollHeight, ch: l.clientHeight, oy: getComputedStyle(l).overflowY }; });
+  assert.ok(r.b <= 300, `низ легенди ${r.b}`);
+  assert.ok(r.sh > r.ch && r.oy === "auto", "прокручується");
+  await page.close();
+});
+
+test("T10b-fix: стрілка від елемента нижче згину згорнутого кадру починається НАД плашкою, а не на ній", async () => {
+  const page = await openLong("pill|f|1280", { geo: NEXT_AT(1500) });
+  await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
+  await page.locator(moreOf()).click();
+  await page.waitForFunction(() => document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
+  const pill = await rectOf(page, moreOf()), p = (await ptsOf(page, 0))[0];
+  assert.ok(p[1] < pill.y, `початок стрілки ${p[1]} над верхом плашки ${pill.y}`);
+  await page.close();
+});
+
+test("T10b-fix: Esc спершу закриває відкриту легенду (і не знімає вибір); закрита — Esc знімає вибір, як і раніше", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.fv.select({ type: "node", id: "b" }); window.__esc = []; document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.__esc.push(e.defaultPrevented); }); });
+  await legendOpen(page);
+  await dgClear(page);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-legend").isVisible(), false, "легенду закрито");
+  assert.equal(await page.locator(".fv-show-btn").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(await dgSel(page), [], "вибір не знято");
+  assert.deepEqual(await page.evaluate(() => window.__esc), [true], "подію спожито");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await dgSel(page), [null], "легенди нема — Esc знімає вибір");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "b" }));
+  await legendOpen(page);
+  await page.evaluate(() => window.setDeps({ keysEnabled: () => false }));
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-legend").isVisible(), true, "keysEnabled=false — Esc легенди не чіпає");
+  await page.close();
+});
+
+test("T10b-fix: ховер тримається в HYST від НИЗУ розгорнутого кадру, а не від коробки вузла", async () => {
+  const page = await openLong("hy|f|1280");
+  await page.locator(moreOf()).click();
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  let fr = await frameOf(page, "a");
+  await page.evaluate((dy) => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaY: dy, bubbles: true, cancelable: true })), fr.b - 900);   // низ кадру в межах вікна
+  fr = await frameOf(page, "a");
+  assert.ok(fr.b + 100 < 1500 && fr.b > 300, `низ кадру у вікні: ${fr.y}…${fr.b}`);
+  await page.mouse.move(fr.x + fr.w / 2, Math.max(fr.y, 0) + 100, { steps: 3 });
+  await page.waitForSelector(".fv-node[data-node=a].hov");
+  await page.mouse.move(fr.x + fr.w / 2, fr.b + 20, { steps: 3 });
+  assert.equal(await page.locator(".fv-node[data-node=a].hov").count(), 1, "20 px під розгорнутим кадром — ховер лишається");
+  await page.mouse.move(fr.x + fr.w / 2, fr.b + 90, { steps: 3 });
+  assert.equal(await page.locator(".fv-node[data-node=a].hov").count(), 0, "далі за HYST — зникає");
+  await page.close();
+});
+
+test("T10b-fix: зміна мови з відкритою легендою + show() — кнопка, плашка й заголовки англійською", async () => {
+  const page = await openLong("lang|f|1280");
+  await page.locator(moreOf()).waitFor();
+  await legendOpen(page);
+  await page.evaluate(async () => { (await import("/app/i18n.js")).setLang("en"); });
+  await showRaw(page, longRaw(), { scope: "lang|f|1280" });
+  try {
+    assert.equal((await page.locator(".fv-show-btn").textContent()).trim(), "Show");
+    assert.equal((await page.locator(moreOf()).textContent()).trim(), "Full page · 2400 px");
+    assert.deepEqual(await page.locator(".fv-legend h6").allTextContents(), ["Arrows", "Layers", "Long pages"]);
+  } finally { await page.evaluate(async () => { (await import("/app/i18n.js")).setLang("uk"); }); }
+  await page.close();
+});

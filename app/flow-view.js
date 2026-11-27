@@ -51,11 +51,13 @@ const AN_KEY = { data: "fvAnData", input: "fvAnInput", go: "fvAnGo", inplace: "f
 const EL_IC = { input: "↵", inplace: "○", exit: "✕" };
 /* Лінії легенди: клас — з того ж білого списку, що й справжні стрілки. */
 const LEGEND_LINES = [["go", "fvLineGo"], ["when", "fvLineWhen"], ["branch", "fvLineBranch"], ["back", "fvLineBack"]];
-/** Збережений список розгорнутих: лише рядки з масиву (решта — не довірене). */
+const FULL_CAP = 500;                         // стеля збереженого списку розгорнутих: решту не читаємо
+let LG_SEQ = 0;                               // лічильник id легенди (кілька полотен на сторінці)
+/** Збережений список розгорнутих: лише рядки з масиву, не більш як `FULL_CAP` (решта — не довірене). */
 function readFull(raw) {
   let v = null;
   try { v = JSON.parse(raw ?? "null"); } catch { /* зіпсоване — порожньо */ }
-  return new Map(Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x) => [x, true]) : []);
+  return new Map(Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, FULL_CAP).map((x) => [x, true]) : []);
 }
 
 /** Клавіші полотна (чисто): `fit` ⇧1, `sel` ⇧2, `reset` ⇧0, `next`/`prev` N/⇧N, інакше `null`. Цифри з Shift — за `code`:
@@ -142,6 +144,8 @@ export function createFlowView(root, deps) {
   let miniT = null, miniId = null, miniSig = "";   // мінікарта: {s,ox,oy} останнього малювання; id указівника, що тягне її; підпис вузлів
   const settling = new Map();       // id вузла → маркер збереження, що триває (зсув лишається, поки не відповість `onSavePos`)
   let apRaf = 0, apLast = null, apT = 0;   // автопан: rAF, останній указівник, час кроку
+  let camTouched = false;           // користувач рухав камеру з моменту вписування: авто-перевписування її не відбирає
+  let refitDue = false;             // авторозгортання підняло висоту кадру: камеру треба вписати наново
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
   const geoSig = new Map();         // ключ кадру → підпис вмісту геометрії: однакова за вмістом (нові обʼєкти) не перемальовує нічого
@@ -216,8 +220,10 @@ export function createFlowView(root, deps) {
       return Array.isArray(r) && r.length >= 4 && r.slice(0, 4).every(finite) && r[1] * k > ctx.d.FOLD - SRC_BELOW;
     });
   }
+  /** Лише розгорнуті й лише ті, що ще є у флоу: id видалених вузлів не накопичуються. */
   function saveFull() {
-    try { storage.set(`${FULL_KEY}:${fullKey}`, JSON.stringify([...fullMap].filter(([, v]) => v).map(([id]) => id))); } catch { /* сховище недоступне */ }
+    const live = new Set(ctx?.flow.nodes.map((n) => n.id));
+    try { storage.set(`${FULL_KEY}:${fullKey}`, JSON.stringify([...fullMap].filter(([id, v]) => v && live.has(id)).map(([id]) => id))); } catch { /* сховище недоступне */ }
   }
   /** Плашка внизу довгого кадру й класи вузла: `long` (є плашка), `full` (розгорнуто). Усе — текстом. */
   function paintLong(id, long, h, full) {
@@ -228,7 +234,11 @@ export function createFlowView(root, deps) {
     let more = fr ? part(fr, ".fv-more") : null;
     if (!long || !fr) { more?.remove(); el.style.removeProperty("--xh"); return; }
     el.style.setProperty("--xh", `${full ? h : ctx.d.FOLD}px`);
-    if (!more) { more = mk("div", "fv-more", mk("span")); more.dataset.more = id; fr.append(more); }
+    if (!more) {
+      more = mk("div", "fv-more", mk("span")); more.dataset.more = id; fr.append(more);
+      more.setAttribute("role", "button"); more.tabIndex = 0;
+    }
+    more.setAttribute("aria-expanded", String(full));
     setText(more.firstChild, full ? tr("fvCollapse") : tr("fvFullPage", Math.round(h)));
   }
   /** Перераховує довжину й розгорнутість усіх екранів; повертає, чи змінився приріст висоти (тоді розкладку й стрілки треба оновити). */
@@ -237,7 +247,7 @@ export function createFlowView(root, deps) {
     for (const n of ctx.flow.nodes) {
       if (n.kind !== "screen") continue;
       const h = contentH(n), long = h > ctx.d.FOLD + LONG_PAD;
-      if (long && !fullMap.has(n.id) && sourceBelow(n)) { fullMap.set(n.id, true); saveFull(); }
+      if (long && !fullMap.has(n.id) && sourceBelow(n)) { fullMap.set(n.id, true); saveFull(); refitDue = true; }
       const full = long && fullMap.get(n.id) === true, ex = full ? h - ctx.d.FOLD : 0;
       longH.set(n.id, long ? h : 0);
       if (Math.abs((extraH.get(n.id) ?? 0) - ex) > 0.5) { extraH.set(n.id, ex); changed = true; }
@@ -473,6 +483,13 @@ export function createFlowView(root, deps) {
     relayout();
     draw();
     paintMini();                    // розкладка могла змінитись без руху камери
+    autoRefit();
+  }
+  /** Після авторозгортання (геометрія прийшла вже після першого вписування) — вписати наново, якщо камеру не чіпали. Через той самий шедулер. */
+  function autoRefit() {
+    if (!refitDue) return;
+    refitDue = false;
+    if (!camTouched && canFit() && !dead) fitNow(FLY_MS);
   }
   const scheduleFrame = () => { if (!frameRaf && !dead) frameRaf = requestAnimationFrame(flushFrame); };
 
@@ -697,7 +714,8 @@ export function createFlowView(root, deps) {
     /* Елемент нижче першого екрана згорнутої довгої сторінки: кінець біля нижнього краю кадру, з позначкою. */
     if (cyo(R) > F.box.y + F.box.h - 8) {
       const u = 1 / cam.s;
-      R = { x: R.x, y: F.box.y + F.box.h - 34 * u, w: R.w, h: 24 * u };
+      const pill = Math.max(ctx.d.W * 0.04, 26 * u);      // висота плашки — як у CSS (`.fv-more`)
+      R = { x: R.x, y: F.box.y + F.box.h - pill - 30 * u, w: R.w, h: 24 * u };      // кінець НАД плашкою, а не на ній
       below = true;
     }
     return { R, below };
@@ -1077,7 +1095,7 @@ export function createFlowView(root, deps) {
 
   function fitNow(ms = 0) {
     if (!canFit()) { needFit = true; return; }
-    needFit = false;
+    needFit = false; refitDue = false;
     flyTo(fitBest(boundsAt, view(), FW()), ms);
   }
 
@@ -1130,6 +1148,7 @@ export function createFlowView(root, deps) {
     const wx = (e.clientX - r.left - miniT.ox) / miniT.s, wy = (e.clientY - r.top - miniT.oy) / miniT.s;
     if (!finite(wx) || !finite(wy)) return;
     cancelFly();
+    camTouched = true;
     cam = { ...cam, x: W / 2 - wx * cam.s, y: H / 2 - wy * cam.s };
     apply();
   }
@@ -1257,6 +1276,7 @@ export function createFlowView(root, deps) {
     if (e.target.closest?.(".fv-legend")) { if (e.ctrlKey || e.metaKey) e.preventDefault(); return; }
     e.preventDefault();
     cancelFly();
+    camTouched = true;
     if (e.ctrlKey || e.metaKey) {
       const p = rel(e);
       zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey && !e.metaKey ? PINCH_K : WHEEL_K)));
@@ -1285,7 +1305,7 @@ export function createFlowView(root, deps) {
     if (!ptr.moved && Math.hypot(dx, dy) > 4) {       // менше 4 px — це клік, а не пан чи перетягування вузла
       ptr.moved = true;
       cancelFly();
-      if (ptr.node) beginDrag(); else stage.classList.add("panning");
+      if (ptr.node) beginDrag(); else { stage.classList.add("panning"); camTouched = true; }
     }
     if (!ptr.moved) return;
     if (ptr.drag) { moveDrag(e); return; }
@@ -1383,7 +1403,18 @@ export function createFlowView(root, deps) {
   /** Esc знімає вибір — лише коли оболонка дозволила клавіші й вибір є; інакше подію не чіпаємо (драбинка Escape оболонки). */
   function onKey(e) {
     if (dead) return;
+    /* Плашка довгої сторінки — кнопка: Enter і Пробіл перемикають, поки фокус на ній. */
+    if ((e.key === "Enter" || e.key === " ") && !e.repeat && e.target instanceof Element && root.contains(e.target)) {
+      const mo = e.target.closest(".fv-more");
+      if (mo?.dataset.more) { setFull([mo.dataset.more], fullMap.get(mo.dataset.more) !== true); e.preventDefault(); return; }
+    }
     if (e.key === "Escape") {
+      /* Найвужчий щабель драбинки Escape: відкрита легенда закривається першою й споживає подію (вибір лишається). */
+      if (legend.classList.contains("open")) {
+        if (!deps.keysEnabled?.(e)) return;
+        setLegend(false); e.preventDefault();
+        return;
+      }
       if (selId === null && selEdge === null) return;
       if (!deps.keysEnabled?.(e)) return;
       selId = null; selEdge = null;
@@ -1394,6 +1425,7 @@ export function createFlowView(root, deps) {
     }
     const act = ctx ? flowKeyOf(e) : null;
     if (!act || !deps.keysEnabled?.(e)) return;
+    camTouched = true;
     if (act === "fit") { fitNow(FLY_MS); e.preventDefault(); return; }
     if (act === "sel") {
       if (selId !== null) { focus(selId); e.preventDefault(); }
@@ -1415,7 +1447,7 @@ export function createFlowView(root, deps) {
     focus(path[j]);
     e.preventDefault();
   }
-  const onZoomBtn = () => fitNow(FLY_MS);
+  const onZoomBtn = () => { camTouched = true; fitNow(FLY_MS); };
 
   /* ── «Показати»: легенда ліній, шари виду й кнопки довгих сторінок ──
      Збирається ОДИН раз; `paintLegend()` лише оновлює тексти (мова) й прапорці з `opts`. Усі тексти — з i18n, прапорці — `setOptions`. */
@@ -1442,6 +1474,9 @@ export function createFlowView(root, deps) {
     const btn = mk("button", "fv-show-btn", lgText("fvShowAll"));
     btn.type = "button";
     btn.setAttribute("aria-expanded", "false");
+    legend.id = `fv-legend-${++LG_SEQ}`;
+    legend.setAttribute("role", "dialog");
+    btn.setAttribute("aria-haspopup", "dialog"); btn.setAttribute("aria-controls", legend.id);
     zoomBox.prepend(btn);
     lg.btn = btn;
     lg.an = mk("div", "fv-lg-an", ...LAYERS.map((g) => lgCheck(AN_KEY[g], "an", g, "")));
@@ -1479,6 +1514,8 @@ export function createFlowView(root, deps) {
       inp.checked = attr === "opt" ? !!opts[name] : !!opts.an[name];
     }
     lg.an?.classList.toggle("off", !opts.els);
+    for (const inp of lg.an?.querySelectorAll("input") ?? []) inp.disabled = !opts.els;    // не лише pointer-events: з клавіатури теж недоступні
+    legend.setAttribute("aria-label", tr("fvShowAll"));
   }
 
   buildLegend();
@@ -1516,14 +1553,18 @@ export function createFlowView(root, deps) {
     readonly = !!ro;
     /* Розгорнуті довгі екрани — окремий список на ітерацію й флоу (`scope` = «ітерація|флоу|ширина»). */
     const fk = `${String(sc ?? "").split("|")[0]}:${flowId}`;
-    if (fk !== fullKey) { fullKey = fk; fullMap = readFull(storage.get(`${FULL_KEY}:${fk}`)); extraH.clear(); longH.clear(); }
+    if (fk !== fullKey) {
+      fullKey = fk;
+      try { fullMap = readFull(storage.get(`${FULL_KEY}:${fk}`)); } catch { fullMap = new Map(); }   // сховище може кидати (приватний режим)
+      extraH.clear(); longH.clear();
+    }
     ctx = layout(parsed, flowId, width ?? 1280);
     curT = -1;                       // вузли ставляться наново під t поточної камери
     W = root.clientWidth; H = root.clientHeight;
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
        перечитує флоу, а вписувати щоразу — відібрати в людини її зум. Інший `scope` — вписуємо. */
     if (sc !== scope) {
-      scope = sc; needFit = true;
+      scope = sc; needFit = true; camTouched = false;
       /* Вибір, ховер і пульс належать СВОМУ флоу: на іншому той самий `id` вузла означав би зовсім інший вузол
          (`a` є в кожному флоу), і вибір «воскресав» би там, де його ніхто не робив. */
       selId = null; hovId = null; selEdge = null; hovEdge = null; pulseId = null; pulseEnd = 0; last = null;
@@ -1535,7 +1576,7 @@ export function createFlowView(root, deps) {
     buildNodes();                    // ПІСЛЯ скидання вибору іншого scope: reapply накладає те, що лишилось
     zoomBtn.title = tr("fvFit");          // мова могла змінитись
     paintLegend();
-    if (needFit && canFit()) fitNow(0); else apply();
+    if (needFit && canFit()) fitNow(0); else { apply(); autoRefit(); }
   }
 
   const refsOf = (id) => [...root.querySelectorAll("[data-node],[data-ref]")]
@@ -1572,6 +1613,7 @@ export function createFlowView(root, deps) {
   /** Камера до вузла чи стану. Повертає Promise, що вирішується, коли політ скінчився (одразу, якщо польоту нема). */
   function focus(id, { pulse = false } = {}) {
     if (dead) return Promise.resolve();
+    camTouched = true;
     const top = String(id).split("#")[0];
     const b = boxAt(top, 1);
     clearTimeout(pulseTimer);
