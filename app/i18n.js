@@ -79,10 +79,6 @@ const UK = {
   camFrameInvalid: (key, val) => `кадр непридатний: ${key} = ${val}`,
 
   // flow-layout.js — охоронці розкладки смуг флоу (див. примітку про префікс вище)
-  flowLayNodeHeight: (id, h) => `вузол ${id}: висота ${h} непридатна`,
-  flowLayRank: (id, col) => `вузол ${id}: ранг ${col} непридатний`,
-  flowLayPosCol: (id, col) => `вузол ${id}: pos.col ${col} непридатний`,
-  flowLayPosRow: (id, row) => `вузол ${id}: pos.row ${row} непридатний`,
   fvFit: 'Показати весь флоу',
   fvNoShot: 'кадру цієї ширини ще немає',
   fvStale: 'застаріло',
@@ -132,7 +128,6 @@ const UK = {
   flowArray: "масив",
   flowStateNotObject: (got) => `стан вузла: очікували обʼєкт {ключ: значення}, а не ${got}`,
   flowStateReserved: (k) => `стан вузла: «${k}» зарезервований інструментом`,
-  flowLoop: (loop) => `замкнене коло: ${loop}`,
   flowRootNotObject: "flow.json: корінь мусить бути обʼєктом із ключем «flows»",
   flowRootNoFlows: "flow.json: у корені немає ключа «flows» — схоже на описку в назві",
   flowFlowsNotList: "«flows»: очікували список смуг",
@@ -323,7 +318,7 @@ const UK = {
 
   // Полотно «Огляд»: кадр без картки (`focusPage`), бейджі картки (`cardEl`),
   // підписи картки, скарги на flow.json (`paintFlowProblems`), група
-  // «не у флоу» (`buildFlowView`), збереження позиції вузла (`saveNodePos`)
+  // збереження позиції вузла (`saveWithRev`, T13c-3)
   toastNoFrameForPage: 'Кадру цієї сторінки на полотні немає',
   toastOverviewCommentsDown: (why) => `Коментарі на «Огляді» недоступні: ${why}`,
   errScriptLoad: (src) => `не завантажився ${src}`,
@@ -340,14 +335,10 @@ const UK = {
   cardDraftLabel: 'чернетка',
   cardOpenTitle: 'Відкрити сторінку',
   canvasFlowProblemsHeading: (n) => `flow.json: ${n}`,
-  canvasOrphansHeading: (n) => `не у флоу — ${n}`,
-  toastNodeNotInFlow: 'Цей кадр не у флоу — позицію нема куди зберегти',
-  errGraphSaveFailed: 'сервер не зберіг граф',
   errPositionNotSaved: (bad) => `Позиція не збереглась: ${bad}`,
   toastFlowStale: 'Флоу змінився на диску — позицію не збережено',
   toastFlowDowngrade: 'У файлі флоу новіша версія формату — позицію не збережено',
   toastFlowUnreadable: 'Файл флоу не читається — позицію не збережено',
-  toastPositionSaved: 'Позицію збережено',
 
   // bar-model.js — Task 8, доповнено ревʼю якості: модель смуги віддає ІМЕНА
   // цих ключів рядком (`labelKey`/`whyKey`/`subKey`), а не текст, — сама
@@ -1752,10 +1743,6 @@ const EN = {
   camZoomScaleInvalid: (scale) => `camera scale invalid: ${scale}`,
   camFrameInvalid: (key, val) => `frame invalid: ${key} = ${val}`,
 
-  flowLayNodeHeight: (id, h) => `node ${id}: height ${h} invalid`,
-  flowLayRank: (id, col) => `node ${id}: rank ${col} invalid`,
-  flowLayPosCol: (id, col) => `node ${id}: pos.col ${col} invalid`,
-  flowLayPosRow: (id, row) => `node ${id}: pos.row ${row} invalid`,
   fvFit: 'Fit the whole flow',
   fvNoShot: 'no frame at this width yet',
   fvStale: 'outdated',
@@ -1801,7 +1788,6 @@ const EN = {
   flowArray: "array",
   flowStateNotObject: (got) => `node state: expected an object {key: value}, not ${got}`,
   flowStateReserved: (k) => `node state: "${k}" is reserved by the tool`,
-  flowLoop: (loop) => `closed loop: ${loop}`,
   flowRootNotObject: 'flow.json: root must be an object with a "flows" key',
   flowRootNoFlows: 'flow.json: root has no "flows" key — looks like a typo in the name',
   flowFlowsNotList: '"flows": expected a list of lanes',
@@ -1982,14 +1968,10 @@ const EN = {
   cardDraftLabel: 'draft',
   cardOpenTitle: 'Open page',
   canvasFlowProblemsHeading: (n) => `flow.json: ${n}`,
-  canvasOrphansHeading: (n) => `not in flow — ${n}`,
-  toastNodeNotInFlow: 'This frame is not in the flow — there is nowhere to save a position',
-  errGraphSaveFailed: 'the server did not save the graph',
   errPositionNotSaved: (bad) => `Position not saved: ${bad}`,
   toastFlowStale: 'The flow changed on disk — position not saved',
   toastFlowDowngrade: 'The flow file has a newer format version — position not saved',
   toastFlowUnreadable: 'The flow file is unreadable — position not saved',
-  toastPositionSaved: 'Position saved',
 
   // bar-model.js — see the UK block for why these exist and where the
   // non-prototype value (whyPagesError) comes from.

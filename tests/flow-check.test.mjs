@@ -222,3 +222,19 @@ test("усі el-nowhere йдуть перед усіма el-missing", () => {
   assert.deepEqual(codes(run(flows, geo)).filter((c) => c.startsWith("el-")),
     ["el-nowhere:n", "el-nowhere:m", "el-missing:n→m"]);
 });
+
+test("демо-шаблон у v3: має старт, кінець, усі екрани досяжні, глухих кутів нема", async () => {
+  const { readFileSync } = await import("node:fs");
+  const dir = new URL("../app/templates/demo/", import.meta.url);
+  const tpl = JSON.parse(readFileSync(new URL("flow.json", dir), "utf8"));
+  const tree = JSON.parse(readFileSync(new URL("pages.json", dir), "utf8")).pages;
+  const pages = [];
+  const walk = (list) => { for (const p of list) { if (p.kind !== "folder") pages.push({ id: p.id, name: p.name }); walk(p.children ?? []); } };
+  walk(tree);
+  assert.equal(tpl.version, 3);
+  const parsed = readFlows(tpl, pages);
+  assert.deepEqual(parsed.problems, [], "шаблон читається без скарг");
+  const bad = checkFlows(parsed, () => null).map((x) => x.code)
+    .filter((c) => ["no-start", "no-end", "unreachable", "dead-end"].includes(c));
+  assert.deepEqual(bad, []);
+});

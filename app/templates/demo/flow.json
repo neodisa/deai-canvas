@@ -1,15 +1,24 @@
 {
+ "version": 3,
  "flows": [
   {
    "id": "first-run",
    "title": "First run",
    "nodes": [
     {
+     "id": "start",
+     "kind": "start",
+     "pos": {
+      "col": 0,
+      "row": 0
+     }
+    },
+    {
      "id": "n-empty",
      "page": "dashboard-empty",
      "label": "Empty home",
      "pos": {
-      "col": 0,
+      "col": 1,
       "row": 0
      }
     },
@@ -18,7 +27,7 @@
      "page": "dashboard",
      "label": "Home",
      "pos": {
-      "col": 1,
+      "col": 2,
       "row": 0
      }
     },
@@ -27,7 +36,7 @@
      "page": "transactions",
      "label": "Transactions",
      "pos": {
-      "col": 2,
+      "col": 3,
       "row": 0
      }
     },
@@ -36,7 +45,7 @@
      "page": "budgets",
      "label": "Budgets",
      "pos": {
-      "col": 2,
+      "col": 3,
       "row": 1
      }
     },
@@ -45,12 +54,24 @@
      "page": "profile",
      "label": "Profile",
      "pos": {
-      "col": 3,
+      "col": 4,
+      "row": 0
+     }
+    },
+    {
+     "id": "end",
+     "kind": "end",
+     "pos": {
+      "col": 5,
       "row": 0
      }
     }
    ],
    "edges": [
+    {
+     "from": "start",
+     "to": "n-empty"
+    },
     {
      "from": "n-empty",
      "to": "n-dash",
@@ -70,6 +91,14 @@
      "from": "n-tx",
      "to": "n-prof",
      "label": "Change currency"
+    },
+    {
+     "from": "n-prof",
+     "to": "end"
+    },
+    {
+     "from": "n-budget",
+     "to": "end"
     }
    ]
   }

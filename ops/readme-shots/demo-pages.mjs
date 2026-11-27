@@ -121,18 +121,23 @@ export const pagesJson = () => ({
   ],
 });
 
-/** The user flow of the first-run path, laid out on a grid. */
-export const flowJson = () => ({ flows: [{ id: "first-run", title: "First run", nodes: [
-  { id: "n-empty", page: "dashboard-empty", label: "Empty home", pos: { col: 0, row: 0 } },
-  { id: "n-dash", page: "dashboard", label: "Home", pos: { col: 1, row: 0 } },
-  { id: "n-tx", page: "transactions", label: "Transactions", pos: { col: 2, row: 0 } },
-  { id: "n-budget", page: "budgets", label: "Budgets", pos: { col: 2, row: 1 } },
-  { id: "n-prof", page: "profile", label: "Profile", pos: { col: 3, row: 0 } },
+/** The user flow of the first-run path, laid out on a grid: `flow.json` v3, a linear main path from Start to End. */
+export const flowJson = () => ({ version: 3, flows: [{ id: "first-run", title: "First run", nodes: [
+  { id: "start", kind: "start", pos: { col: 0, row: 0 } },
+  { id: "n-empty", page: "dashboard-empty", label: "Empty home", pos: { col: 1, row: 0 } },
+  { id: "n-dash", page: "dashboard", label: "Home", pos: { col: 2, row: 0 } },
+  { id: "n-tx", page: "transactions", label: "Transactions", pos: { col: 3, row: 0 } },
+  { id: "n-budget", page: "budgets", label: "Budgets", pos: { col: 3, row: 1 } },
+  { id: "n-prof", page: "profile", label: "Profile", pos: { col: 4, row: 0 } },
+  { id: "end", kind: "end", pos: { col: 5, row: 0 } },
 ], edges: [
+  { from: "start", to: "n-empty" },
   { from: "n-empty", to: "n-dash", label: "Add first expense" },
   { from: "n-dash", to: "n-tx", label: "Open list" },
   { from: "n-dash", to: "n-budget", label: "Set a limit" },
   { from: "n-tx", to: "n-prof", label: "Change currency" },
+  { from: "n-prof", to: "end" },
+  { from: "n-budget", to: "end" },
 ] }] });
 
 /** Two pins of the demo task (0.33.0): an open one and one the agent closed with an explanation. `sel` exists in `pages(2)`. */

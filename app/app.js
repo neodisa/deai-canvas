@@ -4,20 +4,16 @@
 import { initErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
 import { rowsLayout, worldBox } from './layout.js';
 import { fitBox, focusBox, panBy, quantScale, step, wheelIntent, zoomAt } from './camera.js';
-import {
-  BAND_PAD_BOTTOM, BAND_PAD_TOP, BAND_PAD_X, FLOW_LEFT, FLOW_TOP, GAP, HEAD,
-  ROW_TITLE_TOP,
-} from './canvas-geom.js';
+import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
 import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
-import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
+import { readFlows, framesOf, shotKey, shotVersion, stateQuery, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, FOLD_KEY, foldLayersKey } from './flow-tree.js';
 import { saveWithRev } from './flow-save.js';
 import { createFlowView } from './flow-view.js';
-import { flowLayout } from './flow-layout.js';
 import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
@@ -656,18 +652,18 @@ async function loadPages() {
      `/api/flow` нижче, які від `panelPages` НЕ залежать і мусять лишатись
      синхронними з `picked`. Наслідок — транзиентний збій ЦЬОГО ендпойнта (сервер
      рестартує, файли на диску цілі) лишав `flowRaw` СТАРИМ; `buildCanvas`
-     викликається безумовно, `readFlow` порівнює його вузли з ПОРОЖНІМ
+     викликається безумовно, `readFlows` порівнює його вузли з ПОРОЖНІМ
      `panelPages` і позначає КОЖЕН як «немає сторінки», а `paintFlowProblems`
      малює цей вигаданий перелом на полотні — хоча `flow.json` цілий, просто не
      довантажився сусідній запит. Панель (нижче, `pp-err`) казала правду, а
-     полотно поруч брехало. Від цього рятує `effView()` (гейт `!pagesError`),
+     полотно поруч брехало. Від цього рятує гейт `!pagesError` у `flowNodesForGrid`,
      а тут лишається звужений скіп — саме ТОЙ шматок, що без дерева сторінок
      справді безглуздий.
 
      ⚠️ Сам факт, що `/api/shots` і `/api/flow` тут виконуються БЕЗУМОВНО, живим
      тестом окремо НЕ доведений: мутація «повернути ранній `return`» лишає
-     живий прогін зеленим — поки `pagesError` стоїть, `effView()` однаково
-     ховає різницю (граф не малюється в обох версіях), а щойно збій минає,
+     живий прогін зеленим — поки `pagesError` стоїть, `flowNodesForGrid`
+     однаково ховає різницю (скарги не малюються в обох версіях), а щойно збій минає,
      `pagesError` уже `null`, і стара, і нова гілка виконують один і той самий
      код. Спостережного вікна для мутації просто нема. Цінність рядка — не в
      тому, що ЦЕЙ живий тест його ловить, а в тому, що `shotManifest`/`flowRaw`
@@ -734,25 +730,6 @@ async function loadPages() {
     flowError = t('errFlowLoadFailed', e.message);
   }
 }
-
-/**
- * Вид «Огляду», яким його НАМАЛЮЄМО. Без `flow.json` граф малювати нема з чого,
- * і липкий `canvasView === 'flow'` мусить відступити: інакше кнопка неактивна (бо
- * файла немає), а холст лишився в графі з одних «не у флоу» — і вийти з нього
- * нічим.
- *
- * `!pagesError` — та сама відступна причина з ІНШОГО боку: `buildFlowView`
- * звіряє вузли графа зі справжнім переліком сторінок (`panelPages`), а поки
- * `pagesError` стоїть, той перелік ПОРОЖНІЙ не тому, що сторінки зникли, а
- * тому, що впав сусідній запит. Без цього гейту `readFlow` позначив би КОЖЕН
- * вузол цілого `flow.json` як «немає сторінки», і `paintFlowProblems` намалював
- * би на полотні гучний перелік ФЕЙКОВИХ проблем — та сама брехня, від якої
- * рятує задача 3, тільки голосніша за порожню сітку (K4 уже показує правду в
- * панелі; тут та сама правда мусить дійти й до полотна). Саме `canvasView` при
- * цьому не чіпаємо: перемикання ітерації туди-назад не сміє забувати вибір
- * дизайнера.
- */
-const effView = () => (canvasView === 'flow' && flowRaw && !pagesError ? 'flow' : 'grid');
 
 /**
  * Перезважити штампи кадрів обраної ітерації перед показом «Огляду».
@@ -7513,20 +7490,18 @@ const ovc = overviewComments({
   fail: (e) => toast(t('toastOverviewCommentsDown', (e && e.message) || String(e))),
 });
 /* Ряди сіткового виду з їхніми підписами: `[{title, cards: [...]}]`. Модульна
-   змінна з тієї ж причини, що `flowBox`: склад рядів знає лише `buildGridView`,
+   змінна, бо склад рядів знає лише `buildGridView`,
    а потрібен він і `relayoutAll` (де ряди перетворюються на координати й
    підписи), і `fitAll` (де з них береться габарит світу). */
 let gridRows = [];
 let userMoved = false;
-/* Який світ зараз на полотні: `{task, it, view}`. Потрібен рівно для одного
+/* Який світ зараз на полотні: `{task, it}`. Потрібен рівно для одного
    рішення — чи можна перенести камеру через перебудову. Переносимо ЛИШЕ в межах
-   того самого світу: інша задача, інша ітерація чи інший вид — це інші габарити
-   й інша розкладка, і збережений там зум показував би порожнечу збоку від графа
+   того самого світу: інша задача чи інша ітерація — це інші габарити
+   й інша розкладка, і збережений там зум показував би порожнечу збоку від сітки
    замість роботи. `null` — полотна ще не будували або з нього вийшли (див.
-   `applyMode`), тобто переносити нема чого. Вид беремо саме `effView()`, а не
-   `canvasView`: липкий вибір дизайнера мовчки відступає в сітку, поки не
-   завантажився перелік сторінок, і по `canvasView` два РІЗНІ світи (граф і
-   сітка) виглядали б одним.
+   `applyMode`), тобто переносити нема чого. Виду в ключі нема: «Флоу» — окремий
+   режим з власною камерою, а це полотно завжди сіткове.
 
    Задача в ключі ОБОВʼЯЗКОВА, і це не запас на майбутнє: id ітерацій ПЕР-ЗАДАЧНІ
    — `it1` є в кожній. Без неї перемикання задачі в «Огляді» нормалізує `picked` в
@@ -7537,10 +7512,6 @@ let userMoved = false;
    захист безкоштовно, а обнулення в обробнику `#task-sel` було б черговим
    переліком місць, які треба не забути. */
 let camWorld = null;
-/* Габарит світу у флоу-виді. Модульний, бо рахує його `buildFlowView` (лише там
-   відомі і смуги, і група «не у флоу»), а потрібен він `fitAll()`. `null` —
-   вид сітковий або флоу ще не будували. */
-let flowBox = null;
 
 // ===== Інспектор: кнопка у смузі, сам оверлей — у iframe =====
 
@@ -8753,7 +8724,7 @@ function applyFrame(f) {
   if (!f || !f.key || appliedFrames.has(`${f.key}:${f.sha}`)) return;
   appliedFrames.add(`${f.key}:${f.sha}`);
   /* querySelectorAll, а не querySelector: у флоу-виді той самий екран може стояти
-     в ДВОХ смугах законно — `readFlow` тримає `seen` у межах однієї смуги, тож
+     в ДВОХ смугах законно — `readFlows` тримає `seen` у межах однієї смуги, тож
      дві картки з тим самим `data-key` не помилка. З одиничним пошуком живий кадр
      проявлявся б лише в першій, а друга чекала б кінця прогону. */
   // `els`, а не `cards`: модульний `cards` — це ЗАПИСИ карток, і нижче нам
@@ -8786,11 +8757,9 @@ function applyFrame(f) {
      розсунути `relayoutAll`. Без цього на ітерації без жодного кадру (де
      автостарт найцінніший) весь прогін видно кадр, стиснутий до чверті.
 
-     У флоу-виді не чіпаємо нічого: там координати ставить чиста `flowLayout` на
-     побудові, а перерахувати її без перебудови полотна нічим — перебудова ж
-     скидає камеру просто під рукою дизайнера. Кадр там лишається стиснутим до
-     кінця прогону: свідомий борг, а не недогляд. */
-  if (!h || effView() === 'flow') return;
+     У «Флоу» не чіпаємо нічого: там свій вид (`flow-view.js`) зі своєю розкладкою, а ряди
+     цієї сітки в цей час приховані й застарілі. */
+  if (!h || canvasView === 'flow') return;
   let grew = false;
   for (const card of cards) {
     /* ПʼЯТИЙ споживач ключа кадру, і він поза `cardEl` — тому його легко
@@ -9424,7 +9393,7 @@ function camStop() {
  *
  * Зсув потрібен узагалі тому, що підпис стоїть НАД рядом, а `#world` не має
  * відʼємних координат: без зсуву підпис першого ряду сідає вище нуля, а вище
- * нуля камера не дивиться (та сама причина, що в `FLOW_TOP`).
+ * нуля камера не дивиться.
  */
 function gridPlaced() {
   const placed = rowsLayout(gridRows.map((r) => r.cards),
@@ -9433,10 +9402,8 @@ function gridPlaced() {
 }
 
 function relayoutAll() {
-  /* У флоу-виді координати вже проставила чиста розкладка (`flowLayout`), і
-     сіткова тут не «перевпорядкувала» б граф, а розкидала його: колонки рангів
-     і смуги зникли б, лишились би ряди сторінок. */
-  if (effView() === 'flow') return;
+  /* У «Флоу» ця сітка прихована й застаріла: перекладати її картки нема навіщо. */
+  if (canvasView === 'flow') return;
   const placed = gridPlaced();
   const byId = new Map(placed.map((p) => [p.id, p]));
   for (const card of cards) {
@@ -9446,7 +9413,7 @@ function relayoutAll() {
     card.y = p.y;
     card.el.style.cssText = `left:${p.x}px;top:${p.y}px;width:${cardW()}px;height:${p.h}px`;
   }
-  /* Підпис ряду — окреме дитя світу, як `.cv-band-title` у флоу, а не вміст
+  /* Підпис ряду — окреме дитя світу, а не вміст
      першої картки: він належить РЯДУ, стоїть ВИЩЕ за картки (над їхніми головами)
      і живе поза їхніми межами — усередині картки його зрізала б сама картка.
 
@@ -9489,13 +9456,7 @@ function fitAll() {
      такий самий. */
   camStop();
   if (!cards.length) return;
-  /* У флоу-виді габарит бере `buildFlowView`, а не `worldBox` по картках: у світі
-     є ще смуги з лейнами під стрілки й підписи смуг, яких у переліку карток нема.
-     Порахувати межі по самих кадрах означало б зрізати камерою рівно ті лейни, у
-     яких Task 9 малює стрілки. */
-  const box = effView() === 'flow'
-    ? (flowBox || { w: 0, h: 0 })
-    : worldBox(gridPlaced(), cardW());
+  const box = worldBox(gridPlaced(), cardW());
   const cam = fitBox(box, { w: canvasEl.clientWidth, h: canvasEl.clientHeight });
   cvx = cam.x; cvy = cam.y; cvscale = cam.scale;
   applyT();
@@ -9518,7 +9479,7 @@ function focusPage(pageId) {
      кадри будуються з того самого дерева, що й рядки панелі, — у сітці ряд
      кладе САМУ сторінку завжди (`buildRows`), а у флоу все, що в граф не
      потрапило, іде групою «не у флоу», навіть сторінка, чий вузол викинув
-     `readFlow`. Тека-організатор кадру справді не має, але її рядок сюди не
+     `readFlows`. Тека-організатор кадру справді не має, але її рядок сюди не
      доходить (див. обробник кліку). Тобто це охорона КОНТРАКТУ, живою
      перевіркою не покрита — сказано вголос, щоб її не рахували доведеною.
      Мовчати тут однаково не можна: рядок, який не робить нічого, виглядає як
@@ -9675,7 +9636,7 @@ function cardEl({ key, label, published }) {
  * бо ряд це «сторінка й усе під нею», тобто `buildRows` потрібен звʼязок «батько
  * → діти», якого плоский перелік уже не має. `openable` — той самий плоский
  * перелік ВІДКРИВАНИХ сторінок, що й у флоу-виді (`srcPages`), бо його чекає
- * `readFlow`. Порахувати другий із першого тут ЗАМАНЛИВО, але `buildCanvas` уже
+ * `readFlows`. Порахувати другий із першого тут ЗАМАНЛИВО, але `buildCanvas` уже
  * порахував — і другий прохід розійшовся б із першим у фільтрі тек саме тихо.
  */
 function buildGridView(pageTree, openable) {
@@ -9710,9 +9671,9 @@ function buildGridView(pageTree, openable) {
  * кадрів, а не умова показу. Причина не зникає — її показує `paintFlowProblems`
  * (перелік про ФАЙЛ, а не про вид, і в сітці він лишається свідомо).
  *
- * `openable` подається ГОТОВИМ і саме таким, як його описує контракт `readFlow`
+ * `openable` подається ГОТОВИМ і саме таким, як його описує контракт `readFlows`
  * (`app/flow-model.js`): плоский перелік відкриваних сторінок, без тек. Обидва
- * викликачі `readFlow` мусять годувати його однаково — інакше «що ця функція
+ * викликачі `readFlows` мусять годувати його однаково — інакше «що ця функція
  * приймає» доводиться вивчати по викликачах, а не по її ж докстрінгу.
  */
 function flowNodesForGrid(openable) {
@@ -9721,15 +9682,15 @@ function flowNodesForGrid(openable) {
     const parsed = readFlows(flowRaw, openable.map((f) => ({ id: f.page.id, name: f.page.name })));
     /* Скарги розбору — у ту саму скриньку, що й у флоу-виді. Доти сітка їх
        мовчки викидала, а `paintFlowProblems` пояснював це тим, що «свій
-       `readFlow` канвас там не кличе взагалі», — після появи цієї функції
+       `readFlows` канвас там не кличе взагалі», — після появи цієї функції
        неправда. Дірка не теоретична: у `catch` `freshen()` стоїть
        `lastCheck = null`, і тоді в сітці не лишається ЖОДНОГО джерела скарг.
 
        Але ЛИШЕ коли переліку сторінок можна вірити. На транзиентному збої
        `/api/iteration-pages` (сервер рестартує, файли на диску цілі) `openable`
-       порожній, і `readFlow` чесно скаржиться на КОЖЕН вузол «немає сторінки» —
+       порожній, і `readFlows` чесно скаржиться на КОЖЕН вузол «немає сторінки» —
        брехня, бо зник перелік, а не сторінки. Рівно її Task 3 прибрав з полотна
-       гейтом `!pagesError` в `effView()`; без цього рядка вона вернулась би
+       гейтом `!pagesError`; без цього рядка вона вернулась би
        панеллю скарг. Знайдено не міркуванням, а червоним живим тестом
        «полотно не малює фейкові „немає сторінки“». */
     if (!pagesError) nodeProblems = parsed.problems;
@@ -9740,320 +9701,7 @@ function flowNodesForGrid(openable) {
   }
 }
 
-/**
- * Мітка на СИРОМУ вузлі `flow.json`: значення — сам цей вузол. Ставиться ДО
- * розбору, а доїжджає до кадру сама, бо `readFlow` копіює вузол спредом
- * (`{...node}`), а спред переносить власні енумеровні СИМВОЛЬНІ поля — тобто
- * чистий модуль правити не треба.
- *
- * Символ, а не звичайне поле, ще й тому, що `JSON.stringify` символьних ключів
- * не бачить: мітка не потрапить у `flow.json`, який ми ж і записуємо.
- *
- * Навіщо взагалі: інакше драг мусив би шукати «свій» вузол по ключу кадру в
- * УСІХ смугах — і писав би `pos` у кожну, де трапилась та сама сторінка (так
- * робив план). Одна сторінка в двох сценаріях — річ звичайна, а поїхав би при
- * цьому і той кадр, якого дизайнер не торкався.
- */
-const RAW_NODE = Symbol('rawNode');
-
-/**
- * Флоу-вид: кадри стоять там, де сказала чиста розкладка, а все, що в граф не
- * потрапило, іде окремою групою «не у флоу» під смугами — не зникає. Зникла
- * сторінка на полотні гірша за зайву: її просто перестають помічати.
- */
-function buildFlowView(srcPages) {
-  const vis = visibleIds(panelPages);
-  const pages = srcPages.map((f) => ({ id: f.page.id, name: f.page.name,
-                                       published: vis.has(f.page.id) }));
-  const byId = new Map(pages.map((p) => [p.id, p]));
-  // Мітки — ДО розбору (див. `RAW_NODE`). Формат тут не перевіряємо: побитий
-  // корінь чи `nodes`, що не список, — робота `readFlow`, і скаржитись двічі
-  // означало б розписати ту саму перевірку у двох місцях.
-  for (const f of Array.isArray(flowRaw?.flows) ? flowRaw.flows : []) {
-    for (const nd of Array.isArray(f?.nodes) ? f.nodes : []) {
-      if (nd && typeof nd === 'object' && !Array.isArray(nd)) nd[RAW_NODE] = nd;
-    }
-  }
-  const parsed = readFlow(flowRaw, pages);
-  /* Малює їх `buildCanvas` ПІСЛЯ побудови — разом зі скаргами сервера й причиною
-     нечитного файла. Показувати звідси означало б мати два малювальники однієї
-     панелі, і той, хто малює другим, забирав би перелік першого. */
-  nodeProblems = parsed.problems;
-
-  /* Id вузла унікальний лише В МЕЖАХ смуги — рівно так його й перевіряє
-     `readFlow`. Тому ОДНА спільна мапа «id → кадр» на всі смуги (як було в плані)
-     склеює вузли з однаковим id у різних сценаріях: `appendChild` не копіює, а
-     ПЕРЕНОСИТЬ елемент, тож кадр зникає з першої смуги, а `flowLayout` дістає для
-     нього чужу висоту. Робимо id глобальними ДО розкладки — ребра й ранги
-     переїжджають разом, інакше вони вказували б у порожнечу. */
-  const built = new Map();          // глобальний id → {node, el, h}
-  const flows = parsed.flows.map((flow, i) => {
-    const uid = (id) => `${i}\u0000${id}`;
-    for (const node of flow.nodes) {
-      built.set(uid(node.id), { node, ...cardEl({ key: node.key, label: node.label,
-                                                  published: byId.get(node.page).published }) });
-    }
-    return {
-      ...flow,
-      nodes: flow.nodes.map((n) => ({ ...n, id: uid(n.id) })),
-      edges: flow.edges.map((e) => ({ ...e, from: uid(e.from), to: uid(e.to) })),
-      ranks: new Map([...flow.ranks].map(([id, r]) => [uid(id), r])),
-    };
-  });
-
-  /* Відстань між смугами — їхні ПОЛЯ плюс зазор: підкладка виступає за габарит
-     кадрів на `BAND_PAD_*`, і без цього доданка поля сусідніх смуг перекривались
-     (на демо-графі блогу — на 40px, підкладки злипались у пляму). Розкладка про
-     поля не знає навмисно: там чиста геометрія, а поля — це DOM. */
-  const { bands, box } = flowLayout(flows, (id) => built.get(id).h,
-                                    { cardW: cardW(), gap: GAP, head: HEAD,
-                                      bandGap: BAND_PAD_BOTTOM + BAND_PAD_TOP + GAP });
-
-  /* Спершу ВСІ смуги, потім усі кадри. Домішувати смугу другого сценарію після
-     кадрів першого не можна: у DOM пізніший малюється поверх, і фон смуги ліг би
-     на підпис і лейни попередньої. */
-  for (const band of bands) {
-    const bandEl = document.createElement('div');
-    bandEl.className = 'cv-band';
-    /* Ширина ЧИСЛОМ, а не `width:100%`: `#world` спозиційований абсолютно, а всі
-       його діти теж абсолютні й у ширину не додають — тобто вона нуль, і смуга
-       на 100% була б нульової ширини, тобто невидимою. */
-    const w = Math.max(0, ...band.placed.map((p) => p.x + p.w));
-    /* Смуга — це вміст ПЛЮС поля, і росте вона всередину світу, а не назовні:
-       кадри вже зсунуті на `FLOW_LEFT`/`FLOW_TOP`, тому підкладка починається
-       рівно в нулі й ліворуч від нуля не лізе. Відʼємних координат світ не має —
-       «вписати все» рахує габарит від нуля, і все, що вище чи ліворуч, камера
-       зрізає (жива перевірка I). */
-    bandEl.style.cssText = `left:${FLOW_LEFT - BAND_PAD_X}px;`
-      + `top:${FLOW_TOP + band.y - BAND_PAD_TOP}px;`
-      + `width:${w + BAND_PAD_X * 2}px;height:${band.h + BAND_PAD_TOP + BAND_PAD_BOTTOM}px`;
-    world.appendChild(bandEl);
-  }
-
-  const out = [];
-  for (const band of bands) {
-    for (const p of band.placed) {
-      const { el, node } = built.get(p.id);
-      const x = FLOW_LEFT + p.x;
-      const y = FLOW_TOP + band.y + p.y;
-      el.style.cssText = `left:${x}px;top:${y}px;width:${p.w}px;height:${p.h}px`;
-      world.appendChild(el);
-      // `h` — висота КАДРУ без голови, як і в сітці: `fitAll` і Task 9 рахують від неї.
-      // `raw` — вузол у сирому `flow.json`, тобто те місце, куди драг пише `pos`.
-      out.push({ id: node.key, page: node.page, state: node.state ?? null, el,
-                 h: p.h - HEAD, x, y, raw: node[RAW_NODE] ?? null });
-    }
-    drawEdges(band);
-  }
-
-  /* Підписи смуг — ОСТАННІМИ, окремими дітьми світу, а не всередині підкладки.
-     Причина видна оком: у DOM пізніший малюється поверх, а на дрібному зумі кегль
-     підпису рахується від масштабу (`--cv-scale`), тобто у світових пікселях підпис
-     РОСТЕ і неминуче накриває верх кадрів — і поки він жив у підкладці (тобто ПЕРЕД
-     кадрами), кадр зʼїдав його хвіст: на демо-графі блогу з «Читач шукає статтю»
-     лишалось «Читач шукає ст». Підняти саму підкладку z-index-ом не можна — вона
-     заллє кадри своїм фоном.
-
-     Координати — у світі: ліве поле смуги і третина верхнього. Третина, а не
-     середина: підпис росте ВНИЗ (див. стилі), і від верху смуги його треба
-     відсунути настільки, щоб на людському зумі він стояв у полі осмислено, але не
-     настільки, щоб на дрібному вилізти ВИЩЕ нуля світу — туди камера не дивиться, і
-     «вписати все» зрізало б підпис першої смуги. */
-  for (const band of bands) {
-    if (!band.title) continue;
-    const label = document.createElement('div');
-    label.className = 'cv-band-title';
-    label.style.cssText = `left:${FLOW_LEFT}px;`
-      + `top:${FLOW_TOP + band.y - BAND_PAD_TOP + Math.round(BAND_PAD_TOP / 3)}px`;
-    // `textContent`, а не `innerHTML`: підпис приходить із `flow.json`, який пишуть
-    // руками, — те саме правило, що на підписі кадру й у переліку скарг.
-    label.textContent = band.title;
-    world.appendChild(label);
-  }
-
-  /* Габарит світу — вміст ПЛЮС поля з обох боків: праве й нижнє поле остатньої
-     смуги теж частина малюнка, і без них камера зрізала б рівно ту рамку, яку ми
-     щойно намалювали. */
-  let worldW = FLOW_LEFT + box.w + BAND_PAD_X;
-  let worldH = FLOW_TOP + box.h + BAND_PAD_BOTTOM;
-  // «Не у флоу» — рядком під смугами, тим самим кадром, лише блідішим.
-  if (parsed.orphans.length) {
-    /* Подвійний зазор, а не потрійний: над рядком росте вгору його підпис (кегль у
-       нього від масштабу, стеля 260px, тобто до ~312px рядка), і подвійного вистачає
-       з запасом. Кожні зайві 200px тут — це 200px висоти світу, а «вписати все» на
-       демо-задачі стоїть майже впритул до підлоги масштабу. */
-    const top = worldH + GAP * 2;
-    const title = document.createElement('div');
-    title.className = 'cv-orphans-title';
-    /* Підпис росте ВГОРУ від цієї лінії (`translateY(-100%)` у стилях): кегль у
-       нього теж від масштабу, і рости вниз означало б лізти на кадри рівно на
-       дрібному зумі. Місця над рядком — подвійний зазор мінус ці 40px, тобто 360px
-       проти щонайбільших ~312px рядка. */
-    title.style.cssText = `left:${FLOW_LEFT}px;top:${top - 40}px`;
-    // `textContent`, а не `innerHTML`: рядок наш, але правило одне на весь файл.
-    title.textContent = t('canvasOrphansHeading', parsed.orphans.length);
-    world.appendChild(title);
-    parsed.orphans.forEach((p, i) => {
-      const { el, h } = cardEl({ key: p.id, label: p.name, published: p.published });
-      el.classList.add('cv-orphan');
-      const x = FLOW_LEFT + i * (cardW() + GAP);
-      el.style.cssText = `left:${x}px;top:${top}px;width:${cardW()}px;height:${h + HEAD}px`;
-      world.appendChild(el);
-      /* `raw: null` — у графі цієї сторінки НЕМА, тобто драгу нема куди писати
-         позицію. Поле лишаємо, щоб запис був тієї самої форми, а `saveNodePos`
-         сказав про це вголос, а не збрехав «збережено». */
-      out.push({ id: p.id, page: p.id, state: null, el, h, x, y: top, raw: null });
-      /* Поля тут не смуги (підкладки в рядка «не у флоу» немає), а КРАЙ СВІТУ:
-         камера вписує габарит, і без них останній кадр стояв би врівень із межею. */
-      worldW = Math.max(worldW, x + cardW() + BAND_PAD_X);
-      worldH = Math.max(worldH, top + h + HEAD + BAND_PAD_BOTTOM);
-    });
-  }
-  flowBox = { w: worldW, h: worldH };
-  return out;
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-/* Довжина і піврозмах наконечника — у координатах СВІТУ, тобто на дрібному зумі
-   він меншає разом із кадрами. Тримати його немасштабованим, як лінію, нічим:
-   заливку з-під трансформу не виводить ніщо, а обведений трикутник на 250% зумі
-   був би лопухом на волосині. */
-const HEAD_L = 26, HEAD_W = 9;
-/* Поля плашки під підписом ребра і її заокруглення — у координатах СВІТУ, як і
-   кегль підпису: плашка мусить лежати на тексті як лежала, на будь-якому зумі. */
-const LABEL_PAD_X = 12, LABEL_PAD_Y = 7, LABEL_RX = 10;
-
-const round1 = (v) => Math.round(v * 10) / 10;
-/** Точки → `d`. Числа коротшаємо: 17 знаків після коми ніхто не читає. */
-const dOf = (points) => points
-  .map(([x, y], i) => `${i ? 'L' : 'M'}${round1(x)},${round1(y)}`).join(' ');
-
-/**
- * Шар стрілок смуги. SVG кладемо У СВІТ, поруч із кадрами: спільний трансформ —
- * єдиний спосіб гарантувати, що стрілка не відʼїде від кадру на зумі чи пані.
- * Ціна: товщина лінії масштабується разом зі світом, тому лінію окремо виводимо
- * з-під масштабу (`vector-effect:non-scaling-stroke` у стилях) — інакше на 6%
- * зумі стрілки зникнуть, а на 250% стануть брусками.
- *
- * Точки ребер уже порахувала чиста розкладка (`flowLayout`) у координатах СМУГИ,
- * тож тут лишається поставити шар туди ж, де стоїть сама смуга, і домалювати
- * наконечники.
- */
-function drawEdges(band) {
-  if (!band.edges.length) return;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'cv-edges');
-  /* Габарит — рівно габарит смуги, і `top` із тим самим `FLOW_TOP`, що й кадри:
-     точки ребер рахувались від верху смуги, а смуга у світі зсунута вниз на
-     місце під свій підпис. Без цього доданка весь шар висить на 40px вище за
-     граф, і кожна стрілка мимо кадру рівно на цю висоту.
-
-     Ширина ЧИСЛОМ і по вмісту смуги, а не «щедрою» константою (у плані стояло
-     40000): `#world` абсолютний, ширини не має — а елемент, ширший за весь світ,
-     видно і камері («вписати все» вимагає, щоб жоден шматок світу не лишився за
-     краєм — це стереже перевірка I), і будь-кому, хто колись рахуватиме межі по
-     DOM. Підпис, що виступає за смугу, тримає `overflow:visible`. */
-  const w = Math.max(1, ...band.placed.map((p) => p.x + p.w));
-  svg.setAttribute('viewBox', `0 0 ${w} ${band.h}`);
-  svg.style.cssText = `left:${FLOW_LEFT}px;top:${FLOW_TOP + band.y}px;`
-    + `width:${w}px;height:${band.h}px`;
-  /* У світ ДО підписів, а не після всього: плашку під підпис міряє сам браузер
-     (`getBBox()` живого тексту — єдиний спосіб знати, скільки місця займе рядок
-     цим шрифтом), а міряє він лише те, що справді в документі. У відчепленого
-     елемента габарит суцільно нульовий. */
-  world.appendChild(svg);
-
-  /* Спершу ВСІ лінії й наконечники, і лише потім усі підписи. У SVG порядок
-     документа — це порядок малювання, тож підпис, домальований одразу за своїм
-     ребром (як стояло тут раніше), опинявся ПІД лінією наступного ребра: плашка
-     має суцільну заливку, і чужа стрілка креслила її наскрізь. Два паси — єдине,
-     що робить «підписи поверх усіх ліній» правдою, а не збігом порядку опису. */
-  for (const e of band.edges) {
-    svg.appendChild(edgePath('cv-edge', dOf(e.points)));
-    svg.appendChild(edgePath('cv-arrow', arrowHead(e.points)));
-  }
-
-  for (const e of band.edges) {
-    if (!e.label) continue;
-    /* Підпис — на СЕРЕДИНІ відрізка, і по обох осях: план брав `y` початку
-       відрізка, але пряме ребро між кадрами різної висоти похиле, і підпис
-       відлітав від нього рівно на піврізниці висот.
-
-       Якого саме відрізка — СЕРЕДНЬОГО. Шлях ребра завжди симетричний (нога,
-       стояк, головна лінія, стояк, нога), тож середній відрізок і є тією лінією,
-       яку підпис називає: у прямого ребра (2 точки) це сам зазор між колонками,
-       у ребра в одній колонці (4) — стояк у зазорі, у довгого (6) — лейн під
-       смугою. Індекс писати числом («довге → 1») не можна: довге ребро стало
-       шести-точковим, коли стояки лейна пішли в зазори, і підпис із індексом 1
-       поїхав би на стояк спуску, за сотні px убік від лейна, який називає. */
-    const mid = (e.points.length - 1) >> 1;
-    const [x1, y1] = e.points[mid];
-    const [x2, y2] = e.points[mid + 1];
-    const text = document.createElementNS(SVG_NS, 'text');
-    text.setAttribute('x', round1((x1 + x2) / 2));
-    text.setAttribute('y', round1((y1 + y2) / 2 - 10));
-    text.setAttribute('text-anchor', 'middle');
-    // `textContent`, а не `innerHTML`: підпис приходить із `flow.json`, який
-    // пишуть руками, — те саме правило, що й на підписі кадру.
-    text.textContent = e.label;
-    svg.appendChild(text);
-    /* ПЛАШКА під підписом — суцільна підкладка, а не «гало» з товстого обведення,
-       яке стояло тут до раунду правок 25.08.2026: обведення лишає між літерами
-       просвіти фону, і на кадрі підпис читається плямами. Розмір беремо з
-       `getBBox()` ПІСЛЯ вставки тексту: ширина рядка залежить від шрифту, а не від
-       кількості літер, і вгадувати її означало б або різати підпис, або малювати
-       плашку в пів-екрана.
-       Порожній габарит буває в одному випадку — холст схований (`display:none`),
-       і тоді підпису однаково не видно; малюємо його без плашки, а не з плашкою
-       нульового розміру. */
-    const box = text.getBBox();
-    if (!box.width) continue;
-    const plate = document.createElementNS(SVG_NS, 'rect');
-    plate.setAttribute('class', 'cv-edge-plate');
-    plate.setAttribute('x', round1(box.x - LABEL_PAD_X));
-    plate.setAttribute('y', round1(box.y - LABEL_PAD_Y));
-    plate.setAttribute('width', round1(box.width + LABEL_PAD_X * 2));
-    plate.setAttribute('height', round1(box.height + LABEL_PAD_Y * 2));
-    plate.setAttribute('rx', LABEL_RX);
-    // Перед текстом: пізніший у документі малюється поверх, а плашка мусить бути ПІД.
-    svg.insertBefore(plate, text);
-  }
-}
-
-function edgePath(cls, d) {
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('class', cls);
-  path.setAttribute('d', d);
-  return path;
-}
-
-/**
- * Трикутник на кінці ребра, повернутий уздовж ОСТАННЬОГО відрізка: у прямого
- * ребра він дивиться в лівий край цілі, у довгого — вгору, бо та лінія приходить
- * знизу, з лейна.
- *
- * Це `<path>` у координатах смуги, а не `<marker>`, як стояло в плані. Маркер
- * живе в `<defs>`, а `<defs>`, `<marker>` і його вміст — елементи БЕЗ бокса:
- * `getBoundingClientRect()` дає їм суцільні нулі, тобто «лівий верхній кут
- * документа». Перевірка I обходить УСІХ дітей світу й вимагає, щоб камера не
- * лишила нікого за краєм, — і на трьох таких нулях червоніє (виміряно). Слабшати
- * перевірку заради невидимих елементів було б розміном справжньої охорони на
- * зручність; звичайний трикутник не коштує нічого і чесно має свій габарит.
- */
-function arrowHead(points) {
-  const [px, py] = points[points.length - 2];
-  const [ex, ey] = points[points.length - 1];
-  // Нульова довжина відрізка тут не буває (точки різні), але ділити на неї все
-  // одно не можна: одне зіпсоване число дало б `d` з NaN і німий наконечник.
-  const len = Math.hypot(ex - px, ey - py) || 1;
-  const ux = (ex - px) / len, uy = (ey - py) / len;
-  const bx = ex - ux * HEAD_L, by = ey - uy * HEAD_L;
-  // Нормаль до напряму — це (-uy, ux): основа трикутника перпендикулярна лінії.
-  return `${dOf([[ex, ey], [bx - uy * HEAD_W, by + ux * HEAD_W],
-                 [bx + uy * HEAD_W, by - ux * HEAD_W]])} z`;
-}
-
-/** Що викинув наш `readFlow` у ЦІЙ побудові графа; у сітці — порожньо. */
+/** Що викинув наш `readFlows` у ЦІЙ побудові графа; у сітці — порожньо. */
 let nodeProblems = [];
 
 /**
@@ -10066,7 +9714,7 @@ let nodeProblems = [];
  *   • `problems` серверної перевірки свіжості — джерело, яке доїжджає й тоді,
  *     коли наш розбір узагалі не відбувся (`freshen` викидав їх разом з усім
  *     звітом, і скарга гинула);
- *   • `nodeProblems` — те, що викинув наш `readFlow` під час цієї побудови графа,
+ *   • `nodeProblems` — те, що викинув наш `readFlows` під час цієї побудови графа,
  *     і у флоу-виді, і в сітці (`flowNodesForGrid`). Сітка теж мусить: коли
  *     серверна перевірка впала, це тут ЄДИНЕ джерело.
  *
@@ -10104,23 +9752,20 @@ function buildCanvas(task) {
   const srcPages = flattenPages(panelPages).filter((f) => f.kind !== 'folder');
   world.innerHTML = '';
   /* Скарги ЦІЄЇ побудови — з нуля: перелік минулого разу (чи іншої ітерації) інакше
-     висів би над чистим графом і брехав. Малюємо після побудови, коли `buildFlowView`
-     уже сказав, що викинув `readFlow`. */
+     висів би над чистою сіткою і брехав. Малюємо після побудови, коли `buildGridView`
+     уже сказав, що викинув `readFlows`. */
   nodeProblems = [];
-  flowBox = null;
   /* Ряди — теж стан МИНУЛОГО світу, і тримати їх до побудови не можна. Вузьке
-     вікно виміряне: `effView()` відступає в сітку, поки не приїхав перелік
-     сторінок, тож `resize` між відповіддю й перебудовою встигає покликати
-     `fitAll()` — а той порахував би габарит по рядах ІНШОЇ ітерації й вписав
+     вікно виміряне: поки не приїхав перелік сторінок, `resize` між відповіддю
+     й перебудовою встигає покликати `fitAll()` — а той порахував би габарит по рядах ІНШОЇ ітерації й вписав
      камеру у світ, якого на полотні немає. Плюс до перебудови ці ряди тримають
      посилання на вузли, які `world.innerHTML = ''` нижче вже знищив. */
   gridRows = [];
-  const view = effView();
   /* Камера переживає перебудову. Раніше `buildCanvas` завжди кінчався
      `userMoved = false; fitAll()`, а `render()` у режимі канваса кличуть чекбокс
      «на превью», перемикач режиму коментарів, `gl-sync` і `gl-pull` — тобто
      дизайнера, який зумнувся в кадр, викидало у bird-view будь-яким кліком у
-     смузі. `saveNodePos` обходив це в себе; тут той самий обхід став загальним, і
+     смузі. Тут цей обхід загальний, і
      кол-сайти `render()`, яких ще нема, дістають його безкоштовно.
 
      Переносимо тільки те, що дизайнер наставив САМ (`userMoved`): камера, яка й
@@ -10128,7 +9773,7 @@ function buildCanvas(task) {
      в межах того самого світу; інакше лишається `fitAll()`, бо стара камера в
      чужих габаритах не значить нічого. */
   const sameWorld = camWorld && camWorld.task === task.id
-    && camWorld.it === picked && camWorld.view === view;
+    && camWorld.it === picked;
   const keep = (userMoved && sameWorld) ? { x: cvx, y: cvy, scale: cvscale } : null;
   /* Світ записуємо ТУТ, до побудови, а не в кінці: усе, чим він визначається, уже
      відоме, і жодна помилка нижче не лишить `camWorld` вказувати на світ, якого
@@ -10137,15 +9782,11 @@ function buildCanvas(task) {
      Задачу беремо з `task` — того самого обʼєкта, з якого щойно побудовано
      полотно, а не з окремої змінної модуля: ключ тоді описує РІВНО той світ, що
      на екрані, і синхронізувати його ні з чим не треба. */
-  camWorld = { task: task.id, it: picked, view };
-  // Курсор-ручка на голові кадру — лише у флоу-виді: у сітці тягати вузли нема
-  // куди, `pos` там не має сенсу. Без підказки ручку не знайти: тіло кадру
-  // пановане, і виглядає це однаково.
-  canvasEl.classList.toggle('cv-flow', view === 'flow');
+  camWorld = { task: task.id, it: picked };
   /* Сітці потрібні ОБА джерела: дерево — щоб зібрати ряди, плоский `srcPages` —
      щоб звірити граф зі сторінками рівно тим переліком, яким це робить флоу
      (див. `buildGridView`). Флоу з дерева не дістав би нічого. */
-  cards = view === 'flow' ? buildFlowView(srcPages) : buildGridView(panelPages, srcPages);
+  cards = buildGridView(panelPages, srcPages);
   paintFlowProblems();
   userMoved = false;
   relayoutAll();
@@ -10176,139 +9817,12 @@ function openCard(c) {
   pickedPage = c.page; pickedState = c.state || null; mode = 'single'; navigating(() => render());
 }
 
-/**
- * Колонка кадру за його світовим x — тим самим кроком, яким їх ставить розкладка.
- *
- * `FLOW_LEFT` віднімаємо, бо вміст флоу зсунутий на ліве поле смуги. Без цього
- * номер колонки лічився б від краю світу, а не від краю смуги: поки поле менше за
- * піврозміру кроку, `Math.round` це проковтне, але поле й крок задаються окремо, і
- * тиха залежність «поле мусить бути меншим за півкрок» рано чи пізно ламається
- * саме там, де її ніхто не шукає — у записі `pos` на диск.
- */
-const colAt = (card) => Math.max(0, Math.round((card.x - FLOW_LEFT) / (cardW() + GAP)));
-
-/** Номер смуги в СИРОМУ `flow.json`, де лежить вузол цього кадру; -1 — немає. */
-function bandOf(card) {
-  if (!card.raw) return -1;
-  const flows = Array.isArray(flowRaw?.flows) ? flowRaw.flows : [];
-  return flows.findIndex((f) => Array.isArray(f?.nodes) && f.nodes.includes(card.raw));
-}
-
-/**
- * Ряд кадру = скільки кадрів ТІЄЇ Ж смуги і тієї ж колонки стоять вище за нього.
- *
- * Саме тієї ж смуги: кадри лежать у спільному `#world` зі СВІТОВИМИ
- * координатами, смуга їм сусід, а не батько. Без цієї умови (як у плані) вузли
- * сусіднього сценарію і група «не у флоу» лічились би «вище», ряд вийшов би
- * завеликим — і кадр після драгу поїхав би в хвіст колонки, а не туди, куди його
- * поклали.
- */
-function rowAt(card) {
-  const col = colAt(card), band = bandOf(card);
-  return cards.filter((c) => c !== card && c.y < card.y
-    && colAt(c) === col && bandOf(c) === band).length;
-}
-
-/**
- * Записати руками поставлену позицію вузла у `flow.json`.
- *
- * Позицією В КОЛОНЦІ (`{col, row}`), а не пікселем: інакше перезнятий довший
- * кадр зсунув би всі руками поставлені вузли, і робота дизайнера пропала б без
- * жодної помилки.
- */
-async function saveNodePos(card) {
-  /* Камеру руками тут більше не тримаємо: `buildCanvas` переносить її сам, поки
-     ітерація й вид ті самі, — а драг вузла не міняє ні того, ні того. Два
-     механізми на одну відповідальність розійшлися б при першій же правці одного
-     з них, і розходження було б тихим: холст стрибав би у «вписати все» рівно
-     посеред розкладання графа, тобто саме там, де дизайнер зумнувся. */
-  const redraw = () => render();
-  /* Кадр не з графа (група «не у флоу») або вузол, якого `readFlow` викинув:
-     писати нема куди. Кажемо вголос і перемальовуємо — кадр стане на місце, і
-     буде видно ЧОМУ. Мовчазне «Позицію збережено» тут було б найгіршим: наступне
-     перезавантаження все повертає, а дизайнер не знає причини. */
-  if (!card.raw) {
-    toast(t('toastNodeNotInFlow'));
-    await redraw();
-    return;
-  }
-  const pos = { col: colAt(card), row: rowAt(card) };
-  card.raw.pos = pos;
-  // За чим шукати вузол у СВІЖОМУ файлі, якщо запис упаде на `409 stale` (агент дописав файл).
-  const nodeId = card.raw.id, nodePage = card.raw.page, band = bandOf(card);
-  const bandId = band >= 0 ? flowRaw.flows[band]?.id : undefined;
-  const nodeIdx = band >= 0 ? flowRaw.flows[band].nodes.indexOf(card.raw) : -1;
-  /* Той самий вузол у СВІЖОМУ файлі — за `id` ТА `page`, а не за позицією: агент міг дописати флоу чи вузли попереду.
-     `null` — не знайшли АБО знайшли неоднозначно (дубль id смуги чи вузла, нема `id`): тоді відмовляємо, а не пишемо
-     позицію в чужий вузол. Смуга без власного `id` (v1) — лише за індексом смуги, і вузол мусить стояти на тому ж місці. */
-  const relocate = (fl) => {
-    if (nodeId === undefined || nodeId === null || nodePage === undefined) return null;
-    const ok = (f) => f && Array.isArray(f.nodes);
-    if (bandId === undefined || bandId === null) {
-      const lane = fl[band];
-      const at = ok(lane) ? lane.nodes[nodeIdx] : null;
-      return at && at.id === nodeId && at.page === nodePage ? at : null;
-    }
-    const lanes = fl.filter((f) => ok(f) && f.id === bandId);
-    if (lanes.length !== 1) return null;
-    const same = lanes[0].nodes.filter((n) => n && n.id === nodeId);
-    return same.length === 1 && same[0].page === nodePage ? same[0] : null;
-  };
-  let bad = null;
-  let soft = null; // причина, яку скажемо тостом (стан файла), а не помилкою запису
-  const send = () => post('/api/flow-save', { it: picked, flow: flowRaw, rev: flowRev });
-  /* Відповідь `{ok:true, rev}` — запис ліг; `{ok:false, error}` зі статусом 200 — помилка диска (не кидає `post`). */
-  const take = (r) => {
-    if (r && r.ok === false) bad = r.error || t('errGraphSaveFailed');
-    else if (r && typeof r.rev === 'string') flowRev = r.rev;
-  };
-  try {
-    /* Помилку диска сервер віддає ТІЛОМ `{ok:false, error}` зі статусом 200 —
-       щоб канвас бачив причину, а не обірване зʼєднання. Отже `post` тут НЕ
-       кидає, і без цієї перевірки збій запису виглядав би як успіх: тост
-       «збережено», а на диску старий граф. Саме та мовчазна втрата, проти якої
-       написано все інше в цій функції. */
-    take(await send());
-  } catch (e) {
-    if (e.status === 409 && e.code === 'downgrade') soft = t('toastFlowDowngrade');
-    else if (e.status === 409 && e.code === 'stale') {
-      /* Файл змінили поза нами. ОДИН раз перечитуємо, кладемо позицію у свіжий граф за id й пишемо з новим rev;
-         другий `409`, нечитний файл чи вузол, якого вже нема, — тост і нічого не пишемо. Нова логіка (T13c-3) живе
-         в `flow-save.js`; цей код видаляє T13d, тому тут навмисно простий і без імпорту. */
-      try {
-        const fresh = await api(`/api/flow?it=${encodeURIComponent(picked)}`);
-        const fl = Array.isArray(fresh.flow?.flows) ? fresh.flow.flows : null;
-        const node = fl ? relocate(fl) : null;
-        if (!fl) soft = t('toastFlowUnreadable');
-        else if (!node) soft = t('toastFlowStale');
-        else {
-          node.pos = pos;
-          flowRaw = fresh.flow; flowRev = fresh.rev;
-          try { take(await send()); }
-          catch (e2) { soft = e2.status === 409 && e2.code === 'downgrade' ? t('toastFlowDowngrade') : t('toastFlowStale'); }
-        }
-      } catch (e3) { bad = e3.message; }
-    } else bad = e.message;
-  }
-  // Перемальовуємо в обох випадках: після вдалого запису кадр стає на свій ряд,
-  // після невдалого — вертається туди, де був на диску.
-  await redraw();
-  // ГУЧНО, як усі сусідні обробники панелі: тост згас би за 3.2 секунди, і втрата
-  // роботи лишилась би незауваженою — а вона тут найдорожча.
-  if (bad) tell(t('errPositionNotSaved', bad));
-  else if (soft) toast(soft);
-  else toast(t('toastPositionSaved'));
-}
-
 function wireCanvas() {
   if (canvasEl.dataset.wired) return;
   canvasEl.dataset.wired = '1';
   // На холсті макети заморожені (bare, pointer-events:none). Тягни — рух, колесо — зум,
   // клік по макету — відкрити його в повний розмір (там уже живий інтерактив і коментарі).
   let drag = null;
-  // Драг ВУЗЛА — окремий стан від драгу світу: жести різні (ручка проти панорами),
-  // і закінчуються різним (запис у файл проти нічого).
-  let nodeDrag = null;
   canvasEl.addEventListener('pointerdown', (e) => {
     /* Порядок: спершу гасимо цикл, потім виходимо на кнопці. Це ДЕШЕВА ДРУГА
        охорона, а не несуща — перевірено чотирма варіантами (ревʼю 24.08.2026):
@@ -10331,66 +9845,23 @@ function wireCanvas() {
        `setPointerCapture` нижче забрав би в піна/панелі і `pointerup`, і
        `click` — клік не дійшов би ніколи (та сама пастка, що з `.cv-open`). */
     if (e.target.closest('[data-comment-layer]')) return;
-    /* У флоу-виді голова кадру — РУЧКА вузла, а тіло лишається пановою поверхнею:
-       інакше перетягнути полотно, ткнувши в кадр, стало б неможливо, а це основний
-       жест холста (по ньому ходять усі живі перевірки). У сітці ручки немає
-       взагалі — там кадри розкладає `rowsLayout` рядами сторінок, і `pos` нема куди
-       прикласти. Кнопку «Відкрити» відсіяв рядок вище, `camStop()` — теж: цикл
-       камери, що доїжджає до старої цілі, інакше пише поверх руки. */
-    if (effView() === 'flow' && e.target.closest('.cv-card-head')) {
-      const c = cardOf(e.target);
-      if (c) {
-        nodeDrag = { c, sx: e.clientX, sy: e.clientY, ox: c.x, oy: c.y, moved: false };
-        canvasEl.setPointerCapture(e.pointerId);
-        return;
-      }
-    }
     drag = { sx: e.clientX, sy: e.clientY, ox: cvx, oy: cvy, moved: false, t: e.target };
     canvasEl.setPointerCapture(e.pointerId);
     canvasEl.classList.add('dragging');
   });
   canvasEl.addEventListener('pointermove', (e) => {
-    if (nodeDrag) {
-      const dx = e.clientX - nodeDrag.sx, dy = e.clientY - nodeDrag.sy;
-      // Той самий поріг, що в панорами: тремтіння руки на кліку не сміє вважатись
-      // перетягуванням і писати `pos` у файл.
-      if (Math.abs(dx) + Math.abs(dy) > 4) nodeDrag.moved = true;
-      if (!nodeDrag.moved) return;
-      /* Рух миші переводимо у СВІТОВІ координати (`/cvscale`), інакше на дрібному
-         зумі кадр тікає від курсора: у «вписати все» масштаб буває 0.06. */
-      nodeDrag.c.x = nodeDrag.ox + dx / cvscale;
-      nodeDrag.c.y = nodeDrag.oy + dy / cvscale;
-      nodeDrag.c.el.style.left = `${nodeDrag.c.x}px`;
-      nodeDrag.c.el.style.top = `${nodeDrag.c.y}px`;
-      ovc.tick();   // піни їдуть разом із вузлом, а не чекають дропу (ревʼю T-45, D5)
-      return;
-    }
     if (!drag) return;
     const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
     if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; userMoved = true; }
     cvx = drag.ox + dx; cvy = drag.oy + dy; applyT();
   });
   canvasEl.addEventListener('pointerup', () => {
-    if (nodeDrag) {
-      const { c, moved } = nodeDrag;
-      nodeDrag = null;
-      /* Клік без руху = відкрити, рівно як на тілі кадру. Голова ручкою бути не
-         перестала, але тиснути в підпис і не отримати нічого — це втрата наявної
-         поведінки, а не нова фіча. */
-      if (moved) saveNodePos(c); else openCard(c);
-      return;
-    }
     if (!drag) return;
     canvasEl.classList.remove('dragging');
     // клік без руху = відкрити; у режимі коментування цей клік — коментатора (етап 2 T-45)
     if (!drag.moved && !commentArmed) { const c = cardOf(drag.t); if (c) openCard(c); }
     drag = null;
   });
-  /* Скасований жест (системний свайп, вирване вікно) не сміє лишати ручку в руці:
-     інакше наступний рух мишею БЕЗ кнопки тягне кадр, а `pointerup` пише позицію
-     у файл. Панорами це не стосується — вона лише домалює трансформ до наступного
-     `pointerdown`, на диск не пише нічого. */
-  canvasEl.addEventListener('pointercancel', () => { nodeDrag = null; });
   // Кнопка живе на `click`, а не на `pointerup` холста: `click` народжується і від
   // Enter/пробілу, тому кнопка працює й з клавіатури, а не лише під мишею.
   canvasEl.addEventListener('click', (e) => {

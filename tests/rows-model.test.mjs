@@ -24,7 +24,7 @@ const PAGES = [
   { id: "arhiv", name: "Архів", isGroup: true },
 ];
 
-/** Вузли графа у формі, яку віддає `readFlow(...).flows[*].nodes`. */
+/** Вузли графа у формі, яку віддає `readFlows(...).flows[*].nodes`. */
 const NODES = [
   { page: "holovna", state: null, key: "holovna", label: "Головна" },
   { page: "holovna", state: "?s=empty", key: "holovna~a1b2c3d4", label: "Головна · порожньо" },

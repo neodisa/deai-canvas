@@ -27,7 +27,7 @@ import { kindOf } from "./tree-model.js";
 
 /**
  * `pages` — дерево з `/api/iteration-pages`; `nodes` — плоский перелік вузлів
- * усіх смуг (`readFlow(...).flows.flatMap(f => f.nodes)`).
+ * усіх смуг (`readFlows(...).flows.flatMap(f => f.nodes)`).
  *
  * Повертає масив рядів. Ряд — це масив карток `{ key, page, state, label,
  * published }` ПЛЮС властивість `title` (імʼя верхньорівневої сторінки) на

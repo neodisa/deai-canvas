@@ -26,7 +26,7 @@ test("шаблон: корінь переадресовує на першу ст
   walkTree(JSON.parse(files["pages.json"]).pages);
   assert.ok(ids.length >= 7, "5 сторінок і 2 стани");
   for (const id of ids) assert.ok(files[`${id}/index.html`], `немає теки сторінки ${id}`);
-  for (const n of JSON.parse(files["flow.json"]).flows[0].nodes) assert.ok(ids.includes(n.page), n.page);
+  for (const n of JSON.parse(files["flow.json"]).flows[0].nodes.filter((x) => x.page)) assert.ok(ids.includes(n.page), n.page);
 });
 
 test("піни демо: відкритий і закритий з поясненням; сторінка є; відбиток є", () => {
