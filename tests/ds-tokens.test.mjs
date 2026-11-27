@@ -135,6 +135,13 @@ test("гамут: акцент, фокус і маркер кожного про
   assert.deepEqual(out, []);
 });
 
+test("пін: `--ds-pin` дорівнює `LOCAL_PIN_COLOR` з app.js — спільний інваріант із коментатором (спека 4.5)", () => {
+  const m = readFileSync(path.join(APP, "app.js"), "utf8").match(/const LOCAL_PIN_COLOR\s*=\s*['"](#[0-9a-fA-F]{6})['"]/);
+  assert.ok(m, "у app.js немає const LOCAL_PIN_COLOR = '#rrggbb'");
+  const pin = declarations(stripMedia(stripComments(TOKENS)), [":root"]).get("--ds-pin");
+  assert.equal(pin?.toLowerCase(), m[1].toLowerCase());
+});
+
 test("шрифт: @font-face веде на локальний InterVariable.woff2 (woff2), поруч — ліцензія OFL", () => {
   const url = TOKENS.match(/@font-face\s*\{[^}]*src:\s*url\("([^"]+)"\)\s*format\("woff2"\)/);
   assert.ok(url, "немає @font-face з url(...) format(\"woff2\")");
