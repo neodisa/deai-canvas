@@ -1,0 +1,14 @@
+{
+  "source": "app/styles.css",
+  "note": "tests/ds-ratchet.test.mjs; only ever lower these numbers",
+  "counts": {
+    "font-size": 221,
+    "radius": 107,
+    "shadow": 33,
+    "duration": 10,
+    "easing": 7,
+    "z-index": 14,
+    "color": 69,
+    "uppercase": 12
+  }
+}
