@@ -62,6 +62,7 @@ const deps = {
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
 };
+/* `setDeps` міняє deps до кінця життя сторінки (не лише до наступного show): полотно читає їх у момент виклику. */
 window.setDeps = (patch) => Object.assign(deps, patch);
 window.fv = createFlowView(document.querySelector("#flow-root"), deps);
 window.show = (patch = {}) => window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,

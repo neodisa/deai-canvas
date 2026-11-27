@@ -153,3 +153,127 @@ test("destroy() знімає слухачі: після нього колесо 
   assert.deepEqual(await cam(page).catch(() => null), before);
   await page.close();
 });
+
+/* Флоу з кількома рядами: у схемі й у кадрах ряди стоять на різній висоті (`GY_SM` ≠ `GY_SC`), тож перехід морфу зсуває вузли. */
+const MULTI = `(() => {
+  const nodes = [{ id: "a", page: "welcome", pos: { col: 0, row: 0 } }, { id: "b", page: "signup", pos: { col: 1, row: 1 } },
+    { id: "c", page: "home", pos: { col: 2, row: 2 } }];
+  for (let i = 0; i < 9; i++) nodes.push({ id: "d" + i, kind: "decision", pos: { col: i % 3, row: Math.floor(i / 3) } });
+  return { version: 3, flows: [{ id: "f", nodes, edges: [] }] };
+})()`;
+const showMulti = (page, scope = "m|f|1280") =>
+  page.evaluate(([raw, sc]) => window.show({ parsed: window.mkParsed(eval(raw)), scope: sc }), [MULTI, scope]);
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} проти ${b}`);
+
+test("кінець польоту без компенсації якоря: zoom-in → fit() = свіжий fit нового scope (±0.5 px)", async () => {
+  const page = await open();
+  await showMulti(page);
+  const fresh = await cam(page);
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 720, box.y + 450);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -900); await page.keyboard.up("Meta");
+  await page.waitForTimeout(100);
+  assert.ok((await cam(page)).s > fresh.s, "наблизились");
+  await page.evaluate(() => window.fv.fit());
+  const back = await cam(page);
+  for (const k of ["x", "y", "s"]) near(back[k], fresh[k], 0.5, `fit() промахнувся по ${k}`);
+  await page.close();
+});
+
+test("show() із тим самим scope не рве політ камери; вибір переживає show()", async () => {
+  const page = await open();
+  await showMulti(page);
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 720, box.y + 450);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -900); await page.keyboard.up("Meta");
+  await page.waitForTimeout(100);
+  const zoomed = await cam(page);
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  await page.locator(".fv-zoom-pct").click();                       // політ до вписаного вигляду
+  await page.waitForTimeout(150);
+  await showMulti(page);                                            // render() оболонки посеред польоту, той самий scope
+  assert.equal(await page.locator('.fv-node[data-node="a"].sel').count(), 1, "вибір пережив show()");
+  await page.waitForTimeout(900);
+  const end = await cam(page);
+  assert.ok(end.s < zoomed.s / 2, `політ дійшов до кінця, а не завмер (s=${end.s})`);
+  await showMulti(page, "m2|f|1280");                               // вписуємо наново — політ мусив лягти саме сюди
+  const target = await cam(page);
+  for (const k of ["x", "y", "s"]) near(end[k], target[k], 1, `ціль польоту, ${k}`);
+  await page.close();
+});
+
+test("морф за один зум: якір (вузол під курсором) лишається там, де був би при чистому зумі (±1 px)", async () => {
+  const page = await open();
+  await showMulti(page);
+  const rect = () => page.evaluate(() => {
+    const r = document.querySelector('.fv-node[data-node="c"]').getBoundingClientRect(), b = document.querySelector("#flow-root").getBoundingClientRect();
+    return { x: r.x - b.x, y: r.y - b.y, cx: r.x - b.x + r.width / 2, cy: r.y - b.y + r.height / 2 };
+  });
+  const c0 = await cam(page), r0 = await rect();
+  assert.ok(await page.evaluate(() => document.querySelector(".fv-stage").classList.contains("schema")), "старт — схема");
+  const box = await page.locator("#flow-root").boundingBox();
+  /* Курсор — ЦІЛИЙ піксель: `clientX` події цілий, а зум ×9 множить піврозбіжність у кілька px. */
+  const cx = Math.round(r0.cx), cy = Math.round(r0.cy);
+  await page.mouse.move(box.x + cx, box.y + cy);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -900); await page.keyboard.up("Meta");
+  await page.waitForTimeout(100);
+  const c1 = await cam(page), r1 = await rect(), k = c1.s / c0.s;
+  assert.ok(!(await page.evaluate(() => document.querySelector(".fv-stage").classList.contains("schema"))), "прийшли в кадри");
+  near(r1.x, cx + (r0.x - cx) * k, 1, "x якоря");
+  near(r1.y, cy + (r0.y - cy) * k, 1, "y якоря");
+  await page.close();
+});
+
+test("після destroy() перетягування root камеру не рухає", async () => {
+  const page = await open();
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.evaluate(() => window.fv.destroy());
+  const before = await cam(page);
+  await page.mouse.move(box.x + 700, box.y + 800);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 780, box.y + 860, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await cam(page), before);
+  await page.close();
+});
+
+test("перетягування на 10 px зсуває рівно на 10 px (поріг не їсть початок руху)", async () => {
+  const page = await open();
+  const box = await page.locator("#flow-root").boundingBox();
+  const before = await cam(page);
+  await page.mouse.move(box.x + 700, box.y + 800);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 710, box.y + 800, { steps: 5 });
+  await page.mouse.up();
+  const after = await cam(page);
+  near(after.x - before.x, 10, 0.01, "зсув по x");
+  assert.equal(after.y, before.y);
+  await page.close();
+});
+
+test("колесо: preventDefault викликано (перевірка з document), у т.ч. ⌘+колесо", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.__dp = []; document.addEventListener("wheel", (e) => window.__dp.push(e.defaultPrevented)); });
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -100); await page.keyboard.up("Meta");
+  await page.waitForFunction(() => window.__dp.length >= 2);
+  assert.deepEqual(await page.evaluate(() => window.__dp), [true, true]);
+  await page.close();
+});
+
+test("ctrl + колесо (щипок) масштабує з фактором 0.012, ⌘ + колесо — 0.005", async () => {
+  const page = await open();
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 300, box.y + 300);
+  const s0 = (await cam(page)).s;
+  await page.keyboard.down("Control"); await page.mouse.wheel(0, -50); await page.keyboard.up("Control");
+  await page.waitForFunction((s) => window.fv.camera().s !== s, s0);
+  const s1 = (await cam(page)).s;
+  near(s1 / s0, Math.exp(50 * 0.012), 0.01, "ctrl: відношення масштабів");
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -50); await page.keyboard.up("Meta");
+  await page.waitForFunction((s) => window.fv.camera().s !== s, s1);
+  near((await cam(page)).s / s1, Math.exp(50 * 0.005), 0.01, "⌘: відношення масштабів");
+  await page.close();
+});

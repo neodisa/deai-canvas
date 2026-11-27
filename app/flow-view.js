@@ -6,7 +6,7 @@
  * Модуль не знає ні про `app.js`, ні про мережу: усе зовнішнє приходить у `deps` (контракт — у плані,
  * T8a), тож той самий код живе і в оболонці, і в окремій фікстурі живих тестів.
  */
-import { t as tr } from "./i18n.js";
+import { t as tDefault } from "./i18n.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, placeCells, zoomT } from "./flow-layout.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
@@ -27,7 +27,10 @@ const finite = (n) => Number.isFinite(n);
  * займає цілком; `deps` — залежності (i18n, кадри, геометрія, збереження); повертає API полотна.
  */
 export function createFlowView(root, deps) {
-  const storage = deps.storage ?? { get: () => null, set: () => {} };
+  /* `deps.*` читаємо В МОМЕНТ виклику, а не деструктуруємо при створенні: `setDeps` фікстури (і оболонка, що
+     підміняє колбеки) мусять діяти без перестворення полотна. */
+  const tr = (...a) => (deps.t ?? tDefault)(...a);
+  const storage = { get: (k) => deps.storage?.get(k) ?? null, set: (k, v) => deps.storage?.set(k, v) };
 
   /* ── шари: ставимо ОДИН раз, show() лише перебудовує вузли ── */
   root.classList.add("fv-root");
@@ -65,6 +68,7 @@ export function createFlowView(root, deps) {
   let curT = -1;                    // t морфу, під який стоять вузли (−1 — ще не ставили)
   let flowing = false;              // триває політ камери: компенсацію якоря вимкнено
   let anim = 0, pulseTimer = 0;
+  let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
   let opts = { ...DEFAULTS };
   let dead = false;
   try { Object.assign(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null") ?? {}); } catch { /* зіпсоване — типові */ }
@@ -85,7 +89,8 @@ export function createFlowView(root, deps) {
 
   const boxAt = (id, tt) => {
     const a = ctx?.L.at.get(id);
-    return a ? lerpBox(a.sm, a.sc, tt) : null;
+    /* `t` затиснуто: між `show()` і першим `apply()` він ще −1, і `lerpBox` екстраполював би кадр за схему. */
+    return a ? lerpBox(a.sm, a.sc, Math.min(1, Math.max(0, tt))) : null;
   };
 
   /** Межі вмісту у схемі (0) і в кадрах (1), із полями: довкола вузлів лишається повітря. */
@@ -127,6 +132,19 @@ export function createFlowView(root, deps) {
       world.append(el);
     }
     placeNodes();
+    reapply();
+  }
+
+  /* Вибір, ховер і пульс живуть у модулі й накладаються після кожної перебудови вузлів. */
+  function reapply() {
+    paintSel(); paintHov();
+    const left = pulseEnd - performance.now();
+    const el = pulseId && world.querySelector(`.fv-node[data-node="${CSS.escape(pulseId)}"]`);
+    if (el && left > 0) {
+      el.classList.add("pulse");
+      clearTimeout(pulseTimer);
+      pulseTimer = setTimeout(() => el.classList.remove("pulse"), left);
+    }
   }
 
   /* ── камера ── */
@@ -202,8 +220,10 @@ export function createFlowView(root, deps) {
       const s = Math.exp(Math.log(s0) + (Math.log(s1) - Math.log(s0)) * k);
       const cx = c0[0] + (c1[0] - c0[0]) * k, cy = c0[1] + (c1[1] - c0[1]) * k;
       cam = { s, x: W / 2 - cx * s, y: H / 2 - cy * s };
-      if (x >= 1) flowing = false;
+      /* Прапор знімаємо ПІСЛЯ останнього `apply()`: інакше фінальний кадр компенсував би якір і камера
+         лягала б повз ціль (виміряно: 15 px на флоу з кількома рядами). */
       apply();
+      if (x >= 1) flowing = false;
       if (x < 1 && !dead) anim = requestAnimationFrame(step);
     };
     if (ms <= 0) step(t0); else anim = requestAnimationFrame(step);
@@ -222,7 +242,8 @@ export function createFlowView(root, deps) {
   const rel = (e) => { const r = root.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
   function onWheel(e) {
-    if (e.target.closest?.(".fv-legend")) return;
+    /* ⌘/ctrl + колесо над панеллю без `preventDefault` масштабувало б сторінку браузера, а не полотно. */
+    if (e.target.closest?.(".fv-legend")) { if (e.ctrlKey || e.metaKey) e.preventDefault(); return; }
     e.preventDefault();
     cancelFly();
     if (e.ctrlKey || e.metaKey) {
@@ -238,7 +259,9 @@ export function createFlowView(root, deps) {
   let ptr = null;
   function onDown(e) {
     if (e.button !== 0 || e.target.closest?.(UI)) return;
-    ptr = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+    /* `target` — для T9: під захопленням указівника `click` падає на `root`, тож клік по вузлу/ребру виводиться
+       з `pointerup` і цього елемента. */
+    ptr = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, target: e.target };
     try { root.setPointerCapture(e.pointerId); } catch { /* синтетична подія без активного вказівника */ }
   }
   function onMove(e) {
@@ -282,7 +305,6 @@ export function createFlowView(root, deps) {
   /* ── API ── */
   function show({ parsed, flowId, width, scope: sc } = {}) {
     if (dead) return;
-    cancelFly();
     ctx = layout(parsed, flowId, width ?? 1280);
     curT = -1;                       // вузли ставляться наново під t поточної камери
     buildNodes();
@@ -290,25 +312,32 @@ export function createFlowView(root, deps) {
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
        перечитує флоу, а вписувати щоразу — відібрати в людини її зум. Інший `scope` — вписуємо. */
     if (sc !== scope) { scope = sc; needFit = true; }
+    /* Політ скасовуємо лише коли вписуємо: `render()` оболонки йде на кожну подію, і скасований посеред шляху
+       політ заморозив би камеру на проміжному масштабі. */
+    if (needFit && canFit()) cancelFly();
+    zoomBtn.title = tr("fvFit");          // мова могла змінитись
     if (needFit && canFit()) fitNow(0); else apply();
   }
 
   const refsOf = (id) => [...root.querySelectorAll("[data-node],[data-ref]")]
     .filter((el) => el.dataset.node === id || el.dataset.ref === id);
 
-  function select(sel) {
+  function paintSel() {
     for (const el of root.querySelectorAll(".sel")) el.classList.remove("sel");
-    if (sel?.type === "node") for (const el of refsOf(sel.id)) el.classList.add("sel");
+    if (selId) for (const el of refsOf(selId)) el.classList.add("sel");
   }
-  function hover(id) {
+  function paintHov() {
     for (const el of root.querySelectorAll(".hov")) el.classList.remove("hov");
-    if (id) for (const el of refsOf(id)) el.classList.add("hov");
+    if (hovId) for (const el of refsOf(hovId)) el.classList.add("hov");
   }
+  function select(sel) { selId = sel?.type === "node" ? sel.id : null; paintSel(); }
+  function hover(id) { hovId = id || null; paintHov(); }
 
   function focus(id, { pulse = false } = {}) {
     const top = String(id).split("#")[0];
     const b = boxAt(top, 1);
     clearTimeout(pulseTimer);
+    pulseId = null;
     for (const el of root.querySelectorAll(".pulse")) el.classList.remove("pulse");
     if (!b || !canFit()) return;
     const pad = { x: b.x - 140, y: b.y - 170, w: b.w + 280, h: Math.min(b.h, ctx.d.FOLD) + 290 };
@@ -318,6 +347,7 @@ export function createFlowView(root, deps) {
       if (el) {
         void el.offsetWidth;                       // перезапуск анімації, якщо клас уже був
         el.classList.add("pulse");
+        pulseId = top; pulseEnd = performance.now() + PULSE_MS;
         pulseTimer = setTimeout(() => el.classList.remove("pulse"), PULSE_MS);
       }
     }
