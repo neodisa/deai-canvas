@@ -8,7 +8,7 @@
  */
 import { esc } from "./esc.js";
 import { t as tr } from "./i18n.js";
-import { mainPath } from "./flow-model.js";
+import { mainPath, LOOSE_ID } from "./flow-model.js";
 
 /** Ключ збереження згорнутих флоу (JSON-список id). */
 export const FOLD_KEY = "dc-flow-fold";
@@ -117,13 +117,15 @@ const ICON = {
 const iconOf = (kind) => (Object.hasOwn(ICON, kind) ? ICON[kind] : ICON.screen);
 const depthOf = (d) => Math.max(0, Number(d) || 0);
 
-const chevHTML = (attr, id, hasKids, open) =>
-  `<span class="ft-chev${hasKids ? "" : " none"}${open ? "" : " shut"}" ${attr}="${esc(id)}">${CHEV}</span>`;
+const chevHTML = (attr, id, hasKids, open) => (hasKids
+  ? `<span class="ft-chev${open ? "" : " shut"}" ${attr}="${esc(id)}" role="button" tabindex="0" aria-label="${esc(tr("ftToggle"))}">${CHEV}</span>`
+  : `<span class="ft-chev none" ${attr}="${esc(id)}" aria-hidden="true">${CHEV}</span>`);
+const expandedAttr = (hasKids, open) => (hasKids ? ` aria-expanded="${open ? "true" : "false"}"` : "");
 
-/** Рядок дерева флоу. */
+/** Рядок дерева флоу. `sel` — відкритий флоу. */
 export function rowHTML(row, { sel, hover }) {
-  const cls = `ft-row${sel ? " on" : ""}${hover ? " hv" : ""}`;
-  return `<div class="${cls}" data-flow="${esc(row.id)}" style="--d:${depthOf(row.depth)}">`
+  const cls = `ft-row${sel ? " sel" : ""}${hover ? " hv" : ""}`;
+  return `<div class="${cls}" data-flow-row="${esc(row.id)}" role="treeitem" tabindex="0"${expandedAttr(row.hasKids, row.open)} style="--d:${depthOf(row.depth)}">`
     + chevHTML("data-chev", row.id, row.hasKids, row.open)
     + `<span class="ft-ic">${ICON.flow}</span><span class="ft-nm">${esc(row.title)}</span>`
     + `<span class="ft-mt" title="${esc(tr("ftSteps", row.steps))}">${row.steps ? esc(row.steps) : ""}</span></div>`;
@@ -131,12 +133,13 @@ export function rowHTML(row, { sel, hover }) {
 
 /** Рядок шару; крапка проблеми — `title` з текстами проблем (екрановані). */
 export function layerHTML(row, { problems, sel, hover }) {
-  const cls = `ft-row ft-ly${row.kind === "state" ? " st" : ""}${sel ? " on" : ""}${hover ? " hv" : ""}`;
+  const cls = `ft-row ft-ly${row.kind === "state" ? " st" : ""}${sel ? " sel" : ""}${hover ? " hv" : ""}`;
   const dot = problems?.length
     ? `<span class="ft-w" title="${esc(problems.map((p) => p.text).join("\n"))}"></span>` : "";
   const step = row.step == null ? "" : `<span class="ft-mt">${esc(row.step)}</span>`;
-  return `<div class="${cls}" data-ref="${esc(row.ref)}" style="--d:${depthOf(row.depth)}">`
-    + chevHTML("data-lchev", row.ref, row.hasKids, row.open ?? true)
+  const open = row.open ?? true;
+  return `<div class="${cls}" data-layer-ref="${esc(row.ref)}" role="treeitem" tabindex="0"${expandedAttr(row.hasKids, open)} style="--d:${depthOf(row.depth)}">`
+    + chevHTML("data-lchev", row.ref, row.hasKids, open)
     + `<span class="ft-ic">${iconOf(row.kind)}</span><span class="ft-nm">${esc(row.label)}</span>${dot}${step}</div>`;
 }
 
@@ -163,15 +166,16 @@ function paint(el) {
   const o = el._ft;
   const { parsed, flowId, folded, foldedLayers, problemsByRef, sel, hover } = o;
   const T = o.t || tr;
+  const scroll = new Map([...el.querySelectorAll("[data-ft-sec]")].map((x) => [x.dataset.ftSec, x.querySelector(".ft-list")?.scrollTop ?? 0]));
   const tree = flowTree(parsed);
   const rows = treeRows(tree, folded);
-  let h = `<section class="ft-sec${el._ftShut ? " shut" : ""}" data-ft-sec="flows"><div class="ft-h" data-ft-head>`
+  let h = `<section class="ft-sec${el._ftShut ? " shut" : ""}" data-ft-sec="flows"><div class="ft-h" data-ft-head role="button" tabindex="0" aria-expanded="${el._ftShut ? "false" : "true"}">`
     + `<span class="ft-chev${el._ftShut ? " shut" : ""}">${CHEV}</span><span class="ft-ht">${esc(T("ftFlows"))}</span></div><div class="ft-list">`;
   for (const r of rows) h += rowHTML(r, { sel: r.id === flowId, hover: false });
   const loose = parsed?.orphans?.length ?? 0;
   if (loose) {
-    h += `<div class="ft-row ft-loose${flowId === "loose" ? " on" : ""}" data-loose style="--d:0">`
-      + `<span class="ft-chev none">${CHEV}</span><span class="ft-ic">${ICON.loose}</span>`
+    h += `<div class="ft-row ft-loose${flowId === LOOSE_ID ? " sel" : ""}" data-loose role="treeitem" tabindex="0" style="--d:0">`
+      + `<span class="ft-chev none" aria-hidden="true">${CHEV}</span><span class="ft-ic">${ICON.loose}</span>`
       + `<span class="ft-nm">${esc(T("ftLoose"))}</span><span class="ft-mt">${esc(loose)}</span></div>`;
   }
   h += "</div></section>";
@@ -184,46 +188,89 @@ function paint(el) {
     h += "</div></section>";
   }
   el.innerHTML = h;
+  for (const sec of el.querySelectorAll("[data-ft-sec]")) {
+    const list = sec.querySelector(".ft-list");
+    if (list) list.scrollTop = scroll.get(sec.dataset.ftSec) ?? 0;
+  }
 }
 
+/** Підсвітка без перерендеру: лише перемикає класи `sel`/`hv` на наявних рядках (вузли ті самі, прокрутка й фокус цілі).
+ *  `sel`/`hover` — `ref` шарів, `flowId` — відкритий флоу (рядок дерева або «Поза флоу»). Усі поля необовʼязкові. */
+export function setPanelHighlight(el, { sel, hover, flowId } = {}) {
+  if (el._ft) {
+    if (sel !== undefined) el._ft.sel = sel;
+    if (hover !== undefined) el._ft.hover = hover;
+    if (flowId !== undefined) el._ft.flowId = flowId;
+  }
+  const o = el._ft || {};
+  for (const r of el.querySelectorAll("[data-layer-ref]")) {
+    r.classList.toggle("sel", r.dataset.layerRef === o.sel);
+    r.classList.toggle("hv", r.dataset.layerRef === o.hover);
+  }
+  for (const r of el.querySelectorAll("[data-flow-row]")) r.classList.toggle("sel", r.dataset.flowRow === o.flowId);
+  for (const r of el.querySelectorAll("[data-loose]")) r.classList.toggle("sel", o.flowId === LOOSE_ID);
+}
+
+function toggle(set, id) { if (set.has(id)) set.delete(id); else set.add(id); }
+
+function act(el, target, altKey) {
+  const o = el._ft;
+  if (!o) return;
+  const lc = target.closest("[data-lchev]");
+  if (lc) {
+    const id = lc.dataset.lchev;
+    toggle(o.foldedLayers, id);
+    if (o.foldedLayersKey) save(o.foldedLayersKey, o.foldedLayers);
+    paint(el);
+    return fire(el, "fold-change", { kind: "layer", id });
+  }
+  const fc = target.closest("[data-chev]");
+  if (fc) {
+    const id = fc.dataset.chev;
+    const shut = !o.folded.has(id);
+    const ids = altKey ? [id, ...descendants(flowTree(o.parsed), id)] : [id];
+    for (const x of ids) if (shut) o.folded.add(x); else o.folded.delete(x);
+    if (o.foldedKey) save(o.foldedKey, o.folded);
+    paint(el);
+    for (const x of ids) fire(el, "fold-change", { kind: "flow", id: x });
+    return;
+  }
+  if (target.closest("[data-ft-head]")) { el._ftShut = !el._ftShut; return paint(el); }
+  if (target.closest("[data-loose]")) return fire(el, "loose-open", {});
+  const fr = target.closest("[data-flow-row]");
+  if (fr) return fire(el, "flow-open", { id: fr.dataset.flowRow });
+  const ly = target.closest("[data-layer-ref]");
+  if (ly) fire(el, "layer-select", { ref: ly.dataset.layerRef });
+}
+
+const FOCUSABLE = "[data-chev],[data-lchev],[data-ft-head],[data-flow-row],[data-layer-ref],[data-loose]";
+
 function bind(el) {
-  el.addEventListener("click", (e) => {
-    const o = el._ft;
-    if (!o) return;
-    const lc = e.target.closest("[data-lchev]");
-    if (lc) {
-      const id = lc.dataset.lchev;
-      if (o.foldedLayers.has(id)) o.foldedLayers.delete(id); else o.foldedLayers.add(id);
-      if (o.foldedLayersKey) save(o.foldedLayersKey, o.foldedLayers);
-      return paint(el);
-    }
-    const fc = e.target.closest("[data-chev]");
-    if (fc) {
-      const id = fc.dataset.chev;
-      const shut = !o.folded.has(id);
-      const ids = e.altKey ? [id, ...descendants(flowTree(o.parsed), id)] : [id];
-      for (const x of ids) if (shut) o.folded.add(x); else o.folded.delete(x);
-      if (o.foldedKey) save(o.foldedKey, o.folded);
-      return paint(el);
-    }
-    if (e.target.closest("[data-ft-head]")) { el._ftShut = !el._ftShut; return paint(el); }
-    if (e.target.closest("[data-loose]")) return fire(el, "loose-open", {});
-    const fr = e.target.closest("[data-flow]");
-    if (fr) return fire(el, "flow-open", { id: fr.dataset.flow });
-    const ly = e.target.closest("[data-ref]");
-    if (ly) fire(el, "layer-select", { ref: ly.dataset.ref });
+  el.addEventListener("click", (e) => act(el, e.target, e.altKey));
+  el.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (!e.target.matches?.(FOCUSABLE)) return;     // лише сам сфокусований елемент панелі
+    e.preventDefault();
+    act(el, e.target, e.altKey);
   });
   el.addEventListener("pointerover", (e) => {
-    const ly = e.target.closest("[data-ref]");
-    fire(el, "layer-hover", { ref: ly ? ly.dataset.ref : null });
+    const ly = e.target.closest("[data-layer-ref]");
+    const ref = ly ? ly.dataset.layerRef : null;
+    if (el._ftHover === ref) return;               // той самий рядок — не повторюємо (перемальовка під курсором)
+    el._ftHover = ref;
+    fire(el, "layer-hover", { ref });
   });
-  el.addEventListener("pointerleave", () => fire(el, "layer-hover", { ref: null }));
+  el.addEventListener("pointerleave", () => {
+    if (el._ftHover !== null && el._ftHover !== undefined) fire(el, "layer-hover", { ref: null });
+    el._ftHover = undefined;
+  });
 }
 
 /** Рендер у контейнер секцій лівої панелі. Події — делегуванням на `el` (`flow-open`, `layer-select`,
- *  `layer-hover`, `loose-open`); згортання тримає й зберігає сама (`foldedKey`/`foldedLayersKey` — необовʼязкові). */
+ *  `layer-hover`, `loose-open`, `fold-change`); згортання тримає й зберігає сама (`foldedKey`/`foldedLayersKey` — необовʼязкові). */
 export function renderFlowPanel(el, opts) {
-  el._ft = { folded: new Set(), foldedLayers: new Set(), ...opts };
+  const prev = el._ft;
+  el._ft = { ...opts, folded: opts.folded ?? prev?.folded ?? new Set(), foldedLayers: opts.foldedLayers ?? prev?.foldedLayers ?? new Set() };
   if (!el._ftBound) { el._ftBound = true; bind(el); }
   paint(el);
 }

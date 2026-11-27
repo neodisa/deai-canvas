@@ -93,6 +93,7 @@ const UK = {
   ftFlows: 'Флоу',
   ftLayers: 'Шари',
   ftLoose: 'Поза флоу',
+  ftToggle: 'Згорнути або розгорнути',
   ftSteps: (n) => `${n} ${plural(n, 'крок', 'кроки', 'кроків')}`,
 
   // layout.js — охоронець розкладки рядів
@@ -1740,6 +1741,7 @@ const EN = {
   ftFlows: 'Flows',
   ftLayers: 'Layers',
   ftLoose: 'Outside flows',
+  ftToggle: 'Collapse or expand',
   ftSteps: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
 
   layoutCardHeight: (id, h) => `card ${id}: height ${h} invalid`,

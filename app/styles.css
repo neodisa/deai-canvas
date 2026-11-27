@@ -2433,8 +2433,8 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
   border-radius:5px;color:var(--mid);cursor:pointer;white-space:nowrap}
 .ft-row:hover{box-shadow:inset 0 0 0 1px var(--line2);color:var(--hi)}
 .ft-row.hv{box-shadow:inset 0 0 0 1px var(--sel);color:var(--hi)}
-.ft-row.on{background:var(--sel-tint);font-weight:600;color:var(--hi)}
-.ft-row.on:hover{box-shadow:inset 0 0 0 1px var(--line2)}
+.ft-row.sel{background:var(--sel-tint);font-weight:600;color:var(--hi)}
+.ft-row.sel:hover{box-shadow:inset 0 0 0 1px var(--line2)}
 .ft-row.st{color:var(--dim)}
 .ft-loose{color:var(--dim)}
 .ft-chev{width:14px;height:14px;display:grid;place-items:center;flex:none;color:var(--dim);transform:rotate(90deg);
@@ -2449,3 +2449,4 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-crumb{color:var(--dim);text-decoration:underline;text-underline-offset:2px}
 .ft-crumb:hover{color:var(--hi)}
 .ft-sep{color:var(--dim);margin:0 4px}
+.ft-row:focus-visible,.ft-chev:focus-visible,.ft-h:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
