@@ -142,7 +142,10 @@ export function createFlowView(root, deps) {
   let drawBase = null;              // камера останнього повного малювання стрілок: чисте панорамування лише зсуває шари
   let edgeRecs = [], edgeSig = null;
   let miniT = null, miniId = null, miniSig = "";   // мінікарта: {s,ox,oy} останнього малювання; id указівника, що тягне її; підпис вузлів
-  const settling = new Map();       // id вузла → маркер збереження, що триває (зсув лишається, поки не відповість `onSavePos`)
+  /* Оптимістичний зсув відпущеного вузла: `settling` — id → маркер збереження, що триває ({cell}: клітинка-ціль); `offs` — id → поточний зсув (світові px).
+     Зсув лишається, поки не відповість `onSavePos` АБО розкладка вже не ставить вузол у клітинку-ціль (`placeNodes`).
+     Для оболонки: `onSavePos` варто вирішувати ПІСЛЯ того, як нова розкладка передана в `show()` — тоді вузол не мигає. */
+  const settling = new Map(), offs = new Map();
   let apRaf = 0, apLast = null, apT = 0;   // автопан: rAF, останній указівник, час кроку
   let fitCam = null;                // камера, яку дало останнє автоматичне вписування (ціль): поки камера дорівнює їй, її не чіпали
   let refitDue = false;             // авторозгортання підняло висоту кадру: камеру треба вписати наново
@@ -533,11 +536,21 @@ export function createFlowView(root, deps) {
     sub: { make: makeSub, paint: paintSub },
   };
 
+  function setOff(id, x, y) {
+    const el = nodeEls.get(id);
+    offs.set(id, { x, y });
+    if (el) el.style.transform = `translate(${x}px,${y}px)`;
+  }
+  function clearOff(id) { offs.delete(id); nodeEls.get(id)?.style.removeProperty("transform"); }
+
   function placeNodes() {
     if (!ctx) return;
     for (const [id, el] of nodeEls) {
       const b = boxAt(id, curT);
       if (!b) continue;
+      /* Розкладка вже ставить вузол у клітинку, куди його відпустили: оптимістичний зсув застарів (інакше вузол стояв би зі старим зсувом поверх нової бази). */
+      const tok = settling.get(id), k = tok && ctx.cells.get(id);
+      if (tok && k && k.col === tok.cell.col && k.row === tok.cell.row) { settling.delete(id); clearOff(id); }
       el.style.left = `${b.x}px`; el.style.top = `${b.y}px`;
       el.style.width = `${b.w}px`; el.style.height = `${b.h}px`;
     }
@@ -1105,46 +1118,47 @@ export function createFlowView(root, deps) {
   }
 
   /* ── мінікарта ──
-     Вузли — прямокутники DOM (без `innerHTML`), рамка видимої області — один елемент. Масштаб мінікарти вписує вміст І видиму область
-     (рамка не мусить зникати, коли камеру відвели вбік). Вузли перемальовуємо лише коли змінився підпис (розкладка, `t`, межі), рамку — щоразу.
-     Поки мінікарту тягнуть, її масштаб заморожений: інакше рамка тікала б від курсора. */
+     Вузли — прямокутники DOM (без `innerHTML`), рамка видимої області — один елемент. Масштаб мінікарти береться з ВМІСТУ (лиця вузлів
+     + поле), а не з камери: рамка може виходити за мінікарту й обрізається (`overflow:hidden`), зате панорама не перемальовує вузли —
+     міняється лише рамка. Вузли й масштаб перераховуємо, коли змінилась розкладка, `t` чи розмір; поки мінікарту тягнуть — не чіпаємо. */
   const miniOk = () => !!ctx && canFit() && ctx.flow.nodes.length > 0 && mini.clientWidth > 0 && mini.clientHeight > 0;
   function paintMini() {
     if (dead) return;
     const mw = mini.clientWidth, mh = mini.clientHeight;
-    const vw = W / cam.s, vh = H / cam.s, vx = -cam.x / cam.s, vy = -cam.y / cam.s;
-    const boxes = [];
-    if (ctx) for (const n of ctx.flow.nodes) {
-      const b = faceBox(n.id, curT);
-      if (b && [b.x, b.y, b.w, b.h].every(finite)) boxes.push([n, b]);
+    const key = `${ver}|${curT}|${mw}x${mh}`;
+    if (miniId === null && (key !== miniSig || !miniT)) {
+      const boxes = [];
+      if (ctx) for (const n of ctx.flow.nodes) {
+        const b = faceBox(n.id, curT);
+        if (b && [b.x, b.y, b.w, b.h].every(finite)) boxes.push([n, b]);
+      }
+      let T = null;
+      if (boxes.length && miniOk()) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const [, b] of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+        const pad = Math.max(x1 - x0, y1 - y0) * 0.12;      // повітря довкола вмісту: рамка видимої області на «вписано» майже вміщується
+        x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+        const bw = x1 - x0, bh = y1 - y0, s = Math.min((mw - MINI_PAD * 2) / bw, (mh - MINI_PAD * 2) / bh);
+        if (bw > 0 && bh > 0 && s > 0 && finite(s)) T = { s, ox: (mw - bw * s) / 2 - x0 * s, oy: (mh - bh * s) / 2 - y0 * s };
+        if (T) {
+          const px = (n) => `${Math.round(n * 10) / 10}px`;
+          while (miniNodes.children.length > boxes.length) miniNodes.lastChild.remove();
+          while (miniNodes.children.length < boxes.length) miniNodes.append(document.createElement("i"));
+          boxes.forEach(([n, b], i) => {
+            const el = miniNodes.children[i], cls = `k-${n.kind === "screen" || n.kind === "decision" || n.kind === "sub" ? n.kind : "term"}`;
+            if (el.className !== cls) el.className = cls;
+            el.style.left = px(T.ox + b.x * T.s); el.style.top = px(T.oy + b.y * T.s);
+            el.style.width = px(Math.max(2, b.w * T.s)); el.style.height = px(Math.max(2, b.h * T.s));
+          });
+        }
+      }
+      miniT = T; miniSig = T ? key : "";
+      mini.classList.toggle("off", !T);
     }
-    let T = miniId !== null ? miniT : null;
-    if (!T && boxes.length && miniOk()) {
-      let x0 = vx, y0 = vy, x1 = vx + vw, y1 = vy + vh;
-      for (const [, b] of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
-      const bw = x1 - x0, bh = y1 - y0;
-      const s = Math.min((mw - MINI_PAD * 2) / bw, (mh - MINI_PAD * 2) / bh);
-      if (bw > 0 && bh > 0 && s > 0 && finite(s)) T = { s, ox: (mw - bw * s) / 2 - x0 * s, oy: (mh - bh * s) / 2 - y0 * s };
-    }
-    const off = !T || !boxes.length || !miniOk();
-    mini.classList.toggle("off", off);
-    if (off) { miniT = null; miniSig = ""; return; }
-    miniT = T;
-    const px = (n) => `${Math.round(n * 10) / 10}px`;
-    const sig = `${ver}|${curT}|${mw}x${mh}|${T.s}|${T.ox}|${T.oy}`;
-    if (sig !== miniSig) {
-      miniSig = sig;
-      while (miniNodes.children.length > boxes.length) miniNodes.lastChild.remove();
-      while (miniNodes.children.length < boxes.length) miniNodes.append(document.createElement("i"));
-      boxes.forEach(([n, b], i) => {
-        const el = miniNodes.children[i], cls = `k-${n.kind === "screen" || n.kind === "decision" || n.kind === "sub" ? n.kind : "term"}`;
-        if (el.className !== cls) el.className = cls;
-        el.style.left = px(T.ox + b.x * T.s); el.style.top = px(T.oy + b.y * T.s);
-        el.style.width = px(Math.max(2, b.w * T.s)); el.style.height = px(Math.max(2, b.h * T.s));
-      });
-    }
-    miniVp.style.left = px(T.ox + vx * T.s); miniVp.style.top = px(T.oy + vy * T.s);
-    miniVp.style.width = px(Math.max(4, vw * T.s)); miniVp.style.height = px(Math.max(4, vh * T.s));
+    if (!miniT) return;
+    const px = (n) => `${Math.round(n * 10) / 10}px`, T = miniT;
+    miniVp.style.left = px(T.ox - cam.x / cam.s * T.s); miniVp.style.top = px(T.oy - cam.y / cam.s * T.s);
+    miniVp.style.width = px(Math.max(4, W / cam.s * T.s)); miniVp.style.height = px(Math.max(4, H / cam.s * T.s));
   }
   /** Камера так, щоб точка мінікарти під указівником опинилась у центрі стадії (масштаб камери не міняється). */
   function miniJump(e) {
@@ -1174,6 +1188,7 @@ export function createFlowView(root, deps) {
   mini.addEventListener("pointermove", onMiniMove);
   mini.addEventListener("pointerup", onMiniUp);
   mini.addEventListener("pointercancel", onMiniUp);
+  mini.addEventListener("lostpointercapture", onMiniUp);
 
   /* ── перетягування вузла в клітинку ──
      Береться за «лице» вузла (кадр, ромб, пігулка, картка підфлоу) і підпис кадру, а не за стани й плашку «усю сторінку». На схемі підпис невидимий
@@ -1211,6 +1226,8 @@ export function createFlowView(root, deps) {
     const el = nodeEls.get(ptr.node);
     if (!el) { ptr.node = null; stage.classList.add("panning"); return; }   // вузол зник посеред жесту: тягнемо тло
     ptr.drag = true;
+    ptr.flowId = ctx?.flow.id ?? null;            // жест належить СВОМУ флоу: show() іншого (чи readonly) його скасовує
+    ptr.o0 = offs.get(ptr.node) ?? { x: 0, y: 0 };   // вузол із очікуваним збереженням стартує з поточної видимої позиції
     settling.delete(ptr.node);                    // новий жест перебиває попереднє «очікування збереження»
     el.classList.remove("back");
     el.classList.add("dragging");
@@ -1220,7 +1237,7 @@ export function createFlowView(root, deps) {
     const el = nodeEls.get(ptr.node);
     if (!el || !ctx) return;
     const w = worldAt(pt);
-    el.style.transform = `translate(${w.x - ptr.w0.x}px,${w.y - ptr.w0.y}px)`;
+    setOff(ptr.node, ptr.o0.x + w.x - ptr.w0.x, ptr.o0.y + w.y - ptr.w0.y);
     showDrop(ptr.cell = cellAt(w));
   }
   function moveDrag(pt) {
@@ -1243,6 +1260,21 @@ export function createFlowView(root, deps) {
     apRaf = requestAnimationFrame(apStep);
   }
   function stopAutopan() { cancelAnimationFrame(apRaf); apRaf = 0; apLast = null; }
+  const inRect = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  function outsideStage(e) {
+    if (!inRect(root.getBoundingClientRect(), e)) return true;
+    return [zoomBox, legend.classList.contains("open") ? legend : null, mini.classList.contains("off") ? null : mini]
+      .some((el) => el && inRect(el.getBoundingClientRect(), e));
+  }
+  /** Скасувати активне перетягування: вузол вдома, нічого не збережено, автопан зупинено (show() іншого флоу, readonly, Esc, втрата вказівника). */
+  function cancelDrag() {
+    const p = ptr;
+    if (!p?.drag) return;
+    ptr = null;
+    stage.classList.remove("panning");
+    try { root.releasePointerCapture(p.id); } catch { /* вже відпущено */ }
+    endDrag(p, null, false);
+  }
   /** Кінець жесту. `commit` — лише для `pointerup`: скасований жест (`pointercancel`) нічого не зберігає. */
   function endDrag(p, e, commit) {
     const id = p.node, el = nodeEls.get(id);
@@ -1250,12 +1282,14 @@ export function createFlowView(root, deps) {
     stage.classList.remove("moving");
     showDrop(null);
     el?.classList.remove("dragging");
-    const home = () => el?.style.removeProperty("transform");
-    const from = ctx?.cells.get(id), c = commit && ctx && from ? cellAt(worldAt(e)) : null;
+    const home = () => clearOff(id);
+    /* Зберігаємо лише в СВОЄМУ флоу, не в readonly і лише коли відпущено над стадією (не за її межами, не над мінікартою/легендою/«100 %»). */
+    const live = commit && e && ctx && ctx.flow.id === p.flowId && !readonly && !outsideStage(e);
+    const from = ctx?.cells.get(id), c = live && from ? cellAt(worldAt(e)) : null;
     if (!c || (c.col === from.col && c.row === from.row)) { home(); return; }
     const changes = [{ nodeId: id, cell: { col: c.col, row: c.row } }];
     for (const [other, k] of ctx.cells) if (other !== id && k.col === c.col && k.row === c.row) changes.push({ nodeId: other, cell: { col: from.col, row: from.row } });
-    const tok = {};
+    const tok = { cell: { col: c.col, row: c.row } };
     settling.set(id, tok);
     const flowId = ctx.flow.id;
     let res;
@@ -1265,9 +1299,9 @@ export function createFlowView(root, deps) {
       settling.delete(id);
       const n = nodeEls.get(id);
       if (!n) return;
-      if (ok) { n.style.removeProperty("transform"); return; }          // успіх: оболонка перемалює вузол на новому місці
+      if (ok) { clearOff(id); return; }                                 // успіх: оболонка перемалює вузол на новому місці
       n.classList.add("back");                                          // відмова: вузол плавно повертається на місце
-      n.style.removeProperty("transform");
+      clearOff(id);
       setTimeout(() => n.classList.remove("back"), 260);
     });
   }
@@ -1325,6 +1359,12 @@ export function createFlowView(root, deps) {
     if (!p.moved && e.type === "pointerup") onClick(p.target, e);
   }
   const onLeave = () => { if (!ptr) setHover(null); };
+  /* Указівник загублено (інше вікно, система перехопила): жест, що чекає pointerup, інакше висів би вічно. */
+  function onLost(e) { if (ptr?.drag && e.pointerId === ptr.id) cancelDrag(); }
+  function onBlur() {
+    cancelDrag();
+    if (miniId !== null) { try { mini.releasePointerCapture(miniId); } catch { /* вже відпущено */ } miniId = null; }
+  }
 
   /* ── ховер, вибір, подвійний клік ──
      Під захопленням указівника `click` падає на `root`, тож клік виводиться з `pointerup` і елемента, на якому почалось
@@ -1406,6 +1446,11 @@ export function createFlowView(root, deps) {
   /** Esc знімає вибір — лише коли оболонка дозволила клавіші й вибір є; інакше подію не чіпаємо (драбинка Escape оболонки). */
   function onKey(e) {
     if (dead) return;
+    /* Поки вузол тягнуть: Esc скасовує жест (і споживається), решта клавіш полотна мовчить (камера не мусить летіти з-під руки). */
+    if (ptr?.drag) {
+      if (e.key === "Escape") { cancelDrag(); e.preventDefault(); }
+      return;
+    }
     /* Плашка довгої сторінки — кнопка: Enter і Пробіл перемикають, поки фокус на ній. */
     if ((e.key === "Enter" || e.key === " ") && !e.repeat && e.target instanceof Element && root.contains(e.target)) {
       const mo = e.target.closest(".fv-more");
@@ -1440,7 +1485,7 @@ export function createFlowView(root, deps) {
       e.preventDefault();
       return;
     }
-    /* N / ⇧N: наступний / попередній вузол основного шляху (по колу); немає шляху — клавіша нічого не робить. */
+    /* N / ⇧N: наступний / попередній вузол основного шляху (по колу: без вибору ⇧N іде на ОСТАННІЙ вузол, N — на перший); немає шляху — нічого. */
     const path = mainPath(ctx.flow);
     if (!path.length) return;
     const i = selId !== null ? path.indexOf(selId) : -1;
@@ -1526,6 +1571,8 @@ export function createFlowView(root, deps) {
   root.addEventListener("pointermove", onMove);
   root.addEventListener("pointerup", onUp);
   root.addEventListener("pointercancel", onUp);
+  root.addEventListener("lostpointercapture", onLost);
+  window.addEventListener("blur", onBlur);
   root.addEventListener("pointerleave", onLeave);
   document.addEventListener("keydown", onKey);
   zoomBtn.addEventListener("click", onZoomBtn);
@@ -1553,6 +1600,7 @@ export function createFlowView(root, deps) {
   /* ── API ── */
   function show({ parsed, flowId, width, scope: sc, readonly: ro } = {}) {
     if (dead) return;
+    if (ptr?.drag && (ro || sc !== scope || flowId !== ctx?.flow.id)) cancelDrag();
     readonly = !!ro;
     /* Розгорнуті довгі екрани — окремий список на ітерацію й флоу (`scope` = «ітерація|флоу|ширина»). */
     const fk = `${String(sc ?? "").split("|")[0]}:${flowId}`;
@@ -1658,6 +1706,8 @@ export function createFlowView(root, deps) {
     root.removeEventListener("pointermove", onMove);
     root.removeEventListener("pointerup", onUp);
     root.removeEventListener("pointercancel", onUp);
+    root.removeEventListener("lostpointercapture", onLost);
+    window.removeEventListener("blur", onBlur);
     root.removeEventListener("pointerleave", onLeave);
     document.removeEventListener("keydown", onKey);
     zoomBtn.removeEventListener("click", onZoomBtn);
@@ -1665,6 +1715,7 @@ export function createFlowView(root, deps) {
     mini.removeEventListener("pointermove", onMiniMove);
     mini.removeEventListener("pointerup", onMiniUp);
     mini.removeEventListener("pointercancel", onMiniUp);
+    mini.removeEventListener("lostpointercapture", onMiniUp);
     stopAutopan(); settling.clear();
     nodeEls.clear(); belowH.clear(); longH.clear(); extraH.clear(); fullMap = new Map(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); geoSig.clear(); geoOwners.clear(); routeCache.clear();
     root.classList.remove("fv-root");

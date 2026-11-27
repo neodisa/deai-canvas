@@ -2279,6 +2279,9 @@ test("T11: Старт у порожню клітинку — ОДИН викли
   const page = await open();
   await dgSparse(page);
   await page.waitForTimeout(100);
+  /* Віддаляємо камеру: віртуальна клітинка за останньою колонкою має бути в межах стадії (відпускання за її межами скасовує). */
+  await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaY: 250, metaKey: true, clientX: 300, clientY: 450, bubbles: true, cancelable: true })));
+  const sc = (await cam(page)).s;
   const A = dgMid(await dgFace(page, "a").boundingBox()), B = dgMid(await dgFace(page, "b").boundingBox());
   await dgClear(page);
   await dgDrag(page, A, B);                                           // колонки 1…6 порожні: індекс масиву 1 ≠ номер клітинки 7
@@ -2286,12 +2289,12 @@ test("T11: Старт у порожню клітинку — ОДИН викли
   assert.deepEqual(sv[0].changes, [{ nodeId: "a", cell: { col: 7, row: 0 } }, { nodeId: "b", cell: { col: 0, row: 0 } }]);
   await dgClear(page);
   const A2 = dgMid(await dgFace(page, "a").boundingBox());
-  await dgDrag(page, A2, { x: B.x + 400, y: B.y });                    // правіше за останню колонку — віртуальна нова
+  await dgDrag(page, A2, { x: B.x + 1830 * sc, y: B.y });              // правіше за останню колонку — віртуальна нова
   sv = await dgSaves(page);
   assert.equal(sv.length, 1);
   assert.deepEqual(sv[0].changes, [{ nodeId: "a", cell: { col: 8, row: 0 } }], "віртуальна колонка = max+1, обміну нема");
   await dgClear(page);
-  await dgDrag(page, A2, { x: A2.x, y: A2.y + 330 });                  // нижче останнього ряду
+  await dgDrag(page, A2, { x: A2.x, y: A2.y + 1030 * sc });            // нижче останнього ряду
   sv = await dgSaves(page);
   assert.deepEqual(sv[0].changes, [{ nodeId: "a", cell: { col: 0, row: 1 } }], "віртуальний ряд = max+1");
   await page.close();
@@ -2821,5 +2824,254 @@ test("resize: камеру, яку людина зрушила (колесо), �
   await page.waitForTimeout(150);
   const after = await cam(page);
   assert.deepEqual({ x: after.x, y: after.y, s: after.s }, { x: before.x, y: before.y, s: before.s }, "камера та сама");
+  await page.close();
+});
+
+/* ───────── T11: правки за ревʼю (перетягування переживає контекст) ───────── */
+const pendDeps = (page) => page.evaluate(() => {
+  window.__pend = [];
+  window.setDeps({ onSavePos: (f, c) => { window.events.push({ type: "savePos", flowId: f, changes: c }); return new Promise((r) => window.__pend.push(r)); } });
+});
+const dgNodeBox = (page, id) => page.locator(`.fv-node[data-node="${id}"]`).boundingBox();
+const FLOW2 = { version: 3, flows: [{ id: "f2", nodes: [{ id: "a", page: "welcome", pos: { col: 0, row: 0 } }, { id: "b", page: "signup", pos: { col: 1, row: 0 } }, { id: "c", page: "home", pos: { col: 2, row: 0 } }], edges: [] }] };
+
+test("T11-fix I1: show() ІНШОГО флоу посеред перетягування скасовує його — 0 збережень, вузол вдома, .dragging знято", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox()), A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x - 50, B.y, { steps: 4 });
+  await page.evaluate((raw) => window.show({ parsed: window.mkParsed(raw), flowId: "f2", scope: "it1|f2|1280" }), FLOW2);
+  assert.equal(await page.locator(".fv-node.dragging").count(), 0);
+  assert.equal(await page.locator(".fv-stage.moving").count(), 0);
+  await page.mouse.move(A.x, A.y, { steps: 6 });
+  await page.mouse.up();
+  assert.equal((await dgSaves(page)).length, 0, "у флоу f2 нічого не збережено");
+  assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "");
+  await page.close();
+});
+
+test("T11-fix I1: show({readonly:true}) посеред перетягування скасовує його", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox()), A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x - 50, B.y, { steps: 4 });
+  await page.evaluate(() => window.show({ readonly: true }));
+  assert.equal(await page.locator(".fv-node.dragging").count(), 0);
+  await page.mouse.move(A.x, A.y, { steps: 5 }); await page.mouse.up();
+  assert.equal((await dgSaves(page)).length, 0);
+  await page.close();
+});
+
+test("T11-fix I2: оптимістичний зсув знімається, коли show() уже поставив вузол у нову клітинку; нейтральний show() зсув лишає", async () => {
+  const page = await open();
+  await pendDeps(page);
+  await page.evaluate(() => window.fv.fit());
+  const b0 = await dgNodeBox(page, "b"), B = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x, B.y + 300, { steps: 6 }); await page.mouse.up();
+  const sv = await dgSaves(page), cell = sv[0].changes[0].cell;
+  const moved = await dgNodeBox(page, "b");
+  await page.evaluate(() => window.show({}));                         // нейтральний: дані ті самі
+  assert.deepEqual(await dgNodeBox(page, "b"), moved, "нейтральний show() зсув лишає");
+  await page.evaluate((c) => { const raw = structuredClone(window.BASE); raw.flows[0].nodes.find((n) => n.id === "b").pos = { col: c.col, row: c.row }; window.show({ parsed: window.mkParsed(raw) }); }, cell);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "", "розкладка вже в новій клітинці — старого зсуву нема");
+  const placed = await dgNodeBox(page, "b");
+  await page.evaluate(() => window.__pend.shift()(true));
+  await page.waitForTimeout(100);
+  assert.deepEqual(await dgNodeBox(page, "b"), placed, "відповідь нічого не міняє");
+  assert.ok(Math.abs(placed.y - b0.y) > 50, "вузол справді в новій клітинці");
+  await page.close();
+});
+
+test("T11-fix I2: повторне схоплення вузла з очікуваним збереженням стартує з його ПОТОЧНОЇ позиції (без стрибка)", async () => {
+  const page = await open();
+  await pendDeps(page);
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x, B.y + 300, { steps: 6 }); await page.mouse.up();
+  const y1 = (await dgNodeBox(page, "b")).y;
+  const B2 = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B2.x, B2.y); await page.mouse.down(); await page.mouse.move(B2.x, B2.y + 6, { steps: 2 });
+  const y2 = (await dgNodeBox(page, "b")).y;
+  assert.ok(Math.abs(y2 - y1 - 6) < 3, `стрибок при схопленні: ${y2 - y1}`);
+  await page.mouse.up();
+  await page.close();
+});
+
+test("T11-fix: Esc скасовує перетягування (вдома, без збереження, спожито); інші клавіші полотна під час перетягування ігноруються", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.fv.fit(); window.__esc = []; document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.__esc.push(e.defaultPrevented); }); });
+  const B = dgMid(await dgFace(page, "b").boundingBox()), A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x - 80, B.y, { steps: 4 });
+  const c0 = await cam(page);
+  await kdown(page, { code: "KeyN", key: "n" });
+  await kdown(page, { code: "Digit1", key: "!", shiftKey: true });
+  await page.waitForTimeout(700);
+  assert.deepEqual(await cam(page), c0, "N і Shift+1 під час перетягування — не діють");
+  assert.deepEqual(await dgSel(page), []);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-node.dragging").count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.__esc), [true], "Esc спожито");
+  await page.mouse.move(A.x, A.y, { steps: 5 }); await page.mouse.up();
+  assert.equal((await dgSaves(page)).length, 0);
+  assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "");
+  await page.close();
+});
+
+test("T11-fix: втрата вказівника (lostpointercapture) і blur вікна скасовують перетягування; те саме — перетягування мінікарти", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.fv.fit(); document.querySelector("#flow-root").addEventListener("pointerdown", (e) => { window.__pid = e.pointerId; }, true); });
+  const B = dgMid(await dgFace(page, "b").boundingBox()), A = dgMid(await dgFace(page, "a").boundingBox());
+  for (const how of ["lost", "blur"]) {
+    await dgClear(page);
+    await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(4, B.y, { steps: 4 });
+    await page.waitForTimeout(150);
+    await page.evaluate((h) => { if (h === "lost") document.querySelector("#flow-root").dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: window.__pid, bubbles: true })); else window.dispatchEvent(new Event("blur")); }, how);
+    assert.equal(await page.locator(".fv-node.dragging").count(), 0, how);
+    const c = await cam(page);
+    await page.waitForTimeout(300);
+    assert.deepEqual(await cam(page), c, `${how}: автопан зупинено`);
+    await page.mouse.move(A.x, A.y, { steps: 3 }); await page.mouse.up();
+    assert.equal((await dgSaves(page)).length, 0, how);
+    await page.evaluate(() => window.fv.fit());
+  }
+  const m = await page.locator(".fv-mini").boundingBox();
+  await page.mouse.move(m.x + 20, m.y + 20); await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  const c1 = await cam(page);
+  await page.mouse.move(m.x + m.width - 10, m.y + 40, { steps: 4 });
+  assert.deepEqual(await cam(page), c1, "після blur мінікарта більше не веде камеру");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("T11-fix: відпускання за межами стадії, над мінікартою чи легендою скасовує (вдома, без збереження)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const m = await page.locator(".fv-mini").boundingBox();
+  const spots = { "над мінікартою": { x: m.x + m.width / 2, y: m.y + m.height / 2 }, "за лівим краєм": { x: -300, y: 400 }, "під стадією": { x: 600, y: 1100 } };
+  for (const [name, to] of Object.entries(spots)) {
+    const B = dgMid(await dgFace(page, "b").boundingBox());
+    await dgClear(page);
+    await dgDrag(page, B, to);
+    assert.equal((await dgSaves(page)).length, 0, name);
+    assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "", name);
+    await page.evaluate(() => window.fv.fit());
+  }
+  await page.close();
+});
+
+test("T11-fix: мінікарта — масштаб від вмісту: панорама не перемальовує прямокутники вузлів, зсувається лише рамка", async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    window.fv.fit(); window.__mr = 0;
+    new MutationObserver((r) => { window.__mr += r.length; }).observe(document.querySelector(".fv-mini-nodes"), { attributes: true, subtree: true, childList: true });
+  });
+  const rects = () => page.locator(".fv-mini-nodes > i").evaluateAll((l) => l.map((e) => e.getAttribute("style")));
+  const r0 = await rects(), v0 = await miniVp(page);
+  for (let i = 0; i < 6; i++) await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaX: 400, deltaY: 250, bubbles: true, cancelable: true })));
+  await page.waitForTimeout(100);
+  assert.deepEqual(await rects(), r0, "вузли мінікарти не змінились");
+  assert.equal(await page.evaluate(() => window.__mr), 0, "жодного запису DOM у вузлах мінікарти");
+  const v1 = await miniVp(page);
+  assert.ok(Math.abs(v1.x - v0.x) > 3 || Math.abs(v1.y - v0.y) > 3, "рамка зсунулась");
+  await page.close();
+});
+
+test("T11-fix M14: швидкість автопану обмежена (≤ 600 px/с): курсор далеко за краєм не жене камеру стрімголов", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox()), c0 = await cam(page);
+  await dgDrag(page, B, { x: -2000, y: B.y }, { release: false, steps: 4 });
+  await page.waitForTimeout(300);
+  const c1 = await cam(page);
+  await page.mouse.up();
+  assert.ok(Math.abs(c1.x - c0.x) <= 600 * 0.3 * 1.3 + 5, `Δ=${c1.x - c0.x}`);
+  assert.ok(c1.x - c0.x > 20, "але їде");
+  await page.close();
+});
+
+test("T11-fix M21: потяг за СТАН і за плашку «Уся сторінка» — пан, а не перетягування вузла", async () => {
+  let page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await dgFrames(page);
+  let from = dgMid(await page.locator('.fv-node[data-node="b"] .fv-state > .fv-frame').boundingBox()), c0 = await cam(page);
+  await dgClear(page);
+  await dgDrag(page, from, { x: from.x - 70, y: from.y });
+  assert.equal((await dgSaves(page)).length, 0, "стан");
+  assert.ok(Math.abs((await cam(page)).x - c0.x + 70) <= 1, "стан: камера поїхала");
+  await page.close();
+  page = await openLong("m21|f|1280");
+  await page.locator(moreOf()).waitFor();
+  from = dgMid(await page.locator(moreOf()).boundingBox()); c0 = await cam(page);
+  await dgClear(page);
+  await dgDrag(page, from, { x: from.x - 70, y: from.y });
+  assert.equal((await dgSaves(page)).length, 0, "плашка");
+  assert.ok(Math.abs((await cam(page)).x - c0.x + 70) <= 1, "плашка: камера поїхала");
+  assert.equal(await page.locator(".fv-node[data-node=a].full").count(), 0, "потяг не розгорнув кадр");
+  await page.close();
+});
+
+test("T11-fix M22: застаріла відповідь першого збереження (false) не чіпає вже ДРУГИЙ жест того ж вузла", async () => {
+  const page = await open();
+  await pendDeps(page);
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x, B.y + 300, { steps: 6 }); await page.mouse.up();
+  const B2 = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B2.x, B2.y); await page.mouse.down(); await page.mouse.move(B2.x - 40, B2.y + 20, { steps: 4 });
+  await page.evaluate(() => window.__pend.shift()(false));
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator(".fv-node[data-node=b].dragging").count(), 1, "другий жест живий");
+  assert.notEqual(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "", "зсув другого жесту на місці");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("T11-fix M23: масштаб мінікарти заморожений, поки її тягнуть (show() посеред жесту не перебудовує вузли)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const m = await page.locator(".fv-mini").boundingBox();
+  const rects = () => page.locator(".fv-mini-nodes > i").evaluateAll((l) => l.map((e) => e.getAttribute("style")));
+  const r0 = await rects();
+  await page.mouse.move(m.x + 30, m.y + 30); await page.mouse.down();
+  await page.evaluate(() => { const raw = structuredClone(window.BASE); raw.flows[0].nodes.push({ id: "z", page: "home", pos: { col: 9, row: 3 } }); window.show({ parsed: window.mkParsed(raw) }); });
+  await page.mouse.move(m.x + 60, m.y + 40, { steps: 3 });
+  assert.deepEqual((await rects()).slice(0, r0.length), r0, "масштаб не змінився посеред жесту");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("T11-fix M24: pointermove ЧУЖОГО pointerId посеред перетягування не рухає вузол", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox());
+  await page.mouse.move(B.x, B.y); await page.mouse.down(); await page.mouse.move(B.x - 40, B.y, { steps: 4 });
+  const t0 = await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform);
+  await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new PointerEvent("pointermove", { pointerId: 77, isPrimary: false, clientX: 900, clientY: 800, bubbles: true })));
+  assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), t0);
+  await page.mouse.up();
+  await page.close();
+});
+
+test("T11-fix M29/M30: синхронний onSavePos, що повернув undefined, — успіх (без «назад»); що кинув — відмова, вузол вдома", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.setDeps({ onSavePos: (f, c) => { window.events.push({ type: "savePos", flowId: f, changes: c }); } }); window.fv.fit(); });
+  const b0 = await dgNodeBox(page, "b"), B = dgMid(await dgFace(page, "b").boundingBox());
+  await dgDrag(page, B, { x: B.x, y: B.y + 300 });
+  await page.waitForTimeout(40);
+  assert.equal(await page.locator(".fv-node.back").count(), 0, "undefined — успіх: повернення нема");
+  assert.equal(await page.locator('.fv-node[data-node="b"]').evaluate((e) => e.style.transform), "");
+  await page.evaluate(() => window.setDeps({ onSavePos: (f, c) => { window.events.push({ type: "savePos", flowId: f, changes: c }); throw new Error("sync"); } }));
+  await dgClear(page);
+  const B2 = dgMid(await dgFace(page, "b").boundingBox());
+  await dgDrag(page, B2, { x: B2.x, y: B2.y + 300 });
+  assert.equal((await dgSaves(page)).length, 1);
+  assert.equal(await page.locator(".fv-node[data-node=b].back").count(), 1, "відмова: клас «назад» (плавне повернення)");
+  await page.waitForTimeout(400);
+  assert.deepEqual(await dgNodeBox(page, "b"), b0, "кинуло — вузол вдома");
   await page.close();
 });
