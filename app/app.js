@@ -8972,17 +8972,30 @@ function maybeAutoShoot() {
 /* ===== «Флоу» (Flow 2а, T13c-2): полотно `createFlowView` у `#flow-root`, заголовок, перевірки ===== */
 let flowView = null, flowHostEl = null, flowGen = 0;
 let flowShown = null;                 // розібраний файл, який зараз на полотні (для `flowTitle`)
+let flowScopeSeen = null;
 let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із полотна; панель їх малює в T13c-3
-/** Геометрія кадрів для перевірок і чернетки: `ключ кадру` → `{sha, v, done}`. Ключ версії — `sha` кадру з манифеста: перезйомка → нова
- *  геометрія. `v` — `null`, коли геометрії нема (кадру нема / 404 / нечитна): тоді про елементи не судимо. */
+/** Геометрія кадрів для перевірок і чернетки: `задача|ітерація|ключ кадру` → `{sha, v, done, p}`. Версія — `sha` кадру з манифеста: перезйомка → нова
+ *  геометрія. `v` — лише `{flow, links}` (повні `els` не тримаємо) або `null`, коли геометрії нема. Кешується тільки 404 («нема»); 5xx і мережа — ні (повтор). */
 const flowGeo = new Map();
 let flowGeoVer = 0;                   // росте, коли приїхала НОВА геометрія: за ним видно, чи треба перемалювати перевірки й чернетку
-const flowGeoKey = (fkey) => `${picked}|${fkey}`;
+let flowGeoTask = null;
+const FLOW_GEO_PAR = 4;               // одночасних запитів геометрії
+let flowGeoBusy = 0;
+const flowGeoQueue = [];
+const flowGeoKey = (fkey) => `${curTask?.id ?? ''}|${picked}|${fkey}`;
+function flowGeoSlot() {
+  return new Promise((res) => {
+    const go = () => { flowGeoBusy++; res(() => { flowGeoBusy--; flowGeoQueue.shift()?.(); }); };
+    if (flowGeoBusy < FLOW_GEO_PAR) go(); else flowGeoQueue.push(go);
+  });
+}
 function flowGeoPeek(fkey) {
   const e = flowGeo.get(flowGeoKey(fkey));
   return e && e.done && e.sha === (shotManifest.shots?.[fkey]?.sha ?? '') ? e.v : null;
 }
 function flowGeoLoad(fkey) {
+  const tid = curTask?.id ?? null;
+  if (flowGeoTask !== tid) { flowGeo.clear(); flowGeoTask = tid; }   // відповідь, що летіла зі старої задачі, під ключем нової не осяде
   const shot = shotManifest.shots?.[fkey];
   if (!shot) return Promise.resolve(null);
   const k = flowGeoKey(fkey), sha = shot.sha || '';
@@ -8990,10 +9003,16 @@ function flowGeoLoad(fkey) {
   if (old && old.sha === sha) return old.p;
   const e = { sha, v: null, done: false, p: null };
   const it = picked;
-  e.p = fetch(`/shot-geo?it=${encodeURIComponent(it)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(sha)}`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { e.v = d && typeof d === 'object' && !Array.isArray(d) ? d : null; e.done = true; if (e.v) flowGeoVer++; return e.v; })
-    .catch(() => { if (flowGeo.get(k) === e) flowGeo.delete(k); return null; });   // мережа впала — не «нема», а «спробуй наступного разу»
+  const fail = () => { if (flowGeo.get(k) === e) flowGeo.delete(k); return null; };   // не «нема», а «спробуй наступного разу»
+  e.p = flowGeoSlot().then((release) => fetch(`/shot-geo?it=${encodeURIComponent(it)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(sha)}`)
+    .then((r) => (r.ok ? r.json() : (r.status === 404 ? null : Promise.reject(new Error(String(r.status))))))
+    .then((d) => {
+      if (flowGeo.get(k) !== e) return null;   // кеш скинуто (інша задача): результат не приймаємо
+      e.v = d && typeof d === 'object' && !Array.isArray(d) ? { flow: d.flow ?? null, links: Array.isArray(d.links) ? d.links : [] } : null;
+      e.done = true; if (e.v) flowGeoVer++; return e.v;
+    })
+    .catch(fail)
+    .finally(release));
   flowGeo.set(k, e);
   return e.p;
 }
@@ -9010,10 +9029,16 @@ function ensureFlowView() {
   flowHeadEl.addEventListener('click', (ev) => {
     const b = ev.target.closest?.('.ft-crumb[data-flow]');
     if (b) { openFlow(b.dataset.flow); return; }
-    if (ev.target.closest?.('.fv-checks')) flowHeadEl.querySelector('.fv-checks-list')?.toggleAttribute('hidden');
+    if (ev.target.closest?.('.fv-checks')) setFlowChecksOpen(!flowChecksOpen);
   });
+  document.addEventListener('pointerdown', (ev) => {
+    if (flowChecksOpen && !ev.target.closest?.('.fv-checks-wrap')) setFlowChecksOpen(false);
+  }, true);
+  /* Escape з відкритим переліком закриває ЛИШЕ його: обробник стоїть ДО обробника полотна (той самий `document`, порядок підписки) і гасить подію,
+     тож вибір вузла тим самим натисканням не знімається. */
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') flowHeadEl.querySelector('.fv-checks-list')?.setAttribute('hidden', '');
+    if (ev.key !== 'Escape' || !flowChecksOpen) return;
+    setFlowChecksOpen(false); ev.preventDefault(); ev.stopImmediatePropagation();
   });
   flowView = createFlowView(flowHostEl, {
     t,
@@ -9045,6 +9070,12 @@ function ensureFlowView() {
   });
   return flowView;
 }
+let flowChecksOpen = false;           // перелік перевірок відкритий; переживає `paintFlowHead()` (він іде на кожен render і приїзд геометрії)
+function setFlowChecksOpen(on) {
+  flowChecksOpen = on;
+  flowHeadEl.querySelector('.fv-checks-list')?.toggleAttribute('hidden', !on);
+  flowHeadEl.querySelector('.fv-checks')?.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
 /** Заголовок полотна: крихти, бейдж чернетки, бейдж перевірок. Увесь текст з даних — через `textContent` (крихти екранує `esc`). */
 function paintFlowHead(shown, state, checks) {
   flowHeadEl.textContent = '';
@@ -9060,6 +9091,7 @@ function paintFlowHead(shown, state, checks) {
   }
   const { flowLevel, byRef } = flowChecks(checks, flowId);
   const list = [...flowLevel, ...[...byRef.values()].flat()];
+  if (!list.length) flowChecksOpen = false;
   if (list.length) {
     const wrap = document.createElement('span');
     wrap.className = 'fv-checks-wrap';
@@ -9067,8 +9099,10 @@ function paintFlowHead(shown, state, checks) {
     btn.type = 'button'; btn.className = 'fv-checks';
     btn.title = t('flowChecksTitle');
     btn.textContent = `⚠ ${list.length}`;
+    btn.setAttribute('aria-controls', 'fv-checks-list');
+    btn.setAttribute('aria-expanded', flowChecksOpen ? 'true' : 'false');
     const ul = document.createElement('ul');
-    ul.className = 'fv-checks-list'; ul.hidden = true;
+    ul.className = 'fv-checks-list'; ul.id = 'fv-checks-list'; ul.hidden = !flowChecksOpen;
     for (const c of list) { const li = document.createElement('li'); li.textContent = c.text; ul.append(li); }
     wrap.append(btn, ul);
     flowHeadEl.append(wrap);
@@ -9120,6 +9154,8 @@ function buildFlow(task) {
       if (flowId === LOOSE_ID) shown = { ...parsed, flows: [...parsed.flows, looseFlow(parsed.orphans)] };
     }
     flowShown = shown;
+    const scopeNow = `${picked}|${flowId}|${canvasW}`;
+    if (scopeNow !== flowScopeSeen) { flowScopeSeen = scopeNow; flowSelRef = null; flowHoverRef = null; }   // полотно скидає свій вибір при зміні scope — копія оболонки теж
     const checks = state === 'flows' ? checkFlows(parsed, typical) : [];
     paintFlowHead(shown, state, checks);
     view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shown.flows.find((f) => f.id === flowId)?.readonly });
