@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
+import zlib from "node:zlib";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -9,11 +10,34 @@ import { chromium } from "playwright";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json" };
 let browser, srv, base;
+/* Однотонний PNG `w×h` без зовнішніх залежностей: CRC лише по стисненому шматку (малий), сирий буфер — один раз на розмір. */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC_T[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const pngChunk = (type, data) => {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+};
+const STUBS = new Map();
+function stubPng(w, h) {
+  const key = `${w}x${h}`;
+  if (!STUBS.has(key)) {
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const row = Buffer.alloc(1 + w * 3, 0xd8); row[0] = 0;
+    const raw = Buffer.alloc(row.length * h);
+    for (let y = 0; y < h; y++) row.copy(raw, y * row.length);
+    STUBS.set(key, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", ihdr), pngChunk("IDAT", zlib.deflateSync(raw)), pngChunk("IEND", Buffer.alloc(0))]));
+  }
+  return STUBS.get(key);
+}
 test.before(async () => {
   browser = await chromium.launch();
   srv = http.createServer(async (req, res) => {
     try {
-      const p = path.join(ROOT, decodeURIComponent(new URL(req.url, "http://x").pathname));
+      const pn = decodeURIComponent(new URL(req.url, "http://x").pathname);
+      const stub = /^\/__stub\/(\d+)x(\d+)\.png$/.exec(pn);          // знімки-заглушки потрібного розміру (T10b): `/__stub/1280x2400.png`
+      if (stub) { res.setHeader("Content-Type", "image/png"); return res.end(stubPng(Number(stub[1]), Number(stub[2]))); }
+      const p = path.join(ROOT, pn);
       if (!p.startsWith(ROOT)) { res.statusCode = 403; return res.end(); }
       res.setHeader("Content-Type", TYPES[path.extname(p)] ?? "application/octet-stream");
       res.end(await readFile(p));
@@ -1887,5 +1911,262 @@ test("T10a ревʼю: ховер на рядок анатомії підсві�
   assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select").pop()?.sel), { type: "edge", id: 0 });
   assert.equal(await page.locator('.fv-node[data-node="a"] .fv-ag[data-g="data"] .fv-ah i').textContent(), "2", "дві сутності даних — лічильник «2»");
   assert.equal(await page.locator('.fv-node[data-node="a"] .fv-ag[data-g="data"] .fv-chip').count(), 2);
+  await page.close();
+});
+
+/* ── T10b: довгі сторінки й меню «Показати» ── */
+
+/* Екран `a` на сторінці `long` (знімок 1280×H), поруч у ряду `b`; ребро a→b іде з кнопки `next`. Додаткові вузли — `more`. */
+const longRaw = (more = [], edges = [{ from: "a", to: "b", el: "next" }]) => ({ version: 3, flows: [{ id: "f",
+  nodes: [{ id: "a", page: "long", pos: { col: 0, row: 0 } }, { id: "b", page: "signup", pos: { col: 1, row: 0 } }, ...more], edges }] });
+const longDeps = (page, h = 2400, geo = null) => page.evaluate(([px, h, geo]) => window.setDeps({
+  shotSrc: (k) => (k === "long" || k === "home" ? `/__stub/1280x${h}.png` : px),
+  shotSize: (k) => ({ w: 1280, h: k === "long" || k === "home" ? h : 800 }),
+  geoOf: (k) => Promise.resolve(k === "long" ? geo : null) }), [PX, h, geo]);
+const NEXT_AT = (top) => ({ v: 3, flow: { next: { r: [100, top, 200, 50], role: "" } }, links: [] });
+const moreOf = (id = "a") => `.fv-node[data-node="${id}"] .fv-more`;
+const frameSel = (id = "a") => `.fv-node[data-node="${id}"] > .fv-frame`;
+const waitH = (page, id, h) => page.waitForFunction(([sel, h]) => Math.abs(document.querySelector(sel).getBoundingClientRect().height - h) < 2, [frameSel(id), h], { timeout: 4000 });
+const storedFull = (page, key) => page.evaluate((k) => localStorage.getItem(k), key);
+const openLong = async (scope, { h = 2400, geo = null, raw = longRaw(), viewport = { width: 1600, height: 1500 } } = {}) => {
+  const page = await open(viewport);
+  await longDeps(page, h, geo);
+  await showRaw(page, raw, { scope });
+  return page;
+};
+
+test("T10b: довгий кадр — плашка «Уся сторінка · 2400 px»; клік розгортає на повну висоту, «Згорнути» повертає; вибір вузла не міняється", async () => {
+  const page = await openLong("lp1|f|1280");
+  const more = page.locator(moreOf());
+  await more.waitFor();
+  assert.equal((await more.textContent()).trim(), "Уся сторінка · 2400 px");
+  assert.equal(await page.locator(moreOf("b")).count(), 0, "короткий кадр плашки не має");
+  const s = (await cam(page)).s;
+  near((await frameOf(page, "a")).h, 800 * s, 1.5, "згорнутий кадр = перший екран");
+  await page.evaluate(() => { window.events.length = 0; });
+  await more.click();
+  await waitH(page, "a", 2400 * s);
+  assert.equal((await more.textContent()).trim(), "Згорнути");
+  assert.equal((await selEvents(page)).length, 0, "клік по плашці не вибирає вузол");
+  await more.click();
+  await waitH(page, "a", 800 * s);
+  assert.equal((await more.textContent()).trim(), "Уся сторінка · 2400 px");
+  await page.close();
+});
+
+test("T10b: поріг довгої сторінки — вище FOLD + 24 px; 820 px — звичайна, 830 px — довга", async () => {
+  for (const [h, long] of [[820, false], [830, true]]) {
+    const page = await openLong(`th${h}|f|1280`, { h });
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator(moreOf()).count(), long ? 1 : 0, `висота ${h}`);
+    await page.close();
+  }
+});
+
+test("T10b: розгортання зсуває ряд нижче рівно на приріст висоти й резервує місце під анатомією", async () => {
+  const raw = { version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "long", pos: { col: 0, row: 0 } }, { id: "b", page: "signup", pos: { col: 0, row: 1 } }], edges: [] }] };
+  const page = await openLong("lp2|f|1280", { raw });
+  await page.locator(moreOf()).waitFor();
+  const t0 = (await topOf(page, "b")) - (await topOf(page, "a"));
+  await page.locator(moreOf()).click();
+  await page.waitForFunction(([t0]) => {
+    const top = (i) => parseFloat(document.querySelector(`.fv-node[data-node="${i}"]`).style.top);
+    return Math.abs(top("b") - top("a") - t0 - 1600) < 0.6;
+  }, [t0], { timeout: 4000 });
+  const below = await belowOf(page, "a"), fr = await frameOf(page, "a"), bb = await rectOf(page, '.fv-node[data-node="a"] .fv-below');
+  near(bb.y, fr.b, 1.5, "«під кадром» починається під розгорнутим кадром");
+  assert.ok(below >= 0);
+  await page.close();
+});
+
+test("T10b: розгорнутість переживає show() і перезавантаження (dc-flow-full:<ітерація>:<флоу> — список вузлів)", async () => {
+  const page = await openLong("keep|f|1280");
+  await page.locator(moreOf()).click();
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  assert.deepEqual(JSON.parse(await storedFull(page, "dc-flow-full:keep:f")), ["a"]);
+  await showRaw(page, longRaw(), { scope: "keep|f|1280" });
+  await page.waitForTimeout(150);
+  near((await frameOf(page, "a")).h, 2400 * (await cam(page)).s, 1.5, "show() не згорнув");
+  await page.reload();
+  await page.waitForFunction(() => window.fv && window.show);
+  await longDeps(page);
+  await showRaw(page, longRaw(), { scope: "keep|f|1280" });
+  await page.waitForFunction((sel) => document.querySelector(sel)?.classList.contains("full"), ".fv-node[data-node=a]", { timeout: 4000 });
+  await showRaw(page, longRaw(), { scope: "other|f|1280" });
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator(".fv-node[data-node=a].full").count(), 0, "інша ітерація — окремий список");
+  await page.close();
+});
+
+test("T10b: збережене розгортання — не довірене: не масив, не рядки й порожні значення ігноруються", async () => {
+  const page = await open({ width: 1600, height: 1500 });
+  await longDeps(page);
+  for (const [raw, full] of [['{"a":true}', false], ['["a",5,{"x":1},null]', true], ["{{", false], ['["__proto__"]', false]]) {
+    const errs = [];
+    const onErr = (e) => errs.push(e.message);
+    page.on("pageerror", onErr);
+    await page.evaluate((r) => localStorage.setItem("dc-flow-full:hs:f", r), raw);
+    await showRaw(page, longRaw(), { scope: "hs|f|1280" });       // ключ зберігання — ітерація «hs»: перший show() з неї читає
+    await page.waitForTimeout(200);
+    assert.equal((await page.locator(".fv-node[data-node=a].full").count()) === 1, full, raw);
+    assert.deepEqual(errs, [], raw);
+    page.off("pageerror", onErr);
+    await page.evaluate(() => localStorage.removeItem("dc-flow-full:hs:f"));
+    await showRaw(page, longRaw(), { scope: "zz|f|1280" });
+  }
+  await page.close();
+});
+
+test("T10b: елемент-джерело ребра нижче 760 px — кадр розгорнуто відразу; на 760 і вище — згорнуто", async () => {
+  for (const [top, full] of [[900, true], [761, true], [760, false], [700, false]]) {
+    const page = await openLong(`au${top}|f|1280`, { geo: NEXT_AT(top) });
+    await page.waitForTimeout(250);
+    assert.equal(await page.locator(`.fv-node[data-node=a].full`).count(), full ? 1 : 0, `елемент на ${top}`);
+    assert.equal(await page.locator(moreOf()).count(), 1);
+    await page.close();
+  }
+});
+
+test("T10b: авторозгортання — лише для ребра, що виходить із ЦЬОГО екрана й з відомого елемента", async () => {
+  const raw = longRaw([], [{ from: "b", to: "a", el: "next" }, { from: "a", to: "b", el: "ghost" }, { from: "a", to: "b" }]);
+  const page = await openLong("au-no|f|1280", { geo: NEXT_AT(1500), raw });
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator(".fv-node[data-node=a].full").count(), 0);
+  await page.close();
+});
+
+test("T10b: стрілка переприв'язується після розгортання і згортання: біля краю кадру з позначкою ↔ на самій кнопці", async () => {
+  const page = await openLong("re|f|1280", { geo: NEXT_AT(1500) });
+  const s = (await cam(page)).s;
+  await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
+  const onButton = async (why) => {
+    await page.waitForTimeout(150);
+    const fr = await frameOf(page, "a"), p = (await ptsOf(page, 0))[0];
+    near(p[1], fr.y + 1525 * s, 2.5, `${why}: початок на кнопці (y)`);
+    near(p[0], fr.x + 300 * s, 2.5, `${why}: початок на правому краї кнопки (x)`);
+    assert.equal(await page.locator(".fv-edges circle.org.below").count(), 0, why);
+  };
+  await onButton("авторозгорнуто");
+  await page.locator(moreOf()).click();
+  await page.waitForFunction(() => document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
+  const fr = await frameOf(page, "a"), p = (await ptsOf(page, 0))[0];
+  assert.ok(Math.abs(p[1] - fr.b) < 40 * s + 40, `згорнуто: початок біля нижнього краю кадру (${p[1]} проти ${fr.b})`);
+  await page.locator(moreOf()).click();
+  await page.waitForFunction(() => !document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
+  await onButton("розгорнуто вручну");
+  await page.close();
+});
+
+test("T10b: fit() вписує повну висоту розгорнутого кадру", async () => {
+  const page = await openLong("fit|f|1280");
+  await page.locator(moreOf()).click();
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  await page.evaluate(() => window.fv.fit());
+  const c = await cam(page), fr = await frameOf(page, "a");
+  assert.ok(fr.h > 800 * c.s * 2, "кадр справді високий");
+  assert.ok(fr.y >= 0 && fr.b <= c.H, `розгорнутий кадр у межах екрана: ${fr.y}…${fr.b} із ${c.H}`);
+  await page.close();
+});
+
+test("T10b: плашка ловить указівник лише на кадрах повністю; у схемі й на проміжному t — ні; під її центром саме вона", async () => {
+  const page = await openLong("pe|f|1280");
+  const more = page.locator(moreOf());
+  await more.waitFor();
+  const pe = () => page.evaluate((s) => getComputedStyle(document.querySelector(s)).pointerEvents, moreOf());
+  assert.equal(await pe(), "auto");
+  const hit = await page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".fv-more"); }, moreOf());
+  assert.equal(hit, true, "під центром плашки — вона");
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 800, box.y + 500);
+  const stageCls = () => page.evaluate(() => document.querySelector(".fv-stage").className);
+  let mid = false;
+  for (let k = 0; k < 80 && !mid; k++) { await wheelAt(page, 6, true); mid = !/at-frames|at-schema/.test(await stageCls()); }
+  assert.ok(mid, "проміжний t");
+  assert.equal(await pe(), "none", "проміжний t");
+  for (let k = 0; k < 120 && !/at-schema/.test(await stageCls()); k++) await wheelAt(page, 40, true);
+  assert.equal(await pe(), "none", "схема");
+  assert.equal(await page.evaluate((s) => getComputedStyle(document.querySelector(s)).visibility, moreOf()), "hidden", "у схемі плашку не видно");
+  await page.close();
+});
+
+/* Меню «Показати». */
+const legendOpen = async (page) => { await page.locator(".fv-show-btn").click(); await page.locator(".fv-legend").waitFor({ state: "visible" }); };
+const lgBox = (page, k) => page.locator(`.fv-legend input[data-opt="${k}"], .fv-legend input[data-an="${k}"]`);
+
+test("T10b: «Показати» відкриває легенду; клік по тлу її закриває; клік усередині не тягне полотно й не вибирає", async () => {
+  const page = await open();
+  assert.equal(await page.locator(".fv-legend").isVisible(), false, "закрита");
+  await legendOpen(page);
+  const before = await cam(page);
+  const lb = await page.locator(".fv-legend").boundingBox();
+  await page.mouse.move(lb.x + 20, lb.y + 12);
+  await page.mouse.down(); await page.mouse.move(lb.x + 80, lb.y + 70, { steps: 4 }); await page.mouse.up();
+  assert.deepEqual(await cam(page), before, "перетягування по легенді не панорамує");
+  assert.equal(await page.locator(".fv-legend").isVisible(), true);
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.click(box.x + 40, box.y + box.height - 40);
+  assert.equal(await page.locator(".fv-legend").isVisible(), false, "клік по тлу закрив");
+  await page.close();
+});
+
+test("T10b: легенда — типові прапорці (Дані й Переходи вимкнені), чотири види ліній, три секції; тексти — з i18n", async () => {
+  const page = await open();
+  await legendOpen(page);
+  const st = {};
+  for (const k of ["states", "els", "data", "input", "go", "inplace", "exit"]) st[k] = await lgBox(page, k).isChecked();
+  assert.deepEqual(st, { states: true, els: true, data: false, input: true, go: false, inplace: true, exit: true });
+  assert.equal(await page.locator(".fv-legend .fv-lg-line").count(), 4);
+  assert.deepEqual(await page.locator(".fv-legend .fv-lg-line").evaluateAll((l) => l.map((e) => e.textContent.trim())),
+    ["Перехід", "Умова «якщо…»", "Рішення й гілки", "Повернення"]);
+  assert.deepEqual(await page.locator(".fv-legend h6").allTextContents(), ["Стрілки", "Шари", "Довгі сторінки"]);
+  assert.equal((await page.locator(".fv-show-btn").textContent()).trim(), "Показати");
+  await page.close();
+});
+
+test("T10b: шари легенди — «Поля» знімаються на всіх екранах; «Стани» ховає стани; «Анатомія екрана» гасить п'ять прапорців; усе переживає перезавантаження", async () => {
+  const page = await open();
+  await withAnGeo(page);
+  await showAn(page);
+  assert.ok((await groupsOf(page)).includes("input"));
+  await legendOpen(page);
+  await lgBox(page, "data").check(); await lgBox(page, "go").check();     // `showAn` ввімкнув їх через API; легенда має це показувати
+  await lgBox(page, "input").uncheck();
+  for (const id of ["a", "b"]) assert.ok(!(await groupsOf(page, id)).includes("input"), `екран ${id}`);
+  assert.equal((await page.evaluate(() => window.fv.options())).an.input, false);
+  await lgBox(page, "input").check();
+  assert.ok((await groupsOf(page)).includes("input"));
+  await lgBox(page, "states").uncheck();
+  assert.equal(await page.locator(".fv-world.no-states").count(), 1);
+  assert.equal(await page.locator(".fv-sts").first().evaluate((e) => getComputedStyle(e).display), "none");
+  await lgBox(page, "states").check();
+  await lgBox(page, "els").uncheck();
+  assert.equal(await page.locator(".fv-els .fv-ag").count(), 0);
+  assert.equal(await page.locator(".fv-lg-an.off").count(), 1, "п'ять прапорців погашено");
+  const stored = JSON.parse(await page.evaluate(() => localStorage.getItem("dc-flow-opt")));
+  assert.equal(stored.els, false);
+  await page.reload();
+  await page.waitForFunction(() => window.fv && window.show);
+  await page.evaluate(() => window.show({}));
+  await legendOpen(page);
+  assert.equal(await lgBox(page, "els").isChecked(), false, "легенда читає збережене");
+  await page.close();
+});
+
+test("T10b: «Згорнути всі» / «Розгорнути всі» діють на всі довгі кадри флоу, короткі не чіпають; список переживає show()", async () => {
+  const raw = longRaw([{ id: "c", page: "home", pos: { col: 2, row: 0 } }]);
+  const page = await openLong("all|f|1280", { raw, viewport: { width: 1800, height: 1500 } });
+  await page.locator(moreOf("c")).waitFor();
+  const s = (await cam(page)).s;
+  await legendOpen(page);
+  await page.getByRole("button", { name: "Розгорнути всі", exact: true }).click();
+  await waitH(page, "a", 2400 * s); await waitH(page, "c", 2400 * s);
+  near((await frameOf(page, "b")).h, 800 * s, 1.5, "короткий не змінився");
+  assert.deepEqual(JSON.parse(await storedFull(page, "dc-flow-full:all:f")).sort(), ["a", "c"]);
+  await showRaw(page, raw, { scope: "all|f|1280" });
+  await page.waitForTimeout(150);
+  near((await frameOf(page, "c")).h, 2400 * s, 1.5, "show() не згорнув");
+  await page.getByRole("button", { name: "Згорнути всі", exact: true }).click();
+  await waitH(page, "a", 800 * s); await waitH(page, "c", 800 * s);
+  assert.deepEqual(JSON.parse(await storedFull(page, "dc-flow-full:all:f")), []);
   await page.close();
 });
