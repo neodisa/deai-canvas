@@ -552,9 +552,11 @@ test("«Флоу» зі знімками", async (t) => {
     assert.ok(b && b.height > 0);
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-node.sel").length === 1);
-    await page.locator('input[placeholder^="Фільтр"]').first().focus();
+    /* У «Флоу» панель — дерево флоу без поля фільтра: поле вводу беремо будь-яке (захист `typingIn` не залежить від того, чиє воно) */
+    await page.evaluate(() => { const i = document.createElement("input"); i.id = "t-typing"; document.body.appendChild(i); i.focus(); });
     await page.keyboard.press("Escape");
     assert.equal(await sel(), 1, "Escape у полі вводу не знімає вибір");
+    await page.evaluate(() => document.getElementById("t-typing").remove());
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press("Meta+k");
     await page.waitForTimeout(300);
