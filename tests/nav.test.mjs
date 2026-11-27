@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EMPTY_LOC, formatLocation, parseLocation } from "../app/location-model.js";
-import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, navKeyDir } from "../app/nav.js";
+import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyId, navKeyDir } from "../app/nav.js";
 
 const L = (o) => ({ ...EMPTY_LOC, ...o });
 const H = (o) => formatLocation(L(o));
@@ -433,4 +433,10 @@ test("replaceState кидає (SecurityError, ліміт частоти): sync()
   assert.doesNotThrow(() => s.go(L({ t: "a", it: "it1", p: "y" })));
   assert.equal(s.nav.entries().length, 2);
   assert.equal(s.nav.canBack(), true);
+});
+
+test("keyId експортовано: латинь — за key (Dvorak), нелатинська розкладка — за code", () => {
+  assert.equal(keyId({ key: "N", code: "KeyN" }), "n");
+  assert.equal(keyId({ key: "n", code: "KeyL" }), "n", "Dvorak: фізична KeyL дає «n»");
+  assert.equal(keyId({ key: "т", code: "KeyN" }), "KeyN", "кирилиця: ключ — фізичний code");
 });
