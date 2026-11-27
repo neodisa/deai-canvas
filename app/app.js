@@ -198,7 +198,10 @@ let canvasView = 'grid';
    на нього веде ⌥M із «Макета». `flowId` — відкритий флоу (з адреси `fl=`; перевіряє `buildFlow`, T13c-2 — ЗВІДСИ йому не вірити);
    `flowIdIt` — ітерація, якій він належить (інша ітерація — флоу скидається в `render()`). */
 let lastCanvas = 'overview';
-let flowId = null, flowIdIt = null;
+let flowId = null, flowIdIt = null, flowIdTask = null;
+/** Власник `flowId` — ПАРА задача+ітерація (id ітерацій — `it1`… — повторюються в різних задачах). `flowIdTask === null` = «задачу ще не знаємо
+ *  (старт чи `goTo`): `render()` прийме флоу як є й запише її». */
+const flowLastKey = () => `dc-flow-last:${curTask?.id ?? ''}:${picked}`;
 const mode3 = () => (mode === 'single' ? 'layout' : (canvasView === 'flow' ? 'flow' : 'overview'));
 /** `dc-mode` — останній режим (`flow|layout|overview`); ЧИТАЄТЬСЯ лише у `bootPlace()` при порожній адресі (і для `lastCanvas`). */
 const DC_MODE = 'dc-mode';
@@ -1454,8 +1457,8 @@ async function render({ keepFrame = false } = {}) {
   if (!task.iterations.some((it) => it.id === picked)) {
     picked = task.iterations.length ? task.iterations[task.iterations.length - 1].id : null;
   }
-  if (flowIdIt && flowIdIt !== picked) flowId = null;   // флоу належить ітерації
-  flowIdIt = picked;
+  if ((flowIdIt && flowIdIt !== picked) || (flowIdTask && flowIdTask !== curTask?.id)) flowId = null;   // флоу належить задачі+ітерації (id ітерацій повторюються між задачами)
+  flowIdIt = picked; flowIdTask = curTask?.id ?? null;
   await loadPages();
   paintBar();
   applyMode(task, { keepFrame });
@@ -3033,7 +3036,7 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
   if (loc.it && loc.it !== picked) { picked = loc.it; pickedPage = null; pickedState = null; }   // видалена ітерація: `render()` нормалізує до останньої
   if (wantCanvas && canvasIt && canvasIt !== picked) { picked = canvasIt; pickedPage = null; pickedState = null; }
   if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
-  if (loc.m === 'f') { flowId = loc.fl || null; flowIdIt = picked; }   // перевірка існування — у `buildFlow` (T13c-2)
+  if (loc.m === 'f') { flowId = loc.fl || null; flowIdIt = picked; flowIdTask = null; }   // перевірка існування — у `buildFlow` (T13c-2)
   openDd = null;
   if (wantCanvas) maybeAutoShoot();   // як кнопка режиму: `freshen` → автозйомка → ОДИН `render`
   if (homeOpen) await leaveHome(); else await render();
@@ -8967,11 +8970,11 @@ function maybeAutoShoot() {
 function buildFlow(task) {
   flowHeadEl.textContent = '';
 }
-/** Відкрити флоу: запис стека (`nav.sync()` стоїть наприкінці `render()`), `dc-flow-last:<it>` — для наступного відкриття. Кличе дерево (T13c-3). */
+/** Відкрити флоу: запис стека (`nav.sync()` стоїть наприкінці `render()`), `dc-flow-last:<задача>/<it>` — для наступного відкриття. Кличе дерево (T13c-3). */
 function openFlow(id) {
   return navigating(() => {
-    flowId = id; flowIdIt = picked;
-    try { if (picked) localStorage.setItem(`dc-flow-last:${picked}`, id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
+    flowId = id; flowIdIt = picked; flowIdTask = curTask?.id ?? null;
+    try { if (picked) localStorage.setItem(flowLastKey(), id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
     return render();
   });
 }
@@ -10560,7 +10563,7 @@ function applyBootPlace(loc) {
   if (loc.it) picked = loc.it;
   if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
   if (loc.m === 'o') { mode = 'canvas'; canvasView = 'grid'; lastCanvas = 'overview'; }
-  if (loc.m === 'f') { mode = 'canvas'; canvasView = 'flow'; lastCanvas = 'flow'; flowId = loc.fl || null; flowIdIt = loc.it || null; }
+  if (loc.m === 'f') { mode = 'canvas'; canvasView = 'flow'; lastCanvas = 'flow'; flowId = loc.fl || null; flowIdIt = loc.it || null; flowIdTask = null; }
 }
 bootPlace()
   .then(async (loc) => {

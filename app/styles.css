@@ -787,15 +787,15 @@ body.with-panel.panel-collapsed.with-cmt .cv-stage,
 body.with-panel.panel-collapsed.with-cmt .cv-canvas,body.with-panel.panel-collapsed.with-cmt #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
 body.with-mod .cv-stage,body.with-mod .cv-canvas,body.with-mod #flow-root{width:calc(100% - var(--insp-w))}
 body.with-panel.with-mod .cv-stage,
-body.with-panel.with-mod .cv-canvas{width:calc(100% - var(--panel-w) - var(--insp-w))}
+body.with-panel.with-mod .cv-canvas,body.with-panel.with-mod #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-mod .cv-stage,
-body.with-panel.panel-collapsed.with-mod .cv-canvas{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+body.with-panel.panel-collapsed.with-mod .cv-canvas,body.with-panel.panel-collapsed.with-mod #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
 /* ── Фаза И: панель «Історія змін» — четверта права панель (ширина `--insp-w`, як у решти) ── */
-body.with-hist .cv-stage,body.with-hist .cv-canvas{width:calc(100% - var(--insp-w))}
+body.with-hist .cv-stage,body.with-hist .cv-canvas,body.with-hist #flow-root{width:calc(100% - var(--insp-w))}
 body.with-panel.with-hist .cv-stage,
-body.with-panel.with-hist .cv-canvas{width:calc(100% - var(--panel-w) - var(--insp-w))}
+body.with-panel.with-hist .cv-canvas,body.with-panel.with-hist #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-hist .cv-stage,
-body.with-panel.panel-collapsed.with-hist .cv-canvas{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-collapsed.with-hist #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
 .hist-day{padding:14px 4px 6px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 .hist-day:first-child,.hist-deg+.hist-day,.hist-e--pending+.hist-day{padding-top:2px}
 .hist-e{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 6px;border-radius:var(--r-sm)}
