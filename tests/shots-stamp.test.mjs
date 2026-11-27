@@ -102,6 +102,7 @@ test("службові файли інструмента в корені не з
   writeFileSync(path.join(dir, "pages.json"), JSON.stringify({ pages: [{ id: "a" }] }));
   // Копія, яку сервер знімає на кожен запис флоу (T3): інакше перший драг вузла перезнімав би все.
   writeFileSync(path.join(dir, "flow.json.bak"), JSON.stringify({ flows: [] }));
+  writeFileSync(path.join(dir, "pages.json.bak"), JSON.stringify({ pages: [] }));
   assert.equal(folderStamp(parts), before,
     "правка графа флоу чи переліку сторінок замовила пересʼємку без жодної зміни дизайну");
 
@@ -124,4 +125,19 @@ test("частина «сторінка» службових файлів не �
   writeFileSync(path.join(dir, "poshuk", "flow.json"), "{}");
   assert.notEqual(folderStamp(parts), before,
     "файл усередині сторінки пропущено як службовий — виняток протік углиб");
+});
+
+test(".bak не зсуває штамп ні в корені, ні всередині сторінки (службова копія, а не дизайн)", () => {
+  const dir = fixture();
+  for (const parts of [
+    [{ dir, label: "root", recursive: false }],                       // навіть без skipNames
+    [{ dir: path.join(dir, "poshuk"), label: "page", recursive: true }],
+  ]) {
+    const before = folderStamp(parts);
+    for (const base of [dir, path.join(dir, "poshuk")]) {
+      writeFileSync(path.join(base, "pages.json.bak"), "{}");
+      writeFileSync(path.join(base, "flow.json.bak"), "{}");
+    }
+    assert.equal(folderStamp(parts), before, ".bak змінив штамп");
+  }
 });

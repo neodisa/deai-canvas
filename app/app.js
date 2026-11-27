@@ -9858,8 +9858,25 @@ async function saveNodePos(card) {
   const pos = { col: colAt(card), row: rowAt(card) };
   card.raw.pos = pos;
   // За чим шукати вузол у СВІЖОМУ файлі, якщо запис упаде на `409 stale` (агент дописав файл).
-  const nodeId = card.raw.id, band = bandOf(card);
+  const nodeId = card.raw.id, nodePage = card.raw.page, band = bandOf(card);
   const bandId = band >= 0 ? flowRaw.flows[band]?.id : undefined;
+  const nodeIdx = band >= 0 ? flowRaw.flows[band].nodes.indexOf(card.raw) : -1;
+  /* Той самий вузол у СВІЖОМУ файлі — за `id` ТА `page`, а не за позицією: агент міг дописати флоу чи вузли попереду.
+     `null` — не знайшли АБО знайшли неоднозначно (дубль id смуги чи вузла, нема `id`): тоді відмовляємо, а не пишемо
+     позицію в чужий вузол. Смуга без власного `id` (v1) — лише за індексом смуги, і вузол мусить стояти на тому ж місці. */
+  const relocate = (fl) => {
+    if (nodeId === undefined || nodeId === null || nodePage === undefined) return null;
+    const ok = (f) => f && Array.isArray(f.nodes);
+    if (bandId === undefined || bandId === null) {
+      const lane = fl[band];
+      const at = ok(lane) ? lane.nodes[nodeIdx] : null;
+      return at && at.id === nodeId && at.page === nodePage ? at : null;
+    }
+    const lanes = fl.filter((f) => ok(f) && f.id === bandId);
+    if (lanes.length !== 1) return null;
+    const same = lanes[0].nodes.filter((n) => n && n.id === nodeId);
+    return same.length === 1 && same[0].page === nodePage ? same[0] : null;
+  };
   let bad = null;
   let soft = null; // причина, яку скажемо тостом (стан файла), а не помилкою запису
   const send = () => post('/api/flow-save', { it: picked, flow: flowRaw, rev: flowRev });
@@ -9884,8 +9901,7 @@ async function saveNodePos(card) {
       try {
         const fresh = await api(`/api/flow?it=${encodeURIComponent(picked)}`);
         const fl = Array.isArray(fresh.flow?.flows) ? fresh.flow.flows : null;
-        const lane = fl && (bandId !== undefined ? fl.find((f) => f?.id === bandId) : fl[band]);
-        const node = lane && Array.isArray(lane.nodes) ? lane.nodes.find((n) => n?.id === nodeId) : null;
+        const node = fl ? relocate(fl) : null;
         if (!fl) soft = t('toastFlowUnreadable');
         else if (!node) soft = t('toastFlowStale');
         else {

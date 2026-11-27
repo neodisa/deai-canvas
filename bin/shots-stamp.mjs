@@ -28,9 +28,7 @@ export const SKIP_DIRS = new Set(["shots", "node_modules", ".git", "publish"]);
  * Тримати список тут, а не в `shoot.mjs`: він про ПРИРОДУ файлів (не дизайн),
  * а не про те, хто саме рахує штамп.
  */
-/* `flow.json.bak` — копія попереднього вмісту, яку сервер знімає на кожен запис флоу (T3): без неї перший же драг
- * вузла зсував би штамп кореня й конвеєр перезнімав би сторінки, у яких нічого не змінилось. */
-export const TOOL_META = new Set(["pages.json", "flow.json", "flow.json.bak"]);
+export const TOOL_META = new Set(["pages.json", "flow.json"]);
 
 /**
  * `[[відносний шлях, sha256], …]` по теці. `recursive: false` — лише файли
@@ -60,6 +58,10 @@ export function fileEntries(dir, { recursive = true, base = dir, skipNames = nul
     // `shots/` рятував SKIP_DIRS, корінь ітерації — ніщо. Суфікс той самий, що
     // в `atomic_io.TMP_SUFFIX` на боці Python; звірку тримає окремий тест.
     if (entry.name.endsWith(".tmp")) continue;
+    // `*.bak` — службова копія попереднього вмісту (`pages.json.bak` на кожен запис дерева, `flow.json.bak` на кожен
+    // запис флоу). Без цього перейменування сторінки чи драг вузла зсували штамп кореня й конвеєр перезнімав усе без
+    // жодної зміни дизайну. Те саме правило, що `_is_tool_junk` на боці Python (`.bak` — службове всюди).
+    if (entry.name.endsWith(".bak")) continue;
     /* Службові файли інструмента — лише там, де про це ПОПРОСИВ той, хто
        рахує штамп. Межа тут не по глибині, а по частині: `skipNames` передає
        лише частина «корінь ітерації» (`stampsFor`, `bin/shoot.mjs`), і вона

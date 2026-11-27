@@ -64,6 +64,25 @@ from atomic_io import TMP_SUFFIX, WRITE_LOCK, atomic_write_json  # noqa: E402
 #: Замок запису `flow.json` (ревізія + `.bak` + запис — одна дія); окремий від `WRITE_LOCK`.
 _FLOW_LOCK = threading.Lock()
 
+
+def _flow_is_downgrade(disk_bytes, body):
+    """Чи запис `body` знизив би версію формату `flow.json`, що лежить на диску.
+
+    Обидві версії числа (не bool) — знижує, коли диск новіший за тіло. Диск ≥ 3, а в тілі версії нема чи вона не число
+    (форма v1) — теж зниження: клієнт, що не знає нового формату, перезаписав би його старим. Диск, що не читається,
+    не обʼєкт чи без числової версії, охоронця не вмикає."""
+    try:
+        on_disk = json.loads(disk_bytes.decode('utf-8'))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not isinstance(on_disk, dict) or not num(on_disk.get('version')):
+        return False
+    dv, bv = on_disk['version'], body.get('version')
+    if num(bv):
+        return dv > bv
+    return dv >= 3
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(ROOT, 'app')
 # Час старту ЦЬОГО процесу. Обгортка превʼю не лежить готовим файлом — її збирає
@@ -7453,6 +7472,9 @@ class Handler(SimpleHTTPRequestHandler):
         # Власний замок, окремо від WRITE_LOCK (його бере `atomic_write_json`): перевірка rev,
         # `.bak` і запис мусять бути однією дією, інакше два запити з однаковим rev обидва
         # пройшли б перевірку, і другий затер би перший.
+        # Відповідь ЗБИРАЄТЬСЯ під замком, а ВІДПРАВЛЯЄТЬСЯ після нього: повільний клієнт,
+        # що не вичитує сокет, інакше тримав би замок і гальмував усі збереження флоу.
+        reply = None
         with _FLOW_LOCK:
             try:
                 with open(path_, 'rb') as f:
@@ -7460,49 +7482,58 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError:
                 disk = None
             except OSError as e:
-                self._send_json({'ok': False,
-                                 'error': f'не вдалося зберегти flow.json: {e}'})
-                return
-            cur = pm._rev_of(disk)
-            if rev != cur:
-                self._send_json({'ok': False, 'error': 'flow.json changed',
-                                 'code': 'stale', 'rev': cur}, status=409)
-                return
-            # Охоронець зниження: v3 на диску, а в тілі форма старша — це не правка, а втрата
-            # (клієнт, що не знає v3, перезаписав би його v1). Диск, що не читається чи не v3,
-            # охоронця не вмикає: побитий файл має право бути перезаписаним.
-            if disk is not None:
+                reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {e}'}, 200)
+                disk = False
+            if reply is None:
+                cur = pm._rev_of(disk)
+                if rev != cur:
+                    reply = ({'ok': False, 'error': 'flow.json changed',
+                              'code': 'stale', 'rev': cur}, 409)
+                elif disk is not None and _flow_is_downgrade(disk, flow):
+                    # Охоронець зниження: на диску новіша форма (v3+), а в тілі старіша чи без версії — це
+                    # не правка, а втрата (клієнт, що не знає v3, перезаписав би його v1). Диск, що не
+                    # читається чи не має версії, охоронця не вмикає: побитий файл має право бути перезаписаним.
+                    reply = ({'ok': False, 'code': 'downgrade', 'rev': cur,
+                              'error': 'flow.json has a newer version than the body — send the current version'}, 409)
+            if reply is None:
                 try:
-                    on_disk = json.loads(disk.decode('utf-8'))
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    on_disk = None
-                if (isinstance(on_disk, dict) and on_disk.get('version') == 3
-                        and flow.get('version') != 3):
-                    self._send_json({'ok': False, 'code': 'downgrade', 'rev': cur,
-                                     'error': 'flow.json is version 3; the body is older — send version 3'},
-                                    status=409)
-                    return
-            try:
-                if disk is not None:
-                    # Копія попереднього вмісту — про людську помилку, не про краш (як pages.json.bak).
-                    shutil.copy2(path_, path_ + '.bak')
-                # Цей писар був ПРООБРАЗОМ atomic_write_json — і сам лишався третьою
-                # копією патерну, доки не поїхав сюди. Разом із хелпером приходить
-                # те, чого власна копія не мала: збереження режиму цілі (flow.json
-                # їде колегам через copy_mockup, і 0600 їхав би з ним) і прибирання
-                # tmp навіть після Ctrl-C.
-                atomic_write_json(path_, flow)
-                with open(path_, 'rb') as f:
-                    new_rev = pm._rev_of(f.read())
-            except OSError as e:
-                # Теку ітерації прибрали в сусідній вкладці, відібрали права, скінчилось
-                # місце. Раніше це вилітало з обробника, і канвас бачив обірване
-                # зʼєднання — «мережа впала» замість «не зберіг, і ось чому». Саме
-                # OSError, не Exception: причина мусить лишитись гучною в тексті.
-                self._send_json({'ok': False,
-                                 'error': f'не вдалося зберегти flow.json: {e}'})
-                return
-        self._send_json({'ok': True, 'rev': new_rev})
+                    if disk is not None:
+                        # Копія попереднього вмісту — про людську помилку, не про краш (як pages.json.bak).
+                        # Збій копії = збій запису (ok:false, flow.json не чіпаємо): тиха відсутність
+                        # `.bak` лишила б дизайнера без страховки саме тоді, коли вона потрібна.
+                        # `copyfile`, а не `copy2`: `copy2` у наявну ТЕКУ `flow.json.bak` поклав би копію
+                        # всередину неї й вдав би успіх. Файл копіюється з ШЛЯХУ, а не з порівняних
+                        # байтів — свідомо: пряма правка між перевіркою й копією (агент пише файл напряму)
+                        # лишається у `.bak`, а не губиться.
+                        shutil.copyfile(path_, path_ + '.bak')
+                        try:
+                            shutil.copystat(path_, path_ + '.bak')
+                        except OSError:
+                            pass   # час/права копії — косметика, не причина відмовляти в записі
+                    # Цей писар був ПРООБРАЗОМ atomic_write_json — і сам лишався третьою
+                    # копією патерну, доки не поїхав сюди. Разом із хелпером приходить
+                    # те, чого власна копія не мала: збереження режиму цілі (flow.json
+                    # їде колегам через copy_mockup, і 0600 їхав би з ним) і прибирання
+                    # tmp навіть після Ctrl-C.
+                    atomic_write_json(path_, flow)
+                except OSError as e:
+                    # Теку ітерації прибрали в сусідній вкладці, відібрали права, скінчилось
+                    # місце. Раніше це вилітало з обробника, і канвас бачив обірване
+                    # зʼєднання — «мережа впала» замість «не зберіг, і ось чому». Саме
+                    # OSError, не Exception: причина мусить лишитись гучною в тексті.
+                    reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {e}'}, 200)
+            if reply is None:
+                # Файл УЖЕ замінено — тож збій перечитування не є «не вдалося зберегти». Ревізія тоді
+                # рахується з байтів, які ми щойно записали (так само, як їх серіалізує `atomic_write_json`).
+                # Межа: прямий запис агента між `os.replace` і читанням тут не видно — це задокументована
+                # межа ревізії (лише запис через HTTP), агент має дотримуватись дисципліни.
+                try:
+                    with open(path_, 'rb') as f:
+                        new_rev = pm._rev_of(f.read())
+                except OSError:
+                    new_rev = pm._rev_of(json.dumps(flow, ensure_ascii=False, indent=2).encode('utf-8'))
+                reply = ({'ok': True, 'rev': new_rev}, 200)
+        self._send_json(reply[0], status=reply[1])
 
     def _shoot(self, payload):
         """Зняти кадри ітерації: запускає bin/shoot.mjs (Node + Playwright).

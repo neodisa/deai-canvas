@@ -6,18 +6,28 @@
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-/** Вузол сирого файла за посиланням `{rawFlow, rawNode, flowId, nodeId, synth}`; `null`, якщо його немає.
- *  Спершу — за індексами (з перевіркою id), далі — за id (агент міг дописати вузли чи флоу попереду). `synth` — смуга v1 без
- *  власного id (або з повторним): шукається лише за індексом смуги, бо вигаданий `lane-N` у файлі не існує. */
+/** Вузол сирого файла за посиланням `{rawFlow, rawNode, flowId, nodeId, page, synth}`; `null`, якщо його немає
+ *  АБО не можна знайти однозначно — краще відмовити, ніж записати позицію в чужий вузол.
+ *
+ *  Особу вузла визначають `id` ТА `page`: агент міг дописати флоу чи вузли попереду, і індекс уже вказує на інше.
+ *  Смуга — за власним `id` (рівно ОДНА з таким id; дубль id — двозначність → `null`), смуга v1 без id (`synth`) — лише
+ *  за індексом смуги. Вузол у смузі — рівно ОДИН із таким `id` (дубль → `null`), і його `page` мусить збігтись.
+ *  `nodeId` чи `page` не задано — `null`. Індекс вузла (`rawNode`) тут не довіряємо: id+page надійніші за позицію. */
 export function locate(raw, ref) {
   const flows = Array.isArray(raw?.flows) ? raw.flows : [];
-  const byIdx = flows[ref.rawFlow];
-  const flowOk = (f) => isObj(f) && Array.isArray(f.nodes) && (ref.synth || f.id === ref.flowId);
-  const flow = flowOk(byIdx) ? byIdx : (ref.synth ? null : flows.find(flowOk));
+  if (ref.nodeId === undefined || ref.nodeId === null || ref.page === undefined || ref.page === null) return null;
+  const hasNodes = (f) => isObj(f) && Array.isArray(f.nodes);
+  let flow = null;
+  if (ref.synth) {
+    flow = hasNodes(flows[ref.rawFlow]) ? flows[ref.rawFlow] : null;
+  } else {
+    const same = flows.filter((f) => hasNodes(f) && f.id === ref.flowId);
+    flow = same.length === 1 ? same[0] : null;
+  }
   if (!flow) return null;
-  const direct = flow.nodes[ref.rawNode];
-  const node = isObj(direct) && direct.id === ref.nodeId ? direct : flow.nodes.find((n) => isObj(n) && n.id === ref.nodeId);
-  return node ? { flow, node } : null;
+  const withId = flow.nodes.filter((n) => isObj(n) && n.id === ref.nodeId);
+  if (withId.length !== 1 || withId[0].page !== ref.page) return null;
+  return { flow, node: withId[0] };
 }
 
 /** `changes: [{ref, cell:{col,row}}]` → `{ok, raw}`. Усе або нічого: одного відсутнього вузла досить, щоб не писати нічого. */
