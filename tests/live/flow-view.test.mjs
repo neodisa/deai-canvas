@@ -56,6 +56,17 @@ async function open(viewport = { width: 1440, height: 900 }) {
   return page;
 }
 const cam = (page) => page.evaluate(() => window.fv.camera());
+/** Камера стоїть: три підряд однакові зразки (політ і вписування анімуються). */
+async function camSettled(page) {
+  let prev = null, same = 0;
+  for (let i = 0; i < 60; i++) {
+    const c = await cam(page), cur = `${c.x}|${c.y}|${c.s}`;
+    same = cur === prev ? same + 1 : 0;
+    if (same >= 3) return c;
+    prev = cur; await page.waitForTimeout(100);
+  }
+  throw new Error("камера не заспокоїлась");
+}
 
 test("⌘+колесо: світова точка під курсором лишається на місці (±1 px)", async () => {
   const page = await open();
@@ -2044,7 +2055,7 @@ test("T10b: стрілка переприв'язується після розг
   const page = await openLong("re|f|1280", { geo: NEXT_AT(1500) });
   await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
   const onButton = async (why) => {
-    await page.waitForTimeout(800);                    // авторозгортання перевписує камеру (політ ~520 мс): міряємо після нього
+    await camSettled(page);                            // авторозгортання перевписує камеру (політ ~520 мс): міряємо, коли вона стала
     const s = (await cam(page)).s;
     const fr = await frameOf(page, "a"), p = await startOf(page, 0);
     near(p[1], fr.y + 1525 * s, 2.5, `${why}: початок на кнопці (y)`);

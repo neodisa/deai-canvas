@@ -9,9 +9,9 @@ import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
-import { readFlows, framesOf, shotKey, shotVersion, stateQuery, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
+import { readFlows, framesOf, shotKey, shotVersion, stateQuery, stateToHash, stateFromHash, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
-import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, FOLD_KEY, foldLayersKey } from './flow-tree.js';
+import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
 import { saveWithRev } from './flow-save.js';
 import { createFlowView } from './flow-view.js';
 import { confirmHTML } from './inline-confirm.js';
@@ -2923,6 +2923,7 @@ frame.addEventListener('load', () => {
 function toggleClean(on = !cleanView) {
   cleanView = on;
   if (on) { const api = inspectorApi(); if (api?.on) api.set(false); }
+  if (on && flowChecksOpen) setFlowChecksOpen(false);   // перелік ⚠ — теж інтерфейс: схований, він би ковтнув перший Escape
   if (on && cmtOpen) setCommentsOpen(false);   // панель коментарів — теж інтерфейс, як і інспектор
   if (on) closeModTool();                      // і панель інструмента модуля
   if (on) closeHistory();                      // і історія ітерації
@@ -2942,7 +2943,7 @@ const curLoc = () => ({
   t: currentTaskId || null,
   it: picked,
   p: pickedPage,
-  st: pickedState,
+  st: stateToHash(pickedState),
   m: mode === 'canvas' ? (canvasView === 'flow' ? 'f' : 'o') : null,
   /* `fl` — лише справжній id флоу відкритого «Флоу» (не віртуальні `__draft`/`__loose`). */
   fl: mode === 'canvas' && canvasView === 'flow' && flowId && flowId !== DRAFT_ID && flowId !== LOOSE_ID ? flowId : null,
@@ -3016,7 +3017,7 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
   if (wantCanvas) { canvasView = loc.m === 'f' ? 'flow' : 'grid'; lastCanvas = loc.m === 'f' ? 'flow' : 'overview'; }
   if (loc.it && loc.it !== picked) { picked = loc.it; pickedPage = null; pickedState = null; }   // видалена ітерація: `render()` нормалізує до останньої
   if (wantCanvas && canvasIt && canvasIt !== picked) { picked = canvasIt; pickedPage = null; pickedState = null; }
-  if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
+  if (loc.p) { pickedPage = loc.p; pickedState = stateFromHash(loc.st); }
   if (loc.m === 'f') { flowId = loc.fl || null; flowIdIt = picked; flowIdTask = null; }   // перевірка існування — у `buildFlow` (T13c-2)
   openDd = null;
   if (wantCanvas) maybeAutoShoot();   // як кнопка режиму: `freshen` → автозйомка → ОДИН `render`
@@ -8948,13 +8949,17 @@ let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із �
 let flowParsedNow = null;             // справжній розбір файла (без чернетки/«поза флоу»): з нього `refOf` бере rawFlow/rawNode/synth
 let flowChecksNow = [];               // перевірки відкритого флоу: ТОЙ САМИЙ перелік малює бейдж ⚠ у заголовку й крапки на рядках шарів
 const loadSet = (key) => { try { const a = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []); } catch (e) { return new Set(); } };
-const flowFolded = loadSet(FOLD_KEY);                // згорнуті флоу дерева: ОДИН набір на життя сторінки, переживає render()
-const flowFoldedLayers = new Map();                  // `ітерація|флоу` → набір згорнутих шарів (так само живий між render())
-const flowLayersFolded = () => {
-  const k = foldLayersKey(picked, flowId);
-  if (!flowFoldedLayers.has(k)) flowFoldedLayers.set(k, loadSet(k));
-  return flowFoldedLayers.get(k);
+/* Згортання — окремо на ЗАДАЧУ (ітерації й флоу різних задач мають однакові id): набори живуть у памʼяті на життя сторінки (переживають `render()`
+   і працюють, коли `localStorage` недоступний) і зберігаються під ключем із id задачі. */
+const flowFoldedByKey = new Map();
+const foldedSet = (key) => {
+  if (!flowFoldedByKey.has(key)) flowFoldedByKey.set(key, loadSet(key));
+  return flowFoldedByKey.get(key);
 };
+const flowFoldKeyNow = () => foldKey(curTask?.id);
+const flowFoldLayersKeyNow = () => foldLayersKey(curTask?.id, picked, flowId);
+const flowFoldedNow = () => foldedSet(flowFoldKeyNow());
+const flowLayersFolded = () => foldedSet(flowFoldLayersKeyNow());
 /** Геометрія кадрів для перевірок і чернетки: `задача|ітерація|ключ кадру` → `{sha, v, done, p}`. Версія — `sha` кадру з манифеста: перезйомка → нова
  *  геометрія. `v` — лише `{flow, links}` (повні `els` не тримаємо) або `null`, коли геометрії нема. Кешується тільки 404 («нема»); 5xx і мережа — ні (повтор). */
 const flowGeo = new Map();
@@ -9100,8 +9105,8 @@ function paintFlowPanel() {
   wireFlowPanel(el);
   renderFlowPanel(root, {
     parsed: flowShown, flowId, t,
-    folded: flowFolded, foldedKey: FOLD_KEY,
-    foldedLayers: flowLayersFolded(), foldedLayersKey: foldLayersKey(picked, flowId),
+    folded: flowFoldedNow(), foldedKey: flowFoldKeyNow(),
+    foldedLayers: flowLayersFolded(), foldedLayersKey: flowFoldLayersKeyNow(),
     problemsByRef: flowChecks(flowChecksNow, flowId).byRef,   // той самий перелік, що в бейджі ⚠
     sel: flowSelRef, hover: flowHoverRef,
   });
@@ -9139,7 +9144,7 @@ function flowRefOf(fid, nodeId) {
 }
 async function flowSavePos(fid, changes) {
   if (fid === DRAFT_ID || fid === LOOSE_ID) return false;     // захист у глибину: ці флоу readonly
-  const it = picked;
+  const it = picked, tid = curTask?.id ?? null;               // ітерації різних задач часто мають однакове імʼя (`it1`): сама `picked` не відрізнить
   const refs = changes.map((c) => ({ ref: flowRefOf(fid, c.nodeId), cell: c.cell }));
   const fail = (msg) => { toast(msg); render(); return false; };
   if (refs.some((r) => !r.ref)) return fail(t('toastFlowStale'));
@@ -9151,10 +9156,12 @@ async function flowSavePos(fid, changes) {
   let res;
   try { res = await saveWithRev({ raw: flowRaw, rev: flowRev, changes: refs, send, read }); }
   catch (e) { res = { ok: false, reason: 'error', message: e.message }; }
-  if (picked !== it) return false;                            // за час запису перейшли в іншу ітерацію: її полотна ми не чіпаємо
+  if (picked !== it || (curTask?.id ?? null) !== tid) return false;   // за час запису перейшли в іншу ітерацію чи задачу: їхнє полотно (і `flowRaw`) не чіпаємо
   if (res.ok) {
     flowRaw = res.raw; flowRev = res.rev;
-    buildFlow(curTask);                                       // нова розкладка — у `show()` ДО відповіді полотну
+    /* Нова розкладка — у `show()` ДО відповіді полотну. Файл УЖЕ збережено: якщо перемальовка кинула, це не «позицію не збережено» —
+       перемальовуємо повним `render()` і все одно відповідаємо `true`. */
+    try { buildFlow(curTask); } catch (e) { render(); }
     return true;
   }
   if (res.reason === 'downgrade') return fail(t('toastFlowDowngrade'));
@@ -9201,7 +9208,7 @@ function paintFlowHead(shown, state, checks) {
 }
 /** Що на полотні «Флоу»: вибір флоу (адреса → `dc-flow-last` → перший корінь → чернетка), перевірки, заголовок. Полотно показується ОДРАЗУ;
  *  геометрія кадрів приїжджає після — тоді вид і перевірки перемальовуються (камера та сама: той самий `scope`). */
-function buildFlow(task) {
+function buildFlow(task, { panel = true } = {}) {
   const gen = ++flowGen;
   flowHeadEl.textContent = '';
   const view = ensureFlowView();
@@ -9229,7 +9236,7 @@ function buildFlow(task) {
   const typical = (key) => flowGeoPeek(frameKey(key, CANVAS_W));
   const draftLinks = (id) => { const g = typical(id); return g && Array.isArray(g.links) ? g.links : null; };
 
-  const paint = () => {
+  const paint = (withPanel = true) => {
     if (gen !== flowGen || mode3() !== 'flow') return;
     let shown = parsed;
     if (state === 'draft') {
@@ -9253,9 +9260,10 @@ function buildFlow(task) {
     paintFlowHead(shown, state, checks);
     view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shown.flows.find((f) => f.id === flowId)?.readonly });
     paintFlowProblems();
-    paintFlowPanel();
+    if (withPanel) paintFlowPanel();
   };
-  paint();   // `flowId` міг змінитись (вибір за замовчуванням, відкинутий `fl`): адресу перепише `nav.sync()` наприкінці `render()`
+  /* Панель з `render()` малює `renderPanel()` одразу ПІСЛЯ `applyMode` (`panel: false`): інакше повна перебудова `innerHTML` ішла б двічі. */
+  paint(panel);   // `flowId` міг змінитись (вибір за замовчуванням, відкинутий `fl`): адресу перепише `nav.sync()` наприкінці `render()`
   /* Геометрія кадрів ТИПОВОЇ ширини (незалежно від ширини полотна): на вужчих елементи можуть бути сховані, і перевірка збрехала б
      `el-missing`. Приїхала нова — перемальовуємо один раз. */
   const before = flowGeoVer;
@@ -9279,7 +9287,7 @@ function applyMode(task, { keepFrame = false } = {}) {
     stage.hidden = true; canvasEl.hidden = true; flowRootEl.hidden = false;
     ovc.leave();
     if (cmtOpen) setCommentsOpen(false);
-    buildFlow(task);
+    buildFlow(task, { panel: false });
     cmtViewSwitch();
     return;
   }
@@ -10360,7 +10368,7 @@ async function bootPlace() {
 function applyBootPlace(loc) {
   if (!loc) return;
   if (loc.it) picked = loc.it;
-  if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
+  if (loc.p) { pickedPage = loc.p; pickedState = stateFromHash(loc.st); }
   if (loc.m === 'o') { mode = 'canvas'; canvasView = 'grid'; lastCanvas = 'overview'; }
   if (loc.m === 'f') { mode = 'canvas'; canvasView = 'flow'; lastCanvas = 'flow'; flowId = loc.fl || null; flowIdIt = loc.it || null; flowIdTask = null; }
 }

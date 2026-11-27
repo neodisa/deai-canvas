@@ -3,7 +3,7 @@
  * ⌥M між «Макетом» і останнім режимом полотна, коментарі у «Флоу» вимкнені. Наповнення полотна — T13c-2/T13c-3.
  */
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -455,7 +455,17 @@ test("«Флоу» зі знімками", async (t) => {
     const vis = await page.$$eval("#flow-root .fv-node", (ns) => ns.filter((n) => { const b = n.getBoundingClientRect(); return b.width > 5 && b.height > 5; }).length);
     assert.ok(vis >= 2, `видимих вузлів: ${vis}`);
     assert.notEqual(await page.evaluate(() => document.querySelector("#flow-root .fv-world").style.transform), "translate(0px, 0px) scale(1)", "камера вписана");
-    await page.screenshot({ path: "/private/tmp/claude-502/flow-t13c/flow-visible.png" });
+    await page.close();
+  });
+
+  await t.test("рівень «кадри»: справжній знімок видно (img.fv-img з розміром і naturalWidth > 0)", async () => {
+    const page = await fresh(FLOW3, "#it=it1&m=f&fl=f");
+    await settledFlowCam(page);
+    await zoomToFrames(page);
+    await page.waitForFunction(() => [...document.querySelectorAll("#flow-root img.fv-img")].some((i) => i.naturalWidth > 0 && i.getBoundingClientRect().width > 20), null, { timeout: 8000 });
+    const img = page.locator("#flow-root .fv-node[data-node=a] img.fv-img").first();
+    await sizedBox(img, "знімок екрана a");
+    assert.equal(await img.evaluate((i) => i.naturalWidth > 0 && getComputedStyle(i).visibility !== "hidden" && Number(getComputedStyle(i).opacity) > 0), true);
     await page.close();
   });
 
@@ -798,6 +808,18 @@ async function waitDisk(page, pred, ms = 8000) {
   }
 }
 const SE = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "e", kind: "end", pos: { col: 1, row: 0 } }], edges: [{ from: "s", to: "e" }] }] };
+/** ⌘ + колесо на хості «Флоу»: збільшити в `k` разів і дочекатись, поки камера стане. */
+async function zoomFlow(page, k) {
+  await page.evaluate((k) => {
+    document.querySelector("#flow-root .fv-host").dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(k) / 0.005, metaKey: true, clientX: 700, clientY: 450, bubbles: true, cancelable: true }));
+  }, k);
+  await settledFlowCam(page);
+}
+/** Збільшувати, доки полотно не стане на рівні «кадри». */
+async function zoomToFrames(page) {
+  for (let i = 0; i < 8 && !(await page.locator(".fv-stage.at-frames").count()); i++) await zoomFlow(page, 1.6);
+  assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "рівень «кадри»");
+}
 
 test("«Флоу»: запис pos, панель, звʼязок, чистий перегляд", async (t) => {
   const { dir, it1 } = taskFixture({ html: PAGE, pages: ["holovna", "poshuk", "dovidka"] });
@@ -805,8 +827,9 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
   t.after(() => child.kill());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const fresh = async (flow, hash = "#it=it1&m=f&fl=f", vp = VIEW) => {
+  const fresh = async (flow, hash = "#it=it1&m=f&fl=f", vp = VIEW, init = null) => {
     const page = await browser.newPage({ viewport: vp });
+    if (init) await page.addInitScript(init);
     await page.goto(`${url}/app/`);
     await page.waitForSelector('[data-act="mode"][data-val="flow"]');
     if (flow) await put(page, flow);
@@ -888,6 +911,14 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
       window.__rec = { on: false, xs: [] };
       const tick = () => { const el = document.querySelector('#flow-root .fv-node[data-node="s"] .fv-term'); if (window.__rec.on && el) window.__rec.xs.push(el.getBoundingClientRect().left); requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
+      /* Кадри rAF не ловлять відкладення відповіді на `setTimeout(0)`; мікротаск-спостерігач ловить: у мить, коли зсув зняли, `left` вузла МУСИТЬ уже бути новим. */
+      window.__clears = [];
+      new MutationObserver((recs) => {
+        for (const r of recs) {
+          const el = r.target;
+          if (el.matches?.('.fv-node[data-node="s"]') && /transform/.test(r.oldValue ?? "") && !el.style.transform) window.__clears.push(el.style.left);
+        }
+      }).observe(document.querySelector("#flow-root"), { subtree: true, attributes: true, attributeFilter: ["style"], attributeOldValue: true });
     });
     const a = midOf(await sizedBox(faceOf(page, "s"), "s")), e = midOf(await sizedBox(faceOf(page, "e"), "e"));
     await dragTo(page, a, e);
@@ -900,6 +931,10 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     assert.ok(xs.length > 10 && Math.abs(x1 - x0) > 100, `записали кадри (${xs.length}), вузол переїхав (${x0} → ${x1})`);
     const flash = xs.filter((x) => Math.abs(x - x1) > 40);
     assert.deepEqual(flash, [], "жодного кадру поблизу старого місця");
+    const finalLeft = await page.evaluate(() => document.querySelector('#flow-root .fv-node[data-node="s"]').style.left);
+    const clears = await page.evaluate(() => window.__clears);
+    assert.ok(clears.length >= 1, "зсув вузла зняли");
+    assert.deepEqual(clears.filter((l) => l !== finalLeft), [], "у мить зняття зсуву нова розкладка вже стоїть у DOM (відповідь не відкладено)");
     await page.close();
   });
 
@@ -1166,6 +1201,317 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.keyboard.press("Shift+Meta+Backslash");
     await page.waitForFunction(() => !document.documentElement.classList.contains("cv-clean"));
     for (const sel of parts) await sizedBox(page.locator(sel), `після виходу: ${sel}`);
+    await page.close();
+  });
+  await t.test("після запису й reload вузол у новій клітинці (файл — джерело правди)", async () => {
+    const page = await fresh(SE);
+    await swapSE(page);
+    await waitDisk(page, (f) => f.flows[0].nodes[0].pos?.col === 1);
+    await page.reload();
+    await page.waitForSelector("#flow-root .fv-node");
+    await settledFlowCam(page);
+    const s = await sizedBox(faceOf(page, "s"), "s"), e = await sizedBox(faceOf(page, "e"), "e");
+    assert.ok(s.x > e.x, `Старт правіше Фініша після reload: ${s.x} проти ${e.x}`);
+    await page.close();
+  });
+
+  await t.test("два швидкі перетягування при запису 500 мс: 200 / 409 → повтор / 200; файл і вид правильні, без тосту", async () => {
+    const N = (id, col, kind) => ({ id, kind, pos: { col, row: 0 }, label: id });
+    const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [N("s", 0, "start"), N("a", 1, "decision"), N("b", 2, "decision"), N("e", 3, "end")], edges: [] }] });
+    const statuses = [];
+    page.on("response", (r) => { if (/\/api\/flow-save/.test(r.url())) statuses.push(r.status()); });
+    await page.route("**/api/flow-save", async (r) => { await new Promise((x) => setTimeout(x, 500)); await r.continue(); });
+    const swap = async (x, y) => {
+      const a = midOf(await sizedBox(faceOf(page, x), x)), b = midOf(await sizedBox(faceOf(page, y), y));
+      await dragTo(page, a, b); await page.mouse.up();
+    };
+    await swap("s", "a");
+    await swap("b", "e");                 // перший запис ще летить: його ревізія застаріє
+    const disk = await waitDisk(page, (f) => f.flows[0].nodes.find((n) => n.id === "e")?.pos?.col === 2 && f.flows[0].nodes.find((n) => n.id === "s")?.pos?.col === 1, 12000);
+    assert.deepEqual(Object.fromEntries(disk.flows[0].nodes.map((n) => [n.id, n.pos.col])), { s: 1, a: 0, b: 3, e: 2 });
+    assert.deepEqual(statuses, [200, 409, 200], "перший прийнято, другий застарів і повторений на свіжому файлі");
+    await page.waitForFunction(() => {
+      const x = (id) => document.querySelector(`#flow-root .fv-node[data-node="${id}"]`)?.getBoundingClientRect().left;
+      return x("a") < x("s") && x("e") < x("b");
+    });
+    assert.equal(await page.locator("#cv-toast.show").count(), 0, "без тосту");
+    await page.close();
+  });
+
+  /** Відмова запису, підроблена на мережі: тост із потрібним текстом, вузол вертається у свою клітинку. */
+  const refusal = (name, mock, re) => t.test(name, async () => {
+    const page = await fresh(SE);
+    const s0 = midOf(await sizedBox(faceOf(page, "s"), "s"));
+    await page.route("**/api/flow-save", (r) => r.fulfill({ status: mock.status, contentType: "application/json", body: JSON.stringify(mock.body) }));
+    await swapSE(page);
+    await page.waitForSelector("#cv-toast.show");
+    assert.match((await page.locator("#cv-toast").textContent()).trim(), re);
+    assert.equal(await page.evaluate(() => window.__xss ?? null), null, "текст сервера не став розміткою");
+    assert.equal(await page.locator("#cv-toast img").count(), 0);
+    await page.waitForTimeout(400);
+    const s1 = midOf(await sizedBox(faceOf(page, "s"), "s після відмови"));
+    assert.ok(Math.abs(s1.x - s0.x) < 3 && Math.abs(s1.y - s0.y) < 3, "вузол повернувся");
+    await page.close();
+  });
+  await refusal("відмова «новіша версія формату» (downgrade) — свій тост", { status: 409, body: { ok: false, code: "downgrade", error: "x" } }, /новіша версія/);
+  await refusal("відмова сервера з текстом — тост показує його ТЕКСТОМ (не розміткою)", { status: 200, body: { ok: false, error: evil } }, /^Позиція не збереглась: <img src=x/);
+  await refusal("відмова 500 з поясненням — тост із поясненням", { status: 500, body: { ok: false, error: "boom" } }, /^Позиція не збереглась: boom$/);
+  await refusal("відмова без пояснення — тост без висячої двокрапки", { status: 200, body: { ok: false } }, /^Позиція не збереглась$/);
+
+  await t.test("відмова «файл флоу не читається» (unreadable) — свій тост", async () => {
+    const page = await fresh(SE);
+    await page.route("**/api/flow-save", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, code: "stale", error: "changed", rev: "zz" }) }));
+    await page.route("**/api/flow?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ flow: null, rev: "zz", error: "flow.json не читається" }) }));
+    await swapSE(page);
+    await page.waitForSelector("#cv-toast.show");
+    assert.match(await page.locator("#cv-toast").textContent(), /не читається/);
+    await page.close();
+  });
+
+  await t.test("запис удався, а перемальовка кинула: вузол лишається на новому місці, тосту й помилки сторінки нема", async () => {
+    const page = await fresh(SE);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.evaluate(() => {
+      const orig = HTMLElement.prototype.append;
+      HTMLElement.prototype.append = function (...a) {
+        if (window.__throwOnce && this.id === "flow-head") { window.__throwOnce = false; throw new Error("boom"); }
+        return orig.apply(this, a);
+      };
+      window.__throwOnce = true;
+    });
+    await swapSE(page);
+    await waitDisk(page, (f) => f.flows[0].nodes[0].pos?.col === 1);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => window.__throwOnce), false, "перемальовка таки кинула");
+    assert.equal(await page.locator("#cv-toast.show").count(), 0, "файл збережено — тосту про невдачу нема");
+    const s = await sizedBox(faceOf(page, "s"), "s"), e = await sizedBox(faceOf(page, "e"), "e");
+    assert.ok(s.x > e.x, "вид показує те, що на диску");
+    assert.deepEqual(errors, [], "жодної необробленої помилки");
+    await page.close();
+  });
+
+  await t.test("стан у адресі: подвійний клік по параметричному стану → без «[object Object]»; reload зберігає запит стану в кадрі", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "holovna", pos: { col: 0, row: 0 }, states: [{ id: "q", state: { mode: "empty", x: "а&б" } }] }], edges: [] }] });
+    await zoomToFrames(page);
+    await page.waitForSelector('#flow-root [data-ref="a#q"]');
+    await settledFlowCam(page);
+    const sb = await sizedBox(page.locator('#flow-root [data-ref="a#q"]'), "кадр стану");
+    await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await pressedIs(page, "layout");
+    await page.waitForFunction(() => /[#&]st=/.test(location.hash));
+    assert.doesNotMatch(await page.evaluate(() => location.hash), /object/i);
+    // Назад → Вперед: той самий стан приходить зі стека (`goTo` читає `st` з адреси), а не лише з перезавантаження
+    await page.click('[data-act="navback"]');
+    await pressedIs(page, "flow");
+    await page.click('[data-act="navfwd"]');
+    await pressedIs(page, "layout");
+    await page.waitForFunction(() => /[?&]mode=empty/.test(document.getElementById("frame").getAttribute("src") ?? ""));
+    assert.doesNotMatch(await page.evaluate(() => location.hash), /object/i);
+    await page.reload();
+    const src = await (await page.waitForFunction(() => { const v = document.getElementById("frame").getAttribute("src") ?? ""; return /[?&]mode=empty/.test(v) ? v : false; })).jsonValue();
+    assert.match(src, /x=%D0%B0%26%D0%B1/, "значення зі «&» дійшло цілим");
+    assert.doesNotMatch(src, /object/i);
+    await page.close();
+  });
+
+  const checksFlow = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "x", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }], edges: [{ from: "s", to: "e" }] }] };
+  await t.test("клік по рядку шару веде камеру до вузла", async () => {
+    const page = await fresh(checksFlow);
+    const cam = () => page.locator("#flow-root .fv-world").evaluate((e) => e.style.transform);
+    for (let i = 0; i < 5; i++) await page.evaluate(() => document.querySelector("#flow-root .fv-host").dispatchEvent(new WheelEvent("wheel", { deltaY: -400, metaKey: true, clientX: 100, clientY: 450, bubbles: true, cancelable: true })));
+    await settledFlowCam(page);
+    const c0 = await cam();
+    await page.locator('[data-layer-ref="e"]').click();
+    await page.waitForFunction((c) => document.querySelector("#flow-root .fv-world").style.transform !== c, c0, { timeout: 3000 });
+    await page.close();
+  });
+
+  await t.test("Enter на пункті переліку ⚠ з клавіатури веде до вузла зі спалахом", async () => {
+    const page = await fresh(checksFlow);
+    await page.locator("#flow-head .fv-checks").click();
+    const item = page.locator("#flow-head .fv-checks-list li[data-ref]").first();
+    const ref = await item.getAttribute("data-ref");
+    await item.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(`#flow-root .fv-node.pulse[data-node="${ref}"]`);
+    await page.close();
+  });
+
+  await t.test("«Поза флоу» не стає «останнім» флоу (dc-flow-last лишається на справжньому)", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "x", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }], edges: [{ from: "s", to: "e" }] }] });
+    const last = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /flow-last/.test(k))));
+    await page.locator('[data-flow-row="f"]').click();
+    await page.waitForFunction(() => Object.values(localStorage).includes("f"));
+    assert.deepEqual(Object.values(await last()), ["f"]);
+    await page.locator("[data-loose]").click();
+    await page.waitForSelector("[data-loose].sel");
+    assert.deepEqual(Object.values(await last()), ["f"], "службовий флоу не стає «останнім»");
+    assert.equal(Object.values(await last()).includes("__loose"), false);
+    await page.close();
+  });
+
+  const foldFlows = { version: 3, flows: [
+    { id: "f", title: "F", nodes: [{ id: "a", page: "holovna", pos: { col: 0, row: 0 }, states: [{ id: "st1", page: "poshuk", label: "st1" }] }], edges: [] },
+    { id: "g", title: "G", parent: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }], edges: [] }] };
+  const throughOverview = async (page) => {          // повний render() через «Огляд» і назад
+    await page.locator('[data-act="mode"][data-val="overview"]').click();
+    await pressedIs(page, "overview");
+    await flowBtn(page).click();
+    await pressedIs(page, "flow");
+    await page.waitForSelector('[data-flow-row="f"]');
+    await page.waitForTimeout(400);
+  };
+  await t.test("вибір рядка шару переживає повну перемальовку панелі", async () => {
+    const page = await fresh(foldFlows);
+    await page.locator('[data-layer-ref="a"]').click();
+    await page.waitForSelector('[data-layer-ref="a"].sel');
+    await throughOverview(page);
+    assert.equal(await page.locator('[data-layer-ref="a"].sel').count(), 1, "вибір лишається в панелі після повної перемальовки");
+    await page.close();
+  });
+
+  await t.test("згортання працює в памʼяті й без localStorage (setItem кидає): переживає render()", async () => {
+    const init = () => { Storage.prototype.setItem = function () { throw new Error("quota"); }; };
+    const page = await fresh(foldFlows, "#it=it1&m=f&fl=f", VIEW, init);
+    await page.locator('[data-chev="f"]').click();
+    await page.locator('[data-lchev="a"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-flow-row="g"]') && !document.querySelector('[data-layer-ref="a#st1"]'));
+    await throughOverview(page);
+    assert.equal(await page.locator('[data-flow-row="g"]').count(), 0, "дерево лишилось згорнутим у памʼяті");
+    assert.equal(await page.locator('[data-layer-ref="a#st1"]').count(), 0, "стани лишились згорнутими у памʼяті");
+    await page.close();
+  });
+
+  await t.test("панель «Флоу» перемальовується один раз на render() (відкриття флоу)", async () => {
+    const page = await fresh({ version: 3, flows: [
+      { id: "a", title: "A", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }], edges: [] },
+      { id: "b", title: "B", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }], edges: [] }] }, "#it=it1&m=f&fl=a");
+    await page.evaluate(() => {
+      window.__rebuilds = 0;
+      new MutationObserver((recs) => { for (const r of recs) if (r.addedNodes.length) window.__rebuilds++; }).observe(document.querySelector("#pages-panel > .ft-root"), { childList: true });
+      /* Адресу `render()` пише наприкінці (`nav.sync()`), коли обидві перемальовки вже позаду: рахуємо до цього моменту (пізніші такти опитування зʼємки — не `render()`). */
+      const tick = () => { if (window.__atHash === undefined && /fl=b/.test(location.hash)) window.__atHash = window.__rebuilds; else requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    await page.locator('[data-flow-row="b"]').click();
+    await page.waitForFunction(() => window.__atHash !== undefined);
+    assert.equal(await page.evaluate(() => window.__atHash), 1, "повна перебудова innerHTML на один render() — одна");
+    await page.close();
+  });
+
+  await t.test("чистий перегляд закриває перелік ⚠: перший Escape не ковтається схованим переліком", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "x", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }], edges: [{ from: "s", to: "e" }] }] });
+    await faceOf(page, "x").click();
+    await page.waitForSelector('#flow-root .fv-node[data-node="x"].sel');
+    await page.locator("#flow-head .fv-checks").click();
+    await page.waitForSelector("#flow-head .fv-checks-list:not([hidden])");
+    await page.keyboard.press("Shift+Meta+Backslash");
+    await page.waitForFunction(() => document.documentElement.classList.contains("cv-clean"));
+    assert.equal(await page.locator("#flow-head .fv-checks-list").getAttribute("hidden") !== null, true, "перелік закрито");
+    assert.equal(await page.locator("#flow-head .fv-checks").getAttribute("aria-expanded"), "false");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector('#flow-root .fv-node.sel'), null, { timeout: 2000 });
+    await page.close();
+  });
+});
+
+/* ── T13c-3 (ревʼю): пізня відповідь запису не малює чужу задачу/ітерацію; згортання — окремо на задачу ── */
+test("«Флоу»: пізня відповідь запису й згортання по задачах", async (t) => {
+  const A = taskFixture({ html: PAGE, pages: ["holovna", "poshuk", "dovidka"] });
+  const B = taskFixture({ html: PAGE, pages: ["holovna", "poshuk"] });
+  cpSync(A.it1, path.join(A.dir, "iterations", "it2"), { recursive: true });         // друга ітерація задачі A зі своїм флоу
+  writeFileSync(path.join(A.dir, "iterations.json"), JSON.stringify({ iterations: [
+    { id: "it1", date: "24.08.2026 12:00", note: "a", published: true }, { id: "it2", date: "25.08.2026 12:00", note: "b", published: true }] }));
+  const { child, url } = await startServer(A.dir, { portBase: PORT_BASE + 1000, extraTasks: { tb: { dir: B.dir, title: "Задача B" } } });
+  t.after(() => child.kill());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const N = (id, col) => ({ id, kind: id === "s" ? "start" : id === "e" ? "end" : "decision", pos: { col, row: 0 }, label: id });
+  const sw = (page, id) => page.evaluate((id) => fetch("/api/task-switch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then((r) => r.status), id);
+  const putIt = (page, flow, it) => page.evaluate(async ([flow, it]) => {
+    const g = await (await fetch(`/api/flow?it=${it}`)).json();
+    return (await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ it, flow, rev: g.rev }) })).json();
+  }, [flow, it]);
+  /** Флоу в задачу `task` (поточна задача сервера лишається `fixture`). */
+  const putTo = async (page, task, flow, it = "it1") => { await sw(page, task); await putIt(page, flow, it); await sw(page, "fixture"); };
+  const openAt = async (hash) => {
+    const page = await openApp(browser, url);
+    await sw(page, "fixture");                                        // попередній тест міг лишити поточною задачу B (перехід по адресі перемикає її й на сервері)
+    await page.goto(`${url}/app/${hash}`);
+    await page.reload();
+    await page.waitForSelector("#flow-root .fv-node");
+    await settledFlowCam(page);
+    return page;
+  };
+  const heldSave = async (page) => {          // запит доходить до сервера й записується, а ВІДПОВІДЬ тримаємо
+    let release; const gate = new Promise((r) => { release = r; });
+    await page.route("**/api/flow-save", async (r) => { const resp = await r.fetch(); await gate; await r.fulfill({ response: resp }); });
+    return release;
+  };
+  const seed = await openApp(browser, url);
+  await putTo(seed, "tb", { version: 3, flows: [{ id: "bf", title: "B-ONLY", nodes: [N("q", 0), N("r", 1)], edges: [] }] });
+  await putIt(seed, { version: 3, flows: [{ id: "f", title: "A-ONLY", nodes: [N("s", 0), N("e", 1)], edges: [] }] }, "it1");
+  await putIt(seed, { version: 3, flows: [{ id: "g", title: "IT2-ONLY", nodes: [N("q", 0), N("r", 1)], edges: [] }] }, "it2");
+  await seed.close();
+
+  await t.test("відповідь запису приходить ПІСЛЯ переходу в іншу ЗАДАЧУ (та сама it1): її полотно не малює чужий граф", async () => {
+    const page = await openAt("#t=fixture&it=it1&m=f&fl=f");
+    const release = await heldSave(page);
+    const a = midOf(await sizedBox(faceOf(page, "s"), "s")), e = midOf(await sizedBox(faceOf(page, "e"), "e"));
+    await dragTo(page, a, e); await page.mouse.up();
+    await page.waitForTimeout(400);                                   // запит дійшов до сервера й записаний у A
+    await page.evaluate(() => { location.hash = "#t=tb&it=it1&m=f"; });
+    await page.waitForFunction(() => /B-ONLY/.test(document.querySelector("#flow-head")?.textContent ?? ""), null, { timeout: 8000 });
+    await page.evaluate(() => { window.__heads = []; const tick = () => { window.__heads.push(document.querySelector("#flow-head")?.textContent ?? ""); requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+    release();
+    await page.waitForTimeout(1500);
+    const heads = await page.evaluate(() => window.__heads);
+    assert.ok(heads.length > 10 && heads.every((h) => /B-ONLY/.test(h)), `голова B жодного кадру не показувала чужий граф: ${[...new Set(heads)].map((h) => h.slice(0, 30)).join(" | ")}`);
+    assert.deepEqual((await page.$$eval("#flow-root .fv-node", (ns) => ns.map((n) => n.dataset.node))).sort(), ["q", "r"]);
+    await page.close();
+  });
+
+  await t.test("відповідь запису приходить ПІСЛЯ переходу в іншу ІТЕРАЦІЮ: її полотно не чіпаємо, жодного кадру з чужим графом", async () => {
+    const page = await openAt("#t=fixture&it=it1&m=f&fl=f");
+    const release = await heldSave(page);
+    const a = midOf(await sizedBox(faceOf(page, "s"), "s")), e = midOf(await sizedBox(faceOf(page, "e"), "e"));
+    await dragTo(page, a, e); await page.mouse.up();
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = "#t=fixture&it=it2&m=f"; });
+    await page.waitForFunction(() => /IT2-ONLY/.test(document.querySelector("#flow-head")?.textContent ?? ""), null, { timeout: 8000 });
+    await page.evaluate(() => { window.__heads = []; const tick = () => { window.__heads.push(document.querySelector("#flow-head")?.textContent ?? ""); requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+    release();
+    await page.waitForTimeout(1200);
+    const heads = await page.evaluate(() => window.__heads);
+    assert.ok(heads.length > 10 && heads.every((h) => /IT2-ONLY/.test(h)), `голова it2 жодного кадру не показувала чужий граф: ${[...new Set(heads)].map((h) => h.slice(0, 30)).join(" | ")}`);
+    assert.deepEqual((await page.$$eval("#flow-root .fv-node", (ns) => ns.map((n) => n.dataset.node))).sort(), ["q", "r"]);
+    await page.close();
+  });
+
+  await t.test("згортання дерева й шарів — окремо на задачу: ключі з id задачі; згорнуте в A не згортає B і навпаки", async () => {
+    const two = { version: 3, flows: [
+      { id: "f", title: "F", nodes: [{ id: "a", page: "holovna", pos: { col: 0, row: 0 }, states: [{ id: "st1", page: "poshuk", label: "st1" }] }], edges: [] },
+      { id: "g", title: "G", parent: "f", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }], edges: [] }] };
+    const seed2 = await openApp(browser, url);
+    await putTo(seed2, "tb", two); await putIt(seed2, two, "it1");
+    await seed2.close();
+    const page = await openAt("#t=fixture&it=it1&m=f&fl=f");
+    await page.locator('[data-chev="f"]').click();
+    await page.locator('[data-lchev="a"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-flow-row="g"]') && !document.querySelector('[data-layer-ref="a#st1"]'));
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => /flow-fold/.test(k)).sort());
+    assert.deepEqual(keys, ["dc-flow-fold-layers:fixture:it1:f", "dc-flow-fold:fixture"]);
+    await page.evaluate(() => { location.hash = "#t=tb&it=it1&m=f&fl=f"; });
+    await page.waitForFunction(() => /t=tb/.test(location.hash));
+    await page.waitForSelector('[data-flow-row="g"]');
+    await page.waitForSelector('[data-layer-ref="a#st1"]');
+    await page.evaluate(() => { location.hash = "#t=fixture&it=it1&m=f&fl=f"; });
+    await page.waitForFunction(() => /t=fixture/.test(location.hash));
+    await page.waitForSelector('[data-flow-row="f"]');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-flow-row="g"]').count(), 0, "у A дерево лишилось згорнутим");
+    assert.equal(await page.locator('[data-layer-ref="a#st1"]').count(), 0, "у A стани лишились згорнутими");
     await page.close();
   });
 });

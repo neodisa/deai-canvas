@@ -61,6 +61,26 @@ export function stateQuery(state) {
   return normalizeState(state).map((kv) => `&${pair(kv)}`).join("");
 }
 
+/** Стан → значення `st=` в адресі оболонки: той самий `k=v&k2=v2` (ключ і значення екрановані), що хвіст `stateQuery`, без першого `&`.
+ *  `formatLocation` екранує його ще раз цілком, `parseLocation` знімає лише це зовнішнє екранування. Порожній стан — `null`.
+ *  Формат один: превʼю `st` не читає (його `ext-shell` розбирає лише `p=`), тож розходитись нема з чим. */
+export function stateToHash(state) {
+  const q = stateQuery(state).replace(/^&/, "");
+  return q || null;
+}
+
+/** Обернене до `stateToHash`: `st` з адреси → обʼєкт стану (як у `flow.json`) або `null`. Не-рядки, пари без `=` і биті `%`-послідовності відкидаються. */
+export function stateFromHash(st) {
+  if (typeof st !== "string" || !st) return null;
+  const out = {};
+  for (const part of st.split("&")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    try { out[decodeURIComponent(part.slice(0, i))] = decodeURIComponent(part.slice(i + 1)); } catch (e) { /* битий % — пару пропускаємо */ }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /**
  * Один параметр стану — В ОДНОМУ вигляді і для ключа кадру, і для URL.
  *

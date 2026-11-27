@@ -5,6 +5,8 @@ import { execFileSync } from "node:child_process";
 import { RESERVED_Q, LOOSE_ID, DRAFT_ID, draftFlow, looseFlow, flowStateOf, shotKey, stateQuery, checkState, readFlows, framesOf, mainPath } from "../app/flow-model.js";
 import { t } from "../app/i18n.js";
 import * as FM from "../app/flow-model.js";
+import { stateToHash, stateFromHash } from "../app/flow-model.js";
+import { formatLocation, parseLocation } from "../app/location-model.js";
 
 test("сторінка без стану ключується сама собою — кадри етапу 1 лишаються чинними", () => {
   assert.equal(shotKey("poshuk", null), "poshuk");
@@ -557,4 +559,20 @@ test("flowStateOf: є флоу — flows; файла нема чи flows пор�
   assert.equal(flowStateOf({ version: 3, flows: [{ nodes: [] }] }, null, allBad), "broken");
   assert.equal(flowStateOf({ flowz: [] }, null, readFlows({ flowz: [] }, PG)), "broken");
   assert.equal(flowStateOf({ version: 9, flows: [] }, null, readFlows({ version: 9, flows: [] }, PG)), "broken", "порожній flows, але версія чужа");
+});
+
+test("st в адресі: обʼєкт стану переживає format → parse → обернення; без «[object Object]»", () => {
+  const state = { mode: "empty", q: "закон&право=1", sp: "a b+c" };
+  const h = formatLocation({ p: "holovna", st: stateToHash(state) });
+  assert.doesNotMatch(h, /object/);
+  const back = stateFromHash(parseLocation(h).st);
+  assert.deepEqual(back, state);
+  assert.equal(stateQuery(back), stateQuery(state), "той самий хвіст запиту кадру");
+});
+
+test("st: порожній і сміттєвий вхід → null; биті % не кидають", () => {
+  assert.equal(stateToHash(null), null);
+  assert.equal(stateToHash({}), null);
+  for (const bad of [null, undefined, "", "open", "[object Object]", 5, "=x", "a=%E0%A4%A"]) assert.equal(stateFromHash(bad), null, String(bad));
+  assert.deepEqual(stateFromHash("a=1&x&b=%E0%A4%A"), { a: "1" }, "пара з бітим % і пара без = пропускаються, решта лишається");
 });

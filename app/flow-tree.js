@@ -10,10 +10,10 @@ import { esc } from "./esc.js";
 import { t as tr } from "./i18n.js";
 import { mainPath, LOOSE_ID } from "./flow-model.js";
 
-/** Ключ збереження згорнутих флоу (JSON-список id). */
-export const FOLD_KEY = "dc-flow-fold";
-/** Ключ згорнутих шарів: свій на ітерацію й флоу. */
-export const foldLayersKey = (iteration, flowId) => `dc-flow-fold-layers:${iteration}:${flowId}`;
+/** Ключ збереження згорнутих флоу (JSON-список id): свій на задачу (id флоу в різних задачах повторюються). */
+export const foldKey = (task) => `dc-flow-fold:${task ?? ""}`;
+/** Ключ згорнутих шарів: свій на задачу, ітерацію й флоу (як `dc-flow-last:<задача>:<it>`). */
+export const foldLayersKey = (task, iteration, flowId) => `dc-flow-fold-layers:${task ?? ""}:${iteration}:${flowId}`;
 
 /** Дерево: вузли з дітьми в порядку файла; флоу з parent=null — корені. */
 export function flowTree(parsed) {
