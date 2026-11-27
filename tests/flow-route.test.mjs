@@ -254,3 +254,17 @@ test("ціна за точку: серед кандидатів однаково
   const P = elbow({ a: [233, 207], na: [0, 1], b: [165, 182], nb: [-1, 0], boxes, skip: new Set(), lane: 3 });
   assert.deepEqual(P, [[233, 207], [233, 304], [134, 304], [134, 182], [165, 182]]);
 });
+
+test("сміттєвий lane (NaN, undefined, від'ємний, Infinity) дає той самий шлях, що lane 0, і лише скінченні точки", () => {
+  const base = { a: [0, 0], na: [1, 0], b: [100, 50], nb: [1, 0], boxes: [{ id: "m", x0: 40, y0: -20, x1: 80, y1: 30 }], skip: new Set() };
+  const want = elbow({ ...base, lane: 0 });
+  for (const lane of [NaN, undefined, -3, Infinity]) {
+    const P = elbow({ ...base, lane });
+    assert.deepEqual(P, want);
+    assert.ok(P.every((p) => p.every(Number.isFinite)));
+  }
+  const src = { id: "s", x0: 0, y0: 0, x1: 200, y1: 300 };
+  const S = { a: [50, 100], na: [1, 0], b: [300, -50], nb: [0, 1], boxes: [src], skip: new Set(), src };
+  assert.deepEqual(elbow({ ...S, lane: NaN }), elbow({ ...S, lane: 0 }));
+  assert.ok(elbow({ ...S, lane: NaN }).every((p) => p.every(Number.isFinite)));
+});

@@ -133,6 +133,7 @@ function core(a, na, b, nb, boxes, skip, lane) {
     cost += P.length * 24;
     if (cost < bc) { bc = cost; best = P; }
   }
+  // захисний рубіж: за скінченних кінців і чистого lane недосяжний (тому без тесту); лишено, щоб null ніколи не дійшов до малювання
   // запасний вихід: ціна NaN (кінці не скінченні) лишає best порожнім — краще пряма, ніж null у циклі малювання
   return best || [a, b];
 }
@@ -140,7 +141,9 @@ function core(a, na, b, nb, boxes, skip, lane) {
 /** box: {id, x0, y0, x1, y1}. a, b — кінці; na, nb — напрямки виходу/входу ([±1,0] чи [0,±1]).
  *  skip — id кадрів, які не є перешкодою (джерело й ціль); lane — зсув обходу для паралельних стрілок;
  *  src — кадр джерела, якщо кнопка лежить ВСЕРЕДИНІ нього. */
-export function elbow({ a, na, b, nb, boxes, skip = new Set(), lane = 0, src = null }) {
+export function elbow({ a, na, b, nb, boxes, skip = new Set(), lane: laneIn = 0, src = null }) {
+  // сміттєвий lane (NaN, від'ємний) не повинен просочити NaN-точки в цикл малювання; дробовий лишається як є — код його витримує
+  const lane = Number.isFinite(laneIn) && laneIn > 0 ? laneIn : 0;
   // кадр без знімка дає NaN/Infinity у розмірах: не маршрутизуємо, віддаємо пряму (копії, щоб виклик міг мутувати)
   if (![a[0], a[1], b[0], b[1]].every(Number.isFinite)) return [[a[0], a[1]], [b[0], b[1]]];
   if (src && !na[1] && a[0] > src.x0 + 1 && a[0] < src.x1 - 1 && a[1] > src.y0 && a[1] < src.y1) {
