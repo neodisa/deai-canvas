@@ -726,6 +726,11 @@ const ptsOf = (page, i) => page.evaluate((n) => {
   for (let k = 0; k + 1 < nums.length; k += 2) out.push([nums[k], nums[k + 1]]);
   return out;
 }, i);
+/* Початок шляху в координатах root З УРАХУВАННЯМ зсуву шару (чисте панорамування лише зсуває шар, `d` лишається від останнього повного малювання). */
+const startOf = (page, i) => page.evaluate((n) => {
+  const p = document.querySelector(`.fv-edges path.e[data-e="${n}"]`), pt = p.getPointAtLength(0), m = p.getScreenCTM(), b = document.querySelector("#flow-root").getBoundingClientRect();
+  return [m.a * pt.x + m.c * pt.y + m.e - b.x, m.b * pt.x + m.d * pt.y + m.f - b.y];
+}, i);
 /* Геометрія кадрів: `welcome` має кнопку `next`. Ключ кадру екрана `a` — `welcome`. */
 const GEO_NEXT = { v: 3, flow: { next: { r: [1000, 100, 200, 50], role: "" }, extra: { r: [100, 500, 300, 60], role: "" } }, links: [] };
 const withGeo = (page, geo) => page.evaluate((g) => window.setDeps({ geoOf: (k) => Promise.resolve(k === "welcome" ? g : null) }), geo);
@@ -2037,11 +2042,11 @@ test("T10b: авторозгортання — лише для ребра, що 
 
 test("T10b: стрілка переприв'язується після розгортання і згортання: біля краю кадру з позначкою ↔ на самій кнопці", async () => {
   const page = await openLong("re|f|1280", { geo: NEXT_AT(1500) });
-  const s = (await cam(page)).s;
   await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
   const onButton = async (why) => {
-    await page.waitForTimeout(150);
-    const fr = await frameOf(page, "a"), p = (await ptsOf(page, 0))[0];
+    await page.waitForTimeout(800);                    // авторозгортання перевписує камеру (політ ~520 мс): міряємо після нього
+    const s = (await cam(page)).s;
+    const fr = await frameOf(page, "a"), p = await startOf(page, 0);
     near(p[1], fr.y + 1525 * s, 2.5, `${why}: початок на кнопці (y)`);
     near(p[0], fr.x + 300 * s, 2.5, `${why}: початок на правому краї кнопки (x)`);
     assert.equal(await page.locator(".fv-edges circle.org.below").count(), 0, why);
@@ -2049,7 +2054,7 @@ test("T10b: стрілка переприв'язується після розг
   await onButton("авторозгорнуто");
   await page.locator(moreOf()).click();
   await page.waitForFunction(() => document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
-  const fr = await frameOf(page, "a"), p = (await ptsOf(page, 0))[0];
+  const s = (await cam(page)).s, fr = await frameOf(page, "a"), p = await startOf(page, 0);
   assert.ok(Math.abs(p[1] - fr.b) < 40 * s + 40, `згорнуто: початок біля нижнього краю кадру (${p[1]} проти ${fr.b})`);
   await page.locator(moreOf()).click();
   await page.waitForFunction(() => !document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
@@ -2740,7 +2745,7 @@ test("T10b-fix: стрілка від елемента нижче згину з�
   await page.waitForFunction(() => document.querySelector(".fv-node[data-node=a].full"), null, { timeout: 4000 });
   await page.locator(moreOf()).click();
   await page.waitForFunction(() => document.querySelector(".fv-edges circle.org.below"), null, { timeout: 4000 });
-  const pill = await rectOf(page, moreOf()), p = (await ptsOf(page, 0))[0];
+  const pill = await rectOf(page, moreOf()), p = await startOf(page, 0);
   assert.ok(p[1] < pill.y, `початок стрілки ${p[1]} над верхом плашки ${pill.y}`);
   await page.close();
 });
@@ -3073,5 +3078,90 @@ test("T11-fix M29/M30: синхронний onSavePos, що повернув und
   assert.equal(await page.locator(".fv-node[data-node=b].back").count(), 1, "відмова: клас «назад» (плавне повернення)");
   await page.waitForTimeout(400);
   assert.deepEqual(await dgNodeBox(page, "b"), b0, "кинуло — вузол вдома");
+  await page.close();
+});
+
+/* ───────── подвійний клік відкриває сторінку (`deps.onOpenPage`) ───────── */
+const opens = (page) => page.evaluate(() => window.events.filter((e) => e.type === "openPage").map((e) => ({ page: e.page, state: e.state })));
+const PARAM_RAW = () => { const raw = structuredClone(window.BASE); raw.flows[0].nodes.find((n) => n.id === "b").states.push({ id: "p1", state: { q: "x" } }); return raw; };
+
+test("dblclick: екран на рівні «кадри» відкриває його сторінку — ОДИН openPage {welcome, null}", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await dgFrames(page);
+  const A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.dblclick(A.x, A.y);
+  assert.deepEqual(await opens(page), [{ page: "welcome", state: null }]);
+  await page.close();
+});
+
+test("dblclick: на СХЕМІ екран не відкривається — камера летить до нього", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  const B = dgMid(await dgFace(page, "b").boundingBox()), c0 = await cam(page);
+  await dgClear(page);
+  await page.mouse.dblclick(B.x, B.y);
+  await page.waitForTimeout(700);
+  assert.deepEqual(await opens(page), []);
+  const c1 = await cam(page);
+  assert.ok(c1.s !== c0.s || Math.abs(c1.x - c0.x) > 5 || Math.abs(c1.y - c0.y) > 5, "камера полетіла до вузла");
+  await page.close();
+});
+
+test("dblclick: кадр стану відкриває його сторінку; параметричний стан — сторінку екрана + id стану", async () => {
+  const page = await open();
+  await page.evaluate((raw) => window.show({ parsed: window.mkParsed(raw) }), await page.evaluate(PARAM_RAW));
+  await page.evaluate(() => window.fv.fit());
+  await dgFrames(page);
+  const frames = page.locator('.fv-node[data-node="b"] .fv-state > .fv-frame');
+  assert.equal(await frames.count(), 2);
+  /* Кут кадру, а не центр: у центрі лежить хіт зворотної стрілки b#s1 → b (клік по ній вибирає ребро). */
+  const corner = async (i) => { const b = await frames.nth(i).boundingBox(); return { x: b.x + 14, y: b.y + 14 }; };
+  const y0 = (await corner(0)).y;                                   // кадри станів під екраном — підтягуємо їх у вікно
+  await page.evaluate((dy) => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaY: dy, bubbles: true, cancelable: true })), y0 - 450);
+  const refAtPt = ({ x, y }) => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".fv-state")?.dataset.ref, { x, y });
+  const s1 = await corner(0), p1 = await corner(1);
+  assert.equal(await refAtPt(s1), "b#s1"); assert.equal(await refAtPt(p1), "b#p1");
+  await dgClear(page);
+  await page.mouse.dblclick(s1.x, s1.y);
+  assert.deepEqual(await opens(page), [{ page: "signup-taken", state: null }]);
+  await dgClear(page);
+  await page.mouse.dblclick(p1.x, p1.y);
+  assert.deepEqual(await opens(page), [{ page: "signup", state: "p1" }]);
+  await page.close();
+});
+
+test("dblclick: Старт, ромб (і Фініш) нічого не відкривають", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await dgClear(page);
+  for (const id of ["s", "d", "e"]) { const m = dgMid(await dgFace(page, id).boundingBox()); await page.mouse.dblclick(m.x, m.y); }
+  assert.deepEqual(await opens(page), []);
+  await page.close();
+});
+
+test("dblclick: два одиночні кліки далі 6 px один від одного — не подвійний", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await dgFrames(page);
+  const A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.click(A.x, A.y);
+  await page.mouse.click(A.x + 40, A.y);
+  assert.deepEqual(await opens(page), []);
+  await page.close();
+});
+
+test("dblclick: кінець перетягування не відкриває (і не рахується першим кліком)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await dgFrames(page);
+  const A = dgMid(await dgFace(page, "a").boundingBox());
+  await dgClear(page);
+  await page.mouse.click(A.x, A.y);
+  await dgDrag(page, A, { x: A.x + 5, y: A.y });                  // жест > 4 px — перетягування, та сама клітинка
+  await page.mouse.click(A.x + 5, A.y);
+  assert.deepEqual(await opens(page), []);
   await page.close();
 });
