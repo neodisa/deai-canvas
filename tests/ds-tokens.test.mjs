@@ -122,6 +122,16 @@ test("гамут: акцент, фокус і маркер кожного про
   assert.deepEqual(out, []);
 });
 
+test("шрифт: @font-face веде на локальний InterVariable.woff2 (woff2), поруч — ліцензія OFL", () => {
+  const url = TOKENS.match(/@font-face\s*\{[^}]*src:\s*url\("([^"]+)"\)\s*format\("woff2"\)/);
+  assert.ok(url, "немає @font-face з url(...) format(\"woff2\")");
+  const file = path.join(APP, url[1]);
+  assert.ok(existsSync(file), `немає файла ${url[1]}`);
+  assert.equal(readFileSync(file).subarray(0, 4).toString("latin1"), "wOF2", "файл не woff2");
+  const lic = readFileSync(path.join(path.dirname(file), "LICENSE-Inter.txt"), "utf8");
+  assert.match(lic, /SIL Open Font License/);
+});
+
 test("reduced motion: `--ds-move` стає 0 під prefers-reduced-motion", () => {
   assert.match(stripComments(TOKENS), /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{\s*--ds-move:\s*0\s*\}\s*\}/);
 });
