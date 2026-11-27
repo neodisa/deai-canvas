@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Флоу: полотно (фікстура живих тестів)</title>
+<link rel="stylesheet" href="../../../app/styles.css">
+<style>html,body{margin:0;height:100%;background:var(--bg)}</style>
+</head>
+<body>
+<!-- ОДИН контракт для живих тестів полотна (T8a–T11): `window.fv`, `window.show(patch)`, `window.events`, `window.setDeps(patch)`,
+     `window.PAGES`, `window.BASE`, `window.mkParsed(raw)`, `window.evilRaw(рядок)`. Кадри-заглушки дає тест (статичний сервер). -->
+<div id="flow-root" style="width:100vw;height:100vh"></div>
+<script type="module">
+import { createFlowView } from "../../../app/flow-view.js";
+import { readFlows } from "../../../app/flow-model.js";
+import { t } from "../../../app/i18n.js";
+
+const PAGES = ["welcome", "signup", "signup-taken", "home", "long"].map((id) => ({ id, name: id }));
+window.PAGES = PAGES;
+window.mkParsed = (raw) => readFlows(raw, PAGES);
+
+/* Типовий флоу v3: Старт → welcome → решення → signup (+ стан на сторінці signup-taken), вкладений g, Фініш. */
+window.BASE = {
+  version: 3,
+  flows: [
+    { id: "f", title: "Реєстрація", nodes: [
+        { id: "s", kind: "start" },
+        { id: "a", page: "welcome", pos: { col: 0, row: 0 } },
+        { id: "b", page: "signup", pos: { col: 1, row: 0 }, states: [{ id: "s1", page: "signup-taken" }] },
+        { id: "d", kind: "decision", label: "Є акаунт?" },
+        { id: "x", kind: "sub", flow: "g" },
+        { id: "e", kind: "end" }],
+      edges: [
+        { from: "s", to: "a" }, { from: "a", to: "d" }, { from: "d", to: "b", kind: "branch", label: "ні" },
+        { from: "b#s1", to: "b", kind: "back" }, { from: "b", to: "x" }, { from: "x", to: "e" }] },
+    { id: "g", title: "Підтвердження", parent: "f", nodes: [], edges: [] },
+  ],
+};
+window.evilRaw = (evil) => ({ version: 3, flows: [
+  { id: "f", title: evil, nodes: [
+    { id: "a", page: "welcome", label: evil, states: [{ id: "s1", page: "signup-taken", label: evil }] },
+    { id: "b", page: "home" }, { id: "x", kind: "sub", flow: "g", label: evil }],
+    edges: [{ from: "a", to: "b", label: evil, el: "go" }, { from: "a", to: "x", kind: "when", when: evil }] },
+  { id: "g", title: evil, parent: "f", nodes: [], edges: [] }] });
+
+window.events = [];
+const push = (e) => window.events.push(e);
+const deps = {
+  t,
+  shotSrc: () => null,
+  shotInfo: () => null,
+  shotSize: () => ({ w: 1280, h: 800 }),
+  geoOf: () => Promise.resolve(null),
+  flowTitle: (id) => id,
+  onOpenFlow: (id) => push({ type: "openFlow", id }),
+  onOpenPage: (page, state) => push({ type: "openPage", page, state }),
+  onSelect: (sel) => push({ type: "select", sel }),
+  onHover: (id) => push({ type: "hover", id }),
+  onSavePos: (flowId, changes) => { push({ type: "savePos", flowId, changes }); return Promise.resolve(true); },
+  keysEnabled: () => true,
+  storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+             set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
+};
+window.setDeps = (patch) => Object.assign(deps, patch);
+window.fv = createFlowView(document.querySelector("#flow-root"), deps);
+window.show = (patch = {}) => window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,
+  scope: "it1|f|1280", checks: [], readonly: false, ...patch });
+</script>
+</body>
+</html>

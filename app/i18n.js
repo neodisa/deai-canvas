@@ -83,6 +83,7 @@ const UK = {
   flowLayRank: (id, col) => `вузол ${id}: ранг ${col} непридатний`,
   flowLayPosCol: (id, col) => `вузол ${id}: pos.col ${col} непридатний`,
   flowLayPosRow: (id, row) => `вузол ${id}: pos.row ${row} непридатний`,
+  fvFit: 'Показати весь флоу',
 
   // layout.js — охоронець розкладки рядів
   layoutCardHeight: (id, h) => `картка ${id}: висота ${h} непридатна`,
@@ -1704,6 +1705,7 @@ const EN = {
   flowLayRank: (id, col) => `node ${id}: rank ${col} invalid`,
   flowLayPosCol: (id, col) => `node ${id}: pos.col ${col} invalid`,
   flowLayPosRow: (id, row) => `node ${id}: pos.row ${row} invalid`,
+  fvFit: 'Fit the whole flow',
 
   layoutCardHeight: (id, h) => `card ${id}: height ${h} invalid`,
 

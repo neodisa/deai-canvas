@@ -254,7 +254,8 @@ export const lerpBox = (a, b, t) => ({
   w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t,
 });
 
-function fitTarget(b, view, maxS, pad) {
+/** Камера, що вписує межі `b` у `view` ({W,H}); `maxS` — стеля масштабу, `pad` — поле з кожного боку. */
+export function fitTarget(b, view, maxS, pad) {
   const s = Math.max(0.03, Math.min(maxS, (view.W - pad * 2) / b.w, (view.H - pad * 2) / b.h));
   return { s, x: view.W / 2 - (b.x + b.w / 2) * s, y: view.H / 2 - (b.y + b.h / 2) * s };
 }
