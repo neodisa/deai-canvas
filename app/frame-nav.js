@@ -5,7 +5,9 @@
  */
 import { flatten } from "./tree-model.js";
 
-/** id сторінки (`'main'` для кореня ітерації) або `null`, коли шлях — не сторінка цієї ітерації. */
+/** id відкривного вузла (`'main'` для кореня ітерації) або `null`, коли шлях — не сторінка цієї ітерації.
+ *  Відкривний — сторінка або стан: клік по рядку стану в дереві відкриває його кадр так само, як сторінку
+ *  (`openable_pages` у `pages_model.py`, превʼю — `ext-follow.js`). Не відкривається лише тека. */
 export function assetsPageOf(pathname, it, pages) {
   if (typeof pathname !== "string" || !it) return null;
   let segs;
@@ -20,7 +22,7 @@ export function assetsPageOf(pathname, it, pages) {
   const id = rest.length ? rest[0] : "main";
   if (!id) return null;
   const f = flatten(pages).find((x) => x.page.id === id);
-  return f && f.kind === "page" ? id : null;
+  return f && f.kind !== "folder" ? id : null;
 }
 
 /** Запобіжник від циклу редиректів: не більше `max` переходів за `windowMs`. Чиста — час і мітки приходять ззовні. */

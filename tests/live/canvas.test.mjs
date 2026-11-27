@@ -1427,6 +1427,82 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
       `ряд не пережив перезавантаження: ${moved.top} мусив бути нижче за ${stay.top}`);
   });
 
+  await t.test("K-rev. T3: драг вузла переживає ревізію — файл дописано між читанням і записом", async () => {
+    /* `flow-save` вимагає `rev`. Агент дописав файл ПЕРЕД нашим записом: `rev` у запиті застарів, сервер відповідає
+       `409 stale`, клієнт мусить один раз перечитати, покласти позицію у СВІЖИЙ граф і записати знову — не загубивши
+       того, що дописав агент. Без цього драг після будь-якої правки агента мовчки не зберігався б. */
+    flowKL();
+    const page = await flowView();
+    let injected = false;
+    await page.route("**/api/flow-save", async (route) => {
+      if (!injected) {
+        injected = true;
+        await page.evaluate(async () => {
+          const g = await (await fetch("/api/flow?it=it1")).json();
+          const flow = { ...g.flow, flows: [...g.flow.flows, { id: "agent-added", nodes: [], edges: [] }] };
+          await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ it: "it1", flow, rev: g.rev }) });
+        });
+      }
+      await route.continue();
+    });
+    const card = (name) => page.locator(".cv-card").filter({ hasText: name });
+    const head = await card("Головна").locator(".cv-card-head").boundingBox();
+    const target = await card("Пошук").boundingBox();
+    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
+                   [target.x + 30, target.y + target.height + 40]);
+    assert.deepEqual(await posOnDisk("n1"), { col: 1, row: 1 }, "позиція лягла після одного перечитування");
+    assert.ok(flowFile().flows.some((f) => f.id === "agent-added"), "дописане агентом не загублено");
+    assert.ok(injected, "перехоплення не спрацювало — тест нічого не довів");
+    await page.close();
+  });
+
+  /** Драг вузла «Головна» під перехопленим `flow-save`: `tamper(flow)` міняє файл НА ДИСКУ перед першим записом,
+      тож `rev` застарілий і клієнт мусить заново знайти вузол. Повертає файл після жесту. */
+  async function dragWithTamper(tamper) {
+    flowKL();
+    const page = await flowView();
+    let injected = false;
+    await page.route("**/api/flow-save", async (route) => {
+      if (!injected) {
+        injected = true;
+        const body = JSON.stringify(tamper(flowFile()));
+        await page.evaluate(async (flowJson) => {
+          const g = await (await fetch("/api/flow?it=it1")).json();
+          await fetch("/api/flow-save", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ it: "it1", flow: JSON.parse(flowJson), rev: g.rev }) });
+        }, body);
+      }
+      await route.continue();
+    });
+    const card = (name) => page.locator(".cv-card").filter({ hasText: name });
+    const head = await card("Головна").locator(".cv-card-head").boundingBox();
+    const target = await card("Пошук").boundingBox();
+    await dragFrom(page, [head.x + 30, head.y + head.height / 2],
+                   [target.x + 30, target.y + target.height + 40]);
+    await page.waitForTimeout(1500);
+    assert.ok(injected, "перехоплення не спрацювало — тест нічого не довів");
+    await page.close();
+    return flowFile();
+  }
+
+  await t.test("K-rev2. J1: цілий флоу дописано НА ПОЧАТОК — позиція лягає у свій вузол, а не в чужий на старому індексі", async () => {
+    const disk = await dragWithTamper((f) => {
+      f.flows.unshift({ id: "agent-first", title: "Чужий", nodes: [{ id: "n1", page: "holovna" }, { id: "n2", page: "poshuk" }], edges: [] });
+      return f;
+    });
+    const mine = disk.flows.find((f) => f.id === "f");
+    assert.deepEqual(mine.nodes.find((n) => n.id === "n1").pos, { col: 1, row: 1 }, "позиція не дійшла до свого вузла");
+    const other = disk.flows.find((f) => f.id === "agent-first");
+    assert.ok(other.nodes.every((n) => n.pos === undefined), "позицію записано в чужу смугу на старому індексі");
+  });
+
+  await t.test("K-rev3. вузол у свіжому файлі став іншою сторінкою — відмова, нічого не записано", async () => {
+    const disk = await dragWithTamper((f) => { f.flows[0].nodes[0].page = "poshuk"; return f; });
+    assert.ok(disk.flows.flatMap((f) => f.nodes).every((n) => n.pos === undefined), "позицію записано попри інший вузол");
+    assert.equal(disk.flows[0].nodes[0].page, "poshuk", "чужу правку агента затерто");
+  });
+
   await t.test("O. зум і одразу драг: вузол не їде разом із камерою", async () => {
     /* Живий цикл камери пише `cvx/cvy/cvscale` кадр за кадром. Якщо його не
        вбити на `pointerdown`, то під час драгу світ ще їде до старої цілі —

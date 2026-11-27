@@ -255,9 +255,11 @@ test("вьюпорти в «Огляді»", async (t) => {
        доганяти перезавантаженням просто під рукою рендера. */
     const setup = await openApp(browser, url);
     await setup.evaluate(async () => {
+      // Запис вимагає ревізії (T3): беремо її з читання, `""` — файла ще нема.
+      const g = await (await fetch("/api/flow?it=it1")).json();
       await fetch("/api/flow-save", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ it: "it1", flow: { flows: [{ name: "Основний", nodes: [
+        body: JSON.stringify({ it: "it1", rev: g.rev, flow: { flows: [{ name: "Основний", nodes: [
           { id: "a", page: "holovna" }, { id: "b", page: "poshuk" },
         ], edges: [{ from: "a", to: "b" }] }] } }),
       });

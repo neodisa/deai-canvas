@@ -150,6 +150,19 @@ const UK = {
   flowSubNoFlow: (node) => `вузол «${node}»: у sub немає flow — викинуто`,
   flowSubUnknown: (node, flow) => `вузол «${node}»: флоу «${flow}» немає`,
 
+  // перевірка флоу (flow-check.js)
+  chkNoStart: (flow) => `флоу «${flow}»: немає вузла «Старт»`,
+  chkManyStart: () => "більше одного «Старту» у флоу",
+  chkNoEnd: (flow) => `флоу «${flow}»: немає вузла «Фініш»`,
+  chkStartAlone: () => "«Старт» ні з чим не звʼязаний",
+  chkUnreachable: (label) => `«${label}»: до цього екрана не веде жодна стрілка від Старту`,
+  chkDeadEnd: (label) => `«${label}»: глухий кут — немає виходу`,
+  chkDecisionBranches: (label, n) => `рішення «${label}»: гілок ${n}, потрібно дві`,
+  chkElNowhere: (label, el) => `«${label}»: елемент «${el}» веде кудись, але стрілки з нього немає`,
+  chkElMissing: (label, el) => `«${label}»: стрілка посилається на елемент «${el}», якого немає на екрані`,
+  chkDupFrame: (label) => `«${label}»: цей екран у флоу вже є в іншій формі`,
+  chkPageOutside: (name) => `сторінка «${name}» не потрапила в жоден флоу`,
+
   // app.js — усе ПОЗА `render()`/`renderPanel()` (Task 5): ці дві функції
   // переписує з нуля План B, тому їх ключі сюди не йдуть — див. стелю
   // охоронця літералів.
@@ -302,6 +315,9 @@ const UK = {
   toastNodeNotInFlow: 'Цей кадр не у флоу — позицію нема куди зберегти',
   errGraphSaveFailed: 'сервер не зберіг граф',
   errPositionNotSaved: (bad) => `Позиція не збереглась: ${bad}`,
+  toastFlowStale: 'Флоу змінився на диску — позицію не збережено',
+  toastFlowDowngrade: 'У файлі флоу новіша версія формату — позицію не збережено',
+  toastFlowUnreadable: 'Файл флоу не читається — позицію не збережено',
   toastPositionSaved: 'Позицію збережено',
 
   // bar-model.js — Task 8, доповнено ревʼю якості: модель смуги віддає ІМЕНА
@@ -1778,6 +1794,19 @@ const EN = {
   flowSubNoFlow: (node) => `node "${node}": sub has no flow — discarded`,
   flowSubUnknown: (node, flow) => `node "${node}": no flow "${flow}"`,
 
+  // flow check (flow-check.js)
+  chkNoStart: (flow) => `flow "${flow}": no Start node`,
+  chkManyStart: () => "more than one Start in the flow",
+  chkNoEnd: (flow) => `flow "${flow}": no End node`,
+  chkStartAlone: () => "Start is not connected to anything",
+  chkUnreachable: (label) => `"${label}": no arrow from Start leads to this screen`,
+  chkDeadEnd: (label) => `"${label}": dead end — no way out`,
+  chkDecisionBranches: (label, n) => `decision "${label}": ${n} branch(es), two needed`,
+  chkElNowhere: (label, el) => `"${label}": element "${el}" leads somewhere, but has no arrow`,
+  chkElMissing: (label, el) => `"${label}": an arrow points to element "${el}", which is not on the screen`,
+  chkDupFrame: (label) => `"${label}": this screen is already in the flow in another form`,
+  chkPageOutside: (name) => `page "${name}" is not in any flow`,
+
   errFailed: (msg) => `Failed: ${msg}`,
   // In-place confirmation (stage В, `inline-confirm.js`): the question only, no explanations
   cfmNo: 'No',
@@ -1903,6 +1932,9 @@ const EN = {
   toastNodeNotInFlow: 'This frame is not in the flow — there is nowhere to save a position',
   errGraphSaveFailed: 'the server did not save the graph',
   errPositionNotSaved: (bad) => `Position not saved: ${bad}`,
+  toastFlowStale: 'The flow changed on disk — position not saved',
+  toastFlowDowngrade: 'The flow file has a newer format version — position not saved',
+  toastFlowUnreadable: 'The flow file is unreadable — position not saved',
   toastPositionSaved: 'Position saved',
 
   // bar-model.js — see the UK block for why these exist and where the two

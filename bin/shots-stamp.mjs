@@ -58,6 +58,10 @@ export function fileEntries(dir, { recursive = true, base = dir, skipNames = nul
     // `shots/` рятував SKIP_DIRS, корінь ітерації — ніщо. Суфікс той самий, що
     // в `atomic_io.TMP_SUFFIX` на боці Python; звірку тримає окремий тест.
     if (entry.name.endsWith(".tmp")) continue;
+    // `*.bak` — службова копія попереднього вмісту (`pages.json.bak` на кожен запис дерева, `flow.json.bak` на кожен
+    // запис флоу). Без цього перейменування сторінки чи драг вузла зсували штамп кореня й конвеєр перезнімав усе без
+    // жодної зміни дизайну. Те саме правило, що `_is_tool_junk` на боці Python (`.bak` — службове всюди).
+    if (entry.name.endsWith(".bak")) continue;
     /* Службові файли інструмента — лише там, де про це ПОПРОСИВ той, хто
        рахує штамп. Межа тут не по глибині, а по частині: `skipNames` передає
        лише частина «корінь ітерації» (`stampsFor`, `bin/shoot.mjs`), і вона

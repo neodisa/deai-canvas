@@ -61,6 +61,11 @@ def post(url, payload):
     return urllib.request.urlopen(req)
 
 
+def flow_rev(base, it='it1'):
+    """Поточна ревізія flow.json (`''` — файла нема): `POST /api/flow-save` без неї — 400."""
+    return json.load(urllib.request.urlopen(f'{base}/api/flow?it={it}'))['rev']
+
+
 class ServeTest(unittest.TestCase):
     """Живой сервер + задача-фикстура с одной итерацией it1 (модель «ітерації»)."""
 
@@ -1694,16 +1699,17 @@ class ServeTest(unittest.TestCase):
         """
         flow = {'nodes': [{'id': 'main', 'pos': {'col': 0, 'row': 0}}]}
         self.assertTrue(json.load(post(self.base + '/api/flow-save',
-                                       {'it': 'it1', 'flow': flow}))['ok'])
+                                       {'it': 'it1', 'flow': flow, 'rev': flow_rev(self.base)}))['ok'])
         fp = os.path.join(self.tmp, 'iterations', 'it1', 'flow.json')
         os.chmod(fp, 0o644)
         flow['nodes'][0]['pos']['col'] = 1
         self.assertTrue(json.load(post(self.base + '/api/flow-save',
-                                       {'it': 'it1', 'flow': flow}))['ok'])
+                                       {'it': 'it1', 'flow': flow, 'rev': flow_rev(self.base)}))['ok'])
         self.assertEqual(stat.S_IMODE(os.stat(fp).st_mode), 0o644,
                          'збереження флоу звузило права файла, який їде колегам')
+        # `flow.json.bak` — законна службова копія попереднього вмісту (ревізія T3), не сміття.
         junk = [n for n in os.listdir(os.path.dirname(fp))
-                if n.startswith('flow.json') and n != 'flow.json']
+                if n.startswith('flow.json') and n not in ('flow.json', 'flow.json.bak')]
         self.assertEqual(junk, [], f'лишилось сміття: {junk}')
 
     def test_e1_publish_warns_when_disk_code_is_newer_than_process(self):
@@ -4665,12 +4671,226 @@ class FlowEndpoints(unittest.TestCase):
         self.assertIsNone(body['flow'])
         self.assertIn('flow.json не читається', body['error'])
 
+    def _rev(self):
+        return json.load(urllib.request.urlopen(f'{self.base}/api/flow?it=it1'))['rev']
+
+    def _flow_path(self):
+        return os.path.join(self.it1, 'flow.json')
+
+    def test_get_gives_rev_empty_without_file(self):
+        self.assertEqual(self._rev(), '')
+
+    def test_get_of_a_broken_file_still_gives_the_rev_of_its_bytes(self):
+        with open(self._flow_path(), 'w', encoding='utf-8') as f:
+            f.write('{ не json')
+        r = json.load(urllib.request.urlopen(f'{self.base}/api/flow?it=it1'))
+        self.assertIsNone(r['flow'])
+        self.assertIn('error', r)
+        self.assertEqual(len(r['rev']), 16)
+
+    def test_save_requires_rev(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': []}})
+        self.assertEqual(e.exception.code, 400)
+        self.assertEqual(json.load(e.exception)['code'], 'missing-rev')
+        self.assertFalse(os.path.exists(self._flow_path()))
+
+    def test_save_with_non_string_rev_is_missing_rev(self):
+        for bad in (None, 5, [], {}):
+            with self.subTest(rev=bad):
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': []}, 'rev': bad})
+                self.assertEqual(json.load(e.exception)['code'], 'missing-rev')
+
+    def test_save_with_fresh_rev_writes_and_returns_new_rev(self):
+        r = json.load(post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': []}, 'rev': ''}))
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['rev'], self._rev())
+        self.assertNotEqual(r['rev'], '')
+
+    def test_save_with_stale_rev_is_409_and_file_untouched(self):
+        post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': [], 'version': 3}, 'rev': ''})
+        before = open(self._flow_path(), 'rb').read()
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': [], 'version': 3}, 'rev': ''})
+        self.assertEqual(e.exception.code, 409)
+        body = json.load(e.exception)
+        self.assertEqual(body['code'], 'stale')
+        self.assertEqual(body['rev'], self._rev())
+        self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+
+    def test_save_refuses_to_downgrade_v3_to_the_v1_shape(self):
+        r = json.load(post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'version': 3, 'flows': []}, 'rev': ''}))
+        before = open(self._flow_path(), 'rb').read()
+        for body in ({'flows': []}, {'version': 1, 'flows': []}):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': body, 'rev': r['rev']})
+            self.assertEqual(e.exception.code, 409)
+            self.assertEqual(json.load(e.exception)['code'], 'downgrade')
+        self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+
+    def test_v1_file_may_be_saved_as_v1_and_as_v3(self):
+        post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': []}, 'rev': ''})
+        r = json.load(post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': [{'id': 'a'}]}, 'rev': self._rev()}))
+        self.assertTrue(r['ok'])
+        r = json.load(post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'version': 3, 'flows': []}, 'rev': r['rev']}))
+        self.assertTrue(r['ok'])
+
+    def test_broken_file_may_be_overwritten_with_its_own_rev(self):
+        """Охоронець зниження не вмикається на нечитному диску: побитий файл можна полагодити."""
+        with open(self._flow_path(), 'w', encoding='utf-8') as f:
+            f.write('{ не json')
+        r = json.load(post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': []}, 'rev': self._rev()}))
+        self.assertTrue(r['ok'])
+
+    def test_every_save_keeps_the_previous_content_in_a_bak(self):
+        post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': [{'id': 'one'}]}, 'rev': ''})
+        self.assertFalse(os.path.exists(self._flow_path() + '.bak'), 'файла ще не було — копіювати нічого')
+        first = open(self._flow_path(), 'rb').read()
+        post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': {'flows': [{'id': 'two'}]}, 'rev': self._rev()})
+        self.assertEqual(open(self._flow_path() + '.bak', 'rb').read(), first)
+
+    def _save(self, flow, rev, **extra):
+        return post(f'{self.base}/api/flow-save', dict({'it': 'it1', 'flow': flow, 'rev': rev}, **extra))
+
+    def _refused(self, flow, rev, **extra):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._save(flow, rev, **extra)
+        return e.exception
+
+    def test_get_of_a_non_object_file_still_gives_the_rev(self):
+        """G1: список замість обʼєкта — не граф, але `rev` його байтів віддається (агент може його перезаписати)."""
+        with open(self._flow_path(), 'w', encoding='utf-8') as f:
+            f.write('[1, 2, 3]')
+        r = json.load(urllib.request.urlopen(f'{self.base}/api/flow?it=it1'))
+        self.assertIsNone(r['flow'])
+        self.assertIn('error', r)
+        self.assertEqual(len(r['rev']), 16)
+
+    def test_stale_request_does_not_touch_the_bak(self):
+        """M6: `.bak` знімається ПІСЛЯ перевірки rev. Відхилений запис не сміє підмінити страховку."""
+        self._save({'flows': [{'id': 'one'}]}, '')
+        self._save({'flows': [{'id': 'two'}]}, self._rev())
+        bak = open(self._flow_path() + '.bak', 'rb').read()
+        e = self._refused({'flows': [{'id': 'three'}]}, 'не-той-rev')
+        self.assertEqual(e.code, 409)
+        self.assertEqual(open(self._flow_path() + '.bak', 'rb').read(), bak)
+
+    def test_downgrade_request_does_not_touch_the_bak(self):
+        self._save({'version': 3, 'flows': [{'id': 'a'}]}, '')
+        self._save({'version': 3, 'flows': [{'id': 'b'}]}, self._rev())
+        bak = open(self._flow_path() + '.bak', 'rb').read()
+        self.assertEqual(json.load(self._refused({'flows': []}, self._rev()))['code'], 'downgrade')
+        self.assertEqual(open(self._flow_path() + '.bak', 'rb').read(), bak)
+
+    def test_validation_order_iteration_then_object_then_rev(self):
+        """Погана ітерація й не-обʼєкт відповідаються РАНІШЕ за `rev`: порядок пінимо, щоб його не переставили мовчки."""
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            post(f'{self.base}/api/flow-save', {'it': '../x', 'flow': {}})
+        self.assertEqual(e.exception.code, 400)
+        self.assertNotIn(b'missing-rev', e.exception.read())
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': []})
+        self.assertEqual(e.exception.code, 400)
+        self.assertNotIn(b'missing-rev', e.exception.read())
+
+    def test_downgrade_body_without_rev_is_missing_rev(self):
+        """S3: `rev` перевіряється ДО читання диска, тож і «зниження без rev» — `missing-rev`, а не `downgrade`."""
+        self._save({'version': 3, 'flows': []}, '')
+        before = open(self._flow_path(), 'rb').read()
+        e = self._refused({'flows': []}, None)
+        self.assertEqual((e.code, json.load(e)['code']), (400, 'missing-rev'))
+        self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+
+    def test_downgrade_is_any_lower_numeric_version(self):
+        self._save({'version': 4, 'flows': []}, '')
+        self.assertEqual(json.load(self._refused({'version': 3, 'flows': []}, self._rev()))['code'], 'downgrade')
+        # Вище чи рівно — це правка, не зниження.
+        self.assertTrue(json.load(self._save({'version': 4, 'flows': []}, self._rev()))['ok'])
+        self.assertTrue(json.load(self._save({'version': 5, 'flows': []}, self._rev()))['ok'])
+
+    def test_downgrade_ignores_a_bool_version_on_disk(self):
+        """`true == 1` у Python: bool не версія, охоронець не мусить спрацьовувати на ньому."""
+        self._save({'version': True, 'flows': []}, '')
+        self.assertTrue(json.load(self._save({'flows': []}, self._rev()))['ok'])
+        # Той самий bool з боку тіла: `True > 0` у Python, але це не версія.
+        self._save({'version': True, 'flows': []}, self._rev())
+        self.assertTrue(json.load(self._save({'version': 0, 'flows': []}, self._rev()))['ok'])
+
+    def test_bak_that_cannot_be_written_fails_the_save_and_keeps_the_file(self):
+        """Збій `.bak` = збій запису: дизайнера не лишаємо без страховки мовчки. `flow.json` не змінено."""
+        self._save({'flows': [{'id': 'one'}]}, '')
+        before = open(self._flow_path(), 'rb').read()
+        rev = self._rev()
+        bak = self._flow_path() + '.bak'
+        os.makedirs(bak)   # ТЕКА на місці копії: `copy2` поклав би копію всередину й вдав би успіх
+        try:
+            r = json.load(self._save({'flows': [{'id': 'two'}]}, rev))
+        finally:
+            os.rmdir(bak)
+        self.assertFalse(r['ok'])
+        self.assertIn('не вдалося зберегти', r['error'])
+        self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+        self.assertEqual(self._rev(), rev)
+
+    def test_unwritable_bak_fails_the_save_and_keeps_the_file(self):
+        if os.geteuid() == 0:
+            self.skipTest('root пише куди завгодно')
+        self._save({'flows': [{'id': 'one'}]}, '')
+        self._save({'flows': [{'id': 'two'}]}, self._rev())   # `.bak` тепер існує
+        before = open(self._flow_path(), 'rb').read()
+        rev = self._rev()
+        bak = self._flow_path() + '.bak'
+        os.chmod(bak, 0o444)
+        try:
+            r = json.load(self._save({'flows': [{'id': 'three'}]}, rev))
+        finally:
+            os.chmod(bak, 0o644)
+        self.assertFalse(r['ok'])
+        self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+
+    def test_failed_readback_after_replace_still_answers_ok_with_the_written_rev(self):
+        """Файл уже замінено: збій перечитування не є «не вдалося зберегти» — rev рахується з записаних байтів."""
+        real_open, real_write = open, serve.atomic_write_json
+        written = []
+
+        def write(path, data, *a, **k):
+            real_write(path, data, *a, **k)
+            written.append(path)
+
+        def flaky_open(path, mode='r', *a, **k):
+            if written and str(path).endswith('flow.json') and 'b' in mode:
+                raise OSError('читання після запису зламалось')
+            return real_open(path, mode, *a, **k)
+
+        with mock.patch.object(serve, 'atomic_write_json', write), \
+                mock.patch.object(serve, 'open', flaky_open, create=True):
+            r = json.load(self._save({'flows': [{'id': 'one'}]}, ''))
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(r['rev'], self._rev(), 'rev з записаних байтів мусить збігатись зі справжнім відбитком файла')
+
+    def test_replies_are_sent_after_the_flow_lock_is_released(self):
+        """Повільний клієнт не сміє тримати замок усіх збережень флоу: відповідь іде вже без нього."""
+        seen = []
+        real = serve.Handler._send_json
+
+        def spy(handler, obj, status=200):
+            seen.append(serve._FLOW_LOCK.locked())
+            return real(handler, obj, status)
+
+        with mock.patch.object(serve.Handler, '_send_json', spy):
+            self._save({'version': 3, 'flows': []}, '')                       # ok
+            self._refused({'flows': []}, 'не-той')                            # stale
+            self._refused({'flows': []}, self._rev())                         # downgrade
+        self.assertGreaterEqual(len(seen), 3)   # ще й GET ревізії поміж ними
+        self.assertEqual(set(seen), {False})
+
     def test_save_writes_and_reads_back(self):
         flow = {'flows': [{'id': 'f', 'nodes': [{'id': 'n', 'page': 'holovna',
                                                  'pos': {'col': 2, 'row': 0}}],
                            'edges': []}]}
         self.assertTrue(json.load(post(f'{self.base}/api/flow-save',
-                                       {'it': 'it1', 'flow': flow}))['ok'])
+                                       {'it': 'it1', 'flow': flow, 'rev': ''}))['ok'])
         body = json.load(urllib.request.urlopen(f'{self.base}/api/flow?it=it1'))
         self.assertEqual(body['flow'], flow)
 
@@ -4678,7 +4898,7 @@ class FlowEndpoints(unittest.TestCase):
         for bad in ([], 'рядок', 42, None):
             with self.subTest(flow=bad):
                 with self.assertRaises(urllib.error.HTTPError) as e:
-                    post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': bad})
+                    post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': bad, 'rev': ''})
                 self.assertEqual(e.exception.code, 400,
                                  f'{bad!r} мусить бути відхилено')
         # Відхилений запис не сміє лишити по собі ані файла, ані пів-файла .tmp:
@@ -4692,7 +4912,7 @@ class FlowEndpoints(unittest.TestCase):
             urllib.request.urlopen(f'{self.base}/api/flow?it=../../etc')
         self.assertEqual(e.exception.code, 400)
         with self.assertRaises(urllib.error.HTTPError) as e:
-            post(f'{self.base}/api/flow-save', {'it': '../x', 'flow': {}})
+            post(f'{self.base}/api/flow-save', {'it': '../x', 'flow': {}, 'rev': ''})
         self.assertEqual(e.exception.code, 400)
 
     def test_route_cannot_be_hijacked_by_referer(self):
@@ -4728,7 +4948,7 @@ class FlowEndpoints(unittest.TestCase):
             # файл створено, — єдина гілка, де є що прибирати. Без неї прибирання
             # tmp лишалось би непокритим (жодна інша невдача до mkstemp не доходить).
             saved = json.load(post(f'{self.base}/api/flow-save',
-                                   {'it': 'it1', 'flow': {'flows': []}}))
+                                   {'it': 'it1', 'flow': {'flows': []}, 'rev': self._rev()}))
             self.assertFalse(saved['ok'])
             self.assertIn('не вдалося зберегти', saved['error'])
             junk = [n for n in os.listdir(self.it1)
@@ -4751,7 +4971,7 @@ class FlowEndpoints(unittest.TestCase):
         """Теку ітерації прибрали в сусідній вкладці. Клієнт мусить почути
         «не зберіг, і ось чому», а не побачити обірване зʼєднання."""
         body = json.load(post(f'{self.base}/api/flow-save',
-                              {'it': 'itZ', 'flow': {'flows': []}}))
+                              {'it': 'itZ', 'flow': {'flows': []}, 'rev': ''}))
         self.assertFalse(body['ok'])
         self.assertIn('не вдалося зберегти', body['error'])
 
@@ -4764,7 +4984,7 @@ class FlowEndpoints(unittest.TestCase):
         os.chmod(ro, 0o500)
         try:
             body = json.load(post(f'{self.base}/api/flow-save',
-                                  {'it': 'itro', 'flow': {'flows': []}}))
+                                  {'it': 'itro', 'flow': {'flows': []}, 'rev': ''}))
             self.assertFalse(body['ok'])
             self.assertIn('не вдалося зберегти', body['error'])
         finally:
@@ -4786,12 +5006,26 @@ class FlowEndpoints(unittest.TestCase):
 
         a, b = big('a'), big('b')
         flow_json = os.path.join(self.it1, 'flow.json')
+
+        def save(g, rev, outcomes):
+            # Обидва запити стартують з ОДНАКОВИМ rev: з ревізією виграє рівно один, програвший
+            # чує 409 stale — це законний кінець гонки, а не помилка тесту.
+            try:
+                post(f'{self.base}/api/flow-save', {'it': 'it1', 'flow': g, 'rev': rev}).read()
+                outcomes.append(200)
+            except urllib.error.HTTPError as e:
+                outcomes.append(e.code)
+
         for round_ in range(5):
             with self.subTest(round=round_):
-                threads = [threading.Thread(
-                    target=lambda g: post(f'{self.base}/api/flow-save',
-                                          {'it': 'it1', 'flow': g}).read(),
-                    args=(g,)) for g in (a, b)]
+                # Нейтральний граф між раундами: якщо на диску вже лежить `a`, запис `a` не змінив би
+                # rev, і «програвший» теж пройшов би — а це вже не гонка, а збіг вмісту.
+                neutral = json.load(post(f'{self.base}/api/flow-save',
+                                         {'it': 'it1', 'flow': {'flows': [], 'round': round_},
+                                          'rev': self._rev()}))
+                rev = neutral['rev']
+                outcomes = []
+                threads = [threading.Thread(target=save, args=(g, rev, outcomes)) for g in (a, b)]
                 for t in threads:
                     t.start()
                 for t in threads:
@@ -4804,9 +5038,11 @@ class FlowEndpoints(unittest.TestCase):
                     self.fail(f'flow.json побитий після одночасного запису: {e}')
                 self.assertTrue(on_disk == a or on_disk == b,
                                 'на диску опинилась суміш двох графів')
+                self.assertEqual(sorted(outcomes), [200, 409],
+                                 'з однаковим rev має виграти рівно один запис')
         # Невдалий чи перерваний запис не сміє лишати по собі тимчасових файлів.
         junk = [n for n in os.listdir(self.it1)
-                if n.startswith('flow.json') and n != 'flow.json']
+                if n.startswith('flow.json') and n not in ('flow.json', 'flow.json.bak')]
         self.assertEqual(junk, [], f'лишилось сміття: {junk}')
 
 class AtomicWrites(unittest.TestCase):
