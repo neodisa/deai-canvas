@@ -9037,7 +9037,7 @@ function ensureFlowView() {
   /* Escape з відкритим переліком закриває ЛИШЕ його: обробник стоїть ДО обробника полотна (той самий `document`, порядок підписки) і гасить подію,
      тож вибір вузла тим самим натисканням не знімається. */
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || !flowChecksOpen) return;
+    if (ev.key !== 'Escape' || !flowChecksOpen || mode3() !== 'flow') return;   // прихований перелік чужих Escape не їсть
     setFlowChecksOpen(false); ev.preventDefault(); ev.stopImmediatePropagation();
   });
   flowView = createFlowView(flowHostEl, {
@@ -9190,6 +9190,7 @@ function applyMode(task, { keepFrame = false } = {}) {
     return;
   }
   flowRootEl.hidden = true;
+  if (flowChecksOpen) setFlowChecksOpen(false);   // вийшли з «Флоу»: перелік не лишається «відкритим» невидимим
   if (mode === 'canvas') {
     frameHash = null;
     // ховаємо СЦЕНУ, а не рамку: рамка лежить у сцені, і сцена зі своєю підкладкою

@@ -501,8 +501,15 @@ test("«Флоу» зі знімками", async (t) => {
     await page.close();
   });
 
-  await t.test("перелік перевірок: Escape закриває ЛИШЕ його (вибір вузла лишається); клік поза ним закриває; aria; стан переживає перемальовування", async () => {
-    const page = await fresh({ version: 3, flows: [{ id: "g", nodes: [{ id: "s", kind: "start" }, { id: "e", kind: "end" }, { id: "x", kind: "decision" }], edges: [{ from: "s", to: "e" }] }] }, "#it=it1&m=f&fl=g");
+  await t.test("перелік перевірок: Escape закриває ЛИШЕ його (вибір вузла лишається); клік поза ним закриває; aria; стан переживає приїзд геометрії", async () => {
+    const page = await browser.newPage({ viewport: VIEW });
+    let release; const gate = new Promise((r) => { release = r; });
+    await page.route("**/shot-geo?*", async (r) => { await gate; await r.continue(); });
+    await page.goto(`${url}/app/`);
+    await page.waitForSelector('[data-act="mode"][data-val="flow"]');
+    await put(page, { version: 3, flows: [{ id: "g", nodes: [{ id: "s", kind: "start" }, { id: "a", page: "holovna" }, { id: "e", kind: "end" }, { id: "x", kind: "decision" }], edges: [{ from: "s", to: "a" }] }] });
+    await page.goto(`${url}/app/#it=it1&m=f&fl=g`);
+    await page.reload();
     await page.waitForSelector("#flow-head .fv-checks");
     const btn = page.locator("#flow-head .fv-checks"), list = page.locator("#flow-head .fv-checks-list");
     assert.equal(await btn.getAttribute("aria-expanded"), "false");
@@ -513,10 +520,9 @@ test("«Флоу» зі знімками", async (t) => {
     await btn.click();
     assert.equal(await list.isVisible(), true);
     assert.equal(await btn.getAttribute("aria-expanded"), "true");
-    const altM = () => page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyM", key: "µ", altKey: true, bubbles: true })));
-    await altM(); await pressedIs(page, "layout");
-    await altM(); await pressedIs(page, "flow");
-    await page.waitForSelector("#flow-head .fv-checks");
+    release();   // геометрія приїздить → заголовок перемальовується з відкритим переліком
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => /shot-geo/.test(e.name)));
+    await page.waitForTimeout(800);
     assert.equal(await list.isVisible(), true, "перемальовування заголовка не закриває перелік");
     await page.evaluate(() => document.activeElement?.blur());   // фокус на кнопці перелік гасив би й сам; з body вибір знімав би обробник полотна
     await page.keyboard.press("Escape");
@@ -632,6 +638,45 @@ test("«Флоу» зі знімками", async (t) => {
     await page.close();
   });
 
+  await t.test("клік по ⚠ двічі: відкрив → закрив → знову відкрив (pointerdown на самій кнопці не «поза»)", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "g", nodes: [{ id: "s", kind: "start" }], edges: [] }] }, "#it=it1&m=f&fl=g");
+    await page.waitForSelector("#flow-head .fv-checks");
+    const btn = page.locator("#flow-head .fv-checks"), open = () => page.locator("#flow-head .fv-checks-list").isVisible();
+    await btn.click(); assert.equal(await open(), true);
+    await btn.click(); assert.equal(await open(), false);
+    await btn.click(); assert.equal(await open(), true);
+    await page.close();
+  });
+
+  await t.test("вихід із «Флоу» з відкритим переліком: наступний Escape не гаситься", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "g", nodes: [{ id: "s", kind: "start" }], edges: [] }] }, "#it=it1&m=f&fl=g");
+    await page.waitForSelector("#flow-head .fv-checks");
+    await page.locator("#flow-head .fv-checks").click();
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyM", key: "µ", altKey: true, bubbles: true })));
+    await pressedIs(page, "layout");
+    const dp = await page.evaluate(() => { const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; });
+    assert.equal(dp, false, "Escape у «Макеті» не проковтнуто прихованим переліком");
+    await page.close();
+  });
+
+  await t.test("500 на /shot-geo не кешується: наступна побудова робить другий запит", async () => {
+    const page = await browser.newPage({ viewport: VIEW });
+    let n = 0;
+    await page.route("**/shot-geo?*node=holovna*", (r) => (n++ === 0 ? r.fulfill({ status: 500, body: "boom" }) : r.continue()));
+    await page.goto(`${url}/app/`);
+    await page.waitForSelector('[data-act="mode"][data-val="flow"]');
+    await put(page, FLOW3);
+    await page.goto(`${url}/app/#it=it1&m=f&fl=f`);
+    await page.reload();
+    await page.waitForSelector("#flow-root .fv-node");
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => /shot-geo.*node=holovna/.test(e.name)));
+    await page.locator('[data-act="mode"][data-val="layout"]').click();
+    await page.locator('[data-act="mode"][data-val="flow"]').click();
+    await page.waitForTimeout(1000);
+    assert.ok(n >= 2, `другий запит після 500: ${n}`);
+    await page.close();
+  });
+
   await t.test("елемент, якого нема в геометрії (el-missing) дає «⚠» і на типовій ширині, і при dc-canvas-viewport=375", async () => {
     const flow = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "a", page: "holovna" }, { id: "e", kind: "end" }],
       edges: [{ from: "s", to: "a" }, { from: "a", to: "e", el: "no-such-el" }] }] };
@@ -647,4 +692,66 @@ test("«Флоу» зі знімками", async (t) => {
       await page.close();
     }
   });
+});
+
+test("геометрія кадрів: не більше 4 запитів одночасно", async (t) => {
+  const ids = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];
+  const { dir, it1 } = taskFixture({ html: (id) => SPAGE(id), pages: ids });
+  const { child, url } = await startServer(dir, { portBase: PORT_BASE + 500 });
+  t.after(() => child.kill());
+  assert.deepEqual((await runShoot({ dir: it1, it: "it1", url, all: true, now: "26.11.2026 12:00", launch: () => chromium.launch(), onProgress: () => {} })).failed, []);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: VIEW });
+  await page.goto(`${url}/app/`);
+  await page.waitForSelector('[data-act="mode"][data-val="flow"]');
+  await put(page, { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }, ...ids.map((p) => ({ id: p, page: p })), { id: "e", kind: "end" }], edges: [{ from: "s", to: "p1" }] }] });
+  let cur = 0, max = 0, total = 0;
+  await page.route("**/shot-geo?*", async (r) => { cur++; total++; max = Math.max(max, cur); await new Promise((x) => setTimeout(x, 250)); cur--; await r.continue(); });
+  await page.goto(`${url}/app/#it=it1&m=f&fl=f`);
+  await page.reload();
+  await page.waitForSelector("#flow-root .fv-node");
+  await page.waitForFunction((n) => performance.getEntriesByType("resource").filter((e) => /shot-geo/.test(e.name)).length >= n, 8, { timeout: 10000 });
+  await page.waitForTimeout(500);
+  assert.equal(total, 8);
+  assert.ok(max <= 4, `паралельних: ${max}`);
+});
+
+test("кеш геометрії не тече між задачами: відповідь, що летіла зі старої, не потрапляє в нову", async (t) => {
+  const LNK = (id) => SPAGE(id, id === "holovna" ? `<a href="../poshuk/index.html">далі</a>` : "");
+  const A = taskFixture({ html: (id) => LNK(id) });
+  const B = taskFixture({ html: (id) => SPAGE(`B ${id}`).replace("#e11", "#0a5") });
+  const { child, url } = await startServer(A.dir, { portBase: PORT_BASE + 600, extraTasks: { tb: { dir: B.dir, title: "Задача B" } } });
+  t.after(() => child.kill());
+  const sw = (id) => fetch(`${url}/api/task-switch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  const shootOf = (it1) => runShoot({ dir: it1, it: "it1", url, all: true, now: "26.11.2026 12:00", launch: () => chromium.launch(), onProgress: () => {} });
+  await sw("tb"); assert.deepEqual((await shootOf(B.it1)).failed, []);
+  await sw("fixture"); assert.deepEqual((await shootOf(A.it1)).failed, []);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: VIEW });
+  const seen = [];
+  page.on("request", (r) => { if (/\/shot-geo\?/.test(r.url())) seen.push(new URL(r.url()).searchParams.get("v")); });
+  let release; const gate = new Promise((r) => { release = r; });
+  let held = false;
+  await page.route("**/shot-geo?*node=holovna*", async (r) => { if (!held) { held = true; await gate; } await r.continue(); });
+  await page.goto(`${url}/app/#t=fixture&it=it1&m=f`);
+  await page.waitForSelector("#flow-head .fv-draft-badge");
+  while (!held) await new Promise((x) => setTimeout(x, 50));   // запит A завис
+  await page.click('#tabs [data-act="home"]');
+  await page.click('#th-grid .th-card[data-id="tb"]');
+  await page.waitForFunction(() => /t=tb/.test(location.hash) && /m=f/.test(location.hash));
+  await page.waitForSelector("#flow-head .fv-draft-badge");
+  release();
+  await page.waitForTimeout(1500);
+  const shas = new Set(seen.filter(Boolean));
+  assert.ok(shas.size >= 2, `геометрію запитали і в A, і в B (різні sha): ${[...shas]}`);
+  const edgesOf = (pg) => pg.locator("#flow-root .fv-edges path:not(.fv-hit)").count();
+  const switched = await edgesOf(page);
+  // еталон: B, відкрита з нуля (без жодного сліду A)
+  const ref = await browser.newPage({ viewport: VIEW });
+  await ref.goto(`${url}/app/#t=tb&it=it1&m=f`);
+  await ref.waitForSelector("#flow-head .fv-draft-badge");
+  await ref.waitForTimeout(1500);
+  assert.equal(switched, await edgesOf(ref), "ребра чернетки B після переходу з A збігаються з чистим відкриттям B (посилання з A не просочились)");
 });
