@@ -176,7 +176,7 @@ body{margin:0;font-family:system-ui,sans-serif;font-size:13px;color:var(--text);
 html.cv-clean #tabs,html.cv-clean .bar-mount,html.cv-clean #tasks-home,html.cv-clean .pages-panel,html.cv-clean #pages-panel,html.cv-clean #insp-panel,html.cv-clean #cmt-panel,html.cv-clean #mod-panel,html.cv-clean #hist-panel,html.cv-clean .cv-notice,
 html.cv-clean .errbar,html.cv-clean .cv-zoom,html.cv-clean .cv-canvas-hint,html.cv-clean .cv-hud,
 html.cv-clean [data-comment-layer],html.cv-clean .cn-drawer{display:none!important}
-html.cv-clean .cv-stage,html.cv-clean .cv-canvas{top:0!important;left:0!important;width:100%!important}
+html.cv-clean .cv-stage,html.cv-clean .cv-canvas,html.cv-clean #flow-root{top:0!important;left:0!important;width:100%!important}
 .cv-unclean{position:fixed;top:10px;right:10px;z-index:400;padding:6px 12px;border-radius:8px;
   font:inherit;font-size:12px;cursor:pointer;color:var(--hi);background:var(--s1);border:1px solid var(--line2);
   opacity:.55;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .15s ease}
@@ -515,6 +515,9 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
 .cv-canvas{position:fixed;top:var(--h-top);left:0;right:0;bottom:0;overflow:hidden;
   background:var(--g200);cursor:grab;touch-action:none;
   user-select:none;-webkit-user-select:none}
+/* «Флоу» (T13c-1): сусід полотна в тій самій області; без `display` — ховається атрибутом `hidden`. */
+#flow-root{position:fixed;top:var(--h-top);left:0;right:0;bottom:0;overflow:hidden;background:var(--bg)}
+.flow-head{position:relative}
 /* Картинку кадру браузер тягне СВОЇМ жестом (native drag), і виділення до цього
    стосунку не має: без цього кадр «відтягується» з полотна як файл. Атрибут
    `draggable="false"` на самому `<img>` ставить `cardEl` — тут лишається стиль,
@@ -757,10 +760,10 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
    `.panel` нижче (новий словник панелі), а не тут другим літералом — інакше
    вони розійшлись би так само тихо, як `.view-more{display:none}` уже
    розходилось у Плані A. */
-body.with-panel .cv-stage,body.with-panel .cv-canvas{left:var(--panel-w);width:calc(100% - var(--panel-w))}
+body.with-panel .cv-stage,body.with-panel .cv-canvas,body.with-panel #flow-root{left:var(--panel-w);width:calc(100% - var(--panel-w))}
 /* згорнута — рейка: лишається лише стрілка, макет майже на всю ширину */
 body.with-panel.panel-collapsed .cv-stage,
-body.with-panel.panel-collapsed .cv-canvas{left:var(--panel-rail-w);width:calc(100% - var(--panel-rail-w))}
+body.with-panel.panel-collapsed .cv-canvas,body.with-panel.panel-collapsed #flow-root{left:var(--panel-rail-w);width:calc(100% - var(--panel-rail-w))}
 /* Права панель інспектора (Task 5 Плану B) звужує ту саму область СПРАВА.
    `width`, а не `right`: `.cv-stage`/`.cv-canvas` уже мають `left`/`right`
    з базового правила (рядок вище в файлі) — додати сюди ЩЕ й `right` разом
@@ -772,17 +775,17 @@ body.with-panel.panel-collapsed .cv-canvas{left:var(--panel-rail-w);width:calc(1
    скласти зсуви композицією `left`+`right`.
    Числа: 1024 (найвужчий working-екран, який перевіряє Task 7) мінус обидві
    панелі (246+308 чи 46+308) лишає 470/670px полотну — над межею ≥420px. */
-body.with-insp .cv-stage,body.with-insp .cv-canvas{width:calc(100% - var(--insp-w))}
+body.with-insp .cv-stage,body.with-insp .cv-canvas,body.with-insp #flow-root{width:calc(100% - var(--insp-w))}
 body.with-panel.with-insp .cv-stage,
-body.with-panel.with-insp .cv-canvas{width:calc(100% - var(--panel-w) - var(--insp-w))}
+body.with-panel.with-insp .cv-canvas,body.with-panel.with-insp #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-insp .cv-stage,
-body.with-panel.panel-collapsed.with-insp .cv-canvas{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
-body.with-cmt .cv-stage,body.with-cmt .cv-canvas{width:calc(100% - var(--insp-w))}
+body.with-panel.panel-collapsed.with-insp .cv-canvas,body.with-panel.panel-collapsed.with-insp #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+body.with-cmt .cv-stage,body.with-cmt .cv-canvas,body.with-cmt #flow-root{width:calc(100% - var(--insp-w))}
 body.with-panel.with-cmt .cv-stage,
-body.with-panel.with-cmt .cv-canvas{width:calc(100% - var(--panel-w) - var(--insp-w))}
+body.with-panel.with-cmt .cv-canvas,body.with-panel.with-cmt #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-cmt .cv-stage,
-body.with-panel.panel-collapsed.with-cmt .cv-canvas{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
-body.with-mod .cv-stage,body.with-mod .cv-canvas{width:calc(100% - var(--insp-w))}
+body.with-panel.panel-collapsed.with-cmt .cv-canvas,body.with-panel.panel-collapsed.with-cmt #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+body.with-mod .cv-stage,body.with-mod .cv-canvas,body.with-mod #flow-root{width:calc(100% - var(--insp-w))}
 body.with-panel.with-mod .cv-stage,
 body.with-panel.with-mod .cv-canvas{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-mod .cv-stage,

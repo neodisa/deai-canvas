@@ -141,6 +141,23 @@ test("5b: «Огляд» зі згорнутою панеллю — ⌘F роз�
   assert.equal(await page.evaluate(() => document.body.classList.contains("panel-collapsed")), false);
 });
 
+test("5c: «Флоу» — ⌘F НЕ перехоплюється: рідний пошук браузера, фільтр не фокусується, панель не розгортається", async (t) => {
+  const { page } = await boot(t, 470);
+  await page.click('#bar [data-act="mode"][data-val="flow"]');
+  await page.waitForSelector("#flow-root:not([hidden])");
+  await page.click('.panel [data-act="panel"]');
+  await page.waitForFunction(() => document.body.classList.contains("panel-collapsed"));
+  const prevented = await page.evaluate(() => {
+    const ev = new KeyboardEvent("keydown", { code: "KeyF", key: "f", metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  assert.equal(prevented, false, "⌘F у «Флоу» лишається рідним пошуком браузера");
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), "pp-filter");
+  assert.equal(await page.evaluate(() => document.body.classList.contains("panel-collapsed")), true, "панель лишилась згорнутою");
+  assert.equal(await findHidden(page), true);
+});
+
 test("6: «Задачі» — ⌘F ставить фокус у пошук задач, плашки нема", async (t) => {
   const { page } = await boot(t, 500);
   await page.click('#tabs [data-act="home"]');

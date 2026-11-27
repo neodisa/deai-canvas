@@ -12,7 +12,7 @@ import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
-import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery } from './flow-model.js';
+import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { flowLayout } from './flow-layout.js';
 import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
@@ -133,6 +133,9 @@ const bar = document.getElementById('bar');
 const stage = document.getElementById('stage');
 const frame = document.getElementById('frame');
 const canvasEl = document.getElementById('canvas');
+/* «Флоу» (T13c-1): `#flow-root` — сусід `#canvas` (обробники колеса/указівника старої сітки висять на `#canvas` і сюди не доходять). */
+const flowRootEl = document.getElementById('flow-root');
+const flowHeadEl = document.getElementById('flow-head');
 const world = document.getElementById('world');
 /* Індикатор масштабу. У КАНВАСІ, а не у світі: він мусить стояти на місці й
    читатись на будь-якому зумі, а світ і їздить, і масштабується. */
@@ -190,6 +193,20 @@ let mode = 'single'; // 'single' — одна ітерація в iframe; 'canva
 // `mode` теж не скидається (single↔canvas), і дизайнер, що дивився граф, чекає
 // побачити граф і після короткого стрибка в макет, а не сітку заново.
 let canvasView = 'grid';
+/* Flow 2а (T13c-1): режим — три значення (`mode3()`): «Макет» = `mode === 'single'`, «Огляд» = `canvas` + `grid`, «Флоу» = `canvas` + `flow`.
+   `canvasView === 'flow'` тепер означає саме режим «Флоу» (старого виду «Сітка/Флоу» нема), а `lastCanvas` — останній режим полотна:
+   на нього веде ⌥M із «Макета». `flowId` — відкритий флоу (з адреси `fl=`; перевіряє `buildFlow`, T13c-2 — ЗВІДСИ йому не вірити);
+   `flowIdIt` — ітерація, якій він належить (інша ітерація — флоу скидається в `render()`). */
+let lastCanvas = 'overview';
+let flowId = null, flowIdIt = null;
+const mode3 = () => (mode === 'single' ? 'layout' : (canvasView === 'flow' ? 'flow' : 'overview'));
+/** `dc-mode` — останній режим (`flow|layout|overview`); ЧИТАЄТЬСЯ лише у `bootPlace()` при порожній адресі (і для `lastCanvas`). */
+const DC_MODE = 'dc-mode';
+function rememberMode(val) { try { localStorage.setItem(DC_MODE, val); } catch (e) { /* без сховища режим не памʼятається */ } }
+function storedMode() {
+  try { const v = localStorage.getItem(DC_MODE); return v === 'flow' || v === 'layout' || v === 'overview' ? v : null; } catch (e) { return null; }
+}
+{ const m = storedMode(); if (m === 'flow' || m === 'overview') lastCanvas = m; }
 let flowRaw = null;      // сирий flow.json обраної ітерації; null — нема файла/ще не завантажили
 let flowRev = '';        // ревізія flow.json на диску (`GET /api/flow` → `rev`); без неї `flow-save` відмовить (T3)
 /* Чому графа немає, коли `flowRaw === null`. Саме ОКРЕМЕ поле, а не тост: без
@@ -1052,9 +1069,8 @@ function barState() {
           : (glCache.unpushed > 0 || glCache.dirty) ? 'ahead'
             : 'sync';
   return {
-    mode: canvas ? 'overview' : 'layout',
+    mode: mode3(),
     nav: { back: nav.canBack(), fwd: nav.canFwd() },
-    view: canvasView,
     vp, vpw: vpWidth === null ? '' : String(vpWidth),
     // Крошка — ІДЕНТИФІКАТОР, не довгий заголовок (спека прототипу): jira,
     // коли є, інакше id задачі.
@@ -1270,7 +1286,7 @@ function paintIsland() {
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
-  const html = islandToolsHTML({ screen, mode: vmode,
+  const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow',
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: openCount(cmtSnap), commentsNew: cmtNewsN,
     commentTool: cmtTool,
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
@@ -1438,6 +1454,8 @@ async function render({ keepFrame = false } = {}) {
   if (!task.iterations.some((it) => it.id === picked)) {
     picked = task.iterations.length ? task.iterations[task.iterations.length - 1].id : null;
   }
+  if (flowIdIt && flowIdIt !== picked) flowId = null;   // флоу належить ітерації
+  flowIdIt = picked;
   await loadPages();
   paintBar();
   applyMode(task, { keepFrame });
@@ -2831,6 +2849,7 @@ function findHere() {
     return true;
   }
   if (mode === 'canvas') {
+    if (canvasView === 'flow') return false;   // «Флоу»: рідний пошук браузера, нічого не розгортаємо
     if (panelCollapsed) setPanelCollapsed(false);
     const f = document.getElementById('pp-filter');
     if (!f) return false;
@@ -2940,8 +2959,9 @@ const curLoc = () => ({
   it: picked,
   p: pickedPage,
   st: pickedState,
-  m: mode === 'canvas' ? 'o' : null,
-  v: mode === 'canvas' && effView() === 'flow' ? 'flow' : null,   // ефективний вид: адреса не каже `flow`, коли показано сітку
+  m: mode === 'canvas' ? (canvasView === 'flow' ? 'f' : 'o') : null,
+  /* `fl` — лише справжній id флоу відкритого «Флоу» (не віртуальні `__draft`/`__loose`). */
+  fl: mode === 'canvas' && canvasView === 'flow' && flowId && flowId !== DRAFT_ID && flowId !== LOOSE_ID ? flowId : null,
   h: homeOpen ? (homePage === 'conn' ? 'settings' : 'tasks') : null,
 });
 const nav = createNav({
@@ -2995,7 +3015,7 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
   if (!live()) return false;
   /* Єдиний await після перемикання — перевірка свіжості «Огляду». Вона йде ДО змін стану (цільова ітерація передається явно), тож
      програна гонка не лишає напівзастосованого місця. */
-  const wantCanvas = loc.m === 'o';
+  const wantCanvas = loc.m === 'o' || loc.m === 'f';
   let canvasIt = null;
   if (wantCanvas) {
     try {
@@ -3009,10 +3029,11 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
   /* Далі — лише синхронно: стан, потім єдиний `render()`. */
   followStamps = []; followLatchKey = null;   // свідомий перехід скидає запобіжник від циклу редиректів
   if (wantCanvas !== (mode === 'canvas')) setModeState(wantCanvas);
-  if (wantCanvas) canvasView = loc.v === 'flow' ? 'flow' : 'grid';
+  if (wantCanvas) { canvasView = loc.m === 'f' ? 'flow' : 'grid'; lastCanvas = loc.m === 'f' ? 'flow' : 'overview'; }
   if (loc.it && loc.it !== picked) { picked = loc.it; pickedPage = null; pickedState = null; }   // видалена ітерація: `render()` нормалізує до останньої
   if (wantCanvas && canvasIt && canvasIt !== picked) { picked = canvasIt; pickedPage = null; pickedState = null; }
   if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
+  if (loc.m === 'f') { flowId = loc.fl || null; flowIdIt = picked; }   // перевірка існування — у `buildFlow` (T13c-2)
   openDd = null;
   if (wantCanvas) maybeAutoShoot();   // як кнопка режиму: `freshen` → автозйомка → ОДИН `render`
   if (homeOpen) await leaveHome(); else await render();
@@ -3157,10 +3178,13 @@ const BAR_ACTIONS = {
   conn: () => { setConnSec('mods'); navigating(() => enterConnections()); },
 
   mode: async (val) => {
-    const wantCanvas = val === 'overview';
-    if (wantCanvas === (mode === 'canvas')) return;
+    /* `val` ∈ `flow|layout|overview`. Раннього «`wantCanvas === (mode === 'canvas')` → return» тут НЕМА свідомо: він ковтав би «Флоу» ↔ «Огляд». */
+    if (val === mode3()) return;
+    const wantCanvas = val !== 'layout';
     await navigating(async () => {
-    setModeState(wantCanvas);
+    if (wantCanvas !== (mode === 'canvas')) setModeState(wantCanvas);   // скидає камеру світу лише при вході/виході
+    if (wantCanvas) { canvasView = val === 'flow' ? 'flow' : 'grid'; lastCanvas = val; }
+    rememberMode(val);
     /* Перемикач — НЕ побічна перебудова: людина свідомо вийшла з полотна (або
        вернулась на нього) і чекає побачити все спочатку, а не кадр, у якому
        колись зумнулась. Забути світ треба саме при перемиканні режиму (`setModeState`): `buildCanvas` переносить
@@ -3188,11 +3212,6 @@ const BAR_ACTIONS = {
     });
   },
 
-  view: (val) => {
-    if (val === canvasView) return;
-    navigating(() => { canvasView = val; return render(); });
-  },
-
   /* Пресет — це просто ширина, тому окремої гілки «пресет проти свого числа»
      немає. А от гілка ПО ВИДУ є, і вона несуща: у робочому виді ширина лягає у
      стиль рамки й коштує нуль, у «Огляді» вона міняє ключі кадрів і може
@@ -3212,7 +3231,11 @@ const BAR_ACTIONS = {
   // ним напряму — iframe тієї самої origin. На bird-view кнопки немає взагалі:
   // там макети вантажаться bare=1 з pointer-events:none, інспектора там нема.
   /* Панель «Коментарі» (0.26.0): дії над живим коментатором поточного виду (`cmtLayer()`); знімок вертає `change`. */
-  comments: () => { if (!homeOpen && !cleanView) setCommentsOpen(!cmtOpen); },
+  comments: () => {
+    if (homeOpen || cleanView) return;
+    if (mode3() === 'flow') { toast(t('whyCommentsFlow')); return; }   // у «Флоу» коментарів нема (етап С): ні панель, ні `C`
+    setCommentsOpen(!cmtOpen);
+  },
   cmtshow: (id) => showComment(id),
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
   cmtreopen: (id) => { cmtLayer()?.reopenComment(id); },
@@ -8940,7 +8963,30 @@ function maybeAutoShoot() {
 
 /* `keepFrame` — лише в «робочому вигляді»: рамка не переприсвоюється (кожне присвоєння `frame.src` перезавантажує
    документ). Для «Огляду» не діє: полотно перебудовується завжди, рамка там схована. */
+/** «Флоу» (каркас T13c-1): очищає `#flow-root`; побудову полотна й заголовка наповнюють T13c-2/T13c-3. */
+function buildFlow(task) {
+  flowHeadEl.textContent = '';
+}
+/** Відкрити флоу: запис стека (`nav.sync()` стоїть наприкінці `render()`), `dc-flow-last:<it>` — для наступного відкриття. Кличе дерево (T13c-3). */
+function openFlow(id) {
+  return navigating(() => {
+    flowId = id; flowIdIt = picked;
+    try { if (picked) localStorage.setItem(`dc-flow-last:${picked}`, id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
+    return render();
+  });
+}
 function applyMode(task, { keepFrame = false } = {}) {
+  if (mode === 'canvas' && canvasView === 'flow') {
+    /* «Флоу»: рамка й стара сітка приховані, `buildCanvas` не кличемо; коментарів тут нема — відкриту панель закриваємо. */
+    frameHash = null;
+    stage.hidden = true; canvasEl.hidden = true; flowRootEl.hidden = false;
+    ovc.leave();
+    if (cmtOpen) setCommentsOpen(false);
+    buildFlow(task);
+    cmtViewSwitch();
+    return;
+  }
+  flowRootEl.hidden = true;
   if (mode === 'canvas') {
     frameHash = null;
     // ховаємо СЦЕНУ, а не рамку: рамка лежить у сцені, і сцена зі своєю підкладкою
@@ -10069,7 +10115,7 @@ function wireCanvas() {
 
   // Вписати заново при зміні розміру вікна: без цього розгорнуте вікно лишає
   // полотно в куті на тому масштабі, який був порахований для маленького.
-  addEventListener('resize', () => { if (!userMoved && !homeOpen) fitAll(); });
+  addEventListener('resize', () => { if (!userMoved && !homeOpen && canvasView !== 'flow') fitAll(); });
 }
 
 /* ===== ⌘K палітра команд (Task 6 Плану B) =====
@@ -10146,12 +10192,12 @@ function paletteTreeTarget() {
 function paletteState() {
   const st = barState();
   return {
-    mode: st.mode, view: st.view, hasIteration: st.hasIteration,
+    mode: st.mode, lastCanvas, hasIteration: st.hasIteration,
     iterCount: (curTask?.iterations || []).length,
     iterTrashCount: (curTask?.iteration_trash || []).length,
     homeOpen: st.homeOpen,
     homePage: st.homePage,
-    pagesError: st.pagesError, flowRaw: st.flowRaw, flowError: st.flowError,
+    pagesError: st.pagesError,
     published: st.published, iterPub: st.iterPub, pagePub: st.pagePub,
     figmaBusy: st.figmaBusy,
     pickedPage,
@@ -10399,7 +10445,7 @@ document.addEventListener('keydown', (ev) => {
    * ловить свої `ш`/`ь` — тільки там перелічені літери, тут `code`. */
   if (ev.altKey && !meta && (ev.key.toLowerCase() === 'm' || ev.code === 'KeyM')) {
     ev.preventDefault();
-    BAR_ACTIONS.mode(mode === 'canvas' ? 'layout' : 'overview');
+    BAR_ACTIONS.mode(mode === 'canvas' ? 'layout' : lastCanvas);
     return;
   }
   /* ⇧⌘\\ — чистий перегляд (fb-01102026-7f7b6d). ПЕРЕД ⌘\\ і з `code`: із Shift
@@ -10431,7 +10477,7 @@ mountPanelResize({
   rightW: () => (['with-insp', 'with-cmt', 'with-mod', 'with-hist'].some((c) => document.body.classList.contains(c))
     ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--insp-w')) || 308 : 0),
   overflows: () => [...document.querySelectorAll('#pages-panel .row-name')].map((n) => n.scrollWidth - n.clientWidth),
-  onResize: () => { if (mode === 'canvas' && !userMoved && !homeOpen) fitAll(); },
+  onResize: () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); },
 });
 
 // Ширина зі сховища мусить лягти у стиль ДО першого рендера: інакше макет
@@ -10491,13 +10537,18 @@ function bootNavType() {
 }
 async function bootPlace() {
   const loc = parseLocation(location.hash);
-  if (!hasPlace(loc)) return null;
+  if (!hasPlace(loc)) {
+    /* `dc-mode` читається ТІЛЬКИ тут — коли місця в адресі нема. «Макет» в адресі не має ключа `m`, тож будь-яка непорожня адреса
+       сама вирішує режим, і ⌘R у «Макеті» (`#t=…&p=…`) його не міняє. */
+    const dm = storedMode();
+    return dm === 'flow' ? { ...EMPTY_LOC, m: 'f' } : dm === 'overview' ? { ...EMPTY_LOC, m: 'o' } : null;
+  }
   try {
     const cur = loc.t ? (await api('/api/tasks')).current : null;
     /* Посилання — явний намір (перемикаємо сервер); перезавантаження — ні: перемикання від агента/CLI/іншого вікна мусить його
        пережити, тож іншу задачу з адреси відкидаємо й ідемо за сервером (без тосту); перший `render()` перепише адресу. */
     if (bootFollowsServer(bootNavType(), loc, cur)) {
-      const keep = { ...EMPTY_LOC, m: loc.m, v: loc.v, h: loc.h };
+      const keep = { ...EMPTY_LOC, m: loc.m, h: loc.h };   // `fl` не переноситься: він належить ітерації відкинутого посилання
       return hasPlace(keep) ? keep : null;
     }
     const st = await resolveTaskLoc(loc, cur, (id) => post('/api/task-switch', { id }));
@@ -10508,7 +10559,8 @@ function applyBootPlace(loc) {
   if (!loc) return;
   if (loc.it) picked = loc.it;
   if (loc.p) { pickedPage = loc.p; pickedState = loc.st || null; }
-  if (loc.m === 'o') { mode = 'canvas'; canvasView = loc.v === 'flow' ? 'flow' : 'grid'; }
+  if (loc.m === 'o') { mode = 'canvas'; canvasView = 'grid'; lastCanvas = 'overview'; }
+  if (loc.m === 'f') { mode = 'canvas'; canvasView = 'flow'; lastCanvas = 'flow'; flowId = loc.fl || null; flowIdIt = loc.it || null; }
 }
 bootPlace()
   .then(async (loc) => {

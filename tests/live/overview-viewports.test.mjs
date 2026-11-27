@@ -49,13 +49,8 @@
  *                              на десктопному записі. Два боки одного інваріанта,
  *                              і жоден не зайвий: юніт бачить втрату даних, живий —
  *                              що фіча стає інертною.
- *   E (флоу на мобайлі)      — `cardW()` у виклику `flowLayout`. Мутація
- *                              «повернути сталу 1280» червонить ТІЛЬКИ E (A, C, D
- *                              лишаються зеленими) — єдиний ексклюзивний охоронець
- *                              у цьому файлі. Виміряно; діагностика на живому
- *                              графі дала колонки 200 і 790 при картках 375,
- *                              тобто зазор рівно GAP, а зі сталою 1280 друга
- *                              колонка стояла б на 1680.
+ *   E (режим «Флоу»)         — після T13b старого виду «Сітка/Флоу» нема: колонки флоу на 375 несе `flow-mode` (T16);
+ *                              тут лишилась перевірка, що «Флоу» без `flow.json` НЕ блокується.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -249,63 +244,15 @@ test("вьюпорти в «Огляді»", async (t) => {
     await page.close();
   });
 
-  await t.test("E. флоу на мобільній ширині: колонки стоять по ширині кадру", async () => {
-    /* Граф пишемо ДО того, як відкриємо застосунок для перевірки: `readFlow`
-       читається на завантаженні, і збереження вже відкритій сторінці довелось би
-       доганяти перезавантаженням просто під рукою рендера. */
-    const setup = await openApp(browser, url);
-    await setup.evaluate(async () => {
-      // Запис вимагає ревізії (T3): беремо її з читання, `""` — файла ще нема.
-      const g = await (await fetch("/api/flow?it=it1")).json();
-      await fetch("/api/flow-save", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ it: "it1", rev: g.rev, flow: { flows: [{ name: "Основний", nodes: [
-          { id: "a", page: "holovna" }, { id: "b", page: "poshuk" },
-        ], edges: [{ from: "a", to: "b" }] }] } }),
-      });
-    });
-    await setup.close();
-
+  await t.test("E. режим «Флоу» без flow.json не блокується: кнопка жива, режим вмикається (чернетку наповнює T13c-2)", async () => {
     const page = await openApp(browser, url);
-    await overview(page);
-    await page.locator('[data-act="vp"][data-val="mobile"]').click();
-    await waitForShot(it1, "holovna@375");
-    await runEnded(page);
-    /* ⚠️ Чекаємо, поки ширина СПРАВДІ лягла на картки, а не просто поки минув
-       клік. Перша редакція йшла далі одразу — `waitForShot` спрацьовував миттєво
-       (кадри 375 зняв підтест вище), `runEnded` теж, і «Флоу» натискалось до
-       того, як застосувався мобайл. Перевірка червоніла на −1280 і виглядала як
-       баг продукту, хоч продукт був правий: діагностика показала колонки 200 і
-       790 при картках 375, тобто рівно GAP. */
-    await cardsAt(page, 375);
-
-    /* Кнопка «Флоу» disabled, поки `flow.json` не довантажився, а клік по
-       disabled нічого не робить МОВЧКИ — перевірка тоді міряла сітку й називала
-       це розсипаним графом. Чекаємо готовності, і окремо — що вид СПРАВДІ
-       перемкнувся. Смуга (Task 3): «Флоу»/«Сітка» — не один перемикач, що
-       міняє підпис, а сегмент із ДВОХ кнопок; перемкнутий стан читається
-       атрибутом `aria-pressed`, а не текстом кнопки (він завжди «Флоу»). */
-    const flowBtn = '[data-act="view"][data-val="flow"]';
-    await page.locator(`${flowBtn}:not([disabled])`).waitFor({ timeout: 15000 });
+    const flowBtn = '[data-act="mode"][data-val="flow"]';
+    assert.equal(await page.locator(flowBtn).isDisabled(), false);
     await page.locator(flowBtn).click();
     await page.waitForFunction(
       (sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true",
       flowBtn, { timeout: 15000 });
-    await cardsAt(page, 375);
-
-    /* Колонка друга стоїть на `cardW + GAP` від першої. Стала CARD_W замість
-       `cardW()` розсунула б їх на 1280 при картках 375 — між кадром і стрілкою
-       зяяв би розрив у ~890px, і граф читався б як розсипаний. */
-    const gap = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll("#world .cv-card")]
-        .sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
-      if (cards.length < 2) return null;
-      const first = parseFloat(cards[0].style.left) + parseFloat(cards[0].style.width);
-      return Math.round(parseFloat(cards[1].style.left) - first);
-    });
-    assert.ok(gap !== null, "у флоу-виді мусить бути принаймні дві картки");
-    assert.ok(gap > 0 && gap < 400,
-      `зазор між колонками мусить бути порядку GAP, а не ширини кадру: ${gap}`);
+    assert.equal(await page.locator("#flow-root").isVisible(), true);
     await page.close();
   });
 });

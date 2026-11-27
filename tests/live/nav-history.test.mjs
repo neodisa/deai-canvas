@@ -1,6 +1,6 @@
 /**
  * Місце в адресі й власний стек Назад/Вперед (0.40). T4: адреса відображає місце (лише replaceState — pushState не викликається
- * жодного разу), перезавантаження лишає на місці (задача, ітерація, сторінка, режим, вид «Огляду» вкл. `v=flow`), невідоме або
+ * жодного разу), перезавантаження лишає на місці (задача, ітерація, сторінка, режим, «Огляд» і «Флоу» (`m=f`)), невідоме або
  * видалене — тихий запасний варіант (і ітерація з адреси іншої задачі НЕ застосовується), задача з іншого простору, `/app/#…`
  * віддається у СВІЖІЙ сторінці. T5 (нижче): стек, кнопки, ⌘[ ⌘], ⌘R і Назад, `hashchange`, відмова охоронця.
  */
@@ -67,7 +67,7 @@ test("T4-1: адреса відображає місце; pushState не вик�
   assert.equal(await pushes(page), 0);
 });
 
-test("T4-2: перезавантаження лишає на місці — ітерація, сторінка, «Огляд» і вид «Флоу»", async (t) => {
+test("T4-2: перезавантаження лишає на місці — ітерація, сторінка, «Огляд» і режим «Флоу»", async (t) => {
   const { page } = await boot(t, 100);
   await page.click('#bar [data-dd="iter"]');
   await page.click('#bar [data-act="iter"][data-val="it1"]');
@@ -80,15 +80,16 @@ test("T4-2: перезавантаження лишає на місці — іт
 
   await page.click('#bar [data-act="mode"][data-val="overview"]');
   await page.waitForFunction(() => /m=o/.test(location.hash));
-  /* «Флоу» мусить бути доступний (граф є в it1): провалена кнопка — провалений тест, а не мовчазний пропуск. */
-  await page.click('#bar [data-act="view"][data-val="flow"]');
-  await page.waitForFunction(() => /v=flow/.test(location.hash));
+  await page.click('#bar [data-act="mode"][data-val="flow"]');
+  await page.waitForFunction(() => /m=f/.test(location.hash));
+  assert.doesNotMatch(await hash(page), /v=flow|m=o/, "адреса каже m=f, а не старе v=flow");
   const h = await hash(page);
   await page.reload();
-  await page.waitForSelector("#canvas:not([hidden])");
+  await page.waitForSelector("#flow-root:not([hidden])");
   await page.waitForFunction((x) => location.hash === x, h);
-  assert.equal(await page.evaluate(() => document.getElementById("stage").hidden), true, "відкрито «Огляд», а не «Макет»");
-  assert.equal(await page.$eval('#bar [data-act="view"][data-val="flow"]', (e) => e.getAttribute("aria-pressed")), "true", "вид «Флоу» відновлено");
+  assert.equal(await page.evaluate(() => document.getElementById("stage").hidden), true, "відкрито полотно, а не «Макет»");
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").hidden), true, "стара сітка прихована");
+  assert.equal(await page.$eval('#bar [data-act="mode"][data-val="flow"]', (e) => e.getAttribute("aria-pressed")), "true", "режим «Флоу» відновлено");
 });
 
 test("T4-3: невідома задача: ітерація й сторінка з адреси ІНШОЇ задачі не застосовуються — звичне місце поточної; адреса виправлена", async (t) => {
