@@ -2340,7 +2340,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-root{position:relative;overflow:hidden;touch-action:none}
 .fv-stage{position:absolute;inset:0;overflow:hidden;background-color:var(--bg);cursor:grab;user-select:none;
   background-image:linear-gradient(var(--border) 1px,transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px)}
-.fv-stage.panning{cursor:grabbing}
+.fv-stage.panning,.fv-stage.moving{cursor:grabbing}
 .fv-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .fv-edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .fv-labels,.fv-ports{position:absolute;inset:0;pointer-events:none}
@@ -2353,6 +2353,12 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-stage.at-schema .fv-node>.fv-head,.fv-stage.at-schema .fv-state{pointer-events:none}
 .fv-node.hov>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.hov>.fv-frame{outline:calc(1.5px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
 .fv-node.sel>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.sel>.fv-frame{outline:calc(2px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
+/* Перетягування вузла: підняти над сусідами; клітинка-ціль — пунктир у світових px; відмова збереження — плавне повернення. */
+.fv-node.dragging{z-index:4;opacity:.88}
+.fv-node.back{transition:transform .22s ease-out}
+.fv-drop{position:absolute;display:none;box-sizing:border-box;pointer-events:none;border-radius:calc(10px*var(--k));
+  border:calc(2px*var(--k)) dashed var(--sel-ink);background:color-mix(in oklch,var(--sel-ink) 8%,transparent)}
+.fv-drop.on{display:block}
 .fv-node.pulse>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card){animation:fv-pulse 1.2s ease-out}
 @keyframes fv-pulse{0%{box-shadow:0 0 0 0 color-mix(in oklch,var(--sel-ink) 60%,transparent)}100%{box-shadow:0 0 0 calc(40px*var(--k)) transparent}}
 .fv-head{position:absolute;left:0;bottom:100%;padding-bottom:calc(6px*var(--k));font-size:calc(12px*var(--k));
@@ -2385,10 +2391,54 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-sc-s,.fv-sc-n{max-width:100%;font-size:min(calc(9px*var(--k)),7cqi);line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
 .fv-sc-s:empty,.fv-sc-n:empty{display:none}
 .fv-stage.micro .fv-sc-n{display:none}
-/* Під кадром (анатомія — T10a; стани — тут): ряд станів повільно «проявляється» разом із кадрами. */
-.fv-below{position:absolute;left:0;top:100%;width:100%;padding-top:calc(34px*var(--k))}
+/* Під кадром: анатомія, під нею ряд станів. Усе у СВІТОВИХ px (висоту міряє й резервує розкладка — вона не мусить залежати від зуму);
+   `.fv-node` пропускає указівник, тож анатомія ловить його сама. Анатомія й стани «проявляються» разом із кадрами (`--t`). */
+.fv-below{position:absolute;left:0;top:100%;width:100%}
+/* Довга сторінка: кадр розгорнутого екрана росте вниз від коробки вузла разом із `--t` (`--xh` — повна висота, `--fh` — перший екран), а
+   «під кадром» їде за його низом. У схемі (t = 0) усе як було. Плашка — смуга внизу кадру; ловить указівник лише на кадрах повністю. */
+.fv-node.full>.fv-frame{bottom:auto;height:calc(var(--fh) + (var(--xh) - var(--fh))*var(--t))}
+.fv-node.full>.fv-below{top:calc(var(--fh) + (var(--xh) - var(--fh))*var(--t))}
+.fv-more{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:.5em;box-sizing:border-box;
+  height:max(calc(var(--fw)*.04),calc(26px*var(--k)));font-size:max(calc(var(--fw)*.013),calc(11px*var(--k)));font-weight:600;white-space:nowrap;
+  background:color-mix(in oklch,var(--card) 96%,transparent);color:var(--accent);box-shadow:0 -1px 0 var(--g200);cursor:pointer;opacity:var(--t)}
+.fv-more::after{content:"⌄"}
+.fv-node.full .fv-more{color:var(--muted)}
+.fv-node.full .fv-more::after{content:"⌃"}
+.fv-more:hover{background:var(--g50)}
+.fv-more:focus-visible{outline:calc(2px*var(--k)) solid var(--sel-ink);outline-offset:calc(-3px*var(--k))}
+.fv-stage:not(.at-frames) .fv-more{pointer-events:none}
+.fv-stage.at-schema .fv-more{visibility:hidden}
+.fv-els{margin-top:calc(var(--fw)*.022 + 10px);font-size:clamp(19px,calc(var(--fw)*.05),26px);line-height:1.3;border-radius:calc(4px*var(--k));
+  overflow:hidden;background:var(--card);color:var(--text);box-shadow:0 0 0 calc(1px*var(--k)) var(--g200);opacity:var(--t)}
 .fv-els:empty{display:none}
-.fv-sts{display:flex;gap:calc(14px*var(--k));opacity:var(--t)}
+.fv-stage.at-schema .fv-els{visibility:hidden;pointer-events:none}
+.fv-ag{border-top:1px solid var(--g100)}
+.fv-ag:first-child{border-top:0}
+.fv-ah{display:flex;align-items:center;gap:.5em;height:1.7em;padding:0 .9em;font-size:.72em;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--g50)}
+.fv-ah i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--g400)}
+.fv-chips{display:flex;flex-wrap:wrap;gap:.35em;padding:.5em .9em}
+.fv-chip{font:.85em/1.3 var(--mono);background:var(--g100);color:var(--g700);border-radius:.3em;padding:.1em .45em}
+.fv-row{position:relative;display:flex;align-items:center;gap:.55em;height:1.95em;padding:0 1em 0 .9em;border-top:1px solid var(--g100);white-space:nowrap}
+.fv-ah+.fv-row{border-top:0}
+.fv-row[data-e],.fv-tg[data-flow]{cursor:pointer;pointer-events:auto}
+/* Рядки напівпрозорі вже за t>0 (проміжний морф), тож клікабельними вони стають лише на кадрах повністю: інакше невидимий рядок
+   перехоплював би чужий кадр, що лежить під ним. */
+.fv-stage:not(.at-frames) .fv-row[data-e],.fv-stage:not(.at-frames) .fv-tg[data-flow]{pointer-events:none}
+.fv-row.hl{background:var(--g50)}
+.fv-row.sel{background:var(--g100)}
+.fv-ic{flex:none;width:1em;text-align:center;font-style:normal;color:var(--muted)}
+.fv-row.go .fv-ic{color:var(--sel-ink)}
+.fv-row.when .fv-ic{color:var(--fv-amber)}
+.fv-lb{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fv-wh{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fv-amber);font-style:italic}
+.fv-tg{margin-left:auto;flex:0 1 auto;min-width:0;max-width:50%;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.fv-tg::before{content:"→ "}
+.fv-tg[data-flow]{cursor:pointer;text-decoration:underline;text-decoration-color:var(--g300)}
+.fv-row.nowhere .fv-tg{color:var(--bad-ink)}
+.fv-row.nowhere .fv-tg::before{content:""}
+.fv-row .fv-gs{flex:none;margin:0;padding:0 .45em;font-size:.62em;line-height:1.7}
+.fv-sts{display:flex;gap:calc(var(--fw)*.012 + 8px);margin-top:calc(var(--fw)*.12 + 40px);opacity:var(--t)}
+.fv-sts:empty,.fv-world.no-states .fv-sts{display:none}
 .fv-stage.at-schema .fv-sts{visibility:hidden}
 .fv-state{position:relative;flex:none;width:calc(var(--fw)*.5);height:calc(var(--fh)*.5)}
 
@@ -2423,14 +2473,49 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-sub-steps b{width:calc(14px*var(--f));height:calc(2px*var(--f));background:var(--g300)}
 .fv-sub-sc{position:absolute;inset:0;display:grid;place-items:center;padding:0 calc(12px*var(--k));text-align:center;pointer-events:none;
   font-size:calc(12px*var(--k));font-weight:650;line-height:1.15;color:var(--text);opacity:calc(1 - var(--t))}
-.fv-mini{position:absolute;right:14px;bottom:14px;z-index:5;width:168px;height:104px;border-radius:10px}
-.fv-mini:empty{display:none}
-.fv-zoom{position:absolute;right:14px;top:14px;z-index:6}
+.fv-mini{position:absolute;right:14px;bottom:14px;z-index:5;width:168px;height:104px;box-sizing:border-box;border-radius:10px;overflow:hidden;
+  background:var(--s1);box-shadow:0 0 0 1px var(--border);cursor:pointer;touch-action:none}
+.fv-mini.off{visibility:hidden;pointer-events:none}
+.fv-mini-nodes{position:absolute;inset:0;pointer-events:none}
+.fv-mini-nodes>i{position:absolute;box-sizing:border-box;border-radius:1px;background:var(--mid)}
+.fv-mini-nodes>i.k-decision,.fv-mini-nodes>i.k-sub{background:var(--open)}
+.fv-mini-nodes>i.k-term{background:var(--dim)}
+.fv-mini-vp{position:absolute;box-sizing:border-box;border:1.5px solid var(--hi);background:color-mix(in oklch,var(--hi) 14%,transparent);
+  border-radius:2px;pointer-events:none}
+.fv-zoom{position:absolute;right:14px;top:14px;z-index:6;display:flex;gap:6px}
 .fv-zoom-pct{height:28px;padding:0 10px;border:0;border-radius:var(--r-sm,6px);background:var(--s1);color:var(--hi);font:inherit;
   font-size:12px;cursor:pointer}
 .fv-zoom-pct:hover{background:var(--s2)}
-.fv-legend{position:absolute;right:14px;top:48px;z-index:8;display:none}
-.fv-legend:empty{display:none}
+.fv-show-btn{height:28px;padding:0 10px;border:0;border-radius:var(--r-sm,6px);background:var(--s1);color:var(--hi);font:inherit;font-size:12px;cursor:pointer}
+.fv-show-btn::after{content:" ▾"}
+.fv-show-btn:hover{background:var(--s2)}
+/* «Показати»: панель праворуч під кнопкою; ширина — під найдовший підпис, а не під сторінку. */
+.fv-legend{position:absolute;right:14px;top:48px;z-index:8;display:none;box-sizing:border-box;width:300px;max-width:calc(100% - 28px);padding:6px;
+  background:var(--s1);color:var(--hi);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px rgba(0,0,0,.35);font-size:13px;
+  max-height:calc(100% - 62px);overflow:auto}
+.fv-legend.open{display:block}
+.fv-legend h6{margin:8px 8px 4px;font-size:11px;letter-spacing:.05em;color:var(--mid);font-weight:500;text-transform:uppercase}
+.fv-legend h6:first-child{margin-top:4px}
+.fv-lg-line{display:flex;align-items:center;gap:10px;padding:5px 8px}
+/* Зразки лежать на ТЕМНІЙ панелі: світліші за лінії на полотні (контраст ≥ 3:1). */
+.fv-lg-s{flex:none;overflow:visible;--fv-edge:var(--mid);--fv-back:var(--dim);--fv-amber:var(--open)}
+.fv-lg-s path{fill:none}
+.fv-lg-s .e{stroke-width:1.8;stroke:var(--fv-edge)}
+.fv-lg-s .e.k-when{stroke:var(--fv-amber);stroke-dasharray:6 4}
+.fv-lg-s .e.k-branch{stroke:var(--fv-amber)}
+.fv-lg-s .e.k-back{stroke:var(--fv-back);stroke-dasharray:2 4;stroke-width:1.4}
+.fv-lg-s .head{stroke:none;fill:var(--fv-edge)}
+.fv-lg-s .head.k-when,.fv-lg-s .head.k-branch{fill:var(--fv-amber)}
+.fv-lg-s .head.k-back{fill:var(--fv-back)}
+.fv-lg-ck{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:var(--r-sm,6px);cursor:pointer}
+.fv-lg-ck:hover{background:var(--s2)}
+.fv-lg-ck input,.fv-lg-an input{margin:0;accent-color:var(--sel-ink)}
+.fv-lg-an{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 8px 8px 34px;color:var(--mid);font-size:12px}
+.fv-lg-an label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.fv-lg-an.off{opacity:.4;pointer-events:none}
+.fv-lg-btns{display:flex;gap:6px;padding:2px 8px 8px}
+.fv-lg-btns button{flex:1;height:28px;border:0;border-radius:6px;background:var(--s2);color:var(--mid);font:inherit;font-size:12px;cursor:pointer}
+.fv-lg-btns button:hover{background:var(--s3);color:var(--hi)}
 
 /* Стрілки й підписи (T9). Лінії малюються в ЕКРАННИХ px, тож товщина не залежить від зуму; клас кольору — з білого списку
    (`k-go|when|branch|back`), `draft`/`removing` — стани «пропонує агент»/«агент прибирає». Ціль указівника — широкий невидимий

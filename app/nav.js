@@ -48,7 +48,7 @@ export function isMacPlatform(nav) {
  * Ідентифікатор клавіші (чисто): якщо `key` — один друкований ASCII-символ, вирішує він (Dvorak/Colemak: фізична F там видає `u`/`e`
  * і не мусить красти ⌘U/⌘E); інакше (нелатинська розкладка, мертві клавіші) — фізичний `code`. Латинь `key` — у нижньому регістрі.
  */
-function keyId(ev) {
+export function keyId(ev) {
   const key = String(ev.key || "");
   return /^[\x20-\x7e]$/.test(key) ? key.toLowerCase() : String(ev.code || "");
 }

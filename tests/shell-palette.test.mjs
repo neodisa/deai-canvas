@@ -7,6 +7,7 @@ import path from "node:path";
 import { DICT, setLang, t } from "../app/i18n.js";
 import { ico } from "../app/icons.js";
 import { CORE_KEYS, modKeyMap, paletteModTools } from "../app/module-host.js";
+import { flowKeyOf } from "../app/flow-view.js";
 import { findKeyOf, navKeyDir } from "../app/nav.js";
 import {
   KEYS, filterActions, keysHTML, paletteActions, paletteHTML, paletteListHTML,
@@ -430,6 +431,12 @@ function navBindings() {
   if (findKeyOf(ev("f", "KeyF"), true) === "find") out.push({ key: "f", mods: new Set(["meta"]), file: "nav.js" });
   if (findKeyOf(ev("g", "KeyG"), true) === "next") out.push({ key: "g", mods: new Set(["meta"]), file: "nav.js" });
   if (findKeyOf(ev("G", "KeyG", { shiftKey: true }), true) === "prev") out.push({ key: "g", mods: new Set(["meta", "shift"]), file: "nav.js" });
+  /* Клавіші полотна «Флоу» — теж чиста функція (`flowKeyOf`), а не літерали `.key ===`: читаємо її викликом на подіях без ⌘. */
+  const fv = (key, code, o = {}) => flowKeyOf(ev(key, code, { metaKey: false, ...o }));
+  if (fv("!", "Digit1", { shiftKey: true }) === "fit") out.push({ key: "1", mods: new Set(["shift"]), file: "flow-view.js" });
+  if (fv("@", "Digit2", { shiftKey: true }) === "sel") out.push({ key: "2", mods: new Set(["shift"]), file: "flow-view.js" });
+  if (fv(")", "Digit0", { shiftKey: true }) === "reset") out.push({ key: "0", mods: new Set(["shift"]), file: "flow-view.js" });
+  if (fv("n", "KeyN") === "next") out.push({ key: "n", mods: new Set(), file: "flow-view.js" });
   return out;
 }
 
