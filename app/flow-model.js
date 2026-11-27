@@ -11,6 +11,8 @@ export const RESERVED_Q = new Set(["it", "page", "bare", "ch", "v", "host"]);
 
 /** Зарезервований id вигаданого «флоу» для сторінок поза флоу (префікс `__` читач не пускає з файла). */
 export const LOOSE_ID = "__loose";
+/** Зарезервований id вигаданої чернетки флоу (з посилань), коли агент ще нічого не описав. */
+export const DRAFT_ID = "__draft";
 
 /**
  * Ключ кадру: сторінка + стан. НЕ штамп вмісту — штампи рахує лише
@@ -644,4 +646,75 @@ export function mainPath(flow) {
     }
   }
   return [];
+}
+
+const gridPos = (i, col0 = 0) => ({ col: col0 + (i % 4), row: Math.floor(i / 4) });
+const mkNode = (id, kind, label, extra = {}) => ({ id, kind, label, page: null, state: null, key: null, states: [],
+  flow: null, pos: null, rawNode: null, draft: false, removing: false, ...extra });
+const screenOf = (p, pos = null) => mkNode(p.id, "screen", p.name, { page: p.id, key: shotKey(p.id, null), pos });
+const goEdge = (from, to, fromState = null, toState = null) => ({ from, fromState, to, toState, kind: "go", el: null,
+  gesture: null, label: null, when: null, route: null, fromSide: null, toSide: null, draft: false, removing: false });
+const virtualFlow = (id, title, auto, nodes, edges) => ({ id, title, parent: null, path: [], rawFlow: null, synth: false,
+  nodes, edges, draft: false, removing: false, readonly: true, auto });
+
+/**
+ * Чернетка, коли агент ще не описав жодного флоу (спека §4). У файл не пишеться. Перша сторінка — після Старт,
+ * кожне посилання з геометрії кадру (`links[].to`) — стрілка. Геометрії немає ні в кого (`linksOf` → `null` для всіх) —
+ * сторінки сіткою. `[]` — геометрія є, посилань нема: це не сітка.
+ *
+ * Стани: сторінка-стан, чий батько (`parentOf(id)`) теж є в чернетці, не стає екраном — вона лягає в `states` екрана-господаря,
+ * а посилання до/від неї — ребра `екран#стан`. Господар — НАЙВИЩИЙ предок у чернетці. Стан, чий батько не в чернетці, лишається
+ * екраном. Цикл у `parentOf` (і батько-сам-собі) господаря не дає: такі сторінки лишаються екранами.
+ */
+export function draftFlow(pages, linksOf, parentOf = () => null) {
+  const ids = new Set(pages.map((p) => p.id));
+  const hostOf = (id) => {
+    const seen = new Set([id]);
+    let h = null, x = parentOf(id);
+    while (x && ids.has(x)) {
+      if (seen.has(x)) return null;            // коло (чи батько-сам-собі) — господаря нема
+      seen.add(x);
+      h = x;
+      x = parentOf(x);
+    }
+    return h;
+  };
+  const vertex = (id) => { const h = hostOf(id); return h ? { node: h, state: id } : { node: id, state: null }; };
+  const screens = pages.filter((p) => !hostOf(p.id));
+  const lists = new Map(pages.map((p) => [p.id, linksOf(p.id)]));
+  const grid = [...lists.values()].every((l) => l === null);
+  const nodes = [mkNode("__start", "start", t("flowStart"), { pos: grid ? { col: 0, row: 0 } : null }),
+    ...screens.map((p, i) => screenOf(p, grid ? gridPos(i, 1) : null))];
+  for (const p of pages) {
+    const h = hostOf(p.id);
+    if (h) nodes.find((n) => n.id === h).states.push({ id: p.id, page: p.id, state: null, key: shotKey(p.id, null), label: p.name });
+  }
+  const edges = screens.length ? [goEdge("__start", screens[0].id)] : [];
+  const seen = new Set();
+  for (const p of pages) {
+    const from = vertex(p.id);
+    for (const l of lists.get(p.id) ?? []) {
+      if (!ids.has(l.to)) continue;
+      const to = vertex(l.to);
+      const k = `${from.node}#${from.state}>${to.node}#${to.state}`;
+      if ((from.node === to.node && from.state === to.state) || seen.has(k)) continue;
+      seen.add(k);
+      edges.push(goEdge(from.node, to.node, from.state, to.state));
+    }
+  }
+  return virtualFlow(DRAFT_ID, t("fvDraftTitle"), grid ? "grid" : "links", nodes, edges);
+}
+
+/** «Поза флоу» (спека §6): сторінки без жодного флоу — сіткою, без Старт і стрілок. */
+export function looseFlow(pages) {
+  return virtualFlow(LOOSE_ID, t("ftLoose"), "loose", pages.map((p, i) => screenOf(p, gridPos(i))), []);
+}
+
+/** `'flows'` — є що малювати; `'draft'` — файла нема чи `flows: []` (чернетка з бейджем); `'broken'` — файл нечитний чи всі флоу
+ *  викинуто (показуємо проблеми, чернетки й бейджа немає). `raw`/`flowError` — те, що віддав `GET /api/flow`. */
+export function flowStateOf(raw, flowError, parsed) {
+  if (parsed.flows.length) return "flows";
+  if (flowError) return "broken";
+  if (raw === null || raw === undefined) return "draft";
+  return Array.isArray(raw?.flows) && raw.flows.length === 0 && !parsed.problems.length ? "draft" : "broken";
 }

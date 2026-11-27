@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 
-import { RESERVED_Q, shotKey, stateQuery, checkState, rankNodes, readFlow, readFlows, framesOf, mainPath } from "../app/flow-model.js";
+import { RESERVED_Q, LOOSE_ID, DRAFT_ID, draftFlow, looseFlow, flowStateOf, shotKey, stateQuery, checkState, rankNodes, readFlow, readFlows, framesOf, mainPath } from "../app/flow-model.js";
 import { t } from "../app/i18n.js";
 
 test("сторінка без стану ключується сама собою — кадри етапу 1 лишаються чинними", () => {
@@ -722,4 +723,120 @@ test("точні записи framesOf: екран, стан-сторінка (s
   assert.deepEqual(r.flows[0].nodes[0].states.map((x) => [x.page, x.state]), [["signup-taken", null], [null, { e: "1" }]]);
   assert.equal(r.flows[0].title, "fl");
   assert.equal(readFlows(v3([{ id: "q", title: "Заголовок", nodes: [], edges: [] }]), FPAGES).flows[0].title, "Заголовок");
+});
+
+/* ---- T13a: чернетка з посилань, «Поза флоу», стан «що показувати» ---- */
+const fmt = (e) => `${e.from}${e.fromState ? "#" + e.fromState : ""}>${e.to}${e.toState ? "#" + e.toState : ""}`;
+const PG = [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }];
+
+test("draftFlow: перша сторінка — після Старт, посилання — стрілки; без повторів, петель у себе й чужих сторінок", () => {
+  const links = { a: [{ to: "b" }, { to: "b" }, { to: "a" }], b: [{ to: "a" }, { to: "ghost" }], c: [] };
+  const f = draftFlow(PG, (id) => links[id] ?? null);
+  assert.equal(f.id, "__draft");
+  assert.equal(f.id, DRAFT_ID);
+  assert.equal(f.auto, "links");
+  assert.deepEqual(f.nodes.map((n) => `${n.kind}:${n.id}`), ["start:__start", "screen:a", "screen:b", "screen:c"]);
+  assert.deepEqual(f.edges.map(fmt), ["__start>a", "a>b", "b>a"]);
+  assert.ok(f.nodes.every((n) => n.pos === null), "з посиланнями — авторозкладка");
+});
+
+test("draftFlow: стан, чий батько-екран є в чернетці, лягає в його states; посилання до/від стану — ребра на `екран#стан`", () => {
+  const pages = [{ id: "a", name: "A" }, { id: "a-menu", name: "A menu" }, { id: "b", name: "B" }];
+  const links = { a: [{ to: "a-menu" }, { to: "b" }], "a-menu": [{ to: "a" }, { to: "b" }, { to: "a-menu" }], b: [] };
+  const f = draftFlow(pages, (id) => links[id] ?? null, (id) => (id === "a-menu" ? "a" : null));
+  assert.deepEqual(f.nodes.map((n) => `${n.kind}:${n.id}`), ["start:__start", "screen:a", "screen:b"], "стан — не окремий екран");
+  assert.deepEqual(f.nodes[1].states.map((s) => [s.id, s.page, s.key, s.label]), [["a-menu", "a-menu", "a-menu", "A menu"]]);
+  assert.deepEqual(f.edges.map(fmt), ["__start>a", "a>a#a-menu", "a>b", "a#a-menu>a", "a#a-menu>b"], "посилання стану на себе відкинуто");
+});
+
+test("draftFlow: стан, чий батько не в чернетці (чи тека), лишається окремим екраном", () => {
+  const pages = [{ id: "a", name: "A" }, { id: "ctx", name: "Ctx" }];
+  const f = draftFlow(pages, (id) => (id === "a" ? [{ to: "ctx" }] : []), (id) => (id === "ctx" ? "grp" : null));
+  assert.deepEqual(f.nodes.map((n) => `${n.kind}:${n.id}`), ["start:__start", "screen:a", "screen:ctx"]);
+  assert.deepEqual(f.edges.map(fmt), ["__start>a", "a>ctx"]);
+});
+
+test("draftFlow: господар — НАЙВИЩИЙ предок у чернетці, не найближчий", () => {
+  const pages = [{ id: "a", name: "A" }, { id: "m", name: "M" }, { id: "s", name: "S" }];
+  const par = { m: "a", s: "m" };
+  const f = draftFlow(pages, () => [], (id) => par[id] ?? null);
+  assert.deepEqual(f.nodes.map((n) => n.id), ["__start", "a"]);
+  assert.deepEqual(f.nodes[1].states.map((s) => s.id), ["m", "s"]);
+});
+
+test("draftFlow: цикл у parentOf і батько-сам-собі не вішають — сторінки лишаються екранами", () => {
+  /* синхронне зависання не перервати зсередини — тому окремий процес із тайм-аутом */
+  const url = new URL("../app/flow-model.js", import.meta.url).href;
+  const code = `import { draftFlow } from ${JSON.stringify(url)};
+    const pages = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
+    const cyc = { a: "b", b: "a" };
+    const f = draftFlow(pages, () => [], (id) => cyc[id] ?? null);
+    const g = draftFlow(pages, () => [], (id) => id);
+    console.log(JSON.stringify([f.nodes.map((n) => n.id), g.nodes.map((n) => n.id)]));`;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", code], { timeout: 5000, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(out), [["__start", "a", "b"], ["__start", "a", "b"]]);
+});
+
+test("draftFlow без жодної геометрії — сторінки сіткою по чотири, лише Старт → перша", () => {
+  const pages = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: id }));
+  const f = draftFlow(pages, () => null);
+  assert.equal(f.auto, "grid");
+  assert.deepEqual(f.edges.map((e) => `${e.from}>${e.to}`), ["__start>a"]);
+  assert.deepEqual(f.nodes.map((n) => n.pos), [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 },
+    { col: 3, row: 0 }, { col: 4, row: 0 }, { col: 1, row: 1 }]);
+});
+
+test("draftFlow: геометрія є хоч в однієї — це не сітка; null і [] розрізняються", () => {
+  const f = draftFlow(PG, (id) => (id === "b" ? [] : null));
+  assert.equal(f.auto, "links");
+});
+
+test("draftFlow([]) — лише Старт, без ребер; looseFlow([]) — без вузлів", () => {
+  const f = draftFlow([], () => null);
+  assert.deepEqual(f.nodes.map((n) => n.id), ["__start"]);
+  assert.deepEqual(f.edges, []);
+  const l = looseFlow([]);
+  assert.deepEqual(l.nodes, []);
+  assert.deepEqual(l.edges, []);
+});
+
+test("looseFlow: сторінки поза флоу сіткою, без Старт і стрілок", () => {
+  const f = looseFlow(PG);
+  assert.equal(f.id, "__loose");
+  assert.equal(f.id, LOOSE_ID);
+  assert.equal(f.auto, "loose");
+  assert.deepEqual(f.edges, []);
+  assert.deepEqual(f.nodes.map((n) => `${n.id}@${n.pos.col},${n.pos.row}`), ["a@0,0", "b@1,0", "c@2,0"]);
+});
+
+test("вузли, ребра й стани чернетки мають ТІ САМІ ключі, що розібрані з файла", () => {
+  const parsed = readFlows({ version: 3, flows: [{ id: "f", nodes: [{ id: "n", kind: "screen", page: "a",
+    states: [{ id: "s", page: "b" }] }, { id: "st", kind: "start" }], edges: [{ from: "st", to: "n" }] }] }, PG).flows[0];
+  const pn = parsed.nodes.find((n) => n.id === "n");
+  const pe = parsed.edges[0];
+  const links = { a: [{ to: "b" }], b: [] };
+  const d = draftFlow(PG.slice(0, 2), (id) => links[id], (id) => (id === "b" ? "a" : null));
+  const ks = (o) => Object.keys(o).sort();
+  const dn = d.nodes.find((n) => n.id === "a");
+  assert.deepEqual(ks(dn), ks(pn));
+  assert.deepEqual(ks(d.nodes.find((n) => n.id === "__start")), ks(parsed.nodes.find((n) => n.id === "st")));
+  assert.deepEqual(ks(d.edges[0]), ks(pe));
+  assert.deepEqual(ks(dn.states[0]), ks(pn.states[0]));
+  const own = (f) => ks(f).filter((k) => k !== "readonly" && k !== "auto");
+  assert.deepEqual(own(d), ks(parsed));
+  assert.deepEqual(own(looseFlow(PG)), ks(parsed));
+});
+
+test("flowStateOf: є флоу — flows; файла нема чи flows порожній — draft; побитий файл чи всі флоу викинуто — broken", () => {
+  const ok = readFlows({ version: 3, flows: [{ id: "f", nodes: [], edges: [] }] }, PG);
+  assert.equal(flowStateOf({ version: 3, flows: [{ id: "f" }] }, null, ok), "flows");
+  const none = readFlows(null, PG);
+  assert.equal(flowStateOf(null, null, none), "draft");
+  assert.equal(flowStateOf({ version: 3, flows: [] }, null, readFlows({ version: 3, flows: [] }, PG)), "draft");
+  assert.equal(flowStateOf(null, "flow.json не читається: …", none), "broken");
+  const allBad = readFlows({ version: 3, flows: [{ nodes: [] }] }, PG);
+  assert.equal(allBad.flows.length, 0);
+  assert.equal(flowStateOf({ version: 3, flows: [{ nodes: [] }] }, null, allBad), "broken");
+  assert.equal(flowStateOf({ flowz: [] }, null, readFlows({ flowz: [] }, PG)), "broken");
+  assert.equal(flowStateOf({ version: 9, flows: [] }, null, readFlows({ version: 9, flows: [] }, PG)), "broken", "порожній flows, але версія чужа");
 });

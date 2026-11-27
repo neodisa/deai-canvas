@@ -96,6 +96,8 @@ const UK = {
   ftFlows: 'Флоу',
   ftLayers: 'Шари',
   ftLoose: 'Поза флоу',
+  fvDraftTitle: 'Чернетка з посилань',
+  fvDraftBadge: 'агент ще не описав флоу',
   ftToggle: 'Згорнути або розгорнути',
   ftSteps: (n) => `${n} ${plural(n, 'крок', 'кроки', 'кроків')}`,
 
@@ -1747,6 +1749,8 @@ const EN = {
   ftFlows: 'Flows',
   ftLayers: 'Layers',
   ftLoose: 'Outside flows',
+  fvDraftTitle: 'Draft from links',
+  fvDraftBadge: 'the agent has not described the flow yet',
   ftToggle: 'Collapse or expand',
   ftSteps: (n) => `${n} ${n === 1 ? 'step' : 'steps'}`,
 
