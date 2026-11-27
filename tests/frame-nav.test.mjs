@@ -21,11 +21,19 @@ test("неявна main: корінь ітерації", () => {
   assert.equal(assetsPageOf("/it-assets/it1/", "it1", PAGES), "main");
 });
 
-test("інша ітерація, невідомий id, тека й стан — null", () => {
+test("стан відкривається, як і сторінка: клік по ньому в дереві теж відкриває його кадр", () => {
+  assert.equal(assetsPageOf("/it-assets/it1/st/index.html", "it1", PAGES), "st");
+  assert.equal(assetsPageOf("/it-assets/it1/st/", "it1", PAGES), "st");
+  // легасі-стан без `kind` (дитина сторінки) — теж стан
+  const legacy = [{ id: "p", name: "P", children: [{ id: "empty", name: "Порожньо" }] }];
+  assert.equal(assetsPageOf("/it-assets/it1/empty/index.html", "it1", legacy), "empty");
+});
+
+test("інша ітерація, невідомий id і тека — null", () => {
   assert.equal(assetsPageOf("/it-assets/it2/holovna/index.html", "it1", PAGES), null);
+  assert.equal(assetsPageOf("/it-assets/it2/st/index.html", "it1", PAGES), null);
   assert.equal(assetsPageOf("/it-assets/it1/nope/index.html", "it1", PAGES), null);
   assert.equal(assetsPageOf("/it-assets/it1/grp/index.html", "it1", PAGES), null);
-  assert.equal(assetsPageOf("/it-assets/it1/st/index.html", "it1", PAGES), null);
 });
 
 test("закодований сегмент декодується", () => {
