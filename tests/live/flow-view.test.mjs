@@ -2792,3 +2792,34 @@ test("T10b-fix: зміна мови з відкритою легендою + sho
   } finally { await page.evaluate(async () => { (await import("/app/i18n.js")).setLang("uk"); }); }
   await page.close();
 });
+
+/* ───────── зміна розміру root: неторкана камера вписується наново ───────── */
+const insideRoot = (page) => page.evaluate(() => {
+  const r = document.querySelector("#flow-root").getBoundingClientRect();
+  return [...document.querySelectorAll(".fv-node")].map((n) => { const b = n.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1; });
+});
+
+test("resize: вписана й неторкана камера слідує за розміром root — усі вузли в межах після звуження", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  assert.ok((await insideRoot(page)).every(Boolean), "спершу все вписано");
+  await page.evaluate(() => { document.querySelector("#flow-root").style.width = "700px"; });
+  await page.waitForFunction(() => window.fv.camera().W === 700);
+  await page.waitForTimeout(150);
+  const ins = await insideRoot(page);
+  assert.ok(ins.length >= 6 && ins.every(Boolean), `вузли в межах root після звуження: ${ins}`);
+  await page.close();
+});
+
+test("resize: камеру, яку людина зрушила (колесо), зміна розміру не відбирає", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.fit());
+  await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaX: 90, deltaY: 40, bubbles: true, cancelable: true })));
+  const before = await cam(page);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.width = "700px"; });
+  await page.waitForFunction(() => window.fv.camera().W === 700);
+  await page.waitForTimeout(150);
+  const after = await cam(page);
+  assert.deepEqual({ x: after.x, y: after.y, s: after.s }, { x: before.x, y: before.y, s: before.s }, "камера та сама");
+  await page.close();
+});

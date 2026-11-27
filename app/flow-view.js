@@ -144,7 +144,7 @@ export function createFlowView(root, deps) {
   let miniT = null, miniId = null, miniSig = "";   // мінікарта: {s,ox,oy} останнього малювання; id указівника, що тягне її; підпис вузлів
   const settling = new Map();       // id вузла → маркер збереження, що триває (зсув лишається, поки не відповість `onSavePos`)
   let apRaf = 0, apLast = null, apT = 0;   // автопан: rAF, останній указівник, час кроку
-  let camTouched = false;           // користувач рухав камеру з моменту вписування: авто-перевписування її не відбирає
+  let fitCam = null;                // камера, яку дало останнє автоматичне вписування (ціль): поки камера дорівнює їй, її не чіпали
   let refitDue = false;             // авторозгортання підняло висоту кадру: камеру треба вписати наново
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
@@ -489,7 +489,7 @@ export function createFlowView(root, deps) {
   function autoRefit() {
     if (!refitDue) return;
     refitDue = false;
-    if (!camTouched && canFit() && !dead) fitNow(FLY_MS);
+    if (camUntouched() && canFit() && !dead) fitNow(FLY_MS);
   }
   const scheduleFrame = () => { if (!frameRaf && !dead) frameRaf = requestAnimationFrame(flushFrame); };
 
@@ -1090,13 +1090,18 @@ export function createFlowView(root, deps) {
     return done;
   }
 
+  /** Камера ще та, що дало останнє автоматичне вписування: людина (колесо, пан, клавіші, мінікарта, `focus`) її не рухала.
+   *  Одне поняття для двох місць: зміна розміру root і перевписування після авторозгортання довгого кадру. */
+  const camUntouched = () => !!fitCam && Math.abs(cam.x - fitCam.x) < 1 && Math.abs(cam.y - fitCam.y) < 1 && Math.abs(cam.s - fitCam.s) < 1e-4;
   const view = () => ({ W, H });
   const canFit = () => W > 0 && H > 0;
 
   function fitNow(ms = 0) {
     if (!canFit()) { needFit = true; return; }
     needFit = false; refitDue = false;
-    flyTo(fitBest(boundsAt, view(), FW()), ms);
+    const tgt = fitBest(boundsAt, view(), FW());
+    fitCam = finite(tgt.x) && finite(tgt.y) && finite(tgt.s) ? { x: tgt.x, y: tgt.y, s: tgt.s } : null;
+    flyTo(tgt, ms);
   }
 
   /* ── мінікарта ──
@@ -1148,7 +1153,6 @@ export function createFlowView(root, deps) {
     const wx = (e.clientX - r.left - miniT.ox) / miniT.s, wy = (e.clientY - r.top - miniT.oy) / miniT.s;
     if (!finite(wx) || !finite(wy)) return;
     cancelFly();
-    camTouched = true;
     cam = { ...cam, x: W / 2 - wx * cam.s, y: H / 2 - wy * cam.s };
     apply();
   }
@@ -1276,7 +1280,6 @@ export function createFlowView(root, deps) {
     if (e.target.closest?.(".fv-legend")) { if (e.ctrlKey || e.metaKey) e.preventDefault(); return; }
     e.preventDefault();
     cancelFly();
-    camTouched = true;
     if (e.ctrlKey || e.metaKey) {
       const p = rel(e);
       zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey && !e.metaKey ? PINCH_K : WHEEL_K)));
@@ -1305,7 +1308,7 @@ export function createFlowView(root, deps) {
     if (!ptr.moved && Math.hypot(dx, dy) > 4) {       // менше 4 px — це клік, а не пан чи перетягування вузла
       ptr.moved = true;
       cancelFly();
-      if (ptr.node) beginDrag(); else { stage.classList.add("panning"); camTouched = true; }
+      if (ptr.node) beginDrag(); else stage.classList.add("panning");
     }
     if (!ptr.moved) return;
     if (ptr.drag) { moveDrag(e); return; }
@@ -1425,7 +1428,6 @@ export function createFlowView(root, deps) {
     }
     const act = ctx ? flowKeyOf(e) : null;
     if (!act || !deps.keysEnabled?.(e)) return;
-    camTouched = true;
     if (act === "fit") { fitNow(FLY_MS); e.preventDefault(); return; }
     if (act === "sel") {
       if (selId !== null) { focus(selId); e.preventDefault(); }
@@ -1447,7 +1449,7 @@ export function createFlowView(root, deps) {
     focus(path[j]);
     e.preventDefault();
   }
-  const onZoomBtn = () => { camTouched = true; fitNow(FLY_MS); };
+  const onZoomBtn = () => fitNow(FLY_MS);
 
   /* ── «Показати»: легенда ліній, шари виду й кнопки довгих сторінок ──
      Збирається ОДИН раз; `paintLegend()` лише оновлює тексти (мова) й прапорці з `opts`. Усі тексти — з i18n, прапорці — `setOptions`. */
@@ -1532,9 +1534,10 @@ export function createFlowView(root, deps) {
      показав порожній root, дочекається першого розміру й лише тоді впишеться. */
   const ro = new ResizeObserver(() => {
     if (dead) return;
+    const untouched = camUntouched();          // до зміни розміру: камера ще дорівнює автоматичному вписуванню?
     W = root.clientWidth; H = root.clientHeight;
     relayout();                      // root міг бути без розмірів, коли міряли «під кадром»
-    if (needFit && canFit()) fitNow(0); else apply();
+    if ((needFit || untouched) && canFit()) fitNow(0); else apply();
   });
   ro.observe(root);
   W = root.clientWidth; H = root.clientHeight;
@@ -1564,7 +1567,7 @@ export function createFlowView(root, deps) {
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
        перечитує флоу, а вписувати щоразу — відібрати в людини її зум. Інший `scope` — вписуємо. */
     if (sc !== scope) {
-      scope = sc; needFit = true; camTouched = false;
+      scope = sc; needFit = true; fitCam = null;
       /* Вибір, ховер і пульс належать СВОМУ флоу: на іншому той самий `id` вузла означав би зовсім інший вузол
          (`a` є в кожному флоу), і вибір «воскресав» би там, де його ніхто не робив. */
       selId = null; hovId = null; selEdge = null; hovEdge = null; pulseId = null; pulseEnd = 0; last = null;
@@ -1613,7 +1616,6 @@ export function createFlowView(root, deps) {
   /** Камера до вузла чи стану. Повертає Promise, що вирішується, коли політ скінчився (одразу, якщо польоту нема). */
   function focus(id, { pulse = false } = {}) {
     if (dead) return Promise.resolve();
-    camTouched = true;
     const top = String(id).split("#")[0];
     const b = boxAt(top, 1);
     clearTimeout(pulseTimer);
