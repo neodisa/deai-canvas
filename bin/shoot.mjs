@@ -25,7 +25,7 @@ import { kindOf } from "../app/tree-model.js";
 import { CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, frameKey, splitFrameKey } from "../app/viewport.js";
 import { markStale, readManifest, shotSha, shotsDir, staleIds, writeManifest } from "./shots-manifest.mjs";
 import { progressLine } from "./shots-progress.mjs";
-import { captureGeo, geoMissingIds, writeGeo } from "./shots-geo.mjs";
+import { captureGeo, geoMissingIds, makeLinkTo, writeGeo } from "./shots-geo.mjs";
 import { folderStamp, TOOL_META } from "./shots-stamp.mjs";
 import { BYTES_FLOOR, settle, shootStable, viewportFor } from "./shots-shutter.mjs";
 
@@ -51,7 +51,7 @@ const getJson = async (url) => {
  * Ціль — `{ key, page, name, rel, query }`. `key` — імʼя кадру й ключ манифеста,
  * `page` — що відкривати, `query` — хвіст URL стану.
  *
- * Повертає `{ nodes, problems }`, а НЕ голий масив, і це не косметика. `problems`
+ * Повертає `{ nodes, problems, tree }` (`tree` — сирі `pages` сервера для розпізнавача посилань геометрії), а НЕ голий масив, і це не косметика. `problems`
  * від `readFlow` — єдиний слід описки в `flow.json`: вузол на неіснуючу сторінку
  * вона викидає, кадр просто не зʼявляється, зʼємка виходить кодом 0, і дизайнер
  * шукає пропажу в інструменті замість одного рядка у файлі. Причепити `problems`
@@ -106,7 +106,7 @@ export async function nodeList({ url, it, fetchJson = getJson }) {
     out.push({ key: fr.key, page: fr.page, name: fr.label,
                rel: base.rel, query: stateQuery(fr.state) });
   }
-  return { nodes: out, problems: parsed.problems };
+  return { nodes: out, problems: parsed.problems, tree: pages };
 }
 
 /**
@@ -255,7 +255,9 @@ export async function runCheck({ dir, it, url, now, fetchJson, vp = CANVAS_W }) 
 export async function runShoot({ dir, it, url, all = false, only = null, now, fetchJson, launch,
                                  vp = CANVAS_W, motion = false,
                                  onProgress = (ev) => process.stderr.write(progressLine(ev)) }) {
-  const { nodes, problems } = await nodeList({ url, it, fetchJson });
+  const { nodes, problems, tree } = await nodeList({ url, it, fetchJson });
+  // Посилання в геометрії несуть id сторінки цієї ітерації (T4 флоу 2): розпізнавач знає дерево, браузер — ні.
+  const linkTo = makeLinkTo(it, tree);
   /* Та сама охорона, що в `runCheck`, і з тієї ж причини: помилка в `--it` чи `--url`
      інакше дає порожній звіт і код 0 — невідрізнимо від «усе свіже». */
   if (nodes.length === 0) throw new Error(`ітерація ${it}: сервер не дав жодної сторінки`);
@@ -383,7 +385,7 @@ export async function runShoot({ dir, it, url, all = false, only = null, now, fe
            причина лягає в манифест і обриває вічну перезйомку (`geoMissingIds`). */
         let geo = null, geoProblem = null;
         try {
-          geo = await captureGeo(page);
+          geo = await captureGeo(page, { linkTo });
           writeGeo(path.join(shotsDir(dir), `${id}.geo.json`), geo);
         } catch (err) {
           geo = null;

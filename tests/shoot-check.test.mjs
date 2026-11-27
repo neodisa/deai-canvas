@@ -78,6 +78,12 @@ test("v3: стан за параметрами — окремий кадр з т
     rel: "signup", query: "&error=1" });
 });
 
+test("nodeList віддає `tree` — сирі pages з /api/iteration-pages, той самий обʼєкт (для makeLinkTo)", async () => {
+  const resp = { pages: [{ id: "holovna", name: "Головна", children: [{ id: "st", name: "Стан", kind: "state" }] }] };
+  const { tree } = await nodeList({ url: "http://x", it: "it1", fetchJson: async () => resp });
+  assert.equal(tree, resp.pages);
+});
+
 test("перелік вузлів пропускає групи-організатори й тримає порядок дерева", async () => {
   const { nodes } = await nodeList({ url: "http://x", it: "it1", fetchJson: fakeFetch });
   assert.deepEqual(nodes.map((n) => n.key), ["holovna", "poshuk"]);
