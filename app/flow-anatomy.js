@@ -24,7 +24,7 @@ export function anatomyOf(flow, vertex, geo, pageInfo) {
   const whens = [];
   const withEdge = new Set();
   edges.forEach((e, i) => {
-    if (e.from !== vertex.node || (e.fromState ?? null) !== state) return;
+    if (e.from !== vertex?.node || (e.fromState ?? null) !== state) return;
     if (e.el) withEdge.add(e.el);
     const to = { node: e.to, state: e.toState ?? null };
     if (e.kind === "back") {
@@ -38,7 +38,7 @@ export function anatomyOf(flow, vertex, geo, pageInfo) {
 
   // Елемент, з якого вже є ребро, другим рядком не дублюємо.
   const nowhere = [];
-  const els = geo && typeof geo.flow === "object" && geo.flow ? geo.flow : null;
+  const els = geo && geo.flow && typeof geo.flow === "object" && !Array.isArray(geo.flow) ? geo.flow : null;
   if (els) {
     for (const el of Object.keys(els)) {
       if (withEdge.has(el)) continue;
@@ -58,5 +58,6 @@ function edgeItem(e, i, to) {
   const item = { type: "edge", text: e.label || e.el || "", edge: i, to };
   if (e.el) item.el = e.el;
   if (e.gesture) item.gesture = e.gesture;
+  if (e.kind === "when" && typeof e.when === "string" && e.when) item.when = e.when;   // умова — для етапу Б
   return item;
 }

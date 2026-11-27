@@ -72,3 +72,63 @@ test("ребра стану не змішуються з ребрами екра
   assert.deepEqual(anatomyOf(f, { node: "h", state: null }, null, undefined).go.map((x) => x.text), ["Screen"]);
   assert.deepEqual(anatomyOf(f, { node: "h", state: "empty" }, null, undefined).go.map((x) => x.text), ["FromState"]);
 });
+
+const mk = (edges, nodes = [{ id: "h", page: "home", states: [{ id: "empty", state: { empty: "1" }, label: "Empty" }] }, { id: "a", page: "add" }]) =>
+  readFlows({ version: 3, flows: [{ id: "f", nodes, edges }] }, PAGES).flows[0];
+const V = { node: "h", state: null };
+const g = (o) => ({ flow: Object.fromEntries(Object.entries(o).map(([k, role]) => [k, { r: null, role }])) });
+
+test("ребро в стан: to:a#empty → {node, state}", () => {
+  const f = mk([{ from: "a", to: "h#empty", label: "L" }]);
+  assert.deepEqual(anatomyOf(f, { node: "a", state: null }, null, undefined).go[0].to, { node: "h", state: "empty" });
+});
+
+test("when із el — клік-ребро (не when-рядок), несе when; елемент не дублюється", () => {
+  const f = mk([{ from: "h", to: "a", kind: "when", when: "X", el: "btn", label: "B" }]);
+  const go = anatomyOf(f, V, g({ btn: "" }), undefined).go;
+  assert.equal(go.length, 1);
+  assert.deepEqual(go[0], { type: "edge", text: "B", edge: 0, to: { node: "a", state: null }, el: "btn", when: "X" });
+});
+
+test("when без el — рядок when без поля when на ребрі", () => {
+  const f = mk([{ from: "h", to: "a", kind: "when", when: "X" }]);
+  assert.deepEqual(anatomyOf(f, V, null, undefined).go, [{ type: "when", text: "X", edge: 0, to: { node: "a", state: null } }]);
+});
+
+test("підпис ребра: label → el → порожньо", () => {
+  const f = mk([{ from: "h", to: "a", el: "add" }, { from: "h", to: "a" }]);
+  assert.deepEqual(anatomyOf(f, V, null, undefined).go.map((x) => x.text), ["add", ""]);
+});
+
+test("back з el: елемент у «Вихід» ребром, а не «нікуди не веде»", () => {
+  const f = mk([{ from: "h", to: "a", kind: "back", el: "cancel", label: "Cancel" }]);
+  const an = anatomyOf(f, V, g({ cancel: "" }), undefined);
+  assert.deepEqual(an.exit.map((x) => x.text), ["Cancel"]);
+  assert.deepEqual(an.go, []);
+});
+
+test("повна форма: input, nowhere, індекс третього (back) ребра", () => {
+  const f = mk([{ from: "h", to: "a", label: "One" }, { from: "h", to: "a", label: "Two" }, { from: "h", to: "a", kind: "back", label: "Back" }]);
+  const an = anatomyOf(f, V, g({ q: "input", free: "" }), undefined);
+  assert.deepEqual(an.input, [{ type: "el", text: "q", el: "q" }]);
+  assert.deepEqual(an.go.filter((x) => x.nowhere), [{ type: "el", text: "free", el: "free", nowhere: true }]);
+  assert.equal(an.exit[0].edge, 2);
+});
+
+test("input-with-edge: елемент ролі input із вихідним ребром — лише клік-рядок у «go», не в «input»", () => {
+  const f = mk([{ from: "h", to: "a", el: "q", label: "Search" }]);
+  const an = anatomyOf(f, V, g({ q: "input" }), undefined);
+  assert.deepEqual(an.input, []);
+  assert.deepEqual(an.go.map((x) => x.el), ["q"]);
+});
+
+test("data: нерядки й порожні відсіюються", () => {
+  assert.deepEqual(anatomyOf(flow, V, null, { data: [1, null, "", "ok"] }).data.map((x) => x.text), ["ok"]);
+});
+
+test("geo.flow-масив — це «без геометрії»; vertex без вузла не падає", () => {
+  const an = anatomyOf(flow, { node: "h", state: null }, { flow: [{ role: "input" }] }, undefined);
+  assert.deepEqual(an.input, []);
+  assert.ok(an.go.every((x) => !x.nowhere));
+  assert.doesNotThrow(() => anatomyOf(flow, undefined, null, undefined));
+});
