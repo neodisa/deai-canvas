@@ -12,14 +12,16 @@ import { t } from "./i18n.js";
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
 
 /** Кнопка «Коментарі»: нові від команди (амбер, `isl-count--new`) важливіші за «відкритих усього» — число одне, не два. */
-function commentsBtn({ commentsOn, commentsCount, commentsNew }) {
+function commentsBtn({ commentsOn, commentsCount, commentsNew, off = false, whyKey = "" }) {
   const n = commentsNew > 0
     ? `<span class="isl-count isl-count--new" aria-hidden="true">${commentsNew > 99 ? "99+" : commentsNew}</span>`
     : commentsCount > 0
       ? `<span class="isl-count" aria-hidden="true">${commentsCount > 99 ? "99+" : commentsCount}</span>` : "";
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
-  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"`
-    + ` aria-label="${esc(label)}" title="${esc(t("cmtKey"))}">${ico("comment")}${n}</button>`;
+  /* Вимкнена (полотно «Флоу»): причина — в `title` й `aria-label` (острівець — іконки, рядка `.dd-why` нема). */
+  const why = off && whyKey ? t(whyKey) : "";
+  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"${off ? " disabled" : ""}`
+    + ` aria-label="${esc(why ? `${label} — ${why}` : label)}" title="${esc(why || t("cmtKey"))}">${ico("comment")}${n}</button>`;
 }
 
 function inspectorBtn(inspectorOn) {
@@ -49,7 +51,7 @@ const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [] } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -59,7 +61,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   }
   const parts = [];
   if (screen === "task") {
-    parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }));
+    parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew, off: flow === true, whyKey: "whyCommentsFlow" }));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
     const known = commentsOn && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)

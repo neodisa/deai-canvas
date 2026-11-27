@@ -13,9 +13,9 @@ test("порожній hash → порожнє місце; hasPlace false", () =
 });
 
 test("туди й назад: усі ключі в канонічному порядку", () => {
-  const loc = L({ sp: "studio", t: "fb-01102026-7f7b6d", it: "it2", p: "holovna", st: "open", m: "o", v: "flow", h: "settings" });
+  const loc = L({ sp: "studio", t: "fb-01102026-7f7b6d", it: "it2", p: "holovna", st: "open", m: "f", fl: "first-run", h: "settings" });
   const hash = formatLocation(loc);
-  assert.equal(hash, "#sp=studio&t=fb-01102026-7f7b6d&it=it2&p=holovna&st=open&m=o&v=flow&h=settings");
+  assert.equal(hash, "#sp=studio&t=fb-01102026-7f7b6d&it=it2&p=holovna&st=open&m=f&fl=first-run&h=settings");
   assert.deepEqual(parseLocation(hash), loc);
 });
 
@@ -36,19 +36,39 @@ test("зіпсований відсоток не кидає: значення л
   assert.equal(parseLocation("#p=%E0%A4%A").p, "%E0%A4%A");
 });
 
-test("m і v: лише відомі значення; v=flow без m=o не пишеться; st без p не пишеться", () => {
+test("m: лише відомі значення; st без p не пишеться; v більше не пишеться", () => {
   assert.equal(parseLocation("#m=x&v=y&h=z").m, null);
-  assert.equal(parseLocation("#m=x&v=y&h=z").v, null);
+  assert.equal(parseLocation("#m=x&v=y&h=z").v, undefined);
   assert.equal(parseLocation("#m=x&v=y&h=z").h, null);
   assert.equal(formatLocation(L({ t: "a", v: "flow" })), "#t=a");
+  assert.equal(formatLocation(L({ t: "a", v: "flow", m: "o" })), "#t=a&m=o", "v у адресу не потрапляє");
   assert.equal(formatLocation(L({ t: "a", st: "s1" })), "#t=a");
   assert.equal(formatLocation(L({ t: "a", m: "o" })), "#t=a&m=o");
+});
+
+test("m=f — режим «Флоу», fl — відкритий флоу; старі m=o&v=flow — теж «Флоу»; v читається лише для сумісності", () => {
+  assert.equal(parseLocation("#it=it2&m=f&fl=first-run").m, "f");
+  assert.equal(parseLocation("#it=it2&m=f&fl=first-run").fl, "first-run");
+  const old = parseLocation("#it=it2&m=o&v=flow");
+  assert.equal(old.m, "f");
+  assert.equal(old.v ?? null, null, "v більше не віддається — лише перекладається в m");
+  assert.equal(parseLocation("#it=it2&v=flow&m=o").m, "f", "порядок ключів не важливий");
+  assert.equal(parseLocation("#it=it2&v=flow").m, null, "v=flow без m=o нічого не значить");
+  assert.equal(parseLocation("#it=it2&m=o").m, "o");
+  assert.equal(parseLocation("#it=it2&m=o&fl=x").fl, null, "fl лише при m=f");
+  assert.equal(parseLocation("#it=it2&fl=x").fl, null, "fl без m=f не живе");
+  assert.equal(parseLocation("#m=z").m, null);
+  assert.equal(formatLocation({ it: "it2", m: "f", fl: "a b" }), "#it=it2&m=f&fl=a%20b");
+  assert.equal(formatLocation({ it: "it2", m: "f" }), "#it=it2&m=f", "без fl — чернетка чи перший флоу");
+  assert.equal(formatLocation({ it: "it2", m: "o", fl: "x" }), "#it=it2&m=o", "fl лише в режимі «Флоу»");
+  assert.equal(hasPlace(parseLocation("#m=f")), true);
 });
 
 test("sameLocation: порівнює канонічно, а не за порядком ключів у рядку", () => {
   assert.equal(sameLocation(parseLocation("#p=a&t=b"), parseLocation("#t=b&p=a")), true);
   assert.equal(sameLocation(L({ t: "a" }), L({ t: "b" })), false);
-  assert.equal(sameLocation(L({ t: "a", v: "flow" }), L({ t: "a" })), true, "v без m=o не значущий");
+  assert.equal(sameLocation(L({ t: "a", v: "flow" }), L({ t: "a" })), true, "v не значущий");
+  assert.equal(sameLocation(parseLocation("#t=a&m=o&v=flow"), parseLocation("#t=a&m=f")), true, "старе посилання = m=f");
 });
 
 test("classifyTask: поточна/без задачі → current; одна жива → switch; нема, missing чи двозначна → unknown; збій запиту → error, не unknown", () => {

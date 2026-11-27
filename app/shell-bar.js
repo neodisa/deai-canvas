@@ -40,7 +40,6 @@ import { spaceColorToken, spaceRows } from "./spaces-model.js";
 const lblCls = (labelTier) => {
   if (labelTier === TIERS.gl) return "lbl-gl";
   if (labelTier === TIERS.mode) return "lbl-mode";
-  if (labelTier === TIERS.viewLabel) return "lbl-view";
   return "";
 };
 
@@ -197,12 +196,12 @@ function iterRow(x, ui) {
 }
 
 /* Меню «⋯» рядка: усе діє на ЦЮ ітерацію (не на поточну). Позицію (праворуч від переліку, на висоті рядка) ставить `paintBar`. */
-function iterMenu(x, count, modActs, overview = false) {
+function iterMenu(x, count, modActs, layout = true) {
   const id = esc(x.id);
   return `<div class="dd dd--itmenu" role="menu" data-for="${id}">
     ${ddItem({ act: "itren", val: x.id, icon: "pencil", title: t("iterRename"), marks: "<kbd>F2</kbd>" })}
     ${ddItem({ act: "itdup", val: x.id, icon: "copy", title: t("dupIteration") })}
-    ${overview ? "" : ddItem({ act: "ithist", val: x.id, icon: "refresh", title: t("iterHistory") })}
+    ${layout ? ddItem({ act: "ithist", val: x.id, icon: "refresh", title: t("iterHistory") }) : ""}
     ${modActs.length ? `<div class="dd-sep"></div>${modActs.map((a) => ddItem({ act: "itmodact", val: `${x.id}::${a.key}`, icon: "puzzle", title: a.label })).join("")}` : ""}
     <div class="dd-sep"></div>
     ${ddItem({ act: "itdel", val: x.id, icon: "trash", title: t("iterDelete"), danger: true, tip: count <= 1 ? t("iterDelOnly") : "" })}
@@ -252,7 +251,7 @@ function goneSection(trash, gone, nowMs) {
     + (gone ? `<div class="it-gone-list">${trash.map((x) => goneRow(x, nowMs)).join("")}</div>` : "");
 }
 
-function crumbIter(model, openDd, ui = null, modActs = [], overview = false, gone = false, nowMs = Date.now()) {
+function crumbIter(model, openDd, ui = null, modActs = [], layout = true, gone = false, nowMs = Date.now()) {
   const it = model.zone1.find((x) => x.id === "iter");
   if (!it) return "";
   const open = openDd === "iter";
@@ -266,7 +265,7 @@ function crumbIter(model, openDd, ui = null, modActs = [], overview = false, gon
   const dd = open ? `<div class="dd dd--iters">
     ${items.map((x) => iterRow(x, ui)).join("")}${items.length ? '<div class="dd-sep"></div>' : ""}
     ${ddItem({ act: "newit", icon: "plus", title: t("newIteration") })}${goneSection(it.trash || [], gone, nowMs)}
-  </div>${menuFor ? iterMenu(menuFor, items.length, modActs, overview) : ""}` : "";
+  </div>${menuFor ? iterMenu(menuFor, items.length, modActs, layout) : ""}` : "";
   /* Імені автора в крошці нема (власник: лише ітерація та її назва); чужа ітерація — видимий клас `crumb--foreign`
      і title-підказка: про межу треба дізнатись ДО того, як почав у ній працювати. Автор — у підказці кружка чужого рядка переліку. */
   const foreign = it.mine ? "" : " crumb--foreign";
@@ -290,26 +289,19 @@ function crumbIter(model, openDd, ui = null, modActs = [], overview = false, gon
   </div>`;
 }
 
-/* ── зона 2: сегменти «як дивлюсь» ────────────────────────────────────────
-   Один вигляд кнопки на всі сегменти (`mode`, `view`): іконка, підпис під
-   `lblCls`, і — коли пункт вимкнений — причина ВИДИМА (`.dd-why`), а не лише
-   в title. Причина видима навіть тут, усередині сегмента, а не тільки в
-   дропдаунах: спека вимагає видиму причину скрізь, де контрол вимкнений, а
-   не там, де це зручніше розмітити. */
-/* `aria-label` у «Сітка/Флоу»: підпис ховається контейнерним запитом (`lbl-view`), а видима причина (`.dd-why`) була б єдиним
-   вмістом кнопки — ім'я без назви контролу. */
+/* ── зона 2: сегмент «як дивлюсь» ─────────────────────────────────────────
+   Три кнопки режиму «Флоу · Макет · Огляд»: іконка, підпис під `lblCls`, і — коли пункт вимкнений — причина ВИДИМА (`.dd-why`),
+   а не лише в title (зараз усі три пункти завжди доступні, але спека вимагає видиму причину скрізь, де контрол вимкнений). */
 function seg(model, id, extraCls = "") {
   const c = model.zone2.find((x) => x.id === id);
   if (!c) return "";
   const buttons = c.items.map((sub) => {
     const why = sub.disabled ? t(sub.whyKey) : "";
-    /* У смузі «Флоу» показує КОРОТКУ причину (`<whyKey>Bar`): повна розпирала б `.zone-2x` до зони 3; повний текст — у title й aria-label. */
-    const whyShort = why && id === "view" ? t(`${sub.whyKey}Bar`) : why;
     return `<button data-act="${id}" data-val="${sub.id}"
       aria-pressed="${sub.id === c.value}"${sub.disabled ? " disabled" : ""}
-      title="${esc(why ? `${t(sub.labelKey)} — ${why}` : t(sub.labelKey))}"${id === "view" ? ` aria-label="${esc(why ? `${t(sub.labelKey)} — ${why}` : t(sub.labelKey))}"` : ""}>${ico(sub.id)}
+      title="${esc(why ? `${t(sub.labelKey)} — ${why}` : t(sub.labelKey))}">${ico(sub.id)}
       <span class="${lblCls(c.labelTier)}">${esc(t(sub.labelKey))}</span>
-      ${whyShort ? `<span class="dd-why">${esc(whyShort)}</span>` : ""}</button>`;
+      ${why ? `<span class="dd-why">${esc(why)}</span>` : ""}</button>`;
   }).join("");
   return `<div class="seg${extraCls}" role="group" data-seg="${id}">${buttons}</div>`;
 }
@@ -346,7 +338,7 @@ function ddMore(model, state) {
 }
 
 function zone2HTML(model) {
-  /* 0.40: сегмент режиму — єдиний у центрі смуги (ширина решти зони різна в «Макеті» й «Огляді» — через неї він «стрибав»);
+  /* 0.40: сегмент режиму — єдиний у центрі смуги (ширина решти зони різна між режимами — через неї він «стрибав»);
      решта контролів — поруч, у лівому краї правої колонки (`.zone-2x`). Зовнішня оболонка превʼю (`ext-bar.js`) має власну розмітку. */
   return seg(model, "mode");
 }
@@ -357,7 +349,7 @@ function zone2xHTML(model, state, openDd) {
       title="${esc(t("view"))}">${ico("dots")}</button>
     ${openDd === "more" ? ddMore(model, state) : ""}
   </div>`;
-  return `<div class="zone-2x">${seg(model, "view")}${vpSeg(model)}${more}</div>`;
+  return `<div class="zone-2x">${vpSeg(model)}${more}</div>`;
 }
 
 /* ── зона 3: GitLab і публікація ──────────────────────────────────────────── */
@@ -537,7 +529,7 @@ export function barHTML(model, state) {
   const home = model.zone1.some((x) => x.id === "crumb-tasks" || x.id === "crumb-conn" || x.id === "crumb-wiz");
   /* Третій аргумент `crumbIter` — `state.iterUi` `{menu, ren, del}`: меню рядка, поле назви, питання видалення (фаза И). */
   const iter = home ? "" : crumbIter(model, openDd, state?.iterUi ?? null, Array.isArray(state?.modActs) ? state.modActs : [],
-    state?.mode === "overview", state?.iterGone === true, typeof state?.now === "number" ? state.now : Date.now());
+    state?.mode === "layout", state?.iterGone === true, typeof state?.now === "number" ? state.now : Date.now());
   const zone1 = home
     ? `${spaceChip(model, state, openDd)}${homeCrumbs(model)}`
     : `${navHTML(model)}<div class="crumbs">${crumbTask(model, openDd, state)}${iter ? `<span class="crumb-sep" aria-hidden="true">/</span>${iter}` : ""}</div>`;

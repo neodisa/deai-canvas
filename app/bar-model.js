@@ -45,9 +45,8 @@ import { PW_STATE_KEY, pwItem } from "./setup-model.js";
  * `mode` — це пороги, на яких зникає ПІДПИС (лишається сама іконка), `view` —
  * поріг, на якому зникає ВЕСЬ контрол (переїжджає в «⋯»).
  */
-export const TIERS = { gl: 1300, mode: 1180, view: 1060, viewLabel: 1440 };
-/* 0.40: `viewLabel` — підписи «Сітка/Флоу» (лише «Огляд»). Сегмент режиму тепер стоїть у центрі смуги, а решта зони 2 — праворуч від
-   нього (`.zone-2x`); виміряно: з підписами вона налазила на зону 3 (9px на 1280, ~14px на 1360), без них — ні. Видима причина вимкненого «Флоу» в смузі — коротка форма (`whyNoFlowBar`), ярусу їй не треба. Пороги лишаються ПАРНИМИ з контейнерними запитами `styles.css` (`tests/tiers-css.test.mjs`). */
+export const TIERS = { gl: 1300, mode: 1180, view: 1060 };
+/* 13b: сегмент режиму «Флоу · Макет · Огляд» стоїть у центрі смуги; `mode` — поріг, на якому зникають ПІДПИСИ трьох кнопок. Решта зони 2 (`vp`, «⋯») — праворуч від нього (`.zone-2x`). Пороги лишаються ПАРНИМИ з контейнерними запитами `styles.css` (`tests/tiers-css.test.mjs`). */
 
 /* Раніше тут був спільний набір «контролів назовні» (`gl` + `publish`), які разом зникали з простору
    без ролей. З модулями 2а їх розщеплено: публікація пішла на `hasPublish`
@@ -55,33 +54,6 @@ export const TIERS = { gl: 1300, mode: 1180, view: 1060, viewLabel: 1440 };
 
 /** Ключі підписів зони синку для нетипових репозиторіїв (типовий — `gitlab`). Ключі `GitHub`/`Git` дає лише `vcsBrand`. */
 const VCS_LABEL_KEYS = { GitHub: "vcsGitHub", Git: "vcsGit" };
-
-/**
- * Причина, з якої «Флоу» недоступний у сегменті «Сітка/Флоу». Три РІЗНІ
- * стани, і ревʼю Task 8 (п.2) попросило записати їх явно — бо їх сплутали
- * один раз, і без цього списку сплутають знову:
- *
- *   1. Перелік сторінок узагалі не прийшов (`pagesError`) — рано казати
- *      щось про `flow.json`: ми ще НЕ ЗНАЄМО, чи він є, бо базові дані самі
- *      не завантажились. Найвищий пріоритет.
- *   2. `flow.json` нема зовсім (`flowRaw` falsy, `flowError` порожній) —
- *      контрол вимкнений, причина «немає файла».
- *   3. `flow.json` Є, але не читається — побитий JSON (`flowRaw` falsy,
- *      `flowError` непорожній) — контрол вимкнений, причина ІНША: файл є,
- *      але з нього нічого не побудувати.
- *   4. `flow.json` прочитався, граф ПОБУДОВАНИЙ (`flowRaw` truthy) — причини
- *      НЕМА, і контрол ЖИВИЙ, НАВІТЬ якщо в графі лишились скарги парсингу
- *      (висячі вузли, дублі id, кільця — рахує `flow-model.js`). Скарги —
- *      це не «зламаний флоу», це нормальний робочий стан: граф є, показує
- *      свої проблеми на полотні. `flowRaw` head каже правду про ЦЕЙ виклик;
- *      `flowError`, якщо він тут є, — залишок ПОПЕРЕДНЬОЇ невдалої спроби,
- *      не сигнал про поточний граф.
- */
-export function flowWhyKey(s) {
-  if (s.pagesError) return "whyPagesError";
-  if (!s.flowRaw) return s.flowError ? "whyFlowBroken" : "whyNoFlow";
-  return "";
-}
 
 /**
  * Причина, з якої посилання на превью недоступне. Порядок пріоритету
@@ -117,7 +89,7 @@ export function teamsItem(tm) {
  * (`shell-palette.js`) — друга копія розійшлася б із першою.
  */
 export function figmaWhyKey(s) {
-  if (s.mode === "overview") return "whyFigmaOverview";
+  if (s.mode !== "layout") return "whyFigmaOverview";
   if (!s.hasIteration) return "whyFigmaNoMockup";
   if (s.figmaBusy) return "whyFigmaBusy";
   return "";
@@ -220,32 +192,12 @@ export function barModel(s) {
     {
       id: "mode", tier: 0, labelTier: TIERS.mode, value: s.mode,
       items: [
+        { id: "flow", labelKey: "viewFlow" },
         { id: "layout", labelKey: "modeLayout" },
         { id: "overview", labelKey: "modeOverview" },
       ],
     },
   ];
-
-  // Перемикач «Сітка/Флоу» існує лише в «Огляді» — у «Макеті» дивляться на
-  // живий макет, а не на кадри, і перемикати їх немає чого.
-  if (s.mode === "overview") {
-    const flowWhy = flowWhyKey(s);
-    zone2.push({
-      // labelTier: TIERS.mode — ревʼю Task 8 (п.1): у прототипі `.lbl-mode`
-      // вішається на ВСІ сегменти зони 2 (`segBtn`), і контейнерний запит
-      // ховає їх ОДНИМ правилом на 1180. Модель, що памʼятала цей ярус лише
-      // в `mode`, брехала б про «Сітка»/«Флоу»: сказала б «підпис видно» там,
-      // де CSS уже його прибрав.
-      id: "view", tier: 0, labelTier: TIERS.viewLabel, value: s.view,
-      items: [
-        { id: "grid", labelKey: "viewGrid" },
-        {
-          id: "flow", labelKey: "viewFlow",
-          disabled: !!flowWhy, whyKey: flowWhy,
-        },
-      ],
-    });
-  }
 
   zone2.push({
     id: "vp", tier: TIERS.view, value: s.vp,
@@ -361,7 +313,7 @@ export function barModel(s) {
        цьому не зсуваються: зона 3 притиснута вправо. */
     ...(figmaOff(s.space) ? [] : [{
       id: "figma", tier: 0, labelTier: TIERS.gl, labelKey: "toFigma",
-      iconOnly: s.mode === "overview",
+      iconOnly: s.mode !== "layout",
       busy: !!s.figmaBusy, disabled: !!figmaWhy, whyKey: figmaWhy,
     }]),
     ...(hasVcs(s.space) ? [{

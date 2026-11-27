@@ -13,8 +13,15 @@ const widthOf = (sel) => {
   return found;
 };
 
-for (const [tier, sel] of [["gl", ".lbl-gl{"], ["mode", ".lbl-mode,"], ["viewLabel", ".lbl-view{"], ["view", ".view-extra{"]]) {
+for (const [tier, sel] of [["gl", ".lbl-gl{"], ["mode", ".lbl-mode,"], ["view", ".view-extra{"]]) {
   test(`TIERS.${tier} = ${TIERS[tier]} збігається з контейнерним запитом для «${sel}»`, () => {
     assert.deepEqual(widthOf(sel), [TIERS[tier]]);
   });
 }
+
+test("правил Сітка/Флоу в CSS смуги не лишилось (.lbl-view, [data-seg=view]); загальний .dd-why на місці", () => {
+  assert.doesNotMatch(css, /lbl-view/);
+  assert.doesNotMatch(css, /data-seg=view/);
+  assert.doesNotMatch(css, /\.zone-2x \.seg \.dd-why/);
+  assert.match(css, /\n\.dd-why\{/);
+});

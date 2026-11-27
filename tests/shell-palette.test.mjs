@@ -15,8 +15,8 @@ import {
 test.beforeEach(() => setLang("uk"));
 
 const S = (o = {}) => ({
-  mode: "layout", view: "grid", hasIteration: true,
-  pagesError: "", flowRaw: true, flowError: "",
+  mode: "layout", hasIteration: true,
+  pagesError: "",
   published: true, iterPub: true, pagePub: true, pickedPage: "main",
   gl: "sync", iterLabel: "Іт.3",
   shots: { have: 3, stale: 0, total: 3, running: false, bad: false, done: 0 },
@@ -117,7 +117,7 @@ test("палітра не має перемикача аудиторії: ні `
    можна виконати»). Перевіряємо на реальних дизʼюнктивних станах. */
 test("вимкнена дія завжди несе whyKey", () => {
   const scenarios = [
-    S({ flowRaw: null, flowError: null }),               // «Флоу» без flow.json
+    S({ mode: "flow" }),                                   // «Коментарі» у «Флоу», «В Figma» у «Флоу»
     S({ pagesError: "500" }),                             // сторінки не завантажились
     S({ pickedPage: null }),                               // сторінку не обрано
     S({ published: false }),                               // прев'ю нема
@@ -139,7 +139,7 @@ test("вимкнена дія завжди несе whyKey", () => {
    з'являється лише за певної гілки (наприклад `glsetup`/`glpull`). */
 test("кожна дія має act або явно позначена navOnly — третього не дано", () => {
   const states = [
-    S(), S({ mode: "overview" }), S({ gl: "off" }), S({ gl: "behind" }),
+    S(), S({ mode: "overview" }), S({ mode: "flow" }), S({ gl: "off" }), S({ gl: "behind" }),
     S({ hasIteration: false, shots: null, pickedPage: null }),
   ];
   let sawNavOnly = false;
@@ -523,15 +523,63 @@ test("без ітерації немає гдІтер-групи і кадрів
   assert.ok(!actions.some((a) => a.id === "go-iter"), "«перейти до ітерацій» без жодної ітерації — нікуди йти");
 });
 
-test("інспектор і сегмент Сітка/Флоу існують лише у своєму режимі", () => {
-  assert.ok(paletteActions(S({ mode: "layout" })).some((a) => a.id === "inspector"));
-  assert.ok(!paletteActions(S({ mode: "overview" })).some((a) => a.id === "inspector"));
-  assert.ok(!paletteActions(S({ mode: "layout" })).some((a) => a.id === "view-grid"));
-  assert.ok(paletteActions(S({ mode: "overview" })).some((a) => a.id === "view-grid"));
+test("інспектор, історія ітерації й інструменти модулів — лише в «Макеті» (`s.mode === \"layout\"`)", () => {
+  const mods = [{ key: "m/t", label: "A", icon: "puzzle", letter: "J" }];
+  for (const mode of ["flow", "overview"]) {
+    const ids = paletteActions(S({ mode, modTools: mods })).map((a) => a.id);
+    assert.ok(!ids.includes("inspector"), `${mode}: інспектор`);
+    assert.ok(!ids.includes("ithist"), `${mode}: історія ітерації`);
+    assert.ok(!ids.includes("modtool:m/t"), `${mode}: інструмент модуля`);
+  }
+  const ids = paletteActions(S({ mode: "layout", modTools: mods })).map((a) => a.id);
+  for (const id of ["inspector", "ithist", "modtool:m/t"]) assert.ok(ids.includes(id), `layout: ${id}`);
+});
+
+test("записи режимів: mode-flow/layout/overview (act mode), перемикача виду нема; ⌥M лише на записі переходу", () => {
+  for (const mode of ["flow", "layout", "overview"]) {
+    const acts = paletteActions(S({ mode }));
+    const want = { "mode-flow": ["viewFlow", "flow"], "mode-layout": ["modeLayout", "layout"], "mode-overview": ["modeOverview", "overview"] };
+    for (const [id, [labelKey, val]] of Object.entries(want)) {
+      const a = acts.find((x) => x.id === id);
+      assert.ok(a, `${mode}: немає «${id}»`);
+      assert.equal(a.act, "mode");
+      assert.equal(a.val, val);
+      assert.equal(a.labelKey, labelKey);
+      assert.equal(a.kbd, undefined, `${id}: ⌥M лише на записі переходу`);
+    }
+    assert.equal(acts.some((a) => a.id === "view-grid" || a.id === "view-flow" || a.act === "view"), false, `${mode}: перемикач виду лишився`);
+    const withKbd = acts.filter((a) => a.kbd === "⌥M");
+    assert.deepEqual(withKbd.map((a) => a.id), ["mode"], mode);
+  }
+});
+
+test("запис переходу «Макет ↔ останній режим полотна»: з «Макета» — lastCanvas (типово overview), з полотна — layout", () => {
+  const tog = (o) => paletteActions(S(o)).find((a) => a.id === "mode");
+  assert.equal(tog({ mode: "layout" }).val, "overview");
+  assert.equal(tog({ mode: "layout", lastCanvas: "flow" }).val, "flow");
+  assert.equal(tog({ mode: "flow" }).val, "layout");
+  assert.equal(tog({ mode: "overview" }).val, "layout");
+  assert.equal(tog({}).labelKey, "modeToggle");
+  assert.equal(DICT.uk.modeToggle, "Макет / Полотно");
+  assert.equal(DICT.en.modeToggle, "Layout / Canvas");
+});
+
+test("«Коментарі» у «Флоу» вимкнені з видимою причиною whyCommentsFlow; в інших режимах — як було", () => {
+  const c = (mode) => paletteActions(S({ mode })).find((a) => a.id === "comments");
+  assert.deepEqual([c("flow").disabled, c("flow").whyKey], [true, "whyCommentsFlow"]);
+  for (const mode of ["layout", "overview"]) {
+    assert.equal(c(mode).disabled, undefined, mode);
+    assert.equal(c(mode).whyKey, undefined, mode);
+  }
+  assert.ok(DICT.uk.whyCommentsFlow && DICT.en.whyCommentsFlow);
+  const h = paletteListHTML(paletteActions(S({ mode: "flow" })).filter((a) => a.id === "comments"), "", 0);
+  /* Причину палітра малює в слоті клавіші (`.sp`, `itemHTML`), а не рядком `.dd-why` — так само, як усі вимкнені пункти ⌘K. */
+  assert.match(h, /<span class="sp">на полотні «Флоу» коментарі/);
+  assert.doesNotMatch(h, /<span class="sp">C<\/span>/);
 });
 
 test("«Коментарі» — у палітрі в обох видах з підказкою C; на екрані «Задачі» немає", () => {
-  for (const mode of ["layout", "overview"]) {
+  for (const mode of ["layout", "overview", "flow"]) {
     const a = paletteActions(S({ mode })).find((x) => x.id === "comments");
     assert.ok(a, `«Коментарі» немає в палітрі (${mode})`);
     assert.equal(a.kbd, "C");
@@ -593,8 +641,9 @@ test("«В Figma» є в палітрі, у групі публікації, і 
   assert.equal(f().act, "figma");
   assert.equal(f().group, "gPub");
   assert.equal(f().disabled, false);
-  assert.deepEqual([f({ mode: "overview" }).disabled, f({ mode: "overview" }).whyKey],
-    [true, "whyFigmaOverview"]);
+  for (const mode of ["overview", "flow"]) {
+    assert.deepEqual([f({ mode }).disabled, f({ mode }).whyKey], [true, "whyFigmaOverview"], mode);
+  }
 });
 
 /* ── B4: дерево — команди групи gPage ────────────────────────────────────── */
@@ -673,7 +722,7 @@ test("groupsel: вибір є — дозволено навіть без ціл�
    потрібна там, де контрол ЛИШАЄТЬСЯ в режимі — тут цілий режим не про задачу. */
 test("екран «Задачі»: палітра не пропонує жодної дії над задачею", () => {
   const ids = paletteActions(S({ homeOpen: true })).map((a) => a.id);
-  const taskScoped = ["mode", "view-grid", "view-flow", "vp-desktop", "vp-tablet", "vp-mobile",
+  const taskScoped = ["mode", "mode-flow", "mode-layout", "mode-overview", "vp-desktop", "vp-tablet", "vp-mobile",
     "inspector", "comments", "panel", "clean", "newit", "renit", "dupit", "ithist", "newfolder", "renpage", "hidepage",
     "groupsel", "ungroup", "outdent", "focusbranch", "togglekind", "shoot", "figma", "publish",
     "togglepub", "copylink", "openpreview", "glpush", "glpull", "glsetup",
@@ -1200,6 +1249,7 @@ test("«Історія ітерації»: є лише з ітерацією й 
   assert.deepEqual({ id: find({}).id, act: find({}).act, group: find({}).group }, { id: "ithist", act: "histcur", group: "gIter" });
   assert.equal(find({ hasIteration: false }), undefined);
   assert.equal(find({ mode: "overview" }), undefined, "у «Огляді» (реальне значення режиму — `overview`) історії нема");
+  assert.equal(find({ mode: "flow" }), undefined, "у «Флоу» історії нема");
 });
 
 test("⌘K «Видалити ітерацію»: єдина ітерація — вимкнено з причиною; кілька — доступне", () => {

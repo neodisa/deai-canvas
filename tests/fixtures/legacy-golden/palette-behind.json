@@ -30,6 +30,30 @@
     "val": "overview"
   },
   {
+    "id": "mode-flow",
+    "group": "gView",
+    "labelKey": "viewFlow",
+    "icon": "flow",
+    "act": "mode",
+    "val": "flow"
+  },
+  {
+    "id": "mode-layout",
+    "group": "gView",
+    "labelKey": "modeLayout",
+    "icon": "layout",
+    "act": "mode",
+    "val": "layout"
+  },
+  {
+    "id": "mode-overview",
+    "group": "gView",
+    "labelKey": "modeOverview",
+    "icon": "overview",
+    "act": "mode",
+    "val": "overview"
+  },
+  {
     "id": "vp-desktop",
     "group": "gView",
     "labelKey": "vpDesktop",

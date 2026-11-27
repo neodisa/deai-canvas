@@ -575,7 +575,7 @@ test("4. перемикач режиму видимий на всіх ширин
     const vis = await page.$$eval(
       '#bar [data-act="mode"]', (els) => els.map((e) => e.offsetParent !== null),
     );
-    assert.equal(vis.length, 2, `очікував 2 кнопки режиму, отримав ${vis.length}`);
+    assert.equal(vis.length, 3, `очікував 3 кнопки режиму (Флоу · Макет · Огляд), отримав ${vis.length}`);
     if (!vis.every(Boolean)) bad.push({ lang, mode, width, vis });
   });
 

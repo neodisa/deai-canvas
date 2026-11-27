@@ -75,7 +75,7 @@
  * третього варіанту («ні act, ні navOnly») не буває.
  */
 
-import { figmaWhyKey, flowWhyKey, linkWhyKey } from "./bar-model.js";
+import { figmaWhyKey, linkWhyKey } from "./bar-model.js";
 import { figmaOff, hasPublish, hasVcs } from "./spaces-model.js";
 import { pillModel } from "./update-model.js";
 import { shotsBlock } from "./setup-model.js";
@@ -85,14 +85,13 @@ import { ico } from "./icons.js";
 
 /**
  * Склад реєстру зі стану екрана `state`:
- *   mode: 'layout'|'overview', view: 'grid'|'flow' — ті самі терміни, що
- *     `barState()` уже несе смузі.
+ *   mode: 'flow'|'layout'|'overview' — той самий триразовий режим, що `barState()` несе смузі;
+ *     lastCanvas: 'flow'|'overview' — останній режим полотна (запис переходу «Макет ↔ полотно»; без нього — 'overview').
  *   hasIteration: boolean — керує групами `gIter`/`gFrames` і пунктом
  *     `go-iter` (той самий інваріант, що крихта ітерації смуги: немає
  *     ітерації — немає й дій над нею, а не «є, але вимкнені»).
  *   iterTrashCount: number — скільки ітерацій у кошику задачі (пункт «Видалені ітерації»)
- *   pagesError, flowRaw, flowError — сирі поля для `flowWhyKey`
- *     (`bar-model.js`, той самий виклик, що робить сама смуга).
+ *   pagesError — перелік сторінок не прийшов (причини групи gPage).
  *   published, iterPub, pagePub — сирі поля для `linkWhyKey`.
  *   figmaBusy: boolean — захоплення «В Figma» вже йде (`figmaWhyKey`).
  *   pickedPage: string|null — обрана зараз сторінка (дії `renpage`/
@@ -263,26 +262,24 @@ export function paletteActions(state) {
   /* ── gView: та сама зона 2, що в bar-model.js — тут не КЛИЧЕ barModel(),
      бо тому потрібен куди ширший стан (taskId, iterList…), не потрібний
      палітрі; замість цього — той самий, вужчий розгляд полів. ──────────── */
+  /* Запис переходу «Макет ↔ останній режим полотна» (⌥M) — єдиний із підказкою клавіші; три прямі записи режимів — без неї. */
   out.push({
     id: "mode", group: "gView", labelKey: "modeToggle", icon: "layout", kbd: "⌥M",
-    act: "mode", val: s.mode === "overview" ? "layout" : "overview",
+    act: "mode", val: s.mode === "layout" ? (s.lastCanvas === "flow" ? "flow" : "overview") : "layout",
   });
-  if (s.mode === "overview") {
-    const flowWhy = flowWhyKey(s);
-    out.push({ id: "view-grid", group: "gView", labelKey: "viewGrid", icon: "grid", act: "view", val: "grid" });
-    out.push({
-      id: "view-flow", group: "gView", labelKey: "viewFlow", icon: "flow", act: "view", val: "flow",
-      disabled: !!flowWhy, whyKey: flowWhy || "",
-    });
-  }
+  out.push({ id: "mode-flow", group: "gView", labelKey: "viewFlow", icon: "flow", act: "mode", val: "flow" });
+  out.push({ id: "mode-layout", group: "gView", labelKey: "modeLayout", icon: "layout", act: "mode", val: "layout" });
+  out.push({ id: "mode-overview", group: "gView", labelKey: "modeOverview", icon: "overview", act: "mode", val: "overview" });
   out.push({ id: "vp-desktop", group: "gView", labelKey: "vpDesktop", icon: "desktop", act: "vp", val: "desktop" });
   out.push({ id: "vp-tablet", group: "gView", labelKey: "vpTablet", icon: "tablet", act: "vp", val: "tablet" });
   out.push({ id: "vp-mobile", group: "gView", labelKey: "vpMobile", icon: "mobile", act: "vp", val: "mobile" });
-  // Коментарі — в обох видах: «Макет» (коментатор у рамці) і «Огляд» (коментатор полотна). 0.26.0.
-  out.push({ id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments" });
+  // Коментарі — «Макет» (коментатор у рамці) і «Огляд» (коментатор полотна). 0.26.0. На полотні «Флоу» — вимкнені з видимою причиною.
+  out.push({
+    id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments",
+    ...(s.mode === "flow" ? { disabled: true, whyKey: "whyCommentsFlow" } : {}),
+  });
   if (s.mode === "layout") {
-    // Інспектор працює по живому DOM макета — немає в «Огляді», той самий
-    // гейт, що ховає кнопку інспектора зі смуги (`TIERS.view`, bar-model.js).
+    // Інспектор працює по живому DOM макета — немає на полотні («Флоу», «Огляд»).
     out.push({ id: "inspector", group: "gView", labelKey: "inspector", icon: "inspect", kbd: "I", act: "inspector" });
   }
   out.push({ id: "panel", group: "gView", labelKey: "layers", icon: "panel", kbd: "⌘\\", act: "panel" });
@@ -309,8 +306,8 @@ export function paletteActions(state) {
     out.push({ id: "newit", group: "gIter", labelKey: "newIteration", icon: "plus", act: "newit" });
     out.push({ id: "renit", group: "gIter", labelKey: "renameIteration", icon: "pencil", act: "renit" });
     out.push({ id: "dupit", group: "gIter", labelKey: "dupIteration", icon: "copy", act: "dupit" });
-    /* Історія — права панель живого «Макета»: в «Огляді» (знімки) її нема. */
-    if (s.mode !== "overview") out.push({ id: "ithist", group: "gIter", labelKey: "iterHistoryPal", icon: "refresh", act: "histcur" });
+    /* Історія — права панель живого «Макета»: на полотні («Флоу», «Огляд») її нема. */
+    if (s.mode === "layout") out.push({ id: "ithist", group: "gIter", labelKey: "iterHistoryPal", icon: "refresh", act: "histcur" });
     /* «Видалені» (патч після 0.36.0): лише коли кошик не порожній — порожнього кошика палітра не обіцяє. */
     if (s.iterTrashCount > 0) out.push({ id: "ittrash", group: "gIter", labelKey: "iterTrashPal", icon: "trash", act: "ittrash" });
   }
@@ -577,7 +574,7 @@ export function paletteHTML(actions, query, cursor) {
 export const KEYS = [
   { group: "general", labelKey: "kPalette", kbd: "⌘K" },
   { group: "general", labelKey: "kKeys", kbd: "?" },
-  { group: "general", labelKey: "kMode", kbd: "⌥M" },
+  { group: "general", labelKey: "keyModeToggle", kbd: "⌥M" },
   { group: "general", labelKey: "kPanel", kbd: "⌘\\" },
   { group: "general", labelKey: "kClean", kbd: "⇧⌘\\" },
   { group: "general", labelKey: "kNavBack", kbd: "⌘[" },

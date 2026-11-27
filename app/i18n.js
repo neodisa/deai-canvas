@@ -329,13 +329,10 @@ const UK = {
   // bar-model.js — Task 8, доповнено ревʼю якості: модель смуги віддає ІМЕНА
   // цих ключів рядком (`labelKey`/`whyKey`/`subKey`), а не текст, — сама
   // смугу не збирає й `t()` не кличе. Значення взяті дослівно з підтвердженого
-  // прототипу (`docs/proto/shell.html`, обʼєкти `L.uk`/`L.en`), КРІМ двох:
-  // `whyPagesError` і `whyFlowBroken` у прототипі не існують — там немає
-  // самого розрізнення трьох причин відмови «Флоу» (ревʼю, п.2), і текст під
-  // них написаний тут, за стилем сусідніх `why*`.
+  // прототипу (`docs/proto/shell.html`, обʼєкти `L.uk`/`L.en`), КРІМ
+  // `whyPagesError`: його в прототипі нема, текст написаний тут, за стилем сусідніх `why*`.
   modeLayout: 'Макет',
   modeOverview: 'Огляд',
-  viewGrid: 'Сітка',
   viewFlow: 'Флоу',
   inspector: 'Інспектор',
   gitlab: 'GitLab',
@@ -350,13 +347,7 @@ const UK = {
      побачить «захищено», а в тому, що в це повірить дизайнер. */
   pubGateTruth: 'Посилання фактично <b>публічне</b>: пароль — оверлей у браузері, '
     + 'а файли лежать відкрито. Він обмежує радіус зливу, а не захищає.',
-  whyNoFlow: 'у цій ітерації немає flow.json',
   whyPagesError: 'перелік сторінок не завантажився', // немає в прототипі, див. вище
-  whyFlowBroken: 'flow.json є, але не читається', // немає в прототипі, див. вище
-  // Короткі форми тих самих причин для смуги (`seg()` у shell-bar.js): там місця мало, повний текст лишається в `title` й `aria-label`.
-  whyNoFlowBar: 'нема flow.json',
-  whyPagesErrorBar: 'без сторінок',
-  whyFlowBrokenBar: 'flow.json битий',
   whyNoPublish: 'задача ще не опублікована',
   teamsNotify: 'Сповіщати Teams про коментарі',
   teamsOnSub: (ch) => `увімкнено для всього проєкту ${ch} · для всіх`,
@@ -505,7 +496,8 @@ const UK = {
      скрипт уже завантажений і вікно активації не витрачається на мережу. */
   toFigma: 'В Figma',
   toFigmaTitle: 'Скопіювати поточний макет у буфер — далі ⌘V у файлі Figma',
-  whyFigmaOverview: 'в «Огляді» кадри — знімки; копіюється живий макет у «Макеті»',
+  whyFigmaOverview: 'в «Огляді» й «Флоу» кадри — знімки; копіюється живий макет у «Макеті»',
+  whyCommentsFlow: 'на полотні «Флоу» коментарі — етап С; пін ставиться в «Макеті» чи «Огляді»',
   whyFigmaNoMockup: 'немає макета: у задачі ще немає ітерації',
   whyFigmaBusy: 'уже копіюю…',
   toastFigmaStart: 'Копіюю макет у Figma… Далі ⌘V у файлі Figma',
@@ -762,7 +754,7 @@ const UK = {
   // Прототип збирав це конкатенацією `t('modeLayout')+' / '+t('modeOverview')`
   // прямо в `actions()` — тут це один ключ, бо `labelKey` реєстру мусить
   // бути ІМ'ЯМ у словнику (юніт це стереже), а не виразом, зібраним по місцю.
-  modeToggle: 'Макет / Огляд',
+  modeToggle: 'Макет / Полотно',
   renamePage: 'Перейменувати сторінку…',
   hidePage: 'Прибрати з превью',
   showPage: 'Показувати в превью',
@@ -810,7 +802,7 @@ const UK = {
   keysLayout: 'У макеті',
   kPalette: 'Палітра команд',
   kKeys: 'Ця довідка',
-  kMode: 'Перемкнути режим',
+  keyModeToggle: 'Макет ↔ останній режим полотна',
   kPanel: 'Панель шарів',
   kClean: 'Чистий перегляд макета',
   kNavBack: 'Назад по місцях',
@@ -1949,11 +1941,10 @@ const EN = {
   toastFlowUnreadable: 'The flow file is unreadable — position not saved',
   toastPositionSaved: 'Position saved',
 
-  // bar-model.js — see the UK block for why these exist and where the two
-  // non-prototype values (whyPagesError, whyFlowBroken) come from.
+  // bar-model.js — see the UK block for why these exist and where the
+  // non-prototype value (whyPagesError) comes from.
   modeLayout: 'Layout',
   modeOverview: 'Overview',
-  viewGrid: 'Grid',
   viewFlow: 'Flow',
   inspector: 'Inspector',
   gitlab: 'GitLab',
@@ -1964,12 +1955,7 @@ const EN = {
   copyLink: 'Copy link',
   pubGateTruth: 'The link is effectively <b>public</b>: the password is a browser '
     + 'overlay while the files sit open. It limits the blast radius, it does not protect.',
-  whyNoFlow: 'this iteration has no flow.json',
   whyPagesError: 'the page list failed to load',
-  whyFlowBroken: 'flow.json exists but cannot be read',
-  whyNoFlowBar: 'no flow.json',
-  whyPagesErrorBar: 'no pages',
-  whyFlowBrokenBar: 'flow.json broken',
   whyNoPublish: 'this task has never been published',
   teamsNotify: 'Notify Teams about comments',
   teamsOnSub: (ch) => `on for the whole project ${ch} · for everyone`,
@@ -2082,7 +2068,8 @@ const EN = {
   publishErrVercelNoUrl: 'Vercel finished without printing the address, so no link was saved. Publish again.',
   toFigma: 'To Figma',
   toFigmaTitle: 'Copy the current mockup to the clipboard — then ⌘V in a Figma file',
-  whyFigmaOverview: 'Overview frames are snapshots; copying works on the live mockup in Layout',
+  whyFigmaOverview: 'Overview and Flow frames are snapshots; copying works on the live mockup in Layout',
+  whyCommentsFlow: 'comments on the Flow canvas come later; pin in Layout or Overview',
   whyFigmaNoMockup: 'no mockup: this task has no iteration yet',
   whyFigmaBusy: 'already copying…',
   toastFigmaStart: 'Copying the mockup for Figma… then ⌘V in a Figma file',
@@ -2250,7 +2237,7 @@ const EN = {
 
   // Task 6 of Plan B — see the UK block for provenance (prototype vs new).
   iterations: 'Iterations',
-  modeToggle: 'Layout / Overview',
+  modeToggle: 'Layout / Canvas',
   renamePage: 'Rename page…',
   hidePage: 'Hide from preview',
   showPage: 'Show in preview',
@@ -2285,7 +2272,7 @@ const EN = {
   keysLayout: 'In the layout',
   kPalette: 'Command palette',
   kKeys: 'This sheet',
-  kMode: 'Switch mode',
+  keyModeToggle: 'Layout ↔ last canvas mode',
   kPanel: 'Layer panel',
   kClean: 'Clean mockup view',
   kNavBack: 'Back through places',

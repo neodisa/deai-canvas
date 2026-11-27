@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 
 import { DICT } from "../app/i18n.js";
 import {
-  TIERS, barModel, figmaWhyKey, flowWhyKey, labelVisibleAt, linkWhyKey, overflowAt, visibleAt,
+  TIERS, barModel, figmaWhyKey, labelVisibleAt, linkWhyKey, overflowAt, visibleAt,
 } from "../app/bar-model.js";
 
 const base = {
-  mode: "layout", view: "grid", vp: "desktop", vpw: "",
+  mode: "layout", vp: "desktop", vpw: "",
   taskId: "LIGA-7003", iterLabel: "Іт.3", iterNote: "Правки",
   hasIteration: true, flowRaw: true, pagesError: "", flowError: "",
   gl: "sync", published: true, pubStale: false, iterPub: true, pagePub: true,
@@ -33,41 +33,36 @@ test("модель віддає три зони, і кожен контрол л
 
 /* Інспектор переїхав в острівець (`island.js`, 0.25.0): його видимість за режимом тепер стереже `tests/island.test.mjs`. */
 test("смуга не несе інспектора в жодному режимі (він в острівці)", () => {
-  for (const mode of ["layout", "overview"]) {
+  for (const mode of ["flow", "layout", "overview"]) {
     assert.ok(!barModel({ ...base, mode }).zone2.some((x) => x.id === "inspector"));
   }
 });
 
-test("перемикач «Сітка / Флоу» є лише в «Огляді»", () => {
-  assert.ok(!barModel(base).zone2.some((x) => x.id === "view"));
-  assert.ok(barModel({ ...base, mode: "overview" }).zone2.some((x) => x.id === "view"));
+test("сегмент mode — три пункти flow, layout, overview у цьому порядку в усіх режимах; сегмента view немає", () => {
+  for (const mode of ["flow", "layout", "overview"]) {
+    const m = barModel({ ...base, mode });
+    const seg = m.zone2.find((x) => x.id === "mode");
+    assert.deepEqual(seg.items.map((i) => i.id), ["flow", "layout", "overview"], mode);
+    assert.deepEqual(seg.items.map((i) => i.labelKey), ["viewFlow", "modeLayout", "modeOverview"], mode);
+    assert.equal(seg.labelTier, TIERS.mode, mode);
+    assert.equal(seg.value, mode);
+    assert.equal(m.zone2.some((x) => x.id === "view"), false, `${mode}: перемикача виду бути не мало`);
+    assert.ok(m.zone2.some((x) => x.id === "vp"), `${mode}: вьюпорт є в усіх трьох режимах`);
+  }
+  assert.equal(barModel({ ...base, mode: "layout" }).zone2.find((x) => x.id === "vp").showCustom, true);
+  assert.equal(barModel({ ...base, mode: "flow" }).zone2.find((x) => x.id === "vp").showCustom, false);
+  assert.equal(barModel({ ...base, mode: "overview" }).zone2.find((x) => x.id === "vp").showCustom, false);
 });
 
-/* «Причина видима»: модель віддає КЛЮЧ словника, а не текст. Тоді тест не
-   залежить від мови, а DOM-шар сам кличе t(). */
-test("«Флоу» без flow.json вимкнений і несе ключ причини", () => {
-  const m = barModel({ ...base, mode: "overview", flowRaw: null });
-  const flow = m.zone2.find((x) => x.id === "view").items.find((x) => x.id === "flow");
-  assert.equal(flow.disabled, true);
-  assert.equal(flow.whyKey, "whyNoFlow");
+test("figmaWhyKey: «Флоу» й «Огляд» — whyFigmaOverview, «Макет» — порожньо", () => {
+  assert.equal(figmaWhyKey({ ...base, mode: "flow" }), "whyFigmaOverview");
+  assert.equal(figmaWhyKey({ ...base, mode: "overview" }), "whyFigmaOverview");
+  assert.equal(figmaWhyKey({ ...base, mode: "layout" }), "");
 });
 
-test("перелік сторінок не завантажився — причина інша", () => {
-  const m = barModel({ ...base, mode: "overview", pagesError: "500" });
-  const flow = m.zone2.find((x) => x.id === "view").items.find((x) => x.id === "flow");
-  assert.equal(flow.whyKey, "whyPagesError");
-});
-
-/* Ревʼю Task 8 (п.2): третій випадок «Флоу» — граф ПОБУДОВАНИЙ (`flowRaw`
-   truthy), але в ньому лишились скарги парсингу (дублі id, повислі ребра —
-   `flow-model.js`). Це НЕ «зламаний файл»: файл прочитався, граф є, скарги
-   показуються на полотні. Контрол мусить лишатись живим — інакше єдиний спосіб
-   побачити скарги (натиснути «Флоу») сам себе забороняє. */
-test("«Флоу» з побудованим графом живий, навіть якщо лишились скарги парсингу", () => {
-  const m = barModel({ ...base, mode: "overview", flowRaw: {}, flowError: "битий" });
-  const flow = m.zone2.find((x) => x.id === "view").items.find((x) => x.id === "flow");
-  assert.equal(flow.disabled, false);
-  assert.equal(flow.whyKey, "");
+test("flowWhyKey більше не експортується (його споживачів прибрано)", async () => {
+  const m = await import("../app/bar-model.js");
+  assert.equal("flowWhyKey" in m, false);
 });
 
 test("посилання: три різні причини недоступності", () => {
@@ -84,7 +79,7 @@ test("посилання: три різні причини недоступно�
    ВИМІРОМ у браузері, бо модель жила в шаблонах. Тепер це юніт: або контрол
    видимий у смузі, або він у «⋯». Ніколи ні там ні там, і ніколи в обох. */
 test("на кожному ярусі кожен контрол зони 2 або в смузі, або в «⋯»", () => {
-  for (const mode of ["layout", "overview"]) {
+  for (const mode of ["flow", "layout", "overview"]) {
     for (const w of [1024, 1120, 1280, 1440]) {
       const m = barModel({ ...base, mode });
       const vis = new Set(visibleAt(m.zone2, w).map((x) => x.id));
@@ -120,7 +115,7 @@ test("у публікації завжди є іконка, у кожному с
 });
 
 test("яруси — три, і саме ті, що в спеці", () => {
-  assert.deepEqual(TIERS, { gl: 1300, mode: 1180, view: 1060, viewLabel: 1440 });
+  assert.deepEqual(TIERS, { gl: 1300, mode: 1180, view: 1060 });
 });
 
 /* Чисті функції причин перевіряємо і напряму: DOM-шар кличе саме їх, і
@@ -133,20 +128,6 @@ test("порядок пріоритету причин посилання", () =
   assert.equal(linkWhyKey({ published: true, iterPub: true, pagePub: true }), "");
 });
 
-test("причина «Флоу»: три ІЗ ЧОТИРЬОХ станів розрізнені явно (Task 8 review, п.2)", () => {
-  // 1) перелік сторінок не прийшов — рано казати щось про flow.json узагалі.
-  assert.equal(flowWhyKey({ pagesError: "500", flowRaw: null }), "whyPagesError");
-  // 2) flow.json нема зовсім.
-  assert.equal(flowWhyKey({ pagesError: "", flowRaw: null, flowError: "" }), "whyNoFlow");
-  // 3) flow.json є, але не читається (побитий JSON) — з графа нічого будувати.
-  assert.equal(flowWhyKey({ pagesError: "", flowRaw: null, flowError: "битий" }), "whyFlowBroken");
-  // 4) flow.json прочитався, граф є — причини нема, навіть якщо в графі
-  //    лишились скарги парсингу (`flowError` тут — залишок ПОПЕРЕДНЬОЇ спроби
-  //    читання, не сигнал про поточний граф; правду каже лише `flowRaw`).
-  assert.equal(flowWhyKey({ pagesError: "", flowRaw: {}, flowError: "битий" }), "");
-  assert.equal(flowWhyKey({ pagesError: "", flowRaw: {} }), "");
-});
-
 /* ДІРА, знайдена мутацією на Task 8: набір ширин вище — [1024, 1120, 1280,
    1440] — обходить усі три пороги ярусів (1060 / 1180 / 1300), тому підміна
    `w <= item.tier` на `w < item.tier` лишала всі тести зеленими. А розбіжність
@@ -155,7 +136,7 @@ test("причина «Флоу»: три ІЗ ЧОТИРЬОХ станів р�
    вона й «⋯» розходяться на одному конкретному пікселі. Ловиться лише
    перевіркою РІВНО на порозі. */
 test("рівно на порозі ярусу контрол уже в «⋯», а не ще в смузі", () => {
-  for (const mode of ["layout", "overview"]) {
+  for (const mode of ["flow", "layout", "overview"]) {
     const m = barModel({ ...base, mode });
     const atTier = TIERS.view;
     const vis = visibleAt(m.zone2, atTier).map((x) => x.id);
@@ -173,26 +154,14 @@ test("рівно на порозі ярусу контрол уже в «⋯», 
 /* Те саме для підписів: `labelTier` живе за тим самим правилом, і зсув на
    піксель тут дав би смугу, де підпис зник, а місце під нього лишилось.
 
-   Ревʼю Task 8 (п.1): у прототипі `.lbl-mode` вішається на ВСІ сегменти
-   зони 2, включно з «Сітка/Флоу» (`viewSeg` у `docs/proto/shell.html`), і
-   контейнерний запит `@container (max-width:1180px){.lbl-mode{display:none}}`
-   ховає їх усі одним правилом. Модель, що памʼятала `labelTier` лише в
-   `mode`, брехала б для «Сітка»/«Флоу»: сказала б «підпис видно» там, де CSS
-   уже його сховав. Тому перевіряємо ОБИДВА контроли з `labelTier`, а не
-   один — інакше наступний контрол із підписом повторить ту саму прогалину. */
-test("рівно на порозі labelTier підпис уже схований — і в mode, і в view", () => {
+   Після 13b сегмент «Сітка/Флоу» зник — підписи має лише сегмент режиму (`.lbl-mode`, @container 1180). */
+test("рівно на порозі labelTier підпис уже схований — у сегменті режиму", () => {
   const m = barModel({ ...base, mode: "overview" });
   const mode = m.zone2.find((x) => x.id === "mode");
-  const view = m.zone2.find((x) => x.id === "view");
   assert.equal(mode.labelTier, TIERS.mode, "mode: labelTier не той ярус");
-  assert.equal(view.labelTier, TIERS.viewLabel, "view: labelTier не той ярус");
-  for (const item of [mode, view]) {
-    const edge = item.labelTier;
-    assert.equal(labelVisibleAt(item, edge), false,
-      `${item.id}: на ширині рівно ${edge} підпис мусить бути схований`);
-    assert.equal(labelVisibleAt(item, edge + 1), true,
-      `${item.id}: на ${edge + 1} підпис мусить вернутись`);
-  }
+  const edge = mode.labelTier;
+  assert.equal(labelVisibleAt(mode, edge), false, `mode: на ширині рівно ${edge} підпис мусить бути схований`);
+  assert.equal(labelVisibleAt(mode, edge + 1), true, `mode: на ${edge + 1} підпис мусить вернутись`);
 });
 
 /* Ревʼю Task 8 (п.4): `gl`, на відміну від `publish`, ніс лише `status` —
@@ -462,6 +431,7 @@ test("figmaWhyKey: «Огляд» важливіший за решту прич�
 test("«В Figma» в «Огляді» — лише іконка, у «Макеті» — з підписом", () => {
   const f = (o) => barModel({ ...base, ...o }).zone3.find((x) => x.id === "figma");
   assert.equal(f({ mode: "overview" }).iconOnly, true);
+  assert.equal(f({ mode: "flow" }).iconOnly, true);
   assert.equal(f({}).iconOnly, false);
 });
 

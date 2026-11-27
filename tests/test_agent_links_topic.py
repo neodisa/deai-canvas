@@ -22,7 +22,7 @@ class LinksSection(unittest.TestCase):
     def test_documents_every_key_of_the_location_model(self):
         model = read('app', 'location-model.js')
         keys = re.search(r'LOC_KEYS\s*=\s*\[([^\]]*)\]', model).group(1)
-        names = re.findall(r'"([a-z]+)"', keys) + ['m', 'v', 'h']
+        names = re.findall(r'"([a-z]+)"', keys) + ['m', 'v', 'h', 'fl']
         section = read('docs', 'agents', 'tasks.md').split('\n## Links\n', 1)[1]
         for k in names:
             self.assertRegex(section, r'`%s=' % re.escape(k), f'key {k}= not documented in the Links section')

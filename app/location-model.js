@@ -1,8 +1,8 @@
 /**
- * Адреса оболонки (0.40): де людина в канвасі — hash `#sp=…&t=…&it=…&p=…` (+ `st`, `m=o`, `v=flow`, `h=tasks|settings`).
+ * Адреса оболонки (0.40): де людина в канвасі — hash `#sp=…&t=…&it=…&p=…` (+ `st`, `m=f&fl=<flow id>`, `m=o`, `h=tasks|settings`; старе `m=o&v=flow` читається як `m=f`).
  * Чисті функції без DOM. Ключ `p=` має ту саму семантику, що в превʼю (`#p=` у `ext-shell.js`). Невідомі ключі ігноруються.
  */
-export const EMPTY_LOC = Object.freeze({ sp: null, t: null, it: null, p: null, st: null, m: null, v: null, h: null });
+export const EMPTY_LOC = Object.freeze({ sp: null, t: null, it: null, p: null, st: null, m: null, fl: null, h: null });
 /** Ключі-рядки в канонічному порядку; розділ «Links» теми `docs/agents/tasks.md` звіряється з цим переліком парним тестом. */
 export const LOC_KEYS = ["sp", "t", "it", "p", "st"];
 
@@ -12,6 +12,7 @@ export function parseLocation(hash) {
   const loc = { ...EMPTY_LOC };
   const raw = String(hash || "").replace(/^#/, "");
   if (!raw) return loc;
+  let oldFlow = false, fl = null;   // `v=flow` (до 13b) і `fl=` розв'язуються після циклу: порядок ключів в адресі не важливий
   for (const part of raw.split("&")) {
     const i = part.indexOf("=");
     if (i <= 0) continue;
@@ -19,10 +20,13 @@ export function parseLocation(hash) {
     const v = dec(part.slice(i + 1));
     if (!v) continue;
     if (LOC_KEYS.includes(k)) loc[k] = v;
-    else if (k === "m") loc.m = v === "o" ? "o" : null;
-    else if (k === "v") loc.v = v === "flow" ? "flow" : null;
+    else if (k === "m") loc.m = v === "o" || v === "f" ? v : null;
+    else if (k === "v") oldFlow = v === "flow";
+    else if (k === "fl") fl = v;
     else if (k === "h") loc.h = v === "tasks" || v === "settings" ? v : null;
   }
+  if (loc.m === "o" && oldFlow) loc.m = "f";   // спека §11: старе посилання на флоу відкриває «Флоу»
+  if (loc.m === "f") loc.fl = fl;              // `fl` лише в режимі «Флоу»
   return loc;
 }
 
@@ -34,10 +38,10 @@ export function formatLocation(loc) {
     if (k === "st" && !l.p) continue;
     out.push(`${k}=${encodeURIComponent(l[k])}`);
   }
-  if (l.m === "o") {
-    out.push("m=o");
-    if (l.v === "flow") out.push("v=flow");
-  }
+  if (l.m === "f") {
+    out.push("m=f");
+    if (l.fl) out.push(`fl=${encodeURIComponent(l.fl)}`);
+  } else if (l.m === "o") out.push("m=o");
   if (l.h) out.push(`h=${l.h}`);
   return out.length ? `#${out.join("&")}` : "";
 }

@@ -6,10 +6,10 @@ import { barHTML, initials, trashLeft } from "../app/shell-bar.js";
 import { setLang, t } from "../app/i18n.js";
 
 const S = (o = {}) => ({
-  mode: "layout", view: "grid", vp: "desktop", vpw: "",
+  mode: "layout", vp: "desktop", vpw: "",
   taskId: "LIGA-7003", iterLabel: "Іт.3", iterNote: "Правки",
   hasIteration: true, iterPub: true, iterOnGl: false,
-  flowRaw: true, pagesError: "", flowError: "",
+  pagesError: "",
   gl: "sync", published: true, pubStale: false, pagePub: true,
   right: null, tasksErr: false, ...o,
 });
@@ -28,7 +28,7 @@ test("розмітка дає рівно три зони", () => {
 test("смуга не малює ні логотипа, ні палітри, ні пігулки, ні «Відгуку», ні інспектора, ні перемикача задач", () => {
   const taskList = [{ id: "a", jira: "", title: "Перша" }];
   for (const o of [{}, { hasIteration: false }, { homeOpen: true }, { homeOpen: true, homePage: "conn", taskId: "t1" },
-    { homeOpen: true, homePage: "wiz" }, { mode: "overview" }, { update: { current: "0.1.0", latest: "0.2.0", available: true, state: "ok" } },
+    { homeOpen: true, homePage: "wiz" }, { mode: "overview" }, { mode: "flow" }, { update: { current: "0.1.0", latest: "0.2.0", available: true, state: "ok" } },
     { openDd: "task", taskList }, { space: { id: "a", name: "A", color: "space-1" } }]) {
     const h = html(o);
     /* Фаза И: `data-dd="task"` — тепер крошка задачі (дропдаун її дій), а не перемикач задач; перемикача (`dd--tasks`, `task-q`) як не було. */
@@ -102,7 +102,24 @@ test("кожен контрол моделі має data-act або data-dd у �
 /* Причина відключення мусить бути ВИДИМИМ текстом, а не лише в title: саме це
    «причина видима» зі спеки. Клас `.dd-why` — той, що малює її рядком. */
 test("вимкнений пункт несе причину класом dd-why, не лише title", () => {
-  assert.match(html({ mode: "overview", flowRaw: null }), /dd-why/);
+  /* «Флоу» як носій причини зник: вимкнений пункт відкритого дропдауна публікації (`whyNoPublish`). */
+  assert.match(html({ openDd: "pub", published: false }), /<span class="dd-why">задача ще не опублікована<\/span>/);
+});
+
+test("сегмент режиму — три кнопки data-act=mode flow|layout|overview; жодної [data-seg=view]; aria-pressed — за режимом", () => {
+  setLang("uk");
+  for (const mode of ["flow", "layout", "overview"]) {
+    const h = html({ mode });
+    const seg = h.match(/<div class="seg"[^>]*data-seg="mode">[\s\S]*?<\/div>/)[0];
+    const btns = [...seg.matchAll(/<button data-act="mode" data-val="(\w+)"\s+aria-pressed="(\w+)"/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(btns.map((b) => b[0]), ["flow", "layout", "overview"], mode);
+    assert.deepEqual(btns.filter((b) => b[1] === "true").map((b) => b[0]), [mode], mode);
+    assert.doesNotMatch(h, /data-seg="view"/, `${mode}: сегмент view лишився`);
+    assert.doesNotMatch(h, /data-act="view"/, `${mode}: кнопка view лишилась`);
+    assert.match(seg, /<span class="lbl-mode">Флоу<\/span>/);
+    assert.ok(h.includes('data-seg="vp"'), `${mode}: вьюпорт`);
+    assert.doesNotMatch(h, /lbl-view/, `${mode}: lbl-view`);
+  }
 });
 
 /* Ярус зашивається класом, бо ховає його CSS, не JS: клас — контракт між
@@ -304,9 +321,11 @@ test("«В Figma»: кнопка data-act=figma, вимкнена — з disable
   assert.match(on, /<button[^>]*data-act="figma"[^>]*>/);
   assert.match(on, /#i-figma/);
   assert.doesNotMatch(on.match(/<button[^>]*data-act="figma"[^>]*>/)[0], /disabled/);
-  const off = html({ mode: "overview" }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
-  assert.match(off, / disabled/);
-  assert.match(off, /title="[^"]*Огляд/);
+  for (const mode of ["overview", "flow"]) {
+    const off = html({ mode }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
+    assert.match(off, / disabled/, mode);
+    assert.match(off, /title="[^"]*Огляд/, mode);
+  }
   const busy = html({ figmaBusy: true }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
   assert.match(busy, /aria-busy="true"/);
 });
@@ -314,9 +333,11 @@ test("«В Figma»: кнопка data-act=figma, вимкнена — з disable
 test("«В Figma» в «Огляді» без підпису, але з aria-label", () => {
   const btn = (o) => html(o).match(/<button[^>]*data-act="figma"[\s\S]*?<\/button>/)[0];
   assert.match(btn({}), /<span class="lbl-gl">В Figma<\/span>/);
-  const ov = btn({ mode: "overview" });
-  assert.doesNotMatch(ov, /<span/);
-  assert.match(ov, /aria-label="В Figma"/);
+  for (const mode of ["overview", "flow"]) {
+    const ov = btn({ mode });
+    assert.doesNotMatch(ov, /<span/, mode);
+    assert.match(ov, /aria-label="В Figma"/, mode);
+  }
 });
 
 /* Статус Клода з 12.10.2026 живе в острівці внизу робочої області (`claude-status.js`,
@@ -955,9 +976,11 @@ test("initials: перші літери двох перших слів; поро
 test("фаза И: меню рядка в «Огляді» не має «Історії змін» (панель живе лише в «Макеті»); у «Макеті» є", () => {
   const menu = { openDd: "iter", iterUi: { menu: "it2", ren: null, del: null } };
   assert.match(itHtml({ ...menu, mode: "layout" }), /data-act="ithist" data-val="it2"/);
-  const h = itHtml({ ...menu, mode: "overview" });
-  assert.doesNotMatch(h, /data-act="ithist"/);
-  assert.match(h, /data-act="itren" data-val="it2"/);
+  for (const mode of ["overview", "flow"]) {
+    const h = itHtml({ ...menu, mode });
+    assert.doesNotMatch(h, /data-act="ithist"/, mode);
+    assert.match(h, /data-act="itren" data-val="it2"/, mode);
+  }
 });
 
 test("Р10: «Видалити» єдиної ітерації вимкнене з причиною в title, без видимого підпису; «Нова ітерація» без підпису", () => {
