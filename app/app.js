@@ -191,6 +191,7 @@ let mode = 'single'; // 'single' — одна ітерація в iframe; 'canva
 // побачити граф і після короткого стрибка в макет, а не сітку заново.
 let canvasView = 'grid';
 let flowRaw = null;      // сирий flow.json обраної ітерації; null — нема файла/ще не завантажили
+let flowRev = '';        // ревізія flow.json на диску (`GET /api/flow` → `rev`); без неї `flow-save` відмовить (T3)
 /* Чому графа немає, коли `flowRaw === null`. Саме ОКРЕМЕ поле, а не тост: без
    нього «файла немає» і «файл нечитний» виглядають однаково — а лікуються
    по-різному, і тост гасне за 3.2 секунди. */
@@ -699,11 +700,13 @@ async function loadPages() {
   try {
     const r = await api(`/api/flow?it=${encodeURIComponent(picked)}`);
     flowRaw = r.flow;
+    flowRev = typeof r.rev === 'string' ? r.rev : '';
     flowError = r.error || null;
   } catch (e) {
     // Сюди доходить лише збій самого запиту (сервер упав, 500): тіло з `error`
     // приходить статусом 200 і лежить у гілці вище.
     flowRaw = null;
+    flowRev = '';
     flowError = t('errFlowLoadFailed', e.message);
   }
 }
@@ -9851,18 +9854,47 @@ async function saveNodePos(card) {
     await redraw();
     return;
   }
-  card.raw.pos = { col: colAt(card), row: rowAt(card) };
+  const pos = { col: colAt(card), row: rowAt(card) };
+  card.raw.pos = pos;
+  // За чим шукати вузол у СВІЖОМУ файлі, якщо запис упаде на `409 stale` (агент дописав файл).
+  const nodeId = card.raw.id, band = bandOf(card);
+  const bandId = band >= 0 ? flowRaw.flows[band]?.id : undefined;
   let bad = null;
+  let soft = null; // причина, яку скажемо тостом (стан файла), а не помилкою запису
+  const send = () => post('/api/flow-save', { it: picked, flow: flowRaw, rev: flowRev });
+  /* Відповідь `{ok:true, rev}` — запис ліг; `{ok:false, error}` зі статусом 200 — помилка диска (не кидає `post`). */
+  const take = (r) => {
+    if (r && r.ok === false) bad = r.error || t('errGraphSaveFailed');
+    else if (r && typeof r.rev === 'string') flowRev = r.rev;
+  };
   try {
-    const r = await post('/api/flow-save', { it: picked, flow: flowRaw });
     /* Помилку диска сервер віддає ТІЛОМ `{ok:false, error}` зі статусом 200 —
        щоб канвас бачив причину, а не обірване зʼєднання. Отже `post` тут НЕ
        кидає, і без цієї перевірки збій запису виглядав би як успіх: тост
        «збережено», а на диску старий граф. Саме та мовчазна втрата, проти якої
        написано все інше в цій функції. */
-    if (r && r.ok === false) bad = r.error || t('errGraphSaveFailed');
+    take(await send());
   } catch (e) {
-    bad = e.message;
+    if (e.status === 409 && e.code === 'downgrade') soft = t('toastFlowDowngrade');
+    else if (e.status === 409 && e.code === 'stale') {
+      /* Файл змінили поза нами. ОДИН раз перечитуємо, кладемо позицію у свіжий граф за id й пишемо з новим rev;
+         другий `409`, нечитний файл чи вузол, якого вже нема, — тост і нічого не пишемо. Нова логіка (T13c-3) живе
+         в `flow-save.js`; цей код видаляє T13d, тому тут навмисно простий і без імпорту. */
+      try {
+        const fresh = await api(`/api/flow?it=${encodeURIComponent(picked)}`);
+        const fl = Array.isArray(fresh.flow?.flows) ? fresh.flow.flows : null;
+        const lane = fl && (bandId !== undefined ? fl.find((f) => f?.id === bandId) : fl[band]);
+        const node = lane && Array.isArray(lane.nodes) ? lane.nodes.find((n) => n?.id === nodeId) : null;
+        if (!fl) soft = t('toastFlowUnreadable');
+        else if (!node) soft = t('toastFlowStale');
+        else {
+          node.pos = pos;
+          flowRaw = fresh.flow; flowRev = fresh.rev;
+          try { take(await send()); }
+          catch (e2) { soft = e2.status === 409 && e2.code === 'downgrade' ? t('toastFlowDowngrade') : t('toastFlowStale'); }
+        }
+      } catch (e3) { bad = e3.message; }
+    } else bad = e.message;
   }
   // Перемальовуємо в обох випадках: після вдалого запису кадр стає на свій ряд,
   // після невдалого — вертається туди, де був на диску.
@@ -9870,6 +9902,7 @@ async function saveNodePos(card) {
   // ГУЧНО, як усі сусідні обробники панелі: тост згас би за 3.2 секунди, і втрата
   // роботи лишилась би незауваженою — а вона тут найдорожча.
   if (bad) tell(t('errPositionNotSaved', bad));
+  else if (soft) toast(soft);
   else toast(t('toastPositionSaved'));
 }
 

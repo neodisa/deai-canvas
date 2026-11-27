@@ -28,7 +28,9 @@ export const SKIP_DIRS = new Set(["shots", "node_modules", ".git", "publish"]);
  * Тримати список тут, а не в `shoot.mjs`: він про ПРИРОДУ файлів (не дизайн),
  * а не про те, хто саме рахує штамп.
  */
-export const TOOL_META = new Set(["pages.json", "flow.json"]);
+/* `flow.json.bak` — копія попереднього вмісту, яку сервер знімає на кожен запис флоу (T3): без неї перший же драг
+ * вузла зсував би штамп кореня й конвеєр перезнімав би сторінки, у яких нічого не змінилось. */
+export const TOOL_META = new Set(["pages.json", "flow.json", "flow.json.bak"]);
 
 /**
  * `[[відносний шлях, sha256], …]` по теці. `recursive: false` — лише файли

@@ -265,6 +265,9 @@ const UK = {
   toastNodeNotInFlow: 'Цей кадр не у флоу — позицію нема куди зберегти',
   errGraphSaveFailed: 'сервер не зберіг граф',
   errPositionNotSaved: (bad) => `Позиція не збереглась: ${bad}`,
+  toastFlowStale: 'Флоу змінився на диску — позицію не збережено',
+  toastFlowDowngrade: 'У файлі флоу новіша версія формату — позицію не збережено',
+  toastFlowUnreadable: 'Файл флоу не читається — позицію не збережено',
   toastPositionSaved: 'Позицію збережено',
 
   // bar-model.js — Task 8, доповнено ревʼю якості: модель смуги віддає ІМЕНА
@@ -1830,6 +1833,9 @@ const EN = {
   toastNodeNotInFlow: 'This frame is not in the flow — there is nowhere to save a position',
   errGraphSaveFailed: 'the server did not save the graph',
   errPositionNotSaved: (bad) => `Position not saved: ${bad}`,
+  toastFlowStale: 'The flow changed on disk — position not saved',
+  toastFlowDowngrade: 'The flow file has a newer format version — position not saved',
+  toastFlowUnreadable: 'The flow file is unreadable — position not saved',
   toastPositionSaved: 'Position saved',
 
   // bar-model.js — see the UK block for why these exist and where the two

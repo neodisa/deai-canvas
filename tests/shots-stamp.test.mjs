@@ -100,6 +100,8 @@ test("службові файли інструмента в корені не з
   const before = folderStamp(parts);
   writeFileSync(path.join(dir, "flow.json"), JSON.stringify({ flows: [{ id: "f1" }] }));
   writeFileSync(path.join(dir, "pages.json"), JSON.stringify({ pages: [{ id: "a" }] }));
+  // Копія, яку сервер знімає на кожен запис флоу (T3): інакше перший драг вузла перезнімав би все.
+  writeFileSync(path.join(dir, "flow.json.bak"), JSON.stringify({ flows: [] }));
   assert.equal(folderStamp(parts), before,
     "правка графа флоу чи переліку сторінок замовила пересʼємку без жодної зміни дизайну");
 

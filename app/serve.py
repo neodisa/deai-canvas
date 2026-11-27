@@ -61,6 +61,9 @@ from shoot_progress import ShootProgress, parse_progress_line
 # pages_model — два незалежні локи одне одного не бачили б (див. atomic_io).
 from atomic_io import TMP_SUFFIX, WRITE_LOCK, atomic_write_json  # noqa: E402
 
+#: Замок запису `flow.json` (ревізія + `.bak` + запис — одна дія); окремий від `WRITE_LOCK`.
+_FLOW_LOCK = threading.Lock()
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(ROOT, 'app')
 # Час старту ЦЬОГО процесу. Обгортка превʼю не лежить готовим файлом — її збирає
@@ -7397,25 +7400,34 @@ class Handler(SimpleHTTPRequestHandler):
             return
         _, task = self._current_task()
         try:
-            with open(self._flow_path(task, it), encoding='utf-8') as f:
-                flow = json.load(f)
+            # Байти, а не `json.load`: відбиток (`rev`) береться з того, що лежить на диску, і
+            # віддається в КОЖНІЙ відповіді — навіть коли файл побитий, щоб агент міг його
+            # перезаписати, прочитавши ревізію зламаного.
+            with open(self._flow_path(task, it), 'rb') as f:
+                raw = f.read()
         except FileNotFoundError:
-            self._send_json({'flow': None})
+            self._send_json({'flow': None, 'rev': ''})
             return
         # OSError — це IsADirectoryError і PermissionError; FileNotFoundError теж
         # OSError, тому його гілка мусить стояти ВИЩЕ за цю, інакше «файла нема»
         # почало б виглядати помилкою. Ширше за OSError не глушимо.
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
-            self._send_json({'flow': None, 'error': f'flow.json не читається: {e}'})
+        except OSError as e:
+            self._send_json({'flow': None, 'rev': '', 'error': f'flow.json не читається: {e}'})
+            return
+        rev = pm._rev_of(raw)
+        try:
+            flow = json.loads(raw.decode('utf-8'))
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            self._send_json({'flow': None, 'rev': rev, 'error': f'flow.json не читається: {e}'})
             return
         # Валідний JSON, який НЕ обʼєкт (список, рядок, число), — це не граф. Той
         # самий урок, що дав isinstance у _shots_manifest: віддати список далі
         # означає перекласти падіння на клієнта, далеко від причини.
         if not isinstance(flow, dict):
-            self._send_json({'flow': None, 'error': 'flow.json не читається: '
+            self._send_json({'flow': None, 'rev': rev, 'error': 'flow.json не читається: '
                              f'очікувався обʼєкт, а лежить {type(flow).__name__}'})
             return
-        self._send_json({'flow': flow})
+        self._send_json({'flow': flow, 'rev': rev})
 
     def _flow_save(self, payload):
         it = payload.get('it', '')
@@ -7428,25 +7440,69 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(flow, dict):
             self.send_error(400, 'flow must be an object')
             return
+        # Ревізія обовʼязкова: без неї запис «наосліп» затирав би те, що агент дописав у файл
+        # між читанням і записом. Відмови нового коду — прямий `_send_json`, бо `stale` мусить
+        # нести поточний `rev` (`_tree_error` його не віддає).
+        rev = payload.get('rev')
+        if not isinstance(rev, str):
+            self._send_json({'ok': False, 'error': 'rev (string) is required',
+                             'code': 'missing-rev'}, status=400)
+            return
         _, task = self._current_task()
         path_ = self._flow_path(task, it)
-        try:
-            # Цей писар був ПРООБРАЗОМ atomic_write_json — і сам лишався третьою
-            # копією патерну, доки не поїхав сюди. Разом із хелпером приходить
-            # те, чого власна копія не мала: збереження режиму цілі (flow.json
-            # їде колегам через copy_mockup, і 0600 їхав би з ним) і прибирання
-            # tmp навіть після Ctrl-C.
-            atomic_write_json(path_, flow)
-        except OSError as e:
-            # Теку ітерації прибрали в сусідній вкладці, відібрали права, скінчилось
-            # місце. Раніше це вилітало з обробника, і канвас бачив обірване
-            # зʼєднання — «мережа впала» замість «не зберіг, і ось чому». Саме
-            # OSError, не Exception: причина мусить лишитись гучною в тексті.
-            # Прибирання tmp тут більше не потрібне — хелпер робить його сам.
-            self._send_json({'ok': False,
-                             'error': f'не вдалося зберегти flow.json: {e}'})
-            return
-        self._send_json({'ok': True})
+        # Власний замок, окремо від WRITE_LOCK (його бере `atomic_write_json`): перевірка rev,
+        # `.bak` і запис мусять бути однією дією, інакше два запити з однаковим rev обидва
+        # пройшли б перевірку, і другий затер би перший.
+        with _FLOW_LOCK:
+            try:
+                with open(path_, 'rb') as f:
+                    disk = f.read()
+            except FileNotFoundError:
+                disk = None
+            except OSError as e:
+                self._send_json({'ok': False,
+                                 'error': f'не вдалося зберегти flow.json: {e}'})
+                return
+            cur = pm._rev_of(disk)
+            if rev != cur:
+                self._send_json({'ok': False, 'error': 'flow.json changed',
+                                 'code': 'stale', 'rev': cur}, status=409)
+                return
+            # Охоронець зниження: v3 на диску, а в тілі форма старша — це не правка, а втрата
+            # (клієнт, що не знає v3, перезаписав би його v1). Диск, що не читається чи не v3,
+            # охоронця не вмикає: побитий файл має право бути перезаписаним.
+            if disk is not None:
+                try:
+                    on_disk = json.loads(disk.decode('utf-8'))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    on_disk = None
+                if (isinstance(on_disk, dict) and on_disk.get('version') == 3
+                        and flow.get('version') != 3):
+                    self._send_json({'ok': False, 'code': 'downgrade', 'rev': cur,
+                                     'error': 'flow.json is version 3; the body is older — send version 3'},
+                                    status=409)
+                    return
+            try:
+                if disk is not None:
+                    # Копія попереднього вмісту — про людську помилку, не про краш (як pages.json.bak).
+                    shutil.copy2(path_, path_ + '.bak')
+                # Цей писар був ПРООБРАЗОМ atomic_write_json — і сам лишався третьою
+                # копією патерну, доки не поїхав сюди. Разом із хелпером приходить
+                # те, чого власна копія не мала: збереження режиму цілі (flow.json
+                # їде колегам через copy_mockup, і 0600 їхав би з ним) і прибирання
+                # tmp навіть після Ctrl-C.
+                atomic_write_json(path_, flow)
+                with open(path_, 'rb') as f:
+                    new_rev = pm._rev_of(f.read())
+            except OSError as e:
+                # Теку ітерації прибрали в сусідній вкладці, відібрали права, скінчилось
+                # місце. Раніше це вилітало з обробника, і канвас бачив обірване
+                # зʼєднання — «мережа впала» замість «не зберіг, і ось чому». Саме
+                # OSError, не Exception: причина мусить лишитись гучною в тексті.
+                self._send_json({'ok': False,
+                                 'error': f'не вдалося зберегти flow.json: {e}'})
+                return
+        self._send_json({'ok': True, 'rev': new_rev})
 
     def _shoot(self, payload):
         """Зняти кадри ітерації: запускає bin/shoot.mjs (Node + Playwright).
@@ -8782,8 +8838,9 @@ class Handler(SimpleHTTPRequestHandler):
             src_dir = _iter_dir(task, it['id'])
             for n in os.listdir(src_dir):
                 # `.pages.lock` — службовий файл лока (див. TASK_IGNORE): у теці
-                # нової сторінки він був би порожнім сміттям, що їде колегам
-                if n in ('pages.json', 'pages.json.bak', '.pages.lock'):
+                # нової сторінки він був би порожнім сміттям, що їде колегам;
+                # `flow.json.bak` — така сама службова копія запису флоу
+                if n in ('pages.json', 'pages.json.bak', 'flow.json.bak', '.pages.lock'):
                     continue
                 s = os.path.join(src_dir, n)
                 d = os.path.join(new_dir, pg['id'], n)
