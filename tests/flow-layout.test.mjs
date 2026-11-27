@@ -511,3 +511,94 @@ test("v2: сире ребро `екран#стан` рахується від е
   const f = { nodes: [{ id: "a" }, { id: "b" }], edges: [{ from: "a#x", to: "b" }, { from: "a", to: "a#x" }] };
   assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 0, b: 1 });
 });
+
+/* ═══ v2: ревʼю 2d6e9ec ═══ */
+test("v2: nearH 0/undefined/NaN не прибирає ряд і не кидає", () => {
+  for (const bad of [() => 0, () => undefined, () => NaN]) {
+    const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }], []);   // a(0,0) b(0,1)
+    const d = dims(1280), L = gridLayout(f, placeCells(f), d, bad);
+    assert.equal(L.rowsSC.length, 3);
+    assert.equal(L.at.get("b").sc.y, d.kh.screen + d.GY_SC, "висота ряду — не менше кадру");
+  }
+});
+
+test("v2: величезний pos не крутить цикл по всіх індексах", () => {
+  const f = flowOf([{ id: "a", page: "a", pos: { col: 1e9, row: 1e9 } }], []);
+  const d = dims(1280), t0 = Date.now(), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.ok(Date.now() - t0 < 200);
+  assert.deepEqual(L.cols.map((c) => c.c), [1e9, 1e9 + 1]);
+  assert.deepEqual(L.rowsSM.map((r) => r.r), [1e9, 1e9 + 1]);
+});
+
+test("v2: порожній флоу — віртуальні запис c:0 / r:0", () => {
+  const f = flowOf([], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.deepEqual(L.cols.map((c) => c.c), [0]);
+  assert.deepEqual(L.rowsSM.map((r) => r.r), [0]);
+  assert.deepEqual(L.rowsSC.map((r) => r.r), [0]);
+});
+
+test("v2: kind з прототипу обʼєкта не дає NaN", () => {
+  const f = flowOf([{ id: "a", page: "a" }], []);
+  f.nodes[0].kind = "constructor";
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.equal(L.at.get("a").sm.w, d.kw.screen);
+});
+
+test("v2: вузька/нульова ширина лишає числа скінченними", () => {
+  assert.ok(Number.isFinite(dims(100).GX) && Number.isFinite(dims(0).F));
+  assert.ok(dims(0).kw.screen > 0 && dims(0).W > 0);
+  assert.ok(Number.isFinite(thresholds(0).T1) && Number.isFinite(zoomT(0.5, 0)));
+});
+
+test("v2: контракт T11 — записи з розривами несуть c/r і virt, позиція віртуального", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b", pos: { col: 5, row: 4 } }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.deepEqual(L.cols.map((c) => c.c), [0, 5, 6]);
+  assert.deepEqual(L.rowsSM.map((r) => r.r), [0, 4, 5]);
+  assert.deepEqual(L.rowsSC.map((r) => r.r), [0, 4, 5]);
+  for (const arr of [L.cols, L.rowsSM, L.rowsSC]) {
+    assert.deepEqual(arr.map((r) => !!r.virt), [false, false, true]);
+  }
+  assert.equal(L.cols[2].x, L.cols[1].x + L.cols[1].w + d.GX);
+  assert.equal(L.rowsSM[2].y, L.rowsSM[1].y + L.rowsSM[1].h + d.GY_SM);
+  assert.equal(L.rowsSC[2].y, L.rowsSC[1].y + L.rowsSC[1].h + d.GY_SC);
+});
+
+test("v2: колонка має ширину найширшого вузла, хоч би яким був останній", () => {
+  const f = flowOf([{ id: "a", page: "a", pos: { col: 0, row: 0 } }, { id: "s", kind: "start", pos: { col: 0, row: 1 } }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.equal(L.cols[0].w, d.kw.screen);
+  const g = flowOf([{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "a", pos: { col: 0, row: 1 } }], []);
+  assert.equal(gridLayout(g, placeCells(g), d, () => d.FOLD).cols[0].w, d.kw.screen);
+});
+
+test("v2: nearH стосується лише екранів; неекран у кадрах — своя висота", () => {
+  const f = flowOf([{ id: "d", kind: "decision" }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => 5000);
+  assert.equal(L.at.get("d").sc.h, d.kh.decision);
+  assert.equal(L.rowsSC[0].h, d.kh.screen);
+});
+
+test("v2: у схемі ряд з неекрана має висоту кадру", () => {
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "t", kind: "end", pos: { col: 0, row: 1 } }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => 5000);
+  assert.equal(L.rowsSM[0].h, d.kh.screen);
+  const g = flowOf([{ id: "a", page: "a" }], []);
+  assert.equal(gridLayout(g, placeCells(g), d, () => 5000).rowsSM[0].h, d.kh.screen, "схема: кадр, не nearH");
+  assert.equal(L.rowsSM[1].y, d.kh.screen + d.GY_SM);
+});
+
+test("v2: ранги — start береться першим, хоч стоїть не першим у файлі, і при циклі", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "s", kind: "start" }],
+    [{ from: "a", to: "b" }, { from: "b", to: "a" }, { from: "s", to: "b" }]);
+  // від start: s→b→a, ребро a→b зворотне; від першого у файлі вийшло б a→b, b→a зворотне
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 2, b: 1, s: 0 });
+});
+
+test("v2: fitBest — кадри вписуються між T1 і T2: беремо край смуги, а не кадри", () => {
+  const W = 1280, { T1, T2 } = thresholds(W), mid = (T1 + T2) / 2;
+  const b = (t) => (t === 0 ? { x: 0, y: 0, w: 100 / T1, h: 10 } : { x: 0, y: 0, w: 1000 / mid, h: 10 });
+  const r = fitBest(b, { W: 1100, H: 900 }, W);
+  assert.equal(r.s, T1);
+});

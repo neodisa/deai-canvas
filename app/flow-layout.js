@@ -217,8 +217,12 @@ export function flowLayout(flows, heightOf,
 /* Висота «першого екрана» за ширинами пристроїв, які знає канвас; для решти — з пропорції. */
 const FOLDS = new Map([[1280, 800], [768, 1024], [375, 812]]);
 
+/* Нижня межа ширини: нуль чи мінус дали б Infinity/NaN у порогах і розмірах. */
+const MIN_W = 240;
+
 /** Розміри за шириною кадру: усе, що залежить від пристрою, береться ЗВІДСИ, а не з констант. */
 export function dims(W) {
+  W = Math.max(W, MIN_W);
   const FOLD = FOLDS.get(W) ?? Math.round(W >= 1024 ? 800 : W >= 600 ? W * 4 / 3 : W * 2.165);
   const F = Math.max(0.62, Math.min(1, W / 1200));
   const GX = Math.round(Math.max(300, W * 0.43));
@@ -233,12 +237,14 @@ export function dims(W) {
 
 /** Смуга морфу «схема → кадри»: вузька ширина кадру дає вищий поріг, бо кадр у схемі й так малий. */
 export function thresholds(W) {
+  W = Math.max(W, MIN_W);
   const T1 = Math.max(0.17, 130 / W);
   return { T1, T2: T1 * 1.38 };
 }
 
 /** t морфу (0 — схема, 1 — кадри) від масштабу камери. */
 export function zoomT(s, W) {
+  W = Math.max(W, MIN_W);
   const { T1, T2 } = thresholds(W);
   return Math.max(0, Math.min(1, (s - T1) / (T2 - T1)));
 }
@@ -337,32 +343,36 @@ export function placeCells(flow) {
 /** Прямокутники вузлів у схемі (`sm`, t=0) і в кадрах (`sc`, t=1). У схемі всі ряди однакової висоти
  *  (кадр), у кадрах ряд росте до найвищого екрана (`nearH` — кадр + анатомія + стани). Порожні колонки
  *  й ряди між зайнятими пропускаються. `cols`/`rowsSM`/`rowsSC` несуть ще ОДИН віртуальний запис
- *  у кінці — ціль перетягування в нову клітинку. */
+ *  у кінці — ціль перетягування в нову клітинку (`virt: true`, індекс max+1).
+ *  Кожен запис несе справжній індекс клітинки `c`/`r`: порожні колонки й ряди пропущено, тож індекс масиву
+ *  НЕ дорівнює номеру клітинки — споживач (T11) шукає за `rec.c`/`rec.r`. */
 export function gridLayout(flow, cells, d, nearH) {
   const tops = flow.nodes.filter((n) => cells.has(n.id));
-  const kindOf = (n) => (d.kw[n.kind] !== undefined ? n.kind : "screen");
-  const colW = new Map(), rowSC = new Map(), rowSM = new Map();
-  let maxC = 0, maxR = 0;
+  /* Власні ключі: `kind: "constructor"` не мусить дати NaN-ширину через прототип. */
+  const kindOf = (n) => (Object.hasOwn(d.kw, n.kind) ? n.kind : "screen");
+  const colW = new Map(), rowSC = new Map();
+  /* Зайнятість — за наявністю вузла, а не за висотою: кадр без знімка дає `nearH` 0/undefined/NaN,
+     і ряд не мусить зникати разом із ним. Висоту знизу тримає кадр пристрою. */
   for (const n of tops) {
     const { col, row } = cells.get(n.id), k = kindOf(n);
     colW.set(col, Math.max(colW.get(col) || 0, d.kw[k]));
-    rowSC.set(row, Math.max(rowSC.get(row) || 0, k === "screen" ? nearH(n.id) : d.kh.screen));
-    rowSM.set(row, d.kh.screen);
-    maxC = Math.max(maxC, col); maxR = Math.max(maxR, row);
+    const h = k === "screen" ? Math.max(d.kh.screen, Number(nearH(n.id)) || 0) : d.kh.screen;
+    rowSC.set(row, Math.max(rowSC.get(row) || 0, h));
   }
+  /* Лише зайняті індекси, відсортовані: цикл «0..max» висів би на `pos: {col: 1e12}`. */
+  const usedC = [...colW.keys()].sort((a, b) => a - b);
+  const usedR = [...rowSC.keys()].sort((a, b) => a - b);
+  const maxC = usedC.length ? usedC[usedC.length - 1] : -1;
+  const maxR = usedR.length ? usedR[usedR.length - 1] : -1;
   const cols = [], rowsSM = [], rowsSC = [];
   let x = 0;
-  for (let c = 0; c <= maxC; c++) {
-    const w = colW.get(c);
-    if (!w) continue;
-    cols.push({ c, x, w }); x += w + d.GX;
-  }
+  for (const c of usedC) { const w = colW.get(c); cols.push({ c, x, w }); x += w + d.GX; }
   cols.push({ c: maxC + 1, x, w: d.W, virt: true });
   let ya = 0, yb = 0;
-  for (let r = 0; r <= maxR; r++) {
-    if (!rowSC.get(r)) continue;
-    rowsSM.push({ r, y: ya, h: rowSM.get(r) }); rowsSC.push({ r, y: yb, h: rowSC.get(r) });
-    ya += rowSM.get(r) + d.GY_SM; yb += rowSC.get(r) + d.GY_SC;
+  for (const r of usedR) {
+    const hb = rowSC.get(r);
+    rowsSM.push({ r, y: ya, h: d.kh.screen }); rowsSC.push({ r, y: yb, h: hb });
+    ya += d.kh.screen + d.GY_SM; yb += hb + d.GY_SC;
   }
   rowsSM.push({ r: maxR + 1, y: ya, h: d.kh.screen, virt: true });
   rowsSC.push({ r: maxR + 1, y: yb, h: d.kh.screen, virt: true });
