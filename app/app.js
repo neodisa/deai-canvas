@@ -9079,7 +9079,7 @@ function ensureFlowView() {
     geoOf: (key) => flowGeoLoad(frameKey(key, canvasW)),
     flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
     onOpenFlow: (id) => openFlow(id),
-    onOpenPage: (page, state) => { pickedPage = page; pickedState = state || null; BAR_ACTIONS.mode('layout'); },
+    onOpenPage: (page, stateId) => { pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
     onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
     onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
     onSavePos: flowSavePos,
@@ -9099,6 +9099,19 @@ function setFlowChecksOpen(on) {
 function showFlowCheck(li) {
   setFlowChecksOpen(false);
   flowView?.focus(li.dataset.ref, { pulse: true });
+}
+/** Полотно віддає стан параметрично (`page` батька + id стану), а «Макет» чекає сам запит стану (`pickedState` — обʼєкт, як у `openCard`):
+ *  id → `state` зі стану вузла відкритого флоу (потім — решти флоу). Не знайшли — без стану: відкриваємо сторінку, не вгадуємо. */
+function flowStateQueryOf(page, stateId) {
+  if (!stateId) return null;
+  const flows = flowParsedNow?.flows ?? [];
+  const ordered = [...flows.filter((f) => f.id === flowId), ...flows.filter((f) => f.id !== flowId)];
+  for (const f of ordered) for (const n of f.nodes) {
+    if (n.page !== page) continue;
+    const st = n.states.find((x) => x.id === stateId && x.state);
+    if (st) return st.state;
+  }
+  return null;
 }
 const flowPanelRoot = () => document.querySelector('#pages-panel > .ft-root');
 /** Підсвітка рядків панелі (вибір/ховер/відкритий флоу) БЕЗ повної перемальовки: вузли DOM, прокрутка й фокус цілі. */

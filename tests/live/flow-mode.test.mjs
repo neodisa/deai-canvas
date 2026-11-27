@@ -1043,6 +1043,38 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.close();
   });
 
+  await t.test("подвійний клік по екрану на кадрах відкриває його в «Макеті»; по параметричному стану — з запитом стану; на схемі — лише політ", async () => {
+    const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "holovna", states: [{ id: "q", state: { mode: "empty" } }, { id: "p2", page: "poshuk" }] }], edges: [] }] });
+    const zoomTo = async (k) => {
+      await page.evaluate((k) => {
+        const root = document.querySelector("#flow-root .fv-host"), c = window.__fvCam?.();
+        root.dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(k) / 0.005, metaKey: true, clientX: 700, clientY: 450, bubbles: true, cancelable: true }));
+      }, k);
+      await settledFlowCam(page);
+    };
+    // на схемі: подвійний клік лише летить до вузла — режим не міняється
+    await faceOf(page, "a").dblclick();
+    assert.equal(await page.locator('[data-act="mode"][data-val="layout"]').getAttribute("aria-pressed"), "false");
+    // кадри: екран → «Макет» на його сторінці
+    for (let i = 0; i < 6 && !(await page.locator(".fv-stage.at-frames").count()); i++) await zoomTo(1.6);
+    assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "рівень «кадри»");
+    const box = await sizedBox(page.locator('#flow-root .fv-node[data-node="a"] .fv-frame').first(), "кадр екрана");
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + 6);
+    await pressedIs(page, "layout");
+    await page.waitForFunction(() => /p=holovna/.test(location.hash));
+    await page.waitForFunction(() => /page=holovna/.test(document.getElementById("frame").getAttribute("src") ?? ""));
+    // параметричний стан: сторінка батька + запит стану в кадрі
+    await page.locator('[data-act="mode"][data-val="flow"]').click();
+    await pressedIs(page, "flow");
+    await page.waitForSelector('#flow-root [data-ref="a#q"]');
+    await settledFlowCam(page);
+    const sb = await sizedBox(page.locator('#flow-root [data-ref="a#q"]'), "кадр стану");
+    await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await pressedIs(page, "layout");
+    await page.waitForFunction(() => /page=holovna/.test(document.getElementById("frame").getAttribute("src") ?? "") && /[?&]mode=empty/.test(document.getElementById("frame").getAttribute("src") ?? ""));
+    await page.close();
+  });
+
   await t.test("«Поза флоу»: рядок відкриває читальний флоу вільних сторінок (видимі вузли, без запису)", async () => {
     const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [{ id: "a", page: "holovna" }], edges: [] }] });
     const loose = page.locator("[data-loose]");
