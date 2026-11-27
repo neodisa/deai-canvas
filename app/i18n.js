@@ -87,6 +87,9 @@ const UK = {
   fvNoShot: 'кадру цієї ширини ще немає',
   fvStale: 'застаріло',
   fvFlowK: 'Флоу',
+  fvSubScreens: (n) => `${n} ${plural(n, 'екран', 'екрани', 'екранів')}`,
+  fvSubEmpty: 'порожній',
+  fvSubOut: (n) => (n ? `флоу · ${n} ${plural(n, 'екран', 'екрани', 'екранів')}` : 'флоу'),
   fvMoreStates: (n) => `+${n} ${plural(n, 'стан', 'стани', 'станів')}`,
 
   // flow-tree.js — ліва панель: дерево флоу й шари відкритого флоу
@@ -1736,6 +1739,9 @@ const EN = {
   fvNoShot: 'no frame at this width yet',
   fvStale: 'outdated',
   fvFlowK: 'Flow',
+  fvSubScreens: (n) => `${n} ${n === 1 ? 'screen' : 'screens'}`,
+  fvSubEmpty: 'empty',
+  fvSubOut: (n) => (n ? `flow · ${n} ${n === 1 ? 'screen' : 'screens'}` : 'flow'),
   fvMoreStates: (n) => `+${n} ${n === 1 ? 'state' : 'states'}`,
 
   ftFlows: 'Flows',

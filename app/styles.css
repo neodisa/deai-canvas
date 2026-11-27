@@ -2340,14 +2340,18 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-labels,.fv-ports{position:absolute;inset:0;pointer-events:none}
 /* Вузол — лише коробка під розкладку; вигляд несуть діти. Виділення, ховер і пульс малюються на «лиці» вузла
    (кадр, ромб, пігулка, картка підфлоу), а не на всій коробці: ромб в прямокутній рамці виглядав би зламаним. */
-.fv-node{position:absolute;box-sizing:border-box;color:var(--text)}
-.fv-node[hidden]{display:none}
+.fv-node{position:absolute;box-sizing:border-box;color:var(--text);pointer-events:none}
+/* Ціль указівника — лише «лице» вузла і його підпис: порожні частини коробки (під карткою, поза ромбом) мусять
+   пропускати подію на полотно, інакше там мертва зона, яку не можна ні потягнути, ні клікнути. */
+.fv-node>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card,.fv-head),.fv-state{pointer-events:auto}
+.fv-stage.at-schema .fv-node>.fv-head,.fv-stage.at-schema .fv-state{pointer-events:none}
 .fv-node.hov>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.hov>.fv-frame{outline:calc(1.5px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
 .fv-node.sel>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.sel>.fv-frame{outline:calc(2px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
 .fv-node.pulse>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card){animation:fv-pulse 1.2s ease-out}
 @keyframes fv-pulse{0%{box-shadow:0 0 0 0 color-mix(in oklch,var(--sel-ink) 60%,transparent)}100%{box-shadow:0 0 0 calc(40px*var(--k)) transparent}}
 .fv-head{position:absolute;left:0;bottom:100%;padding-bottom:calc(6px*var(--k));font-size:calc(12px*var(--k));
   white-space:nowrap;color:var(--muted)}
+.fv-node>.fv-head,.fv-state>.fv-head{opacity:var(--t)}
 .fv-bdg{display:inline-block;margin-left:calc(8px*var(--k));padding:0 calc(6px*var(--k));border-radius:99px;font-size:calc(10px*var(--k));
   line-height:1.5;background:color-mix(in oklch,var(--open) 26%,var(--card));color:var(--g800)}
 
@@ -2367,12 +2371,12 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-stage.at-frames .fv-sc{visibility:hidden}
 .fv-sc-bar{flex:none;display:flex;align-items:center;gap:calc(2.5px*var(--k));height:calc(9px*var(--k));padding:0 calc(5px*var(--k));background:var(--g100)}
 .fv-sc-bar i{width:calc(3px*var(--k));height:calc(3px*var(--k));border-radius:50%;background:var(--g300)}
-/* Назва картки схеми ніколи не рветься посеред слова: кегль обмежено шириною самої картки (`cqi`),
-   а перенос — лише між словами. */
+/* Назва картки схеми: кегль обмежено шириною самої картки (`cqi`) так, щоб навіть довге слово вміщалось
+   цілим; `anywhere` — лише крайній запас для слова, що все одно не влізло. */
 .fv-sc-body{flex:1;min-height:0;container-type:inline-size;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:calc(6px*var(--k));padding:0 6%;text-align:center}
-.fv-sc-t{max-width:100%;font-size:min(calc(11px*var(--k)),17cqi);font-weight:650;line-height:1.15;overflow-wrap:normal;color:var(--text)}
-.fv-sc-s,.fv-sc-n{font-size:calc(9px*var(--k));line-height:1.3;color:var(--muted)}
+.fv-sc-t{max-width:100%;font-size:min(calc(11px*var(--k)),9cqi);font-weight:650;line-height:1.15;overflow-wrap:anywhere;color:var(--text)}
+.fv-sc-s,.fv-sc-n{max-width:100%;font-size:min(calc(9px*var(--k)),7cqi);line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
 .fv-sc-s:empty,.fv-sc-n:empty{display:none}
 .fv-stage.micro .fv-sc-n{display:none}
 /* Під кадром (анатомія — T10a; стани — тут): ряд станів повільно «проявляється» разом із кадрами. */
@@ -2404,6 +2408,9 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-sub-card>*{opacity:var(--t)}
 .fv-sub-k{font-size:calc(22px*var(--f));letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .fv-sub-t{font-size:calc(46px*var(--f));font-weight:700;line-height:1.1;overflow-wrap:anywhere}
+.fv-sub-m{font-size:calc(24px*var(--f));color:var(--muted)}
+.fv-sub-out{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:calc(5px*var(--k));white-space:nowrap;color:var(--muted);
+  font-size:calc(10.5px*var(--k));opacity:calc(1 - var(--t))}
 .fv-sub-steps{display:flex;gap:calc(8px*var(--f));align-items:center}
 .fv-sub-steps i{height:calc(30px*var(--f));width:calc(44px*var(--f));border-radius:calc(4px*var(--f));background:var(--g100);box-shadow:inset 0 0 0 calc(1.5px*var(--f)) var(--g300)}
 .fv-sub-steps i.d{width:calc(24px*var(--f));height:calc(24px*var(--f));transform:rotate(45deg);background:color-mix(in oklch,var(--open) 22%,var(--card));box-shadow:inset 0 0 0 calc(1.5px*var(--f)) var(--open)}

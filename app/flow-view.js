@@ -26,6 +26,8 @@ const finite = (n) => Number.isFinite(n);
 /**
  * Опис параметрів і повернення — у плані (Task 8a). Коротко: `root` — порожній контейнер, який полотно
  * займає цілком; `deps` — залежності (i18n, кадри, геометрія, збереження); повертає API полотна.
+ * Спершу `show()`: `select`/`hover`/`focus` до першого `show()` губляться свідомо — вузлів ще немає, а вибір
+ * іншого флоу (scope) скидається.
  */
 export function createFlowView(root, deps) {
   /* `deps.*` читаємо В МОМЕНТ виклику, а не деструктуруємо при створенні: `setDeps` фікстури (і оболонка, що
@@ -124,13 +126,22 @@ export function createFlowView(root, deps) {
   /** Кадр: `<img>`, коли знімок є, інакше чесне «кадру ще немає» (причину збою, якщо є, — теж). Зйомку
    *  запускає оболонка, полотно лише показує стан. */
   function paintFrame(frame, key) {
-    const src = deps.shotSrc?.(key) ?? null;
+    frame.dataset.key = key;
+    /* Адресу, яку браузер не зміг завантажити (файл знімка видалено), більше не пробуємо, поки URL той самий:
+       інакше значок «биття» у кадрі, а повтор у циклі `show()`. Новий URL (перезйомка) — пробуємо знову. */
+    const raw = deps.shotSrc?.(key) ?? null;
+    const src = raw && raw !== frame.dataset.bad ? raw : null;
     let img = part(frame, "img.fv-img"), no = part(frame, ".fv-noshot");
     if (src) {
       no?.remove();
       if (!img) {
         img = mk("img", "fv-img");
         img.alt = ""; img.draggable = false; img.decoding = "async";
+        img.addEventListener("error", () => {
+          if (dead || img.parentNode !== frame) return;
+          frame.dataset.bad = img.getAttribute("src") ?? "";
+          paintFrame(frame, frame.dataset.key);
+        });
         frame.prepend(img);
       }
       if (img.getAttribute("src") !== src) img.src = src;
@@ -195,6 +206,11 @@ export function createFlowView(root, deps) {
       paintFrame(part(se, ".fv-frame"), st.key);
     }
     for (const [ref, se] of have) if (!want.has(ref)) se.remove();
+    /* Порядок із файла: переставляємо лише коли він справді інший — `append` не перезавантажує `<img>`, але й
+       зайвого руху DOM на кожен `show()` не треба. */
+    const order = n.states.map((st) => `${n.id}#${st.id}`);
+    if ([...box.children].some((c, i) => c.dataset.ref !== order[i]))
+      for (const ref of order) box.append(part(box, `.fv-state[data-ref="${CSS.escape(ref)}"]`));
   }
 
   /* Ромб: підпис і всередині (кадри), і під ромбом (схема) — що видно, вирішує `--t`. */
@@ -209,8 +225,8 @@ export function createFlowView(root, deps) {
 
   /* Вкладений флоу: назва — `label` вузла, інакше назва флоу від викликача; кроки — значки екранів і ромбів. */
   const makeSub = (el) => el.append(
-    mk("div", "fv-sub-card", mk("div", "fv-sub-k"), mk("div", "fv-sub-t"), mk("div", "fv-sub-steps")),
-    mk("div", "fv-sub-sc"));
+    mk("div", "fv-sub-card", mk("div", "fv-sub-k"), mk("div", "fv-sub-t"), mk("div", "fv-sub-steps"), mk("div", "fv-sub-m")),
+    mk("div", "fv-sub-sc"), mk("div", "fv-sub-out"));
   function paintSub(el, n) {
     const title = n.label || deps.flowTitle?.(n.flow) || n.flow;
     const card = part(el, ".fv-sub-card");
@@ -218,6 +234,9 @@ export function createFlowView(root, deps) {
     setText(part(card, ".fv-sub-t"), title);
     setText(part(el, ".fv-sub-sc"), title);
     const kids = (ctx.parsed?.flows?.find((f) => f.id === n.flow)?.nodes ?? []).filter((k) => k.kind === "screen" || k.kind === "decision");
+    const scr = kids.filter((k) => k.kind === "screen").length;
+    setText(part(card, ".fv-sub-m"), scr ? tr("fvSubScreens", scr) : tr("fvSubEmpty"));
+    setText(part(el, ".fv-sub-out"), tr("fvSubOut", scr));
     const steps = part(card, ".fv-sub-steps");
     const sig = kids.map((k) => (k.kind === "decision" ? "d" : "s")).join("");
     if (steps.dataset.sig !== sig) {
@@ -238,7 +257,6 @@ export function createFlowView(root, deps) {
     if (!ctx) return;
     for (const [id, el] of nodeEls) {
       const b = boxAt(id, curT);
-      el.hidden = !b;                  // вузол без клітинки (лишився від попередньої розкладки) не стоїть у нулі
       if (!b) continue;
       el.style.left = `${b.x}px`; el.style.top = `${b.y}px`;
       el.style.width = `${b.w}px`; el.style.height = `${b.h}px`;
