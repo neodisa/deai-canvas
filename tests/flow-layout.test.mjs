@@ -391,3 +391,123 @@ test("стояк лейна не заходить у кадр, що стоїть
       ranks: new Map([["a", 0], ["z", 0], ["b", 1], ["c", 2]]) }], () => 50, OPTS);
     assert.deepEqual(crossings(bands[0]), []);
   });
+
+/* ═══ v2: сітка, ранги, зум ═══ */
+import { dims, placeCells, ranksOf, gridLayout, zoomT, thresholds, fitBest } from "../app/flow-layout.js";
+import { readFlows } from "../app/flow-model.js";
+
+const P2 = ["a", "b", "c", "d"].map((id) => ({ id, name: id.toUpperCase() }));
+const flowOf = (nodes, edges) => readFlows({ version: 3, flows: [{ id: "f", nodes, edges }] }, P2).flows[0];
+
+test("v2: пороги зуму залежать від ширини кадру", () => {
+  assert.deepEqual(thresholds(1280), { T1: 0.17, T2: 0.17 * 1.38 });
+  const m = thresholds(375);
+  assert.ok(Math.abs(m.T1 - 130 / 375) < 1e-9 && Math.abs(m.T2 - 1.38 * 130 / 375) < 1e-9);
+  assert.equal(zoomT(0.1, 1280), 0);
+  assert.equal(zoomT(1, 1280), 1);
+  assert.ok(zoomT(0.2, 1280) > 0 && zoomT(0.2, 1280) < 1);
+});
+
+test("v2: ранги — найдовший шлях без зворотних ребер; петля не валить", () => {
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a" }, { id: "b", page: "b" }, { id: "e", kind: "end" }],
+    [{ from: "s", to: "a" }, { from: "a", to: "b" }, { from: "b", to: "a" }, { from: "b", to: "e" }, { from: "s", to: "b" }]);
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { s: 0, a: 1, b: 2, e: 3 });
+});
+
+test("v2: kind back не тягне ціль праворуч", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }], [{ from: "a", to: "b" }, { from: "b", to: "a", kind: "back" }]);
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 0, b: 1 });
+});
+
+test("v2: ребра станів рахуються від їхнього екрана", () => {
+  const f = flowOf([{ id: "a", page: "a", states: [{ id: "x", state: { e: "1" } }] }, { id: "b", page: "b" }],
+    [{ from: "a#x", to: "b" }]);
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 0, b: 1 });
+});
+
+test("v2: pos головніший за ранг; зайнята клітинка — наступний вільний ряд у колонці", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b", pos: { col: 0, row: 0 } }, { id: "c", page: "c" }],
+    [{ from: "a", to: "c" }]);
+  const c = placeCells(f);
+  assert.deepEqual(c.get("b"), { col: 0, row: 0 });
+  assert.deepEqual(c.get("a"), { col: 0, row: 1 });
+  assert.deepEqual(c.get("c"), { col: 1, row: 0 });
+});
+
+test("v2: частковий pos {row} — колонка з рангу", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b", pos: { row: 2 } }], [{ from: "a", to: "b" }]);
+  assert.deepEqual(placeCells(f).get("b"), { col: 1, row: 2 });
+});
+
+test("v2: частковий pos {col} — перший вільний ряд у колонці", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b", pos: { col: 0 } }, { id: "c", page: "c" }], []);
+  const c = placeCells(f);
+  assert.deepEqual(c.get("a"), { col: 0, row: 0 });
+  assert.deepEqual(c.get("b"), { col: 0, row: 1 });
+});
+
+test("v2: частковий {col} не витісняє чужу ЯВНУ клітинку, навіть якщо стоїть у файлі раніше", () => {
+  const f = flowOf([{ id: "a", page: "a", pos: { col: 3 } }, { id: "b", page: "b", pos: { col: 3, row: 0 } }], []);
+  const c = placeCells(f);
+  assert.deepEqual(c.get("b"), { col: 3, row: 0 });
+  assert.deepEqual(c.get("a"), { col: 3, row: 1 });
+});
+
+test("v2: у схемі всі ряди однакової висоти, у кадрах — найвищий вузол ряду", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }], [{ from: "a", to: "b" }]);
+  const d = dims(1280);
+  const L = gridLayout(f, placeCells(f), d, (id) => (id === "a" ? 2000 : d.FOLD));
+  const A = L.at.get("a"), C = L.at.get("c");
+  assert.equal(A.sm.h, d.kh.screen);
+  assert.equal(C.sm.y, d.kh.screen + d.GY_SM);
+  assert.equal(C.sc.y, 2000 + d.GY_SC);
+  assert.equal(L.at.get("b").sc.x, d.kw.screen + d.GX);
+});
+
+test("v2: fitBest не зупиняється в смузі морфу", () => {
+  const W = 1280, { T1, T2 } = thresholds(W);
+  const small = () => ({ x: 0, y: 0, w: 1000, h: 600 });
+  assert.ok(fitBest(small, { W: 1600, H: 900 }, W).s >= T2, "маленький флоу — одразу кадрами");
+  const huge = () => ({ x: 0, y: 0, w: 60000, h: 9000 });
+  assert.ok(fitBest(huge, { W: 1600, H: 900 }, W).s <= T1, "великий — схемою");
+});
+
+test("v2: fitBest, смуга морфу — стає на край T1", () => {
+  const W = 1280, { T1 } = thresholds(W);
+  // схема вписується на s в (T1, T2), кадри — менше T2: має бути рівно T1
+  const b = (t) => (t === 0 ? { x: 0, y: 0, w: 1840 / 0.2, h: 10 } : { x: 0, y: 0, w: 1840 / 0.2 * 1.5, h: 10 });
+  assert.equal(fitBest(b, { W: 1900, H: 900 }, W).s, T1);
+});
+
+test("v2: cols/rowsSM/rowsSC — зайняті плюс ОДИН віртуальний запис у кінці", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }], [{ from: "a", to: "b" }]);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.equal(L.cols.length, 3);
+  assert.equal(L.rowsSM.length, 3);
+  assert.equal(L.rowsSC.length, 3);
+  assert.ok(L.cols[2].x > L.cols[1].x && L.rowsSM[2].y > L.rowsSM[1].y);
+});
+
+test("v2: порожні колонки й ряди між зайнятими пропускаються", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b", pos: { col: 5, row: 4 } }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.equal(L.cols.length, 3);
+  assert.equal(L.rowsSM.length, 3);
+});
+
+test("v2: неекран центрується на висоті кадру", () => {
+  const f = flowOf([{ id: "s", kind: "start" }], []);
+  const d = dims(1280), L = gridLayout(f, placeCells(f), d, () => d.FOLD);
+  assert.equal(L.at.get("s").sm.y, (d.kh.screen - d.kh.start) / 2);
+});
+
+test("v2: ребро kind back НЕ тягне ціль, навіть коли DFS його не вважає зворотним (джерело поза стеком)", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }],
+    [{ from: "a", to: "b" }, { from: "c", to: "a", kind: "back" }]);
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 0, b: 1, c: 0 });
+});
+
+test("v2: сире ребро `екран#стан` рахується від екрана (для викликачів повз readFlows)", () => {
+  const f = { nodes: [{ id: "a" }, { id: "b" }], edges: [{ from: "a#x", to: "b" }, { from: "a", to: "a#x" }] };
+  assert.deepEqual(Object.fromEntries(ranksOf(f)), { a: 0, b: 1 });
+});
