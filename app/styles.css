@@ -2395,7 +2395,9 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-row{position:relative;display:flex;align-items:center;gap:.55em;height:1.95em;padding:0 1em 0 .9em;border-top:1px solid var(--g100);white-space:nowrap}
 .fv-ah+.fv-row{border-top:0}
 .fv-row[data-e],.fv-tg[data-flow]{cursor:pointer;pointer-events:auto}
-.fv-stage.at-schema .fv-row[data-e],.fv-stage.at-schema .fv-tg[data-flow]{pointer-events:none}
+/* Рядки напівпрозорі вже за t>0 (проміжний морф), тож клікабельними вони стають лише на кадрах повністю: інакше невидимий рядок
+   перехоплював би чужий кадр, що лежить під ним. */
+.fv-stage:not(.at-frames) .fv-row[data-e],.fv-stage:not(.at-frames) .fv-tg[data-flow]{pointer-events:none}
 .fv-row.hl{background:var(--g50)}
 .fv-row.sel{background:var(--g100)}
 .fv-ic{flex:none;width:1em;text-align:center;font-style:normal;color:var(--muted)}

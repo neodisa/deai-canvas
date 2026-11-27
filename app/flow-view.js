@@ -29,13 +29,15 @@ const UI = ".fv-mini,.fv-zoom,.fv-legend";   // поверхні, що самі 
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
-/** Лише відомі прапорці й лише булеві значення; решта ключів (їх додають наступні задачі) проходить як є. */
+/** Білий список: лише відомі прапорці й лише булеві значення. Решта ключів (і `__proto__`/`constructor`/`prototype` зокрема)
+ *  відкидається: збережене в `localStorage` — не довірене. Ключі T10b (довга сторінка тощо) додаються сюди ЯВНО, а не прозоро. */
 function mergeOpts(base, p) {
-  const out = { ...base, an: { ...base.an } };
+  const out = { states: base.states, els: base.els, an: { ...base.an } };
   if (!p || typeof p !== "object" || Array.isArray(p)) return out;
-  for (const [k, v] of Object.entries(p)) if (k !== "an" && k !== "states" && k !== "els") out[k] = v;
-  for (const k of ["states", "els"]) if (typeof p[k] === "boolean") out[k] = p[k];
-  if (p.an && typeof p.an === "object") for (const g of LAYERS) if (typeof p.an[g] === "boolean") out.an[g] = p.an[g];
+  for (const k of ["states", "els"]) if (Object.hasOwn(p, k) && typeof p[k] === "boolean") out[k] = p[k];
+  const an = Object.hasOwn(p, "an") ? p.an : null;
+  if (an && typeof an === "object" && !Array.isArray(an))
+    for (const g of LAYERS) if (Object.hasOwn(an, g) && typeof an[g] === "boolean") out.an[g] = an[g];
   return out;
 }
 const AN_KEY = { data: "fvAnData", input: "fvAnInput", go: "fvAnGo", inplace: "fvAnInplace", exit: "fvAnExit" };
@@ -104,7 +106,9 @@ export function createFlowView(root, deps) {
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
   const geoSig = new Map();         // ключ кадру → підпис вмісту геометрії: однакова за вмістом (нові обʼєкти) не перемальовує нічого
-  let frameRaf = 0;
+  const geoOwners = new Map();      // ключ кадру → id екранів, чия анатомія від нього залежить (власний ключ екрана; ключі станів анатомії не міняють)
+  const geoDirty = new Set();       // екрани, чию анатомію треба перемалювати в наступному кадрі
+  let frameRaf = 0, fontsHook = null;
   const routeCache = new Map();
   try { opts = mergeOpts(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null")); } catch { /* зіпсоване — типові */ }
   const belowH = new Map();         // id екрана → виміряна висота «під кадром» (анатомія + стани), світові px: її резервує розкладка
@@ -156,7 +160,13 @@ export function createFlowView(root, deps) {
     if (ctx) for (const n of ctx.flow.nodes) {
       const b = boxAt(n.id, tt);
       if (!b) continue;
-      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+      let bh = b.h, bw = b.w;
+      /* Під кадром (анатомія, стани) видно лише на кадрах: схема його ховає, тож у ній межі — самі картки. Рядок станів може бути ширшим за вузол. */
+      if (tt > 0 && n.kind === "screen") {
+        const below = nodeEls.get(n.id)?.querySelector(":scope > .fv-below");
+        if (below && (belowH.get(n.id) ?? 0) > 0) { bh += belowH.get(n.id); bw = Math.max(bw, below.scrollWidth); }
+      }
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + bw); y1 = Math.max(y1, b.y + bh);
     }
     if (x0 === Infinity) return { x: 0, y: 0, w: 1000, h: 800 };
     return { x: x0 - 260, y: y0 - 300, w: x1 - x0 + 520, h: y1 - y0 + 540 };
@@ -337,18 +347,18 @@ export function createFlowView(root, deps) {
     }));
   }
 
-  /** Відповіді геометрії одного кадру rAF малюються разом: анатомія (нові елементи → висота), розкладка й стрілки — один раз. */
+  /** Геометрія кадру прийшла чи змінилась (або шрифти догрузились): перемальовуємо анатомію ЛИШЕ тих екранів, чий ключ прийшов,
+   *  міряємо висоти й малюємо стрілки — один раз на кадр rAF, скільки б відповідей не набігло разом. */
   function flushFrame() {
     frameRaf = 0;
-    if (dead || !ctx) return;
-    refreshAnatomy();
-    draw();
-  }
-  /** Геометрія кадру прийшла чи змінилась: з'явились/зникли елементи → рядки анатомії, а з ними й висота. */
-  function refreshAnatomy() {
-    if (!ctx) return;
-    for (const n of ctx.flow.nodes) if (n.kind === "screen") { const el = nodeEls.get(n.id); if (el) paintAnatomy(part(el, ".fv-below > .fv-els"), n); }
+    if (dead || !ctx) { geoDirty.clear(); return; }
+    for (const id of geoDirty) {
+      const n = ctx.byId.get(id), el = nodeEls.get(id);
+      if (n && el) paintAnatomy(part(el, ".fv-below > .fv-els"), n);
+    }
+    geoDirty.clear();
     relayout();
+    draw();
   }
   const scheduleFrame = () => { if (!frameRaf && !dead) frameRaf = requestAnimationFrame(flushFrame); };
 
@@ -513,8 +523,10 @@ export function createFlowView(root, deps) {
   function wantGeo() {
     if (!ctx || !deps.geoOf) return;
     const keys = new Set();
+    geoOwners.clear();
     for (const n of ctx.flow.nodes) if (n.kind === "screen") {
       keys.add(n.key); for (const st of n.states) keys.add(st.key);
+      if (n.key) (geoOwners.get(n.key) ?? geoOwners.set(n.key, new Set()).get(n.key)).add(n.id);
     }
     for (const key of keys) {
       if (!key) continue;
@@ -530,6 +542,7 @@ export function createFlowView(root, deps) {
         try { sig = JSON.stringify(v); } catch { sig = null; }      // циклічне — лише за посиланням
         if (geoCache.has(key) && sig !== null && geoSig.get(key) === sig) return;
         geoCache.set(key, v); geoSig.set(key, sig);
+        for (const id of geoOwners.get(key) ?? []) geoDirty.add(id);
         ver++;                                                      // стрілки застаріли негайно; малюємо разом за кадр
         scheduleFrame();
       }).catch(() => { /* геометрії нема (або відповідь не вдалося розібрати) — стрілка від середини сторони кадру */ });
@@ -1107,6 +1120,13 @@ export function createFlowView(root, deps) {
   ro.observe(root);
   W = root.clientWidth; H = root.clientHeight;
   setWorld();
+  /* Шрифти догрузились — чипи й рядки анатомії переносяться інакше, а виміряна висота «під кадром» застаріла. Усе (в т.ч. перша
+     готовність, що могла статись до `show()`) — через той самий кадровий шедулер, що й відповіді геометрії. */
+  if (document.fonts) {
+    fontsHook = () => scheduleFrame();
+    document.fonts.addEventListener?.("loadingdone", fontsHook);
+    document.fonts.ready?.then(fontsHook, () => {});
+  }
 
   /* ── API ── */
   function show({ parsed, flowId, width, scope: sc, readonly: ro } = {}) {
@@ -1198,7 +1218,9 @@ export function createFlowView(root, deps) {
     dead = true;
     cancelFly();
     clearTimeout(pulseTimer);
-    cancelAnimationFrame(frameRaf); frameRaf = 0;
+    cancelAnimationFrame(frameRaf); frameRaf = 0; geoDirty.clear();
+    if (fontsHook) document.fonts?.removeEventListener?.("loadingdone", fontsHook);
+    fontsHook = null;
     ro.disconnect();
     root.removeEventListener("wheel", onWheel);
     root.removeEventListener("pointerdown", onDown);
@@ -1208,7 +1230,7 @@ export function createFlowView(root, deps) {
     root.removeEventListener("pointerleave", onLeave);
     document.removeEventListener("keydown", onKey);
     zoomBtn.removeEventListener("click", onZoomBtn);
-    nodeEls.clear(); belowH.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); geoSig.clear(); routeCache.clear();
+    nodeEls.clear(); belowH.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); geoSig.clear(); geoOwners.clear(); routeCache.clear();
     root.classList.remove("fv-root");
     root.replaceChildren();
   }

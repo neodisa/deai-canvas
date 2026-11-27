@@ -1659,3 +1659,233 @@ test("T9 ревʼю: відповідь геометрії малюється в
   assert.deepEqual(await edgeDs(page), d1);
   await page.close();
 });
+
+/* ── Ревʼю T10a: камера бачить зону під кадром, приїзд геометрії, шрифти, налаштування, зона кліку ── */
+
+const topOf = (page, id) => page.evaluate((i) => parseFloat(document.querySelector(`.fv-node[data-node="${i}"]`).style.top), id);
+const belowOf = (page, id) => page.evaluate((i) => document.querySelector(`.fv-node[data-node="${i}"] .fv-below`).offsetHeight, id);
+/* Два ряди: екран `a` з даними, елементами й станом над екраном `b` (ребро a→b із кнопки `add`). */
+const T10_RAW = { version: 3, pages: { welcome: { data: ["a", "b"] } }, flows: [{ id: "f", nodes: [
+  { id: "a", page: "welcome", pos: { col: 0, row: 0 }, states: [{ id: "s1", page: "signup-taken" }] }, { id: "b", page: "signup", pos: { col: 0, row: 1 } }],
+  edges: [{ from: "a", to: "b", el: "add" }] }] };
+const endOnFrame = async (page, id, why) => {
+  const p = await ptsOf(page, 0), e = p[p.length - 1], fb = await frameOf(page, id);
+  const onSide = (Math.abs(e[0] - fb.x) <= 2 || Math.abs(e[0] - fb.r) <= 2) && e[1] >= fb.y - 2 && e[1] <= fb.b + 2
+    || (Math.abs(e[1] - fb.y) <= 2 || Math.abs(e[1] - fb.b) <= 2) && e[0] >= fb.x - 2 && e[0] <= fb.r + 2;
+  assert.ok(onSide, `${why}: кінець стрілки ${JSON.stringify(e)} не на межі кадру ${JSON.stringify(fb)}`);
+};
+
+test("T10a ревʼю: fit() вписує й зону під кадром — низ анатомії й нижнього стану в межах екрана", async () => {
+  const page = await open({ width: 1600, height: 1000 });
+  await withShots(page); await withAnGeo(page);
+  const raw = { version: 3, pages: { welcome: { data: ["a", "b"] } }, flows: [{ id: "f", nodes: [
+    { id: "a", page: "welcome", pos: { col: 0, row: 0 }, states: [{ id: "s1", page: "signup-taken" }, { id: "s2", page: "home" }] }], edges: [] }] };
+  await showAn(page, raw);
+  await page.evaluate(() => window.fv.fit());
+  const r = await page.evaluate(() => {
+    const root = document.querySelector("#flow-root").getBoundingClientRect();
+    const rel = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { t: b.top - root.top, b: b.bottom - root.top, l: b.left - root.left, r: b.right - root.left }; };
+    return { H: root.height, W: root.width, t: parseFloat(document.querySelector(".fv-world").style.getPropertyValue("--t")),
+      head: rel('.fv-node[data-node="a"] > .fv-head'), els: rel('.fv-node[data-node="a"] .fv-els'),
+      s1: rel('.fv-state[data-ref="a#s1"] > .fv-frame'), s2: rel('.fv-state[data-ref="a#s2"] > .fv-frame') };
+  });
+  assert.equal(r.t, 1, "один екран на 1600×1000 вписується в кадрах");
+  for (const k of ["els", "s1", "s2"]) assert.ok(r[k].b <= r.H && r[k].t >= 0, `${k} у межах екрана: ${JSON.stringify(r[k])} (висота ${r.H})`);
+  assert.ok(r.s2.r <= r.W && r.head.l >= 0, `рядок станів по ширині в межах екрана: ${JSON.stringify(r)}`);
+  await page.close();
+});
+
+test("T10a ревʼю: fit() вписує й ширину рядка станів, коли він ширший за вузол", async () => {
+  const page = await open({ width: 1600, height: 1000 });
+  await withShots(page);
+  const pg = ["signup-taken", "home", "long", "signup", "welcome"];
+  const raw = { version: 3, flows: [{ id: "f", nodes: [
+    { id: "a", page: "welcome", pos: { col: 0, row: 0 }, states: pg.map((p, i) => ({ id: "s" + i, page: p })) }], edges: [] }] };
+  await showRaw(page, raw);
+  await page.evaluate(() => window.fv.fit());
+  const r = await page.evaluate(() => {
+    const root = document.querySelector("#flow-root").getBoundingClientRect();
+    const last = document.querySelector('.fv-state[data-ref="a#s4"] > .fv-frame').getBoundingClientRect();
+    return { W: root.width, right: last.right - root.left, left: last.left - root.left, t: parseFloat(document.querySelector(".fv-world").style.getPropertyValue("--t")) };
+  });
+  assert.equal(r.t, 1, "вписано в кадрах");
+  assert.ok(r.right <= r.W && r.left >= 0, `останній стан у межах екрана: ${JSON.stringify(r)}`);
+  await page.close();
+});
+
+test("T10a ревʼю: геометрія, що приїхала ПІСЛЯ show(), збільшує «під кадром», опускає наступний ряд і переприв'язує стрілку (без setOptions)", async () => {
+  const page = await open();
+  await withShots(page);
+  await page.evaluate((g) => window.setDeps({ geoOf: (k) => (/^welcome/.test(k) ? new Promise((r) => setTimeout(() => r(g), 120)) : Promise.resolve(null)) }), AN_GEO);
+  await showRaw(page, T10_RAW);
+  const b0 = await belowOf(page, "a"), y0 = await topOf(page, "b");
+  await page.waitForFunction(([h]) => document.querySelector('.fv-node[data-node="a"] .fv-els .fv-row'), [0], { timeout: 3000 });
+  await page.waitForTimeout(60);
+  const b1 = await belowOf(page, "a"), y1 = await topOf(page, "b");
+  assert.ok(b1 > b0 + 40, `анатомія з'явилась — «під кадром» виросло: ${b0} → ${b1}`);
+  assert.ok(y1 - y0 >= b1 - b0 - 1, `ряд b опустився на приріст: ${y0} → ${y1}`);
+  const a = await topOf(page, "a");
+  assert.ok(y1 - (a + 800 + b1) >= 300, "між низом зони a і кадром b лишається зазор рядів");
+  await endOnFrame(page, "b", "стрілка йде за переставленим кадром b");
+  await page.close();
+});
+
+test("T10a ревʼю: шрифти догрузились (loadingdone) — висота «під кадром» перемірюється, ряди й стрілки переставляються", async () => {
+  const page = await open();
+  await withShots(page); await withAnGeo(page);
+  await showRaw(page, T10_RAW);
+  await page.waitForFunction(() => document.querySelector('.fv-node[data-node="a"] .fv-els .fv-row'));
+  await page.waitForTimeout(80);
+  const b0 = await belowOf(page, "a"), y0 = await topOf(page, "b");
+  await endOnFrame(page, "b", "до зміни");
+  /* «Догрузився шрифт»: рядки анатомії стали вищими, а подія полотну прийшла від FontFaceSet. */
+  await page.evaluate(() => {
+    const st = document.createElement("style"); st.id = "fonts-fake"; st.textContent = ".fv-row{height:3.4em !important}";
+    document.head.append(st);
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+  });
+  await page.waitForFunction((b) => document.querySelector('.fv-node[data-node="a"] .fv-below').offsetHeight > b + 30 && true, b0);
+  await page.waitForFunction((y) => parseFloat(document.querySelector('.fv-node[data-node="b"]').style.top) > y + 30, y0);
+  await endOnFrame(page, "b", "після догрузки шрифтів");
+  await page.close();
+});
+
+test("T10a ревʼю: відповідь геометрії одного екрана перемальовує анатомію лише його, а не всіх (без O(N²))", async () => {
+  const page = await open({ width: 1600, height: 1000 });
+  await page.evaluate(() => {
+    window.__res = new Map();
+    window.setDeps({ geoOf: (k) => new Promise((r) => window.__res.set(k, r)) });
+  });
+  await showChain(page, 40, 1280, "own|f|1280");
+  await page.evaluate(() => { for (const r of window.__res.values()) r(null); window.__res.clear(); });
+  await page.waitForTimeout(100);
+  await showChain(page, 40, 1280, "own|f|1280");                    // ті самі ключі: кеш уже має null
+  const calls = await page.evaluate(async () => {
+    const first = [...window.__res.keys()][0];
+    let n = 0; const orig = JSON.stringify;
+    JSON.stringify = function (...a) { n++; return orig.apply(this, a); };
+    try {
+      for (const [k, r] of window.__res) r(k === first ? { v: 3, links: [], flow: { q: { r: [1, 1, 5, 5], role: "input" } } } : null);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    } finally { JSON.stringify = orig; }
+    return { n, rows: document.querySelectorAll(".fv-els .fv-row").length };
+  });
+  assert.equal(calls.rows, 1, "геометрія приїхала до одного екрана — рядок лише в ньому");
+  assert.ok(calls.n <= 6, `перемальовано лише власника ключа (підписів моделі: ${calls.n}), а не всі 40`);
+  await page.close();
+});
+
+test("T10a ревʼю: налаштування — білий список: ворожий збережений JSON ігнорується; нерозпізнані значення не міняють нічого; options() — копія", async () => {
+  const page = await browser.newPage();
+  await page.addInitScript(() => localStorage.setItem("dc-flow-opt", '{"__proto__":{"states":false,"zz":1},"constructor":{"x":1},"an":[1],"states":"no","evil":"<b>","els":null}'));
+  await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
+  await page.waitForFunction(() => window.fv && window.show);
+  const r = await page.evaluate(() => { const o = window.fv.options(); return { o, proto: Object.getPrototypeOf(o) === Object.prototype, zz: "zz" in o, keys: Object.keys(o).sort() }; });
+  assert.deepEqual(r.o, { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } });
+  assert.equal(r.proto, true);
+  assert.equal(r.zz, false, "__proto__ зі збереженого не потрапляє в прототип");
+  assert.deepEqual(r.keys, ["an", "els", "states"]);
+  await page.evaluate(() => window.fv.setOptions({ an: { go: "yes", data: 1, input: null }, states: "false", zzz: { a: 1 }, evil: 1, constructor: { a: 1 } }));
+  const o2 = await page.evaluate(() => window.fv.options());
+  assert.equal(o2.an.go, false, "не булеве значення не вмикає шар");
+  assert.equal(o2.an.data, false);
+  assert.equal(o2.an.input, true);
+  assert.equal(o2.states, true);
+  assert.equal(await page.evaluate(() => "zzz" in window.fv.options() || "evil" in window.fv.options()), false);
+  const stored = JSON.parse(await page.evaluate(() => localStorage.getItem("dc-flow-opt")));
+  assert.deepEqual(Object.keys(stored).sort(), ["an", "els", "states"], "у сховище йдуть лише відомі ключі");
+  /* options() віддає копію: правка результату не чіпає внутрішній стан */
+  const iso = await page.evaluate(() => { const o = window.fv.options(); o.an.data = true; o.states = false; o.extra = 1; return window.fv.options(); });
+  assert.deepEqual(iso, o2);
+  await page.close();
+});
+
+test("T10a ревʼю: зона кліку — рядки анатомії клікабельні лише на кадрах повністю; у схемі й на проміжному t нічого не перехоплюють", async () => {
+  const page = await open({ width: 1600, height: 1000 });
+  await withShots(page); await withAnGeo(page);
+  await showAn(page);
+  await page.evaluate(() => window.fv.fit());
+  const stageCls = () => page.evaluate(() => document.querySelector(".fv-stage").className);
+  const pe = () => page.evaluate(() => {
+    const out = {};
+    for (const [k, sel] of [["edge", ".fv-node[data-node=a] .fv-row[data-e]"], ["plain", ".fv-node[data-node=a] .fv-row:not([data-e])"], ["tg", ".fv-node[data-node=a] .fv-tg[data-flow]"]]) {
+      const el = document.querySelector(sel);
+      out[k] = el ? getComputedStyle(el).pointerEvents : null;
+    }
+    return out;
+  });
+  assert.match(await stageCls(), /at-frames/);
+  assert.deepEqual(await pe(), { edge: "auto", plain: "none", tg: "auto" }, "кадри: рядок із ребром клікабельний, без ребра — ні");
+  /* Центр шапки групи й чипа даних: елемент під указівником — полотно, а не анатомія (вона не ловить нічого, крім рядків). */
+  const under = await page.evaluate(() => {
+    const out = {};
+    for (const [k, sel] of [["head", ".fv-node[data-node=a] .fv-ah"], ["chip", ".fv-node[data-node=a] .fv-chip"]]) {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      out[k] = { inEls: !!el?.closest(".fv-els"), cls: el?.className ?? null };
+    }
+    return out;
+  });
+  assert.equal(under.head.inEls, false, JSON.stringify(under));
+  assert.equal(under.chip.inEls, false, JSON.stringify(under));
+  /* Проміжний морф: рядки вже напівпрозорі, але клікабельними ще не стали. */
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + 800, box.y + 500);
+  let mid = false;
+  for (let k = 0; k < 80 && !mid; k++) {
+    await wheelAt(page, 6, true);
+    mid = !/at-frames|at-schema/.test(await stageCls());
+  }
+  assert.ok(mid, "дійшли до проміжного t");
+  assert.deepEqual(await pe(), { edge: "none", plain: "none", tg: "none" }, "проміжний t");
+  for (let k = 0; k < 120 && !/at-schema/.test(await stageCls()); k++) await wheelAt(page, 40, true);
+  assert.match(await stageCls(), /at-schema/);
+  assert.deepEqual(await pe(), { edge: "none", plain: "none", tg: "none" }, "схема");
+  await page.close();
+});
+
+test("T10a ревʼю: show() у прихований root (display:none) — після появи вимірюється «під кадром» і ряди стоять із зазором", async () => {
+  const page = await open();
+  await withShots(page); await withAnGeo(page);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = "none"; });
+  await showRaw(page, T10_RAW);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = ""; });
+  await page.waitForFunction(() => document.querySelector('.fv-node[data-node="a"] .fv-below')?.offsetHeight > 100, null, { timeout: 3000 });
+  const below = await belowOf(page, "a"), a = await topOf(page, "a"), b = await topOf(page, "b");
+  assert.ok(below > 100, `після появи міряється: ${below}`);
+  assert.ok(b - (a + 800 + below) >= 300, `зазор рядів після появи: a=${a} b=${b} below=${below}`);
+  await page.close();
+});
+
+test("T10a ревʼю: повторний show() із тими самими даними лишає ті самі DOM-вузли рядків анатомії (дифимо, не перебудовуємо)", async () => {
+  const page = await open();
+  await withShots(page); await withAnGeo(page);
+  await showAn(page);
+  await page.evaluate(() => { window.__row = document.querySelector(".fv-node[data-node=a] .fv-row[data-e]"); window.__ag = document.querySelector(".fv-node[data-node=a] .fv-ag"); });
+  assert.equal(await page.evaluate(() => !!window.__row), true);
+  await showRaw(page, anRaw(), { scope: "it1|f|1280" });
+  await showRaw(page, anRaw(), { scope: "it1|f|1280" });
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.__row === document.querySelector(".fv-node[data-node=a] .fv-row[data-e]")), true, "рядок — той самий елемент");
+  assert.equal(await page.evaluate(() => window.__ag === document.querySelector(".fv-node[data-node=a] .fv-ag")), true, "група — та сама");
+  await page.close();
+});
+
+test("T10a ревʼю: ховер на рядок анатомії підсвічує його (hl), клік — вибирає (sel); лічильник групи даних — кількість чипів", async () => {
+  const page = await open({ width: 1600, height: 1000 });
+  await withShots(page); await withAnGeo(page);
+  await showAn(page);
+  await page.evaluate(() => window.fv.fit());
+  const row = '.fv-node[data-node="a"] .fv-row[data-e="0"]';
+  const r = await rectOf(page, row);
+  await page.mouse.move(r.x + r.w / 2, r.y + r.h / 2, { steps: 3 });
+  await page.waitForSelector(`${row}.hl`);
+  assert.equal(await page.locator(`${row}.sel`).count(), 0);
+  await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2);
+  await page.waitForSelector(`${row}.sel`);
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "select").pop()?.sel), { type: "edge", id: 0 });
+  assert.equal(await page.locator('.fv-node[data-node="a"] .fv-ag[data-g="data"] .fv-ah i').textContent(), "2", "дві сутності даних — лічильник «2»");
+  assert.equal(await page.locator('.fv-node[data-node="a"] .fv-ag[data-g="data"] .fv-chip').count(), 2);
+  await page.close();
+});
