@@ -14,7 +14,8 @@ import { canMove } from './page-order.js';
 import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
 import { readFlow, readFlows, framesOf, shotKey, shotVersion, stateQuery, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
-import { flowTree, flowCrumbs, flowChecks, crumbsHTML } from './flow-tree.js';
+import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, FOLD_KEY, foldLayersKey } from './flow-tree.js';
+import { saveWithRev } from './flow-save.js';
 import { createFlowView } from './flow-view.js';
 import { flowLayout } from './flow-layout.js';
 import { confirmHTML } from './inline-confirm.js';
@@ -6677,6 +6678,7 @@ function renderPanel() {
   const body = el.querySelector('.panel-body');
   const scrollTop = body ? body.scrollTop : 0;
   el.className = `panel${st.panel === 'rail' ? ' panel--rail' : ''}${treeGate.busy ? ' panel--busy' : ''}`;
+  if (paintFlowPanel()) return;
   const html = panelHTML(st);
   if (!patchAroundFilter(el, html, st.filter)) el.innerHTML = html;
   const newBody = el.querySelector('.panel-body');
@@ -8973,7 +8975,17 @@ function maybeAutoShoot() {
 let flowView = null, flowHostEl = null, flowGen = 0;
 let flowShown = null;                 // розібраний файл, який зараз на полотні (для `flowTitle`)
 let flowScopeSeen = null;
-let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із полотна; панель їх малює в T13c-3
+let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із полотна (і з панелі); панель підсвічує їх БЕЗ повної перемальовки
+let flowParsedNow = null;             // справжній розбір файла (без чернетки/«поза флоу»): з нього `refOf` бере rawFlow/rawNode/synth
+let flowChecksNow = [];               // перевірки відкритого флоу: ТОЙ САМИЙ перелік малює бейдж ⚠ у заголовку й крапки на рядках шарів
+const loadSet = (key) => { try { const a = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []); } catch (e) { return new Set(); } };
+const flowFolded = loadSet(FOLD_KEY);                // згорнуті флоу дерева: ОДИН набір на життя сторінки, переживає render()
+const flowFoldedLayers = new Map();                  // `ітерація|флоу` → набір згорнутих шарів (так само живий між render())
+const flowLayersFolded = () => {
+  const k = foldLayersKey(picked, flowId);
+  if (!flowFoldedLayers.has(k)) flowFoldedLayers.set(k, loadSet(k));
+  return flowFoldedLayers.get(k);
+};
 /** Геометрія кадрів для перевірок і чернетки: `задача|ітерація|ключ кадру` → `{sha, v, done, p}`. Версія — `sha` кадру з манифеста: перезйомка → нова
  *  геометрія. `v` — лише `{flow, links}` (повні `els` не тримаємо) або `null`, коли геометрії нема. Кешується тільки 404 («нема»); 5xx і мережа — ні (повтор). */
 const flowGeo = new Map();
@@ -9029,7 +9041,14 @@ function ensureFlowView() {
   flowHeadEl.addEventListener('click', (ev) => {
     const b = ev.target.closest?.('.ft-crumb[data-flow]');
     if (b) { openFlow(b.dataset.flow); return; }
+    const li = ev.target.closest?.('.fv-checks-list li[data-ref]');
+    if (li) { showFlowCheck(li); return; }
     if (ev.target.closest?.('.fv-checks')) setFlowChecksOpen(!flowChecksOpen);
+  });
+  flowHeadEl.addEventListener('keydown', (ev) => {
+    const li = ev.target.closest?.('.fv-checks-list li[data-ref]');
+    if (!li || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+    ev.preventDefault(); showFlowCheck(li);
   });
   document.addEventListener('pointerdown', (ev) => {
     if (flowChecksOpen && !ev.target.closest?.('.fv-checks-wrap')) setFlowChecksOpen(false);
@@ -9061,9 +9080,9 @@ function ensureFlowView() {
     flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
     onOpenFlow: (id) => openFlow(id),
     onOpenPage: (page, state) => { pickedPage = page; pickedState = state || null; BAR_ACTIONS.mode('layout'); },
-    onSelect: (sel) => { flowSelRef = sel ?? null; },
-    onHover: (id) => { flowHoverRef = id ?? null; },
-    onSavePos: async () => false,        // справжнє — T13c-3
+    onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
+    onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
+    onSavePos: flowSavePos,
     keysEnabled: flowKeysEnabled,
     storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
@@ -9075,6 +9094,91 @@ function setFlowChecksOpen(on) {
   flowChecksOpen = on;
   flowHeadEl.querySelector('.fv-checks-list')?.toggleAttribute('hidden', !on);
   flowHeadEl.querySelector('.fv-checks')?.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
+/** «Показати» з переліку перевірок: камера до вузла зі спалахом, перелік закривається (інакше він затуляє спалах). */
+function showFlowCheck(li) {
+  setFlowChecksOpen(false);
+  flowView?.focus(li.dataset.ref, { pulse: true });
+}
+const flowPanelRoot = () => document.querySelector('#pages-panel > .ft-root');
+/** Підсвітка рядків панелі (вибір/ховер/відкритий флоу) БЕЗ повної перемальовки: вузли DOM, прокрутка й фокус цілі. */
+function flowPanelHighlight(h) {
+  const r = flowPanelRoot();
+  if (r) setPanelHighlight(r, h);
+}
+/** Ліва панель «Флоу»: дерево флоу й шари відкритого. `false` — малювати нічого (не «Флоу», рейка, помилка переліку сторінок): лишається звичайна панель. */
+function paintFlowPanel() {
+  const el = document.getElementById('pages-panel');
+  if (!el || mode3() !== 'flow' || panelCollapsed || !flowShown) return false;
+  let root = el.querySelector(':scope > .ft-root');
+  if (!root) {
+    el.innerHTML = `<div class="panel-top"><button class="icob" data-act="panel" title="${esc(t('collapsePanel'))}">${ico('chevleft')}</button></div><div class="ft-root"></div>`;
+    root = el.querySelector(':scope > .ft-root');
+  }
+  wireFlowPanel(el);
+  renderFlowPanel(root, {
+    parsed: flowShown, flowId, t,
+    folded: flowFolded, foldedKey: FOLD_KEY,
+    foldedLayers: flowLayersFolded(), foldedLayersKey: foldLayersKey(picked, flowId),
+    problemsByRef: flowChecks(flowChecksNow, flowId).byRef,   // той самий перелік, що в бейджі ⚠
+    sel: flowSelRef, hover: flowHoverRef,
+  });
+  return true;
+}
+function wireFlowPanel(el) {
+  if (el._flowWired) return;
+  el._flowWired = true;
+  el.addEventListener('flow-open', (e) => { openFlow(e.detail.id); });
+  el.addEventListener('loose-open', () => { openFlow(LOOSE_ID); });
+  el.addEventListener('layer-select', (e) => {
+    const ref = e.detail.ref;
+    flowSelRef = ref;
+    flowView?.select({ type: 'node', id: ref });
+    flowPanelHighlight({ sel: ref });
+    flowView?.focus(ref);                       // без спалаху: спалах — лише для «Показати» з переліку перевірок
+  });
+  el.addEventListener('layer-hover', (e) => {
+    flowHoverRef = e.detail.ref ?? null;
+    flowView?.hover(flowHoverRef);
+    flowPanelHighlight({ hover: flowHoverRef });
+  });
+  /* Alt+клік шле fold-change і для нащадків, що не змінились: це «перевір», а не «щось змінилось». Рядки вже перемальовані
+     самою панелею — звіряємо лише підсвітку з тим, що знає оболонка. */
+  el.addEventListener('fold-change', () => { flowPanelHighlight({ sel: flowSelRef, hover: flowHoverRef, flowId }); });
+}
+/** Запис `pos` у `flow.json`: ревізія, один повтор на свіжому файлі (`flow-save.js`). Вирішується ПІСЛЯ того, як нова розкладка
+ *  передана в `show()` — тоді вузол не мигає (полотно знімає оптимістичний зсув, коли розкладка ставить вузол у клітинку-ціль). */
+function flowRefOf(fid, nodeId) {
+  const fl = flowParsedNow?.flows.find((f) => f.id === fid);
+  const n = fl?.nodes.find((x) => x.id === nodeId);
+  if (!fl || !n || !Number.isInteger(fl.rawFlow) || fl.rawFlow < 0 || !Number.isInteger(n.rawNode)) return null;
+  const rawNode = flowRaw?.flows?.[fl.rawFlow]?.nodes?.[n.rawNode];
+  return { rawFlow: fl.rawFlow, rawNode: n.rawNode, flowId: fid, nodeId, page: rawNode?.page ?? null, synth: !!fl.synth };
+}
+async function flowSavePos(fid, changes) {
+  if (fid === DRAFT_ID || fid === LOOSE_ID) return false;     // захист у глибину: ці флоу readonly
+  const it = picked;
+  const refs = changes.map((c) => ({ ref: flowRefOf(fid, c.nodeId), cell: c.cell }));
+  const fail = (msg) => { toast(msg); render(); return false; };
+  if (refs.some((r) => !r.ref)) return fail(t('toastFlowStale'));
+  const send = async (flow, rev) => {
+    try { return { status: 200, body: await post('/api/flow-save', { it, flow, rev }) }; }
+    catch (e) { return { status: e.status ?? 0, body: { ok: false, code: e.code, error: e.message } }; }
+  };
+  const read = () => api(`/api/flow?it=${encodeURIComponent(it)}`);
+  let res;
+  try { res = await saveWithRev({ raw: flowRaw, rev: flowRev, changes: refs, send, read }); }
+  catch (e) { res = { ok: false, reason: 'error', message: e.message }; }
+  if (picked !== it) return false;                            // за час запису перейшли в іншу ітерацію: її полотна ми не чіпаємо
+  if (res.ok) {
+    flowRaw = res.raw; flowRev = res.rev;
+    buildFlow(curTask);                                       // нова розкладка — у `show()` ДО відповіді полотну
+    return true;
+  }
+  if (res.reason === 'downgrade') return fail(t('toastFlowDowngrade'));
+  if (res.reason === 'unreadable') return fail(t('toastFlowUnreadable'));
+  if (res.reason === 'error') return fail(t('errPositionNotSaved', res.message || ''));
+  return fail(t('toastFlowStale'));                           // missing | stale
 }
 /** Заголовок полотна: крихти, бейдж чернетки, бейдж перевірок. Увесь текст з даних — через `textContent` (крихти екранує `esc`). */
 function paintFlowHead(shown, state, checks) {
@@ -9103,7 +9207,12 @@ function paintFlowHead(shown, state, checks) {
     btn.setAttribute('aria-expanded', flowChecksOpen ? 'true' : 'false');
     const ul = document.createElement('ul');
     ul.className = 'fv-checks-list'; ul.id = 'fv-checks-list'; ul.hidden = !flowChecksOpen;
-    for (const c of list) { const li = document.createElement('li'); li.textContent = c.text; ul.append(li); }
+    for (const c of list) {
+      const li = document.createElement('li');
+      li.textContent = c.text;
+      if (c.ref) { li.dataset.ref = c.ref; li.tabIndex = 0; li.setAttribute('role', 'button'); }   // «Показати»: камера до вузла зі спалахом
+      ul.append(li);
+    }
     wrap.append(btn, ul);
     flowHeadEl.append(wrap);
   }
@@ -9125,6 +9234,7 @@ function buildFlow(task) {
     err.textContent = t('errPagesLoadFailed', pagesError);
     flowRootEl.append(err);
     nodeProblems = []; paintFlowProblems();
+    flowShown = null; flowParsedNow = null; flowChecksNow = [];   // панель «Флоу» нема з чого малювати: лишається дерево сторінок
     return;
   }
   flowHostEl.hidden = false;
@@ -9153,13 +9263,15 @@ function buildFlow(task) {
       else if (!(flowId && ids.has(flowId))) flowId = last && ids.has(last) ? last : (flowTree(parsed)[0]?.id ?? parsed.flows[0]?.id ?? null);
       if (flowId === LOOSE_ID) shown = { ...parsed, flows: [...parsed.flows, looseFlow(parsed.orphans)] };
     }
-    flowShown = shown;
+    flowShown = shown; flowParsedNow = parsed;
     const scopeNow = `${picked}|${flowId}|${canvasW}`;
     if (scopeNow !== flowScopeSeen) { flowScopeSeen = scopeNow; flowSelRef = null; flowHoverRef = null; }   // полотно скидає свій вибір при зміні scope — копія оболонки теж
     const checks = state === 'flows' ? checkFlows(parsed, typical) : [];
+    flowChecksNow = checks;
     paintFlowHead(shown, state, checks);
     view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shown.flows.find((f) => f.id === flowId)?.readonly });
     paintFlowProblems();
+    paintFlowPanel();
   };
   paint();   // `flowId` міг змінитись (вибір за замовчуванням, відкинутий `fl`): адресу перепише `nav.sync()` наприкінці `render()`
   /* Геометрія кадрів ТИПОВОЇ ширини (незалежно від ширини полотна): на вужчих елементи можуть бути сховані, і перевірка збрехала б
@@ -9174,7 +9286,7 @@ function buildFlow(task) {
 function openFlow(id) {
   return navigating(() => {
     flowId = id; flowIdIt = picked; flowIdTask = curTask?.id ?? null;
-    try { if (picked) localStorage.setItem(flowLastKey(), id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
+    try { if (picked && id !== LOOSE_ID && id !== DRAFT_ID) localStorage.setItem(flowLastKey(), id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
     return render();
   });
 }

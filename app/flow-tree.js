@@ -17,7 +17,7 @@ export const foldLayersKey = (iteration, flowId) => `dc-flow-fold-layers:${itera
 
 /** Дерево: вузли з дітьми в порядку файла; флоу з parent=null — корені. */
 export function flowTree(parsed) {
-  const flows = parsed?.flows ?? [];
+  const flows = (parsed?.flows ?? []).filter((f) => f.id !== LOOSE_ID);   // «Поза флоу» має власний рядок (`data-loose`), а не рядок дерева
   const byId = new Map(flows.map((f) => [f.id, f]));
   const kidsOf = new Map();
   const roots = [];

@@ -177,6 +177,9 @@ html.cv-clean #tabs,html.cv-clean .bar-mount,html.cv-clean #tasks-home,html.cv-c
 html.cv-clean .errbar,html.cv-clean .cv-zoom,html.cv-clean .cv-canvas-hint,html.cv-clean .cv-hud,
 html.cv-clean [data-comment-layer],html.cv-clean .cn-drawer{display:none!important}
 html.cv-clean .cv-stage,html.cv-clean .cv-canvas,html.cv-clean #flow-root{top:0!important;left:0!important;width:100%!important}
+/* «Флоу»: заголовок, мінікарта, зум із «Показати» й легенда — теж інтерфейс; жести камери лишаються (вони на самому полотні) */
+html.cv-clean #flow-head,html.cv-clean #flow-root .fv-mini,html.cv-clean #flow-root .fv-zoom,html.cv-clean #flow-root .fv-legend{display:none!important}
+html.cv-clean #flow-root>.fv-host{top:0!important}
 .cv-unclean{position:fixed;top:10px;right:10px;z-index:400;padding:6px 12px;border-radius:8px;
   font:inherit;font-size:12px;cursor:pointer;color:var(--hi);background:var(--s1);border:1px solid var(--line2);
   opacity:.55;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .15s ease}
@@ -2566,6 +2569,9 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-handle.br{left:100%;top:100%;transform:translate(-50%,-50%)}
 
 /* Флоу: ліва панель — дерево флоу + шари (`app/flow-tree.js`). Рядок 30 px, відступ 16 px на рівень. */
+.ft-root{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.fv-checks-list li[data-ref]{cursor:pointer}
+.fv-checks-list li[data-ref]:hover,.fv-checks-list li[data-ref]:focus-visible{background:var(--s2);color:var(--hi)}
 .ft-sec{display:flex;flex-direction:column;min-height:0;border-bottom:1px solid var(--line)}
 .ft-sec.grow{flex:1;border-bottom:0}
 .ft-sec[data-ft-sec="flows"]{flex:0 0 auto;max-height:46%}

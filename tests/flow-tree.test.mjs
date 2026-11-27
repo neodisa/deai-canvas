@@ -237,3 +237,8 @@ test("крихти: без title — id", () => {
   assert.deepEqual(flowCrumbs(p, "q"), [{ id: "q", title: "q" }]);
   assert.equal(treeRows(flowTree(p), new Set())[0].title, "q");
 });
+
+test("«Поза флоу» (`__loose`) не потрапляє в дерево флоу: у нього власний рядок", () => {
+  const withLoose = { ...parsed, flows: [...parsed.flows, { id: LOOSE_ID, title: "Поза флоу", parent: null, nodes: [], edges: [] }] };
+  assert.deepEqual(treeRows(flowTree(withLoose), new Set()).map((r) => r.id), ["a", "b", "c", "d"]);
+});
