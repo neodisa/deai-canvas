@@ -91,6 +91,32 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.close();
   });
 
+  await t.test("відкинуте посилання (інша задача при reload): m=f лишається, fl — ні", async () => {
+    const page = await openApp(browser, url);
+    await page.evaluate(() => history.replaceState(null, "", "#t=no-such-task&it=it1&m=f&fl=zzz"));
+    await page.reload();
+    await page.waitForSelector("#flow-root:not([hidden])");
+    await page.waitForFunction(() => /m=f/.test(location.hash));
+    assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=zzz/);
+    await page.close();
+  });
+
+  await t.test("⌘K «Макет / Полотно»: з «Макета» веде в останній режим полотна («Флоу»)", async () => {
+    const page = await openApp(browser, url);
+    await page.evaluate(() => localStorage.removeItem("dc-mode"));
+    await flowBtn(page).click();
+    await pressedIs(page, "flow");
+    await page.locator('[data-act="mode"][data-val="layout"]').click();
+    await pressedIs(page, "layout");
+    await page.keyboard.press("Control+k");
+    await page.locator("#palq").waitFor({ state: "visible" });
+    await page.fill("#palq", "Полотно");
+    await page.waitForFunction(() => document.querySelectorAll(".pal-it").length === 1, null, { timeout: 3000 });
+    await page.keyboard.press("Enter");
+    await pressedIs(page, "flow");
+    await page.close();
+  });
+
   await t.test("⌥M: з «Флоу» → «Макет» → знову «Флоу» (запамʼятований режим полотна); з «Огляду» → «Макет» → «Огляд»", async () => {
     const page = await openApp(browser, url);
     await page.evaluate(() => localStorage.removeItem("dc-mode"));
