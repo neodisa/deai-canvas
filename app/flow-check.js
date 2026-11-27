@@ -19,6 +19,8 @@ export function checkFlows(parsed, geoOf) {
 }
 
 function checkOne(flow, geoOf, out) {
+  // Флоу без вузлів — контейнер для вкладених або щойно створений: про нього мовчимо (прототип v4).
+  if (!flow.nodes.length) return;
   const add = (code, ref, text) => out.push({ code, flow: flow.id, ref, text });
   // вершини графа: вузли й стани екранів, у порядку файла
   const verts = [];
@@ -40,16 +42,18 @@ function checkOne(flow, geoOf, out) {
   if (starts.length) {
     const seen = new Set([vk(starts[0].id)]);
     const q = [vk(starts[0].id)];
-    while (q.length) for (const e of out_.get(q.shift())) {
+    while (q.length) for (const e of out_.get(q.shift()) ?? []) {
       const k = vk(e.to, e.toState);
       if (!seen.has(k)) { seen.add(k); q.push(k); }
     }
     for (const v of verts) if (!seen.has(v.k) && v.node.kind !== "start") add("unreachable", v.ref, t("chkUnreachable", v.label));
   }
 
-  // Фініш — кінець; `sub` повертає до батька; Старт без ребер — це `start-alone`.
+  // Фініш — кінець; `sub` повертає до батька; Старт без ребер — це `start-alone`; рішення без виходів — це
+  // `decision-branches`. Стани — накладки під екраном (меню, модалка, банер) і повертаються до нього самі: глухим
+  // кутом буває лише екран (рішення власника, прототип v4).
   for (const v of verts) {
-    if (!["end", "sub", "start"].includes(v.node.kind) && !out_.get(v.k).length) add("dead-end", v.ref, t("chkDeadEnd", v.label));
+    if (!v.st && !["end", "sub", "start", "decision"].includes(v.node.kind) && !out_.get(v.k).length) add("dead-end", v.ref, t("chkDeadEnd", v.label));
   }
 
   for (const v of verts) {
@@ -58,18 +62,27 @@ function checkOne(flow, geoOf, out) {
     if (n !== 2) add("decision-branches", v.ref, t("chkDecisionBranches", v.label, n));
   }
 
-  // Елементи: `el` ребра шукаємо на сторінці вершини, З ЯКОЇ воно виходить.
-  for (const v of verts) {
-    if (!v.key) continue;
+  // Елементи: `el` ребра шукаємо на сторінці вершини, З ЯКОЇ воно виходить. Спершу всі `el-nowhere`, потім усі `el-missing`.
+  const geoFlow = (v) => {
+    if (!v.key) return null;
     const g = geoOf(v.key);
-    if (!g || !g.flow) continue;              // без геометрії про елементи не судимо
+    if (!g || typeof g.flow !== "object" || g.flow === null || Array.isArray(g.flow)) return null;   // без геометрії про елементи не судимо
+    return g.flow;
+  };
+  for (const v of verts) {
+    const gf = geoFlow(v);
+    if (!gf) continue;
     const mine = out_.get(v.k);
-    for (const [el, info] of Object.entries(g.flow)) {
+    for (const [el, info] of Object.entries(gf)) {
       const role = info?.role || "go";
       if (role === "go" && !mine.some((e) => e.el === el)) add("el-nowhere", v.ref, t("chkElNowhere", v.label, el));
     }
-    for (const e of mine) {
-      if (e.el && !Object.hasOwn(g.flow, e.el)) add("el-missing", `${ref(e.from, e.fromState)}→${ref(e.to, e.toState)}`, t("chkElMissing", v.label, e.el));
+  }
+  for (const v of verts) {
+    const gf = geoFlow(v);
+    if (!gf) continue;
+    for (const e of out_.get(v.k)) {
+      if (e.el && !Object.hasOwn(gf, e.el)) add("el-missing", `${ref(e.from, e.fromState)}→${ref(e.to, e.toState)}`, t("chkElMissing", v.label, e.el));
     }
   }
 
