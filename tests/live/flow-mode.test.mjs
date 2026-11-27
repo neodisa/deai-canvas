@@ -444,7 +444,7 @@ test("«Флоу» зі знімками", async (t) => {
 
   await t.test("C1: хост полотна — під заголовком на всю решту; вузли видно; камера вписана; кадри з &v=", async () => {
     const page = await fresh(FLOW3, "#it=it1&m=f&fl=f");
-    await page.waitForSelector("#flow-root img.fv-img");
+    await page.waitForSelector("#flow-root img.fv-img", { state: "attached" });   // на схемі кадри приховані навмисно (видно з рівня «кадри»)
     const srcs = await page.$$eval("#flow-root img.fv-img", (is) => is.map((i) => i.getAttribute("src")));
     assert.ok(srcs.length && srcs.every((s) => /[?&]v=[0-9a-f]+/.test(s)), JSON.stringify(srcs));
     const rr = await rects(page);
@@ -466,7 +466,7 @@ test("«Флоу» зі знімками", async (t) => {
     await put(page, FLOW3);
     await page.goto(`${url}/app/#it=it1&m=f&fl=f`);
     await page.reload();
-    await page.waitForSelector("#flow-root img.fv-img");
+    await page.waitForSelector("#flow-root img.fv-img", { state: "attached" });
     await page.waitForTimeout(800);
     for (const k of ["holovna", "poshuk"]) assert.equal(geo.filter((u) => new RegExp(`node=${k}&`).test(u)).length, 1, `геометрія ${k} тягнеться раз: ${geo.join(" | ")}`);
     const before = geo.filter((u) => /node=holovna&/.test(u)).length;

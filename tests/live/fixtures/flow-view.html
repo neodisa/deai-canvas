@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Флоу: полотно (фікстура живих тестів)</title>
 <link rel="stylesheet" href="../../../app/styles.css">
-<style>html,body{margin:0;height:100%;background:var(--bg)}</style>
+<style>html,body{margin:0;height:100%;background:var(--bg)}
+/* `styles.css` оболонки стилізує `#flow-root` (fixed під смугою, з заголовком): у фікстурі полотно — просто блок на весь екран */
+#flow-root{position:relative;top:0;left:0;right:auto;bottom:auto;background:transparent}</style>
 </head>
 <body>
 <!-- ОДИН контракт для живих тестів полотна (T8a–T11): `window.fv`, `window.show(patch)`, `window.events`, `window.setDeps(patch)`,
