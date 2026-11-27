@@ -139,6 +139,19 @@ const UK = {
   flowSubNoFlow: (node) => `вузол «${node}»: у sub немає flow — викинуто`,
   flowSubUnknown: (node, flow) => `вузол «${node}»: флоу «${flow}» немає`,
 
+  // перевірка флоу (flow-check.js)
+  chkNoStart: (flow) => `флоу «${flow}»: немає вузла «Старт»`,
+  chkManyStart: () => "більше одного «Старту» у флоу",
+  chkNoEnd: (flow) => `флоу «${flow}»: немає вузла «Фініш»`,
+  chkStartAlone: () => "«Старт» ні з чим не звʼязаний",
+  chkUnreachable: (label) => `«${label}»: до цього екрана не веде жодна стрілка від Старту`,
+  chkDeadEnd: (label) => `«${label}»: глухий кут — немає виходу`,
+  chkDecisionBranches: (label, n) => `рішення «${label}»: ${n} гілок замість двох`,
+  chkElNowhere: (label, el) => `«${label}»: елемент «${el}» веде кудись, але стрілки з нього немає`,
+  chkElMissing: (label, el) => `«${label}»: стрілка посилається на елемент «${el}», якого немає на екрані`,
+  chkDupFrame: (label) => `«${label}»: цей екран у флоу вже є в іншій формі`,
+  chkPageOutside: (name) => `сторінка «${name}» не потрапила в жоден флоу`,
+
   // app.js — усе ПОЗА `render()`/`renderPanel()` (Task 5): ці дві функції
   // переписує з нуля План B, тому їх ключі сюди не йдуть — див. стелю
   // охоронця літералів.
@@ -1759,6 +1772,19 @@ const EN = {
   flowNodeKind: (node, kind) => `node "${node}": unknown kind "${kind}" — discarded`,
   flowSubNoFlow: (node) => `node "${node}": sub has no flow — discarded`,
   flowSubUnknown: (node, flow) => `node "${node}": no flow "${flow}"`,
+
+  // flow check (flow-check.js)
+  chkNoStart: (flow) => `flow "${flow}": no Start node`,
+  chkManyStart: () => "more than one Start in the flow",
+  chkNoEnd: (flow) => `flow "${flow}": no End node`,
+  chkStartAlone: () => "Start is not connected to anything",
+  chkUnreachable: (label) => `"${label}": no arrow from Start leads to this screen`,
+  chkDeadEnd: (label) => `"${label}": dead end — no way out`,
+  chkDecisionBranches: (label, n) => `decision "${label}": ${n} branches instead of two`,
+  chkElNowhere: (label, el) => `"${label}": element "${el}" leads somewhere, but has no arrow`,
+  chkElMissing: (label, el) => `"${label}": an arrow points to element "${el}", which is not on the screen`,
+  chkDupFrame: (label) => `"${label}": this screen is already in the flow in another form`,
+  chkPageOutside: (name) => `page "${name}" is not in any flow`,
 
   errFailed: (msg) => `Failed: ${msg}`,
   // In-place confirmation (stage В, `inline-confirm.js`): the question only, no explanations
