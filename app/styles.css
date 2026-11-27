@@ -2379,10 +2379,38 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-sc-s,.fv-sc-n{max-width:100%;font-size:min(calc(9px*var(--k)),7cqi);line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
 .fv-sc-s:empty,.fv-sc-n:empty{display:none}
 .fv-stage.micro .fv-sc-n{display:none}
-/* Під кадром (анатомія — T10a; стани — тут): ряд станів повільно «проявляється» разом із кадрами. */
-.fv-below{position:absolute;left:0;top:100%;width:100%;padding-top:calc(34px*var(--k))}
+/* Під кадром: анатомія, під нею ряд станів. Усе у СВІТОВИХ px (висоту міряє й резервує розкладка — вона не мусить залежати від зуму);
+   `.fv-node` пропускає указівник, тож анатомія ловить його сама. Анатомія й стани «проявляються» разом із кадрами (`--t`). */
+.fv-below{position:absolute;left:0;top:100%;width:100%}
+.fv-els{margin-top:calc(var(--fw)*.022 + 10px);font-size:clamp(19px,calc(var(--fw)*.05),26px);line-height:1.3;border-radius:calc(4px*var(--k));
+  overflow:hidden;background:var(--card);color:var(--text);box-shadow:0 0 0 calc(1px*var(--k)) var(--g200);opacity:var(--t)}
 .fv-els:empty{display:none}
-.fv-sts{display:flex;gap:calc(14px*var(--k));opacity:var(--t)}
+.fv-stage.at-schema .fv-els{visibility:hidden;pointer-events:none}
+.fv-ag{border-top:1px solid var(--g100)}
+.fv-ag:first-child{border-top:0}
+.fv-ah{display:flex;align-items:center;gap:.5em;height:1.7em;padding:0 .9em;font-size:.72em;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--g50)}
+.fv-ah i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--g400)}
+.fv-chips{display:flex;flex-wrap:wrap;gap:.35em;padding:.5em .9em}
+.fv-chip{font:.85em/1.3 var(--mono);background:var(--g100);color:var(--g700);border-radius:.3em;padding:.1em .45em}
+.fv-row{position:relative;display:flex;align-items:center;gap:.55em;height:1.95em;padding:0 1em 0 .9em;border-top:1px solid var(--g100);white-space:nowrap}
+.fv-ah+.fv-row{border-top:0}
+.fv-row[data-e],.fv-tg[data-flow]{cursor:pointer;pointer-events:auto}
+.fv-stage.at-schema .fv-row[data-e],.fv-stage.at-schema .fv-tg[data-flow]{pointer-events:none}
+.fv-row.hl{background:var(--g50)}
+.fv-row.sel{background:var(--g100)}
+.fv-ic{flex:none;width:1em;text-align:center;font-style:normal;color:var(--muted)}
+.fv-row.go .fv-ic{color:var(--sel-ink)}
+.fv-row.when .fv-ic{color:var(--fv-amber)}
+.fv-lb{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fv-wh{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fv-amber);font-style:italic}
+.fv-tg{margin-left:auto;flex:0 1 auto;min-width:0;max-width:50%;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.fv-tg::before{content:"→ "}
+.fv-tg[data-flow]{cursor:pointer;text-decoration:underline;text-decoration-color:var(--g300)}
+.fv-row.nowhere .fv-tg{color:var(--bad-ink)}
+.fv-row.nowhere .fv-tg::before{content:""}
+.fv-row .fv-gs{flex:none;margin:0;padding:0 .45em;font-size:.62em;line-height:1.7}
+.fv-sts{display:flex;gap:calc(var(--fw)*.012 + 8px);margin-top:calc(var(--fw)*.12 + 40px);opacity:var(--t)}
+.fv-sts:empty,.fv-world.no-states .fv-sts{display:none}
 .fv-stage.at-schema .fv-sts{visibility:hidden}
 .fv-state{position:relative;flex:none;width:calc(var(--fw)*.5);height:calc(var(--fh)*.5)}
 

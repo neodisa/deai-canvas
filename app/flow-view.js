@@ -10,12 +10,13 @@ import { t as tDefault } from "./i18n.js";
 import { stateQuery } from "./flow-model.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, placeCells, zoomT } from "./flow-layout.js";
 import { along, bez, curveCtl, elbow, roundPath, simplify } from "./flow-route.js";
+import { anatomyOf, LAYERS } from "./flow-anatomy.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
 const WHEEL_K = 0.005, PINCH_K = 0.012;     // фактор зуму: ⌘ + колесо / щипок трекпада (ctrl без ⌘)
 const FLY_MS = 520;
 const PULSE_MS = 1200;
-const OPTS_KEY = "flow-view-opts";
+const OPTS_KEY = "dc-flow-opt";
 const HYST = 44;                              // px: ховер лишається, поки указівник не відійшов від кадру далі
 const DBL_MS = 400;                           // вікно подвійного кліку (клік приходить із pointerup, не з dblclick)
 const EDGE_MARGIN = 600, PAN_FAST = 300;      // стрілки поза екраном (з цим запасом) не маршрутизуємо; зсув менший за запас — лише зсув шару
@@ -26,8 +27,19 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const UI = ".fv-mini,.fv-zoom,.fv-legend";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо
 
-/* Типові налаштування виду. Порожні: перші (шари анатомії тощо) зʼявляються з T10a. */
-const DEFAULTS = {};
+/* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
+const DEFAULTS = { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
+/** Лише відомі прапорці й лише булеві значення; решта ключів (їх додають наступні задачі) проходить як є. */
+function mergeOpts(base, p) {
+  const out = { ...base, an: { ...base.an } };
+  if (!p || typeof p !== "object" || Array.isArray(p)) return out;
+  for (const [k, v] of Object.entries(p)) if (k !== "an" && k !== "states" && k !== "els") out[k] = v;
+  for (const k of ["states", "els"]) if (typeof p[k] === "boolean") out[k] = p[k];
+  if (p.an && typeof p.an === "object") for (const g of LAYERS) if (typeof p.an[g] === "boolean") out.an[g] = p.an[g];
+  return out;
+}
+const AN_KEY = { data: "fvAnData", input: "fvAnInput", go: "fvAnGo", inplace: "fvAnInplace", exit: "fvAnExit" };
+const EL_IC = { input: "↵", inplace: "○", exit: "✕" };
 
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2);
 const finite = (n) => Number.isFinite(n);
@@ -83,7 +95,7 @@ export function createFlowView(root, deps) {
   let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
   let selEdge = null, hovEdge = null;   // ребро (індекс у flow.edges): вибране / під указівником
   let readonly = false;
-  let opts = { ...DEFAULTS };
+  let opts = mergeOpts(DEFAULTS, null);
   let dead = false;
   let flyDone = null;               // resolve Promise польоту камери (focus() віддає його)
   let ver = 0;                      // міняється, коли міняється те, від чого залежить геометрія стрілок (вузли, кадри, геометрія)
@@ -92,7 +104,9 @@ export function createFlowView(root, deps) {
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
   const routeCache = new Map();
-  try { Object.assign(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null") ?? {}); } catch { /* зіпсоване — типові */ }
+  try { opts = mergeOpts(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null")); } catch { /* зіпсоване — типові */ }
+  const belowH = new Map();         // id екрана → виміряна висота «під кадром» (анатомія + стани), світові px: її резервує розкладка
+  const anSig = new WeakMap();      // елемент анатомії → підпис останньої розмітки (дифимо, а не перебудовуємо на кожен show())
 
   const FW = () => ctx?.d.W ?? 1280;
 
@@ -102,10 +116,30 @@ export function createFlowView(root, deps) {
     if (!flow) return null;
     const d = dims(width);
     const cells = placeCells(flow);
-    /* Висота ряду в кадрах: `FOLD` — кадр першого екрана. Анатомія й стани (T10a) і довга сторінка (T10b)
-       додадуть своє через `nearH`; поки що кадр без знімка й кадр зі знімком однакові. */
-    const L = gridLayout(flow, cells, d, () => d.FOLD);
-    return { flow, parsed, width, d, cells, L, byId: new Map(flow.nodes.map((n) => [n.id, n])) };
+    const c = { flow, parsed, width, d, cells, L: null, byId: new Map(flow.nodes.map((n) => [n.id, n])) };
+    c.L = gridLayout(flow, cells, d, nearH(d));
+    return c;
+  }
+
+  /* Висота ряду в кадрах: кадр першого екрана (`FOLD`) + ВИМІРЯНЕ місце під ним (анатомія й стани). Довга сторінка (T10b) додасть своє тут. */
+  const nearH = (d) => (id) => d.FOLD + (belowH.get(id) ?? 0);
+
+  /** Місце під кадром міряємо в DOM (чипи даних переносяться, тож наперед не порахуєш) у СВІТОВИХ px: `offsetHeight` від масштабу
+   *  камери не залежить, а відступи й кегль анатомії теж світові. Змінилось — розкладка перераховується, вузли переставляються,
+   *  геометрія стрілок (кадри станів зсунулись) застаріла. Повертає, чи щось змінилось. */
+  function relayout() {
+    if (!ctx) return false;
+    let changed = false;
+    for (const n of ctx.flow.nodes) {
+      if (n.kind !== "screen") continue;
+      const h = nodeEls.get(n.id)?.querySelector(":scope > .fv-below")?.offsetHeight ?? 0;
+      if (Math.abs((belowH.get(n.id) ?? 0) - h) > 0.5) { belowH.set(n.id, h); changed = true; }
+    }
+    if (!changed) return false;
+    ctx.L = gridLayout(ctx.flow, ctx.cells, ctx.d, nearH(ctx.d));
+    placeNodes();
+    ver++;
+    return true;
   }
 
   const boxAt = (id, tt) => {
@@ -229,6 +263,83 @@ export function createFlowView(root, deps) {
     const order = n.states.map((st) => `${n.id}#${st.id}`);
     if ([...box.children].some((c, i) => c.dataset.ref !== order[i]))
       for (const ref of order) box.append(part(box, `.fv-state[data-ref="${CSS.escape(ref)}"]`));
+    paintAnatomy(part(el, ".fv-below > .fv-els"), n);
+  }
+
+  /* ── анатомія екрана під кадром ──
+     Спершу МОДЕЛЬ (чисті дані: рядки з файла лишаються рядками), потім DOM із неї лише через `textContent`/текстові вузли.
+     Класи рядків — лише з коду (`cls` нижче), а не з даних. Підпис моделі — ключ дифу: DOM чіпаємо, коли модель справді змінилась. */
+  function targetOf(to) {
+    const n = ctx.byId.get(to.node);
+    if (!n) return { text: String(to.node), flow: null };
+    let text = n.kind === "sub" ? (n.label || deps.flowTitle?.(n.flow) || n.flow) : (n.label || n.id);
+    if (to.state) text += ` · ${n.states?.find((s) => s.id === to.state)?.label ?? to.state}`;
+    return { text: String(text), flow: n.kind === "sub" && n.flow ? String(n.flow) : null };
+  }
+
+  function rowOf(it, g) {
+    const base = { cls: "", ic: "", gs: "", lb: "", wh: "", tg: "", flow: null, e: null };
+    if (it.type === "data") return base;
+    if (it.type === "el") {
+      return it.nowhere ? { ...base, cls: "nowhere", ic: "•", lb: it.text, tg: tr("fvNowhere") } : { ...base, ic: EL_IC[g] ?? "•", lb: it.text };
+    }
+    const tg = it.to ? targetOf(it.to) : { text: "", flow: null };
+    if (it.type === "when") return { ...base, cls: "when", wh: tr("fvWhen", it.text), tg: tg.text, flow: tg.flow, e: it.edge };
+    const kind = ctx.flow.edges[it.edge]?.kind;
+    return { ...base, cls: kind === "back" ? "back" : kind === "when" ? "when" : "go", ic: kind === "back" ? "↩" : "•",
+      gs: gestureText(it.gesture), lb: it.text, wh: it.when ? tr("fvWhen", it.when) : "", tg: tg.text, flow: tg.flow, e: it.edge };
+  }
+
+  function anatomyModel(n) {
+    if (!opts.els || !ctx) return [];
+    const pages = ctx.parsed?.pages;
+    const info = n.page && pages && Object.hasOwn(pages, n.page) ? pages[n.page] : undefined;
+    const an = anatomyOf(ctx.flow, { node: n.id, state: null }, geoCache.get(n.key) ?? null, info);
+    const out = [];
+    for (const g of LAYERS) {
+      const items = an[g];
+      if (!opts.an[g] || !items.length) continue;     // порожніх груп у DOM немає
+      out.push({ g, title: tr(AN_KEY[g]), count: items.length,
+        chips: g === "data" ? items.map((i) => i.text) : null, rows: g === "data" ? [] : items.map((i) => rowOf(i, g)) });
+    }
+    return out;
+  }
+
+  function rowEl(r) {
+    const el = mk("div", r.cls ? `fv-row ${r.cls}` : "fv-row");
+    if (r.e !== null) el.dataset.e = String(r.e);
+    if (r.ic) el.append(mk("i", "fv-ic", r.ic));
+    if (r.gs) el.append(mk("span", "fv-gs", r.gs));
+    if (r.lb) el.append(mk("span", "fv-lb", r.lb));
+    if (r.wh) el.append(mk("span", "fv-wh", r.wh));
+    if (r.tg) {
+      const tg = mk("span", "fv-tg", r.tg);
+      if (r.flow) tg.dataset.flow = r.flow;
+      el.append(tg);
+    }
+    return el;
+  }
+
+  function paintAnatomy(box, n) {
+    if (!box) return;
+    const model = anatomyModel(n);
+    const sig = JSON.stringify(model);
+    if (anSig.get(box) === sig) return;
+    anSig.set(box, sig);
+    box.replaceChildren(...model.map((g) => {
+      const ag = mk("div", "fv-ag", mk("div", "fv-ah", mk("span", "", g.title), mk("i", "", String(g.count))));
+      ag.dataset.g = g.g;
+      if (g.chips) ag.append(mk("div", "fv-chips", ...g.chips.map((c) => mk("span", "fv-chip", c))));
+      for (const r of g.rows) ag.append(rowEl(r));
+      return ag;
+    }));
+  }
+
+  /** Геометрія кадру прийшла чи змінилась: з'явились/зникли елементи → рядки анатомії, а з ними й висота. */
+  function refreshAnatomy() {
+    if (!ctx) return;
+    for (const n of ctx.flow.nodes) if (n.kind === "screen") { const el = nodeEls.get(n.id); if (el) paintAnatomy(part(el, ".fv-below > .fv-els"), n); }
+    relayout();
   }
 
   /* Ромб: підпис і всередині (кадри), і під ромбом (схема) — що видно, вирішує `--t`. */
@@ -300,6 +411,9 @@ export function createFlowView(root, deps) {
     }
     for (const [id, el] of nodeEls) if (!keep.has(id)) { el.remove(); nodeEls.delete(id); }
     placeNodes();
+    setSizeVars();                                  // кегль анатомії й розмір станів — від `--fw`/`--fh`: міряти можна лише з ними
+    world.classList.toggle("no-states", !opts.states);
+    relayout();
     buildEdges();
     ver++;
     wantGeo();
@@ -344,8 +458,9 @@ export function createFlowView(root, deps) {
   }
 
   /* Підпис ребра: назва і/або умова; маркер жесту — окремим елементом. Усе — textContent. */
+  const gestureText = (g) => (g ? (g === "context" ? tr("fvGestureContext") : String(g)) : "");
   function labelOf(e) {
-    const gs = e.gesture ? (e.gesture === "context" ? tr("fvGestureContext") : String(e.gesture)) : "";
+    const gs = gestureText(e.gesture);
     const parts = [];
     if (e.label) parts.push(e.label);
     if (e.when) parts.push(tr("fvWhen", e.when));
@@ -399,7 +514,7 @@ export function createFlowView(root, deps) {
         if (dead || geoSeq.get(key) !== seq) return;
         const v = g && typeof g === "object" ? g : null;
         if (geoCache.has(key) && geoCache.get(key) === v) return;
-        geoCache.set(key, v); ver++; draw();
+        geoCache.set(key, v); refreshAnatomy(); ver++; draw();
       }, () => { /* геометрії нема — стрілка від середини сторони кадру */ });
     }
   }
@@ -707,17 +822,24 @@ export function createFlowView(root, deps) {
       rec.lbl.classList.toggle("off", !(loud || on || isSel));
       rec.lbl.classList.toggle("dim", dim);
     }
+    for (const r of world.querySelectorAll(".fv-row[data-e]")) {
+      const i = Number(r.dataset.e);
+      r.classList.toggle("hl", hl.has(i)); r.classList.toggle("sel", selEdge === i);
+    }
     cullLabels();
   }
 
   /* ── камера ── */
+  function setSizeVars() {
+    world.style.setProperty("--fw", `${FW()}px`);
+    world.style.setProperty("--fh", `${ctx?.d.FOLD ?? 800}px`);
+    world.style.setProperty("--f", String(ctx?.d.F ?? 1));
+  }
   function setWorld() {
     world.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;
     world.style.setProperty("--k", String(1 / cam.s));
     world.style.setProperty("--t", String(Math.max(curT, 0)));
-    world.style.setProperty("--fw", `${FW()}px`);
-    world.style.setProperty("--fh", `${ctx?.d.FOLD ?? 800}px`);
-    world.style.setProperty("--f", String(ctx?.d.F ?? 1));
+    setSizeVars();
     stage.classList.toggle("micro", FW() * cam.s < 90);
     stage.style.backgroundSize = `${gridStep()}px ${gridStep()}px`;
     stage.style.backgroundPosition = `${cam.x}px ${cam.y}px`;
@@ -872,7 +994,7 @@ export function createFlowView(root, deps) {
     return el.closest?.(".fv-node")?.dataset.node ?? null;
   }
   function edgeAt(el) {
-    const h = el.closest?.(".fv-hit") ? el.closest("g") : el.closest?.(".fv-lbl");
+    const h = el.closest?.(".fv-hit") ? el.closest("g") : el.closest?.(".fv-lbl, .fv-row[data-e]");
     return edgeIdx(h);
   }
   /** Екранний прямокутник вузла чи стану — для гістерезису ховера. */
@@ -923,6 +1045,9 @@ export function createFlowView(root, deps) {
   }
   function onClick(target, e) {
     if (dead || !(target instanceof Element) || target.closest(UI)) return;
+    /* Ціль переходу в іншому флоу: клік по ній відкриває той флоу (а не виділяє ребро). */
+    const fl = target.closest(".fv-tg[data-flow]");
+    if (fl) { deps.onOpenFlow?.(fl.dataset.flow); return; }
     const ei = edgeAt(target), ref = ei === null ? refAt(target) : null;
     userSelect(ei !== null ? { type: "edge", id: ei } : ref ? { type: "node", id: ref } : null);
     const key = ei !== null ? `e${ei}` : ref ? `n${ref}` : null, now = performance.now();
@@ -958,6 +1083,7 @@ export function createFlowView(root, deps) {
   const ro = new ResizeObserver(() => {
     if (dead) return;
     W = root.clientWidth; H = root.clientHeight;
+    relayout();                      // root міг бути без розмірів, коли міряли «під кадром»
     if (needFit && canFit()) fitNow(0); else apply();
   });
   ro.observe(root);
@@ -1044,7 +1170,7 @@ export function createFlowView(root, deps) {
 
   function setOptions(partial) {
     if (dead) return;
-    opts = { ...opts, ...partial };
+    opts = mergeOpts(opts, partial);
     try { storage.set(OPTS_KEY, JSON.stringify(opts)); } catch { /* сховище недоступне — тримаємо в памʼяті */ }
     if (ctx) { buildNodes(); apply(); }
   }
@@ -1063,7 +1189,7 @@ export function createFlowView(root, deps) {
     root.removeEventListener("pointerleave", onLeave);
     document.removeEventListener("keydown", onKey);
     zoomBtn.removeEventListener("click", onZoomBtn);
-    nodeEls.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); routeCache.clear();
+    nodeEls.clear(); belowH.clear(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); routeCache.clear();
     root.classList.remove("fv-root");
     root.replaceChildren();
   }
@@ -1074,7 +1200,7 @@ export function createFlowView(root, deps) {
     pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),
     fit: () => { if (!dead) fitNow(0); },
-    setOptions, options: () => ({ ...opts }),
+    setOptions, options: () => ({ ...opts, an: { ...opts.an } }),
     destroy,
   };
 }
