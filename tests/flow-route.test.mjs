@@ -190,3 +190,67 @@ test("джерело в skip: після виходу за край кадру �
   assert.deepEqual(P, [[44, 192], [-26, 192], [-26, -22], [95, -22], [95, 1], [79, 1]]);
   assert.ok(!hitsAny(P.slice(1), [src]), "після виходу кадр джерела не перетинається");
 });
+
+test("NaN/Infinity у кінцях: пряма з двох копій замість null чи винятку; з src і без", () => {
+  const src = { id: "s", x0: 0, y0: 0, x1: 200, y1: 300 };
+  const base = { na: [1, 0], nb: [-1, 0], boxes: [src], skip: new Set(["s"]) };
+  for (const s of [null, src]) {
+    const a = [NaN, 10], b = [50, 60];
+    const P = elbow({ ...base, a, b, src: s });
+    assert.deepEqual(P, [[NaN, 10], [50, 60]]);
+    assert.notEqual(P[0], a, "копія, а не посилання");
+    assert.notEqual(P[1], b);
+    assert.deepEqual(elbow({ ...base, a: [50, 60], b: [Infinity, 0], src: s }), [[50, 60], [Infinity, 0]]);
+    assert.deepEqual(elbow({ ...base, a: [50, NaN], b: [0, -Infinity], src: s }), [[50, NaN], [0, -Infinity]]);
+  }
+});
+
+test("порожні входи simplify/roundPath не кидають", () => {
+  assert.deepEqual(simplify([]), []);
+  assert.equal(roundPath([]), "");
+});
+
+test("src: охоронці по x і по y — кнопка поза кадром маршрутизується як без src", () => {
+  const src = { id: "s", x0: 0, y0: 0, x1: 200, y1: 300 };
+  for (const [a, b, want] of [
+    [[-6, 251], [600, -233], [[-6, 251], [297, 251], [297, -233], [600, -233]]],
+    [[44, 313], [338, 89], [[44, 313], [191, 313], [191, 89], [338, 89]]],
+  ]) {
+    const base = { a, na: [1, 0], b, nb: [-1, 0], boxes: [src], skip: new Set(["s"]) };
+    assert.deepEqual(elbow({ ...base, src }), want);
+    assert.deepEqual(elbow(base), want);
+  }
+});
+
+test("праві коридори враховують lane (B.x1 + 22 + lane*5)", () => {
+  const boxes = [
+    { id: "b0", x0: 85, y0: -10, x1: 147, y1: 104 },
+    { id: "b1", x0: -27, y0: 260, x1: 46, y1: 336 },
+    { id: "b2", x0: 178, y0: 38, x1: 280, y1: 110 },
+  ];
+  const P = elbow({ a: [214, 20], na: [-1, 0], b: [115, 262], nb: [-1, 0], boxes, skip: new Set(), lane: 2 });
+  assert.deepEqual(P, [[214, 20], [179, 20], [179, 300], [89, 300], [89, 262], [115, 262]]);
+});
+
+test("обхід бере лише кадри в горизонтальній смузі між кінцями (B.x1 > xl && B.x0 < xr)", () => {
+  // той самий сценарій: кадр b1 лежить лівіше за смугу, і його нижня межа не має відсувати нижню «дорогу»
+  const boxes = [
+    { id: "b0", x0: 85, y0: -10, x1: 147, y1: 104 },
+    { id: "b1", x0: -27, y0: 260, x1: 46, y1: 336 },
+    { id: "b2", x0: 178, y0: 38, x1: 280, y1: 110 },
+  ];
+  const P = elbow({ a: [214, 20], na: [-1, 0], b: [115, 262], nb: [-1, 0], boxes, skip: new Set(), lane: 2 });
+  assert.ok(Math.max(...P.map((p) => p[1])) < 330, "нижня дорога не відсунута за кадр поза смугою");
+});
+
+test("напрям рахується з округленням: підпіксельний зсув не створює хибного розвороту", () => {
+  const boxes = [{ id: "b0", x0: 247, y0: 165, x1: 295, y1: 222 }, { id: "b1", x0: 203, y0: 251, x1: 282, y1: 321 }];
+  const P = elbow({ a: [219, 210], na: [0, 1], b: [218, 180], nb: [0, -1], boxes, skip: new Set(), lane: 2 });
+  assert.deepEqual(P, [[219, 210], [219, 154], [218, 154], [218, 180]]);
+});
+
+test("ціна за точку: серед кандидатів однакової довжини бере ту, що з меншою кількістю кутів", () => {
+  const boxes = [{ id: "b0", x0: 18, y0: 109, x1: 77, y1: 211 }, { id: "b1", x0: 165, y0: 214, x1: 189, y1: 258 }];
+  const P = elbow({ a: [233, 207], na: [0, 1], b: [165, 182], nb: [-1, 0], boxes, skip: new Set(), lane: 3 });
+  assert.deepEqual(P, [[233, 207], [233, 304], [134, 304], [134, 182], [165, 182]]);
+});
