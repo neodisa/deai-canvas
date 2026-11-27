@@ -2426,6 +2426,54 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-legend{position:absolute;right:14px;top:48px;z-index:8;display:none}
 .fv-legend:empty{display:none}
 
+/* Стрілки й підписи (T9). Лінії малюються в ЕКРАННИХ px, тож товщина не залежить від зуму; клас кольору — з білого списку
+   (`k-go|when|branch|back`), `draft`/`removing` — стани «пропонує агент»/«агент прибирає». Ціль указівника — широкий невидимий
+   штрих `.fv-hit` (сам `.fv-edges` указівника не ловить, а `.fv-node` теж). */
+.fv-stage{--fv-edge:var(--g600);--fv-back:var(--g450);--fv-amber:color-mix(in oklch,var(--open) 80%,#000);--fv-draft:var(--local-pin)}
+.fv-edges path{fill:none}
+.fv-edges .e{stroke-width:1.6;stroke-linejoin:round;stroke:var(--fv-edge)}
+.fv-stage.schema .fv-edges .e{stroke-width:1.3}
+.fv-edges .e.k-when{stroke:var(--fv-amber);stroke-dasharray:6 4}
+.fv-edges .e.k-branch{stroke:var(--fv-amber)}
+.fv-edges .e.k-back{stroke:var(--fv-back);stroke-dasharray:2 4;stroke-width:1.2}
+.fv-edges .e.draft{stroke:var(--fv-draft);stroke-dasharray:7 5}
+.fv-edges .e.removing{stroke:var(--bad-ink);stroke-dasharray:4 5;opacity:.75}
+.fv-edges .head{stroke:none;fill:var(--fv-edge)}
+.fv-edges .head.k-when,.fv-edges .head.k-branch{fill:var(--fv-amber)}
+.fv-edges .head.k-back{fill:var(--fv-back)}
+.fv-edges .head.draft{fill:var(--fv-draft)}
+.fv-edges .head.removing{fill:var(--bad-ink)}
+.fv-edges .org{stroke:var(--card);stroke-width:1.5;fill:var(--fv-edge)}
+.fv-edges .org.k-when,.fv-edges .org.k-branch{fill:var(--fv-amber)}
+.fv-edges .org.k-back{fill:var(--fv-back)}
+.fv-edges .org.draft{fill:var(--fv-draft)}
+.fv-edges .org.removing{fill:var(--bad-ink)}
+.fv-edges .org.below{fill:var(--card);stroke-width:2;stroke:var(--fv-edge)}
+.fv-edges .fv-hit{stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:pointer}
+.fv-edges g.dim{opacity:.12}
+.fv-edges g.hl .e{stroke-width:2.6}
+.fv-edges g.hl .e.k-go,.fv-edges g.hl .head.k-go,.fv-edges g.hl .org.k-go{stroke:var(--sel-ink)}
+.fv-edges g.hl .head.k-go,.fv-edges g.hl .org.k-go{fill:var(--sel-ink)}
+.fv-edges g.sel .e{stroke:var(--pick);stroke-width:2.6}
+.fv-edges g.sel .head,.fv-edges g.sel .org{fill:var(--pick)}
+.fv-lbl{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;white-space:nowrap;padding:2px 8px;border-radius:99px;
+  font-size:11px;line-height:1.3;background:var(--card);border:1px solid var(--g300);color:var(--text);box-shadow:0 1px 2px color-mix(in oklch,var(--g900) 10%,transparent);
+  transition:opacity .12s}
+.fv-lbl.k-when{background:color-mix(in oklch,var(--open) 20%,var(--card));border-color:color-mix(in oklch,var(--open) 60%,var(--card));font-style:italic}
+.fv-lbl.k-branch{background:var(--fv-amber);border-color:var(--fv-amber);color:var(--g900);font-weight:700;padding:1px 7px}
+.fv-lbl.draft{background:color-mix(in oklch,var(--fv-draft) 14%,var(--card));border-color:color-mix(in oklch,var(--fv-draft) 45%,var(--card))}
+.fv-lbl.removing{text-decoration:line-through;color:var(--bad-ink)}
+.fv-gs{margin-right:6px;padding:0 5px;border-radius:99px;font-size:10px;font-style:normal;font-weight:650;background:var(--g100);color:var(--muted)}
+.fv-lbl.dim{opacity:.15}
+.fv-lbl.off,.fv-lbl.cull{opacity:0;pointer-events:none}
+/* Ручки вибору: 8×8 екранних px у кутах кадру; лише декор (указівник їх не ловить). */
+.fv-handle{position:absolute;width:calc(8px*var(--k));height:calc(8px*var(--k));box-sizing:border-box;pointer-events:none;
+  background:var(--card);border:calc(1.5px*var(--k)) solid var(--sel-ink);border-radius:calc(1.5px*var(--k))}
+.fv-handle.tl{left:0;top:0;transform:translate(-50%,-50%)}
+.fv-handle.tr{left:100%;top:0;transform:translate(-50%,-50%)}
+.fv-handle.bl{left:0;top:100%;transform:translate(-50%,-50%)}
+.fv-handle.br{left:100%;top:100%;transform:translate(-50%,-50%)}
+
 /* Флоу: ліва панель — дерево флоу + шари (`app/flow-tree.js`). Рядок 30 px, відступ 16 px на рівень. */
 .ft-sec{display:flex;flex-direction:column;min-height:0;border-bottom:1px solid var(--line)}
 .ft-sec.grow{flex:1;border-bottom:0}
