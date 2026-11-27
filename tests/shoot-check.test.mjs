@@ -12,7 +12,7 @@ import { CANVAS_PRESETS, CANVAS_W, frameKey } from "../app/viewport.js";
 import { readManifest, shotSha, writeManifest } from "../bin/shots-manifest.mjs";
 import { PROGRESS_MARK } from "../bin/shots-progress.mjs";
 import { VIEWPORT, viewportFor } from "../bin/shots-shutter.mjs";
-import { nodeList, runCheck, runShoot, stampTime, stampsFor } from "../bin/shoot.mjs";
+import { nodeList, printReport, runCheck, runShoot, stampTime, stampsFor } from "../bin/shoot.mjs";
 import { GEO_VERSION } from "../bin/shots-geo.mjs";
 
 /* Свіжий кадр після T-45 — це штамп, що збігся, І геометрія поточної версії:
@@ -986,4 +986,31 @@ test("затвор: геометрія береться з диска типов
   const launch = () => { throw new Error("браузер не мав запускатись"); };
   const report = await runShoot({ dir, it: "it1", url: "http://x", now: NOW, fetchJson, launch, onProgress: () => {} });
   assert.equal(report.flowCheck, "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1");
+});
+
+/* --- друк звіту зйомки: stdout `--json` і код виходу (T14, ревʼю) --- */
+
+const REP = (o = {}) => ({ vp: 1280, shot: ["holovna"], failed: [], problems: [], left: [], flowCheck: null, ...o });
+const printed = (report, opts) => { const lines = []; const code = printReport(report, { ...opts, log: (l) => lines.push(l) }); return { lines, code }; };
+
+test("друк: --json — рівно один рядок JSON звіту, flowCheck лише ключем", () => {
+  const rep = REP({ flowCheck: "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1", problems: ["погано"] });
+  const { lines, code } = printed(rep, { asJson: true });
+  assert.equal(lines.length, 1);
+  assert.deepEqual(JSON.parse(lines[0]), rep);
+  assert.equal(code, 0);
+});
+
+test("друк: звичайний вигляд — FLOW CHECK останнім, після рядків FLOW.JSON", () => {
+  const { lines } = printed(REP({ problems: ["погано"], flowCheck: "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1" }), {});
+  assert.equal(lines.at(-1), "FLOW CHECK: 1 — node bin/flow-check.mjs --it it1");
+  assert.equal(lines.at(-2), "FLOW.JSON: погано");
+  assert.equal(printed(REP(), {}).lines.some((l) => l.startsWith("FLOW CHECK")), false);
+});
+
+test("друк: код виходу залежить лише від failed, а не від flowCheck", () => {
+  assert.equal(printed(REP({ flowCheck: "FLOW CHECK: 3 — x" }), {}).code, 0);
+  assert.equal(printed(REP({ flowCheck: "FLOW CHECK: 3 — x" }), { asJson: true }).code, 0);
+  assert.equal(printed(REP({ failed: [{ id: "a", problem: "p" }] }), {}).code, 1);
+  assert.equal(printed(REP({ failed: [{ id: "a", problem: "p" }] }), { asJson: true }).code, 1);
 });

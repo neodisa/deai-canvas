@@ -22,8 +22,9 @@ import { fileURLToPath } from "node:url";
 
 import { checkFlows } from "../app/flow-check.js";
 import { readFlows, framesOf, stateQuery } from "../app/flow-model.js";
+import { openablePages } from "../app/tree-model.js";
 import { CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, frameKey, splitFrameKey } from "../app/viewport.js";
-import { openablePages, summaryLine } from "./flow-check.mjs";
+import { summaryLine } from "./flow-check.mjs";
 import { markStale, readManifest, shotSha, shotsDir, staleIds, writeManifest } from "./shots-manifest.mjs";
 import { progressLine } from "./shots-progress.mjs";
 import { captureGeo, geoMissingIds, makeLinkTo, writeGeo } from "./shots-geo.mjs";
@@ -497,6 +498,30 @@ export function stampTime(date = new Date()) {
          `${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
+/**
+ * Друк звіту зйомки й код виходу. `--json` — у stdout РІВНО звіт (`flowCheck` лише ключем), інакше людський вигляд:
+ * після рядків `FLOW.JSON:` — підказка `FLOW CHECK:`. Код виходу залежить лише від `report.failed`: перевірка флоу —
+ * підказка, а не збій зйомки.
+ */
+export function printReport(report, { asJson = false, log = console.log } = {}) {
+  if (asJson) {
+    log(JSON.stringify(report));
+  } else {
+    log(`знято ${report.shot.length} (ширина ${report.vp}): `
+                + `${report.shot.join(", ") || "—"}`);
+    // Кадри інших ширин цей прогін не чіпав — сказати вголос, бо мовчання
+    // читається як «решта свіжа».
+    log("кадри інших ширин не чіпали — щоб оновити їх, потрібен свій прогін");
+    if (report.left.length) log(`лишили в спокої ${report.left.length}: ${report.left.join(", ")}`);
+    for (const bad of report.failed) log(`ПРОБЛЕМА ${bad.id}: ${bad.problem}`);
+    // Скарги на граф — після кадрів і окремим префіксом: це інший файл і інша
+    // причина, ніж кадр, що не знявся, і злипнутись вони не мусять.
+    for (const bad of report.problems) log(`FLOW.JSON: ${bad}`);
+    if (report.flowCheck) log(report.flowCheck);
+  }
+  return report.failed.length ? 1 : 0;
+}
+
 /* Чи запустили ЦЕЙ файл як команду. Наївне `import.meta.url === `file://${process.argv[1]}``
    тут не працює, і мовчки: `import.meta.url` кодує пробіл (`Liga%20Tools`), а `argv[1]`
    лишає буквальний, і на відносному виклику `argv[1]` це взагалі `bin/shoot.mjs`. Рядки
@@ -557,22 +582,7 @@ if (invokedDirectly) {
       motion: process.argv.includes("--motion"),
       launch: () => chromium.launch(),
     });
-    if (asJson) {
-      console.log(JSON.stringify(report));
-    } else {
-      console.log(`знято ${report.shot.length} (ширина ${report.vp}): `
-                  + `${report.shot.join(", ") || "—"}`);
-      // Кадри інших ширин цей прогін не чіпав — сказати вголос, бо мовчання
-      // читається як «решта свіжа».
-      console.log("кадри інших ширин не чіпали — щоб оновити їх, потрібен свій прогін");
-      if (report.left.length) console.log(`лишили в спокої ${report.left.length}: ${report.left.join(", ")}`);
-      for (const bad of report.failed) console.log(`ПРОБЛЕМА ${bad.id}: ${bad.problem}`);
-      // Скарги на граф — після кадрів і окремим префіксом: це інший файл і інша
-      // причина, ніж кадр, що не знявся, і злипнутись вони не мусять.
-      for (const bad of report.problems) console.log(`FLOW.JSON: ${bad}`);
-      if (report.flowCheck) console.log(report.flowCheck);
-    }
-    process.exit(report.failed.length ? 1 : 0);
+    process.exit(printReport(report, { asJson }));
   } catch (err) {
     console.error(`не вийшло зняти ітерацію ${it} (${url}): ${err.message}`);
     process.exit(1);

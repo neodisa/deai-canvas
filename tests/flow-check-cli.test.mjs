@@ -18,6 +18,9 @@ const stub = (o = {}) => new Promise((resolve) => {
     const u = new URL(req.url, "http://x");
     seen.push({ path: u.pathname, node: u.searchParams.get("node"), it: u.searchParams.get("it"), task: req.headers["x-canvas-task"] ?? null });
     const send = (obj) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(obj)); };
+    if (o.hang) return;
+    if (o.geoStatus && u.pathname === "/shot-geo") { res.statusCode = o.geoStatus; return res.end("x"); }
+    if (o.geoRaw !== undefined && u.pathname === "/shot-geo") return res.end(o.geoRaw);
     if (o.status?.[u.pathname]) { res.statusCode = o.status[u.pathname]; return res.end(o.body ?? "x"); }
     if (u.pathname === "/api/iteration-pages") return send({ pages: o.pages ?? PAGES });
     if (u.pathname === "/api/flow") return send(o.flowResp ?? { flow: o.flow ?? FLOW, rev: "r1" });
@@ -30,8 +33,8 @@ const stub = (o = {}) => new Promise((resolve) => {
     res.statusCode = 404; res.end();
   }).listen(0, "127.0.0.1", () => { srv.seen = seen; resolve(srv); });
 });
-const run = (args) => new Promise((resolve) => {
-  const p = spawn(process.execPath, ["bin/flow-check.mjs", ...args]);
+const run = (args, env = {}) => new Promise((resolve) => {
+  const p = spawn(process.execPath, ["bin/flow-check.mjs", ...args], { env: { ...process.env, ...env } });
   let out = "", err = "";
   p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { err += d; });
   p.on("close", (code) => resolve({ code, out, err, all: out + err }));
@@ -166,4 +169,79 @@ test("flow-check: без --it — код 2 і підказка", async () => {
   const r = await run(["--url", "http://127.0.0.1:9"]);
   assert.equal(r.code, 2);
   assert.match(r.all, /--it/);
+});
+
+test("flow-check: --it, якої немає (порожній перелік сторінок) — код 2, а не «чисто»", async () => {
+  const srv = await stub({ pages: [], flowResp: { flow: null, rev: "" } }), url = urlOf(srv);
+  try {
+    const r = await run(["--it", "it-oops", "--url", url]);
+    assert.equal(r.code, 2);
+    assert.match(r.all, /it-oops: сервер не дав жодної сторінки/);
+  } finally { srv.close(); }
+});
+
+test("flow-check: теки без відкривних сторінок — теж порожньо, код 2", async () => {
+  const srv = await stub({ pages: [{ id: "g", name: "G", isGroup: true, children: [] }] }), url = urlOf(srv);
+  try { assert.equal((await run(["--it", "it1", "--url", url])).code, 2); } finally { srv.close(); }
+});
+
+test("flow-check: /shot-geo віддає 500 — код 2", async () => {
+  const srv = await stub({ geoStatus: 500 }), url = urlOf(srv);
+  try {
+    const r = await run(["--it", "it1", "--url", url]);
+    assert.equal(r.code, 2);
+    assert.match(r.all, /500/);
+  } finally { srv.close(); }
+});
+
+test("flow-check: геометрія не JSON — це «геометрії немає», не відмова канваса", async () => {
+  const srv = await stub({ geoRaw: "<html>" }), url = urlOf(srv);
+  try {
+    const r = await run(["--it", "it1", "--url", url]);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /CHECK no-end/);
+    assert.doesNotMatch(r.out, /el-nowhere|el-missing/);
+  } finally { srv.close(); }
+});
+
+test("flow-check: ключ кадру стану іде як node=<ключ>; it кодується; слеш у кінці --url не ламає", async () => {
+  const flow = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" },
+    { id: "n", page: "a", states: [{ id: "x", page: "b" }] }, { id: "e", kind: "end" }],
+    edges: [{ from: "s", to: "n" }, { from: "n", to: "e" }] }] };
+  const srv = await stub({ flow }), url = urlOf(srv);
+  try {
+    await run(["--it", "it&1", "--url", url + "/"]);
+    const geo = srv.seen.filter((s) => s.path === "/shot-geo").map((s) => s.node).sort();
+    assert.deepEqual(geo, ["a", "b"]);
+    assert.ok(srv.seen.every((s) => s.it === "it&1" || s.path === "/shot-geo"), "it дійшов розкодований, отже був закодований");
+  } finally { srv.close(); }
+  const st = { version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" },
+    { id: "n", page: "a", state: { state: "empty" } }], edges: [{ from: "s", to: "n" }] }] };
+  const srv2 = await stub({ flow: st }), url2 = urlOf(srv2);
+  try {
+    await run(["--it", "it1", "--url", url2]);
+    const keys = srv2.seen.filter((s) => s.path === "/shot-geo").map((s) => s.node);
+    assert.ok(keys.some((k) => /^a~[0-9a-f]{8}$/.test(k)), JSON.stringify(keys));
+  } finally { srv2.close(); }
+});
+
+test("formatChecks: U+009B вилучається, U+2028/2029/NEL — пробіли, двоспрямовані керування вилучаються", () => {
+  const [l] = formatChecks([], [{ code: "x", flow: "f", text: "a\u009bb\u2028c\u2029d\u0085e\u202ef\u2066g\u2069h" }]);
+  assert.equal(l, "CHECK x f: ab c d efgh");
+});
+
+test("flow-check: прапорець без значення — код 2 (а не сусідній прапорець чи тихий дефолт)", async () => {
+  assert.equal((await run(["--it", "--json"])).code, 2);
+  const r = await run(["--it", "it1", "--url"]);
+  assert.equal(r.code, 2);
+  assert.equal((await run(["--it", "it1", "--task"])).code, 2);
+});
+
+test("flow-check: канвас мовчить довше за тайм-аут — код 2", async () => {
+  const srv = await stub({ hang: true }), url = urlOf(srv);
+  try {
+    const r = await run(["--it", "it1", "--url", url], { DEAI_FLOW_CHECK_TIMEOUT_MS: "300" });
+    assert.equal(r.code, 2);
+    assert.match(r.all, /не відповів/);
+  } finally { srv.closeAllConnections?.(); srv.close(); }
 });

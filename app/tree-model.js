@@ -55,6 +55,21 @@ export function kindOf(node, parentKind = null) {
   return parentKind === "page" ? "state" : "page";
 }
 
+/** Відкривні сторінки дерева в порядку дерева: `[{id, name}]`, теки-організатори пропущені (їхні діти — ні).
+    Єдине місце правила «що відкривається»: нею користуються `bin/shoot.mjs` і `bin/flow-check.mjs`. */
+export function openablePages(tree) {
+  const out = [];
+  const walk = (list, parentKind = null) => {
+    for (const page of list ?? []) {
+      const kind = kindOf(page, parentKind);
+      if (kind !== "folder") out.push({ id: page.id, name: page.name });
+      walk(page.children, kind);
+    }
+  };
+  walk(tree);
+  return out;
+}
+
 /** [{page, parent, depth, kind}] — усі рівні, порядок дерева (форма `pm.flatten`).
     Чекає структурно валідного дерева (вузли-обʼєкти): охоронці — у `precheck` applyMove. */
 export function flatten(pages, depth = 0, parent = null, parentKind = null, out = []) {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 import { DICT } from "../app/i18n.js";
-import { ERR_KEY, errKey, kindOf, flatten, findNode, pathOf, validate, applyMove, planMove, topIds, statsOf, visibleIds, visibleRows, stepRow, firstChildRow, rowRange }
+import { ERR_KEY, errKey, kindOf, openablePages, flatten, findNode, pathOf, validate, applyMove, planMove, topIds, statsOf, visibleIds, visibleRows, stepRow, firstChildRow, rowRange }
   from "../app/tree-model.js";
 
 const RULES = JSON.parse(readFileSync(new URL("./fixtures/tree-rules.json", import.meta.url), "utf8"));
@@ -296,4 +296,11 @@ test("rowRange: діапазон між опорою й кінцем у види
   assert.deepEqual(rowRange(rows, "s2", "w"), ["w", "s1", "s2"]);
   assert.deepEqual(rowRange(rows, "q", "q"), ["q"]);
   assert.equal(rowRange(rows, "zzz", "q"), null);
+});
+
+test("openablePages: теки пропущено, їхні діти й стани лишаються, порядок дерева", () => {
+  const t = [{ id: "a", name: "A", children: [{ id: "a1", name: "A1" }] },
+    { id: "g", name: "G", isGroup: true, children: [{ id: "b", name: "B" }] }];
+  assert.deepEqual(openablePages(t), [{ id: "a", name: "A" }, { id: "a1", name: "A1" }, { id: "b", name: "B" }]);
+  assert.deepEqual(openablePages(undefined), []);
 });
