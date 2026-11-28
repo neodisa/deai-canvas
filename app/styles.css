@@ -2604,3 +2604,6 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 /* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
 .am{display:inline-block;vertical-align:middle;flex:none;overflow:hidden}
 .am-slot{display:inline-flex;vertical-align:middle;flex:none}
+
+/* flow-2b: Т-Б21a */
+.fv-sub-out.fv-cap-hide{visibility:hidden}

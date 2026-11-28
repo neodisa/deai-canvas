@@ -3458,3 +3458,66 @@ test("Т-Б21c: легенда — рівно 5 рядків без підпис
   assert.ok(parseFloat(sw[0][0]) > parseFloat(sw[1][0]), "головна товща за решту");
   await page.close();
 });
+
+/* ── Т-Б21a: підпис вкладеного блоку на далекому зумі ── */
+/* 8 екранів у ряду (далекий зум), вкладений блок x під третім екраном, екран y ще нижче; g має 12 екранів — довгий підпис. */
+/* 20 колонок: масштаб такий малий, що підпис («флоу · 12 екранів») ширший за сам блок */
+const CAP_N = 20;
+const capRaw = (extraEdges = []) => ({ version: 3, flows: [
+  { id: "f", nodes: [
+    ...Array.from({ length: CAP_N }, (_, i) => ({ id: `n${i}`, page: "welcome", state: { q: String(i) }, pos: { col: i, row: 0 } })),
+    { id: "x", kind: "sub", flow: "g", pos: { col: 3, row: 1 } }, { id: "y", page: "signup", pos: { col: 3, row: 2 } }],
+  edges: [...Array.from({ length: CAP_N - 1 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` })), { from: "n3", to: "x" }, { from: "x", to: "y" }, ...extraEdges] },
+  { id: "g", title: "g", parent: "f", nodes: Array.from({ length: 12 }, (_, i) => ({ id: `k${i}`, page: "home", state: { q: String(i) }, pos: { col: i, row: 0 } })), edges: [] }] });
+/* Кожне ребро: скільки точок його ламаної (екранні px) потрапляє в прямокутник підпису блоку x (±1 px). */
+async function capHits(page) {
+  return page.evaluate(() => {
+    const c = document.querySelector('.fv-node[data-node="x"] .fv-sub-out').getBoundingClientRect(), hits = [];
+    document.querySelectorAll(".fv-edges path.e").forEach((p) => {
+      if (p.closest("g").style.display === "none") return;
+      const L = p.getTotalLength(), m = p.getScreenCTM();
+      let n = 0;
+      for (let i = 0; i <= 200; i++) { const q = p.getPointAtLength(L * i / 200), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (x > c.left - 1 && x < c.right + 1 && y > c.top - 1 && y < c.bottom + 1) n++; }
+      hits.push([p.dataset.e, n]);
+    });
+    return { cap: { w: c.width, h: c.height }, hits };
+  });
+}
+async function openCap(raw) {
+  const page = await open({ width: 1440, height: 900 });
+  await showRaw(page, raw, { width: 375, scope: `cap${Math.random()}|f|375` });
+  await page.waitForFunction((n) => window.fv.stats().straight === 0 && window.fv.stats().visible >= n, raw.flows[0].edges.length);
+  await page.waitForTimeout(250);
+  assert.equal(await stageHas(page, "schema"), true, "далекий зум — схема");
+  return page;
+}
+
+test("Т-Б21a: автовибір порту sub уникає низу — ребро з блоку вниз виходить збоку, лінії не зачіпають підпису", async () => {
+  const page = await openCap(capRaw());
+  const { cap, hits } = await capHits(page);
+  assert.ok(cap.w > 0 && cap.h > 0, "підпис видно");
+  assert.deepEqual(hits.filter(([, n]) => n > 0), [], "жодна лінія не лягає на підпис");
+  const [x0, y0] = await startOf(page, CAP_N);
+  const box = await page.locator('.fv-node[data-node="x"] > .fv-sub-card').boundingBox(), root = await page.locator("#flow-root").boundingBox();
+  assert.ok(Math.abs(y0 - (box.y - root.y + box.height)) > 3, `ребро x→y не стартує з нижнього краю блоку (${y0})`);
+  assert.equal(await page.locator('.fv-node[data-node="x"] .fv-sub-out').evaluate((e) => e.classList.contains("fv-cap-hide")), false, "підпис не ховається");
+  void x0;
+  await page.close();
+});
+
+test("Т-Б21a: явна сторона B на блоці — підпис отримує fv-cap-hide і не видимий; без неї — видимий", async () => {
+  const page = await openCap(capRaw([{ from: "x", to: "n6", fromSide: "B" }]));
+  const out = page.locator('.fv-node[data-node="x"] .fv-sub-out');
+  assert.equal(await out.evaluate((e) => e.classList.contains("fv-cap-hide")), true);
+  assert.equal(await out.evaluate((e) => getComputedStyle(e).visibility), "hidden");
+  await page.close();
+});
+
+test("Т-Б21a: підпис — перешкода маршрутизації: ребро повз блок не перетинає його підпису", async () => {
+  /* n3→y із правого боку в правий: вертикаль біля правого краю n3 лежить поза блоком x, але в межах довшого за нього підпису */
+  const page = await openCap(capRaw([{ from: "n3", to: "y", fromSide: "R", toSide: "R" }]));
+  const { hits } = await capHits(page);
+  assert.ok(hits.some(([e]) => e === String(CAP_N + 1)), "ребро n3→y є серед намальованих");
+  assert.deepEqual(hits.filter(([, n]) => n > 0), [], "жодна лінія не лягає на підпис");
+  await page.close();
+});
