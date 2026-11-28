@@ -1718,6 +1718,12 @@ const UK = {
   findNext: 'Наступний збіг',
   findClose: 'Закрити пошук',
   /* flow-2b: data */
+  /* flow-2b: Т-Б1 */
+  fvNewScreen: 'Новий екран',
+  flowAnatBad: (page, n) => `pages.${page}.anat: пункт №${n} — потрібен обʼєкт із непорожнім текстом (до 200 символів) — викинуто`,
+  flowAnatLayer: (page, layer) => `pages.${page}.anat: невідомий шар «${layer}» — викинуто`,
+  flowAnatDup: (page, layer, text) => `pages.${page}.anat: пункт «${text}» у шарі «${layer}» уже є — дубль викинуто`,
+  flowAnatNotList: (page) => `pages.${page}.anat: очікували список пунктів — викинуто`,
   /* flow-2b: ui */
 };
 
@@ -3196,6 +3202,12 @@ const EN = {
   findNext: 'Next match',
   findClose: 'Close find',
   /* flow-2b: data */
+  /* flow-2b: Т-Б1 */
+  fvNewScreen: 'New screen',
+  flowAnatBad: (page, n) => `pages.${page}.anat: item #${n} needs an object with a non-empty text (up to 200 characters) — discarded`,
+  flowAnatLayer: (page, layer) => `pages.${page}.anat: unknown layer "${layer}" — discarded`,
+  flowAnatDup: (page, layer, text) => `pages.${page}.anat: item "${text}" in layer "${layer}" already exists — duplicate discarded`,
+  flowAnatNotList: (page) => `pages.${page}.anat: a list of items expected — discarded`,
   /* flow-2b: ui */
 };
 

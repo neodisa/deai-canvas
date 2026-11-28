@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 
-import { RESERVED_Q, LOOSE_ID, DRAFT_ID, draftFlow, looseFlow, flowStateOf, shotKey, stateQuery, checkState, readFlows, framesOf, mainPath } from "../app/flow-model.js";
+import { RESERVED_Q, LOOSE_ID, DRAFT_ID, ANAT_LAYERS, draftFlow, looseFlow, flowStateOf, shotKey, stateQuery, checkState, readFlows, framesOf, mainPath } from "../app/flow-model.js";
+import { LAYERS as ANATOMY_LAYERS } from "../app/flow-anatomy.js";
+import { checkFlows } from "../app/flow-check.js";
 import { t } from "../app/i18n.js";
 import * as FM from "../app/flow-model.js";
 import { stateToHash, stateFromHash } from "../app/flow-model.js";
@@ -177,7 +179,7 @@ test("v3: дубль id флоу — другий викинуто", () => {
 
 test("v3: pages.data — лише для відомих сторінок і лише список рядків", () => {
   const r = readFlows(v3([], { pages: { home: { data: ["balance", 5] }, ghost: { data: ["x"] } } }), FPAGES);
-  assert.deepEqual(r.pages, { home: { data: ["balance"] } });
+  assert.deepEqual(r.pages, { home: { data: ["balance"], anat: [] } });
   assert.deepEqual(r.problems, [t("flowPagesDataItem", "home"), t("flowPagesUnknown", "ghost")]);
 });
 
@@ -347,7 +349,7 @@ test("v3: усі поля ребра й вузла в результаті; draf
   assert.equal(r.flows[0].draft, true);
   assert.equal(r.flows[0].nodes[0].draft, true);
   assert.equal(r.flows[0].nodes[1].removing, false);
-  assert.deepEqual(r.flows[0].edges[0], { from: "a", fromState: null, to: "b", toState: null, kind: "go", el: "go", gesture: null,
+  assert.deepEqual(r.flows[0].edges[0], { rawEdge: 0, rawFrom: "a", rawTo: "b", from: "a", fromState: null, to: "b", toState: null, kind: "go", el: "go", gesture: null,
     label: "L", when: null, route: "curve", fromSide: "R", toSide: "L", draft: false, removing: true });
 });
 
@@ -427,7 +429,7 @@ test("v1: сторонній `kind` вузла й ребра ігноруєть�
 
 test("pages.<id> не обʼєкт — проблема, а не мовчання", () => {
   const r = readFlows(v3([], { pages: { home: "x" } }), FPAGES);
-  assert.deepEqual(r.pages, { home: { data: [] } });
+  assert.deepEqual(r.pages, { home: { data: [], anat: [] } });
   assert.deepEqual(r.problems, [t("flowPagesDataItem", "home")]);
 });
 
@@ -575,4 +577,103 @@ test("st: порожній і сміттєвий вхід → null; биті % �
   assert.equal(stateToHash({}), null);
   for (const bad of [null, undefined, "", "open", "[object Object]", 5, "=x", "a=%E0%A4%A"]) assert.equal(stateFromHash(bad), null, String(bad));
   assert.deepEqual(stateFromHash("a=1&x&b=%E0%A4%A"), { a: "1" }, "пара з бітим % і пара без = пропускаються, решта лишається");
+});
+
+// ═══ Флоу 2, етап Б, Т-Б1: сирі індекси, чернетки (draft) без сторінки, pages.anat ═══
+
+test("б: ребро й стан знають свої індекси в сирому файлі", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "welcome", states: [{ id: "x", page: "signup-taken" }, { id: "bad" }] },
+    { id: "b", page: "home" }], edges: [{ from: "a", to: "b" }, { from: "a", to: "ghost" }, { from: "a#x", to: "b", kind: "back" }] }]), FPAGES);
+  assert.deepEqual(r.flows[0].edges.map((e) => e.rawEdge), [0, 2], "ребро, викинуте посередині, не зсуває індекси сусідів");
+  assert.deepEqual(r.flows[0].edges.map((e) => [e.rawFrom, e.rawTo]), [["a", "b"], ["a#x", "b"]], "сирі рядки з #станом — для locateEdge");
+  assert.deepEqual(r.flows[0].nodes[0].states.map((s) => s.rawState), [0], "стан `bad` викинуто (рівно одне з page/state), індекс `x` лишився 0");
+});
+
+test("б: індекс стану — за сирим списком, коли викинуто стан ПЕРЕД ним", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "welcome", states: [{ id: "bad" }, { id: "x", page: "signup-taken" }] }], edges: [] }]), FPAGES);
+  assert.deepEqual(r.flows[0].nodes[0].states.map((s) => [s.id, s.rawState]), [["x", 1]]);
+});
+
+test("б: екран без page — лише з draft:true; без draft — стара проблема flowNoPage", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "n1", label: "Нова", draft: true, pos: { col: 1, row: 0 } }, { id: "n2", label: "Без" }], edges: [] }]), FPAGES);
+  assert.deepEqual(r.flows[0].nodes.map((n) => [n.id, n.pending, n.key, n.label, n.draft]), [["n1", true, null, "Нова", true]]);
+  assert.deepEqual(r.problems, [t("flowNoPage", t("flowNode", "n2"), undefined)]);
+  assert.deepEqual(framesOf(r), [], "вузол без сторінки кадру не має");
+  assert.deepEqual(r.orphans.map((p) => p.id).sort(), ["home", "signup", "signup-taken", "welcome"]);
+});
+
+test("б: чернетка без label дістає підпис «Новий екран»; draft:true зі сторінкою — звичайний екран, не pending", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "n1", draft: true }, { id: "n2", page: "home", draft: true }, { id: "s", kind: "start" }], edges: [] }]), FPAGES);
+  const [a, b, s] = r.flows[0].nodes;
+  assert.equal(a.label, t("fvNewScreen"));
+  assert.deepEqual([b.pending, b.key, b.draft], [false, "home", true]);
+  assert.equal(s.pending, false, "Старт без сторінки — не чернетка екрана");
+  assert.deepEqual(r.problems, []);
+});
+
+test("б: чернетка не займає ключ кадру: дві чернетки й екран поруч читаються без проблем, framesOf без null", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "n1", draft: true }, { id: "n2", draft: true }, { id: "h", page: "home" }], edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "h" }] }]), FPAGES);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.flows[0].nodes.length, 3);
+  assert.deepEqual(framesOf(r).map((f) => f.key), ["home"]);
+  assert.equal(framesOf(r).every((f) => f.key), true);
+});
+
+test("б: чернетка вниз по течії не валить перевірку флоу (key відсутній)", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "st", kind: "start" }, { id: "n1", label: "Нова", draft: true }, { id: "h", page: "home" }],
+    edges: [{ from: "st", to: "n1" }, { from: "n1", to: "h" }] }]), FPAGES);
+  assert.doesNotThrow(() => checkFlows(r, () => null));
+});
+
+test("б: стан без page і state — лише з draft:true; є draft/removing/rawState", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "welcome", states: [
+    { id: "ok", label: "Помилка", draft: true }, { id: "no", label: "Без" }, { id: "gone", page: "signup-taken", removing: true }] }], edges: [] }]), FPAGES);
+  const st = r.flows[0].nodes[0].states;
+  assert.deepEqual(st.map((s) => [s.id, s.pending, s.key, s.draft, s.removing, s.rawState]),
+    [["ok", true, null, true, false, 0], ["gone", false, "signup-taken", false, true, 2]]);
+  assert.deepEqual(r.problems, [t("flowStateOneOf", "no", "a")]);
+  assert.deepEqual(framesOf(r).map((f) => f.key), ["welcome", "signup-taken"], "стан-чернетка кадру не має");
+});
+
+test("б: стан-чернетка — вершина ребра (a#ok), підпис за замовчуванням — id; з обома page і state — навіть із draft відмова", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "welcome", states: [{ id: "ok", draft: true }, { id: "both", page: "signup", state: { a: "1" }, draft: true }] },
+    { id: "b", page: "home" }], edges: [{ from: "a#ok", to: "b" }] }]), FPAGES);
+  assert.equal(r.flows[0].edges.length, 1);
+  assert.deepEqual(r.flows[0].nodes[0].states.map((s) => [s.id, s.label]), [["ok", "ok"]]);
+  assert.deepEqual(r.problems, [t("flowStateOneOf", "both", "a")]);
+});
+
+test("б: pages.anat читається — layer із LAYERS, text рядок, draft/removing; зайве — проблема й викинуто", () => {
+  const r = readFlows(v3([], { pages: { home: { data: ["x"], anat: [
+    { layer: "inplace", text: "перемкнути мову", draft: true }, { layer: "nope", text: "а" }, { layer: "go", text: 5 },
+    { layer: "exit", text: "Esc", removing: true }] } } }), FPAGES);
+  assert.deepEqual(r.pages.home.anat.map((a) => [a.layer, a.text, a.draft, a.removing, a.rawAnat]),
+    [["inplace", "перемкнути мову", true, false, 0], ["exit", "Esc", false, true, 3]]);
+  assert.deepEqual(r.pages.home.data, ["x"]);
+  assert.deepEqual(r.problems, [t("flowAnatLayer", "home", "nope"), t("flowAnatBad", "home", 3)]);
+});
+
+test("б: anat — не обʼєкт, порожній і задовгий текст, не список", () => {
+  const r = readFlows(v3([], { pages: { home: { anat: [7, { layer: "go", text: "" }, { layer: "go", text: "я".repeat(201) }, { layer: "go", text: "я".repeat(200) }] },
+    welcome: { anat: "oops" } } }), FPAGES);
+  assert.deepEqual(r.pages.home.anat.map((a) => [a.text.length, a.rawAnat]), [[200, 3]]);
+  assert.deepEqual(r.pages.welcome.anat, []);
+  assert.deepEqual(r.problems, [t("flowAnatBad", "home", 1), t("flowAnatBad", "home", 2), t("flowAnatBad", "home", 3), t("flowAnatNotList", "welcome")]);
+});
+
+test("б: anat без data — сторінка лишається в pages; дубль (layer,text) — друге викинуто", () => {
+  const r = readFlows(v3([], { pages: { home: { anat: [{ layer: "go", text: "a" }, { layer: "go", text: "a" }, { layer: "exit", text: "a" }] } } }), FPAGES);
+  assert.deepEqual(r.pages.home.data, []);
+  assert.deepEqual(r.pages.home.anat.map((a) => [a.layer, a.rawAnat]), [["go", 0], ["exit", 2]], "той самий текст в іншому шарі — не дубль");
+  assert.deepEqual(r.problems, [t("flowAnatDup", "home", "go", "a")]);
+});
+
+test("б: сторінка без anat і без data дістає порожні списки; не-обʼєкт — теж", () => {
+  const r = readFlows(v3([], { pages: { home: {}, welcome: 5 } }), FPAGES);
+  assert.deepEqual(r.pages.home, { data: [], anat: [] });
+  assert.deepEqual(r.pages.welcome, { data: [], anat: [] });
+});
+
+test("б: ANAT_LAYERS у читачі збігається з LAYERS анатомії (цикл імпортів не дозволяє імпортувати, тож парність стереже тест)", () => {
+  assert.deepEqual([...ANAT_LAYERS].sort(), [...ANATOMY_LAYERS].sort());
 });

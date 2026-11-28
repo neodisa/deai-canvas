@@ -132,6 +132,10 @@ const NODE_KINDS = new Set(["screen", "start", "end", "decision", "sub"]);
 const EDGE_KINDS = new Set(["go", "when", "branch", "back"]);
 const ROUTES = new Set(["elbow", "curve", "straight"]);
 const SIDES = new Set(["L", "R", "T", "B"]);
+/* Шари анатомії. Копія `LAYERS` з flow-anatomy.js: імпортувати звідти не можна (анатомія імпортує цей модуль — цикл),
+   тож парність стереже тест у flow-model.test.mjs. */
+export const ANAT_LAYERS = new Set(["data", "input", "go", "inplace", "exit"]);
+const ANAT_TEXT_MAX = 200;
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 /* `pos` може бути НЕПОВНИМ (`{col: 2}`, `{row: 1}`): так правлять файл руками, і стара розкладка це приймала.
    Чого немає — те авторозкладка вирішує сама. Порожній обʼєкт, дроби, мінус — не клітинка (`undefined`). */
@@ -232,8 +236,12 @@ function readOne(f, id, at, byId, problems, v3) {
     const kind = !v3 || node.kind === undefined || node.kind === null ? "screen" : node.kind;
     if (!NODE_KINDS.has(kind)) { problems.push(t("flowNodeKind", node.id, kind)); continue; }
     const n = { id: node.id, kind, label: "", page: null, state: null, key: null, states: [], flow: null,
-                pos: null, rawNode: j, draft: node.draft === true, removing: node.removing === true };
-    if (kind === "screen") {
+                pos: null, rawNode: j, draft: node.draft === true, removing: node.removing === true, pending: false };
+    if (kind === "screen" && (node.page === undefined || node.page === null) && node.draft === true) {
+      /* Екран-чернетка власника: сторінки ще нема, її збудує агент (Р1). Кадру немає, станів немає, ключ кадру не займає. */
+      n.pending = true;
+      n.label = str(node.label) || t("fvNewScreen");
+    } else if (kind === "screen") {
       const page = byId.get(node.page);
       if (!page) { problems.push(t("flowNoPage", who, node.page)); continue; }
       // `kindOf`, а не «isGroup»: явний kind сильніший за легасі-isGroup — як у `readFlows` і `pages_model.kind_of`
@@ -286,7 +294,7 @@ function readOne(f, id, at, byId, problems, v3) {
     if (e.fromSide !== undefined && e.fromSide !== null) { if (SIDES.has(e.fromSide)) fromSide = e.fromSide; else sideBad = true; }
     if (e.toSide !== undefined && e.toSide !== null) { if (SIDES.has(e.toSide)) toSide = e.toSide; else sideBad = true; }
     if (sideBad) problems.push(t("flowSideBad", e.from, e.to));
-    edges.push({ from: a.node.id, fromState: a.st, to: b.node.id, toState: b.st, kind,
+    edges.push({ rawEdge: j, rawFrom: e.from, rawTo: e.to, from: a.node.id, fromState: a.st, to: b.node.id, toState: b.st, kind,
                  el: str(e.el), gesture: v3 ? str(e.gesture) : null, label: str(e.label), when: str(e.when),
                  route, fromSide, toSide, draft: e.draft === true, removing: e.removing === true });
   }
@@ -329,9 +337,13 @@ function readStates(node, byId, problems) {
     if (ids.has(st.id)) { problems.push(t("flowStateDupId", who)); continue; }
     const hasPage = st.page !== undefined && st.page !== null;
     const hasState = st.state !== undefined && st.state !== null;
-    if (hasPage === hasState) { problems.push(t("flowStateOneOf", st.id, node.id)); continue; }
+    const pending = !hasPage && !hasState && st.draft === true;   // стан-чернетка власника: ні сторінки, ні параметрів (Р1)
+    if (hasPage === hasState && !pending) { problems.push(t("flowStateOneOf", st.id, node.id)); continue; }
     let key, label;
-    if (hasPage) {
+    if (pending) {
+      key = null;
+      label = str(st.label) || st.id;
+    } else if (hasPage) {
       const page = byId.get(st.page);
       if (!page) { problems.push(t("flowNoPage", who, st.page)); continue; }
       if (kindOf(page) === "folder") { problems.push(t("flowIsGroup", who, st.page)); continue; }
@@ -343,7 +355,8 @@ function readStates(node, byId, problems) {
       label = str(st.label) || st.id;
     }
     ids.add(st.id);
-    states.push({ id: st.id, page: hasPage ? st.page : null, state: hasState ? st.state : null, key, label });
+    states.push({ id: st.id, page: hasPage ? st.page : null, state: hasState ? st.state : null, key, label,
+                  rawState: k, draft: st.draft === true, removing: st.removing === true, pending });
   }
   return states;
 }
@@ -373,18 +386,40 @@ function resolveParents(flows, problems) {
   for (const f of flows) delete f.parentRaw;
 }
 
-/** Читання сторінкових відомостей (`pages.<id>.data`): лише відомі сторінки й лише рядки. */
+/** Читання сторінкових відомостей (`pages.<id>.data` і `.anat`): лише відомі сторінки й лише рядки. */
 function readPagesInfo(raw, byId, problems) {
   if (!isObj(raw)) return {};
   const out = {};
   for (const [id, v] of Object.entries(raw)) {
     if (!byId.has(id)) { problems.push(t("flowPagesUnknown", id)); continue; }
-    if (!isObj(v)) { problems.push(t("flowPagesDataItem", id)); out[id] = { data: [] }; continue; }
-    const data = v.data;
-    if (data === undefined) { out[id] = { data: [] }; continue; }
-    const list = Array.isArray(data) ? data.filter((x) => typeof x === "string") : [];
-    if (!Array.isArray(data) || list.length !== data.length) problems.push(t("flowPagesDataItem", id));
-    out[id] = { data: list };
+    if (!isObj(v)) { problems.push(t("flowPagesDataItem", id)); out[id] = { data: [], anat: [] }; continue; }
+    out[id] = { data: readPageData(v.data, id, problems), anat: readAnat(v.anat, id, problems) };
+  }
+  return out;
+}
+
+function readPageData(data, id, problems) {
+  if (data === undefined) return [];
+  const list = Array.isArray(data) ? data.filter((x) => typeof x === "string") : [];
+  if (!Array.isArray(data) || list.length !== data.length) problems.push(t("flowPagesDataItem", id));
+  return list;
+}
+
+/** Пункти анатомії власника (`pages.<id>.anat`). `rawAnat` — індекс у сирому списку: правка файла ідентифікує пункт за ним.
+ *  Дубль `(layer, text)` у межах сторінки викидається: пункт — це пара, а не позиція. */
+function readAnat(anat, id, problems) {
+  if (anat === undefined || anat === null) return [];
+  if (!Array.isArray(anat)) { problems.push(t("flowAnatNotList", id)); return []; }
+  const out = [];
+  const seen = new Set();
+  for (const [k, a] of anat.entries()) {
+    if (!isObj(a)) { problems.push(t("flowAnatBad", id, k + 1)); continue; }
+    if (!ANAT_LAYERS.has(a.layer)) { problems.push(t("flowAnatLayer", id, a.layer)); continue; }
+    if (!str(a.text) || a.text.length > ANAT_TEXT_MAX) { problems.push(t("flowAnatBad", id, k + 1)); continue; }
+    const key = `${a.layer}\0${a.text}`;
+    if (seen.has(key)) { problems.push(t("flowAnatDup", id, a.layer, a.text)); continue; }
+    seen.add(key);
+    out.push({ layer: a.layer, text: a.text, draft: a.draft === true, removing: a.removing === true, rawAnat: k });
   }
   return out;
 }
@@ -395,8 +430,8 @@ export function framesOf(parsed) {
   const add = (key, page, state, label) => { if (!seen.has(key)) seen.set(key, { key, page, state: state ?? null, label }); };
   for (const f of parsed.flows) for (const n of f.nodes) {
     if (n.kind !== "screen") continue;
-    add(n.key, n.page, n.state, n.label);
-    for (const s of n.states) add(s.key, s.page ?? n.page, s.page ? null : s.state, s.label);
+    if (n.key) add(n.key, n.page, n.state, n.label);          // екран-чернетка (pending) кадру не має
+    for (const s of n.states) if (s.key) add(s.key, s.page ?? n.page, s.page ? null : s.state, s.label);
   }
   return [...seen.values()];
 }
@@ -428,9 +463,9 @@ export function mainPath(flow) {
 
 const gridPos = (i, col0 = 0) => ({ col: col0 + (i % 4), row: Math.floor(i / 4) });
 const mkNode = (id, kind, label, extra = {}) => ({ id, kind, label, page: null, state: null, key: null, states: [],
-  flow: null, pos: null, rawNode: null, draft: false, removing: false, ...extra });
+  flow: null, pos: null, rawNode: null, draft: false, removing: false, pending: false, ...extra });
 const screenOf = (p, pos = null) => mkNode(p.id, "screen", p.name, { page: p.id, key: shotKey(p.id, null), pos });
-const goEdge = (from, to, fromState = null, toState = null) => ({ from, fromState, to, toState, kind: "go", el: null,
+const goEdge = (from, to, fromState = null, toState = null) => ({ rawEdge: null, rawFrom: null, rawTo: null, from, fromState, to, toState, kind: "go", el: null,
   gesture: null, label: null, when: null, route: null, fromSide: null, toSide: null, draft: false, removing: false });
 const virtualFlow = (id, title, auto, nodes, edges) => ({ id, title, parent: null, path: [], rawFlow: null, synth: false,
   nodes, edges, draft: false, removing: false, readonly: true, auto });
@@ -465,7 +500,8 @@ export function draftFlow(pages, linksOf, parentOf = () => null) {
     ...screens.map((p, i) => screenOf(p, grid ? gridPos(i, 1) : null))];
   for (const p of pages) {
     const h = hostOf(p.id);
-    if (h) nodes.find((n) => n.id === h).states.push({ id: p.id, page: p.id, state: null, key: shotKey(p.id, null), label: p.name });
+    if (h) nodes.find((n) => n.id === h).states.push({ id: p.id, page: p.id, state: null, key: shotKey(p.id, null), label: p.name,
+      rawState: null, draft: false, removing: false, pending: false });
   }
   const edges = screens.length ? [goEdge("__start", screens[0].id)] : [];
   const seen = new Set();
