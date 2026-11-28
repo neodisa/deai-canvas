@@ -834,6 +834,26 @@ class Quarantine(unittest.TestCase):
             self.assertEqual(open(os.path.join(d, '.flow-edits.broken-19700101T000000Z'), 'rb').read(), b'{ not json', 'вміст цілий')
             self.assertEqual(fe.read(d), ([], '', None, None))
 
+    def test_the_default_stamp_is_utc_whatever_the_machine_zone(self):
+        import calendar
+        with tempfile.TemporaryDirectory() as d:
+            rev = self._put(d, b'{ not json')
+            old_tz = os.environ.get('TZ')
+            os.environ['TZ'] = 'Pacific/Kiritimati'                                  # UTC+14
+            time.tzset()
+            try:
+                fe.quarantine(d, rev)
+            finally:
+                if old_tz is None:
+                    os.environ.pop('TZ', None)
+                else:
+                    os.environ['TZ'] = old_tz
+                time.tzset()
+            name = os.listdir(d)[0]
+            self.assertRegex(name, r'^\.flow-edits\.broken-\d{8}T\d{6}Z$')
+            stamp = name[len(fe.BROKEN_PREFIX):]
+            self.assertLess(abs(calendar.timegm(time.strptime(stamp, '%Y%m%dT%H%M%SZ')) - time.time()), 30, stamp)
+
     def test_a_name_collision_gets_a_suffix_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as d:
             for i, raw in enumerate((b'{ a', b'{ b', b'{ c')):

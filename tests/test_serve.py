@@ -5580,6 +5580,16 @@ class FlowEditsEndpoints(unittest.TestCase):
         self.assertTrue(os.path.isdir(self._file()))
         self.assertEqual([n for n in os.listdir(self.it1) if n.startswith('.flow-edits.broken-')], [])
 
+    def test_reset_takes_the_journal_lock(self):
+        rev = self._break()
+        with mock.patch.object(fe_mod, 'LOCK_TIMEOUT', 0.2):
+            with fe_mod.edits_lock(self.it1):                                        # замок тримає інший учасник
+                st, body = self._reset(rev)
+                self.assertEqual((st, body['code']), (503, 'busy'))
+                self.assertNotIn(self.tmp, json.dumps(body))
+        self.assertTrue(os.path.exists(self._file()), 'файл не зсунуто, поки замок зайнятий')
+        self.assertEqual(self._reset(rev)[0], 200)
+
     def test_reset_body_shape_and_origin(self):
         rev = self._break()
         for bad, code in (({'reset': 'yes'}, 'invalid'), ({'reset': 1}, 'invalid'), ({'reset': True, 'edits': []}, 'invalid')):
