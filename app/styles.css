@@ -22,7 +22,6 @@
   /* Синій «змінено / вибрано» панелі властивостей і оверлея; моно-шрифт імен елементів. */
   --pick:#3D8BFF;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-```
   /* `--bad` — для ТЕМНОЇ поверхні оболонки (на білому дає 2.8:1 — для рамки поля замало).
      На світлій картці діалогу — `--bad-ink` (5.4:1 на `--card`), як `--sel-ink` до `--sel`. */
   --bad-ink:#c2362e;
@@ -2404,16 +2403,19 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-legend h6{margin:8px 8px 4px;font-size:11px;letter-spacing:.05em;color:var(--mid);font-weight:500;text-transform:uppercase}
 .fv-legend h6:first-child{margin-top:4px}
 .fv-lg-line{display:flex;align-items:center;gap:10px;padding:5px 8px}
-/* Зразки лежать на ТЕМНІЙ панелі: світліші за лінії на полотні (контраст ≥ 3:1). */
-.fv-lg-s{flex:none;overflow:visible;--fv-edge:var(--mid);--fv-back:var(--dim);--fv-amber:var(--open)}
+/* flow-2b: Т-Б21c — зразки легенди лежать на ТЕМНІЙ панелі: кольори — токени панелі (`--hi`, `--dim`, `--local-pin`, `--bad`), не полотна. */
+.fv-lg-s{flex:none;overflow:visible}
 .fv-lg-s path{fill:none}
-.fv-lg-s .e{stroke-width:1.8;stroke:var(--fv-edge)}
-.fv-lg-s .e.k-when{stroke:var(--fv-amber);stroke-dasharray:6 4}
-.fv-lg-s .e.k-branch{stroke:var(--fv-amber)}
-.fv-lg-s .e.k-back{stroke:var(--fv-back);stroke-dasharray:2 4;stroke-width:1.4}
-.fv-lg-s .head{stroke:none;fill:var(--fv-edge)}
-.fv-lg-s .head.k-when,.fv-lg-s .head.k-branch{fill:var(--fv-amber)}
-.fv-lg-s .head.k-back{fill:var(--fv-back)}
+.fv-lg-s .e{stroke:var(--dim);stroke-width:1.4}
+.fv-lg-s .head{stroke:none;fill:var(--dim)}
+.fv-lg-s .e.sc{stroke:var(--hi);stroke-width:2.6}
+.fv-lg-s .head.sc{fill:var(--hi)}
+.fv-lg-s .e.k-back{stroke-width:1.2;opacity:.7}
+.fv-lg-s .head.k-back{opacity:.7}
+.fv-lg-s .e.draft{stroke:var(--local-pin);stroke-width:2;stroke-dasharray:7 5}
+.fv-lg-s .head.draft{fill:var(--local-pin)}
+.fv-lg-s .e.removing{stroke:var(--bad);stroke-width:1.8;stroke-dasharray:4 5;opacity:.8}
+.fv-lg-s .head.removing{fill:var(--bad);opacity:.8}
 .fv-lg-ck{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:var(--r-sm,6px);cursor:pointer}
 .fv-lg-ck:hover{background:var(--s2)}
 .fv-lg-ck input,.fv-lg-an input{margin:0;accent-color:var(--sel-ink)}
@@ -2424,41 +2426,40 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-lg-btns button{flex:1;height:28px;border:0;border-radius:6px;background:var(--s2);color:var(--mid);font:inherit;font-size:12px;cursor:pointer}
 .fv-lg-btns button:hover{background:var(--s3);color:var(--hi)}
 
-/* Стрілки й підписи (T9). Лінії малюються в ЕКРАННИХ px, тож товщина не залежить від зуму; клас кольору — з білого списку
-   (`k-go|when|branch|back`), `draft`/`removing` — стани «пропонує агент»/«агент прибирає». Ціль указівника — широкий невидимий
-   штрих `.fv-hit` (сам `.fv-edges` указівника не ловить, а `.fv-node` теж). */
-.fv-stage{--fv-edge:var(--g600);--fv-back:var(--g450);--fv-amber:color-mix(in oklch,var(--open) 80%,#000);--fv-draft:var(--local-pin)}
+/* Стрілки й підписи (T9; два види — Т-Б21c). Лінії малюються в ЕКРАННИХ px, тож товщина не залежить від зуму. Видів лише два:
+   основний шлях (`g.sc`) і всі решта (`go|when|branch|back`) — одним кольором, без штрихів; `draft`/`removing` — стани «пропонує агент»/
+   «агент прибирає» (штрих, колір сильніший за ховер). Ціль указівника — широкий невидимий штрих `.fv-hit` (сам `.fv-edges`
+   указівника не ловить, а `.fv-node` теж). */
+/* flow-2b: Т-Б21c */
+:root{--acc-hi:#1c8a58;--edge:#4f7363;--edge-line:#a3aea8;--chip-border:#cfd6d2}
+.fv-stage{--fv-main:var(--edge);--fv-hi:var(--acc-hi);--fv-edge:var(--edge-line);--fv-chip-border:var(--chip-border);--fv-amber:color-mix(in oklch,var(--open) 80%,var(--g950));--fv-draft:var(--local-pin)}
 .fv-edges path{fill:none}
-.fv-edges .e{stroke-width:1.6;stroke-linejoin:round;stroke:var(--fv-edge)}
-.fv-stage.schema .fv-edges .e{stroke-width:1.3}
-.fv-edges .e.k-when{stroke:var(--fv-amber);stroke-dasharray:6 4}
-.fv-edges .e.k-branch{stroke:var(--fv-amber)}
-.fv-edges .e.k-back{stroke:var(--fv-back);stroke-dasharray:2 4;stroke-width:1.2}
-.fv-edges .e.draft{stroke:var(--fv-draft);stroke-dasharray:7 5}
-.fv-edges .e.removing{stroke:var(--bad-ink);stroke-dasharray:4 5;opacity:.75}
+.fv-edges .e{stroke-width:1.4;stroke-linejoin:round;stroke:var(--fv-edge)}
 .fv-edges .head{stroke:none;fill:var(--fv-edge)}
-.fv-edges .head.k-when,.fv-edges .head.k-branch{fill:var(--fv-amber)}
-.fv-edges .head.k-back{fill:var(--fv-back)}
-.fv-edges .head.draft{fill:var(--fv-draft)}
-.fv-edges .head.removing{fill:var(--bad-ink)}
 .fv-edges .org{stroke:var(--card);stroke-width:1.5;fill:var(--fv-edge)}
-.fv-edges .org.k-when,.fv-edges .org.k-branch{fill:var(--fv-amber)}
-.fv-edges .org.k-back{fill:var(--fv-back)}
-.fv-edges .org.draft{fill:var(--fv-draft)}
-.fv-edges .org.removing{fill:var(--bad-ink)}
 .fv-edges .org.below{fill:var(--card);stroke-width:2;stroke:var(--fv-edge)}
+.fv-edges g.bk{display:none}
+.fv-edges g.sc .e{stroke-width:2.6;stroke:var(--fv-main)}
+.fv-edges g.sc .head,.fv-edges g.sc .org:not(.below){fill:var(--fv-main)}
+.fv-edges g.sc .org.below{stroke:var(--fv-main)}
 .fv-edges .fv-hit{stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:pointer}
 .fv-edges g.dim{opacity:.12}
-.fv-edges g.hl .e{stroke-width:2.6}
-.fv-edges g.hl .e.k-go,.fv-edges g.hl .head.k-go,.fv-edges g.hl .org.k-go{stroke:var(--sel-ink)}
-.fv-edges g.hl .head.k-go,.fv-edges g.hl .org.k-go{fill:var(--sel-ink)}
+.fv-edges g.hl .e{stroke-width:2.6;stroke:var(--fv-hi)}
+.fv-edges g.hl .head,.fv-edges g.hl .org:not(.below){fill:var(--fv-hi)}
+.fv-edges g.hl .org.below{stroke:var(--fv-hi)}
+.fv-edges g.cur .e{stroke-width:3.4;stroke:var(--fv-hi)}
+.fv-edges g.cur .head,.fv-edges g.cur .org:not(.below){fill:var(--fv-hi)}
+/* Стани правок сильніші за ховер і основний шлях (стоять нижче й мають ту саму специфічність). */
+.fv-edges g .e.draft{stroke:var(--fv-draft);stroke-width:2;stroke-dasharray:7 5}
+.fv-edges g .e.removing{stroke:var(--bad-ink);stroke-dasharray:4 5;opacity:.75}
+.fv-edges g .head.draft,.fv-edges g .org.draft:not(.below){fill:var(--fv-draft)}
+.fv-edges g .head.removing,.fv-edges g .org.removing:not(.below){fill:var(--bad-ink)}
 .fv-edges g.sel .e{stroke:var(--pick);stroke-width:2.6}
 .fv-edges g.sel .head,.fv-edges g.sel .org{fill:var(--pick)}
 .fv-lbl{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;white-space:nowrap;padding:2px 8px;border-radius:99px;
-  font-size:11px;line-height:1.3;background:var(--card);border:1px solid var(--g300);color:var(--text);box-shadow:0 1px 2px color-mix(in oklch,var(--g900) 10%,transparent);
-  transition:opacity .12s}
-.fv-lbl.k-when{background:color-mix(in oklch,var(--open) 20%,var(--card));border-color:color-mix(in oklch,var(--open) 60%,var(--card));font-style:italic}
-.fv-lbl.k-branch{background:var(--fv-amber);border-color:var(--fv-amber);color:var(--g900);font-weight:700;padding:1px 7px}
+  font-size:11px;line-height:1.3;font-weight:500;font-style:normal;background:var(--card);border:1px solid var(--fv-chip-border);color:var(--text);
+  box-shadow:0 1px 2px color-mix(in oklch,var(--g900) 10%,transparent);transition:opacity .12s}
+.fv-lbl.k-when{color:var(--muted)}
 .fv-lbl.draft{background:color-mix(in oklch,var(--fv-draft) 14%,var(--card));border-color:color-mix(in oklch,var(--fv-draft) 45%,var(--card))}
 .fv-lbl.removing{text-decoration:line-through;color:var(--bad-ink)}
 .fv-gs{margin-right:6px;padding:0 5px;border-radius:99px;font-size:10px;font-style:normal;font-weight:650;background:var(--g100);color:var(--muted)}

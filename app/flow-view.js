@@ -9,7 +9,7 @@
 import { t as tDefault } from "./i18n.js";
 import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
-import { dims, fitBest, fitTarget, gridLayout, lerpBox, placeCells, zoomT } from "./flow-layout.js";
+import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
 import { along, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
 import { anatomyOf, LAYERS } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
@@ -37,14 +37,14 @@ const MINI_PAD = 7;                           // поле мінікарти д�
 const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
-const DEFAULTS = { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
+const DEFAULTS = { states: true, els: true, back: false, nav: false, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
 /** Білий список: лише відомі прапорці й лише булеві значення. Решта ключів (і `__proto__`/`constructor`/`prototype` зокрема)
  *  відкидається: збережене в `localStorage` — не довірене. Нових ключів T10b сюди не додає: розгортання довгих сторінок має
  *  власний ключ (`dc-flow-full`, список id), а легенда керує лише наявними `states`/`els`/`an.*`. */
 function mergeOpts(base, p) {
-  const out = { states: base.states, els: base.els, an: { ...base.an } };
+  const out = { states: base.states, els: base.els, back: base.back, nav: base.nav, an: { ...base.an } };
   if (!p || typeof p !== "object" || Array.isArray(p)) return out;
-  for (const k of ["states", "els"]) if (Object.hasOwn(p, k) && typeof p[k] === "boolean") out[k] = p[k];
+  for (const k of ["states", "els", "back", "nav"]) if (Object.hasOwn(p, k) && typeof p[k] === "boolean") out[k] = p[k];
   const an = Object.hasOwn(p, "an") ? p.an : null;
   if (an && typeof an === "object" && !Array.isArray(an))
     for (const g of LAYERS) if (Object.hasOwn(an, g) && typeof an[g] === "boolean") out.an[g] = an[g];
@@ -52,8 +52,8 @@ function mergeOpts(base, p) {
 }
 const AN_KEY = { data: "fvAnData", input: "fvAnInput", go: "fvAnGo", inplace: "fvAnInplace", exit: "fvAnExit" };
 const EL_IC = { input: "↵", inplace: "○", exit: "✕" };
-/* Лінії легенди: клас — з того ж білого списку, що й справжні стрілки. */
-const LEGEND_LINES = [["go", "fvLineGo"], ["when", "fvLineWhen"], ["branch", "fvLineBranch"], ["back", "fvLineBack"]];
+/* Лінії легенди: п'ять видів — клас зразка збігається з класом справжньої стрілки (`sc` / `k-go` / `k-back` / `draft` / `removing`). */
+const LEGEND_LINES = [["sc", "fvLineMain"], ["k-go", "fvLineOther"], ["k-back", "fvLineBack"], ["draft", "fvLineDraft"], ["removing", "fvLineRemoving"]];
 const FULL_CAP = 500;                         // стеля збереженого списку розгорнутих: решту не читаємо
 let LG_SEQ = 0;                               // лічильник id легенди (кілька полотен на сторінці)
 /** Збережений список розгорнутих: лише рядки з масиву, не більш як `FULL_CAP` (решта — не довірене). */
@@ -811,7 +811,8 @@ export function createFlowView(root, deps) {
   /** Ребра перебудовуються лише коли змінився їхній склад: `show()` іде на кожен `render()` оболонки. */
   function buildEdges() {
     const list = ctx ? ctx.flow.edges : [];
-    const sig = list.map((e) => [e.from, e.fromState, e.to, e.toState, e.kind, e.el, e.label, e.when, e.gesture, e.route, e.fromSide, e.toSide,
+    const main = ctx ? mainEdgeSet(ctx.flow) : new Set();
+    const sig = [...main].join() + "\u0004" + list.map((e) => [e.from, e.fromState, e.to, e.toState, e.kind, e.el, e.label, e.when, e.gesture, e.route, e.fromSide, e.toSide,
       e.draft, edgeGone(e)].join("\u0001")).join("\u0002") + "\u0003" + (list.some((e) => e.gesture === "context") ? tr("fvGestureContext") : "")
       + "\u0003" + (list.some((e) => e.when) ? tr("fvWhen", "") : "");
     if (sig === edgeSig && edgeRecs.every((r) => r.g.isConnected)) return;
@@ -824,6 +825,7 @@ export function createFlowView(root, deps) {
       const g = svgEl("g"), path = svgEl("path", `e ${kc}${st}`), head = svgEl("path", `head ${kc}${st}`);
       const org = svgEl("circle", `org ${kc}${st}`), hit = svgEl("path", "fv-hit");
       g.dataset.e = String(i); path.dataset.e = String(i);
+      if (main.has(i)) g.classList.add("sc");
       g.append(path, head, org, hit);
       const { gs, text } = labelOf(e);
       let lbl = null;
@@ -1202,14 +1204,15 @@ export function createFlowView(root, deps) {
     for (const rec of edgeRecs) {
       const e = rec.e, i = rec.i, on = hl.has(i), isSel = selEdge === i;
       const dim = any && !on && !isSel;
-      rec.g.classList.toggle("hl", on); rec.g.classList.toggle("sel", isSel); rec.g.classList.toggle("dim", dim);
+      const hid = e.kind === "back" && !opts.back && !isSel && !e.draft;      // «Назад» — лише на вимогу: вибране, чернетка чи опція
+      rec.g.classList.toggle("hl", on); rec.g.classList.toggle("sel", isSel); rec.g.classList.toggle("dim", dim); rec.g.classList.toggle("bk", hid);
       rec.path.classList.toggle("sel", isSel);              // і сама лінія: редактор і тести шукають виділене ребро як `path.e.sel`
       if (!rec.lbl) continue;
       const loud = sch ? e.kind === "branch" || e.draft || rec.gone
         : e.kind === "when" || e.kind === "branch" || e.draft || rec.gone || !!e.gesture || !rec.anch;
-      rec.want = (loud || on || isSel) && !dim;
+      rec.want = (loud || on || isSel) && !dim && !hid;
       rec.pri = on || isSel ? 3 : e.kind === "branch" ? 1.5 : 1;
-      rec.lbl.classList.toggle("off", !(loud || on || isSel));
+      rec.lbl.classList.toggle("off", hid || !(loud || on || isSel));
       rec.lbl.classList.toggle("dim", dim);
     }
     for (const r of world.querySelectorAll(".fv-row[data-e]")) {
@@ -1775,8 +1778,8 @@ export function createFlowView(root, deps) {
     lg.boxes.set(`${attr}:${name}`, inp);
     return mk("label", cls, inp, lgText(label));
   }
-  function lgSample(kind) {
-    const kc = kindCls(kind), svg = svgEl("svg", "fv-lg-s");
+  function lgSample(kc) {
+    const svg = svgEl("svg", "fv-lg-s");
     svg.setAttribute("width", "44"); svg.setAttribute("height", "12");
     const path = svgEl("path", `e ${kc}`), head = svgEl("path", `head ${kc}`);
     path.setAttribute("d", "M2 6H34"); head.setAttribute("d", "M34 2L42 6L34 10Z");
@@ -1796,7 +1799,7 @@ export function createFlowView(root, deps) {
     const longBtn = (key, on) => { const b = lgText(key, "button"); b.type = "button"; b.dataset.long = on ? "1" : "0"; return b; };
     legend.append(
       lgText("fvLegend", "h6"),
-      ...LEGEND_LINES.map(([kind, key]) => mk("div", "fv-lg-line", lgSample(kind), lgText(key))),
+      ...LEGEND_LINES.map(([cls, key]) => mk("div", "fv-lg-line", lgSample(cls), lgText(key))),
       lgText("fvLayers", "h6"),
       lgCheck("fvStates", "opt", "states"),
       lgCheck("fvAnatomy", "opt", "els"),
@@ -1973,7 +1976,7 @@ export function createFlowView(root, deps) {
     if (dead) return;
     opts = mergeOpts(opts, partial);
     try { storage.set(OPTS_KEY, JSON.stringify(opts)); } catch { /* сховище недоступне — тримаємо в памʼяті */ }
-    if (ctx) { buildNodes(); apply(); }
+    if (ctx) { buildNodes(); apply(); applyHL(); }
     paintLegend();
     emit("render", undefined);
   }
