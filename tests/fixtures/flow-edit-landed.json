@@ -10455,5 +10455,219 @@
    ]
   },
   "expect": false
+ },
+ {
+  "name": "#279 Ф3 remove-edge: ребро ще є без removing, пізніший redirect його — false (redirect не рятує існувальне ребро)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "remove-edge",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#280 Ф3 edit.n — рядок \"1\", ребра нема, пізніший redirect n:2 — false (n мусить бути цілим)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": "1",
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": "1",
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#281 Ф3 relabel {edge: null, node}: падає в гілку вузла — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": null,
+    "node": "n1",
+    "field": "label",
+    "next": "Вхід"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "Вхід"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#282 Ф3 relabel {edge: null, node}: падає в гілку вузла, підпис інший — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": null,
+    "node": "n1",
+    "field": "label",
+    "next": "Вхід"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "Home"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
  }
 ]

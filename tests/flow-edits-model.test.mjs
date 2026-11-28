@@ -64,7 +64,7 @@ test("setWhy і dropEdit — лише для не-взятої правки; dro
 
 test("landed: спільна фікстура (та сама, що в Python) — кожен вид і кожен випадок", () => {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/flow-edit-landed.json", import.meta.url), "utf8"));
-  assert.equal(cases.length, 278, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
+  assert.equal(cases.length, 282, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
   for (const k of KINDS) {
     assert.ok(cases.some((c) => c.edit?.kind === k && c.expect), "«так» для " + k);
     if (k !== "note") assert.ok(cases.some((c) => c.edit?.kind === k && !c.expect), "«ні» для " + k);
@@ -472,6 +472,8 @@ test("M7 ліміти: константи; newEdit/addReply валідують; 
   assert.throws(() => mk({ prev: big }), /prev/);
   assert.equal(mk({ target: { k: "x".repeat(4096 - 8) } }).target.k.length, 4088, "рівно 4096 байт — у межах");
   assert.throws(() => mk({ target: { k: "x".repeat(4096 - 7) } }), /target/);
+  assert.equal(mk({ prev: { k: "x".repeat(4096 - 8) } }).prev.k.length, 4088, "prev: рівно 4096 байт — у межах");
+  assert.throws(() => mk({ prev: { k: "x".repeat(4096 - 7) } }), /prev/, "prev: 4097 байт — відхилено");
   assert.throws(() => mk({ prev: [] }), /prev/);
   assert.throws(() => mk({ prev: "x" }), /prev/);
   const cyc = {}; cyc.me = cyc;

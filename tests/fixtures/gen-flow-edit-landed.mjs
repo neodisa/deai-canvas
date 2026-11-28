@@ -333,6 +333,12 @@ add("Ф11 невідомий вид — false", { ...ed("add-flow", { flow: "f" 
 add("Ф11 вид — не рядок — false", { ...ed("add-flow", { flow: "f" }), kind: 5 }, v3([fl()]), false);
 add("Ф11 вид __proto__ — false", { ...ed("add-flow", { flow: "f" }), kind: "__proto__" }, v3([fl()]), false);
 
+/* ═══ Ф12 (re-review Т-Б3): межі правила «перекрито пізнішим redirect» і relabel з edge: null ═══ */
+add("Ф3 remove-edge: ребро ще є без removing, пізніший redirect його — false (redirect не рятує існувальне ребро)", ed("remove-edge", { edge: e_ab }), v3([fl([], [{ from: "a", to: "b" }])]), false,
+  [ed("remove-edge", { edge: e_ab }), rdLater()]);
+add("Ф3 edit.n — рядок \"1\", ребра нема, пізніший redirect n:2 — false (n мусить бути цілим)", ed("relabel", { edge: e_ab, field: "label", next: "Далі" }, { n: "1" }), rawMoved, false, [rlE, rdLater()].map((x, i) => (i === 0 ? { ...x, n: "1" } : x)));
+add("Ф3 relabel {edge: null, node}: падає в гілку вузла — true", ed("relabel", { edge: null, node: "n1", field: "label", next: "Вхід" }), v3([fl([{ id: "n1", label: "Вхід" }])]), true);
+add("Ф3 relabel {edge: null, node}: падає в гілку вузла, підпис інший — false", ed("relabel", { edge: null, node: "n1", field: "label", next: "Вхід" }), v3([fl([{ id: "n1", label: "Home" }])]), false);
 // охоронець повноти: кожен вид має випадок «так», усі, крім note, — і «ні»
 for (const k of KINDS) {
   if (!cases.some((c) => c.edit?.kind === k && c.expect === true)) throw new Error("немає випадку «так» для " + k);

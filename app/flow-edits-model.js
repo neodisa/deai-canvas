@@ -265,7 +265,7 @@ export function landed(raw, edit, edits = []) {
     case "remove-edge": {
       if (!isStr(edit.flow) || !edgeRefOk(tg.edge)) return false;
       const ed = edgeIn(f, tg.edge);
-      return !ed || ed.removing === true || laterRedirectOf(edit, edits, tg.edge);
+      return !ed || ed.removing === true;
     }
     case "remove-flow": {
       if (!isStr(tg.flow)) return false;
