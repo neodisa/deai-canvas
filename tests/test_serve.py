@@ -5139,7 +5139,9 @@ class FlowHistoryEndpoints(unittest.TestCase):
     def setUpClass(cls):
         cls.env = mock.patch.dict(os.environ, cls.GIT_ENV)
         cls.env.start()
-        cls.tmp = tempfile.mkdtemp(prefix='dc-fhist-')
+        cls.root = tempfile.mkdtemp(prefix='dc-fhist-')                                     # тека задачі — підтека: над нею можна поставити «чужий» репозиторій
+        cls.tmp = os.path.join(cls.root, 'task')
+        os.makedirs(cls.tmp)
         cls.it1 = os.path.join(cls.tmp, 'iterations', 'it1')
         cls.cfgdir = tempfile.mkdtemp(prefix='dc-fhist-cfg-')
         os.environ['DC_TASKS_FILE'] = os.path.join(cls.cfgdir, 'tasks.json')
@@ -5158,7 +5160,7 @@ class FlowHistoryEndpoints(unittest.TestCase):
         os.environ.pop('DC_TASKS_FILE', None)
         os.environ.pop('DC_NO_OVERVIEW', None)
         cls.env.stop()
-        for d in (cls.tmp, cls.cfgdir):
+        for d in (cls.root, cls.cfgdir):
             shutil.rmtree(d, ignore_errors=True)
 
     def setUp(self):
@@ -5282,9 +5284,10 @@ class FlowHistoryEndpoints(unittest.TestCase):
     def test_no_op_commit_gives_history_null_and_leaves_head_unchanged(self):
         self.save_with_history(self.v3('A'), 'перша')
         head = self.head()
-        st, r = self.save(self.v3('A'), 'те саме')
-        self.assertEqual((r['ok'], r['history'], self.head()), (True, None, head),
-                         'git_autocommit повертає попередній sha — ми його не видаємо за новий коміт')
+        for text in ('перша', 'те саме'):          # той самий текст (HEAD не рухається) і інший (тема коміту не збігається)
+            st, r = self.save(self.v3('A'), text)
+            self.assertEqual((r['ok'], r['history'], self.head()), (True, None, head),
+                             f'{text}: git_autocommit повертає попередній sha — ми його не видаємо за новий коміт')
 
     def test_a_failed_write_makes_no_commit_and_no_history(self):
         self.save_with_history(self.v3('A'), 'перша')
@@ -5394,13 +5397,11 @@ class FlowHistoryEndpoints(unittest.TestCase):
 
     def test_restore_of_a_hex_that_names_a_branch_does_not_follow_the_branch(self):
         sha1 = self.save_with_history(self.v3('A'), 'перша')
-        self.git('branch', 'deadbee', sha1)                                                 # імʼя гілки — теж «hex із 7 символів»
-        self.git('checkout', '-q', 'deadbee')
-        side = self.commit_raw('iterations/it1/flow.json', self.v3('на гілці'))
-        self.git('checkout', '-q', '-')
+        self.save_with_history(self.v3('B'), 'друга')
+        self.git('branch', 'deadbee', sha1)                                                 # імʼя гілки — теж «hex із 7 символів», і веде на ПРАВИЛЬНИЙ коміт
         st, r = self.restore('deadbee')
         self.assertEqual((st, r['code']), (404, 'sha-not-found'), 'git віддав би гілку; коміт мусить починатися з надісланого')
-        self.assertNotEqual(self.title(), 'на гілці')
+        self.assertEqual(self.title(), 'B')
 
     def test_restore_of_a_commit_that_deleted_the_file_is_404(self):
         self.save_with_history(self.v3('A'), 'перша')
@@ -5433,6 +5434,35 @@ class FlowHistoryEndpoints(unittest.TestCase):
         shutil.rmtree(os.path.join(self.tmp, '.git'))
         st, r = self.restore('abc1234')
         self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+        parent = self.root                                                                  # репозиторій ВИЩЕ теки задачі з тим самим відносним шляхом
+        for n in ('iterations',):
+            self.addCleanup(shutil.rmtree, os.path.join(parent, n), True)
+        self.addCleanup(shutil.rmtree, os.path.join(parent, '.git'), True)
+        os.makedirs(os.path.join(parent, 'iterations', 'it1'))
+        with open(os.path.join(parent, 'iterations', 'it1', 'flow.json'), 'w', encoding='utf-8') as f:
+            json.dump(self.v3('ЧУЖИЙ'), f)
+        env = {**os.environ}
+        for a in (['init', '-q'], ['add', 'iterations'], ['commit', '-q', '-m', 'чужий']):
+            subprocess.run(['git', *a], cwd=parent, capture_output=True, env=env)
+        theirs = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=parent, capture_output=True, text=True).stdout.strip()
+        self.assertTrue(theirs, 'свідок: батьківський репозиторій створено')
+        st, r = self.restore(theirs)
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+        self.assertFalse(os.path.exists(self.flow_path()), 'чужий вміст не потрапив у флоу')
+
+    def test_restore_of_a_root_commit_works(self):
+        shutil.rmtree(os.path.join(self.tmp, '.git'))                                       # новий git: перший коміт — корінь і вже містить flow.json
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:
+            json.dump(self.v3('R'), f)
+        self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'корінь')
+        root = self.git('rev-parse', '--short', 'HEAD').strip()
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:
+            json.dump(self.v3('X'), f)
+        st, r = self.restore(root)
+        self.assertEqual((st, r['ok']), (200, True), r)
+        self.assertEqual(self.title(), 'R')
 
     def test_restore_does_not_take_the_edits_lock(self):
         sha1 = self.save_with_history(self.v3('A'), 'перша')
@@ -6056,7 +6086,7 @@ class FlowEditsEndpoints(unittest.TestCase):
             sock.close()
 
     def test_a_negative_or_garbage_content_length_is_400_fast_on_the_flow_routes(self):
-        for path in ('/api/flow-edits', '/api/flow-edit-reply', '/api/flow-save'):
+        for path in ('/api/flow-edits', '/api/flow-edit-reply', '/api/flow-save', '/api/flow-restore'):
             for header in ('-1', 'abc', '-99999999999'):
                 line = self._raw_post(path, header)                                   # висне до тайм-ауту сокета, якщо сервер чекає тіло
                 self.assertIn(' 400 ', line, (path, header, line))
