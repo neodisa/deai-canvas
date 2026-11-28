@@ -1749,6 +1749,22 @@ const UK = {
   feTextAddDecision: (from) => (from ? `Нове рішення після «${from}»` : 'Нове рішення'),
   feTextAddEdge: (from, to) => `Новий перехід «${from}» → «${to}»`,
   feTextAddState: (name, node) => `Новий стан «${name}» екрана «${node}»`,
+  /* flow-2b: Т-Б4b */
+  feTextExtract: (title, node) => `Екран «${node}» винесено в підфлоу «${title}»`,
+  feTextRedirectTo: (from, to, now) => `Перехід «${from}» → «${to}» тепер веде до «${now}»`,
+  feTextRedirectFrom: (from, to, now) => `Перехід «${from}» → «${to}» тепер починається з «${now}»`,
+  feTextRelabel: (what, next) => `Підпис «${what}»: «${next}»`,
+  feTextRelabelQuestion: (what, next) => `Питання рішення «${what}»: «${next}»`,
+  feTextRelabelWhen: (what, next) => (next ? `Умова переходу «${what}»: «${next}»` : `Умову переходу «${what}» знято`),
+  feTextRelabelKind: (what, kind, when) => `Перехід «${what}»: ${kind === 'when' ? `умова «${when}»` : kind === 'back' ? 'повернення' : 'перехід по кліку'}`,
+  feTextRenameFlow: (was, next) => `Флоу «${was}» перейменовано на «${next}»`,
+  feTextMoveFlow: (title, parent) => (parent ? `Флоу «${title}» перенесено всередину «${parent}»` : `Флоу «${title}» перенесено на верхній рівень`),
+  feTextRemoveNode: (name) => `Прибрати екран «${name}»`,
+  feTextRemoveState: (name, node) => `Прибрати стан «${name}» екрана «${node}»`,
+  feTextRemoveEdge: (what) => `Прибрати перехід «${what}»`,
+  feTextRemoveFlow: (title) => `Прибрати флоу «${title}»`,
+  feTextAnatAdd: (page, layer, text) => `Анатомія «${page}», шар «${layer}»: додати «${text}»`,
+  feTextAnatRemove: (page, layer, text) => `Анатомія «${page}», шар «${layer}»: прибрати «${text}»`,
   /* flow-2b: ui */
 };
 
@@ -3258,6 +3274,22 @@ const EN = {
   feTextAddDecision: (from) => (from ? `New decision after “${from}”` : 'New decision'),
   feTextAddEdge: (from, to) => `New transition “${from}” → “${to}”`,
   feTextAddState: (name, node) => `New state “${name}” of screen “${node}”`,
+  /* flow-2b: Т-Б4b */
+  feTextExtract: (title, node) => `Screen “${node}” moved into sub-flow “${title}”`,
+  feTextRedirectTo: (from, to, now) => `Transition “${from}” → “${to}” now leads to “${now}”`,
+  feTextRedirectFrom: (from, to, now) => `Transition “${from}” → “${to}” now starts from “${now}”`,
+  feTextRelabel: (what, next) => `Label of “${what}”: “${next}”`,
+  feTextRelabelQuestion: (what, next) => `Question of decision “${what}”: “${next}”`,
+  feTextRelabelWhen: (what, next) => (next ? `Condition of transition “${what}”: “${next}”` : `Condition of transition “${what}” removed`),
+  feTextRelabelKind: (what, kind, when) => `Transition “${what}”: ${kind === 'when' ? `condition “${when}”` : kind === 'back' ? 'going back' : 'on click'}`,
+  feTextRenameFlow: (was, next) => `Flow “${was}” renamed to “${next}”`,
+  feTextMoveFlow: (title, parent) => (parent ? `Flow “${title}” moved inside “${parent}”` : `Flow “${title}” moved to the top level`),
+  feTextRemoveNode: (name) => `Remove screen “${name}”`,
+  feTextRemoveState: (name, node) => `Remove state “${name}” of screen “${node}”`,
+  feTextRemoveEdge: (what) => `Remove transition “${what}”`,
+  feTextRemoveFlow: (title) => `Remove flow “${title}”`,
+  feTextAnatAdd: (page, layer, text) => `Anatomy “${page}”, layer “${layer}”: add “${text}”`,
+  feTextAnatRemove: (page, layer, text) => `Anatomy “${page}”, layer “${layer}”: remove “${text}”`,
   /* flow-2b: ui */
 };
 
