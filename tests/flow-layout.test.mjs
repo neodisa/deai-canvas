@@ -226,3 +226,23 @@ test("v2: cols іде за зростанням c, хоч вузол вищої 
   assert.deepEqual(cs, [1, 3, 5, 6], "порядок за номером клітинки, не за порядком у файлі (6 — віртуальна)");
   assert.ok(L.cols.every((c, i, a) => i === 0 || c.x > a[i - 1].x), "x теж зростає");
 });
+
+/* ═══ Т-Б21c: ребра основного шляху ═══ */
+import { mainEdgeSet } from "../app/flow-layout.js";
+
+test("mainEdgeSet: ребра між сусідніми вершинами шляху; A→C навпростець не входить", () => {
+  const fl = flowOf(
+    [{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }],
+    [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "a", to: "c" }]);
+  fl.path = ["a", "b", "c"];
+  assert.deepEqual([...mainEdgeSet(fl)].sort(), [0, 1]);
+});
+
+test("mainEdgeSet: шляху немає — порожня множина; шлях з файла має пріоритет над BFS", () => {
+  const none = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }], [{ from: "a", to: "b" }]);
+  assert.equal(mainEdgeSet(none).size, 0);
+  const bfs = flowOf(
+    [{ id: "s", kind: "start" }, { id: "a", page: "a" }, { id: "e", kind: "end" }],
+    [{ from: "s", to: "a" }, { from: "a", to: "e" }, { from: "s", to: "e", kind: "back" }]);
+  assert.deepEqual([...mainEdgeSet(bfs)].sort(), [0, 1], "BFS-шлях s→a→e; зворотне s→e не входить");
+});

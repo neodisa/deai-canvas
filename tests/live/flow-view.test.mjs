@@ -924,8 +924,9 @@ test("T9: ховер вузла — клас hov, onHover(id), підписи в
   await page.mouse.move(f.x + f.w / 2, f.y + f.h / 2, { steps: 3 });
   await page.waitForSelector('.fv-node[data-node="a"].hov');
   assert.ok(await page.evaluate(() => window.events.some((e) => e.type === "hover" && e.id === "a")), "deps.onHover('a')");
-  for (const i of [0, 1])
-    assert.equal(await page.locator(`.fv-labels .fv-lbl[data-e="${i}"]:not(.off):not(.cull):not(.dim)`).count(), 1, `підпис ребра ${i} видно`);
+  assert.equal(await page.locator('.fv-labels .fv-lbl[data-e="0"]:not(.off):not(.cull):not(.dim)').count(), 1, "підпис ребра 0 видно");
+  /* Т-Б21c: ребро `back` типово сховане — ховер вузла його не відкриває (лише вибір, чернетка чи опція `back`). */
+  assert.equal(await page.locator('.fv-labels .fv-lbl[data-e="1"].off').count(), 1, "підпис схованого back-ребра мовчить");
   await page.mouse.move(5, 880, { steps: 3 });
   await page.waitForSelector('.fv-node[data-node="a"]:not(.hov)');
   assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "hover").at(-1)), { type: "hover", id: null });
@@ -1824,10 +1825,10 @@ test("T10a ревʼю: налаштування — білий список: в�
   await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
   await page.waitForFunction(() => window.fv && window.show);
   const r = await page.evaluate(() => { const o = window.fv.options(); return { o, proto: Object.getPrototypeOf(o) === Object.prototype, zz: "zz" in o, keys: Object.keys(o).sort() }; });
-  assert.deepEqual(r.o, { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } });
+  assert.deepEqual(r.o, { states: true, els: true, back: false, nav: false, an: { data: false, input: true, go: false, inplace: true, exit: true } });
   assert.equal(r.proto, true);
   assert.equal(r.zz, false, "__proto__ зі збереженого не потрапляє в прототип");
-  assert.deepEqual(r.keys, ["an", "els", "states"]);
+  assert.deepEqual(r.keys, ["an", "back", "els", "nav", "states"]);
   await page.evaluate(() => window.fv.setOptions({ an: { go: "yes", data: 1, input: null }, states: "false", zzz: { a: 1 }, evil: 1, constructor: { a: 1 } }));
   const o2 = await page.evaluate(() => window.fv.options());
   assert.equal(o2.an.go, false, "не булеве значення не вмикає шар");
@@ -1836,7 +1837,7 @@ test("T10a ревʼю: налаштування — білий список: в�
   assert.equal(o2.states, true);
   assert.equal(await page.evaluate(() => "zzz" in window.fv.options() || "evil" in window.fv.options()), false);
   const stored = JSON.parse(await page.evaluate(() => localStorage.getItem("dc-flow-opt")));
-  assert.deepEqual(Object.keys(stored).sort(), ["an", "els", "states"], "у сховище йдуть лише відомі ключі");
+  assert.deepEqual(Object.keys(stored).sort(), ["an", "back", "els", "nav", "states"], "у сховище йдуть лише відомі ключі");
   /* options() віддає копію: правка результату не чіпає внутрішній стан */
   const iso = await page.evaluate(() => { const o = window.fv.options(); o.an.data = true; o.states = false; o.extra = 1; return window.fv.options(); });
   assert.deepEqual(iso, o2);
@@ -2134,9 +2135,9 @@ test("T10b: легенда — типові прапорці (Дані й Пер
   const st = {};
   for (const k of ["states", "els", "data", "input", "go", "inplace", "exit"]) st[k] = await lgBox(page, k).isChecked();
   assert.deepEqual(st, { states: true, els: true, data: false, input: true, go: false, inplace: true, exit: true });
-  assert.equal(await page.locator(".fv-legend .fv-lg-line").count(), 4);
+  assert.equal(await page.locator(".fv-legend .fv-lg-line").count(), 5);
   assert.deepEqual(await page.locator(".fv-legend .fv-lg-line").evaluateAll((l) => l.map((e) => e.textContent.trim())),
-    ["Перехід", "Умова «якщо…»", "Рішення й гілки", "Повернення"]);
+    ["Головний шлях", "Інші переходи", "Назад і скасування", "Ще не створено", "Буде прибрано"]);
   assert.deepEqual(await page.locator(".fv-legend h6").allTextContents(), ["Стрілки", "Шари", "Довгі сторінки"]);
   assert.equal((await page.locator(".fv-show-btn").textContent()).trim(), "Показати");
   await page.close();
@@ -2696,8 +2697,7 @@ test("T10b-fix I3: авторозгортання після приходу ге
 test("T10b-fix: зразки ліній у легенді контрастні на темній панелі (≥ 3:1)", async () => {
   const page = await open();
   await legendOpen(page);
-  for (const k of ["go", "back", "when", "branch"]) assert.ok(await strokeContrast(page, `.fv-lg-s .e.k-${k}`) >= 3, `лінія ${k}`);
-  for (const k of ["go", "back"]) assert.ok(await strokeContrast(page, `.fv-lg-s .head.k-${k}`.replace(".head", ".e")) >= 3);
+  for (const k of ["sc", "k-go", "k-back", "draft", "removing"]) assert.ok(await strokeContrast(page, `.fv-lg-s .e.${k}`) >= 3, `лінія ${k}`);
   await page.close();
 });
 
@@ -3328,5 +3328,133 @@ test("Т-Б21d: далекий зум — панорама менше за пі�
   assert.equal(await page.evaluate(() => window.fv.stats().draws), d0, "40 px < 75 — лише зсув шару");
   await page.evaluate(() => { const r = document.querySelector("#flow-root"); r.dispatchEvent(new WheelEvent("wheel", { deltaX: 80, deltaY: 0, bubbles: true, cancelable: true })); });
   assert.equal(await page.evaluate(() => window.fv.stats().draws), d0 + 1, "сумарно 120 px > 75 — повне малювання");
+  await page.close();
+});
+
+/* ───────── Т-Б21c: два види стрілок, стани правок, чіпи, легенда ───────── */
+const MARK_RAW = () => ({ version: 3, flows: [{ id: "f", title: "Ф", nodes: [
+  { id: "s", kind: "start" }, { id: "a", page: "welcome", pos: { col: 0, row: 0 } }, { id: "b", page: "signup", pos: { col: 1, row: 0 } },
+  { id: "c", page: "home", pos: { col: 2, row: 0 } }, { id: "e", kind: "end" }],
+  edges: [
+    { from: "s", to: "a" }, { from: "a", to: "b" }, { from: "b", to: "e" },       // 0..2 — основний шлях s→a→b→e
+    { from: "a", to: "c", kind: "when", when: "якщо так" },                        // 3
+    { from: "c", to: "a", kind: "back" },                                          // 4
+    { from: "b", to: "c", draft: true },                                           // 5
+    { from: "c", to: "e", removing: true },                                        // 6
+    { from: "c", to: "b", kind: "go", label: "інший" }] }] });                     // 7
+async function openMark(extra = {}) {
+  const page = await open({ width: 1600, height: 900 });
+  await page.evaluate((r) => window.show({ parsed: window.mkParsed(r), scope: "m|f|1280" }), MARK_RAW());
+  await page.waitForSelector('.fv-edges g[data-e="7"]', { state: "attached" });
+  await page.evaluate(() => window.fv.fit?.());
+  await page.waitForTimeout(150);
+  return page;
+}
+const edgeCss = (page, i, prop, part = "path.e") => page.evaluate(([k, p, q]) => {
+  const el = document.querySelector(`.fv-edges g[data-e="${k}"] ${q}`);
+  return el ? getComputedStyle(el)[p] : null;
+}, [i, prop, part]);
+
+test("Т-Б21c: основний шлях `sc` — 2.6, решта видів (go/when) — 1.4 без штрихів", async () => {
+  const page = await openMark();
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll(".fv-edges g.sc")].map((g) => g.dataset.e).join()), "0,1,2");
+  for (const i of [0, 1, 2]) assert.equal(await edgeCss(page, i, "strokeWidth"), "2.6px", `sc ${i}`);
+  for (const i of [3, 7]) {
+    assert.equal(await edgeCss(page, i, "strokeWidth"), "1.4px", `інше ${i}`);
+    assert.equal(await edgeCss(page, i, "strokeDasharray"), "none", `без штрихів ${i}`);
+  }
+  await page.close();
+});
+
+test("Т-Б21c: ховер (`hl`) — 2.6 кольору --fv-hi; `cur` — 3.4", async () => {
+  const page = await openMark();
+  const hi = await page.evaluate(() => { const d = document.createElement("i"); d.style.color = getComputedStyle(document.querySelector(".fv-stage")).getPropertyValue("--fv-hi"); document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  await page.evaluate(() => document.querySelector('.fv-edges g[data-e="7"]').classList.add("hl"));
+  assert.equal(await edgeCss(page, 7, "strokeWidth"), "2.6px");
+  assert.equal(await edgeCss(page, 7, "stroke"), hi);
+  assert.equal(await edgeCss(page, 7, "fill", "path.head"), hi, "наконечник — того ж кольору");
+  await page.evaluate(() => document.querySelector('.fv-edges g[data-e="1"]').classList.add("cur"));
+  assert.equal(await edgeCss(page, 1, "strokeWidth"), "3.4px");
+  await page.close();
+});
+
+test("Т-Б21c: чернетка — штрих 7 5, ширина 2, колір --local-pin; «буде прибрано» — штрих 4 5, --bad-ink; стан сильніший за ховер", async () => {
+  const page = await openMark();
+  const col = (v) => page.evaluate((n) => { const d = document.createElement("i"); d.style.color = `var(${n})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, v);
+  assert.equal(await edgeCss(page, 5, "strokeDasharray"), "7px, 5px");
+  assert.equal(await edgeCss(page, 5, "strokeWidth"), "2px");
+  assert.equal(await edgeCss(page, 5, "stroke"), await col("--local-pin"));
+  assert.equal(await edgeCss(page, 6, "strokeDasharray"), "4px, 5px");
+  assert.equal(await edgeCss(page, 6, "stroke"), await col("--bad-ink"));
+  await page.evaluate(() => { for (const i of [5, 6]) document.querySelector(`.fv-edges g[data-e="${i}"]`).classList.add("hl"); });
+  assert.equal(await edgeCss(page, 5, "stroke"), await col("--local-pin"), "ховер не перебиває колір чернетки");
+  assert.equal(await edgeCss(page, 6, "stroke"), await col("--bad-ink"), "ховер не перебиває «буде прибрано»");
+  await page.close();
+});
+
+test("Т-Б21c: ребра `back` сховані типово; видимі, коли вибрані; чернетка-back видима; опція back їх вмикає", async () => {
+  const page = await openMark();
+  const shown = () => page.evaluate(() => { const g = document.querySelector('.fv-edges g[data-e="4"]'); return getComputedStyle(g).display !== "none"; });
+  assert.equal(await shown(), false, "back схований типово");
+  await page.evaluate(() => window.fv.select({ type: "edge", id: 4 }));
+  await page.waitForTimeout(50);
+  assert.equal(await shown(), true, "вибране back видно");
+  await page.evaluate(() => window.fv.select(null));
+  await page.waitForTimeout(50);
+  assert.equal(await shown(), false);
+  await page.evaluate(() => window.fv.setOptions({ back: true }));
+  assert.equal(await shown(), true, "опція back");
+  const raw = MARK_RAW(); raw.flows[0].edges[4].draft = true;
+  await page.evaluate(() => window.fv.setOptions({ back: false }));
+  await page.evaluate((r) => window.show({ parsed: window.mkParsed(r), scope: "m2|f|1280" }), raw);
+  await page.waitForTimeout(100);
+  assert.equal(await shown(), true, "back-чернетка видима");
+  await page.close();
+});
+
+test("Т-Б21c: типові опції — an.data і an.go вимкнені, back і nav вимкнені; back/nav — лише булеві", async () => {
+  const page = await open();
+  const o = await page.evaluate(() => window.fv.options());
+  assert.equal(o.an.data, false); assert.equal(o.an.go, false);
+  assert.equal(o.back, false); assert.equal(o.nav, false);
+  await page.evaluate(() => window.fv.setOptions({ back: "yes", nav: 1 }));
+  const o2 = await page.evaluate(() => window.fv.options());
+  assert.equal(o2.back, false); assert.equal(o2.nav, false);
+  await page.close();
+});
+
+test("Т-Б21c: чіпи — білі, з рамкою --fv-chip-border, вага 500, без курсиву й бурштину; умова — приглушена", async () => {
+  const page = await openMark();
+  await page.evaluate(() => window.fv.select({ type: "edge", id: 3 }));
+  await page.waitForTimeout(80);
+  const info = await page.evaluate(() => {
+    const one = (q) => { const el = document.querySelector(q); if (!el) return null; const c = getComputedStyle(el); return { fs: c.fontStyle, fw: c.fontWeight, bg: c.backgroundColor, bc: c.borderTopColor, color: c.color }; };
+    const tok = (n) => { const d = document.createElement("i"); d.style.color = `var(${n})`; document.querySelector(".fv-stage").append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+    return { when: one('.fv-lbl[data-e="3"]'), other: one('.fv-lbl[data-e="7"]'), draft: one('.fv-lbl[data-e="5"]'), chip: tok("--fv-chip-border"), muted: tok("--muted"), ink: tok("--text") };
+  });
+  for (const k of ["when", "other"]) {
+    const c = info[k];
+    assert.ok(c, `чіп ${k} є`);
+    assert.notEqual(c.fs, "italic", `${k}: без курсиву`);
+    assert.equal(c.fw, "500", `${k}: вага`);
+    assert.equal(c.bg, "rgb(255, 255, 255)", `${k}: білий фон`);
+    assert.equal(c.bc, info.chip, `${k}: рамка з токена`);
+  }
+  assert.equal(info.other.color, info.ink);
+  assert.equal(info.when.color, info.muted, "умова — приглушеним чорнилом");
+  await page.close();
+});
+
+test("Т-Б21c: легенда — рівно 5 рядків без підписів-підказок; типові стрілки без штрихів, чернетка/прибирання — зі штрихами", async () => {
+  const page = await open();
+  await legendOpen(page);
+  const rows = await page.locator(".fv-legend .fv-lg-line").evaluateAll((l) => l.map((e) => ({ t: e.textContent.trim(), kids: e.children.length, small: e.querySelectorAll("small,i,em").length })));
+  assert.equal(rows.length, 5);
+  for (const r of rows) { assert.equal(r.kids, 2, "зразок + один підпис"); assert.equal(r.small, 0); }
+  assert.deepEqual(rows.map((r) => r.t), ["Головний шлях", "Інші переходи", "Назад і скасування", "Ще не створено", "Буде прибрано"]);
+  const sw = await page.locator(".fv-legend .fv-lg-line").evaluateAll((l) => l.map((e) => { const p = e.querySelector("path.e"); const c = getComputedStyle(p); return [c.strokeWidth, c.strokeDasharray]; }));
+  assert.deepEqual(sw[0][1], "none"); assert.deepEqual(sw[1][1], "none");
+  assert.notEqual(sw[3][1], "none"); assert.notEqual(sw[4][1], "none");
+  assert.ok(parseFloat(sw[0][0]) > parseFloat(sw[1][0]), "головна товща за решту");
   await page.close();
 });

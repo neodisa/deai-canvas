@@ -1014,3 +1014,34 @@ test("F1: іконка в плашці червоніє лише своя (`.not
   assert.match(css, /\.note>\.ico\{[^}]*color:var\(--open\)/);
   assert.doesNotMatch(css, /\.note \.ico\s*\{/, "`.note .ico` фарбує й іконку кнопки «Оновити з шаблону»");
 });
+
+/* ===================================================================
+   Т-Б21c. Стрілки флоу: кольорові літерали живуть лише в токенах `:root`
+   -------------------------------------------------------------------
+   Два види ліній і їхні стани мають колір з токенів (`--fv-main`, `--fv-hi`, `--fv-edge`, `--fv-chip-border`, … ← `--edge`, `--acc-hi`,
+   `--edge-line`, `--chip-border`); у правилах — лише `var()`. Охоронець читає обидві ділянки блоку «flow-2b: Т-Б21c» (зразки легенди й
+   стрілки з чіпами) і викидає з них єдиний рядок `:root{…}` із токенами.
+   =================================================================== */
+
+function flow2bCss() {
+  const css = readCss();
+  const out = [];
+  for (const [from, to] of [[/\/\* flow-2b: Т-Б21c — зразки легенди/, ".fv-lg-ck{"], [/\/\* flow-2b: Т-Б21c \*\//, ".fv-gs{margin-right"]]) {
+    const a = css.search(from);
+    assert.ok(a >= 0, `у styles.css немає ділянки ${from}`);
+    const b = css.indexOf(to, a);
+    assert.ok(b > a, `ділянка ${from} не закінчується на ${to}`);
+    out.push(css.slice(a, b));
+  }
+  return out.join("\n");
+}
+
+test("Т-Б21c: токени стрілок у :root і жодного кольорового літерала в правилах блоку", () => {
+  const css = readCss(), block = stripComments(flow2bCss());
+  const rootLine = /:root\{[^}]*\}/.exec(block);
+  assert.ok(rootLine, "у блоці Т-Б21c немає :root із токенами");
+  for (const tok of ["--acc-hi", "--edge", "--edge-line", "--chip-border"]) assert.match(rootLine[0], new RegExp(`${tok}:#[0-9a-fA-F]{6}`), `токен ${tok} у :root блоку`);
+  const rules = block.replace(rootLine[0], "");
+  assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "літерал кольору в правилах блоку Т-Б21c — лише токени");
+  for (const tok of ["--fv-main", "--fv-hi", "--fv-edge", "--fv-chip-border"]) assert.ok(css.includes(`${tok}:var(`), `${tok} на .fv-stage — з існуючих токенів`);
+});
