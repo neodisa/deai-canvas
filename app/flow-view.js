@@ -31,7 +31,7 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const AP_ZONE = 24, AP_MAX = 600;            // автопан під час перетягування: смуга біля краю стадії й стеля швидкості, px/с
 const MINI_PAD = 7;                           // поле мінікарти довкола вмісту, px
-const UI = ".fv-mini,.fv-zoom,.fv-legend";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо
+const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
@@ -101,7 +101,7 @@ export function createFlowView(root, deps) {
   const labels = document.createElement("div");
   labels.className = "fv-labels";
   const ports = document.createElement("div");
-  ports.className = "fv-ports";                 // етап А: порожній (порти — етап Б)
+  ports.className = "fv-ports";                 // порожній: «+»-порти й ручки ребер кладе сюди `flow-edit.js` через `kit().ports` (Т-Б10…)
   const mini = document.createElement("div");
   mini.className = "fv-mini off";               // `off` — поки нема що показувати (нема вузлів чи нульовий розмір)
   const miniNodes = document.createElement("div");
@@ -135,6 +135,8 @@ export function createFlowView(root, deps) {
   let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
   let selEdge = null, hovEdge = null;   // ребро (індекс у flow.edges): вибране / під указівником
   let readonly = false;
+  let edit = false;                 // змістові жести дозволено (`show({edit})`, лише при !readonly): порти, стрілки, панелі дій, поле правки
+  let badge = null;                 // бейдж «флоу — чернетка» (лише в режимі редагування)
   let opts = mergeOpts(DEFAULTS, null);
   let dead = false;
   let flyDone = null;               // resolve Promise польоту камери (focus() віддає його)
@@ -147,6 +149,7 @@ export function createFlowView(root, deps) {
      Для оболонки: `onSavePos` варто вирішувати ПІСЛЯ того, як нова розкладка передана в `show()` — тоді вузол не мигає. */
   const settling = new Map(), offs = new Map();
   let apRaf = 0, apLast = null, apT = 0;   // автопан: rAF, останній указівник, час кроку
+  let apExt = false;                // автопан від зовнішнього жесту (`view.autopan`, напр. протягування стрілки): тримається, поки не скажуть зупинитись
   let fitCam = null;                // камера, яку дало останнє автоматичне вписування (ціль): поки камера дорівнює їй, її не чіпали
   let refitDue = false;             // авторозгортання підняло висоту кадру: камеру треба вписати наново
   let last = null;                  // останній клік: {key, t, x, y} — для подвійного
@@ -165,6 +168,21 @@ export function createFlowView(root, deps) {
   let fullKey = null;
 
   const FW = () => ctx?.d.W ?? 1280;
+
+  /* ── події полотна для редагування (лише НОВІ: `camera`, `render`, `dbl`) ──
+     `onSelect`/`onHover`/відкриття флоу й сторінки лишаються залежностями етапу А й тут не дублюються. Мапа, а не обʼєкт:
+     `on("constructor", …)` не мусить знайти метод прототипа. Слухач, що кинув, не ламає ні полотно, ні решту слухачів. */
+  const listeners = new Map([["camera", new Set()], ["render", new Set()], ["dbl", new Set()]]);
+  function on(type, fn) {
+    const set = listeners.get(type);
+    if (!set || typeof fn !== "function") return () => {};
+    set.add(fn);
+    return () => { set.delete(fn); };
+  }
+  function emit(type, payload) {
+    for (const fn of [...(listeners.get(type) ?? [])]) { try { fn(payload); } catch { /* чужий слухач */ } }
+  }
+  let lastCam = null;               // камера, про яку востаннє сповістили (`camera` лише на справжню зміну)
 
   /* ── розкладка ── */
   function layout(parsed, flowId, width) {
@@ -316,6 +334,8 @@ export function createFlowView(root, deps) {
   /** Кадр: `<img>`, коли знімок є, інакше чесне «кадру ще немає» (причину збою, якщо є, — теж). Зйомку
    *  запускає оболонка, полотно лише показує стан. */
   function paintFrame(frame, key) {
+    /* Кадр був заглушкою чернетки, а тепер має знімок (агент збудував сторінку): заглушку прибираємо. */
+    part(frame, ".fv-pending")?.remove(); part(frame, ".fv-state-pending")?.remove(); frame.classList.remove("pending");
     frame.dataset.key = key;
     /* Адресу, яку браузер не зміг завантажити (файл знімка видалено), більше не пробуємо, поки URL той самий:
        інакше значок «биття» у кадрі, а повтор у циклі `show()`. Новий URL (перезйомка) — пробуємо знову. */
@@ -344,10 +364,26 @@ export function createFlowView(root, deps) {
     setText(part(no, ".fv-ns-p"), pr ? (typeof pr === "string" ? pr : String(pr.message ?? pr)) : "");
   }
 
+  /** Чернетка власника (`key === null`): кадру нема й бути не може, тож ні `shotSrc`, ні `shotInfo` не кличемо (оболонка зробила б із
+   *  `null` рядок `"null"` і показала б знімок сторінки з такою назвою). Вузол — заглушка `.fv-pending` (назва + «чекає на агента»),
+   *  стан — чип `.fv-state-pending`. Рамка `.fv-frame` лишається: за неї вузол так само тягнуть і виділяють. */
+  function paintPending(frame, node, label) {
+    delete frame.dataset.key; delete frame.dataset.bad;
+    part(frame, "img.fv-img")?.remove(); part(frame, ".fv-noshot")?.remove();
+    frame.classList.add("pending");
+    const cls = node ? "fv-pending" : "fv-state-pending";
+    let el = part(frame, `.${cls}`);
+    if (!el) {
+      el = node ? mk("div", cls, mk("div", "fv-pd-t"), mk("div", "fv-pd-s")) : mk("div", cls);
+      frame.prepend(el);
+    }
+    if (node) { setText(part(el, ".fv-pd-t"), label); setText(part(el, ".fv-pd-s"), tr("fvPendingStub")); } else setText(el, tr("fvPendingStub"));
+  }
+
   /** Підпис над кадром: назва + бейдж «застаріло», якщо знімок старіший за вміст. */
   function paintHead(head, label, key) {
     setText(part(head, ".fv-t"), label);
-    const stale = !!deps.shotInfo?.(key)?.stale;
+    const stale = key != null && !!deps.shotInfo?.(key)?.stale;       // чернетка (`key === null`) знімка не має — і не питаємо
     let bdg = part(head, ".fv-bdg");
     if (stale) {
       if (!bdg) { bdg = mk("span", "fv-bdg"); head.append(bdg); }
@@ -373,11 +409,12 @@ export function createFlowView(root, deps) {
 
   function paintScreen(el, n) {
     const label = n.label ?? n.id;
+    const pend = n.key == null;                    // екран-чернетка без сторінки
     paintHead(part(el, ".fv-head"), label, n.key);
-    paintFrame(part(el, ".fv-frame"), n.key);
+    if (pend) paintPending(part(el, ".fv-frame"), true, label); else paintFrame(part(el, ".fv-frame"), n.key);
     const body = part(el, ".fv-sc > .fv-sc-body");
     setText(part(body, ".fv-sc-t"), label);
-    setText(part(body, ".fv-sc-s"), stateText(n.state));
+    setText(part(body, ".fv-sc-s"), pend ? tr("fvPendingStub") : stateText(n.state));
     setText(part(body, ".fv-sc-n"), n.states.length ? tr("fvMoreStates", n.states.length) : "");
     /* Стани — рядок кадрів під екраном, дифом за `data-ref`: вузлами сітки вони не стають. */
     const box = part(el, ".fv-below > .fv-sts");
@@ -393,7 +430,8 @@ export function createFlowView(root, deps) {
         box.append(se);
       }
       paintHead(part(se, ".fv-head"), st.label ?? st.id, st.key);
-      paintFrame(part(se, ".fv-frame"), st.key);
+      if (st.key == null) paintPending(part(se, ".fv-frame"), false, st.label ?? st.id); else paintFrame(part(se, ".fv-frame"), st.key);
+      se.classList.toggle("fv-draft", !!st.draft); se.classList.toggle("fv-removing", st.removing === true);
     }
     for (const [ref, se] of have) if (!want.has(ref)) se.remove();
     /* Порядок із файла: переставляємо лише коли він справді інший — `append` не перезавантажує `<img>`, але й
@@ -572,6 +610,8 @@ export function createFlowView(root, deps) {
         world.append(el);
       }
       k.paint(el, n);
+      el.classList.toggle("fv-draft", !!n.draft);            // власник додав — агент ще не опрацював
+      el.classList.toggle("fv-removing", nodeGone(n));       // власник поклав «прибрати»: сам вузол, його флоу чи флоу-предок
     }
     for (const [id, el] of nodeEls) if (!keep.has(id)) { el.remove(); nodeEls.delete(id); extraH.delete(id); longH.delete(id); }
     placeNodes();
@@ -631,11 +671,29 @@ export function createFlowView(root, deps) {
     return { gs, text: parts.join(" · ") };
   }
 
+  /* «Прибирається» — похідне, у файлі його не мічено: вузол з `removing`, вузол у флоу, що прибирається (сам чи через предка), підфлоу-вузол, чий флоу
+     прибирається; ребро — своє `removing` або коли торкається такого вузла чи стану. */
+  const flowById = (id) => ctx?.parsed?.flows?.find((f) => f.id === id);
+  function flowGone(flow) {
+    const seen = new Set();
+    for (let f = flow; f && !seen.has(f.id); f = flowById(f.parent)) { if (f.removing) return true; seen.add(f.id); }
+    return false;
+  }
+  function nodeGone(n) {
+    return !!n && (n.removing === true || flowGone(ctx?.flow) || (n.kind === "sub" && !!n.flow && flowGone(flowById(n.flow))));
+  }
+  function edgeGone(e) {
+    const f = ctx?.byId.get(e.from), t = ctx?.byId.get(e.to);
+    return e.removing === true || nodeGone(f) || nodeGone(t)
+      || (!!e.fromState && f?.states.find((s) => s.id === e.fromState)?.removing === true)
+      || (!!e.toState && t?.states.find((s) => s.id === e.toState)?.removing === true);
+  }
+
   /** Ребра перебудовуються лише коли змінився їхній склад: `show()` іде на кожен `render()` оболонки. */
   function buildEdges() {
     const list = ctx ? ctx.flow.edges : [];
     const sig = list.map((e) => [e.from, e.fromState, e.to, e.toState, e.kind, e.el, e.label, e.when, e.gesture, e.route, e.fromSide, e.toSide,
-      e.draft, e.removing].join("\u0001")).join("\u0002") + "\u0003" + (list.some((e) => e.gesture === "context") ? tr("fvGestureContext") : "")
+      e.draft, edgeGone(e)].join("\u0001")).join("\u0002") + "\u0003" + (list.some((e) => e.gesture === "context") ? tr("fvGestureContext") : "")
       + "\u0003" + (list.some((e) => e.when) ? tr("fvWhen", "") : "");
     if (sig === edgeSig && edgeRecs.every((r) => r.g.isConnected)) return;
     edgeSig = sig;
@@ -643,7 +701,7 @@ export function createFlowView(root, deps) {
     edgeRecs = [];
     list.forEach((e, i) => {
       if (!nodeEls.has(e.from) || !nodeEls.has(e.to)) return;
-      const kc = kindCls(e.kind), st = `${e.draft ? " draft" : ""}${e.removing ? " removing" : ""}`;
+      const kc = kindCls(e.kind), gone = edgeGone(e), st = `${e.draft ? " draft" : ""}${gone ? " removing fv-removing" : ""}`;
       const g = svgEl("g"), path = svgEl("path", `e ${kc}${st}`), head = svgEl("path", `head ${kc}${st}`);
       const org = svgEl("circle", `org ${kc}${st}`), hit = svgEl("path", "fv-hit");
       g.dataset.e = String(i); path.dataset.e = String(i);
@@ -659,7 +717,7 @@ export function createFlowView(root, deps) {
         lbl.lastChild.textContent = text;
         labels.append(lbl);
       }
-      edgeRecs.push({ i, e, g, path, head, org, hit, lbl, plan: null, mid: null, lw: 0, want: false, pri: 1, anch: false });
+      edgeRecs.push({ i, e, g, path, head, org, hit, lbl, plan: null, mid: null, lw: 0, want: false, pri: 1, anch: false, gone });
     });
   }
 
@@ -989,9 +1047,10 @@ export function createFlowView(root, deps) {
       const e = rec.e, i = rec.i, on = hl.has(i), isSel = selEdge === i;
       const dim = any && !on && !isSel;
       rec.g.classList.toggle("hl", on); rec.g.classList.toggle("sel", isSel); rec.g.classList.toggle("dim", dim);
+      rec.path.classList.toggle("sel", isSel);              // і сама лінія: редактор і тести шукають виділене ребро як `path.e.sel`
       if (!rec.lbl) continue;
-      const loud = sch ? e.kind === "branch" || e.draft || e.removing
-        : e.kind === "when" || e.kind === "branch" || e.draft || e.removing || !!e.gesture || !rec.anch;
+      const loud = sch ? e.kind === "branch" || e.draft || rec.gone
+        : e.kind === "when" || e.kind === "branch" || e.draft || rec.gone || !!e.gesture || !rec.anch;
       rec.want = (loud || on || isSel) && !dim;
       rec.pri = on || isSel ? 3 : e.kind === "branch" ? 1.5 : 1;
       rec.lbl.classList.toggle("off", !(loud || on || isSel));
@@ -1020,6 +1079,10 @@ export function createFlowView(root, deps) {
     stage.style.backgroundPosition = `${cam.x}px ${cam.y}px`;
     zoomBtn.textContent = `${Math.round(cam.s * 100)}%`;
     paintMini();
+    if (!lastCam || lastCam.x !== cam.x || lastCam.y !== cam.y || lastCam.s !== cam.s) {
+      lastCam = { x: cam.x, y: cam.y, s: cam.s };
+      emit("camera", { ...lastCam });
+    }
   }
 
   /* Крок сітки тла: кратний масштабу, але не густіший за 18 px — інакше далеко це суцільна пляма. */
@@ -1213,9 +1276,9 @@ export function createFlowView(root, deps) {
       return best;
     };
     const col = pick(L.cols, w.x, (c) => c.x, (c) => c.w);
-    const rows = L.rowsSM.map((r, i) => ({ r: r.r, y: lerpN(r.y, L.rowsSC[i].y, t), h: lerpN(r.h, L.rowsSC[i].h, t) }));
+    const rows = L.rowsSM.map((r, i) => ({ r: r.r, virt: r.virt, y: lerpN(r.y, L.rowsSC[i].y, t), h: lerpN(r.h, L.rowsSC[i].h, t) }));
     const row = pick(rows, w.y, (r) => r.y, (r) => r.h);
-    return col && row ? { col: col.c, row: row.r, x: col.x, w: col.w, y: row.y, h: row.h } : null;
+    return col && row ? { col: col.c, row: row.r, x: col.x, w: col.w, y: row.y, h: row.h, virt: !!(col.virt || row.virt) } : null;
   }
   function showDrop(c) {
     dropCell.classList.toggle("on", !!c);
@@ -1249,7 +1312,7 @@ export function createFlowView(root, deps) {
   /* Автопан, як у Figma: біля краю стадії полотно їде саме, навіть коли рука стоїть. Зупиняється відпусканням і скасуванням жесту. */
   function apStep(now) {
     apRaf = 0;
-    if (dead || !ptr?.drag || !apLast) return;
+    if (dead || !(ptr?.drag || apExt) || !apLast) return;
     const r = root.getBoundingClientRect(), dt = Math.min(0.1, Math.max(0, (now - apT) / 1000));
     apT = now;
     const sp = (d) => (d < AP_ZONE ? Math.min(AP_MAX, 40 * (AP_ZONE - d)) : 0);
@@ -1257,10 +1320,20 @@ export function createFlowView(root, deps) {
     if (!vx && !vy) return;                       // рух указівника розбудить цикл знову
     cam = { ...cam, x: cam.x + vx * dt, y: cam.y + vy * dt };
     apply();
-    placeDrag(apLast);
+    if (ptr?.drag) placeDrag(apLast);
     apRaf = requestAnimationFrame(apStep);
   }
-  function stopAutopan() { cancelAnimationFrame(apRaf); apRaf = 0; apLast = null; }
+  function stopAutopan() { cancelAnimationFrame(apRaf); apRaf = 0; apLast = null; apExt = false; }
+  /** Автопан для жестів ПОЗА перетягуванням вузла (протягування стрілки з порта, Т-Б11): `pt` — `{clientX, clientY}` указівника,
+   *  `null` — зупинити. Камера їде, поки указівник у смузі біля краю стадії; перемалювати те, що тягнуть, — справа викликача (подія `camera`). */
+  function autopan(pt) {
+    if (dead) return;
+    if (!pt) { stopAutopan(); return; }
+    if (!finite(pt.clientX) || !finite(pt.clientY)) return;
+    apExt = true;
+    apLast = { clientX: pt.clientX, clientY: pt.clientY };
+    if (!apRaf) { apT = performance.now(); apRaf = requestAnimationFrame(apStep); }
+  }
   const inRect = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   function outsideStage(e) {
     if (!inRect(root.getBoundingClientRect(), e)) return true;
@@ -1439,7 +1512,22 @@ export function createFlowView(root, deps) {
     const key = ei !== null ? `e${ei}` : ref ? `n${ref}` : null, now = performance.now();
     const dbl = key && last && last.key === key && now - last.t < DBL_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
     last = dbl || !key ? null : { key, t: now, x: e.clientX, y: e.clientY };
-    if (dbl && ref) openByRef(ref);
+    if (dbl && !handleDbl(target, e, ei, ref) && ref) openByRef(ref);
+  }
+  /** Подвійний клік у редагуванні: що саме вдарили — підпис ребра (`label`, `of: "edge"`), ребро, підпис кадру (`label`, `of: "node"`), тіло екрана
+   *  (`frame`) чи інший вузол. Подія `dbl` іде завжди; `deps.onDblClick(info)` → `true` — оболонка обробила, типової дії етапу А
+   *  (`openByRef`) нема; `false` чи нема залежності — типова. Колбек, що кинув, дорівнює `false`. */
+  function handleDbl(target, ev, ei, ref) {
+    let info;
+    if (ei !== null) info = target.closest(".fv-lbl") ? { type: "label", id: ei, of: "edge" } : { type: "edge", id: ei };
+    else if (ref && target.closest(".fv-head")) info = { type: "label", id: ref, of: "node" };
+    else if (ref && target.closest(".fv-frame,.fv-sc")) info = { type: "frame", id: ref };
+    else if (ref) info = { type: "node", id: ref };
+    else return false;
+    emit("dbl", { ...info, ev });
+    let done = false;
+    try { done = deps.onDblClick?.({ ...info, ev }) === true; } catch { done = false; }
+    return done;
   }
   /** Подвійний клік: підфлоу — його флоу; екран — на схемі лише летимо до нього, на кадрах відкриваємо сторінку; кадр стану — його сторінку
    *  (параметричний стан без власної сторінки — сторінку екрана + id стану). Ромб, Старт, Фініш — нічого. Відкриття лише читає. */
@@ -1455,11 +1543,12 @@ export function createFlowView(root, deps) {
       return;
     }
     if (curT < 0.5) focus(top);
-    else deps.onOpenPage?.(n.page, null);
+    else if (n.key != null && n.page != null) deps.onOpenPage?.(n.page, null);   // чернетка без сторінки: відкривати нічого (оболонка перемкнулась би на «Макет» без сторінки)
   }
   /** Esc знімає вибір — лише коли оболонка дозволила клавіші й вибір є; інакше подію не чіпаємо (драбинка Escape оболонки). */
   function onKey(e) {
     if (dead) return;
+    if (e.target instanceof Element && e.target.closest(".fv-ied")) return;     // друкують у полі правки: гарячі клавіші полотна мовчать
     /* Поки вузол тягнуть: Esc скасовує жест (і споживається), решта клавіш полотна мовчить (камера не мусить летіти з-під руки). */
     if (ptr?.drag) {
       if (e.key === "Escape") { cancelDrag(); e.preventDefault(); }
@@ -1612,10 +1701,12 @@ export function createFlowView(root, deps) {
   }
 
   /* ── API ── */
-  function show({ parsed, flowId, width, scope: sc, readonly: ro } = {}) {
+  function show({ parsed, flowId, width, scope: sc, readonly: ro, edit: ed } = {}) {
     if (dead) return;
     if (ptr?.drag && (ro || sc !== scope || flowId !== ctx?.flow.id)) cancelDrag();
     readonly = !!ro;
+    edit = !!ed && !readonly;                        // `readonly` сильніший: v1-файл чи режим читання змістових жестів не дістане
+    stage.classList.toggle("editing", edit);
     /* Розгорнуті довгі екрани — окремий список на ітерацію й флоу (`scope` = «ітерація|флоу|ширина»). */
     const fk = `${String(sc ?? "").split("|")[0]}:${flowId}`;
     if (fk !== fullKey) {
@@ -1641,7 +1732,16 @@ export function createFlowView(root, deps) {
     buildNodes();                    // ПІСЛЯ скидання вибору іншого scope: reapply накладає те, що лишилось
     zoomBtn.title = tr("fvFit");          // мова могла змінитись
     paintLegend();
+    paintBadge();
     if (needFit && canFit()) fitNow(0); else { apply(); autoRefit(); }
+    emit("render", undefined);
+  }
+  /** «Флоу ще чернетка — чекає на агента»: лише в режимі редагування (у читанні оболонка має власний бейдж у заголовку). */
+  function paintBadge() {
+    const want = edit && ctx?.flow.draft === true;
+    if (want && !badge) { badge = mk("div", "fv-draft-badge"); stage.append(badge); }
+    if (!want && badge) { badge.remove(); badge = null; }
+    if (badge) setText(badge, tr("fvFlowDraft"));
   }
 
   const refsOf = (id) => [...root.querySelectorAll("[data-node],[data-ref]")]
@@ -1704,6 +1804,7 @@ export function createFlowView(root, deps) {
     try { storage.set(OPTS_KEY, JSON.stringify(opts)); } catch { /* сховище недоступне — тримаємо в памʼяті */ }
     if (ctx) { buildNodes(); apply(); }
     paintLegend();
+    emit("render", undefined);
   }
 
   function destroy() {
@@ -1731,13 +1832,74 @@ export function createFlowView(root, deps) {
     mini.removeEventListener("pointercancel", onMiniUp);
     mini.removeEventListener("lostpointercapture", onMiniUp);
     stopAutopan(); settling.clear();
+    for (const set of listeners.values()) set.clear();
     nodeEls.clear(); belowH.clear(); longH.clear(); extraH.clear(); fullMap = new Map(); edgeRecs = []; geoCache.clear(); geoSeq.clear(); geoSig.clear(); geoOwners.clear(); routeCache.clear();
     root.classList.remove("fv-root");
     root.replaceChildren();
   }
 
+  /* ── вузький шов для редагування (`flow-edit.js`, Т-Б10…): геометрія й розпізнавання цілей, але не сирий DOM-доступ до стану ── */
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const toWorld = (cx, cy) => { const r = root.getBoundingClientRect(); return { x: (cx - r.left - cam.x) / cam.s, y: (cy - r.top - cam.y) / cam.s }; };
+  const toScreen = (wx, wy) => ({ x: cam.x + wx * cam.s, y: cam.y + wy * cam.s });
+  /** Світовий прямокутник вузла (`n`) чи кадру стану (`n#st`; міряється в DOM) під поточним `t`. `withAnatomy` додає те, що лежить під кадром
+   *  (розгорнуту довгу сторінку, анатомію й стани) — лише на кадрах: у схемі його немає. */
+  function rectOf(ref, { withAnatomy = false } = {}) {
+    if (!ctx || typeof ref !== "string") return null;
+    const [top, st] = ref.split("#");
+    if (st !== undefined) {
+      const el = nodeEls.get(top)?.querySelector(`.fv-state[data-ref="${CSS.escape(ref)}"]`);
+      if (!el) return null;
+      const r = el.getBoundingClientRect(), b = root.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return null;
+      return { x: (r.left - b.left - cam.x) / cam.s, y: (r.top - b.top - cam.y) / cam.s, w: r.width / cam.s, h: r.height / cam.s };
+    }
+    const bx = boxAt(top, curT);
+    if (!bx) return null;
+    if (!withAnatomy || curT <= 0) return { x: bx.x, y: bx.y, w: bx.w, h: bx.h };
+    const f = faceBox(top, curT);
+    return { x: f.x, y: f.y, w: f.w, h: f.h + (belowH.get(top) ?? 0) };
+  }
+  /** Екранна (відносно стадії) середина ламаної `i`-го ребра: там, де стоїть підпис. `null` — ребра нема чи воно зараз не малюється. */
+  function edgeAnchor(i) {
+    if (dead || !ctx) return null;
+    draw();                                         // актуалізувати: чисте панорамування лише зсуває шари від останнього повного малювання
+    const rec = edgeRecs.find((r) => r.i === i);
+    if (!rec?.mid || rec.g.style.display === "none") return null;
+    const b = drawBase;
+    return { x: rec.mid[0] + (b ? cam.x - b.x : 0), y: rec.mid[1] + (b ? cam.y - b.y : 0) };
+  }
+  /** Клітинка сітки під світовою точкою — ТОЙ САМИЙ код, що в перетягуванні вузла (за `rec.c`/`rec.r`, не за індексом масиву). `virt` — віртуальна в кінці. */
+  function cellAtKit(wx, wy) {
+    if (!ctx || !finite(wx) || !finite(wy)) return null;
+    const c = cellAt({ x: wx, y: wy });
+    if (!c) return null;
+    return c.virt ? { col: c.col, row: c.row, virt: true } : { col: c.col, row: c.row };
+  }
+  /** Намір редагування — в оболонку (`deps.onIntent`). Полотно саме нічого не пише; збій залежності не валить жест. */
+  async function intent(it) {
+    const fn = deps.onIntent;
+    if (typeof fn !== "function") return { ok: false, reason: "no-handler" };
+    try {
+      const r = await fn(it);
+      return r && typeof r === "object" ? r : { ok: false, reason: "bad-reply" };
+    } catch { return { ok: false, reason: "error" }; }
+  }
+  const kit = {
+    stage, world, ports, labels, host: root,
+    toWorld, toScreen, rectOf, edgeAnchor, cellAt: cellAtKit,
+    refAt: (el) => (el instanceof Element ? refAt(el) : null),
+    edgeAt: (el) => (el instanceof Element ? edgeAt(el) : null),
+    flow: () => ctx?.flow ?? null, parsed: () => ctx?.parsed ?? null, width: () => FW(),
+    hoverRef: () => hovId,
+    selection: () => (selId !== null ? { type: "node", id: selId } : selEdge !== null ? { type: "edge", id: selEdge } : null),
+    t: () => clamp01(curT), scale: () => cam.s,
+    editable: () => edit,
+    intent,
+  };
+
   return {
-    show, select, hover, focus,
+    show, select, hover, focus, on, autopan, kit: () => kit,
     /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
     pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),

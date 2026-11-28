@@ -1725,6 +1725,9 @@ const UK = {
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: пункт «${text}» у шарі «${layer}» уже є — дубль викинуто`,
   flowAnatNotList: (page) => `pages.${page}.anat: очікували список пунктів — викинуто`,
   /* flow-2b: ui */
+  /* flow-2b: Т-Б9 */
+  fvPendingStub: 'чекає на агента',
+  fvFlowDraft: 'флоу ще чернетка — чекає на агента',
 };
 
 const EN = {
@@ -3209,6 +3212,9 @@ const EN = {
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: item "${text}" in layer "${layer}" already exists — duplicate discarded`,
   flowAnatNotList: (page) => `pages.${page}.anat: a list of items expected — discarded`,
   /* flow-2b: ui */
+  /* flow-2b: Т-Б9 */
+  fvPendingStub: 'waiting for the agent',
+  fvFlowDraft: 'the flow is still a draft — waiting for the agent',
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

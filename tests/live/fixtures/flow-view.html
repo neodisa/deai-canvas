@@ -61,6 +61,8 @@ const deps = {
   onSelect: (sel) => push({ type: "select", sel }),
   onHover: (id) => push({ type: "hover", id }),
   onSavePos: (flowId, changes) => { push({ type: "savePos", flowId, changes }); return Promise.resolve(true); },
+  /* Етап Б (Т-Б9): наміри редагування лише записуються (оболонки в фікстурі нема); `onDblClick` типово відсутній — тест ставить його через `setDeps`. */
+  onIntent: (intent) => { push({ type: "intent", intent }); return Promise.resolve({ ok: true }); },
   keysEnabled: () => true,
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },

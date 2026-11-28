@@ -2508,3 +2508,26 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-row:focus-visible,.ft-chev:focus-visible,.ft-h:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
 /* flow-2b: data */
 /* flow-2b: ui */
+/* flow-2b: Т-Б9 */
+/* Чернетки власника: пунктир кольору «пропонує агент»; «прибирається» — приглушено й закреслено. */
+.fv-pending{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(8px*var(--k));padding:0 6%;
+  text-align:center;box-sizing:border-box;border-radius:inherit;opacity:var(--t);font-size:calc(14px*var(--k));line-height:1.3;color:var(--g800);
+  background:color-mix(in oklch,var(--fv-draft) 8%,var(--card));border:calc(1.5px*var(--k)) dashed var(--fv-draft)}
+.fv-pd-t{font-weight:650;overflow-wrap:anywhere}
+.fv-pd-s{font-size:.85em;color:var(--fv-draft)}
+.fv-state-pending{position:absolute;inset:0;display:grid;place-items:center;padding:0 6%;text-align:center;box-sizing:border-box;border-radius:inherit;
+  font-size:calc(14px*var(--k));color:var(--fv-draft);background:color-mix(in oklch,var(--fv-draft) 8%,var(--card));border:calc(1.5px*var(--k)) dashed var(--fv-draft)}
+.fv-stage.at-schema .fv-pending,.fv-stage.at-schema .fv-state-pending{visibility:hidden}
+.fv-node.fv-draft>.fv-sc{box-sizing:border-box;border:calc(1.5px*var(--k)) dashed var(--fv-draft)}
+.fv-node.fv-removing,.fv-state.fv-removing{opacity:.55}
+.fv-node.fv-removing :is(.fv-t,.fv-sc-t,.fv-dq-in,.fv-dq-out,.fv-term,.fv-sub-t){text-decoration:line-through}
+.fv-node.fv-removing>:is(.fv-frame,.fv-sc,.fv-dec,.fv-term,.fv-sub-card){box-shadow:0 0 0 calc(2px*var(--k)) var(--bad-ink)}
+.fv-stage>.fv-draft-badge{position:absolute;left:14px;top:14px;z-index:6;background:color-mix(in oklch,var(--local-pin) 14%,var(--card))}
+/* Поле правки на місці: живе в хості (полотні, дереві), над усіма шарами; чипи-підказки під полем. */
+.fv-ied{position:absolute;z-index:12;box-sizing:border-box;display:flex;flex-direction:column;gap:4px}
+.fv-ied-f{box-sizing:border-box;width:100%;min-height:24px;padding:3px 8px;font:inherit;font-size:13px;line-height:1.3;color:var(--text);
+  background:var(--card);border:1.5px solid var(--sel-ink);border-radius:6px;outline:0;box-shadow:0 4px 16px color-mix(in oklch,var(--g900) 18%,transparent);resize:none}
+.fv-ied-chips{display:flex;flex-wrap:wrap;gap:4px}
+.fv-ied .fv-chip{border:0;cursor:pointer;font:inherit;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card);color:var(--text);
+  box-shadow:0 0 0 1px var(--g300)}
+.fv-ied .fv-chip:hover{background:var(--g100)}
