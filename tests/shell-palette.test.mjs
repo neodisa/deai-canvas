@@ -530,16 +530,27 @@ test("без ітерації немає гдІтер-групи і кадрів
   assert.ok(!actions.some((a) => a.id === "go-iter"), "«перейти до ітерацій» без жодної ітерації — нікуди йти");
 });
 
-test("інспектор, історія ітерації й інструменти модулів — лише в «Макеті» (`s.mode === \"layout\"`)", () => {
+test("інспектор й інструменти модулів — лише в «Макеті» (`s.mode === \"layout\"`); історія ітерації — ще й у «Флоу» (Т-Б16)", () => {
   const mods = [{ key: "m/t", label: "A", icon: "puzzle", letter: "J" }];
   for (const mode of ["flow", "overview"]) {
     const ids = paletteActions(S({ mode, modTools: mods })).map((a) => a.id);
     assert.ok(!ids.includes("inspector"), `${mode}: інспектор`);
-    assert.ok(!ids.includes("ithist"), `${mode}: історія ітерації`);
     assert.ok(!ids.includes("modtool:m/t"), `${mode}: інструмент модуля`);
   }
+  assert.ok(paletteActions(S({ mode: "flow" })).some((a) => a.id === "ithist"), "flow: історія ітерації");
+  assert.ok(!paletteActions(S({ mode: "overview" })).some((a) => a.id === "ithist"), "overview: історії нема");
   const ids = paletteActions(S({ mode: "layout", modTools: mods })).map((a) => a.id);
   for (const id of ["inspector", "ithist", "modtool:m/t"]) assert.ok(ids.includes(id), `layout: ${id}`);
+});
+
+test("«Панель агента»: запис є в усіх трьох видах, веде в дію `agent` із ключем `agPanel`; на екрані «Задачі» його нема", () => {
+  for (const mode of ["flow", "layout", "overview"]) {
+    const a = paletteActions(S({ mode })).find((x) => x.id === "agent");
+    assert.deepEqual({ group: a?.group, labelKey: a?.labelKey, icon: a?.icon, act: a?.act }, { group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" }, mode);
+    assert.ok(ico(a.icon), "іконки запису немає у спрайті");
+    assert.equal(a.disabled, undefined, `${mode}: запис не вимкнений`);
+  }
+  assert.equal(paletteActions(S({ homeOpen: true })).some((x) => x.id === "agent"), false);
 });
 
 test("записи режимів: mode-flow/layout/overview (act mode), перемикача виду нема; ⌥M лише на записі переходу", () => {
@@ -730,7 +741,7 @@ test("groupsel: вибір є — дозволено навіть без ціл�
 test("екран «Задачі»: палітра не пропонує жодної дії над задачею", () => {
   const ids = paletteActions(S({ homeOpen: true })).map((a) => a.id);
   const taskScoped = ["mode", "mode-flow", "mode-layout", "mode-overview", "vp-desktop", "vp-tablet", "vp-mobile",
-    "inspector", "comments", "panel", "clean", "newit", "renit", "dupit", "ithist", "newfolder", "renpage", "hidepage",
+    "inspector", "agent", "comments", "panel", "clean", "newit", "renit", "dupit", "ithist", "newfolder", "renpage", "hidepage",
     "groupsel", "ungroup", "outdent", "focusbranch", "togglekind", "shoot", "figma", "publish",
     "togglepub", "copylink", "openpreview", "glpush", "glpull", "glsetup",
     "delit", "delpage", "go-iter", "go-pages"];
@@ -1251,12 +1262,12 @@ test("«Зняти кадри» у ⌘K: знімати нема чим — ви
   assert.equal(shoot({ state: "no-browser", command: "x" }, true).disabled, false, "зупинка прогону не блокується");
 });
 
-test("«Історія ітерації»: є лише з ітерацією й поза «Оглядом»", () => {
+test("«Історія ітерації»: є лише з ітерацією й поза «Оглядом» (у «Флоу» — є)", () => {
   const find = (o) => paletteActions(S(o)).find((a) => a.id === "ithist");
   assert.deepEqual({ id: find({}).id, act: find({}).act, group: find({}).group }, { id: "ithist", act: "histcur", group: "gIter" });
   assert.equal(find({ hasIteration: false }), undefined);
   assert.equal(find({ mode: "overview" }), undefined, "у «Огляді» (реальне значення режиму — `overview`) історії нема");
-  assert.equal(find({ mode: "flow" }), undefined, "у «Флоу» історії нема");
+  assert.equal(find({ mode: "flow" })?.act, "histcur", "у «Флоу» історія є: повернення флоу до точки (Т-Б15b)");
 });
 
 test("⌘K «Видалити ітерацію»: єдина ітерація — вимкнено з причиною; кілька — доступне", () => {

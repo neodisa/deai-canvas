@@ -78,6 +78,13 @@
     "val": "mobile"
   },
   {
+    "id": "agent",
+    "group": "gView",
+    "labelKey": "agPanel",
+    "icon": "agent",
+    "act": "agent"
+  },
+  {
     "id": "comments",
     "group": "gView",
     "labelKey": "cmtTitle",

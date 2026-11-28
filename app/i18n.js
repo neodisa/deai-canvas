@@ -1880,6 +1880,9 @@ const UK = {
   agErrDupScreen: 'Цей екран уже є у флоу',
   agErrNoFlowAtPoint: 'У цій точці історії флоу немає',
   agErrGeneric: 'Не вийшло — спробуйте ще раз',
+  /* flow-2b: Т-Б16 */
+  fxV1Why: 'Правка вимкнена: файл флоу у старому форматі (v1)',
+  fxUnreadableWhy: 'Правка вимкнена: файл флоу або журнал правок не читається',
 };
 
 const EN = {
@@ -3519,6 +3522,9 @@ const EN = {
   agErrDupScreen: 'This screen is already in the flow',
   agErrNoFlowAtPoint: 'This history point holds no flow',
   agErrGeneric: 'Something went wrong — try again',
+  /* flow-2b: Т-Б16 */
+  fxV1Why: "Editing is off: the flow file is in the old format (v1)",
+  fxUnreadableWhy: "Editing is off: the flow file or the edits log cannot be read",
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

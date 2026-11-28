@@ -101,7 +101,19 @@ test("права панель одна: історія закривається 
   assert.match(app.slice(app.indexOf("function openModTool("), app.indexOf("function openModTool(") + 700), /\n  closeHistory\(\);/);
   assert.match(app, /  inspector: \(\) => \{[\s\S]{0,400}if \(!api\.on\) closeHistory\(\);/);
   assert.match(app, /if \(api && api\.on && histOpen\) closeHistory\(\);/);
-  assert.match(app, /else if \(m\.on && !cmtOpen\) \{ closeHistory\(\); cmtOpen = true;/);
+  assert.match(app, /else if \(m\.on && !cmtOpen\) \{ closeAgent\(\); closeHistory\(\); cmtOpen = true;/);
+});
+
+test("Т-Б16: п'ята права панель — «Агент» — теж виключна: усі шляхи відкриття сусідів її закривають, а вона закриває сусідів", () => {
+  assert.match(app.slice(app.indexOf("function setCommentsOpen("), app.indexOf("function setCommentsOpen(") + 500), /if \(on\) closeAgent\(\);/);
+  assert.match(app.slice(app.indexOf("function openModTool("), app.indexOf("function openModTool(") + 800), /\n  closeAgent\(\);/);
+  assert.match(app.slice(app.indexOf("async function openHistory("), app.indexOf("async function openHistory(") + 500), /\n  closeAgent\(\);/);
+  assert.match(app, /  inspector: \(\) => \{[\s\S]{0,500}if \(!api\.on\) closeAgent\(\);/);
+  assert.match(app, /if \(api && api\.on && agentOpen\) closeAgent\(\);/);
+  const open = app.slice(app.indexOf("function openAgent("), app.indexOf("function closeAgent("));
+  assert.match(open, /closeModTool\(\);\s+closeHistory\(\);\s+closeAgentRivals\(\);/);
+  assert.match(app.slice(app.indexOf("function closeAgentRivals("), app.indexOf("function closeAgent(")), /if \(cmtOpen\) setCommentsOpen\(false\);[\s\S]*api\.set\(false\)/);
+  for (const fnName of ["function toggleClean(", "function enterHome("]) assert.match(app.slice(app.indexOf(fnName), app.indexOf(fnName) + 1500), /closeAgent\(\);/, fnName);
 });
 
 test("openHistory відкидає застарілу відповідь і в успіху, і в помилці", () => {

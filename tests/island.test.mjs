@@ -9,12 +9,13 @@ const acts = (h) => [...h.matchAll(/data-act="([a-z]+)"/g)].map((m) => m[1]);
 
 test("«Макет»: інспектор, роздільник, баг — баг останній", () => {
   const h = islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: false });
-  assert.deepEqual(acts(h), ["comments", "inspector", "feedback"]);
-  assert.ok(h.indexOf("isl-sep") > h.indexOf('data-act="inspector"'));
+  assert.deepEqual(acts(h), ["agent", "comments", "inspector", "feedback"]);
+  assert.ok(h.lastIndexOf("isl-sep") > h.indexOf('data-act="inspector"'), "роздільник між інспектором і багом");
+  assert.ok(h.indexOf("isl-sep") > h.indexOf('data-act="agent"') && h.indexOf("isl-sep") < h.indexOf('data-act="comments"'), "роздільник одразу після пігулки агента");
 });
 
 test("«Огляд»: коментарі є, інспектора нема (знімки, не живий DOM)", () => {
-  assert.deepEqual(acts(islandToolsHTML({ screen: "task", mode: "overview" })), ["comments", "feedback"]);
+  assert.deepEqual(acts(islandToolsHTML({ screen: "task", mode: "overview" })), ["agent", "comments", "feedback"]);
 });
 
 test("«Задачі» / «Налаштування»: лише баг", () => {
@@ -106,7 +107,7 @@ test("заморозка: aria-pressed і isl-freeze--on за freeze; canFreeze:
 
 test("порядок: коментарі, режими, заморозка, інспектор, баг; режими в групі з aria-label", () => {
   const h = islandToolsHTML({ screen: "task", mode: "layout", commentsOn: true, commentTool: TOOL });
-  assert.deepEqual(acts(h), ["comments", "cmtmode", "cmtmode", "cmtmode", "cmtmode", "cmtfreeze", "inspector", "feedback"]);
+  assert.deepEqual(acts(h), ["agent", "comments", "cmtmode", "cmtmode", "cmtmode", "cmtmode", "cmtfreeze", "inspector", "feedback"]);
   assert.match(h, /<div class="isl-modes" role="group" aria-label="Режим коментування">/);
 });
 
@@ -114,14 +115,15 @@ test("порядок: коментарі, режими, заморозка, ін
 const SEP = '<span class="isl-sep" aria-hidden="true"></span>';
 const CMT_BTN = (on, n) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="Коментарі · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
 const INSP_BTN = (on) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
+const AGENT_BTN = (extra = "", on = false) => `<button class="isl-btn isl-agent${on ? " on isl-btn--on" : ""}" data-act="agent" aria-pressed="${on}" aria-label="Агент" data-tip="Агент"><span class="am-slot" data-am-slot data-am-state="idle" data-am-size="22" data-am-key="island"></span><span class="ap-t">Агент</span>${extra}</button>`;
 const BUG_BTN = '<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" title="Баг / ідея"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-bug"/></svg></button>';
 const CLEAN_BTN = '<button class="isl-btn" data-act="clean" aria-label="Сховати інтерфейс" title="Сховати інтерфейс (⇧⌘\\)"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-clean"/></svg></button>';
 
 test("Deai без опції `tools` — розмітка байт у байт як до 0.32.0", () => {
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsOn: true, commentsCount: 3 }),
-    CMT_BTN(true, 3) + INSP_BTN(true) + SEP + BUG_BTN);
+    AGENT_BTN() + SEP + CMT_BTN(true, 3) + INSP_BTN(true) + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", commentsNew: 2 }),
-    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" title="Коментарі · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
+    AGENT_BTN() + SEP + `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" title="Коментарі · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "home" }), BUG_BTN);
 });
 
@@ -159,7 +161,7 @@ const MT = [
 
 test("modTools: кнопки одразу після інспектора, aria-pressed, назва екранована, літера в підказці", () => {
   const h = islandToolsHTML({ screen: "task", mode: "layout", modTools: MT });
-  assert.deepEqual(acts(h), ["comments", "inspector", "modtool", "modtool", "feedback"]);
+  assert.deepEqual(acts(h), ["agent", "comments", "inspector", "modtool", "modtool", "feedback"]);
   assert.ok(h.indexOf('data-act="inspector"') < h.indexOf('data-act="modtool"'));
   assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" title="Probe &lt;b&gt; \(J\)"/);
   assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" title="Other"/);
@@ -192,4 +194,57 @@ test("«Флоу»: кнопка коментарів вимкнена з при
   for (const o of [{ mode: "overview" }, { mode: "overview", flow: false }, { mode: "layout" }]) {
     assert.doesNotMatch(islandToolsHTML({ screen: "task", ...o }).match(/<button[^>]*data-act="comments"[^>]*>/)[0], / disabled/);
   }
+});
+
+/* ---- flow-2b: Т-Б16 — пігулка «Агент» ---- */
+const pill = (h) => h.match(/<button[^>]*data-act="agent"[\s\S]*?<\/button>/)?.[0] ?? "";
+
+test("пігулка «Агент»: є у «Флоу», «Макеті» й «Огляді»; перша; розмітка слота марки й підпису", () => {
+  for (const [mode, flow] of [["layout", false], ["overview", false], ["overview", true]]) {
+    const h = islandToolsHTML({ screen: "task", mode, flow });
+    assert.equal(acts(h)[0], "agent", `${mode}${flow ? "/flow" : ""}: пігулка першою`);
+    assert.equal((h.match(/data-act="agent"/g) || []).length, 1);
+  }
+  assert.equal(pill(islandToolsHTML({ screen: "task", mode: "layout" })), AGENT_BTN());
+});
+
+test("пігулка «Агент»: на екрані «Задачі» й у зовнішньому превʼю (`tools`) її нема", () => {
+  assert.equal(islandToolsHTML({ screen: "home", mode: "layout" }).includes('data-act="agent"'), false);
+  assert.equal(islandToolsHTML({ tools: ["cmt", "insp", "clean"] }).includes('data-act="agent"'), false);
+  assert.equal(islandToolsHTML({ tools: ["clean"] }).includes("am-slot"), false);
+});
+
+test("пігулка «Агент»: відкрита панель — aria-pressed=true і клас `on`; закрита — false без `on`", () => {
+  const on = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { on: true } }));
+  assert.match(on, /aria-pressed="true"/);
+  assert.match(on, /class="isl-btn isl-agent on isl-btn--on"/);
+  const off = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { on: false } }));
+  assert.match(off, /aria-pressed="false"/);
+  assert.doesNotMatch(off, /\bon\b/);
+});
+
+test("пігулка «Агент»: бурштиновий `.ap-q` = очікують відповіді; без них — нейтральний `.ap-n` = відкриті; нуль — бейджа нема", () => {
+  const q = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { open: 5, awaiting: 2 } }));
+  assert.match(q, /<span class="ap-q">2<\/span>/);
+  assert.doesNotMatch(q, /ap-n/, "число одне, не два: бурштин важливіший");
+  const n = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { open: 5, awaiting: 0 } }));
+  assert.match(n, /<span class="ap-n">5<\/span>/);
+  assert.doesNotMatch(n, /ap-q/);
+  const none = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { open: 0, awaiting: 0 } }));
+  assert.doesNotMatch(none, /ap-q|ap-n/);
+});
+
+test("пігулка «Агент»: червона крапка `.ap-w` — лише коли red; не залежить від числа бейджа", () => {
+  assert.match(pill(islandToolsHTML({ screen: "task", mode: "overview", flow: true, agent: { red: true } })), /<span class="ap-w"><\/span>/);
+  assert.doesNotMatch(pill(islandToolsHTML({ screen: "task", mode: "overview", flow: true, agent: { red: false, open: 3 } })), /ap-w/);
+  assert.doesNotMatch(pill(islandToolsHTML({ screen: "task", mode: "overview", flow: true })), /ap-w/, "за замовчуванням крапки нема");
+});
+
+test("пігулка «Агент»: aria-label і data-tip = назва панелі (UK/EN); слот марки — ключ `island`, розмір 22, стан із summary", () => {
+  const h = pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { markState: "ask" } }));
+  assert.match(h, /aria-label="Агент" data-tip="Агент"/);
+  assert.match(h, /data-am-state="ask" data-am-size="22" data-am-key="island"/);
+  assert.match(pill(islandToolsHTML({ screen: "task", mode: "layout", agent: { markState: "work" } })), /data-am-state="work"/);
+  setLang("en");
+  try { assert.match(pill(islandToolsHTML({ screen: "task", mode: "layout" })), /aria-label="Agent" data-tip="Agent"/); } finally { setLang("uk"); }
 });

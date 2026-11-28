@@ -33,6 +33,10 @@ import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
+import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget } from './flow-edits-view.js';
+import { createEditController } from './flow-commit.js';
+import { createObjBadges } from './flow-badges.js';
+import { mountMarks } from './agent-mark.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
@@ -155,6 +159,23 @@ const cmtEl = document.getElementById('cmt-panel');
    Оголошено ТУТ, нагорі: `paintIsland`/`paintBar` читають їх із першого ж рендера (TDZ). */
 const modEl = document.getElementById('mod-panel');
 const histEl = document.getElementById('hist-panel');
+/* Панель «Агент» (flow-2b: Т-Б16) — п'ята права панель. Стан оголошено ТУТ, нагорі: `paintIsland`/`paintBar` читають його з першого ж рендера (TDZ).
+   `editsRaw`/`editsRev`/`editsError` — журнал правок `flow-edits.json` обраної ітерації (читає `loadPages`, оновлюють контролер запису й опитування);
+   «побитий ≠ порожній»: помилка читання лишається в `editsError`, а не стає порожнім списком. */
+const agentEl = document.getElementById('agent-panel');
+let agentOpen = false;
+const agentUi = newUiState();
+let agentUiKey = '';
+let editsRaw = [], editsRev = '', editsError = null;
+let editsGen = 0;                 // росте на кожному `accept` контролера: відповідь читання, що летіла поверх операції, не затирає свіжіший знімок
+let editsPollTimer = null;
+let editCtlBox = null;            // {key: 'задача|ітерація', ctl}: контролер на пару — операція, що летить зі старої ітерації, пише у СВОЮ
+let agentMemo = null, agentSumMemo = null, agentPainted = null, agentBadgesModel = null;
+let objBadges = null;
+let flowParsedNow = null;         // розбір `flow.json` останнього `buildFlow` (див. коментар біля `flowShown`)
+let flowChecksNow = [];           // перевірки відкритого флоу
+let lastToastKey = null;
+const FE_POLL_MS = 15000;
 let modExt = { spaceId: null, tools: [], actions: [] };
 let modExtKey = '';
 let modExtSeq = 0;
@@ -729,6 +750,17 @@ async function loadPages() {
     flowRev = '';
     flowError = t('errFlowLoadFailed', e.message);
   }
+  /* flow-2b: Т-Б16 — журнал правок. Читання, що збіглось із операцією контролера (`editsGen` зрушив), нічого не затирає:
+     контролер уже віддав свіжіший знімок. Помилка (нечитний файл, збій запиту) — у `editsError`, а не порожній список. */
+  const gen0 = editsGen;
+  let er = { edits: [], rev: '', error: null };
+  if (picked) {
+    try {
+      const r = await api(`/api/flow-edits?it=${encodeURIComponent(picked)}`);
+      er = { edits: Array.isArray(r.edits) ? r.edits : [], rev: typeof r.rev === 'string' ? r.rev : '', error: r.error ? String(r.error) : (Array.isArray(r.edits) ? null : 'unreadable') };
+    } catch (e) { er = { edits: [], rev: '', error: e.message || 'error' }; }
+  }
+  if (gen0 === editsGen) { editsRaw = er.edits; editsRev = er.rev; editsError = er.error; }
 }
 
 /**
@@ -1270,11 +1302,13 @@ function paintIsland() {
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
+  const sum = agentSummary();
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow',
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: openCount(cmtSnap), commentsNew: cmtNewsN,
     commentTool: cmtTool,
+    agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
-  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
+  if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
 }
 /** Відкрита задача — вкладка; задачі поточного простору, яких вже нема, — геть (чистка лише в межах простору, що його
  *  віддав `/api/tasks`: чужий простір чи задачу без теки не викидаємо — збій мережі не мусить закривати вкладки). */
@@ -1364,6 +1398,7 @@ function paintBar() {
   paintInsp();
   modSync();
   histSync();
+  agentSync();
   if (openDd === 'space') {
     /* Щойно відкрили — фокус на ПОТОЧНИЙ рядок (там людина й так хоче почати); інакше —
        на той самий рядок, де стояв. Клавіатура далі йде по `.dd--spaces .dd-item`. */
@@ -1629,6 +1664,7 @@ async function resetPerTaskState() {
   dropNotice('publish-remote');
   autoShootStopped.clear(); autoShootOff.clear(); autoShootSig.clear();
   closeHistory();   // історія — про ітерацію ПОПЕРЕДНЬОЇ задачі: `it1` є в кожній
+  agentResetState();   // журнал правок і стан панелі «Агент» — теж про попередню задачу
   tuneState = emptyTune();
   /* Ревізія — теж пер-задачна: з ревізією задачі A перший запис у задачі B
      дістав би 409 і «пакет змінено поза вкладкою» на рівному місці. */
@@ -2419,6 +2455,7 @@ function setCommentsOpen(on) {
   on = !!on;
   if (on) closeModTool();   // права панель одна: коментарі витісняють інструмент модуля
   if (on) closeHistory();   // …і історію ітерації
+  if (on) closeAgent();     // …і панель «Агент»
   /* Інспектор і коментарі — взаємно виключні: обидва ділять праву панель і обидва ловлять клік по макету. */
   if (on) { const api = inspectorApi(); if (api?.on) { api.set(false); paintBar(); } }
   cmtOpen = on;
@@ -2570,6 +2607,7 @@ function openModTool(key) {
   if (!x || !url) return;
   closeModTool();
   closeHistory();
+  closeAgent();
   if (cmtOpen) setCommentsOpen(false);                       // права панель одна
   const api = inspectorApi();
   if (api?.on) api.set(false);
@@ -2641,9 +2679,10 @@ let histOpen = null;
 let histSeq = 0;
 
 async function openHistory(id) {
-  if (!id || homeOpen || cleanView || mode === 'canvas') return;
+  if (!id || homeOpen || cleanView || mode3() === 'overview') return;   // «Флоу» — ТАК (повернення флоу до точки, Т-Б15b), «Огляд» — ні
   if (cmtOpen) setCommentsOpen(false);
   closeModTool();
+  closeAgent();
   const insp = inspectorApi();
   if (insp?.on) insp.set(false);
   const seq = ++histSeq;
@@ -2676,7 +2715,7 @@ function closeHistory(id) {
 function histSync() {
   if (!histOpen) return;
   const gone = !(curTask?.iterations || []).some((x) => x.id === histOpen.id);
-  if (homeOpen || mode === 'canvas' || cmtOpen || modOpen || inspectorApi()?.on || gone) closeHistory();
+  if (homeOpen || mode3() === 'overview' || cmtOpen || modOpen || inspectorApi()?.on || gone) closeHistory();
 }
 
 histEl.addEventListener('click', (ev) => {
@@ -2693,6 +2732,266 @@ function modSync() {
   const th = `${modTheme()}|${document.documentElement.dataset.spaceColor ?? ''}`;
   if (th !== modThemeSent) { modThemeSent = th; modPost(modOpen.host.event('theme', { theme: modTheme(), vars: modVars() })); }
 }
+
+/* ===== Панель «Агент» (flow-2b: Т-Б16): п'ята права панель, пігулка острівця, бейджі об'єктів, опитування журналу =====
+   Лише підключення: модель, розмітка й події панелі живуть у `flow-edits-view.js`, запис — у `flow-commit.js`, бейджі — у `flow-badges.js`.
+   Панель доступна в усіх видах (D3); `flow-edits.json` опитується ЛИШЕ у «Флоу» (`feTick`), поза ним панель показує останнє прочитане (`loadPages`). */
+const NO_CHECKS = Object.freeze([]);
+const agentChecks = () => (mode3() === 'flow' ? flowChecksNow : NO_CHECKS);   // «Полотно помітило» — лише у «Флоу» (D9)
+const isOpenEdit = (e) => !!e && (e.status === 'new' || e.status === 'working');
+
+/** Чому правка на полотні вимкнена: `''` — причини нема (вона дозволена, або вимкнена без причини — «Макет», віртуальний флоу). Нечитний файл — завжди причина. */
+function flowEditWhy(state, parsed) {
+  if (flowError || editsError) return 'fxUnreadableWhy';
+  if (state === 'flows' && parsed.version !== 3) return 'fxV1Why';
+  return '';
+}
+
+/** Назви для моделі панелі: з розібраного `flow.json` останнього `buildFlow`; чого нема — сам id (картка не лишається порожньою). */
+const agentLookup = {
+  flowTitle: (id) => (typeof id === 'string' ? (flowParsedNow?.flows.find((f) => f.id === id)?.title ?? id) : ''),
+  nodeLabel: (fid, nid) => {
+    const n = flowParsedNow?.flows.find((f) => f.id === fid)?.nodes.find((x) => x.id === nid);
+    return n?.label || (typeof nid === 'string' ? nid : '');
+  },
+  edgeText: (fid, e) => {
+    const base = (x) => String(x ?? '').split('#')[0];
+    return `${agentLookup.nodeLabel(fid, base(e?.from))} → ${agentLookup.nodeLabel(fid, base(e?.to))}`;
+  },
+};
+
+/** Стан інтерфейсу панелі — на пару «задача | ітерація»: відкрита картка, скоуп, пошук і чернетки чужої ітерації не переходять. */
+function agentEnsureUi() {
+  const key = `${curTask?.id ?? ''}|${picked ?? ''}`;
+  if (key === agentUiKey) return;
+  agentUiKey = key;
+  Object.assign(agentUi, newUiState());
+  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null;
+}
+/** Задача/простір змінились: журнал і стан панелі — про попередню (`resetPerTaskState`). */
+function agentResetState() {
+  editsRaw = []; editsRev = ''; editsError = null; editsGen += 1;
+  editCtlBox = null; agentUiKey = '';
+  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null;
+}
+const sameKey = (a, b) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** Зведення для пігулки (`summaryOf`): ті самі правила, що в панелі. Запам'ятовується за посиланнями на вхідні дані — `paintBar` кличе часто. */
+function agentSummary() {
+  agentEnsureUi();
+  const k = [editsRaw, flowRaw, flowParsedNow, flowId, agentChecks(), t('agTitle')];
+  if (agentSumMemo && sameKey(agentSumMemo.k, k)) return agentSumMemo.v;
+  const v = summaryOf(editsRaw, agentChecks(), flowId, flowRaw, agentLookup, t);
+  agentSumMemo = { k, v };
+  return v;
+}
+/** Модель панелі й бейджів (`panelModel`); джерело одне — правки флоу (шов під етап В: сюди додаються піни, командні коментарі, тюнер). */
+function agentSources() { return [{ source: 'flow', edits: editsRaw, raw: flowRaw }]; }
+function agentModel() {
+  agentEnsureUi();
+  const me = myName();
+  const k = [editsRaw, editsError, flowRaw, flowParsedNow, flowId, agentChecks(), me, t('agTitle'), agentUi.query, agentUi.scope];
+  if (agentMemo && sameKey(agentMemo.k, k)) return agentMemo.model;
+  const model = panelModel({ sources: agentSources(), checks: agentChecks(), query: agentUi.query, scope: agentUi.scope, flowId, lookup: agentLookup, me, t });
+  agentMemo = { k, model };
+  return model;
+}
+
+function paintAgent(force = false) {
+  if (!agentOpen) return;
+  agentEl.setAttribute('aria-label', t('agTitle'));
+  const model = agentModel();
+  if (!force && agentPainted === model) return;
+  agentPainted = model;
+  renderAgentPanel(agentEl, model, t, agentUi);
+}
+/** Бейджі об'єктів на полотні: показуються при відкритій панелі й завжди — де щось чекає відповіді. */
+function agentBadges(force = false) {
+  if (!objBadges) return;
+  const model = agentModel();
+  if (!force && agentBadgesModel === model) return;
+  agentBadgesModel = model;
+  objBadges.update({ byNode: model.byNode, open: agentOpen });
+}
+/** Полотно «Флоу» перемальовано (нова розкладка, геометрія, перевірки): панель, пігулка й бейджі беруть свіже. */
+function agentAfterFlowPaint() {
+  paintIsland();
+  paintAgent();
+  agentBadges();
+}
+/** Журнал змінився (опитування, операція контролера): усе, що його показує. Чи дозволена правка на полотні — окреме питання `buildFlow`. */
+function agentRefresh() {
+  paintIsland(); paintAgent(); agentBadges(); feSyncPoll();
+}
+
+function openAgent({ scope } = {}) {
+  if (homeOpen || cleanView) return;
+  closeModTool();
+  closeHistory();
+  closeAgentRivals();
+  agentEnsureUi();
+  if (scope !== undefined) agentUi.scope = scope;
+  agentOpen = true;
+  agentEl.hidden = false;
+  document.body.classList.add('with-agent');
+  paintAgent(true);
+  agentBadges(true);
+  paintBar();
+}
+/** Права панель одна: коментарі й інспектор відступають перед «Агентом». */
+function closeAgentRivals() {
+  if (cmtOpen) setCommentsOpen(false);
+  const api = inspectorApi();
+  if (api?.on) api.set(false);
+}
+function closeAgent() {
+  if (!agentOpen) return;
+  agentOpen = false;
+  disposeAgentPanel(agentEl);
+  agentEl.hidden = true;
+  agentPainted = null;
+  document.body.classList.remove('with-agent');
+  agentBadges(true);
+  paintIsland();
+}
+function toggleAgent() {
+  if (agentOpen) { closeAgent(); islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true }); }
+  else openAgent();
+}
+/** Клік по бейджу вузла: панель відкривається зі скоупом на нього (чіп «назва ×»). */
+function agentScope(fid, nid) {
+  const scope = { flow: fid, node: nid };
+  if (agentOpen) { agentUi.scope = scope; paintAgent(true); agentBadges(true); } else openAgent({ scope });
+}
+/** Узгодження з оболонкою (`paintBar`): панель не живе над «Задачами», в чистому перегляді й поряд з іншою правою панеллю; далі — перемалювати й узгодити опитування. */
+function agentSync() {
+  if (agentOpen && (homeOpen || cleanView || cmtOpen || modOpen || histOpen || inspectorApi()?.on)) closeAgent();
+  paintAgent();
+  agentBadges();
+  feSyncPoll();
+}
+
+/* «Показати»: відкрити флоу картки, довести камеру до вузла, виділити вузол чи ребро. Поза «Флоу» — спершу перейти в нього. */
+async function agentShow(item) {
+  const tg = showTarget(item);
+  if (!tg.flow) return;
+  const openable = flattenPages(panelPages).filter((f) => f.kind !== 'folder').map((f) => ({ id: f.page.id, name: f.page.name }));
+  if (!readFlows(flowRaw, openable).flows.some((f) => f.id === tg.flow)) return;   // флоу вже нема (видалили/повернули)
+  if (mode3() !== 'flow') await BAR_ACTIONS.mode('flow');
+  if (mode3() !== 'flow') return;
+  if (flowId !== tg.flow) await openFlow(tg.flow);
+  const fl = flowShown?.flows.find((f) => f.id === tg.flow);
+  if (!flowView || !fl) return;
+  const top = typeof tg.node === 'string' ? tg.node.split('#')[0] : null;
+  const hasNode = top !== null && fl.nodes.some((n) => n.id === top);
+  const ei = tg.edge ? fl.edges.findIndex((e) => e.rawFrom === tg.edge.from && e.rawTo === tg.edge.to) : -1;
+  if (ei >= 0) { flowSelRef = null; flowView.select({ type: 'edge', id: ei }); flowPanelHighlight({ sel: null }); }
+  else if (hasNode) { flowSelRef = top; flowView.select({ type: 'node', id: top }); flowPanelHighlight({ sel: top }); }
+  if (hasNode) flowView.focus(top, { pulse: true });
+}
+
+const agentToast = (key, ...args) => { lastToastKey = key; toast(t(key, ...args)); };
+const agentCtx = {
+  show: (item) => { agentShow(item); },
+  openHistory: () => { openHistory(picked || (curTask?.iterations || []).at(-1)?.id); },   // історія — про ІТЕРАЦІЮ, не про правку
+  toast: agentToast,
+  ui: agentUi,
+  rerender: () => paintAgent(true),
+};
+/** Подія панелі: `fe-close` і `fe-search`/`fe-unscope` — справа оболонки, решта — у контролер запису. */
+async function onAgentEvent(ev) {
+  if (ev?.type === 'fe-close') {
+    closeAgent();
+    islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
+    return null;
+  }
+  if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
+  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() });
+}
+bindAgentPanel(agentEl, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
+agentEl.setAttribute('aria-label', t('agTitle'));
+
+/* ── Контролер запису (одна черга над `flow.json` і `flow-edits.json`) ──
+   По одному на пару «задача | ітерація»: операція, що летить зі старої ітерації, пише у СВОЮ й не чіпає знімок нової (`accept` ігнорує чужі). Усі запити
+   самі переривають себе за стелею (`postForm`/`formApi`): контролер таймаутів не має, а завислий запит тримав би всю чергу й опитування. */
+const sendBody = async (path, payload) => {
+  try { return { status: 200, body: await postForm(path, payload) }; }
+  catch (e) {
+    let b = null;
+    try { b = JSON.parse(e.body); } catch (x) { b = null; }
+    return { status: e.status ?? 0, body: b && typeof b === 'object' && !Array.isArray(b) ? b : { ok: false, code: e.code, error: e.message } };
+  }
+};
+function editCtlNow() {
+  const tid = curTask?.id ?? null, it = picked;
+  const key = `${tid ?? ''}|${it ?? ''}`;
+  if (editCtlBox?.key === key) return editCtlBox.ctl;
+  const current = () => editCtlBox?.key === key;
+  const q = encodeURIComponent(it ?? '');
+  const ctl = createEditController({
+    flowSend: (flow, rev, extra) => sendBody('/api/flow-save', { it, flow, rev, ...(typeof extra?.history === 'string' && extra.history !== '' ? { history: extra.history } : {}) }),
+    flowRead: () => api(`/api/flow?it=${q}`),
+    editsSend: (list, rev) => sendBody('/api/flow-edits', { it, edits: list, rev }),
+    editsRead: () => api(`/api/flow-edits?it=${q}`),
+    flowRestore: ({ sha, rev }) => sendBody('/api/flow-restore', { it, sha, rev }),
+    pages: () => flattenPages(panelPages).filter((f) => f.kind !== 'folder').map((f) => ({ id: f.page.id, name: f.page.name })),
+    now: () => new Date().toISOString(),
+    rnd: Math.random,
+    t,
+    state: () => ({ raw: flowRaw, rev: flowRev, flowAbsent: flowRaw === null && flowRev === '' && !flowError, flowError, edits: editsRaw, editsRev, editsError }),
+    accept: (st) => {
+      if (!current()) return;                                   // операція зі старої пари: її знімок не про цей екран
+      editsGen += 1;
+      const before = `${flowRev}|${flowError ?? ''}|${editsError ?? ''}`;
+      flowRaw = st.raw ?? null; flowRev = st.rev ?? '';
+      flowError = st.flowError ? (st.flowError === 'unreadable' ? t('toastFlowUnreadable') : String(st.flowError)) : null;
+      editsRaw = Array.isArray(st.edits) ? st.edits : []; editsRev = st.editsRev ?? ''; editsError = st.editsError ? String(st.editsError) : null;
+      /* Полотно перебудовуємо, лише коли змінився сам флоу чи те, чи його можна правити: відповідь у гілці правки flow.json не чіпає. */
+      if (mode3() === 'flow' && before !== `${flowRev}|${flowError ?? ''}|${editsError ?? ''}`) { try { buildFlow(curTask); } catch (e) { render(); } }
+      agentRefresh();
+    },
+  });
+  editCtlBox = { key, ctl };
+  return ctl;
+}
+
+/* ── Опитування журналу: кожні 15 с, лише у «Флоу», лише поки вкладка видима, лише коли є правка new/working і черга контролера порожня ── */
+function feSyncPoll() {
+  const want = mode3() === 'flow' && !homeOpen && document.visibilityState === 'visible' && editsRaw.some(isOpenEdit);
+  if (want && editsPollTimer === null) editsPollTimer = setInterval(() => { feTick(); }, FE_POLL_MS);
+  else if (!want && editsPollTimer !== null) { clearInterval(editsPollTimer); editsPollTimer = null; }
+}
+/** Один крок опитування (`window.__dcPollNow` викликає той самий). Умови перевіряються ТУТ, а не лише при постановці таймера. Повертає, чи було прочитано. */
+async function feTick() {
+  if (mode3() !== 'flow' || homeOpen || document.visibilityState !== 'visible' || !picked || !editsRaw.some(isOpenEdit)) return false;
+  const box = editCtlBox, key = `${curTask?.id ?? ''}|${picked}`;
+  if (box?.key === key && box.ctl.busy()) return false;         // операція летить: її `accept` і так віддасть свіжий знімок
+  const gen0 = editsGen, it = picked;
+  let r;
+  try { r = await api(`/api/flow-edits?it=${encodeURIComponent(it)}`); } catch (e) { return false; }   // збій опитування нічого не змінює: стара картина чесніша за порожню
+  const nowBox = editCtlBox;
+  if (gen0 !== editsGen || picked !== it || `${curTask?.id ?? ''}|${picked}` !== key || (nowBox?.key === key && nowBox.ctl.busy())) return false;   // за час запиту стартувала операція
+  const rev = typeof r.rev === 'string' ? r.rev : '';
+  const err = r.error ? String(r.error) : (Array.isArray(r.edits) ? null : 'unreadable');
+  if (rev === editsRev && err === editsError) return true;       // без змін — нічого не перемальовуємо
+  const wasWhy = !!editsError;
+  editsRaw = err ? [] : r.edits; editsRev = rev; editsError = err;
+  if (!!err !== wasWhy && mode3() === 'flow') { try { buildFlow(curTask); } catch (e) { render(); } }   // чи дозволена правка на полотні змінилось
+  agentRefresh();
+  return true;
+}
+document.addEventListener('visibilitychange', () => { feSyncPoll(); });
+window.addEventListener('beforeunload', () => { if (editsPollTimer !== null) { clearInterval(editsPollTimer); editsPollTimer = null; } });
+
+/* Тестові входи (I-3): пласкі безумовні глобали, як `__dcIslandInset`/`__dcCmtTheme`; без `?dctest=1` й без перевірки на існування — тест мусить падати, коли входу нема. */
+window.__dcT = (key, ...args) => t(key, ...args);
+window.__dcPollNow = () => feTick();
+window.__dcFePanel = (ev) => onAgentEvent(ev);
+window.__dcLastToast = () => lastToastKey;
+window.__dcOpenHistory = (id) => openHistory(id);
+window.__dcFvSelect = (sel) => flowView.select(sel);
+window.__dcFvSelection = () => flowView.kit().selection();
+window.__dcFvEditable = () => !!flowView && flowView.kit().editable();
 
 /* Міст: приймаємо ЛИШЕ від вікна рамки відкритого інструмента (`ev.source`): походження непрозоре (`'null'`), на нього
    покладатись не можна. Відповідь не доставляємо, якщо інструмент тим часом закрили чи замінили. */
@@ -2779,7 +3078,7 @@ function onCommentsEvent(src, m) {
     if (!cmtOpen) setCommentsOpen(true); else paintComments();
   } else if (m.ev === 'mode') {
     if (!m.on && cmtOpen) { cmtOpen = false; cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); paintComments(); }
-    else if (m.on && !cmtOpen) { closeHistory(); cmtOpen = true; paintComments(); }   // права панель одна — історія поступається
+    else if (m.on && !cmtOpen) { closeAgent(); closeHistory(); cmtOpen = true; paintComments(); }   // права панель одна — історія поступається
   }
 }
 /* Посилки коментатора з рамки (режим хоста, `host=1`). Правило джерела:
@@ -2927,6 +3226,7 @@ function toggleClean(on = !cleanView) {
   if (on && cmtOpen) setCommentsOpen(false);   // панель коментарів — теж інтерфейс, як і інспектор
   if (on) closeModTool();                      // і панель інструмента модуля
   if (on) closeHistory();                      // і історія ітерації
+  if (on) closeAgent();                        // і панель «Агент»
   applyClean(document, frame, on, { label: t('cleanExit'), title: t('cleanExitTitle'),
     onExit: () => toggleClean(false), onChord: () => toggleClean() });
 }
@@ -3221,6 +3521,8 @@ const BAR_ACTIONS = {
     if (mode3() === 'flow') { toast(t('whyCommentsFlow')); return; }   // у «Флоу» коментарів нема (етап С): ні панель, ні `C`
     setCommentsOpen(!cmtOpen);
   },
+  /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
+  agent: () => { toggleAgent(); },
   cmtshow: (id) => showComment(id),
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
   cmtreopen: (id) => { cmtLayer()?.reopenComment(id); },
@@ -3285,6 +3587,7 @@ const BAR_ACTIONS = {
     if (!api) return;                    // макет ще вантажиться
     if (!api.on && cmtOpen) setCommentsOpen(false);   // коментарі й інспектор — взаємно виключні
     if (!api.on) closeHistory();                      // і історія ітерації
+    if (!api.on) closeAgent();                        // і панель «Агент»
     api.set(!api.on);
     // Легка перемальовка замість `syncInspectorBtn`: та сама причина, що й
     // нижче в `frame`-обробнику завантаження — контрол іноді живе ще й
@@ -4904,6 +5207,7 @@ function enterHome({ spaces = true, page } = {}) {
   if (cmtOpen) setCommentsOpen(false);   // екран «Задачі» не про макет: панель і режим коментування закриваємо
   closeModTool();                        // так само й панель інструмента модуля
   closeHistory();                        // і історія ітерації
+  closeAgent();                          // і панель «Агент»
   /* Явна сторінка — це навігація людини: вхід на «Підключення», що ще чекає перелік просторів, відступає (`enterConnections`). */
   if (page !== undefined) connEntrySeq += 1;
   /* Пішли із задачі на екран «Задачі»: відкладений повтор статусу синку не мусить опитувати й малювати смугу під оверлеєм
@@ -8443,6 +8747,7 @@ function paintInsp() {
      права панель одна, тож увімкнений інспектор закриває інструмент модуля. */
   if (api && api.on && modOpen) closeModTool();
   if (api && api.on && histOpen) closeHistory();   // інспектор увімкнено клавішею `I` у рамці — історія поступається
+  if (api && api.on && agentOpen) closeAgent();    // …і панель «Агент»
   /* Скраб, якому не прийшов pointerup (Esc вимкнув інспектор, вікно втратило фокус), не сміє заморозити панель до
      перезавантаження: коли інспектор вимкнено чи панелі вже немає — жест кинуто, а те, що встигли накрутити, мусить
      лягти в пакет одним записом. */
@@ -8946,8 +9251,9 @@ let flowView = null, flowHostEl = null, flowGen = 0;
 let flowShown = null;                 // розібраний файл, який зараз на полотні (для `flowTitle`)
 let flowScopeSeen = null;
 let flowSelRef = null, flowHoverRef = null;   // вибір і ховер із полотна (і з панелі); панель підсвічує їх БЕЗ повної перемальовки
-let flowParsedNow = null;             // справжній розбір файла (без чернетки/«поза флоу»): з нього `refOf` бере rawFlow/rawNode/synth
-let flowChecksNow = [];               // перевірки відкритого флоу: ТОЙ САМИЙ перелік малює бейдж ⚠ у заголовку й крапки на рядках шарів
+/* `flowParsedNow` (справжній розбір файла без чернетки/«поза флоу», з нього `refOf` бере rawFlow/rawNode/synth) і `flowChecksNow` (перевірки відкритого
+   флоу: ТОЙ САМИЙ перелік малює бейдж ⚠ у заголовку й крапки на рядках шарів) оголошено нагорі, поряд зі станом панелі «Агент»: її модель читає їх
+   із першого ж `paintBar` (TDZ). */
 const loadSet = (key) => { try { const a = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []); } catch (e) { return new Set(); } };
 /* Згортання — окремо на ЗАДАЧУ (ітерації й флоу різних задач мають однакові id): набори живуть у памʼяті на життя сторінки (переживають `render()`
    і працюють, коли `localStorage` недоступний) і зберігаються під ключем із id задачі. */
@@ -9061,6 +9367,7 @@ function ensureFlowView() {
     storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
   });
+  objBadges = createObjBadges(flowView, { t, onScope: (fid, nid) => agentScope(fid, nid), labelOf: (fid, nid) => agentLookup.nodeLabel(fid, nid) });
   return flowView;
 }
 let flowChecksOpen = false;           // перелік перевірок відкритий; переживає `paintFlowHead()` (він іде на кожен render і приїзд геометрії)
@@ -9170,7 +9477,7 @@ async function flowSavePos(fid, changes) {
   return fail(t('toastFlowStale'));                           // missing | stale
 }
 /** Заголовок полотна: крихти, бейдж чернетки, бейдж перевірок. Увесь текст з даних — через `textContent` (крихти екранує `esc`). */
-function paintFlowHead(shown, state, checks) {
+function paintFlowHead(shown, state, checks, editWhy = '') {
   flowHeadEl.textContent = '';
   const crumbs = document.createElement('span');
   crumbs.className = 'fv-crumbs';
@@ -9205,6 +9512,12 @@ function paintFlowHead(shown, state, checks) {
     wrap.append(btn, ul);
     flowHeadEl.append(wrap);
   }
+  if (editWhy) {   // причина, чому правка вимкнена (Т-Б16): один рядок, не тост — тост згас би за 3 с, а причина лишається, поки діє
+    const why = document.createElement('span');
+    why.className = 'fv-why';
+    why.textContent = t(editWhy);
+    flowHeadEl.append(why);
+  }
 }
 /** Що на полотні «Флоу»: вибір флоу (адреса → `dc-flow-last` → перший корінь → чернетка), перевірки, заголовок. Полотно показується ОДРАЗУ;
  *  геометрія кадрів приїжджає після — тоді вид і перевірки перемальовуються (камера та сама: той самий `scope`). */
@@ -9224,6 +9537,7 @@ function buildFlow(task, { panel = true } = {}) {
     flowRootEl.append(err);
     nodeProblems = []; paintFlowProblems();
     flowShown = null; flowParsedNow = null; flowChecksNow = [];   // панель «Флоу» нема з чого малювати: лишається дерево сторінок
+    agentAfterFlowPaint();
     return;
   }
   flowHostEl.hidden = false;
@@ -9257,9 +9571,13 @@ function buildFlow(task, { panel = true } = {}) {
     if (scopeNow !== flowScopeSeen) { flowScopeSeen = scopeNow; flowSelRef = null; flowHoverRef = null; }   // полотно скидає свій вибір при зміні scope — копія оболонки теж
     const checks = state === 'flows' ? checkFlows(parsed, typical) : [];
     flowChecksNow = checks;
-    paintFlowHead(shown, state, checks);
-    view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shown.flows.find((f) => f.id === flowId)?.readonly });
+    const shownFlow = shown.flows.find((f) => f.id === flowId);
+    const editWhy = flowEditWhy(state, parsed);
+    const edit = editWhy === '' && state === 'flows' && !!shownFlow && !shownFlow.readonly && !shownFlow.synth;
+    paintFlowHead(shown, state, checks, editWhy);
+    view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shownFlow?.readonly, edit });
     paintFlowProblems();
+    agentAfterFlowPaint();
     if (withPanel) paintFlowPanel();
   };
   /* Панель з `render()` малює `renderPanel()` одразу ПІСЛЯ `applyMode` (`panel: false`): інакше повна перебудова `innerHTML` ішла б двічі. */
@@ -10284,7 +10602,7 @@ mountTooltip(document);
 
 /* Ручка ширини лівої панелі (0.40). `onResize`: подія `resize` вікна тут не приходить, тож «Огляд» вписуємо сам — лише коли камеру не рухали руками (`userMoved`); світ камери (`camWorld`) тут НЕ чіпаємо — його скидає тільки перемикач режиму (`setModeState`). */
 mountPanelResize({
-  rightW: () => (['with-insp', 'with-cmt', 'with-mod', 'with-hist'].some((c) => document.body.classList.contains(c))
+  rightW: () => (['with-insp', 'with-cmt', 'with-mod', 'with-hist', 'with-agent'].some((c) => document.body.classList.contains(c))
     ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--insp-w')) || 308 : 0),
   overflows: () => [...document.querySelectorAll('#pages-panel .row-name')].map((n) => n.scrollWidth - n.clientWidth),
   onResize: () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); },

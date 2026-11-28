@@ -7,6 +7,7 @@
 import { esc } from "./esc.js";
 import { ICONS, ico } from "./icons.js";
 import { t } from "./i18n.js";
+import { agentMarkSlot } from "./agent-mark.js";
 
 /** Режим коментатора → іконка (форми ті самі, що в його власній смужці). Невідомий режим кнопки не отримує. */
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
@@ -38,6 +39,18 @@ function modToolBtn(x, on) {
     + ` aria-label="${esc(label)}" title="${tip}">${ico(icon)}</button>`;
 }
 
+/**
+ * Пігулка «Агент» (flow-2b: Т-Б16): марка 22 (слот із ключем `island` — годинник анімації переживає перемальовку рядка), назва панелі й один бейдж:
+ * бурштиновий `.ap-q` = очікують відповіді; немає таких — нейтральний `.ap-n` = відкриті (нові + в роботі + очікують); 0 — бейджа нема. Червона крапка
+ * `.ap-w` — у поточному флоу є недоручені перевірки полотна. Числа — з `summaryOf` (`flow-edits-view.js`), сюди приходять готовими.
+ */
+function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red = false } = {}) {
+  const tip = esc(t("agTitle"));
+  const badge = awaiting > 0 ? `<span class="ap-q">${awaiting}</span>` : open > 0 ? `<span class="ap-n">${open}</span>` : "";
+  return `<button class="isl-btn isl-agent${on ? " on isl-btn--on" : ""}" data-act="agent" aria-pressed="${!!on}" aria-label="${tip}" data-tip="${tip}">`
+    + `${agentMarkSlot(markState, 22, "island")}<span class="ap-t">${tip}</span>${badge}${red ? '<span class="ap-w"></span>' : ""}</button>`;
+}
+
 /** «Сховати інтерфейс» — лише в превʼю (0.32.0): чистий перегляд макета, підказка з акордом. */
 function cleanBtn() {
   const tip = esc(t("islandCleanKey"));
@@ -51,7 +64,7 @@ const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false, agent = {} } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -61,6 +74,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   }
   const parts = [];
   if (screen === "task") {
+    parts.push(agentBtn(agent), '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
     parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew, off: flow === true, whyKey: "whyCommentsFlow" }));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
