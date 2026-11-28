@@ -1724,6 +1724,8 @@ const UK = {
   flowAnatLayer: (page, layer) => `pages.${page}.anat: невідомий шар «${layer}» — викинуто`,
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: пункт «${text}» у шарі «${layer}» уже є — дубль викинуто`,
   flowAnatNotList: (page) => `pages.${page}.anat: очікували список пунктів — викинуто`,
+  /* flow-2b: Т-Б2 */
+  chkAnatDraft: (page, layer, text) => `сторінка «${page}»: пункт анатомії «${text}» (шар «${layer}») ще не зроблено`,
   /* flow-2b: ui */
 };
 
@@ -3208,6 +3210,8 @@ const EN = {
   flowAnatLayer: (page, layer) => `pages.${page}.anat: unknown layer "${layer}" — discarded`,
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: item "${text}" in layer "${layer}" already exists — duplicate discarded`,
   flowAnatNotList: (page) => `pages.${page}.anat: a list of items expected — discarded`,
+  /* flow-2b: Т-Б2 */
+  chkAnatDraft: (page, layer, text) => `page "${page}": anatomy item "${text}" (layer "${layer}") is not built yet`,
   /* flow-2b: ui */
 };
 

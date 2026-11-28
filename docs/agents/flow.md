@@ -136,6 +136,7 @@ The same checks the canvas draws, against the running canvas. `--task` sends `X-
 `{"problems": [...], "checks": [...]}` instead. Exit code: `0` clean, `1` problems or checks found, `2` the canvas does not
 answer (or `--it` is missing). No `flow.json` means nothing to check: silent, exit `0`. A flow with no nodes reports nothing.
 Elements are judged by the geometry of the default-width frame only, and only when that frame has geometry.
+The owner's drafts (`draft: true` on a flow, node or state) are not judged: a draft flow skips `no-start`, `many-start`, `no-end`, `start-alone`, `unreachable`, `dead-end` and `decision-branches`; a draft node or state skips `unreachable`, `dead-end`, `decision-branches` and `start-alone`.
 
 | Code | Meaning | What to do |
 |---|---|---|
@@ -150,6 +151,7 @@ Elements are judged by the geometry of the default-width frame only, and only wh
 | `el-missing` | an edge `el` that is not on the page the edge leaves from | mark the element in that page and re-shoot, or fix the name |
 | `dup-frame` | the same frame in two forms in one flow | keep one form (see "States: one form only") |
 | `page-outside` | a page that is in no flow | put it into a flow |
+| `anat-draft` | an anatomy item the owner added (`pages.<id>.anat`, `draft: true`, not `removing`) that is not built yet | build it, then drop its `draft` |
 
 ## Screenshots
 
