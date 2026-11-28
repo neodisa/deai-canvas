@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { segHits } from "../../app/flow-route.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json" };
@@ -3176,5 +3177,156 @@ test("dblclick: кінець перетягування не відкриває 
   await dgDrag(page, A, { x: A.x + 5, y: A.y });                  // жест > 4 px — перетягування, та сама клітинка
   await page.mouse.click(A.x + 5, A.y);
   assert.deepEqual(await opens(page), []);
+  await page.close();
+});
+
+
+/* ── Т-Б21d: сторона виходу з кнопки (I1), прямі замінники при русі й запас на далекому зумі (I4) ── */
+
+/* Інші елементи кадру `a` (ключ `welcome`): праворуч і/або ліворуч від кнопки `next` ([500, 100, 200, 50], смуга стрілки y = 125). */
+const I1_NEXT = { r: [500, 100, 200, 50], role: "" };
+const I1_RIGHT = { r: [800, 95, 200, 60], role: "" }, I1_LEFT = { r: [100, 95, 200, 60], role: "" };
+const geoWith = (extra) => ({ v: 3, flow: { next: I1_NEXT, ...extra }, links: [] });
+/* Ламана ребра `i`, обрізана кадром `f` (екранні px root), проти прямокутників інших елементів (масштаб кадру k = f.w / 1280). */
+async function i1Crossings(page, i, f, others) {
+  const p = await ptsOf(page, i), k = f.w / 1280, hits = [];
+  const boxes = others.map((r, j) => ({ id: j, x0: f.x + r[0] * k, y0: f.y + r[1] * k, x1: f.x + (r[0] + r[2]) * k, y1: f.y + (r[1] + r[3]) * k }));
+  for (let n = 1; n < p.length; n++) {
+    let [x0, y0] = p[n - 1], [x1, y1] = p[n];
+    if (Math.abs(y1 - y0) < 0.5) { if (y0 < f.y || y0 > f.b) continue; x0 = Math.max(f.x, Math.min(f.r, x0)); x1 = Math.max(f.x, Math.min(f.r, x1)); }
+    else if (Math.abs(x1 - x0) < 0.5) { if (x0 < f.x || x0 > f.r) continue; y0 = Math.max(f.y, Math.min(f.b, y0)); y1 = Math.max(f.y, Math.min(f.b, y1)); }
+    for (const B of boxes) if (segHits([x0, y0], [x1, y1], B)) hits.push([n, B.id]);
+  }
+  return hits;
+}
+const i1Show = async (page, geo, edges = [{ from: "a", to: "b", el: "next", label: "x" }]) => {
+  await withGeo(page, geo);
+  await showRaw(page, rawT9(edges));
+  await page.waitForTimeout(200);
+};
+
+test("Т-Б21d: сусід справа в смузі стрілки — вихід з лівого краю кнопки, ламана не перетинає інших елементів кадру", async () => {
+  const page = await open();
+  await i1Show(page, geoWith({ right: I1_RIGHT }));
+  const f = await frameOf(page, "a"), k = f.w / 1280, p = await ptsOf(page, 0);
+  near(p[0][0], f.x + 500 * k, 2, "початок на лівому краї кнопки");
+  near(p[0][1], f.y + 125 * k, 2, "на середині кнопки");
+  assert.deepEqual(await i1Crossings(page, 0, f, [I1_RIGHT.r]), [], "ламана не різає сусіда");
+  await page.close();
+});
+
+test("Т-Б21d: сусід зліва — вихід лишається правим; обидва боки зайняті — з середини краю кадру, підпис гучний", async () => {
+  const page = await open();
+  await i1Show(page, geoWith({ left: I1_LEFT }));
+  let f = await frameOf(page, "a"), k = f.w / 1280, p = await ptsOf(page, 0);
+  near(p[0][0], f.x + 700 * k, 2, "вільний правий бік — як було");
+  await i1Show(page, geoWith({ left: I1_LEFT, right: I1_RIGHT }));
+  f = await frameOf(page, "a"); k = f.w / 1280; p = await ptsOf(page, 0);
+  near(p[0][0], f.r, 2, "початок на правому краї кадру");
+  near(p[0][1], f.y + f.h / 2, 3, "посередині краю");
+  assert.equal(await page.locator(".fv-lbl").first().evaluate((el) => el.classList.contains("off")), false, "підпис без елемента — гучний");
+  await page.close();
+});
+
+test("Т-Б21d: сусід поза смугою стрілки (над/під кнопкою) і за краєм кадру не блокує", async () => {
+  const page = await open();
+  await i1Show(page, geoWith({ up: { r: [800, 20, 200, 60], role: "" }, down: { r: [800, 170, 200, 60], role: "" }, far: { r: [1300, 95, 100, 60], role: "" } }));
+  const f = await frameOf(page, "a"), k = f.w / 1280, p = await ptsOf(page, 0);
+  near(p[0][0], f.x + 700 * k, 2, "правий бік вільний");
+  await page.close();
+});
+
+test("Т-Б21d: контейнер кнопки (охоплює її) не блокує", async () => {
+  const page = await open();
+  await i1Show(page, geoWith({ wrap: { r: [400, 80, 500, 100], role: "" } }));
+  const f = await frameOf(page, "a"), k = f.w / 1280, p = await ptsOf(page, 0);
+  near(p[0][0], f.x + 700 * k, 2, "вихід правий");
+  await page.close();
+});
+
+test("Т-Б21d: стан↔свій екран тримається правого боку, навіть коли він зайнятий", async () => {
+  const page = await open();
+  await withGeo(page, null);
+  await page.evaluate(() => window.setDeps({ geoOf: (k) => Promise.resolve(k === "signup" ? { v: 3, flow: { more: { r: [900, 300, 200, 50], role: "" }, blk: { r: [1150, 295, 100, 60], role: "" } }, links: [] } : null) }));
+  await showRaw(page, rawT9([{ from: "b", to: "b#s1", el: "more" }]));
+  await page.waitForTimeout(200);
+  const f = await frameOf(page, "b"), k = f.w / 1280, p = await ptsOf(page, 0);
+  near(p[0][0], f.x + 1100 * k, 2, "початок на правому краї кнопки");
+  await page.close();
+});
+
+test("Т-Б21d: під час зуму — прямі замінники (stats.straight > 0), після затишшя — справжні маршрути (straight = 0, routed = усі видимі)", async () => {
+  const page = await open();
+  await camSettled(page);
+  await page.waitForFunction(() => window.fv.stats().straight === 0 && window.fv.stats().visible > 0);
+  const during = await page.evaluate(() => {
+    const root = document.querySelector("#flow-root"), r = root.getBoundingClientRect();
+    root.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, metaKey: true, clientX: r.left + 400, clientY: r.top + 300, bubbles: true, cancelable: true }));
+    return window.fv.stats();
+  });
+  assert.ok(during.straight > 0, `під час зуму замінники: ${JSON.stringify(during)}`);
+  assert.equal(during.routed + during.straight, during.visible);
+  await page.waitForFunction(() => window.fv.stats().straight === 0, null, { timeout: 3000 });
+  const after = await page.evaluate(() => window.fv.stats());
+  assert.ok(after.visible > 0 && after.routed === after.visible, `після осідання усі справжні: ${JSON.stringify(after)}`);
+  await page.close();
+});
+
+test("Т-Б21d: політ камери — замінники в русі, на фініші справжні маршрути; перерваний політ теж осідає", async () => {
+  const page = await open();
+  await camSettled(page);
+  await page.waitForFunction(() => window.fv.stats().straight === 0 && window.fv.stats().visible > 0);
+  await page.waitForTimeout(300);                                   // зуму «нещодавно» нема: замінники лише від польоту
+  const fly = (dir) => page.evaluate(async (d) => {
+    const root = document.querySelector("#flow-root");
+    let max = 0;
+    window.fv.focus("b");
+    for (let i = 0; i < 12; i++) { await new Promise((res) => requestAnimationFrame(res)); max = Math.max(max, window.fv.stats().straight); }
+    if (d === "cancel") root.dispatchEvent(new WheelEvent("wheel", { deltaX: 10, deltaY: 0, bubbles: true, cancelable: true }));
+    return max;
+  }, dir);
+  assert.ok(await fly("end") > 0, "під час польоту були замінники");
+  await camSettled(page);
+  await page.waitForFunction(() => window.fv.stats().straight === 0, null, { timeout: 3000 });
+  await page.evaluate(() => window.fv.fit());
+  await camSettled(page);
+  await page.waitForTimeout(300);
+  assert.ok(await fly("cancel") > 0, "і при перериванні польоту панорамою");
+  await page.waitForFunction(() => window.fv.stats().straight === 0, null, { timeout: 3000 });
+  const st = await page.evaluate(() => window.fv.stats());
+  assert.equal(st.routed, st.visible, "перерваний політ осів на справжніх маршрутах");
+  await page.close();
+});
+
+test("Т-Б21d: запас EDGE_MARGIN — 150 на далекому зумі (< 0.12), 600 зблизька", async () => {
+  const page = await open();
+  await camSettled(page);
+  const zoom = (dy) => page.evaluate((d) => {
+    const root = document.querySelector("#flow-root"), r = root.getBoundingClientRect();
+    root.dispatchEvent(new WheelEvent("wheel", { deltaY: d, metaKey: true, clientX: r.left + 400, clientY: r.top + 300, bubbles: true, cancelable: true }));
+    return window.fv.camera().s;
+  }, dy);
+  let s = (await cam(page)).s;
+  for (let i = 0; i < 60 && s >= 0.11; i++) s = await zoom(200);
+  assert.ok(s < 0.12, `далекий зум: ${s}`);
+  await page.waitForFunction(() => window.fv.stats().straight === 0 && window.fv.stats().margin === 150, null, { timeout: 3000 });
+  for (let i = 0; i < 60 && s <= 0.5; i++) s = await zoom(-200);
+  assert.ok(s > 0.5, `зблизька: ${s}`);
+  await page.waitForFunction(() => window.fv.stats().straight === 0 && window.fv.stats().margin === 600, null, { timeout: 3000 });
+  await page.close();
+});
+
+test("Т-Б21d: далекий зум — панорама менше за пів-запасу лише зсуває шар, більша — перемальовує (стрілка, що вийшла в запас, з'являється)", async () => {
+  const page = await open();
+  const nodes = Array.from({ length: 30 }, (_, i) => ({ id: "n" + i, page: "welcome", state: { q: String(i) }, pos: { col: i, row: 0 } }));
+  const edges = Array.from({ length: 29 }, (_, i) => ({ from: "n" + i, to: "n" + (i + 1) }));
+  await showRaw(page, { version: 3, flows: [{ id: "f", nodes, edges }] }, { scope: "far|f|1280" });
+  await camSettled(page);
+  await page.waitForFunction(() => window.fv.stats().straight === 0 && window.fv.stats().margin === 150, null, { timeout: 3000 });
+  const d0 = await page.evaluate(() => window.fv.stats().draws);
+  await page.evaluate(() => { const r = document.querySelector("#flow-root"); r.dispatchEvent(new WheelEvent("wheel", { deltaX: 40, deltaY: 0, bubbles: true, cancelable: true })); });
+  assert.equal(await page.evaluate(() => window.fv.stats().draws), d0, "40 px < 75 — лише зсув шару");
+  await page.evaluate(() => { const r = document.querySelector("#flow-root"); r.dispatchEvent(new WheelEvent("wheel", { deltaX: 80, deltaY: 0, bubbles: true, cancelable: true })); });
+  assert.equal(await page.evaluate(() => window.fv.stats().draws), d0 + 1, "сумарно 120 px > 75 — повне малювання");
   await page.close();
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { along, bez, curveCtl, elbow, roundPath, segHits, simplify } from "../app/flow-route.js";
+import { along, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, segHits, simplify } from "../app/flow-route.js";
 
 const hitsAny = (P, boxes, skip = new Set()) =>
   P.slice(1).some((q, i) => boxes.some((b) => !skip.has(b.id) && segHits(P[i], q, b)));
@@ -267,4 +267,102 @@ test("сміттєвий lane (NaN, undefined, від'ємний, Infinity) да
   const S = { a: [50, 100], na: [1, 0], b: [300, -50], nb: [0, 1], boxes: [src], skip: new Set(), src };
   assert.deepEqual(elbow({ ...S, lane: NaN }), elbow({ ...S, lane: 0 }));
   assert.ok(elbow({ ...S, lane: NaN }).every((p) => p.every(Number.isFinite)));
+});
+
+/* --- Т-Б21d: сторона виходу (I1), локальні перешкоди й ключ кешу (I4) --- */
+
+const FRAME = { x: 0, y: 0, w: 1000, h: 800 };
+const BTN = { x: 400, y: 100, w: 200, h: 50 };                       // cy = 125
+
+test("exitSide: обидві сторони вільні — бажана; кадр-перешкода поза смугою стрілки не блокує", () => {
+  const off = { x: 700, y: 300, w: 100, h: 40 };                      // нижче смуги y=125
+  assert.equal(exitSide(BTN, FRAME, [off], "R"), "R");
+  assert.equal(exitSide(BTN, FRAME, [off], "L"), "L");
+  assert.equal(exitSide(BTN, FRAME, [], "R"), "R");
+});
+
+test("exitSide: сусід у смузі справа — виходимо ліворуч (і навпаки)", () => {
+  const right = { x: 700, y: 110, w: 100, h: 40 }, left = { x: 100, y: 110, w: 100, h: 40 };
+  assert.equal(exitSide(BTN, FRAME, [right], "R"), "L");
+  assert.equal(exitSide(BTN, FRAME, [left], "L"), "R");
+  assert.equal(exitSide(BTN, FRAME, [right], "L"), "L", "бажана вільна — лишається");
+});
+
+test("exitSide: обидві сторони заблоковані — null (вихід із середини краю кадру)", () => {
+  const right = { x: 700, y: 110, w: 100, h: 40 }, left = { x: 100, y: 110, w: 100, h: 40 };
+  assert.equal(exitSide(BTN, FRAME, [right, left], "R"), null);
+  assert.equal(exitSide(BTN, FRAME, [left, right], "L"), null);
+});
+
+test("exitSide: контейнер самого R (охоплює його) ігнорується; елемент усередині R теж", () => {
+  const wrap = { x: 300, y: 80, w: 400, h: 100 }, inner = { x: 450, y: 110, w: 20, h: 20 };
+  assert.equal(exitSide(BTN, FRAME, [wrap], "R"), "R");
+  assert.equal(exitSide(BTN, FRAME, [wrap, inner], "L"), "L");
+});
+
+test("exitSide: смуга — рівно лінія виходу; дотик по вертикалі не блокує; елемент за краєм кадру не блокує", () => {
+  const above = { x: 700, y: 60, w: 100, h: 40 }, below = { x: 700, y: 150, w: 100, h: 40 };   // кінчаються на y=100 / починаються на y=150
+  assert.equal(exitSide(BTN, FRAME, [above, below], "R"), "R");
+  const outside = { x: 1100, y: 110, w: 100, h: 40 };
+  assert.equal(exitSide(BTN, FRAME, [outside], "R"), "R", "за правим краєм кадру — стрілка туди вже не йде");
+  const outL = { x: -300, y: 110, w: 100, h: 40 };
+  assert.equal(exitSide(BTN, FRAME, [outL], "L"), "L");
+});
+
+test("exitSide: сусід, що частково накриває R і виходить за його край, блокує цей бік", () => {
+  const over = { x: 550, y: 110, w: 150, h: 40 };                      // від середини R до x=700
+  assert.equal(exitSide(BTN, FRAME, [over], "R"), "L");
+});
+
+test("boxesNear: коробка в bbox+pad лишається, за ним — відпадає; pad настроюється", () => {
+  const a = [100, 100], b = [300, 200];
+  const inB = { id: "in", x0: 150, y0: 120, x1: 200, y1: 150 };
+  const nearB = { id: "near", x0: 590, y0: 100, x1: 640, y1: 150 };        // 290 за правим краєм bbox
+  const far = { id: "far", x0: 700, y0: 100, x1: 760, y1: 150 };          // 400 за правим краєм
+  assert.deepEqual(boxesNear([inB, nearB, far], a, b).map((x) => x.id), ["in", "near"]);
+  assert.deepEqual(boxesNear([inB, nearB, far], a, b, 50).map((x) => x.id), ["in"]);
+  assert.deepEqual(boxesNear([inB, nearB, far], a, b, 500).map((x) => x.id), ["in", "near", "far"]);
+  const up = { id: "up", x0: 150, y0: -250, x1: 200, y1: -210 };           // 310 вище bbox
+  assert.deepEqual(boxesNear([up], a, b), []);
+  assert.deepEqual(boxesNear([{ id: "z", x0: 150, y0: -190, x1: 200, y1: -150 }], a, b).map((x) => x.id), ["z"]);
+});
+
+test("boxesNear: порядок вхідного масиву зберігається", () => {
+  const list = [{ id: "a", x0: 0, y0: 0, x1: 10, y1: 10 }, { id: "b", x0: 20, y0: 0, x1: 30, y1: 10 }, { id: "c", x0: 40, y0: 0, x1: 50, y1: 10 }];
+  assert.deepEqual(boxesNear(list, [0, 0], [50, 10]).map((x) => x.id), ["a", "b", "c"]);
+});
+
+test("routeKey: далека коробка ключа не міняє, близька (позиція чи id) — міняє; решта полів теж у ключі", () => {
+  const base = { a: [100, 100], na: [1, 0], b: [300, 200], nb: [-1, 0], ln: 2, skip: new Set(["t", "f"]), src: null };
+  const near = [{ id: "n", x0: 150, y0: 120, x1: 200, y1: 150 }];
+  const k0 = routeKey({ ...base, near });
+  assert.equal(routeKey({ ...base, near: [...near] }), k0, "стабільний");
+  assert.notEqual(routeKey({ ...base, near: [{ ...near[0], x1: 201 }] }), k0, "коробка зсунулась");
+  assert.notEqual(routeKey({ ...base, near: [{ ...near[0], id: "m" }] }), k0);
+  assert.notEqual(routeKey({ ...base, near: [] }), k0);
+  assert.notEqual(routeKey({ ...base, near, ln: 3 }), k0);
+  assert.notEqual(routeKey({ ...base, near, a: [101, 100] }), k0);
+  assert.notEqual(routeKey({ ...base, near, nb: [0, -1] }), k0);
+  assert.notEqual(routeKey({ ...base, near, skip: new Set(["t"]) }), k0);
+  assert.notEqual(routeKey({ ...base, near, src: { id: "s", x0: 0, y0: 0, x1: 5, y1: 5 } }), k0);
+  assert.equal(routeKey({ ...base, near, skip: new Set(["f", "t"]) }), k0, "порядок skip байдужий");
+});
+
+test("локальна маршрутизація: далека коробка не міняє маршрут і не потрапляє в ключ", () => {
+  const near = [{ id: "m", x0: 180, y0: 0, x1: 240, y1: 100 }];
+  const far = { id: "far", x0: 5000, y0: 5000, x1: 5100, y1: 5100 };
+  const args = { a: [100, 50], na: [1, 0], b: [320, 50], nb: [-1, 0], skip: new Set() };
+  const all = [...near, far];
+  const sel = boxesNear(all, args.a, args.b);
+  assert.deepEqual(sel, near);
+  assert.deepEqual(elbow({ ...args, boxes: sel }), elbow({ ...args, boxes: near }));
+});
+
+test("edgeMargin: далекий зум (< 0.12) — 150, інакше 600; межа 0.12 — 600", () => {
+  assert.equal(edgeMargin(0.1), 150);
+  assert.equal(edgeMargin(0.03), 150);
+  assert.equal(edgeMargin(0.119), 150);
+  assert.equal(edgeMargin(0.12), 600);
+  assert.equal(edgeMargin(0.5), 600);
+  assert.equal(edgeMargin(1.6), 600);
 });

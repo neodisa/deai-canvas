@@ -2599,3 +2599,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-row.dz-no{cursor:not-allowed;opacity:.45}
 .ft-ghost{position:fixed;z-index:400;pointer-events:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 10px;border-radius:6px;background:var(--s1);color:var(--hi);font-size:12px;border:1px solid var(--line2);box-shadow:0 6px 18px rgba(0,0,0,.35)}
 body.ft-dragging{user-select:none;cursor:grabbing}
+
+/* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
+.am{display:inline-block;vertical-align:middle;flex:none;overflow:hidden}
+.am-slot{display:inline-flex;vertical-align:middle;flex:none}
