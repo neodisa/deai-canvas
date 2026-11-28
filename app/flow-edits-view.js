@@ -16,6 +16,8 @@ import { orphansOf, isOverridden } from "./flow-revert.js";
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const arr = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === "string" ? x : "");
+/** Автор відповіді власника без імені в профілі: мовно-нейтральне службове слово (не `t()` — мова може змінитись). Читається як «я» (показується `agYou`). */
+export const OWNER_AUTHOR = "owner";
 const repliesOf = (e) => arr(e?.replies).filter(isObj);
 
 /* ═══ Допоміжне ═══ */
@@ -115,7 +117,7 @@ function itemsOf(src, ctx) {
     if (str(e.why) !== "") thread.push({ who: "me", name: t("agYou"), text: e.why });
     for (const r of repliesOf(e)) {
       if (r.agent === true) thread.push({ who: "agent", name: t("agTitle"), text: str(r.text) });
-      else if (!me || !str(r.author) || r.author === me) thread.push({ who: "me", name: t("agYou"), text: str(r.text) });
+      else if (!me || !str(r.author) || r.author === me || r.author === OWNER_AUTHOR) thread.push({ who: "me", name: t("agYou"), text: str(r.text) });
       else thread.push({ who: "other", name: r.author, text: str(r.text) });
     }
     const nodes = nodesOf(e);

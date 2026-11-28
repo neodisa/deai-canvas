@@ -3,7 +3,7 @@
 // `openOverviewMode`, `commitRawFlow`. Тестові входи оболонки — пласкі безумовні глобали `window.__dc*` (без `?dctest=1`, без optional chaining: відсутній вхід мусить ПАДАТИ).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -944,6 +944,7 @@ test("Б17b-11. агент питає (inbox reply) → власник відп�
     const e = intentFile().edits[0];
     assert.deepEqual(e.replies.map((r) => [r.agent === true, r.text]), [[true, "Прибрати й крок?"], [false, "Так, прибрати"]]);
     assert.equal(e.status, "new");
+    assert.equal(e.replies[1].author, "owner", "без імені в профілі зберігається нейтральне службове слово, а не локалізований «Ви»");
   } finally { await page.close(); }
 });
 
@@ -994,8 +995,15 @@ test("Б17b-12. «Показати»: правка зі зниклою цілл�
     await page.evaluate((i) => window.__dcFePanel({ type: "fe-show", id: i, item: { flow: "a", nodes: ["n1"], edge: null } }), id);
     await page.waitForFunction(() => { const s = window.__dcFvSelection(); return !!s && s.id === "n1"; });
     put("it1", "flow.json", { ...readJson("it1", "flow.json"), flows: [{ id: "a", title: "A", nodes: [], edges: [] }] });
+    const gone = await page.evaluate(() => window.__dcT("agErrGone"));
+    const clearToast = () => page.evaluate(() => { const el = document.getElementById("cv-toast"); if (el) el.textContent = ""; });
+    const toastIs = (txt) => page.waitForFunction((x) => (document.getElementById("cv-toast") || {}).textContent === x, txt);
+    await clearToast();
     await page.evaluate(() => window.__dcFePanel({ type: "fe-show", id: "x", item: { flow: "zzz", nodes: ["n1"], edge: null } }));
-    await page.evaluate((i) => window.__dcFePanel({ type: "fe-show", id: i, item: { flow: "a", nodes: ["n1"], edge: null } }), id);
+    await toastIs(gone);                                                   // флоу зникло → «Цього запису вже немає»
+    await clearToast();
+    await page.evaluate(() => window.__dcFePanel({ type: "fe-show", id: "y", item: { flow: "a", nodes: ["ghost"], edge: null } }));
+    await toastIs(gone);                                                   // вузол зник → той самий тост, не мовчання
     await page.waitForTimeout(300);
     assert.equal(readFileRaw("it1", "flow-edits.json"), bytes, "журнал не чіпали");
     assert.deepEqual(bad, [], "зникла ціль — не виняток");
@@ -1187,5 +1195,175 @@ test("Б17b-14d. повернення відмовило, а історію пе
     await page.locator('#hist-panel [data-act="flow-restore-confirm"][data-sha="deadbeefdeadbeef"]').click();
     await page.waitForFunction(() => window.__dcLastToast() === "agErrNoFlowAtPoint");
     await page.waitForFunction(() => { const a = document.querySelector('#hist-panel [data-act="flow-restore-confirm"][data-sha="deadbeefdeadbeef"]'); return !!a && a.closest(".hist-fr-ask").hidden && !a.disabled; });
+  } finally { await page.close(); }
+});
+
+
+/* ═══ Т-Б17b, ревʼю: охоронці повернення з історії, settle у finally, фокус, ↶ картки через finishWrite ═══ */
+const histBtn = (kind, sha) => `#hist-panel [data-act="flow-restore${kind}"][data-sha="${sha}"]`;
+/** Два флоу-коміти в історії й відкрита історія; повертає sha першого. Старі кнопки позначаються `data-old`, щоб чекати саме на перемальовку. */
+let stepNo = 0;
+const twoSteps = async (page) => {
+  /* Назви унікальні на тест: історія — один git на весь файл, а коміт без зміни проти HEAD не створюється (назва, що вже лежить у HEAD, дала б «нового запису нема»). */
+  const first = `Перша ${++stepNo}`, second = `Друга ${stepNo}`;
+  const known = new Set((await histEntries()).map((e) => e.sha));
+  await fvIntent(page, { op: "rename-flow", flow: "a", title: first });
+  await untilA(async () => (await histEntries()).some((e) => e.kind === "flow" && e.touchesFlow && !known.has(e.sha)));
+  const ent = (await histEntries()).find((e) => e.kind === "flow" && e.touchesFlow && !known.has(e.sha));
+  await fvIntent(page, { op: "rename-flow", flow: "a", title: second });
+  await until(() => intentFile().edits.length === 2);
+  await page.evaluate(() => window.__dcOpenHistory("it1"));
+  await page.waitForSelector(histBtn("", ent.sha));
+  return { ...ent, first, second };
+};
+const markOld = (page) => page.evaluate(() => { for (const b of document.querySelectorAll("#hist-panel [data-act]")) b.dataset.old = "1"; });
+const askRestore = async (page, sha) => { await page.locator(histBtn("", sha)).first().click(); await page.locator(histBtn("-confirm", sha)).first().click(); };
+
+test("Б17b-R1. мережа лягла під час restore: тост agErrGeneric, питання знято, кнопки живі, без pageerror; після повернення мережі повтор працює (охоронець скинуто)", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    const { sha, first } = await twoSteps(page);
+    const bad = errs(page);
+    await page.route("**/api/flow-restore*", (r) => r.abort());
+    await markOld(page);
+    await askRestore(page, sha);
+    await page.waitForFunction(() => window.__dcLastToast() === "agErrGeneric");
+    await page.waitForSelector(`${histBtn("", sha)}:not([data-old])`);                       // історію перемальовано: охоронець вільний
+    await page.waitForFunction((s) => { const a = document.querySelector(`#hist-panel [data-act="flow-restore-confirm"][data-sha="${s}"]`); return a.closest(".hist-fr-ask").hidden && !a.disabled; }, sha);
+    assert.deepEqual(bad, []);
+    await page.unroute("**/api/flow-restore*");
+    await askRestore(page, sha);                                                              // без жодного очікування: охоронець скинуто — питання відкривається
+    await page.waitForFunction(() => window.__dcLastToast() === "agRestored");
+    assert.equal(readJson("it1", "flow.json").flows[0].title, first);
+  } finally { await page.close(); }
+});
+
+test("Б17b-R2. другий confirm на іншому записі під час польоту: рівно один POST /api/flow-restore", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await twoSteps(page);
+    await until(async () => (await histEntries()).filter((e) => e.kind === "flow" && e.touchesFlow).length >= 2);
+    await page.evaluate(() => window.__dcOpenHistory("it1"));
+    await page.waitForFunction(() => document.querySelectorAll('#hist-panel [data-act="flow-restore"]').length >= 2);
+    let posts = 0;
+    await page.route("**/api/flow-restore*", async (r) => { posts += 1; await new Promise((x) => setTimeout(x, 1200)); await r.continue(); });
+    const shas = await page.evaluate(() => [...document.querySelectorAll('#hist-panel [data-act="flow-restore"]')].map((b) => b.dataset.sha));
+    await page.locator(histBtn("", shas[0])).click();
+    await page.locator(histBtn("-confirm", shas[0])).click();
+    await page.evaluate((s) => { const b = document.querySelector(`#hist-panel [data-act="flow-restore-confirm"][data-sha="${s}"]`); b.closest(".hist-fr-ask").hidden = false; b.click(); }, shas[1]);
+    await page.waitForFunction(() => window.__dcLastToast() === "agRestored", null, { timeout: 15000 });
+    assert.equal(posts, 1);
+  } finally { await page.close(); }
+});
+
+test("Б17b-R3. `at` запису історії доходить до нотатки: target.restore.at === entry.at", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    const ent = await twoSteps(page);
+    await askRestore(page, ent.sha);
+    await page.waitForFunction(() => window.__dcLastToast() === "agRestored");
+    const note = intentFile().edits.find((e) => e.kind === "note");
+    assert.equal(note.target.restore.at, ent.at);
+  } finally { await page.close(); }
+});
+
+test("Б17b-scope. історія ітерації відкрита, на екрані — інша: «Так» → тост agErrScope, жодного POST /api/flow-restore, питання знято", async () => {
+  const itersFile = path.join(taskDir, "iterations.json");
+  const orig = readFileSync(itersFile, "utf8");
+  mkdirSync(path.join(taskDir, "iterations", "it2"), { recursive: true });
+  for (const f of ["pages.json", ...["welcome", "home", "signup"].map((p) => `${p}/index.html`)]) {
+    mkdirSync(path.dirname(file("it2", f)), { recursive: true });
+    writeFileSync(file("it2", f), readFileSync(file("it1", f)));
+  }
+  writeFileSync(itersFile, JSON.stringify({ iterations: [...JSON.parse(orig).iterations, { id: "it2", date: "25.08.2026 12:00", note: "друга", published: true }] }));
+  try {
+    const page = await page0();
+    try {
+      await page.click('#bar [data-dd="iter"]');
+      await page.click('#bar .it-row [data-act="iter"][data-val="it1"]');
+      await page.click(modeBtn("flow"));
+      await page.waitForSelector("#flow-root .fv-node");
+      const { sha } = await twoSteps(page);
+      let posts = 0;
+      await page.route("**/api/flow-restore*", (r) => { posts += 1; return r.continue(); });
+      await page.click('#bar [data-dd="iter"]');
+      await page.click('#bar .it-row [data-act="iter"][data-val="it2"]');
+      await page.waitForFunction(() => /it=it2/.test(location.hash));                                // на екрані it2 — історія it1 лишилась відкритою
+      assert.equal(await page.evaluate(() => !document.getElementById("hist-panel").hidden), true);
+      await askRestore(page, sha);
+      await page.waitForFunction(() => window.__dcLastToast() === "agErrScope");
+      await page.waitForFunction((s) => { const a = document.querySelector(`#hist-panel [data-act="flow-restore-confirm"][data-sha="${s}"]`); return !!a && a.closest(".hist-fr-ask").hidden && !a.disabled; }, sha);
+      assert.equal(posts, 0, "чужу ітерацію не повертаємо: запиту нема");
+    } finally { await page.close(); }
+  } finally { writeFileSync(itersFile, orig); }
+});
+
+test("Б17b-settle. finishWrite кидає (тост падає): питання все одно знято, кнопки живі, історію перечитано, без необробленого винятку", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    const { sha } = await twoSteps(page);
+    const bad = errs(page);
+    await page.evaluate(() => {                                                                // тост — перший, що торкається DOM у `finishWrite`: змушуємо його кинути
+      const el = document.createElement("div"); el.id = "cv-toast"; document.body.appendChild(el);
+      Object.defineProperty(el, "textContent", { set() { throw new Error("toast boom"); }, get() { return ""; } });
+    });
+    await markOld(page);
+    await askRestore(page, sha);
+    await page.waitForSelector(`${histBtn("", sha)}:not([data-old])`);                       // історію перемальовано попри виняток
+    await page.waitForFunction((s) => { const a = document.querySelector(`#hist-panel [data-act="flow-restore-confirm"][data-sha="${s}"]`); return !!a && a.closest(".hist-fr-ask").hidden && !a.disabled; }, sha);
+    assert.equal(await page.evaluate(() => window.__dcLastToast()), "agRestored");
+    assert.deepEqual(bad, [], "виняток не виходить необробленим");
+  } finally { await page.close(); }
+});
+
+test("Б17b-guard. клік «Повернути» у вікні перечитання історії ігнорується; фокус після повернення — на новій кнопці, не на body", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    const { sha } = await twoSteps(page);
+    await page.route("**/api/iteration-history*", async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue(); });   // перечитання історії тягнеться
+    await markOld(page);
+    await askRestore(page, sha);
+    await page.waitForFunction(() => window.__dcLastToast() === "agRestored");
+    const askOpened = await page.evaluate((s) => {                                            // питання зняте, перечитання ще летить: охоронець тримається
+      const b = document.querySelector(`#hist-panel [data-act="flow-restore"][data-sha="${s}"]`);
+      b.click();
+      return !b.closest(".hist-fr").querySelector(".hist-fr-ask").hidden;
+    }, sha);
+    assert.equal(askOpened, false, "у вікні перечитання питання не відкривається");
+    await page.waitForSelector(`${histBtn("", sha)}:not([data-old])`);
+    const focus = await page.evaluate((s) => { const a = document.activeElement; return { body: a === document.body, onBtn: !!a && a.dataset.act === "flow-restore" && a.dataset.sha === s }; }, sha);
+    assert.deepEqual(focus, { body: false, onBtn: true }, "фокус не губиться разом зі знятим вузлом");
+  } finally { await page.close(); }
+});
+
+test("Б17b-undo-changed. ↶ картки, значення змінив хтось інший: тост agErrChanged (як ↶ острівця), запис знято, зміст агента не чіпано", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await fvIntent(page, { op: "rename-flow", flow: "a", title: "Нова" });
+    const id = await until(() => intentFile().edits[0]?.id);
+    await openPanel(page);
+    const cur = readJson("it1", "flow.json"); cur.flows[0].title = "Агент";
+    await post("/api/flow-save", { it: "it1", flow: cur, rev: await revOf("it1") });
+    await page.locator(`#agent-panel [data-it="${id}"]`).hover();
+    await page.locator(`#agent-panel [data-undo="${id}"]`).click();
+    await page.waitForFunction(() => window.__dcLastToast() === "agErrChanged");
+    assert.equal(readJson("it1", "flow.json").flows[0].title, "Агент");
+    await until(() => intentFile().edits.length === 0);
+  } finally { await page.close(); }
+});
+
+test("Б17b-undo-gone. ↶ картки відмовляє (запису в журналі вже нема): тост agErrGone і повна перемальовка (render) — той самий хвіст finishWrite", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await fvIntent(page, { op: "rename-flow", flow: "a", title: "Нова" });
+    const id = await until(() => intentFile().edits[0]?.id);
+    await openPanel(page);
+    putEdits("it1", []);                                                                       // запис зник з журналу, панель ще тримає стару картку
+    const taskReads = [];
+    page.on("request", (r) => { if (/\/api\/task(\?|$)/.test(r.url())) taskReads.push(r.url()); });
+    await page.locator(`#agent-panel [data-it="${id}"]`).hover();
+    await page.locator(`#agent-panel [data-undo="${id}"]`).click();
+    await page.waitForFunction(() => window.__dcLastToast() === "agErrGone");
+    await until(() => taskReads.length >= 1);
   } finally { await page.close(); }
 });

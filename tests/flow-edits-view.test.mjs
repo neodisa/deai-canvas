@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import { t, DICT } from "../app/i18n.js";
+import { t, DICT, setLang } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
   panelModel, summaryOf, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
-  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS,
+  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
 } from "../app/flow-edits-view.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -432,4 +432,21 @@ test("i18n: ключі ag* парні в UK і EN", () => {
   const a = Object.keys(DICT.uk).filter((k) => k.startsWith("ag")), b = Object.keys(DICT.en).filter((k) => k.startsWith("ag"));
   assert.deepEqual(a.sort(), b.sort());
   assert.ok(a.length >= 30);
+});
+
+/* ревʼю Т-Б17b: нейтральний автор відповіді власника */
+test("OWNER_AUTHOR: службове слово `owner` читається як «я» (показ — agYou) з іменем у профілі й без, в uk і en; чуже імʼя лишається чужим", () => {
+  assert.equal(OWNER_AUTHOR, "owner", "значення — частина формату журналу (docs/agents/flow.md), не локалізоване слово");
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    try {
+      for (const me of ["Я", ""]) {
+        const m = M([E("e1", { replies: [{ id: "fr_o", author: OWNER_AUTHOR, text: "Відповів з полотна", ts: "t" }, { id: "fr_z", author: "Марина", text: "я теж", ts: "t" }] })], { me, t });
+        const th = m.sections.queue[0].thread;
+        assert.deepEqual(th[0], { who: "me", name: t("agYou"), text: "Відповів з полотна" }, `${lang}/${me || "без імені"}`);
+        assert.notEqual(DICT[lang].agYou, OWNER_AUTHOR);
+        if (me) assert.equal(th[1].who, "other"); else assert.equal(th[1].who, "me", "без імені всі не-агентські — мої");
+      }
+    } finally { setLang("uk"); }
+  }
 });
