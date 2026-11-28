@@ -1879,6 +1879,7 @@ const UK = {
   agErrBadIntent: 'Цю зміну не можна зробити',
   agErrDupScreen: 'Цей екран уже є у флоу',
   agErrNoFlowAtPoint: 'У цій точці історії флоу немає',
+  agRestored: 'Флоу повернуто до цієї точки',
   agErrGeneric: 'Не вийшло — спробуйте ще раз',
   /* flow-2b: Т-Б17a */
   agErrLogFailed: 'Не вдалося записати правку — флоу не змінено',
@@ -3534,6 +3535,7 @@ const EN = {
   agErrBadIntent: "This change can't be made",
   agErrDupScreen: 'This screen is already in the flow',
   agErrNoFlowAtPoint: 'This history point holds no flow',
+  agRestored: 'Flow returned to this point',
   agErrGeneric: 'Something went wrong — try again',
   /* flow-2b: Т-Б17a */
   agErrLogFailed: "Couldn't record the edit — the flow is unchanged",

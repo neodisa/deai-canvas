@@ -451,7 +451,7 @@ const TOAST_BY_REASON = {
   "id-clash": "agErrIdClash", v1: "agErrV1", downgrade: "agErrDowngrade", blocked: "agErrBlocked", "has-children": "agErrHasChildren",
 };
 /** Усі ключі, які може повернути `toastKeyFor` (оболонка й тест звіряють їх зі словником). */
-export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agErrRollback", "agErrGeneric", "agErrLogFailed"])];
+export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agRestored", "agErrRollback", "agErrGeneric", "agErrLogFailed"])];
 
 /** Результат контролера → ключ тосту або `null` (тихо). Невдалий відкат власного запису (`rollbackFailed`) важливіший за причину.
  *  Тихо й `no-change` (жест нічого не змінив); збій запису ЖУРНАЛУ (`which: "edits"`, `reason: "error"`, без коду сервера) — `agErrLogFailed`: змісту не торкались. */
@@ -464,6 +464,7 @@ export function toastKeyFor(ev, res) {
     return TOAST_BY_REASON[res.code] ?? TOAST_BY_REASON[res.reason] ?? "agErrGeneric";
   }
   if (res.ok === true && res.note === "changed" && (ev?.type === "undo" || ev?.type === "redo")) return "agErrChanged";   // скасування застало чуже значення: запис знято, змісту не чіпали
+  if (res.ok === true && ev?.type === "flow-restore") return "agRestored";                         // повернення з історії: нотатка в журнал могла не лягти (`note`), але флоу повернуто
   return res.ok === true && ev?.type === "fe-reply" && ev.awaiting === true ? "agSent" : null;
 }
 

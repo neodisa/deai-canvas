@@ -2700,6 +2700,7 @@ async function openHistory(id) {
     const r = await api(`/api/iteration-history?id=${encodeURIComponent(id)}`);
     if (histOpen?.seq !== seq) return;                    // за час запиту відкрили іншу чи закрили
     histEl.innerHTML = histHTML({ label, entries: r.entries || [], pending: r.pending || null, degraded: !!r.degraded });
+    histOpen.entries = Array.isArray(r.entries) ? r.entries : [];
   } catch (e) {
     if (histOpen?.seq !== seq) return;
     histEl.innerHTML = histHTML({ label, entries: [], pending: null, degraded: true });
@@ -2722,8 +2723,47 @@ function histSync() {
   if (homeOpen || mode3() === 'overview' || cmtOpen || modOpen || inspectorApi()?.on || gone) closeHistory();
 }
 
+/** Двокрокове «Повернути флоу до цієї точки» (Т-Б15b): кнопка ↔ питання «Повернути? Так / Ні» у межах одного запису. */
+function histAsk(fr, on) {
+  const btn = fr?.querySelector('[data-act="flow-restore"]'), ask = fr?.querySelector('.hist-fr-ask');
+  if (btn) btn.hidden = on;
+  if (ask) ask.hidden = !on;
+}
+/** Перечитати історію відкритої ітерації без миготіння порожнім станом; ідемпотентно щодо закриття й перемикання на іншу ітерацію. */
+async function histRefresh(id) {
+  if (histOpen?.id !== id) return;
+  const seq = histOpen.seq, label = (curTask?.iterations || []).find((x) => x.id === id)?.label_text || id;
+  try {
+    const r = await api(`/api/iteration-history?id=${encodeURIComponent(id)}`);
+    if (histOpen?.seq !== seq) return;
+    histEl.innerHTML = histHTML({ label, entries: r.entries || [], pending: r.pending || null, degraded: !!r.degraded });
+    histOpen.entries = Array.isArray(r.entries) ? r.entries : [];
+  } catch (e) { /* стара картина чесніша за порожню: питання вже знято, кнопка на місці */ }
+}
+let histRestoring = false;
+/** «Так»: флоу ітерації → до точки `sha` через контролер запису (той самий `finishWrite`: тост за `toastKeyFor`, перемальовка при відмові). Питання не висить за жодного результату. */
+async function histRestore(sha, fr) {
+  if (histRestoring || !histOpen) return;
+  const id = histOpen.id;
+  const settle = () => { if (!fr?.isConnected) return; for (const b of fr.querySelectorAll('button')) b.disabled = false; histAsk(fr, false); };
+  if (id !== picked) { settle(); agentToast('agErrScope'); return; }       // контролер — на ітерацію, що на екрані; чужу не повертаємо
+  histRestoring = true;
+  for (const b of fr?.querySelectorAll('button') ?? []) b.disabled = true;
+  const at = histOpen.entries?.find((e) => e.sha === sha)?.at;
+  let r;
+  try { r = await editCtlNow().restore(sha, typeof at === 'string' && at !== '' ? { at } : undefined); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  try { await finishWrite(r, 'flow-restore'); } finally { histRestoring = false; }
+  settle();
+  await histRefresh(id);
+}
 histEl.addEventListener('click', (ev) => {
-  if (ev.target.closest('[data-act="histclose"]')) { closeHistory(); paintBar(); }
+  if (ev.target.closest('[data-act="histclose"]')) { closeHistory(); paintBar(); return; }
+  const b = ev.target.closest('[data-act^="flow-restore"]');
+  if (!b || !histEl.contains(b) || histRestoring) return;
+  const fr = b.closest('.hist-fr');
+  if (b.dataset.act === 'flow-restore') { histAsk(fr, true); fr?.querySelector('[data-act="flow-restore-cancel"]')?.focus({ preventScroll: true }); }
+  else if (b.dataset.act === 'flow-restore-cancel') { histAsk(fr, false); fr?.querySelector('[data-act="flow-restore"]')?.focus({ preventScroll: true }); }
+  else if (b.dataset.act === 'flow-restore-confirm') histRestore(b.dataset.sha ?? '', fr);
 });
 
 function modSync() {
@@ -2910,7 +2950,7 @@ async function onAgentEvent(ev) {
     return null;
   }
   if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
-  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() });
+  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || t('agYou') });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється
 }
 bindAgentPanel(agentEl, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
 agentEl.setAttribute('aria-label', t('agTitle'));
