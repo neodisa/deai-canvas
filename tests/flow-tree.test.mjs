@@ -5,6 +5,7 @@ import { t, setLang } from "../app/i18n.js";
 import {
   flowTree, treeRows, layerRows, flowCrumbs, flowChecks, rowHTML, layerHTML, crumbsHTML,
   menuItems, menuHTML, layerRenamable, topMove,
+  dropZone, isInside, canDrop, planMove, isNoopMove, dropPlan,
 } from "../app/flow-tree.js";
 
 const parsed = readFlows({ version: 3, flows: [
@@ -313,4 +314,66 @@ test("i18n: ключі меню є в обох мовах", () => {
   try {
     for (const lang of ["uk", "en"]) { setLang(lang); for (const k of keys) { assert.ok(t(k)); assert.notEqual(t(k), k, `${lang}:${k}`); } }
   } finally { setLang("uk"); }
+});
+
+/* ── flow-2b: Т-Б13b — перетягування: чиста частина ── */
+test("dropZone: чверті рядка; межі й вироджена висота", () => {
+  assert.equal(dropZone(2, 30), "before"); assert.equal(dropZone(15, 30), "inside"); assert.equal(dropZone(28, 30), "after");
+  assert.equal(dropZone(7.5, 30), "inside", "рівно чверть — вже середина");
+  assert.equal(dropZone(22.5, 30), "inside", "рівно три чверті — ще середина");
+  assert.equal(dropZone(5, 0), "inside", "нульова висота не ділить на нуль");
+});
+test("isInside: власний нащадок (на будь-якій глибині); не сам; не предок; кільце не зациклює", () => {
+  assert.equal(isInside(P4, "c", "a"), true); assert.equal(isInside(P4, "b", "a"), true);
+  assert.equal(isInside(P4, "a", "a"), false); assert.equal(isInside(P4, "a", "c"), false); assert.equal(isInside(P4, "d", "a"), false);
+  const ring = { flows: [{ id: "a", parent: "b", nodes: [] }, { id: "b", parent: "a", nodes: [] }] };       // розбір кільця розриває; сирий вхід — ні
+  assert.equal(isInside(ring, "a", "b"), true); assert.equal(isInside(ring, "x", "a"), false);
+});
+test("canDrop: не на себе й не у власного нащадка; нащадок нащадка теж не годиться; службові — ні", () => {
+  assert.equal(canDrop(P4, "a", "a"), false); assert.equal(canDrop(P4, "a", "c"), false); assert.equal(canDrop(P4, "a", "b"), false);
+  assert.equal(canDrop(P4, "c", "d"), true); assert.equal(canDrop(P4, "c", "a"), true);
+  assert.equal(canDrop(P4, "__loose", "a"), false); assert.equal(canDrop(P4, "a", "__loose"), false);
+  assert.equal(canDrop(P4, "zz", "a"), false, "невідоме джерело"); assert.equal(canDrop(P4, "a", "zz"), false, "невідома ціль");
+});
+test("canDrop: «прибирається» й синтетичні (без сирого запису) — ні джерело, ні ціль", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "r", removing: true, nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+  assert.equal(P.flows.find((f) => f.id === "r").removing, true, "фікстура: removing доходить до розбору");
+  assert.equal(canDrop(P, "r", "a"), false); assert.equal(canDrop(P, "a", "r"), false);
+  const synth = { flows: [{ id: "a", rawFlow: 0, nodes: [], edges: [] }, { id: "s", nodes: [], edges: [] }] };
+  assert.equal(canDrop(synth, "s", "a"), false, "без rawFlow не тягнеться"); assert.equal(canDrop(synth, "a", "s"), false, "без rawFlow не приймає");
+});
+test("planMove: after — єдина форма порядку; inside — після останньої дитини цілі; before — після попередньої сестри; верхній рівень — parent null", () => {
+  assert.deepEqual(planMove(P4, "d", "a", "inside"), { parent: "a", after: "b" });
+  assert.deepEqual(planMove(P4, "d", "b", "before"), { parent: "a", after: null }, "b — перша серед дітей a");
+  assert.deepEqual(planMove(P4, "c", "d", "after"), { parent: null, after: "d" });
+  assert.deepEqual(planMove(P4, "c", "d", "before"), { parent: null, after: "a" }, "попередня сестра d на верхньому рівні — a");
+  assert.deepEqual(planMove(P4, "c", "a", "before"), { parent: null, after: null });
+  assert.deepEqual(planMove(P4, "d", "c", "inside"), { parent: "c", after: null }, "у флоу без дітей — перша дитина");
+  assert.equal(planMove(P4, "a", "c", "inside"), null, "у власного нащадка — плану нема");
+});
+test("planMove: сам перетягуваний не рахується сестрою (after ніколи не він сам)", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "x", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }, { id: "e", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(P, "d", "e", "before"), { parent: null, after: "x" }, "перед e, коли d і так стоїть перед ним: попередня сестра e без d — x");
+  assert.deepEqual(planMove(P, "x", "e", "before"), { parent: null, after: "d" });
+  const Q = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }, { id: "m", parent: "a", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(Q, "m", "a", "inside"), { parent: "a", after: "k" }, "m уже остання, ціль-«остання дитина» — k, не m");
+});
+test("planMove inside: after — ОСТАННЯ дитина цілі (а не перша), коли дітей кілька", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }, { id: "m", parent: "a", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(P, "d", "a", "inside"), { parent: "a", after: "m" });
+  assert.deepEqual(planMove(P, "k", "a", "inside"), { parent: "a", after: "m" }, "k переходить в кінець: після m");
+});
+test("isNoopMove / dropPlan: те саме місце — нічого; інше — план", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "x", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }, { id: "e", nodes: [], edges: [] }, { id: "k", parent: "e", nodes: [], edges: [] }] }, []);
+  assert.equal(dropPlan(P, "d", "e", "before"), null, "d і так стоїть перед e");
+  assert.equal(dropPlan(P, "d", "x", "after"), null, "d і так стоїть після x");
+  assert.equal(dropPlan(P, "k", "e", "inside"), null, "k і так остання дитина e");
+  assert.equal(dropPlan(P, "x", "x", "inside"), null, "на себе");
+  assert.deepEqual(dropPlan(P, "d", "e", "after"), { parent: null, after: "e" });
+  assert.deepEqual(dropPlan(P, "d", "x", "before"), { parent: null, after: null });
+  assert.deepEqual(dropPlan(P, "d", "e", "inside"), { parent: "e", after: "k" });
+  assert.equal(dropPlan(P, "d", "k", "inside")?.parent, "k");
+  assert.equal(isNoopMove(P, "d", { parent: null, after: "x" }), true);
+  assert.equal(isNoopMove(P, "x", { parent: null, after: null }), true, "перший лишається першим");
+  assert.equal(isNoopMove(P, "d", { parent: "e", after: null }), false);
 });

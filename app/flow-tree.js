@@ -193,6 +193,67 @@ export function layerRenamable(flow, ref) {
   return !!n && canRename({ type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null });
 }
 
+/* ── перетягування флоу (Т-Б13b): чиста частина ── */
+
+/** Зона на рядку за вертикальною позицією всередині нього: верхня чверть — перед, нижня — після, середина — всередину. */
+export function dropZone(y, rowH) {
+  if (!(rowH > 0)) return "inside";
+  const r = y / rowH;
+  return r < 0.25 ? "before" : r > 0.75 ? "after" : "inside";
+}
+/** `id` лежить усередині `ancestorId` (на будь-якій глибині)? За ланцюгом `parent`; кільце не зациклює. Сам себе — ні. */
+export function isInside(parsed, id, ancestorId) {
+  const byId = new Map((parsed?.flows ?? []).map((f) => [f.id, f]));
+  const seen = new Set([id]);
+  for (let p = byId.get(id)?.parent; p != null && byId.has(p) && !seen.has(p); p = byId.get(p).parent) {
+    if (p === ancestorId) return true;
+    seen.add(p);
+  }
+  return false;
+}
+/** Можна скинути `dragId` на `targetId` (у будь-якій зоні)? Ні — на себе, у власного нащадка, «Поза флоу», чернетку/синтетичний флоу й «прибирається» (ні джерело, ні ціль). */
+export function canDrop(parsed, dragId, targetId) {
+  if (dragId === targetId) return false;
+  if (!flowEditable(parsed, dragId) || !flowEditable(parsed, targetId)) return false;
+  return !isInside(parsed, targetId, dragId);
+}
+/** Де флоу стоїть у дереві: батько (`null` — верхній рівень) і впорядкований список сестер (разом із ним). `null` — флоу нема в дереві. */
+function placeOf(parsed, id) {
+  const find = (list, parent) => {
+    if (list.some((n) => n.id === id)) return { parent, list: list.map((n) => n.id) };
+    for (const n of list) { const r = find(n.kids, n.id); if (r) return r; }
+    return null;
+  };
+  return find(flowTree(parsed), null);
+}
+const kidsIds = (parsed, id) => {
+  const find = (ns) => { for (const n of ns) { if (n.id === id) return n; const r = find(n.kids); if (r) return r; } return null; };
+  return (find(flowTree(parsed))?.kids ?? []).map((k) => k.id);
+};
+/** Куди стане флоу: `{parent, after}` — `after` id сестри, після якої він іде (`null` — першим). Сам перетягуваний сестрою не рахується. Неможливе скидання — `null`. */
+export function planMove(parsed, dragId, targetId, zone) {
+  if (!canDrop(parsed, dragId, targetId)) return null;
+  if (zone === "inside") return { parent: targetId, after: kidsIds(parsed, targetId).filter((x) => x !== dragId).pop() ?? null };
+  const at = placeOf(parsed, targetId);
+  if (!at) return null;
+  if (zone === "after") return { parent: at.parent, after: targetId };
+  const sibs = at.list.filter((x) => x !== dragId);
+  const i = sibs.indexOf(targetId);
+  return { parent: at.parent, after: i > 0 ? sibs[i - 1] : null };
+}
+/** План збігається з нинішнім місцем флоу (той самий батько й та сама попередня сестра)? Тоді нічого не шлемо. */
+export function isNoopMove(parsed, dragId, plan) {
+  const at = placeOf(parsed, dragId);
+  if (!at || !plan) return false;
+  const i = at.list.indexOf(dragId);
+  return plan.parent === at.parent && plan.after === (i > 0 ? at.list[i - 1] : null);
+}
+/** План скидання або `null`: скидати не можна чи це те саме місце. */
+export function dropPlan(parsed, dragId, targetId, zone) {
+  const plan = planMove(parsed, dragId, targetId, zone);
+  return plan && !isNoopMove(parsed, dragId, plan) ? plan : null;
+}
+
 const save = (key, set) => { try { localStorage.setItem(key, JSON.stringify([...set])); } catch (e) { /* без сховища — працюємо без памʼяті */ } };
 const descendants = (tree, id) => {
   const out = [];
@@ -247,6 +308,7 @@ function paint(el) {
   }
   if (focus) el.querySelector(`[${focus.attr}="${CSS.escape(focus.value)}"]`)?.focus({ preventScroll: true });
   syncOverlay(el);
+  markDrag(el);
 }
 
 /* ── правка на місці (Т-Б13a): поле й меню живуть у шарі `.ft-ied-layer` поза перемальовуваним вмістом ── */
@@ -412,6 +474,139 @@ export function setPanelHighlight(el, { sel, hover, flowId } = {}) {
   for (const r of el.querySelectorAll("[data-loose]")) r.classList.toggle("sel", o.flowId === LOOSE_ID);
 }
 
+/* ── перетягування флоу (Т-Б13b): жест на `pointer*`, слухачі на window у фазі захоплення (рядки перемальовуються посеред жесту) ── */
+
+const DRAG_PX = 4, OPEN_MS = 600, EDGE = 28, STEP_MAX = 14;
+const DZ = ["dz-before", "dz-after", "dz-in", "dz-no"];
+
+/** Розмітка жесту на ЩОЙНО перемальованих рядках: джерело — `dragging`, ціль — `dz-*`. Без жесту — знімає все. */
+function markDrag(el) {
+  for (const r of el.querySelectorAll(".dz-before,.dz-after,.dz-in,.dz-no,.dragging")) r.classList.remove(...DZ, "dragging");
+  const g = el._ftDrag;
+  if (!g?.started) return;
+  el.querySelector(sel1("data-flow-row", g.id))?.classList.add("dragging");
+  const m = g.mark;
+  if (m) (m.loose ? el.querySelector("[data-loose]") : el.querySelector(sel1("data-flow-row", m.id)))?.classList.add(m.cls);
+}
+/** Ковтає найближчий `click` (він іде за `pointerup` і інакше відкрив би флоу під курсором). */
+function swallowClick(afterUp) {
+  const kill = (e) => { e.stopPropagation(); e.preventDefault(); off(); };
+  let t = 0;
+  const off = () => { window.removeEventListener("click", kill, true); window.removeEventListener("pointerup", arm, true); clearTimeout(t); };
+  const arm = () => { setTimeout(off, 0); };
+  window.addEventListener("click", kill, true);
+  if (afterUp) setTimeout(off, 0); else window.addEventListener("pointerup", arm, true);
+  t = setTimeout(off, 5000);
+}
+function endDrag(el, { swallow = false, afterUp = false } = {}) {
+  const g = el._ftDrag;
+  if (!g) return;
+  el._ftDrag = null;
+  for (const off of g.offs) off();
+  cancelAnimationFrame(g.raf);
+  clearTimeout(g.openT);
+  g.ghost?.remove();
+  document.body.classList.remove("ft-dragging");
+  markDrag(el);
+  if (g.started && swallow) swallowClick(afterUp);
+}
+/** Що під указівником → ціль, зона, план і розмітка; керує розкриттям згорнутого флоу (0.6 с над ним, у зоні «всередину»). */
+function updateDrag(el) {
+  const g = el._ftDrag, o = el._ft;
+  if (!g?.started) return;
+  const hit = document.elementFromPoint(g.last.x, g.last.y)?.closest?.("[data-flow-row],[data-loose]");
+  let mark = null, plan = null, openId = null;
+  if (hit && el.contains(hit)) {
+    if (hit.hasAttribute("data-loose")) mark = { loose: true, cls: "dz-no" };
+    else {
+      const id = hit.dataset.flowRow;
+      if (id !== g.id) {
+        const r = hit.getBoundingClientRect(), zone = dropZone(g.last.y - r.top, r.height);
+        if (!canDrop(o.parsed, g.id, id)) mark = { id, cls: "dz-no" };
+        else {
+          plan = dropPlan(o.parsed, g.id, id, zone);
+          if (plan) mark = { id, cls: zone === "inside" ? "dz-in" : `dz-${zone}` };
+          if (zone === "inside" && hit.getAttribute("aria-expanded") === "false") openId = id;
+        }
+      }
+    }
+  }
+  g.plan = plan; g.mark = mark;
+  if (g.openId !== openId) {
+    clearTimeout(g.openT);
+    g.openId = openId;
+    if (openId != null) g.openT = setTimeout(() => {
+      if (el._ftDrag !== g || g.openId !== openId) return;
+      g.openId = null;
+      o.folded.delete(openId);
+      if (o.foldedKey) save(o.foldedKey, o.folded);
+      paint(el);
+      fire(el, "fold-change", { kind: "flow", id: openId });
+    }, OPEN_MS);
+  }
+  markDrag(el);
+}
+/** Автопрокрутка списку флоу в 28 px від його країв (лише коли вказівник над панеллю по горизонталі). */
+function autoscroll(el, g) {
+  const list = el.querySelector('[data-ft-sec="flows"] .ft-list');
+  if (!list) return;
+  const b = el.getBoundingClientRect(), r = list.getBoundingClientRect();
+  if (g.last.x < b.left || g.last.x > b.right) return;
+  if (g.last.y < r.top + EDGE) list.scrollTop -= Math.min(STEP_MAX, Math.max(1, (r.top + EDGE - g.last.y) * 0.5));
+  else if (g.last.y > r.bottom - EDGE) list.scrollTop += Math.min(STEP_MAX, Math.max(1, (g.last.y - r.bottom + EDGE) * 0.5));
+}
+function beginDrag(el) {
+  const g = el._ftDrag;
+  g.started = true;
+  closeOverlays(el);
+  g.ghost = document.createElement("div");
+  g.ghost.className = "ft-ghost";
+  g.ghost.setAttribute("aria-hidden", "true");
+  g.ghost.textContent = flowOf(el._ft.parsed, g.id)?.title ?? g.id;
+  document.body.append(g.ghost);
+  document.body.classList.add("ft-dragging");
+  try { getSelection()?.removeAllRanges(); } catch (e) { /* без виділення — не страшно */ }
+  const tick = () => {
+    if (el._ftDrag !== g) return;
+    if (!el.isConnected || !el._ft?.edit || !flowEditable(el._ft.parsed, g.id)) return endDrag(el);
+    autoscroll(el, g);
+    updateDrag(el);
+    g.raf = requestAnimationFrame(tick);
+  };
+  g.raf = requestAnimationFrame(tick);
+}
+function startDrag(el, ev, id) {
+  const g = { id, pid: ev.pointerId, x0: ev.clientX, y0: ev.clientY, last: { x: ev.clientX, y: ev.clientY }, started: false, offs: [], plan: null, mark: null, openId: null };
+  const mine = (e) => e.pointerId === g.pid;
+  const on = (type, fn) => { window.addEventListener(type, fn, true); g.offs.push(() => window.removeEventListener(type, fn, true)); };
+  on("pointermove", (e) => {
+    if (!mine(e)) return;
+    g.last = { x: e.clientX, y: e.clientY };
+    if (!g.started) {
+      if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < DRAG_PX) return;      // менше — це клік
+      beginDrag(el);
+    }
+    g.ghost.style.left = `${e.clientX + 12}px`; g.ghost.style.top = `${e.clientY + 8}px`;
+    updateDrag(el);
+  });
+  on("pointerup", (e) => {
+    if (!mine(e)) return;
+    if (!g.started) return endDrag(el);                                          // клік: далі спрацює його `click`
+    g.last = { x: e.clientX, y: e.clientY };
+    updateDrag(el);
+    const plan = g.plan, o = el._ft, live = el.isConnected && o?.edit && flowEditable(o.parsed, g.id);
+    endDrag(el, { swallow: true, afterUp: true });
+    if (plan && live) intent(el, { op: "move-flow", flow: g.id, parent: plan.parent, after: plan.after });
+  });
+  on("pointercancel", (e) => { if (mine(e)) endDrag(el, { swallow: true }); });
+  on("keydown", (e) => {
+    if (e.key === "Escape") { if (g.started) { e.stopPropagation(); e.preventDefault(); } endDrag(el, { swallow: true }); return; }
+    if (g.started) e.stopPropagation();                                          // під рукою — лише жест: гарячі клавіші мовчать
+  });
+  on("blur", (e) => { if (e.target === window) endDrag(el, { swallow: true }); });
+  el._ftDrag = g;
+}
+
 function toggle(set, id) { if (set.has(id)) set.delete(id); else set.add(id); }
 
 function act(el, target, altKey) {
@@ -451,6 +646,14 @@ const FOCUSABLE = "[data-chev],[data-lchev],[data-ft-head],[data-flow-row],[data
 
 function bind(el) {
   el.addEventListener("click", (e) => act(el, e.target, e.altKey));
+  el.addEventListener("pointerdown", (e) => {
+    const o = el._ft;
+    if (!o?.edit || el._ftDrag || e.button !== 0 || e.isPrimary === false) return;
+    if (e.target.closest?.("[data-act],[data-chev],.fv-ied,.ft-menu")) return;     // «⋯», «+», шеврон, поле й меню — не початок жесту
+    const row = e.target.closest?.("[data-flow-row]");
+    if (!row || !el.contains(row) || !flowEditable(o.parsed, row.dataset.flowRow)) return;
+    startDrag(el, e, row.dataset.flowRow);
+  });
   el.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     if (!e.target.matches?.(FOCUSABLE)) return;     // лише сам сфокусований елемент панелі
@@ -485,6 +688,7 @@ function bind(el) {
 export function renderFlowPanel(el, opts) {
   const prev = el._ft;
   el._ft = { ...opts, edit: opts.edit === true && opts.readonly !== true, folded: opts.folded ?? prev?.folded ?? new Set(), foldedLayers: opts.foldedLayers ?? prev?.foldedLayers ?? new Set() };
+  if (el._ftDrag && !el._ft.edit) endDrag(el);          // правку вимкнено посеред жесту — жест скасовано
   if (!el._ftBound) {
     el._ftBound = true;
     if (getComputedStyle(el).position === "static") el.style.position = "relative";   // шар поля й меню позиціонується від кореня панелі

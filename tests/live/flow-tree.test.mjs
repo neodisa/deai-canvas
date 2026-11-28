@@ -405,3 +405,297 @@ test("ворожа назва: у рядках, меню, полі — текс�
  * «+» згортає секцію; readonly показує «⋯»; Esc зберігає; стеля 500 замість 200; перейменування Старту; витік клавіш; якір зник, а поле лишилось;
  * topMove без after; layerRenamable ігнорує сирий запис; меню без закриття кліком повз.
  * Еквівалентні: зняти `maxLen: INLINE_MAX` у `openEditor` зовсім — `openInline` має типову стелю DEF_MAX = 200 = INLINE_MAX (значення тримає тест на 500). */
+
+/* ── flow-2b: Т-Б13b — перетягування флоу в дереві ── */
+const tall = (page) => page.evaluate(() => { document.getElementById("p").style.height = "480px"; });      // у 300 px список флоу (46 %) ховає нижні рядки під шаром
+const openDrag = async (extra = {}) => { const page = await openEdit(extra); await tall(page); return page; };
+const rowSel = (id) => (id === "__loose" ? ".ft-loose[data-loose]" : `.ft-row[data-flow-row="${id}"]`);
+const down = async (page, id) => { const a = await page.locator(rowSel(id)).boundingBox(); await page.mouse.move(a.x + a.width * 0.5, a.y + a.height / 2); await page.mouse.down(); return a; };
+const dragRow = async (page, from, to, at) => {                               // at: 0.1 — верхня чверть, 0.5 — середина, 0.9 — нижня
+  const a = await down(page, from);
+  await page.mouse.move(a.x + a.width * 0.5 + 4, a.y + a.height / 2 + 6, { steps: 3 });
+  const b = await page.locator(rowSel(to)).boundingBox();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * at, { steps: 6 });
+  return { a, b };
+};
+const watchGhost = (page) => page.evaluate(() => { window.__ghostSeen = 0; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.classList?.contains("ft-ghost")) window.__ghostSeen++; }))).observe(document.body, { childList: true }); });
+const ghostSeen = (page) => page.evaluate(() => window.__ghostSeen);      // привид міг бути знятий наступним кадром — спостерігач бачить і такий
+const ghosts = (page) => page.locator(".ft-ghost").count();
+const clean = async (page) => {                                                // після жесту: ні привида, ні міток, ні класу на body
+  assert.equal(await ghosts(page), 0, "привид зник");
+  assert.equal(await page.locator(".dz-before,.dz-after,.dz-in,.dz-no,.dragging").count(), 0, "міток нема");
+  assert.equal(await page.evaluate(() => document.body.classList.contains("ft-dragging")), false);
+};
+
+test("перетягнути d на середину a → move-flow {parent: a, after: b}; привид зникає; мітка dz-in", async () => {
+  const page = await openDrag();
+  await dragRow(page, "d", "a", 0.5); await page.waitForSelector(".ft-ghost");
+  assert.equal(await page.locator('.ft-row[data-flow-row="a"].dz-in').count(), 1);
+  assert.equal(await page.locator('.ft-row[data-flow-row="d"].dragging').count(), 1);
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [{ op: "move-flow", flow: "d", parent: "a", after: "b" }]);
+  await clean(page);
+  assert.equal((await ev(page)).filter((x) => x.type === "flow-open").length, 0, "клік після жесту проковтнуто");
+  await page.close();
+});
+
+test("зони «перед»/«після»: лінія dz-before/dz-after і правильний after", async () => {
+  const page = await openDrag();
+  await dragRow(page, "d", "a", 0.1);
+  assert.equal(await page.locator('.ft-row[data-flow-row="a"].dz-before').count(), 1);
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [{ op: "move-flow", flow: "d", parent: null, after: null }], "d стає першим");
+  await clearEv(page);
+  await dragRow(page, "c", "b", 0.9);
+  assert.equal(await page.locator('.ft-row[data-flow-row="b"].dz-after').count(), 1);
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [{ op: "move-flow", flow: "c", parent: "a", after: "b" }], "c — сестра b, після неї");
+  await page.close();
+});
+
+test("те саме місце — жодного наміру й жодної мітки (d після a; d на середину d)", async () => {
+  const page = await openDrag();
+  await page.evaluate(() => window.mount({ parsed: window.parsedEdit, edit: true, folded: new Set(["a"]) }));       // a згорнуто: сусіди a, d
+  await dragRow(page, "d", "a", 0.9);
+  assert.equal(await page.locator(".dz-before,.dz-after,.dz-in,.dz-no").count(), 0, "для того самого місця мітки нема");
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), []);
+  await clearEv(page);
+  await dragRow(page, "d", "d", 0.5);
+  assert.equal(await page.locator(".dz-before,.dz-after,.dz-in,.dz-no").count(), 0, "над самим собою — ні мітки, ні «заборонено»");
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [], "на себе");
+  assert.equal((await ev(page)).filter((x) => x.type === "flow-open").length, 0, "відпускання над тим самим рядком не відкриває його кліком");
+  await clean(page);
+  await page.close();
+});
+
+test("перетягнути a у власного нащадка c — рядок dz-no, жодної події; у нащадка нащадка теж", async () => {
+  const page = await openDrag();
+  await dragRow(page, "a", "c", 0.5);
+  assert.equal(await page.locator('.ft-row[data-flow-row="c"].dz-no').count(), 1);
+  await page.mouse.up();
+  await dragRow(page, "a", "b", 0.1); await page.mouse.up();
+  await dragRow(page, "a", "b", 0.9); await page.mouse.up();
+  assert.deepEqual(await intents(page), []);
+  await clean(page);
+  await page.close();
+});
+
+test("«Поза флоу» не тягнеться й не приймає (dz-no)", async () => {
+  const page = await open(); await tall(page);
+  await page.evaluate(async () => {
+    const { readFlows } = await import("../../../app/flow-model.js");
+    window.mount({ edit: true, parsed: readFlows({ version: 3, flows: [{ id: "a", nodes: [{ id: "n", page: "x" }], edges: [] }, { id: "d", nodes: [], edges: [] }] }, [{ id: "x", name: "X" }, { id: "y", name: "Y" }]) });
+  });
+  assert.equal(await page.locator(".ft-loose[data-loose]").count(), 1, "фікстура має «Поза флоу»");
+  await watchGhost(page);
+  await dragRow(page, "__loose", "a", 0.5);
+  assert.equal(await ghosts(page), 0, "жесту нема"); assert.equal(await ghostSeen(page), 0, "привид не з'являвся навіть на кадр");
+  await page.mouse.up();
+  await dragRow(page, "a", "__loose", 0.5);
+  assert.equal(await page.locator(".ft-loose.dz-no").count(), 1);
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), []);
+  await clean(page);
+  await page.close();
+});
+
+test("«прибирається» і синтетичний флоу: не тягнуться й не приймають", async () => {
+  const page = await openDrag();
+  await page.evaluate(async () => {
+    const { readFlows } = await import("../../../app/flow-model.js");
+    const p = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "r", removing: true, nodes: [], edges: [] }, { id: "s", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+    delete p.flows.find((f) => f.id === "s").rawFlow;                      // синтетичний: сирого запису нема
+    window.mount({ parsed: p, edit: true });
+  });
+  await watchGhost(page);
+  for (const bad of ["r", "s"]) {
+    await dragRow(page, bad, "a", 0.5);
+    assert.equal(await ghosts(page), 0, `${bad} не тягнеться`); assert.equal(await ghostSeen(page), 0, `${bad}: привид не з'являвся навіть на кадр`);
+    await page.mouse.up();
+    await dragRow(page, "d", bad, 0.5);
+    assert.equal(await page.locator(`.ft-row[data-flow-row="${bad}"].dz-no`).count(), 1, `${bad} не приймає`);
+    await page.mouse.up();
+    await page.evaluate(() => { window.__ghostSeen = 0; });                                  // далі лічильник знову про жест ІЗ «поганого» рядка
+  }
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("згорнутий флоу розкривається над ним НЕ раніше 0.5 с і не пізніше 1.2 с; fold-change; у зоні «перед» — ні", async () => {
+  const page = await openDrag();
+  await page.locator('.ft-row[data-flow-row="a"] [data-chev]').click();
+  await clearEv(page);
+  await dragRow(page, "d", "a", 0.1);                                           // верхня чверть: не розкриває
+  await page.waitForTimeout(900);
+  assert.equal(await page.locator('.ft-row[data-flow-row="b"]').count(), 0, "у зоні «перед» не розкрито");
+  const t0 = Date.now();
+  const b = await page.locator(rowSel("a")).boundingBox();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.5, { steps: 2 });
+  await page.waitForSelector('.ft-row[data-flow-row="b"]', { timeout: 1500 });
+  const dt = Date.now() - t0;
+  assert.ok(dt >= 500 && dt <= 1200, `розкрилось за ${dt} мс`);
+  assert.deepEqual((await ev(page)).filter((x) => x.type === "fold-change").map((x) => `${x.kind}:${x.id}`), ["flow:a"]);
+  assert.equal(await ghosts(page), 1, "жест живий після розкриття");
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [{ op: "move-flow", flow: "d", parent: "a", after: "b" }], "після розкриття ціль — розкритий a; b — остання дитина");
+  await page.close();
+});
+
+test("простий клік і клік із зсувом < 4 px лишаються кліком: відкриває флоу, жодного жесту", async () => {
+  const page = await openDrag();
+  await page.locator(rowSel("d")).click();
+  const a = await down(page, "d");
+  await page.mouse.move(a.x + a.width * 0.5 + 2, a.y + a.height / 2 + 2); assert.equal(await ghosts(page), 0);
+  await page.mouse.up();
+  assert.deepEqual((await ev(page)).filter((x) => x.type === "flow-open").map((x) => x.id), ["d", "d"]);
+  assert.deepEqual(await intents(page), []);
+  await page.locator('.ft-row[data-flow-row="a"] [data-chev]').click();
+  assert.equal(await page.locator('.ft-row[data-flow-row="b"]').count(), 0, "шеврон згортає як і раніше");
+  await page.close();
+});
+
+test("жест не стартує з «⋯», «+», шеврона, відкритого меню й поля правки; шари не тягнуться", async () => {
+  const page = await openDrag();
+  const tryFrom = async (sel, dx = 0) => {
+    const b = await page.locator(sel).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + 60, { steps: 6 });
+    const g = await ghosts(page);
+    await page.mouse.up();
+    return g;
+  };
+  await page.locator(rowSel("b")).hover();
+  assert.equal(await tryFrom('.ft-row[data-flow-row="b"] [data-act="menu"]'), 0, "«⋯»");
+  await page.keyboard.press("Escape");
+  assert.equal(await tryFrom('[data-ft-head] [data-act="new-flow"]'), 0, "«+»");
+  await page.keyboard.press("Escape");
+  assert.equal(await tryFrom('.ft-row[data-flow-row="a"] [data-chev]'), 0, "шеврон");
+  await menuOf(page, "d");
+  assert.equal(await tryFrom(".ft-menu .ft-mi >> nth=0"), 0, "відкрите меню");
+  await page.keyboard.press("Escape");
+  await page.locator(rowSel("d")).dblclick();
+  assert.equal(await tryFrom(ied), 0, "поле правки");
+  await page.keyboard.press("Escape");
+  assert.equal(await tryFrom('.ft-row.ft-ly[data-layer-ref="n1"]'), 0, "рядок шару");
+  assert.deepEqual((await intents(page)).filter((i) => i.op === "move-flow"), []);
+  await page.close();
+});
+
+test("перемальовування посеред жесту (опитування): жест живий, мітки відновлюються, привид один, скидання працює", async () => {
+  const page = await openDrag();
+  const { b } = await dragRow(page, "d", "a", 0.5);
+  for (let i = 0; i < 3; i++) await page.evaluate(() => window.mount({ parsed: window.parsedEdit, edit: true }));
+  assert.equal(await ghosts(page), 1, "один привид");
+  assert.equal(await page.locator('.ft-row[data-flow-row="a"].dz-in').count(), 1, "мітка цілі після перемальовування");
+  assert.equal(await page.locator('.ft-row[data-flow-row="d"].dragging').count(), 1, "мітка джерела після перемальовування");
+  await page.mouse.move(b.x + b.width * 0.5 + 3, b.y + b.height * 0.5 + 1);
+  await page.evaluate(() => window.mount({ parsed: window.parsedEdit, edit: true }));
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), [{ op: "move-flow", flow: "d", parent: "a", after: "b" }]);
+  await clean(page);
+  await page.close();
+});
+
+test("Esc скасовує: привида нема, намір не йде, клік після відпускання не відкриває флоу, Esc не доходить до документа", async () => {
+  const page = await openDrag();
+  await page.evaluate(() => { window.__keys = 0; document.addEventListener("keydown", () => { window.__keys++; }); });
+  await dragRow(page, "d", "a", 0.5);
+  await page.keyboard.press("Escape");
+  await clean(page);
+  assert.equal(await page.evaluate(() => window.__keys), 0, "Esc лишається в жесті");
+  const d = await page.locator(rowSel("d")).boundingBox();
+  await page.mouse.move(d.x + d.width * 0.5, d.y + d.height / 2);                         // відпускаємо над рядком, з якого почали: без ковтання клік відкрив би d
+  await page.mouse.up();
+  await page.waitForTimeout(50);
+  assert.deepEqual(await intents(page), []);
+  assert.equal((await ev(page)).filter((x) => x.type === "flow-open").length, 0);
+  await page.locator(rowSel("d")).click();                                             // слухачі зняті: нормальний клік знову працює
+  assert.equal((await ev(page)).filter((x) => x.type === "flow-open").length, 1, "проковтнуто лише один клік");
+  await page.close();
+});
+
+test("pointercancel, blur вікна й вимкнення правки посеред жесту скасовують чисто", async () => {
+  const page = await openDrag();
+  await dragRow(page, "d", "a", 0.5);
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 })));
+  await clean(page); await page.mouse.up();
+  await dragRow(page, "d", "a", 0.5);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await clean(page); await page.mouse.up();
+  await dragRow(page, "d", "a", 0.5);
+  await page.evaluate(() => window.mount({ parsed: window.parsedEdit, edit: false }));
+  await clean(page); await page.mouse.up();
+  assert.deepEqual(await intents(page), []);
+  await page.evaluate(() => window.mount({ parsed: window.parsedEdit, edit: true }));
+  await dragRow(page, "d", "a", 0.5); await page.mouse.up();
+  assert.equal((await intents(page)).length, 1, "після скасувань жест знову працює");
+  await page.close();
+});
+
+test("чужий pointerId не керує жестом", async () => {
+  const page = await openDrag();
+  await dragRow(page, "d", "a", 0.5);
+  await page.evaluate(() => { window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 77 })); window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 77 })); });
+  assert.equal(await ghosts(page), 1, "жест живий");
+  await page.mouse.up();
+  assert.equal((await intents(page)).length, 1);
+  await page.close();
+});
+
+test("readonly й edit:false: перетягування немає зовсім", async () => {
+  for (const extra of [{ readonly: true }, { edit: false }]) {
+    const page = await openDrag(extra); await watchGhost(page);
+    await dragRow(page, "d", "a", 0.5);
+    assert.equal(await ghosts(page), 0, JSON.stringify(extra)); assert.equal(await ghostSeen(page), 0, `${JSON.stringify(extra)}: привид не з'являвся навіть на кадр`);
+    await page.mouse.up();
+    assert.deepEqual(await intents(page), []);
+    await page.close();
+  }
+});
+
+test("автопрокрутка в 28 px від країв списку: униз і вгору", async () => {
+  const page = await open(); await page.evaluate(() => window.mount({ edit: true, folded: new Set(["a"]) }));
+  const list = page.locator('[data-ft-sec="flows"] .ft-list');
+  const lb = await list.boundingBox();
+  const a = await down(page, "a");
+  await page.mouse.move(a.x + a.width * 0.5 + 4, a.y + a.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(lb.x + 40, lb.y + lb.height - 8, { steps: 4 });
+  await page.waitForTimeout(500);
+  const st = await list.evaluate((e) => e.scrollTop);
+  assert.ok(st > 20, `прокрутилось вниз на ${st}`);
+  await page.mouse.move(lb.x + 40, lb.y + 8, { steps: 4 });
+  await page.waitForTimeout(700);
+  assert.ok(await list.evaluate((e) => e.scrollTop) < st, "і назад угору");
+  await page.mouse.move(lb.x + 40, lb.y + lb.height / 2, { steps: 2 });
+  const rest = await list.evaluate((e) => e.scrollTop);
+  await page.waitForTimeout(300);
+  assert.equal(await list.evaluate((e) => e.scrollTop), rest, "посередині не крутить");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("скидання після автопрокрутки бере рядок під указівником, а не той, що був під ним на початку", async () => {
+  const page = await open(); await page.evaluate(() => window.mount({ edit: true, folded: new Set(["a"]) }));
+  const list = page.locator('[data-ft-sec="flows"] .ft-list');
+  const lb = await list.boundingBox();
+  const a = await down(page, "a");
+  await page.mouse.move(a.x + a.width * 0.5 + 4, a.y + a.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(lb.x + 40, lb.y + lb.height - 8, { steps: 4 });
+  await page.waitForTimeout(600);                                                      // миша стоїть, список їде під нею
+  await page.mouse.up();
+  const it = (await intents(page))[0];
+  assert.equal(it?.op, "move-flow"); assert.equal(it.flow, "a");
+  assert.match(String(it.after ?? it.parent), /^f\d+$/, `ціль — рядок з прокрученої частини: ${JSON.stringify(it)}`);
+  await page.close();
+});
+
+/* Мутанти Т-Б13b (28.11.2026), усі 26 вбиті (юніт: цикл дозволено, те саме місце шле намір, removing приймає, after першої дитини замість останньої,
+ * before/after переплутано, «зони» інвертовано; живі: жест із «⋯»/шеврона, без порога, перемальовування вбиває жест, мітки не відновлюються,
+ * Esc/blur/pointercancel/вимкнення правки не скасовують, чужий pointerId, автопрокрутка знята, розкриття через 0.1 с / у будь-якій зоні / ніколи,
+ * привид не знімається, клік після жесту не ковтається, мітка dz-no/«себе» на «Поза флоу»/самому собі, «Поза флоу»/removing/синтетичний тягнуться, readonly тягне).
+ * Три з них спершу ВИЖИЛИ і дали тести: `loose/removing/readonly` — захист у глибину (кадр `tick` і перевірка перед наміром знімали жест за кадр), тож
+ * `ghosts == 0` після руху їх не бачив → додано спостерігач `watchGhost` (привид не з'являвся навіть на кадр); `click-not-swallowed` — клік після жесту
+ * потрапляв на спільного предка, а не на рядок → тест відпускає над рядком-джерелом; `after` першої дитини — у юніті була лише одна дитина.
+ * Еквівалентних вцілілих немає. */
