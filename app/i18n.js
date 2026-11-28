@@ -1726,6 +1726,23 @@ const UK = {
   flowAnatNotList: (page) => `pages.${page}.anat: очікували список пунктів — викинуто`,
   /* flow-2b: Т-Б2 */
   chkAnatDraft: (page, layer, text) => `сторінка «${page}»: пункт анатомії «${text}» (шар «${layer}») ще не зроблено`,
+  /* flow-2b: Т-Б3 */
+  feKindAddFlow: 'Новий флоу',
+  feKindAddScreen: 'Новий екран',
+  feKindAddEdge: 'Новий перехід',
+  feKindAddState: 'Новий стан',
+  feKindAddDecision: 'Нове рішення',
+  feKindExtract: 'У підфлоу',
+  feKindRedirect: 'Перепідключення',
+  feKindRelabel: 'Підпис',
+  feKindRenameFlow: 'Назва флоу',
+  feKindMoveFlow: 'Переміщення флоу',
+  feKindRemoveNode: 'Прибрати вузол',
+  feKindRemoveEdge: 'Прибрати перехід',
+  feKindRemoveFlow: 'Прибрати флоу',
+  feKindAnat: 'Анатомія',
+  feKindNote: 'Нотатка',
+  feRestoreText: (sha, at) => `Флоу повернуто до точки ${sha} (${at}); правки, яких у ньому більше нема, скасовано`,
   /* flow-2b: ui */
 };
 
@@ -3212,6 +3229,23 @@ const EN = {
   flowAnatNotList: (page) => `pages.${page}.anat: a list of items expected — discarded`,
   /* flow-2b: Т-Б2 */
   chkAnatDraft: (page, layer, text) => `page "${page}": anatomy item "${text}" (layer "${layer}") is not built yet`,
+  /* flow-2b: Т-Б3 */
+  feKindAddFlow: 'New flow',
+  feKindAddScreen: 'New screen',
+  feKindAddEdge: 'New transition',
+  feKindAddState: 'New state',
+  feKindAddDecision: 'New decision',
+  feKindExtract: 'Into subflow',
+  feKindRedirect: 'Reconnect',
+  feKindRelabel: 'Label',
+  feKindRenameFlow: 'Flow name',
+  feKindMoveFlow: 'Move flow',
+  feKindRemoveNode: 'Remove node',
+  feKindRemoveEdge: 'Remove transition',
+  feKindRemoveFlow: 'Remove flow',
+  feKindAnat: 'Anatomy',
+  feKindNote: 'Note',
+  feRestoreText: (sha, at) => `Flow restored to point ${sha} (${at}); edits no longer present in it were cancelled`,
   /* flow-2b: ui */
 };
 
