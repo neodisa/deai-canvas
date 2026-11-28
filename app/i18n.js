@@ -1608,6 +1608,11 @@ const UK = {
   fexMdIf: (cond) => `якщо ${cond}`,
   fexMdOther: 'Поза основним шляхом',
   fexMdSub: 'Вкладені флоу',
+  /* flow-2c: Д Т-В4 */
+  fexPage: (n, m) => `Сторінка ${n} з ${m}`,
+  fexPart: (c, r) => `частина ${c} · ${r}`,
+  fexSchemaNote: (why) => (why === 'memory' ? 'Схема: кадри не вміщаються в памʼять друку' : 'Схема: кадри не вміщаються на сторінки'),
+  fexToc: 'Зміст',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3279,6 +3284,11 @@ const EN = {
   fexMdIf: (cond) => `if ${cond}`,
   fexMdOther: 'Off the main path',
   fexMdSub: 'Nested flows',
+  /* flow-2c: Д Т-В4 */
+  fexPage: (n, m) => `Page ${n} of ${m}`,
+  fexPart: (c, r) => `part ${c} · ${r}`,
+  fexSchemaNote: (why) => (why === 'memory' ? 'Schema: the frames do not fit the print memory' : 'Schema: the frames do not fit the pages'),
+  fexToc: 'Contents',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',
