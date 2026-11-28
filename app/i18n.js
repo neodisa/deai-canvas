@@ -1585,6 +1585,9 @@ const UK = {
   cmtFormArea: 'область · {target}',
   cmtFormMulti: 'Коментар до елементів: {n}',
   cmtFormClear: 'Очистити',
+  /* flow-2c: Т-В16 */
+  ptAskPh: 'Що агенту змінити тут?',
+  ptCommentPh: 'Напишіть коментар',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3233,6 +3236,9 @@ const EN = {
   cmtFormArea: 'area · {target}',
   cmtFormMulti: 'Comment on {n} elements',
   cmtFormClear: 'Clear',
+  /* flow-2c: Т-В16 */
+  ptAskPh: 'What should the agent change here?',
+  ptCommentPh: 'Write a comment',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',

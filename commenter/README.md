@@ -41,6 +41,11 @@ init({ audiences: [{ id, label, icon, color, note, private }, …],
   контекст піна (`meta.ctx.heading`). Без прапора (чи не строге `true`) заголовка в контексті нема: у командному піні він міг би
   містити імена людей.
 - **Чипи адресата** є лише з `host` і ≥ 2 аудиторіями, і в звичайній формі, і в формі «Кілька». Без хоста форма як була.
+- **`setAudience(id|null)`** → `boolean` (лише з `host` і ≥ 2 аудиторіями): хост повідомляє, який інструмент озброєно («Коментар» — `project`,
+  «Запитати агента» — `local`). Поки адресат задано, жодна з трьох форм (полотно, елемент, «Кілька») не малює чипів адресата, пін пишеться з
+  цим `_aud`, а `onAudiencePick` не лунає. `null` знімає (знову чипи); невідомий `id`, одна аудиторія чи відсутній хост — `false`, нічого не
+  міняється. Адресат перевіряється щоразу: коли командний канал упав і лишилась одна аудиторія, інструмент ігнорується. Без виклику
+  форма як була. Плейсхолдер за адресатом — `host.labels().placeholderLocal` / `placeholderProject`, інакше `placeholder`.
 - `tool()` → `{ mode, freeze, armed, modes, canFreeze }`: поточний режим (`element` | `text` | `multi` | `area`), заморозка,
   чи коментування увімкнено, доступні режими (на полотні лише `element`) і чи можна заморожувати.
 - `setMode(m)` вибирає режим і вмикає коментування (`false` — недоступний чи невідомий); `setFreeze(on)`.
@@ -83,7 +88,7 @@ init({ shotLib: 'https://example.com/html2canvas.min.js',   // власна ко
 - **`host.theme()`** → обʼєкт токенів оболонки. Дозволені імена: `s1 s2 s3 s4 line line2 hi mid lo dim sel sel-hover sel-tint-2 on-sel open
   bad local-pin`; інші ключі й значення з `;{}<>` ігноруються. Токени лягають на `.root` лише для форм (`.compose`, `.mcompose`); піни й решта
   шару без змін.
-- **`host.labels()`** → `{ placeholder, cancel, submit, target, quote, area, multiTitle, clear }`; `target`/`area` — шаблони з `{tag}`
+- **`host.labels()`** → `{ placeholder, cancel, submit, target, quote, area, multiTitle, clear, placeholderLocal, placeholderProject }`; `target`/`area` — шаблони з `{tag}`
   і `{text}`, `quote` — з `{text}`, `multiTitle` — з `{n}`; відсутній ключ — англійський текст; значення виводяться як текст.
 - **`shotLib`** — адреса копії `html2canvas`: `http(s):`, протокол-відносна чи відносна; інше (`javascript:`, `data:`) ігнорується, і береться CDN.
 - **Контекст піна фіксується в момент вибору цілі** (клік, виділення тексту, відпускання миші для «Області», перший елемент «Кількох»):

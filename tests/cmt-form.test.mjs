@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CMT_THEME_KEYS, cmtLabels, cmtTheme } from "../app/cmt-form.js";
+import { CMT_THEME_KEYS, cmtLabels, cmtLabelsPins, cmtTheme } from "../app/cmt-form.js";
 import { DICT, t } from "../app/i18n.js";
 
 test("cmtTheme: лише відомі токени, обрізані; порожні пропущено", () => {
@@ -24,4 +24,14 @@ test("cmtLabels: усі вісім підписів є в обох мовах, �
     assert.match(DICT[lang].cmtFormMulti, /\{n\}/);
   }
   assert.equal(cmtLabels(t).placeholder, "Що змінити?");
+});
+
+test("cmtLabelsPins: усе з cmtLabels, але кнопка й плейсхолдери за адресатом; cmtLabels без змін", () => {
+  const k = cmtLabelsPins((x) => x);
+  assert.deepEqual(k, { ...cmtLabels((x) => x), submit: "cmtFormSend", placeholderLocal: "ptAskPh", placeholderProject: "ptCommentPh" });
+  assert.equal(cmtLabels((x) => x).submit, "cmtFormSubmit", "превʼю лишається з «Коментувати»");
+  assert.ok(!("placeholderLocal" in cmtLabels((x) => x)) && !("placeholderProject" in cmtLabels((x) => x)));
+  for (const lang of ["uk", "en"]) for (const key of ["ptAskPh", "ptCommentPh"]) assert.equal(typeof DICT[lang][key], "string", `${lang}.${key}`);
+  assert.equal(DICT.uk.ptAskPh, "Що агенту змінити тут?");
+  assert.equal(DICT.en.ptCommentPh, "Write a comment");
 });

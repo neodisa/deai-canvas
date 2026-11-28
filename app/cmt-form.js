@@ -22,6 +22,15 @@ export function cmtTheme(cs) {
   return o;
 }
 
+/**
+ * Підписи форми, коли оболонка озброює інструмент піна (`CommentLayer.setAudience`): ті самі, що `cmtLabels`, плюс
+ * кнопка «Надіслати» й плейсхолдери за адресатом (`local` — агент, `project` — команда). Превʼю (`ext-shell.js`) лишає
+ * `cmtLabels`: текст кнопки в опублікованих превʼю не міняється.
+ */
+export function cmtLabelsPins(tr) {
+  return { ...cmtLabels(tr), submit: tr("cmtFormSend"), placeholderLocal: tr("ptAskPh"), placeholderProject: tr("ptCommentPh") };
+}
+
 /** Підписи форми мовою оболонки: `tr` — її `t()`; шаблони `{tag}`/`{text}`/`{target}`/`{n}` підставляє коментатор. */
 export function cmtLabels(tr) {
   return {
