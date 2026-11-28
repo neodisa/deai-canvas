@@ -198,3 +198,11 @@ export function routeKey({ a, na, b, nb, ln, skip, src, near }) {
 
 /** Запас (екранні px) навколо екрана, у межах якого ребра ще малюємо: на далекому зумі стрілок багато й вони короткі. */
 export function edgeMargin(s) { return s < 0.12 ? 150 : 600; }
+
+/* ── Т-Б21a ── */
+
+/** Автовибір порту вкладеного флоу (`kind: "sub"`) не стає нижнім (`B`): під блоком живе його підпис, і лінія з низу різала б текст.
+ *  `explicit` — сторона задана руками (її не чіпаємо); `toward` — горизонтальна заміна (`"R"`/`"L"`, у бік іншого кінця). */
+export function autoAvoidPortB(node, side, explicit, toward) {
+  return node?.kind === "sub" && side === "B" && !explicit ? (toward === "L" ? "L" : "R") : side;
+}

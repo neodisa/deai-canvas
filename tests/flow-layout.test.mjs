@@ -246,3 +246,76 @@ test("mainEdgeSet: шляху немає — порожня множина; шл
     [{ from: "s", to: "a" }, { from: "a", to: "e" }, { from: "s", to: "e", kind: "back" }]);
   assert.deepEqual([...mainEdgeSet(bfs)].sort(), [0, 1], "BFS-шлях s→a→e; зворотне s→e не входить");
 });
+
+/* ═══ Т-Б21a: лінійна розкладка головного шляху ═══ */
+const cellsOf = (f) => Object.fromEntries([...placeCells(f)].map(([id, c]) => [id, [c.col, c.row]]));
+
+test("Т-Б21a: вузли шляху — в одному ряду, col росте з рангом; гілки на mainRow±1", () => {
+  /* ранги: s0 a1; b,d,q — 2; c3; e4. У колонці 2 двоє поза шляхом (d, q) → слотів «вгору» floor(2/2)=1 → mainRow=1.
+     Слоти колонки: +1 → ряд 2 (d, перший у файлі), −1 → ряд 0 (q). */
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }, { id: "e", kind: "end" },
+    { id: "d", page: "d" }, { id: "q", kind: "decision" }],
+  [{ from: "s", to: "a" }, { from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "e" }, { from: "a", to: "d" }, { from: "a", to: "q" }]);
+  assert.deepEqual(cellsOf(f), { s: [0, 1], a: [1, 1], b: [2, 1], c: [3, 1], e: [4, 1], d: [2, 2], q: [2, 0] });
+});
+
+test("Т-Б21a: слоти колонки чергуються +1, −1, +2, −2, а mainRow = floor(n/2) тримає ряди ≥ 0", () => {
+  /* колонка 2: e (шлях) + 4 гілки → mainRow = 2; гілки: 3, 1, 4, 0 */
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a" }, { id: "e", kind: "end" },
+    { id: "q1", kind: "decision" }, { id: "q2", kind: "decision" }, { id: "q3", kind: "decision" }, { id: "q4", kind: "decision" }],
+  [{ from: "s", to: "a" }, { from: "a", to: "e" }, ...["q1", "q2", "q3", "q4"].map((to) => ({ from: "a", to }))]);
+  assert.deepEqual(cellsOf(f), { s: [0, 2], a: [1, 2], e: [2, 2], q1: [2, 3], q2: [2, 1], q3: [2, 4], q4: [2, 0] });
+});
+
+test("Т-Б21a: без шляху (немає Старт чи досяжного Фініша) — стара розкладка без змін", () => {
+  const f = flowOf([{ id: "a", page: "a" }, { id: "b", page: "b" }, { id: "c", page: "c" }], [{ from: "a", to: "b" }, { from: "a", to: "c" }]);
+  assert.deepEqual(cellsOf(f), { a: [0, 0], b: [1, 0], c: [1, 1] });
+  const noEnd = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a" }, { id: "b", page: "b" }], [{ from: "s", to: "a" }, { from: "s", to: "b" }]);
+  assert.deepEqual(cellsOf(noEnd), { s: [0, 0], a: [1, 0], b: [1, 1] });
+});
+
+test("Т-Б21a: явний pos не змінюється; mainRow — ряд першого явного вузла шляху", () => {
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a", pos: { col: 1, row: 5 } }, { id: "b", page: "b", pos: { col: 2, row: 2 } },
+    { id: "e", kind: "end" }, { id: "d", page: "d", pos: { col: 0, row: 0 } }],
+  [{ from: "s", to: "a" }, { from: "a", to: "b" }, { from: "b", to: "e" }]);
+  assert.deepEqual(cellsOf(f), { s: [0, 5], a: [1, 5], b: [2, 2], e: [3, 5], d: [0, 0] });
+});
+
+test("Т-Б21a: частковий pos — {row:3}: col = ранг; {col:4}: row = mainRow", () => {
+  const g = (pos) => flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a", pos }, { id: "e", kind: "end" }], [{ from: "s", to: "a" }, { from: "a", to: "e" }]);
+  assert.deepEqual(cellsOf(g({ row: 3 })), { s: [0, 0], a: [1, 3], e: [2, 0] });
+  assert.deepEqual(cellsOf(g({ col: 4 })), { s: [0, 0], a: [4, 0], e: [2, 0] });
+});
+
+test("Т-Б21a: гілка без вільного +1 займає −1, далі +2", () => {
+  /* a явний (1,3) → mainRow 3; z явний (2,4) займає слот +1 колонки 2 (там e на шляху, ряд 3) */
+  const f = flowOf([{ id: "s", kind: "start" }, { id: "a", page: "a", pos: { col: 1, row: 3 } }, { id: "e", kind: "end" },
+    { id: "d", page: "d" }, { id: "q", kind: "decision" }, { id: "z", page: "b", pos: { col: 2, row: 4 } }],
+  [{ from: "s", to: "a" }, { from: "a", to: "e" }, { from: "a", to: "d" }, { from: "a", to: "q" }]);
+  assert.deepEqual(cellsOf(f), { s: [0, 3], a: [1, 3], e: [2, 3], z: [2, 4], d: [2, 2], q: [2, 5] });
+});
+
+test("Т-Б21a: властивість (seed 1..200) — жодних двох вузлів в одній клітинці, усі col/row ≥ 0, усі вузли розставлені", () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    let st = seed * 2654435761 >>> 0;
+    const rnd = (n) => { st = (Math.imul(st, 1664525) + 1013904223) >>> 0; return (st >>> 8) % n; };
+    const n = 2 + rnd(11), ids = Array.from({ length: n }, (_, i) => `n${i}`);
+    const nodes = ids.map((id, i) => {
+      const o = i === 0 ? { id, kind: "start" } : i === n - 1 && rnd(3) ? { id, kind: "end" } : rnd(5) === 0 ? { id, kind: "decision" } : { id, page: P2[rnd(4)].id };
+      const k = rnd(8);
+      if (k === 0) o.pos = { col: rnd(3), row: rnd(3) }; else if (k === 1) o.pos = { row: rnd(3) }; else if (k === 2) o.pos = { col: rnd(3) };
+      return o;
+    });
+    const edges = [];
+    for (let i = rnd(2 * n); i >= 0; i--) edges.push({ from: ids[rnd(n)], to: ids[rnd(n)], kind: ["go", "go", "branch", "back"][rnd(4)] });
+    const f = flowOf(nodes, edges), cells = placeCells(f), seen = new Set();
+    for (const nd of f.nodes) {
+      const c = cells.get(nd.id);
+      assert.ok(c, `seed ${seed}: вузол ${nd.id} без клітинки`);
+      assert.ok(c.col >= 0 && c.row >= 0, `seed ${seed}: від'ємна клітинка ${nd.id}`);
+      const k = `${c.col}:${c.row}`;
+      assert.ok(!seen.has(k), `seed ${seed}: дві клітинки ${k}`);
+      seen.add(k);
+    }
+  }
+});

@@ -3458,3 +3458,157 @@ test("Т-Б21c: легенда — рівно 5 рядків без підпис
   assert.ok(parseFloat(sw[0][0]) > parseFloat(sw[1][0]), "головна товща за решту");
   await page.close();
 });
+
+/* ── Т-Б21a: підпис вкладеного блоку на далекому зумі ── */
+/* 8 екранів у ряду (далекий зум), вкладений блок x під третім екраном, екран y ще нижче; g має 12 екранів — довгий підпис. */
+/* 20 колонок: масштаб такий малий, що підпис («флоу · 12 екранів») ширший за сам блок */
+const CAP_N = 20;
+const capRaw = (extraEdges = []) => ({ version: 3, flows: [
+  { id: "f", nodes: [
+    ...Array.from({ length: CAP_N }, (_, i) => ({ id: `n${i}`, page: "welcome", state: { q: String(i) }, pos: { col: i, row: 0 } })),
+    { id: "x", kind: "sub", flow: "g", pos: { col: 3, row: 1 } }, { id: "y", page: "signup", pos: { col: 3, row: 2 } }],
+  edges: [...Array.from({ length: CAP_N - 1 }, (_, i) => ({ from: `n${i}`, to: `n${i + 1}` })), { from: "n3", to: "x" }, { from: "x", to: "y" }, ...extraEdges] },
+  { id: "g", title: "g", parent: "f", nodes: Array.from({ length: 12 }, (_, i) => ({ id: `k${i}`, page: "home", state: { q: String(i) }, pos: { col: i, row: 0 } })), edges: [] }] });
+/* Кожне ребро: скільки точок його ламаної (екранні px) потрапляє в прямокутник підпису блоку x (±1 px). */
+async function capHits(page) {
+  return page.evaluate(() => {
+    const c = document.querySelector('.fv-node[data-node="x"] .fv-sub-out').getBoundingClientRect(), hits = [];
+    document.querySelectorAll(".fv-edges path.e").forEach((p) => {
+      if (p.closest("g").style.display === "none") return;
+      const L = p.getTotalLength(), m = p.getScreenCTM();
+      let n = 0;
+      for (let i = 0; i <= 200; i++) { const q = p.getPointAtLength(L * i / 200), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (x > c.left - 1 && x < c.right + 1 && y > c.top - 1 && y < c.bottom + 1) n++; }
+      hits.push([p.dataset.e, n]);
+    });
+    return { cap: { w: c.width, h: c.height }, hits };
+  });
+}
+async function openCap(raw) {
+  const page = await open({ width: 1440, height: 900 });
+  await showRaw(page, raw, { width: 375, scope: `cap${Math.random()}|f|375` });
+  await page.waitForFunction((n) => window.fv.stats().straight === 0 && window.fv.stats().visible >= n, raw.flows[0].edges.length);
+  await page.waitForTimeout(250);
+  assert.equal(await stageHas(page, "schema"), true, "далекий зум — схема");
+  return page;
+}
+
+test("Т-Б21a: автовибір порту sub уникає низу — ребро з блоку вниз виходить збоку, лінії не зачіпають підпису", async () => {
+  const page = await openCap(capRaw());
+  const { cap, hits } = await capHits(page);
+  assert.ok(cap.w > 0 && cap.h > 0, "підпис видно");
+  assert.deepEqual(hits.filter(([, n]) => n > 0), [], "жодна лінія не лягає на підпис");
+  const [x0, y0] = await startOf(page, CAP_N);
+  const box = await page.locator('.fv-node[data-node="x"] > .fv-sub-card').boundingBox(), root = await page.locator("#flow-root").boundingBox();
+  assert.ok(Math.abs(y0 - (box.y - root.y + box.height)) > 3, `ребро x→y не стартує з нижнього краю блоку (${y0})`);
+  assert.equal(await page.locator('.fv-node[data-node="x"] .fv-sub-out').evaluate((e) => e.classList.contains("fv-cap-hide")), false, "підпис не ховається");
+  void x0;
+  await page.close();
+});
+
+test("Т-Б21a: явна сторона B на блоці — підпис отримує fv-cap-hide і не видимий; без неї — видимий", async () => {
+  const page = await openCap(capRaw([{ from: "x", to: "n6", fromSide: "B" }]));
+  const out = page.locator('.fv-node[data-node="x"] .fv-sub-out');
+  assert.equal(await out.evaluate((e) => e.classList.contains("fv-cap-hide")), true);
+  assert.equal(await out.evaluate((e) => getComputedStyle(e).visibility), "hidden");
+  await page.close();
+});
+
+test("Т-Б21a: підпис — перешкода маршрутизації: ребро повз блок не перетинає його підпису", async () => {
+  /* n3→y із правого боку в правий: вертикаль біля правого краю n3 лежить поза блоком x, але в межах довшого за нього підпису */
+  const page = await openCap(capRaw([{ from: "n3", to: "y", fromSide: "R", toSide: "R" }]));
+  const { hits } = await capHits(page);
+  assert.ok(hits.some(([e]) => e === String(CAP_N + 1)), "ребро n3→y є серед намальованих");
+  assert.deepEqual(hits.filter(([, n]) => n > 0), [], "жодна лінія не лягає на підпис");
+  await page.close();
+});
+
+/* ── Т-Б21b: іменовані Старт/Фініш ── */
+const TERM_NAMES = { s: "Вхід у кабінет", e: "Оплачено" };
+async function openTerm(names = TERM_NAMES) {
+  const page = await open();
+  await page.evaluate((nm) => {
+    const f = window.BASE.flows[0];
+    for (const n of f.nodes) if (nm[n.id] !== undefined) n.label = nm[n.id];
+    window.show({});
+  }, names);
+  await page.evaluate(() => window.fv.fit());
+  await camSettled(page);
+  return page;
+}
+const termBox = (page, id) => page.evaluate((i) => { const r = document.querySelector(`.fv-node[data-node="${i}"]`).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 100) / 100); }, id);
+const termOp = (page, id, sel) => page.evaluate(([i, s]) => Number(getComputedStyle(document.querySelector(`.fv-node[data-node="${i}"] ${s}`)).opacity), [id, sel]);
+
+test("Т-Б21b: власна назва — пілюля з кікером над іменем, крапка й підпис; типова назва — лише кікер (без імені)", async () => {
+  const page = await openTerm({ s: "Вхід у кабінет", e: "End" });
+  const txt = (id, sel) => page.locator(`.fv-node[data-node="${id}"] ${sel}`).first().textContent();
+  assert.equal(await txt("s", ".fv-tn small"), "Старт");
+  assert.equal(await txt("s", ".fv-tn .fv-tname"), "Вхід у кабінет");
+  assert.equal(await txt("s", ".fv-tcap small"), "Старт");
+  assert.equal(await txt("s", ".fv-tcap span"), "Вхід у кабінет");
+  assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tdot').count(), 1);
+  assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').evaluate((e) => getComputedStyle(e).display), "block", "ім'я видно");
+  assert.equal(await txt("e", ".fv-tn small"), "Фініш");
+  for (const sel of [".fv-tn .fv-tname", ".fv-tcap span"]) assert.equal(await page.locator(`.fv-node[data-node="e"] ${sel}`).evaluate((e) => getComputedStyle(e).display), "none", `Фініш з типовою англ. назвою «End»: ${sel} сховано`);
+  const small = await page.locator('.fv-node[data-node="s"] .fv-tn small').evaluate((e) => { const c = getComputedStyle(e); return [c.textTransform, c.opacity, c.letterSpacing !== "normal"]; });
+  assert.deepEqual(small, ["uppercase", "0.72", true], "кікер: капс, opacity .72");
+  const b = await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').evaluate((e) => { const c = getComputedStyle(e); return [c.fontWeight, c.textOverflow, c.whiteSpace]; });
+  assert.deepEqual(b, ["700", "ellipsis", "nowrap"], "ім'я: жирне, з трикрапкою");
+  await page.close();
+});
+
+test("Т-Б21b: ім'я змінюється разом із label (перемальовка), а скидання на типове ховає ім'я", async () => {
+  const page = await openTerm();
+  await page.evaluate(() => { window.BASE.flows[0].nodes[0].label = "Інше"; window.show({}); });
+  assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').textContent(), "Інше");
+  await page.evaluate(() => { delete window.BASE.flows[0].nodes[0].label; window.show({}); });
+  assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').evaluate((e) => getComputedStyle(e).display), "none");
+  assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tn small').textContent(), "Старт");
+  await page.close();
+});
+
+test("Т-Б21b: кросфейд за --t — далеко видно лише крапку з підписом, зблизька лише пілюлю", async () => {
+  const page = await openTerm();
+  const far = await page.evaluate(() => window.fv.stats?.().t ?? null);
+  void far;
+  assert.equal(await stageHas(page, "schema"), true, "вписано далеко — схема");
+  assert.equal(await termOp(page, "s", ".fv-tn"), 0, "t=0: пілюлі не видно");
+  assert.equal(await termOp(page, "s", ".fv-tdot"), 1, "t=0: крапку видно");
+  assert.equal(await termOp(page, "s", ".fv-tcap"), 1, "t=0: підпис видно");
+  await page.evaluate(() => window.fv.focus("a")); await camSettled(page);
+  assert.equal(await stageHas(page, "schema"), false, "зблизька — кадри");
+  assert.equal(await termOp(page, "s", ".fv-tn"), 1, "t=1: пілюлю видно");
+  assert.equal(await termOp(page, "s", ".fv-tdot"), 0, "t=1: крапки нема");
+  assert.equal(await termOp(page, "s", ".fv-tcap"), 0, "t=1: підпису нема");
+  assert.equal(await termOp(page, "e", ".fv-tn"), 1);
+  assert.equal(await termOp(page, "e", ".fv-tdot"), 0);
+  await page.close();
+});
+
+test("Т-Б21b: крапка 13 px екранного розміру на будь-якому зумі; Старт заповнений, Фініш — біле коло з кільцем 3 px; підпис під крапкою", async () => {
+  const page = await openTerm();
+  const dot = (id) => page.evaluate((i) => {
+    const d = document.querySelector(`.fv-node[data-node="${i}"] .fv-tdot`), r = d.getBoundingClientRect(), c = getComputedStyle(d);
+    const cap = document.querySelector(`.fv-node[data-node="${i}"] .fv-tcap`).getBoundingClientRect();
+    return { w: r.width, h: r.height, cw: parseFloat(c.width), bg: c.backgroundColor, shadow: c.boxShadow, capTop: cap.top, dotBottom: r.bottom, capMid: cap.left + cap.width / 2, dotMid: r.left + r.width / 2 };
+  }, id);
+  const s1 = await dot("s"), e1 = await dot("e");
+  const k1 = (await cam(page)).s;
+  await page.evaluate(() => window.fv.focus("a")); await camSettled(page);
+  const s2 = await dot("s"), k2 = (await cam(page)).s;
+  assert.notEqual(k1, k2, "масштаб камери змінився");
+  for (const [n, d] of [["Старт, далеко", s1], ["Фініш, далеко", e1], ["Старт, зблизька", s2]]) assert.ok(Math.abs(d.w - 13) < 0.6 && Math.abs(d.h - 13) < 0.6, `${n}: 13 px, а вийшло ${d.w}×${d.h}`);
+  assert.equal(s1.shadow, "none", "Старт заповнений без кільця");
+  assert.match(e1.shadow, /inset/, "Фініш — внутрішнє кільце");
+  assert.notEqual(e1.bg, s1.bg, "Фініш не заповнений кольором Старту");
+  const ring = Number(/(\d+(?:\.\d+)?)px inset/.exec(e1.shadow)?.[1]), sz = e1.cw;
+  assert.ok(Math.abs(ring / sz - 3 / 13) < 0.01, `кільце 3 з 13 px: ${ring}/${sz}`);
+  assert.ok(s1.capTop > s1.dotBottom - 1 && s1.capTop - s1.dotBottom < 12, `підпис просто під крапкою (${s1.capTop - s1.dotBottom})`);
+  assert.ok(Math.abs(s1.capMid - s1.dotMid) < 1, "підпис по центру під крапкою");
+  await page.close();
+});
+
+test("Т-Б21b: коробка вузла Старт/Фініш не залежить від назви (ширина, висота, місце — ті самі)", async () => {
+  const a = await openTerm({}), b = await openTerm({ s: "Дуже довга назва початку флоу, що не вміщується в пілюлю", e: "Фініш" });
+  for (const id of ["s", "e"]) assert.deepEqual(await termBox(b, id), await termBox(a, id), `${id}: коробка та сама`);
+  await a.close(); await b.close();
+});

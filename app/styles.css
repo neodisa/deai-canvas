@@ -2265,6 +2265,21 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-stage.at-schema .fv-node>.fv-head,.fv-stage.at-schema .fv-state{pointer-events:none}
 .fv-node.hov>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.hov>.fv-frame{outline:calc(1.5px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
 .fv-node.sel>:is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card),.fv-state.sel>.fv-frame{outline:calc(2px*var(--k)) solid var(--sel-ink);outline-offset:calc(3px*var(--k))}
+/* flow-2b: Т-Б21b — іменовані Старт/Фініш. Зблизька пілюля (кікер над іменем), здалеку крапка 13 px екранного розміру з підписом; кросфейд за `--t`. Коробка вузла не змінюється. */
+.fv-term.fv-tn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2px*var(--f));padding:0 8%;opacity:var(--t)}
+.fv-term small{font-size:calc(22px*var(--f));font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.72}
+.fv-term .fv-tname{font-size:calc(34px*var(--f));font-weight:700;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fv-term :is(small,.fv-tname)[hidden]{display:none}
+.fv-tdot{position:absolute;left:50%;top:50%;width:calc(13px*var(--k));height:calc(13px*var(--k));transform:translate(-50%,-50%);border-radius:50%;background:var(--sel-ink);pointer-events:none}
+.fv-end .fv-tdot{background:var(--card);box-shadow:inset 0 0 0 calc(3px*var(--k)) var(--sel-ink)}
+.fv-tcap{position:absolute;left:50%;top:50%;transform:translateX(-50%);margin-top:calc(11px*var(--k));white-space:nowrap;font-size:calc(10.5px*var(--k));font-weight:600;color:var(--sel-ink);text-align:center;line-height:1.25;pointer-events:none}
+.fv-tcap small{display:block;font-size:calc(9px*var(--k));font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.fv-tcap span[hidden]{display:none}
+.fv-node.sel>.fv-tdot{box-shadow:0 0 0 calc(2.5px*var(--k)) var(--sel-ink)}
+.fv-end.sel>.fv-tdot{box-shadow:inset 0 0 0 calc(3px*var(--k)) var(--sel-ink),0 0 0 calc(2.5px*var(--k)) var(--sel-ink)}
+.fv-node.fv-removing .fv-tcap{text-decoration:line-through}
+.fv-tf{opacity:calc(1 - var(--t))}
+
 /* Перетягування вузла: підняти над сусідами; клітинка-ціль — пунктир у світових px; відмова збереження — плавне повернення. */
 .fv-node.dragging{z-index:4;opacity:.88}
 .fv-node.back{transition:transform .22s ease-out}
@@ -2610,6 +2625,9 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 /* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
 .am{display:inline-block;vertical-align:middle;flex:none;overflow:hidden}
 .am-slot{display:inline-flex;vertical-align:middle;flex:none}
+
+/* flow-2b: Т-Б21a */
+.fv-sub-out.fv-cap-hide{visibility:hidden}
 
 /* flow-2b: Т-Б14 */
 /* Анатомія: «+» на заголовку шару (на ховері групи) і «✕» на власному пункті — лише в режимі редагування. Групи ловлять указівник (ховер), але лише тоді. */

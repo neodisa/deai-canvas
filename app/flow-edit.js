@@ -312,6 +312,7 @@ export function createFlowEdit(view, deps = {}) {
     if (!n) return NONE;
     if (n.kind === "decision") return canRename(describe(ref)) ? { type: "decision", id: ref } : NONE;
     if (n.kind === "sub") return { type: "sub", id: ref };
+    if (n.kind === "start" || n.kind === "end") return canRename(describe(ref)) ? { type: "term", id: ref } : NONE;
     if (n.kind !== "screen") return NONE;
     return info.type === "label" && canRename(describe(ref)) ? { type: "node-label", id: ref } : { type: "screen", id: ref };
   }

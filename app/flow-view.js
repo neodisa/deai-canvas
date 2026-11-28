@@ -6,11 +6,11 @@
  * Модуль не знає ні про `app.js`, ні про мережу: усе зовнішнє приходить у `deps` (контракт — у плані,
  * T8a), тож той самий код живе і в оболонці, і в окремій фікстурі живих тестів.
  */
-import { t as tDefault } from "./i18n.js";
+import { DICT, t as tDefault } from "./i18n.js";
 import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
-import { along, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
+import { along, autoAvoidPortB, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
 import { anatomyOf, LAYERS } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 
@@ -78,6 +78,14 @@ export function flowKeyOf(e) {
 
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2);
 const finite = (n) => Number.isFinite(n);
+
+/** Підписи Старту/Фінішу: `kick` — «Старт»/«Фініш» (мовою `tr`), `name` — власна назва з `label`; порожня, коли `label` дорівнює типовому (укр. чи англ.) — тоді показуємо лише кікер. */
+export function termLabel(n, tr) {
+  const key = n?.kind === "end" ? "flowEnd" : "flowStart";
+  const kick = tr(key), label = typeof n?.label === "string" ? n.label.trim() : "";
+  const isDefault = label === "" || label === kick || label === DICT.uk[key] || label === DICT.en[key];
+  return { kick, name: isDefault ? "" : label };
+}
 
 /**
  * Опис параметрів і повернення — у плані (Task 8a). Коротко: `root` — порожній контейнер, який полотно
@@ -657,8 +665,23 @@ export function createFlowView(root, deps) {
     setText(part(el, ".fv-dq-out"), n.label);
   }
 
-  const makeTerm = (el) => el.append(mk("div", "fv-term"));
-  const paintTerm = (el, n) => setText(part(el, ".fv-term"), n.label);
+  /* Старт/Фініш: зблизька — пілюля (кікер над іменем), здалеку — крапка з підписом; що видно, вирішує `--t` (як у ромба). Коробка вузла не змінюється. */
+  const makeTerm = (el) => el.append(
+    mk("div", "fv-term fv-tn", mk("small"), mk("span", "fv-tname")),
+    mk("div", "fv-tdot fv-tf"),
+    mk("div", "fv-tcap fv-tf", mk("small"), mk("span")));
+  function paintTerm(el, n) {
+    const { kick, name } = termLabel(n, tr);
+    const pill = part(el, ".fv-term"), cap = part(el, ".fv-tcap");
+    setText(part(pill, "small"), kick);
+    const b = part(pill, ".fv-tname");
+    setText(b, name);
+    b.hidden = name === "";
+    setText(part(cap, "small"), kick);
+    const nm = part(cap, "span");
+    setText(nm, name);
+    nm.hidden = name === "";
+  }
 
   /* Вкладений флоу: назва — `label` вузла, інакше назва флоу від викликача; кроки — значки екранів і ромбів. */
   const makeSub = (el) => el.append(
@@ -948,11 +971,13 @@ export function createFlowView(root, deps) {
     if (!an) {
       /* Назад і майже в тому ж ряду (схема): знизу під обидва кадри, інакше лінія йшла б крізь сусідів. */
       const back = sch && !fs && !e.toSide && T.box.x + T.box.w <= F.box.x + 1 && Math.abs(cyo(T.box) - cyo(F.box)) < Math.max(F.box.h, T.box.h);
+      const autoFs = !fs;
       fs = fs || (back ? "B" : own || ownBack ? "R" : facing(F.box, T.box));
+      if (autoFs && !back) fs = autoAvoidPortB(F, fs, false, cxo(T.box) >= cxo(F.box) ? "R" : "L");
       p1 = port(F.box, fs); n1 = NRM[fs];
       if (back) return { F, T, R: null, below: false, p1, n1, p2: port(T.box, "B"), n2: NRM.B, ts: "B", own, ownBack, spread: null, u: true };
     }
-    const ts = e.toSide || (own ? "T" : facing(T.box, { x: p1[0] - 1, y: p1[1] - 1, w: 2, h: 2 }));
+    const ts = e.toSide || (own ? "T" : autoAvoidPortB(T, facing(T.box, { x: p1[0] - 1, y: p1[1] - 1, w: 2, h: 2 }), false, p1[0] >= cxo(T.box) ? "R" : "L"));
     return { F, T, R: an?.R ?? null, below: !!an?.below, p1, n1, p2: port(T.box, ts), n2: NRM[ts], ts, own, ownBack,
       spread: (T.kind === "screen" || T.kind === "state") && !e.toSide ? ts : null };
   }
@@ -1022,9 +1047,17 @@ export function createFlowView(root, deps) {
     const plans = [];
     for (const rec of edgeRecs) { rec.plan = plan(rec, sch, ST); if (rec.plan) plans.push(rec.plan); }
     spreadEnds(plans);
+    /* Т-Б21a: підпис під вкладеним блоком ховається, коли до нижньої сторони таки прикріплена лінія (явна сторона чи «назад» U-подібно). */
+    const bSub = new Set();
+    for (const p of plans) {
+      if (p.F.kind === "sub" && p.n1[1] === 1) bSub.add(p.F.host);
+      if (p.T.kind === "sub" && p.n2[1] === 1) bSub.add(p.T.host);
+    }
+    for (const n of ctx.flow.nodes) if (n.kind === "sub") nodeEls.get(n.id)?.querySelector(".fv-sub-out")?.classList.toggle("fv-cap-hide", bSub.has(n.id));
     /* Кадри-перешкоди — у СТАБІЛЬНОМУ порядку (за id): стеля коридорів у `elbow` рахує в порядку масиву, і порядок вузлів у файлі
        не мусить міняти маршрути. Будуємо ліниво: чисто прямі й криві їх не потребують. */
     let boxes = null, boxMap = null;
+    const capMap = new Map();                      // Т-Б21a: підписи вкладених блоків (px root), що лежать у перешкодах
     const needBoxes = () => {
       if (boxes) return;
       boxes = [];
@@ -1039,6 +1072,15 @@ export function createFlowView(root, deps) {
           const q = S([r.x, r.y]);
           boxes.push({ id: vref(n.id, st.id), x0: q[0], y0: q[1], x1: q[0] + r.w * cam.s, y1: q[1] + r.h * cam.s });
         }
+      }
+      /* Т-Б21a: видимий підпис вкладеного блоку — теж перешкода (вимірюється в DOM, у px root). */
+      if (curT < 0.9) for (const n of ctx.flow.nodes) {
+        if (n.kind !== "sub" || bSub.has(n.id)) continue;
+        const c = nodeEls.get(n.id)?.querySelector(".fv-sub-out");
+        const r = c?.getBoundingClientRect();
+        if (!r || r.width <= 0 || r.height <= 0) continue;
+        const cb = { id: `${n.id}~cap`, x0: r.left - rr.left, y0: r.top - rr.top, x1: r.right - rr.left, y1: r.bottom - rr.top };
+        boxes.push(cb); capMap.set(n.id, cb);
       }
       boxes.sort(byId);
       boxMap = new Map(boxes.map((x) => [x.id, x]));
@@ -1120,13 +1162,18 @@ export function createFlowView(root, deps) {
           const near = boxesNear(boxes, a, b2);
           if (src && !near.includes(src)) near.push(src);
           nearSum += near.length; nearN++;
-          const key = routeKey({ a, na: pl.n1, b: b2, nb: pl.n2, ln, skip, src, near });
+          /* Т-Б21a: підпис блоку ширший за нього — бічний вихід спершу проходить повз його край, інакше вертикаль стоїть на тексті. */
+          const cb = pl.F.kind === "sub" && pl.n1[1] === 0 ? capMap.get(pl.F.host) : null;
+          const ext = cb ? Math.max(0, pl.n1[0] > 0 ? cb.x1 - a[0] : a[0] - cb.x0) : 0;
+          const a2 = ext > 0 ? [a[0] + pl.n1[0] * ext, a[1]] : a;
+          const key = routeKey({ a: a2, na: pl.n1, b: b2, nb: pl.n2, ln, skip, src, near });
           let hit = routeCache.get(key);
           if (!hit) {
-            hit = elbow({ a, na: pl.n1, b: b2, nb: pl.n2, boxes: near, skip, lane: ln, src });
+            hit = elbow({ a: a2, na: pl.n1, b: b2, nb: pl.n2, boxes: near, skip, lane: ln, src });
             routeCache.set(key, hit.map((q) => [q[0], q[1]]));
           }
           P = hit.map((q) => [q[0], q[1]]);                    // копія: кеш не мусить ділити посилання з малюванням
+          if (ext > 0) P = simplify([a, ...P]);
         }
       }
       if (P) {

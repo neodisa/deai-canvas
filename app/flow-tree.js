@@ -187,7 +187,7 @@ export function topMove(parsed, id) {
   const root = flowCrumbs(parsed, id)[0]?.id;
   return { parent: null, after: root && root !== id ? root : null };
 }
-/** Рядок шару можна перейменувати: екран, рішення й підфлоу з сирим записом (єдине правило — `canRename`; Старт/Фініш/стан — ні). */
+/** Рядок шару можна перейменувати: екран, рішення, підфлоу, Старт і Фініш із сирим записом (єдине правило — `canRename`; стан — ні). */
 export function layerRenamable(flow, ref) {
   const n = String(ref).includes("#") ? null : (flow?.nodes ?? []).find((x) => x.id === ref);
   return !!n && canRename({ type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null });

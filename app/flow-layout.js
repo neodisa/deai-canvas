@@ -124,13 +124,40 @@ export function placeCells(flow) {
       cells.set(n.id, { col, row }); taken.add(key(col, row));
     }
   }
+  const put = (n, col, row) => {
+    while (taken.has(key(col, row))) row += 1;
+    cells.set(n.id, { col, row }); taken.add(key(col, row));
+  };
+  /* Т-Б21a: головний шлях лежить в одному ряду (`mainRow`), гілки — слотами +1, −1, +2, −2… навколо нього. Лише коли шлях є
+     (`flow.path` — ознака розібраного флоу: сирі флоу без нього лишаються на старій розкладці). */
+  const path = Array.isArray(flow.path) ? mainPath(flow) : [];
+  if (path.length) {
+    const onPath = new Set(path), perCol = new Map(), slot = new Map();
+    const colOf = (n) => posOf(n).col ?? rank.get(n.id) ?? 0;
+    const todo = flow.nodes.filter((n) => !cells.has(n.id));
+    const branch = todo.filter((n) => !onPath.has(n.id) && posOf(n).row === undefined);
+    for (const n of branch) perCol.set(colOf(n), (perCol.get(colOf(n)) || 0) + 1);
+    /* Ряд головного шляху: ряд явного вузла шляху; інакше стільки рядів «вгору», скільки треба найширшій колонці гілок, щоб ряди лишились ≥ 0. */
+    const hand = path.map((id) => cells.get(id)).find(Boolean);
+    const mainRow = hand ? hand.row : Math.max(0, ...[...perCol.values()].map((c) => Math.floor(c / 2)));
+    for (const n of todo.filter((x) => onPath.has(x.id))) put(n, colOf(n), posOf(n).row ?? mainRow);
+    for (const n of todo.filter((x) => !onPath.has(x.id) && posOf(x).row !== undefined)) put(n, colOf(n), posOf(n).row);
+    for (const n of branch) {
+      const col = colOf(n);
+      let k = slot.get(col) || 1, row;
+      for (;; k++) {
+        if (!taken.has(key(col, mainRow + k))) { row = mainRow + k; break; }
+        if (mainRow - k >= 0 && !taken.has(key(col, mainRow - k))) { row = mainRow - k; break; }
+      }
+      slot.set(col, k);
+      put(n, col, row);
+    }
+    return cells;
+  }
   for (const n of flow.nodes) {
     if (cells.has(n.id)) continue;
     const p = posOf(n);
-    const col = p.col ?? rank.get(n.id) ?? 0;
-    let row = p.row ?? 0;
-    while (taken.has(key(col, row))) row += 1;
-    cells.set(n.id, { col, row }); taken.add(key(col, row));
+    put(n, p.col ?? rank.get(n.id) ?? 0, p.row ?? 0);
   }
   return cells;
 }

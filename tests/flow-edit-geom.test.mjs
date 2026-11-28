@@ -145,6 +145,10 @@ test("tmpPath: крива від a до b; головка — трикутник
 
 /* ── Т-Б12a ── */
 const far = { t: 1, nodeW: 100, stageW: 1000 }, near = { t: 1, nodeW: 700, stageW: 1000 }, moving = { t: 0.5, nodeW: 700, stageW: 1000 };
+test("dblAction: Старт/Фініш (`term`) — поле `label` вузла (Т-Б21b)", () => {
+  assert.deepEqual(dblAction({ type: "term", id: "s" }, { t: 0, nodeW: 10, stageW: 1000 }), { do: "inline", field: "label", target: { node: "s" } });
+  assert.deepEqual(dblAction({ type: "term", id: "s" }, { t: 1, nodeW: 900, stageW: 1000 }), { do: "inline", field: "label", target: { node: "s" } }, "і зблизька");
+});
 test("dblAction: по рядку таблиці спеки §7", () => {
   assert.deepEqual(dblAction({ type: "edge-label", id: 2, edgeKind: "go" }, far), { do: "inline", field: "label", target: { edge: 2 } });
   assert.deepEqual(dblAction({ type: "edge-label", id: 2, edgeKind: "branch" }, far), { do: "inline", field: "label", target: { edge: 2 } }, "гілка — підпис");
@@ -190,8 +194,9 @@ test("redirectIntent несе el через edgeRef (і не несе, коли 
 });
 test("canRename / canRemove: лише там, де є кнопка панелі дій (Р12)", () => {
   const n = (kind, extra = {}) => ({ type: "node", kind, removing: false, raw: true, ...extra });
-  for (const k of ["screen", "decision", "sub"]) assert.equal(canRename(n(k)), true, `${k}: Назва`);
-  for (const k of ["start", "end"]) assert.equal(canRename(n(k)), false, `${k}: без Назви`);
+  for (const k of ["screen", "decision", "sub", "start", "end"]) assert.equal(canRename(n(k)), true, `${k}: Назва`);
+  for (const k of ["start", "end"]) assert.equal(canRename(n(k, { raw: false })), false, `${k}: без сирого запису — ні`);
+  for (const k of ["start", "end"]) assert.equal(canRename(n(k, { removing: true })), false, `${k}: прибраний — ні`);
   assert.equal(canRename({ type: "state", removing: false, raw: true }), false, "стан іменується сторінкою");
   assert.equal(canRename({ type: "edge", removing: false, raw: true }), true);
   for (const k of ["screen", "decision", "sub"]) assert.equal(canRemove(n(k)), true, `${k}: Прибрати`);
@@ -230,9 +235,9 @@ test("actionsFor: набір кнопок за видом вузла", () => {
   assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true })), ["layout", "state", "anatomy", "extract", "name", "remove"]);
   assert.deepEqual(actionsFor(nd("decision")), ["name", "remove"], "рішення: Назва (= label) і Прибрати");
   assert.deepEqual(actionsFor(nd("sub")), ["open", "name", "remove"]);
-  assert.deepEqual(actionsFor(nd("start")), [], "Старт: панелі нема");
-  assert.deepEqual(actionsFor(nd("end")), [], "Фініш без сторінки: панелі нема");
-  assert.deepEqual(actionsFor(nd("end", { openable: true })), ["layout"], "Фініш зі сторінкою: лише Макет");
+  assert.deepEqual(actionsFor(nd("start")), ["name"], "Старт: лише «Назва»");
+  assert.deepEqual(actionsFor(nd("end")), ["name"], "Фініш: лише «Назва»");
+  assert.deepEqual(actionsFor(nd("end", { openable: true })), ["name"], "Фініш зі сторінкою: теж лише «Назва» (без Макета, без Прибрати)");
   assert.deepEqual(actionsFor({ type: "state", removing: false, raw: true, openable: true }), ["layout", "remove"], "стан: без «Назва»");
   assert.deepEqual(actionsFor({ type: "state", removing: false, raw: true, openable: false }), ["remove"], "стан-чернетка без сторінки");
 });
