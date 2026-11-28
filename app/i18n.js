@@ -1598,6 +1598,13 @@ const UK = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Крок ${i} з ${n}`,
   fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
+  /* flow-2c: П Т-В11 */
+  fwkWalk: 'Пройти',
+  fwkWalkPal: 'Пройти флоу',
+  fwkLost: 'Прохід зупинено: вузол кроку зник із флоу',
+  keyWalkNext: 'Прохід: наступний крок (N)',
+  keyWalkPrev: 'Прохід: попередній крок (⇧N)',
+  keyWalkExit: 'Прохід: вийти',
   /* flow-2c: П Т-В8 */
   fwkPrev: 'Попередній крок',
   fwkNext: 'Наступний крок',
@@ -3303,6 +3310,13 @@ const EN = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Step ${i} of ${n}`,
   fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
+  /* flow-2c: П Т-В11 */
+  fwkWalk: 'Walk through',
+  fwkWalkPal: 'Walk through the flow',
+  fwkLost: 'Walk-through stopped: the step\'s node is gone from the flow',
+  keyWalkNext: 'Walk-through: next step (N)',
+  keyWalkPrev: 'Walk-through: previous step (⇧N)',
+  keyWalkExit: 'Walk-through: exit',
   /* flow-2c: П Т-В8 */
   fwkPrev: 'Previous step',
   fwkNext: 'Next step',

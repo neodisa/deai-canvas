@@ -12,7 +12,9 @@ import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
 import { readFlows, framesOf, shotKey, shotVersion, stateQuery, stateToHash, stateFromHash, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
-import { createFlowView } from './flow-view.js';
+import { createFlowView, flowKeyOf } from './flow-view.js';
+import { walkable, walkInit, walkNext, walkPrev, walkPick, walkRebase, walkView, walkBarModel, walkAt } from './flow-walk.js';   // flow-2c: П Т-В11
+import { createWalkBar } from './flow-walk-view.js';
 import { createFlowEdit } from './flow-edit.js';
 import { isTaken } from './flow-edits-model.js';
 import { confirmHTML } from './inline-confirm.js';
@@ -195,6 +197,8 @@ let cmtDelAsk = null;   // id картки, де показано питання
 /* flow-2c: П Т-В21 (DВ5) — адресат озброєного інструмента піна: `null` | 'project' («Коментар · C», ⇔ панель «Коментарі» відкрита) | 'local' («Запитати агента · G», ⇒ відкрита панель «Агент»).
    Ніколи `cmtOpen && gArmed()` одночасно: відкриття «Коментарів» закриває «Агент» (а з ним знімає G), озброєння G відкриває «Агент» (а він закриває «Коментарі»). */
 let pinAud = null;
+/* flow-2c: П Т-В11 — прохід «▶ Пройти»: `{ s (стан `flow-walk.js`), bar (`createWalkBar`), flowId, it }` | `null`. Лише в «Флоу»; замок полотна `walk` ⇔ `walk !== null`. Оголошено тут, а не поруч із кодом: `paintIsland` кличеться раніше. */
+let walk = null;
 /** flow-2c: Т-В21-fix (I-1) — шар прийняв адресата `pinAud`: 'project' шар відкидає, поки команда лежить (аудиторія одна), — тоді підпис форми загальний, а не «командний». */
 let pinAudOk = true;
 const gArmed = () => pinAud === 'local';
@@ -1328,6 +1332,7 @@ function paintIsland() {
     agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
   if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
+  if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
 }
 /** Відкрита задача — вкладка; задачі поточного простору, яких вже нема, — геть (чистка лише в межах простору, що його
  *  віддав `/api/tasks`: чужий простір чи задачу без теки не викидаємо — збій мережі не мусить закривати вкладки). */
@@ -1676,6 +1681,7 @@ async function restoreIteration(slot, label, taskId) {
  * і на макет ляже пакет ПОПЕРЕДНЬОЇ задачі.
  */
 async function resetPerTaskState() {
+  walkStop();   // flow-2c: П Т-В11 — прохід належить флоу попередньої задачі
   /* Плашка «Опубліковано локально» — про ТУ задачу, яку щойно опублікували (стійка, без таймера): на
      іншій задачі чи в іншому просторі вона бреше про те, що опубліковано. */
   dropNotice('publish-local');
@@ -2565,6 +2571,7 @@ function setCommentsOpen(on) {
   if (on) closeAgent();     // …і панель «Агент»
   /* Інспектор і коментарі — взаємно виключні: обидва ділять праву панель і обидва ловлять клік по макету. */
   if (on) { const api = inspectorApi(); if (api?.on) { api.set(false); paintBar(); } }
+  if (on) walkStop();   // flow-2c: П Т-В11 — C під час проходу: спершу зупинка, потім озброєння
   cmtOpen = on;
   pinAud = on ? cAud() : (pinAud === 'project' ? null : pinAud);   // C озброєно ⇔ панель відкрита (DВ5); G сюди не заходить — `closeAgent` вище його зняв
   applyPinAud();
@@ -2607,6 +2614,7 @@ function applyPinAud() {
 function armAsk({ toggle = true } = {}) {
   if (homeOpen || cleanView) return;
   if (gArmed()) { if (toggle) disarmG(); return; }
+  walkStop();   // flow-2c: П Т-В11 — G під час проходу: спершу зупинка, потім озброєння
   openAgent();
   if (!agentOpen) return;
   pinAud = 'local';   // ДО `setCommentMode`: подія `mode` не мусить відкрити «Коментарі»
@@ -3342,6 +3350,10 @@ window.__dcFvSelect = (sel) => flowView.select(sel);
 window.__dcFvSelection = () => flowView.kit().selection();
 window.__dcFvEditable = () => !!flowView && flowView.kit().editable();
 window.__dcFvIntent = (intent) => onFlowIntent(intent);
+/* flow-2c: П Т-В11 — для живих тестів: шар коментатора «Флоу» й замок полотна (проводка `onArmed`). */
+window.__dcFlcLayer = () => flc?.layer ?? null;
+window.__dcFvLock = () => flowView?.kit().locked() ?? null;
+window.__dcRerender = () => render();   // файл `flow.json` перечитано (повний `render()`, режим той самий)
 
 /* Міст: приймаємо ЛИШЕ від вікна рамки відкритого інструмента (`ev.source`): походження непрозоре (`'null'`), на нього
    покладатись не можна. Відповідь не доставляємо, якщо інструмент тим часом закрили чи замінили. */
@@ -3450,7 +3462,7 @@ function onCommentsEvent(src, m) {
     if (!on && gArmed()) { pinAud = null; applyPinAud(); paintIsland(); }
     if (!on && cmtOpen) { cmtOpen = false; pinAud = null; cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); paintComments(); paintIsland(); }
     /* Гілка «режим → панель» не мусить спрацьовувати під G: озброєння G вмикає режим коментатора, а «Коментарі» від цього відкриватись не повинні (DВ5, правило 3). */
-    else if (on && !cmtOpen && !gArmed()) { closeAgent(); closeHistory(); cmtOpen = true; pinAud = cAud(); applyPinAud(); paintComments(); paintIsland(); }   // права панель одна — історія поступається
+    else if (on && !cmtOpen && !gArmed()) { closeAgent(); closeHistory(); cmtOpen = true; walkStop(); pinAud = cAud(); applyPinAud(); paintComments(); paintIsland(); }   // права панель одна — історія поступається
   }
 }
 /* Посилки коментатора з рамки (режим хоста, `host=1`). Правило джерела:
@@ -3896,6 +3908,8 @@ const BAR_ACTIONS = {
   },
   /* flow-2c: П Т-В21 — «Запитати агента · G» (кнопка острівця, ⌘K, клавіша): перемикач інструмента піна агента. */
   askagent: () => { armAsk(); },
+  /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */
+  walk: () => { walkStart(); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
   /* flow-2b: Т-Б17a — острівець «Флоу»: ↶ ↷ (ті самі ⌘Z / ⇧⌘Z) і інструменти V S D A (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
@@ -9749,12 +9763,107 @@ function flowKeysEnabled(ev) {
   return mode3() === 'flow' && !homeOpen && !paletteOverlay && !shellModalOpen() && !typingIn(ev, document)
     && !cmtOpen && !gArmed() && !ev.repeat && !ev.isComposing;
 }
+/* ── flow-2c: П Т-В11 — «▶ Пройти» ──
+   Оболонка лише проводить: стан і ходи — чисті `flow-walk.js` (Т-В2), панелька — `flow-walk-view.js` (Т-В8), підсвітка й замок — `flowView.setWalk`/`setLock('walk')` (Т-В7b/Т-В8).
+   Виключність із коментуванням (DВ5): старт вимикає C (закриває «Коментарі») і G; C/G під час проходу ЗУПИНЯЮТЬ його (`walkStop()` у `setCommentsOpen`/`armAsk`), тож `walk` і `comment` не стикаються. */
+const walkFlow = () => flowShown?.flows.find((f) => f.id === flowId) ?? null;
+const walkOk = (flow) => !!flow && flowId !== DRAFT_ID && walkable(flow);
+/** Гейт клавіш проходу — ті самі умови, що в клавіш полотна (режим «Флоу», не «Задачі», нема палітри/діалогу, не поле вводу, нема C/G). */
+const walkKeysEnabled = (ev) => !!walk && flowKeysEnabled(ev);
+function walkPaintBar() {
+  const flow = walkFlow();
+  if (walk && flow) walk.bar.show(walkBarModel(flow, walk.s, { t }));
+}
+/** Показати поточний крок: підсвітка й панелька, вибір вузла, камера (`fly`: при синхронізації з файлом камера лишається). */
+function walkGo({ fly = true } = {}) {
+  const flow = walkFlow();
+  if (!walk || !flow || !flowView) return;
+  const s = walk.s, at = walkAt(s), v = walkView(flow, s);
+  flowView.setWalk({ at, nodes: v.nodes, steps: v.steps, mainEdges: v.mainEdges, curEdge: v.curEdge });
+  walkPaintBar();
+  focusAfter({ type: 'node', id: at });
+  if (!fly) return;
+  /* на основному шляху — разом із наступним вузлом, крім рішення (його гілки камера не вписує) */
+  const onMain = !s.trail.length && flow.nodes.find((n) => n.id === at)?.kind !== 'decision';
+  flowView.focus(at, onMain ? { withNext: s.main[s.i + 1] } : {});
+}
+function walkMove(act, to) {
+  const flow = walkFlow();
+  if (!walk || !flow) return;
+  const s = walk.s;
+  const next = act === 'next' ? walkNext(flow, s) : act === 'prev' ? walkPrev(s) : walkPick(flow, s, to);
+  if (next === s) return;
+  walk.s = next;
+  walkGo();
+}
+/** Кінець проходу: підсвітка, панелька, замок (лише свій). Камера НЕ повертається (Р9). Безпечно, коли проходу нема. */
+function walkStop() {
+  if (!walk) return;
+  const w = walk;
+  walk = null;
+  try { flowView?.setWalk(null); } catch (e) { /* вид уже знищено */ }
+  try { w.bar.hide(); w.bar.destroy(); } catch (e) { /* панельку вже прибрано */ }
+  try { if (flowView?.kit().locked() === 'walk') flowView.setLock(null); } catch (e) { /* вид уже знищено */ }
+}
+function walkStart() {
+  if (mode3() !== 'flow' || !flowView || homeOpen) return;
+  const flow = walkFlow();
+  if (!walkOk(flow)) return;
+  const s = walkInit(flow);
+  if (!s) return;
+  walkStop();
+  if (cmtOpen) setCommentsOpen(false);   // C ⇔ «Коментарі»: закриваємо панель разом з озброєнням (DВ5)
+  disarmG();                              // панель «Агент» лишається
+  flowView.setLock('walk');
+  const bar = createWalkBar(flowRootEl, {
+    t,
+    onPrev: () => walkMove('prev'),
+    onNext: () => walkMove('next'),
+    onPick: (to) => walkMove('pick', to),
+    onOpenPage: (page) => {   // «Макет» із панельки: прохід зупиняється, сторінка відкривається
+      const n = walkFlow()?.nodes.find((x) => x.id === walkAt(walk?.s ?? s));
+      walkStop();
+      pickedPage = page; pickedState = n?.state ?? null; BAR_ACTIONS.mode('layout');
+    },
+    onOpenSub: (id) => { walkStop(); openFlow(id); },
+    onClose: () => walkStop(),
+    bottomInset: () => islandInsetOver(flowRootEl.getBoundingClientRect()),
+  });
+  walk = { s, bar, flowId, it: picked };
+  walkGo();
+}
+/** Після перебудови полотна (файл перечитано, приїхала геометрія): стан проходу — на нове флоу. Вузол кроку зник — тост і зупинка; інакше той самий крок без польоту камери. */
+function walkSync() {
+  if (!walk) return;
+  const flow = walkFlow();
+  if (walk.it !== picked) { walkStop(); return; }                                   // інша ітерація: прохід був про попередню
+  const next = flow && flowId === walk.flowId && walkOk(flow) ? walkRebase(flow, walk.s) : null;
+  if (!next) { walkStop(); toast(t('fwkLost')); return; }
+  walk.s = next;
+  walkGo({ fly: false });
+}
+/* Клавіші проходу — капчер на `document` ДО клавіш полотна й `flow-edit` (реєструється при завантаженні, вони — ледачо): `→`/`N` далі, `←`/`⇧N` назад, `Esc` вихід.
+   Споживаємо лише поки прохід іде (`walkKeysEnabled`); `stopImmediatePropagation` — щоб `N` не вибрав ще й наступний вузол (`flowKeyOf` у клавіш полотна). */
+document.addEventListener('keydown', (ev) => {
+  if (!walkKeysEnabled(ev)) return;
+  let act = null;
+  if (!ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+    if (ev.key === 'ArrowRight' && !ev.shiftKey) act = 'next';
+    else if (ev.key === 'ArrowLeft' && !ev.shiftKey) act = 'prev';
+    else if (ev.key === 'Escape') act = 'exit';
+    else { const f = flowKeyOf(ev); if (f === 'next' || f === 'prev') act = f; }
+  }
+  if (!act) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (act === 'exit') walkStop(); else walkMove(act);
+}, true);
 function ensureFlowView() {
   if (flowView) return flowView;
   flowHostEl = document.createElement('div');
   flowHostEl.className = 'fv-host';
   flowRootEl.appendChild(flowHostEl);
   flowHeadEl.addEventListener('click', (ev) => {
+    if (ev.target.closest?.('#walkbtn')) { walkStart(); return; }   // flow-2c: П Т-В11
     const b = ev.target.closest?.('.ft-crumb[data-flow]');
     if (b) { openFlow(b.dataset.flow); return; }
     const li = ev.target.closest?.('.fv-checks-list li[data-ref]');
@@ -9854,8 +9963,8 @@ function ensureFlc() {
     /* Лічильник-кластер (DВ9): хоч один командний пін — «Коментарі», інакше «Агент». Відкриті «Коментарі» не перемикаємо. */
     onCluster: clusterPanel,
     audiences: cmtAudiences,
-    /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замка проходу ще нема — Т-В11.) */
-    onArmed: (on) => { if (on) view.setLock('comment'); else if (view.kit().locked() === 'comment') view.setLock(null); },   // знімаємо лише СВІЙ замок (прохід — Т-В11)
+    /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замок проходу `walk` — окремо: `onArmed(false)` його не чіпає.) */
+    onArmed: (on) => { if (on) view.setLock('comment'); else if (view.kit().locked() === 'comment') view.setLock(null); },   // знімаємо лише СВІЙ замок: замок проходу `walk` не наш
     host: commentsHost('flow', { bottomInset: () => islandInsetOver(flowRootEl.getBoundingClientRect()), enterSends: true }),
     offLabel: (n) => t('pinsOffFrame', n),
     fail: (e) => toast(t('toastOverviewCommentsDown', (e && e.message) || String(e))),
@@ -10059,6 +10168,13 @@ function paintFlowHead(shown, state, checks, editWhy = '') {
     b.textContent = t('fvDraftBadge');
     flowHeadEl.append(b);
   }
+  const shownFlow = shown.flows.find((f) => f.id === flowId);
+  if (state !== 'draft' && flowId !== DRAFT_ID && shownFlow && walkable(shownFlow)) {   // flow-2c: П Т-В11 — «▶ Пройти»: лише коли є що проходити
+    const wb = document.createElement('button');
+    wb.type = 'button'; wb.id = 'walkbtn'; wb.className = 'fv-walkbtn';
+    wb.textContent = `▶ ${t('fwkWalk')}`;
+    flowHeadEl.append(wb);
+  }
   const { flowLevel, byRef } = flowChecks(checks, flowId);
   const list = [...flowLevel, ...[...byRef.values()].flat()];
   if (!list.length) flowChecksOpen = false;
@@ -10154,6 +10270,7 @@ function buildFlow(task, { panel = true } = {}) {
     view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shownFlow?.readonly, edit });
     paintFlowProblems();
     agentAfterFlowPaint();
+    walkSync();   // flow-2c: П Т-В11 — файл перечитано / приїхала геометрія
     if (withPanel) paintFlowPanel();
   };
   /* Панель з `render()` малює `renderPanel()` одразу ПІСЛЯ `applyMode` (`panel: false`): інакше повна перебудова `innerHTML` ішла б двічі. */
@@ -10168,6 +10285,7 @@ function buildFlow(task, { panel = true } = {}) {
 }
 /** Відкрити флоу: запис стека (`nav.sync()` стоїть наприкінці `render()`), `dc-flow-last:<задача>/<it>` — для наступного відкриття. Кличе дерево (T13c-3). */
 function openFlow(id) {
+  walkStop();   // flow-2c: П Т-В11 — інший флоу: прохід не переходить
   return navigating(() => {
     flowId = id; flowIdIt = picked; flowIdTask = curTask?.id ?? null;
     try { if (picked && id !== LOOSE_ID && id !== DRAFT_ID) localStorage.setItem(flowLastKey(), id); } catch (e) { /* без сховища «останній флоу» не памʼятається */ }
@@ -10175,6 +10293,7 @@ function openFlow(id) {
   });
 }
 function applyMode(task, { keepFrame = false } = {}) {
+  if (walk && !(mode === 'canvas' && canvasView === 'flow')) walkStop();   // flow-2c: П Т-В11 — вийшли з «Флоу»: `applyMode` іде й на кожному перечитуванні, тож зупиняє лише справжню зміну режиму
   if (mode === 'canvas' && canvasView === 'flow') {
     /* «Флоу»: рамка й стара сітка приховані, `buildCanvas` не кличемо; коментарів тут нема — відкриту панель закриваємо. */
     frameHash = null;
@@ -10926,6 +11045,7 @@ function paletteState() {
     update: st.update,
     hasTask: !!st.taskId,
     noTeam: noTeamComments(),
+    walkable: mode3() === 'flow' && walkOk(walkFlow()),   // flow-2c: П Т-В11
     modTools: paletteModTools(modExtNow()),
     modActs: actionItems(modExtNow(), 'palette'),
   };

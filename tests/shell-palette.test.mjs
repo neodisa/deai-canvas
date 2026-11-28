@@ -1303,3 +1303,20 @@ test("⌘K «Видалені ітерації»: лише коли кошик �
     { act: "ittrash", group: "gIter", labelKey: "iterTrashPal", icon: "trash" });
   assert.equal(find({ iterTrashCount: 2, homeOpen: true }), undefined);
 });
+
+test("flow-2c: П Т-В11 — запис «Пройти флоу» є лише у «Флоу» зі шляхом, що можна пройти; нема в «Макеті», «Огляді» й на «Задачах»; довідка має три рядки проходу", () => {
+  const find = (o) => paletteActions(S(o)).find((a) => a.id === "walk");
+  const a = find({ mode: "flow", walkable: true });
+  assert.deepEqual({ act: a?.act, group: a?.group, labelKey: a?.labelKey, icon: a?.icon, disabled: a?.disabled }, { act: "walk", group: "gView", labelKey: "fwkWalkPal", icon: "flow", disabled: undefined });
+  assert.equal(t("fwkWalkPal"), "Пройти флоу");
+  assert.equal(find({ mode: "flow", walkable: false }), undefined, "шлях коротший за 3 (чи чернетка) — запису нема");
+  assert.equal(find({ mode: "flow" }), undefined, "стан без `walkable` — запису нема");
+  assert.equal(find({ mode: "layout", walkable: true }), undefined, "«Макет»");
+  assert.equal(find({ mode: "overview", walkable: true }), undefined, "«Огляд»");
+  assert.equal(find({ mode: "flow", walkable: true, homeOpen: true }), undefined, "екран «Задачі»");
+  for (const [key, kbd] of [["keyWalkNext", "→"], ["keyWalkPrev", "←"], ["keyWalkExit", "Esc"]]) {
+    assert.ok(KEYS.some((k) => k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
+    for (const lang of ["uk", "en"]) { setLang(lang); try { assert.notEqual(t(key), key, `${lang}: нема тексту ${key}`); } finally { setLang("uk"); } }
+  }
+  for (const lang of ["uk", "en"]) { setLang(lang); try { for (const key of ["fwkWalk", "fwkLost", "fwkWalkPal"]) assert.notEqual(t(key), key, `${lang}: нема ${key}`); } finally { setLang("uk"); } }
+});

@@ -111,6 +111,7 @@ import { ico } from "./icons.js";
  *     пункти лишаються у формі 0.7.0 («GitLab», без `labelArgs`).
  *   shots: {have, stale, total, running, bad} | null — те, що `panelState()`
  *     кладе в `state.shots`; `null`, коли немає ітерації (той самий гейт).
+ *   walkable: boolean — відкритий «Флоу» має шлях, який можна пройти (`walkable`, не чернетка): запис `walk` лише тоді (flow-2c: П Т-В11).
  *   noTeam: boolean — простір без командного каналу коментарів (`noTeamComments()`): запису «Коментар» (C) тоді нема, лишається «Запитати агента» (G).
  *   lang: 'uk'|'en' — поточна мова (`getLang()`).
  *   canInstall: boolean — Chrome віддав `beforeinstallprompt`, і подію ще не
@@ -280,6 +281,8 @@ export function paletteActions(state) {
   /* flow-2c: П Т-В21 — два інструменти піна: «Коментар» (C; лише з командним каналом, DВ4) і «Запитати агента» (G); у «Флоу» обидва доступні. */
   if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "comments" });
   out.push({ id: "ask-agent", group: "gView", labelKey: "ptAsk", icon: "ask", kbd: "G", act: "askagent" });
+  /* flow-2c: П Т-В11 — «Пройти флоу»: лише «Флоу», де відкритий флоу можна пройти (`walkable`: шлях ≥ 3, не чернетка; рахує `app.js`). */
+  if (s.mode === "flow" && s.walkable === true) out.push({ id: "walk", group: "gView", labelKey: "fwkWalkPal", icon: "flow", act: "walk" });
   if (s.mode === "layout") {
     // Інспектор працює по живому DOM макета — немає на полотні («Флоу», «Огляд»).
     out.push({ id: "inspector", group: "gView", labelKey: "inspector", icon: "inspect", kbd: "I", act: "inspector" });
@@ -586,6 +589,10 @@ export const KEYS = [
   { group: "general", labelKey: "keyFlowSel", kbd: "⇧2" },
   { group: "general", labelKey: "keyFlowReset", kbd: "⇧0" },
   { group: "general", labelKey: "keyFlowNext", kbd: "N" },
+  /* flow-2c: П Т-В11 — клавіші проходу («▶ Пройти»); `N`/`⇧N` — ті самі, що в рядку вище (`flowKeyOf`) */
+  { group: "general", labelKey: "keyWalkNext", kbd: "→" },
+  { group: "general", labelKey: "keyWalkPrev", kbd: "←" },
+  { group: "general", labelKey: "keyWalkExit", kbd: "Esc" },
   { group: "general", labelKey: "keyFlowRename", kbd: "F2" },
   { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
   { group: "layout", labelKey: "kFind", kbd: "⌘F" },
