@@ -15,6 +15,7 @@
 <div id="flow-root" style="width:100vw;height:100vh"></div>
 <script type="module">
 import { createFlowView } from "../../../app/flow-view.js";
+import { createFlowEdit } from "../../../app/flow-edit.js";
 import { readFlows } from "../../../app/flow-model.js";
 import { t } from "../../../app/i18n.js";
 
@@ -62,16 +63,36 @@ const deps = {
   onHover: (id) => push({ type: "hover", id }),
   onSavePos: (flowId, changes) => { push({ type: "savePos", flowId, changes }); return Promise.resolve(true); },
   /* Етап Б (Т-Б9): наміри редагування лише записуються (оболонки в фікстурі нема); `onDblClick` типово відсутній — тест ставить його через `setDeps`. */
-  onIntent: (intent) => { push({ type: "intent", intent }); return Promise.resolve({ ok: true }); },
+  onIntent: (intent) => { push({ type: "intent", intent }); return Promise.resolve(applyFixtureIntent(intent)); },
   keysEnabled: () => true,
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
 };
 /* `setDeps` міняє deps до кінця життя сторінки (не лише до наступного show): полотно читає їх у момент виклику. */
 window.setDeps = (patch) => Object.assign(deps, patch);
+/* Т-Б10: «+»-порти й вибір екрана. Фікстурний `onIntent` на `add-screen`/`add-decision`/`add-edge` справді додає чернетку (вузол + ребро) до `window.BASE`
+   і перемальовує полотно, а у відповіді дає `focus: {type: "edge", id}` — індекс щойно створеного ребра в РОЗІБРАНОМУ флоу, як робить оболонка. */
+let lastPatch = {};
+function applyFixtureIntent(intent) {
+  if (intent.op !== "add-screen" && intent.op !== "add-decision" && intent.op !== "add-edge") return { ok: true };
+  const raw = structuredClone(window.BASE), fl = raw.flows.find((f) => f.id === intent.flow);
+  if (!fl) return { ok: false, reason: "no-flow" };
+  const src = fl.nodes.find((n) => n.id === intent.from?.node);
+  const id = `n-${fl.nodes.length}`;
+  if (intent.op === "add-decision") fl.nodes.push({ id, kind: "decision", draft: true, label: "?" });
+  else if (intent.op === "add-screen") fl.nodes.push({ id, page: intent.pageId ?? undefined, kind: "screen", draft: true, label: intent.name ?? undefined });
+  if (intent.op === "add-edge") fl.edges.push({ from: intent.from.state ? `${intent.from.node}#${intent.from.state}` : intent.from.node, to: intent.to.state ? `${intent.to.node}#${intent.to.state}` : intent.to.node, draft: true });
+  else if (intent.from) fl.edges.push({ from: intent.from.state ? `${intent.from.node}#${intent.from.state}` : intent.from.node, to: id, kind: src?.kind === "decision" ? "branch" : "go", draft: true });
+  window.BASE = raw;
+  window.fv.show({ parsed: window.mkParsed(raw), flowId: "f", width: 1280, scope: "it1|f|1280", checks: [], readonly: false, ...lastPatch });
+  const parsed = window.mkParsed(raw).flows.find((f) => f.id === "f");
+  return { ok: true, focus: { type: "edge", id: parsed.edges.length - 1 } };
+}
 window.fv = createFlowView(document.querySelector("#flow-root"), deps);
-window.show = (patch = {}) => window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,
-  scope: "it1|f|1280", checks: [], readonly: false, ...patch });
+window.show = (patch = {}) => { lastPatch = patch; return window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,
+  scope: "it1|f|1280", checks: [], readonly: false, ...patch }); };
+/* Редагування на полотні (порти, вибір екрана): сторінки для вибору — ті самі `PAGES` (усі відкривні). */
+window.fe = createFlowEdit(window.fv, { t, pages: () => PAGES.map((p) => ({ id: p.id, name: p.name, kind: p.id === "signup-taken" ? "state" : "page" })).concat([{ id: "signup-empty", name: "signup empty", kind: "state" }]) });
 </script>
 </body>
 </html>

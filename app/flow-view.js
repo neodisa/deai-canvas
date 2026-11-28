@@ -31,7 +31,7 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const AP_ZONE = 24, AP_MAX = 600;            // автопан під час перетягування: смуга біля краю стадії й стеля швидкості, px/с
 const MINI_PAD = 7;                           // поле мінікарти довкола вмісту, px
-const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці)
+const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
@@ -169,10 +169,10 @@ export function createFlowView(root, deps) {
 
   const FW = () => ctx?.d.W ?? 1280;
 
-  /* ── події полотна для редагування (лише НОВІ: `camera`, `render`, `dbl`) ──
+  /* ── події полотна для редагування (лише НОВІ: `camera`, `render`, `dbl`, `hover`, `select`; два останні без даних — стан читають з `kit()`) ──
      `onSelect`/`onHover`/відкриття флоу й сторінки лишаються залежностями етапу А й тут не дублюються. Мапа, а не обʼєкт:
      `on("constructor", …)` не мусить знайти метод прототипа. Слухач, що кинув, не ламає ні полотно, ні решту слухачів. */
-  const listeners = new Map([["camera", new Set()], ["render", new Set()], ["dbl", new Set()]]);
+  const listeners = new Map([["camera", new Set()], ["render", new Set()], ["dbl", new Set()], ["hover", new Set()], ["select", new Set()]]);
   function on(type, fn) {
     const set = listeners.get(type);
     if (!set || typeof fn !== "function") return () => {};
@@ -1478,6 +1478,7 @@ export function createFlowView(root, deps) {
     const prev = hovId;
     hovId = nid; hovEdge = eid;
     paintHov();
+    emit("hover", undefined);
     if (prev !== hovId) deps.onHover?.(hovId);
   }
   function hoverAt(e) {
@@ -1497,6 +1498,7 @@ export function createFlowView(root, deps) {
     if (nid === selId && eid === selEdge) return;
     selId = nid; selEdge = eid;
     paintSel();
+    emit("select", undefined);
     deps.onSelect?.(sel ?? null);
   }
   function onClick(target, e) {
@@ -1768,11 +1770,13 @@ export function createFlowView(root, deps) {
     selId = sel?.type === "node" ? sel.id : null;
     selEdge = sel?.type === "edge" && Number.isInteger(sel.id) ? sel.id : null;
     paintSel();
+    emit("select", undefined);
   }
   function hover(id) {
     if (dead) return;
     hovId = id || null; hovEdge = null;
     paintHov();
+    emit("hover", undefined);
   }
 
   /** Камера до вузла чи стану. Повертає Promise, що вирішується, коли політ скінчився (одразу, якщо польоту нема). */

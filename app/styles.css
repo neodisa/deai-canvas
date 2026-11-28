@@ -2508,6 +2508,23 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-row:focus-visible,.ft-chev:focus-visible,.ft-h:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
 /* flow-2b: data */
 /* flow-2b: ui */
+/* flow-2b: Т-Б10 */
+/* «+»-порти: кружечок на 22 px ЗОВНІ від сторони вузла; шар `.fv-ports` крізь події не пропускає лише самі порти. */
+.fv-port{position:absolute;z-index:7;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;display:grid;place-items:center;pointer-events:auto;cursor:pointer;
+  font-family:inherit;font-weight:600;font-size:16px;line-height:1;color:var(--sel-ink);background:var(--card);border:1.5px solid var(--sel-ink);border-radius:50%;box-shadow:0 1px 4px color-mix(in oklch,var(--g900) 18%,transparent)}
+.fv-port:hover,.fv-port.on{color:var(--card);background:var(--sel-ink)}
+.fv-port:focus-visible{outline:2px solid var(--sel-ink);outline-offset:2px}
+.fv-port.on{box-shadow:0 0 0 4px color-mix(in oklch,var(--sel-ink) 25%,transparent)}
+/* Вибір екрана біля порта: пошук і список; поза `.fv-world`, у координатах полотна. */
+.fv-pick{position:absolute;z-index:13;box-sizing:border-box;width:240px;max-height:300px;display:flex;flex-direction:column;gap:4px;padding:6px;
+  background:var(--card);color:var(--text);border:1px solid var(--g300);border-radius:10px;box-shadow:0 8px 28px color-mix(in oklch,var(--g900) 22%,transparent)}
+.fv-pick-in{box-sizing:border-box;width:100%;min-height:28px;padding:3px 8px;font:inherit;font-size:13px;color:var(--text);background:var(--card);border:1.5px solid var(--sel-ink);border-radius:6px;outline:0}
+.fv-pick-list{display:flex;flex-direction:column;gap:1px;overflow:auto;min-height:0}
+.fv-pick-i{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;box-sizing:border-box;padding:5px 8px;border:0;border-radius:6px;cursor:pointer;
+  font:inherit;font-size:13px;text-align:left;color:var(--text);background:transparent}
+.fv-pick-i:hover,.fv-pick-i.on{background:color-mix(in oklch,var(--sel-ink) 12%,var(--card))}
+.fv-pick-i.new,.fv-pick-i.decision{color:var(--sel-ink);font-weight:600}
+.fv-pick-i .fv-pick-tag{flex:none;font-size:11px;color:var(--muted)}
 /* flow-2b: Т-Б9 */
 /* Чернетки власника: пунктир кольору «пропонує агент»; «прибирається» — приглушено й закреслено. */
 .fv-pending{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(8px*var(--k));padding:0 6%;

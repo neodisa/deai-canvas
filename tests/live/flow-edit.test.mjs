@@ -10,6 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { INTENTS } from "../../app/flow-mutate.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json" };
@@ -574,5 +575,431 @@ test("поле правки всередині полотна: перетягу�
   await page.keyboard.type("nn");
   assert.equal(await input.inputValue(), "nn", "літери потрапили в поле");
   assert.deepEqual(await eventsOf(page, "select"), [], "N у полі не рухає вибір вузла полотна");
+  await page.close();
+});
+
+/* ── Т-Б10: «+»-порти й вибір екрана ── */
+
+/** Форма наміру — за ЗАКРИТИМ словником `INTENTS`: відомий `op`, усі обовʼязкові поля є, зайвих нема. */
+function assertShape(intent) {
+  const spec = INTENTS[intent.op];
+  assert.ok(spec, `невідомий op «${intent.op}»`);
+  const keys = Object.keys(intent).filter((k) => k !== "op");
+  for (const k of spec.req) assert.ok(keys.includes(k), `${intent.op}: бракує обовʼязкового «${k}»`);
+  for (const k of keys) assert.ok(spec.req.includes(k) || spec.opt.includes(k), `${intent.op}: зайве поле «${k}»`);
+}
+const intents = (page) => page.evaluate(() => window.events.filter((e) => e.type === "intent").map((e) => e.intent));
+/** Камера наближена до вузла (кадри, t = 1): без цього вузли на схемі надто малі для портів. */
+async function zoomTo(page, ref) { await page.evaluate((r) => window.fv.focus(r), ref); await camSettled(page); }
+const portsOf = (page) => page.locator(".fv-port");
+const sidesOf = async (page) => (await page.locator(".fv-port").evaluateAll((els) => els.map((e) => e.dataset.side))).sort();
+/** Центр лиця вузла (кадр/ромб/пігулка) на сторінці. */
+const faceOf = (page, id) => page.locator(`.fv-node[data-node="${id}"] > :is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card)`).first();
+
+test("порти: edit:false — їх нема; наведення на екран при edit:true — чотири, видимі й з розміром, на сторонах кадру за 22 px зовні; readonly — нема", async () => {
+  const page = await open();
+  await zoomTo(page, "a");
+  const fb = await visibleBox(faceOf(page, "a"));
+  await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+  assert.equal(await portsOf(page).count(), 0, "edit:false — портів нема, хоч вузол наведено");
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const fb2 = await visibleBox(faceOf(page, "a"));
+  await page.mouse.move(fb2.x + fb2.width / 2, fb2.y + fb2.height / 2);
+  assert.ok((await portsOf(page).count()) >= 3, "наведення на вузол показує щонайменше три порти");
+  assert.deepEqual(await sidesOf(page), ["B", "L", "R", "T"]);
+  const pos = {};
+  for (const side of ["L", "R", "T", "B"]) {
+    const b = await visibleBox(page.locator(`.fv-port[data-side="${side}"]`));
+    pos[side] = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
+  const near = (a, b) => assert.ok(Math.abs(a - b) <= 1.5, `${a} ≉ ${b}`);
+  near(pos.R.x, fb2.x + fb2.width + 22); near(pos.R.y, fb2.y + fb2.height / 2);
+  near(pos.L.x, fb2.x - 22); near(pos.L.y, fb2.y + fb2.height / 2);
+  near(pos.T.y, fb2.y - 22); near(pos.T.x, fb2.x + fb2.width / 2);
+  assert.ok(pos.B.y > fb2.y + fb2.height + 22 - 1.5, "нижній порт — не вище, ніж 22 px під кадром");
+  await page.evaluate(() => window.show({ edit: true, readonly: true }));
+  await zoomTo(page, "a");
+  const fb3 = await visibleBox(faceOf(page, "a"));
+  await page.mouse.move(fb3.x + fb3.width / 2 + 3, fb3.y + fb3.height / 2 + 3);
+  assert.equal(await portsOf(page).count(), 0, "readonly — портів нема");
+  await page.close();
+});
+
+test("порт B лежить під анатомією (нижче `.fv-els`), а не під кадром", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true, parsed: window.mkParsed({ ...window.BASE, pages: { welcome: { data: ["balance", "limit", "owner"], anat: [] } } }) }));
+  await page.evaluate(() => window.fv.setOptions({ an: { data: true } }));      // шар «Дані» типово сховано: вмикаємо, щоб під кадром були рядки
+  await zoomTo(page, "a");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  const els = await visibleBox(page.locator('.fv-node[data-node="a"] .fv-els'));
+  const fb = await visibleBox(faceOf(page, "a"));
+  const pb = await visibleBox(page.locator('.fv-port[data-side="B"]'));
+  assert.ok(els.y + els.height > fb.y + fb.height + 4, "фікстура: анатомія справді нижча за кадр");
+  assert.ok(pb.y > els.y + els.height - 1, `низ анатомії ${els.y + els.height}, порт починається на ${pb.y}`);
+  await page.close();
+});
+
+test("порти Старту — лише R і B; Фініш — жодного; вузол-ціль без портів не ламає шар", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "s");
+  await page.evaluate(() => window.fv.hover("s"));
+  assert.deepEqual(await sidesOf(page), ["B", "R"], "Старт: лише R і B");
+  for (const l of await portsOf(page).all()) await visibleBox(l);
+  await zoomTo(page, "e");
+  await page.evaluate(() => window.fv.hover("e"));
+  assert.equal(await portsOf(page).count(), 0, "Фініш — без портів");
+  await page.close();
+});
+
+test("порти на ВИБРАНОМУ вузлі й без наведення; вибраний має пріоритет над наведеним; зняли вибір і курсор пішов — зникли", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  assert.ok((await portsOf(page).count()) >= 3);
+  for (const l of await portsOf(page).all()) await visibleBox(l);
+  await page.evaluate(() => window.fv.hover("b"));
+  const owners = await page.locator(".fv-port").evaluateAll((els) => [...new Set(els.map((e) => e.dataset.owner))]);
+  assert.deepEqual(owners, ["a"], "виділення нема що перебити: порти навколо вибраного, а не наведеного");
+  await page.evaluate(() => { window.fv.select(null); window.fv.hover(null); });
+  assert.equal(await portsOf(page).count(), 0);
+  await page.close();
+});
+
+test("порти зникають під час протягування стрілки (`setDragging`) і повертаються після", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  assert.ok((await portsOf(page).count()) >= 3);
+  await page.evaluate(() => window.fe.setDragging(true));
+  assert.equal(await portsOf(page).count(), 0, "протягування — портів джерела нема");
+  await page.evaluate(() => window.fe.setDragging(false));
+  assert.ok((await portsOf(page).count()) >= 3);
+  await page.close();
+});
+
+test("вузол, зменшений камерою до min(w, h) < 18 px, портів не має (екран на тому ж масштабі ще має)", async () => {
+  /* Екран на мінімальному масштабі камери (0.03) — 38×24 px, ромб — 13×13, тож «дрібним» стає саме ромб. */
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "d");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "d" }));
+  assert.ok((await portsOf(page).count()) >= 3, "близько — у рішення порти є");
+  const side = (id) => page.evaluate((r) => { const k = window.fv.kit(), x = k.rectOf(r); return Math.min(x.w, x.h) * k.scale(); }, id);
+  await page.mouse.move(700, 450);
+  for (let i = 0; i < 40 && (await side("d")) >= 18; i++) {
+    await page.keyboard.down("Meta"); await page.mouse.wheel(0, 400); await page.keyboard.up("Meta");
+    await page.waitForTimeout(80);
+  }
+  assert.ok((await side("d")) < 18, `фікстура: ромб зменшено до ${await side("d")} px`);
+  assert.equal(await portsOf(page).count(), 0, "дрібний ромб — без портів");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  assert.ok((await side("a")) >= 18, "фікстура: екран на цьому ж масштабі ≥ 18 px");
+  assert.ok((await portsOf(page).count()) >= 3, "екран тієї ж камери порти має");
+  for (const l of await portsOf(page).all()) await visibleBox(l);
+  await page.close();
+});
+
+test("курсор іде до порта за межею вузла, але в зоні 44 px — порти не зникають; далеко — зникають", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const fb = await visibleBox(faceOf(page, "a"));
+  await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+  const r = await visibleBox(page.locator('.fv-port[data-side="R"]'));
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 8 });
+  assert.ok((await portsOf(page).count()) >= 3, "курсор на порті, поза кадром — порти лишились");
+  await page.mouse.move(fb.x + fb.width + 200, fb.y - 120, { steps: 8 });
+  assert.equal(await portsOf(page).count(), 0, "далеко — зникли");
+  await page.close();
+});
+
+/** Відкрити вибір екрана від порта `side` вузла `id` (наведення + клік по порту). */
+async function openPick(page, id, side) {
+  const fb = await visibleBox(faceOf(page, id));
+  await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+  await page.locator(`.fv-port[data-side="${side}"]`).click();
+  await visibleBox(page.locator(".fv-pick"));
+  return page.locator(".fv-pick input");
+}
+
+test("клік по порту R → поле вибору з пошуком (видиме, у фокусі); «Hom» → Enter → add-screen зі сторінкою home", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  await visibleBox(input);
+  assert.equal(await page.evaluate(() => document.activeElement?.className), "fv-pick-in", "фокус у полі пошуку");
+  await input.fill("Hom");
+  await visibleBox(page.locator(".fv-pick-i").first());
+  await page.keyboard.press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "add-screen", flow: "f", from: { node: "a", state: null }, side: "R", pageId: "home", name: null }]);
+  assertShape(got[0]);
+  assert.equal(await page.locator(".fv-pick").count(), 0, "після вибору поле закрито");
+  await page.close();
+});
+
+test("«Нова тема» → останній рядок «Новий екран «Нова тема»» → name без pageId", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  await input.fill("Нова тема");
+  const rows = page.locator(".fv-pick-i");
+  assert.equal(await rows.count(), 2, "збігів за назвою нема: «Новий екран» і «Нове рішення»");
+  assert.equal(await rows.first().textContent(), "Новий екран «Нова тема»");
+  await visibleBox(rows.first());
+  await page.keyboard.press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "add-screen", flow: "f", from: { node: "a", state: null }, side: "R", pageId: null, name: "Нова тема" }]);
+  assertShape(got[0]);
+  await page.close();
+});
+
+test("«Нове рішення» — завжди останній рядок (і з порожнім запитом); клік по ньому → add-decision без pageId/name; стрілка вниз міняє вибраний рядок", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "B");
+  const last = page.locator(".fv-pick-i").last();
+  assert.equal(await last.textContent(), "Нове рішення");
+  assert.equal(await page.locator(".fv-pick-i").first().getAttribute("class"), "fv-pick-i page on", "перший рядок вибраний");
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await page.locator(".fv-pick-i").evaluateAll((els) => els.map((e) => e.classList.contains("on")).slice(0, 3)), [false, true, false], "ArrowDown пересунув вибір на другий рядок");
+  await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp");
+  assert.equal(await page.locator(".fv-pick-i").last().evaluate((e) => e.classList.contains("on")), true, "ArrowUp з першого рядка — циклом на останній («Нове рішення»)");
+  await page.keyboard.press("ArrowDown");
+  await input.fill("Hom");
+  assert.equal(await page.locator(".fv-pick-i").last().textContent(), "Нове рішення", "із запитом теж останній");
+  await visibleBox(page.locator(".fv-pick-i").last());
+  await page.locator(".fv-pick-i").last().dispatchEvent("pointerdown");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "add-decision", flow: "f", from: { node: "a", state: null }, side: "B" }]);
+  assertShape(got[0]);
+  await page.close();
+});
+
+test("Esc закриває вибір без наміру; клік повз — теж; порт лишається «увімкненим», доки вибір відкрито", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  assert.equal(await page.locator('.fv-port[data-side="R"]').evaluate((e) => e.classList.contains("on")), true, "порт, від якого відкрито вибір, підсвічено");
+  await input.press("Escape");
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), [], "Esc — наміру нема");
+  await openPick(page, "a", "L");
+  await page.mouse.click(5, 5);
+  assert.equal(await page.locator(".fv-pick").count(), 0, "клік повз закриває вибір");
+  assert.deepEqual(await intents(page), [], "клік повз — наміру нема");
+  await page.close();
+});
+
+test("порт стану: вибір від кадру стану дає from {node, state}", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "b#s1");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "b#s1" }));
+  assert.ok((await portsOf(page).count()) >= 3, "стан має порти");
+  await page.locator('.fv-port[data-side="R"]').click();
+  await visibleBox(page.locator(".fv-pick"));
+  await page.locator(".fv-pick input").fill("Hom");
+  await page.keyboard.press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got[0].from, { node: "b", state: "s1" });
+  assertShape(got[0]);
+  await page.close();
+});
+
+test("екран, що вже є у флоу, позначений у виборі, але не прихований; стан — теж із позначкою", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await openPick(page, "a", "R");
+  const rows = await page.locator(".fv-pick-i").evaluateAll((els) => els.map((e) => e.textContent));
+  assert.ok(rows.some((r) => r.startsWith("welcome") && r.includes("уже у флоу")), `welcome вже у флоу: ${rows}`);
+  assert.ok(rows.some((r) => r.startsWith("home") && !r.includes("уже у флоу")), "home ще не у флоу — без позначки");
+  assert.ok(rows.some((r) => r.startsWith("signup empty") && r.includes("стан")));
+  await page.close();
+});
+
+test("порт рішення → вибір екрана → add-screen (гілка) → одразу поле підпису з чипами «Так / Ні»; чип (pointerdown) → relabel нового ребра", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "d");
+  await openPick(page, "d", "R");
+  await page.locator(".fv-pick input").fill("Hom"); await page.keyboard.press("Enter");
+  await page.waitForSelector(".fv-ied");
+  await visibleBox(page.locator(".fv-ied input"));
+  await visibleBox(page.locator(".fv-ied .fv-chip", { hasText: "Так" }));
+  await visibleBox(page.locator(".fv-ied .fv-chip", { hasText: "Ні" }));
+  await page.locator(".fv-ied .fv-chip", { hasText: "Ні" }).dispatchEvent("pointerdown");      // чип зберігає одразу (без Enter)
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => i.op), ["add-screen", "relabel"]);
+  for (const g of got) assertShape(g);
+  assert.deepEqual([got[1].field, got[1].value, got[1].target.edge.from, got[1].flow], ["label", "Ні", "d", "f"]);
+  assert.equal(got[1].target.edge.to, "n-6", "ребро — до щойно створеного вузла");
+  await page.close();
+});
+
+test("з рішення «Нове рішення» теж просить підпис гілки; зі звичайного екрана підпис не просять", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await openPick(page, "a", "R");
+  await page.locator(".fv-pick input").fill("Hom"); await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "екран → екран: підпису не просимо");
+  await zoomTo(page, "d");
+  await openPick(page, "d", "B");
+  await page.locator(".fv-pick-i").last().dispatchEvent("pointerdown");
+  await page.waitForSelector(".fv-ied");
+  await page.close();
+});
+
+test("наміри портів не йдуть, коли залежності `onIntent` нема, і не валять полотно", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.setDeps({ onIntent: undefined }); window.show({ edit: true }); });
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  await input.fill("Hom"); await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("порти не пересоздаються під час руху камери (клік по порту не губиться), а йдуть за вузлом", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await page.evaluate(() => { window.fv.select({ type: "node", id: "a" }); document.querySelector('.fv-port[data-side="R"]').dataset.mark = "keep"; });
+  const before = await visibleBox(page.locator('.fv-port[data-side="R"]'));
+  await page.mouse.move(700, 450);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, 100); await page.keyboard.up("Meta");
+  await page.waitForTimeout(200);
+  const after = await visibleBox(page.locator('.fv-port[data-side="R"]'));
+  assert.equal(await page.locator('.fv-port[data-side="R"]').getAttribute("data-mark"), "keep", "той самий елемент: його не перебудовано");
+  assert.ok(Math.abs(after.x - before.x) + Math.abs(after.y - before.y) > 2, "камера зрушилась — порт пішов за вузлом");
+  const fb = await visibleBox(faceOf(page, "a"));
+  assert.ok(Math.abs(after.x + after.width / 2 - (fb.x + fb.width + 22 * 1)) <= 2 || after.x > fb.x + fb.width, "порт і далі зовні від правої сторони");
+  await page.close();
+});
+
+test("порти й вибір не зникають, коли курсор зайшов у саме поле вибору (воно саме ловить указівник)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await openPick(page, "a", "R");
+  const pb = await visibleBox(page.locator(".fv-pick"));
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2, { steps: 5 });
+  assert.equal(await page.locator('.fv-port[data-side="R"]').count(), 1, "порти джерела лишились, поки вибір відкрито");
+  assert.equal(await page.locator('.fv-port[data-side="R"]').evaluate((e) => e.classList.contains("on")), true);
+  await page.close();
+});
+
+test("клавіші в полі вибору не доходять до гарячих клавіш полотна (N не виділяє вузол); перетягування від поля не рухає камеру", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  const c0 = await cam(page);
+  await page.keyboard.type("nn");
+  assert.equal(await input.inputValue(), "nn");
+  assert.deepEqual(await eventsOf(page, "select"), [], "N у полі вибору не рухає вибір вузла");
+  const b = await visibleBox(page.locator(".fv-pick"));
+  await page.mouse.move(b.x + 10, b.y + 6);
+  await page.mouse.down(); await page.mouse.move(b.x + 110, b.y + 80, { steps: 4 }); await page.mouse.up();
+  assert.deepEqual(await cam(page), c0, "пан тла від поля вибору не починається");
+  await page.close();
+});
+
+test("fe.enable(false) ховає порти й закриває вибір, enable(true) повертає; destroy() прибирає все й відписується", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  await openPick(page, "a", "R");
+  await page.evaluate(() => window.fe.enable(false));
+  assert.equal(await portsOf(page).count(), 0);
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  await page.evaluate(() => window.fe.enable(true));
+  assert.ok((await portsOf(page).count()) >= 3);
+  await openPick(page, "a", "R");
+  await page.evaluate(() => window.fe.destroy());
+  assert.equal(await portsOf(page).count(), 0);
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  await page.evaluate(() => { window.fv.select(null); window.fv.select({ type: "node", id: "a" }); });
+  assert.equal(await portsOf(page).count(), 0, "після destroy полотно порти більше не малює");
+  await page.close();
+});
+
+test("сторона порта потрапляє в намір: з портів L, T, B — add-screen із side L, T, B", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  for (const side of ["L", "T", "B"]) {
+    const input = await openPick(page, "a", side);
+    await input.fill(`Тема ${side}`); await page.keyboard.press("Enter");       // нова назва: наявну сторінку було б розпізнано як ребро (add-edge)
+  }
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => i.side), ["L", "T", "B"]);
+  assert.deepEqual(got.map((i) => i.op), ["add-screen", "add-screen", "add-screen"]);
+  await page.close();
+});
+
+test("сторінка, що вже є вузлом флоу, дає add-edge до нього (а не add-screen); стан сторінки — до {node, state}; сторона цілі — протилежна", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  let input = await openPick(page, "a", "R");
+  await input.fill("signup"); await page.keyboard.press("Enter");                  // перший збіг — сторінка `signup` (вузол b)
+  await page.waitForTimeout(100);
+  await zoomTo(page, "a");
+  input = await openPick(page, "a", "T");
+  await input.fill("signup-taken"); await page.keyboard.press("Enter");            // сторінка стану s1 екрана b
+  const got = await intents(page);
+  assert.deepEqual(got, [
+    { op: "add-edge", flow: "f", from: { node: "a", state: null }, to: { node: "b", state: null }, fromSide: "R", toSide: "L" },
+    { op: "add-edge", flow: "f", from: { node: "a", state: null }, to: { node: "b", state: "s1" }, fromSide: "T", toSide: "B" },
+  ]);
+  for (const g of got) assertShape(g);
+  assert.ok(!got.some((g) => g.op === "add-screen"), "add-screen не йде");
+  await page.close();
+});
+
+test("вибір власної ж сторінки (ціль = джерело) наміру не дає; вибір нової сторінки лишається add-screen", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  const input = await openPick(page, "a", "R");
+  await input.fill("welcome"); await page.keyboard.press("Enter");
+  assert.deepEqual(await intents(page), [], "ребро екрана на самого себе не створюємо");
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  await page.close();
+});
+
+test("add-edge від кадру стану: from несе {node, state}; колесо над полем вибору не зумить полотно", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "b#s1");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "b#s1" }));
+  await page.locator('.fv-port[data-side="L"]').click();
+  await visibleBox(page.locator(".fv-pick"));
+  const c0 = await cam(page);
+  const pb = await page.locator(".fv-pick").boundingBox();
+  await page.mouse.move(pb.x + 20, pb.y + 20);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, -300); await page.keyboard.up("Meta");
+  await page.waitForTimeout(150);
+  assert.deepEqual(await cam(page), c0, "колесо над полем вибору не рухає камеру");
+  await page.locator(".fv-pick input").fill("welcome"); await page.keyboard.press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "add-edge", flow: "f", from: { node: "b", state: "s1" }, to: { node: "a", state: null }, fromSide: "L", toSide: "R" }]);
+  assertShape(got[0]);
   await page.close();
 });

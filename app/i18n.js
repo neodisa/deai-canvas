@@ -1725,6 +1725,16 @@ const UK = {
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: пункт «${text}» у шарі «${layer}» уже є — дубль викинуто`,
   flowAnatNotList: (page) => `pages.${page}.anat: очікували список пунктів — викинуто`,
   /* flow-2b: ui */
+  /* flow-2b: Т-Б10 */
+  fxPortAdd: 'Додати екран тут',
+  fxPickPlaceholder: 'Знайти екран…',
+  fxPickNewScreen: (name) => `Новий екран «${name}»`,
+  fxPickDecision: 'Нове рішення',
+  fxPickInFlow: 'уже у флоу',
+  fxPickState: 'стан',
+  fxChipYes: 'Так',
+  fxChipNo: 'Ні',
+  fxLabelPlaceholder: 'Підпис гілки',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'чекає на агента',
   fvFlowDraft: 'флоу ще чернетка — чекає на агента',
@@ -3212,6 +3222,16 @@ const EN = {
   flowAnatDup: (page, layer, text) => `pages.${page}.anat: item "${text}" in layer "${layer}" already exists — duplicate discarded`,
   flowAnatNotList: (page) => `pages.${page}.anat: a list of items expected — discarded`,
   /* flow-2b: ui */
+  /* flow-2b: Т-Б10 */
+  fxPortAdd: 'Add a screen here',
+  fxPickPlaceholder: 'Find a screen…',
+  fxPickNewScreen: (name) => `New screen "${name}"`,
+  fxPickDecision: 'New decision',
+  fxPickInFlow: 'already in the flow',
+  fxPickState: 'state',
+  fxChipYes: 'Yes',
+  fxChipNo: 'No',
+  fxLabelPlaceholder: 'Branch label',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'waiting for the agent',
   fvFlowDraft: 'the flow is still a draft — waiting for the agent',
