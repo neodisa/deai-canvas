@@ -349,6 +349,31 @@ test("I1: під setLock('comment') шар коментатора `[data-comment
   await page.close();
 });
 
+/* ── Т-В7c Step 0: `edgeGeoms` винесено з `draw` — те, що малює DOM, дає той самий код ── */
+test("edgeGeoms: геометрія, яку віддає `kit().edgeGeomsNow()`, збігається зі шляхами, що намалював draw — на схемі, посередині морфу й на кадрах", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.setOptions({ back: true }));
+  for (const target of [0, 0.3, 0.6, 1]) {
+    await page.evaluate((t) => window.__setT(t), target);
+    await page.waitForTimeout(300);                                  // затишшя: справжні маршрути замість прямих замінників
+    const r = await page.evaluate(() => {
+      const geoms = window.fv.kit().edgeGeomsNow();
+      const dom = [...document.querySelectorAll("#flow-root g[data-e]")].map((g) => ({ i: Number(g.dataset.e), d: g.querySelector("path.e").getAttribute("d"), head: g.querySelector("path.head").getAttribute("d"), shown: g.style.display !== "none" }));
+      return { geoms, dom };
+    });
+    const shown = r.dom.filter((x) => x.shown);
+    assert.ok(shown.length >= 5, `t=${target}: у кадрі мають бути стрілки (${shown.length})`);
+    for (const x of shown) {
+      const g = r.geoms.find((q) => q.i === x.i);
+      assert.ok(g && !g.hidden, `t=${target}: ребро ${x.i} є в геометрії`);
+      assert.equal(g.d, x.d, `t=${target}: шлях ребра ${x.i}`);
+      assert.equal(g.head, x.head, `t=${target}: вістря ребра ${x.i}`);
+    }
+    assert.equal(r.geoms.filter((g) => !g.hidden).length, shown.length, `t=${target}: приховані збігаються`);
+  }
+  await page.close();
+});
+
 /* ── спільна жива фікстура `_flow-fixture.mjs`: дим-тест на справжньому сервері ── */
 const live = process.env.FLOW_FIXTURE_SMOKE === "0" ? test.skip : test;
 live("_flow-fixture: openFlow піднімає «Флоу» зі знімками, elementPoint знаходить кнопку на кадрі, putFlow оновлює файл, readComments читає журнал", async (t) => {

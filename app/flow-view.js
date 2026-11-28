@@ -912,11 +912,11 @@ export function createFlowView(root, deps) {
 
   /* Кінець ребра: вузол або його стан. Стан у схемі (кадрів станів там не видно) — це його екран. Ромб малюється
      вужчим за свою коробку (діагональ 300·F), тож стрілка лягає на гострий кут, а не на порожнє місце біля нього. */
-  function vertex(nodeId, stId, sch, ST) {
-    const n = ctx.byId.get(nodeId), hb = n && (sch ? boxAt(nodeId, curT) : faceBox(nodeId, curT));
+  function vertex(nodeId, stId, g) {
+    const n = ctx.byId.get(nodeId), hb = n && (g.sch ? boxAt(nodeId, g.t) : faceBox(nodeId, g.t));
     if (!n || !hb) return null;
-    if (stId && !sch) {
-      const r = ST(nodeId, stId);
+    if (stId && !g.sch) {
+      const r = g.ST(nodeId, stId);
       const st = n.states.find((x) => x.id === stId);
       if (r && st) return { ref: vref(nodeId, stId), host: nodeId, kind: "state", key: st.key, box: r };
     }
@@ -930,8 +930,8 @@ export function createFlowView(root, deps) {
 
   /** Прямокутник елемента-джерела у світових px: з геометрії кадру v3, масштабований до ширини кадру-вузла. `null` — нема
    *  геометрії, елемента в ній (власні ключі: `constructor` — законне імʼя), або він прихований (`r: null`). */
-  function anchorOf(e, F, sch) {
-    if (sch || !e.el || (F.kind !== "screen" && F.kind !== "state")) return null;
+  function anchorOf(e, F, g) {
+    if (g.sch || !e.el || (F.kind !== "screen" && F.kind !== "state")) return null;
     const flow = geoCache.get(F.key)?.flow;
     if (!flow || typeof flow !== "object" || !Object.hasOwn(flow, e.el)) return null;
     const r = flow[e.el]?.r;
@@ -950,7 +950,7 @@ export function createFlowView(root, deps) {
     }
     /* Елемент нижче першого екрана згорнутої довгої сторінки: кінець біля нижнього краю кадру, з позначкою. */
     if (cyo(R) > F.box.y + F.box.h - 8) {
-      const u = 1 / cam.s;
+      const u = 1 / g.s;
       const pill = Math.max(ctx.d.W * 0.04, 26 * u);      // висота плашки — як у CSS (`.fv-more`)
       R = { x: R.x, y: F.box.y + F.box.h - pill - 30 * u, w: R.w, h: 24 * u };      // кінець НАД плашкою, а не на ній
       below = true;
@@ -959,9 +959,9 @@ export function createFlowView(root, deps) {
   }
 
   /** Кінці й нормалі ребра у світових px (без маршруту). */
-  function plan(rec, sch, ST) {
-    const e = rec.e;
-    const F = vertex(e.from, e.fromState, sch, ST), T = vertex(e.to, e.toState, sch, ST);
+  function plan(rec, g) {
+    const e = rec.e, sch = g.sch;
+    const F = vertex(e.from, e.fromState, g), T = vertex(e.to, e.toState, g);
     if (!F || !T) return null;
     if (sch && F.host === T.host) return null;                 // у схемі стан і його екран — той самий прямокутник
     const own = !sch && !!e.toState && !e.fromState && e.to === e.from;
@@ -969,7 +969,7 @@ export function createFlowView(root, deps) {
     let fs = e.fromSide;
     /* Явний верх/низ перебиває привʼязку до елемента: кнопка лежить усередині кадру, а вертикальний вихід із неї
        різав би сам кадр. */
-    let an = fs === "T" || fs === "B" ? null : anchorOf(e, F, sch);
+    let an = fs === "T" || fs === "B" ? null : anchorOf(e, F, g);
     let p1, n1;
     if (an) {
       const R = an.R, fb = F.box, tb = T.box;
@@ -1033,34 +1033,23 @@ export function createFlowView(root, deps) {
     fullDraw();
   }
 
-  function fullDraw() {
-    clearTransforms();
-    const t0 = performance.now(), margin = edgeMargin(cam.s);
-    const moving = !realNow && (flyMoving || t0 < zoomUntil);
+  /**
+   * Геометрія ребер БЕЗ запису в DOM: маршрути, вістря, початок і середина — в ЕКРАННИХ px камери `{x: o.x, y: o.y, s}` (товщина, відступи й
+   * заокруглення однакові на будь-якому зумі), потім викликач переводить їх куди треба (DOM — як є; сцена — діленням на `s`).
+   * `items` — `[{i, e, lbl?}]` (рядки `edgeRecs` чи довільні): `i` — індекс ребра у файлі (смуга маршруту), `e` — ребро, `lbl` — є підпис.
+   * `o`: `x`/`y` — зсув камери (типово 0); `W`/`H` — вікно відсікання (нема — ребра не відсікаються); `moving` — прямі замінники на час руху;
+   * `stateRect(вузол, стан)` — світовий прямокутник кадру стану або `null`; `subCap(вузол)` — екранний прямокутник підпису вкладеного блоку;
+   * `labelW(item)` — ширина підпису; `onSubCaps(Set)` — викликається, щойно відомо, під якими вкладеними блоками стоїть лінія.
+   * Повертає `{ list, bSub, nRouted, nStraight, nVisible, nearSum, nearN, boxes }`; `list[k]` — `{ item, plan, hidden }`, а коли не прихована —
+   * ще `{ d, head, cx, cy, r, below, mid, ends, standIn, anch }`.
+   */
+  function edgeGeoms(items, t, s, o = {}) {
+    const cx0 = o.x ?? 0, cy0 = o.y ?? 0, margin = edgeMargin(s), sch = t < 0.5, moving = !!o.moving;
     let nRouted = 0, nStraight = 0, nVisible = 0, nearSum = 0, nearN = 0;
-    if (!ctx || edgeRecs.length === 0) {
-      drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H, margin };
-      Object.assign(edgeStats, { routed: 0, straight: 0, visible: 0, margin });
-      return;
-    }
-    const sch = curT < 0.5;
-    const rr = root.getBoundingClientRect(), stc = new Map();
-    /* Кадр стану — з DOM (його положення залежить від зуму): у світові px через поточну камеру. */
-    const ST = (nodeId, stId) => {
-      const ref = vref(nodeId, stId);
-      if (stc.has(ref)) return stc.get(ref);
-      const el = nodeEls.get(nodeId)?.querySelector(`.fv-state[data-ref="${CSS.escape(ref)}"]`);
-      let out = null;
-      if (el) {
-        const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) out = { x: (r.left - rr.left - cam.x) / cam.s, y: (r.top - rr.top - cam.y) / cam.s, w: r.width / cam.s, h: r.height / cam.s };
-      }
-      stc.set(ref, out);
-      return out;
-    };
-    const S = (p) => [cam.x + p[0] * cam.s, cam.y + p[1] * cam.s];
+    const g = { sch, t, s, ST: (nodeId, stId) => o.stateRect?.(nodeId, stId) ?? null };
+    const S = (p) => [cx0 + p[0] * s, cy0 + p[1] * s];
     const plans = [];
-    for (const rec of edgeRecs) { rec.plan = plan(rec, sch, ST); if (rec.plan) plans.push(rec.plan); }
+    for (const rec of items) { rec.plan = plan(rec, g); if (rec.plan) plans.push(rec.plan); }
     spreadEnds(plans);
     /* Т-Б21a: підпис під вкладеним блоком ховається, коли до нижньої сторони таки прикріплена лінія (явна сторона чи «назад» U-подібно). */
     const bSub = new Set();
@@ -1068,53 +1057,52 @@ export function createFlowView(root, deps) {
       if (p.F.kind === "sub" && p.n1[1] === 1) bSub.add(p.F.host);
       if (p.T.kind === "sub" && p.n2[1] === 1) bSub.add(p.T.host);
     }
-    for (const n of ctx.flow.nodes) if (n.kind === "sub") nodeEls.get(n.id)?.querySelector(".fv-sub-out")?.classList.toggle("fv-cap-hide", bSub.has(n.id));
+    o.onSubCaps?.(bSub);
     /* Кадри-перешкоди — у СТАБІЛЬНОМУ порядку (за id): стеля коридорів у `elbow` рахує в порядку масиву, і порядок вузлів у файлі
        не мусить міняти маршрути. Будуємо ліниво: чисто прямі й криві їх не потребують. */
     let boxes = null, boxMap = null;
-    const capMap = new Map();                      // Т-Б21a: підписи вкладених блоків (px root), що лежать у перешкодах
+    const capMap = new Map();                      // Т-Б21a: підписи вкладених блоків (екранні px), що лежать у перешкодах
     const needBoxes = () => {
       if (boxes) return;
       boxes = [];
       for (const n of ctx.flow.nodes) {
-        const hb = sch ? boxAt(n.id, curT) : faceBox(n.id, curT);
+        const hb = sch ? boxAt(n.id, t) : faceBox(n.id, t);
         if (!hb) continue;
         const a = S([hb.x, hb.y]);
-        boxes.push({ id: n.id, x0: a[0], y0: a[1], x1: a[0] + hb.w * cam.s, y1: a[1] + hb.h * cam.s });
+        boxes.push({ id: n.id, x0: a[0], y0: a[1], x1: a[0] + hb.w * s, y1: a[1] + hb.h * s });
         if (!sch) for (const st of n.states) {
-          const r = ST(n.id, st.id);
+          const r = g.ST(n.id, st.id);
           if (!r) continue;
           const q = S([r.x, r.y]);
-          boxes.push({ id: vref(n.id, st.id), x0: q[0], y0: q[1], x1: q[0] + r.w * cam.s, y1: q[1] + r.h * cam.s });
+          boxes.push({ id: vref(n.id, st.id), x0: q[0], y0: q[1], x1: q[0] + r.w * s, y1: q[1] + r.h * s });
         }
       }
-      /* Т-Б21a: видимий підпис вкладеного блоку — теж перешкода (вимірюється в DOM, у px root). */
-      if (curT < 0.9) for (const n of ctx.flow.nodes) {
+      /* Т-Б21a: видимий підпис вкладеного блоку — теж перешкода (у DOM вимірюється в px root). */
+      if (t < 0.9) for (const n of ctx.flow.nodes) {
         if (n.kind !== "sub" || bSub.has(n.id)) continue;
-        const c = nodeEls.get(n.id)?.querySelector(".fv-sub-out");
-        const r = c?.getBoundingClientRect();
-        if (!r || r.width <= 0 || r.height <= 0) continue;
-        const cb = { id: `${n.id}~cap`, x0: r.left - rr.left, y0: r.top - rr.top, x1: r.right - rr.left, y1: r.bottom - rr.top };
+        const r = o.subCap?.(n.id);
+        if (!r) continue;
+        const cb = { id: `${n.id}~cap`, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 };
         boxes.push(cb); capMap.set(n.id, cb);
       }
       boxes.sort(byId);
       boxMap = new Map(boxes.map((x) => [x.id, x]));
     };
     if (routeCache.size > 2000) routeCache.clear();
-    for (const rec of edgeRecs) {
-      const e = rec.e, pl = rec.plan;
-      const host = sch && e.kind === "back" ? edgesUnder : edges;
-      if (rec.g.parentNode !== host) host.append(rec.g);
-      rec.mid = null; rec.ends = null;
-      const hide = () => { rec.g.style.display = "none"; rec.lbl?.classList.add("cull"); };
-      if (!pl) { hide(); continue; }
+    const list = [];
+    for (const rec of items) {
+      const e = rec.e, pl = rec.plan, out = { item: rec, plan: pl, hidden: true };
+      list.push(out);
+      if (!pl) continue;
       const a = S(pl.p1), b2 = S(pl.p2);
-      if (![a[0], a[1], b2[0], b2[1]].every(finite)) { hide(); continue; }
+      if (![a[0], a[1], b2[0], b2[1]].every(finite)) continue;
       /* Лише видимі: ребро, чий обмежувальний прямокутник далі за запас від екрана, не маршрутизуємо. */
-      const x0 = Math.min(a[0], b2[0]) - margin, x1 = Math.max(a[0], b2[0]) + margin;
-      const y0 = Math.min(a[1], b2[1]) - margin, y1 = Math.max(a[1], b2[1]) + margin;
-      if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) { hide(); continue; }
-      rec.g.style.display = "";
+      if (o.W != null) {
+        const x0 = Math.min(a[0], b2[0]) - margin, x1 = Math.max(a[0], b2[0]) + margin;
+        const y0 = Math.min(a[1], b2[1]) - margin, y1 = Math.max(a[1], b2[1]) + margin;
+        if (x1 < 0 || x0 > o.W || y1 < 0 || y0 > o.H) continue;
+      }
+      out.hidden = false;
       nVisible++;
       let routeKind = e.route === "straight" || e.route === "curve" ? e.route : "elbow";
       /* Прямий замінник на час руху: лише для ребер, що інакше викликали б пошук маршруту (крива з перевіркою кадрів, лікоть). */
@@ -1196,29 +1184,81 @@ export function createFlowView(root, deps) {
         d = routeKind === "straight" ? `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${z[0].toFixed(1)},${z[1].toFixed(1)}` : roundPath(P);
         c2 = P[P.length - 2] ?? a;
         let fr = frac;
-        if (e.kind === "branch" && rec.lbl) {
+        if (e.kind === "branch" && rec.lbl && o.labelW) {
           let tot = 0;
           for (let i = 1; i < P.length; i++) tot += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
-          fr = Math.min(0.6, Math.max(0.3, (labelW(rec) / 2 + 10) / (tot || 1)));
+          fr = Math.min(0.6, Math.max(0.3, (o.labelW(rec) / 2 + 10) / (tot || 1)));
         }
         mid = along(P, fr);
       }
       if (!end) end = P ? P[P.length - 1] : b2;
-      rec.path.setAttribute("d", d); rec.hit.setAttribute("d", standIn ? "" : d);        // замінник не ловить указівник: пряма лягла б поверх кадрів
       let dx = end[0] - c2[0], dy = end[1] - c2[1];
       const L2 = Math.hypot(dx, dy) || 1; dx /= L2; dy /= L2;
       const hl = sch ? 7 : 9, hw = sch ? 3.6 : 4.5, bx = end[0] - dx * hl, by = end[1] - dy * hl;
-      rec.head.setAttribute("d", `M${end[0]},${end[1]}L${bx - dy * hw},${by + dx * hw}L${bx + dy * hw},${by - dx * hw}Z`);
-      rec.org.setAttribute("cx", start[0]); rec.org.setAttribute("cy", start[1]);
-      rec.org.setAttribute("r", pl.below ? 4.5 : sch ? 2.4 : 3.2);
-      rec.org.classList.toggle("below", pl.below);
-      rec.anch = !!pl.R;
-      rec.mid = mid; rec.ends = [start, end];
-      if (rec.lbl) { rec.lbl.style.left = `${mid[0]}px`; rec.lbl.style.top = `${mid[1]}px`; }
+      Object.assign(out, {
+        d, standIn, mid, ends: [start, end], anch: !!pl.R, below: pl.below, cx: start[0], cy: start[1], r: pl.below ? 4.5 : sch ? 2.4 : 3.2,
+        head: `M${end[0]},${end[1]}L${bx - dy * hw},${by + dx * hw}L${bx + dy * hw},${by - dx * hw}Z`,
+      });
+    }
+    return { list, bSub, nRouted, nStraight, nVisible, nearSum, nearN, boxes: boxes?.length ?? 0 };
+  }
+
+  /** Те, що `edgeGeoms` читає з DOM для поточного екрана: кадри станів (їхнє положення залежить від зуму), підписи вкладених блоків. */
+  function domEdgeEnv() {
+    const rr = root.getBoundingClientRect(), stc = new Map();
+    /* Кадр стану — з DOM: у світові px через поточну камеру. */
+    const stateRect = (nodeId, stId) => {
+      const ref = vref(nodeId, stId);
+      if (stc.has(ref)) return stc.get(ref);
+      const el = nodeEls.get(nodeId)?.querySelector(`.fv-state[data-ref="${CSS.escape(ref)}"]`);
+      let out = null;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) out = { x: (r.left - rr.left - cam.x) / cam.s, y: (r.top - rr.top - cam.y) / cam.s, w: r.width / cam.s, h: r.height / cam.s };
+      }
+      stc.set(ref, out);
+      return out;
+    };
+    const subCap = (id) => {
+      const r = nodeEls.get(id)?.querySelector(".fv-sub-out")?.getBoundingClientRect();
+      return !r || r.width <= 0 || r.height <= 0 ? null : { x0: r.left - rr.left, y0: r.top - rr.top, x1: r.right - rr.left, y1: r.bottom - rr.top };
+    };
+    const onSubCaps = (bSub) => { for (const n of ctx.flow.nodes) if (n.kind === "sub") nodeEls.get(n.id)?.querySelector(".fv-sub-out")?.classList.toggle("fv-cap-hide", bSub.has(n.id)); };
+    return { x: cam.x, y: cam.y, W, H, stateRect, subCap, onSubCaps, labelW };
+  }
+
+  function fullDraw() {
+    clearTransforms();
+    const t0 = performance.now(), margin = edgeMargin(cam.s);
+    const moving = !realNow && (flyMoving || t0 < zoomUntil);
+    if (!ctx || edgeRecs.length === 0) {
+      drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H, margin };
+      Object.assign(edgeStats, { routed: 0, straight: 0, visible: 0, margin });
+      return;
+    }
+    const sch = curT < 0.5;
+    for (const rec of edgeRecs) {
+      const host = sch && rec.e.kind === "back" ? edgesUnder : edges;
+      if (rec.g.parentNode !== host) host.append(rec.g);
+      rec.mid = null; rec.ends = null;
+    }
+    const res = edgeGeoms(edgeRecs, curT, cam.s, { ...domEdgeEnv(), moving });
+    for (const gm of res.list) {
+      const rec = gm.item;
+      if (gm.hidden) { rec.g.style.display = "none"; rec.lbl?.classList.add("cull"); continue; }
+      rec.g.style.display = "";
+      rec.path.setAttribute("d", gm.d); rec.hit.setAttribute("d", gm.standIn ? "" : gm.d);        // замінник не ловить указівник: пряма лягла б поверх кадрів
+      rec.head.setAttribute("d", gm.head);
+      rec.org.setAttribute("cx", gm.cx); rec.org.setAttribute("cy", gm.cy);
+      rec.org.setAttribute("r", gm.r);
+      rec.org.classList.toggle("below", gm.below);
+      rec.anch = gm.anch;
+      rec.mid = gm.mid; rec.ends = gm.ends;
+      if (rec.lbl) { rec.lbl.style.left = `${gm.mid[0]}px`; rec.lbl.style.top = `${gm.mid[1]}px`; }
     }
     drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H, margin };
-    Object.assign(edgeStats, { routed: nRouted, straight: nStraight, visible: nVisible, margin, draws: edgeStats.draws + 1, lastMs: performance.now() - t0, boxes: boxes?.length ?? 0, nearAvg: nearN ? nearSum / nearN : 0 });
-    if (nStraight > 0) { clearTimeout(settleT); settleT = setTimeout(settle, SETTLE_MS + 10); }
+    Object.assign(edgeStats, { routed: res.nRouted, straight: res.nStraight, visible: res.nVisible, margin, draws: edgeStats.draws + 1, lastMs: performance.now() - t0, boxes: res.boxes, nearAvg: res.nearN ? res.nearSum / res.nearN : 0 });
+    if (res.nStraight > 0) { clearTimeout(settleT); settleT = setTimeout(settle, SETTLE_MS + 10); }
     applyHL();
   }
 
@@ -2223,6 +2263,8 @@ export function createFlowView(root, deps) {
   }
   const kit = {
     stage, world, ports, labels, host: root,
+    /** Геометрія ребер на поточній камері тим самим кодом, що малює `draw` (для звірки з DOM): `[{i, d, head, mid, ends, hidden}]` в екранних px. */
+    edgeGeomsNow: () => (ctx ? edgeGeoms(edgeRecs, curT, cam.s, domEdgeEnv()).list.map((g) => ({ i: g.item.i, hidden: g.hidden, d: g.d, head: g.head, mid: g.mid, ends: g.ends })) : []),
     frames: () => framesAt(curT), framesAt, imageOf,
     toWorld, toScreen, rectOf, edgeAnchor, edgeEnds, cellAt: cellAtKit, cellBox: cellBoxKit,
     refAt: (el) => (el instanceof Element ? refAt(el) : null),
