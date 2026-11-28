@@ -1697,12 +1697,12 @@ class ServeTest(unittest.TestCase):
         їде колегам через `copy_mockup`, а `copy2` режим зберігає. Тобто 0600
         поїхав би разом із ним.
         """
-        flow = {'nodes': [{'id': 'main', 'pos': {'col': 0, 'row': 0}}]}
+        flow = {'flows': [{'id': 'f', 'nodes': [{'id': 'main', 'pos': {'col': 0, 'row': 0}}]}]}
         self.assertTrue(json.load(post(self.base + '/api/flow-save',
                                        {'it': 'it1', 'flow': flow, 'rev': flow_rev(self.base)}))['ok'])
         fp = os.path.join(self.tmp, 'iterations', 'it1', 'flow.json')
         os.chmod(fp, 0o644)
-        flow['nodes'][0]['pos']['col'] = 1
+        flow['flows'][0]['nodes'][0]['pos']['col'] = 1
         self.assertTrue(json.load(post(self.base + '/api/flow-save',
                                        {'it': 'it1', 'flow': flow, 'rev': flow_rev(self.base)}))['ok'])
         self.assertEqual(stat.S_IMODE(os.stat(fp).st_mode), 0o644,
