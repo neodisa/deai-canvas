@@ -21,7 +21,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowWithTeam, openMockupMode, pinCenter, readLocalComments, readTeamComments,
+  clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowTwoTasksTeam, openFlowWithTeam, openMockupMode, pinCenter, readLocalComments, readTeamComments,
   resetComments, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, writeLocalComments, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -387,7 +387,7 @@ test("G і нова сторінка рамки «Макета» (команда
   await page.close();
 });
 
-test("відповідь агента на пін: бейдж «нове» на C гасне, коли картку піна розгорнуто в «Агенті» (без плашки й без «Коментарів»)", async () => {
+test("відповідь агента на пін НЕ рахується на C (I-2): бейдж «нове» мовчить, відкриття «Коментарів» не «бачить» її; розгорнута картка в «Агенті» — бачить", async () => {
   const page = await openFlowWithTeam(FLOW, { seed: [SEED("Агентський пін")], mode: "none" });
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));                                  // у «Макеті» локальні піни перечитує рамка на `focus` вікна (на полотні «Флоу» знімок не оновлюється)
@@ -399,13 +399,82 @@ test("відповідь агента на пін: бейдж «нове» на 
   writeLocalComments(page, rows);                                    // агент пише у файл напряму; вікно підхоплює на `focus`
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const newCount = () => page.evaluate(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count--new')?.textContent ?? null);
-  await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count--new')?.textContent === "1", null, { timeout: 12000 });
+  const seenText = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dc-seen")).map((k) => localStorage.getItem(k)).join("|"));
+  await page.waitForFunction(() => (window.__dcCmtSnap()?.comments ?? []).some((c) => (c.replies ?? []).length === 1), null, { timeout: 12000 });   // відповідь дійшла до оболонки
+  await page.waitForTimeout(500);
+  assert.equal(await newCount(), null, "відповідь агента підняла «нове» на C: вона належить пігулці «Агент»");
+  await page.click('#isl-tools [data-act="comments"]');
+  await waitAud(page, "project");
+  assert.equal(await cmtShown(page), true);
+  assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
+  await page.click('#isl-tools [data-act="comments"]');              // закрити C
+  await waitAud(page, null);
   await page.click('#isl-tools [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента» без розгортання картки позначило відповідь «баченою»");
   await page.locator('#agent-panel .ag-it[data-src="pin"]').first().click();   // розгортання картки
-  await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="comments"] .isl-count--new'), null, { timeout: 8000 });
+  await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("dc-seen") && (localStorage.getItem(k) ?? "").includes("r-new-1")), null, { timeout: 8000 });
   assert.equal(await newCount(), null);
   assert.equal(await cmtShown(page), false, "«Коментарі» не відкривались");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("G переживає зміну задачі: кнопка G натиснута, шар «Макета» нової задачі озброєно як local, пін нової задачі — `_aud: 'local'` (команда є: типово був би project)", async () => {
+  const page = await openFlowTwoTasksTeam(FLOW, FLOW, { mode: "none" });
+  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  const tab = (id) => `#tabs [data-act="tab"][data-val="${id}"]`;
+  const current = (id) => page.waitForFunction((sel) => !!document.querySelector(`${sel}[aria-current="page"]`), tab(id), { timeout: 15000 });
+  await page.click('#tabs [data-act="home"]');                       // обидві задачі мусять бути вкладками: «Задачі» знімають панель «Агент», а з нею G
+  await page.click('#tasks-home .th-card[data-id="tb"]');
+  await current("tb");
+  await page.click(tab("fixture"));
+  await current("fixture");
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await page.keyboard.press("g");
+  await waitAud(page, "local");
+  await page.evaluate(() => { window.__oldFrameDoc = document.getElementById("frame").contentDocument; });
+  await page.click(tab("tb"));                                       // зміна задачі вкладкою — шар нового документа не памʼятає інструмента
+  await current("tb");
+  await page.waitForFunction(() => { const d = document.getElementById("frame").contentDocument; return !!d && d !== window.__oldFrameDoc && d.readyState === "complete"; }, null, { timeout: 20000 });   // рамка справді перезавантажена (не старий документ)
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited && document.getElementById("frame").contentWindow.CommentLayer.commentMode, null, { timeout: 20000 });
+  const docNow = () => page.evaluate(() => { const d = document.getElementById("frame").contentDocument; return (d.__tag ??= Math.random()); });
+  for (let a = await docNow(), i = 0; i < 8; i++) { await page.waitForTimeout(500); const b = await docNow(); if (b === a) break; a = b; }   // рамка осіла: ще одну перезавантажку не чекаємо
+  await waitAud(page, "local");
+  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "true", "кнопка G відпустилась після зміни задачі");
+  assert.equal(await frameLayer(page), true, "режим коментатора нової задачі не ввімкнено");
+  assert.equal(await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer._pinAudNow()), "local", "шар нової задачі не озброєно як local (`applyPinAud` на `ready`)");
+  await clickOnFrame(page, 120, 120);
+  const f = page.locator("#frame").contentFrame().locator(COMPOSE);
+  await f.locator("textarea").waitFor();
+  assert.equal(await f.locator(".caud, .caud-b").count(), 0, "у формі нової задачі зʼявились чипи адресата");
+  await page.locator("#frame").contentFrame().locator("body").evaluate((_, tx) => {   // форма в тіньовому корені: пишемо напряму (як `addPin` у comments-team)
+    const r = document.querySelector("[data-comment-layer]").shadowRoot;
+    const ta = r.querySelector(".compose textarea");
+    ta.value = tx; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    r.querySelector(".compose .save").click();
+  }, "Пін у другій задачі");
+  await page.waitForFunction(() => (window.__dcCmtSnap()?.comments ?? []).some((c) => /Пін у другій задачі/.test(c.text)), null, { timeout: 8000 });
+  const c = await page.evaluate(() => window.__dcCmtSnap().comments.find((x) => /Пін у другій задачі/.test(x.text)));
+  assert.equal(c._aud, "local", "пін нової задачі не агентський");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("М-1: простір без команди — режим коментатора, увімкнений самим шаром, не лишає панель «Коментарі» відкритою без натиснутої кнопки (× ніколи не озброює G)", async () => {
+  const page = await openFlowSolo(FLOW, { mode: "none" });
+  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "без команди кнопки C нема");
+  await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer.setCommentMode(true));   // шар сам вмикає режим (гілка 'mode' відкривала панель)
+  await page.waitForTimeout(700);
+  assert.equal(await cmtShown(page), false, "«Коментарі» лишились відкритими без команди: кнопки нема, × нічого не закриває");
+  assert.equal(await aud(page), null, "без команди ніхто не озброєний");
+  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false");
+  assert.equal(await frameLayer(page), false, "режим коментування лишився увімкненим");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

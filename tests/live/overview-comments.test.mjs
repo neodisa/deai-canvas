@@ -270,6 +270,25 @@ test("D: клік по піну агента відкриває «Агент» �
   await page.close();
 });
 
+test("D2 (Т-В21-fix): картка піна в «Агенті» — «Показати» (fe-show) на «Огляді» летить камерою до піна", async () => {
+  const page = await overview();
+  const target = "t45-poshuk-0";                                    // пін ІНШОЇ сторінки («Пошук»): переліт через пів полотна
+  await page.click('#isl-tools [data-act="agent"]');
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  await page.waitForFunction((k) => window.__dcAgentItems().includes(k), `pin:${target}`);
+  await page.waitForTimeout(450);                                    // панель виїхала, полотно стиснуто — переліт міряє вже справжній габарит
+  const before = await camOf(page);
+  await page.locator(`#agent-panel .ag-it[data-key="pin:${target}"]`).click();
+  const cam = await settleCam(page);
+  assert.ok(Math.abs(cam.x - before.x) > 5 || Math.abs(cam.y - before.y) > 5 || Math.abs(cam.scale - before.scale) > 1e-3, "камера «Огляду» не зрушила: «Показати» мовчки пропустило «Огляд»");
+  const p = (await pinsOf(page)).find((x) => x.ids[0] === target && !x.cluster);
+  assert.ok(p && p.vis, "пін після «Показати» не на екрані");
+  const canvas = await page.evaluate(() => { const r = document.getElementById("canvas").getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; });
+  assert.ok(p.cx >= canvas.l && p.cx <= canvas.l + canvas.w && p.cy >= canvas.t && p.cy <= canvas.t + canvas.h, `пін поза полотном: ${p.cx.toFixed(0)},${p.cy.toFixed(0)}`);
+  await page.waitForSelector(`#agent-panel .ag-it.on[data-key="pin:${target}"]`);
+  await page.close();
+});
+
 test("X1 (E): командний пін «Огляду» відкриває «Коментарі» з вибраним рядком; клік по рядку — переліт камери до піна; при відкритих «Коментарях» пін агента веде в «Агент»", async () => {
   const rows = [await teamRow("team-open-h", "holovna", ".card:nth-child(3) h2", { seq: 101 }), await teamRow("team-open-p", "poshuk", "ol li:nth-child(3)", { seq: 102 })];
   const page = await overview({ rows });

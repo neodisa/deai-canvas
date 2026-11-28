@@ -624,7 +624,7 @@ test("12б: та сама відповідь у наступному знімк�
   assert.equal(await newCount(page), "2", "бейдж: дві непрочитані відповіді (rep-x і rep-y), не більше");
 });
 
-test("13: відповідь агента (agent:true) у файлі задачі → бейдж, тост; «Показати» веде в «Агент» на картку піна (не в «Коментарі»), «бачив» ставиться", async (t) => {
+test("13: відповідь агента (agent:true) у файлі задачі → тост (бейдж на C мовчить, I-2); «Показати» веде в «Агент» на картку піна (не в «Коментарі»), «бачив» ставиться", async (t) => {
   const env = await boot(t);
   const { page } = env;
   await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний" });
@@ -637,8 +637,8 @@ test("13: відповідь агента (agent:true) у файлі задач�
   writeFileSync(localFile(env), JSON.stringify(rows, null, 1));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-  await until(async () => (await newCount(page)) === "1", "бейдж від відповіді агента", 8000);
-  const notice = await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 5000 });
+  const notice = await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 8000 });
+  assert.equal(await newCount(page), null, "Т-В21-fix (I-2): відповідь агента на локальний пін не піднімає «нове» на C — це справа пігулки «Агент»");
   assert.match(await notice.textContent(), /Нова відповідь від Claude · #\d+/);
   await page.click('.cv-notice[data-notice="cmt-news"] [data-act="cmtshownew"]');
   /* Т-В20b (DВ9): пін агента живе в «Агенті» — туди й веде «Показати»; «Коментарі» його не показують. */
@@ -1128,6 +1128,135 @@ test("29: кошик у рядку — питання на місці; Esc / к�
   await until(() => teamIds(env).join() === "d2", "«Видалити» не дійшло до memo, або зникло зайве");
   await page.waitForSelector(row("d1"), { state: "detached" });
   assert.equal(dialogs, 0, "з'явилось нативне вікно браузера");
+});
+
+/* ── 30–34: ревʼю Т-В21 (І-1, І-2, М-2, М-5), бейдж із дорученим, марки в рядках ─────────────────────────────── */
+
+test("30 (І-1): команда впала в мить C — намір C живий (pinAud 'project', шар без адресата, пін локальний); команда повернулась — C озброєно знову, пін іде в memo", async (t) => {
+  const env = await boot(t);
+  const { page, memo } = env;
+  const adapter = `**/api/module-client/${MODULE}/adapter.js`;
+  await page.route(adapter, (r) => r.abort("failed"));
+  const frame = await openShell(env);
+  await openPanel(page);
+  await page.waitForSelector("#cmt-panel .cmt-teamdown", { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "команда впала при озброєнні C — намір стертий (pinAud став null)");
+  assert.equal(await frame.evaluate(() => window.CommentLayer._pinAudNow()), null, "шар без командного каналу не може мати адресата project");
+  await addPin(frame, ".card:nth-child(5) p", "Локальний, поки команда лежить");
+  await until(() => localList(env).some((c) => c.text === "Локальний, поки команда лежить"), "пін при падінні — локальний, у файлі задачі");
+  /* Команда повернулась: рамку перезавантажено (новий документ → `ready`). */
+  await page.unroute(adapter);
+  await page.evaluate(() => document.getElementById("frame").contentWindow.location.reload());
+  await until(async () => (await frame.evaluate(() => window.CommentLayer?._inited && window.CommentLayer._pinAudNow?.() === "project").catch(() => false)), "C озброєно як project після повернення команди", 20000);
+  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project");
+  assert.deepEqual(await chips(frame), [], "після повернення команди чипи адресата зʼявились");
+  await addPin(frame, "h1", "Команді після повернення");
+  const row = await until(() => (memo.store.get(channelOf("fixture")) ?? []).find((c) => c.text === "Команді після повернення") ?? null, "пін після повернення командного — у memo");
+  assert.equal("_aud" in row, false);
+  assert.equal(localList(env).some((c) => c.text === "Команді після повернення"), false, "пін C потрапив у файл задачі");
+});
+
+test("31 (І-2 + бейдж із дорученим): число на C = командні відкриті ВКЛЮЧНО з дорученими агенту (вони й в «Агенті»); відповідь агента на локальний пін «нового» на C не дає й «Коментарями» не «бачиться»; відповідь на командний — дає", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний", seq: 1 });
+  await seedTeam(env, { id: "team-1", author: "Колега", text: "Командний доручений", seq: 2, assignee: "claude" });
+  await seedTeam(env, { id: "team-2", author: "Колега", text: "Командний", seq: 3, sel: "h1" });
+  await openShell(env);
+  await baseReady(page);
+  await until(async () => (await islBadge(page)) === "2", "число на C: обидва командні, доручений теж");
+  await until(async () => (await agentKeys(page)).includes("team:team-1"), "доручений командний — картка в «Агенті»");
+  assert.equal((await agentKeys(page)).includes("team:team-2"), false, "недоручений командний потрапив в «Агент»");
+  assert.equal(await newCount(page), null);
+
+  /* Відповідь агента на ЛОКАЛЬНИЙ пін: тост є, «нового» на C нема, «Коментарі» її не «бачать». */
+  const rows = localList(env);
+  rows.find((c) => c.id === "loc-1").replies = [{ id: "rep-agent", author: "Claude", agent: true, text: "Готово", ts: REPLY_TS }];
+  writeFileSync(localFile(env), JSON.stringify(rows, null, 1));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 8000 });
+  assert.equal(await newCount(page), null, "відповідь агента на локальний пін підняла «нове» на C");
+  const seenText = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dc-seen")).map((k) => localStorage.getItem(k)).join("|"));
+  await page.click('#hud [data-act="comments"]');
+  await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
+  await sleep(400);
+  assert.equal((await seenText()).includes("rep-agent"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
+  await page.click('#hud [data-act="comments"]');                       // закрити C
+  await page.waitForSelector("#cmt-panel", { state: "hidden" });
+
+  /* Відповідь на КОМАНДНИЙ коментар — «нове» на C. */
+  memoRow(env, "team-2").replies = [{ id: "rep-team", author: "Колега Два", text: "Чужа відповідь", ts: REPLY_TS }];
+  await until(async () => (await newCount(page)) === "1", "відповідь на командний коментар — «нове» на C (лише вона, не відповідь агента)", 8000);
+  assert.equal((await seenText()).includes("rep-agent"), false);
+  /* Розгорнута картка піна в «Агенті» гасить відповідь агента — і лишає командну «нову». */
+  await page.click('#hud [data-act="agent"]');
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  await page.locator('#agent-panel .ag-it[data-key="pin:loc-1"]').click();
+  await until(async () => (await seenText()).includes("rep-agent"), "розгортання картки в «Агенті» не гасить відповідь агента", 8000);
+  assert.equal(await newCount(page), "1", "відповідь на командний коментар перестала бути «новою»");
+});
+
+test("32 (рядки й марки): доручений командний рядок несе позначку «з AI» з ЖИВОЮ маркою; 50 перемальовок не множать марок", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  await seedTeam(env, { id: "team-1", author: "Колега", text: "Командний доручений", seq: 2, assignee: "claude" });
+  await seedTeam(env, { id: "team-2", author: "Колега", text: "Командний", seq: 3, sel: "h1" });
+  const frame = await openShell(env);
+  await openPanel(page);
+  await until(async () => JSON.stringify(await sortedRows(page)) === '["team-1","team-2"]', "обидва командні рядки");
+  const withMark = '#cmt-panel .cmt-row[data-cid="team-1"] .ag-with svg.am';
+  await page.waitForSelector(withMark, { timeout: 8000 });
+  assert.equal(await page.locator('#cmt-panel .cmt-row[data-cid="team-2"] .ag-with').count(), 0, "недоручений рядок має позначку «з AI»");
+  const marks = () => page.evaluate(() => ({ cmt: document.querySelectorAll("#cmt-panel svg.am").length, all: document.querySelectorAll("svg.am").length }));
+  const first = await marks();
+  assert.ok(first.cmt >= 1);
+  for (let i = 0; i < 25; i++) await frame.evaluate(() => { window.CommentLayer.togglePins(); window.CommentLayer.togglePins(); });   // 50 перемальовок панелі
+  await sleep(500);
+  assert.deepEqual(await marks(), first, "число марок виросло після перемальовок (витік, або слоти не пересаджуються)");
+  await page.waitForSelector(withMark);
+});
+
+const earlierEnv = async (t) => {
+  const env = await boot(t, { twoIt: true });
+  await seedTeam(env, { id: "team-now", author: "Колега", text: "Командний поточний", seq: 3, it: "2" });
+  await seedTeam(env, { id: "team-old", author: "Колега", text: "Командний старий", seq: 1, it: "1", sel: "h1" });
+  await openShell(env);
+  await openPanel(env.page);
+  await until(async () => JSON.stringify(await rowIds(env.page)) === '["team-now"]', "поточні: лише командний поточний");
+  return env;
+};
+
+test("33 (М-5): клік по рядку ранньої ітерації лише вибирає й розгортає його на місці — оболонка лишається на поточній ітерації; дії рядка доступні", async (t) => {
+  const { page } = await earlierEnv(t);
+  await page.click('#cmt-panel .ag-fold[data-val="earlier"]');
+  await until(async () => JSON.stringify(await sortedRows(page)) === '["team-now","team-old"]', "розгорнуті ранні");
+  const hash0 = await page.evaluate(() => location.hash);
+  const src0 = await page.evaluate(() => document.getElementById("frame").src);
+  await page.click('#cmt-panel .cmt-row[data-cid="team-old"] .ag-t');
+  await until(async () => JSON.stringify(await onRows(page)) === '["team-old"]', "рядок не вибрано й не розгорнуто");
+  await sleep(700);                                                     // політ до старої ітерації (якщо він є) перемкнув би адресу
+  assert.equal(await page.evaluate(() => location.hash), hash0, "клік по ранньому рядку перекинув оболонку на іншу ітерацію");
+  assert.equal(await page.evaluate(() => document.getElementById("frame").src), src0, "рамка «Макета» перейшла на стару ітерацію");
+  assert.equal(await page.locator('#cmt-panel .cmt-row[data-cid="team-old"] [data-act="cmtcarry"]').count(), 1, "«Перенести» недоступне в розгорнутому ранньому рядку");
+  await page.click('#cmt-panel .cmt-row[data-cid="team-old"] .ag-t');   // повторний клік згортає
+  await until(async () => (await onRows(page)).length === 0, "повторний клік не згортає");
+  await page.click('#cmt-panel .cmt-row[data-cid="team-now"] .ag-t');   // поточний — як раніше: вибір (політ до піна в тій самій ітерації)
+  await until(async () => JSON.stringify(await onRows(page)) === '["team-now"]', "рядок поточної ітерації не вибрано");
+});
+
+test("34 (М-2): порожній відкритий пошук не «ковтає» перший клік по рядку; після кліку порожній пошук без фокуса закривається", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  for (const s of THREE) await seedTeam(env, s);
+  await openShell(env);
+  await openPanel(page);
+  await until(async () => (await rowIds(page)).length === 2, "два рядки");
+  await page.click('#cmt-panel [data-act="cmtsearch"]');
+  await page.waitForSelector("#cmt-q");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "cmt-q");
+  await page.click('#cmt-panel .cmt-row[data-cid="team-2"] .ag-t');       // ПЕРШИЙ клік: фокус іде з порожнього поля на `pointerdown`
+  await until(async () => JSON.stringify(await onRows(page)) === '["team-2"]', "перший клік по рядку пропав (перемальовка пошуку замінила вузол під натисканням)");
+  await until(async () => (await page.locator("#cmt-q").count()) === 0, "порожній пошук без фокуса лишився відкритим після кліку");
 });
 
 guardRealDeai("g: справжній ~/.deai не зʼявився і не змінився (ізоляція живих тестів)");

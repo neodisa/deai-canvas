@@ -138,6 +138,10 @@ test("4: пакет тюнера — картка tuner; «Скинути» пи
   assert.equal((await tunerOnDisk(page))?.editCount, 2);
   await act(card, "[data-treset]");
   await page.waitForSelector(".cv-ask");
+  /* Т-В21-fix (I-3): скидання охоплює весь пакет (усі сторінки), тож питання не каже «на цій сторінці». */
+  const ask = await page.locator(".cv-ask").innerText();
+  assert.ok(ask.includes("Скинути всі правки тюнера (2)?"), `текст питання скидання пакета: ${JSON.stringify(ask)}`);
+  assert.equal(ask.includes("на цій сторінці"), false, "питання скидання пакета не мусить обмежувати його «цією сторінкою»");
   await page.locator(".cv-ask [data-a='cancel']").click();
   await page.waitForFunction(() => !document.querySelector(".cv-ask"));
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="tuner"]').count(), 1, "скасовано: картка на місці");

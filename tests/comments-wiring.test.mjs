@@ -492,7 +492,7 @@ test("усі «Показати» (панель і обидва тости но�
     assert.match(body, /showComment\(/, `${name}: showComment`);
     assert.doesNotMatch(body, /cmtLayer\(\)\?\.focus\(/, `${name}: прямий focus повертає мовчазний no-op`);
   }
-  assert.match(src, /cmtrow: \(id\) =>[^\n]*showComment\(id\)/);   // Т-В20b: «Показати» — клік по рядку (`cmtrow`); `cmtshow` рядковий вигляд не малює
+  assert.match(src, /cmtrow: \(id\) =>[^]*?showComment\(id\)/);   // Т-В20b: «Показати» — клік по рядку (`cmtrow`); `cmtshow` рядковий вигляд не малює
   assert.doesNotMatch(src, /\bcmtshow:/, 'мертвий обробник cmtshow лишився');
 });
 

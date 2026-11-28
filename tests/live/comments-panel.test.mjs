@@ -705,13 +705,13 @@ test("30: перше відкриття панелі зі старою відп�
   assert.equal(await rowsN(page), 0);
 });
 
-test("31: тост відповіді на пін агента: «Показати» відкриває «Агент» з карткою піна, «Коментарі» не відкрито, відповідь «побачена» (бейдж гасне)", async (t) => {
+test("31: тост відповіді на пін агента: «Показати» відкриває «Агент» з карткою піна, «Коментарі» не відкрито, відповідь «побачена»; бейдж C мовчить", async (t) => {
   const { page, dir } = await boot(t, PORT_BASE + 110, (d) => seedOpenPin(d, [{ id: "a1", text: "Перший пін", meta: { iteration: "1", version: "1", seq: 1, viewport: { w: 1280, h: 900 } } },
     { id: "a2", text: "Другий пін", meta: { iteration: "1", version: "1", seq: 2, viewport: { w: 1280, h: 900 } } }]));
   await until(() => replyMarker(page));
   await agentWrites(page, dir, "a1", { id: "ra1", text: "Відповідь на перший" });
   await page.waitForSelector(NEWS, { timeout: 8000 });
-  await until(async () => (await newBadge(page)) === "1", "бейдж від відповіді");
+  assert.equal(await newBadge(page), null, "Т-В21-fix (I-2): відповідь на пін агента не піднімає «нове» на C (її гасить картка в «Агенті»)");
   await page.click(`${NEWS} [data-act="cmtshownew"]`);
   await page.waitForSelector('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:a1"]');
   assert.equal(await panelOpen(page), false, "«Коментарі» відкрились замість «Агента»");

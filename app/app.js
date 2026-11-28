@@ -195,6 +195,8 @@ let cmtDelAsk = null;   // id картки, де показано питання
 /* flow-2c: П Т-В21 (DВ5) — адресат озброєного інструмента піна: `null` | 'project' («Коментар · C», ⇔ панель «Коментарі» відкрита) | 'local' («Запитати агента · G», ⇒ відкрита панель «Агент»).
    Ніколи `cmtOpen && gArmed()` одночасно: відкриття «Коментарів» закриває «Агент» (а з ним знімає G), озброєння G відкриває «Агент» (а він закриває «Коментарі»). */
 let pinAud = null;
+/** flow-2c: Т-В21-fix (I-1) — шар прийняв адресата `pinAud`: 'project' шар відкидає, поки команда лежить (аудиторія одна), — тоді підпис форми загальний, а не «командний». */
+let pinAudOk = true;
 const gArmed = () => pinAud === 'local';
 let cmtOpen = false, cmtSnap = null, cmtSel = null, cmtQuery = '', cmtEditing = null, cmtDraft = null, frameCmtReady = false;
 /* flow-2c: Т-В20b — поле пошуку рядкової панелі відкрите (лупа); непорожній запит тримає його відкритим сам. `cmtPainting` — час запису `innerHTML`: втрата фокусу від заміни вузла не «закриває» поле. */
@@ -1255,7 +1257,7 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
    лише коли аудиторій ≥ 2, а без командного каналу їх нема — тож тут підміняємо й загальний). */
 window.__dcCmtLabels = () => {
   const L = cmtLabelsPins(t);
-  return pinAud === 'local' ? { ...L, placeholder: L.placeholderLocal } : pinAud === 'project' ? { ...L, placeholder: L.placeholderProject } : L;
+  return pinAud === 'local' ? { ...L, placeholder: L.placeholderLocal } : pinAud === 'project' && pinAudOk ? { ...L, placeholder: L.placeholderProject } : L;
 };
 /**
  * Записати розмітку в контейнер, не гублячи фокус клавіатури: `innerHTML` знищує вузол, а з ним і фокус. Той самий рядок,
@@ -1315,6 +1317,7 @@ function paintTabs() {
 }
 /** Інструменти острівця (інспектор лише в «Макеті», баг/ідея скрізь); сегмент Claude веде `paintClaude`. */
 function paintIsland() {
+  if (cmtOpen && noTeamComments()) { setCommentsOpen(false); return; }   // flow-2c: Т-В21-fix (M-1) — простір без команди: C сховано, а відкрита панель лишилась би без натиснутої кнопки; `setCommentsOpen` сам перемальовує острівець
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
@@ -2359,6 +2362,11 @@ const cmtRefreshLocal = () => { if (homeOpen) return; try { const st = cmtLayer(
 /** Знімок коментатора поточного виду змінився: маркер, свіжі, число острівця, дерево, тост. */
 let cmtNewsTask = null;
 let cmtNewsPagesKey = '{}';
+/** flow-2c: Т-В21-fix (I-2) — «нове» для бейджа C і маркера «Коментарів»: командні коментарі й відповіді на КОМАНДНІ. Відповіді на піни агента — справа пігулки «Агент» (гасить їх розгортання картки). */
+const cmtTeamNews = (list, all) => {
+  const aud = new Map(all.map((c) => [c && c.id, audOf(c)]));
+  return list.filter((c) => !c.parent || aud.get(c.parent) === 'project');
+};
 function cmtNewsUpdate() {
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
@@ -2368,14 +2376,15 @@ function cmtNewsUpdate() {
   const fresh = news.filter((c) => isNew(c, seen, myName()));
   const came = arrived(cmtPrevIds, fresh);
   cmtPrevIds = snapIds(all);
+  const freshTeam = cmtTeamNews(fresh, all);
   if (cmtOpen) {
-    for (const c of fresh) cmtFresh.add(c.id);
-    if (fresh.length) cmtMarkSeen(fresh.map((c) => c.id));
+    for (const c of freshTeam) cmtFresh.add(c.id);
+    if (freshTeam.length) cmtMarkSeen(freshTeam.map((c) => c.id));   // відповіді на піни агента «Коментарі» не бачили — їх гасить картка в «Агенті»
     cmtNewsN = 0; cmtNewsPages = {};
     cmtNewsTree();
     return;
   }
-  cmtNewsN = fresh.length;
+  cmtNewsN = freshTeam.length;
   cmtNewsPages = newsByPage(fresh);
   cmtNewsTree();
   if (came.length) newsToast(came);
@@ -2480,7 +2489,7 @@ function flowCmtApply() {
   const c = cmtSnap?.comments?.find((x) => x && x.id === p.id);
   if (!c) { flowCmtDrop(); return; }
   if (!cardsOfPin(c, flowView.kit().framesAt(1)).length) {
-    if (!p.unfolded) { p.unfolded = true; flowView.unfold(p.ref, true).then(() => { if (flowCmtPending === p) flowCmtApply(); }); return; }
+    if (!p.unfolded) { p.unfolded = true; flowView.unfold(p.ref, true).then(() => { if (flowCmtPending === p) flowCmtApply(); }).catch(() => {}); return; }
     flowCmtDrop();
     const tg = commentTarget(c);
     if (tg) goToComment(p.id, tg);
@@ -2564,7 +2573,7 @@ function setCommentsOpen(on) {
     /* Маркер «бачив» посуваємо ОДРАЗУ на відкритті: нові стають розділом «Нові від команди» цього відкриття (поправка 13). */
     const news = newsItems(cmtSnap?.comments);
     const seen = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSeenSet(news) : new Set();   // та сама база, що в `cmtNewsUpdate`: старі відповіді не заливають «Нове»
-    const fresh = news.filter((c) => isNew(c, seen, myName()));
+    const fresh = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtTeamNews(news.filter((c) => isNew(c, seen, myName())), cmtSnap.comments) : [];   // I-2: лише командне
     fresh.forEach((c) => cmtFresh.add(c.id));
     if (fresh.length) cmtMarkSeen(fresh.map((c) => c.id));
     cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree();
@@ -2582,13 +2591,14 @@ const cAud = () => (noTeamComments() ? null : 'project');
  *  Без командного каналу аудиторій нема, чипів теж — викликаємо `setAudience(null)`, а `pinAud` лишається (G = єдиний канал, локальний). */
 function applyPinAud() {
   if (pinAud === 'project' && noTeamComments()) pinAud = null;   // простір змінився: командного каналу вже нема
+  else if (cmtOpen && pinAud !== 'local' && !noTeamComments()) pinAud = 'project';   // flow-2c: Т-В21-fix (I-1) — намір C живе, поки панель відкрита: падіння команди його не стирає, `ready` озброїть знову
   const L = cmtLayer();
   if (!L || typeof L.setAudience !== 'function') return;
   try {
-    if (pinAud === null || noTeamComments()) { L.setAudience(null); return; }
+    if (pinAud === null || noTeamComments()) { L.setAudience(null); pinAudOk = true; return; }
     /* Шар не має вибору адресата (одна аудиторія: командного каналу в нього нема): G лишається — усі його піни локальні, плейсхолдер агента дають підписи (`__dcCmtLabels`);
        C без команди нікому писати — інструмента нема (панель лишається, форма з чипами, як до проходу). */
-    if (L.setAudience(pinAud) === false && pinAud === 'project') pinAud = null;
+    pinAudOk = L.setAudience(pinAud) !== false;   // `false` для 'project' = команда впала: шар лишається без адресата (пін піде локальним), а намір C — у `pinAud`; `ready` перезастосує
   } catch (e) { /* шар без `setAudience` (старий бандл): форма з чипами, як до проходу */ }
 }
 /** «Запитати агента · G»: відкрити «Агент» (він закриває «Коментарі» й інспектор), поставити адресата й увімкнути режим коментатора.
@@ -3172,7 +3182,7 @@ async function tunerShow(item) {
 async function tuneResetPackage() {
   const pkg = packageJSON(tuneState);
   if (pkg.status !== 'ready' || !(pkg.editCount > 0)) return { ok: false, code: 'gone' };
-  if (!await askYesNo(t('inspTunerResetAllAsk', pkg.editCount), { danger: true })) return { ok: false, reason: 'no-change' };
+  if (!await askYesNo(t('agxTunerResetAsk', pkg.editCount), { danger: true })) return { ok: false, reason: 'no-change' };
   const page = tunePage();
   const here = page ? tuneState.pages[page] : null;
   for (const el of Object.values(here || {})) {
@@ -3942,7 +3952,12 @@ const BAR_ACTIONS = {
   cmtsec: (k) => { if (k in cmtExpanded) { cmtExpanded[k] = !cmtExpanded[k]; paintComments(); } },
   /* flow-2c: Т-В20b — рядковий вигляд (DВ10). `cmtrow` — клік/Enter по рядку: вибрати й показати пін (як давній `cmtshow`); повторний — згорнути.
      `cmtkeep` (вміст рядка, де людина пише чи клацає) обробника НЕ має: найближчий `[data-act]` лишає рядок як є. */
-  cmtrow: (id) => { if (cmtSel === id) { cmtSel = null; paintComments(); } else showComment(id); },
+  cmtrow: (id) => {
+    if (cmtSel === id) { cmtSel = null; paintComments(); return; }
+    /* flow-2c: Т-В21-fix (M-5) — рядок ранньої ітерації лише виділяємо й розгортаємо на місці: політ до піна перекинув би «Макет» на стару ітерацію (його «Перенести», кошик і знімок лишаються в рядку). */
+    if (cmtSnap?.comments?.find((x) => x && x.id === id)?.scope === 'earlier') { cmtSel = id; paintComments(); return; }
+    showComment(id);
+  },
   cmtsearch: () => {
     if (cmtSearching || cmtQuery !== '') { cmtSearching = false; cmtQuery = ''; paintComments(); return; }
     cmtSearching = true; paintComments(); cmtEl.querySelector('#cmt-q')?.focus();
@@ -6126,8 +6141,8 @@ function agentsUnhook() {
 /** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`). */
 function agentsAction(v) {
   const a = agentsSt.data;
-  if (v === 'copy' && a?.exists) agentsCopy(a.text ?? '', 'agCopied', '.ag-body');
-  else if (v === 'copypath' && a?.path) agentsCopy(a.path, 'agPathCopied', '.ag-bar span');
+  if (v === 'copy' && a?.exists) agentsCopy(a.text ?? '', 'agCopied', '.agm-body');
+  else if (v === 'copypath' && a?.path) agentsCopy(a.path, 'agPathCopied', '.agm-bar span');
   else if (v === 'update' || v === 'create') agentsWrite();
   else if (v === 'retry') { agentsSt.data = null; paintHome(); loadAgents(); }
   else if (v === 'runcopy') agentsCopy(runCommand(a?.path), 'frCmdCopied', '#fr-run-cmd');
@@ -9371,9 +9386,24 @@ function armReplyBox(ta) {
   box?.classList.add('cmt-rbox--on');
 }
 /* Т-В20b: поле пошуку без запиту, з якого пішов фокус, закривається; непорожній запит тримає його відкритим. Заміну вузла перемальовкою й клік по лупі (її `cmtsearch` сам перемикає) не рахуємо. */
+let cmtPtrDown = false;
+/* flow-2c: Т-В21-fix (M-2) — фокус іде з порожнього пошуку на `pointerdown` по рядку/кнопці: перемальовка саме тоді замінила б вузол під натисканням, і клік пропав би.
+   Тримаємо прапорець, поки натиснуто; після відпускання (клік уже відпрацював) порожній пошук без фокуса закриваємо. */
+cmtEl.addEventListener('pointerdown', () => {
+  cmtPtrDown = true;
+  const up = () => {
+    cmtPtrDown = false;
+    window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true);
+    setTimeout(() => {
+      const q = cmtSearching && !cmtPainting ? cmtEl.querySelector('#cmt-q') : null;
+      if (q && q.value === '' && document.activeElement !== q) { cmtSearching = false; paintComments(); }
+    }, 0);
+  };
+  window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
+}, true);
 cmtEl.addEventListener('focusout', (ev) => {
   if (cmtPainting || ev.target.id !== 'cmt-q' || ev.target.value !== '' || !cmtSearching) return;
-  if (ev.relatedTarget?.closest?.('[data-act="cmtsearch"]')) return;
+  if (ev.relatedTarget?.closest?.('[data-act="cmtsearch"]') || cmtPtrDown) return;
   cmtSearching = false; paintComments();
 });
 cmtEl.addEventListener('focusin', (ev) => {
