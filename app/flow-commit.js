@@ -46,7 +46,8 @@ function deq(a, b) {
 export const sameEntry = (a, b) => deq(a?.target ?? null, b?.target ?? null) && deq(a?.prev ?? null, b?.prev ?? null);
 
 export const HISTORY_MAX = 120;
-/** Текст для історії ітерації: до 120 кодових точок (без одинокого сурогата), довший — перші 119 + «…». Рівно так само чистить сервер. */
+/** Текст для історії ітерації: клієнт лише ріже до 120 кодових точок (без одинокого сурогата) — довший: перші 119 + «…». Чистить сервер:
+ *  керівні символи й переводи рядка → пробіл, згортання пробілів, `strip()` (й Юнікод-пробіли), вилучення двобічних керівних символів, і ще раз ріже до 120. */
 export function historyText(text, prefix = "") {
   const chars = Array.from(prefix + String(text ?? ""));
   return chars.length > HISTORY_MAX ? chars.slice(0, HISTORY_MAX - 1).join("") + "…" : chars.join("");

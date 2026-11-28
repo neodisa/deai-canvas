@@ -719,10 +719,16 @@ class LandedRules(unittest.TestCase):
     def test_edge_reference_semantics(self):
         raw = self.raw()
         mk = lambda ref, **kw: {'kind': 'add-edge', 'flow': 'f', 'n': 1, 'target': {'edge': ref}, **kw}
-        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b'})))
-        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': ''})))
-        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': None})))
+        # точний `el` (дзеркало JS `edgeIn`): ребро `a→b` має `el: 'x'`, тож посилання БЕЗ `el` (відсутній, `""`, `None`) його не знаходить
+        self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'b'})))
+        self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': ''})))
+        self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': None})))
         self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': 'x'})))
+        bare = self.raw(edges=[{'from': 'a', 'to': 'b'}])                    # ребро без `el`: тут посилання без `el` (усі три записи) знаходить
+        for ref in ({'from': 'a', 'to': 'b'}, {'from': 'a', 'to': 'b', 'el': ''}, {'from': 'a', 'to': 'b', 'el': None}):
+            self.assertTrue(fe.landed(bare, mk(ref)), ref)
+        self.assertFalse(fe.landed(bare, mk({'from': 'a', 'to': 'b', 'el': 'x'})))
+        self.assertTrue(fe.landed(self.raw(edges=[{'from': 'a', 'to': 'b', 'el': ''}]), mk({'from': 'a', 'to': 'b'})), 'el:"" ребра ≡ без el')
         self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': 'y'})))
         self.assertFalse(fe.landed(raw, mk({'from': 'z', 'to': 'b'})))
         self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'z'})))

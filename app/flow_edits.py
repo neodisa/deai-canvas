@@ -477,9 +477,11 @@ def _edge_ref_ok(ref):
 def _edge_in(f, ref):
     if f is None or not _edge_ref_ok(ref):
         return None
-    no_el = _norm(_g(ref, 'el')) == ''
+    # Точний `el` (дзеркало JS `edgeIn`): `norm(e.el) === norm(ref.el)`, де відсутній, `None` і `""` — усі «без el»; порожній `el`
+    # посилання НЕ збігається з ребром, що має `el`.
+    ref_el = _norm(_g(ref, 'el'))
     return _first(_list_of(_g(f, 'edges')), lambda e: _seq(_g(e, 'from'), ref['from']) and _seq(_g(e, 'to'), ref['to'])
-                  and (no_el or _seq(_g(e, 'el'), ref['el'])))
+                  and _seq(_norm(_g(e, 'el')), ref_el))
 
 
 def _end_raw(to):
