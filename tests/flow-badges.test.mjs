@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { badgeSpecs } from "../app/flow-badges.js";
+import { badgeSpecs, badgesHTML } from "../app/flow-badges.js";
 
 const BY = { "f1:n1": { n: 2, awaiting: false }, "f1:n2": { n: 1, awaiting: true }, "f2:n1": { n: 4, awaiting: true }, "f1:": { n: 3, awaiting: false } };
 
@@ -34,4 +34,13 @@ test("модуль чистий на імпорті й не торкається
   assert.equal(/commenter|comment-layer/.test(src.replace(/\/\/.*$/gm, "")), false);
   assert.match(src, /t\("agObjAsk"/);
   assert.match(src, /t\("agObj"/);
+});
+
+test("розмітка бейджа: `data-node`, `data-flow` й підпис екрануються (вузол з файла)", () => {
+  const evil = '"><img src=x onerror="window.__xss=1"><b id=pwn>';
+  const html = badgesHTML([{ flow: evil, node: evil, n: 2, awaiting: true }], () => evil, (k, ...a) => `${k} ${a.join(" ")}`);
+  assert.doesNotMatch(html, /<img|<b id=pwn/, "жодної живої розмітки");
+  assert.match(html, /data-node="&quot;&gt;&lt;img/);
+  assert.match(html, /data-flow="&quot;&gt;&lt;img/);
+  assert.equal((html.match(/<button/g) ?? []).length, 1, "рівно один бейдж");
 });

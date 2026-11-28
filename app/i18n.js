@@ -172,6 +172,7 @@ const UK = {
   flowPosBad: (node) => `вузол «${node}»: pos — лише цілі col і row ≥ 0 — знято`,
   flowPathUnknown: (flow, node) => `флоу «${flow}»: у path немає вузла «${node}» — викинуто`,
   flowNodeKind: (node, kind) => `вузол «${node}»: невідомий вид «${kind}» — викинуто`,
+  flowPageIgnored: (node, kind) => `вузол «${node}»: «page» у вузла виду «${kind}» не читається — проігноровано`,
   flowSubNoFlow: (node) => `вузол «${node}»: у sub немає flow — викинуто`,
   flowSubUnknown: (node, flow) => `вузол «${node}»: флоу «${flow}» немає`,
 
@@ -1994,7 +1995,7 @@ const EN = {
   // flow-model.js, `readFlows` (format v3): new in stage A of flow 2
   flowBadVersion: (v) => `flow.json: version ${JSON.stringify(v)} is not supported (1 or 3 expected) — flows not read`,
   flowStart: "Start",
-  flowEnd: "End",
+  flowEnd: "Finish",
   flowStateWho: (id, node) => `state "${id}" of node "${node}"`,
   flowStateWhoIndex: (k, node) => `state #${k} of node "${node}"`,
   flowStateDupId: (who) => `${who}: id already taken in this node — discarded`,
@@ -2015,13 +2016,14 @@ const EN = {
   flowPosBad: (node) => `node "${node}": pos must be integers col and row ≥ 0 — dropped`,
   flowPathUnknown: (flow, node) => `flow "${flow}": no node "${node}" for path — discarded`,
   flowNodeKind: (node, kind) => `node "${node}": unknown kind "${kind}" — discarded`,
+  flowPageIgnored: (node, kind) => `node "${node}": "page" on a "${kind}" node is not read — ignored`,
   flowSubNoFlow: (node) => `node "${node}": sub has no flow — discarded`,
   flowSubUnknown: (node, flow) => `node "${node}": no flow "${flow}"`,
 
   // flow check (flow-check.js)
   chkNoStart: (flow) => `flow "${flow}": no Start node`,
   chkManyStart: () => "more than one Start in the flow",
-  chkNoEnd: (flow) => `flow "${flow}": no End node`,
+  chkNoEnd: (flow) => `flow "${flow}": no Finish node`,
   chkStartAlone: () => "Start is not connected to anything",
   chkUnreachable: (label) => `"${label}": no arrow from Start leads to this screen`,
   chkDeadEnd: (label) => `"${label}": dead end — no way out`,

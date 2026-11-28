@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EMPTY_LOC, formatLocation, parseLocation } from "../app/location-model.js";
-import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyId, navKeyDir, undoKeyOf } from "../app/nav.js";
+import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, keyId, navKeyDir, undoKeyOf } from "../app/nav.js";
 
 const L = (o) => ({ ...EMPTY_LOC, ...o });
 const H = (o) => formatLocation(L(o));
@@ -475,4 +475,13 @@ test("undoKeyOf: у текстовому полі (input/textarea/select/content
     assert.equal(undoKeyOf(t(tg), true), "undo", JSON.stringify(tg));
   }
   assert.equal(undoKeyOf(t({ get tagName() { throw new Error("злий геттер"); } }), true), "undo", "покручена ціль не ламає");
+});
+
+test("keyHint: ⌘ → Ctrl на не-Mac, ⇧⌘ → Ctrl+Shift; Mac і не-рядок — без змін", () => {
+  assert.equal(keyHint("Скасувати · ⌘Z", true), "Скасувати · ⌘Z");
+  assert.equal(keyHint("Скасувати · ⌘Z", false), "Скасувати · Ctrl+Z");
+  assert.equal(keyHint("Повторити · ⇧⌘Z", false), "Повторити · Ctrl+Shift+Z");
+  assert.equal(keyHint("Undo · ⌘Z", false), "Undo · Ctrl+Z");
+  assert.equal(keyHint(undefined, false), undefined);
+  assert.equal(typeof keyHint("x"), "string", "без прапорця — за платформою, не кидає");
 });

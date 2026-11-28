@@ -3539,7 +3539,7 @@ const termBox = (page, id) => page.evaluate((i) => { const r = document.querySel
 const termOp = (page, id, sel) => page.evaluate(([i, s]) => Number(getComputedStyle(document.querySelector(`.fv-node[data-node="${i}"] ${s}`)).opacity), [id, sel]);
 
 test("Т-Б21b: власна назва — пілюля з кікером над іменем, крапка й підпис; типова назва — лише кікер (без імені)", async () => {
-  const page = await openTerm({ s: "Вхід у кабінет", e: "End" });
+  const page = await openTerm({ s: "Вхід у кабінет", e: "Finish" });
   const txt = (id, sel) => page.locator(`.fv-node[data-node="${id}"] ${sel}`).first().textContent();
   assert.equal(await txt("s", ".fv-tn small"), "Старт");
   assert.equal(await txt("s", ".fv-tn .fv-tname"), "Вхід у кабінет");
@@ -3548,7 +3548,7 @@ test("Т-Б21b: власна назва — пілюля з кікером на�
   assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tdot').count(), 1);
   assert.equal(await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').evaluate((e) => getComputedStyle(e).display), "block", "ім'я видно");
   assert.equal(await txt("e", ".fv-tn small"), "Фініш");
-  for (const sel of [".fv-tn .fv-tname", ".fv-tcap span"]) assert.equal(await page.locator(`.fv-node[data-node="e"] ${sel}`).evaluate((e) => getComputedStyle(e).display), "none", `Фініш з типовою англ. назвою «End»: ${sel} сховано`);
+  for (const sel of [".fv-tn .fv-tname", ".fv-tcap span"]) assert.equal(await page.locator(`.fv-node[data-node="e"] ${sel}`).evaluate((e) => getComputedStyle(e).display), "none", `Фініш з типовою англ. назвою «Finish»: ${sel} сховано`);
   const small = await page.locator('.fv-node[data-node="s"] .fv-tn small').evaluate((e) => { const c = getComputedStyle(e); return [c.textTransform, c.opacity, c.letterSpacing !== "normal"]; });
   assert.deepEqual(small, ["uppercase", "0.72", true], "кікер: капс, opacity .72");
   const b = await page.locator('.fv-node[data-node="s"] .fv-tn .fv-tname').evaluate((e) => { const c = getComputedStyle(e); return [c.fontWeight, c.textOverflow, c.whiteSpace]; });

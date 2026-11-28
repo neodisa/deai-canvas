@@ -297,9 +297,17 @@ test("↶/↷: іконки undo/redo, title й aria-label = agUndo/agRedo, `dis
   const r = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canRedo: true }) });
   assert.match(btn(r, "undo"), / disabled/);
   assert.doesNotMatch(btn(r, "redo"), / disabled/);
-  assert.match(btn(u, "undo"), /aria-label="Скасувати · ⌘Z" title="Скасувати · ⌘Z"/);
-  assert.match(btn(u, "redo"), /aria-label="Повторити · ⇧⌘Z" title="Повторити · ⇧⌘Z"/);
+  const um = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true }), mac: true });
+  assert.match(btn(um, "undo"), /aria-label="Скасувати · ⌘Z" title="Скасувати · ⌘Z"/);
+  assert.match(btn(um, "redo"), /aria-label="Повторити · ⇧⌘Z" title="Повторити · ⇧⌘Z"/);
   assert.match(btn(u, "undo"), /#i-undo/);
   assert.match(btn(u, "redo"), /#i-redo/);
   assert.doesNotMatch(btn(u, "undo"), /aria-pressed/, "це дія, не перемикач");
+});
+
+test("↶/↷: на не-Mac підказка — Ctrl+Z / Ctrl+Shift+Z, ніде не лишається ⌘", () => {
+  const w = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }), mac: false });
+  assert.match(btn(w, "undo"), /aria-label="Скасувати · Ctrl\+Z" title="Скасувати · Ctrl\+Z"/);
+  assert.match(btn(w, "redo"), /aria-label="Повторити · Ctrl\+Shift\+Z" title="Повторити · Ctrl\+Shift\+Z"/);
+  assert.doesNotMatch(btn(w, "undo") + btn(w, "redo"), /⌘/);
 });
