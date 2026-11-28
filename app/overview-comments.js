@@ -16,11 +16,12 @@
 import { HEAD } from "./canvas-geom.js";
 import { t } from "./i18n.js";
 import { stateQuery } from "./flow-model.js";
-import { cardAt, cardsOfPin, hitElement, layoutPins, pinWorld, revealCam, targetFor } from "./overview-pins.js";
+import { cardAt, hitElement, layoutPins, pinWorld, revealCam, revealPlan, targetFor } from "./overview-pins.js";
 
 const ENRICH_MS = 8000;       // стеля збагачення — та сама, що в comment-layer на скриншот
 const MAX_OUTER_HTML = 6000;  // як `context-bundle.js`: рядок у Supabase не росте
 const SHOT_MAX_W = 360;       // як скриншот DOM-режиму
+const GEO_WAIT_MS = 4000;     // `composeAt`: скільки чекати геометрію кадру, перш ніж здатись («nogeo»)
 const GEO_RETRY_MS = 5000;    // мережевий збій геометрії — повтор, а не вирок «поза кадром»
 
 const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -131,6 +132,15 @@ function silence(store) {
  *   camTo: (target) => void, focusCard: (card) => void,
  *   audiences: () => Array, fail: (err) => void,
  *   host?: {rightInset?, onReady, onChange, onSelect, onMode},
+ *   // Гачки для ІНШОГО полотна (флоу); без них — рівно «Огляд»:
+ *   via?: string,                       // `meta.via` нового піна ("overview")
+ *   bodySel?: string,                   // що має бути під курсором (".cv-card-body")
+ *   imgOf?: (card) => Element|null,     // зображення кадру для скриншота-вирізу
+ *   head?: number,                      // висота голови над кадром (HEAD)
+ *   cardsAt?: (t) => Array,             // розкладка при t=1 для польоту до піна
+ *   onCluster?: (card) => void,         // клік по лічильнику: оболонка вирішує панель
+ *   unfold?: (card) => Promise,         // розгорнути довгу сторінку, коли пін нижче згину
+ *   geoWaitMs?: number,                 // стеля очікування геометрії в `composeAt` (4000)
  * }} env
  */
 export function overviewComments(env) {
@@ -156,6 +166,7 @@ export function overviewComments(env) {
    *  обʼєкти сховища скидають кеш самі. */
   const entryCache = new WeakMap();
 
+  const headOf = () => (env.head ?? HEAD);
   const measure = () => {
     const r = env.canvasEl.getBoundingClientRect();
     view = { left: r.left, top: r.top, w: r.width, h: r.height };
@@ -213,7 +224,7 @@ export function overviewComments(env) {
       m.set(k, hit.i >= 0 && hit.score >= A.MATCH_THRESHOLD ? g.els[hit.i] : null);
     }
     const e = m.get(k);
-    return e ? pinWorld(card, e, pin.meta && pin.meta.anchor, HEAD) : null;
+    return e ? pinWorld(card, e, pin.meta && pin.meta.anchor, headOf()) : null;
   }
 
   const provider = {
@@ -229,18 +240,28 @@ export function overviewComments(env) {
       return items;
     },
     reveal: (c) => {
-      const mine = cardsOfPin(c, env.cards());
-      for (const card of mine) {
-        const w = worldOf(c, card);
-        if (w) { env.camTo(revealCam(w, env.cam(), view)); return; }
+      const plan = revealPlan(c, env.cardsAt ? env.cardsAt(1) : env.cards(), worldOf);
+      if (!plan) return;
+      if (plan.kind === "fly") { env.camTo(revealCam(plan.w, env.cam(), view)); return; }
+      if (plan.kind === "unfold" && env.unfold) {
+        // Сторінка згорнута, а пін нижче згину: розгорнути РІВНО РАЗ і повторити рішення; не допомогло — кадр.
+        Promise.resolve(env.unfold(plan.card)).then(() => {
+          const again = revealPlan(c, env.cardsAt ? env.cardsAt(1) : env.cards(), worldOf);
+          if (again && again.kind === "fly") env.camTo(revealCam(again.w, env.cam(), view));
+          else env.focusCard(plan.card);
+        }, () => env.focusCard(plan.card));
+        return;
       }
       // Точки немає (кадр без геометрії чи елемент зник) — летимо хоча б до
       // КАДРУ його сторінки: тиша на клік виглядала б зламаною фічею.
-      if (mine.length) env.focusCard(mine[0]);
+      env.focusCard(plan.card);
     },
     revealKey: (key) => {
       const card = env.cards().find((k) => `k:${k.id}` === key);
-      if (card) env.focusCard(card);
+      if (card) {
+        if (env.onCluster) env.onCluster(card);
+        env.focusCard(card);
+      }
     },
     // ── етап 2: створення на полотні ──
     hit: (x, y) => {
@@ -250,17 +271,19 @@ export function overviewComments(env) {
          смугу, «підсвічувався» крізь неї, а клік по «Макет» ковтався
          композером (ревʼю T-45, D4). */
       const top = document.elementFromPoint(x, y);
-      if (!top || !env.canvasEl.contains(top) || !top.closest(".cv-card-body")) return null;
+      if (!top || !env.canvasEl.contains(top) || !top.closest(env.bodySel ?? ".cv-card-body")) return null;
       const cam = env.cam();
       const wx = (x - view.left - cam.x) / cam.scale, wy = (y - view.top - cam.y) / cam.scale;
-      const at = cardAt(env.cards(), wx, wy, env.cardW(), HEAD);
+      const at = cardAt(env.cards(), wx, wy, env.cardW(), headOf());
       if (!at) return null;
+      if (at.card.schema) return null;   // на схемі кадру під курсором нема: це не знімок сторінки
       const g = geoOf(at.card);
       if (!g) return null;   // геометрія ще їде (або кадру без неї) — підсвітки нема, клік хоста
       const i = hitElement(g.els, at.lx, at.ly);
       if (i < 0) return null;
-      return targetFor({ card: at.card, e: g.els[i], lx: at.lx, ly: at.ly, cam, view, head: HEAD,
-        it: env.picked(), iterNum, channel: env.channel(), canvasW: env.cardW(), origin: location.origin });
+      return targetFor({ card: at.card, e: g.els[i], lx: at.lx, ly: at.ly, cam, view, head: headOf(),
+        it: env.picked(), iterNum, channel: env.channel(), canvasW: env.cardW(), origin: location.origin,
+        via: env.via ?? "overview" });
     },
     armed: (on) => env.onArmed(on),
     enrich: (t) => enrich(t),
@@ -308,7 +331,7 @@ export function overviewComments(env) {
   /** Скриншот картки — виріз ІЗ САМОГО кадру: пікселі 1:1 з тим, що бачить
    *  людина, без повторного рендеру (html2canvas DOM-режиму тут нема чого рендерити). */
   function cropShot(t) {
-    const img = t.card.el && t.card.el.querySelector(".cv-card-body img");
+    const img = env.imgOf ? env.imgOf(t.card) : t.card.el && t.card.el.querySelector(".cv-card-body img");
     if (!img || !img.complete || !img.naturalWidth) return null;
     const e = t.geo, pad = 16;
     const sx = Math.max(0, e.x - pad), sy = Math.max(0, e.y - pad);
@@ -438,6 +461,30 @@ export function overviewComments(env) {
       epoch += 1;
       if (cl) { cl.destroy(); cl = null; }
       subs.length = 0; cfgKey = null; inflight = null;
+    },
+    /**
+     * Форма коментаря на кадрі `id` (кнопка «Коментар» у панелі дій): елемент у точці «середина кадру за шириною,
+     * 12 % видимої висоти» → `targetFor` → `layer.openCompose`. Геометрію чекає до `env.geoWaitMs` (4 с).
+     * `"ok"` | `"off"` (шар не піднято чи полотно не на екрані) | `"nocard"` | `"nogeo"` | `"noelement"`.
+     */
+    async composeAt(id) {
+      if (!active || !cl || typeof cl.openCompose !== "function") return "off";
+      const card = env.cards().find((k) => k.id === id);
+      if (!card) return "nocard";
+      const until = Date.now() + (env.geoWaitMs ?? GEO_WAIT_MS);
+      let g = geoOf(card);
+      while (g === undefined && Date.now() < until) { await sleep(50); g = geoOf(card); }
+      if (!g) return "nogeo";
+      if (!active || !cl) return "off";   // поки чекали — вийшли з полотна чи шар перебудовано
+      const k = card.k ?? 1;
+      const lx = (card.w ?? env.cardW()) / k / 2, ly = (card.vis ?? card.h) * 0.12;
+      const i = hitElement(g.els, lx, ly);
+      if (i < 0) return "noelement";
+      if (!view) measure();
+      const target = targetFor({ card, e: g.els[i], lx, ly, cam: env.cam(), view, head: headOf(),
+        it: env.picked(), iterNum, channel: env.channel(), canvasW: env.cardW(), origin: location.origin,
+        via: env.via ?? "overview" });
+      return cl.openCompose(target) === false ? "off" : "ok";
     },
     /** Для тестів і діагностики: живий інстанс коментатора. */
     get layer() { return cl; },

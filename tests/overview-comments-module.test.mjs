@@ -771,3 +771,246 @@ test("T7-T: командний модуль завис (ready не вирішу�
     assert.equal(typeof b.inits[0].storage.teamDown, "string");
   } finally { b.restore(); }
 });
+
+/* ── Т-В6: гачки `env.*` для іншого полотна (флоу). Без них — рівно як в «Огляді». ─────────────────────────────
+ *
+ * Мапа «перевірка → запобіжник» (мутаційно):
+ *   revealKey             — `env.onCluster` перед `focusCard`. Мутація «без onCluster» червонить flow-env: лічильник.
+ *   reveal                — `revealPlan(c, env.cardsAt ? env.cardsAt(1) : env.cards(), worldOf)`. Мутація «env.cards()»
+ *                           червонить «cardsAt»; «unfold раніше fly» (у revealPlan) — тест польоту; «unfold двічі» — «рівно один».
+ *   hit                   — `at.card.schema` → null; `env.bodySel`; `env.head`; `env.via`.
+ *   composeAt             — off / nocard / nogeo / noelement / ok. */
+
+const GCARD = (o = {}) => ({ id: "a", page: "welcome", state: null, x: 0, y: 0, w: 1280, h: 800, k: 1, vis: 800, ...o });
+/** Кнопка накриває точку «середина за шириною, 12 % видимої висоти» (640, 96). */
+const GEO = { els: [{ tag: "button", text: "Підписатися", x: 560, y: 60, w: 160, h: 80, path: ["div[0]", "button[0]"] }] };
+const geoEnv = (b, shot, over = {}) => ({
+  ...envFor(b), cards: () => [GCARD()], cardsAt: () => [GCARD()], cardW: () => 1280, cam: () => ({ x: 0, y: 0, scale: 1 }),
+  shotOf: () => shot, frameKeyOf: (c) => `k:${c.id}`, ...over,
+});
+const withGeoWorld = (b) => {
+  b.opened = [];
+  globalThis.location = { origin: "http://h" };
+  globalThis.CommentLayer.create = () => ({ init: (o) => { b.inits.push(o);
+    return { destroy() { b.destroyed += 1; }, store: o.storage, openCompose: (t) => { b.opened.push(t); return true; } }; } });
+  const prev = b.restore;
+  b.restore = () => { prev(); delete globalThis.location; };
+  return b;
+};
+const geoResp = (body) => async (u) => (u.includes("/shot-geo")
+  ? { ok: true, json: async () => body } : { ok: true, json: async () => LOCAL_CFG });
+
+test("flow-env: клік по лічильнику — onCluster і focusCard кликані з карткою (у цьому порядку); без onCluster — як в «Огляді»", async () => {
+  const b = browser({ resp: resp({}), scripts: {} });
+  try {
+    const calls = [];
+    const card = GCARD();
+    const oc = overviewComments({ ...envFor(b), cards: () => [card], focusCard: (k) => calls.push(["focus", k.id]), onCluster: (k) => calls.push(["cluster", k.id]) });
+    oc.enter(); await settle();
+    b.inits[0].anchors.revealKey("k:a");
+    assert.deepEqual(calls, [["cluster", "a"], ["focus", "a"]]);
+    b.inits[0].anchors.revealKey("k:zzz");
+    assert.equal(calls.length, 2, "невідомий ключ — нічого");
+    const oc2 = overviewComments({ ...envFor(b), cards: () => [card], focusCard: (k) => calls.push(["focus2", k.id]) });
+    oc2.enter(); await settle();
+    b.inits.at(-1).anchors.revealKey("k:a");
+    assert.deepEqual(calls.at(-1), ["focus2", "a"]);
+    assert.equal(calls.length, 3);
+  } finally { b.restore(); }
+});
+
+test("flow-env: reveal читає розкладку t=1 (cardsAt) і виконує revealPlan; unfold — через env.unfold (охоронець джерела)", () => {
+  assert.match(SRC, /revealPlan\(c, env\.cardsAt \? env\.cardsAt\(1\) : env\.cards\(\), worldOf\)/);
+  assert.match(SRC, /env\.unfold\(/);
+  assert.match(SRC, /env\.onCluster/);
+});
+
+test("flow-env: hit → null на картці схеми (`card.schema`), не-null на звичайній; bodySel і via з env", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    const shot = { sha: "s1", geo: true };
+    globalThis.fetch = geoResp(GEO);
+    globalThis.document.elementFromPoint = () => body;
+    let sel = null;
+    const body = { closest: (q) => { sel = q; return {}; } };
+    const mk = (over) => overviewComments(geoEnv(b, shot, { canvasEl: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }), contains: () => true }, ...over }));
+    const oc = mk({ cards: () => [GCARD({ schema: true })], bodySel: ".x" });
+    oc.enter(); await settle();
+    b.inits[0].anchors.hit(650, 134); await settle();   // «прогрів»: геометрія кадру вже в кеші — null лише через schema
+    assert.equal(b.inits[0].anchors.hit(650, 134), null, "на схемі кадру під курсором нема");
+    assert.equal(sel, ".x", "bodySel з env");
+    const oc2 = mk({ bodySel: ".x", via: "flow" });
+    oc2.enter(); await settle();
+    const A = b.inits.at(-1).anchors;
+    assert.equal(A.hit(650, 134), null, "геометрія ще їде (перший запит) — підсвітки нема");
+    await settle();
+    const t = A.hit(650, 134);
+    assert.notEqual(t, null);
+    assert.equal(t.meta.via, "flow", "env.via — у meta нового піна");
+    assert.equal(t.card.id, "a");
+    // типово — «Огляд»: .cv-card-body і via "overview"
+    const oc3 = mk({});
+    oc3.enter(); await settle();
+    const A3 = b.inits.at(-1).anchors;
+    A3.hit(650, 134); await settle();
+    assert.equal(sel, ".cv-card-body", "типовий селектор — як в «Огляді»");
+    assert.equal(A3.hit(650, 134).meta.via, "overview");
+  } finally { b.restore(); }
+});
+
+test("flow-env: env.head — голова над кадром (cardAt, targetFor.rect), типово 34", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    const shot = { sha: "s1", geo: true };
+    globalThis.fetch = geoResp(GEO);
+    globalThis.document.elementFromPoint = () => ({ closest: () => ({}) });
+    const mk = (over) => overviewComments(geoEnv(b, shot, { canvasEl: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }), contains: () => true }, ...over }));
+    const ocD = mk({}); ocD.enter(); await settle();
+    const AD = b.inits.at(-1).anchors; AD.hit(650, 134); await settle();
+    const td = AD.hit(650, 134);
+    const ocZ = mk({ head: 0 }); ocZ.enter(); await settle();
+    const AZ = b.inits.at(-1).anchors; AZ.hit(650, 100); await settle();
+    const tz = AZ.hit(650, 100);
+    assert.equal(td.rect.top, 34 + 60, "типова голова 34");
+    assert.equal(tz.rect.top, 60, "head: 0");
+    assert.equal(AZ.hit(650, 20), null, "голова 0: y=20 — це вже знімок, але над кнопкою (60) елемента нема");
+    assert.equal(AD.hit(650, 20), null, "голова 34: y=20 — над кадром");
+  } finally { b.restore(); }
+});
+
+test("flow-env: imgOf — скриншот-виріз з env.imgOf(card), а не з .cv-card-body img", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  const saved = globalThis.document.createElement;
+  try {
+    const seen = [];
+    const img = { complete: true, naturalWidth: 1280, naturalHeight: 800 };
+    globalThis.document.createElement = () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }), toDataURL: () => "data:x" });
+    const oc = overviewComments(geoEnv(b, { sha: "s1", geo: true }, { imgOf: (c) => { seen.push(c.id); return img; } }));
+    oc.enter(); await settle();
+    const card = GCARD({ el: { querySelector: () => { throw new Error("типовий шлях не мав викликатись"); } } });
+    assert.equal(await b.inits[0].anchors.shot({ card, geo: GEO.els[0] }), "data:x");
+    assert.deepEqual(seen, ["a"]);
+    const oc2 = overviewComments(geoEnv(b, { sha: "s1", geo: true }));
+    oc2.enter(); await settle();
+    const calls = [];
+    const card2 = GCARD({ el: { querySelector: (q) => { calls.push(q); return img; } } });
+    assert.equal(await b.inits.at(-1).anchors.shot({ card: card2, geo: GEO.els[0] }), "data:x");
+    assert.deepEqual(calls, [".cv-card-body img"], "типово — як в «Огляді»");
+  } finally { globalThis.document.createElement = saved; b.restore(); }
+});
+
+test("flow-env: composeAt віддає off / nocard / nogeo / noelement / ok і кличе layer.openCompose лише в ok", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    let shot = { sha: "s1", geo: true };
+    const oc = overviewComments(geoEnv(b, null, { shotOf: () => shot, geoWaitMs: 60 }));
+    assert.equal(await oc.composeAt("a"), "off", "шар не піднято (до enter)");
+    oc.enter(); await settle();
+    assert.equal(await oc.composeAt("zzz"), "nocard");
+    globalThis.fetch = geoResp(undefined);
+    assert.equal(await oc.composeAt("a"), "nogeo", "сервер геометрії не дав");
+    shot = { sha: "s2", geo: true };
+    globalThis.fetch = geoResp({ els: [] });
+    assert.equal(await oc.composeAt("a"), "noelement");
+    assert.deepEqual(b.opened, []);
+    shot = { sha: "s3", geo: true };
+    globalThis.fetch = geoResp(GEO);
+    assert.equal(await oc.composeAt("a"), "ok");
+    assert.equal(b.opened.length, 1);
+    assert.equal(b.opened[0].card.page, "welcome");
+    assert.equal(b.opened[0].fp.tag, "button");
+    assert.equal(b.opened[0].meta.via, "overview", "типовий via");
+    oc.leave();
+    assert.equal(await oc.composeAt("a"), "off", "після leave — off");
+    assert.equal(b.opened.length, 1);
+  } finally { b.restore(); }
+});
+
+test("flow-env: composeAt — геометрія ще не прийшла: чекає в межах geoWaitMs, потім nogeo; прийшла під час очікування — ok", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    const shot = { sha: "w1", geo: true };
+    globalThis.fetch = (u) => (u.includes("/shot-geo") ? new Promise(() => {}) : Promise.resolve({ ok: true, json: async () => LOCAL_CFG }));
+    const oc = overviewComments(geoEnv(b, shot, { geoWaitMs: 150, via: "flow" }));
+    oc.enter(); await settle();
+    const t0 = Date.now();
+    assert.equal(await oc.composeAt("a"), "nogeo", "запит висить — за ліміт «nogeo»");
+    assert.ok(Date.now() - t0 >= 140, "справді чекав");
+    assert.deepEqual(b.opened, []);
+    const shot2 = { sha: "w2", geo: true };
+    const oc2 = overviewComments(geoEnv(b, shot2, { geoWaitMs: 2000, via: "flow" }));
+    let release;
+    globalThis.fetch = (u) => (u.includes("/shot-geo") ? new Promise((r) => { release = () => r({ ok: true, json: async () => GEO }); }) : Promise.resolve({ ok: true, json: async () => LOCAL_CFG }));
+    oc2.enter(); await settle();
+    const p = oc2.composeAt("a");
+    setTimeout(() => release(), 200);
+    assert.equal(await p, "ok");
+    assert.equal(b.opened.at(-1).meta.via, "flow", "env.via потрапляє в meta піна");
+  } finally { b.restore(); }
+});
+
+test("flow-env: reveal пін-нижче-згину — рівно один env.unfold, потім політ (camTo); без unfold — focusCard", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    const calls = [];
+    const geo = { els: [{ tag: "button", text: "x", x: 10, y: 700, w: 100, h: 40, path: ["button[0]"] }] };
+    globalThis.fetch = geoResp(geo);
+    let vis = 100;
+    const pinC = { id: "p", fp: { tag: "button", text: "x", textHash: "h", structHash: "s", path: ["button[0]"] },
+      meta: { version: "1/welcome", url: "", anchor: { fx: 0.5, fy: 0.5 } } };
+    globalThis.CommentLayerAnchor = { findMatchIn: () => ({ i: 0, score: 1 }), MATCH_THRESHOLD: 0.5 };
+    const mk = (over) => overviewComments(geoEnv(b, { sha: "u1", geo: true }, {
+      cards: () => [GCARD({ vis })], cardsAt: () => [GCARD({ vis })], cam: () => ({ x: 0, y: 0, scale: 1 }),
+      camTo: () => calls.push("camTo"), focusCard: (c) => calls.push(`focus:${c.id}`), ...over }));
+    const oc = mk({ unfold: (c) => { calls.push(`unfold:${c.id}`); vis = 800; return Promise.resolve(true); } });
+    oc.enter(); await settle();
+    const A = b.inits[0].anchors;
+    A.reveal(pinC); await settle();          // перший виклик запускає запит геометрії
+    await settle();
+    calls.length = 0;
+    vis = 100;
+    A.reveal(pinC); await settle();
+    assert.deepEqual(calls, ["unfold:a", "camTo"], "рівно один unfold, далі політ до точки");
+    // без env.unfold — просто фокус кадру
+    const oc2 = mk({});
+    oc2.enter(); await settle();
+    const A2 = b.inits.at(-1).anchors;
+    vis = 100; A2.reveal(pinC); await settle();
+    calls.length = 0; vis = 100;
+    A2.reveal(pinC); await settle();
+    assert.deepEqual(calls, ["focus:a"]);
+    // unfold не допоміг (точка все ще нижче) — фокус, а не другий unfold
+    const oc3 = mk({ unfold: (c) => { calls.push(`unfold:${c.id}`); return Promise.resolve(true); } });
+    oc3.enter(); await settle();
+    const A3 = b.inits.at(-1).anchors;
+    vis = 100; A3.reveal(pinC); await settle();
+    calls.length = 0; vis = 100;
+    A3.reveal(pinC); await settle();
+    assert.deepEqual(calls, ["unfold:a", "focus:a"]);
+  } finally { delete globalThis.CommentLayerAnchor; b.restore(); }
+});
+
+test("flow-env: reveal з cardsAt(1) — політ іде на кадр розкладки t=1, а не на поточну; типово (без cardsAt) — env.cards()", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    const flown = [];
+    globalThis.fetch = geoResp({ els: [{ tag: "button", x: 10, y: 10, w: 100, h: 40, path: ["button[0]"] }] });
+    globalThis.CommentLayerAnchor = { findMatchIn: () => ({ i: 0, score: 1 }), MATCH_THRESHOLD: 0.5 };
+    const pinC = { id: "p", fp: {}, meta: { version: "1/welcome", url: "" } };
+    const mk = (over) => overviewComments(geoEnv(b, { sha: "c1", geo: true }, {
+      cards: () => [GCARD({ x: 0 })], camTo: (c) => flown.push(c), focusCard() {}, ...over }));
+    const oc = mk({ cardsAt: () => [GCARD({ x: 5000 })] });
+    oc.enter(); await settle();
+    const A = b.inits[0].anchors;
+    A.reveal(pinC); await settle();
+    A.reveal(pinC);
+    const x1 = flown.at(-1);
+    const oc2 = mk({ cardsAt: undefined });
+    oc2.enter(); await settle();
+    const A2 = b.inits.at(-1).anchors;
+    A2.reveal(pinC); await settle();
+    A2.reveal(pinC);
+    const x0 = flown.at(-1);
+    assert.notEqual(x1.x, x0.x, "розкладка t=1 дала іншу точку, ніж поточна");
+  } finally { delete globalThis.CommentLayerAnchor; b.restore(); }
+});

@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CLUSTER_W, PIN_OFFSET, cardMatches, cardsOfPin, layoutPins, pinTarget, pinWorld, revealCam,
+  CLUSTER_W, PIN_OFFSET, cardMatches, cardsOfPin, layoutPins, pinTarget, pinWorld, revealCam, revealPlan,
 } from "../app/overview-pins.js";
 
 const pin = (id, version, url = "", extra = {}) => ({ id, status: "open", meta: { version, url }, ...extra });
@@ -286,4 +286,25 @@ test("flow: targetFor — rect і anchor з урахуванням k; via з а�
   assert.equal(t.meta.via, "flow");
   assert.equal(targetFor(base).meta.via, "overview");
   assert.deepEqual(t.anchor, { fx: 0.5, fy: 0.5 });
+});
+
+/* ── Т-В6: revealPlan — що робить політ до піна (чисте рішення; склейка його лише виконує) ── */
+
+const RC = (id, o = {}) => ({ id, page: "welcome", state: null, x: 0, y: 0, h: 800, ...o });
+
+test("revealPlan: політ до точки переважає розгортання; нижче згину — unfold; нема точки — лише до кадру; нема кадру — null", () => {
+  const p = pin("p", "1/welcome");
+  assert.deepEqual(revealPlan(p, [RC("a"), RC("b")], (_, c) => (c.id === "b" ? { x: 5, y: 6 } : { x: 1, y: 2, below: true })),
+    { kind: "fly", w: { x: 5, y: 6 }, card: RC("b") }, "на другому кадрі точка є — летимо туди, а не розгортаємо перший");
+  assert.deepEqual(revealPlan(p, [RC("a")], () => ({ x: 1, y: 2, below: true })), { kind: "unfold", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [RC("a")], () => null), { kind: "focus", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [RC("a")], () => undefined), { kind: "focus", card: RC("a") });
+  assert.equal(revealPlan(p, [RC("z", { page: "other" })], () => null), null);
+});
+
+test("revealPlan: першим розгортається перший «нижче згину» кадр; кадри інших сторінок ігноруються", () => {
+  const p = pin("p", "1/welcome");
+  const plan = revealPlan(p, [RC("x", { page: "other" }), RC("a"), RC("b")], () => ({ x: 1, y: 2, below: true }));
+  assert.deepEqual(plan, { kind: "unfold", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [], () => ({ x: 1, y: 2 })), null, "порожній список кадрів");
 });

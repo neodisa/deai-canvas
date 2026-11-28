@@ -91,6 +91,24 @@ export function pinWorld(card, e, anchor, head) {
   return pt;
 }
 
+/**
+ * Що робить політ до піна — чисте рішення (виконує його склейка). `worldOf(pin, card)` — як у `layoutPins`.
+ * Точка на видимій частині кадру (`{x,y}` без `below`) переважає: летимо туди, навіть якщо на іншому кадрі
+ * той самий пін лежить нижче згину. Точка нижче згину — `unfold` першого такого кадру (розгорнути довгу сторінку).
+ * Точки нема (`null`/`undefined`) — лише `focus` на першому кадрі сторінки; кадрів нема — `null`.
+ */
+export function revealPlan(pin, cards, worldOf) {
+  const mine = cardsOfPin(pin, cards);
+  let low = null;
+  for (const card of mine) {
+    const w = worldOf(pin, card);
+    if (w && !w.below) return { kind: "fly", w, card };
+    if (w && w.below && !low) low = card;
+  }
+  if (low) return { kind: "unfold", card: low };
+  return mine.length ? { kind: "focus", card: mine[0] } : null;
+}
+
 const inView = (x, y, v) => x >= v.left && x <= v.left + v.w && y >= v.top && y <= v.top + v.h;
 
 /**
