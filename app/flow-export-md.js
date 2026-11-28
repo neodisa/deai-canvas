@@ -1,6 +1,6 @@
 // flow-2c: Д Т-В3 — експорт флоу текстом (Markdown). Чиста: без DOM. Лише про те, що є: вузли `removing`/`pending` не пишуться.
 import { flowCrumbs } from "./flow-tree.js";
-import { alive, pathOf } from "./flow-walk.js";
+import { alive, livePath, mainEdgeIndices } from "./flow-model.js";
 import { t as tDefault } from "./i18n.js";
 
 /** Текст людей → безпечний рядок Markdown: переноси й табуляції — в пробіл, розмітка — екранована. */
@@ -15,16 +15,15 @@ export function flowMarkdown(parsed, flowId, { t = tDefault } = {}) {
   const name = (n) => md(n.label || (n.kind === "start" ? t("flowStart") : n.kind === "end" ? t("flowEnd")
     : n.kind === "sub" ? flowTitle(n.flow) : n.page || n.id));
   const nameOf = (id) => name(byId.get(id));
-  const go = (e) => (e.kind === "go" || e.kind === "branch");
 
   const out = [`# ${flowCrumbs(parsed, flowId).map((c) => md(c.title)).join(" / ")}`];
   const section = (title, lines) => { if (lines.length) out.push("", `## ${title}`, ...lines); };
 
-  const path = pathOf(flow);
+  const path = livePath(flow);
   section(t("fexMdPath"), path.map((id, i) => {
     const head = `${i + 1}. ${nameOf(id)}`;
     if (i === path.length - 1) return head;
-    const e = flow.edges.find((x) => x.from === id && x.to === path[i + 1] && go(x));
+    const e = flow.edges[mainEdgeIndices(flow, [id, path[i + 1]])[0]];
     return `${head} — ${e?.label ? `«${md(e.label)}»` : t("fexMdNext")} → ${nameOf(path[i + 1])}`;
   }));
 

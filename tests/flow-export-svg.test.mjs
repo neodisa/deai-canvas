@@ -94,3 +94,51 @@ test("охоронець: у малювальнику нема літералі�
     .replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, "");
   assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(/.test(src));
 });
+
+// ── ревʼю доріжки Д ──
+import { spawnSync } from "node:child_process";
+const CTRL = "a\u0000b\u0001c\u0008d\u000be\u000cf\u000eg\u001fh￾i￿j";
+const xmlOk = (svg) => spawnSync("python3", ["-I", "-B", "-c", "import sys,xml.etree.ElementTree as E;E.fromstring(sys.stdin.read())"], { input: svg, encoding: "utf8" });
+
+test("SVG лишається валідним XML: керівні символи в назвах, підписах, id і d вирізано", () => {
+  const s = scene();
+  s.items[0].caption.text = CTRL; s.items[0].id = CTRL;
+  s.items.push({ type: "card", id: CTRL, x: 0, y: 0, w: 100, h: 60, title: CTRL, sub: CTRL, more: 2 },
+    { type: "term", id: "t", x: 0, y: 100, w: 80, h: 30, text: CTRL }, { type: "decision", id: "d", x: 0, y: 200, w: 80, h: 60, text: CTRL },
+    edge("main", { d: `M0 0${CTRL}H10`, head: `M1 1${CTRL}z`, label: { text: CTRL, x: 5, y: 5 } }));
+  const svg = sceneToSvg(s, { ...TOK, main: CTRL }, { tile: FULL, scale: 1 });
+  assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/.test(svg), "жодного забороненого символу");
+  const r = xmlOk(svg);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(svg.includes("abcdefghij"), "решта тексту збережена");
+});
+
+test("SVG: зловмисний d екранується (лапки й < не вирвуться з атрибута)", () => {
+  const svg = withEdge(edge("main", { d: 'M0 0"/><script>alert(1)</script><path d="', head: 'x"><b' }));
+  assert.ok(!svg.includes("<script"), "тега з d не вийшло");
+  assert.ok(!svg.includes('"><b'));
+  assert.equal(xmlOk(svg).status, 0);
+});
+
+test("SVG: removing сильніше за draft (як у CSS полотна)", () => {
+  const svg = withEdge(edge("other", { draft: true, removing: true }));
+  assert.match(attrs(svg, "removing"), /stroke="T-removing"/);
+  assert.equal(attrs(svg, "draft"), "");
+});
+
+test("SVG: підпис кадру без size — розумний розмір, ні NaN, ні 0", () => {
+  const s = scene(); s.items[0].caption = { text: "Назва" };
+  const svg = sceneToSvg(s, TOK, { tile: FULL, scale: 1 });
+  assert.ok(!/NaN|undefined/.test(svg));
+  assert.match(svg, /font-size="14"[^>]*>Назва</);
+});
+
+test("SVG: ребро, чия box ПОЗА плиткою, не потрапляє в неї; усередині — потрапляє", () => {
+  const tile = { x: 0, y: 0, w: 500, h: 500 };
+  const inside = edge("main", { d: "M1 1H9", box: { x: 0, y: 0, w: 10, h: 10 } });
+  const outside = edge("other", { d: "M9000 9000H9100", box: { x: 9000, y: 9000, w: 100, h: 10 } });
+  const s = scene(); s.items = [inside, outside];
+  const svg = sceneToSvg(s, TOK, { tile, scale: 1 });
+  assert.ok(svg.includes("M1 1H9"));
+  assert.ok(!svg.includes("M9000 9000H9100"), "ребро поза плиткою відкинуто");
+});

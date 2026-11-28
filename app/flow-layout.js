@@ -3,7 +3,7 @@
  * Ні DOM, ні fetch. Висоту кадру дає викликач (`heightOf`), бо вона приходить
  * із манифеста знімків, а модуль про знімки нічого не знає.
  */
-import { mainPath } from "./flow-model.js";
+import { mainEdgeIndices, mainPath } from "./flow-model.js";
 
 /* ═══ Флоу 2: сітка «колонка × ряд», ранги без зворотних ребер, зум за шириною кадру ═══
    Усе тут — чисті функції у світових пікселях. */
@@ -214,10 +214,5 @@ export function gridLayout(flow, cells, d, nearH) {
 /** Індекси ребер (у `flow.edges`) між сусідніми вершинами основного шляху: стрілка головного шляху. Ребро «через одну» (A→C при
  *  шляху A→B→C) і ребра `back` не входять; шляху немає — порожня множина. */
 export function mainEdgeSet(flow) {
-  const path = mainPath(flow), out = new Set();
-  if (path.length < 2) return out;
-  const next = new Map();
-  for (let i = 0; i + 1 < path.length; i++) next.set(path[i], path[i + 1]);
-  flow.edges.forEach((e, i) => { if (e.kind !== "back" && next.get(e.from) === e.to) out.add(i); });
-  return out;
+  return new Set(mainEdgeIndices(flow, mainPath(flow)));
 }

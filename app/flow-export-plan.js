@@ -23,7 +23,7 @@ const single = (level, b, s, page) => ({ level, scale: s, cols: 1, rows: 1, why:
  * Рівень і плитки одного флоу. Те саме правило, що «Вписати» на екрані (`thresholds(W).T2`):
  * одна сторінка кадрами → плитки кадрів при T2 (≤ maxTiles) → схема на одній сторінці (`why`: too-many-tiles | memory).
  */
-export function planFlowPages({ framesBox, schemaBox, W, bytes, page = A3, maxTiles = MAX_TILES, memBudget = MEM_BUDGET }) {
+export function planFlowPages({ framesBox, schemaBox, W, bytes = 0, page = A3, maxTiles = MAX_TILES, memBudget = MEM_BUDGET }) {
   const { T2 } = thresholds(W);
   const fit = (b) => Math.min((page.w - 2 * PAD) / Math.max(b.w, 1), (page.h - 2 * PAD) / Math.max(b.h, 1));
   const memOk = bytes <= memBudget;
@@ -41,12 +41,12 @@ export function planFlowPages({ framesBox, schemaBox, W, bytes, page = A3, maxTi
  */
 export function fitDocumentBudget(entries, budget = MEM_BUDGET) {
   const out = entries.map((e) => ({ ...e }));
-  let sum = out.reduce((s, e) => s + (e.plan.level === "frames" ? e.bytes : 0), 0);
+  let sum = out.reduce((s, e) => s + (e.plan.level === "frames" ? e.bytes || 0 : 0), 0);
   const order = out.map((_, i) => i).filter((i) => out[i].plan.level === "frames" && out[i].schemaPlan)
-    .sort((a, b) => out[b].bytes - out[a].bytes);
+    .sort((a, b) => (out[b].bytes || 0) - (out[a].bytes || 0));
   for (const i of order) {
     if (sum <= budget) break;
-    sum -= out[i].bytes;
+    sum -= out[i].bytes || 0;
     out[i].plan = out[i].schemaPlan;
   }
   return out;
