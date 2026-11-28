@@ -7714,31 +7714,17 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json({'edits': edits, 'rev': rev})
 
     def _flow_edits_commit(self, d, doc, edits):
-        """Записати `{**doc, version: 1, edits}` під УЖЕ взятим `edits_lock`: `.bak` (збій копії = збій запису) → атомарний запис.
+        """Записати `{**doc, version: 1, edits}` під УЖЕ взятим `edits_lock` (`fe.write_doc`: `.bak` → атомарний запис).
         Повертає `(відповідь, статус)`; нічого не кидає назовні (відповідь збирається під замком, відправляється ПОЗА ним)."""
-        path_ = os.path.join(d, fe.FILE)
         try:
-            if os.path.exists(path_):
-                shutil.copyfile(path_, path_ + '.bak')       # `copyfile`, не `copy2`: у наявну ТЕКУ `.bak` `copy2` поклав би копію всередину
-                try:
-                    shutil.copystat(path_, path_ + '.bak')
-                except OSError:
-                    pass                                      # час/права копії — косметика
-            atomic_write_json(path_, {**(doc or {}), 'version': 1, 'edits': edits})
-        except OSError as e:
-            return {'ok': False, 'code': 'io', 'error': f'не вдалося зберегти flow-edits.json: {_flow_os_error_text(e)}'}, 500
-        try:
-            with open(path_, 'rb') as f:
-                new_rev = pm._rev_of(f.read())
-        except OSError:
-            new_rev = pm._rev_of(json.dumps({**(doc or {}), 'version': 1, 'edits': edits}, ensure_ascii=False, indent=2).encode('utf-8'))
-        return {'ok': True, 'rev': new_rev}, 200
+            return {'ok': True, 'rev': fe.write_doc(d, doc, edits)}, 200
+        except fe.FlowEditError as e:
+            return {'ok': False, 'code': e.code, 'error': e.message}, e.status
 
     @staticmethod
     def _flow_edits_newer(doc):
         """Охоронець зниження: на диску `version` > 1 (новіший формат) — не перезаписуємо його старим."""
-        v = doc.get('version') if isinstance(doc, dict) else None
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1
+        return fe.newer(doc)
 
     def _flow_edits_post(self, payload):
         """`POST /api/flow-edits {it, edits, rev}` — запис власника (канвас). Агентові лише читати: його канал — `flow-edit-reply`.
@@ -7817,30 +7803,11 @@ class Handler(SimpleHTTPRequestHandler):
         if not eid:
             self._send_json({'ok': False, 'code': 'invalid', 'error': 'id is required'}, status=400)
             return
-        reply = None
         try:
-            with fe.edits_lock(d):
-                old, cur, err, doc = fe.read(d)
-                if err:
-                    reply = ({'ok': False, 'code': 'unreadable', 'rev': cur, 'error': err}, 409)
-                elif self._flow_edits_newer(doc):
-                    reply = ({'ok': False, 'code': 'downgrade', 'rev': cur,
-                              'error': 'flow-edits.json has a newer version than this server writes'}, 409)
-                else:
-                    used = {r.get('id') for e in old if isinstance(e, dict) and isinstance(e.get('replies'), list)
-                            for r in e['replies'] if isinstance(r, dict)}
-                    rid = next(c for c in ('fr_' + secrets.token_hex(4) for _ in itertools.count()) if c not in used)
-                    try:
-                        new = fe.apply_agent(old, eid, status, text, 'AI', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), rid)
-                    except fe.FlowEditError as e:
-                        reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
-                    else:
-                        done, code = self._flow_edits_commit(d, doc, new)
-                        if done.get('ok'):
-                            done['edit'] = next(e for e in new if isinstance(e, dict) and e.get('id') == eid)
-                        reply = (done, code)
+            edit, rev = fe.agent_write(d, eid, status, text)          # той самий шлях запису, що й `bin/inbox.py`
+            reply = ({'ok': True, 'rev': rev, 'edit': edit}, 200)
         except fe.FlowEditError as e:
-            reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
+            reply = ({'ok': False, 'code': e.code, 'error': e.message, **({'rev': e.rev} if e.rev is not None else {})}, e.status)
         self._send_json(reply[0], status=reply[1])
 
     def _shoot(self, payload):

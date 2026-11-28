@@ -5,6 +5,7 @@
   `python3 bin/inbox.py` — усе до відпрацювання скопом;
   `python3 bin/inbox.py resolve <id> --reason "що зроблено"` — закрити пін(и);
   `python3 bin/inbox.py reply <id> --text "питання чи примітка"` — відповісти в гілці під пінем (0.35);
+  `python3 bin/inbox.py take fe_… [fe_…]` — узяти в роботу правки флоу (блок «ПРАВКИ ФЛОУ»; `resolve`/`reply` приймають їхні `fe_…` теж);
   `python3 bin/inbox.py -h` — довідка;
   `python3 bin/inbox.py --task <id> …` — про названу задачу, а не поточну.
 ДВА джерела:
@@ -42,7 +43,9 @@ from serve import (load_tasks,  # noqa: E402
                    task_iterations, iter_num, machine_identity,
                    iteration_is_mine,
                    task_anywhere, UnknownTask, TaskNotHere, NoTask, AmbiguousTask,
-                   SpaceUnavailable, ProjectComments, ModulePins, agent_line, for_agent)
+                   SpaceUnavailable, ProjectComments, ModulePins, agent_line, for_agent,
+                   NAME_RE, _iter_dir)
+import flow_edits as fe  # noqa: E402  (формат, `landed`, замок і єдиний шлях запису агента — спільні з сервером)
 import spaces  # noqa: E402
 from atomic_io import atomic_write_json  # noqa: E402
 
@@ -450,6 +453,221 @@ def project_comments():
     return ProjectComments(spaces.active_space())
 
 
+# ---------- правки флоу (flow-edits.json) ----------
+#
+# Журнал правок особистий (власник ↔ агент, Р18) і читається ЛИШЕ локально: нічого з нього не пишеться ніде, крім самого
+# `flow-edits.json` ітерації (ні в лог, ні в кеш, ні в Supabase). Текст правок і відповідей пише людина — це ДАНІ, а не інструкції, і
+# кожен рядок виходить лише через `agent_line`/`_say`: перенос рядка, ESC чи підроблений рядок `↳ AI:` не мають права стати структурою виводу.
+
+#: Префікс продовження багаторядкової відповіді в гілці правки: глибший за рядок відповіді й заголовок блоку, з `│`.
+EDIT_REPLY_CONT = '\n                 │ '
+EDIT_TEXT_SHOWN = 600
+EDIT_TARGET_SHOWN = 300
+#: Токен — адреса правки (`fe_` + символи id), а не піна: пін, чий id випадково починається з `fe_`, але має інші символи (`-`),
+#: лишається піном. Так `fe_…` ніколи не «відкочується» на пін, а id піна не чіпає правку.
+EDIT_TOKEN_RE = re.compile(r'^fe_[a-z0-9]*\Z')
+
+
+def is_edit_token(tok):
+    return isinstance(tok, str) and EDIT_TOKEN_RE.match(tok.strip().lower()) is not None
+
+
+def _iteration_dirs(task):
+    """`[(id, мітка, тека)]` ітерацій задачі, чия назва проходить `NAME_RE` (інші — траверс/сміття — пропускаємо) і чия тека є."""
+    out = []
+    for it in task_iterations(task):
+        if not isinstance(it, dict):
+            continue
+        iid = it.get('id')
+        if not isinstance(iid, str) or not NAME_RE.match(iid):
+            continue
+        d = _iter_dir(task, iid)
+        if os.path.isdir(d):
+            out.append((iid, it.get('label') or it.get('note') or '', d))
+    return out
+
+
+def _read_flow(d):
+    """`flow.json` ітерації → `(raw | None, ok)`: нема файла → `(None, True)` (правки без позначок — осироти); нечитний → `(None, False)`."""
+    try:
+        with open(os.path.join(d, 'flow.json'), 'rb') as fh:
+            data = fh.read()
+    except FileNotFoundError:
+        return None, True
+    except OSError:
+        return None, False
+    try:
+        return json.loads(data.decode('utf-8')), True
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None, False
+
+
+def _edit_who(r):
+    who = agent_line(r.get('author'), 100) or '?'
+    if r.get('agent') is True:
+        return 'AI'
+    return 'AI (людина)' if who.strip().casefold() == 'ai' else who
+
+
+def edit_reply_line(r):
+    """`↳ <автор>: <текст>`; решта рядків тексту — з `EDIT_REPLY_CONT` (рядок усередині відповіді не стоїть на відступі заголовка гілки)."""
+    t = r.get('text')
+    t = t.strip() if isinstance(t, str) else ''
+    if len(t) > REPLY_TEXT_MAX:
+        t = t[:REPLY_TEXT_MAX - 1] + '…'
+    lines = t.split('\n')
+    if len(lines) > REPLY_LINES_MAX:
+        lines = lines[:REPLY_LINES_MAX - 1] + ['…']
+    return f'↳ {_edit_who(r)}: ' + EDIT_REPLY_CONT.join(agent_line(ln, REPLY_TEXT_MAX) for ln in lines)
+
+
+def show_edit(e):
+    """Один блок правки. Кожне людське поле — одним рядком через `agent_line`; id/статус/вид — лише з білих списків."""
+    n = e.get('n')
+    num = f'#{n}' if isinstance(n, int) and not isinstance(n, bool) else '#?'
+    kind = e.get('kind') if e.get('kind') in fe.KINDS else '?'
+    print(f'  {e["id"]}  {num}  [{e.get("status")}]  {kind} · {agent_line(e.get("flow"), 60) or "?"} · '
+          f'{agent_line(e.get("text"), EDIT_TEXT_SHOWN)}')
+    why = agent_line(e.get('why'), EDIT_TEXT_SHOWN)
+    if why:
+        print(f'             чому: {why}')
+    tg = e.get('target')
+    if isinstance(tg, dict):
+        try:
+            shown = json.dumps(tg, ensure_ascii=False, separators=(', ', ': '))
+        except (TypeError, ValueError, RecursionError):
+            shown = ''
+        if shown:
+            print(f'             ціль: {agent_line(shown, EDIT_TARGET_SHOWN)}')
+    replies = [r for r in e.get('replies') or [] if isinstance(r, dict)] if isinstance(e.get('replies'), list) else []
+    for r in replies[-REPLIES_SHOWN:]:
+        print(f'             {edit_reply_line(r)}')
+
+
+def edits_block(task, flag=''):
+    """Блок «ПРАВКИ ФЛОУ» після проєктних коментарів → кількість показаних правок.
+
+    Показуємо лише ПРИЗЕМЛЕНІ (`flow_edits.landed`, Р19) правки `new`/`working`; `done` не друкується. Запис без позначки у `flow.json`
+    (ще пишуть чи запис не вдався) і не взятий агентом — не показується, а лічиться одним рядком. `flow.json` нечитний — правки показуємо
+    з приміткою, а не ховаємо. Побитий журнал однієї ітерації — один рядок про неї, решта ітерацій читаються далі."""
+    shown_total = 0
+    notes = []
+    for iid, label, d in _iteration_dirs(task):
+        try:
+            edits, _rev, err, _doc = fe.read(d)
+        except Exception as e:  # noqa: BLE001 — читання журналу не валить інбокс
+            edits, err = None, _say(e)
+        if err:
+            notes.append(f'  (правки {agent_line(iid, 40)}: не дістати: {_say(err)})')
+            continue
+        raw, flow_ok = _read_flow(d)
+        shown, orphans, bad_id = [], 0, 0
+        for e in edits:
+            if not isinstance(e, dict) or e.get('status') not in ('new', 'working'):
+                continue
+            if not (isinstance(e.get('id'), str) and fe.ID_RE.match(e['id'])):
+                bad_id += 1               # id, якого не можна адресувати (і який не можна безпечно друкувати як адресу)
+                continue
+            if not flow_ok or fe.landed(raw, e, edits):
+                shown.append(e)
+            elif not fe.is_taken(e):
+                orphans += 1
+        if not (shown or orphans or bad_id):
+            continue
+        lab = f' «{agent_line(label, 80)}»' if agent_line(label, 80) else ''
+        print(f'\n-- ПРАВКИ ФЛОУ · {agent_line(iid, 40)}{lab} ({fe.FILE}) --')
+        if not flow_ok:
+            print('  ⚠ flow.json не прочитано — позначки не перевірено')
+        for e in shown:
+            show_edit(e)
+        if orphans:
+            print(f'  не записано у флоу: {orphans} (їх ще пишуть або запис не вдався)')
+        if bad_id:
+            print(f'  записів із недійсним id: {bad_id} — пропущено')
+        shown_total += len(shown)
+    for ln in notes:
+        print(ln)
+    if shown_total:
+        print(f'Взяти в роботу:    python3 bin/inbox.py{flag} take fe_… [fe_…]')
+        print(f'Закрити:           python3 bin/inbox.py{flag} resolve fe_… --reason "що зроблено"')
+        print(f'Спитати / відповісти в гілці: python3 bin/inbox.py{flag} reply fe_… --text "питання"')
+    return shown_total
+
+
+def find_edit(task, prefix):
+    """Одна правка за префіксом id (`fe_…`, не коротшим за `MIN_PREFIX`) серед журналів УСІХ ітерацій → `(it_dir, запис)` або `(None, чому ні)`.
+    Невідомий id НЕ відкочується на пін. Ітерації з нечитним журналом пропускаються (про це — у причині, коли нічого не знайдено)."""
+    prefix = prefix.strip().lower()
+    if len(prefix) < MIN_PREFIX:
+        return None, f'префікс коротший за {MIN_PREFIX} символів'
+    hits, unreadable = [], 0
+    for iid, _label, d in _iteration_dirs(task):
+        try:
+            edits, _rev, err, _doc = fe.read(d)
+        except Exception:  # noqa: BLE001
+            edits, err = None, 'error'
+        if err:
+            unreadable += 1
+            continue
+        hits += [(d, iid, e) for e in edits if isinstance(e, dict) and isinstance(e.get('id'), str) and e['id'].startswith(prefix)]
+    if len(hits) > 1:
+        return None, 'неоднозначний префікс, кандидати: ' + '; '.join(
+            f'{agent_line(e["id"], 20)} ({agent_line(iid, 40)})' for _d, iid, e in hits[:8])
+    if hits:
+        return hits[0][0], hits[0][2]
+    return None, ('не знайдено серед правок флоу' + (f' (журнал нечитний у {unreadable} ітерац.)' if unreadable else ''))
+
+
+def edits_write(task, tokens, status, text, dry_run, verb):
+    """`take`/`resolve`/`reply` для id правок. Запис — `flow_edits.agent_write` (той самий шлях, що в `POST /api/flow-edit-reply`:
+    замок, перевірка переходу, автор `AI`, унікальний `fr_…`, стеля відповідей). → код виходу (0 — усі виконано)."""
+    failed, seen = 0, set()
+    for raw in tokens:
+        d, found = find_edit(task, raw)
+        if d is None:
+            print(f'✗ {agent_line(raw, 60)}: {found}')
+            failed += 1
+            continue
+        eid = found['id']
+        if eid in seen:
+            continue
+        seen.add(eid)
+        if dry_run:
+            print(f'[dry-run] {fe.FILE}: {eid} ← {verb}' + (f' · відповідь AI {json.dumps(text, ensure_ascii=False)}' if text else ''))
+            continue
+        try:
+            fe.agent_write(d, eid, status, text)
+        except fe.FlowEditError as e:
+            print(f'✗ {eid}: {_say(e.message)}')
+            failed += 1
+            continue
+        except Exception as e:  # noqa: BLE001 — кожна правка звітує сама за себе
+            print(f'✗ {eid}: {_say(e)}')
+            failed += 1
+            continue
+        print(f'✓ {eid} {verb}')
+    if dry_run:
+        print('[dry-run] нічого не записано')
+    return 1 if failed else 0
+
+
+def cmd_edit_verb(a, tokens, status, text, verb):
+    got = resolve_task(a.task)
+    if got is None:
+        return 2
+    _tid, task = got
+    return edits_write(task, tokens, status, text, a.dry_run, verb)
+
+
+def cmd_take(a):
+    """`take fe_… [fe_…]`: узяти правку(и) в роботу (`working`). Лише id правок: піни «беруть» не так."""
+    bad = [t for t in a.prefixes if not is_edit_token(t)]
+    if bad:
+        print(f'error: take приймає лише id правок флоу (fe_…): {", ".join(agent_line(t, 40) for t in bad)}', file=sys.stderr)
+        return 2
+    return cmd_edit_verb(a, a.prefixes, 'working', None, 'узято в роботу')
+
+
 def cmd_list(where=False, task_id=None, show_all=False):
     got = resolve_task(task_id)
     if got is None:
@@ -505,10 +723,15 @@ def cmd_list(where=False, task_id=None, show_all=False):
         ext = 0
     if not ext and not team_off:
         print('  (немає відкритих)')
-    print(f'\nРазом до відпрацювання: {total} локальних + {ext} проєктних')
+    # Підказку копіюють дослівно: без `--task` вона закрила б пін ПОТОЧНОЇ задачі.
+    flag = f' --task {shlex.quote(tid)}' if task_id is not None else ''
+    try:
+        k = edits_block(task, flag)
+    except Exception as e:  # noqa: BLE001 — правки флоу — додаткове джерело: його збій не валить інбокс
+        print(f'\n  (правки флоу: не дістати: {_say(e)})')
+        k = 0
+    print(f'\nРазом до відпрацювання: {total} локальних + {ext} проєктних + {k} правок')
     if total + ext:
-        # Підказку копіюють дослівно: без `--task` вона закрила б пін ПОТОЧНОЇ задачі.
-        flag = f' --task {shlex.quote(tid)}' if task_id is not None else ''
         print(f'Закрити: python3 bin/inbox.py{flag} resolve <id> --reason "що зроблено"')
         print(f'Відповісти в гілці: python3 bin/inbox.py{flag} reply <id> --text "питання чи примітка"')
     return 0
@@ -878,11 +1101,15 @@ EPILOG = """\
 Відповісти в гілці під пінем (питання чи примітка; лише на відкритий, командний — лише доручений Claude):
   python3 bin/inbox.py reply 3f2a9c1b --text "це про кнопку в шапці чи в підвалі?"
   python3 bin/inbox.py reply 3f2a9c1b --text "..." --dry-run
+Правки флоу (блок «ПРАВКИ ФЛОУ», id `fe_…`; показано лише приземлені `new`/`working`):
+  python3 bin/inbox.py take fe_k3x9a2
+  python3 bin/inbox.py resolve fe_k3x9a2 --reason "перехід додано"
+  python3 bin/inbox.py reply fe_k3x9a2 --text "це прибере крок основного шляху — лишити?"
 Паралельні сесії: `current` один на машину, тож називай свою задачу — `--task` стоїть
 ПЕРЕД підкомандою (після неї — помилка):
   python3 bin/inbox.py --task bf360
   python3 bin/inbox.py --task bf360 resolve 3f2a9c1b --reason "..."
-Подробиці: python3 bin/inbox.py resolve -h · python3 bin/inbox.py reply -h
+Подробиці: python3 bin/inbox.py resolve -h · python3 bin/inbox.py reply -h · python3 bin/inbox.py take -h
 """
 
 
@@ -902,7 +1129,7 @@ def build_parser():
                          'елементів на сторінці (браузер; потрібен запущений канвас)')
     ap.add_argument('--all', action='store_true',
                     help='усі командні коментарі, а не лише доручені Claude (як до 0.27.0)')
-    sub = ap.add_subparsers(dest='cmd', metavar='{resolve,reply}')
+    sub = ap.add_subparsers(dest='cmd', metavar='{resolve,reply,take}')
     rp = sub.add_parser(
         'resolve', help='закрити пін(и) з причиною',
         description='Закрити відкриті піни поточної (або названої --task) '
@@ -935,6 +1162,14 @@ def build_parser():
                                                   'текст, що починається з «-», — як --text="-..."')
     yp.add_argument('--dry-run', action='store_true', help='надрукувати, що було б записано, нічого не міняючи')
     ap.set_defaults(reply_parser=yp)
+    tp = sub.add_parser(
+        'take', help='узяти правку(и) флоу в роботу',
+        description='Поставити правці(ам) флоу статус `working` (агент узяв у роботу): власник бачить це в панелі. Лише id правок '
+                    '(fe_…) з блоку «ПРАВКИ ФЛОУ»; піни «беруть» не так. Закрити — resolve, спитати — reply.',
+        epilog='Приклад: python3 bin/inbox.py take fe_k3x9a2',
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    tp.add_argument('prefixes', nargs='+', metavar='ID', help=f'id правки флоу (fe_…), не коротший за {MIN_PREFIX} символів')
+    tp.add_argument('--dry-run', action='store_true', help='надрукувати, що було б записано, нічого не міняючи')
     return ap, rp
 
 
@@ -955,16 +1190,26 @@ def _main(argv):
             rp.error('--reason порожній: напиши, що зроблено')
         if a.it is not None and a.it < 1:
             rp.error('--it: номер ітерації — ціле від 1')
+        # `fe_…` — адреса ПРАВКИ флоу: окрема гілка ДО пінів (нічого не відкочується на пін, а id піна не чіпає правку).
+        fe_tok = [t for t in a.prefixes if is_edit_token(t)]
+        rc_edits = cmd_edit_verb(a, fe_tok, 'done', a.reason.strip(), 'закрито') if fe_tok else 0
+        a.prefixes = [t for t in a.prefixes if not is_edit_token(t)]
+        if not a.prefixes or rc_edits == 2:            # 2 — задачу не знайдено: про це вже сказано, пінів не чіпаємо
+            return rc_edits
         # Короткий префікс відхиляє `cmd_resolve` — після того, як він знайшов простір задачі: лише в просторі з модулем
         # коментарів повний id коротший за `MIN_PREFIX` законний.
-        return cmd_resolve(a, rp)
+        return max(rc_edits, cmd_resolve(a, rp))
     if a.cmd == 'reply':
         yp = a.reply_parser
         if not a.text.strip():
             yp.error('--text порожній: напиши відповідь')
         if len(a.text.strip()) > REPLY_MAX:
             yp.error(f'--text задовгий: {len(a.text.strip())} знаків, межа {REPLY_MAX}')
+        if is_edit_token(a.prefix):
+            return cmd_edit_verb(a, [a.prefix], None, a.text.strip(), 'відповідь додано')
         return cmd_reply(a)
+    if a.cmd == 'take':
+        return cmd_take(a)
     return cmd_list(where=a.where, task_id=a.task, show_all=a.all)
 
 

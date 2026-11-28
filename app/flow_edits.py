@@ -18,9 +18,14 @@ import fcntl
 import hashlib
 import json
 import os
+import itertools
 import re
+import secrets
+import shutil
 import threading
 import time
+
+from atomic_io import atomic_write_json
 
 FILE = 'flow-edits.json'      # у теці ітерації; {"version": 1, "edits": [...]}; невідомі ключі верхнього рівня зберігає сервер
 LOCK = '.flow-edits.lock'     # dot-файл: службовий (`_is_tool_junk`), у TASK_IGNORE поруч із .pages.lock
@@ -722,3 +727,59 @@ def edits_lock(it_dir, timeout=None):
         finally:
             held.discard(key)
             fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+# ─────────────────────────────────────────────────────────── запис (спільний для сервера й `bin/inbox.py`)
+
+def newer(doc):
+    """Охоронець зниження: на диску `version` > 1 (новіший формат) — не перезаписуємо його старим."""
+    v = doc.get('version') if isinstance(doc, dict) else None
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1
+
+
+def _os_error_text(e):
+    """Текст `OSError` БЕЗ абсолютного шляху: причина (`strerror`) + імʼя файла без теки."""
+    why = e.strerror or type(e).__name__
+    name = os.path.basename(e.filename) if isinstance(e.filename, str) and e.filename else ''
+    return f'{why}: {name}' if name else why
+
+
+def write_doc(it_dir, doc, edits):
+    """Записати `{**doc, version: 1, edits}` під УЖЕ взятим `edits_lock`: `.bak` (збій копії = збій запису) → атомарний запис.
+    → `rev` записаного файла. Збій вводу-виводу → `FlowEditError('io', …, 500)` (текст без шляхів). Невідомі ключі верхнього рівня `doc` зберігаються."""
+    path_ = os.path.join(it_dir, FILE)
+    new_doc = {**(doc or {}), 'version': 1, 'edits': edits}
+    try:
+        if os.path.exists(path_):
+            shutil.copyfile(path_, path_ + '.bak')           # `copyfile`, не `copy2`: у наявну ТЕКУ `.bak` `copy2` поклав би копію всередину
+            try:
+                shutil.copystat(path_, path_ + '.bak')
+            except OSError:
+                pass                                          # час/права копії — косметика
+        atomic_write_json(path_, new_doc)
+    except OSError as e:
+        raise FlowEditError('io', f'не вдалося зберегти flow-edits.json: {_os_error_text(e)}', 500) from None
+    try:
+        with open(path_, 'rb') as f:
+            return hashlib.sha1(f.read()).hexdigest()[:16]
+    except OSError:
+        return hashlib.sha1(json.dumps(new_doc, ensure_ascii=False, indent=2).encode('utf-8')).hexdigest()[:16]
+
+
+def agent_write(it_dir, edit_id, status=None, text=None, now=None):
+    """Відповідь агента на ОДИН запис: `status` (`working`/`done`) і/або `text` у гілку; автор — `AI`, `id` відповіді (`fr_` + 8 hex, унікальний у
+    всьому журналі) і час (UTC) — наші. Єдиний шлях запису агента: його кличуть `POST /api/flow-edit-reply` сервера і `bin/inbox.py`, тож
+    обидва дають однаковий результат. Читання-зміна-запис — під `edits_lock` (відповідь агента не затирає запис власника й навпаки).
+    → `(запис, rev)`; відмови — `FlowEditError` (`unreadable`/`downgrade` несуть поточний `rev`)."""
+    with edits_lock(it_dir):
+        old, cur, err, doc = read(it_dir)
+        if err:
+            raise FlowEditError('unreadable', err, 409, cur)
+        if newer(doc):
+            raise FlowEditError('downgrade', 'flow-edits.json has a newer version than this server writes', 409, cur)
+        used = {r.get('id') for e in old if isinstance(e, dict) and isinstance(e.get('replies'), list)
+                for r in e['replies'] if isinstance(r, dict)}
+        rid = next(c for c in ('fr_' + secrets.token_hex(4) for _ in itertools.count()) if c not in used)
+        new = apply_agent(old, edit_id, status, text, 'AI', now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), rid)
+        rev = write_doc(it_dir, doc, new)
+    return next(e for e in new if isinstance(e, dict) and e.get('id') == edit_id), rev
