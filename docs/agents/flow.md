@@ -245,7 +245,9 @@ The edit is visible at once; there is no "send" step. The owner tells you in cha
 "ПРАВКИ ФЛОУ · itN …" for each iteration with only the edits that have **landed** (their mark is already in `flow.json`) and are
 `new` or `working`, with the reply thread under each one. A line "не записано у флоу: N" counts records without a mark (the canvas is
 still writing them, or the write failed); they are not shown. When `flow.json` cannot be read the edits are shown with the note
-"позначки не перевірено". Under the block `inbox.py` prints the hint lines "Взяти в роботу:", "Закрити:" and "Спитати / відповісти в гілці:".
+"позначки не перевірено". A line "взято вами, але позначки у флоу немає: N — fe_…" lists (ids only, no text) edits you already took
+whose mark is missing from `flow.json`; close them with `resolve` when done. Under a thread longer than 20 replies a line
+"(ще N раніших)" says how many older ones are not shown. Under the block `inbox.py` prints the hint lines "Взяти в роботу:", "Закрити:" and "Спитати / відповісти в гілці:".
 
 The API gives the whole journal, `done` edits and records that have not landed included. Ignore a record whose mark is not in
 `flow.json` yet (it is being written) and everything `done`. Read the journal, do not write it.

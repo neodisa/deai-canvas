@@ -32,6 +32,7 @@ import shlex
 import subprocess
 import sys
 import time
+import unicodedata
 import uuid
 from datetime import datetime
 from html.parser import HTMLParser
@@ -319,6 +320,11 @@ REPLY_TEXT_MAX = 4000
 REPLY_LINES_MAX = 60       # 4000 переносів інакше дали б 4000 рядків виводу на одну відповідь
 
 
+def _looks_like_ai(who):
+    """Імʼя «AI» у будь-якому написанні (повна ширина, регістр, пробіли): людина з таким імʼям не має виглядати агентом."""
+    return isinstance(who, str) and unicodedata.normalize('NFKC', who).strip().casefold() == 'ai'
+
+
 def reply_line(r):
     """Відповідь для виводу: `<автор>, <ДД.ММ ГГ:ХХ>[ (ред.)]: <текст>` (відповідь агента — `AI`). Текст — ПОВНИЙ (≤ 4000, довший
     обрізається з `…`; понад `REPLY_LINES_MAX` рядків — теж `…`): людина відповідає на питання агента, і зрізати її відповідь
@@ -328,7 +334,7 @@ def reply_line(r):
     who = agent_line(r.get('author'), 100) or '?'
     if r.get('agent') is True:
         who = 'AI'
-    elif who.strip().casefold() == 'ai':
+    elif _looks_like_ai(who):
         who = 'AI (людина)'                     # людина з імʼям «AI» не має виглядати відповіддю агента
     t = r.get('text')
     t = t.strip() if isinstance(t, str) else ''
@@ -461,8 +467,10 @@ def project_comments():
 
 #: Префікс продовження багаторядкової відповіді в гілці правки: глибший за рядок відповіді й заголовок блоку, з `│`.
 EDIT_REPLY_CONT = '\n                 │ '
-EDIT_TEXT_SHOWN = 600
+EDIT_TEXT_SHOWN = fe.LIMITS['text']      # стільки приймає журнал: показуємо повністю
+EDIT_WHY_SHOWN = fe.LIMITS['why']
 EDIT_TARGET_SHOWN = 300
+EDIT_ID_LIST_MAX = 8
 #: Токен — адреса правки (`fe_` + символи id), а не піна: пін, чий id випадково починається з `fe_`, але має інші символи (`-`),
 #: лишається піном. Так `fe_…` ніколи не «відкочується» на пін, а id піна не чіпає правку.
 EDIT_TOKEN_RE = re.compile(r'^fe_[a-z0-9]*\Z')
@@ -506,7 +514,7 @@ def _edit_who(r):
     who = agent_line(r.get('author'), 100) or '?'
     if r.get('agent') is True:
         return 'AI'
-    return 'AI (людина)' if who.strip().casefold() == 'ai' else who
+    return 'AI (людина)' if _looks_like_ai(who) else who
 
 
 def edit_reply_line(r):
@@ -521,14 +529,22 @@ def edit_reply_line(r):
     return f'↳ {_edit_who(r)}: ' + EDIT_REPLY_CONT.join(agent_line(ln, REPLY_TEXT_MAX) for ln in lines)
 
 
+def _capped(v, limit):
+    """Людське поле в один рядок; довше за `limit` (ручна правка журналу) — з позначкою й повною довжиною: мовчки зрізати не можна."""
+    out = agent_line(v, limit)
+    if isinstance(v, str) and len(v) > limit:
+        out += f' … (обрізано, {len(v)} зн.)'
+    return out
+
+
 def show_edit(e):
     """Один блок правки. Кожне людське поле — одним рядком через `agent_line`; id/статус/вид — лише з білих списків."""
     n = e.get('n')
     num = f'#{n}' if isinstance(n, int) and not isinstance(n, bool) else '#?'
     kind = e.get('kind') if e.get('kind') in fe.KINDS else '?'
     print(f'  {e["id"]}  {num}  [{e.get("status")}]  {kind} · {agent_line(e.get("flow"), 60) or "?"} · '
-          f'{agent_line(e.get("text"), EDIT_TEXT_SHOWN)}')
-    why = agent_line(e.get('why'), EDIT_TEXT_SHOWN)
+          f'{_capped(e.get("text"), EDIT_TEXT_SHOWN)}')
+    why = _capped(e.get('why'), EDIT_WHY_SHOWN)
     if why:
         print(f'             чому: {why}')
     tg = e.get('target')
@@ -538,8 +554,10 @@ def show_edit(e):
         except (TypeError, ValueError, RecursionError):
             shown = ''
         if shown:
-            print(f'             ціль: {agent_line(shown, EDIT_TARGET_SHOWN)}')
+            print(f'             ціль: {_capped(shown, EDIT_TARGET_SHOWN)}')
     replies = [r for r in e.get('replies') or [] if isinstance(r, dict)] if isinstance(e.get('replies'), list) else []
+    if len(replies) > REPLIES_SHOWN:
+        print(f'             (ще {len(replies) - REPLIES_SHOWN} раніших)')
     for r in replies[-REPLIES_SHOWN:]:
         print(f'             {edit_reply_line(r)}')
 
@@ -561,7 +579,7 @@ def edits_block(task, flag=''):
             notes.append(f'  (правки {agent_line(iid, 40)}: не дістати: {_say(err)})')
             continue
         raw, flow_ok = _read_flow(d)
-        shown, orphans, bad_id = [], 0, 0
+        shown, orphans, bad_id, taken_unmarked = [], 0, 0, []
         for e in edits:
             if not isinstance(e, dict) or e.get('status') not in ('new', 'working'):
                 continue
@@ -572,7 +590,9 @@ def edits_block(task, flag=''):
                 shown.append(e)
             elif not fe.is_taken(e):
                 orphans += 1
-        if not (shown or orphans or bad_id):
+            else:
+                taken_unmarked.append(e['id'])      # взято, а позначки нема: невидима, але агент має знати, що її лишив
+        if not (shown or orphans or bad_id or taken_unmarked):
             continue
         lab = f' «{agent_line(label, 80)}»' if agent_line(label, 80) else ''
         print(f'\n-- ПРАВКИ ФЛОУ · {agent_line(iid, 40)}{lab} ({fe.FILE}) --')
@@ -582,6 +602,9 @@ def edits_block(task, flag=''):
             show_edit(e)
         if orphans:
             print(f'  не записано у флоу: {orphans} (їх ще пишуть або запис не вдався)')
+        if taken_unmarked:
+            ids = ', '.join(taken_unmarked[:EDIT_ID_LIST_MAX]) + (' …' if len(taken_unmarked) > EDIT_ID_LIST_MAX else '')
+            print(f'  взято вами, але позначки у флоу немає: {len(taken_unmarked)} — {ids} (resolve, коли зроблено)')
         if bad_id:
             print(f'  записів із недійсним id: {bad_id} — пропущено')
         shown_total += len(shown)
@@ -609,7 +632,10 @@ def find_edit(task, prefix):
         if err:
             unreadable += 1
             continue
-        hits += [(d, iid, e) for e in edits if isinstance(e, dict) and isinstance(e.get('id'), str) and e['id'].startswith(prefix)]
+        hits += [(d, iid, e) for e in edits if isinstance(e, dict) and isinstance(e.get('id'), str) and fe.ID_RE.match(e['id']) and e['id'].startswith(prefix)]
+    exact = [h for h in hits if h[2]['id'] == prefix]
+    if len(exact) == 1:
+        hits = exact
     if len(hits) > 1:
         return None, 'неоднозначний префікс, кандидати: ' + '; '.join(
             f'{agent_line(e["id"], 20)} ({agent_line(iid, 40)})' for _d, iid, e in hits[:8])
