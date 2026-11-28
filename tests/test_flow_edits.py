@@ -97,9 +97,13 @@ class OwnerWrite(unittest.TestCase):
         def put(text):
             fe.validate_owner_write([q], [{**q, 'replies': [own_reply(text)]}])
         put('x')
-        put('  x  ')
         put('x' * 4000)
-        put(' ' + 'x' * 4000 + ' ')                                                   # довжина — ПІСЛЯ trim
+        for untrimmed in ('  x  ', ' x', 'x ', ' ' + 'x' * 4000 + ' ', C(0xFEFF) + 'x'):   # JS `addReply` зберігає ВЖЕ обрізаний текст
+            with self.assertRaises(fe.FlowEditError, msg=repr(untrimmed)):
+                put(untrimmed)
+        put('x' * 4001 if False else 'x' * 4000)                                      # довжина — ПІСЛЯ trim (межа 4000)
+        with self.assertRaises(fe.FlowEditError):
+            put('x' * 4001)
         for blank in ('', ' ', C(0xFEFF), C(0xA0), C(0x2028), C(0x3000), '\t\n', ' ' + C(0xFEFF) + C(0xA0) + ' '):   # у JS це все trim забирає
             with self.assertRaises(fe.FlowEditError, msg=repr(blank)):
                 put(blank)
@@ -206,6 +210,130 @@ class OwnerWrite(unittest.TestCase):
         snap = copy.deepcopy(old)
         fe.validate_owner_write(old, [edit(1, 'working'), edit(2)])
         self.assertEqual(old, snap)
+
+
+class OwnerLockout(unittest.TestCase):
+    """Ревʼю Т-Б6a, I-1: незмінені старі записи не перевіряються на форму; числа порівнюються як у JS."""
+
+    def test_float_in_old_target_resent_as_int_plus_a_new_edit_is_accepted(self):
+        old = [edit(1, target={'edge': {'from': 'a', 'to': 'b'}, 'cell': 1.0})]
+        resent = copy.deepcopy(old)
+        resent[0]['target']['cell'] = 1                                              # JS після JSON.parse/stringify
+        fe.validate_owner_write(old, resent + [edit(2)])
+
+    def test_integral_floats_and_negative_zero_equal_ints_everywhere_in_the_record(self):
+        old = [edit(1, 'working', target={'a': [1.0, {'b': -0.0}], 'c': 2.5}, prev={'x': 3.0})]
+        same = [edit(1, 'working', target={'a': [1, {'b': 0}], 'c': 2.5}, prev={'x': 3})]
+        fe.validate_owner_write(old, same + [edit(2)])
+        changed = [edit(1, 'working', target={'a': [1, {'b': 0}], 'c': 2.6}, prev={'x': 3})]
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write(old, changed)
+        self.assertTrue(fe._same(True, True))
+        self.assertFalse(fe._same(True, 1), 'bool ≠ 1 і після зведення чисел')
+        self.assertFalse(fe._same(1, '1'))
+
+    def test_old_record_with_an_extra_key_unchanged_is_accepted_changed_is_refused(self):
+        odd = {**edit(1), 'agentNote': 'x'}
+        fe.validate_owner_write([odd], [dict(odd), edit(2)])
+        for bad in ({**odd, 'text': 'інше'}, {**odd, 'why': 'так', 'agentNote': 'y'}, {**odd, 'n': 9}):
+            with self.assertRaises(fe.FlowEditError, msg=str(bad)):
+                fe.validate_owner_write([odd], [bad])
+        with self.assertRaises(fe.FlowEditError):                                    # новий запис із зайвим ключем — як і раніше
+            fe.validate_owner_write([odd], [dict(odd), {**edit(2), 'extra': 1}])
+
+    def test_old_reply_without_ts_unchanged_is_accepted_but_a_new_reply_needs_the_full_shape(self):
+        bare = {'id': 'fr_ag0001', 'author': 'AI', 'text': 'питання', 'agent': True}
+        q = edit(1, replies=[bare])
+        fe.validate_owner_write([q], [dict(q), edit(2)])
+        fe.validate_owner_write([q], [{**q, 'replies': [bare, own_reply()]}])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([q], [{**q, 'replies': [bare, {'id': 'fr_ow0001', 'author': 'Я', 'text': 'x'}]}])
+
+    def test_unchanged_old_records_still_count_for_ids_n_deletion_and_growth(self):
+        odd = {**edit(5), 'agentNote': 'x'}
+        with self.assertRaises(fe.FlowEditError):                                    # n має зростати навіть над дивним старим записом
+            fe.validate_owner_write([odd], [dict(odd), edit(4)])
+        with self.assertRaises(fe.FlowEditError):                                    # дублікат id
+            fe.validate_owner_write([odd], [dict(odd), dict(odd)])
+        with self.assertRaises(fe.FlowEditError):                                    # дублікат n між незміненим і новим
+            fe.validate_owner_write([odd], [dict(odd), {**edit(6), 'n': 5}])
+        taken = {**edit(1, 'working'), 'agentNote': 'x'}
+        with self.assertRaises(fe.FlowEditError):                                    # узятий дивний запис видалити не можна
+            fe.validate_owner_write([taken], [])
+        old_float_n = {**edit(1), 'n': 7.0}
+        with self.assertRaises(fe.FlowEditError):                                    # n=7.0 у старому — це 7: новий n мусить бути більший
+            fe.validate_owner_write([old_float_n], [dict(old_float_n), edit(7)])
+        fe.validate_owner_write([old_float_n], [dict(old_float_n), {**edit(8), 'n': 8}])
+
+    def test_a_lone_surrogate_in_an_unchanged_old_record_does_not_block(self):
+        odd = edit(1, text=C(0xD800))                                                # json.loads приймає «\ud800»
+        fe.validate_owner_write([odd], [dict(odd), edit(2)])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [dict(odd)])
+
+
+class AgentDoneOnFullThread(unittest.TestCase):
+    """Ревʼю Т-Б6a, I-2: `done` остаточний, тож закриває й повну гілку."""
+    NOW = '2026-11-27T11:00:00Z'
+
+    def full(self, status='working'):
+        return edit(1, status, replies=[agent_reply(rid=f'fr_a{i:05d}') for i in range(200)])
+
+    def test_done_with_text_is_accepted_beyond_the_cap_a_plain_reply_is_not(self):
+        out = fe.apply_agent([self.full()], 'fe_aaaa01', 'done', 'зроблено', 'AI', self.NOW, 'fr_ag0009')[0]
+        self.assertEqual((out['status'], len(out['replies']), out['replies'][-1]['text']), ('done', 201, 'зроблено'))
+        for st in (None, 'working'):
+            with self.assertRaises(fe.FlowEditError, msg=str(st)) as c:
+                fe.apply_agent([self.full()], 'fe_aaaa01', st, 'ще', 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual(c.exception.code, 'too-many-replies')
+
+    def test_done_without_text_on_a_full_thread_is_still_text_required(self):
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([self.full()], 'fe_aaaa01', 'done', None, 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual(c.exception.code, 'text-required')
+
+    def test_a_closed_201_thread_stays_unchanged_for_the_owner_but_takes_no_more_replies(self):
+        closed = fe.apply_agent([self.full()], 'fe_aaaa01', 'done', 'готово', 'AI', self.NOW, 'fr_ag0009')
+        fe.validate_owner_write(closed, copy.deepcopy(closed) + [edit(2)])           # незмінений запис без перевірки форми
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write(closed, [{**closed[0], 'replies': closed[0]['replies'] + [own_reply()]}])
+
+    def test_apply_agent_output_shares_nested_objects_with_its_input(self):      # задокументовано: викликач не має змінювати результат
+        before = [edit(1), edit(2)]
+        out = fe.apply_agent(before, 'fe_aaaa01', 'working', None, 'AI', self.NOW, 'fr_ag0009')
+        self.assertIs(out[1], before[1])
+        self.assertIn('РОЗДІЛЯЮТЬСЯ', fe.apply_agent.__doc__)
+
+
+class LandedJsIntegers(unittest.TestCase):
+    """Ревʼю Т-Б6a, мінор 1: «ціле» в `landed` — як `Number.isInteger` у JS (`2.0` після JSON.parse — це 2)."""
+
+    def raw(self):
+        return {'version': 3, 'flows': [{'id': 'f', 'title': 'Старе', 'nodes': [], 'edges': []}]}
+
+    def test_later_value_edit_with_a_float_n_overlaps(self):
+        e = {'kind': 'rename-flow', 'flow': 'f', 'n': 1, 'target': {'flow': 'f', 'next': 'Нове'}}
+        for n_early, n_late, want in ((1, 2.0, True), (1.0, 2, True), (1.0, 2.0, True), (2.0, 2, False), (2.0, 2.0, False), (3.0, 2, False),
+                                      (-0.0, 1, True), (0, -0.0, False), (1, 1.5, False), (1.5, 2, False), (1, float('inf'), False)):
+            a, b = {**e, 'n': n_early}, {**e, 'n': n_late, 'target': {'flow': 'f', 'next': 'Ще'}}
+            self.assertEqual(fe.landed(self.raw(), a, [a, b]), want, (n_early, n_late))
+
+    def test_later_redirect_with_a_float_n_rescues_an_add_edge(self):
+        raw = {'version': 3, 'flows': [{'id': 'f', 'title': 'T', 'nodes': [], 'edges': []}]}
+        add = {'kind': 'add-edge', 'flow': 'f', 'n': 1.0, 'target': {'edge': {'from': 'a', 'to': 'b'}}}
+        rd = lambda n: {'kind': 'redirect', 'flow': 'f', 'n': n, 'target': {'edge': {'from': 'a', 'to': 'b'}, 'end': 'to', 'to': {'node': 'c'}}}
+        self.assertTrue(fe.landed(raw, add, [add, rd(2.0)]))
+        self.assertTrue(fe.landed(raw, {**add, 'n': 1}, [add, rd(2.0)]))
+        self.assertFalse(fe.landed(raw, add, [add, rd(1.0)]))
+        self.assertFalse(fe.landed(raw, add, [add, rd(True)]))
+
+    def test_js_int_helper(self):
+        for ok in (0, 1, -3, 2.0, -0.0, 10 ** 20):
+            self.assertTrue(fe._js_int(ok), repr(ok))
+        for bad in (True, False, 1.5, float('nan'), float('inf'), '1', None, [1], {}):
+            self.assertFalse(fe._js_int(bad), repr(bad))
+        self.assertFalse(fe._is_int(2.0), 'валідація формату лишається суворою')
+
 
 
 class AgentApply(unittest.TestCase):
@@ -448,11 +576,12 @@ class Survivors(unittest.TestCase):
         fe.validate_owner_write([], [edit(flow='')])
         fe.validate_owner_write([], [edit(kind='add-flow', flow=''), edit(2, kind='note', flow='')])
 
-    def test_unchanged_old_records_are_still_shape_checked(self):
+    def test_changed_records_are_shape_checked_unchanged_old_ones_are_not(self):
         for bad in ({'status': 'sent'}, {'n': 0}, {'by': 5}):
-            with self.assertRaises(fe.FlowEditError, msg=str(bad)):
-                rec = {**edit(1), **bad}
-                fe.validate_owner_write([rec], [dict(rec)])
+            rec = {**edit(1), **bad}
+            fe.validate_owner_write([rec], [dict(rec), edit(2)])                     # I-1: дивний старий запис не блокує власника
+            with self.assertRaises(fe.FlowEditError, msg=str(bad)):                  # але нова чи змінена версія — перевіряється повністю
+                fe.validate_owner_write([], [dict(rec)])
 
     def test_a_new_edit_cannot_reuse_the_n_of_a_deleted_one_in_the_same_write(self):
         with self.assertRaises(fe.FlowEditError):
@@ -656,6 +785,14 @@ class Read(unittest.TestCase):
             self.assertEqual((edits, doc), (None, None))
             self.assertTrue(err)
             self.assertNotIn(d, err)
+            self.assertEqual(rev, 'unreadable', "'' означає «файла нема» — з нечитним файлом їх не плутати")
+
+    def test_missing_and_unreadable_have_different_revs(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(fe.read(d)[1], '')
+            os.mkdir(os.path.join(d, fe.FILE))
+            self.assertNotEqual(fe.read(d)[1], '')
+            self.assertEqual(fe.read(d)[1], 'unreadable')
 
 
 class Lock(unittest.TestCase):
@@ -705,6 +842,32 @@ class Lock(unittest.TestCase):
                 with fe.edits_lock(ghost):
                     pass
             self.assertEqual((c.exception.code, c.exception.status, os.path.exists(ghost)), ('not-found', 404, False))
+
+    def test_the_dir_vanishing_between_the_check_and_the_open_is_not_found_without_paths(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            ghost = os.path.join(d, 'secret-it')
+            with mock.patch.object(fe.os.path, 'isdir', return_value=True):          # перевірка пройшла, а теки вже нема
+                with self.assertRaises(fe.FlowEditError) as c:
+                    with fe.edits_lock(ghost):
+                        pass
+            self.assertEqual((c.exception.code, c.exception.status), ('not-found', 404))
+            self.assertNotIn(d, c.exception.message)
+            self.assertNotIn('secret-it', c.exception.message)
+
+    def test_other_os_errors_from_the_lock_file_are_io_500_without_paths(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, fe.LOCK))                                       # тека замість файла замка → IsADirectoryError
+            with self.assertRaises(fe.FlowEditError) as c:
+                with fe.edits_lock(d):
+                    pass
+            self.assertEqual((c.exception.code, c.exception.status), ('io', 500))
+            self.assertNotIn(d, c.exception.message)
+            with tempfile.TemporaryDirectory() as d2:                                # після відмови маркер повторного входу не залишився
+                with fe.edits_lock(d2):
+                    pass
 
     def test_lock_file_is_the_dot_file_in_the_iteration_dir(self):
         with tempfile.TemporaryDirectory() as d:

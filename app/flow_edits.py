@@ -9,7 +9,9 @@
   * `.length` у JS — одиниці UTF-16 → `utf16_len`;
   * `$` у Python збігається перед кінцевим `\\n` → `ID_RE`/`REPLY_ID_RE` завершуються `\\Z`;
   * `bool` у Python — ціле → `_is_int` його виключає, а порівняння значень (`_seq`) — суворе, як `===`;
-  * `TextEncoder` замінює одинокі сурогати на U+FFFD (3 байти) → `json_bytes`.
+  * `TextEncoder` замінює одинокі сурогати на U+FFFD (3 байти) → `json_bytes`;
+  * числа: JS не відрізняє `1` від `1.0` (`JSON.parse` → те саме число) → `_same` зводить цілі `float` до `int`, а `landed` перевіряє
+    ціле як JS (`_js_int`), хоча валідація формату лишається суворою (`_is_int`).
 """
 import contextlib
 import fcntl
@@ -76,6 +78,12 @@ def _is_int(x):
     return isinstance(x, int) and not isinstance(x, bool)
 
 
+def _js_int(x):
+    """JS `Number.isInteger` без `bool`: `2.0` і `-0.0` — цілі. Для `landed`, куди дані потрапляють із `JSON.parse` (там `1.0` ≡ `1`).
+    Прийнята різниця: цілі понад 2^53 у Python лишаються точними (JS їх округлює), але JS їх не пише ніколи."""
+    return (isinstance(x, int) and not isinstance(x, bool)) or (isinstance(x, float) and x.is_integer())
+
+
 def _is_obj(x):
     return isinstance(x, dict)
 
@@ -91,9 +99,20 @@ def is_v3(raw):
     return _is_obj(raw) and _seq(raw.get('version', _UNDEF), 3) and isinstance(raw.get('flows'), list)
 
 
+def _num_canon(x):
+    """Цілий `float` → `int`, `-0.0` → `0` (JS: `1.0 === 1`, `-0 === 0`, а `JSON.stringify(-0)` дає «0»); решту без змін."""
+    if isinstance(x, float):
+        return int(x) if x.is_integer() else x
+    if isinstance(x, list):
+        return [_num_canon(i) for i in x]
+    if isinstance(x, dict):
+        return {k: _num_canon(v) for k, v in x.items()}
+    return x
+
+
 def _canon(x):
     try:
-        return json.dumps(x, sort_keys=True, ensure_ascii=False)
+        return json.dumps(_num_canon(x), sort_keys=True, ensure_ascii=False)
     except (RecursionError, ValueError, TypeError):
         return object()          # ніколи не дорівнює
 
@@ -105,8 +124,9 @@ def _same(a, b):
 # ─────────────────────────────────────────────────────────── читання
 
 def read(it_dir):
-    """`(edits | None, rev, error | None, doc | None)`. Файла нема → `([], '', None, None)`. Нечитний → `(None, rev, error, None)`
-    (`rev` — щоб власник міг перезаписати побитий файл). `doc` — увесь файл (невідомі ключі верхнього рівня зберігає записувач).
+    """`(edits | None, rev, error | None, doc | None)`. Файла нема → `([], '', None, None)`. Побитий → `(None, rev, error, None)`
+    (`rev` — щоб власник міг перезаписати побитий файл). Помилка вводу-виводу (тека замість файла, права) → `(None, 'unreadable', error, None)`:
+    записувач має відмовити, а `''` зарезервовано за «файла нема». `doc` — увесь файл (невідомі ключі верхнього рівня зберігає записувач).
     Тексти помилок без шляхів. `rev` — той самий відбиток, що `pages_model._rev_of`."""
     try:
         with open(os.path.join(it_dir, FILE), 'rb') as fh:
@@ -114,7 +134,8 @@ def read(it_dir):
     except FileNotFoundError:
         return [], '', None, None
     except OSError:
-        return None, '', 'cannot read flow-edits.json', None
+        # rev НЕ порожній: '' означає «файла нема» (там дозволено перший запис), а нечитний файл перезаписувати не можна
+        return None, 'unreadable', 'cannot read flow-edits.json', None
     rev = hashlib.sha1(raw).hexdigest()[:16]
 
     def refuse(c):
@@ -179,9 +200,12 @@ def _check_new_reply(r):
         _bad('owner cannot write an agent reply', 'forbidden')
     if not _str_len_ok(js_trim(r['text']), LIMITS['reply'], min_len=1):
         _bad('reply text must be 1..%d after trim' % LIMITS['reply'])
+    if r['text'] != js_trim(r['text']):                              # JS `addReply` зберігає вже обрізаний текст
+        _bad('reply text must be stored trimmed')
 
 
-def _check_edit_shape(e):
+def _check_edit_shape(e, old_replies=()):
+    """`old_replies` — відповіді старого запису: їхній незмінений префікс форми не перевіряється (він не змінювався), перевіряються лише нові."""
     if not _is_obj(e) or set(e) != EDIT_KEYS:
         _bad('edit has a wrong shape (the journal is a closed format)')
     if not isinstance(e['id'], str) or not ID_RE.match(e['id']):
@@ -209,11 +233,15 @@ def _check_edit_shape(e):
     if not isinstance(e['replies'], list) or len(e['replies']) > LIMITS['replies']:
         _bad('replies must be a list of <= %d' % LIMITS['replies'])
     seen = set()
-    for r in e['replies']:
-        _check_reply_shape(r)
-        if r['id'] in seen:
-            _bad('duplicate reply id')
-        seen.add(r['id'])
+    keep = len(old_replies) if len(old_replies) <= len(e['replies']) and _same(e['replies'][:len(old_replies)], list(old_replies)) else 0
+    for i, r in enumerate(e['replies']):
+        if i >= keep:
+            _check_reply_shape(r)
+        rid = r['id'] if _is_obj(r) and 'id' in r else None
+        if rid is not None and (isinstance(rid, (str, int, float)) and not isinstance(rid, bool)):
+            if rid in seen:
+                _bad('duplicate reply id')
+            seen.add(rid)
 
 
 def validate_owner_write(old, new):
@@ -222,27 +250,34 @@ def validate_owner_write(old, new):
         _bad('edits must be a list of <= %d' % LIMITS['edits'])
     if not isinstance(old, list):
         _bad('stored edits are not a list')
-    _walk_check(new)
-    for e in new:
-        _check_edit_shape(e)
-    ids = [e['id'] for e in new]
-    if len(set(ids)) != len(ids):
-        _bad('duplicate edit id')
-    ns = [e['n'] for e in new]
-    if len(set(ns)) != len(ns):
-        _bad('duplicate n')
     olds = {}
     for o in old:
         if _is_obj(o) and isinstance(o.get('id'), str) and o['id'] not in olds:
             olds[o['id']] = o
-    max_old_n = max([o['n'] for o in olds.values() if _is_int(o.get('n'))], default=0)
+    # Незмінений запис (структурно дорівнює старому; числа — як у JS) НЕ перевіряється на форму: один дивний старий запис
+    # (`1.0`, дописаний агентом ключ, відповідь без `ts`) інакше блокував би кожен наступний запис власника (I-1).
+    unchanged = [_is_obj(e) and isinstance(e.get('id'), str) and e['id'] in olds and _same(olds[e['id']], e) for e in new]
+    fresh = [e for e, u in zip(new, unchanged) if not u]
+    _walk_check(fresh)
+    for e in fresh:
+        o = olds.get(e.get('id')) if _is_obj(e) and isinstance(e.get('id'), str) else None
+        _check_edit_shape(e, o['replies'] if o is not None and isinstance(o.get('replies'), list) else ())
+    ids = [e['id'] for e in new]
+    if len(set(ids)) != len(ids):
+        _bad('duplicate edit id')
+    ns = [e['n'] for e in fresh]                                   # дублі `n` серед НЕЗМІНЕНИХ — вада старих даних, не привід блокувати запис
+    if len(set(ns)) != len(ns):
+        _bad('duplicate n')
+    max_old_n = max([o['n'] for o in olds.values() if _js_int(o.get('n'))], default=0)
     new_by_id = {e['id']: e for e in new}
 
     for oid, o in olds.items():                                    # кожен старий запис лишається, крім не взятого
         if oid not in new_by_id and is_taken(o):
             _bad('a taken edit cannot be deleted', 'forbidden')
 
-    for e in new:
+    for e, same in zip(new, unchanged):
+        if same:
+            continue
         o = olds.get(e['id'])
         if o is None:                                              # новий запис
             if e['status'] != 'new':
@@ -272,7 +307,8 @@ def validate_owner_write(old, new):
 # ─────────────────────────────────────────────────────────── відповідь агента
 
 def apply_agent(old, edit_id, status, text, author, now, rid):
-    """Агент пише лише `status` і `replies`. Повертає НОВИЙ список (вхід не змінюється)."""
+    """Агент пише лише `status` і `replies`. Повертає НОВИЙ список (вхід не змінюється), але вкладені обʼєкти (інші записи, `target`,
+    `prev`, відповіді) РОЗДІЛЯЮТЬСЯ з входом, тож викликач не повинен змінювати результат. Повну гілку (200) закриває лише `done`."""
     if not isinstance(old, list):
         _bad('stored edits are not a list')
     idx = next((i for i, e in enumerate(old) if _is_obj(e) and e.get('id') == edit_id), -1)
@@ -310,7 +346,7 @@ def apply_agent(old, edit_id, status, text, author, now, rid):
             _bad('reply id / time is malformed')
         for s in (body, author, rid, now):
             _walk_check(s)
-        if len(replies) >= LIMITS['replies']:
+        if len(replies) >= LIMITS['replies'] and status != 'done':   # `done` остаточний: закрити повну гілку можна завжди (один раз)
             _bad('the reply thread is full', 'too-many-replies')
         if any(_is_obj(r) and r.get('id') == rid for r in replies):
             _bad('duplicate reply id')
@@ -495,9 +531,9 @@ def same_target(a, b):
 
 def _later_redirect_of(edit, edits, edge_ref):
     """Пізніший (більше ціле `n`) запис ТОГО Ж флоу, що перепідключає ТЕ САМЕ ребро. Один крок, без ланцюжків."""
-    if not _edge_ref_ok(edge_ref) or not _is_int(edit.get('n')):
+    if not _edge_ref_ok(edge_ref) or not _js_int(edit.get('n')):
         return False
-    return any(_is_obj(o) and _is_int(o.get('n')) and o['n'] > edit['n'] and _seq(_g(o, 'kind'), 'redirect') and _seq(_g(o, 'flow'), _g(edit, 'flow'))
+    return any(_is_obj(o) and _js_int(o.get('n')) and o['n'] > edit['n'] and _seq(_g(o, 'kind'), 'redirect') and _seq(_g(o, 'flow'), _g(edit, 'flow'))
                and _is_obj(o.get('target')) and _edge_eq(_g(o['target'], 'edge'), edge_ref) for o in _arr(edits))
 
 
@@ -580,7 +616,7 @@ def _landed(raw, edit, edits=()):
     if here:
         return True
     # `same_target` істинний лише для значеннєвих видів, тож існувальні (`add-*` тощо) перекриттям не рятуються
-    return _is_int(edit.get('n')) and any(_is_obj(o) and _is_int(o.get('n')) and o['n'] > edit['n'] and same_target(edit, o) for o in _arr(edits))
+    return _js_int(edit.get('n')) and any(_is_obj(o) and _js_int(o.get('n')) and o['n'] > edit['n'] and same_target(edit, o) for o in _arr(edits))
 
 
 def landed(raw, edit, edits=()):
@@ -612,7 +648,13 @@ def edits_lock(it_dir, timeout=None):
     if key in held:
         raise FlowEditError('lock-reentry', 'flow-edits lock is not reentrant', 500)
     wait = LOCK_TIMEOUT if timeout is None else timeout
-    with open(os.path.join(it_dir, LOCK), 'a') as fh:
+    try:
+        fh = open(os.path.join(it_dir, LOCK), 'a')
+    except FileNotFoundError:                                        # теку прибрали між перевіркою й відкриттям
+        raise FlowEditError('not-found', 'iteration not found', 404) from None
+    except OSError:
+        raise FlowEditError('io', 'cannot open the flow-edits lock', 500) from None
+    with fh:
         deadline = time.monotonic() + wait
         while True:
             try:
