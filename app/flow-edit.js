@@ -296,9 +296,9 @@ export function createFlowEdit(view, deps = {}) {
     const [top, stId] = String(target).split("#"), n = nodeOf(top);
     if (!n) return null;
     /* `openable` — є що показати в «Макеті» (кадр зі сторінкою; чернетка без сторінки й стан-чернетка — ні); `anat` — у екрана є сторінка, куди писати анатомію. */
-    if (stId === undefined) return { type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null, openable: n.key != null && n.page != null, anat: n.page != null };
+    if (stId === undefined) return { type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null, openable: n.key != null && n.page != null, framed: n.key != null, anat: n.page != null };
     const st = n.states?.find((x) => x.id === stId);
-    return st ? { type: "state", removing: st.removing === true || n.removing === true, raw: st.rawState != null && n.rawNode != null, openable: !st.pending } : null;
+    return st ? { type: "state", removing: st.removing === true || n.removing === true, raw: st.rawState != null && n.rawNode != null, openable: !st.pending, framed: st.key != null } : null;
   }
   const NONE = { type: "none" };
   /** Що вдарили подвійним кліком → вхід `dblAction`. Недоступне для правки (прибране, без сирого запису) — не поле: екран тоді просто навігація, решта — нічого. */
@@ -425,9 +425,9 @@ export function createFlowEdit(view, deps = {}) {
     if (!d) return null;
     const uid = unremoveId(sel, d);
     const acts = actionsFor(d, { unremove: uid !== null });
-    /* «Коментар» — дія оболонки, не намір: лише для екрана й рядка стану, у яких є кадр (`openable`: ті самі, що мають «Макет»; Старт, Фініш, рішення й підфлоу кадру не мають),
+    /* «Коментар» — дія оболонки, не намір: лише для екрана й рядка стану, у яких є кадр (`openable`: ті самі, що мають «Макет»; `framed` — є ключ знімка, те саме правило, що `hasFrame` у `flow-view.js`; Старт, Фініш, рішення й підфлоу кадру не мають),
        і лише коли оболонка дала `onComment`. Стоїть одразу після «Макет»; «Нотатка» (`note`) — окрема дія ребра для агента. */
-    if (d.openable && (d.type === "state" || d.kind === "screen") && typeof dep("onComment") === "function") {
+    if (d.openable && d.framed && (d.type === "state" || d.kind === "screen") && typeof dep("onComment") === "function") {
       const at = acts.indexOf("layout");
       if (at >= 0) acts.splice(at + 1, 0, "comment");
     }

@@ -521,12 +521,12 @@ test("onCommentsEvent: подія НЕ поточної поверхні ігн�
   const run = (surface, srcName, m) => {
     const calls = [];
     const st = { cmtSnap: "old", cmtOpen: false };
-    const mkRun = new Function("st", "cmtSurface", "surfaceOfSrc", "frameCmtReady", "cmtLayer", "readTeamDown", "cmtNewsUpdate", "paintComments", "cmtPendingApply",
+    const mkRun = new Function("st", "cmtSurface", "surfaceOfSrc", "frameCmtReady", "cmtLayer", "readTeamDown", "cmtNewsUpdate", "paintComments", "cmtPendingApply", "flowCmtApply",
       "setCommentsOpen", "closeAgent", "closeHistory", "cmtReplyReset",
       `let cmtSnap = st.cmtSnap, cmtOpen = st.cmtOpen, cmtSel = null, cmtEditing = null, cmtDraft = null, cmtDelAsk = null, cmtTeamDown = null;
        function onCommentsEvent(src, m) ${body}
        return (s, mm) => { onCommentsEvent(s, mm); return { cmtSnap, cmtSel }; };`);
-    const f = mkRun(st, () => surface, surfaceOfSrc, true, () => null, () => null, () => calls.push("news"), () => calls.push("paint"), () => calls.push("apply"),
+    const f = mkRun(st, () => surface, surfaceOfSrc, true, () => null, () => null, () => calls.push("news"), () => calls.push("paint"), () => calls.push("apply"), () => calls.push("flowApply"),
       () => calls.push("open"), () => {}, () => {}, () => {});
     return { ...f(srcName, m), calls };
   };
@@ -541,7 +541,7 @@ test("onCommentsEvent: подія НЕ поточної поверхні ігн�
   assert.deepEqual([r.cmtSnap, r.calls], ["old", []]);
   /* свої події — працюють як і раніше */
   r = run("overview", "canvas", { ev: "change", snapshot: snap });
-  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint"]]);
+  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint", "flowApply"]], "не рамка → відкладений показ «Флоу» (його сам перевіряє `flowCmtApply`: поверхня, задача, флоу)");
   r = run("frame", "frame", { ev: "change", snapshot: snap });
   assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint", "apply"]]);
   /* Т-В10b: «Флоу» — третя поверхня. Події «Огляду» й рамки у «Флоу» ігноруються (знімок панелі — лише `flc.layer`), події «Флоу» — лише на ній самій. */
@@ -556,7 +556,12 @@ test("onCommentsEvent: подія НЕ поточної поверхні ігн�
     assert.deepEqual([r.cmtSnap, r.calls], ["old", []], `${surface} на екрані: подія «Флоу» ігнорується`);
   }
   r = run("flow", "flow", { ev: "change", snapshot: snap });
-  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint"]], "своя подія «Флоу» працює (без cmtPendingApply — це лише для рамки)");
+  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint", "flowApply"]], "своя подія «Флоу» працює (без cmtPendingApply — це лише для рамки)");
+  /* Т-В10-fix: шар «Флоу» готовий ПІСЛЯ `render` — відкладений показ чекав саме `ready` (шар у живому тесті не відтворити: він створюється раз на вхід у «Флоу») */
+  r = run("flow", "flow", { ev: "ready" });
+  assert.deepEqual(r.calls, ["news", "paint", "flowApply"], "`ready` «Флоу» доводить відкладений показ");
+  r = run("frame", "frame", { ev: "ready" });
+  assert.deepEqual(r.calls, ["news", "paint", "apply"], "`ready` рамки — як було (`cmtPendingApply`)");
 });
 
 test("cmtLayer, cmtViewSwitch і всі коментарні місця питають поверхню, а не `mode`", () => {
@@ -660,33 +665,48 @@ test("DВ9: onCluster і select у «Флоу» вибирають панель 
   assert.match(fn("openAgent"), /agentUi\.open = focus/);
 });
 
-test("«Показати» у «Флоу»: відкрите полотно — cardsOfPin(framesAt(1)); інший флоу — flowsShowing + openFlow + відкладений показ; інакше «Макет»", () => {
+test("«Показати» у «Флоу»: відкрите полотно — cardsOfPin(framesAt(1)); поточний флоу (навіть ще вантажиться) — відкладений показ; інший — flowsShowing + openFlow; інакше «Макет» (поведінку тримають живі B/C/C2/D/E)", () => {
   assert.match(fn("showComment"), /if \(cmtSurface\(\) === 'flow'\) \{ showCommentInFlow\(id\); return; \}/, "поверхня «Флоу» не йде шляхом «Макета»");
   const b = fn("showCommentInFlow");
-  assert.match(b, /cardsOfPin\(c, flowView\.kit\(\)\.framesAt\(1\)\)\.length\) \{ cmtLayer\(\)\?\.focus\(id\); return; \}/, "відкрите полотно (разом з __draft/__loose) вирішує кадр, не файл");
+  assert.match(b, /flowRendered\(\) && cardsOfPin\(c, flowView\.kit\(\)\.framesAt\(1\)\)\.length\) \{ cmtLayer\(\)\?\.focus\(id\); return; \}/, "відкрите, ВЖЕ намальоване полотно (разом з __draft/__loose) вирішує кадр, не файл");
   assert.ok(b.indexOf("cardsOfPin(") < b.indexOf("flowsShowing("), "спершу відкрите полотно");
-  assert.match(b, /flowsShowing\(parsed, pinTarget\(c\), flowId\)\.find\(\(h\) => h\.flowId !== flowId\)/);
-  assert.match(b, /flowCmtPending = \{ id, flowId: hit\.flowId, gen: taskSwitchGen, timer: setTimeout\(flowCmtDrop, 6000\) \};\s*openFlow\(hit\.flowId\);/);
+  assert.match(b, /hits\.find\(\(h\) => h\.flowId === flowId\)/, "хіт у ПОТОЧНОМУ флоу (живий `flowId`) не тікає");
+  assert.match(b, /flowCmtPending = \{ id, flowId: hit\.flowId, ref: hit\.ref, unfolded: false, gen: taskSwitchGen, timer: setTimeout\(flowCmtDrop, 6000\) \};/);
+  assert.match(b, /if \(other\) openFlow\(other\.flowId\); else flowCmtApply\(\);/);
   assert.match(b, /goToComment\(id, tg\)/, "поза будь-яким флоу — «Макет»");
   const ap = fn("flowCmtApply");
-  assert.match(ap, /flowId !== p\.flowId\) return;/, "проміжна перемальовка чужого флоу показ не з'їдає");
+  assert.match(ap, /flowId !== p\.flowId \|\| !flowRendered\(\)\) return;/, "проміжна перемальовка чужого флоу показ не з'їдає");
   assert.match(ap, /p\.gen !== taskSwitchGen \|\| cmtSurface\(\) !== 'flow'\) \{ flowCmtDrop\(\)/);
-  assert.match(ap, /L\.focus\(p\.id\)/);
+  assert.match(ap, /flowView\.unfold\(p\.ref, true\)/, "кадра нема — розгортаємо вузол");
+  assert.match(ap, /L\.focus\(p\.id\) === false\) return;/, "шар ще не готовий — показ не втрачається");
   assert.match(fn("applyMode"), /flc\?\.leave\(\);\s*flowCmtDrop\(\);/, "вийшли з «Флоу» — відкладений показ скинуто");
+  assert.match(fn("flowRendered"), /flowView\.kit\(\)\.flow\(\)\?\.id === flowId/);
 });
 
-test("дія вузла «Коментар»: onComment кличе flowComment → панель, кадр у центр, flc.composeAt; тости nogeo/noelement", () => {
+test("кластер «Флоу» (DВ9): у «хоч один командний» рахуються лише піни, які шар малює — відкриті й поточної ітерації (`pinOnLayer`); живий A", () => {
+  const pinOnLayer = new Function(`${line1(/^const pinOnLayer = .*$/m, "pinOnLayer")}\nreturn pinOnLayer;`)();
+  assert.equal(pinOnLayer({ status: "open", scope: "current" }), true);
+  assert.equal(pinOnLayer({ status: "resolved", scope: "current" }), false, "вирішений на полотні не стоїть");
+  assert.equal(pinOnLayer({ status: "open", scope: "earlier" }), false, "пін ранньої ітерації поза скоупом шару");
+  assert.equal(pinOnLayer({ status: "open", scope: "other" }), false);
+  assert.equal(pinOnLayer(null), false);
+  assert.match(src, /filter\(\(x\) => pinOnLayer\(x\) && cardsOfPin\(x, \[card\]\)\.length\)/, "onCluster фільтрує за тим, що малює шар");
+});
+
+test("дія вузла «Коментар»: onComment кличе flowComment → панель, кадр у центр, flc.composeAt; тости nogeo/nocard/noelement", () => {
   assert.match(src, /onOpenFlow: \(id\) => openFlow\(id\),\s*onComment: \(ref\) => flowComment\(ref\),/);
   const b = fn("flowComment");
   assert.ok(b.indexOf("setCommentsOpen(true)") < b.indexOf("flowView?.focus(ref)") && b.indexOf("flowView?.focus(ref)") < b.indexOf("flc?.composeAt(ref)"), "панель → кадр → форма");
-  assert.match(b, /r === 'nogeo'\) toast\(t\('fpnNoGeo'\)\); else if \(r === 'noelement'\) toast\(t\('fpnNoElement'\)\)/);
+  assert.match(b, /r === 'nogeo' \|\| r === 'nocard'\) toast\(t\('fpnNoGeo'\)\); else if \(r === 'noelement'\) toast\(t\('fpnNoElement'\)\)/);
 });
 
 test("flow-edit: дія comment — лише екрани й рядки станів з кадром, лише з onComment, після «Макет»; note лишається", () => {
   const fe = readFileSync(new URL("../app/flow-edit.js", import.meta.url), "utf8");
   assert.match(fe, /comment: \{ group: "nav", icon: "comment", key: "fpnComment" \}/);
   assert.match(fe, /note: \{ group: "text", icon: "cmt", key: "fxActNote" \}/, "нотатка ребра для агента — окрема дія");
-  assert.match(fe, /d\.openable && \(d\.type === "state" \|\| d\.kind === "screen"\) && typeof dep\("onComment"\) === "function"/);
+  assert.match(fe, /d\.openable && d\.framed && \(d\.type === "state" \|\| d\.kind === "screen"\) && typeof dep\("onComment"\) === "function"/);
+  assert.match(fe, /framed: n\.key != null/, "екран: кадр = ключ знімка (правило `hasFrame`)");
+  assert.match(fe, /framed: st\.key != null/, "стан: кадр = ключ знімка");
   assert.match(fe, /acts\.splice\(at \+ 1, 0, "comment"\)/);
   assert.match(fe, /case "comment": dep\("onComment"\)\?\.\(sel\.id\); break;/);
 });

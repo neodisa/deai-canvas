@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowWithTeam, pinCenter, readComments, readLocalComments, readTeamComments, resetComments,
+  armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowTwoTasks, openFlowWithTeam, pinCenter, readComments, readLocalComments, readTeamComments, resetComments,
   setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -409,6 +409,265 @@ test("15: «Коментар» у панелі дій: лише екран і р
   await page.keyboard.press("Enter");
   const c = await waitComment(page, /Перевірка дії Коментар/);
   assert.deepEqual([c.meta.via, c.meta.version], ["flow", "1/holovna"]);
+  await page.close();
+});
+
+/* ═══════════ Т-В10-fix: ревʼю Т-В10 a+b+c ═══════════ */
+const SEL_CARD = "#cmt-panel .cmt-card--sel";
+const FLOW_ST = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } },
+  { id: "a", page: "holovna", states: [{ id: "s1", page: "poshuk" }], pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }],
+  edges: [{ from: "s", to: "a" }, { from: "a", to: "e" }], path: ["s", "a", "e"] }] };
+const showBtn = (id) => `#cmt-panel [data-act="cmtshow"][data-val="${id}"]`;
+/** Камера (матриця `.fv-world`) — єдиний видимий слід польоту до піна. */
+const camOf = (page) => page.locator("#flow-root .fv-world").evaluate((e) => getComputedStyle(e).transform);
+const nowHash = (page) => page.evaluate(() => location.hash);
+
+test("A: кластер із двох відкритих локальних пінів + ВИРІШЕНИЙ командний і командний з ранньої ітерації на тому ж кадрі → «Агент», не «Коментарі»", async () => {
+  const page = await openFlowWithTeam(FLOW);
+  resetComments(page);                                                  // командний сервер ділиться з тестом 11: його піни зараз на полотні — перезавантажуємо вже чисте сховище
+  await page.reload();
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  const t1 = await createPinInFlow(page, "a", SUBSCRIBE, "Командний вирішений", { aud: "project" });
+  await shut(page);
+  const t2 = await createPinInFlow(page, "a", (e) => /юридичні новини/.test(e.text), "Командний давній", { aud: "project", fly: false });
+  await shut(page);
+  const rows = readTeamComments(page);
+  const resolved = rows.find((c) => c.id === t1), earlier = rows.find((c) => c.id === t2);
+  assert.ok(resolved && earlier, "обидва командні піни в memo");
+  /* два відкриті ЛОКАЛЬНІ піни — клони першого (той самий елемент, той самий кадр) у спільний канал задачі, як у тесті 11 */
+  const env = new URL(page.url()).origin;
+  await page.evaluate(async ({ env, rows }) => {
+    const cur = await (await fetch(`${env}/api/local-comments`)).json().catch(() => ({ comments: [] }));
+    const list = Array.isArray(cur) ? cur : (cur.comments ?? []);
+    await fetch(`${env}/api/local-comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comments: [...list, ...rows] }) });
+  }, { env, rows: [1, 2].map((n) => ({ ...resolved, id: `loc-${n}`, _aud: "local", status: "open", text: `Локальний ${n}`, author: "Фікстура" })) });
+  resolved.status = "resolved";                                         // той самий обʼєкт, що тримає memo: на перезавантаженні віддасться вже вирішеним
+  earlier.meta = { ...earlier.meta, iteration: "0", version: "0/holovna" };
+  await page.reload();
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  await zoomFar(page);
+  await page.locator(BADGE).filter({ hasText: /^\s*2\s*$/ }).waitFor({ timeout: 15000 });   // у кластері лише два ВІДКРИТІ піни поточної ітерації
+  await page.locator(BADGE).click();
+  await agentOpen(page);
+  assert.deepEqual(await panelsNow(page), { agent: true, comments: false }, "у кластері нема видимого командного піна → «Агент»");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("B: два швидких «Показати»: другий — на пін флоу, що вже відкривається; лишаємось у «Флоу», у кінці фокус на другому піні", async () => {
+  resetComments();
+  const page = await openFlow(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат" }] });
+  const [id1, id2] = readLocalComments(page).map((c) => c.id);
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id2));
+  await page.evaluate(([a, b]) => { document.querySelector(`#cmt-panel [data-act="cmtshow"][data-val="${a}"]`).click(); document.querySelector(`#cmt-panel [data-act="cmtshow"][data-val="${b}"]`).click(); }, [id1, id2]);
+  await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
+  await page.waitForSelector('#flow-root .fv-node[data-node="b"]');
+  await page.waitForSelector(PIN, { timeout: 8000 });
+  await settleFlow(page);
+  assert.match(await nowHash(page), /m=f/, "лишились у «Флоу» (не «Макет»)");
+  assert.doesNotMatch(await nowHash(page), /p=poshuk/, "«Макет» не відкривався");
+  assert.match(await nowHash(page), /fl=g(&|$)/, "третього флоу нема");
+  assert.equal(await page.locator(`${SEL_CARD}[data-cid="${id2}"]`).count(), 1, "вибраний другий пін");
+  assert.ok((await sOf(page)) > 0.2, "камера наближена до піна");
+  assert.equal(await inRoot(page, await page.locator(PIN).first().boundingBox()), true, "пін у видимій частині полотна");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("B2: другий «Показати» новіший за перший: старий 6-секундний відлік не скидає нового відкладеного показу", async () => {
+  resetComments();
+  const page = await openFlow(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат" }] });
+  const [id1, id2] = readLocalComments(page).map((c) => c.id);
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id2));
+  const gate = await gateTask(page);
+  gate.arm();
+  await page.locator(showBtn(id1)).click();
+  for (let i = 0; i < 50 && !gate.isHeld(); i++) await page.waitForTimeout(50);
+  assert.equal(gate.isHeld(), true, "перемальовка нового флоу висить");
+  await page.waitForTimeout(4500);
+  await page.locator(showBtn(id2)).click();                             // новіший клік на той самий флоу: свіжий відлік
+  await page.waitForTimeout(2200);                                      // старий відлік (6 с від першого) минув, свіжий — ні
+  gate.release();
+  await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 });
+  await page.waitForSelector(PIN, { timeout: 8000 });
+  await settleFlow(page);
+  assert.match(await nowHash(page), /m=f/, "лишились у «Флоу»");
+  assert.ok((await sOf(page)) > 0.2, "показ доведено: камера наближена до піна");
+  assert.equal(await inRoot(page, await page.locator(PIN).first().boundingBox()), true, "пін у видимій частині полотна");
+  await page.close();
+});
+
+/** Шпигун за польотом до піна: екземпляри шару успадковують `focus` від глобального `CommentLayer` (`create()` — `Object.create`), тож обгортка бачить кожен виклик на будь-якому шарі.
+ *  Виклик `focus(id)` — і є політ камери до піна (`reveal`). Запізнілий показ старого кліку проявляється саме ним. */
+const spyFocus = (page) => page.evaluate(() => {
+  window.__focusCalls = [];
+  const proto = window.CommentLayer, orig = proto.focus;
+  proto.focus = function (id) { window.__focusCalls.push(id); return orig.call(this, id); };
+});
+const focusCalls = (page) => page.evaluate(() => window.__focusCalls);
+
+/** Тримає ПЕРШИЙ запит `/api/task` після `arm()` (його кличе `render()` першим): відкриття флоу «висить», доки не `release()`. */
+async function gateTask(page) {
+  let armed = false, held = false, release; const gate = new Promise((r) => { release = r; });
+  await page.route(/\/api\/task(\?|$)/, async (route) => { if (armed && !held) { held = true; await gate; } await route.continue(); });
+  return { arm: () => { armed = true; }, release: () => release(), isHeld: () => held };
+}
+
+test("C: два швидких «Показати» на піни РЯДКА СТАНУ флоу, що відкривається: лишаємось у «Флоу», у кінці фокус на другому піні", async () => {
+  resetComments();
+  const FLOW_ST2 = { version: 3, flows: [
+    { id: "f", title: "Головна", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }],
+      edges: [{ from: "s", to: "a" }, { from: "a", to: "e" }], path: ["s", "a", "e"] },
+    { id: "g", title: "Стани", nodes: [{ id: "s2", kind: "start", pos: { col: 0, row: 0 } }, { id: "b", page: "holovna", states: [{ id: "s1", page: "poshuk" }], pos: { col: 1, row: 0 } }, { id: "e2", kind: "end", pos: { col: 2, row: 0 } }],
+      edges: [{ from: "s2", to: "b" }, { from: "b", to: "e2" }], path: ["s2", "b", "e2"] }] };
+  const page = await openFlow(FLOW_ST2, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку в стані" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат у стані" }] });
+  const [id1, id2] = readLocalComments(page).map((c) => c.id);
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id2));
+  await page.evaluate(([a, b]) => { document.querySelector(`#cmt-panel [data-act="cmtshow"][data-val="${a}"]`).click(); document.querySelector(`#cmt-panel [data-act="cmtshow"][data-val="${b}"]`).click(); }, [id1, id2]);
+  await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
+  await page.waitForSelector('#flow-root .fv-state[data-ref="b#s1"]');
+  await page.waitForSelector(PIN, { timeout: 8000 });
+  await settleFlow(page);
+  assert.match(await nowHash(page), /m=f/, "лишились у «Флоу» (не «Макет»)");
+  assert.doesNotMatch(await nowHash(page), /p=poshuk/, "«Макет» не відкривався");
+  assert.equal(await page.locator(`${SEL_CARD}[data-cid="${id2}"]`).count(), 1, "вибраний другий пін");
+  assert.ok((await sOf(page)) > 0.2, "камера наближена до піна");
+  assert.equal(await inRoot(page, await page.locator(PIN).first().boundingBox()), true, "пін у видимій частині полотна");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("C2: пін рядка стану відкритого флоу, а рядки станів сховані (кадра нема): вузол розгортається, кадра так і нема — «Макет»; не мовчки й не в інший флоу", async () => {
+  resetComments();
+  const page = await openFlow(FLOW_ST, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку в стані" }] });
+  const id = readLocalComments(page)[0].id;
+  await page.evaluate(() => localStorage.setItem("dc-flow-opt", JSON.stringify({ states: false })));
+  await page.reload();
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  assert.equal(await page.locator('.fv-node[data-node="a"].full').count(), 0, "до «Показати» вузол згорнутий");
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id));
+  await page.locator(showBtn(id)).click();
+  await page.waitForFunction(() => /p=poshuk/.test(location.hash) && !/m=f/.test(location.hash), null, { timeout: 10000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
+  assert.equal(await page.locator('.fv-node[data-node="a"].full').count(), 1, "вузол із кадром-станом розгорнуто перед запасним виходом");
+  await page.close();
+});
+
+test("D: відкладений «Показати» (інший флоу ще відкривається), зміна задачі до перемальовки — нова задача не отримує ні фокуса, ні вибору піна від старого кліку", async () => {
+  const FLOW_B = { version: 3, flows: [FLOW_TWO.flows[1]] };                     // у задачі B єдиний флоу — «g», як той, що відкривав старий клік
+  const seed = [{ page: "poshuk", target: "#q", text: "Поле пошуку" }];
+  resetComments();
+  const page = await openFlowTwoTasks(FLOW_TWO, FLOW_B, { seedA: seed, seedB: seed });
+  const id = readLocalComments(page)[0].id;
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id));
+  const gate = await gateTask(page);
+  gate.arm();
+  await page.locator(showBtn(id)).click();
+  await page.waitForFunction(() => true);
+  for (let i = 0; i < 50 && !gate.isHeld(); i++) await page.waitForTimeout(50);
+  assert.equal(gate.isHeld(), true, "перемальовка нового флоу висить");
+  await page.click('#tabs [data-act="home"]');
+  await page.click('#th-grid .th-card[data-id="tb"]');
+  await page.waitForFunction(() => /t=tb/.test(location.hash), null, { timeout: 10000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
+  await spyFocus(page);
+  gate.release();
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  await page.waitForTimeout(600);
+  assert.deepEqual(await focusCalls(page), [], "старий клік не летів до піна в новій задачі");
+  assert.match(await nowHash(page), /t=tb.*m=f|m=f.*t=tb/, "лишились у «Флоу» нової задачі");
+  assert.doesNotMatch(await nowHash(page), /p=poshuk/, "«Макет» не відкривався");
+  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) { await page.keyboard.press("c"); await panelOpen(page); }
+  await page.waitForSelector(`#cmt-panel .cmt-card[data-cid="${id}"]`);
+  assert.equal(await page.locator(SEL_CARD).count(), 0, "вибору піна від старого кліку нема");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("E: відкладений «Показати», вихід із «Флоу» до перемальовки, повернення — ні запізнілого фокуса, ні вибору піна", async () => {
+  resetComments();
+  const page = await openFlow(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }] });
+  const id = readLocalComments(page)[0].id;
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(showBtn(id));
+  const gate = await gateTask(page);
+  gate.arm();
+  await page.locator(showBtn(id)).click();
+  for (let i = 0; i < 50 && !gate.isHeld(); i++) await page.waitForTimeout(50);
+  assert.equal(gate.isHeld(), true, "перемальовка нового флоу висить");
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => !/m=f/.test(location.hash), null, { timeout: 10000 });
+  gate.release();
+  await page.waitForTimeout(500);
+  await spyFocus(page);
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  await page.waitForTimeout(600);
+  assert.deepEqual(await focusCalls(page), [], "запізнілий показ не летів до піна після повернення");
+  assert.match(await nowHash(page), /m=f/, "повернулись у «Флоу»");
+  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) { await page.keyboard.press("c"); await panelOpen(page); }
+  await page.waitForSelector(`#cmt-panel .cmt-card[data-cid="${id}"]`);
+  assert.equal(await page.locator(SEL_CARD).count(), 0, "запізнілого вибору піна нема");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("F: панель дій вузла: «Коментар» є на екрані й на рядку стану з кадром, нема на рядку-чернетці без кадру", async () => {
+  resetComments();
+  const FLOW_DR = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } },
+    { id: "a", page: "holovna", states: [{ id: "s1", page: "poshuk" }, { id: "d1", draft: true }], pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }],
+    edges: [{ from: "s", to: "a" }, { from: "a", to: "e" }], path: ["s", "a", "e"] }] };
+  const page = await openFlow(FLOW_DR);
+  const acts = () => page.locator(".fv-act [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
+  const sel = async (id) => { await page.evaluate((x) => window.__dcFvSelect(x), { type: "node", id }); await page.waitForTimeout(150); };
+  for (const ref of ["a", "a#s1"]) { await sel(ref); await page.waitForSelector(".fv-act"); assert.ok((await acts()).includes("comment"), `${ref}: «Коментар» є`); }
+  await sel("a#d1");
+  assert.equal((await acts()).includes("comment"), false, "рядок-чернетка без кадру: «Коментар» нема");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* G — досяжний шлях до `blankStage` із відкритого «Флоу»: видалити ОСТАННЮ задачу з екрана «Задачі». Але цей екран сам знімає озброєння й закриває панель ще до видалення, тож `flc?.leave()` у `blankStage`
+ * спостережуваним ефектом не перевіряється (мутація «без leave» еквівалентна на рівні UI; пін старої задачі лишається в DOM і з `leave`). Тест фіксує те, що видно: після порожньої оболонки
+ * коментування знято, панель закрита, помилок нема. Він руйнує сервер двох задач — тому ОСТАННІЙ у файлі. */
+test("G: останню задачу видалено із відкритого «Флоу» (`blankStage`): коментування знято, панель коментарів закрита, помилок нема", async () => {
+  resetComments();
+  const seed = [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }];
+  const page = await openFlowTwoTasks(FLOW_TWO, FLOW_TWO, { seedA: seed, seedB: seed });
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(LOCK);
+  await page.click('#tabs [data-act="home"]');
+  const del = async (id) => {
+    await page.waitForSelector(`#th-grid .th-card[data-id="${id}"]`);
+    await page.locator(`#th-grid .th-card[data-id="${id}"]`).click({ button: "right" });
+    await page.locator(`#th-menu [data-th="delete"][data-id="${id}"]`).click();
+    await page.locator(`[data-th="askyes"][data-id="${id}"]`).click();
+    await page.waitForSelector(`#th-grid .th-card[data-id="${id}"]`, { state: "detached" });
+  };
+  await del("fixture");
+  await del("tb");
+  await page.waitForTimeout(800);
+  assert.equal(await page.locator(LOCK).count(), 0, "замка коментування нема");
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "панель коментарів закрита");
+  assert.deepEqual(page.__errors, []);
   await page.close();
 });
 

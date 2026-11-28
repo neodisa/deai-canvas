@@ -233,6 +233,31 @@ export async function openFlowWithTeam(flow, opts = {}) {
   const env = envs.find((e) => e.kind === "team") ?? await bootTeam(opts.portBase ?? need().portBase + 100);
   return openFlowIn(env, flow, opts);
 }
+/**
+ * Те саме, але на сервері ДВІ задачі (`fixture` = A, `tb` = B; обидві зняті, поточна — A): сценарії зміни задачі під час відкладеної дії. `flowB`/`seedB` — флоу й піни задачі B
+ * (id піна однаковий для однакових `seed` — `seedFlowPins` нумерує з 1). Піднімається ЛІНИВО й один раз; на виході поточна задача сервера — A, сторінка відкрита на `flowA`.
+ */
+export async function openFlowTwoTasks(flowA, flowB, { seedA = null, seedB = null, portBase = null, viewport = VIEW } = {}) {
+  const env = envs.find((e) => e.kind === "two") ?? await bootTwo(portBase ?? need().portBase + 200);
+  const sw = (id) => post("/api/task-switch", { id }, env);
+  await sw("tb"); await putFlowIn(env, flowB); await seedFlowPins(env, seedB ?? []); await sw("fixture");
+  return openFlowIn(env, flowA, { seed: seedA ?? [], viewport });
+}
+async function bootTwo(portBase) {
+  const A = t45Task(), B = t45Task();
+  const server = await startServer(A.dir, { portBase, title: "Флоу В · дві задачі", extraTasks: { tb: { dir: B.dir, title: "Задача B" } },
+    env: { PLAYWRIGHT_BROWSERS_PATH: browsersPath() } });
+  const env = { kind: "two", dir: A.dir, url: server.url, child: server.child, pages: null, memo: null };
+  envs.push(env);
+  const sw = (id) => post("/api/task-switch", { id }, env);
+  for (const id of ["fixture", "tb"]) {
+    await sw(id);
+    const r = await shootAll(env.url);
+    if (!r.ok) throw new Error(`_flow-fixture: зʼємка (${id}) не вдалась: ${JSON.stringify(r).slice(0, 300)}`);
+  }
+  await sw("fixture");
+  return env;
+}
 async function bootTeam(portBase) {
   const memo = await startMemo();
   const fx = t45Task();

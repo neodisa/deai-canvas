@@ -2425,42 +2425,61 @@ function showComment(id) {
   if (tg.it === picked && tg.page === pickedPage) return;   // та сама сторінка: пін не знайдено, більше нічого зробити
   goToComment(id, tg);
 }
-/** «Показати» на полотні «Флоу» (Т-В10c): (а) відкрите полотно — зокрема віртуальні `__draft`/`__loose`, яких нема в `parsed.flows` — рішення за кадрами при t = 1
- *  (`cardsOfPin`): шар летить до піна; (б) інший флоу, що показує сторінку піна (`flowsShowing`): відкриваємо його, показ доводить `flowCmtApply` на `render`;
- *  (в) сторінки нема в жодному флоу — «Макет» (`goToComment`, 0.39.1). */
+/** «Показати» на полотні «Флоу» (Т-В10c): (а) ПОТОЧНИЙ флоу (`flowId`, живий — навіть коли полотно ще перемальовується) — рішення за кадрами при t = 1 (`cardsOfPin`): шар летить
+ *  до піна; кадра ще чи вже нема (рядок стану не міряється, `openFlow` щойно призначив `flowId`) — показ чекає `flowCmtApply` після `render`, вузол попередньо розгортається;
+ *  (б) лише ІНШИЙ флоу, що показує сторінку піна (`flowsShowing`): відкриваємо його, показ доводить `flowCmtApply` на `render`;
+ *  (в) сторінки нема в жодному флоу (чи кадр так і не зʼявився) — «Макет» (`goToComment`, 0.39.1). Віртуальні `__draft`/`__loose` у `parsed.flows` нема: відкрите полотно вирішують кадри. */
 function showCommentInFlow(id) {
   flowCmtDrop();
   paintComments();
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
   if (!c || !flowView) return;
-  if (cardsOfPin(c, flowView.kit().framesAt(1)).length) { cmtLayer()?.focus(id); return; }
+  if (flowRendered() && cardsOfPin(c, flowView.kit().framesAt(1)).length) { cmtLayer()?.focus(id); return; }
   const flat = flattenPages(panelPages).filter((f) => f.kind !== 'folder');
   const parsed = readFlows(flowRaw, flat.map((f) => ({ id: f.page.id, name: f.page.name })));
-  const hit = flowsShowing(parsed, pinTarget(c), flowId).find((h) => h.flowId !== flowId);
+  const hits = flowsShowing(parsed, pinTarget(c), flowId);
+  const mine = hits.find((h) => h.flowId === flowId);
+  const other = mine ? null : hits[0];
+  const hit = mine || other;
   if (hit) {
-    flowCmtPending = { id, flowId: hit.flowId, gen: taskSwitchGen, timer: setTimeout(flowCmtDrop, 6000) };
-    openFlow(hit.flowId);
+    flowCmtPending = { id, flowId: hit.flowId, ref: hit.ref, unfolded: false, gen: taskSwitchGen, timer: setTimeout(flowCmtDrop, 6000) };
+    if (other) openFlow(other.flowId); else flowCmtApply();   // свій флоу: уже намальований — довести одразу, ще вантажиться — доведе `render`
     return;
   }
   const tg = commentTarget(c);
   if (tg) goToComment(id, tg);
 }
-/** Відкладений показ у «Флоу»: `{ id, flowId, gen, timer }` — живе до `render` потрібного флоу, 6 с, зміни задачі чи переходу деінде. */
+/** Полотно показує саме той флоу, який оболонка має відкритим (`flowId`): `openFlow` призначає `flowId` синхронно, а полотно перемальовується пізніше. */
+function flowRendered() { return !!flowView && flowView.kit().flow()?.id === flowId; }
+/** Відкладений показ у «Флоу»: `{ id, flowId, ref, unfolded, gen, timer }` — живе до `render` потрібного флоу, 6 с, зміни задачі чи переходу деінде. */
 let flowCmtPending = null;
 function flowCmtDrop() { if (flowCmtPending) { clearTimeout(flowCmtPending.timer); flowCmtPending = null; } }
-/** Полотно «Флоу» перемальовано (після `flc.rebuild()`): довести відкладений показ, якщо відкрито той флоу. */
+/** Полотно «Флоу» перемальовано (після `flc.rebuild()`), шар готовий чи розгорнуто вузол: довести відкладений показ, якщо відкрито той флоу.
+ *  Кадра піна нема навіть на намальованому флоу: раз розгортаємо вузол (`unfold`), і якщо кадра так і нема — «Макет». */
 function flowCmtApply() {
   const p = flowCmtPending;
   if (!p) return;
   if (p.gen !== taskSwitchGen || cmtSurface() !== 'flow') { flowCmtDrop(); return; }
-  if (flowId !== p.flowId) return;   // проміжна перемальовка попереднього флоу
+  if (flowId !== p.flowId || !flowRendered()) return;   // проміжна перемальовка попереднього флоу, потрібний ще вантажиться
   const L = cmtLayer();
-  if (!L) return;
+  if (!L) return;                                       // шар ще не готовий: `ready` повторить
+  const c = cmtSnap?.comments?.find((x) => x && x.id === p.id);
+  if (!c) { flowCmtDrop(); return; }
+  if (!cardsOfPin(c, flowView.kit().framesAt(1)).length) {
+    if (!p.unfolded) { p.unfolded = true; flowView.unfold(p.ref, true).then(() => { if (flowCmtPending === p) flowCmtApply(); }); return; }
+    flowCmtDrop();
+    const tg = commentTarget(c);
+    if (tg) goToComment(p.id, tg);
+    return;
+  }
+  if (L.focus(p.id) === false) return;                  // шар створено, але ще не готовий (чи піна в ньому нема): `ready`/`change` повторить, 6 с — межа
   flowCmtDrop();
   cmtSel = p.id;
-  L.focus(p.id);
   paintComments();
 }
+/** Пін, який шар справді малює на полотні: відкритий і з поточного скоупу ітерації (`_placeCanvasPins`: `status === 'open' && _inScope`; у знімку `scope === 'current'`).
+ *  Вирішені й піни ранніх/чужих ітерацій на полотні не стоять — у кластер вони не входять (DВ9: «хоч один командний пін У КЛАСТЕРІ»). */
+const pinOnLayer = (x) => !!x && x.status === 'open' && x.scope === 'current';
 /** DВ9: відкрити панель «Агент» і розгорнути картку `key` (`pin:<id>`; `null` — просто відкрити). Картки пінів дають джерела `pin`/`team` (`agentSources`, Т-В20). */
 function openPinInAgent(key) {
   openAgent(key ? { focus: key } : {});
@@ -3313,9 +3332,9 @@ function onCommentsEvent(src, m) {
     if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); if (cmtOpen) L.setCommentMode(true); }
     cmtNewsUpdate();
     paintComments();
-    if (src === 'frame') cmtPendingApply();
+    if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
   } else if (m.ev === 'change') {
-    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); }
+    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
     /* DВ9 («Флоу»; «Огляд» і «Макет» лишаються за старим — їхні живі тести чекають «Коментарі»): пін агента відкриває панель «Агент» з розгорнутою карткою (`pin:<id>`; доручений командний — `team:<id>`, але він командний: «Коментарі»), командний — «Коментарі».
@@ -9655,7 +9674,7 @@ async function flowComment(ref) {
   setCommentsOpen(true);
   await flowView?.focus(ref);
   const r = await flc?.composeAt(ref);
-  if (r === 'nogeo') toast(t('fpnNoGeo')); else if (r === 'noelement') toast(t('fpnNoElement'));
+  if (r === 'nogeo' || r === 'nocard') toast(t('fpnNoGeo')); else if (r === 'noelement') toast(t('fpnNoElement'));
 }
 /** Піднімає `flc` (раз): коментатор живе в постійному `.fv-host` (DВ15), тож монтується один раз і не потребує `invalidate()` при перестворенні виду. */
 function ensureFlc() {
@@ -9680,7 +9699,7 @@ function ensureFlc() {
     /* Лічильник-кластер (DВ9): хоч один командний пін — «Коментарі», інакше «Агент». Відкриті «Коментарі» не перемикаємо. */
     onCluster: (card) => {
       if (cmtOpen) return;
-      const pins = (cmtSnap?.comments || []).filter((x) => x && cardsOfPin(x, [card]).length);
+      const pins = (cmtSnap?.comments || []).filter((x) => pinOnLayer(x) && cardsOfPin(x, [card]).length);
       if (panelForPins(pins) === 'comments') setCommentsOpen(true); else openPinInAgent(null);
     },
     audiences: cmtAudiences,
