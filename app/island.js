@@ -8,7 +8,7 @@ import { esc } from "./esc.js";
 import { ICONS, ico } from "./icons.js";
 import { t } from "./i18n.js";
 import { agentMarkSlot } from "./agent-mark.js";
-import { keyHint } from "./nav.js";
+import { keyHint } from "./key-hint.js";
 
 /** Режим коментатора → іконка (форми ті самі, що в його власній смужці). Невідомий режим кнопки не отримує. */
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };

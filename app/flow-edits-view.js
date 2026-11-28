@@ -9,7 +9,7 @@
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { keyHint } from "./nav.js";
+import { keyHint } from "./key-hint.js";
 import { agentMarkSlot, mountMarks, disposeAgentMarks } from "./agent-mark.js";
 import { awaiting, isTaken, isV3, visibleChecks } from "./flow-edits-model.js";
 import { orphansOf, isOverridden } from "./flow-revert.js";

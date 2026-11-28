@@ -29,29 +29,8 @@ export function bootFollowsServer(navType, loc, current) {
   return navType !== "navigate" && Boolean(loc.t) && loc.t !== current;
 }
 
-/**
- * Mac-подібна платформа (чисто): `userAgentData.platform` → `platform` → `userAgent`. `navigator.platform` буває порожнім (застарілий,
- * у частині збірок його вже не віддають), і тоді Mac мовчки впав би в гілку Ctrl: ⌘[ перестав би працювати. Перший непорожній
- * відповідач вирішує; нічого не відповіло (або `navigator` кидає) — не Mac.
- */
-export function isMacPlatform(nav) {
-  try {
-    const n = nav === undefined ? navigator : nav;
-    for (const v of [n?.userAgentData?.platform, n?.platform, n?.userAgent]) {
-      if (typeof v === "string" && v.trim()) return /Mac|iPhone|iPad|iPod/i.test(v);
-    }
-  } catch (e) { /* без navigator — не Mac */ }
-  return false;
-}
-
-/**
- * Підказка з клавішею під платформу (чисто): тексти словника пишуть ⌘; на не-Mac показуємо Ctrl (⇧⌘Z → Ctrl+Shift+Z, ⌘Z → Ctrl+Z).
- * `mac` не задано — визначаємо за `isMacPlatform()`. Інші символи рядка не чіпає.
- */
-export function keyHint(text, mac) {
-  const m = mac === undefined ? isMacPlatform() : mac === true;
-  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
-}
+/** `isMacPlatform` і `keyHint` живуть у листовому `key-hint.js` (його везе й превʼю); тут — реекспорт для оболонки. */
+export { isMacPlatform, keyHint } from "./key-hint.js";
 
 /**
  * Ідентифікатор клавіші (чисто): якщо `key` — один друкований ASCII-символ, вирішує він (Dvorak/Colemak: фізична F там видає `u`/`e`
