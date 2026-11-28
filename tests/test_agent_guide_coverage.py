@@ -246,5 +246,46 @@ class Coverage(unittest.TestCase):
                 self.fail(f'docs/agents/modules.md lists role `{r}`, which no app/modules/*/module.json has')
 
 
+class FlowPinsFacts(unittest.TestCase):
+    """Флоу 2, етап В (Т-В13): ключові факти про піни у флоу, `path`, «Пройти», експорт, аудиторії C/G і тюнер — по ключових словах,
+    щоб видалене речення валило тест."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flow = _read(os.path.join(DOCS, 'flow.md'))
+        cls.comments = _read(os.path.join(DOCS, 'comments.md'))
+        cls.tuner = _read(os.path.join(DOCS, 'tuner.md'))
+
+    def test_flow_path_walk_and_export(self):
+        f = self.flow
+        self.assertRegex(f, r'Set `path` yourself')
+        self.assertIn('«Пройти»', f)
+        self.assertIn('shortest path from Start to Finish', f)
+        self.assertIn('continues the path is the main one', f)
+        self.assertIn('changes no files', f)
+
+    def test_flow_pins_are_ordinary_comments(self):
+        f = self.flow
+        self.assertIn('ordinary comments', f)
+        self.assertIn('`meta.via: "flow"`', f)
+        self.assertIn('not to a flow node', f)
+
+    def test_comments_audiences_and_via(self):
+        c = self.comments
+        self.assertIn('«Запитати агента» (G)', c)
+        self.assertIn('`_aud: local`', c)
+        self.assertIn('`_aud: project`', c)
+        self.assertIn('`meta.assignee: claude`', c)
+        self.assertIn('«Агент» panel', c)
+        self.assertIn('`inbox.py reply`', c)
+        self.assertIn('`meta.via`', c)
+        self.assertIn('not a field for logic', c)
+
+    def test_tuner_panel_and_clear(self):
+        t = self.tuner
+        self.assertIn('«Агент» panel', t)
+        self.assertRegex(t, r'`POST /api/tuner` with `\{"action": "clear"\}`')
+
+
 if __name__ == '__main__':
     unittest.main()

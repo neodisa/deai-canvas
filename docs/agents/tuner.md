@@ -26,9 +26,11 @@ list explains every field, so read them. In short:
 
 ## Clear
 
+A `ready` package (with at least one edit) shows in the «Агент» panel of the canvas.
+
     POST http://127.0.0.1:8765/api/tuner {"action": "clear"}
 
-After you have applied the package, clear it with this one request (answer `{"ok": true, "cleared": true}`). Do not edit or
+After you have applied the package, clear it with this one request, `POST /api/tuner` with `{"action": "clear"}` (answer `{"ok": true, "cleared": true}`). Do not edit or
 empty `.dc-tuner.json` by hand: the open canvas picks the change up only through the server, and a stale `ready` left behind
 reads as «still waiting for Claude». The canvas itself writes the package with a `base_rev` of the `rev` it read and gets
 `409` when the file changed; you do not need to write a package.

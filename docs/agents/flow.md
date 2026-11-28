@@ -203,6 +203,17 @@ The owner's drafts (`draft: true` on a flow, node or state) are not judged: a dr
 | `page-outside` | a page that is in no flow | put it into a flow |
 | `anat-draft` | an anatomy item the owner added (`pages.<id>.anat`, `draft: true`, not `removing`) that is not built yet | build it, then drop its `draft` |
 
+## Walk, export and pins
+
+The owner's «Пройти» (walk) and the export (PDF, Markdown, PNG, SVG) both follow the `path` of the flow. Set `path` yourself:
+it is the main path. Without it the shortest path from Start to Finish over `go` and `branch` edges is used. At a decision
+the branch that continues the path is the main one; the other branch is a side trail. Nodes that are being removed or are
+unfinished drafts are skipped. The export only downloads, copies or prints: it changes no files, so never ask for it.
+
+Pins on the flow canvas are ordinary comments. `meta.via: "flow"` only records where the pin was placed: do not use `via`
+for logic. A pin is bound to the page (and state) and to the element, not to a flow node: moving, renaming or removing a
+node does not touch it, and it stays on the page. Read and answer them with `inbox.py` (topic `comments`).
+
 ## Edits from the owner
 
 The owner shapes the flow on the canvas and says what to do in two separate ways. **Comments** are about the mockup (pins and
