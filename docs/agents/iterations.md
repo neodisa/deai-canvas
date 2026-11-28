@@ -97,6 +97,15 @@ commit is not a JSON object with a `flows` list, or is over 8 MiB); `404` `sha-n
 this task, or it never changed this iteration's flow); `409` `stale` (with the current `rev`) and `downgrade` (a v1 flow over a v3
 file) as in `flow-save`; `500` `io`. It does not touch the edits journal: the canvas records the return there itself.
 
+Limits and edge cases of the flow history:
+
+- The body of `flow-restore` is at most 64 KiB and the body of `flow-save` at most 16 MiB; a larger `Content-Length` gets `413`
+  `body-too-large` before the body is read.
+- Two saves racing from different tabs, or a save and an agent's write, can produce a commit whose subject belongs to one save and
+  whose content belongs to the other. No write is lost; the save that loses the race gets `history: null`.
+- A `flow.json` over 8 MiB can be saved but cannot be restored (`400` `bad-flow`).
+- A commit that deleted `flow.json` shows `touchesFlow: true` in the history, but restoring it answers `404` `sha-not-found`.
+
 ## Pages of an iteration
 
     GET http://127.0.0.1:8765/api/iteration-pages?it=itN

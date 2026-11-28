@@ -70,6 +70,13 @@ FLOW_HISTORY_MAX = 120
 #: `POST /api/flow-restore`: коміт — 7–40 малих hex-символів; вміст `flow.json` у ньому — не більше.
 SHA_RE = re.compile(r'[0-9a-f]{7,40}')
 FLOW_RESTORE_MAX = 8 * 1024 * 1024
+#: Стелі ТІЛА запиту (413 ДО читання): `/api/flow-restore` несе лише `{it, sha, rev}`; `/api/flow-save` — увесь `flow.json`
+#: (до 8 МіБ у файлі, з запасом на екранування й `history`).
+FLOW_RESTORE_BODY_MAX = 64 * 1024
+FLOW_SAVE_BODY_MAX = 16 * 1024 * 1024
+#: Двобічні керівні символи (U+202A–202E, U+2066–2069) у тексті історії — вилучаємо (спуфінг порядку в `git log`); ZWJ та інші
+#: символи формату лишаємо: на них тримаються емодзі-послідовності.
+_BIDI_CONTROLS = dict.fromkeys(list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
 
 
 def _git_head(task_dir):
@@ -7569,12 +7576,12 @@ class Handler(SimpleHTTPRequestHandler):
     @staticmethod
     def _flow_history_text(value):
         """Текст запису в історію ітерації (Р17): керівні символи й переводи рядка → один пробіл, послідовності пробілів згорнуто,
-        обрізано; довше 120 КОДОВИХ ТОЧОК — ріжемо, а не відмовляємо (JS-контролер ріже так само). Порожнє після чистки — `''`
+        обрізано (`strip()` — і Юнікод-пробіли), двобічні керівні символи вилучено; довше 120 КОДОВИХ ТОЧОК — ріжемо, а не відмовляємо (JS-контролер ріже так само). Порожнє після чистки — `''`
         (коміту нема). Одинокі сурогати (JSON їх приймає) замінюються: інакше `git commit` не прийняв би аргумент."""
-        s = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Zl', 'Zp') else c for c in value)
+        s = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Zl', 'Zp') else c for c in value).translate(_BIDI_CONTROLS)
         s = s.encode('utf-8', 'replace').decode('utf-8')
-        s = re.sub(' {2,}', ' ', s).strip(' ')
-        return s[:FLOW_HISTORY_MAX].strip(' ')
+        s = re.sub(' {2,}', ' ', s).strip()           # `strip()` без аргументу — і Юнікод-пробіли (U+00A0, U+2003): git їх у темі лишає
+        return s[:FLOW_HISTORY_MAX].strip()
 
     def _flow_commit(self, task, it, subject):
         """Коміт ЛИШЕ `iterations/<it>/flow.json` (`paths`, `push=False`: решта брудного лишається, пуш — окрема дія) з темою
@@ -7592,7 +7599,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return None
             subj = subprocess.run(['git', 'log', '-1', '--format=%s', after], cwd=task['dir'], capture_output=True, text=True,
                                   encoding='utf-8', errors='replace', timeout=10)
-            return {'sha': sha} if subj.returncode == 0 and subj.stdout.strip() == subject else None
+            return {'sha': sha} if subj.returncode == 0 and subj.stdout.rstrip('\n') == subject else None
         except (OSError, subprocess.SubprocessError):
             return None
 
@@ -8429,6 +8436,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if length > AUTOSYNC_BODY_MAX and self.path in ('/api/autosync',):   # кортеж, не `==`: той самий довід, що й у `local-shots`
                 self._refuse_unread(413, 'body-too-large', 'autosync body is too large')       # так само: ДО читання
+                return
+            if length > FLOW_RESTORE_BODY_MAX and self.path in ('/api/flow-restore',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'flow-restore body is too large')  # так само: ДО читання
+                return
+            if length > FLOW_SAVE_BODY_MAX and self.path in ('/api/flow-save',):
+                self._refuse_unread(413, 'body-too-large', 'flow-save body is too large')     # так само: ДО читання
                 return
             if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання

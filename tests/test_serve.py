@@ -5257,6 +5257,62 @@ class FlowHistoryEndpoints(unittest.TestCase):
             self.assertEqual((st, r['ok']), (200, True), raw)
             self.assertEqual(self.git('log', '-1', '--format=%s').rstrip('\n'), f'flow it1: {want}', repr(raw))
 
+    def test_history_ending_in_a_unicode_space_still_commits_and_returns_the_sha(self):
+        """Ревʼю Т-Б6c: хвостовий U+00A0/U+2003 лишався в темі, а звірку теми `.strip()` його з'їдала → `history: null` при справжньому коміті."""
+        for i, tail in enumerate(('\u00a0', '\u2003', '\u00a0\u2003\u00a0')):
+            st, r = self.save(self.v3(f'U{i}'), 'кінець' + tail)
+            self.assertEqual((st, r['ok']), (200, True), repr(tail))
+            self.assertTrue(r['history'] and r['history']['sha'], repr(tail))
+            self.assertEqual(self.git('log', '-1', '--format=%s').rstrip('\n'), 'flow it1: кінець', repr(tail))
+        st, r = self.save(self.v3('Ux'), '\u00a0\u2003')                              # самі Юнікод-пробіли → порожнє після чистки → коміту нема
+        self.assertEqual((st, r['ok'], r['history']), (200, True, None))
+
+    def test_history_text_trims_unicode_whitespace(self):
+        self.assertEqual(serve.Handler._flow_history_text('\u00a0 а\u2003'), 'а')
+        self.assertEqual(serve.Handler._flow_history_text('x' * 119 + '\u00a0yy'), 'x' * 119, 'обрізання на межі теж не лишає Юнікод-пробіл')
+
+    def test_flow_commit_compares_the_subject_keeping_trailing_unicode_whitespace(self):
+        """Сама звірка теми: git лишає U+00A0 у кінці теми, тож `.strip()` виводу давав би хибне «коміту нема»."""
+        self.save(self.v3('A'))                                                       # flow.json існує й закомічений-ні: брудний
+        subject = 'flow it1: кінець\u00a0'
+        task = {'dir': self.tmp}
+        self.dirty_flow('B')
+        got = serve.Handler._flow_commit(None, task, 'it1', subject)
+        self.assertTrue(got and got['sha'], got)
+        self.assertEqual(self.git('log', '-1', '--format=%s').rstrip('\n'), subject)
+
+    def dirty_flow(self, title):
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:
+            json.dump(self.v3(title), f)
+
+    def test_bidi_controls_are_removed_from_history_but_zwj_stays(self):
+        self.assertEqual(serve.Handler._flow_history_text('a\u202ab\u202ec\u2066d\u2069e'), 'abcde')
+        zwj = '\U0001F468\u200d\U0001F469'                                             # емодзі-послідовність на ZWJ
+        self.assertEqual(serve.Handler._flow_history_text('x' + zwj), 'x' + zwj)
+        st, r = self.save(self.v3('Bd'), 'ab\u202ec\u2067')
+        self.assertEqual((st, r['ok']), (200, True))
+        self.assertEqual(self.git('log', '-1', '--format=%s').rstrip('\n'), 'flow it1: abc')
+
+    def _raw_len(self, path, length):
+        import socket
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=3)
+        try:
+            sock.sendall(f'POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n'.encode())
+            data = b''
+            while b'\r\n\r\n' not in data:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            return data.split(b'\r\n', 1)[0].decode()
+        finally:
+            sock.close()
+
+    def test_an_oversized_body_is_413_before_reading_on_restore_and_save(self):
+        for path, cap in (('/api/flow-restore', serve.FLOW_RESTORE_BODY_MAX), ('/api/flow-save', serve.FLOW_SAVE_BODY_MAX)):
+            for length in (cap + 1, 99999999999):
+                self.assertIn(' 413 ', self._raw_len(path, length), (path, length))   # без відповіді висіла б до тайм-ауту сокета
+
     def test_empty_after_cleaning_or_without_history_makes_no_commit_but_the_write_happens(self):
         n0 = self.commits()
         for h in (None, '', '  \n\t ', '\x00\x01'):
@@ -5937,6 +5993,17 @@ class FlowEditsEndpoints(unittest.TestCase):
         old = self._age_all(d)
         os.utime(os.path.join(d, 'p', 'flow-edits.json'), None)
         self.assertGreater(serve._dir_mtime(d), old + 1000, 'виняток лише для кореня ітерації')
+
+    def test_authored_mtime_counts_a_journal_named_file_in_a_subfolder(self):
+        """T2 (ревʼю Т-Б6c): виняток журналу — лише для КОРЕНЯ; у підтеці файл із таким іменем — справжня робота й для `_authored_mtime`."""
+        d = tempfile.mkdtemp(prefix='dc-fedits-mt-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.makedirs(os.path.join(d, 'p'))
+        for n in ('index.html', os.path.join('p', 'flow-edits.json')):
+            open(os.path.join(d, n), 'w').close()
+        old = self._age_all(d)
+        os.utime(os.path.join(d, 'p', 'flow-edits.json'), None)
+        self.assertGreater(serve._authored_mtime(d), old + 1000)
 
     def _break(self, raw=b'{ not json'):
         with open(self._file(), 'wb') as f:

@@ -881,6 +881,17 @@ class Quarantine(unittest.TestCase):
             self.assertEqual((e.code, e.status), ('unreadable', 409))
             self.assertTrue(os.path.isdir(os.path.join(d, fe.FILE)))
 
+    def test_check_order_is_unreadable_then_not_broken_then_stale(self):
+        """T1 (ревʼю Т-Б6c): порядок відмов закріплений ПАРАМИ умов, а не лише кожною окремо."""
+        with tempfile.TemporaryDirectory() as d:
+            self._put(d, json.dumps({'version': 1, 'edits': []}).encode())           # читається, rev хибний → not-broken, а не stale
+            e = code_of(fe.quarantine, d, 'wrong-rev')
+            self.assertEqual((e.code, e.status), ('not-broken', 409))
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, fe.FILE))                                       # нечитний, rev хибний → unreadable
+            e = code_of(fe.quarantine, d, 'wrong-rev')
+            self.assertEqual((e.code, e.status), ('unreadable', 409))
+
     def test_is_private_name_knows_the_journal_family_and_nothing_else(self):
         for n in (fe.FILE, fe.FILE + '.bak', fe.LOCK, '.flow-edits.broken-20261128T101500Z', '.flow-edits.broken-x-2'):
             self.assertTrue(fe.is_private_name(n), n)
