@@ -56,10 +56,13 @@ bottom of the iteration list (and as «Видалені ітерації» in �
 
 The change history of one iteration, read from the task folder's git: `{"ok": true, "id", "entries": […], "pending": …,
 "degraded": false}`. `entries` come newest first (up to 300 commits are read); each is `{"sha", "at", "actor": {"kind":
-"ai" | "person", "name"}, "kind", "args", "text", "files", "more"}`: `kind` is `create`, `copy`, `merge`, `rename`, `delete`,
-`restore`, `page-new`, `page-rename`, `page-move`, `tree`, `publish`, `ai` (your edits), `sync` (a commit `itN: автосинк`
-without the AI trailer; older ones with the trailer show as `ai` with `args.synced: true`) or `other`; `files` are up to 5
-files of this iteration the commit touched and `more` counts the rest. `pending` is the not yet committed changes of the
+"ai" | "person", "name"}, "kind", "args", "text", "files", "more", "touchesFlow"}`: `kind` is `create`, `copy`, `merge`, `rename`,
+`delete`, `restore`, `page-new`, `page-rename`, `page-move`, `tree`, `publish`, `flow` (the owner's edit of the flow, subject
+`flow itN: <text>`, `args.note`), `flow-restore` (the owner's return of the flow, `args.sha`), `ai` (your edits), `sync` (a commit
+`itN: автосинк` without the AI trailer; older ones with the trailer show as `ai` with `args.synced: true`) or `other`; `files`
+are up to 5 files of this iteration the commit touched and `more` counts the rest. `touchesFlow` is `true` when the commit changed
+`iterations/itN/flow.json` (read from the commit's whole file list, not from the 5 shown): those are the entries the flow can be
+returned to. `pending` is the not yet committed changes of the
 iteration (`{"files", "more", "at"}`) or `null`. `"degraded": true` means the history is not read from git: the task
 folder has no `.git`, or a git call failed (error, timeout), and `entries` is then one `create` entry built from the
 iteration's own record, `pending` is `null`. If
@@ -72,6 +75,27 @@ yourself. Without this call your edits stay uncommitted until the next canvas ac
 (creating, renaming or deleting an iteration, a page action, publishing — including your own calls to these routes). That
 commit carries no `Deai-Actor` trailer, so the history shows your edits as a person's, under this computer's git identity.
 A colleague's iteration is never committed by this call.
+
+`flow` commits are made by the canvas, not by you: each content write of `flow.json` by the owner commits only
+`iterations/itN/flow.json` (never pushed by itself) with the subject `flow itN: <text of the edit>`. Pin your own write of
+`flow.json` like the rest of your edits: call `POST /api/autosync {}`. Two things follow. An owner `flow` commit takes the whole
+current file, so any change you made to `flow.json` that is not pinned yet becomes part of the owner's commit (the history shows it
+under his edit text). And the subject of a `flow` commit is visible to colleagues once the task repository is synced through
+GitLab: it carries only the owner's edit text (up to 120 characters, control characters replaced by a space), never your replies,
+the `why` or the edits journal.
+
+### Return the flow to a point of the history
+
+    POST http://127.0.0.1:8765/api/flow-restore {"it": "itN", "sha": "<commit>", "rev": "<revision of flow.json>"}
+
+Owner/canvas only, not for agents. Writes the `flow.json` of that commit back through the same guarded write as
+`POST /api/flow-save` (`rev`, the `downgrade` guard, `flow.json.bak`) and commits it as `flow itN: повернення до <sha8>`
+(`kind: "flow-restore"`). `sha` is 7 to 40 lowercase hex characters and must be a commit in this task's history that changed
+`iterations/itN/flow.json`. Answer `{"ok": true, "rev": "…", "history": {"sha"} | null}` (`history` is `null` when the commit
+could not be made; the write stays). Refusals: `400` `bad-iteration`, `bad-sha`, `missing-rev`, `bad-flow` (the content at that
+commit is not a JSON object with a `flows` list, or is over 8 MiB); `404` `sha-not-found` (no such commit, not in the history of
+this task, or it never changed this iteration's flow); `409` `stale` (with the current `rev`) and `downgrade` (a v1 flow over a v3
+file) as in `flow-save`; `500` `io`. It does not touch the edits journal: the canvas records the return there itself.
 
 ## Pages of an iteration
 

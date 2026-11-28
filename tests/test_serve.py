@@ -69,6 +69,16 @@ def flow_rev(base, it='it1'):
     return json.load(urllib.request.urlopen(f'{base}/api/flow?it={it}'))['rev']
 
 
+def inspect_source(cls, name):
+    """Код методу БЕЗ докстрінга й коментарів (`ast.unparse`): сторожі «у коді нема X» не мусять спрацьовувати на прозу."""
+    import inspect
+    import textwrap
+    fn = ast.parse(textwrap.dedent(inspect.getsource(getattr(cls, name)))).body[0]
+    if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant):
+        fn.body = fn.body[1:]
+    return ast.unparse(fn)
+
+
 class ServeTest(unittest.TestCase):
     """Живой сервер + задача-фикстура с одной итерацией it1 (модель «ітерації»)."""
 
@@ -5118,6 +5128,347 @@ class FlowEndpoints(unittest.TestCase):
         junk = [n for n in os.listdir(self.it1)
                 if n.startswith('flow.json') and n not in ('flow.json', 'flow.json.bak')]
         self.assertEqual(junk, [], f'лишилось сміття: {junk}')
+
+class FlowHistoryEndpoints(unittest.TestCase):
+    """Т-Б6c (Р17): `history` у `/api/flow-save`, `POST /api/flow-restore`, спільний охоронний запис `_flow_write`."""
+
+    GIT_ENV = {'GIT_AUTHOR_NAME': 'Олена Д.', 'GIT_AUTHOR_EMAIL': 'o@example.com', 'GIT_COMMITTER_NAME': 'Олена Д.',
+               'GIT_COMMITTER_EMAIL': 'o@example.com', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.env = mock.patch.dict(os.environ, cls.GIT_ENV)
+        cls.env.start()
+        cls.tmp = tempfile.mkdtemp(prefix='dc-fhist-')
+        cls.it1 = os.path.join(cls.tmp, 'iterations', 'it1')
+        cls.cfgdir = tempfile.mkdtemp(prefix='dc-fhist-cfg-')
+        os.environ['DC_TASKS_FILE'] = os.path.join(cls.cfgdir, 'tasks.json')
+        os.environ['DC_NO_OVERVIEW'] = '1'
+        with open(os.environ['DC_TASKS_FILE'], 'w') as f:
+            json.dump({'current': 'fixture', 'design_work_root': cls.cfgdir,
+                       'tasks': {'fixture': {'dir': cls.tmp, 'title': 'Ф'}}}, f)
+        cls.httpd = serve.make_server(0)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.port = cls.httpd.server_address[1]
+        cls.base = f'http://127.0.0.1:{cls.port}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        os.environ.pop('DC_TASKS_FILE', None)
+        os.environ.pop('DC_NO_OVERVIEW', None)
+        cls.env.stop()
+        for d in (cls.tmp, cls.cfgdir):
+            shutil.rmtree(d, ignore_errors=True)
+
+    def setUp(self):
+        for n in os.listdir(self.tmp):                                              # свіжа тека задачі й свіжий git на кожен тест
+            p = os.path.join(self.tmp, n)
+            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+        os.makedirs(self.it1)
+        with open(os.path.join(self.tmp, 'iterations.json'), 'w') as f:
+            json.dump({'iterations': [{'id': 'it1', 'date': '25.08.2026 10:00', 'note': 'ф', 'published': False}]}, f)
+        with open(os.path.join(self.it1, 'index.html'), 'w') as f:
+            f.write('<html><body><h1>Мокап</h1></body></html>')
+        self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'iteration it1: початок')
+
+    # ---- допоміжне
+    def git(self, *args):
+        r = subprocess.run(['git', *args], cwd=self.tmp, capture_output=True, text=True, encoding='utf-8')
+        return r.stdout
+
+    def flow_path(self):
+        return os.path.join(self.it1, 'flow.json')
+
+    def _rev(self):
+        return flow_rev(self.base)
+
+    def v3(self, title):
+        return {'version': 3, 'flows': [{'id': 'f', 'title': title, 'nodes': [], 'edges': []}]}
+
+    def title(self):
+        return json.load(open(self.flow_path(), encoding='utf-8'))['flows'][0]['title']
+
+    def commits(self):
+        return int(self.git('rev-list', '--count', 'HEAD'))
+
+    def head(self):
+        return self.git('rev-parse', 'HEAD').strip()
+
+    def dirty(self, rel):
+        with open(os.path.join(self.tmp, rel), 'w') as f:
+            f.write('брудний')
+
+    def raw_post(self, path, payload):
+        """`(status, body)` без винятку на 4xx/5xx."""
+        try:
+            r = post(self.base + path, payload)
+            return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode() or '{}')
+
+    def save(self, flow, history=None, rev=None, **extra):
+        payload = {'it': 'it1', 'flow': flow, 'rev': self._rev() if rev is None else rev, **extra}
+        if history is not None:
+            payload['history'] = history
+        return self.raw_post('/api/flow-save', payload)
+
+    def save_with_history(self, flow, text):
+        st, body = self.save(flow, text)
+        self.assertEqual((st, body['ok']), (200, True), body)
+        self.assertTrue(body['history'], body)
+        return body['history']['sha']
+
+    def commit_raw(self, rel, obj):
+        with open(os.path.join(self.tmp, rel), 'w', encoding='utf-8') as f:
+            json.dump(obj, f)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'сирий запис')
+        return self.git('rev-parse', '--short', 'HEAD').strip()
+
+    def restore(self, sha, rev=None, **extra):
+        payload = {'it': 'it1', 'sha': sha, 'rev': self._rev() if rev is None else rev, **extra}
+        return self.raw_post('/api/flow-restore', payload)
+
+    # ---- запис із history
+    def test_save_with_history_commits_only_flow_json_with_the_subject_and_no_ai_trailer(self):
+        self.dirty('iterations/it1/other.html')                                       # сторонній брудний файл
+        st, r = self.save(self.v3('A'), 'Нова назва\nбіль')
+        self.assertEqual((st, r['ok'], bool(r['history']['sha'])), (200, True, True))
+        log = self.git('log', '-1', '--name-only', '--format=%s%n%b')
+        self.assertEqual(log.splitlines()[0], 'flow it1: Нова назва біль', 'переводи рядка прибрано')
+        self.assertIn('iterations/it1/flow.json', log)
+        self.assertNotIn('other.html', log)
+        self.assertNotIn('Deai-Actor', log)
+        self.assertIn('iterations/it1/other.html', self.git('status', '--porcelain', '--untracked-files=all'), 'сторонній файл лишився брудним')
+
+    def test_history_is_cleaned_collapsed_and_cut_to_120_code_points(self):
+        cases = (('  a\t\nb\r\x00c\u2028d\x7f e  ', 'a b c d e'),
+                 ('x' * 130, 'x' * 120),
+                 ('🙂' * 125, '🙂' * 120),                                                 # кодові точки, не байти й не одиниці UTF-16
+                 ('a' * 119 + ' bbb', 'a' * 119),                                         # ріжемо — і обрізаємо пробіл на межі
+                 ('ок\ud800х', 'ок?х'))                                                    # одинокий сурогат замінено: git прийняв би лише валідний текст
+        for i, (raw, want) in enumerate(cases):
+            st, r = self.save(self.v3(f'H{i}'), raw)
+            self.assertEqual((st, r['ok']), (200, True), raw)
+            self.assertEqual(self.git('log', '-1', '--format=%s').rstrip('\n'), f'flow it1: {want}', repr(raw))
+
+    def test_empty_after_cleaning_or_without_history_makes_no_commit_but_the_write_happens(self):
+        n0 = self.commits()
+        for h in (None, '', '  \n\t ', '\x00\x01'):
+            st, r = self.save(self.v3(f'E{h!r}'), h)
+            self.assertEqual((st, r['ok'], r['history']), (200, True, None), repr(h))
+        self.assertEqual(self.commits(), n0)
+        self.assertTrue(self.title().startswith('E'))
+
+    def test_history_must_be_a_string_and_a_bad_one_refuses_before_the_write(self):
+        for bad in (5, ['x'], {'a': 1}, True):
+            st, r = self.raw_post('/api/flow-save', {'it': 'it1', 'flow': self.v3('Z'), 'rev': '', 'history': bad})
+            self.assertEqual((st, r['code']), (400, 'bad-history'), bad)
+        self.assertFalse(os.path.exists(self.flow_path()))
+
+    def test_a_commit_failure_does_not_fail_the_write(self):
+        with mock.patch.object(serve, 'git_autocommit', return_value={'sha': None, 'pushed': False}):
+            st, r = self.save(self.v3('C'), 'x')
+        self.assertEqual((st, r['ok'], r['history']), (200, True, None))
+        self.assertEqual(self.title(), 'C')
+        with mock.patch.object(serve, 'git_autocommit', side_effect=OSError('boom')):
+            st, r = self.save(self.v3('D'), 'x')
+        self.assertEqual((st, r['ok'], r['history']), (200, True, None))
+        self.assertEqual(self.title(), 'D')
+
+    def test_no_op_commit_gives_history_null_and_leaves_head_unchanged(self):
+        self.save_with_history(self.v3('A'), 'перша')
+        head = self.head()
+        st, r = self.save(self.v3('A'), 'те саме')
+        self.assertEqual((r['ok'], r['history'], self.head()), (True, None, head),
+                         'git_autocommit повертає попередній sha — ми його не видаємо за новий коміт')
+
+    def test_a_failed_write_makes_no_commit_and_no_history(self):
+        self.save_with_history(self.v3('A'), 'перша')
+        n0 = self.commits()
+        st, r = self.save(self.v3('B'), 'спроба', rev='0' * 16)
+        self.assertEqual((st, r['code']), (409, 'stale'))
+        self.assertNotIn('history', r)
+        self.assertEqual(self.commits(), n0)
+
+    def test_save_never_pushes(self):
+        with mock.patch.object(serve, 'git_autocommit', wraps=serve.git_autocommit) as spy:
+            self.save(self.v3('A'), 'x')
+        _, kw = spy.call_args
+        self.assertEqual((kw.get('push'), kw.get('paths')), (False, ['iterations/it1/flow.json']))
+
+    def test_the_owner_commit_takes_in_uncommitted_agent_changes_in_flow_json(self):
+        self.save_with_history(self.v3('A'), 'перша')
+        agent = self.v3('A'); agent['flows'][0]['nodes'].append({'id': 'n1'})           # агент дописав файл напряму, без autosync
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:
+            json.dump(agent, f)
+        self.save_with_history({**self.v3('A'), 'flows': [{**agent['flows'][0], 'title': 'B'}]}, 'власна правка')
+        self.assertIn('"n1"', self.git('show', 'HEAD:iterations/it1/flow.json'), 'документована межа: файл комітиться цілим')
+
+    # ---- повернення
+    def test_restore_goes_through_the_same_guards_and_commits_flow_restore(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        self.save_with_history(self.v3('B'), 'друга')
+        st, r = self.restore(sha1)
+        self.assertEqual((st, r['ok']), (200, True), r)
+        self.assertEqual(self.title(), 'A')
+        self.assertTrue(os.path.exists(self.flow_path() + '.bak'))
+        self.assertEqual(json.load(open(self.flow_path() + '.bak', encoding='utf-8'))['flows'][0]['title'], 'B', '.bak — попередній вміст')
+        subject = self.git('log', '-1', '--format=%s').strip()
+        full = self.git('rev-parse', sha1).strip()
+        self.assertEqual(subject, f'flow it1: повернення до {full[:8]}')
+        self.assertEqual(r['history']['sha'], self.git('rev-parse', '--short', 'HEAD').strip())
+        self.assertEqual(r['rev'], self._rev())
+
+    def test_restore_accepts_a_full_sha_and_a_7_char_one(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        full = self.git('rev-parse', sha1).strip()
+        self.save_with_history(self.v3('B'), 'друга')
+        self.assertEqual(self.restore(full)[0], 200)
+        self.assertEqual(self.title(), 'A')
+        self.save_with_history(self.v3('C'), 'третя')
+        self.assertEqual(self.restore(full[:7])[0], 200)
+
+    def test_restore_refuses_stale_rev_missing_rev_and_a_downgrade(self):
+        v1_sha = self.commit_raw('iterations/it1/flow.json', {'flows': [{'id': 'f', 'nodes': [], 'edges': []}]})   # коміт v1, потім диск — v3
+        self.save_with_history(self.v3('A'), 'v3')
+        st, r = self.restore(v1_sha, rev='zzz')
+        self.assertEqual((st, r['code'], r['rev']), (409, 'stale', self._rev()))
+        st, r = self.raw_post('/api/flow-restore', {'it': 'it1', 'sha': v1_sha})
+        self.assertEqual((st, r['code']), (400, 'missing-rev'))
+        st, r = self.restore(v1_sha)
+        self.assertEqual((st, r['code']), (409, 'downgrade'), 'повернення на v1 поверх v3 — як будь-який запис')
+        self.assertEqual(self.title(), 'A')
+
+    def test_restore_refuses_a_bad_sha_before_any_git_call(self):
+        n0 = self.commits()
+        with mock.patch.object(serve.subprocess, 'run', side_effect=AssertionError('git викликано до перевірки sha')):
+            for bad in ('../x', 'HEAD', '', 'a' * 41, 'deadbe', '--help', '-1', 'DEADBEEF', 'abc1234;touch x', 'abc1234\n', 5, None, ['abc1234']):
+                st, r = self.raw_post('/api/flow-restore', {'it': 'it1', 'sha': bad, 'rev': ''})
+                self.assertEqual((st, r['code']), (400, 'bad-sha'), bad)
+        self.assertEqual(self.commits(), n0)
+
+    def test_restore_refuses_a_bad_iteration_name(self):
+        for it in ('../x', 'it1\n', 5, None, ''):
+            st, r = self.raw_post('/api/flow-restore', {'it': it, 'sha': 'abc1234', 'rev': ''})
+            self.assertEqual((st, r['code']), (400, 'bad-iteration'), it)
+
+    def test_restore_of_an_unknown_or_foreign_or_non_flow_commit_is_404(self):
+        other = self.git('rev-parse', '--short', 'HEAD').strip()                         # коміт «початок»: flow.json не чіпав
+        self.save_with_history(self.v3('A'), 'перша')
+        for sha in (other, 'deadbee', 'f' * 40):
+            st, r = self.restore(sha)
+            self.assertEqual((st, r['code']), (404, 'sha-not-found'), sha)
+        self.assertEqual(self.title(), 'A')
+
+    def test_restore_of_a_commit_that_never_touched_this_iterations_flow_is_404(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        with open(os.path.join(self.tmp, 'iterations', 'it1', 'pages.json'), 'w') as f:
+            f.write('[]')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'page x: rename')                                    # у ЦЬОМУ дереві flow.json є, але коміт його не чіпав
+        other = self.git('rev-parse', '--short', 'HEAD').strip()
+        self.assertEqual(self.git('cat-file', '-s', f'{other}:iterations/it1/flow.json').strip().isdigit(), True, 'свідок: cat-file тут би «пройшов»')
+        st, r = self.restore(other)
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+        self.assertEqual(self.restore(sha1)[0], 200)
+
+    def test_restore_of_a_commit_of_another_iterations_flow_is_404(self):
+        os.makedirs(os.path.join(self.tmp, 'iterations', 'it2'))
+        self.commit_raw('iterations/it2/flow.json', self.v3('other'))
+        other = self.git('rev-parse', '--short', 'HEAD').strip()
+        self.save_with_history(self.v3('A'), 'перша')
+        st, r = self.restore(other)
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+
+    def test_restore_refuses_a_commit_outside_the_history_of_head(self):
+        self.git('checkout', '-q', '-b', 'side')
+        side = self.commit_raw('iterations/it1/flow.json', self.v3('side'))
+        self.git('checkout', '-q', '-')
+        st, r = self.restore(side)
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'), 'коміт є в сховищі, але не в історії HEAD')
+        self.assertFalse(os.path.exists(self.flow_path()))
+
+    def test_restore_of_a_hex_that_names_a_branch_does_not_follow_the_branch(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        self.git('branch', 'deadbee', sha1)                                                 # імʼя гілки — теж «hex із 7 символів»
+        self.git('checkout', '-q', 'deadbee')
+        side = self.commit_raw('iterations/it1/flow.json', self.v3('на гілці'))
+        self.git('checkout', '-q', '-')
+        st, r = self.restore('deadbee')
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'), 'git віддав би гілку; коміт мусить починатися з надісланого')
+        self.assertNotEqual(self.title(), 'на гілці')
+
+    def test_restore_of_a_commit_that_deleted_the_file_is_404(self):
+        self.save_with_history(self.v3('A'), 'перша')
+        self.git('rm', '-q', 'iterations/it1/flow.json')
+        self.git('commit', '-q', '-m', 'прибрали флоу')
+        gone = self.git('rev-parse', '--short', 'HEAD').strip()
+        st, r = self.restore(gone)
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+
+    def test_restore_refuses_a_non_object_a_broken_or_an_oversized_content(self):
+        for raw, why in (('[]', 'не обʼєкт'), ('{ не json', 'побитий'), ('{"version": 3, "flows": 5}', 'flows не список'), ('5', 'число')):
+            with open(self.flow_path(), 'w', encoding='utf-8') as f:
+                f.write(raw)
+            self.git('add', '-A')
+            self.git('commit', '-q', '-m', 'bad ' + why)
+            sha = self.git('rev-parse', '--short', 'HEAD').strip()
+            st, r = self.restore(sha, rev='')
+            self.assertEqual((st, r['code']), (400, 'bad-flow'), why)
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:
+            json.dump(self.v3('big'), f)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'big')
+        big = self.git('rev-parse', '--short', 'HEAD').strip()
+        with mock.patch.object(serve, 'FLOW_RESTORE_MAX', 10):
+            st, r = self.restore(big)
+        self.assertEqual((st, r['code']), (400, 'bad-flow'))
+        self.assertEqual(self.restore(big)[0], 200, 'у межах 8 МіБ той самий коміт повертається')
+
+    def test_restore_without_a_git_dir_is_404_and_never_uses_a_parent_repository(self):
+        shutil.rmtree(os.path.join(self.tmp, '.git'))
+        st, r = self.restore('abc1234')
+        self.assertEqual((st, r['code']), (404, 'sha-not-found'))
+
+    def test_restore_does_not_take_the_edits_lock(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        self.save_with_history(self.v3('B'), 'друга')
+        started, release = threading.Event(), threading.Event()
+
+        def hold():
+            with fe_mod.edits_lock(self.it1):
+                started.set()
+                release.wait(10)
+        t = threading.Thread(target=hold, daemon=True)
+        t.start()
+        self.assertTrue(started.wait(5))
+        try:
+            st, r = self.restore(sha1)                                                      # журнал оновить клієнт ПІСЛЯ (note), не цей маршрут
+            self.assertEqual((st, r['ok']), (200, True))
+        finally:
+            release.set()
+            t.join(5)
+
+    def test_restore_commit_failure_does_not_fail_the_write(self):
+        sha1 = self.save_with_history(self.v3('A'), 'перша')
+        self.save_with_history(self.v3('B'), 'друга')
+        with mock.patch.object(serve, 'git_autocommit', return_value={'sha': None, 'pushed': False}):
+            st, r = self.restore(sha1)
+        self.assertEqual((st, r['ok'], r['history']), (200, True, None))
+        self.assertEqual(self.title(), 'A')
+
+    def test_both_routes_share_one_write_helper(self):
+        """Дублювати охоронці заборонено: обидва маршрути йдуть через `_flow_write`, а власних `.bak`/`atomic_write_json` у них нема."""
+        for name in ('_flow_save', '_flow_restore'):
+            src = inspect_source(serve.Handler, name)
+            self.assertIn('self._flow_write(', src, name)
+            for banned in ('atomic_write_json', '.bak', '_FLOW_LOCK', '_flow_is_downgrade', 'copyfile'):
+                self.assertNotIn(banned, src, f'{name} має власну копію охоронця: {banned}')
+
 
 class FlowEditsEndpoints(unittest.TestCase):
     """Журнал правок флоу: `GET/POST /api/flow-edits`, `POST /api/flow-edit-reply` і службові списки (журнал особистий, Р18)."""

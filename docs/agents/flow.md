@@ -121,6 +121,7 @@ Replaces the whole file with the object `flow` and answers `{"ok": true, "rev": 
 - `409` with `"code": "downgrade"`: the file on disk has a newer version than the body (a v3 file and a body without
   `"version": 3`); send `"version": 3`.
 - `{"ok": false, "error": "…"}` (status 200) when the file could not be written; it is not changed.
+- `history` (optional string, canvas only): the text of the owner's edit for the iteration history. After a successful write the canvas commits `flow.json` with it and the answer carries `"history": {"sha"}` (`null` when nothing was committed). Do not send it; pin your own write with `POST /api/autosync {}` (topic `iterations`).
 - The canvas puts the previous content into `flow.json.bak` on every write. It is one generation only: the next write replaces it.
 
 **Regenerating.** Write ONLY through `POST /api/flow-save`, with `rev`. Never write the file directly: the designer may have

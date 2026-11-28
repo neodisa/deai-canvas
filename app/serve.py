@@ -65,6 +65,17 @@ from atomic_io import TMP_SUFFIX, WRITE_LOCK, atomic_write_json  # noqa: E402
 
 #: Замок запису `flow.json` (ревізія + `.bak` + запис — одна дія); окремий від `WRITE_LOCK`.
 _FLOW_LOCK = threading.Lock()
+#: Текст запису `flow` в історію ітерації — не довше (кодових точок); довший ріжеться, не відмовляється.
+FLOW_HISTORY_MAX = 120
+#: `POST /api/flow-restore`: коміт — 7–40 малих hex-символів; вміст `flow.json` у ньому — не більше.
+SHA_RE = re.compile(r'[0-9a-f]{7,40}')
+FLOW_RESTORE_MAX = 8 * 1024 * 1024
+
+
+def _git_head(task_dir):
+    """Повний sha `HEAD` теки задачі або `None` (репозиторію чи комітів нема)."""
+    r = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], cwd=task_dir, capture_output=True, text=True, timeout=10)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
 
 def _flow_os_error_text(e):
@@ -7474,31 +7485,20 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._send_json({'flow': flow, 'rev': rev})
 
-    def _flow_save(self, payload):
-        it = payload.get('it', '')
-        flow = payload.get('flow')
-        if not NAME_RE.match(it):
-            self.send_error(400, 'bad iteration')
-            return
-        # Тільки обʼєкт: список чи рядок ляжуть на диск і впадуть у клієнта пізніше,
-        # далеко від місця помилки.
-        if not isinstance(flow, dict):
-            self.send_error(400, 'flow must be an object')
-            return
+    def _flow_write(self, task, it, flow, rev):
+        """Спільний охоронний запис `flow.json` для `/api/flow-save` і `/api/flow-restore` (дублювати охоронці заборонено): форма
+        (`flows` — список) → `rev` (рядок) → ПІД `_FLOW_LOCK`: читання, `stale`, `downgrade`, `.bak` (збій копії = збій запису),
+        атомарний запис, нова `rev`. Повертає `(відповідь, статус)`; нічого не відправляє (відповідь збирається під замком, а
+        відправляється ПОЗА ним) і не комітить. `it` і `flow`-обʼєкт перевіряє викликач."""
         # Форма, не вміст: без списку `flows` (v1 і v3 мають його в корені) запис зіпсував би єдину `.bak`-копію
         # наступною виправленою спробою. Раніше за `rev` і за будь-яке читання/копіювання диска.
         if not isinstance(flow.get('flows'), list):
-            self._send_json({'ok': False, 'code': 'bad-flow', 'error': 'flow.flows must be a list'}, status=400)
-            return
+            return {'ok': False, 'code': 'bad-flow', 'error': 'flow.flows must be a list'}, 400
         # Ревізія обовʼязкова: без неї запис «наосліп» затирав би те, що агент дописав у файл
         # між читанням і записом. Відмови нового коду — прямий `_send_json`, бо `stale` мусить
         # нести поточний `rev` (`_tree_error` його не віддає).
-        rev = payload.get('rev')
         if not isinstance(rev, str):
-            self._send_json({'ok': False, 'error': 'rev (string) is required',
-                             'code': 'missing-rev'}, status=400)
-            return
-        _, task = self._current_task()
+            return {'ok': False, 'error': 'rev (string) is required', 'code': 'missing-rev'}, 400
         path_ = self._flow_path(task, it)
         # Власний замок, окремо від WRITE_LOCK (його бере `atomic_write_json`): перевірка rev,
         # `.bak` і запис мусять бути однією дією, інакше два запити з однаковим rev обидва
@@ -7564,7 +7564,124 @@ class Handler(SimpleHTTPRequestHandler):
                 except OSError:
                     new_rev = pm._rev_of(json.dumps(flow, ensure_ascii=False, indent=2).encode('utf-8'))
                 reply = ({'ok': True, 'rev': new_rev}, 200)
-        self._send_json(reply[0], status=reply[1])
+        return reply
+
+    @staticmethod
+    def _flow_history_text(value):
+        """Текст запису в історію ітерації (Р17): керівні символи й переводи рядка → один пробіл, послідовності пробілів згорнуто,
+        обрізано; довше 120 КОДОВИХ ТОЧОК — ріжемо, а не відмовляємо (JS-контролер ріже так само). Порожнє після чистки — `''`
+        (коміту нема). Одинокі сурогати (JSON їх приймає) замінюються: інакше `git commit` не прийняв би аргумент."""
+        s = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Zl', 'Zp') else c for c in value)
+        s = s.encode('utf-8', 'replace').decode('utf-8')
+        s = re.sub(' {2,}', ' ', s).strip(' ')
+        return s[:FLOW_HISTORY_MAX].strip(' ')
+
+    def _flow_commit(self, task, it, subject):
+        """Коміт ЛИШЕ `iterations/<it>/flow.json` (`paths`, `push=False`: решта брудного лишається, пуш — окрема дія) з темою
+        `subject`. `{'sha'}` — коли коміт справді зʼявився; `None` — коли не вдалось АБО нічого було комітити: `git_autocommit` на
+        «нема що комітити» повертає КОРОТКИЙ SHA ПОПЕРЕДНЬОГО коміту, тож порівнюємо HEAD до й після і ще звіряємо тему здобутого
+        коміту (її тримає той самий `_git_lock`, але HEAD міг рухнути між нашим читанням і замком). Збій не ламає запис."""
+        try:
+            before = _git_head(task['dir'])
+            res = git_autocommit(task['dir'], subject, push=False, paths=[f'iterations/{it}/flow.json'])
+            sha = res.get('sha')
+            if not sha:
+                return None
+            after = _git_head(task['dir'])
+            if after is None or after == before or not after.startswith(sha):
+                return None
+            subj = subprocess.run(['git', 'log', '-1', '--format=%s', after], cwd=task['dir'], capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=10)
+            return {'sha': sha} if subj.returncode == 0 and subj.stdout.strip() == subject else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def _flow_save(self, payload):
+        it = payload.get('it', '')
+        flow = payload.get('flow')
+        if not NAME_RE.match(it):
+            self.send_error(400, 'bad iteration')
+            return
+        # Тільки обʼєкт: список чи рядок ляжуть на диск і впадуть у клієнта пізніше,
+        # далеко від місця помилки.
+        if not isinstance(flow, dict):
+            self.send_error(400, 'flow must be an object')
+            return
+        # `history` — текст правки для історії ітерації (Р17); не рядок — відмова ДО запису.
+        history = payload.get('history')
+        if history is not None and not isinstance(history, str):
+            self._send_json({'ok': False, 'code': 'bad-history', 'error': 'history must be a string'}, status=400)
+            return
+        _, task = self._current_task()
+        body, status = self._flow_write(task, it, flow, payload.get('rev'))
+        if body.get('ok'):
+            text = self._flow_history_text(history) if history is not None else ''
+            body['history'] = self._flow_commit(task, it, f'flow {it}: {text}') if text else None
+        self._send_json(body, status=status)
+
+    def _flow_restore(self, payload):
+        """`POST /api/flow-restore {it, sha, rev}` — повернути `flow.json` ітерації до вмісту коміту `sha` (Р17). ТОЙ САМИЙ охоронний
+        запис, що в `flow-save` (`_flow_write`: `rev`, `downgrade`, `.bak`), а не власна копія. `edits_lock` НЕ береться (порядок
+        замків: журнал після повернення оновлює КЛІЄНТ окремим запитом). Усі виклики git — списком аргументів, `--` перед шляхами,
+        з тайм-аутом; `sha` перевіряється регулярним виразом ДО будь-якого виклику. Відмови: `400 bad-iteration | bad-sha |
+        missing-rev | bad-flow`, `404 sha-not-found`, `500 io`, і коди `_flow_write` (`stale`, `downgrade`, …)."""
+        it, sha, rev = payload.get('it', ''), payload.get('sha'), payload.get('rev')
+        if self._iteration_or_400(it) is None:
+            return
+        if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+            self._send_json({'ok': False, 'code': 'bad-sha', 'error': 'sha must be 7-40 lowercase hex characters'}, status=400)
+            return
+        if not isinstance(rev, str):
+            self._send_json({'ok': False, 'error': 'rev (string) is required', 'code': 'missing-rev'}, status=400)
+            return
+        _, task = self._current_task()
+        not_found = ({'ok': False, 'code': 'sha-not-found', 'error': 'this commit did not change the flow of this iteration'}, 404)
+        rel = f'iterations/{it}/flow.json'
+        try:
+            if not os.path.isdir(os.path.join(task['dir'], '.git')):       # не «знайти» репозиторій десь вище теки задачі
+                self._send_json(*not_found)
+                return
+
+            def git(*args, timeout=20):
+                return subprocess.run(['git', '--no-optional-locks', *args], cwd=task['dir'], capture_output=True, timeout=timeout)
+            full = git('rev-parse', '--verify', '--quiet', f'{sha}^{{commit}}')
+            full_sha = full.stdout.decode('ascii', 'replace').strip()
+            # `sha` міг збігтися з ІМЕНЕМ гілки чи тега (git віддає перевагу ref'ам): справжній коміт мусить починатися з того, що надіслали
+            if full.returncode != 0 or not re.fullmatch(r'[0-9a-f]{40}', full_sha) or not full_sha.startswith(sha):
+                self._send_json(*not_found)
+                return
+            if git('merge-base', '--is-ancestor', full_sha, 'HEAD').returncode != 0:
+                self._send_json(*not_found)
+                return
+            touched = git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', full_sha, '--', rel)
+            if touched.returncode != 0 or not touched.stdout.strip():
+                self._send_json(*not_found)
+                return
+            size = git('cat-file', '-s', f'{full_sha}:{rel}')
+            if size.returncode != 0:                                         # коміт видалив flow.json: повертати нема до чого
+                self._send_json(*not_found)
+                return
+            if int(size.stdout.strip() or 0) > FLOW_RESTORE_MAX:
+                self._send_json({'ok': False, 'code': 'bad-flow', 'error': 'flow.json at this commit is too large'}, status=400)
+                return
+            shown = git('show', f'{full_sha}:{rel}', timeout=30)
+            if shown.returncode != 0:
+                self._send_json(*not_found)
+                return
+        except (OSError, subprocess.SubprocessError, ValueError):
+            self._send_json({'ok': False, 'code': 'io', 'error': 'git is not available'}, status=500)
+            return
+        try:
+            flow = json.loads(shown.stdout.decode('utf-8'))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            flow = None
+        if not isinstance(flow, dict):
+            self._send_json({'ok': False, 'code': 'bad-flow', 'error': 'flow.json at this commit is not an object'}, status=400)
+            return
+        body, status = self._flow_write(task, it, flow, rev)
+        if body.get('ok'):
+            body['history'] = self._flow_commit(task, it, f'flow {it}: повернення до {full_sha[:8]}')
+        self._send_json(body, status=status)
 
     # ---------- журнал правок флоу (`<ітерація>/flow-edits.json`, етап Б) ----------
 
@@ -8292,7 +8409,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._take_task():
             return
         try:
-            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-edits', '/api/flow-edit-reply'):
+            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply'):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -8386,6 +8503,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._shoot_stop(payload)
         elif self.path == '/api/flow-save':
             self._flow_save(payload)
+        elif self.path == '/api/flow-restore':
+            self._flow_restore(payload)
         elif self.path == '/api/flow-edits':
             self._flow_edits_post(payload)
         elif self.path == '/api/flow-edit-reply':

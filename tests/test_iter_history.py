@@ -330,5 +330,68 @@ class Ownership(unittest.TestCase):
         self.assertEqual(self.hist('it1')['entries'][0]['files'], ['a.css', 'b.css', 'c.css'])
 
 
+
+class FlowHistory(unittest.TestCase):
+    """Фаза Б, Р17: записи `flow` / `flow-restore` і прапорець `touchesFlow`."""
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.d = tempfile.mkdtemp(prefix='ihist-flow-')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        git(self.d, 'init', '-q')
+        write(self.d, 'iterations/it1/index.html', 'a')
+        self.created = commit(self.d, 'iteration it1: Перша')
+        self.n = 0
+
+    def commit(self, msg, files, body=None):
+        self.n += 1
+        for f in files:
+            write(self.d, f, f'{self.n}')
+        return commit(self.d, msg + (f'\n\n{body}' if body else ''))
+
+    def history(self, it='it1'):
+        return ih.history(self.d, {'id': it, 'git': self.created}, {})
+
+    def test_flow_commits_are_kind_flow_by_a_person_and_touch_flow(self):
+        self.commit('flow it1: Новий перехід Home → Фініш', ['iterations/it1/flow.json'])
+        self.commit('flow it1: повернення до a1b2c3d4', ['iterations/it1/flow.json'])
+        entries = self.history()['entries']
+        self.assertEqual([(e['kind'], e['actor']['kind'], e['touchesFlow']) for e in entries[:2]],
+                         [('flow-restore', 'person', True), ('flow', 'person', True)])
+        self.assertEqual((entries[0]['args']['sha'], entries[1]['args']['note']), ('a1b2c3d4', 'Новий перехід Home → Фініш'))
+
+    def test_a_flow_note_that_merely_looks_like_a_restore_is_still_a_flow_and_the_sha_must_be_hex(self):
+        self.commit('flow it1: повернення до a1b2c3d4 і ще щось', ['iterations/it1/flow.json'])
+        self.commit('flow it1: повернення до xyz', ['iterations/it1/flow.json'])
+        self.commit('flow it1: ↶ Скасовано', ['iterations/it1/flow.json'])
+        self.assertEqual([e['kind'] for e in self.history()['entries'][:3]], ['flow', 'flow', 'flow'])
+
+    def test_a_flow_commit_of_another_iteration_is_not_in_this_history(self):
+        self.commit('flow it2: інша', ['iterations/it2/flow.json'])
+        self.assertNotIn('flow it2: інша', [e['text'] for e in self.history('it1')['entries']])
+        self.assertEqual(self.history('it2')['entries'][0]['kind'], 'flow')
+
+    def test_touches_flow_is_decided_from_the_full_file_list_not_the_first_five(self):
+        self.commit('it1: зміни AI', [f'iterations/it1/a{i}.html' for i in range(8)] + ['iterations/it1/flow.json'], body='Deai-Actor: ai')
+        e = self.history()['entries'][0]
+        self.assertEqual((e['kind'], e['more'] > 0, e['touchesFlow']), ('ai', True, True))
+        self.assertNotIn('flow.json', e['files'], 'свідок: у перших п’яти (відсортованих) flow.json немає — прапорець взято з повного списку')
+
+    def test_commit_without_flow_json_does_not_touch_flow_and_other_iterations_flow_does_not_count(self):
+        self.commit('page home: rename', ['iterations/it1/pages.json'])
+        self.assertFalse(self.history()['entries'][0]['touchesFlow'])
+        self.commit('iteration it1: нотатка', ['iterations/it1/sub/flow.json', 'iterations/it2/flow.json'])
+        self.assertFalse(self.history()['entries'][0]['touchesFlow'], 'лише iterations/<id>/flow.json цієї ітерації')
+
+    def test_the_created_from_meta_entry_has_the_flag_too(self):
+        self.assertFalse(ih.history(tempfile.gettempdir() + '/__no_git_here__', {'id': 'it1'})['entries'][0]['touchesFlow'])
+
+    def test_ai_and_sync_commits_that_touched_flow_are_restore_points_too(self):
+        self.commit('it1: зміни AI', ['iterations/it1/flow.json'], body='Deai-Actor: ai')
+        self.commit('it1: автосинк', ['iterations/it1/flow.json'])                 # без трейлера — `sync` (тема)
+        self.assertEqual([(e['kind'], e['touchesFlow']) for e in self.history()['entries'][:2]], [('sync', True), ('ai', True)])
+
 if __name__ == '__main__':
     unittest.main()
