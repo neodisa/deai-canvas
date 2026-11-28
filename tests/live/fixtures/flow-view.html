@@ -49,6 +49,8 @@ window.evilRaw = (evil) => ({ version: 3, flows: [
   { id: "g", title: evil, parent: "f", nodes: [], edges: [] }] });
 
 window.events = [];
+window.removeEdits = {};
+window.removeAsked = [];
 const push = (e) => window.events.push(e);
 const deps = {
   t,
@@ -65,6 +67,14 @@ const deps = {
   /* Етап Б (Т-Б9): наміри редагування лише записуються (оболонки в фікстурі нема); `onDblClick` типово відсутній — тест ставить його через `setDeps`. */
   onIntent: (intent) => { push({ type: "intent", intent }); return Promise.resolve(applyFixtureIntent(intent)); },
   keysEnabled: () => true,
+  /* Т-Б12b (I-11): оболонки нема, тож «запис `remove-*` зі статусом new» — слово тесту: `window.removeEdits = {"node:a": "fe_aaaaaa", "edge:s>a": …, "state:b#s1": …}`
+     (ключ — `ref`, що прийшов у `removeEditOf`; чого в мапі нема — запису нема чи його взято). Усі запити й скасування лишаються в `window.removeAsked`/`events`. */
+  removeEditOf: (ref) => {
+    window.removeAsked.push(ref);
+    const k = ref.node !== undefined ? `node:${ref.node}` : ref.edge !== undefined ? `edge:${ref.edge.from}>${ref.edge.to}` : ref.state !== undefined ? `state:${ref.state}` : `flow:${ref.flow}`;
+    return window.removeEdits[k] ?? null;
+  },
+  onUnremove: (id) => push({ type: "unremove", id }),
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
 };

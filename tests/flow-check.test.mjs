@@ -238,3 +238,52 @@ test("демо-шаблон у v3: має старт, кінець, усі ек�
     .filter((c) => ["no-start", "no-end", "unreachable", "dead-end"].includes(c));
   assert.deepEqual(bad, []);
 });
+
+// ═══ Т-Б2: чернетки не судяться, anat-draft ═══
+
+test("б: чернетки не судяться — флоу draft без Фініша й зʼєднань мовчить; вузол draft не «недосяжний» і не «глухий кут»", () => {
+  const r = run([{ id: "f", draft: true, nodes: [{ id: "s", kind: "start" }, { id: "e", kind: "end" }], edges: [] }]);
+  assert.deepEqual(codes(r).filter((c) => !c.startsWith("page-outside")), []);
+  const r2 = run([{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "n", page: "a" }, { id: "m", label: "Нова", draft: true }, { id: "e", kind: "end" }],
+    edges: [{ from: "s", to: "n" }, { from: "n", to: "e" }] }]);
+  assert.ok(!codes(r2).some((c) => c.endsWith(":m")), "draft-вузол: ні unreachable, ні dead-end");
+});
+
+test("б: флоу draft мовчить і без Старту, без Фініша, з двома Стартами й рішенням без гілок; той самий флоу без draft — скаржиться", () => {
+  const nodes = [{ id: "s1", kind: "start" }, { id: "s2", kind: "start" }, { id: "d", kind: "decision" }, { id: "n", page: "a" }];
+  const bad = run([{ id: "f", nodes, edges: [] }]).map((x) => x.code);
+  for (const c of ["many-start", "no-end", "start-alone", "unreachable", "dead-end", "decision-branches"]) assert.ok(bad.includes(c), `без draft: ${c}`);
+  assert.deepEqual(codes(run([{ id: "f", draft: true, nodes, edges: [] }])).filter((c) => !c.startsWith("page-outside")), []);
+  assert.deepEqual(codes(run([{ id: "g", draft: true, nodes: [{ id: "n", page: "a" }], edges: [] }])).filter((c) => !c.startsWith("page-outside")), [], "без Старту й Фініша");
+});
+
+test("б: Старт draft без ребер — не start-alone; Старт без draft — як було", () => {
+  const f = (draft) => codes(run([{ id: "f", nodes: [{ id: "s", kind: "start", draft }, { id: "e", kind: "end" }], edges: [] }])).filter((c) => c.startsWith("start-alone"));
+  assert.deepEqual(f(true), []);
+  assert.deepEqual(f(false), ["start-alone:s"]);
+});
+
+test("б: рішення й стан із draft не судяться; сусіди без draft судяться як завжди", () => {
+  const r = run([{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "d", kind: "decision", draft: true },
+    { id: "n", page: "a", states: [{ id: "st", draft: true }, { id: "st2", state: { a: "1" } }] }, { id: "e", kind: "end" }],
+    edges: [{ from: "s", to: "n" }, { from: "n", to: "e" }] }]);
+  const c = codes(r);
+  assert.ok(!c.some((x) => /:d$/.test(x)) && !c.includes("unreachable:n#st"), c.join());
+  assert.ok(c.includes("unreachable:n#st2"), "стан без draft — недосяжний, як і було");
+});
+
+test("б: anat-draft — пункт власника, який ще не зроблено (draft), одна проблема на пункт; removing не рахується", () => {
+  const p = { version: 3, pages: { a: { anat: [{ layer: "inplace", text: "X", draft: true }, { layer: "go", text: "Y" }, { layer: "exit", text: "Z", draft: true, removing: true }] } }, flows: [] };
+  const r = checkFlows(readFlows(p, PAGES), () => null).filter((c) => c.code === "anat-draft");
+  assert.deepEqual(r.map((c) => [c.flow, c.ref, c.layer, c.anatText]), [[null, "a", "inplace", "X"]], "лише X: у Z є removing — його тема «прибрати», а не «зробити»");
+  assert.match(r[0].text, /X/);
+});
+
+test("б: anat-draft — після page-outside, за сторінками в порядку файла; текст є в обох мовах", () => {
+  const p = { version: 3, pages: { b: { anat: [{ layer: "go", text: "B1", draft: true }] }, a: { anat: [{ layer: "exit", text: "A1", draft: true }, { layer: "go", text: "A2", draft: true }] } }, flows: [] };
+  const r = checkFlows(readFlows(p, PAGES), () => null);
+  const at = r.findIndex((c) => c.code === "anat-draft");
+  assert.ok(r.slice(0, at).every((c) => c.code === "page-outside") && r.slice(at).every((c) => c.code === "anat-draft"));
+  assert.deepEqual(r.slice(at).map((c) => c.anatText), ["B1", "A1", "A2"]);
+  assert.ok(r.every((c) => typeof c.text === "string" && c.text !== ""));
+});

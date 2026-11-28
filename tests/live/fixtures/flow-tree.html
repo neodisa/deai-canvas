@@ -22,9 +22,17 @@ window.parsed = readFlows({ version: 3, flows: [
   { id: "b", title: "B", parent: "a", nodes: [], edges: [] },
   { id: "loose", title: "L", nodes: [], edges: [] },
   ...many] }, [...PAGES, { id: "y", name: "Y" }]);
+/* flow-2b: Т-Б13a — розбір для правки: флоу a, b (parent a), c (parent b), d; у a — екран n1, Старт s, рішення q, Фініш z. */
+window.parsedEdit = readFlows({ version: 3, flows: [
+  { id: "a", title: "A", nodes: [{ id: "s", kind: "start" }, { id: "n1", page: "x", label: "Екран" }, { id: "q", kind: "decision", label: "Рішення" }, { id: "z", kind: "end" }],
+    edges: [{ from: "s", to: "n1" }, { from: "n1", to: "q" }, { from: "q", to: "z" }], path: ["s", "n1", "q", "z"] },
+  { id: "b", title: "B", parent: "a", nodes: [], edges: [] },
+  { id: "c", title: "C", parent: "b", nodes: [], edges: [] },
+  { id: "d", title: "D", nodes: [], edges: [] }] }, PAGES);
 window.events = [];
 const el = document.getElementById("p");
 for (const n of ["flow-open", "layer-select", "layer-hover", "loose-open", "fold-change"]) el.addEventListener(n, (e) => window.events.push({ type: n, ...e.detail }));
+el.addEventListener("flow-intent", (e) => window.events.push({ type: "intent", intent: e.detail }));
 window.mount = (o) => renderFlowPanel(el, { parsed: window.parsed, flowId: "a", problemsByRef: new Map(), ...o });
 window.hl = (o) => setPanelHighlight(el, o);
 </script>

@@ -113,6 +113,27 @@ test("службові файли інструмента в корені не з
     "спільний стиль у корені мусить робити кадри застарілими");
 });
 
+test("журнал правок флоу (flow-edits.json) і його службові файли не зсувають штамп", () => {
+  const dir = fixture();
+  /* Журнал правок — особисте листування власника з агентом (Р18): кожна правка на полотні дописує його, і без запису в TOOL_META
+     кожен жест замовляв би пересʼємку всієї ітерації, хоч жоден піксель дизайну не змінився. */
+  const parts = [{ dir, label: "root", recursive: false, skipNames: TOOL_META }];
+  const before = folderStamp(parts);
+  writeFileSync(path.join(dir, "flow-edits.json"), JSON.stringify({ version: 1, edits: [{ id: "fe_aaaaaa" }] }));
+  writeFileSync(path.join(dir, "flow-edits.json.bak"), JSON.stringify({ version: 1, edits: [] }));
+  writeFileSync(path.join(dir, ".flow-edits.lock"), "");
+  assert.equal(folderStamp(parts), before, "запис журналу правок замовив пересʼємку без жодної зміни дизайну");
+  assert.ok(TOOL_META.has("flow-edits.json"));
+  // Свідок: справжній спільний файл у тому ж корені штамп зсуває.
+  writeFileSync(path.join(dir, "landing.css"), "body{color:red}");
+  assert.notEqual(folderStamp(parts), before);
+  // У теці СТОРІНКИ однойменний файл лишається її вмістом (виняток діє лише для кореня).
+  const page = [{ dir: path.join(dir, "poshuk"), label: "page", recursive: true }];
+  const pb = folderStamp(page);
+  writeFileSync(path.join(dir, "poshuk", "flow-edits.json"), "{}");
+  assert.notEqual(folderStamp(page), pb);
+});
+
 test("частина «сторінка» службових файлів не пропускає — виняток діє лише де просили", () => {
   const dir = fixture();
   /* Межа проходить по ЧАСТИНІ штампа, а не по глибині: `skipNames` передає

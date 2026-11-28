@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFlows, LOOSE_ID } from "../app/flow-model.js";
-import { t } from "../app/i18n.js";
+import { t, setLang } from "../app/i18n.js";
 import {
   flowTree, treeRows, layerRows, flowCrumbs, flowChecks, rowHTML, layerHTML, crumbsHTML,
+  menuItems, menuHTML, layerRenamable, topMove,
+  dropZone, isInside, canDrop, planMove, isNoopMove, dropPlan,
 } from "../app/flow-tree.js";
 
 const parsed = readFlows({ version: 3, flows: [
@@ -241,4 +243,137 @@ test("крихти: без title — id", () => {
 test("«Поза флоу» (`__loose`) не потрапляє в дерево флоу: у нього власний рядок", () => {
   const withLoose = { ...parsed, flows: [...parsed.flows, { id: LOOSE_ID, title: "Поза флоу", parent: null, nodes: [], edges: [] }] };
   assert.deepEqual(treeRows(flowTree(withLoose), new Set()).map((r) => r.id), ["a", "b", "c", "d"]);
+});
+
+/* flow-2b: Т-Б13a — меню «⋯», правила перейменування */
+const P4 = readFlows({ version: 3, flows: [
+  { id: "a", nodes: [], edges: [] }, { id: "b", parent: "a", nodes: [], edges: [] },
+  { id: "c", parent: "b", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+
+test("menuItems: «На верхній рівень» лише для вкладених", () => {
+  assert.deepEqual(menuItems(P4, "a").map((m) => m.act), ["new", "rename", "remove"]);
+  assert.deepEqual(menuItems(P4, "b").map((m) => m.act), ["new", "rename", "top", "remove"]);
+  assert.deepEqual(menuItems(P4, "c").map((m) => m.act), ["new", "rename", "top", "remove"]);
+  assert.deepEqual(menuItems(P4, "__loose"), [], "«Поза флоу» меню не має");
+  assert.deepEqual(menuItems(P4, "nope"), []);
+});
+
+test("menuItems: пункти мають підписи, без пояснювального рядка; прибране й не-сирe флоу меню не мають", () => {
+  for (const m of menuItems(P4, "b")) { assert.equal(typeof m.label, "string"); assert.ok(m.label.length > 0); assert.deepEqual(Object.keys(m).sort(), ["act", "label"]); }
+  assert.equal(menuItems(P4, "b").find((m) => m.act === "remove").label, t("ftRemove"));
+  const rm = readFlows({ version: 3, flows: [{ id: "a", removing: true, nodes: [], edges: [] }] }, []);
+  assert.deepEqual(menuItems(rm, "a"), []);
+  const synth = { flows: [{ id: "x", title: "X", parent: null, rawFlow: -1, nodes: [] }] };
+  assert.deepEqual(menuItems(synth, "x"), []);
+});
+
+test("розмітка меню — текстом: назва флоу з розміткою", () => {
+  const evil = '<img src=x onerror="window.__xss=1">';
+  const p = readFlows({ version: 3, flows: [{ id: "a", title: evil, nodes: [], edges: [] }] }, []);
+  const html = menuHTML(menuItems(p, "a"), p.flows[0]);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+  const q = 'a" onmouseover="x';
+  const h2 = menuHTML(menuItems(P4, "a"), { id: q, title: "t" });
+  assert.doesNotMatch(h2, /" onmouseover="/);
+});
+
+test("menuHTML: пункти — кнопки з data-act, без підпису-наслідку", () => {
+  const h = menuHTML(menuItems(P4, "b"), P4.flows[1]);
+  assert.deepEqual([...h.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["new", "rename", "top", "remove"]);
+  assert.doesNotMatch(h, /<small|ft-hint|лишаються/);
+});
+
+test("topMove: після кореня ланцюга; без циклу", () => {
+  assert.deepEqual(topMove(P4, "c"), { parent: null, after: "a" });
+  assert.deepEqual(topMove(P4, "b"), { parent: null, after: "a" });
+});
+
+test("layerRenamable: екран, рішення й підфлоу — так; Старт, Фініш, стан, прибране, без сирого запису — ні", () => {
+  const f = readFlows({ version: 3, flows: [{ id: "f", nodes: [
+    { id: "s", kind: "start" }, { id: "n", page: "x", states: [{ id: "e", state: { e: "1" } }] }, { id: "q", kind: "decision" },
+    { id: "u", kind: "sub", flow: "g" }, { id: "z", kind: "end" }, { id: "r", page: "x", removing: true }], edges: [] }] }, [{ id: "x", name: "X" }]).flows[0];
+  const yes = (ref) => layerRenamable(f, ref);
+  assert.equal(yes("n"), true); assert.equal(yes("q"), true); assert.equal(yes("u"), true);
+  assert.equal(yes("s"), false); assert.equal(yes("z"), false); assert.equal(yes("n#e"), false); assert.equal(yes("r"), false); assert.equal(yes("zzz"), false);
+  const virt = { id: "v", nodes: [{ id: "n", kind: "screen", rawNode: null }] };
+  assert.equal(layerRenamable(virt, "n"), false, "без сирого запису — ні");
+});
+
+test("rowHTML: «⋯» лише коли дозволено; aria-expanded відбиває відкрите меню", () => {
+  const row = { id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 0 };
+  assert.doesNotMatch(rowHTML(row, { sel: false, hover: false }), /data-act/);
+  const h = rowHTML(row, { sel: false, hover: false, more: true });
+  assert.match(h, /<button[^>]*class="ft-more"[^>]*data-act="menu"/);
+  assert.match(h, /aria-expanded="false"/);
+  assert.match(rowHTML(row, { sel: false, hover: false, more: true, menuOpen: true }), /data-act="menu"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-act="menu"/);
+});
+
+test("i18n: ключі меню є в обох мовах", () => {
+  const keys = ["ftNewFlow", "ftNewNested", "ftRename", "ftToTop", "ftRemove", "ftMenu", "ftNameField"];
+  try {
+    for (const lang of ["uk", "en"]) { setLang(lang); for (const k of keys) { assert.ok(t(k)); assert.notEqual(t(k), k, `${lang}:${k}`); } }
+  } finally { setLang("uk"); }
+});
+
+/* ── flow-2b: Т-Б13b — перетягування: чиста частина ── */
+test("dropZone: чверті рядка; межі й вироджена висота", () => {
+  assert.equal(dropZone(2, 30), "before"); assert.equal(dropZone(15, 30), "inside"); assert.equal(dropZone(28, 30), "after");
+  assert.equal(dropZone(7.5, 30), "inside", "рівно чверть — вже середина");
+  assert.equal(dropZone(22.5, 30), "inside", "рівно три чверті — ще середина");
+  assert.equal(dropZone(5, 0), "inside", "нульова висота не ділить на нуль");
+});
+test("isInside: власний нащадок (на будь-якій глибині); не сам; не предок; кільце не зациклює", () => {
+  assert.equal(isInside(P4, "c", "a"), true); assert.equal(isInside(P4, "b", "a"), true);
+  assert.equal(isInside(P4, "a", "a"), false); assert.equal(isInside(P4, "a", "c"), false); assert.equal(isInside(P4, "d", "a"), false);
+  const ring = { flows: [{ id: "a", parent: "b", nodes: [] }, { id: "b", parent: "a", nodes: [] }] };       // розбір кільця розриває; сирий вхід — ні
+  assert.equal(isInside(ring, "a", "b"), true); assert.equal(isInside(ring, "x", "a"), false);
+});
+test("canDrop: не на себе й не у власного нащадка; нащадок нащадка теж не годиться; службові — ні", () => {
+  assert.equal(canDrop(P4, "a", "a"), false); assert.equal(canDrop(P4, "a", "c"), false); assert.equal(canDrop(P4, "a", "b"), false);
+  assert.equal(canDrop(P4, "c", "d"), true); assert.equal(canDrop(P4, "c", "a"), true);
+  assert.equal(canDrop(P4, "__loose", "a"), false); assert.equal(canDrop(P4, "a", "__loose"), false);
+  assert.equal(canDrop(P4, "zz", "a"), false, "невідоме джерело"); assert.equal(canDrop(P4, "a", "zz"), false, "невідома ціль");
+});
+test("canDrop: «прибирається» й синтетичні (без сирого запису) — ні джерело, ні ціль", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "r", removing: true, nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+  assert.equal(P.flows.find((f) => f.id === "r").removing, true, "фікстура: removing доходить до розбору");
+  assert.equal(canDrop(P, "r", "a"), false); assert.equal(canDrop(P, "a", "r"), false);
+  const synth = { flows: [{ id: "a", rawFlow: 0, nodes: [], edges: [] }, { id: "s", nodes: [], edges: [] }] };
+  assert.equal(canDrop(synth, "s", "a"), false, "без rawFlow не тягнеться"); assert.equal(canDrop(synth, "a", "s"), false, "без rawFlow не приймає");
+});
+test("planMove: after — єдина форма порядку; inside — після останньої дитини цілі; before — після попередньої сестри; верхній рівень — parent null", () => {
+  assert.deepEqual(planMove(P4, "d", "a", "inside"), { parent: "a", after: "b" });
+  assert.deepEqual(planMove(P4, "d", "b", "before"), { parent: "a", after: null }, "b — перша серед дітей a");
+  assert.deepEqual(planMove(P4, "c", "d", "after"), { parent: null, after: "d" });
+  assert.deepEqual(planMove(P4, "c", "d", "before"), { parent: null, after: "a" }, "попередня сестра d на верхньому рівні — a");
+  assert.deepEqual(planMove(P4, "c", "a", "before"), { parent: null, after: null });
+  assert.deepEqual(planMove(P4, "d", "c", "inside"), { parent: "c", after: null }, "у флоу без дітей — перша дитина");
+  assert.equal(planMove(P4, "a", "c", "inside"), null, "у власного нащадка — плану нема");
+});
+test("planMove: сам перетягуваний не рахується сестрою (after ніколи не він сам)", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "x", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }, { id: "e", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(P, "d", "e", "before"), { parent: null, after: "x" }, "перед e, коли d і так стоїть перед ним: попередня сестра e без d — x");
+  assert.deepEqual(planMove(P, "x", "e", "before"), { parent: null, after: "d" });
+  const Q = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }, { id: "m", parent: "a", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(Q, "m", "a", "inside"), { parent: "a", after: "k" }, "m уже остання, ціль-«остання дитина» — k, не m");
+});
+test("planMove inside: after — ОСТАННЯ дитина цілі (а не перша), коли дітей кілька", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }, { id: "m", parent: "a", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+  assert.deepEqual(planMove(P, "d", "a", "inside"), { parent: "a", after: "m" });
+  assert.deepEqual(planMove(P, "k", "a", "inside"), { parent: "a", after: "m" }, "k переходить в кінець: після m");
+});
+test("isNoopMove / dropPlan: те саме місце — нічого; інше — план", () => {
+  const P = readFlows({ version: 3, flows: [{ id: "x", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }, { id: "e", nodes: [], edges: [] }, { id: "k", parent: "e", nodes: [], edges: [] }] }, []);
+  assert.equal(dropPlan(P, "d", "e", "before"), null, "d і так стоїть перед e");
+  assert.equal(dropPlan(P, "d", "x", "after"), null, "d і так стоїть після x");
+  assert.equal(dropPlan(P, "k", "e", "inside"), null, "k і так остання дитина e");
+  assert.equal(dropPlan(P, "x", "x", "inside"), null, "на себе");
+  assert.deepEqual(dropPlan(P, "d", "e", "after"), { parent: null, after: "e" });
+  assert.deepEqual(dropPlan(P, "d", "x", "before"), { parent: null, after: null });
+  assert.deepEqual(dropPlan(P, "d", "e", "inside"), { parent: "e", after: "k" });
+  assert.equal(dropPlan(P, "d", "k", "inside")?.parent, "k");
+  assert.equal(isNoopMove(P, "d", { parent: null, after: "x" }), true);
+  assert.equal(isNoopMove(P, "x", { parent: null, after: null }), true, "перший лишається першим");
+  assert.equal(isNoopMove(P, "d", { parent: "e", after: null }), false);
 });

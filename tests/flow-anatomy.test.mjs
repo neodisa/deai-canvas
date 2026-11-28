@@ -132,3 +132,26 @@ test("geo.flow-масив — це «без геометрії»; vertex без 
   assert.ok(an.go.every((x) => !x.nowhere));
   assert.doesNotThrow(() => anatomyOf(flow, undefined, null, undefined));
 });
+
+// ═══ Т-Б2: пункти власника (pages.anat) ═══
+
+test("б: пункти власника з pages.anat — у своєму шарі, після виведених; draft/removing несуться; для стану-URL їх немає", () => {
+  const p = readFlows({ version: 3, pages: { home: { data: ["balance"], anat: [{ layer: "inplace", text: "перемкнути мову", draft: true },
+    { layer: "go", text: "Експорт", removing: true }] } }, flows: [{ id: "f", nodes: [{ id: "h", page: "home", states: [{ id: "u", state: { e: "1" } }] },
+    { id: "a", page: "add" }], edges: [{ from: "h", to: "a", el: "add", label: "Add" }] }] }, PAGES);
+  const an = anatomyOf(p.flows[0], { node: "h", state: null }, geoH, p.pages.home);
+  assert.deepEqual(an.inplace.map((x) => [x.type, x.text, x.draft === true]), [["el", "sort", false], ["anat", "перемкнути мову", true]]);
+  assert.deepEqual(an.go.at(-1), { type: "anat", text: "Експорт", draft: false, removing: true, anat: 1 });
+  assert.deepEqual(an.data.map((x) => x.type), ["data"], "пункт власника не дублюється в шарі даних");
+  assert.deepEqual(anatomyOf(p.flows[0], { node: "h", state: "u" }, geoH, p.pages.home).inplace.filter((x) => x.type === "anat"), []);
+});
+
+test("б: стан-сторінка має свої пункти (pageInfo стану); стан-чернетка — ні; сміття в anat пропускається", () => {
+  const p = readFlows({ version: 3, pages: { set: { anat: [{ layer: "exit", text: "Закрити" }] } }, flows: [{ id: "f",
+    nodes: [{ id: "h", page: "home", states: [{ id: "pg", page: "set" }, { id: "dr", label: "Чернетка", draft: true }] }], edges: [] }] }, PAGES);
+  const f = p.flows[0];
+  assert.deepEqual(anatomyOf(f, { node: "h", state: "pg" }, null, p.pages.set).exit.map((x) => [x.type, x.text]), [["anat", "Закрити"]]);
+  assert.deepEqual(anatomyOf(f, { node: "h", state: "dr" }, null, p.pages.set).exit, [], "стан-чернетка не бере пунктів");
+  const junk = { anat: [null, { layer: "nope", text: "x" }, { layer: "go", text: "" }, { layer: "go", text: "ok" }] };
+  assert.deepEqual(anatomyOf(f, { node: "h", state: null }, null, junk).go.map((x) => x.text), ["ok"]);
+});

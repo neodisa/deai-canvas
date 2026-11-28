@@ -33,7 +33,7 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const AP_ZONE = 24, AP_MAX = 600;            // автопан під час перетягування: смуга біля краю стадії й стеля швидкості, px/с
 const MINI_PAD = 7;                           // поле мінікарти довкола вмісту, px
-const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана)
+const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, back: false, nav: false, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)

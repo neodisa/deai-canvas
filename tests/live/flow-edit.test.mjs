@@ -1838,3 +1838,444 @@ test("Б12a: підпис нової гілки (чипи) теж має сте�
    вузол завжди або на схемі (`t < 1`), або вже на масштабі фокуса, тож жоден з них сам по собі рішення не міняє.
    Еквівалентний: прибрати `gest?.started` з `onKey` — жест протягування стрілки й так глушить клавіші на `window` у фазі захоплення (`startGesture`), до `document`
    подія не доходить; тест «під час протягування стрілки» лишається як контракт, а перетягування ВУЗЛА (де такого глушіння нема) ловить `nodeDragging`. */
+
+/* ── Т-Б12b: панелі дій вузла й ребра ── */
+const actsOf = (page) => page.locator(".fv-act [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
+const sel12 = (page, s) => page.evaluate((x) => window.fv.select(x), s);
+const panelCount = (page) => page.locator(".fv-act").count();
+const actsFor = async (page, s) => { await sel12(page, s); await page.waitForSelector(".fv-act"); return actsOf(page); };
+const clearEvents = (page) => page.evaluate(() => { window.events.length = 0; window.removeAsked.length = 0; });
+/** Коробки `.fv-end` ручок і панелі дій у координатах сторінки. */
+const boxesOverlap = (a, b, pad = 0) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+
+test("Б12b: панель дій — набір кнопок за видом вузла (screen/decision/sub/state; Старт і Фініш без сторінки — панелі нема)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  assert.deepEqual(await actsFor(page, { type: "node", id: "a" }), ["layout", "state", "anatomy", "extract", "name", "remove"]);
+  assert.deepEqual(await actsFor(page, { type: "node", id: "d" }), ["name", "remove"], "рішення");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "b#s1" }), ["layout", "remove"], "стан: Макет і Прибрати, без «Назва»");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "x" }), ["open", "name", "remove"], "підфлоу");
+  for (const id of ["s", "e"]) { await sel12(page, { type: "node", id }); assert.equal(await panelCount(page), 0, `${id}: Старт/Фініш без сторінки — панелі нема`); }
+  await page.close();
+});
+
+test("Б12b: кнопки панелі видимі, мають розмір, підписи й назви на мові інтерфейсу; іконки-кнопки мають title/aria-label", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" });
+  const panel = await visibleBox(page.locator(".fv-act"));
+  for (const act of ["layout", "state", "anatomy", "extract", "name", "remove"]) {
+    const b = await visibleBox(page.locator(`.fv-act [data-act="${act}"]`));
+    assert.ok(b.x >= panel.x - 1 && b.x + b.width <= panel.x + panel.width + 1, `${act} усередині панелі`);
+    assert.ok((await page.locator(`.fv-act [data-act="${act}"]`).innerText()).trim().length > 0, `${act}: підпис кнопки`);
+  }
+  await actsFor(page, { type: "edge", id: 0 });
+  for (const act of ["elbow", "curve", "straight", "go", "when", "back"]) {
+    const loc = page.locator(`.fv-act [data-act="${act}"]`);
+    await visibleBox(loc);
+    assert.ok((await loc.getAttribute("aria-label"))?.length > 0 && (await loc.getAttribute("title"))?.length > 0, `${act}: іконка має title й aria-label`);
+  }
+  await page.close();
+});
+
+test("Б12b: «Стан» → поле → add-state; «У підфлоу» → поле → extract; «Прибрати» → remove-node; після змістової дії панель закрита", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="state"]').click();
+  assert.equal(await panelCount(page), 1, "поки поле відкрите, панель лишається");
+  await fieldIn(page).fill("Помилка"); await fieldIn(page).press("Enter");
+  assert.equal(await panelCount(page), 0, "після add-state панель закрита");
+  await sel12(page, { type: "node", id: "a" });
+  await page.locator('.fv-act [data-act="extract"]').click();
+  await fieldIn(page).fill("Вхід"); await fieldIn(page).press("Enter");
+  await sel12(page, { type: "node", id: "a" });
+  await page.locator('.fv-act [data-act="remove"]').click();
+  assert.equal(await panelCount(page), 0, "після remove-node панель закрита");
+  const got = await intents(page);
+  for (const g of got) assertShape(g);
+  assert.deepEqual(got, [{ op: "add-state", flow: "f", node: "a", name: "Помилка" }, { op: "extract", flow: "f", node: "a", title: "Вхід" }, { op: "remove-node", flow: "f", node: "a" }]);
+  await page.close();
+});
+
+test("Б12b: «Прибрати» на стані → remove-node зі state; «Назва» на екрані, рішенні й підфлоу → relabel(label) (рішення — label, не question)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await sel12(page, { type: "node", id: "b#s1" }); await page.waitForSelector(".fv-act"); await clearEvents(page);
+  await page.locator('.fv-act [data-act="remove"]').click();
+  for (const id of ["a", "d", "x"]) {
+    await sel12(page, { type: "node", id }); await page.waitForSelector(".fv-act");
+    await page.locator('.fv-act [data-act="name"]').click();
+    await fieldIn(page).fill(`Нова ${id}`); await fieldIn(page).press("Enter");
+  }
+  const got = await intents(page);
+  for (const g of got) assertShape(g);
+  assert.deepEqual(got, [
+    { op: "remove-node", flow: "f", node: "b", state: "s1" },
+    { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "Нова a" },
+    { op: "relabel", flow: "f", target: { node: "d" }, field: "label", value: "Нова d" },
+    { op: "relabel", flow: "f", target: { node: "x" }, field: "label", value: "Нова x" },
+  ]);
+  await page.close();
+});
+
+test("Б12b: «Макет» → onOpenPage(сторінка, null); «Макет» стану → його сторінка; «Відкрити» підфлоу → onOpenFlow; обидві не пишуть намірів і не закривають панель", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="layout"]').click();
+  assert.equal(await panelCount(page), 1, "навігація панель не закриває");
+  await sel12(page, { type: "node", id: "b#s1" });
+  await page.locator('.fv-act [data-act="layout"]').click();
+  await sel12(page, { type: "node", id: "x" });
+  await page.locator('.fv-act [data-act="open"]').click();
+  assert.deepEqual(await page.evaluate(() => window.events), [
+    { type: "openPage", page: "welcome", state: null }, { type: "openPage", page: "signup-taken", state: null }, { type: "openFlow", id: "g" }]);
+  await page.close();
+});
+
+test("Б12b: панель ребра — Ламана/Крива/Пряма шлють edge-layout БЕЗ змістових наміров і панель не закривають; Клік/Умова/Назад — relabel(kind); «Умова» просить when", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "edge", id: 0 }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="curve"]').click();
+  assert.equal(await panelCount(page), 1, "розкладка панель не закриває");
+  await page.locator('.fv-act [data-act="back"]').click();
+  assert.equal(await panelCount(page), 0, "relabel(kind) — змістова дія: панель закрита");
+  await sel12(page, { type: "edge", id: 0 });
+  await page.locator('.fv-act [data-act="when"]').click();
+  await fieldIn(page).fill("мережа впала"); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  for (const g of got) assertShape(g);
+  const ref = { from: "s", to: "a" };
+  assert.deepEqual(got, [
+    { op: "edge-layout", flow: "f", edge: ref, route: "curve" },
+    { op: "relabel", flow: "f", target: { edge: ref }, field: "kind", value: "back" },
+    { op: "relabel", flow: "f", target: { edge: ref }, field: "kind", value: "when", when: "мережа впала" },
+  ]);
+  await page.close();
+});
+
+test("Б12b: Ламана/Пряма й Клік дають свої наміри; поточний вид/лінія позначені (aria-pressed); Клік на вже звичайному ребрі — нічого", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 0: { route: "straight", el: "go" }, 1: { kind: "when", when: "якщо" } } });
+  await actsFor(page, { type: "edge", id: 0 });
+  const pressed = () => page.locator('.fv-act [aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.dataset.act));
+  assert.deepEqual(await pressed(), ["straight", "go"]);
+  await clearEvents(page);
+  await page.locator('.fv-act [data-act="go"]').click();
+  assert.deepEqual(await intents(page), [], "ребро вже «go» — намір не шлеться");
+  await page.locator('.fv-act [data-act="elbow"]').click();
+  assert.deepEqual(await intents(page), [{ op: "edge-layout", flow: "f", edge: { from: "s", to: "a", el: "go" }, route: "elbow" }], "el ребра — у посиланні");
+  await actsFor(page, { type: "edge", id: 1 });
+  assert.deepEqual(await pressed(), ["elbow", "when"], "без route — ламана; kind when — «Умова»");
+  await page.locator('.fv-act [data-act="go"]').click();
+  assert.deepEqual((await intents(page)).at(-1), { op: "relabel", flow: "f", target: { edge: { from: "a", to: "d" } }, field: "kind", value: "go" });
+  await page.close();
+});
+
+test("Б12b: у `branch` немає Клік/Умова/Назад; є Підпис, Нотатка, Прибрати; звичайне ребро має все", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  const bi = await page.evaluate(() => window.fv.kit().flow().edges.findIndex((e) => e.kind === "branch"));
+  assert.ok(bi >= 0, "у фікстурі є гілка рішення");
+  assert.deepEqual(await actsFor(page, { type: "edge", id: bi }), ["elbow", "curve", "straight", "label", "note", "remove"], "branch: без виду");
+  assert.deepEqual(await actsFor(page, { type: "edge", id: 0 }), ["elbow", "curve", "straight", "go", "when", "back", "label", "note", "remove"]);
+  await page.close();
+});
+
+test("Б12b: «Прибрати» ребра → remove-edge із посиланням edgeRef (як Delete); «Нотатка» → поле → note; «Підпис» → relabel(label)", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 0: { el: "go" } } });
+  await actsFor(page, { type: "edge", id: 0 }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="note"]').click();
+  await fieldIn(page).fill("перевір кнопку"); await fieldIn(page).press("Enter");
+  await sel12(page, { type: "edge", id: 0 });
+  await page.locator('.fv-act [data-act="label"]').click();
+  await fieldIn(page).fill("Почати"); await fieldIn(page).press("Enter");
+  await sel12(page, { type: "edge", id: 0 });
+  await page.locator('.fv-act [data-act="remove"]').click();
+  assert.equal(await panelCount(page), 0);
+  const viaButtons = await intents(page);
+  for (const g of viaButtons) assertShape(g);
+  const ref = { from: "s", to: "a", el: "go" };
+  assert.deepEqual(viaButtons, [
+    { op: "note", flow: "f", edge: ref, text: "перевір кнопку" },
+    { op: "relabel", flow: "f", target: { edge: ref }, field: "label", value: "Почати" },
+    { op: "remove-edge", flow: "f", edge: ref },
+  ]);
+  await clearEvents(page);
+  await sel12(page, { type: "edge", id: 0 }); await page.keyboard.press("Delete");
+  assert.deepEqual(await intents(page), [viaButtons[2]], "Delete шле той самий намір, що кнопка");
+  await page.close();
+});
+
+test("Б12b: «Прибрати» вузла/стану шле той самий намір, що Delete", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  const viaButton = [], viaKey = [];
+  for (const id of ["a", "d", "x", "b#s1"]) {
+    await sel12(page, { type: "node", id }); await page.waitForSelector(".fv-act"); await clearEvents(page);
+    await page.locator('.fv-act [data-act="remove"]').click();
+    viaButton.push(...await intents(page));
+    await sel12(page, { type: "node", id }); await clearEvents(page);
+    await page.keyboard.press("Delete");
+    viaKey.push(...await intents(page));
+  }
+  assert.equal(viaButton.length, 4);
+  assert.deepEqual(viaButton, viaKey);
+  assert.deepEqual(viaButton[3], { op: "remove-node", flow: "f", node: "b", state: "s1" });
+  await page.close();
+});
+
+const rmShow = (page, { nodes = [], edges = [], states = [] } = {}) => page.evaluate(([nodes, edges, states]) => window.show({
+  edit: true,
+  parsed: window.mkParsed({ ...window.BASE, flows: window.BASE.flows.map((f) => (f.id !== "f" ? f : { ...f,
+    edges: f.edges.map((e, k) => (edges.includes(k) ? { ...e, removing: true } : e)),
+    nodes: f.nodes.map((n) => ({ ...n, ...(nodes.includes(n.id) ? { removing: true } : {}), ...(n.states ? { states: n.states.map((s) => ({ ...s, ...(states.includes(s.id) ? { removing: true } : {}) })) } : {}) })) })) }),
+}), [nodes, edges, states]);
+
+test("Б12b: «Не прибирати» (I-11): removing із записом → кнопка → onUnremove(editId), жодного наміру, панель закрита; ref — {node}/{edge}/{state}", async () => {
+  const page = await open();
+  await rmShow(page, { nodes: ["a"], edges: [0] });
+  await page.evaluate(() => { window.removeEdits = { "node:a": "fe_aaaaaa", "edge:s>a": "fe_bbbbbb" }; });
+  await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
+  assert.deepEqual((await actsOf(page)).filter((x) => x === "remove" || x === "unremove"), ["unremove"], "замість «Прибрати»");
+  assert.equal(await page.locator('.fv-act [data-act="name"], .fv-act [data-act="state"]').count(), 0, "прибраний вузол не правиться");
+  assert.equal((await page.locator('.fv-act [data-act="unremove"]').innerText()).trim().length > 0, true);
+  await page.locator('.fv-act [data-act="unremove"]').click();
+  assert.deepEqual(await page.evaluate(() => window.events), [{ type: "unremove", id: "fe_aaaaaa" }], "лише скасування запису: ні remove-, ні змістового наміру");
+  assert.equal(await panelCount(page), 0);
+  await actsFor(page, { type: "edge", id: 0 }); await clearEvents(page);
+  assert.deepEqual(await actsOf(page), ["unremove"], "прибране ребро: лише «Не прибирати»");
+  await page.locator('.fv-act [data-act="unremove"]').click();
+  assert.deepEqual(await page.evaluate(() => ({ ev: window.events, ask: [...new Set(window.removeAsked.map((r) => JSON.stringify(r)))] })), { ev: [{ type: "unremove", id: "fe_bbbbbb" }], ask: [JSON.stringify({ edge: { from: "s", to: "a" } })] });
+  await page.close();
+});
+
+test("Б12b: «Не прибирати» немає, коли запису немає чи його взято (removeEditOf → null), і коли removeEditOf немає взагалі; повернути можна лише історією", async () => {
+  const page = await open();
+  await rmShow(page, { nodes: ["a", "b"], edges: [0] });
+  await page.evaluate(() => { window.removeEdits = { "node:a": "fe_aaaaaa" }; });
+  await sel12(page, { type: "node", id: "b" });
+  assert.deepEqual(await actsOf(page), ["layout"], "запису для b нема: лише Макет (він не пише), ні Прибрати, ні Не прибирати");
+  await sel12(page, { type: "edge", id: 0 });
+  assert.equal(await panelCount(page), 0, "прибране ребро без запису: кнопок нема — панелі нема");
+  await page.evaluate(() => window.setDeps({ removeEditOf: undefined }));
+  await sel12(page, { type: "node", id: "a" });
+  assert.equal(await page.locator('.fv-act [data-act="unremove"], .fv-act [data-act="remove"]').count(), 0, "без removeEditOf — без кнопки");
+  await page.evaluate(() => window.setDeps({ removeEditOf: () => { throw new Error("збій оболонки"); } }));
+  await sel12(page, { type: "node", id: "a" });
+  assert.equal(await page.locator('.fv-act [data-act="unremove"]').count(), 0, "збій залежності — без кнопки, полотно живе");
+  await page.close();
+});
+
+test("Б12b: «Не прибирати» не показано на звичайному елементі, навіть якщо оболонка щось повернула; стан прибраного вузла питає про вузол, власний removing стану — про стан", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await page.evaluate(() => { window.removeEdits = { "node:a": "fe_aaaaaa", "edge:s>a": "fe_bbbbbb", "state:b#s1": "fe_cccccc", "node:b": "fe_dddddd" }; });
+  assert.equal((await actsFor(page, { type: "node", id: "a" })).includes("unremove"), false);
+  assert.equal((await actsFor(page, { type: "edge", id: 0 })).includes("unremove"), false);
+  await rmShow(page, { nodes: ["b"] });
+  await actsFor(page, { type: "node", id: "b#s1" }); await clearEvents(page);
+  assert.deepEqual(await actsOf(page), ["layout", "unremove"]);
+  await page.locator('.fv-act [data-act="unremove"]').click();
+  assert.deepEqual(await page.evaluate(() => ({ ev: window.events, ask: [...new Set(window.removeAsked.map((r) => JSON.stringify(r)))] })), { ev: [{ type: "unremove", id: "fe_dddddd" }], ask: [JSON.stringify({ node: "b" })] }, "стан прибраний через хазяїна — запис хазяїна");
+  await rmShow(page, { states: ["s1"] });
+  await actsFor(page, { type: "node", id: "b#s1" }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="unremove"]').click();
+  assert.deepEqual(await page.evaluate(() => window.events), [{ type: "unremove", id: "fe_cccccc" }]);
+  assert.deepEqual(await page.evaluate(() => window.removeAsked.at(-1)), { state: "b#s1" });
+  await page.close();
+});
+
+test("Б12b: панель стоїть над вибраним у межах полотна і йде за камерою (колесо зрушує вузол — зсувається й панель)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await actsFor(page, { type: "node", id: "a" });
+  const host = await page.locator("#flow-root").boundingBox();
+  const b0 = await visibleBox(page.locator(".fv-act"));
+  const f0 = await visibleBox(faceOf(page, "a"));
+  assert.ok(b0.y + b0.height <= f0.y + 1, "над вузлом, а не поверх");
+  assert.ok(b0.x >= host.x && b0.x + b0.width <= host.x + host.width && b0.y >= host.y, "у межах полотна");
+  await page.locator(".fv-act").evaluate((el) => { el.dataset.mark = "keep"; });
+  await page.mouse.move(700, 450);
+  await page.keyboard.down("Meta"); await page.mouse.wheel(0, 100); await page.keyboard.up("Meta");
+  await page.waitForTimeout(250);
+  const b1 = await visibleBox(page.locator(".fv-act")), f1 = await visibleBox(faceOf(page, "a"));
+  assert.equal(await page.locator(".fv-act").getAttribute("data-mark"), "keep", "панель не пересоздається під час руху камери");
+  assert.ok(Math.abs(b1.x - b0.x) + Math.abs(b1.y - b0.y) > 2, "камера зрушилась — панель пішла");
+  assert.ok(b1.y + b1.height <= f1.y + 1, "і далі над вузлом");
+  await page.close();
+});
+
+test("Б12b: панель ребра не перекриває ручок кінців (ані на горизонтальних, ані на вертикальних ребрах); панель завжди в межах полотна", async () => {
+  const page = await open();
+  await edit11(page);
+  const n = await page.evaluate(() => window.fv.kit().flow().edges.length);
+  const host = await page.locator("#flow-root").boundingBox();
+  for (let i = 0; i < n; i++) {
+    await sel12(page, { type: "edge", id: i });
+    if (!(await panelCount(page))) continue;
+    const p = await visibleBox(page.locator(".fv-act"));
+    for (const end of ["from", "to"]) {
+      const h = await page.locator(`.fv-end[data-end="${end}"]`).boundingBox();
+      if (h) assert.equal(boxesOverlap(p, h), false, `ребро ${i}: панель не лягає на ручку ${end}`);
+    }
+    assert.ok(p.x >= host.x - 0.5 && p.x + p.width <= host.x + host.width + 0.5, `ребро ${i}: у межах по ширині`);
+  }
+  await page.close();
+});
+
+test("Б12b: панель не показано: readonly, edit:false, fe.enable(false), під час протягування стрілки; повертається після", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");
+  await actsFor(page, { type: "node", id: "a" });
+  await page.evaluate(() => { window.show({ edit: true, readonly: true }); window.fv.select({ type: "node", id: "a" }); });
+  assert.equal(await panelCount(page), 0, "readonly");
+  await page.evaluate(() => { window.show({ edit: false }); window.fv.select({ type: "node", id: "a" }); });
+  assert.equal(await panelCount(page), 0, "edit:false");
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.select({ type: "node", id: "a" }); });
+  assert.equal(await panelCount(page), 1);
+  await page.evaluate(() => window.fe.enable(false));
+  assert.equal(await panelCount(page), 0, "fe.enable(false)");
+  await page.evaluate(() => window.fe.enable(true));
+  assert.equal(await panelCount(page), 1);
+  await page.evaluate(() => window.fe.setDragging(true));
+  assert.equal(await panelCount(page), 0, "setDragging");
+  await page.evaluate(() => window.fe.setDragging(false));
+  assert.equal(await panelCount(page), 1);
+  await page.close();
+});
+
+test("Б12b: під час справжнього протягування стрілки з порта панелі нема; після відпускання вона повертається", async () => {
+  const page = await open();
+  await edit11(page);
+  await zoomTo(page, "a");
+  await actsFor(page, { type: "node", id: "a" });
+  const from = await portAt(page, "a", "R");
+  await hold(page, from, { x: from.x + 120, y: from.y + 60 });
+  assert.equal(await page.locator(".fv-act:visible").count(), 0, "стрілку тягнуть — панелі нема");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.waitForSelector(".fv-act");
+  await page.close();
+});
+
+test("Б12b: під час перетягування вузла панель прихована, після відпускання повертається", async () => {
+  const page = await open();
+  await edit11(page);
+  await actsFor(page, { type: "node", id: "a" });
+  const c = await centre(page, "a");
+  await page.mouse.move(c.x, c.y); await page.mouse.down();
+  await page.mouse.move(c.x + 40, c.y + 10, { steps: 5 });
+  assert.equal(await page.evaluate(() => window.fv.kit().nodeDragging()), true);
+  assert.equal(await page.locator(".fv-act:visible").count(), 0, "вузол тягнуть — панель не видно");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await page.locator(".fv-act:visible").count(), 1, "відпустили — панель знову видно");
+  await page.close();
+});
+
+test("Б12b: клік у панелі не знімає вибір і не дає жестів полотна: порожнє місце панелі, роздільник, перетягування від панелі не рухають камеру й вузол", async () => {
+  const page = await open();
+  await edit11(page);
+  await actsFor(page, { type: "node", id: "a" });
+  await page.evaluate(() => { window.events.length = 0; });
+  const b = await visibleBox(page.locator(".fv-act"));
+  const cam0 = await cam(page);
+  await page.mouse.click(b.x + 2, b.y + 2);                                        // поле панелі, не кнопка
+  await page.mouse.move(b.x + 2, b.y + 2); await page.mouse.down(); await page.mouse.move(b.x + 90, b.y + 60, { steps: 5 }); await page.mouse.up();
+  await page.mouse.dblclick(b.x + 2, b.y + 2);
+  assert.deepEqual(await cam(page), cam0, "камера не рухалась");
+  assert.deepEqual(await page.evaluate(() => window.fv.kit().selection()), { type: "node", id: "a" }, "вибір лишився");
+  assert.equal(await panelCount(page), 1);
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type !== "hover")), [], "жодних select/savePos/intent/openPage");
+  await page.close();
+});
+
+test("Б12b: Esc у полі «Стан» нічого не шле; клавіші поля (Delete, Backspace, F2) не прибирають і не перейменовують вузол", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="state"]').click();
+  await fieldIn(page).fill("abc");
+  await page.keyboard.press("Backspace"); await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+  assert.equal(await fieldIn(page).inputValue(), "ab", "Backspace стер символ у полі");
+  assert.deepEqual(await intents(page), [], "ні remove-node, ні relabel");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-ied").count(), 0, "поле закрите");
+  assert.deepEqual(await intents(page), [], "Esc нічого не шле");
+  assert.equal(await panelCount(page), 1, "скасування панелі не закриває");
+  await page.locator('.fv-act [data-act="extract"]').click();
+  await fieldIn(page).fill("xyz"); await page.keyboard.press("Escape");
+  await page.locator('.fv-act [data-act="remove"]').focus();
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("Б12b: поле «Стан», «У підфлоу», «Нотатка», «Умова» мають стелю 200 кодових точок", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  const long = "в".repeat(260);
+  for (const [s, act] of [[{ type: "node", id: "a" }, "state"], [{ type: "node", id: "a" }, "extract"], [{ type: "edge", id: 0 }, "note"], [{ type: "edge", id: 0 }, "when"]]) {
+    await actsFor(page, s); await clearEvents(page);
+    await page.locator(`.fv-act [data-act="${act}"]`).click();
+    await fieldIn(page).fill(long); await fieldIn(page).press("Enter");
+    const [it] = await intents(page);
+    const text = it.name ?? it.title ?? it.text ?? it.when;
+    assert.equal([...text].length, 200, `${act}: не 260 і не менше`);
+  }
+  await page.close();
+});
+
+test("Б12b: єдине джерело — клавіші й кнопки не розходяться: F2 і Delete діють на елементі рівно тоді, коли на панелі є «Назва/Підпис» і «Прибрати»", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  const sels = [{ type: "node", id: "a" }, { type: "node", id: "d" }, { type: "node", id: "x" }, { type: "node", id: "s" }, { type: "node", id: "e" }, { type: "node", id: "b#s1" }, { type: "edge", id: 0 }, { type: "edge", id: 2 }];
+  for (const s of sels) {
+    await sel12(page, s);
+    const acts = await page.locator(".fv-act [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
+    await clearEvents(page);
+    await page.keyboard.press("F2");
+    const opened = (await page.locator(".fv-ied").count()) === 1;
+    await page.keyboard.press("Escape");
+    assert.equal(opened, acts.includes("name") || acts.includes("label"), `${JSON.stringify(s)}: F2 ↔ кнопка`);
+    await sel12(page, s); await clearEvents(page);
+    await page.keyboard.press("Delete");
+    assert.equal((await kinds(page)).length === 1, acts.includes("remove"), `${JSON.stringify(s)}: Delete ↔ «Прибрати»`);
+  }
+  await page.close();
+});
+
+test("Б12b: destroy() прибирає панель; зміна вибору на Старт чи зняття вибору — панель зникає; show() іншого флоу — теж", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" });
+  await sel12(page, { type: "node", id: "s" });
+  assert.equal(await panelCount(page), 0, "Старт");
+  await actsFor(page, { type: "node", id: "a" });
+  await page.evaluate(() => window.fv.select(null));
+  assert.equal(await panelCount(page), 0, "вибору нема");
+  await actsFor(page, { type: "node", id: "a" });
+  await page.evaluate(() => window.show({ edit: true, flowId: "g" }));
+  assert.equal(await panelCount(page), 0, "вузла в іншому флоу нема");
+  await page.evaluate(() => window.show({ edit: true }));
+  await actsFor(page, { type: "node", id: "a" });
+  await page.evaluate(() => window.fe.destroy());
+  assert.equal(await panelCount(page), 0, "destroy");
+  await page.close();
+});
+
+/* Мутації Т-Б12b (30 мутантів + 3 парних; кожен червоніє юнітом чи живим тестом, 5 — обома):
+   Старт має панель, Фініш без сторінки має «Макет», стан має «Назва», Клік/Умова/Назад на `branch`, «Не прибирати» без запису / коли запис взято / на нормальному
+   елементі (останній — лише юніт `actionsFor`: оболонка про не-removing елемент не питається), `edge-layout` як змістова правка, «Прибрати» з іншим наміром, ніж Delete,
+   `edgeRef` обійдено, панель не закривається, панель у readonly/edit:false, під час протягування стрілки й перетягування вузла (CSS), Esc у полі шле намір, стеля 200→1000,
+   рішення з `question`, «Умова» без поля, Клік на ребрі виду go, «Не прибирати» шле remove-намір, ref стану, панель не йде за камерою й лягає на ручки, Нотатка як relabel,
+   «Стан» на рішенні, змістові кнопки на прибраному.
+   Еквівалентні (виживають свідомо): (1) `!kit.nodeDragging()` у JS `refreshPanel` — перетягування вузла ховає панель правило CSS `.fv-stage.moving .fv-act`, і жоден живий шлях не доходить до
+   JS-перевірки раніше; без обох (парний мутант) тест червоніє; (2) `pointerdown` у списку `stopPropagation` панелі — `.fv-act` ще й у `UI` полотна (`closest(UI)` у `onDown`),
+   два шари на одне; без обох (парний мутант) червоніє 12 тестів; (3) перевірка `st.acts.includes(act)` в `onAct` — панель перебудовується синхронно на кожен `select`/`render`, застарілої
+   кнопки з набору, якого вже нема, у живому прогоні не буває (запобіжник на випадок гонки). */
