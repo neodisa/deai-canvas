@@ -3,8 +3,8 @@ import { mainPath } from "./flow-model.js";
 
 const nodeOf = (flow, id) => flow.nodes.find((n) => n.id === id) || null;
 /** Вузол бере участь у проході: він є, його не збираються прибрати (`removing`) і це не екран-чернетка без сторінки (`pending`). */
-const alive = (flow, id) => { const n = nodeOf(flow, id); return Boolean(n) && !n.removing && !n.pending; };
-const pathOf = (flow) => mainPath(flow).filter((id) => alive(flow, id));
+export const alive = (flow, id) => { const n = nodeOf(flow, id); return Boolean(n) && !n.removing && !n.pending; };
+export const pathOf = (flow) => mainPath(flow).filter((id) => alive(flow, id));
 /** Спадкоємці кроку: ребра go/branch до живих вузлів, у порядку файла. `back` і `when` — не прохід; ребра зі СТАНУ екрана (`fromState`) — теж не прохід. */
 const outs = (flow, id) => flow.edges.map((e, edge) => ({ e, edge }))
   .filter(({ e }) => e.from === id && e.fromState == null && (e.kind === "go" || e.kind === "branch") && alive(flow, e.to));

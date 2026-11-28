@@ -1600,6 +1600,14 @@ const UK = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Крок ${i} з ${n}`,
   fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
+  /* flow-2c: Д Т-В3 */
+  fexMdPath: 'Шлях',
+  fexMdNext: 'далі',
+  fexMdDecisions: 'Рішення',
+  fexMdStates: 'Стани',
+  fexMdIf: (cond) => `якщо ${cond}`,
+  fexMdOther: 'Поза основним шляхом',
+  fexMdSub: 'Вкладені флоу',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3263,6 +3271,14 @@ const EN = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Step ${i} of ${n}`,
   fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
+  /* flow-2c: Д Т-В3 */
+  fexMdPath: 'Path',
+  fexMdNext: 'next',
+  fexMdDecisions: 'Decisions',
+  fexMdStates: 'States',
+  fexMdIf: (cond) => `if ${cond}`,
+  fexMdOther: 'Off the main path',
+  fexMdSub: 'Nested flows',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',
