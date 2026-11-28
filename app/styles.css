@@ -2748,3 +2748,12 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 /* flow-2b: Т-Б21e */
 .fv-stage.fv-tool-screen,.fv-stage.fv-tool-decision,.fv-stage.fv-tool-transition{cursor:crosshair}
 .fv-stage.fv-tool-screen :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-decision :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-transition :is(.fv-hit,.fv-row[data-e]){cursor:crosshair}
+
+/* flow-2c: Т-В18 */
+/* Нові типи елементів панелі «Агент»: тип-іконка (піни, командні, тюнер) на тій самій нейтральній плитці; рядки правок тюнера й записка. Лише токени панелі. */
+.ag-it[data-src] .ag-ic{color:var(--mid)}
+.ag-tun{margin-top:8px;display:grid;gap:3px;padding:7px 9px;border-radius:7px;background:var(--s0);font-size:12px;line-height:1.4}
+.ag-tr{display:grid;gap:1px;min-width:0}
+.ag-tr span{color:var(--dim);overflow-wrap:anywhere}
+.ag-tr code{font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;color:var(--hi);overflow-wrap:anywhere}
+.ag-note{margin-top:7px;color:var(--mid);font-size:12.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}

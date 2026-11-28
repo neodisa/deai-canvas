@@ -25,9 +25,9 @@ test.before(async () => {
 });
 test.after(async () => { await browser.close(); srv.close(); });
 
-async function open() {
+async function open(q = "") {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`${base}/tests/live/fixtures/agent-panel.html`);
+  await page.goto(`${base}/tests/live/fixtures/agent-panel.html${q}`);
   await page.waitForFunction(() => window.ready);
   return page;
 }
@@ -187,5 +187,53 @@ test("кнопка скасування → fe-undo; годинник → fe-his
     await page.hover(".ag-ck");
     await page.click("[data-delegate]");
     assert.deepEqual((await events(page)).map((e) => [e.type, e.id]), [["fe-undo", "e3"], ["fe-history", "e2"], ["fe-delegate", undefined]]);
+  } finally { await page.close(); }
+});
+
+/* flow-2c: Т-В18 — типи pin/team/tuner на фікстурі ?src=pin,team,tuner */
+const SRC = "?src=pin,team,tuner";
+const evs = (page) => page.evaluate(() => window.events.map((e) => ({ type: e.type, source: e.source, id: e.id, text: e.text, item: e.item ? e.item.source : undefined })));
+
+test("pin/team/tuner: клік по [data-close] → fe-resolve з source, картка не розгортається; reopen/takeback/treset", async () => {
+  const page = await open(SRC);
+  try {
+    await page.hover(card("p1"));
+    await page.click(`${card("p1")} [data-close]`);
+    await page.hover(card("b"));
+    await page.click(`${card("b")} [data-takeback]`);
+    await page.hover(card("pkg"));
+    await page.click(`${card("pkg")} [data-treset]`);
+    assert.deepEqual((await evs(page)).map((e) => [e.type, e.source, e.id]), [["fe-resolve", "pin", "p1"], ["fe-takeback", "team", "b"], ["fe-tuner-reset", "tuner", "pkg"]]);
+    assert.equal(await page.locator(".ag-it.on").count(), 0, "кнопки дій не розгортають картку");
+  } finally { await page.close(); }
+});
+
+test("pin: клік по картці → fe-show з item.source; Enter у [data-rep] → fe-reply з source; чернетка переживає перемальовку", async () => {
+  const page = await open(SRC);
+  try {
+    await page.click(`${card("p1")} .ag-t`);
+    assert.deepEqual((await evs(page))[0], { type: "fe-show", source: undefined, id: "p1", text: undefined, item: "pin" });
+    const ta = page.locator(`${card("p1")} [data-rep]`);
+    await ta.click();
+    await page.keyboard.type("так");
+    await page.evaluate(() => window.render());
+    assert.equal(await page.locator(`${card("p1")} [data-rep]`).inputValue(), "так");
+    await page.keyboard.press("Enter");
+    assert.deepEqual((await evs(page)).at(-1), { type: "fe-reply", source: "pin", id: "p1", text: "так", item: undefined });
+  } finally { await page.close(); }
+});
+
+test("tuner: розгорнутий показує .ag-tun і .ag-note; згорнутий — ні; поля відповіді нема; типи-іконки намальовані", async () => {
+  const page = await open(SRC);
+  try {
+    assert.equal(await page.locator(".ag-tun").count(), 0);
+    await page.click(`${card("pkg")} .ag-t`);
+    assert.equal(await page.locator(`${card("pkg")} .ag-tun .ag-tr`).count(), 2);
+    assert.equal(await page.locator(`${card("pkg")} .ag-note`).innerText(), "Дрібниці");
+    assert.equal(await page.locator(`${card("pkg")} [data-rep]`).count(), 0);
+    for (const id of ["p1", "b", "pkg"]) {
+      const bb = await page.locator(`${card(id)} .ag-ic svg`).boundingBox();
+      assert.ok(bb && bb.width > 0, id);
+    }
   } finally { await page.close(); }
 });

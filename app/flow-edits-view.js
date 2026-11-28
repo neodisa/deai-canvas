@@ -16,6 +16,7 @@ import { orphansOf, isOverridden } from "./flow-revert.js";
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const arr = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === "string" ? x : "");
+const isOther = (s) => typeof s === "string" && s !== "" && s !== "flow";   // Т-В18: pin | team | tuner
 const repliesOf = (e) => arr(e?.replies).filter(isObj);
 
 /* ═══ Допоміжне ═══ */
@@ -233,7 +234,8 @@ export function showTarget(item) {
 /** Подія відповіді з поля картки: перший текст власної нової правки без відповідей і «чому» — це «чому» (`fe-why`), далі — відповідь (`fe-reply`). */
 export function replyEventFor(item, text) {
   if (item.askFirst) return { type: "fe-why", id: item.id, key: item.key, text };
-  return { type: "fe-reply", id: item.id, key: item.key, text, awaiting: item.state === "awaiting" };
+  const ev = { type: "fe-reply", id: item.id, key: item.key, text, awaiting: item.state === "awaiting" };
+  return isOther(item.source) ? { ...ev, source: item.source } : ev;      // Т-В18: source лише для не-flow; для flow форма події як у Б
 }
 
 /* ═══ Стан інтерфейсу панелі ═══ */
@@ -243,7 +245,7 @@ export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: fals
 
 /* ═══ Розмітка ═══ */
 
-const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn" };
+const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn", pin: "pin", team: "comment", tuner: "sliders" };
 
 function cardHTML(it, t, ui) {
   const open = ui.open === it.key;
@@ -252,17 +254,26 @@ function cardHTML(it, t, ui) {
   const cls = ["ag-it", open ? "on" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
   const icon = it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
+  const other = isOther(it.source);
+  const ib = (attr, tip, inner) => `<button class="ag-ib" type="button" ${attr}="${esc(it.id)}" title="${esc(t(tip))}" aria-label="${esc(t(tip))}">${inner}</button>`;
   const acts = [
+    other && it.canClose ? ib("data-close", "cmtResolve", ico("check", 14)) : "",
+    other && it.canTakeBack ? ib("data-takeback", "agxTakeBack", agentMarkSlot("idle", 16, "tb:" + it.key)) : "",
+    other && it.canReopen ? ib("data-reopen", "agxReopen", ico("refresh", 14)) : "",
+    other && it.canReset ? ib("data-treset", "agxTunerReset", ico("x", 14)) : "",
     it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(t("agUndo"))}" aria-label="${esc(t("agUndo"))}">${ico("undo", 14)}</button>` : "",
     it.canHistory ? `<button class="ag-ib" type="button" data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
   ].join("");
   const diff = open && it.diff ? `<div class="ag-diff"><div class="was"><i>${esc(t("agWas"))}</i><span class="ag-was">${esc(it.diff.was)}</span></div><div class="now"><i>${esc(t("agNow"))}</i><span class="ag-now">${esc(it.diff.now)}</span></div></div>` : "";
   const thread = open && it.thread.length ? `<div class="ag-thr">${it.thread.map((m) => `<div class="ag-r"><b>${esc(m.name)}</b>${esc(m.text)}</div>`).join("")}</div>` : "";
+  const tun = open && Array.isArray(it.details) && it.details.length
+    ? `<div class="ag-tun">${it.details.map((d) => `<div class="ag-tr"><span>${esc(d.el)}</span><code>${esc(`${d.prop} ${d.from} → ${d.to}`)}</code></div>`).join("")}</div>` : "";
+  const note = open && it.note ? `<div class="ag-note">${esc(it.note)}</div>` : "";
   const say = !open && it.last !== "" ? `<div class="ag-say">${esc(it.last)}</div>` : "";
-  const field = live && (open || it.state === "awaiting")
+  const field = live && it.source !== "tuner" && (open || it.state === "awaiting")
     ? `<div class="ag-rep"><textarea data-rep="${esc(it.id)}" rows="1" placeholder="${esc(t("agReply"))}" aria-label="${esc(t("agReply"))}">${esc(draft)}</textarea><button class="ag-send" type="button"${draft.trim() === "" ? " hidden" : ""}>${esc(t("agSend"))}</button></div>` : "";
-  return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}" tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
-    + `<div class="ag-w">${esc(it.where)}</div></div>${say}${diff}${thread}${field}</div><div class="ag-act">${acts}</div></div>`;
+  return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""} tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
+    + `<div class="ag-w">${esc(it.where)}</div></div>${say}${diff}${tun}${note}${thread}${field}</div><div class="ag-act">${acts}</div></div>`;
 }
 
 function checkRowHTML(r, t) {
@@ -379,6 +390,11 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       }
       return;
     }
+    const srcOf = (b) => b.closest(".ag-it")?.dataset.src;
+    for (const [attr, type] of [["close", "fe-resolve"], ["reopen", "fe-reopen"], ["takeback", "fe-takeback"], ["treset", "fe-tuner-reset"]]) {
+      const b = tg.closest(`[data-${attr}]`);
+      if (b && el.contains(b)) { emit({ type, source: srcOf(b), id: b.dataset[attr] }); return; }
+    }
     const undo = tg.closest("[data-undo]"), hist = tg.closest("[data-hist]"), del = tg.closest("[data-delegate]");
     if (undo) { emit({ type: "fe-undo", id: undo.dataset.undo }); return; }
     if (hist) { emit({ type: "fe-history", id: hist.dataset.hist }); return; }
@@ -468,6 +484,9 @@ export function toastKeyFor(ev, res) {
   return res.ok === true && ev?.type === "fe-reply" && ev.awaiting === true ? "agSent" : null;
 }
 
+/** Т-В18: тип події не-flow елемента → метод обробника джерела в `ctx.handlers[source]`. */
+const OTHER_METHOD = { "fe-reply": "reply", "fe-resolve": "resolve", "fe-reopen": "reopen", "fe-takeback": "takeback", "fe-tuner-reset": "reset" };
+
 /**
  * Подія панелі → дія контролера. `ctx`: `{me, show(item), openHistory(id), toast(key, ...args), ui?, rerender?}`. Повертає результат контролера (або `null`).
  * Невдала відповідь повертає чернетку в поле (`ui.drafts[key]`), щоб текст не пропав.
@@ -475,6 +494,19 @@ export function toastKeyFor(ev, res) {
 export async function routePanelEvent(ev, ctl, ctx) {
   const toast = (k, ...a) => { if (typeof ctx?.toast === "function") ctx.toast(k, ...a); };
   let res = null;
+  if (isOther(ev?.source) && ev.type !== "fe-show") {
+    // Т-В18: не-flow події йдуть у `ctx.handlers[source]` (`reply(id,text)`, `resolve(id)`, `reopen(id)`, `takeback(id)`, `reset(id)`); `ctl` не чіпаємо.
+    const method = OTHER_METHOD[ev.type];
+    const h = ctx?.handlers?.[ev.source];
+    res = method && typeof h?.[method] === "function" ? await h[method](ev.id, ev.text) : { ok: false, code: "unknown" };
+    const k = toastKeyFor(ev, res);
+    if (k) toast(k);
+    if (isObj(res) && res.ok === false && ev.type === "fe-reply" && ev.key && ctx?.ui?.drafts) {
+      ctx.ui.drafts[ev.key] = ev.text;
+      if (typeof ctx.rerender === "function") ctx.rerender();
+    }
+    return res;
+  }
   switch (ev?.type) {
     case "fe-show": if (typeof ctx?.show === "function") ctx.show(ev.item ?? null); return null;
     case "fe-history": if (typeof ctx?.openHistory === "function") ctx.openHistory(ev.id); return null;

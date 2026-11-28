@@ -1590,6 +1590,10 @@ const UK = {
   ptCommentPh: 'Напишіть коментар',
   /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} ${plural(n, 'правка стилю', 'правки стилю', 'правок стилю')}`,
+  /* flow-2c: Т-В18 */
+  agxTakeBack: 'Забрати в агента',
+  agxReopen: 'Відкрити знову',
+  agxTunerReset: 'Скинути правки тюнера',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3243,6 +3247,10 @@ const EN = {
   ptCommentPh: 'Write a comment',
   /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} style ${n === 1 ? 'tweak' : 'tweaks'}`,
+  /* flow-2c: Т-В18 */
+  agxTakeBack: 'Take back from the agent',
+  agxReopen: 'Reopen',
+  agxTunerReset: 'Discard tuner tweaks',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',

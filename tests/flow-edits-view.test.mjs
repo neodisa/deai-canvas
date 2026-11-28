@@ -454,3 +454,94 @@ test("summaryOfSources: пігулка рахує всі джерела; summary
   assert.deepEqual([s.open, s.awaiting, s.markState], [2, 1, "ask"]);
   assert.deepEqual(summaryOf(edits, [], "f1", RAW(), L, t), summaryOfSources([{ source: "flow", edits, raw: RAW() }], [], "f1", L, t));
 });
+
+/* flow-2c: Т-В18 — render: / events: */
+const TUNER = (o = {}) => PIN({ key: "tuner:pkg", source: "tuner", id: "pkg", type: "tuner", n: 0, title: "2 правки стилю", where: "Екран home", flow: "", nodes: [], canClose: false,
+  canReset: true, details: [{ el: "Заголовок", prop: "font-size", from: "28px", to: "32px" }], note: "Дрібниці", haystack: "тюнер", ...o });
+const MP = (items) => panelModel({ sources: [{ source: "pin", items }], checks: [], flowId: "f1", lookup: L, me: "Я", t });
+
+test("render: тип-іконки pin/team/tuner; дії за прапорцями; ↶ і годинника нема", () => {
+  const html = HT(MP([PIN(), PIN({ key: "team:b", source: "team", id: "b", type: "team", canTakeBack: true }), TUNER()]));
+  const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
+  assert.ok(card("pin:p1").includes(ico("pin", 14)));
+  assert.ok(card("team:b").includes(ico("comment", 14)));
+  assert.ok(card("tuner:pkg").includes(ico("sliders", 14)));
+  assert.match(card("pin:p1"), /data-close="p1"/);
+  assert.doesNotMatch(card("pin:p1"), /data-takeback|data-treset/);
+  assert.match(card("team:b"), /data-close="b"[\s\S]*data-takeback="b"/);
+  assert.match(card("tuner:pkg"), /data-treset="pkg"/);
+  assert.doesNotMatch(card("tuner:pkg"), /data-close/);
+  assert.doesNotMatch(html, /data-undo|data-hist/);
+  assert.match(card("pin:p1"), /data-src="pin"/);
+});
+
+test("render: flow-картка без data-src і без нових дій", () => {
+  const html = HT(M([E("e1")]));
+  assert.doesNotMatch(html, /data-src|data-close|data-reopen|data-takeback|data-treset/);
+});
+
+test("render: закритий — «Відкрити знову»; тюнер розгорнуто — .ag-tun і записка", () => {
+  const done = HT(MP([PIN({ state: "done", canClose: false, canReopen: true })]), Object.assign(newUiState(), { doneOpen: true }));
+  assert.match(done, /data-reopen="p1"/);
+  assert.doesNotMatch(done, /data-close/);
+  const ui = newUiState(); ui.open = "tuner:pkg";
+  const open = HT(MP([TUNER()]), ui);
+  assert.match(open, /class="ag-tun"[\s\S]*Заголовок[\s\S]*font-size 28px → 32px/);
+  assert.match(open, /class="ag-note">Дрібниці</);
+  assert.doesNotMatch(open, /data-rep/, "у тюнера нема поля відповіді");
+  assert.doesNotMatch(HT(MP([TUNER()])), /ag-tun/, "згорнутий — без деталей");
+});
+
+test("render: розгорнутий пін — нитка й поле відповіді", () => {
+  const ui = newUiState(); ui.open = "pin:p1";
+  const html = HT(MP([PIN({ thread: [{ who: "agent", name: "Агент", text: "Готово?" }] })]), ui);
+  assert.match(html, /class="ag-thr"[\s\S]*Готово\?/);
+  assert.match(html, /data-rep="p1"/);
+});
+
+test("render: текст людини й назви екранованих; атрибути двобапові", () => {
+  const evil = '"><img src=x onerror=alert(1)>';
+  const ui = newUiState(); ui.open = "tuner:pkg";
+  const html = HT(MP([PIN({ title: evil, where: evil }), TUNER({ details: [{ el: evil, prop: evil, from: evil, to: evil }], note: evil })]), ui);
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.doesNotMatch(html, /='[^']*\$\{/);
+});
+
+test("i18n: agx* парні й нові ключі є", () => {
+  const a = Object.keys(DICT.uk).filter((k) => k.startsWith("agx")), b = Object.keys(DICT.en).filter((k) => k.startsWith("agx"));
+  assert.deepEqual(a.sort(), b.sort());
+  for (const k of ["agxReopen", "agxTakeBack", "agxTunerReset"]) assert.ok(a.includes(k), k);
+});
+
+test("events: replyEventFor — source лише для не-flow; flow без змін", () => {
+  const p = MP([PIN({ state: "awaiting" })]).sections.awaiting[0];
+  assert.deepEqual(replyEventFor(p, "так"), { type: "fe-reply", id: "p1", key: "pin:p1", text: "так", awaiting: true, source: "pin" });
+  assert.deepEqual(replyEventFor(M([E("e3", { replies: [AGENT()] })]).sections.awaiting[0], "так"), { type: "fe-reply", id: "e3", key: "flow:e3", text: "так", awaiting: true });
+});
+
+test("events: routePanelEvent веде не-flow події в ctx.handlers; ctl не чіпається; невдача повертає чернетку й дає тост", async () => {
+  const calls = [], toasts = [], ui = newUiState();
+  const H = { reply: async (id, text) => { calls.push(["reply", id, text]); return { ok: true }; }, resolve: async (id) => { calls.push(["resolve", id]); return { ok: true }; },
+    reopen: async (id) => { calls.push(["reopen", id]); return { ok: true }; }, takeback: async (id) => { calls.push(["takeback", id]); return { ok: true }; },
+    reset: async (id) => { calls.push(["reset", id]); return { ok: false, code: "unknown" }; } };
+  const ctx = { handlers: { pin: H, team: H, tuner: H }, toast: (k) => toasts.push(k), ui, rerender() {}, me: "Я" };
+  await routePanelEvent({ type: "fe-reply", source: "pin", id: "p1", key: "pin:p1", text: "так", awaiting: true }, null, ctx);
+  await routePanelEvent({ type: "fe-resolve", source: "team", id: "b" }, null, ctx);
+  await routePanelEvent({ type: "fe-reopen", source: "pin", id: "p1" }, null, ctx);
+  await routePanelEvent({ type: "fe-takeback", source: "team", id: "b" }, null, ctx);
+  await routePanelEvent({ type: "fe-tuner-reset", source: "tuner", id: "pkg" }, null, ctx);
+  assert.deepEqual(calls, [["reply", "p1", "так"], ["resolve", "b"], ["reopen", "p1"], ["takeback", "b"], ["reset", "pkg"]]);
+  assert.deepEqual(toasts, ["agSent", "agErrUnknown"]);
+  const bad = { ...ctx, handlers: { pin: { reply: async () => ({ ok: false, code: "unavailable" }) } } };
+  await routePanelEvent({ type: "fe-reply", source: "pin", id: "p1", key: "pin:p1", text: "чернетка", awaiting: false }, null, bad);
+  assert.equal(ui.drafts["pin:p1"], "чернетка");
+  assert.deepEqual(await routePanelEvent({ type: "fe-resolve", source: "nope", id: "x" }, null, ctx), { ok: false, code: "unknown" });
+  assert.deepEqual(await routePanelEvent({ type: "fe-resolve", source: "pin", id: "x" }, null, { ...ctx, handlers: {} }), { ok: false, code: "unknown" });
+});
+
+test("events: fe-show не-flow елемента не йде в обробники й не чіпає ctl", async () => {
+  let shown = null;
+  const r = await routePanelEvent({ type: "fe-show", id: "p1", key: "pin:p1", item: { source: "pin" } }, null, { show: (i) => { shown = i; }, handlers: {} });
+  assert.equal(r, null);
+  assert.equal(shown.source, "pin");
+});
