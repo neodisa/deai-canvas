@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EMPTY_LOC, formatLocation, parseLocation } from "../app/location-model.js";
-import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyId, navKeyDir } from "../app/nav.js";
+import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyId, navKeyDir, undoKeyOf } from "../app/nav.js";
 
 const L = (o) => ({ ...EMPTY_LOC, ...o });
 const H = (o) => formatLocation(L(o));
@@ -439,4 +439,40 @@ test("keyId експортовано: латинь — за key (Dvorak), нел
   assert.equal(keyId({ key: "N", code: "KeyN" }), "n");
   assert.equal(keyId({ key: "n", code: "KeyL" }), "n", "Dvorak: фізична KeyL дає «n»");
   assert.equal(keyId({ key: "т", code: "KeyN" }), "KeyN", "кирилиця: ключ — фізичний code");
+});
+
+const kev = (o) => ({ key: "", code: "", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false, ...o });
+test("undoKeyOf: Mac — лише ⌘; не-Mac — лише Ctrl; ⇧ → redo; Ctrl+Y поза Mac → redo; Alt і композиція — null", () => {
+  assert.equal(undoKeyOf(kev({ key: "z", metaKey: true }), true), "undo");
+  assert.equal(undoKeyOf(kev({ key: "Z", metaKey: true, shiftKey: true }), true), "redo");
+  assert.equal(undoKeyOf(kev({ key: "z", ctrlKey: true }), true), null, "Ctrl+Z на Mac — чужа клавіша");
+  assert.equal(undoKeyOf(kev({ key: "z", ctrlKey: true }), false), "undo");
+  assert.equal(undoKeyOf(kev({ key: "Z", ctrlKey: true, shiftKey: true }), false), "redo");
+  assert.equal(undoKeyOf(kev({ key: "z", metaKey: true }), false), null, "⌘Z на Windows — чужа");
+  assert.equal(undoKeyOf(kev({ key: "y", ctrlKey: true }), false), "redo");
+  assert.equal(undoKeyOf(kev({ key: "Y", ctrlKey: true, shiftKey: true }), false), null, "Ctrl+⇧+Y — не наше");
+  assert.equal(undoKeyOf(kev({ key: "y", metaKey: true }), true), null, "на Mac Y не redo");
+  assert.equal(undoKeyOf(kev({ key: "y", ctrlKey: true }), true), null);
+  assert.equal(undoKeyOf(kev({ key: "я", code: "KeyZ", metaKey: true }), true), "undo", "українська розкладка: фізична Z");
+  assert.equal(undoKeyOf(kev({ key: "н", code: "KeyY", ctrlKey: true }), false), "redo", "українська розкладка: фізична Y");
+  assert.equal(undoKeyOf(kev({ key: "z", metaKey: true, ctrlKey: true }), true), null, "обидва модифікатори — не наше");
+  assert.equal(undoKeyOf(kev({ key: "z", metaKey: true, altKey: true }), true), null);
+  assert.equal(undoKeyOf(kev({ key: "z", metaKey: true, isComposing: true }), true), null);
+  assert.equal(undoKeyOf(kev({ key: "z" }), true), null, "без модифікатора");
+  assert.equal(undoKeyOf(kev({ key: "x", metaKey: true }), true), null);
+  /* Dvorak: фізична Z видає `;` — це не ⌘Z; ⌘Z там стоїть на `/` (code Slash) */
+  assert.equal(undoKeyOf(kev({ key: ";", code: "KeyZ", metaKey: true }), true), null, "Dvorak: фізична Z = ⌘;");
+  assert.equal(undoKeyOf(kev({ key: "z", code: "Slash", metaKey: true }), true), "undo");
+});
+
+test("undoKeyOf: у текстовому полі (input/textarea/select/contenteditable) — null (там діє вбудоване скасування); кнопки й прапорці — не поле", () => {
+  const t = (o) => kev({ key: "z", metaKey: true, target: o });
+  for (const tg of [{ tagName: "INPUT", type: "text" }, { tagName: "INPUT" }, { tagName: "INPUT", type: "search" }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { tagName: "DIV", isContentEditable: true }]) {
+    assert.equal(undoKeyOf(t(tg), true), null, JSON.stringify(tg));
+    assert.equal(undoKeyOf({ ...t(tg), key: "Z", shiftKey: true }, true), null, "redo теж");
+  }
+  for (const tg of [{ tagName: "INPUT", type: "checkbox" }, { tagName: "INPUT", type: "button" }, { tagName: "BUTTON" }, { tagName: "DIV", isContentEditable: false }, null, undefined]) {
+    assert.equal(undoKeyOf(t(tg), true), "undo", JSON.stringify(tg));
+  }
+  assert.equal(undoKeyOf(t({ get tagName() { throw new Error("злий геттер"); } }), true), "undo", "покручена ціль не ламає");
 });

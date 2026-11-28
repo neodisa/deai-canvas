@@ -472,6 +472,46 @@ class TopicFormat(unittest.TestCase):
                 self.assertNotIn('deai:', lines[1])
 
 
+class FlowTopicRules(unittest.TestCase):
+    """Тема `flow` (канал правок власника, 28.11.2026): ключові правила не губляться при редагуванні доків."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flow = agents_md.topic_text('flow')
+        cls.comments = agents_md.topic_text('comments')
+
+    def test_the_key_rules_are_in_the_topic(self):
+        for needle in ('inbox.py take', 'flow-restore', 'cancels', 'personal', 'flow-edits.json', 'agent_write'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.flow)
+
+    def test_the_journal_has_only_three_statuses(self):
+        for bad in ('"sent"', '"question"', "'sent'", "'question'"):
+            with self.subTest(bad=bad):
+                self.assertNotIn(bad, self.flow)
+        import re
+        used = set(re.findall(r'"status"\s*:\s*"([^"|]+)"', self.flow))
+        self.assertTrue(used)
+        self.assertLessEqual(used, {'new', 'working', 'done'})
+
+    def test_the_commands_and_the_ids_of_edits_are_described(self):
+        for needle in ('inbox.py take fe_', 'inbox.py resolve fe_', 'inbox.py reply fe_', 'POST http://127.0.0.1:8765/api/flow-edit-reply',
+                       'GET http://127.0.0.1:8765/api/flow-edits'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.flow)
+
+    def test_the_refusal_codes_of_the_reply_channel_are_listed(self):
+        for code in ('unknown-edit', 'bad-transition', 'text-required', 'too-many-replies', 'unreadable', 'downgrade', 'busy'):
+            with self.subTest(code=code):
+                self.assertIn(f'`{code}`', self.flow)
+
+    def test_the_comments_topic_points_at_the_flow_topic(self):
+        self.assertIn('fe_', self.comments)
+        self.assertIn('topic `flow`', self.comments)
+        self.assertIn('inbox.py take', self.comments)
+        self.assertIn('`take` marks an edit as started', self.comments)
+
+
 class RealBlock(unittest.TestCase):
     """Справжній блок: бюджет, мітка, правило перевірки, індекс усіх тем."""
     V = '0.99.0'

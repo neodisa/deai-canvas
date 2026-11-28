@@ -149,6 +149,8 @@ const cellOf = (p) => {
   }
   return "col" in out || "row" in out ? out : undefined;
 };
+/* Чужий рядок у повідомленні про проблему — не довший за ~80 символів: інакше мегабайтний `layer` дав би мегабайтну проблему. */
+const clip = (x) => { const s = String(x); return s.length > 80 ? `${s.slice(0, 80)}…` : s; };
 const str = (x) => (typeof x === "string" && x !== "" ? x : null);
 
 /**
@@ -237,7 +239,7 @@ function readOne(f, id, at, byId, problems, v3) {
     if (!NODE_KINDS.has(kind)) { problems.push(t("flowNodeKind", node.id, kind)); continue; }
     const n = { id: node.id, kind, label: "", page: null, state: null, key: null, states: [], flow: null,
                 pos: null, rawNode: j, draft: node.draft === true, removing: node.removing === true, pending: false };
-    if (kind === "screen" && (node.page === undefined || node.page === null) && node.draft === true) {
+    if (v3 && kind === "screen" && (node.page === undefined || node.page === null) && node.draft === true) {
       /* Екран-чернетка власника: сторінки ще нема, її збудує агент (Р1). Кадру немає, станів немає, ключ кадру не займає. */
       n.pending = true;
       n.label = str(node.label) || t("fvNewScreen");
@@ -254,7 +256,7 @@ function readOne(f, id, at, byId, problems, v3) {
       n.state = node.state ?? null;
       n.key = key;
       n.label = str(node.label) || page.name;
-      n.states = readStates(node, byId, problems);
+      n.states = readStates(node, byId, problems, v3);
     } else if (kind === "start") {
       n.label = str(node.label) || t("flowStart");
     } else if (kind === "end") {
@@ -324,7 +326,7 @@ function resolveRef(s, byNode) {
 }
 
 /** `states` екрана: рівно одне з `page`/`state`; однакові ключі кадру НЕ викидаємо — про це каже `checkFlows`. */
-function readStates(node, byId, problems) {
+function readStates(node, byId, problems, v3) {
   if (node.states === undefined || node.states === null) return [];
   if (!Array.isArray(node.states)) { problems.push(t("flowStatesNotList", node.id)); return []; }
   const states = [];
@@ -337,7 +339,7 @@ function readStates(node, byId, problems) {
     if (ids.has(st.id)) { problems.push(t("flowStateDupId", who)); continue; }
     const hasPage = st.page !== undefined && st.page !== null;
     const hasState = st.state !== undefined && st.state !== null;
-    const pending = !hasPage && !hasState && st.draft === true;   // стан-чернетка власника: ні сторінки, ні параметрів (Р1)
+    const pending = v3 && !hasPage && !hasState && st.draft === true;   // стан-чернетка власника: ні сторінки, ні параметрів (Р1)
     if (hasPage === hasState && !pending) { problems.push(t("flowStateOneOf", st.id, node.id)); continue; }
     let key, label;
     if (pending) {
@@ -414,8 +416,8 @@ function readAnat(anat, id, problems) {
   const seen = new Set();
   for (const [k, a] of anat.entries()) {
     if (!isObj(a)) { problems.push(t("flowAnatBad", id, k + 1)); continue; }
-    if (!ANAT_LAYERS.has(a.layer)) { problems.push(t("flowAnatLayer", id, a.layer)); continue; }
-    if (!str(a.text) || a.text.length > ANAT_TEXT_MAX) { problems.push(t("flowAnatBad", id, k + 1)); continue; }
+    if (!ANAT_LAYERS.has(a.layer)) { problems.push(t("flowAnatLayer", id, clip(a.layer))); continue; }
+    if (!str(a.text) || !a.text.trim() || a.text.length > ANAT_TEXT_MAX) { problems.push(t("flowAnatBad", id, k + 1)); continue; }
     const key = `${a.layer}\0${a.text}`;
     if (seen.has(key)) { problems.push(t("flowAnatDup", id, a.layer, a.text)); continue; }
     seen.add(key);

@@ -217,6 +217,17 @@ class Coverage(unittest.TestCase):
             with self.subTest(subcommand=s):
                 self.assertTrue(inbox_documented(s, self.all), f'inbox.py {s}: no example `inbox.py [--task X] {s} …` in the docs')
 
+    def test_the_flow_topic_itself_names_the_edit_channel(self):
+        """Маршрути й команди каналу правок описані САМЕ в темі `flow` (а не лише десь у каркасі чи в іншій темі)."""
+        flow = self.texts['topic:flow']
+        for r in ('/api/flow-edits', '/api/flow-edit-reply', '/api/flow-restore'):
+            with self.subTest(route=r):
+                self.assertIn(r, self.routes)
+                self.assertTrue(mentioned(r, flow), f'{r} is not described in docs/agents/flow.md')
+        for sub in ('take', 'resolve', 'reply'):
+            with self.subTest(subcommand=sub):
+                self.assertTrue(inbox_documented(sub, flow), f'inbox.py {sub}: no example in docs/agents/flow.md')
+
     def test_module_roles_match_the_modules_topic(self):
         text = _read(os.path.join(DOCS, 'modules.md'))
         roles = set()

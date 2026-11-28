@@ -15,7 +15,7 @@ const str = (v) => (typeof v === "string" ? v : "");
 export function anatomyOf(flow, vertex, geo, pageInfo) {
   const out = { data: [], input: [], go: [], inplace: [], exit: [] };
   const state = vertex?.state ?? null;
-  // `anat`/`draft` етапу Б сюди свідомо не читаємо: невідомі поля сторінки не мають ламати шар даних.
+  // `anat` у шар даних не потрапляє: пункти власника йдуть у СВОЇ шари нижче, а невідомі поля сторінки не ламають шар даних.
   const data = Array.isArray(pageInfo?.data) ? pageInfo.data : [];
   for (const d of data) if (typeof d === "string" && d) out.data.push({ type: "data", text: d });
 
@@ -51,7 +51,23 @@ export function anatomyOf(flow, vertex, geo, pageInfo) {
     }
   }
   out.go = [...clicks, ...nowhere, ...whens];
+  addOwnerItems(out, flow, vertex, pageInfo);
   return out;
+}
+
+/* Пункти власника (`pages.<id>.anat`) — у своєму шарі ПІСЛЯ виведених. Стан-URL сторінки не має (він — той самий кадр
+   з іншими параметрами), стан-чернетка теж: пунктів там нема кому тримати. Стан-сторінка (`page`) має свою. */
+function addOwnerItems(out, flow, vertex, pageInfo) {
+  const list = Array.isArray(pageInfo?.anat) ? pageInfo.anat : [];
+  if (!list.length) return;
+  if (vertex?.state != null) {
+    const st = (flow?.nodes ?? []).find((n) => n.id === vertex.node)?.states?.find((x) => x.id === vertex.state);
+    if (st && st.page == null) return;
+  }
+  for (const a of list) {
+    if (!a || !LAYERS.includes(a.layer) || typeof a.text !== "string" || !a.text) continue;
+    out[a.layer].push({ type: "anat", text: a.text, draft: a.draft === true, removing: a.removing === true, anat: a.rawAnat });
+  }
 }
 
 function edgeItem(e, i, to) {

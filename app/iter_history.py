@@ -3,6 +3,7 @@
 Нової бази немає: канвас уже комітить кожну дію (`git_autocommit`). Ітерації належить коміт, що чіпає `iterations/<id>/`, або той,
 у темі якого стоїть її id. Коміти, старші за коміт створення (`entry['git']`), відкидаються — історія не змішується з давно
 видаленою ітерацією, що мала той самий номер. Тексти записів складає клієнт за `kind` (i18n); `text` — тема як є (≤120).
+`touchesFlow` — коміт чіпав `iterations/<id>/flow.json` (з ПОВНОГО списку файлів коміту): до такого запису можна повернути флоу.
 """
 import datetime
 import os
@@ -28,6 +29,10 @@ _RULES = (
     (re.compile(r'^page (?P<page>\S+): move$'), 'page-move'),
     (re.compile(r'^tree: (?P<what>.*)$'), 'tree'),
     (re.compile(r'^publish: '), 'publish'),
+    # Запис флоу власником (Р17): `flow <it>: <текст правки>` і повернення `flow <it>: повернення до <sha>`. `flow-restore` — ВИЩЕ за `flow`
+    # (інакше загальне правило перехопило б тему повернення), обидва — вище за `ai`/`sync`/`other`.
+    (re.compile(r'^flow (?P<it>[\w-]+): повернення до (?P<sha>[0-9a-f]{7,40})$'), 'flow-restore'),
+    (re.compile(r'^flow (?P<it>[\w-]+): (?P<note>.*)$'), 'flow'),
     (re.compile(r'^(?P<it>[\w-]+): зміни AI$'), 'ai'),
     (re.compile(r'^(?P<it>[\w-]+): автосинк'), 'sync'),
 )
@@ -72,6 +77,10 @@ def _classify(subject, body, page_names):
             args = {'from': [x.strip() for x in g['list'].split(',') if x.strip()]}
         elif k == 'rename':
             args = {'name': g['name']}
+        elif k == 'flow-restore':
+            args = {'sha': g['sha']}
+        elif k == 'flow':
+            args = {'note': g['note']}
         elif k in ('page-new', 'page-rename', 'page-move'):
             args = {'page': g['page'], 'name': page_names.get(g['page']) or g['page']}
         elif k == 'publish':
@@ -96,7 +105,7 @@ def _to_local_iso(date_text):
 def _created_from_meta(entry):
     return {'sha': '', 'at': _to_local_iso(entry.get('date')),
             'actor': {'kind': 'person', 'name': str(entry.get('author') or '')},
-            'kind': 'create', 'args': {'note': str(entry.get('note') or '')}, 'text': '', 'files': [], 'more': 0}
+            'kind': 'create', 'args': {'note': str(entry.get('note') or '')}, 'text': '', 'files': [], 'more': 0, 'touchesFlow': False}
 
 
 def _porcelain_paths(out):
@@ -153,6 +162,7 @@ def history(task_dir, entry, page_names=None, *, limit=LOG_LIMIT, run=subprocess
         return {'entries': [_created_from_meta(entry)], 'pending': None, 'degraded': True}
     created = str(entry.get('git') or '')
     prefix = f'iterations/{iid}/'
+    flow_file = prefix + 'flow.json'
     entries = []
     for chunk in raw.split(_RS):
         if not chunk.strip():
@@ -168,7 +178,9 @@ def history(task_dir, entry, page_names=None, *, limit=LOG_LIMIT, run=subprocess
         if mine or owned:
             entries.append({'sha': sha, 'at': at, 'actor': {'kind': 'ai', 'name': 'AI'} if ai else {'kind': 'person', 'name': author},
                             'kind': kind, 'args': args, 'text': subject[:TEXT_MAX],
-                            'files': sorted(mine)[:FILES_MAX], 'more': max(0, len(mine) - FILES_MAX)})
+                            'files': sorted(mine)[:FILES_MAX], 'more': max(0, len(mine) - FILES_MAX),
+                            # з ПОВНОГО списку файлів коміту, а не з обрізаних `FILES_MAX`: запис, до якого можна повернути флоу (Р17)
+                            'touchesFlow': flow_file in files_all})
         if created and (sha.startswith(created) or created.startswith(sha)):
             break
     if not entries:

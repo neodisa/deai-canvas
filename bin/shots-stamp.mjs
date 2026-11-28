@@ -28,7 +28,7 @@ export const SKIP_DIRS = new Set(["shots", "node_modules", ".git", "publish"]);
  * Тримати список тут, а не в `shoot.mjs`: він про ПРИРОДУ файлів (не дизайн),
  * а не про те, хто саме рахує штамп.
  */
-export const TOOL_META = new Set(["pages.json", "flow.json"]);
+export const TOOL_META = new Set(["pages.json", "flow.json", "flow-edits.json"]);
 
 /**
  * `[[відносний шлях, sha256], …]` по теці. `recursive: false` — лише файли
