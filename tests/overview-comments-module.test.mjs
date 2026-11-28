@@ -936,6 +936,7 @@ test("flow-env: composeAt — геометрія ще не прийшла: че�
     const t0 = Date.now();
     assert.equal(await oc.composeAt("a"), "nogeo", "запит висить — за ліміт «nogeo»");
     assert.ok(Date.now() - t0 >= 140, "справді чекав");
+    assert.ok(Date.now() - t0 < 1500, "чекав саме geoWaitMs, а не типові 4000 мс");
     assert.deepEqual(b.opened, []);
     const shot2 = { sha: "w2", geo: true };
     const oc2 = overviewComments(geoEnv(b, shot2, { geoWaitMs: 2000, via: "flow" }));
@@ -947,6 +948,50 @@ test("flow-env: composeAt — геометрія ще не прийшла: че�
     assert.equal(await p, "ok");
     assert.equal(b.opened.at(-1).meta.via, "flow", "env.via потрапляє в meta піна");
   } finally { b.restore(); }
+});
+
+test("flow-env: composeAt — вийшли з шару, поки чекали геометрію: «off», а не «nogeo»", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  try {
+    globalThis.fetch = (u) => (u.includes("/shot-geo") ? new Promise(() => {}) : Promise.resolve({ ok: true, json: async () => LOCAL_CFG }));
+    const oc = overviewComments(geoEnv(b, { sha: "o1", geo: true }, { geoWaitMs: 150, via: "flow" }));
+    oc.enter(); await settle();
+    const p = oc.composeAt("a");
+    await settle();
+    oc.invalidate();
+    assert.equal(await p, "off");
+    assert.deepEqual(b.opened, []);
+  } finally { b.restore(); }
+});
+
+test("flow-env: reveal — env.unfold відхиляє проміс або кидає синхронно: фокус кадру, без польоту й без необроблених відхилень", async () => {
+  const b = withGeoWorld(browser({ resp: resp({}) }));
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const calls = [];
+    const geo = { els: [{ tag: "button", text: "x", x: 10, y: 700, w: 100, h: 40, path: ["button[0]"] }] };
+    globalThis.fetch = geoResp(geo);
+    const pinC = { id: "p", fp: { tag: "button", text: "x", textHash: "h", structHash: "s", path: ["button[0]"] },
+      meta: { version: "1/welcome", url: "", anchor: { fx: 0.5, fy: 0.5 } } };
+    globalThis.CommentLayerAnchor = { findMatchIn: () => ({ i: 0, score: 1 }), MATCH_THRESHOLD: 0.5 };
+    const mk = (unfold) => overviewComments(geoEnv(b, { sha: "r1", geo: true }, {
+      cards: () => [GCARD({ vis: 100 })], cardsAt: () => [GCARD({ vis: 100 })], cam: () => ({ x: 0, y: 0, scale: 1 }),
+      camTo: () => calls.push("camTo"), focusCard: (c) => calls.push(`focus:${c.id}`), unfold }));
+    for (const unfold of [() => Promise.reject(new Error("rej")), () => { throw new Error("sync"); }]) {
+      const oc = mk(unfold);
+      oc.enter(); await settle();
+      const A = b.inits.at(-1).anchors;
+      A.reveal(pinC); await settle();      // перший виклик запускає запит геометрії
+      await settle();
+      calls.length = 0;
+      A.reveal(pinC); await settle();
+      assert.deepEqual(calls, ["focus:a"]);
+    }
+    await settle();
+    assert.deepEqual(unhandled, []);
+  } finally { process.off("unhandledRejection", onUnhandled); delete globalThis.CommentLayerAnchor; b.restore(); }
 });
 
 test("flow-env: reveal пін-нижче-згину — рівно один env.unfold, потім політ (camTo); без unfold — focusCard", async () => {

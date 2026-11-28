@@ -245,7 +245,7 @@ export function overviewComments(env) {
       if (plan.kind === "fly") { env.camTo(revealCam(plan.w, env.cam(), view)); return; }
       if (plan.kind === "unfold" && env.unfold) {
         // Сторінка згорнута, а пін нижче згину: розгорнути РІВНО РАЗ і повторити рішення; не допомогло — кадр.
-        Promise.resolve(env.unfold(plan.card)).then(() => {
+        Promise.resolve().then(() => env.unfold(plan.card)).then(() => {
           const again = revealPlan(c, env.cardsAt ? env.cardsAt(1) : env.cards(), worldOf);
           if (again && again.kind === "fly") env.camTo(revealCam(again.w, env.cam(), view));
           else env.focusCard(plan.card);
@@ -474,8 +474,8 @@ export function overviewComments(env) {
       const until = Date.now() + (env.geoWaitMs ?? GEO_WAIT_MS);
       let g = geoOf(card);
       while (g === undefined && Date.now() < until) { await sleep(50); g = geoOf(card); }
-      if (!g) return "nogeo";
       if (!active || !cl) return "off";   // поки чекали — вийшли з полотна чи шар перебудовано
+      if (!g) return "nogeo";
       const k = card.k ?? 1;
       const lx = (card.w ?? env.cardW()) / k / 2, ly = (card.vis ?? card.h) * 0.12;
       const i = hitElement(g.els, lx, ly);

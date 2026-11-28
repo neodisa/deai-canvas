@@ -36,16 +36,17 @@ async function boot({ auds = AUDS, labels = LABELS, withHost = true } = {}) {
   return page;
 }
 /** DOM-режим (без `anchors`): форми елемента й «Кілька» на справжній сторінці. */
-async function bootDom({ auds = AUDS, labels = LABELS } = {}) {
+async function bootDom({ auds = AUDS, labels = LABELS, defaultAudience } = {}) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.setContent('<!doctype html><body style="margin:40px"><main><h1 id="t">Заголовок</h1><p id="p">Абзац</p></main></body>');
   await page.addScriptTag({ content: BUNDLE });
-  await page.evaluate(({ auds, labels }) => {
+  await page.evaluate(({ auds, labels, defaultAudience }) => {
     const mem = []; window.__mem = mem; window.__picked = [];
     const store = { load: () => mem.slice(), save: (l) => { mem.length = 0; mem.push(...l); } };
     window.CommentLayer.init({ projectId: "t", storage: store, version: "2", user: { name: "T" }, audiences: auds,
-      host: { onReady() {}, onChange() {}, onSelect() {}, onMode() {}, onAudiencePick: (id) => window.__picked.push(id), labels: () => labels } });
-  }, { auds, labels });
+      host: { onReady() {}, onChange() {}, onSelect() {}, onMode() {}, onAudiencePick: (id) => window.__picked.push(id), labels: () => labels,
+        ...(defaultAudience ? { defaultAudience } : {}) } });
+  }, { auds, labels, defaultAudience });
   return page;
 }
 const TARGET = { key: "k", card: {}, geo: {}, fp: { tag: "button", text: "OK", path: ["div[0]"] }, anchor: { fx: 0.5, fy: 0.5 },
@@ -167,5 +168,72 @@ test("запис коментаря не містить службового п�
   assert.deepEqual(keys, ["_aud"]);
   const snap = await page.evaluate(() => JSON.stringify(window.__cl.snapshot()));
   assert.doesNotMatch(snap, /_pinAud|pinAud/);
+  await page.close();
+});
+
+test("«Кілька»: форма вже відкрита з чипами, інструмент озброюється — чипи зникають і плейсхолдер міняється одразу; setAudience(null) вертає чипи", async () => {
+  const page = await bootDom();
+  await page.evaluate(() => { window.CommentLayer.setCommentMode(true); window.CommentLayer.setMode("multi"); });
+  await page.click("#t"); await page.click("#p");
+  await page.waitForFunction(`${SH}.querySelector('.mccount') && ${SH}.querySelector('.mccount').textContent === '2'`);
+  assert.equal(await page.evaluate(`${SH}.querySelectorAll('.mcompose .caud-b').length`), 2, "до виклику чипи є");
+  assert.equal(await page.evaluate(() => window.CommentLayer.setAudience("local")), true);
+  assert.equal(await page.evaluate(`${SH}.querySelectorAll('.mcompose .caud, .mcompose .caud-b, .mcompose .caud-note').length`), 0, "чипи зникли без повторного відкриття");
+  assert.equal(await page.evaluate(`${SH}.querySelector('.mcta').getAttribute('placeholder')`), "Що агенту змінити тут?");
+  assert.equal(await page.evaluate(() => window.CommentLayer.setAudience(null)), true);
+  assert.equal(await page.evaluate(`${SH}.querySelectorAll('.mcompose .caud-b').length`), 2, "знято — чипи знову");
+  assert.equal(await page.evaluate(`${SH}.querySelector('.mcta').getAttribute('placeholder')`), "Що змінити?");
+  await page.evaluate(() => window.CommentLayer.setAudience("project"));
+  await page.evaluate(`(() => { ${SH}.querySelector('.mcta').value = 'live'; ${SH}.querySelector('.mcsave').click(); })()`);
+  await page.waitForFunction(() => window.__mem.some((c) => c.text === "live"));
+  assert.equal(await page.evaluate(() => window.__mem.find((c) => c.text === "live")._aud), "project");
+  assert.deepEqual(await page.evaluate(() => window.__picked), []);
+  await page.close();
+});
+
+test("«Кілька» із закріпленим адресатом поверх іншого типового: без чипів, у памʼять іде закріплений, а не типовий", async () => {
+  const page = await bootDom({ defaultAudience: "local" });
+  await page.evaluate(() => { window.CommentLayer.setAudience("project"); window.CommentLayer.setCommentMode(true); window.CommentLayer.setMode("multi"); });
+  await page.click("#t"); await page.click("#p");
+  await page.waitForFunction(`${SH}.querySelector('.mccount') && ${SH}.querySelector('.mccount').textContent === '2'`);
+  assert.equal(await page.evaluate(`${SH}.querySelectorAll('.mcompose .caud-b').length`), 0);
+  await page.evaluate(`(() => { ${SH}.querySelector('.mcta').value = 'pinned'; ${SH}.querySelector('.mcsave').click(); })()`);
+  await page.waitForFunction(() => window.__mem.some((c) => c.text === "pinned"));
+  assert.equal(await page.evaluate(() => window.__mem.find((c) => c.text === "pinned")._aud), "project");
+  assert.deepEqual(await page.evaluate(() => window.__picked), []);
+  await page.close();
+});
+
+test("командний канал упав, поки інструмент озброєно: форма без примусового _aud, плейсхолдер звичайний, пін локальний; відновили й зняли — чипи", async () => {
+  const page = await boot();
+  await page.evaluate(() => window.__cl.setAudience("project"));
+  await page.evaluate(() => { window.__cl.opts.audiences = window.__cl.opts.audiences.slice(0, 1); });
+  await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
+  assert.equal(await form(page).locator(".caud, .caud-b").count(), 0, "одна аудиторія — чипів нема");
+  assert.equal(await form(page).locator("textarea").getAttribute("placeholder"), "Що змінити?", "плейсхолдер інструмента не діє");
+  await form(page).locator("textarea").fill("канал упав"); await form(page).locator(".save").click();
+  await page.waitForFunction(() => window.__mem.length === 1);
+  assert.equal(await page.evaluate(() => "_aud" in window.__mem[0]), false, "_aud не примусовий");
+  assert.deepEqual(await page.evaluate(() => window.__picked), []);
+  await page.evaluate(() => { window.__cl.opts.audiences = [{ id: "local", label: "AI", icon: "bot", private: true }, { id: "project", label: "Team", icon: "team" }]; window.__cl.setAudience(null); });
+  await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
+  assert.equal(await form(page).locator(".caud-b").count(), 2, "канал повернувся, інструмент знято — чипи");
+  await page.close();
+});
+
+test("setAudience('local') → destroy → init знову: чипи малюються (інструмент не переживає знищення)", async () => {
+  const page = await boot();
+  await page.evaluate(() => window.__cl.setAudience("local"));
+  await page.evaluate(({ auds, labels }) => {
+    window.__cl.destroy();
+    const mem = []; window.__mem = mem;
+    const store = { load: () => mem.slice(), save: (l) => { mem.length = 0; mem.push(...l); } };
+    const anchors = { mount: document.getElementById("cv"), active: () => true, subscribe() {}, place: () => [], reveal() {}, revealKey() {}, hit: () => null };
+    window.__cl.init({ projectId: "t", storage: store, version: "1", anchors, defaultUser: "T", audiences: auds,
+      host: { onReady() {}, onChange() {}, onSelect() {}, onMode() {}, onAudiencePick: (id) => window.__picked.push(id), labels: () => labels } });
+  }, { auds: AUDS, labels: LABELS });
+  await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
+  assert.equal(await form(page).locator(".caud-b").count(), 2, "після destroy+init інструмент скинуто");
+  assert.equal(await form(page).locator("textarea").getAttribute("placeholder"), "Що змінити?");
   await page.close();
 });

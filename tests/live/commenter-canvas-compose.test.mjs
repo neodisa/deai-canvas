@@ -74,6 +74,20 @@ test("Shift+Enter — новий рядок, нічого не надіслан�
   await page.close();
 });
 
+test("Alt/Ctrl/Meta+Enter не надсилають (enterSends)", async () => {
+  const page = await boot({ enterSends: true });
+  await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
+  await ta(page).fill("текст");
+  for (const mod of ["Alt", "Control", "Meta"]) {
+    await ta(page).evaluate((el, m) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: m === "Alt", ctrlKey: m === "Control", metaKey: m === "Meta", bubbles: true, cancelable: true })), mod);
+    assert.equal(await page.evaluate(() => window.__mem.length), 0, `${mod}+Enter не надсилає`);
+  }
+  assert.equal(await page.locator("[data-comment-layer] .compose").count(), 1, "форма лишилась");
+  await ta(page).press("Enter");
+  await page.waitForFunction(() => window.__mem.length === 1);
+  await page.close();
+});
+
 test("без host.enterSends (Огляд і превʼю) Enter — новий рядок, нічого не надіслано", async () => {
   const page = await boot();
   await page.evaluate((t) => window.__cl.openCompose(t), TARGET);

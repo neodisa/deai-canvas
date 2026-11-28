@@ -2100,9 +2100,16 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     /** Хост озброює інструмент: адресат задано — форма без чипів. `null` — знову чипи (як без виклику). */
     setAudience(id) {
       if (!this._inited) return false;
-      if (id == null) { this._pinAud = null; return true; }
+      if (id == null) { this._pinAud = null; this._syncMultiAud(); return true; }
       if (!this._hostOpts || !this._formAuds().some((x) => x.id === id)) return false;
-      this._pinAud = id; return true;
+      this._pinAud = id; this._syncMultiAud(); return true;
+    },
+    /** Форма «Кілька» могла вже стояти відкритою: чипи й плейсхолдер перемальовуємо одразу, а не при наступному показі. */
+    _syncMultiAud() {
+      const mc = this._mcompose;
+      if (!mc || !mc.classList.contains('show')) return;
+      this._refreshMultiAuds();
+      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…'));
     },
     /** Плейсхолдер форми за адресатом інструмента; запасний рядок — власний у кожної форми. */
     _ph(L, fallback) {
