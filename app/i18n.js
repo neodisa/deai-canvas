@@ -1816,6 +1816,12 @@ const UK = {
   ftRemove: 'Прибрати флоу',
   ftMenu: 'Дії з флоу',
   ftNameField: 'Назва флоу',
+  /* flow-2b: Т-Б14 */
+  fxAnatAdd: 'Додати пункт',
+  fxAnatPending: 'чекає на агента',
+  fxAnatDup: 'Такий пункт уже є',
+  fxAnatRemove: 'Прибрати пункт',
+  fxAnatMenuCount: (layer, n) => `${layer} ${n}`,
 };
 
 const EN = {
@@ -3391,6 +3397,12 @@ const EN = {
   ftRemove: 'Remove flow',
   ftMenu: 'Flow actions',
   ftNameField: 'Flow name',
+  /* flow-2b: Т-Б14 */
+  fxAnatAdd: 'Add an item',
+  fxAnatPending: 'waiting for the agent',
+  fxAnatDup: 'Already there',
+  fxAnatRemove: 'Remove item',
+  fxAnatMenuCount: (layer, n) => `${layer} ${n}`,
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

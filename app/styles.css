@@ -2603,3 +2603,29 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 /* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
 .am{display:inline-block;vertical-align:middle;flex:none;overflow:hidden}
 .am-slot{display:inline-flex;vertical-align:middle;flex:none}
+
+/* flow-2b: Т-Б14 */
+/* Анатомія: «+» на заголовку шару (на ховері групи) і «✕» на власному пункті — лише в режимі редагування. Групи ловлять указівник (ховер), але лише тоді. */
+.fv-stage.editing:not(.at-schema) .fv-ag{pointer-events:auto}
+.fv-an-add,.fv-an-x{flex:none;display:grid;place-items:center;width:1.5em;height:1.5em;padding:0;border:0;border-radius:.3em;font:inherit;line-height:1;cursor:pointer;
+  background:transparent;color:var(--muted);opacity:0;pointer-events:auto}
+.fv-an-add{margin-left:auto;font-size:1.25em}
+.fv-an-x{margin-left:auto;font-size:.8em}
+.fv-chip .fv-an-x{margin-left:.2em;width:1.3em;height:1.3em}
+.fv-ag:hover .fv-an-add,.fv-an-row:hover .fv-an-x,.fv-chip:hover .fv-an-x,.fv-an-add:focus-visible,.fv-an-x:focus-visible{opacity:1}
+.fv-an-add:hover,.fv-an-x:hover{background:var(--g100);color:var(--text)}
+.fv-an-pend{flex:none;font-size:.62em;line-height:1.7;padding:0 .45em;border-radius:99px;color:var(--fv-draft);box-shadow:inset 0 0 0 1px var(--fv-draft)}
+.fv-an-row.fv-an-draft .fv-lb,.fv-chip.fv-an-draft .fv-an-t{font-style:italic}
+.fv-an-row.fv-an-draft,.fv-chip.fv-an-draft{background:color-mix(in oklch,var(--fv-draft) 8%,transparent)}
+.fv-an-removing{opacity:.55}
+.fv-an-removing .fv-lb,.fv-an-removing .fv-an-t{text-decoration:line-through}
+.fv-chip.fv-an-draft,.fv-chip.fv-an-removing{display:inline-flex;align-items:center;gap:.35em}
+/* Поле вводу живе в слоті групи й масштабується разом із рядками (кегль — від групи, а не фіксований 13px). */
+.fv-an-slot{position:relative;display:flex;flex-direction:column;gap:.25em;padding:.4em .9em;border-top:1px solid var(--g100);pointer-events:auto}
+.fv-an-slot .fv-ied{position:relative;left:0!important;top:0!important;width:100%!important;z-index:auto}
+.fv-an-slot .fv-ied-f{height:auto!important;min-height:0;font-size:.8em;padding:.2em .5em;border-width:calc(1.5px*var(--k));border-radius:.3em}
+.fv-an-err{font-size:.62em;line-height:1.4;color:var(--bad-ink)}
+/* Меню «Анатомія» під панеллю дій: шари з лічильниками. */
+.fv-act-menu{position:absolute;left:0;top:calc(100% + 6px);display:flex;flex-direction:column;gap:2px;padding:3px;border-radius:10px;min-width:100%;box-sizing:border-box;
+  background:color-mix(in oklch,var(--g900) 94%,transparent);color:#fff;box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
+.fv-act-menu button{justify-content:flex-start}
