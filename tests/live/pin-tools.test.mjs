@@ -479,6 +479,33 @@ test("М-1: простір без команди — режим коментат
   await page.close();
 });
 
+test("М-1 (охорона paintIsland): панель «Коментарі» відкрита, а простір втратив командний канал — панель закривається сама, жодна кнопка не натиснута, G не озброєно, × не стає G", async () => {
+  const page = await openFlowWithTeam(FLOW, { mode: "none" });
+  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await page.click('#isl-tools [data-act="comments"]');
+  await waitAud(page, "project");
+  assert.equal(await cmtShown(page), true, "передумова: «Коментарі» відкриті в просторі з командою");
+  /* Простір «втрачає» роль `comments` (модуль вимкнули): сервер віддає задачу вже без `capabilities.comments`; наступний `render()` кладе це в `curTask.space`. */
+  await page.route("**/api/task", async (route) => {
+    const res = await route.fetch();
+    const j = await res.json();
+    if (j?.space?.capabilities) j.space.capabilities = { ...j.space.capabilities, comments: null };
+    await route.fulfill({ response: res, json: j });
+  });
+  await page.evaluate(() => { location.hash = "#it=it1&p=poshuk"; });
+  await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="comments"]'), null, { timeout: 8000 });   // кнопки C нема: простір без команди
+  await page.waitForFunction(() => !document.getElementById("cmt-panel") || document.getElementById("cmt-panel").hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none", null, { timeout: 8000 });
+  assert.equal(await cmtShown(page), false, "панель «Коментарі» закрилась: кнопки нема, × нічого б не закрив");
+  assert.equal(await aud(page), null, "G не озброєно, C знято");
+  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false", "кнопка G не натиснута: × не став озброєнням G");
+  assert.equal(await agentShown(page), false, "панель «Агент» не відкрилась замість «Коментарів»");
+  assert.deepEqual(page.__errors, []);
+  await page.unroute("**/api/task");
+  await page.close();
+});
+
 test("«Макет» (команда є): G при відкритих «Коментарях» — запізніле «режим вимкнено» з рамки не знімає G і не повертає «Коментарі»", async () => {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });

@@ -1142,6 +1142,12 @@ test("30 (І-1): команда впала в мить C — намір C жив
   await page.waitForSelector("#cmt-panel .cmt-teamdown", { timeout: 8000 });
   assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "команда впала при озброєнні C — намір стертий (pinAud став null)");
   assert.equal(await frame.evaluate(() => window.CommentLayer._pinAudNow()), null, "шар без командного каналу не може мати адресата project");
+  /* Т-В21-fix2: поки команда лежить, форма піна не обіцяє «команді» — підпис загальний (`__dcCmtLabels` без `&& pinAudOk`). */
+  const labelsNow = () => frame.evaluate(() => { const l = window.CommentLayer._hostOpts.labels(); return { placeholder: l.placeholder, project: l.placeholderProject, local: l.placeholderLocal }; });
+  const down = await labelsNow();
+  assert.ok(down.project && down.placeholder, "підписи форми є");
+  assert.notEqual(down.placeholder, down.project, "команда лежить — плейсхолдер НЕ командний");
+  assert.notEqual(down.placeholder, down.local, "команда лежить — і не агентський: це загальний підпис");
   await addPin(frame, ".card:nth-child(5) p", "Локальний, поки команда лежить");
   await until(() => localList(env).some((c) => c.text === "Локальний, поки команда лежить"), "пін при падінні — локальний, у файлі задачі");
   /* Команда повернулась: рамку перезавантажено (новий документ → `ready`). */
@@ -1149,6 +1155,9 @@ test("30 (І-1): команда впала в мить C — намір C жив
   await page.evaluate(() => document.getElementById("frame").contentWindow.location.reload());
   await until(async () => (await frame.evaluate(() => window.CommentLayer?._inited && window.CommentLayer._pinAudNow?.() === "project").catch(() => false)), "C озброєно як project після повернення команди", 20000);
   assert.equal(await page.evaluate(() => window.__dcPinAud()), "project");
+  const back = await labelsNow();
+  assert.equal(back.placeholder, back.project, "команда повернулась — плейсхолдер командний");
+  assert.notEqual(back.placeholder, down.placeholder, "підпис змінився з загального на командний");
   assert.deepEqual(await chips(frame), [], "після повернення команди чипи адресата зʼявились");
   await addPin(frame, "h1", "Команді після повернення");
   const row = await until(() => (memo.store.get(channelOf("fixture")) ?? []).find((c) => c.text === "Команді після повернення") ?? null, "пін після повернення командного — у memo");

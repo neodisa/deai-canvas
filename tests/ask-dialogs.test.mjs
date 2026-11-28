@@ -88,8 +88,18 @@ test("кожен живий tell(t('errFailed', …)) у app.js замінено
 
 test("заголовок питання — короткий перший рядок", () => {
   setLang("uk");
-  for (const [k, args] of [["menuDeletePageConfirm", []], ["delTreeTitle", ["Картка", 3]], ["inspTunerResetAllAsk", [2]]]) {
+  for (const [k, args] of [["menuDeletePageConfirm", []], ["delTreeTitle", ["Картка", 3]], ["inspTunerResetAllAsk", [2]], ["agxTunerResetAsk", [3]]]) {
     const first = t(k, ...args).split("\n")[0];
     assert.ok(first.length <= 80 && /\?$/.test(first), `${k}: «${first}»`);
   }
+});
+
+test("скидання пакета тюнера (agxTunerResetAsk): число правок є, «на цій сторінці» нема — обома мовами", () => {
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    const txt = t("agxTunerResetAsk", 3);
+    assert.ok(txt.includes("3"), `${lang}: число правок: «${txt}»`);
+    assert.doesNotMatch(txt, /на цій сторінці|on this page/i, `${lang}: пакет — на всі сторінки: «${txt}»`);
+  }
+  setLang("uk");
 });

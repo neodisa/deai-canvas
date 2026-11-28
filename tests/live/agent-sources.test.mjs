@@ -29,10 +29,10 @@ const PILL = '#isl-tools [data-act="agent"]';
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const SEED = (text = "Підписка") => ({ page: "holovna", target: "[data-testid=subscribe]", text });
-const TUNER_PKG = (n = 1) => ({
+const TUNER_PKG = (n = 1, pages = ["it1/holovna"]) => ({
   kind: "design-canvas.tuner.recommendations", version: 1, status: "ready", page: null, note: "Підтягніть відступи", editCount: n, instructions: [],
-  elements: [{ page: "it1/holovna", selector: "body > main > h1", label: "h1", trail: ["body", "main", "h1"], text: "Заголовок",
-    edits: Array.from({ length: n }, (_, i) => ({ prop: i ? "margin-top" : "padding-top", from: "16px", to: "30px", rule: "h1", raw: "16px", token: null, tokenValue: null, verdict: "hardcode", hint: [] })) }],
+  elements: pages.map((pg, k) => ({ page: pg, selector: "body > main > h1", label: "h1", trail: ["body", "main", "h1"], text: "Заголовок",
+    edits: Array.from({ length: k === 0 ? n - (pages.length - 1) : 1 }, (_, i) => ({ prop: i ? "margin-top" : "padding-top", from: "16px", to: "30px", rule: "h1", raw: "16px", token: null, tokenValue: null, verdict: "hardcode", hint: [] })) })),
 });
 
 const agentUp = (page) => page.waitForSelector("#agent-panel:not([hidden])");
@@ -128,24 +128,26 @@ test("3: відповідь агента на пін → картка awaiting, 
 
 test("4: пакет тюнера — картка tuner; «Скинути» питає: «Скасувати» нічого не чіпає, «так» очищає файл і прибирає картку", async () => {
   resetComments();
-  assert.equal((await post("/api/tuner", TUNER_PKG(2))).ok, true);
+  assert.equal((await post("/api/tuner", TUNER_PKG(3, ["it1/holovna", "it1/poshuk"]))).ok, true);   // правки на ДВОХ сторінках
   const { page } = await openMockupMode();
   await waitSrcs(page, { tuner: 1 });
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="tuner"]');
   assert.equal(await card.count(), 1);
-  assert.match(await card.innerText(), /2 /, "заголовок рахує правки");
-  assert.equal((await tunerOnDisk(page))?.editCount, 2);
+  assert.match(await card.innerText(), /3 /, "заголовок рахує правки");
+  assert.equal((await tunerOnDisk(page))?.editCount, 3);
   await act(card, "[data-treset]");
   await page.waitForSelector(".cv-ask");
   /* Т-В21-fix (I-3): скидання охоплює весь пакет (усі сторінки), тож питання не каже «на цій сторінці». */
   const ask = await page.locator(".cv-ask").innerText();
-  assert.ok(ask.includes("Скинути всі правки тюнера (2)?"), `текст питання скидання пакета: ${JSON.stringify(ask)}`);
+  const want = await page.evaluate(() => window.__dcT("agxTunerResetAsk", 3));
+  assert.ok(ask.includes(want), `текст питання скидання пакета (${JSON.stringify(want)}): ${JSON.stringify(ask)}`);
+  assert.ok(want.includes("3") && !/на цій сторінці/.test(want), "ключ питання — пакетний, з числом");
   assert.equal(ask.includes("на цій сторінці"), false, "питання скидання пакета не мусить обмежувати його «цією сторінкою»");
   await page.locator(".cv-ask [data-a='cancel']").click();
   await page.waitForFunction(() => !document.querySelector(".cv-ask"));
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="tuner"]').count(), 1, "скасовано: картка на місці");
-  assert.equal((await tunerOnDisk(page))?.editCount, 2, "скасовано: файл цілий");
+  assert.equal((await tunerOnDisk(page))?.editCount, 3, "скасовано: файл цілий");
   await act(card, "[data-treset]");
   await page.waitForSelector(".cv-ask");
   await page.locator(".cv-ask [data-a='ok']").click();
