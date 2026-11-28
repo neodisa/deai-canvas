@@ -1717,6 +1717,8 @@ const UK = {
   findPrev: 'Попередній збіг',
   findNext: 'Наступний збіг',
   findClose: 'Закрити пошук',
+  /* flow-2b: data */
+  /* flow-2b: ui */
 };
 
 const EN = {
@@ -3193,6 +3195,8 @@ const EN = {
   findPrev: 'Previous match',
   findNext: 'Next match',
   findClose: 'Close find',
+  /* flow-2b: data */
+  /* flow-2b: ui */
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */
