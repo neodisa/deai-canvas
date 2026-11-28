@@ -224,6 +224,7 @@ export function createFlowEdit(view, deps = {}) {
   function openField(at, { w = 160, value = "", placeholder = "", chips = [] }, onCommit) {
     closePick();
     closeIed();
+    kit.anatCancel?.();
     const hb = kit.host.getBoundingClientRect();
     ied = openInline(kit.host, { x: Math.max(4, Math.min(at.x - w / 2, hb.width - w - 4)), y: Math.max(4, Math.min(at.y - 14, hb.height - 32)), w, h: 28 }, {
       value, chips, placeholder, maxLen: INLINE_MAX,
@@ -417,7 +418,7 @@ export function createFlowEdit(view, deps = {}) {
     if (!ref) return null;
     try { const id = fn(ref); return typeof id === "string" && id !== "" ? id : null; } catch { return null; }
   }
-  function dropPanel() { if (panel) { panel.el.remove(); panel = null; } }
+  function dropPanel() { closeMenu(); if (panel) { panel.el.remove(); panel = null; } }
   function mkAct(act, on) {
     const m = ACT[act], label = tr(m.key);
     const b = document.createElement("button");
@@ -485,8 +486,47 @@ export function createFlowEdit(view, deps = {}) {
     const hb = kit.host.getBoundingClientRect(), pb = panel?.el.getBoundingClientRect();
     return pb ? { x: pb.left - hb.left + pb.width / 2, y: pb.bottom - hb.top + 18 } : stageMid();
   }
-  /** Тут буде меню шарів із лічильниками (Т-Б14): кнопка «Анатомія» стоїть уже зараз, меню — наступною задачею. */
-  function openAnatomyMenu() {}
+  /* Меню «Анатомія» (Т-Б14): шари екрана з лічильниками під панеллю дій. Вибір вмикає прихований шар (налаштування ВИДУ — у файл не пишеться) і відкриває поле
+     вводу в його групі (саме поле живе на полотні: `kit.anatAdd`). Меню — дочірнє панелі, тож зникає разом із нею. */
+  const ANAT_LAYERS = [["data", "fvAnData"], ["input", "fvAnInput"], ["go", "fvAnGo"], ["inplace", "fvAnInplace"], ["exit", "fvAnExit"]];
+  let menu = null;                       // {el, away, key}
+  function closeMenu() {
+    if (!menu) return;
+    const m = menu; menu = null;
+    document.removeEventListener("pointerdown", m.away, true);
+    document.removeEventListener("keydown", m.key, true);
+    m.el.remove();
+  }
+  function openAnatomyMenu(id) {
+    if (menu) { closeMenu(); return; }                      // повторний клік по «Анатомія» закриває меню
+    const counts = kit.anatomy?.(id);
+    if (!counts || !panel) return;
+    closePick(); closeIed(); kit.anatCancel?.();
+    const el = document.createElement("div");
+    el.className = "fv-act-menu";
+    el.setAttribute("role", "menu");
+    for (const [layer, key] of ANAT_LAYERS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.layer = layer;
+      b.setAttribute("role", "menuitem");
+      b.textContent = tr("fxAnatMenuCount", tr(key), counts[layer] ?? 0);
+      b.addEventListener("click", () => {
+        closeMenu();
+        const o = view.options();
+        if (!o.els || !o.an[layer]) view.setOptions({ an: { [layer]: true }, els: true });
+        if (kit.t() < 0.6) view.focus(id);                  // у схемі анатомії не видно: наблизити до кадрів, інакше поле вводу було б невидиме
+        kit.anatAdd?.(id, layer);
+      });
+      el.append(b);
+    }
+    panel.el.append(el);
+    const away = (ev) => { if (!(ev.target instanceof Element) || !el.contains(ev.target) && !ev.target.closest('.fv-act [data-act="anatomy"]')) closeMenu(); };
+    const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); } };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key, true);
+    menu = { el, away, key };
+  }
   function onAct(act) {
     const st = dead ? null : panelState();
     if (!st || !st.acts.includes(act)) return;                // панель застаріла (вибір змінився, елемент прибрано): кнопка нічого не робить
@@ -690,7 +730,7 @@ export function createFlowEdit(view, deps = {}) {
     closePick,
     destroy() {
       if (dead) return;
-      endGesture(); closePick(); closeIed();
+      endGesture(); closePick(); closeIed(); closeMenu();
       document.removeEventListener("keydown", onKey); offDbl();
       for (const off of offs) off();
       dead = true;

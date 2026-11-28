@@ -39,6 +39,8 @@ function what(e) {
     case "publish": return t("histPublish");
     case "ai": return a.synced ? `${t("histAi")} · ${t("histSynced")}` : t("histAi");
     case "sync": return t("histSync");
+    case "flow": return t("ihFlow", a.note || "");
+    case "flow-restore": return t("ihFlowRestore", String(a.sha || "").slice(0, 7));
     default: return e.text || "";
   }
 }
@@ -48,12 +50,22 @@ const filesLine = (files, more) => {
   return list.length ? `<div class="hist-files">${esc(list.join(" · "))}</div>` : "";
 };
 
-function entryHTML(e) {
+/** Кнопка повернення флоу (Т-Б15b): лише запис із `touchesFlow` і непорожнім `sha`. Двокроковість (перемикання `hidden`) — в оболонці. */
+function restoreHTML(e) {
+  if (!e.touchesFlow || !e.sha) return "";
+  const sha = esc(e.sha);
+  return `<div class="hist-fr"><button type="button" class="hist-fr-btn" data-act="flow-restore" data-sha="${sha}">${esc(t("ihFlowRestoreBtn"))}</button>`
+    + `<span class="hist-fr-ask" hidden><span>${esc(t("ihFlowRestoreAsk"))}</span>`
+    + `<button type="button" class="hist-fr-btn" data-act="flow-restore-confirm" data-sha="${sha}">${esc(t("ihFlowRestoreYes"))}</button>`
+    + `<button type="button" class="hist-fr-btn" data-act="flow-restore-cancel" data-sha="${sha}">${esc(t("ihFlowRestoreNo"))}</button></span></div>`;
+}
+
+function entryHTML(e, degraded) {
   const ai = e.actor?.kind === "ai";
   const name = ai ? "" : (e.actor?.name || "");   // аватар «AI» уже каже, хто це — другий рядок «AI» зайвий
   return `<div class="hist-e"><span class="hist-av${ai ? " hist-av--ai" : ""}">${esc(ai ? "AI" : initials(e.actor?.name || ""))}</span>`
     + `<div class="hist-b"><div class="hist-t">${esc(what(e))}</div>${name ? `<div class="hist-m">${esc(name)}</div>` : ""}`
-    + `${filesLine(e.files, e.more)}</div><span class="hist-time">${esc(hhmm(e.at))}</span></div>`;
+    + `${filesLine(e.files, e.more)}${degraded ? "" : restoreHTML(e)}</div><span class="hist-time">${esc(hhmm(e.at))}</span></div>`;
 }
 
 export function histHTML({ label, entries = [], pending = null, degraded = false }, { now = new Date() } = {}) {
@@ -69,6 +81,6 @@ export function histHTML({ label, entries = [], pending = null, degraded = false
   return `<div class="insp-top cmt-top">${ico("refresh", 16)}<span class="panel-title">${esc(t("histTitle", label))}</span>`
     + `<button type="button" class="icob" data-act="histclose" aria-label="${esc(t("histClose"))}" title="${esc(t("histClose"))}">${ico("x")}</button></div>`
     + `<div class="insp-body hist-body">${degraded ? `<p class="hist-deg">${esc(t("histDegraded"))}</p>` : ""}${pend}`
-    + groups.map((g) => `<div class="hist-day">${esc(g.k)}</div>${g.items.map(entryHTML).join("")}`).join("")
+    + groups.map((g) => `<div class="hist-day">${esc(g.k)}</div>${g.items.map((e) => entryHTML(e, degraded)).join("")}`).join("")
     + `</div>`;
 }

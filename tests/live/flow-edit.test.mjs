@@ -2279,3 +2279,112 @@ test("Б12b: destroy() прибирає панель; зміна вибору н
    JS-перевірки раніше; без обох (парний мутант) тест червоніє; (2) `pointerdown` у списку `stopPropagation` панелі — `.fv-act` ще й у `UI` полотна (`closest(UI)` у `onDown`),
    два шари на одне; без обох (парний мутант) червоніє 12 тестів; (3) перевірка `st.acts.includes(act)` в `onAct` — панель перебудовується синхронно на кожен `select`/`render`, застарілої
    кнопки з набору, якого вже нема, у живому прогоні не буває (запобіжник на випадок гонки). */
+
+/* ── Т-Б14: додавання в анатомію — «+» шару й «Анатомія» ── */
+/* Типово «Дані» й «Переходи» сховані: тест вмикає всі шари, щоб бачити групи. */
+const showAnat = (page, anat) => page.evaluate((anat) => { window.fv.setOptions({ an: { data: true, input: true, go: true, inplace: true, exit: true } }); window.show({ edit: true, parsed: window.mkParsed({ ...window.BASE, pages: { welcome: { data: ["balance"], anat } } }) }); window.fv.focus("a"); }, anat);
+/* Усі екрани мають свої групи; тест працює з екраном `a` (сторінка welcome). Курсор ставимо в кут групи: посередині її перетинає ребро (`.fv-hit` над анатомією). */
+const A = '[data-node="a"] ';
+const hoverIn = (loc) => loc.hover({ position: { x: 10, y: 5 } });
+const anatIntents = (page) => page.evaluate(() => window.events.filter((e) => e.type === "intent").map((e) => e.intent));
+
+test("Б14: «+» на шарі «На місці» → поле в групі → текст → Enter → один anat-add (page welcome, layer inplace)", async () => {
+  const page = await open();
+  /* порожнього шару в DOM нема (порожні групи не малюються): «+» стоїть на групі, що вже є */
+  await showAnat(page, [{ layer: "inplace", text: "перший" }]); await page.waitForTimeout(700);
+  await page.evaluate(() => { window.events.length = 0; });
+  await hoverIn(page.locator(A + '.fv-an-group[data-layer="inplace"]'));
+  await page.locator(A + '.fv-an-group[data-layer="inplace"] [data-act="anat-add"]').click();
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="inplace"] .fv-ied').count(), 1, "поле — усередині групи");
+  await visibleBox(page.locator(".fv-ied input"));
+  await page.locator(".fv-ied input").fill("перемкнути мову"); await page.locator(".fv-ied input").press("Enter");
+  assert.deepEqual(await anatIntents(page), [{ op: "anat-add", page: "welcome", layer: "inplace", text: "перемкнути мову" }]);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "поле закрилось");
+  await page.close();
+});
+
+test("Б14: «Анатомія» вмикає прихований шар і відкриває поле в його групі; дубль — без наміру, поле відкрите з помилкою", async () => {
+  const page = await open();
+  await showAnat(page, [{ layer: "go", text: "Експорт", draft: true }]); await page.waitForTimeout(700);
+  await page.evaluate(() => { window.fv.setOptions({ an: { inplace: false } }); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
+  await page.locator('.fv-act [data-act="anatomy"]').click();
+  const menu = await page.locator(".fv-act [data-layer]").allTextContents();
+  assert.deepEqual(menu, ["Дані 1", "Поля 0", "Переходи 2", "На місці 0", "Вихід 0"], "меню шарів із лічильниками");
+  await page.locator('.fv-act [data-layer="inplace"]').click();
+  assert.equal(await page.evaluate(() => window.fv.options().an.inplace), true);
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="inplace"] .fv-ied').count(), 1);
+  assert.equal(await page.locator(".fv-act [data-layer]").count(), 0, "меню закрилось після вибору");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="inplace"]').count(), 0, "порожню групу малюють лише на час поля");
+  await hoverIn(page.locator(A + '.fv-an-group[data-layer="go"]'));
+  await page.locator(A + '.fv-an-group[data-layer="go"] [data-act="anat-add"]').click();
+  await page.locator(".fv-ied input").fill("Експорт"); await page.locator(".fv-ied input").press("Enter");
+  assert.deepEqual(await anatIntents(page), [], "дубль (layer,text) — намір не шлеться");
+  assert.equal(await page.locator(".fv-ied").count(), 1, "поле лишилось відкритим із помилкою");
+  assert.equal(await page.locator(".fv-an-err").count(), 1);
+  await page.close();
+});
+
+test("Б14: пункт draft — клас fv-an-draft; removing — fv-an-removing; «✕» лише на власному пункті й шле anat-remove", async () => {
+  const page = await open();
+  await showAnat(page, [{ layer: "go", text: "Експорт", draft: true }, { layer: "exit", text: "Esc", removing: true }]); await page.waitForTimeout(700);
+  assert.equal(await page.locator(".fv-an-draft", { hasText: "Експорт" }).count(), 1);
+  assert.equal(await page.locator(".fv-an-draft", { hasText: "Експорт" }).locator(".fv-an-pend").count(), 1, "маркер «чекає на агента»");
+  assert.equal(await page.locator(".fv-an-removing", { hasText: "Esc" }).count(), 1);
+  assert.equal(await page.locator(".fv-an-removing [data-act=\"anat-remove\"]").count(), 0, "уже прибираний — без «✕»");
+  await page.evaluate(() => { window.events.length = 0; });
+  await hoverIn(page.locator(".fv-an-draft", { hasText: "Експорт" }));
+  await page.locator(".fv-an-draft [data-act=\"anat-remove\"]").click();
+  assert.deepEqual((await anatIntents(page)).map((i) => [i.op, i.page, i.layer, i.text]), [["anat-remove", "welcome", "go", "Експорт"]]);
+  assert.ok((await page.locator('.fv-an-row[data-derived="1"]').count()) >= 0);
+  assert.equal(await page.locator('.fv-an-row[data-derived="1"] [data-act="anat-remove"]').count(), 0, "виведений пункт кнопки не має");
+  await page.close();
+});
+
+test("Б14: текст пункту — лише текст (XSS); «+» лише в режимі редагування й не на стані-URL; пункт у шарі даних — чіп з «✕»", async () => {
+  const page = await open();
+  await showAnat(page, [{ layer: "go", text: '<img src=x onerror="window.__xss=1">' }, { layer: "data", text: "власний", draft: true }]); await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.equal(await page.locator(".fv-an-group img").count(), 0);
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="go"]', { hasText: "<img" }).count(), 1, "текст видно як текст");
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="data"] .fv-chip.fv-an-draft [data-act="anat-remove"]').count(), 1, "anat у шарі data — чіп із «✕»");
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="data"] .fv-chip[data-derived="1"] [data-act="anat-remove"]').count(), 0, "виведений чіп без «✕»");
+  assert.ok((await page.locator('.fv-an-group [data-act="anat-add"]').count()) > 0, "у режимі редагування «+» є");
+  assert.equal(await page.locator('.fv-state [data-act="anat-add"], .fv-state .fv-an-group').count(), 0, "стан-URL — без «+»");
+  /* екран-чернетка без сторінки: група переходів є (ребро), але писати анатомію нікуди — «+» нема */
+  await page.evaluate(() => {
+    const raw = structuredClone(window.BASE);
+    raw.flows[0].nodes.push({ id: "p", kind: "screen", draft: true, pos: { col: 2, row: 0 } });
+    raw.flows[0].edges.push({ from: "p", to: "e", draft: true });
+    window.show({ edit: true, parsed: window.mkParsed(raw) });
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('[data-node="p"] .fv-an-group[data-layer="go"]').count(), 1, "група переходів чернетки є");
+  assert.equal(await page.locator('[data-node="p"] [data-act="anat-add"]').count(), 0, "екран без сторінки — без «+»");
+  await page.evaluate(() => window.show({ edit: false, parsed: window.mkParsed({ ...window.BASE, pages: { welcome: { data: ["balance"], anat: [] } } }) })); await page.waitForTimeout(200);
+  assert.equal(await page.locator('.fv-an-group [data-act="anat-add"]').count(), 0, "без edit «+» нема");
+  assert.equal(await page.locator('.fv-an-group [data-act="anat-remove"]').count(), 0, "без edit «✕» нема");
+  await page.close();
+});
+
+test("Б14: поле переживає перемальовування анатомії (набраний текст лишається), Escape закриває без наміру, show() без edit закриває поле", async () => {
+  const page = await open();
+  await showAnat(page, [{ layer: "go", text: "Експорт" }]); await page.waitForTimeout(700);
+  await hoverIn(page.locator(A + '.fv-an-group[data-layer="go"]'));
+  await page.locator(A + '.fv-an-group[data-layer="go"] [data-act="anat-add"]').click();
+  await page.locator(".fv-ied input").fill("чернетка");
+  await page.evaluate(() => window.show({ edit: true, parsed: window.mkParsed({ ...window.BASE, pages: { welcome: { data: ["balance"], anat: [{ layer: "go", text: "Експорт" }, { layer: "go", text: "ще один" }] } } }) }));
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(A + '.fv-an-group[data-layer="go"] .fv-ied').count(), 1, "поле на місці після перемальовування");
+  assert.equal(await page.locator(".fv-ied input").inputValue(), "чернетка");
+  await page.locator(".fv-ied input").press("Escape");
+  assert.deepEqual(await anatIntents(page), []);
+  await hoverIn(page.locator(A + '.fv-an-group[data-layer="go"]'));
+  await page.locator(A + '.fv-an-group[data-layer="go"] [data-act="anat-add"]').click();
+  await page.evaluate(() => window.show({ edit: false }));
+  assert.equal(await page.locator(".fv-ied").count(), 0, "без edit поле закрилось");
+  await page.evaluate(() => window.show({ edit: true }));
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "повернення edit не воскрешає поле");
+  await page.close();
+});

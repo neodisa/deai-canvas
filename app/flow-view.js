@@ -12,6 +12,7 @@ import { keyId } from "./nav.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
 import { along, autoAvoidPortB, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
 import { anatomyOf, LAYERS } from "./flow-anatomy.js";
+import { openInline } from "./flow-inline.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
 const WHEEL_K = 0.005, PINCH_K = 0.012;     // фактор зуму: ⌘ + колесо / щипок трекпада (ctrl без ⌘)
@@ -461,6 +462,8 @@ export function createFlowView(root, deps) {
   function rowOf(it, g) {
     const base = { cls: "", ic: "", gs: "", lb: "", wh: "", tg: "", flow: null, e: null };
     if (it.type === "data") return base;
+    /* Пункт власника (`pages.anat`): «чекає на агента» (`draft`), «прибирається» (`removing`); виведені з ребер/геометрії пункти — не власні. */
+    if (it.type === "anat") return { ...base, cls: "anat", ic: "•", lb: it.text, own: true, draft: it.draft === true, removing: it.removing === true };
     if (it.type === "el") {
       return it.nowhere ? { ...base, cls: "nowhere", ic: "•", lb: it.text, tg: tr("fvNowhere") } : { ...base, ic: EL_IC[g] ?? "•", lb: it.text };
     }
@@ -471,24 +474,56 @@ export function createFlowView(root, deps) {
       gs: gestureText(it.gesture), lb: it.text, wh: it.when ? tr("fvWhen", it.when) : "", tg: tg.text, flow: tg.flow, e: it.edge };
   }
 
-  function anatomyModel(n) {
-    if (!opts.els || !ctx) return [];
+  function anatomyItems(n) {
     const pages = ctx.parsed?.pages;
     const info = n.page && pages && Object.hasOwn(pages, n.page) ? pages[n.page] : undefined;
-    const an = anatomyOf(ctx.flow, { node: n.id, state: null }, geoCache.get(n.key) ?? null, info);
+    return anatomyOf(ctx.flow, { node: n.id, state: null }, geoCache.get(n.key) ?? null, info);
+  }
+
+  /** Чіп шару даних: виведений (`pages.data`) — текст; власний пункт (`anat` у шарі `data`) — зі станом. */
+  const chipOf = (i) => (i.type === "anat" ? { text: i.text, own: true, draft: i.draft === true, removing: i.removing === true } : { text: i.text, own: false, draft: false, removing: false });
+
+  function anatomyModel(n) {
+    if (!opts.els || !ctx) return [];
+    const an = anatomyItems(n);
+    const add = edit && n.page != null;                                 // «+»: лише екран зі сторінкою, куди писати анатомію
+    const adding = add && anAdd?.id === n.id ? anAdd.layer : null;      // шар, у якому зараз поле вводу
     const out = [];
     for (const g of LAYERS) {
       const items = an[g];
-      if (!opts.an[g] || !items.length) continue;     // порожніх груп у DOM немає
-      out.push({ g, title: tr(AN_KEY[g]), count: items.length,
-        chips: g === "data" ? items.map((i) => i.text) : null, rows: g === "data" ? [] : items.map((i) => rowOf(i, g)) });
+      if (!opts.an[g] || !(items.length || adding === g)) continue;     // порожніх груп у DOM немає (крім групи «для вводу» на час поля)
+      out.push({ g, title: tr(AN_KEY[g]), count: items.length, add, slot: adding === g,
+        chips: g === "data" ? items.map(chipOf) : null, rows: g === "data" ? [] : items.map((i) => rowOf(i, g)) });
     }
     return out;
   }
 
-  function rowEl(r) {
-    const el = mk("div", r.cls ? `fv-row ${r.cls}` : "fv-row");
+  /* Кнопки анатомії стоять у шарі, куди рухи полотна не мусять доходити: ні пан, ні вибір, ні подвійний клік. */
+  function anBtn(cls, act, label, text, on) {
+    const b = mk("button", cls, text);
+    b.type = "button";
+    b.dataset.act = act;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    for (const type of ["pointerdown", "pointerup", "dblclick"]) b.addEventListener(type, (ev) => ev.stopPropagation());
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); on(); });
+    return b;
+  }
+  const anState = (el, r) => {
+    if (r.draft) el.classList.add("fv-an-draft");
+    if (r.removing) el.classList.add("fv-an-removing");
+  };
+  /** Хвіст пункту власника: «чекає на агента» (для чернетки) і «✕» (лише для ще не прибираного). */
+  function anTail(el, r, remove) {
+    if (r.draft) el.append(mk("span", "fv-an-pend", tr("fxAnatPending")));
+    if (r.own && !r.removing && edit) el.append(anBtn("fv-an-x", "anat-remove", tr("fxAnatRemove"), "✕", remove));
+  }
+
+  function rowEl(r, remove) {
+    const el = mk("div", r.cls ? `fv-row fv-an-row ${r.cls}` : "fv-row fv-an-row");
+    if (!r.own) el.dataset.derived = "1";
     if (r.e !== null) el.dataset.e = String(r.e);
+    anState(el, r);
     if (r.ic) el.append(mk("i", "fv-ic", r.ic));
     if (r.gs) el.append(mk("span", "fv-gs", r.gs));
     if (r.lb) el.append(mk("span", "fv-lb", r.lb));
@@ -498,8 +533,70 @@ export function createFlowView(root, deps) {
       if (r.flow) tg.dataset.flow = r.flow;
       el.append(tg);
     }
+    anTail(el, r, remove);
     return el;
   }
+
+  function chipEl(c, remove) {
+    const el = mk("span", "fv-chip", mk("span", "fv-an-t", c.text));
+    if (!c.own) el.dataset.derived = "1";
+    anState(el, c);
+    anTail(el, c, remove);
+    return el;
+  }
+
+  /* ── додавання пункту анатомії (Т-Б14) ──
+     Поле — той самий `.fv-ied`, що й скрізь, але всередині ГРУПИ шару (у слоті під рядками), а не над полотном: воно тоді їде з вузлом і масштабується разом
+     із рядками. Стан тримає полотно (`anAdd`), бо анатомія перемальовується від кожної відповіді геометрії: поле й набраний текст мусять це пережити. */
+  let anAdd = null;                 // {id, layer, value, err, ied}: відкрите поле
+  const anSlotOf = (a) => nodeEls.get(a.id)?.querySelector(`:scope > .fv-below > .fv-els > .fv-ag[data-layer="${a.layer}"] > .fv-an-slot`) ?? null;
+  /** Дубль `(layer, text)` серед пунктів власника сторінки (і серед прибираних: читач такий пункт викинув би, а повтор лишив би два однакових). */
+  const anatDup = (n, layer, text) => (ctx.parsed?.pages?.[n.page]?.anat ?? []).some((a) => a.layer === layer && a.text === text);
+  function repaintAn(id) {
+    const n = ctx?.byId.get(id), el = nodeEls.get(id);
+    if (!n || !el) return;
+    paintAnatomy(part(el, ".fv-below > .fv-els"), n);
+    relayout(); draw(); paintMini();                // група виросла чи зникла: висота «під кадром» і стрілки
+  }
+  function closeAnAdd() {
+    const a = anAdd;
+    if (!a) return;
+    anAdd = null;
+    a.ied?.close();
+    repaintAn(a.id);
+  }
+  function openAnField() {
+    const a = anAdd, slot = a ? anSlotOf(a) : null;
+    if (!a || !slot) return;
+    a.ied?.close();
+    slot.replaceChildren();
+    /* Поле відкриваємо порожнім і значення ставимо потім: «незмінене» для `openInline` — це скасування, а повторний Enter на тому самому тексті (дубль) мусить ще раз перевіритись. */
+    a.ied = openInline(slot, { x: 0, y: 0, w: 0, h: 0 }, {
+      onCommit: (v) => {
+        if (anAdd !== a) return;
+        const n = ctx?.byId.get(a.id);
+        if (!n || !edit || n.page == null) { closeAnAdd(); return; }
+        if (anatDup(n, a.layer, v)) { a.value = v; a.err = true; openAnField(); return; }
+        anAdd = null;
+        repaintAn(a.id);
+        void intent({ op: "anat-add", page: n.page, layer: a.layer, text: v });
+      },
+      onCancel: () => { if (anAdd === a) closeAnAdd(); },
+    });
+    const f = slot.querySelector(".fv-ied-f");
+    if (f) { f.value = a.value; f.setSelectionRange(f.value.length, f.value.length); }
+    if (a.err) slot.append(mk("div", "fv-an-err", tr("fxAnatDup")));
+  }
+  /** «+» шару і «Анатомія» панелі дій: поле вводу в групі `layer` екрана `id`. Шар мусить бути видимим (панель вмикає його сама). */
+  function anatAdd(id, layer) {
+    const n = ctx?.byId.get(String(id));
+    if (dead || !edit || !n || n.page == null || !LAYERS.includes(layer) || !opts.els || !opts.an[layer]) return false;
+    closeAnAdd();
+    anAdd = { id: n.id, layer, value: "", err: false, ied: null };
+    repaintAn(n.id);
+    return anAdd !== null && anSlotOf(anAdd) !== null;
+  }
+  const anatRemove = (n, layer, text) => { void intent({ op: "anat-remove", page: n.page, layer, text }); };
 
   function paintAnatomy(box, n) {
     if (!box) return;
@@ -507,13 +604,27 @@ export function createFlowView(root, deps) {
     const sig = JSON.stringify(model);
     if (anSig.get(box) === sig) return;
     anSig.set(box, sig);
+    const mine = anAdd?.id === n.id ? anAdd : null;
+    if (mine?.ied) {                                  // поле переживає перемальовування: беремо набране, а поле ставимо наново в новій групі
+      const f = box.querySelector(".fv-ied-f");
+      if (f) mine.value = f.value;
+      mine.ied.close(); mine.ied = null;
+    }
     box.replaceChildren(...model.map((g) => {
-      const ag = mk("div", "fv-ag", mk("div", "fv-ah", mk("span", "", g.title), mk("i", "", String(g.count))));
+      const head = mk("div", "fv-ah", mk("span", "", g.title), mk("i", "", String(g.count)));
+      if (g.add) head.append(anBtn("fv-an-add", "anat-add", tr("fxAnatAdd"), "+", () => { anatAdd(n.id, g.g); }));
+      const ag = mk("div", "fv-ag fv-an-group", head);
       ag.dataset.g = g.g;
-      if (g.chips) ag.append(mk("div", "fv-chips", ...g.chips.map((c) => mk("span", "fv-chip", c))));
-      for (const r of g.rows) ag.append(rowEl(r));
+      ag.dataset.layer = g.g;
+      if (g.chips) ag.append(mk("div", "fv-chips", ...g.chips.map((c) => chipEl(c, () => anatRemove(n, g.g, c.text)))));
+      for (const r of g.rows) ag.append(rowEl(r, () => anatRemove(n, g.g, r.lb)));
+      if (g.slot) ag.append(mk("div", "fv-an-slot"));
       return ag;
     }));
+    if (mine && anAdd === mine) {
+      if (anSlotOf(mine)) openAnField();
+      else anAdd = null;                              // групи вводу вже нема (edit вимкнено, шар сховано): поле закрито разом із нею
+    }
   }
 
   /** Геометрія кадру прийшла чи змінилась (або шрифти догрузились): перемальовуємо анатомію ЛИШЕ тих екранів, чий ключ прийшов,
@@ -618,7 +729,10 @@ export function createFlowView(root, deps) {
       el.classList.toggle("fv-draft", !!n.draft);            // власник додав — агент ще не опрацював
       el.classList.toggle("fv-removing", nodeGone(n));       // власник поклав «прибрати»: сам вузол, його флоу чи флоу-предок
     }
-    for (const [id, el] of nodeEls) if (!keep.has(id)) { el.remove(); nodeEls.delete(id); extraH.delete(id); longH.delete(id); }
+    for (const [id, el] of nodeEls) if (!keep.has(id)) {
+      if (anAdd?.id === id) { anAdd.ied?.close(); anAdd = null; }
+      el.remove(); nodeEls.delete(id); extraH.delete(id); longH.delete(id);
+    }
     placeNodes();
     setSizeVars();                                  // кегль анатомії й розмір станів — від `--fw`/`--fh`: міряти можна лише з ними
     world.classList.toggle("no-states", !opts.states);
@@ -1894,6 +2008,7 @@ export function createFlowView(root, deps) {
   function destroy() {
     if (dead) return;
     dead = true;
+    anAdd?.ied?.close(); anAdd = null;
     cancelFly();
     clearTimeout(pulseTimer);
     cancelAnimationFrame(frameRaf); frameRaf = 0; clearTimeout(settleT); settleT = 0; geoDirty.clear();
@@ -2002,6 +2117,9 @@ export function createFlowView(root, deps) {
     /** Масштаб, до якого `focus(id)` наблизить камеру; `null` — наближати нікуди. Вузол «уже зблизька», коли камера вже не менша за нього. */
     focusScale: (id) => focusTarget(String(id).split("#")[0])?.s ?? null,
     nodeDragging: () => !!ptr?.drag,
+    /** Т-Б14: скільки пунктів у кожному шарі анатомії екрана (з урахуванням прихованих шарів) і поле вводу в групі шару. */
+    anatomy: (id) => { const n = ctx?.byId.get(String(id)); return n && n.kind === "screen" ? Object.fromEntries(LAYERS.map((g) => [g, anatomyItems(n)[g].length])) : null; },
+    anatAdd, anatCancel: closeAnAdd,
   };
 
   return {
