@@ -499,3 +499,91 @@ test("усі «Показати» (панель і обидва тости но�
   }
   assert.match(src, /cmtshow: \(id\) => showComment\(id\)/);
 });
+
+/* ===== Т-В10a: поверхня коментатора `cmtSurface()` і спільний `commentsHost` (рефакторинг без зміни поведінки) ===== */
+const line1 = (re, what) => { const m = re.exec(src); assert.ok(m, `у app.js нема ${what}`); return m[0]; };
+
+test("surfaceOfSrc: 'canvas' (Огляд) → 'overview', інші джерела — як є; cmtSurface у В10a не віддає 'flow'", () => {
+  const surfaceOfSrc = new Function(`${line1(/^const surfaceOfSrc = .*$/m, "surfaceOfSrc")}\nreturn surfaceOfSrc;`)();
+  assert.equal(surfaceOfSrc("canvas"), "overview");
+  assert.equal(surfaceOfSrc("frame"), "frame");
+  assert.equal(surfaceOfSrc("flow"), "flow");
+  const mk = (mode, canvasView) => new Function("mode", "canvasView", `${line1(/^const cmtSurface = .*$/m, "cmtSurface")}\nreturn cmtSurface;`)(mode, canvasView);
+  assert.equal(mk("single", "grid")(), "frame");
+  assert.equal(mk("single", "flow")(), "frame");
+  assert.equal(mk("canvas", "grid")(), "overview");
+  assert.equal(mk("canvas", "flow")(), "overview", "«Флоу» до В10b — та сама поверхня, що «Огляд» (flc ще нема, поведінка як була)");
+});
+
+test("onCommentsEvent: подія НЕ поточної поверхні ігнорується (знімок панелі — знімок того шару, що на екрані)", () => {
+  const body = fn("onCommentsEvent");
+  const surfaceOfSrc = new Function(`${line1(/^const surfaceOfSrc = .*$/m, "surfaceOfSrc")}\nreturn surfaceOfSrc;`)();
+  const run = (surface, srcName, m) => {
+    const calls = [];
+    const st = { cmtSnap: "old", cmtOpen: false };
+    const mkRun = new Function("st", "cmtSurface", "surfaceOfSrc", "frameCmtReady", "cmtLayer", "readTeamDown", "cmtNewsUpdate", "paintComments", "cmtPendingApply",
+      "setCommentsOpen", "closeAgent", "closeHistory", "cmtReplyReset",
+      `let cmtSnap = st.cmtSnap, cmtOpen = st.cmtOpen, cmtSel = null, cmtEditing = null, cmtDraft = null, cmtDelAsk = null, cmtTeamDown = null;
+       function onCommentsEvent(src, m) ${body}
+       return (s, mm) => { onCommentsEvent(s, mm); return { cmtSnap, cmtSel }; };`);
+    const f = mkRun(st, () => surface, surfaceOfSrc, true, () => null, () => null, () => calls.push("news"), () => calls.push("paint"), () => calls.push("apply"),
+      () => calls.push("open"), () => {}, () => {}, () => {});
+    return { ...f(srcName, m), calls };
+  };
+  const snap = { comments: [] };
+  /* «Огляд» на екрані: подія рамки не перемальовує панель і не чіпає знімок */
+  let r = run("overview", "frame", { ev: "change", snapshot: snap });
+  assert.deepEqual([r.cmtSnap, r.calls], ["old", []]);
+  r = run("overview", "frame", { ev: "select", id: "x" });
+  assert.deepEqual([r.cmtSel, r.calls], [null, []]);
+  /* «Макет» на екрані: подія полотна ігнорується */
+  r = run("frame", "canvas", { ev: "change", snapshot: snap });
+  assert.deepEqual([r.cmtSnap, r.calls], ["old", []]);
+  /* свої події — працюють як і раніше */
+  r = run("overview", "canvas", { ev: "change", snapshot: snap });
+  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint"]]);
+  r = run("frame", "frame", { ev: "change", snapshot: snap });
+  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint", "apply"]]);
+});
+
+test("cmtLayer, cmtViewSwitch і всі коментарні місця питають поверхню, а не `mode`", () => {
+  assert.match(fn("cmtLayer"), /cmtSurface\(\) === 'overview'\) return ovc\.layer/);
+  assert.doesNotMatch(fn("cmtLayer"), /\bmode\b/);
+  for (const name of ["cmtViewSwitch", "dropFrameCmt", "onCommentsEvent", "cmtDown", "showComment"]) {
+    assert.match(fn(name), /cmtSurface\(\)|surfaceOfSrc\(/, `${name}: поверхня`);
+    assert.doesNotMatch(fn(name), /mode === 'canvas'|mode !== 'canvas'/, `${name}: прямий тест mode`);
+  }
+  assert.match(fn("paintComments"), /cmtSurface\(\) === 'overview'\) ovc\.remeasure\(\)/);
+  assert.match(src, /let cmtView = null;/);
+  assert.match(fn("cmtViewSwitch"), /cmtView === surface/, "перемикач виду порівнює поверхню");
+});
+
+test("commentsHost(src, extra): спільні колбеки полотна в одному місці; ovc бере їх звідти", () => {
+  const body = fn("commentsHost");
+  assert.match(src, /host: commentsHost\('canvas'\),/, "ovc: спільний хост, src = 'canvas'");
+  assert.equal(src.match(/rightInset: \(\) =>/g).length, 1, "rightInset — лише в commentsHost");
+  const ev = [];
+  const store = new Map();
+  const mk = new Function("cmtOpen", "cmtEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "CMT_AUD_KEY", "localStorage", "queueMicrotask", "window",
+    `function commentsHost(src, extra) ${body}\nreturn commentsHost;`);
+  const cmtEl = { hidden: false, getBoundingClientRect: () => ({ width: 320 }) };
+  const canvasEl = { getBoundingClientRect: () => ({ top: 1 }) };
+  const win = { __dcCmtTheme: () => "TH", __dcCmtLabels: () => "LB" };
+  const h = (cmtOpen, extra, src = "canvas") => mk(cmtOpen, cmtEl, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), "K",
+    { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, (fn2) => fn2(), win)(src, extra);
+  const host = h(true);
+  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "defaultAudience", "labels", "onAudiencePick", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort());
+  assert.equal(host.rightInset(), 320);
+  assert.equal(h(false).rightInset(), 0, "панель закрита — відступу нема");
+  assert.equal(host.bottomInset(), "inset:1");
+  assert.equal(host.theme(), "TH"); assert.equal(host.labels(), "LB");
+  host.onReady(); host.onChange({ comments: [] }); host.onSelect("c1"); host.onMode(1);
+  assert.deepEqual(ev, [["canvas", { ev: "ready" }], ["canvas", { ev: "change", snapshot: { comments: [] } }], ["canvas", { ev: "select", id: "c1" }], ["canvas", { ev: "mode", on: true }]]);
+  assert.equal(host.defaultAudience(), null); host.onAudiencePick("project"); assert.equal(host.defaultAudience(), "project");
+  /* src підставляється в події; `extra` перекриває й доповнює (В10b: відступи від `#flow-root`) */
+  ev.length = 0;
+  const x = h(true, { rightInset: () => 7, enterSends: true }, "flow");
+  assert.equal(x.rightInset(), 7); assert.equal(x.enterSends, true);
+  x.onSelect("z");
+  assert.deepEqual(ev, [["flow", { ev: "select", id: "z" }]]);
+});

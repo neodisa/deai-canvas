@@ -2151,9 +2151,15 @@ async function editTaskTags(id) {
  */
 /* ===== Панель «Коментарі» (0.26.0) ===== */
 
+/** Де зараз живе коментатор: `'frame'` — рамка «Макета», `'overview'` — полотно. Єдиний вузол відповіді на це питання для коду
+ *  коментарів (раніше скрізь стояв `mode === 'canvas'`). Т-В10a: «Флоу» поки та сама поверхня, що «Огляд» (власного коментатора
+ *  `flc` ще нема), тож `'flow'` не віддається — Т-В10b додасть його тут. */
+const cmtSurface = () => (mode !== 'canvas' ? 'frame' : 'overview');
+/** Поверхня за ярликом джерела події коментатора: `src` ∈ 'frame' | 'canvas' (полотно «Огляду») | 'flow' (Т-В10b). */
+const surfaceOfSrc = (src) => (src === 'canvas' ? 'overview' : src);
 /** Живий коментатор поточного виду або `null` (ще вантажиться / виду нема). */
 function cmtLayer() {
-  if (mode === 'canvas') return ovc.layer || null;
+  if (cmtSurface() === 'overview') return ovc.layer || null;
   if (!frameCmtReady) return null;
   try { return frame.contentWindow?.CommentLayer || null; } catch (e) { return null; }
 }
@@ -2167,7 +2173,7 @@ function readTool(L) {
 }
 /** Текст банера `__clDown` у рамці (коментатор не піднявся) — у панель, щоб людина бачила причину. */
 function cmtDown() {
-  if (mode === 'canvas') return null;
+  if (cmtSurface() !== 'frame') return null;
   try { return frame.contentDocument?.getElementById('cl-down')?.textContent || null; } catch (e) { return null; }
 }
 /* Клік повз питання в картці — «ні» (етап В). Capture: спрацює раніше за будь-який інший клік, що перемалює панель, а клік по
@@ -2222,7 +2228,7 @@ function paintComments() {
   document.body.classList.toggle('with-cmt', !!html);
   /* Панель стискає полотно БЕЗ події `resize` вікна, а коментатор «Огляду» міряє габарит лише на ній: стара ширина
      збивала б переліт до піна (центр — не центр видимого полотна). */
-  if (wasWith !== !!html && mode === 'canvas') ovc.remeasure();
+  if (wasWith !== !!html && cmtSurface() === 'overview') ovc.remeasure();
   cmtEl.innerHTML = html;
   const body = cmtEl.querySelector('.cmt-body');
   if (body && top) body.scrollTop = top;
@@ -2398,7 +2404,7 @@ function showComment(id) {
   const L = cmtLayer();
   const shown = L ? L.focus(id) : undefined;
   paintComments();
-  if (mode === 'canvas') return;
+  if (cmtSurface() !== 'frame') return;
   /* Рамка ще вантажиться (`L` нема), а показ уже чекає: клік може бути по новій цілі — розбираємо її й нижче. */
   if (shown !== false && !(cmtPending && !L)) return;
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
@@ -3110,12 +3116,13 @@ modEl.addEventListener('click', (ev) => {
  *  поверненні перезвімкнеться, якщо панель відкрита. Той самий вид (повторний `render`) — нічого не скидає. */
 let cmtView = null;
 function cmtViewSwitch() {
-  if (cmtView === mode) return;
+  const surface = cmtSurface();
+  if (cmtView === surface) return;
   const was = cmtView;
-  cmtView = mode;
+  cmtView = surface;
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
   cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news');
-  if (mode === 'canvas') {
+  if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
     cmtTeamDown = readTeamDown(ovc.layer);
@@ -3133,7 +3140,7 @@ function cmtViewSwitch() {
  *  старому документу чи каналу). У «Огляді» `cmtSnap` — полотна, його не чіпаємо. */
 function dropFrameCmt({ sel = false } = {}) {
   frameCmtReady = false;
-  if (mode !== 'canvas') { cmtSnap = null; cmtTeamDown = null; }
+  if (cmtSurface() === 'frame') { cmtSnap = null; cmtTeamDown = null; }
   if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); }
   paintComments();
 }
@@ -3142,9 +3149,10 @@ function dropFrameCmt({ sel = false } = {}) {
    Поповер не затемнює макет, але клавіатура йому належить так само: нічого глобального під ним не реагує. */
 const askUp = () => !!document.querySelector('.cv-ask-scrim, .cv-ask-pop');
 const shellModalOpen = () => !!paletteOverlay || askUp() || !!document.querySelector('[aria-modal="true"]');
-/** Подія коментатора: `src` — 'frame' чи 'canvas'; чужий вид — ігнор (поправка 11). */
+/** Подія коментатора: `src` — 'frame' чи 'canvas'; подія чужої поверхні — ігнор (поправка 11): шари живі й слухають одне сховище,
+ *  а знімок панелі мусить бути знімком ТОГО шару, що на екрані. */
 function onCommentsEvent(src, m) {
-  if ((src === 'canvas') !== (mode === 'canvas')) return;
+  if (surfaceOfSrc(src) !== cmtSurface()) return;
   /* `ev.source` не відрізняє документів (WindowProxy переживає навігацію): запізніла посилка СТАРОЇ сторінки після
      скидання рамки не мусить повернути старих карток. Коментатор завжди шле `ready` до першого `change`. */
   if (src === 'frame' && !frameCmtReady && m.ev !== 'ready') return;
@@ -7837,6 +7845,28 @@ let cvx = 0, cvy = 0, cvscale = 1, cards = [];
 /* Режим коментування коментатора полотна (етап 2 T-45): клік по кадру тоді —
    коментар, а не «відкрити кадр». Прапорець ставить сам коментатор (`armed`). */
 let commentArmed = false;
+/** Колбеки хоста коментатора полотна (панель коментарів — оболонки, 0.26.0): коментатор живе в цьому ж вікні й кличе приймач напряму.
+ *  Спільні для кожного полотна (зараз лише «Огляд», `src = 'canvas'`; Т-В10b — ще й «Флоу»), `extra` перекриває чи доповнює. */
+function commentsHost(src, extra = {}) {
+  return {
+    /* Скільки справа у вікні займає панель оболонки: композер коментатора не лягає під неї. */
+    rightInset: () => (cmtOpen && !cmtEl.hidden ? cmtEl.getBoundingClientRect().width : 0),
+    /* Скільки знизу полотна перекриває острівець: форма піна й «Кілька» лягають над ним. */
+    bottomInset: () => islandInsetOver(canvasEl.getBoundingClientRect()),
+    /* Вигляд і мова форми піна — ті самі, що в рамці (0.35): токени `<body>` і підписи `t()`; провайдери — `__dcCmtTheme/__dcCmtLabels`. */
+    theme: () => window.__dcCmtTheme(),
+    labels: () => window.__dcCmtLabels(),
+    /* `onReady` летить ВСЕРЕДИНІ `init()`, коли `ovc.layer` ще не присвоєно (присвоєння — після повернення з `init`):
+       мікрозадача дає присвоїти, і `cmtLayer()` уже бачить шар (знімок, режим коментування при відкритій панелі). */
+    onReady: () => queueMicrotask(() => onCommentsEvent(src, { ev: 'ready' })),
+    defaultAudience: () => { try { return localStorage.getItem(CMT_AUD_KEY); } catch (e) { return null; } },
+    onAudiencePick: (id) => { try { localStorage.setItem(CMT_AUD_KEY, id); } catch (e) {} },
+    onChange: (snapshot) => onCommentsEvent(src, { ev: 'change', snapshot }),
+    onSelect: (id) => onCommentsEvent(src, { ev: 'select', id }),
+    onMode: (on) => onCommentsEvent(src, { ev: 'mode', on: !!on }),
+    ...extra,
+  };
+}
 /* Коментарі прямо на «Огляді» (T-45): comment-layer у режимі «полотно». Оболонка
    дає йому камеру, кадри й канал — пінів сама не малює (принцип 6 PRODUCT.md).
    Усі залежності — замикання, а не знімки: їх читають на кожному кадрі камери. */
@@ -7862,23 +7892,7 @@ const ovc = overviewComments({
   ]),
   onArmed: (on) => { commentArmed = !!on; canvasEl.classList.toggle('cv-commenting', commentArmed); },
   /* Панель коментарів — оболонки (0.26.0): коментатор полотна живе в цьому ж вікні й кличе приймач напряму. */
-  host: {
-    /* Скільки справа у вікні займає панель оболонки: композер коментатора не лягає під неї. */
-    rightInset: () => (cmtOpen && !cmtEl.hidden ? cmtEl.getBoundingClientRect().width : 0),
-    /* Скільки знизу полотна перекриває острівець: форма піна й «Кілька» лягають над ним. */
-    bottomInset: () => islandInsetOver(canvasEl.getBoundingClientRect()),
-    /* Вигляд і мова форми піна — ті самі, що в рамці (0.35): токени `<body>` і підписи `t()`; провайдери — `__dcCmtTheme/__dcCmtLabels`. */
-    theme: () => window.__dcCmtTheme(),
-    labels: () => window.__dcCmtLabels(),
-    /* `onReady` летить ВСЕРЕДИНІ `init()`, коли `ovc.layer` ще не присвоєно (присвоєння — після повернення з `init`):
-       мікрозадача дає присвоїти, і `cmtLayer()` уже бачить шар (знімок, режим коментування при відкритій панелі). */
-    onReady: () => queueMicrotask(() => onCommentsEvent('canvas', { ev: 'ready' })),
-    defaultAudience: () => { try { return localStorage.getItem(CMT_AUD_KEY); } catch (e) { return null; } },
-    onAudiencePick: (id) => { try { localStorage.setItem(CMT_AUD_KEY, id); } catch (e) {} },
-    onChange: (snapshot) => onCommentsEvent('canvas', { ev: 'change', snapshot }),
-    onSelect: (id) => onCommentsEvent('canvas', { ev: 'select', id }),
-    onMode: (on) => onCommentsEvent('canvas', { ev: 'mode', on: !!on }),
-  },
+  host: commentsHost('canvas'),
   offLabel: (n) => t('pinsOffFrame', n),
   fail: (e) => toast(t('toastOverviewCommentsDown', (e && e.message) || String(e))),
 });
