@@ -84,6 +84,9 @@ import { cmtLabels, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
 import { FILTERS, audOf, openCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
+import { panelForPin, panelForPins } from './agent-sources.js';
+import { flowsShowing } from './flow-pins.js';
+import { cardsOfPin, pinTarget } from './overview-pins.js';
 import { arrived, baseline, countNew, isNew, markSeen, newsByPage, newsItems, readSeen, replySeenKey, seenKey, writeSeen } from './comment-news.js';
 import { updateDialogHTML, updateNotesHTML } from './update-view.js';
 import { createSession, errArg, errField, outcome, previewFromConflict, previewText, sentView, serverErrKey, shotState, validate } from './feedback-model.js';
@@ -2404,6 +2407,7 @@ function newsToast(came) {
  *  (дропдаун ітерації, рядок дерева сторінок), а показ доводить новий коментатор на своєму `ready`. */
 function showComment(id) {
   cmtSel = id;
+  if (cmtSurface() === 'flow') { showCommentInFlow(id); return; }
   const L = cmtLayer();
   const shown = L ? L.focus(id) : undefined;
   paintComments();
@@ -2420,6 +2424,48 @@ function showComment(id) {
   }
   if (tg.it === picked && tg.page === pickedPage) return;   // та сама сторінка: пін не знайдено, більше нічого зробити
   goToComment(id, tg);
+}
+/** «Показати» на полотні «Флоу» (Т-В10c): (а) відкрите полотно — зокрема віртуальні `__draft`/`__loose`, яких нема в `parsed.flows` — рішення за кадрами при t = 1
+ *  (`cardsOfPin`): шар летить до піна; (б) інший флоу, що показує сторінку піна (`flowsShowing`): відкриваємо його, показ доводить `flowCmtApply` на `render`;
+ *  (в) сторінки нема в жодному флоу — «Макет» (`goToComment`, 0.39.1). */
+function showCommentInFlow(id) {
+  flowCmtDrop();
+  paintComments();
+  const c = cmtSnap?.comments?.find((x) => x && x.id === id);
+  if (!c || !flowView) return;
+  if (cardsOfPin(c, flowView.kit().framesAt(1)).length) { cmtLayer()?.focus(id); return; }
+  const flat = flattenPages(panelPages).filter((f) => f.kind !== 'folder');
+  const parsed = readFlows(flowRaw, flat.map((f) => ({ id: f.page.id, name: f.page.name })));
+  const hit = flowsShowing(parsed, pinTarget(c), flowId).find((h) => h.flowId !== flowId);
+  if (hit) {
+    flowCmtPending = { id, flowId: hit.flowId, gen: taskSwitchGen, timer: setTimeout(flowCmtDrop, 6000) };
+    openFlow(hit.flowId);
+    return;
+  }
+  const tg = commentTarget(c);
+  if (tg) goToComment(id, tg);
+}
+/** Відкладений показ у «Флоу»: `{ id, flowId, gen, timer }` — живе до `render` потрібного флоу, 6 с, зміни задачі чи переходу деінде. */
+let flowCmtPending = null;
+function flowCmtDrop() { if (flowCmtPending) { clearTimeout(flowCmtPending.timer); flowCmtPending = null; } }
+/** Полотно «Флоу» перемальовано (після `flc.rebuild()`): довести відкладений показ, якщо відкрито той флоу. */
+function flowCmtApply() {
+  const p = flowCmtPending;
+  if (!p) return;
+  if (p.gen !== taskSwitchGen || cmtSurface() !== 'flow') { flowCmtDrop(); return; }
+  if (flowId !== p.flowId) return;   // проміжна перемальовка попереднього флоу
+  const L = cmtLayer();
+  if (!L) return;
+  flowCmtDrop();
+  cmtSel = p.id;
+  L.focus(p.id);
+  paintComments();
+}
+/** DВ9: відкрити панель «Агент» і розгорнути картку `key` (`pin:<id>`). Самі картки пінів у панель підвезе Т-В20 (джерела pin/team); до того ключ просто не має картки. */
+function openPinInAgent(key) {
+  agentEnsureUi();
+  if (key) agentUi.open = key;
+  openAgent();
 }
 /** Відкладений показ `{ id, it, page, gen, armed, timer }`: живе до `ready` НОВОГО кадру, 6 с від початку його завантаження,
  *  перехід деінде чи зміну задачі. `armed` — кадр уже призначено (`applyMode`): старий документ його не зʼїсть. */
@@ -3176,7 +3222,10 @@ function onCommentsEvent(src, m) {
     if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
-    if (!cmtOpen) setCommentsOpen(true); else paintComments();
+    /* DВ9 («Флоу»): пін агента відкриває панель «Агент» з розгорнутою карткою, командний — «Коментарі». Відкриті «Коментарі» не перемикаємо: людина в них працює. */
+    const selPin = cmtSurface() === 'flow' && !cmtOpen && cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
+    if (selPin && panelForPin(selPin) === 'agent') openPinInAgent(`pin:${cmtSel}`);
+    else if (!cmtOpen) setCommentsOpen(true); else paintComments();
   } else if (m.ev === 'mode') {
     if (!m.on && cmtOpen) { cmtOpen = false; cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); paintComments(); }
     else if (m.on && !cmtOpen) { closeAgent(); closeHistory(); cmtOpen = true; paintComments(); }   // права панель одна — історія поступається
@@ -9481,6 +9530,7 @@ function ensureFlowView() {
     geoOf: (key) => flowGeoLoad(frameKey(key, canvasW)),
     flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
     onOpenFlow: (id) => openFlow(id),
+    onComment: (ref) => flowComment(ref),
     onOpenPage: (page, stateId) => { pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
     onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
     onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
@@ -9499,6 +9549,14 @@ function ensureFlowView() {
   flowEdit = createFlowEdit(flowView, { t, pages: () => flattenPages(panelPages).filter((f) => f.kind !== 'folder').map((f) => ({ id: f.page.id, name: f.page.name, kind: f.kind === 'state' ? 'state' : 'page' })) });
   flowEdit.on('tool', () => paintIsland());
   return flowView;
+}
+/** Дія вузла «Коментар» (Т-В10c): панель коментарів і озброєння, кадр у центр, форма на ньому. Не намір і не правка — дія оболонки. */
+async function flowComment(ref) {
+  if (!flc) return;   // шар піднімає вхід у «Флоу» (`applyMode`); дія вузла без нього неможлива
+  setCommentsOpen(true);
+  await flowView?.focus(ref);
+  const r = await flc?.composeAt(ref);
+  if (r === 'nogeo') toast(t('fpnNoGeo')); else if (r === 'noelement') toast(t('fpnNoElement'));
 }
 /** Піднімає `flc` (раз): коментатор живе в постійному `.fv-host` (DВ15), тож монтується один раз і не потребує `invalidate()` при перестворенні виду. */
 function ensureFlc() {
@@ -9520,8 +9578,12 @@ function ensureFlc() {
     camTo: (c) => { view.flyTo({ x: c.x, y: c.y, s: c.scale }); },
     focusCard: (card) => { view.focus(card.id); },
     unfold: (card) => view.unfold(card.id, true),
-    /* Лічильник-кластер: поки що панель «Коментарі» (куди веде клік за адресатом — DВ9, Т-В10c). */
-    onCluster: () => { if (!cmtOpen) setCommentsOpen(true); },
+    /* Лічильник-кластер (DВ9): хоч один командний пін — «Коментарі», інакше «Агент». Відкриті «Коментарі» не перемикаємо. */
+    onCluster: (card) => {
+      if (cmtOpen) return;
+      const pins = (cmtSnap?.comments || []).filter((x) => x && cardsOfPin(x, [card]).length);
+      if (panelForPins(pins) === 'comments') setCommentsOpen(true); else openPinInAgent(null);
+    },
     audiences: cmtAudiences,
     /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замка проходу ще нема — Т-В11.) */
     onArmed: (on) => { view.setLock(on ? 'comment' : null); },
@@ -9531,7 +9593,7 @@ function ensureFlc() {
   });
   view.on('camera', () => flc.tick());
   /* `render` летить і під час проходу в «Огляді»/«Макеті», коли `flc` вимкнено: перебудова ЛИШЕ на своїй поверхні. */
-  view.on('render', () => { if (cmtSurface() === 'flow') flc.rebuild(); });
+  view.on('render', () => { if (cmtSurface() === 'flow') { flc.rebuild(); flowCmtApply(); } });
   new ResizeObserver(() => flc.remeasure()).observe(flowHostEl);   // панель оболонки стискає полотно без `resize` вікна
   return flc;
 }
@@ -9853,6 +9915,7 @@ function applyMode(task, { keepFrame = false } = {}) {
   }
   flowRootEl.hidden = true;
   flc?.leave();
+  flowCmtDrop();   // вийшли з «Флоу»: відкладений показ уже нікуди
   if (flowChecksOpen) setFlowChecksOpen(false);   // вийшли з «Флоу»: перелік не лишається «відкритим» невидимим
   if (mode === 'canvas') {
     frameHash = null;

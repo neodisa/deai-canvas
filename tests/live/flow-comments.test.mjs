@@ -17,7 +17,7 @@ import test from "node:test";
 
 import {
   armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowWithTeam, pinCenter, readComments, readLocalComments, readTeamComments, resetComments,
-  setupFlowFixture, settleFlow, teardownFlowFixture, waitComment, zoomTo,
+  setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
@@ -199,6 +199,200 @@ test("8: командний канал: C відкриває #cmt-panel, пін 
   assert.equal(await page.locator("#flow-root [data-comment-layer] .pin[data-aud='project']").count(), 1);
   assert.equal((readTeamComments(page).find((c) => c.id === id)).meta.via, "flow");
   assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* ═══════════ Т-В10c: панель за адресатом піна (DВ9), «Показати» між флоу, дія «Коментар» ═══════════ */
+const FLOW_TWO = { version: 3, flows: [
+  { id: "f", title: "Головна", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }],
+    edges: [{ from: "s", to: "a" }, { from: "a", to: "e" }], path: ["s", "a", "e"] },
+  { id: "g", title: "Пошук", nodes: [{ id: "s2", kind: "start", pos: { col: 0, row: 0 } }, { id: "b", page: "poshuk", pos: { col: 1, row: 0 } }, { id: "e2", kind: "end", pos: { col: 2, row: 0 } }],
+    edges: [{ from: "s2", to: "b" }, { from: "b", to: "e2" }], path: ["s2", "b", "e2"] }] };
+const ONLY_A = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }, { id: "e", kind: "end", pos: { col: 2, row: 0 } }], edges: [{ from: "s", to: "a" }, { from: "a", to: "e" }], path: ["s", "a", "e"] }] };
+const hash = (page) => page.evaluate(() => location.hash);
+const agentOpen = (page) => page.waitForSelector("#agent-panel:not([hidden])");
+const panelsNow = (page) => page.evaluate(() => ({ agent: !document.getElementById("agent-panel").hidden, comments: !document.getElementById("cmt-panel").hidden }));
+const BADGE = "#flow-root [data-comment-layer] .pin.cluster";
+const PIN = "#flow-root [data-comment-layer] .pin:not(.cluster):not(.off)";
+const inRoot = (page, box) => page.locator("#flow-root").boundingBox().then((r) => box.x >= r.x - 1 && box.y >= r.y - 1 && box.x + box.width <= r.x + r.width + 1 && box.y + box.height <= r.y + r.height + 1);
+/** Максимально віддалити камеру (схема): колесом, доки масштаб не перестане змінюватись. */
+async function zoomFar(page) {
+  const box = await page.locator("#flow-root").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  let prev = -1;
+  for (let i = 0; i < 80; i++) {
+    const cur = await sOf(page);
+    if (Math.abs(cur - prev) < 1e-4) return cur;
+    prev = cur;
+    await page.keyboard.down("Meta"); await page.mouse.wheel(0, 120); await page.keyboard.up("Meta");
+    await page.waitForTimeout(40);
+  }
+  return sOf(page);
+}
+const shut = async (page) => { await page.keyboard.press("c"); await panelShut(page); };   // знімає озброєння й закриває «Коментарі»
+
+test("9: бейдж-лічильник із ЛОКАЛЬНИМ піном відкриває «Агент», а не «Коментарі»; кадр наближується", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }] });
+  await settleFlow(page);
+  await zoomFar(page);
+  await page.waitForSelector(BADGE);
+  assert.equal((await page.locator(BADGE).textContent()).trim(), "1");
+  await page.locator(BADGE).click();
+  await agentOpen(page);
+  assert.deepEqual(await panelsNow(page), { agent: true, comments: false }, "пін агента → лише «Агент»");
+  await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector("#flow-root .fv-world")).transform).a > 0.2);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("10: клік по ЛОКАЛЬНОМУ піну на кадрі (панелі закриті) відкриває «Агент»; у відкритих «Коментарях» вибір лишається в них", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }] });
+  await page.locator('[data-layer-ref="a"]').first().click();
+  await settleFlow(page);
+  await zoomTo(page, 1);
+  await settleFlow(page);
+  await page.waitForSelector(PIN);
+  await page.locator(PIN).first().click();
+  await agentOpen(page);
+  assert.deepEqual(await panelsNow(page), { agent: true, comments: false });
+  assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "«Агент» не озброює коментування");
+  assert.equal(await page.evaluate(() => document.querySelector("#agent-panel").hidden), false);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test.todo("клік по локальному піну: картка pin:<id> у «Агенті» розгорнута — Т-В20 (джерела pin/team у панелі «Агент»); ключ agentUi.open = pin:<id> уже виставлено");
+
+test("11: командний пін і кластер із хоч одним командним — «Коментарі», не «Агент»", async () => {
+  const page = await openFlowWithTeam(FLOW);
+  resetComments(page);
+  const id = await createPinInFlow(page, "a", SUBSCRIBE, "Для команди DВ9", { aud: "project" });
+  await shut(page);
+  assert.deepEqual(await panelsNow(page), { agent: false, comments: false });
+  await page.waitForSelector(PIN);
+  await page.locator(PIN).first().click();                              // одиночний командний пін
+  await panelOpen(page);
+  assert.deepEqual(await panelsNow(page), { agent: false, comments: true }, "командний пін → «Коментарі»");
+  await shut(page);
+  /* змішаний кластер: той самий кадр має ще й локальний пін (засіяний у спільний канал задачі) */
+  const env = new URL(page.url()).origin;
+  const local = readTeamComments(page).find((c) => c.id === id);
+  assert.ok(local, "командний пін у memo");
+  await page.evaluate(async ({ env, row }) => {
+    const cur = await (await fetch(`${env}/api/local-comments`)).json().catch(() => ({ comments: [] }));
+    const list = Array.isArray(cur) ? cur : (cur.comments ?? []);
+    await fetch(`${env}/api/local-comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comments: [...list, row] }) });
+  }, { env, row: { ...local, id: "mixed-local-1", _aud: "local", text: "Локальний сусід", author: "Фікстура" } });
+  await page.reload();                                                  // локальний канал читається при завантаженні: свіжий рядок з'явиться на полотні
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  await settleFlow(page);
+  await zoomFar(page);
+  await page.waitForSelector(BADGE, { timeout: 15000 });
+  await page.locator(BADGE).filter({ hasText: /^\s*2\s*$/ }).waitFor({ timeout: 15000 });   // один кластер із двох пінів
+  await page.locator(BADGE).click();
+  await panelOpen(page);
+  assert.deepEqual(await panelsNow(page), { agent: false, comments: true }, "хоч один командний → «Коментарі»");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("12: «Показати» відкриває ІНШИЙ флоу, що показує сторінку піна, і летить до піна", async () => {
+  resetComments();
+  const page = await openFlow(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }] });
+  assert.match(await hash(page), /m=f/);
+  const id = readLocalComments(page)[0].id;
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.waitForSelector(`#cmt-panel .cmt-card[data-cid="${id}"]`);
+  const flowBefore = await page.evaluate(() => (location.hash.match(/fl=([^&]+)/) || [])[1] ?? null);
+  assert.notEqual(flowBefore, "g", "стартуємо не в «g»");
+  await page.locator(`#cmt-panel [data-act="cmtshow"][data-val="${id}"]`).click();
+  await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 });
+  await page.waitForSelector('#flow-root .fv-node[data-node="b"]');
+  await settleFlow(page);
+  await page.waitForSelector(PIN, { timeout: 8000 });
+  assert.equal(await inRoot(page, await page.locator(PIN).first().boundingBox()), true, "пін у видимій частині полотна");
+  assert.ok((await sOf(page)) > 0.2, "камера наближена до піна");
+  assert.match(await hash(page), /m=f/, "лишились у «Флоу»");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("13: «Показати» на відкритих віртуальних флоу «чернетка» і «Поза флоу» (їх нема в parsed.flows) лишає у «Флоу» й летить до піна", async () => {
+  resetComments();
+  const draft = await openFlow({ version: 3, flows: [] }, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }] });   // `flows: []` → чернетка `__draft` з усіма сторінками
+  await draft.waitForSelector("#flow-head .fv-draft-badge");
+  const id = readLocalComments(draft)[0].id;
+  await draft.keyboard.press("c");
+  await panelOpen(draft);
+  await draft.waitForSelector(`#cmt-panel .cmt-card[data-cid="${id}"]`);
+  await draft.locator('[data-layer-ref]').first().waitFor();
+  await draft.locator(`#cmt-panel [data-act="cmtshow"][data-val="${id}"]`).click();
+  await draft.waitForSelector(PIN, { timeout: 8000 });
+  await settleFlow(draft);
+  assert.match(await hash(draft), /m=f/, "чернетка: не пішли в «Макет»");
+  assert.equal(await inRoot(draft, await draft.locator(PIN).first().boundingBox()), true, "чернетка: пін у видимій частині");
+  await draft.close();
+  resetComments();
+  const loose = await openFlow(ONLY_A, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }] });   // `poshuk` без вузла → лише в «Поза флоу»
+  await loose.waitForSelector("[data-loose]", { timeout: 15000 });
+  await loose.locator("[data-loose]").first().click();
+  await loose.waitForFunction(() => document.querySelector("#flow-head")?.textContent.length > 0);
+  await settleFlow(loose);
+  const lid = readLocalComments(loose)[0].id;
+  await loose.keyboard.press("c");
+  await panelOpen(loose);
+  await loose.locator(`#cmt-panel [data-act="cmtshow"][data-val="${lid}"]`).click();
+  await loose.waitForSelector(PIN, { timeout: 8000 });
+  await settleFlow(loose);
+  assert.match(await hash(loose), /m=f/, "«Поза флоу»: не пішли в «Макет»");
+  assert.equal(await inRoot(loose, await loose.locator(PIN).first().boundingBox()), true, "«Поза флоу»: пін у видимій частині");
+  await loose.close();
+});
+
+test("14: сторінки піна нема в жодному флоу — «Показати» веде в «Макет» на цю сторінку", async () => {
+  resetComments();
+  const page = await openFlow(ONLY_A, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }] });   // `poshuk` без вузла й не в іншому флоу
+  await page.waitForSelector("[data-loose]", { timeout: 15000 });
+  const id = readLocalComments(page)[0].id;
+  await page.keyboard.press("c");
+  await panelOpen(page);
+  await page.locator(`#cmt-panel [data-act="cmtshow"][data-val="${id}"]`).click();
+  await page.waitForFunction(() => /p=poshuk/.test(location.hash) && !/m=f/.test(location.hash), null, { timeout: 10000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await hash(page)}`); });
+  assert.match(await hash(page), /p=poshuk/);
+  await page.close();
+});
+
+test("15: «Коментар» у панелі дій: лише екран і рядок стану, після «Макет»; клік відкриває форму на кадрі; «Нотатка» ребра лишається", async () => {
+  resetComments();
+  const FLOW_ST = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } },
+    { id: "a", page: "holovna", states: [{ id: "s1", page: "poshuk" }], pos: { col: 1, row: 0 } },
+    { id: "d", kind: "decision", label: "Так?", pos: { col: 2, row: 0 } }, { id: "e", kind: "end", pos: { col: 3, row: 0 } }],
+    edges: [{ from: "s", to: "a" }, { from: "a", to: "d" }, { from: "d", to: "e", kind: "branch" }], path: ["s", "a", "d", "e"] }] };
+  const page = await openFlow(FLOW_ST);
+  const acts = () => page.locator(".fv-act [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
+  const sel = async (id) => { await page.evaluate((x) => window.__dcFvSelect(x), { type: "node", id }); await page.waitForTimeout(150); };
+  await sel("a");
+  await page.waitForSelector(".fv-act");
+  const a = await acts();
+  assert.ok(a.includes("comment") && a.indexOf("comment") === a.indexOf("layout") + 1, `на екрані «Коментар» одразу після «Макет»: ${a}`);
+  for (const id of ["s", "d", "e"]) { await sel(id); assert.equal((await acts()).includes("comment"), false, `${id}: без «Коментар» (кадру нема)`); }
+  await page.evaluate((x) => window.__dcFvSelect(x), { type: "edge", id: 1 });
+  await page.waitForSelector(".fv-act");
+  const ea = await acts();
+  assert.ok(ea.includes("note") && !ea.includes("comment"), `ребро: «Нотатка» є, «Коментар» нема: ${ea}`);
+  await sel("a");
+  await page.waitForSelector('.fv-act [data-act="comment"]');
+  await page.locator('.fv-act [data-act="comment"]').click();
+  await panelOpen(page);
+  await page.waitForSelector("[data-comment-layer] .compose textarea", { timeout: 8000 });
+  await page.locator("[data-comment-layer] .compose textarea").fill("Перевірка дії Коментар");
+  await page.keyboard.press("Enter");
+  const c = await waitComment(page, /Перевірка дії Коментар/);
+  assert.deepEqual([c.meta.via, c.meta.version], ["flow", "1/holovna"]);
   await page.close();
 });
 

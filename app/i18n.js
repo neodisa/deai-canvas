@@ -1612,6 +1612,10 @@ const UK = {
   fexPart: (c, r) => `частина ${c} · ${r}`,
   fexSchemaNote: (why) => (why === 'memory' ? 'Схема: кадри не вміщаються в памʼять друку' : 'Схема: кадри не вміщаються на сторінки'),
   fexToc: 'Зміст',
+  /* flow-2c: П Т-В10 */
+  fpnComment: 'Коментар',
+  fpnNoGeo: 'Геометрії цього кадру ще нема — зніміть кадр, і пін стане на елемент',
+  fpnNoElement: 'У цьому місці кадру немає елемента, до якого можна прикріпити пін',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3298,6 +3302,10 @@ const EN = {
   fexPart: (c, r) => `part ${c} · ${r}`,
   fexSchemaNote: (why) => (why === 'memory' ? 'Schema: the frames do not fit the print memory' : 'Schema: the frames do not fit the pages'),
   fexToc: 'Contents',
+  /* flow-2c: П Т-В10 */
+  fpnComment: 'Comment',
+  fpnNoGeo: 'This frame has no geometry yet — shoot the frame and the pin will land on an element',
+  fpnNoElement: 'There is no element at this spot of the frame to pin to',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',

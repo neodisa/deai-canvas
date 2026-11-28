@@ -1928,6 +1928,31 @@ test("Б12b: «Прибрати» на стані → remove-node зі state; «
   await page.close();
 });
 
+test("В10c: «Коментар» — лише з deps.onComment, лише екран і рядок стану, одразу після «Макет»; клік кличе onComment(ref) і нічого не пише; «Нотатка» ребра лишається", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  assert.equal((await actsFor(page, { type: "node", id: "a" })).includes("comment"), false, "без onComment кнопки нема");
+  await page.evaluate(() => window.setDeps({ onComment: (ref) => window.events.push({ type: "comment", ref }) }));
+  await sel12(page, { type: "node", id: "b#s1" });                       // перезбираємо панель: набір кнопок рахується на вибір
+  await sel12(page, { type: "node", id: "a" });
+  const a = await actsOf(page);
+  assert.deepEqual(a.slice(0, 2), ["layout", "comment"], "«Коментар» стоїть одразу після «Макет»");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "b#s1" }), ["layout", "comment", "remove"], "рядок стану");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "d" }), ["name", "remove"], "рішення: кадру нема");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "x" }), ["open", "name", "remove"], "підфлоу: кадру нема");
+  for (const id of ["s", "e"]) assert.deepEqual(await actsFor(page, { type: "node", id }), ["name"], `${id}: Старт/Фініш без «Коментар»`);
+  await actsFor(page, { type: "edge", id: 0 });
+  assert.ok((await actsOf(page)).includes("note") && !(await actsOf(page)).includes("comment"), "ребро: «Нотатка» (для агента) є, «Коментар» нема");
+  await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
+  await page.locator('.fv-act [data-act="comment"]').click();
+  assert.deepEqual(await page.evaluate(() => window.events), [{ type: "comment", ref: "a" }], "дія оболонки: без намірів і без «Макета»");
+  assert.equal(await panelCount(page), 1, "навігація панель не закриває");
+  await sel12(page, { type: "node", id: "b#s1" });
+  await page.locator('.fv-act [data-act="comment"]').click();
+  assert.deepEqual((await page.evaluate(() => window.events)).slice(-1), [{ type: "comment", ref: "b#s1" }]);
+  await page.close();
+});
+
 test("Б12b: «Макет» → onOpenPage(сторінка, null); «Макет» стану → його сторінка; «Відкрити» підфлоу → onOpenFlow; обидві не пишуть намірів і не закривають панель", async () => {
   const page = await open();
   await page.evaluate(() => window.show({ edit: true }));

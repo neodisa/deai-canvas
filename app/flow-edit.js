@@ -386,6 +386,7 @@ export function createFlowEdit(view, deps = {}) {
     sub: '<rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 3.5v9M12 3.5v9"/>',
     txt: '<path d="M3 4V3h10v1M8 3v10M6 13h4"/>',
     cmt: '<path d="M3 3h10v7H7.5L4.5 13v-3H3z"/>',
+    comment: '<path d="M13.5 8.2a5.3 5.3 0 0 1-5.3 5.3 5.6 5.6 0 0 1-2.3-.5l-3 .9.9-3A5.3 5.3 0 0 1 8.2 2.7a5.3 5.3 0 0 1 5.3 5.5z"/>',
     del: '<path d="M2.5 4h9M5.5 4V2.5h3V4M4 4l.6 8h4.8L10 4"/>',
     keep: '<path d="M3 8.5l3 3 7-7"/>',
     elbow: '<path d="M2.5 12.5h5v-9h6"/>',
@@ -397,7 +398,7 @@ export function createFlowEdit(view, deps = {}) {
   };
   /** `group` — кнопки однієї групи стоять поруч, між групами роздільник; `icon` — лише іконка (підпис у title/aria-label), інакше іконка й підпис. */
   const ACT = {
-    layout: { group: "nav", icon: "mk", key: "fxActOpenLayout" }, open: { group: "nav", icon: "open", key: "fxActOpen" },
+    layout: { group: "nav", icon: "mk", key: "fxActOpenLayout" }, comment: { group: "nav", icon: "comment", key: "fpnComment" }, open: { group: "nav", icon: "open", key: "fxActOpen" },
     state: { group: "add", icon: "st", key: "fxActState" }, anatomy: { group: "add", icon: "anat", key: "fxActAnatomy" }, extract: { group: "add", icon: "sub", key: "fxActSub" },
     name: { group: "text", icon: "txt", key: "fxActName" },
     elbow: { group: "route", icon: "elbow", key: "fxActElbow", only: true }, curve: { group: "route", icon: "curve", key: "fxActCurve", only: true }, straight: { group: "route", icon: "straight", key: "fxActStraight", only: true },
@@ -420,6 +421,12 @@ export function createFlowEdit(view, deps = {}) {
     if (!d) return null;
     const uid = unremoveId(sel, d);
     const acts = actionsFor(d, { unremove: uid !== null });
+    /* «Коментар» — дія оболонки, не намір: лише для екрана й рядка стану, у яких є кадр (`openable`: ті самі, що мають «Макет»; Старт, Фініш, рішення й підфлоу кадру не мають),
+       і лише коли оболонка дала `onComment`. Стоїть одразу після «Макет»; «Нотатка» (`note`) — окрема дія ребра для агента. */
+    if (d.openable && (d.type === "state" || d.kind === "screen") && typeof dep("onComment") === "function") {
+      const at = acts.indexOf("layout");
+      if (at >= 0) acts.splice(at + 1, 0, "comment");
+    }
     return acts.length ? { sel, d, acts, uid } : null;
   }
   /** Ref для `deps.removeEditOf`: `{node}` / `{edge}` / `{state: "вузол#стан"}`. Стан, прибраний разом з вузлом, питає про вузол (запис — його). */
@@ -555,6 +562,7 @@ export function createFlowEdit(view, deps = {}) {
     const text = (placeholderKey, make) => openField(underPanel(), { w: 200, placeholder: tr(placeholderKey) }, (value) => { send(make(value)); });
     switch (act) {
       case "layout": openMockup(sel.id); break;
+      case "comment": dep("onComment")?.(sel.id); break;
       case "open": { const n = nodeOf(sel.id); if (n?.flow) dep("onOpenFlow")?.(n.flow); break; }
       case "anatomy": openAnatomyMenu(sel.id); break;
       case "state": text("fxStateName", (name) => ({ op: "add-state", flow, node: sel.id, name })); break;

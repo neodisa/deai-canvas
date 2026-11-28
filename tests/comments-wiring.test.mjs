@@ -623,7 +623,7 @@ test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд
   assert.equal(uses.length, 2, "піднімається лише з applyMode (визначення + один виклик): ліниво, не при старті");
   assert.match(src, /^let flc = null;$/m, "до першого входу у «Флоу» шару нема");
   const f = fn("ensureFlc");
-  assert.match(f, /view\.on\('render', \(\) => \{ if \(cmtSurface\(\) === 'flow'\) flc\.rebuild\(\); \}\);/, "render → rebuild лише на поверхні «Флоу»");
+  assert.match(f, /view\.on\('render', \(\) => \{ if \(cmtSurface\(\) === 'flow'\) \{ flc\.rebuild\(\); flowCmtApply\(\); \} \}\);/, "render → rebuild (і довести відкладений показ, Т-В10c) лише на поверхні «Флоу»");
   assert.match(f, /view\.on\('camera', \(\) => flc\.tick\(\)\)/);
   assert.match(f, /onArmed: \(on\) => \{ view\.setLock\(on \? 'comment' : null\); \}/, "режим коментування = замок полотна");
   assert.match(f, /head: 0, via: 'flow', bodySel: '\.fv-frame'/);
@@ -639,4 +639,59 @@ test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й
   assert.match(br, /cmtLayer\(\)/);
   assert.doesNotMatch(br, /ovc\./, "ні знімок, ні шар «Огляду» у «Флоу» не потрібні");
   assert.match(br, /L && cmtOpen && !L\.commentMode\) L\.setCommentMode\(true\)/);
+});
+
+/* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */
+test("DВ9: onCluster і select у «Флоу» вибирають панель через panelForPins/panelForPin; безумовного setCommentsOpen(true) нема", () => {
+  assert.match(src, /import \{ panelForPin, panelForPins \} from '\.\/agent-sources\.js';/);
+  const f = fn("ensureFlc"), i = f.indexOf("onCluster:");
+  assert.ok(i > 0, "є onCluster");
+  const cl = f.slice(i, f.indexOf("audiences:", i));
+  assert.match(cl, /panelForPins\(pins\) === 'comments'\) setCommentsOpen\(true\); else openPinInAgent\(null\)/, "командний → «Коментарі», інакше «Агент»");
+  assert.match(cl, /cardsOfPin\(x, \[card\]\)/, "піни саме цієї картки");
+  assert.doesNotMatch(cl, /onCluster: \(\) =>/, "плейсхолдер без картки прибрано");
+  const ev = fn("onCommentsEvent"), j = ev.indexOf("m.ev === 'select'");
+  const sel = ev.slice(j, ev.indexOf("m.ev === 'mode'"));
+  assert.match(sel, /cmtSurface\(\) === 'flow' && !cmtOpen/, "лише «Флоу» й лише коли «Коментарі» ще закриті");
+  assert.match(sel, /panelForPin\(selPin\) === 'agent'\) openPinInAgent\(`pin:\$\{cmtSel\}`\)/, "пін агента → «Агент» з карткою pin:<id>");
+  assert.match(sel, /else if \(!cmtOpen\) setCommentsOpen\(true\); else paintComments\(\);/, "решта — як було");
+  const op = fn("openPinInAgent");
+  assert.match(op, /agentUi\.open = key/);
+  assert.match(op, /openAgent\(\)/);
+});
+
+test("«Показати» у «Флоу»: відкрите полотно — cardsOfPin(framesAt(1)); інший флоу — flowsShowing + openFlow + відкладений показ; інакше «Макет»", () => {
+  assert.match(fn("showComment"), /if \(cmtSurface\(\) === 'flow'\) \{ showCommentInFlow\(id\); return; \}/, "поверхня «Флоу» не йде шляхом «Макета»");
+  const b = fn("showCommentInFlow");
+  assert.match(b, /cardsOfPin\(c, flowView\.kit\(\)\.framesAt\(1\)\)\.length\) \{ cmtLayer\(\)\?\.focus\(id\); return; \}/, "відкрите полотно (разом з __draft/__loose) вирішує кадр, не файл");
+  assert.ok(b.indexOf("cardsOfPin(") < b.indexOf("flowsShowing("), "спершу відкрите полотно");
+  assert.match(b, /flowsShowing\(parsed, pinTarget\(c\), flowId\)\.find\(\(h\) => h\.flowId !== flowId\)/);
+  assert.match(b, /flowCmtPending = \{ id, flowId: hit\.flowId, gen: taskSwitchGen, timer: setTimeout\(flowCmtDrop, 6000\) \};\s*openFlow\(hit\.flowId\);/);
+  assert.match(b, /goToComment\(id, tg\)/, "поза будь-яким флоу — «Макет»");
+  const ap = fn("flowCmtApply");
+  assert.match(ap, /flowId !== p\.flowId\) return;/, "проміжна перемальовка чужого флоу показ не з'їдає");
+  assert.match(ap, /p\.gen !== taskSwitchGen \|\| cmtSurface\(\) !== 'flow'\) \{ flowCmtDrop\(\)/);
+  assert.match(ap, /L\.focus\(p\.id\)/);
+  assert.match(fn("applyMode"), /flc\?\.leave\(\);\s*flowCmtDrop\(\);/, "вийшли з «Флоу» — відкладений показ скинуто");
+});
+
+test("дія вузла «Коментар»: onComment кличе flowComment → панель, кадр у центр, flc.composeAt; тости nogeo/noelement", () => {
+  assert.match(src, /onOpenFlow: \(id\) => openFlow\(id\),\s*onComment: \(ref\) => flowComment\(ref\),/);
+  const b = fn("flowComment");
+  assert.ok(b.indexOf("setCommentsOpen(true)") < b.indexOf("flowView?.focus(ref)") && b.indexOf("flowView?.focus(ref)") < b.indexOf("flc?.composeAt(ref)"), "панель → кадр → форма");
+  assert.match(b, /r === 'nogeo'\) toast\(t\('fpnNoGeo'\)\); else if \(r === 'noelement'\) toast\(t\('fpnNoElement'\)\)/);
+});
+
+test("flow-edit: дія comment — лише екрани й рядки станів з кадром, лише з onComment, після «Макет»; note лишається", () => {
+  const fe = readFileSync(new URL("../app/flow-edit.js", import.meta.url), "utf8");
+  assert.match(fe, /comment: \{ group: "nav", icon: "comment", key: "fpnComment" \}/);
+  assert.match(fe, /note: \{ group: "text", icon: "cmt", key: "fxActNote" \}/, "нотатка ребра для агента — окрема дія");
+  assert.match(fe, /d\.openable && \(d\.type === "state" \|\| d\.kind === "screen"\) && typeof dep\("onComment"\) === "function"/);
+  assert.match(fe, /acts\.splice\(at \+ 1, 0, "comment"\)/);
+  assert.match(fe, /case "comment": dep\("onComment"\)\?\.\(sel\.id\); break;/);
+});
+
+test("i18n: fpnComment/fpnNoGeo/fpnNoElement — у UK і EN", () => {
+  const i18n = readFileSync(new URL("../app/i18n.js", import.meta.url), "utf8");
+  for (const k of ["fpnComment", "fpnNoGeo", "fpnNoElement"]) assert.equal((i18n.match(new RegExp(`^  ${k}: '`, "gm")) || []).length, 2, `${k}: UK + EN`);
 });
