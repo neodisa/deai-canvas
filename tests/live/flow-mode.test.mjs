@@ -273,12 +273,12 @@ test("режим «Флоу» в оболонці", async (t) => {
     await pressedIs(page, "flow");
     await page.waitForSelector("#flow-root:not([hidden])");
     const combos = [];
-    for (const right of ["", "with-insp", "with-cmt", "with-mod", "with-hist"])
+    for (const right of ["", "with-insp", "with-cmt", "with-mod", "with-hist", "with-agent"])
       for (const left of [[], ["with-panel"], ["with-panel", "panel-collapsed"]])
         combos.push([...left, ...(right ? [right] : [])]);
     for (const cls of combos) {
       const r = await page.evaluate((cls) => {
-        const b = document.body, all = ["with-panel", "panel-collapsed", "with-insp", "with-cmt", "with-mod", "with-hist"];
+        const b = document.body, all = ["with-panel", "panel-collapsed", "with-insp", "with-cmt", "with-mod", "with-hist", "with-agent"];
         const before = all.filter((c) => b.classList.contains(c));
         for (const c of all) b.classList.toggle(c, cls.includes(c));
         const cv = document.getElementById("canvas"), fr = document.getElementById("flow-root");

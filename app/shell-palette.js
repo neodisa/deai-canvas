@@ -273,6 +273,8 @@ export function paletteActions(state) {
   out.push({ id: "vp-desktop", group: "gView", labelKey: "vpDesktop", icon: "desktop", act: "vp", val: "desktop" });
   out.push({ id: "vp-tablet", group: "gView", labelKey: "vpTablet", icon: "tablet", act: "vp", val: "tablet" });
   out.push({ id: "vp-mobile", group: "gView", labelKey: "vpMobile", icon: "mobile", act: "vp", val: "mobile" });
+  /* flow-2b: Т-Б16 — «Панель агента»: перемикач правої панелі в усіх видах (пігулка острівця веде туди ж). */
+  out.push({ id: "agent", group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" });
   // Коментарі — «Макет» (коментатор у рамці) і «Огляд» (коментатор полотна). 0.26.0. На полотні «Флоу» — вимкнені з видимою причиною.
   out.push({
     id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments",
@@ -306,8 +308,8 @@ export function paletteActions(state) {
     out.push({ id: "newit", group: "gIter", labelKey: "newIteration", icon: "plus", act: "newit" });
     out.push({ id: "renit", group: "gIter", labelKey: "renameIteration", icon: "pencil", act: "renit" });
     out.push({ id: "dupit", group: "gIter", labelKey: "dupIteration", icon: "copy", act: "dupit" });
-    /* Історія — права панель живого «Макета»: на полотні («Флоу», «Огляд») її нема. */
-    if (s.mode === "layout") out.push({ id: "ithist", group: "gIter", labelKey: "iterHistoryPal", icon: "refresh", act: "histcur" });
+    /* Історія — права панель «Макета» і «Флоу» (там вона веде до повернення флоу до точки, Т-Б15b); на «Огляді» її нема. */
+    if (s.mode !== "overview") out.push({ id: "ithist", group: "gIter", labelKey: "iterHistoryPal", icon: "refresh", act: "histcur" });
     /* «Видалені» (патч після 0.36.0): лише коли кошик не порожній — порожнього кошика палітра не обіцяє. */
     if (s.iterTrashCount > 0) out.push({ id: "ittrash", group: "gIter", labelKey: "iterTrashPal", icon: "trash", act: "ittrash" });
   }

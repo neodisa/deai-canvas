@@ -1045,3 +1045,40 @@ test("Т-Б21c: токени стрілок у :root і жодного коль�
   assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "літерал кольору в правилах блоку Т-Б21c — лише токени");
   for (const tok of ["--fv-main", "--fv-hi", "--fv-edge", "--fv-chip-border"]) assert.ok(css.includes(`${tok}:var(`), `${tok} на .fv-stage — з існуючих токенів`);
 });
+
+/* ===================================================================
+   Т-Б16: пігулка «Агент», бейдж об'єкта, п'ята права панель
+   =================================================================== */
+function agentBlockCss() {
+  const css = readCss();
+  const a = css.indexOf("/* flow-2b: Т-Б16 */");
+  assert.ok(a >= 0, "у styles.css немає блоку /* flow-2b: Т-Б16 */");
+  return css.slice(a);
+}
+
+test("Т-Б16: блок без кольорових літералів (лише токени); бурштин — `--open`, червона крапка — `--bad`", () => {
+  const block = stripComments(agentBlockCss());
+  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "літерал кольору в правилах Т-Б16 — лише токени");
+  assert.match(cssRule(block, ".isl-agent .ap-q"), /background:\s*var\(--open\)/);
+  assert.match(cssRule(block, ".isl-agent .ap-w"), /background:\s*var\(--bad\)/);
+  assert.match(cssRule(block, ".isl-agent .ap-w"), /width:\s*7px/);
+  assert.match(cssRule(block, ".isl-agent .ap-n"), /color-mix\(in srgb,\s*var\(--hi\)\s*16%/);
+});
+
+test("Т-Б16: `with-agent` зсуває сцену, полотно й #flow-root на --insp-w так само, як решта правих панелей; #find і чистий перегляд знають про панель", () => {
+  const css = stripComments(readCss());
+  for (const [lead, v] of [["", "var(--insp-w)"], ["with-panel.", "var(--panel-w) - var(--insp-w)"], ["with-panel.panel-collapsed.", "var(--panel-rail-w) - var(--insp-w)"]]) {
+    assert.ok(css.includes(`body.${lead}with-agent #flow-root{width:calc(100% - ${v})}`), `правило ширини #flow-root для ${lead}with-agent`);
+  }
+  assert.match(css, /body\.with-hist #find,body\.with-agent #find\{right:calc\(var\(--insp-w\) \+ 12px\)\}/);
+  assert.match(css, /html\.cv-clean #hist-panel,html\.cv-clean #agent-panel,/, "у чистому перегляді панелі нема");
+  assert.match(cssRule(css, ".insp.ag"), /border-radius:\s*0/, "стара рамка .ag (переглядач AGENTS.md) на панелі оболонки скинута");
+});
+
+test("Т-Б16: пігулка ширша за круглу кнопку; бейдж об'єкта — клікабельний шар поверх `pointer-events:none`", () => {
+  const css = stripComments(agentBlockCss());
+  assert.match(cssRule(css, ".isl-btn.isl-agent"), /width:\s*auto/);
+  assert.match(cssRule(css, ".fv-obadges"), /pointer-events:\s*none/);
+  assert.match(cssRule(css, ".fv-obadge"), /pointer-events:\s*auto/);
+  assert.match(cssRule(css, ".fv-obadge"), /translate\(-30%,\s*-55%\)/);
+});

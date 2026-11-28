@@ -16,6 +16,7 @@
 <script type="module">
 import { createFlowView } from "../../../app/flow-view.js";
 import { createFlowEdit } from "../../../app/flow-edit.js";
+import { createObjBadges } from "../../../app/flow-badges.js";
 import { readFlows } from "../../../app/flow-model.js";
 import { t } from "../../../app/i18n.js";
 
@@ -75,6 +76,8 @@ const deps = {
     return window.removeEdits[k] ?? null;
   },
   onUnremove: (id) => push({ type: "unremove", id }),
+  /* Т-Б21e: оболонки нема — тост лише записується (`events`: {type: "toast", msg}). */
+  toast: (msg) => push({ type: "toast", msg }),
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
 };
@@ -102,6 +105,8 @@ window.fv = createFlowView(document.querySelector("#flow-root"), deps);
 window.show = (patch = {}) => { lastPatch = patch; return window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,
   scope: "it1|f|1280", checks: [], readonly: false, ...patch }); };
 /* Редагування на полотні (порти, вибір екрана): сторінки для вибору — ті самі `PAGES` (усі відкривні). */
+/* Т-Б16: бейджі об'єктів — дані (`window.badges.update({byNode, open})`) дає тест; клік лише записується в `window.events` (оболонки нема). */
+window.badges = createObjBadges(window.fv, { t, onScope: (flow, node) => push({ type: "scope", flow, node }), labelOf: (flow, node) => `${flow}/${node}` });
 window.fe = createFlowEdit(window.fv, { t, pages: () => PAGES.map((p) => ({ id: p.id, name: p.name, kind: p.id === "signup-taken" ? "state" : "page" })).concat([{ id: "signup-empty", name: "signup empty", kind: "state" }]) });
 </script>
 </body>

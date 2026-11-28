@@ -172,7 +172,7 @@ body{margin:0;font-family:system-ui,sans-serif;font-size:13px;color:var(--text);
 /* Чистий перегляд макета (fb-01102026-7f7b6d): лише макет, без оболонки й пінів.
    !important — бо розкладку сцени ставлять правила `body.with-panel…` вищої
    специфічності; чистий режим мусить перекрити їх усі разом. */
-html.cv-clean #tabs,html.cv-clean .bar-mount,html.cv-clean #tasks-home,html.cv-clean .pages-panel,html.cv-clean #pages-panel,html.cv-clean #insp-panel,html.cv-clean #cmt-panel,html.cv-clean #mod-panel,html.cv-clean #hist-panel,html.cv-clean .cv-notice,
+html.cv-clean #tabs,html.cv-clean .bar-mount,html.cv-clean #tasks-home,html.cv-clean .pages-panel,html.cv-clean #pages-panel,html.cv-clean #insp-panel,html.cv-clean #cmt-panel,html.cv-clean #mod-panel,html.cv-clean #hist-panel,html.cv-clean #agent-panel,html.cv-clean .cv-notice,
 html.cv-clean .errbar,html.cv-clean .cv-zoom,html.cv-clean .cv-canvas-hint,html.cv-clean .cv-hud,
 html.cv-clean [data-comment-layer],html.cv-clean .cn-drawer{display:none!important}
 html.cv-clean .cv-stage,html.cv-clean .cv-canvas,html.cv-clean #flow-root{top:0!important;left:0!important;width:100%!important}
@@ -1243,7 +1243,7 @@ body.panel-dragging .panel{transition:none}
   padding:4px 4px 4px 10px;background:var(--s2);border:1px solid var(--line2);border-radius:var(--r-lg);
   box-shadow:0 8px 24px rgba(0,0,0,.35)}
 #find[hidden]{display:none}
-body.with-insp #find,body.with-cmt #find,body.with-mod #find,body.with-hist #find{right:calc(var(--insp-w) + 12px)}
+body.with-insp #find,body.with-cmt #find,body.with-mod #find,body.with-hist #find,body.with-agent #find{right:calc(var(--insp-w) + 12px)}
 #find input{width:220px;height:var(--h-sm);background:none;border:0;outline:0;color:var(--hi);font:inherit}
 #find input::placeholder{color:var(--dim)}
 .find-n{min-width:46px;padding-right:4px;text-align:right;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
@@ -2716,3 +2716,35 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-lnk{padding:0 2px;border:0;background:none;color:var(--hi);font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .ag-empty{display:flex;align-items:center;gap:10px;padding:18px 14px;color:var(--dim);font-size:13px}
 .ag-empty .am-slot{color:var(--mid)}
+
+/* flow-2b: Т-Б16 */
+/* П'ята права панель — «Агент» (`#agent-panel`, клас `with-agent` на `body`): ті самі зсуви сцени/полотна, що в інспектора, коментарів, модуля й історії.
+   Старе `.ag` (переглядач AGENTS.md в «Підключеннях») малює рамку з округленням і темний фон — на панелі оболонки це скидається. */
+body.with-agent .cv-stage,body.with-agent .cv-canvas,body.with-agent #flow-root{width:calc(100% - var(--insp-w))}
+body.with-panel.with-agent .cv-stage,
+body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
+body.with-panel.panel-collapsed.with-agent .cv-stage,
+body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+.insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
+/* Пігулка в острівці: марка 22 + назва + один бейдж; червона крапка — на марці. Кнопка ширшає за круглу `.isl-btn`. */
+.isl-btn.isl-agent{display:inline-flex;align-items:center;gap:7px;width:auto;padding:0 12px 0 7px}
+.isl-agent .am-slot{color:inherit}
+.isl-agent .ap-t{font-size:13px;font-weight:600;white-space:nowrap}
+.isl-agent .ap-q,.isl-agent .ap-n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;text-align:center;box-sizing:border-box;font-variant-numeric:tabular-nums}
+.isl-agent .ap-q{background:var(--open);color:var(--on-sel)}
+.isl-agent .ap-n{background:color-mix(in srgb,var(--hi) 16%,transparent);color:var(--hi)}
+.isl-agent .ap-w{position:absolute;left:25px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--bad);pointer-events:none}
+/* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
+.fv-obadges{position:absolute;inset:0;pointer-events:none}
+.fv-obadge{position:absolute;z-index:6;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px 0 4px;transform:translate(-30%,-55%);box-sizing:border-box;
+  border:1.5px solid var(--sel-ink);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;pointer-events:auto;touch-action:none}
+.fv-obadge b{font-weight:600;font-variant-numeric:tabular-nums}
+.fv-obadge.ask{border-color:var(--open)}
+.fv-obadge:hover{background:var(--g100)}
+.fv-obadge:focus-visible{outline:2px solid var(--sel-ink);outline-offset:2px}
+/* Причина «правка вимкнена» у заголовку полотна — один рядок, приглушений. */
+.fv-why{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* flow-2b: Т-Б21e */
+.fv-stage.fv-tool-screen,.fv-stage.fv-tool-decision,.fv-stage.fv-tool-transition{cursor:crosshair}
+.fv-stage.fv-tool-screen :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-decision :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-transition :is(.fv-hit,.fv-row[data-e]){cursor:crosshair}

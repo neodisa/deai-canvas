@@ -133,10 +133,10 @@ export function dropCellPlan({ flow, from, fromSide, cell }) {
   return c ? { flow, from, side: fromSide, cell: c } : null;
 }
 
-/** Рядок вибору екрана → намір. З `plan.cell` (відпускання в порожнечі) несе `cell`; без нього (порт) — без. */
+/** Рядок вибору екрана → намір. З `plan.cell` (відпускання в порожнечі) несе `cell`; без нього (порт) — без. План без `from` (інструмент «Екран», Т-Б21e) — намір без `from`/`side`. */
 export function pickerIntent(item, plan) {
   if (!plan) return null;
-  const base = { flow: plan.flow, from: plan.from, side: plan.side };
+  const base = plan.from ? { flow: plan.flow, from: plan.from, side: plan.side } : { flow: plan.flow };     // без `from` (інструмент S, Т-Б21e) — вузол-чернетка лише в `cell`
   const out = item.kind === "decision"
     ? { op: "add-decision", ...base }
     : { op: "add-screen", ...base, pageId: item.kind === "new" ? null : item.id, name: item.kind === "new" ? item.name : null };
@@ -262,4 +262,42 @@ export function placePanel({ size, anchor, bounds, avoid = [], own = null, gap =
     if (n < bn) { best = c; bn = n; }
   }
   return best;
+}
+
+/* ── Т-Б21e: інструменти створення V / S / D / A (D8) ── */
+export const TOOLS = ["select", "screen", "decision", "transition"];
+const TOOL_OF_KEY = { v: "select", s: "screen", d: "decision", a: "transition" };
+const TOOL_OF_CODE = { KeyV: "select", KeyS: "screen", KeyD: "decision", KeyA: "transition" };
+
+/** Клавіша → інструмент: V/S/D/A без модифікаторів, автоповтору й IME. Не-латинська розкладка (`key` не буква a–z) — за фізичною клавішею (`code`), як у Figma. */
+export function toolKey(ev) {
+  if (!ev || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || ev.repeat) return null;
+  const k = typeof ev.key === "string" ? ev.key : "";
+  if (/^[a-z]$/i.test(k)) return TOOL_OF_KEY[k.toLowerCase()] ?? null;
+  return TOOL_OF_CODE[ev.code] ?? null;
+}
+
+/** Клік інструментом. `hit` — що під указівником: `{empty: true}` (порожнеча полотна), `{ref, kind, rect}` (вузол/стан) чи `null` (поза стадією/над поверхнею UI);
+ *  `cell` — клітинка під указівником (`kit.cellAt`). Відповідь: `{pick: {flow, cell}}` (вибір екрана Т-Б10; вибір → `add-screen` без `from`), `{op: "add-decision", flow, cell}`
+ *  чи `null`. Клік по вузлу, поза полотном, без клітинки (NaN, поза сіткою) і клік інструментом «Перехід»/«Вибір» нічого не створює (перехід — це протягування, `toolDrag`). */
+export function toolClick(tool, hit, cell, flow) {
+  if (!hit?.empty || !flow) return null;
+  const c = clampCell(cell);
+  if (!c) return null;
+  if (tool === "screen") return { pick: { flow, cell: c } };
+  if (tool === "decision") return { op: "add-decision", flow, cell: c };
+  return null;
+}
+
+/** Натискання інструментом «Перехід» на вузлі чи стані — початок жесту протягування (той самий, що з порта). Фініш виходів не має (портів нема), решта — так. */
+export function toolDrag(tool, hit) {
+  if (tool !== "transition" || typeof hit?.ref !== "string" || hit.kind === "end") return null;
+  return { owner: hit.ref };
+}
+
+/** Сторона виходу стрілки, що веде від вузла (`rect`, `kind`) до точки `p`: домінантна вісь зсуву від центра; Старт виходить лише через R чи B (входу й інших портів нема). */
+export function exitSideToward(rect, p, kind) {
+  const dx = p.x - (rect.x + rect.w / 2), dy = p.y - (rect.y + rect.h / 2);
+  if (kind === "start") return Math.abs(dx) * rect.h >= Math.abs(dy) * rect.w ? "R" : "B";
+  return Math.abs(dx) * rect.h >= Math.abs(dy) * rect.w ? (dx >= 0 ? "R" : "L") : (dy >= 0 ? "B" : "T");
 }

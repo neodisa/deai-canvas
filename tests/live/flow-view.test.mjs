@@ -415,7 +415,7 @@ test("destroy() знімає ВСІ слухачі root, зокрема обид
   const live = () => page.evaluate(() => [...window.__ls].filter(([, v]) => v.size).map(([k]) => k).sort());
   const before = await live();
   for (const k of ["wheel", "pointerdown", "pointermove", "pointerup", "pointercancel"]) assert.ok(before.includes(k), `слухач ${k} мусить бути`);
-  await page.evaluate(() => window.fv.destroy());
+  await page.evaluate(() => { window.fe.destroy(); window.fv.destroy(); });          // модуль редагування (Т-Б21e: інструменти слухають і root) знімає свої слухачі в `fe.destroy()`
   assert.deepEqual(await live(), [], "після destroy лишились слухачі root");
   await page.close();
 });
@@ -1199,7 +1199,7 @@ test("T9: destroy() знімає слухача keydown з document (облік 
   });
   await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
   await page.waitForFunction(() => window.fv && window.show);
-  assert.equal(await page.evaluate(() => window.__dk.size), 2, "полотно слухає Esc на document і модуль редагування (F2/Delete, Т-Б12a) — по одному слухачу");
+  assert.equal(await page.evaluate(() => window.__dk.size), 3, "полотно слухає Esc на document, модуль редагування — F2/Delete (Т-Б12a) і клавіші інструментів V/S/D/A (Т-Б21e): по одному слухачу");
   await page.evaluate(() => window.fe.destroy());
   assert.equal(await page.evaluate(() => window.__dk.size), 1, "destroy() модуля редагування знімає свій слухач, полотнів лишається");
   await page.evaluate(() => window.fv.destroy());
