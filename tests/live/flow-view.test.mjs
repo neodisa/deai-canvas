@@ -2018,6 +2018,23 @@ test("T10b: розгорнутість переживає show() і переза
   await page.close();
 });
 
+test("flow-2c fix2-4: `deps.scope` (простір:задача) входить у ключ dc-flow-full — дві задачі з однаковою ітерацією й флоу не ділять список розгорнутих", async () => {
+  const page = await openLong("keep|f|1280");
+  await page.evaluate(() => window.setDeps({ scope: () => "sp:taskA" }));
+  await showRaw(page, longRaw(), { scope: "keep|f|1280" });                      // ключ змінився (з'явився простір:задача) — список читається наново
+  await page.locator(moreOf()).click();
+  await waitH(page, "a", 2400 * (await cam(page)).s);
+  assert.deepEqual(JSON.parse(await storedFull(page, "dc-flow-full:sp:taskA:keep:f")), ["a"]);
+  assert.equal(await storedFull(page, "dc-flow-full:keep:f"), null, "без задачі в ключі — той самий старий ключ не пишеться");
+  await page.evaluate(() => window.setDeps({ scope: () => "sp:taskB" }));
+  await showRaw(page, longRaw(), { scope: "other|f|1280" });
+  await showRaw(page, longRaw(), { scope: "keep|f|1280" });
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator(".fv-node[data-node=a].full").count(), 0, "інша задача з тією ж ітерацією й флоу не успадкувала список");
+  assert.equal(await storedFull(page, "dc-flow-full:sp:taskB:keep:f"), null);
+  await page.close();
+});
+
 test("T10b: збережене розгортання — не довірене: не масив, не рядки й порожні значення ігноруються", async () => {
   const page = await open({ width: 1600, height: 1500 });
   await longDeps(page);

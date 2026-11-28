@@ -199,7 +199,7 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.close();
   });
 
-  await t.test("fl з адреси — недовірене: невідомий → перший флоу; dc-flow-last:<задача>:<it> — запасний", async () => {
+  await t.test("fl з адреси — недовірене: невідомий → перший флоу; dc-flow-last:<простір>:<задача>:<it> — запасний", async () => {
     const page = await openApp(browser, url);
     await put(page, { version: 3, flows: [flowOf("f"), flowOf("g")] });
     await page.goto(`${url}/app/#it=it1&m=f&fl=zzz`);
@@ -207,7 +207,7 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.waitForSelector("#flow-root .fv-node");
     await page.waitForFunction(() => /fl=f(&|$)/.test(location.hash));
     assert.doesNotMatch(await page.evaluate(() => location.hash), /fl=zzz/);
-    await page.evaluate(() => localStorage.setItem("dc-flow-last:fixture:it1", "g"));
+    await page.evaluate(() => localStorage.setItem("dc-flow-last:-:fixture:it1", "g"));
     await page.evaluate(() => history.replaceState(null, "", "#it=it1&m=f&fl=nope"));
     await page.reload();
     await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash));
@@ -1535,9 +1535,12 @@ test("«Флоу»: пізня відповідь запису й згортан
     await page.locator('[data-lchev="a"]').click();
     await page.waitForFunction(() => !document.querySelector('[data-flow-row="g"]') && !document.querySelector('[data-layer-ref="a#st1"]'));
     const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => /flow-fold/.test(k)).sort());
-    assert.deepEqual(keys, ["dc-flow-fold-layers:fixture:it1:f", "dc-flow-fold:fixture"]);
+    assert.deepEqual(keys, ["dc-flow-fold-layers:-:fixture:it1:f", "dc-flow-fold:-:fixture"]);
+    assert.equal(await page.evaluate(() => window.__dcFvScope()), "-:fixture", "flow-2c fix2-4: полотно знає простір і задачу (ключ dc-flow-full)");
     await page.evaluate(() => { location.hash = "#t=tb&it=it1&m=f&fl=f"; });
     await page.waitForFunction(() => /t=tb/.test(location.hash));
+    await page.waitForFunction(() => window.__dcFvScope() === "-:tb");
+    assert.equal(await page.evaluate(() => window.__dcFvScope()), "-:tb", "flow-2c fix2-4: інша задача — інший власник ключа dc-flow-full, хоч ітерація й флоу ті самі");
     await page.waitForSelector('[data-flow-row="g"]');
     await page.waitForSelector('[data-layer-ref="a#st1"]');
     await page.evaluate(() => { location.hash = "#t=fixture&it=it1&m=f&fl=f"; });

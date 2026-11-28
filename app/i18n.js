@@ -1863,6 +1863,13 @@ const UK = {
   fxWhenField: 'Умова',
   keyFlowRename: 'Флоу: назва вибраного',
   keyFlowDelete: 'Флоу: прибрати вибране',
+  /* flow-2c: П Т-В15-fix2 */
+  keyFlowToolSelect: 'Флоу: інструмент «Вибір»',
+  keyFlowToolScreen: 'Флоу: інструмент «Екран»',
+  keyFlowToolDecision: 'Флоу: інструмент «Рішення»',
+  keyFlowToolTransition: 'Флоу: інструмент «Перехід»',
+  keyFlowUndo: 'Флоу: скасувати правку',
+  keyFlowRedo: 'Флоу: повторити правку',
   /* flow-2b: Т-Б12b */
   fxActBar: 'Дії',
   fxActOpenLayout: 'Макет',
@@ -3594,6 +3601,13 @@ const EN = {
   fxWhenField: 'Condition',
   keyFlowRename: 'Flow: rename the selection',
   keyFlowDelete: 'Flow: remove the selection',
+  /* flow-2c: П Т-В15-fix2 */
+  keyFlowToolSelect: 'Flow: Select tool',
+  keyFlowToolScreen: 'Flow: Screen tool',
+  keyFlowToolDecision: 'Flow: Decision tool',
+  keyFlowToolTransition: 'Flow: Transition tool',
+  keyFlowUndo: 'Flow: undo an edit',
+  keyFlowRedo: 'Flow: redo an edit',
   /* flow-2b: Т-Б12b */
   fxActBar: 'Actions',
   fxActOpenLayout: 'Mockup',

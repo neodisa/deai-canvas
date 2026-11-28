@@ -605,6 +605,13 @@ export const KEYS = [
   { group: "general", labelKey: "keyExport", kbd: "⇧⌘E" },
   { group: "general", labelKey: "keyFlowRename", kbd: "F2" },
   { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
+  /* flow-2c: П Т-В15-fix2 — стадія Б: інструменти створення (`flow-edit.js`, `onToolKey`) і скасування/повтор у «Флоу» (`app.js`, `undoKeyOf`) */
+  { group: "general", labelKey: "keyFlowToolSelect", kbd: "V" },
+  { group: "general", labelKey: "keyFlowToolScreen", kbd: "S" },
+  { group: "general", labelKey: "keyFlowToolDecision", kbd: "D" },
+  { group: "general", labelKey: "keyFlowToolTransition", kbd: "A" },
+  { group: "general", labelKey: "keyFlowUndo", kbd: "⌘Z" },
+  { group: "general", labelKey: "keyFlowRedo", kbd: "⇧⌘Z" },
   { group: "layout", labelKey: "kFind", kbd: "⌘F" },
   { group: "layout", labelKey: "kFindNext", kbd: "⌘G" },
   { group: "layout", labelKey: "kFindPrev", kbd: "⇧⌘G" },

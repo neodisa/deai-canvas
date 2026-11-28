@@ -375,3 +375,29 @@ test("В15-5. чернетка (нема flow.json): іконки експорт
   put("it1", "flow.json", FLOW);
   await page.close();
 });
+
+test("fix2-5. «усі флоу» бере налаштування виду живого полотна: стани сховано в легенді → у друку їх нема; `dc-flow-*` не зростає", async () => {
+  const withSt = { version: 3, flows: [{ ...FLOW.flows[0], nodes: [FLOW.flows[0].nodes[0], NODE("a", { page: "holovna", pos: { col: 1, row: 0 }, states: [{ id: "st1", page: "poshuk", label: "st1" }] }), FLOW.flows[0].nodes[2]] }, FLOW.flows[1]] };
+  const page = await openFlow(withSt);
+  await settleFlow(page);
+  await stubPrint(page);
+  const printed = async () => {
+    await page.click(ICON);
+    await page.locator(ITEM("pdfall")).click();
+    await page.waitForSelector("#fx-print .fx-page");
+    const html = await page.locator("#fx-print .fx-page").nth(1).innerHTML();
+    await afterprint(page);
+    await page.waitForFunction(() => !document.querySelector("#fx-print"));
+    return html;
+  };
+  const plain = await printed();
+  await page.evaluate(() => document.querySelector("#flow-root .fv-show-btn").click());
+  await page.waitForSelector("#flow-root .fv-legend.open");
+  await page.locator('#flow-root .fv-legend input[data-opt="states"]').uncheck();
+  const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dc-flow-")).sort());
+  const before = await keys();
+  const hidden = await printed();
+  assert.ok(hidden.length < plain.length, "друк «усіх флоу» не взяв сховані в легенді стани");
+  assert.deepEqual(await keys(), before, "лише читання: нових ключів dc-flow-* нема");
+  await page.close();
+});

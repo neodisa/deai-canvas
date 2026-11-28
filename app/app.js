@@ -240,7 +240,9 @@ let lastCanvas = 'overview';
 let flowId = null, flowIdIt = null, flowIdTask = null;
 /** Власник `flowId` — ПАРА задача+ітерація (id ітерацій — `it1`… — повторюються в різних задачах). `flowIdTask === null` = «задачу ще не знаємо
  *  (старт чи `goTo`): `render()` прийме флоу як є й запише її». */
-const flowLastKey = () => `dc-flow-last:${curTask?.id ?? ''}:${picked}`;
+/** flow-2c: П Т-В15-fix2 — власник ключів `dc-flow-*`: «<простір>:<задача>» (id задач повторюються між просторами, як у `seenKey`). */
+const flowScopeNow = () => `${spaceNow()?.id || '-'}:${curTask?.id ?? ''}`;
+const flowLastKey = () => `dc-flow-last:${flowScopeNow()}:${picked}`;
 const mode3 = () => (mode === 'single' ? 'layout' : (canvasView === 'flow' ? 'flow' : 'overview'));
 /** `dc-mode` — останній режим (`flow|layout|overview`); ЧИТАЄТЬСЯ лише у `bootPlace()` при порожній адресі (і для `lastCanvas`). */
 const DC_MODE = 'dc-mode';
@@ -3356,6 +3358,7 @@ window.__dcFvIntent = (intent) => onFlowIntent(intent);
 /* flow-2c: П Т-В11 — для живих тестів: шар коментатора «Флоу» й замок полотна (проводка `onArmed`). */
 window.__dcFlcLayer = () => flc?.layer ?? null;
 window.__dcFvLock = () => flowView?.kit().locked() ?? null;
+window.__dcFvScope = () => flowView?.kit().deps().scope?.() ?? null;   // П Т-В15-fix2: «<простір>:<задача>», що полотно кладе в `dc-flow-full`
 window.__dcRerender = () => render();   // файл `flow.json` перечитано (повний `render()`, режим той самий)
 
 /* Міст: приймаємо ЛИШЕ від вікна рамки відкритого інструмента (`ev.source`): походження непрозоре (`'null'`), на нього
@@ -5617,6 +5620,7 @@ function enterHome({ spaces = true, page } = {}) {
   closeModTool();                        // так само й панель інструмента модуля
   closeHistory();                        // і історія ітерації
   closeAgent();                          // і панель «Агент»
+  walkStop();                            // і прохід «Флоу»: повернувшись, людина не застає панельку й замок (flow-2c: П Т-В15-fix2)
   /* Явна сторінка — це навігація людини: вхід на «Підключення», що ще чекає перелік просторів, відступає (`enterConnections`). */
   if (page !== undefined) connEntrySeq += 1;
   /* Пішли із задачі на екран «Задачі»: відкладений повтор статусу синку не мусить опитувати й малювати смугу під оверлеєм
@@ -9718,8 +9722,8 @@ const foldedSet = (key) => {
   if (!flowFoldedByKey.has(key)) flowFoldedByKey.set(key, loadSet(key));
   return flowFoldedByKey.get(key);
 };
-const flowFoldKeyNow = () => foldKey(curTask?.id);
-const flowFoldLayersKeyNow = () => foldLayersKey(curTask?.id, picked, flowId);
+const flowFoldKeyNow = () => foldKey(flowScopeNow());
+const flowFoldLayersKeyNow = () => foldLayersKey(flowScopeNow(), picked, flowId);
 const flowFoldedNow = () => foldedSet(flowFoldKeyNow());
 const flowLayersFolded = () => foldedSet(flowFoldLayersKeyNow());
 /** Геометрія кадрів для перевірок і чернетки: `задача|ітерація|ключ кадру` → `{sha, v, done, p}`. Версія — `sha` кадру з манифеста: перезйомка → нова
@@ -9775,7 +9779,9 @@ function flowKeysEnabled(ev) {
 const walkFlow = () => flowShown?.flows.find((f) => f.id === flowId) ?? null;
 const walkOk = (flow) => !!flow && flowId !== DRAFT_ID && walkable(flow);
 /** Гейт клавіш проходу — ті самі умови, що в клавіш полотна (режим «Флоу», не «Задачі», нема палітри/діалогу, не поле вводу, нема C/G). */
-const walkKeysEnabled = (ev) => !!walk && !openDd && flowKeysEnabled(ev);   // відкрите меню смуги (експорт, «⋯») володіє клавіатурою: Esc закриває його, а не прохід
+/** Відкриті спливні елементи «Флоу» (перелік перевірок, легенда «Показати», меню рядка дерева) володіють Esc/стрілками: перший Esc закриває їх, а не прохід (flow-2c: П Т-В15-fix2). */
+const walkPopupOpen = () => flowChecksOpen || !!flowRootEl?.querySelector('.fv-legend.open') || !!document.querySelector('.ft-menu');
+const walkKeysEnabled = (ev) => !!walk && !openDd && !walkPopupOpen() && flowKeysEnabled(ev);   // відкрите меню смуги (експорт, «⋯») володіє клавіатурою: Esc закриває його, а не прохід
 function walkPaintBar() {
   const flow = walkFlow();
   if (walk && flow) walk.bar.show(walkBarModel(flow, walk.s, { t }));
@@ -9804,7 +9810,12 @@ function walkMove(act, to) {
 }
 /** Кінець проходу: підсвітка, панелька, замок (лише свій). Камера НЕ повертається (Р9). Безпечно, коли проходу нема. */
 function walkStop() {
-  if (!walk) return;
+  if (!walk) {   // flow-2c: П Т-В15-fix2 — старт, що впав після `setLock('walk')`, не лишає замка назавжди
+    let freed = false;
+    try { if (flowView?.kit().locked() === 'walk') { flowView.setLock(null); freed = true; } } catch (e) { /* вид уже знищено */ }
+    if (freed) paintIsland();
+    return;
+  }
   const w = walk;
   walk = null;
   try { flowView?.setWalk(null); } catch (e) { /* вид уже знищено */ }
@@ -9822,7 +9833,9 @@ function walkStart() {
   if (cmtOpen) setCommentsOpen(false);   // C ⇔ «Коментарі»: закриваємо панель разом з озброєнням (DВ5)
   disarmG();                              // панель «Агент» лишається
   flowView.setLock('walk');
+  try {   // flow-2c: П Т-В15-fix2 — збій налаштування не лишає замка й напівзібраної панельки (`walkStop` без `walk` теж знімає замок)
   paintIsland();   // інструменти створення острівця вимкнено на час проходу (Т-В22)
+  if (window.__dcWalkBarFail === true) { window.__dcWalkBarFail = false; throw new Error('walk bar seam'); }   // лише для живих тестів: один збій створення панельки
   const bar = createWalkBar(flowRootEl, {
     t,
     onPrev: () => walkMove('prev'),
@@ -9839,6 +9852,10 @@ function walkStart() {
   });
   walk = { s, bar, flowId, it: picked };
   walkGo();
+  } catch (e) {
+    flowRootEl.querySelectorAll('.fv-walk').forEach((el) => el.remove());
+    try { walkStop(); } catch (e2) { /* замок уже знято першим кроком */ }
+  }
 }
 /** Після перебудови полотна (файл перечитано, приїхала геометрія): стан проходу — на нове флоу. Вузол кроку зник — тост і зупинка; інакше той самий крок без польоту камери. */
 function walkSync() {
@@ -9887,11 +9904,12 @@ function flowExp() {
     get printFallbackMs() { return window.__dcExportSeam?.printFallbackMs; },
     now: () => new Date(),
     toast: (msg) => toast(msg),
-    /* Офскрін-вид «усі флоу»: ті самі знімки й геометрія, що в живого, але без клавіш, сховища й наслідків (жодного `document`-слухача після `destroy()`, жодного `dc-flow-*` у `localStorage`, жодної адреси чи запису). */
+    /* Офскрін-вид «усі флоу»: ті самі знімки й геометрія, що в живого, але без клавіш, сховища й наслідків (жодного `document`-слухача після `destroy()`, жодного запису `dc-flow-*` у `localStorage` — лише читання, жодної адреси чи запису). */
     mkLiteView: (host) => {
       const v = createFlowView(host, flowViewDeps({
         onSelect() {}, onHover() {}, onSavePos: async () => false, onIntent() {}, onOpenFlow() {}, onComment() {}, onOpenPage() {}, onUnremove() {},
-        onLockedClick() {}, toast() {}, keysEnabled: () => false, storage: null,
+        onLockedClick() {}, toast() {}, keysEnabled: () => false,
+        storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set() {} },   // лише читання: легенда й розгорнуті екрани як у живому виді, а запису нема (П Т-В15-fix2)
       }));
       const gate = window.__dcExportSeam?.settleGate;   // лише для живих тестів: «знімок, що не відповідає» (проміс, який тест тримає чи не вирішує)
       return gate ? { ...v, settled: async () => { await gate; return v.settled(); } } : v;
@@ -9952,6 +9970,7 @@ function flowViewDeps(overrides = {}) {
     onUnremove: (id) => { flowUnremove(id); },
     toast: (msg) => toast(msg),
     keysEnabled: flowKeysEnabled,
+    scope: flowScopeNow,
     onLockedClick: () => agentToast('ptOnScreens'),   // Т-В21: під замком `comment` вузол/ребро без кадру — підказка, куди клацати
     storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },

@@ -8,7 +8,8 @@ import { DICT, setLang, t } from "../app/i18n.js";
 import { ico } from "../app/icons.js";
 import { CORE_KEYS, modKeyMap, paletteModTools } from "../app/module-host.js";
 import { flowKeyOf } from "../app/flow-view.js";
-import { findKeyOf, navKeyDir } from "../app/nav.js";
+import { findKeyOf, navKeyDir, undoKeyOf } from "../app/nav.js";
+import { toolKey } from "../app/flow-edit-geom.js";
 import {
   KEYS, filterActions, keysHTML, paletteActions, paletteHTML, paletteListHTML,
 } from "../app/shell-palette.js";
@@ -437,6 +438,10 @@ function navBindings() {
   if (fv("@", "Digit2", { shiftKey: true }) === "sel") out.push({ key: "2", mods: new Set(["shift"]), file: "flow-view.js" });
   if (fv(")", "Digit0", { shiftKey: true }) === "reset") out.push({ key: "0", mods: new Set(["shift"]), file: "flow-view.js" });
   if (fv("n", "KeyN") === "next") out.push({ key: "n", mods: new Set(), file: "flow-view.js" });
+  /* flow-2c: П Т-В15-fix2 — інструменти V/S/D/A (`toolKey`) і ⌘Z/⇧⌘Z (`undoKeyOf`) — теж чисті функції, а не літерали. */
+  for (const k of ["v", "s", "d", "a"]) if (toolKey(ev(k, `Key${k.toUpperCase()}`, { metaKey: false })) !== null) out.push({ key: k, mods: new Set(), file: "flow-edit-geom.js" });
+  if (undoKeyOf(ev("z", "KeyZ"), true) === "undo") out.push({ key: "z", mods: new Set(["meta"]), file: "nav.js" });
+  if (undoKeyOf(ev("Z", "KeyZ", { shiftKey: true }), true) === "redo") out.push({ key: "z", mods: new Set(["meta", "shift"]), file: "nav.js" });
   return out;
 }
 
@@ -1345,4 +1350,15 @@ test("flow-2c Т-В12: act `export` має обробник у BAR_ACTIONS, а `
   assert.match(appSrc, /\n  export: \(/);
   assert.match(appSrc, /\n  exportmore: \(/);
   assert.match(appSrc, /ev\.code === 'KeyE'/);
+});
+
+/* flow-2c: П Т-В15-fix2 — довідка `?` має клавіші етапу Б: V/S/D/A (інструменти створення) і ⌘Z/⇧⌘Z (скасувати/повторити у «Флоу»). */
+test("flow-2c Т-В15-fix2: довідка клавіш має V S D A і ⌘Z ⇧⌘Z в обох мовах; C і G лишились у layout", () => {
+  const want = { keyFlowToolSelect: "V", keyFlowToolScreen: "S", keyFlowToolDecision: "D", keyFlowToolTransition: "A", keyFlowUndo: "⌘Z", keyFlowRedo: "⇧⌘Z" };
+  for (const [key, kbd] of Object.entries(want)) {
+    assert.ok(KEYS.some((k) => k.group === "general" && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
+    for (const lang of ["uk", "en"]) assert.ok(DICT[lang][key] !== undefined, `${lang}.${key}`);
+  }
+  assert.ok(KEYS.some((k) => k.group === "layout" && k.kbd === "C") && KEYS.some((k) => k.group === "layout" && k.kbd === "G"));
+  assert.match(keysHTML(), /<kbd>⇧⌘Z<\/kbd>/);
 });

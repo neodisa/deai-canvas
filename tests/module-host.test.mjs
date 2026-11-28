@@ -40,7 +40,7 @@ test("modKeyMap: літера → модуль/інструмент, без лі
 });
 
 test("CORE_KEYS закріплено проти KEYS: кожна одно-літерна клавіша ядра в списку", () => {
-  assert.deepEqual([...CORE_KEYS].sort(), ["C", "G", "H", "I", "M", "N", "P"]);
+  assert.deepEqual([...CORE_KEYS].sort(), ["A", "C", "D", "G", "H", "I", "M", "N", "P", "S", "V"]);
   for (const k of KEYS) {
     if (/^[A-Z]$/.test(k.kbd)) assert.ok(CORE_KEYS.includes(k.kbd), `«${k.kbd}» у KEYS, але не в CORE_KEYS`);
   }

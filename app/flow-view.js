@@ -20,7 +20,7 @@ const FLY_MS = 520;
 const PULSE_MS = 1200;
 const FOCUS_MIN_S = 0.27;                     // `focus(…, {withNext})`: нижче цього масштабу два вузли разом не вписуються — лише перший
 const OPTS_KEY = "dc-flow-opt";
-const FULL_KEY = "dc-flow-full";              // `dc-flow-full:<ітерація>:<флоу>` — список розгорнутих довгих екранів
+const FULL_KEY = "dc-flow-full";              // `dc-flow-full:[<простір>:<задача>:]<ітерація>:<флоу>` — список розгорнутих довгих екранів
 const LONG_PAD = 24;                          // px: сторінка довга, коли вища за перший екран більш ніж на стільки
 const SRC_BELOW = 40;                         // елемент-джерело ребра, що починається нижче `FOLD − 40` (760 при 800), розгортає кадр одразу
 const HYST = 44;                              // px: ховер лишається, поки указівник не відійшов від кадру далі
@@ -2021,7 +2021,8 @@ export function createFlowView(root, deps) {
     edit = !!ed && !readonly;                        // `readonly` сильніший: v1-файл чи режим читання змістових жестів не дістане
     stage.classList.toggle("editing", edit);
     /* Розгорнуті довгі екрани — окремий список на ітерацію й флоу (`scope` = «ітерація|флоу|ширина»). */
-    const fk = `${String(sc ?? "").split("|")[0]}:${flowId}`;
+    const tag = deps.scope?.();                      // flow-2c П Т-В15-fix2: «<простір>:<задача>» — id ітерацій (`it1`…) повторюються між задачами; без `deps.scope` ключ як був
+    const fk = `${tag ? `${tag}:` : ""}${String(sc ?? "").split("|")[0]}:${flowId}`;
     if (fk !== fullKey) {
       fullKey = fk;
       try { fullMap = readFull(storage.get(`${FULL_KEY}:${fk}`)); } catch { fullMap = new Map(); }   // сховище може кидати (приватний режим)

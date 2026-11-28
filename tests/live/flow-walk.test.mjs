@@ -332,3 +332,50 @@ test("екран помилки переліку сторінок зупиняє
   assert.notEqual(await page.evaluate(() => window.__dcFvLock()), "walk");
   await page.close();
 });
+
+/* ── П Т-В15-fix2 ── */
+test("збій створення панельки проходу не лишає замка: `__dcFvLock` null, інструменти острівця живі, `.fv-walk` нема, другий «Пройти» працює (fix2-2)", async () => {
+  const page = await openFlow(FLOW_DECISION);
+  await settleFlow(page);
+  await page.evaluate(() => { window.__dcWalkBarFail = true; });                          // лише для живих тестів: один збій `createWalkBar`
+  await page.locator(BTN).click();
+  await page.waitForFunction(() => window.__dcWalkBarFail === false);                      // збій спрацював
+  assert.equal(await page.evaluate(() => window.__dcFvLock()), null, "замок `walk` лишився після збою");
+  assert.equal(await page.locator(WALK).count(), 0, "напівзібрана панелька лишилась");
+  const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
+  assert.equal(tools.length, 4);
+  assert.ok(tools.every((d) => d === false), "інструменти створення острівця лишились вимкнені");
+  await start(page);
+  assert.equal(await page.evaluate(() => window.__dcFvLock()), "walk", "другий «Пройти» не став");
+  await page.keyboard.press("Escape");
+  await walkGone(page);
+  await page.close();
+});
+
+test("Esc під проходом закриває відкриту легенду «Показати», а не прохід; другий Esc завершує прохід (fix2-3)", async () => {
+  const page = await openFlow(FLOW_DECISION);
+  await settleFlow(page);
+  await start(page);
+  await page.evaluate(() => document.querySelector("#flow-root .fv-show-btn").click());
+  await page.waitForSelector("#flow-root .fv-legend.open");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-legend.open"));
+  assert.equal(await page.locator(WALK).count(), 1, "перший Esc закрив легенду, прохід триває");
+  assert.equal(await page.evaluate(() => window.__dcFvLock()), "walk");
+  await page.keyboard.press("Escape");
+  await walkGone(page);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("прохід гасне на екрані «Задачі»: повернувшись у ту саму задачу, ні панельки, ні замка walk (fix2-6)", async () => {
+  const page = await openFlow(FLOW_DECISION);
+  await start(page);
+  await page.click('#tabs [data-act="home"]');
+  await page.waitForSelector("#tasks-home", { state: "visible" });
+  await page.locator('#th-grid .th-card[data-id="fixture"]').click();
+  await page.waitForSelector("#flow-root .fv-node");
+  await walkGone(page);
+  assert.notEqual(await page.evaluate(() => window.__dcFvLock()), "walk");
+  await page.close();
+});
