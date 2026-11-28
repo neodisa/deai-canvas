@@ -302,8 +302,9 @@ test("a: простір без інтеграцій із модулем коме
   const caps = (await spacesApi(url)).spaces.find((s) => s.id === SPACE).capabilities;
   assert.equal(caps.comments, MODULE, `capabilities простору: ${JSON.stringify(caps)}`);
   await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector('#cmt-panel [data-act="cmtfilter"][data-val="project"]', { timeout: 10000 });
-  assert.equal(await page.locator('#cmt-panel [data-act="cmtfilter"]').count(), 3, "у просторі з модулем коментарів нема сегмента «Кому» (Усі/Claude/Команда)");
+  await page.waitForSelector('#cmt-panel .ag-top', { timeout: 10000 });
+  assert.equal(await page.locator('#cmt-panel [data-act="cmtfilter"]').count(), 0, "вкладок «Кому» нема: адресатів розділено панелями (DВ10)");
+  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "C озброєно як «Коментар» (команда є)");
 
   st = await until(async () => { const s = await frameState(page); return s.pins >= 1 ? s : null; }, "пін у тіньовому корені шару коментатора");
   assert.equal(st.factory, "object", "сторінка каналу project не має window.DeaiComments");

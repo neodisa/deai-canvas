@@ -112,7 +112,8 @@ async function boot(t, { enable = true, beforeGoto = null } = {}) {
   return { ...server, page, errors };
 }
 
-const islandHtml = (page) => page.evaluate(() => document.getElementById("isl-tools").innerHTML);
+// марка агента в острівці анімована: `transform`/`d` її шляхів змінюються між двома читаннями — для звірки розмітки їх прибираємо
+const islandHtml = (page) => page.evaluate(() => document.getElementById("isl-tools").innerHTML.replace(/ (transform|d)="[^"]*"/g, ""));
 const modVisible = (page) => page.evaluate(() => {
   const e = document.getElementById("mod-panel");
   return !!e && !e.hidden && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
