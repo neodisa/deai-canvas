@@ -1583,18 +1583,22 @@ const UK = {
   cmtFormArea: 'область · {target}',
   cmtFormMulti: 'Коментар до елементів: {n}',
   cmtFormClear: 'Очистити',
-  /* flow-2c: Т-В16 */
+  /* flow-2c: pass2 */
   ptAskPh: 'Що агенту змінити тут?',
   ptCommentPh: 'Напишіть коментар',
-  /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} ${plural(n, 'правка стилю', 'правки стилю', 'правок стилю')}`,
-  /* flow-2c: Т-В19 */
   cmxEmptyOpen: 'Відкритих коментарів немає',
   cmxWith: 'в агента',
-  /* flow-2c: Т-В18 */
   agxTakeBack: 'Забрати в агента',
   agxReopen: 'Відкрити знову',
   agxTunerReset: 'Скинути правки тюнера',
+  ptComment: 'Коментар',
+  ptCommentTip: 'Коментар · C',
+  ptAsk: 'Запитати агента',
+  ptAskTip: 'Запитати агента · G',
+  ptOnScreens: 'Коментарі ставляться на екрани — клацніть по екрану',
+  cmtFormSend: 'Надіслати',
+  agxTunerResetAsk: (n) => `Скинути всі правки тюнера (${n})?`,
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Крок ${i} з ${n}`,
   fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
@@ -1649,15 +1653,6 @@ const UK = {
   fexPalPng: 'Експорт: PNG · видима частина',
   fexPalMd: 'Експорт: текст · Markdown',
   keyExport: 'Флоу: експорт (меню)',
-  /* flow-2c: П Т-В21 */
-  ptComment: 'Коментар',
-  ptCommentTip: 'Коментар · C',
-  ptAsk: 'Запитати агента',
-  ptAskTip: 'Запитати агента · G',
-  ptOnScreens: 'Коментарі ставляться на екрани — клацніть по екрану',
-  cmtFormSend: 'Надіслати',
-  /* flow-2c: П Т-В21-fix */
-  agxTunerResetAsk: (n) => `Скинути всі правки тюнера (${n})?`,
   /* flow-2c: П Т-В10 */
   fpnComment: 'Коментар',
   fpnNoGeo: 'Геометрії цього кадру ще нема — зніміть кадр, і пін стане на елемент',
@@ -3319,18 +3314,22 @@ const EN = {
   cmtFormArea: 'area · {target}',
   cmtFormMulti: 'Comment on {n} elements',
   cmtFormClear: 'Clear',
-  /* flow-2c: Т-В16 */
+  /* flow-2c: pass2 */
   ptAskPh: 'What should the agent change here?',
   ptCommentPh: 'Write a comment',
-  /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} style ${n === 1 ? 'tweak' : 'tweaks'}`,
-  /* flow-2c: Т-В19 */
   cmxEmptyOpen: 'No open comments',
   cmxWith: 'with the agent',
-  /* flow-2c: Т-В18 */
   agxTakeBack: 'Take back from the agent',
   agxReopen: 'Reopen',
   agxTunerReset: 'Discard tuner tweaks',
+  ptComment: 'Comment',
+  ptCommentTip: 'Comment · C',
+  ptAsk: 'Ask the agent',
+  ptAskTip: 'Ask the agent · G',
+  ptOnScreens: 'Comments go on screens — click a screen',
+  cmtFormSend: 'Post',
+  agxTunerResetAsk: (n) => `Reset all tuner edits (${n})?`,
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Step ${i} of ${n}`,
   fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
@@ -3385,15 +3384,6 @@ const EN = {
   fexPalPng: 'Export: PNG · visible part',
   fexPalMd: 'Export: text · Markdown',
   keyExport: 'Flow: export (menu)',
-  /* flow-2c: П Т-В21 */
-  ptComment: 'Comment',
-  ptCommentTip: 'Comment · C',
-  ptAsk: 'Ask the agent',
-  ptAskTip: 'Ask the agent · G',
-  ptOnScreens: 'Comments go on screens — click a screen',
-  cmtFormSend: 'Post',
-  /* flow-2c: П Т-В21-fix */
-  agxTunerResetAsk: (n) => `Reset all tuner edits (${n})?`,
   /* flow-2c: П Т-В10 */
   fpnComment: 'Comment',
   fpnNoGeo: 'This frame has no geometry yet — shoot the frame and the pin will land on an element',
