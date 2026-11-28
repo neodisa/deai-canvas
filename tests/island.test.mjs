@@ -338,3 +338,13 @@ test("острівець: режими коментатора видно й пі
   const h = islandToolsHTML({ screen: "task", mode: "layout", gArmed: true, commentTool: TOOL });
   assert.equal(modeActs(h).length, 4);
 });
+
+test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A і ↶/↷ (навіть коли стеки непорожні); без нього — як було", () => {
+  const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
+  for (const id of ["select", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
+  assert.match(btn(on, "undo"), / disabled/);
+  assert.match(btn(on, "redo"), / disabled/);
+  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
+  for (const id of ["select", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
+  assert.doesNotMatch(btn(off, "undo"), / disabled/);
+});

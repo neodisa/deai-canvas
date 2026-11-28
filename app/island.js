@@ -59,18 +59,18 @@ function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red 
 
 /** Інструменти створення на полотні «Флоу» (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід». Іконка в кнопці; назва з клавішею — `title`/`aria-label`. */
 const FLOW_TOOLS = [["select", "fxToolSelect", ico("fxselect")], ["screen", "fxToolScreen", ico("fxscreen")], ["decision", "fxToolDecision", ico("fxdecision")], ["transition", "fxToolTransition", ico("fxtransition")]];
-function flowToolBtns(tool) {
+function flowToolBtns(tool, locked = false) {
   return FLOW_TOOLS.map(([id, key, icon]) => {
     const on = tool === id, tip = esc(t(key));
-    return `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}" aria-label="${tip}" title="${tip}">`
+    return `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? " disabled" : ""} aria-label="${tip}" title="${tip}">`
       + `${icon}</button>`;
   }).join("");
 }
 /** ↶ / ↷ (Т-Б17a): дії, не перемикачі; `disabled`, коли стек порожній. Те саме, що ⌘Z / ⇧⌘Z. */
-function flowUndoBtns({ canUndo = false, canRedo = false } = {}, mac) {
+function flowUndoBtns({ canUndo = false, canRedo = false, locked = false } = {}, mac) {
   const u = esc(keyHint(t("agUndo"), mac)), r = esc(keyHint(t("agRedo"), mac));
-  return `<button class="isl-btn" data-act="undo"${canUndo ? "" : " disabled"} aria-label="${u}" title="${u}">${ico("undo")}</button>`
-    + `<button class="isl-btn" data-act="redo"${canRedo ? "" : " disabled"} aria-label="${r}" title="${r}">${ico("redo")}</button>`;
+  return `<button class="isl-btn" data-act="undo"${canUndo && !locked ? "" : " disabled"} aria-label="${u}" title="${u}">${ico("undo")}</button>`
+    + `<button class="isl-btn" data-act="redo"${canRedo && !locked ? "" : " disabled"} aria-label="${r}" title="${r}">${ico("redo")}</button>`;
 }
 
 /** «Сховати інтерфейс» — лише в превʼю (0.32.0): чистий перегляд макета, підказка з акордом. */
@@ -99,7 +99,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     parts.push(agentBtn(agent), '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
-    if (fe) parts.push(flowToolBtns(fe.tool), '<span class="isl-sep" aria-hidden="true"></span>');
+    if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
     /* C — лише з командним каналом (DВ4); G — завжди. Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */
     if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "ptCommentTip"));   // превʼю лишає `cmtKey` («Коментарі · C»): його кнопка — панель, не інструмент
     parts.push(askBtn(gArmed));

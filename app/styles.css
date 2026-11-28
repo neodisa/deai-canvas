@@ -2774,7 +2774,7 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .cmt-rx{margin-top:8px;cursor:default;color:var(--hi);font-size:12px}
 .cmt-rx .cmt-thread{margin-top:8px}
 .cmt-rx .cmt-note,.cmt-rx .cmt-vp{margin:0 0 5px;color:var(--dim);font-size:12px;line-height:1.4}
-.cmt-row .ag-act{align-items:center;border-radius:7px;background:var(--s2)}
+.cmt-row .ag-act{align-items:center}
 .cmt-row.on{padding-right:10px}
 .cmt-row.on .ag-act{position:static;flex:none;align-self:flex-start;margin-top:-2px;background:none}
 .cmt-row .ag-act .cmt-act{white-space:nowrap}
@@ -2831,3 +2831,14 @@ body.fx-printing #fx-print{display:block}
 
 /* flow-2c: П Т-В12 — експорт: іконка в `.zone-2x` ховається на тому ж ярусі, що ширини (`TIERS.view`), і переїжджає в «⋯» пунктом «Експорт…». Меню — стандартний `.dd`. */
 @container (max-width:1060px){ .exp-extra{display:none} }
+
+/* flow-2c: pass2 — спільні дрібниці проходу 2 (рядки Т-В18/Т-В19, острівець Т-В21 — у своїх маркерах вище, тут їх не дублюємо). Лише токени. */
+/* Дії рядка «Коментарів» — оверлей без перекладу заголовка: під ними текст не обривається, а плавно гасне (ліва кромка — градієнт у колір фону рядка). Вибраний рядок тримає дії в потоці (`.cmt-row.on`) — там нічого не гасне. */
+.cmt-row:not(.on) .ag-act{top:0;bottom:0;align-items:flex-start;padding:8px 10px 0 24px;right:0;pointer-events:none;background:linear-gradient(90deg,transparent,var(--cmt-fade,var(--s2)) 24px)}
+.cmt-row:hover{--cmt-fade:color-mix(in srgb,var(--hi) 3%,var(--s2))}
+.cmt-row:not(.on) .ag-act>*{pointer-events:auto}
+.cmt-row .ag-act .cmt-act{max-width:12em;overflow:hidden;text-overflow:ellipsis}
+/* Під замком проходу полотно лише читається: ручки вибору й «+»-порти не малюємо (контур `.cur` лишається). */
+.fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
+.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
+.isl-btn[data-act="fxtool"]:disabled:hover{background:none}

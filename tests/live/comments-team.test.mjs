@@ -1268,4 +1268,44 @@ test("34 (М-2): порожній відкритий пошук не «ковт�
   await until(async () => (await page.locator("#cmt-q").count()) === 0, "порожній пошук без фокуса лишився відкритим після кліку");
 });
 
+/* ── 35: дії рядка не налазять на заголовок (Т-В22, полірування) ─────────────────────────────────── */
+
+const LONG = "Це довгий коментар до кнопки, який займає кілька рядків у панелі й не мусить ховатись під діями рядка";
+/** Наводимо на рядок і міряємо: заголовок (висота), блок дій (межі, фон), кнопку «Перенести» (ширина). */
+async function rowGeo(page, sel) {
+  await page.mouse.move(5, 5);
+  const base = await page.evaluate((s) => document.querySelector(`${s} .ag-t`).getBoundingClientRect().height, sel);
+  await page.hover(sel);
+  return page.evaluate(([s, base0]) => {
+    const row = document.querySelector(s), a = row.querySelector(".ag-act"), c = a.querySelector(".cmt-act");
+    const rr = row.getBoundingClientRect(), ar = a.getBoundingClientRect();
+    return { reflow: row.querySelector(".ag-t").getBoundingClientRect().height - base0, inside: ar.left >= rr.left && ar.right <= rr.right + 0.5,
+      fade: getComputedStyle(a).backgroundImage, carryW: c ? c.getBoundingClientRect().width : 0, rowW: rr.width, actH: ar.height, rowH: rr.height };
+  }, [sel, base]);
+}
+test("35: дії рядка при наведенні — заголовок не переламується (висота та сама), блок дій лишається в межах рядка, під ним текст гасне градієнтом, «Перенести» не ширше за пів рядка; на типовій ширині панелі й на 340 px", async (t) => {
+  const env = await boot(t, { twoIt: true });
+  const { page } = env;
+  await seedTeam(env, { id: "team-now", author: "Колега", text: LONG, seq: 3, it: "2" });
+  await seedTeam(env, { id: "team-old", author: "Колега", text: LONG, seq: 1, it: "1", sel: "h1" });
+  await openShell(env);
+  await openPanel(page);
+  await until(async () => JSON.stringify(await rowIds(page)) === '["team-now"]', "поточні");
+  await page.click('#cmt-panel .ag-fold[data-val="earlier"]');
+  await until(async () => JSON.stringify(await sortedRows(page)) === '["team-now","team-old"]', "розгорнуті ранні");
+  for (const w of [null, 340]) {
+    if (w) await page.evaluate((n) => document.documentElement.style.setProperty("--insp-w", `${n}px`), w);
+    for (const id of ["team-now", "team-old"]) {
+      const g = await rowGeo(page, `#cmt-panel .cmt-row[data-cid="${id}"]`);
+      const what = `${id} @${w ?? "типова"}`;
+      assert.equal(g.reflow, 0, `${what}: заголовок переломився від появи дій`);
+      assert.equal(g.inside, true, `${what}: дії вилізли за рядок`);
+      assert.match(g.fade, /linear-gradient/, `${what}: під діями нема плавного гасіння — текст обривається об кнопки`);
+      assert.ok(g.actH >= g.rowH - 1, `${what}: підкладка дій не на всю висоту рядка — нижній рядок заголовка стирчить із-під кнопок`);
+      assert.equal(await page.evaluate(([r]) => { const t = document.querySelector(`${r} .ag-t`).getBoundingClientRect(), a = document.querySelector(`${r} .ag-act`).getBoundingClientRect(), e = document.elementFromPoint(a.left + 8, t.top + 6); return !!e && !!e.closest(`${r} .ag-t,${r} .ag-hd`); }, [`#cmt-panel .cmt-row[data-cid="${id}"]`]), true, `${what}: підкладка дій перехоплює клік по заголовку`);
+      if (g.carryW) assert.ok(g.carryW <= g.rowW / 2, `${what}: «Перенести» ${g.carryW}px — ширше за пів рядка`);
+    }
+  }
+});
+
 guardRealDeai("g: справжній ~/.deai не зʼявився і не змінився (ізоляція живих тестів)");

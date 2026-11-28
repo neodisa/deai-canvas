@@ -3300,7 +3300,7 @@ function editCtlNow() {
 function flowEditIsland() {
   if (mode3() !== 'flow' || !flowEditNow) return null;
   const sz = editCtlBox?.key === `${curTask?.id ?? ''}|${picked ?? ''}` ? editCtlBox.ctl.stackSize() : { undo: 0, redo: 0 };
-  return { tool: flowEdit?.tool() ?? 'select', canUndo: sz.undo > 0, canRedo: sz.redo > 0 };
+  return { tool: flowEdit?.tool() ?? 'select', canUndo: sz.undo > 0, canRedo: sz.redo > 0, locked: flowView?.kit().locked() === 'walk' };   // під проходом інструменти створення й ↶/↷ вимкнені (Т-В22)
 }
 
 /* ── Опитування журналу: кожні 15 с, лише у «Флоу», лише поки вкладка видима, лише коли є правка new/working і черга контролера порожня ── */
@@ -9809,6 +9809,7 @@ function walkStop() {
   try { flowView?.setWalk(null); } catch (e) { /* вид уже знищено */ }
   try { w.bar.hide(); w.bar.destroy(); } catch (e) { /* панельку вже прибрано */ }
   try { if (flowView?.kit().locked() === 'walk') flowView.setLock(null); } catch (e) { /* вид уже знищено */ }
+  paintIsland();   // інструменти створення острівця знову живі (Т-В22)
 }
 function walkStart() {
   if (mode3() !== 'flow' || !flowView || homeOpen) return;
@@ -9820,6 +9821,7 @@ function walkStart() {
   if (cmtOpen) setCommentsOpen(false);   // C ⇔ «Коментарі»: закриваємо панель разом з озброєнням (DВ5)
   disarmG();                              // панель «Агент» лишається
   flowView.setLock('walk');
+  paintIsland();   // інструменти створення острівця вимкнено на час проходу (Т-В22)
   const bar = createWalkBar(flowRootEl, {
     t,
     onPrev: () => walkMove('prev'),
