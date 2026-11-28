@@ -2779,3 +2779,6 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .cmt-row.on .ag-act{position:static;flex:none;align-self:flex-start;margin-top:-2px;background:none}
 .cmt-row .ag-act .cmt-act{white-space:nowrap}
 .cmt-row .ag-act .ag-ib .ico{width:14px;height:14px}
+
+/* flow-2c: П Т-В7b — замок полотна «Флоу»: під `comment` указівник — «копіювати» (вузли бере коментатор); панорамування тла лишається */
+.fv-stage.fv-lock-comment,.fv-stage.fv-lock-comment :is(.fv-frame,.fv-head,.fv-dec,.fv-term,.fv-sub-card,.fv-hit,.fv-row[data-e]){cursor:copy}

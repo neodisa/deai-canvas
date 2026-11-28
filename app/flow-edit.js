@@ -62,9 +62,12 @@ export function createFlowEdit(view, deps = {}) {
     const s = kit.scale(), p = kit.toScreen(r.x, r.y);
     return { rect: { x: p.x, y: p.y, w: r.w * s, h: r.h * s }, anatBottom: kit.toScreen(0, a.y + a.h).y };
   }
+  /** Змістові жести дозволені: редагування ввімкнене і полотно не під замком (`comment` — вузли бере коментатор; `walk` — лише читання). */
+  const canEdit = () => enabled && kit.editable() && !kit.locked();
   function refresh() {
     if (dead) return;
-    const active = enabled && kit.editable();
+    const active = canEdit();
+    if (kit.locked()) { closePick(); closeIed(); }           // замок: відкритий вибір екрана й поле правки не переживають
     if (!active) dropPanel();
     if (!active && tool !== "select") setTool("select");     // readonly/edit:false/enable(false): інструмент створення не лишається
     if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
@@ -325,7 +328,7 @@ export function createFlowEdit(view, deps = {}) {
     if (sd && !sd.pending) dep("onOpenPage")?.(sd.page ?? n.page, sd.page ? null : sd.id);
   }
   function onDbl(info) {
-    if (dead || !enabled || !kit.editable() || gest) return false;          // readonly/edit:false — типова навігація полотна: поле не відкривається
+    if (dead || !canEdit() || gest) return false;          // readonly/edit:false — типова навігація полотна: поле не відкривається
     const d = dblInfoOf(info);
     const r = d.type === "screen" || d.type === "state" ? kit.rectOf(d.id) : null;
     const act = dblAction(d, { t: kit.t(), s: kit.scale(), focusS: d.type === "screen" ? kit.focusScale(d.id) : null, nodeW: r ? r.w * kit.scale() : 0, stageW: kit.host.getBoundingClientRect().width });
@@ -352,7 +355,7 @@ export function createFlowEdit(view, deps = {}) {
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
   /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
   function onKey(ev) {
-    if (dead || !enabled || !kit.editable() || gest?.started || dragging || kit.nodeDragging()) return;
+    if (dead || !canEdit() || gest?.started || dragging || kit.nodeDragging()) return;
     const act = keyAction(ev);
     if (!act || typing(ev.target) || typing(document.activeElement) || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;
@@ -580,7 +583,7 @@ export function createFlowEdit(view, deps = {}) {
   const refRef = (n, st) => (st ? `${n}#${st}` : n);
 
   function startGesture(ev, spec) {
-    if (gest || dead || !enabled || !kit.editable() || ev.button !== 0 || ev.isPrimary === false) return;
+    if (gest || dead || !canEdit() || ev.button !== 0 || ev.isPrimary === false) return;
     const flow = kit.flow()?.id;
     if (!flow) return;
     const g = { ...spec, flow, pid: ev.pointerId, x0: ev.clientX, y0: ev.clientY, last: { clientX: ev.clientX, clientY: ev.clientY }, started: false, els: null, offs: [] };
@@ -741,7 +744,7 @@ export function createFlowEdit(view, deps = {}) {
   /* ── інструменти створення V / S / D / A (Т-Б21e) ──
      Чиста модель — `TOOLS`/`toolKey`/`toolClick`/`toolDrag` у `flow-edit-geom.js`; тут лише стан, клавіші й жести. Нічого нового не малюємо й не вибираємо:
      «Екран» відкриває ТОЙ САМИЙ вибір екрана (Т-Б10), «Перехід» запускає ТОЙ САМИЙ жест протягування (Т-Б11), підсвітка цілі — ТА САМА `.fv-dropcell`. */
-  const toolActive = () => !dead && enabled && kit.editable();
+  const toolActive = () => !dead && canEdit();
   const emitTool = () => { for (const fn of [...toolSubs]) { try { fn({ tool }); } catch { /* чужий слухач */ } } };
   /** Поставити інструмент; `false` — не поставлено (невідомий, редагування вимкнено). Вимкнене редагування завжди дає «Вибір». Подія `tool` — лише на справжню зміну. */
   function setTool(next) {
@@ -830,7 +833,7 @@ export function createFlowEdit(view, deps = {}) {
   document.addEventListener("keydown", onToolKey, true);
 
   const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
-  const offs = [offSel, ...["hover", "select", "camera", "render"].map((ev) => view.on(ev, refresh))];
+  const offs = [offSel, ...["hover", "select", "camera", "render", "lock"].map((ev) => view.on(ev, refresh))];
   refresh();
   return {
     enable(on) { enabled = on !== false; if (!enabled) { endGesture(); closePick(); } refresh(); },

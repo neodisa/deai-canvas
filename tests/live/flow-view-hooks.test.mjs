@@ -64,7 +64,7 @@ test("frames(): область кадру збігається з `.fv-frame` у
   for (const target of [1, 0.6]) {
     await page.evaluate((t) => window.__setT(t), target);
     const r = await page.evaluate(() => {
-      const k = window.fv.kit(), c = k.frames().find((f) => f.id === "a"), el = document.querySelector('.fv-node[data-node="a"] .fv-frame').getBoundingClientRect();
+      const k = window.fv.kit(), c = k.frames().find((f) => f.id === "a"), el = document.querySelector('.fv-node[data-node="a"] > .fv-frame').getBoundingClientRect();
       const w = k.toWorld(el.left, el.top), rect = k.rectOf("a");
       return { card: { x: c.x, y: c.y, w: c.w }, dom: { x: w.x, y: w.y, w: el.width / k.scale() }, rect, t: k.t() };
     });
@@ -206,6 +206,149 @@ test("focus('n#st'): камера вписує кадр СТАНУ (його ц�
   await page.close();
 });
 
+/* ── Т-В7b: замок полотна, розгортання кадру, гачок кліку поза екранами ── */
+const evCount = (page, type) => page.evaluate((type) => window.events.filter((e) => e.type === type).length, type);
+const clearEv = (page) => page.evaluate(() => { window.events.length = 0; });
+const centerOf = async (page, sel) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const focusA = async (page) => { await page.evaluate(() => window.fv.focus("a")); await page.waitForTimeout(150); };
+const clickAt = async (page, sel) => { const p = await centerOf(page, sel); await page.mouse.click(p.x, p.y); };
+
+test("unfold: vis < h до розгортання, vis === h після; повтор і не-довга сторінка — false; Promise — після перебудови; камера не рушилась; згортання — назад", async () => {
+  const page = await open();
+  await page.evaluate(() => window.__setT(1));
+  await page.waitForTimeout(250);
+  const get = () => page.evaluate(() => { const c = window.fv.kit().frames().find((f) => f.id === "l"); return [c.vis, c.h]; });
+  const [v0, h0] = await get();
+  assert.ok(v0 < h0, `довга сторінка згорнута: vis ${v0} < h ${h0}`);
+  const cam0 = await cam(page);
+  const r = await page.evaluate(async () => {
+    const first = await window.fv.unfold("l", true);
+    const k = window.fv.kit(), c = k.frames().find((f) => f.id === "l"), dom = document.querySelector('.fv-node[data-node="l"]').style.getPropertyValue("--xh");
+    return { first, vis: c.vis, h: c.h, dom, again: await window.fv.unfold("l", true), notLong: await window.fv.unfold("a", true), unknown: await window.fv.unfold("zzz", true) };
+  });
+  assert.equal(r.first, true);
+  assert.equal(r.vis, r.h, "після розгортання vis === h вже на момент, коли Promise вирішився");
+  assert.ok(parseFloat(r.dom) > 800, `розгорнутий кадр виступає з коробки: --xh=${r.dom}`);
+  assert.deepEqual([r.again, r.notLong, r.unknown], [false, false, false]);
+  assert.deepEqual(await cam(page), cam0, "камера не рушилась");
+  assert.equal(await page.evaluate(() => window.fv.unfold("l", false)), true);
+  const [v2, h2] = await get();
+  assert.ok(v2 < h2, "згорнули — vis знову менший за h");
+  assert.equal(await page.evaluate(() => window.fv.unfold("l", false)), false);
+  await page.evaluate(() => window.fv.unfold("l", true));
+  const saved = await page.evaluate(() => window.localStorage.getItem(Object.keys(window.localStorage).find((k) => k.startsWith("dc-flow-full:")) ?? "") ?? "");
+  assert.ok(saved.includes('"l"'), "рішення записане в `dc-flow-full:*`");
+  await page.close();
+});
+
+test("setLock('comment'): порти й панель дій не зʼявляються, вузол не тягнеться, клік не вибирає; show() замок не скидає; невідомий режим = null; зняття повертає порти й панель", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await focusA(page);
+  await page.locator('.fv-node[data-node="a"] > .fv-frame').hover();
+  assert.ok(await page.locator(".fv-port").count() >= 1, "без замка порти є (контроль тесту)");
+  await clickAt(page, '.fv-node[data-node="a"] > .fv-frame');
+  assert.ok(await page.locator(".fv-act").count() >= 1, "без замка після вибору є панель дій (контроль тесту)");
+  await page.evaluate(() => window.fv.select(null));
+  await page.evaluate(() => { window.fv.setLock("comment"); window.show({ edit: true }); });
+  assert.equal(await page.evaluate(() => window.fv.kit().locked()), "comment", "show() замок не скидає");
+  assert.ok(await page.evaluate(() => document.querySelector(".fv-stage").classList.contains("fv-lock-comment")));
+  await clearEv(page);
+  await page.locator('.fv-node[data-node="a"] > .fv-frame').hover();
+  assert.equal(await page.locator(".fv-port").count(), 0, "під замком порти не зʼявляються");
+  await clickAt(page, '.fv-node[data-node="a"] > .fv-frame');
+  assert.equal(await evCount(page, "select"), 0, "клік під comment вузла не вибирає");
+  assert.equal(await page.locator(".fv-act").count(), 0, "панелі дій нема");
+  const A = await page.locator('.fv-node[data-node="a"] > .fv-frame').boundingBox();
+  await page.mouse.move(A.x + 40, A.y + 40); await page.mouse.down(); await page.mouse.move(A.x + 400, A.y + 40, { steps: 10 });
+  assert.equal(await page.locator(".fv-node.dragging").count(), 0, "вузол не береться в перетягування");
+  await page.mouse.up();
+  assert.equal(await evCount(page, "savePos"), 0, "перетягування вузла під замком не пише pos");
+  await page.evaluate(() => window.fv.setLock("bogus"));
+  assert.equal(await page.evaluate(() => window.fv.kit().locked()), null, "невідомий режим = знято");
+  await page.locator('.fv-node[data-node="a"] > .fv-frame').hover();
+  assert.ok(await page.locator(".fv-port").count() >= 1, "після зняття порти вернулись");
+  await clickAt(page, '.fv-node[data-node="a"] > .fv-frame');
+  assert.ok(await page.locator(".fv-act").count() >= 1, "після зняття панель дій вернулась");
+  await page.close();
+});
+
+test("setLock('walk'): вибір і ховер працюють, порти, панель дій і перетягування — ні; подія `lock` лише на справжню зміну", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.__lock = 0; window.fv.on("lock", () => { window.__lock += 1; }); window.fv.setLock("walk"); window.fv.setLock("walk"); });
+  assert.equal(await page.evaluate(() => window.__lock), 1, "повторний замок — без події");
+  await focusA(page);
+  await clearEv(page);
+  await clickAt(page, '.fv-node[data-node="a"] > .fv-frame');
+  assert.equal(await evCount(page, "select"), 1, "у проході вибір працює");
+  assert.equal(await page.locator(".fv-port").count(), 0, "порти під walk не зʼявляються");
+  assert.equal(await page.locator(".fv-act").count(), 0, "панелі дій під walk нема");
+  const A = await page.locator('.fv-node[data-node="a"] > .fv-frame').boundingBox();
+  await page.mouse.move(A.x + 40, A.y + 40); await page.mouse.down(); await page.mouse.move(A.x + 400, A.y + 40, { steps: 10 });
+  assert.equal(await page.locator(".fv-node.dragging").count(), 0, "вузол не береться в перетягування");
+  await page.mouse.up();
+  assert.equal(await evCount(page, "savePos"), 0, "перетягування під walk не пише pos");
+  await page.evaluate(() => window.fv.setLock(null));
+  assert.equal(await page.evaluate(() => window.__lock), 2);
+  await page.close();
+});
+
+test("onLockedClick: під comment клік по Старту/рішенню/Фінішу/ребру кличе гачок рівно раз; по екрану (кадр і підпис) — ні; без замка і під walk — ні", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({}); window.setDeps({ onLockedClick: (ref) => window.events.push({ type: "locked", ref }) }); window.fv.setLock("comment"); });
+  const hits = () => page.evaluate(() => window.events.filter((e) => e.type === "locked").map((e) => e.ref));
+  await clearEv(page);
+  await clickAt(page, '.fv-node[data-node="s"] .fv-term');
+  assert.deepEqual(await hits(), ["s"], "Старт — один виклик з ref вузла");
+  await clickAt(page, '.fv-node[data-node="d"] .fv-dec');
+  await clickAt(page, '.fv-node[data-node="e"] .fv-term');
+  assert.deepEqual(await hits(), ["s", "d", "e"]);
+  await clearEv(page);
+  await clickAt(page, '.fv-node[data-node="a"] > .fv-frame');
+  await clickAt(page, '.fv-node[data-node="a"] .fv-head');
+  await clickAt(page, '.fv-node[data-node="b"] > .fv-frame');
+  assert.deepEqual(await hits(), [], "екран — гачок не кличеться (його бере коментатор)");
+  assert.equal(await evCount(page, "select"), 0);
+  const edge = await page.evaluate(() => { const g = document.querySelector("#flow-root .fv-hit"); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  assert.ok(edge, "у фікстурі є ребро з зоною кліку");
+  await page.mouse.click(edge.x, edge.y);
+  const hs = await hits();
+  assert.equal(hs.length, 1, "ребро — один виклик"); assert.match(hs[0], /^edge:\d+$/);
+  await clearEv(page);
+  await page.evaluate(() => window.fv.setLock("walk"));
+  await clickAt(page, '.fv-node[data-node="s"] .fv-term');
+  assert.deepEqual(await hits(), [], "під walk гачок не кличеться");
+  await page.evaluate(() => window.fv.setLock(null));
+  await clickAt(page, '.fv-node[data-node="s"] .fv-term');
+  assert.deepEqual(await hits(), [], "без замка — теж ні");
+  await page.evaluate(() => { window.setDeps({ onLockedClick: () => { throw new Error("boom"); } }); window.fv.setLock("comment"); });
+  await clickAt(page, '.fv-node[data-node="s"] .fv-term');                       // гачок, що кинув, полотна не ламає
+  assert.equal(await page.evaluate(() => window.fv.kit().locked()), "comment");
+  await page.close();
+});
+
+test("I1: під setLock('comment') шар коментатора `[data-comment-layer]` не перехоплюється полотном — клік по бейджу, «Зберегти», колесо й клавіші в формі", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({}); window.mkLayer(); window.fv.setLock("comment"); });
+  await clearEv(page);
+  await page.locator("#cl-badge").click();
+  assert.equal(await evCount(page, "layer-badge"), 1, "клік по бейджу кластера дійшов до шару (не з'їдений захопленням вказівника)");
+  await page.locator("#cl-text").fill("правка");
+  await page.locator("#cl-save").click();
+  assert.deepEqual(await page.evaluate(() => window.events.filter((e) => e.type === "layer-save").map((e) => e.text)), ["правка"], "«Зберегти» зберегло форму");
+  await clearEv(page);
+  const c0 = await cam(page);
+  const box = await page.locator("#cl-text").boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5); await page.mouse.wheel(0, 120);
+  await page.locator("#cl-text").focus(); await page.keyboard.press("n");
+  await page.waitForTimeout(150);
+  const ev = await page.evaluate(() => window.events.filter((e) => e.type === "layer-wheel" || e.type === "layer-keydown"));
+  assert.ok(ev.some((e) => e.type === "layer-wheel") && ev.some((e) => e.type === "layer-keydown"), "події дійшли");
+  assert.ok(ev.every((e) => e.prevented === false), `полотно не забрало колесо/клавішу з форми: ${JSON.stringify(ev)}`);
+  assert.deepEqual(await cam(page), c0, "камера не їздила");
+  await page.close();
+});
+
 /* ── спільна жива фікстура `_flow-fixture.mjs`: дим-тест на справжньому сервері ── */
 const live = process.env.FLOW_FIXTURE_SMOKE === "0" ? test.skip : test;
 live("_flow-fixture: openFlow піднімає «Флоу» зі знімками, elementPoint знаходить кнопку на кадрі, putFlow оновлює файл, readComments читає журнал", async (t) => {
@@ -218,9 +361,9 @@ live("_flow-fixture: openFlow піднімає «Флоу» зі знімкам�
   const page = await FX.openFlow(FLOW_LIVE);
   assert.equal(await page.locator("#flow-root .fv-node").count() >= 4, true);
   await FX.zoomTo(page, 1);
-  await page.waitForSelector('.fv-node[data-node="a"] .fv-frame img');
+  await page.waitForSelector('.fv-node[data-node="a"] > .fv-frame img');
   const at = await FX.elementPoint(page, "a", (e) => e.tag === "button" && /підписатися/.test(e.text));
-  const hit = await page.evaluate(({ x, y }) => { const r = document.querySelector('.fv-node[data-node="a"] .fv-frame').getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }, at);
+  const hit = await page.evaluate(({ x, y }) => { const r = document.querySelector('.fv-node[data-node="a"] > .fv-frame').getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }, at);
   assert.equal(hit, true, `точка кнопки ${JSON.stringify(at)} лежить на кадрі «a»`);
   await FX.putFlow(page, FX.withTitle(FLOW_LIVE, "Інша назва"));
   assert.equal(FX.readJson("it1", "flow.json").flows[0].title, "Інша назва");

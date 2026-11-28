@@ -111,6 +111,20 @@ window.__setT = (t, width = 1280) => { const { T1, T2 } = thresholds(width), c =
 /* Редагування на полотні (порти, вибір екрана): сторінки для вибору — ті самі `PAGES` (усі відкривні). */
 /* Т-Б16: бейджі об'єктів — дані (`window.badges.update({byNode, open})`) дає тест; клік лише записується в `window.events` (оболонки нема). */
 window.badges = createObjBadges(window.fv, { t, onScope: (flow, node) => push({ type: "scope", flow, node }), labelOf: (flow, node) => `${flow}/${node}` });
+/* Т-В7b: подоба шару коментатора (`[data-comment-layer]`: бейдж кластера → панель із формою й «Зберегти»). Справжній бандл тут не вантажимо: перевіряємо лише те, що
+   полотно не перехоплює вказівник і клавіші в цьому шарі. Шар зʼявляється на виклик (`window.mkLayer()`), інші тести його не бачать. */
+window.mkLayer = () => {
+  const host = document.createElement("div");
+  host.setAttribute("data-comment-layer", "");
+  host.style.cssText = "position:absolute;left:30px;bottom:30px;width:260px;height:150px;z-index:60;background:var(--card)";
+  host.innerHTML = '<button id="cl-badge" type="button">b</button><div class="panel" style="position:absolute;left:40px;top:0"><textarea id="cl-text"></textarea><button id="cl-save" type="button">s</button></div>';
+  document.querySelector("#flow-root").append(host);
+  host.querySelector("#cl-badge").addEventListener("click", () => push({ type: "layer-badge" }));
+  host.querySelector("#cl-save").addEventListener("click", () => push({ type: "layer-save", text: host.querySelector("#cl-text").value }));
+  /* Подія дійшла до `document` без `preventDefault`: полотно її не забрало (колесо/клавіша). */
+  for (const type of ["wheel", "keydown"]) document.addEventListener(type, (e) => { if (host.contains(e.target) || e.target === host) push({ type: `layer-${type}`, prevented: e.defaultPrevented }); }, { passive: true });
+  return host;
+};
 window.fe = createFlowEdit(window.fv, { t, pages: () => PAGES.map((p) => ({ id: p.id, name: p.name, kind: p.id === "signup-taken" ? "state" : "page" })).concat([{ id: "signup-empty", name: "signup empty", kind: "state" }]) });
 </script>
 </body>

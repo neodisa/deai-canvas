@@ -35,7 +35,7 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const AP_ZONE = 24, AP_MAX = 600;            // автопан під час перетягування: смуга біля краю стадії й стеля швидкості, px/с
 const MINI_PAD = 7;                           // поле мінікарти довкола вмісту, px
-const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій)
+const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act,[data-comment-layer]";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій, `[data-comment-layer]` — шар коментатора: інакше захоплення вказівника полотном забирає в піна й форми і `pointerup`, і `click`)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, back: false, nav: false, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
@@ -147,6 +147,7 @@ export function createFlowView(root, deps) {
   let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
   let selEdge = null, hovEdge = null;   // ребро (індекс у flow.edges): вибране / під указівником
   let readonly = false;
+  let lock = null;                  // замок полотна: null | 'comment' (клік/перетягування вузлів не наші) | 'walk' (лише читання); переживає show()
   let edit = false;                 // змістові жести дозволено (`show({edit})`, лише при !readonly): порти, стрілки, панелі дій, поле правки
   let badge = null;                 // бейдж «флоу — чернетка» (лише в режимі редагування)
   let opts = mergeOpts(DEFAULTS, null);
@@ -187,7 +188,7 @@ export function createFlowView(root, deps) {
   /* ── події полотна для редагування (лише НОВІ: `camera`, `render`, `dbl`, `hover`, `select`; два останні без даних — стан читають з `kit()`) ──
      `onSelect`/`onHover`/відкриття флоу й сторінки лишаються залежностями етапу А й тут не дублюються. Мапа, а не обʼєкт:
      `on("constructor", …)` не мусить знайти метод прототипа. Слухач, що кинув, не ламає ні полотно, ні решту слухачів. */
-  const listeners = new Map([["camera", new Set()], ["render", new Set()], ["dbl", new Set()], ["hover", new Set()], ["select", new Set()]]);
+  const listeners = new Map([["lock", new Set()], ["camera", new Set()], ["render", new Set()], ["dbl", new Set()], ["hover", new Set()], ["select", new Set()]]);
   function on(type, fn) {
     const set = listeners.get(type);
     if (!set || typeof fn !== "function") return () => {};
@@ -298,6 +299,18 @@ export function createFlowView(root, deps) {
     if (!any) return;
     saveFull();
     scheduleFrame();
+  }
+  let frameWaiters = [];
+  const settleWaiters = () => { const w = frameWaiters; frameWaiters = []; for (const f of w) f(); };
+  /** Розгорнути/згорнути довгу сторінку (той самий запис, що кнопка «Згорнути все»). `true` — стан справді змінився; Promise вирішується після перебудови розкладки. Камеру не рухає. */
+  function unfold(ref, on = true) {
+    if (dead || !ctx) return Promise.resolve(false);
+    const id = String(ref).split("#")[0];
+    if (!(longH.get(id) > 0)) return Promise.resolve(false);
+    const want = on !== false, changed = (fullMap.get(id) === true) !== want;
+    if (!changed) return Promise.resolve(false);
+    setFull([id], want);
+    return new Promise((res) => { frameWaiters.push(() => res(true)); scheduleFrame(); });
   }
   const longIds = () => [...longH].filter(([, h]) => h > 0).map(([id]) => id);
 
@@ -640,7 +653,7 @@ export function createFlowView(root, deps) {
    *  міряємо висоти й малюємо стрілки — один раз на кадр rAF, скільки б відповідей не набігло разом. */
   function flushFrame() {
     frameRaf = 0;
-    if (dead || !ctx) { geoDirty.clear(); return; }
+    if (dead || !ctx) { geoDirty.clear(); settleWaiters(); return; }
     for (const id of geoDirty) {
       const n = ctx.byId.get(id), el = nodeEls.get(id);
       if (n && el) paintAnatomy(part(el, ".fv-below > .fv-els"), n);
@@ -650,6 +663,7 @@ export function createFlowView(root, deps) {
     draw();
     paintMini();                    // розкладка могла змінитись без руху камери
     autoRefit();
+    settleWaiters();
   }
   /** Після авторозгортання (геометрія прийшла вже після першого вписування) — вписати наново, якщо камеру не чіпали. Через той самий шедулер. */
   function autoRefit() {
@@ -1595,6 +1609,8 @@ export function createFlowView(root, deps) {
   function onWheel(e) {
     /* ⌘/ctrl + колесо над панеллю без `preventDefault` масштабувало б сторінку браузера, а не полотно. */
     if (e.target.closest?.(".fv-legend")) { if (e.ctrlKey || e.metaKey) e.preventDefault(); return; }
+    /* Колесо над панеллю коментатора — ЇЇ прокрутка; над піном — рух і зум полотна (пін не краде основний жест). Справжня ціль — у shadow root: `composedPath()[0]`. */
+    if (e.target.closest?.("[data-comment-layer]") && !e.composedPath?.()[0]?.closest?.(".cp")) return;
     e.preventDefault();
     cancelFly();
     if (e.ctrlKey || e.metaKey) {
@@ -1613,7 +1629,7 @@ export function createFlowView(root, deps) {
     if (e.button !== 0 || e.target.closest?.(UI) || (ptr && ptr.id !== e.pointerId)) return;     // другий палець не перекриває перший
     /* `target` — для T9: під захопленням указівника `click` падає на `root`, тож клік по вузлу/ребру виводиться
        з `pointerup` і цього елемента. */
-    const node = grabId(e.target);
+    const node = lock ? null : grabId(e.target);              // під замком вузли не тягнуть: тло панорамується, вузол лишається на місці
     ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, target: e.target,
       node, w0: node ? worldAt(e) : null, drag: false, cell: null };
     try { root.setPointerCapture(e.pointerId); } catch { /* синтетична подія без активного вказівника */ }
@@ -1718,12 +1734,27 @@ export function createFlowView(root, deps) {
     /* Плашка довгої сторінки: розгорнути/згорнути цей кадр; вибору вузла не міняє. */
     const mo = target.closest(".fv-more");
     if (mo) { const id = mo.dataset.more; if (id) setFull([id], fullMap.get(id) !== true); return; }
+    if (lock === "comment") { lockedClick(target); return; }
     const ei = edgeAt(target), ref = ei === null ? refAt(target) : null;
     userSelect(ei !== null ? { type: "edge", id: ei } : ref ? { type: "node", id: ref } : null);
     const key = ei !== null ? `e${ei}` : ref ? `n${ref}` : null, now = performance.now();
     const dbl = key && last && last.key === key && now - last.t < DBL_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
     last = dbl || !key ? null : { key, t: now, x: e.clientX, y: e.clientY };
     if (dbl && !handleDbl(target, e, ei, ref) && ref) openByRef(ref);
+  }
+  /** Є кадр (зображення сторінки), на який ставлять пін: екран із ключем знімка або його стан із ключем. Старт, Фініш, рішення, підфлоу, чернетки — ні. */
+  function hasFrame(ref) {
+    const [top, st] = String(ref).split("#"), n = ctx?.byId.get(top);
+    if (!n || n.kind !== "screen") return false;
+    if (st === undefined) return n.key != null;
+    return n.states.find((x) => x.id === st)?.key != null;
+  }
+  /** Клік під замком `comment`: вузол чи ребро БЕЗ кадру — гачок оболонки (`deps.onLockedClick(ref)`: вузол — `n`/`n#st`, ребро — `edge:<індекс>`); кадр — нічого (його бере коментатор). */
+  function lockedClick(target) {
+    const ei = edgeAt(target), ref = ei === null ? refAt(target) : null;
+    const hit = ei !== null ? `edge:${ei}` : ref && !hasFrame(ref) ? ref : null;
+    if (hit === null) return;
+    try { deps.onLockedClick?.(hit); } catch { /* збій оболонки не ламає полотно */ }
   }
   /** Подвійний клік у редагуванні: що саме вдарили — підпис ребра (`label`, `of: "edge"`), ребро, підпис кадру (`label`, `of: "node"`), тіло екрана
    *  (`frame`) чи інший вузол. Подія `dbl` іде завжди; `deps.onDblClick(info)` → `true` — оболонка обробила, типової дії етапу А
@@ -1762,7 +1793,7 @@ export function createFlowView(root, deps) {
   /** Esc знімає вибір — лише коли оболонка дозволила клавіші й вибір є; інакше подію не чіпаємо (драбинка Escape оболонки). */
   function onKey(e) {
     if (dead) return;
-    if (e.target instanceof Element && e.target.closest(".fv-ied")) return;     // друкують у полі правки: гарячі клавіші полотна мовчать
+    if (e.target instanceof Element && e.target.closest(".fv-ied,[data-comment-layer]")) return;     // друкують у полі правки чи формі коментаря: гарячі клавіші полотна мовчать
     /* Поки вузол тягнуть: Esc скасовує жест (і споживається), решта клавіш полотна мовчить (камера не мусить летіти з-під руки). */
     if (ptr?.drag) {
       if (e.key === "Escape") { cancelDrag(); e.preventDefault(); }
@@ -2051,6 +2082,7 @@ export function createFlowView(root, deps) {
   function destroy() {
     if (dead) return;
     dead = true;
+    settleWaiters();
     anAdd?.ied?.close(); anAdd = null;
     cancelFly();
     clearTimeout(pulseTimer);
@@ -2200,6 +2232,8 @@ export function createFlowView(root, deps) {
     selection: () => (selId !== null ? { type: "node", id: selId } : selEdge !== null ? { type: "edge", id: selEdge } : null),
     t: () => clamp01(curT), scale: () => cam.s,
     editable: () => edit,
+    /** Замок полотна: `null | 'comment' | 'walk'` — порти, панелі дій, поле правки й інструменти створення під ним не зʼявляються (`flow-edit.js`). */
+    locked: () => lock,
     intent,
     /* Т-Б12a: модуль редагування забирає подвійний клік (`fn(info) → true`) і читає ті самі залежності оболонки (`onOpenPage`, `onOpenFlow`, `keysEnabled`). */
     claimDbl: (fn) => { if (typeof fn !== "function") return () => {}; dblClaims.add(fn); return () => dblClaims.delete(fn); },
@@ -2216,7 +2250,18 @@ export function createFlowView(root, deps) {
   const publicFlyTo = (target, ms) => (dead || !target ? Promise.resolve() : flyTo(target, finite(ms) ? ms : FLY_MS));
 
   return {
-    show, select, hover, focus, flyTo: publicFlyTo, on, autopan, kit: () => kit,
+    show, select, hover, focus, flyTo: publicFlyTo, on, autopan, kit: () => kit, unfold,
+    /** Замок полотна (переживає `show()`): `null | 'comment' | 'walk'`; невідомий режим — як `null`. Подія `lock` лише на справжню зміну. */
+    setLock(mode) {
+      if (dead) return;
+      const next = mode === "comment" || mode === "walk" ? mode : null;
+      if (next === lock) return;
+      lock = next;
+      if (lock && ptr?.drag) cancelDrag();
+      stage.classList.toggle("fv-lock-comment", lock === "comment");
+      stage.classList.toggle("fv-lock-walk", lock === "walk");
+      emit("lock", undefined);
+    },
     /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
     pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),
