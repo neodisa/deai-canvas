@@ -1743,6 +1743,12 @@ const UK = {
   feKindAnat: 'Анатомія',
   feKindNote: 'Нотатка',
   feRestoreText: (sha, at) => `Флоу повернуто до точки ${sha} (${at}); правки, яких у ньому більше нема, скасовано`,
+  /* flow-2b: Т-Б4a */
+  feTextAddFlow: (title) => `Новий флоу «${title}»`,
+  feTextAddScreen: (name) => `Новий екран «${name}»`,
+  feTextAddDecision: (from) => (from ? `Нове рішення після «${from}»` : 'Нове рішення'),
+  feTextAddEdge: (from, to) => `Новий перехід «${from}» → «${to}»`,
+  feTextAddState: (name, node) => `Новий стан «${name}» екрана «${node}»`,
   /* flow-2b: ui */
 };
 
@@ -3246,6 +3252,12 @@ const EN = {
   feKindAnat: 'Anatomy',
   feKindNote: 'Note',
   feRestoreText: (sha, at) => `Flow restored to point ${sha} (${at}); edits no longer present in it were cancelled`,
+  /* flow-2b: Т-Б4a */
+  feTextAddFlow: (title) => `New flow “${title}”`,
+  feTextAddScreen: (name) => `New screen “${name}”`,
+  feTextAddDecision: (from) => (from ? `New decision after “${from}”` : 'New decision'),
+  feTextAddEdge: (from, to) => `New transition “${from}” → “${to}”`,
+  feTextAddState: (name, node) => `New state “${name}” of screen “${node}”`,
   /* flow-2b: ui */
 };
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyCells, locate, saveWithRev } from "../app/flow-save.js";
+import { applyCells, locate, locateEdge, locateFlow, locateNode, locateState, saveWithRev } from "../app/flow-save.js";
 
 const raw = () => ({ version: 3, flows: [
   { id: "f", nodes: [{ id: "a", page: "x", pos: { col: 0, row: 0 }, extra: 1 }, { id: "b", page: "y" }], edges: [], keep: "me" },
@@ -188,4 +188,82 @@ test("saveWithRev J8: інший 409 (не stale) і інші статуси з 
     const r = await saveWithRev({ ...base, send: async () => { sends += 1; return resp; }, read: async () => { reads += 1; return { flow: raw(), rev: "r9" }; } });
     assert.deepEqual([r.ok, r.reason, sends, reads], [false, "error", 1, 0], JSON.stringify(resp));
   }
+});
+
+/* ═══ Т-Б4a: особа цілі (locateFlow / locateNode / locateEdge / locateState) ═══ */
+const raw3 = () => ({ version: 3, flows: [{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "a", page: "welcome" }, { id: "d", kind: "decision", label: "?" },
+  { id: "n1", label: "Нова", draft: true }, { id: "dup", kind: "end" }, { id: "dup", kind: "end" }, { id: "b", page: "home", states: [{ id: "s1", page: "x" }] }],
+  edges: [{ from: "x", to: "y" }, { from: "a", to: "b", el: "go" }, { from: "a", to: "b", el: "go", kind: "when" }] }, { id: "f", nodes: [], edges: [] }] });
+
+test("б: locateNode — вузол без сторінки знаходиться за id+kind; з page — за id+page; дубль id і невідповідність → null", () => {
+  const r = raw3(); r.flows.pop();
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "s", kind: "start" }).node, r.flows[0].nodes[0]);
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "d", kind: "decision" }).node, r.flows[0].nodes[2]);
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "n1", kind: "screen" }).node, r.flows[0].nodes[3], "вузол-чернетка без page: kind=screen");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a", page: "welcome" }).node, r.flows[0].nodes[1]);
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a", page: "home" }), null, "id збігся, page — ні: чужий вузол");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "s", kind: "end" }), null);
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "dup", kind: "end" }), null, "дубль id — двозначність");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a" }), null, "ні page, ні kind — не шукаємо");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a", kind: "screen" }), null, "вузол ІЗ сторінкою за самим kind не знаходиться");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a", page: "welcome", kind: "decision" }), null, "kind, якщо заданий, мусить збігтись і зі сторінкою");
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "", kind: "start" }), null);
+  assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: undefined, kind: "start" }), null);
+  assert.equal(locateNode(r, { flowId: "zzz", rawFlow: 0, nodeId: "s", kind: "start" }), null, "флоу з таким id нема");
+});
+
+test("б: locateNode і locate (етап А) однаково знаходять вузол для КОЖНОГО вузла з page (паритет); page:null — як у locate", () => {
+  const r = raw3(); r.flows.pop();
+  r.flows[0].nodes = r.flows[0].nodes.filter((n) => n.id !== "dup");
+  for (const [i, n] of r.flows[0].nodes.entries()) {
+    for (const page of [n.page, "other", null, undefined]) {
+      const ref = { flowId: "f", rawFlow: 0, rawNode: i, nodeId: n.id, page, synth: false };
+      const a = locate(r, ref), b = locateNode(r, ref);
+      if (page === undefined) { assert.equal(a, null); assert.equal(b, null); continue; }
+      assert.equal(b?.node ?? null, a?.node ?? null, `${n.id}/${String(page)}`);
+    }
+  }
+});
+
+test("б: locateFlow — рівно один; дубль id → null; смуга v1 без id — за індексом", () => {
+  assert.equal(locateFlow(raw3(), { flowId: "f", rawFlow: 0 }), null, "в raw3 два флоу з id f");
+  const r = raw3(); r.flows.pop();
+  assert.equal(locateFlow(r, { flowId: "f", rawFlow: 0 }), r.flows[0]);
+  assert.equal(locateFlow(r, { flowId: "g", rawFlow: 0 }), null);
+  const v1 = { flows: [{ nodes: [], edges: [] }, { nodes: [], edges: [] }] };
+  assert.equal(locateFlow(v1, { flowId: "lane-2", rawFlow: 1, synth: true }), v1.flows[1]);
+  assert.equal(locateFlow(v1, { flowId: "lane-2", rawFlow: 5, synth: true }), null);
+});
+
+test("б: locateEdge — за індексом із перевіркою from/to/el; зсув індексів — за ними ж; kind ігнорується; нема — null", () => {
+  const r = raw3(); r.flows.pop();
+  const ref = { flowId: "f", rawFlow: 0, rawEdge: 1, from: "a", to: "b", el: "go" };
+  assert.equal(locateEdge(r, ref).edge, r.flows[0].edges[1]);
+  r.flows[0].edges.unshift({ from: "new", to: "n" });
+  assert.equal(locateEdge(r, ref).edge, r.flows[0].edges[2], "індекс зсунувся — знайшли за from/to/el");
+  assert.equal(locateEdge(r, { ...ref, kind: "when" }).edge, r.flows[0].edges[2], "kind не входить у особу: це поле, яке править сама правка");
+  assert.equal(locateEdge(r, { ...ref, el: "other" }), null);
+  assert.equal(locateEdge(r, { ...ref, from: undefined }), null);
+  assert.equal(locateEdge(r, { ...ref, rawEdge: 99, from: "x", to: "y", el: undefined }).edge, r.flows[0].edges[1], "індекс поза межами — знайшли за from/to");
+  assert.equal(locateEdge(r, { ...ref, rawEdge: 99, from: "q", to: "y", el: undefined }), null);
+  assert.equal(locateEdge(r, { ...ref, rawEdge: 0, from: "new", to: "n", el: "" }).edge, r.flows[0].edges[0], "el:\"\" ≡ без el");
+});
+
+test("б: locateState — рівно один стан у вузлі; page, якщо задано, мусить збігтись", () => {
+  const r = raw3(); r.flows.pop();
+  const base = { flowId: "f", rawFlow: 0, nodeId: "b", page: "home", stateId: "s1" };
+  assert.equal(locateState(r, base).state, r.flows[0].nodes[6].states[0]);
+  assert.equal(locateState(r, { ...base, page: "zzz" }), null);
+  assert.equal(locateState(r, { ...base, stateId: "nope" }), null);
+  assert.equal(locateState(r, { ...base, stateId: undefined }), null);
+  r.flows[0].nodes[6].states.push({ id: "s1", page: "y" });
+  assert.equal(locateState(r, base), null, "дубль id стану — двозначність");
+});
+
+test("б: locateEdge — два однакові ребра: індекс rawEdge розрізняє їх (без індексу — перше)", () => {
+  const r = { version: 3, flows: [{ id: "f", nodes: [], edges: [{ from: "a", to: "b" }, { from: "a", to: "b" }] }] };
+  const ref = { flowId: "f", rawFlow: 0, from: "a", to: "b" };
+  assert.equal(locateEdge(r, { ...ref, rawEdge: 1 }).index, 1);
+  assert.equal(locateEdge(r, { ...ref, rawEdge: 0 }).index, 0);
+  assert.equal(locateEdge(r, ref).index, 0, "без індексу — перше ребро");
 });
