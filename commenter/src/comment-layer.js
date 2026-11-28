@@ -1205,6 +1205,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (!b || !b.classList.contains('show')) return Infinity;
       return b.getBoundingClientRect().top - 8;
     },
+    /** Enter надсилає (Shift+Enter — новий рядок) лише коли хост просить (`host.enterSends`): «Огляд», превʼю й DOM-форми — як були. */
+    _enterSends() { const h = this._hostOpts; return !!(h && (typeof h.enterSends === 'function' ? h.enterSends() : h.enterSends)); },
+    /** Хост відкриває форму полотна для ВЛАСНОЇ цілі (кнопка «Коментар» у панелі дій вузла флоу): те саме, що клік по кадру в режимі коментування. */
+    openCompose(t) { if (!this._inited || !this.anchors || !t || !t.rect) return false; this._openCanvasCompose(t); return true; },
     _openCanvasCompose(t) {
       const existing = this._sh.querySelector('.compose'); if (existing) existing.remove();
       // Повний відбиток і HTML — у фоні, поки людина друкує (прихована рамка).
@@ -1227,6 +1231,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         window.innerHeight, this._composeFloor());
       box.style.top = top + 'px';
       const ta = box.querySelector('textarea'); ta.focus();
+      ta.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || !this._enterSends()) return;
+        e.preventDefault(); box.querySelector('.save').click();
+      });
       box.querySelector('.cancel').onclick = () => box.remove();
       box.querySelector('.save').onclick = () => {
         const text = ta.value.trim(); if (!text) return;
