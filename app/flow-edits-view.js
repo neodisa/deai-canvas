@@ -449,6 +449,8 @@ const TOAST_BY_REASON = {
   /* Т-Б17a: причини наміру з полотна/дерева й скасування. Ціль зникла (`no-*`) = «вже немає»; решта — власні ключі. */
   "no-node": "agErrGone", "no-edge": "agErrGone", "no-state": "agErrGone", "no-flow": "agErrGone", changed: "agErrChanged",
   "id-clash": "agErrIdClash", v1: "agErrV1", downgrade: "agErrDowngrade", blocked: "agErrBlocked", "has-children": "agErrHasChildren",
+  /* Детерміновані відмови мутації: повтор не допоможе, тож не загальне «спробуйте ще раз». */
+  "dup-edge": "agErrDupEdge", cycle: "agErrCycle", "too-large": "agErrTooLarge",
 };
 /** Усі ключі, які може повернути `toastKeyFor` (оболонка й тест звіряють їх зі словником). */
 export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agRestored", "agErrRollback", "agErrGeneric", "agErrLogFailed"])];

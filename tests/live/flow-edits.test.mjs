@@ -560,9 +560,11 @@ test("Б17a-5. збій журналу: POST /api/flow-edits оборвано �
     const before = readFileRaw("it1", "flow.json");
     await page.route("**/api/flow-edits", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
     await (await goLabel(page)).dblclick();
+    const taskReads = [];
+    page.on("request", (r) => { if (/\/api\/task(\?|$)/.test(r.url())) taskReads.push(r.url()); });
     await page.locator(".fv-ied input").fill("Збій"); await page.locator(".fv-ied input").press("Enter");
-    await until(async () => true);
     await page.waitForFunction(() => window.__dcLastToast() === "agErrLogFailed");
+    await until(() => taskReads.length >= 1);                            // відмова → повна перемальовка
     assert.equal(readFileRaw("it1", "flow.json"), before);
     assert.equal(readJson("it1", "flow.json").flows[0].edges.find((e) => e.el === "go").label, "Go", "підпис стрілки лишився старим");
     assert.equal(seen.length, 0);
@@ -584,6 +586,26 @@ test("Б17a-6. ⌘Z скасовує останню правку (зміст→�
     await page.keyboard.press("Meta+z");
     await page.waitForFunction(() => window.__dcLastToast() === "agErrTaken");
     assert.equal(readFileRaw("it1", "flow.json"), bytes, "узяту правку не скасовуємо");
+  } finally { await page.close(); }
+});
+
+test("Б17a-6c. правка вимкнена (журнал нечитний), стек не порожній → ⌘Z, ⇧⌘Z і ↶ нічого не пишуть і мовчать; острівець без ↶ ↷", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await fvIntent(page, { op: "rename-flow", flow: "a", title: "Нова" });
+    await until(() => intentFile().edits.length === 1);
+    await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="undo"]').disabled);
+    put("it1", "flow-edits.json", "{ це не json");                      // журнал нечитний: `editsError` → `flowEditNow() === false`, той самий флоу й scope (стек живий)
+    await page.waitForFunction(() => window.__dcPollNow().then(() => !document.querySelector('#isl-tools [data-act="undo"]')));
+    const writes = [];
+    page.on("request", (r) => { if (r.method() === "POST" && /\/api\/(flow-save|flow-edits|flow-restore)/.test(r.url())) writes.push(r.url()); });
+    const toast0 = await lastToast(page), bytes = readFileRaw("it1", "flow.json");
+    await page.keyboard.press("Meta+z"); await page.keyboard.press("Meta+Shift+z");
+    await page.waitForTimeout(500);
+    assert.deepEqual(writes, [], "жодного запису");
+    assert.equal(await lastToast(page), toast0, "тост не з'явився");
+    assert.equal(readFileRaw("it1", "flow.json"), bytes);
+    assert.equal(await page.locator('#isl-tools [data-act="undo"], #isl-tools [data-act="redo"]').count(), 0, "↶ ↷ нема, коли правка вимкнена");
   } finally { await page.close(); }
 });
 
@@ -847,6 +869,61 @@ test("Б17a-14b. keysEnabled: повторне (утримання) натиск
     assert.equal(readFileRaw("it1", "flow.json"), bytes, "повтор клавіші (keysEnabled → false) не перехоплюється");
     await page.keyboard.press("Meta+z");
     await until(() => readJson("it1", "flow.json").flows[0].title !== "Нова");
+  } finally { await page.close(); }
+});
+
+test("Б17a-15. жест без змін (no-change): тосту нема, повної перемальовки нема, вибір на полотні живий", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await page.evaluate(() => window.__dcFvSelect({ type: "node", id: "n1" }));
+    const taskReads = [];
+    page.on("request", (r) => { if (/\/api\/task(\?|$)/.test(r.url())) taskReads.push(r.url()); });
+    const toast0 = await lastToast(page);
+    const res = await fvIntent(page, { op: "rename-flow", flow: "a", title: "A" });            // та сама назва
+    assert.deepEqual([res.ok, res.reason], [false, "no-change"]);
+    await page.waitForTimeout(400);
+    assert.deepEqual(taskReads, [], "перемальовки (render → /api/task) нема");
+    assert.deepEqual(await page.evaluate(() => window.__dcFvSelection()), { type: "node", id: "n1" }, "вибір пережив жест");
+    assert.equal(await lastToast(page), toast0, "тихо");
+    assert.equal(intentFile().edits.length, 0);
+  } finally { await page.close(); }
+});
+
+test("Б17a-16. збій у фокусі після успішного запису (панель кидає) не дає необробленого винятку, а намір повертає результат", async () => {
+  const page = await openFlowMode(page0());
+  const seen = errs(page);
+  try {
+    await page.evaluate(() => {
+      const r = document.querySelector("#pages-panel .ft-root");
+      if (!r) throw new Error("нема панелі дерева");
+      const orig = r.querySelectorAll.bind(r);
+      r.querySelectorAll = (q) => { if (q === "[data-layer-ref]") throw new Error("boom: панель"); return orig(q); };   // кидає лише `setPanelHighlight` (з `focusAfter`); решта малювання — як є
+    });
+    const res = await fvIntent(page, { op: "add-screen", flow: "a", from: { node: "n1", state: null }, side: "B", pageId: null, name: "Нова тема" });
+    assert.equal(res.ok, true, "запис пройшов, фокус — косметика");
+    await until(() => intentFile().flow.flows[0].nodes.some((n) => n.draft));
+    await page.waitForTimeout(300);
+    assert.deepEqual(seen, [], "жодного pageerror/unhandledrejection");
+  } finally { await page.close(); }
+});
+
+test("Б17a-17. перший подвійний клік по екрану в правному флоу лише веде камеру (фокус), «Макет» не відкривається; другий — відкриває «Макет»", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    const layoutOn = async () => (await page.locator(modeBtn("layout")).getAttribute("aria-pressed")) === "true";
+    const settle = async () => {                                                                    // камера стала: рамка вузла не міняється кілька кадрів поспіль
+      let last = "", n = 0;
+      while (n < 8) { const b = await page.locator('#flow-root .fv-node[data-node="n2"]').boundingBox(); const c = JSON.stringify(b); n = c === last ? n + 1 : 0; last = c; await page.waitForTimeout(40); }
+    };
+    const centre = async () => { const b = await page.locator('#flow-root .fv-node[data-node="n2"]').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    let [x, y] = await centre();
+    await page.mouse.dblclick(x, y);
+    await settle();
+    assert.equal(await layoutOn(), false, "перший подвійний клік лише фокусує");
+    [x, y] = await centre();
+    await page.mouse.dblclick(x, y);
+    await page.waitForFunction(() => document.querySelector('#bar [data-act="mode"][data-val="layout"]').getAttribute("aria-pressed") === "true");
+    await page.waitForFunction(() => /p=home/.test(location.hash));
   } finally { await page.close(); }
 });
 

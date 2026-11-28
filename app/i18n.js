@@ -1888,6 +1888,9 @@ const UK = {
   agErrDowngrade: 'У файлі флоу новіша версія формату — правку не записано',
   agErrBlocked: 'Зміст уже змінився — скасувати не можна',
   agErrHasChildren: 'Спершу приберіть вкладені флоу',
+  agErrDupEdge: 'Такий перехід уже є',
+  agErrCycle: 'Флоу не можна вкласти в самого себе',
+  agErrTooLarge: 'Завеликий флоу',
   /* flow-2b: Т-Б16 */
   fxV1Why: 'Правка вимкнена: файл флоу у старому форматі (v1)',
   fxUnreadableWhy: 'Правка вимкнена: файл флоу або журнал правок не читається',
@@ -3544,6 +3547,9 @@ const EN = {
   agErrDowngrade: 'The flow file has a newer format version — edit not saved',
   agErrBlocked: 'The content has changed — it cannot be undone',
   agErrHasChildren: 'Remove the nested flows first',
+  agErrDupEdge: 'This transition already exists',
+  agErrCycle: 'A flow cannot be nested inside itself',
+  agErrTooLarge: 'The flow is too large',
   /* flow-2b: Т-Б16 */
   fxV1Why: "Editing is off: the flow file is in the old format (v1)",
   fxUnreadableWhy: "Editing is off: the flow file or the edits log cannot be read",

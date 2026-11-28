@@ -398,6 +398,10 @@ test("toastKeyFor (Т-Б17a): причини наміру → ключі; збі
   assert.equal(key({ reason: "downgrade" }), "agErrDowngrade");
   assert.equal(key({ reason: "blocked" }), "agErrBlocked");
   assert.equal(key({ reason: "has-children" }), "agErrHasChildren");
+  assert.equal(key({ reason: "dup-edge" }), "agErrDupEdge");
+  assert.equal(key({ reason: "cycle" }), "agErrCycle");
+  assert.equal(key({ reason: "too-large" }), "agErrTooLarge");
+  assert.equal(key({ reason: "bad-flow" }), "agErrGeneric", "невідоме лишається загальним");
   assert.equal(key({ reason: "error", which: "edits" }), "agErrLogFailed", "журнал не записано");
   assert.equal(key({ reason: "error", which: "edits", code: "net" }), "agErrLogFailed", "невідомий код транспорту теж = збій журналу");
   assert.equal(key({ reason: "error", which: "edits", code: "busy" }), "agErrBusy", "відомий код сервера важливіший");
@@ -407,7 +411,7 @@ test("toastKeyFor (Т-Б17a): причини наміру → ключі; збі
   assert.equal(toastKeyFor({ type: "redo" }, { ok: true, note: "changed" }), "agErrChanged");
   assert.equal(toastKeyFor({ type: "undo" }, { ok: true }), null);
   assert.equal(toastKeyFor({ type: "fe-undo" }, { ok: true, note: "changed" }), null, "панельна подія своїх правил не змінює");
-  for (const k of ["agErrLogFailed", "agErrIdClash", "agErrV1", "agErrDowngrade", "agErrBlocked", "agErrHasChildren"]) assert.ok(TOAST_KEYS.includes(k) && DICT.uk[k] && DICT.en[k], k);
+  for (const k of ["agErrLogFailed", "agErrIdClash", "agErrV1", "agErrDowngrade", "agErrBlocked", "agErrHasChildren", "agErrDupEdge", "agErrCycle", "agErrTooLarge"]) assert.ok(TOAST_KEYS.includes(k) && DICT.uk[k] && DICT.en[k], k);
 });
 
 /* ═══ Охоронці ═══ */

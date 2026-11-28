@@ -51,13 +51,13 @@ function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red 
     + `${agentMarkSlot(markState, 22, "island")}<span class="ap-t">${tip}</span>${badge}${red ? '<span class="ap-w"></span>' : ""}</button>`;
 }
 
-/** Інструменти створення на полотні «Флоу» (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід». Літера клавіші — у самій кнопці; назва з клавішею — `title`/`aria-label`. */
-const FLOW_TOOLS = [["select", "V", "fxToolSelect"], ["screen", "S", "fxToolScreen"], ["decision", "D", "fxToolDecision"], ["transition", "A", "fxToolTransition"]];
+/** Інструменти створення на полотні «Флоу» (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід». Іконка в кнопці; назва з клавішею — `title`/`aria-label`. */
+const FLOW_TOOLS = [["select", "fxToolSelect", ico("fxselect")], ["screen", "fxToolScreen", ico("fxscreen")], ["decision", "fxToolDecision", ico("fxdecision")], ["transition", "fxToolTransition", ico("fxtransition")]];
 function flowToolBtns(tool) {
-  return FLOW_TOOLS.map(([id, letter, key]) => {
+  return FLOW_TOOLS.map(([id, key, icon]) => {
     const on = tool === id, tip = esc(t(key));
-    return `<button class="isl-btn isl-key${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}" aria-label="${tip}" title="${tip}">`
-      + `<span aria-hidden="true">${letter}</span></button>`;
+    return `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}" aria-label="${tip}" title="${tip}">`
+      + `${icon}</button>`;
   }).join("");
 }
 /** ↶ / ↷ (Т-Б17a): дії, не перемикачі; `disabled`, коли стек порожній. Те саме, що ⌘Z / ⇧⌘Z. */

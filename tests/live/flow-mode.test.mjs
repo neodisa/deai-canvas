@@ -822,10 +822,11 @@ async function zoomToFrames(page) {
 }
 
 /** Подвійний клік по кадру. Файл v3 — полотно правиться (етап Б): екран, що ще не «зблизька», подвійний клік лише веде камеру до нього (`dblAction` → focus), а наступний
- *  уже відкриває «Макет»; стан діє лише на рівні «кадри». Тож: клік, чекаємо камеру, і (якщо «Макет» не відкрився) ще раз за свіжими координатами. */
-async function openByDbl(page, loc, what, dy) {
+ *  уже відкриває «Макет»; стан діє лише на рівні «кадри» і відкривається одразу. Тож без повторів навмання: `focusFirst` (екран) — клік, камера стала, «Макет» ще НЕ відкрито
+ *  (це й є перевірка `dblAction`), далі рівно один клік за свіжими координатами; стан — один клік. */
+async function openByDbl(page, loc, what, dy, { focusFirst = false } = {}) {
   const layoutOn = async () => (await page.locator('[data-act="mode"][data-val="layout"]').getAttribute("aria-pressed")) === "true";
-  for (let i = 0; i < 3; i++) {
+  const dbl = async () => {
     let b = await sizedBox(loc, what);
     const vh = page.viewportSize().height, cy0 = b.y + dy(b);
     if (cy0 > vh - 40 || cy0 < 40) {                                     // кадр поза екраном (стан під екраном): колесо без модифікатора панорамує полотно
@@ -833,10 +834,13 @@ async function openByDbl(page, loc, what, dy) {
       b = await sizedBox(loc, what);
     }
     await page.mouse.dblclick(b.x + b.width / 2, b.y + dy(b));
-    if (await layoutOn()) return;
+  };
+  if (focusFirst) {
+    await dbl();
     await settledFlowCam(page);
-    if (await layoutOn()) return;
+    assert.equal(await layoutOn(), false, `${what}: перший подвійний клік лише фокусує`);
   }
+  await dbl();
 }
 
 test("«Флоу»: запис pos, панель, звʼязок, чистий перегляд", async (t) => {
@@ -1152,7 +1156,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     // кадри: екран → «Макет» на його сторінці
     for (let i = 0; i < 6 && !(await page.locator(".fv-stage.at-frames").count()); i++) await zoomTo(1.6);
     assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "рівень «кадри»");
-    await openByDbl(page, page.locator('#flow-root .fv-node[data-node="a"] .fv-frame').first(), "кадр екрана", () => 6);
+    await openByDbl(page, page.locator('#flow-root .fv-node[data-node="a"] .fv-frame').first(), "кадр екрана", () => 6, { focusFirst: true });
     await pressedIs(page, "layout");
     await page.waitForFunction(() => /p=holovna/.test(location.hash));
     await page.waitForFunction(() => /page=holovna/.test(document.getElementById("frame").getAttribute("src") ?? ""));

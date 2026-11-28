@@ -234,6 +234,19 @@ export const ICONS = {
   revert: `<symbol id="i-revert" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.5H8"/></symbol>`,
+  /* flow-2b: Т-Б17a — інструменти полотна «Флоу» (геометрія з прототипу v6, сітка 24). */
+  fxselect: `<symbol id="i-fxselect" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor"
+  stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5.4 3l12.6 8.2-5.3 1.4 3.1 6-2.4 1.2-3.1-6-3.7 4z"/></symbol>`,
+  fxscreen: `<symbol id="i-fxscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18"/></symbol>`,
+  fxdecision: `<symbol id="i-fxdecision" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 3l9 9-9 9-9-9z"/></symbol>`,
+  fxtransition: `<symbol id="i-fxtransition" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 19h6V6h9"/><path d="M16 3l3 3-3 3"/></symbol>`,
 };
 
 export const SPRITE = `<svg width="0" height="0" style="position:absolute"

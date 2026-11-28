@@ -272,15 +272,15 @@ test("«Флоу» без редагування (v1, нечитний файл,
   assert.equal(/data-act="(fxtool|undo|redo)"/.test(islandToolsHTML({ tools: ["cmt", "insp", "clean"], flowEdit: FE() })), false, "зовнішнє превʼю");
 });
 
-test("інструменти: aria-pressed лише в активного; назва й підказка — fxTool* (UK/EN); у кнопці літера клавіші", () => {
+test("інструменти: aria-pressed лише в активного; назва й підказка — fxTool* (UK/EN); у кнопці іконка (без літери)", () => {
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ tool: "decision" }) });
   const pressed = [...h.matchAll(/data-act="fxtool" data-val="([a-z]+)" aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(pressed, [["select", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
   assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" title="Рішення · D"/);
-  assert.match(btn(h, "fxtool", "select"), />V<\/span>/);
-  assert.match(btn(h, "fxtool", "screen"), />S<\/span>/);
-  assert.match(btn(h, "fxtool", "decision"), />D<\/span>/);
-  assert.match(btn(h, "fxtool", "transition"), />A<\/span>/);
+  assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
+  assert.match(btn(h, "fxtool", "screen"), /<use href="#i-fxscreen"\/>/);
+  assert.match(btn(h, "fxtool", "decision"), /<use href="#i-fxdecision"\/>/);
+  assert.match(btn(h, "fxtool", "transition"), /<use href="#i-fxtransition"\/>/);
   assert.match(btn(h, "fxtool", "decision"), /isl-btn--on/);
   assert.doesNotMatch(btn(h, "fxtool", "select"), /isl-btn--on/);
   setLang("en");

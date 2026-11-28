@@ -9510,7 +9510,7 @@ function wireFlowPanel(el) {
     flowPanelHighlight({ hover: flowHoverRef });
   });
   /* Правка дерева (Т-Б13): `+ новий флоу`, перейменування, прибрати, перенести — наміри до контролера запису; відкриття нового/наступного флоу — `onTreeIntent`. */
-  el.addEventListener('flow-intent', (e) => { onTreeIntent(e.detail); });
+  el.addEventListener('flow-intent', (e) => { onTreeIntent(e.detail).catch(() => {}); });
   /* Alt+клік шле fold-change і для нащадків, що не змінились: це «перевір», а не «щось змінилось». Рядки вже перемальовані
      самою панелею — звіряємо лише підсвітку з тим, що знає оболонка. */
   el.addEventListener('fold-change', () => { flowPanelHighlight({ sel: flowSelRef, hover: flowHoverRef, flowId }); });
@@ -9553,8 +9553,13 @@ async function finishWrite(r, kind = null) {
   const key = toastKeyFor(kind ? { type: kind } : null, res);
   if (key) agentToast(key);
   if (res.ok !== true) {
-    if (res.reason !== 'empty' && res.reason !== 'scope-changed') { try { await render(); } catch (e) { /* перемальовка не мусить валити жест */ } }   // нічого не записано й нічого не змінилось — перемальовувати нема чого
-  } else if (res.focus) focusAfter(res.focus);
+    /* нічого не записано й нічого не змінилось (`empty`, `scope-changed`, тихий `no-change`) — перемальовувати нема чого; ще одна операція в черзі —
+       її власний `accept` віддасть свіжий знімок, перемальовка тут гналася б з нею. */
+    const quiet = res.reason === 'empty' || res.reason === 'scope-changed' || (res.reason === 'no-change' && !res.code);
+    let busy = false;
+    try { busy = editCtlNow().busy() === true; } catch (e) { /* без контролера черги нема */ }
+    if (!quiet && !busy) { try { await render(); } catch (e) { /* перемальовка не мусить валити жест */ } }
+  } else if (res.focus) { try { focusAfter(res.focus); } catch (e) { /* фокус — косметика: запис уже лежить */ } }
   return res;
 }
 async function onFlowIntent(intent) {
@@ -9600,8 +9605,10 @@ async function onTreeIntent(it) {
   }
   const r = await onFlowIntent(it);
   if (r.ok !== true) return;
-  if (it.op === 'add-flow' && r.focus?.type === 'flow') openFlow(r.focus.id);
-  else if (it.op === 'remove-flow' && it.flow === flowId && next !== null) openFlow(next);
+  try {
+    if (it.op === 'add-flow' && r.focus?.type === 'flow') await openFlow(r.focus.id);
+    else if (it.op === 'remove-flow' && it.flow === flowId && next !== null) await openFlow(next);
+  } catch (e) { /* відкриття — косметика: запис уже лежить */ }
 }
 document.addEventListener('keydown', (ev) => {
   if (mode3() !== 'flow' || !flowEditNow) return;
