@@ -2,7 +2,7 @@
 // Цей модуль — єдине джерело ФОРМИ намірів; семантика — у плані/спеці, перевірка значень — в applyIntent.
 import { t as tr } from "./i18n.js";
 import { readFlows, shotKey, ANAT_LAYERS } from "./flow-model.js";
-import { JSON_MAX, PREV_MAX, anyLoneSurrogate } from "./flow-edits-model.js";
+import { JSON_MAX, PREV_MAX, FLOW_MAX, TEXT_MAX, anyLoneSurrogate } from "./flow-edits-model.js";
 import { placeCells } from "./flow-layout.js";
 import { locateFlow, locateNode, locateEdge } from "./flow-save.js";
 
@@ -415,9 +415,19 @@ function applyIntentUnsafe(raw, intent, ctx) {
     if (id >= 0) focus = { type: "edge", id };
   }
   result.edit.text = textOf(result.edit.text);
-  // `target`/`prev` лягають у журнал із власними лімітами (`newEdit`): завелике (напр., агентські id завдовжки у кілька КБ) не пишемо
-  if (bytesOf(result.edit.target) > JSON_MAX || (result.edit.prev !== null && bytesOf(result.edit.prev) > PREV_MAX)) return fail("too-large");
+  // єдина перевірка правки перед записом у журнал: рівно ті межі, що й у `newEdit` (мітки/назви/id беруться з ФАЙЛА агента — вони можуть бути завеликі чи з одиноким сурогатом)
+  const problem = editProblem(result.edit);
+  if (problem !== null) return fail(problem);
   return { ok: true, raw: out, edit: result.edit, ...(focus ? { focus } : {}) };
+}
+
+/** Правка, яку віддає `applyIntent`, має пройти `newEdit` (ті самі ліміти й одинокі сурогати): `too-large` | `bad-intent` | `null` (усе гаразд). */
+function editProblem(edit) {
+  if (typeof edit.flow === "string" && edit.flow.length > FLOW_MAX) return "too-large";
+  if (typeof edit.text === "string" && edit.text.length > TEXT_MAX) return "too-large";
+  if (bytesOf(edit.target) > JSON_MAX || (edit.prev !== null && edit.prev !== undefined && bytesOf(edit.prev) > PREV_MAX)) return "too-large";
+  if (anyLoneSurrogate(edit)) return "bad-intent";
+  return null;
 }
 
 /* ═══ Т-Б4b: наміри зміни, видалення, анатомії, нотатки, розкладки, «У підфлоу» ═══
@@ -498,7 +508,7 @@ function opRedirect(env) {
   const n = endCheck(intent.to); if (n.ok === false) return n;
   const nr = endRaw(intent.to);
   const end = intent.end;
-  if (nr === (end === "from" ? e.from : e.to)) return fail("bad-intent", "same");
+  if (nr === (end === "from" ? e.from : e.to)) return fail("no-change");                // те саме місце: нічого не змінилось (не помилка наміру)
   if (nr === (end === "from" ? e.to : e.from)) return fail("bad-intent", "self");
   const el = end === "from" ? "" : normEl(e.el);
   const f2 = end === "from" ? nr : e.from, t2 = end === "from" ? e.to : nr;

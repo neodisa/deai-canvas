@@ -130,7 +130,7 @@ export function addReply(edits, id, { author, text, now, rid }) {
   if (i < 0) throw new Error("edit: " + id);
   const body = typeof text === "string" ? text.trim() : "";
   if (body.length < 1 || body.length > REPLY_MAX || hasLoneSurrogate(body)) throw new Error("text");
-  if (typeof now !== "string") throw new Error("now");
+  if (typeof now !== "string" || hasLoneSurrogate(now)) throw new Error("now");
   if (typeof author !== "string" || author === "" || author.length > AUTHOR_MAX || hasLoneSurrogate(author)) throw new Error("author");
   if (typeof rid !== "string" || rid === "" || rid.length > REPLY_ID_MAX || hasLoneSurrogate(rid) || repliesOf(edits[i]).some((r) => r?.id === rid)) throw new Error("rid");
   const out = edits.slice();

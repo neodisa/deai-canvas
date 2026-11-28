@@ -547,4 +547,6 @@ test("addReply: rid ≤ 64; одинокий сурогат у text і author �
   assert.throws(() => ok({ text: "a\ud800" }), /text/);
   assert.throws(() => ok({ author: "\udc00" }), /author/);
   assert.equal(ok({ text: "a😀" })[0].replies[0].text, "a😀");
+  assert.throws(() => ok({ now: "a\ud800" }), /now/, "одинокий сурогат у now (Python відхиляє)");
+  assert.equal(ok({ now: "2026-11-27T10:00:00😀" })[0].replies[0].ts, "2026-11-27T10:00:00😀");
 });

@@ -7,6 +7,10 @@
 //  • значеннєві види (`relabel`/`rename-flow`/`move-flow`/`redirect`) повертають `prev` лише поки поточне значення ще дорівнює `next`;
 //    інакше — `{ok: true, skipped: true, note: "changed"}`: чужої зміни (агента) не перетираємо;
 //  • «існувальні» види прибирають лише своє: недрафтове ребро до вузла чи змінений агентом підфлоу → `{ok: false, reason: "blocked"}`;
+//  • відкат СТВОРЕННЯ (`add-flow`/`add-screen`/`add-decision`/`add-state`) видаляє лише те, що ще недоторканий чернетковий елемент власника:
+//    сам елемент без `draft: true` (агент його прийняв чи наповнив) → `blocked`, нічого не видаляється;
+//  • ТІЛЬКИ п'ять видів створення повертають `removed` (надгробок): `add-flow`/`add-screen`/`add-decision`/`add-edge`/`add-state`.
+//    `extract` і `anat` НЕ повертають: для них «скасувати відкат» (`delete-draft`-undo) не пропонується (Т-Б5b);
 //  • `null` у `prev` означає «ключа не було» — відкат його ВИДАЛЯЄ (явні `null` / `""` / `removing: false` не відновлюються: читач їх не розрізняє);
 //  • нічого не кидає: покручені `raw`/`edit` → `{ok: false, reason}`.
 import { KINDS, isV3, isTaken, landed } from "./flow-edits-model.js";
@@ -68,12 +72,23 @@ const emptyRemoved = (flow) => ({ flow, nodes: [], edges: [], states: [], flows:
 
 /* ═══ Гілки за видом ═══ */
 
+// Недоторканий новий флоу: `draft: true`, лише власні `start`/`end` (розкладку `pos` ігноруємо) і жодного ребра.
+function isPristineFlow(f) {
+  if (f.draft !== true) return false;
+  const ns = nodesOf(f);
+  if (!Array.isArray(f.nodes) || ns.length !== 2 || edgesOf(f).length !== 0) return false;
+  return ns.every((n) => isObj(n) && n.draft === undefined && Object.keys(n).every((k) => k === "id" || k === "kind" || k === "pos")
+    && (n.id === "start" ? n.kind === "start" : n.id === "end" && n.kind === "end"))
+    && ns[0].id !== ns[1].id;
+}
+
 function revertAddFlow(out, edit) {
   const id = edit.target.flow;
   const f = flowOf(out, id);
   if (f === null) return skipped(out);
   if (f === "dup") return fail("blocked");
   if (out.flows.some((x) => isObj(x) && x !== f && normPar(x.parent) === id)) return fail("has-children");   // дочірні флоу не губимо мовчки
+  if (!isPristineFlow(f)) return fail("blocked");                       // агент прийняв чи наповнив флоу: видаляти нічого
   const at = out.flows.indexOf(f);
   const removed = emptyRemoved(id);
   removed.flows.push({ at, raw: clone(f) });
@@ -88,6 +103,7 @@ function revertAddNode(out, edit) {
   const idxs = f.nodes.map((n, i) => (isObj(n) && n.id === id ? i : -1)).filter((i) => i >= 0);
   if (idxs.length === 0) return skipped(out);
   if (idxs.length > 1) return fail("blocked");
+  if (f.nodes[idxs[0]].draft !== true) return fail("blocked");           // сам вузол уже не чернетка власника: агент його збудував
   const edges = edgesOf(f);
   const touch = (e) => isObj(e) && (belongs(e.from, id) || belongs(e.to, id));
   if (edges.some((e) => touch(e) && e.draft !== true)) return fail("blocked");
@@ -128,6 +144,7 @@ function revertAddState(out, edit) {
   const si = (Array.isArray(node.states) ? node.states : []).map((s, i) => (isObj(s) && s.id === tg.state ? i : -1)).filter((i) => i >= 0);
   if (si.length === 0) return skipped(out);
   if (si.length > 1) return fail("blocked");
+  if (node.states[si[0]].draft !== true) return fail("blocked");         // сам стан уже не чернетка власника
   const full = `${tg.node}#${tg.state}`;
   const touch = (e) => isObj(e) && (e.from === full || e.to === full);
   const edges = edgesOf(f);
@@ -185,6 +202,9 @@ function revertExtract(out, edit) {
     if (!deq(parent.path, onPath ? pv.path.map((x) => (x === n ? tg.sub : x)) : pv.path)) return fail("blocked");
     path = clone(pv.path);
   }
+  // жодне інше ребро батька не торкається блока (напр., додане агентом) і в батька нема другого вузла з id витягнутого: інакше після відкату будуть висячі ребра чи дубль id
+  if (cur.some((e, i) => !used.has(i) && isObj(e) && (belongs(e.from, tg.sub) || belongs(e.to, tg.sub)))) return fail("blocked");
+  if (nodesOf(parent).some((x, i) => i !== blockIdx && isObj(x) && x.id === n)) return fail("blocked");
   for (const [k, before] of swaps) cur[k] = clone(before);
   for (const pe of [...inner].sort((a, b) => a.index - b.index)) cur.splice(Math.min(pe.index, cur.length), 0, clone(pe.before));   // зі зростанням індексу — вихідні позиції
   parent.nodes[blockIdx] = clone(pv.node);
@@ -430,15 +450,22 @@ export function reinstate(raw, removed) {
       for (const { at, raw: n } of asc(removed.nodes)) {
         if (isStr(n.id) && !host.nodes.some((x) => isObj(x) && x.id === n.id)) host.nodes.splice(Math.min(at, host.nodes.length), 0, clone(n));
       }
-      if (!Array.isArray(host.edges)) host.edges = [];
-      for (const { at, raw: e } of asc(removed.edges)) {
-        if (!host.edges.some((x) => deq(x, e))) host.edges.splice(Math.min(at, host.edges.length), 0, clone(e));
-      }
       for (const { node, at, raw: s } of asc(removed.states)) {
         const hn = isStr(node) ? nodesOf(host).find((x) => isObj(x) && x.id === node) : null;
         if (!hn || !isStr(s.id)) continue;
         if (!Array.isArray(hn.states)) hn.states = [];
         if (!hn.states.some((x) => isObj(x) && x.id === s.id)) hn.states.splice(Math.min(at, hn.states.length), 0, clone(s));
+      }
+      // ребро повертаємо, лише якщо обидва кінці є у флоу (вузол, а для «вузол#стан» — і стан): агент міг прибрати вузол після відкату
+      const hasEnd = (end) => {
+        if (typeof end !== "string") return false;
+        const hash = end.indexOf("#");
+        const hn = nodesOf(host).find((x) => isObj(x) && x.id === (hash < 0 ? end : end.slice(0, hash)));
+        return !!hn && (hash < 0 || (Array.isArray(hn.states) && hn.states.some((x) => isObj(x) && x.id === end.slice(hash + 1))));
+      };
+      if (!Array.isArray(host.edges)) host.edges = [];
+      for (const { at, raw: e } of asc(removed.edges)) {
+        if (hasEnd(e.from) && hasEnd(e.to) && !host.edges.some((x) => deq(x, e))) host.edges.splice(Math.min(at, host.edges.length), 0, clone(e));
       }
       for (const s of Array.isArray(removed.shifted) ? removed.shifted : []) {
         const hn = isObj(s) && isStr(s.node) ? nodesOf(host).find((x) => isObj(x) && x.id === s.node) : null;
@@ -456,13 +483,50 @@ export function reinstate(raw, removed) {
 // Види, чия ціль ІСНУЄ в файлі після правки (позначка «створено»). Значеннєві (`relabel`/`rename-flow`/`move-flow`/`redirect`) і `remove-*` сюди не входять.
 const EXISTENCE_KINDS = new Set(["add-flow", "add-screen", "add-decision", "add-edge", "add-state", "extract", "anat"]);
 
+// Значеннєві види: їхня «неприземленість» — зазвичай чужа зміна значення; осиротою вони стають лише коли ЦІЛІ нема взагалі.
+const VALUE_KINDS = new Set(["relabel", "rename-flow", "move-flow", "redirect"]);
+
+/** Цілі значеннєвого запису нема у `raw` (флоу, вузла, стану чи ребра, до якого він стосується). Недійсне посилання чи двозначність (дубль id) — НЕ «нема». */
+function targetGone(raw, e) {
+  const tg = isObj(e.target) ? e.target : {};
+  if (e.kind === "rename-flow" || e.kind === "move-flow") return isStr(tg.flow) && flowOf(raw, tg.flow) === null;
+  if (!isStr(e.flow)) return false;
+  if (e.kind === "relabel") return relabelHolder(raw, e) === null;
+  if (e.kind === "redirect") {
+    const ref = tg.edge;
+    if (!isObj(ref) || !isStr(ref.from) || !isStr(ref.to) || (tg.end !== "from" && tg.end !== "to") || !isObj(tg.to) || !isStr(tg.to.node)) return false;
+    const f = flowOf(raw, e.flow);
+    if (f === "dup") return false;
+    if (f === null) return true;
+    const el = norm(ref.el);
+    // ребро досі в початковому вигляді → ціль жива; «після»-вигляд сюди не береться: такий запис уже приземлений (`landed`)
+    return !edgesOf(f).some((x) => isObj(x) && x.from === ref.from && x.to === ref.to && (tg.end === "from" || el === "" || x.el === el));
+  }
+  return false;
+}
+
 /**
- * Прибирає з журналу записи-осирот: НЕ взяті (`!isTaken`: статус `new`, без відповіді агента) існувальних видів, чия позначка зникла з файла (`!landed`).
- * Значеннєві види не прибирає ніколи (I-1): їхня «неприземленість» — зазвичай чужа зміна значення, а не зникла ціль.
+ * Прибирає з журналу записи-осирот: НЕ взяті (`!isTaken`: статус `new`, без відповіді агента) без позначки у файлі (`!landed`):
+ *  • існувальних видів — завжди;
+ *  • значеннєвих (`relabel`/`rename-flow`/`move-flow`/`redirect`) — лише коли їхньої цілі в `raw` більше нема (напр., після відкату створення цієї цілі, Р9):
+ *    такий запис ніколи не приземлиться. Ціль є, а значення інше (агент змінив) — не чіпаємо (I-1).
  * `raw` не v3 (v1, побитий, `null`) → нічого не прибирає: довести відсутність позначки не можна (Поправки №8, M11).
+ * Не кидає: на покручених записах (Proxy, геттери) повертає копію журналу без змін; не масив → `[]`.
  */
 export function pruneOrphans(edits, raw) {
-  const list = Array.isArray(edits) ? edits : [];
-  if (!isV3(raw)) return list.slice();
-  return list.filter((e) => !(isObj(e) && EXISTENCE_KINDS.has(e.kind) && !isTaken(e) && !landed(raw, e, list)));
+  if (!Array.isArray(edits)) return [];
+  try {
+    const list = Array.prototype.slice.call(edits);
+    if (!isV3(raw)) return list;
+    return list.filter((e) => {
+      try {
+        if (!isObj(e) || isTaken(e)) return true;
+        if (EXISTENCE_KINDS.has(e.kind)) return landed(raw, e, list);
+        if (VALUE_KINDS.has(e.kind)) return landed(raw, e, list) || !targetGone(raw, e);
+        return true;
+      } catch { return true; }                                           // покручений запис не знімаємо
+    });
+  } catch {
+    try { return Array.prototype.slice.call(edits); } catch { return []; }
+  }
 }
