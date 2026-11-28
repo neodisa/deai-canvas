@@ -76,6 +76,8 @@ const deps = {
     return window.removeEdits[k] ?? null;
   },
   onUnremove: (id) => push({ type: "unremove", id }),
+  /* Т-Б21e: оболонки нема — тост лише записується (`events`: {type: "toast", msg}). */
+  toast: (msg) => push({ type: "toast", msg }),
   storage: { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ні */ } } },
 };

@@ -14,11 +14,15 @@
  * (`canRename`/`canRemove`): кнопки й клавіші розійтися не можуть. Кнопки шлють ті самі наміри, що клавіші й поля; «Не прибирати» (I-11) просить в оболонки
  * `deps.removeEditOf(ref) → editId | null` і віддає `deps.onUnremove(editId)`, самого наміру не шле.
  *
+ * Інструменти створення (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід» (`setTool`/`tool()`/`on("tool")`, клавіші, курсор `fv-tool-<tool>` на стадії).
+ * S/D кліком у порожню клітинку створюють екран (через той самий вибір екрана, `add-screen` без `from`) чи рішення (`add-decision`); A — протягування стрілки від вузла
+ * (той самий жест, що з порта). Інструмент лишається після створення; readonly/`edit:false`/`enable(false)` повертають «Вибір». Кнопки на острівці підключає оболонка.
+ *
  * `deps`: `pages()` → `[{id, name, kind: "page"|"state"}]` — лише ВІДКРИВНІ сторінки й стани (теки не показуємо); `t` — переклад.
  */
 import { t as tDefault } from "./i18n.js";
 import { openInline } from "./flow-inline.js";
-import { INLINE_MAX, OPP, SIDE_N, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, keyAction, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "./flow-edit-geom.js";
+import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -31,6 +35,11 @@ export function createFlowEdit(view, deps = {}) {
   let panel = null;                      // панель дій: {el, key}
   let panelOff = false;                  // змістова дія закрила панель — до наступного `select` вона не повертається
   let gest = null;                       // жест протягування: {kind, pid, started, last, els, …}
+  let tool = "select";                   // активний інструмент створення (Т-Б21e)
+  const toolSubs = new Set();            // слухачі `on("tool")`
+  let toolCell = null;                   // підсвітка клітинки під курсором для S/D
+  let lastPt = null;                     // останній указівник над полотном: {clientX, clientY}
+  let tp = null;                         // натискання S/D у порожнечі, що чекає відпускання: {pid, x, y}
 
   const nodeOf = (ref) => kit.flow()?.nodes.find((n) => n.id === String(ref).split("#")[0]) ?? null;
   const fromOf = (ref) => { const [node, state] = String(ref).split("#"); return { node, state: state ?? null }; };
@@ -57,11 +66,13 @@ export function createFlowEdit(view, deps = {}) {
     if (dead) return;
     const active = enabled && kit.editable();
     if (!active) dropPanel();
+    if (!active && tool !== "select") setTool("select");     // readonly/edit:false/enable(false): інструмент створення не лишається
     if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
     if (gest?.started) paintGesture();                      // камера поїхала (колесо, пан, автопан): стрілка й цілі — за новою камерою
     refreshPorts(active);
     refreshEnds(active);
     refreshPanel(active);
+    paintToolCell();
   }
   /** Тільки наші кнопки: у шарі живуть ще й тимчасова стрілка та цільові точки жесту, їх `refresh` не чіпає. */
   const dropEls = (cls) => { for (const el of kit.ports.querySelectorAll(cls)) el.remove(); };
@@ -158,11 +169,16 @@ export function createFlowEdit(view, deps = {}) {
     let items = [], idx = 0;
     const choose = (it) => {
       if (!it) return;
-      const flow = kit.flow()?.id, from = fromOf(owner), srcKind = nodeOf(owner)?.kind ?? "screen";
+      const flow = kit.flow()?.id, from = owner ? fromOf(owner) : null, srcKind = owner ? (nodeOf(owner)?.kind ?? "screen") : null;
       closePick();
       /* Сторінка (чи стан), що ВЖЕ є вузлом цього флоу: другий кадр дані відхилили б (`dup-screen`), а намір власника — «піти на той екран»,
          тож це ребро до наявного вузла (`add-edge`), а не новий екран. Сам на себе ребра не тягнемо. */
       const target = it.kind === "page" || it.kind === "state" ? existingTarget(it.id) : null;
+      if (!from) {                                             // інструмент «Екран» (Т-Б21e): сторінка, що вже є у флоу, — не дубль, а тост; решта — вузол-чернетка в клітинці
+        if (it.kind !== "decision" && target) { dep("toast")?.(tr("fxAlreadyInFlow")); return; }
+        kit.intent(pickerIntent(it, plan));
+        return;
+      }
       if (target && target.node === from.node && target.state === from.state) return;
       const intent = it.kind !== "decision" && target
         ? { op: "add-edge", flow, from, to: target, fromSide: side, toSide: OPP[side] }
@@ -623,6 +639,7 @@ export function createFlowEdit(view, deps = {}) {
   function originOf(g) {
     if (g.kind === "arrow") {
       const r = sizeOf(g.owner)?.rect;
+      if (r && g.dyn) g.side = exitSideToward(r, stagePt(g), nodeOf(g.owner)?.kind);   // інструмент «Перехід»: стрілка виходить стороною, що дивиться на указівник
       return r ? { point: sidePoint(r, g.side), n: SIDE_N[g.side] } : null;
     }
     const c = view.camera();
@@ -720,6 +737,97 @@ export function createFlowEdit(view, deps = {}) {
     refresh();
   }
 
+  /* ── інструменти створення V / S / D / A (Т-Б21e) ──
+     Чиста модель — `TOOLS`/`toolKey`/`toolClick`/`toolDrag` у `flow-edit-geom.js`; тут лише стан, клавіші й жести. Нічого нового не малюємо й не вибираємо:
+     «Екран» відкриває ТОЙ САМИЙ вибір екрана (Т-Б10), «Перехід» запускає ТОЙ САМИЙ жест протягування (Т-Б11), підсвітка цілі — ТА САМА `.fv-dropcell`. */
+  const toolActive = () => !dead && enabled && kit.editable();
+  const emitTool = () => { for (const fn of [...toolSubs]) { try { fn({ tool }); } catch { /* чужий слухач */ } } };
+  /** Поставити інструмент; `false` — не поставлено (невідомий, редагування вимкнено). Вимкнене редагування завжди дає «Вибір». Подія `tool` — лише на справжню зміну. */
+  function setTool(next) {
+    if (!TOOLS.includes(next)) return false;                 // невідоме імʼя: нічого не міняємо
+    const to = toolActive() ? next : "select";
+    const ok = to === next;
+    if (to !== tool) {
+      tool = to;
+      tp = null;
+      if (pick && !pick.owner) closePick();                   // вибір екрана, відкритий інструментом, не переживає зміну інструмента
+      for (const t of TOOLS) kit.stage.classList.toggle(`fv-tool-${t}`, t !== "select" && t === tool);
+      paintToolCell();
+      emitTool();
+    }
+    return ok;
+  }
+  /** Що під указівником для інструмента: як `overAt`, але порт, ручка й цільова точка — не порожнеча (вони мають свої жести), а ребро — не порожнеча теж. */
+  function toolOver(cx, cy) {
+    const rb = kit.host.getBoundingClientRect();
+    if (cx < rb.left || cx > rb.right || cy < rb.top || cy > rb.bottom) return null;
+    const el = document.elementFromPoint(cx, cy);
+    if (!(el instanceof Element) || !kit.host.contains(el) || el.closest(`${UI_SEL},.fv-port,.fv-end[data-end],.fv-tport`)) return null;
+    if (kit.edgeAt(el) !== null) return { edge: true };
+    return overAt(cx, cy);
+  }
+  /** Підсвітка клітинки під указівником (S/D) — `.fv-dropcell` у світі полотна; є лише коли інструмент той, указівник над порожнечею, жесту й вибору екрана нема. */
+  function paintToolCell() {
+    const want = lastPt && (tool === "screen" || tool === "decision") && toolActive() && !gest && !pick && !kit.nodeDragging();
+    const over = want ? toolOver(lastPt.clientX, lastPt.clientY) : null;
+    const w = over?.empty ? kit.toWorld(lastPt.clientX, lastPt.clientY) : null;
+    const cb = w ? kit.cellBox(w.x, w.y) : null;
+    if (!cb) { if (toolCell) { toolCell.remove(); toolCell = null; } return; }
+    if (!toolCell) { toolCell = document.createElement("div"); toolCell.className = "fv-dropcell"; }
+    if (!toolCell.isConnected) kit.world.append(toolCell);   // `show()` міг перебудувати світ
+    toolCell.style.left = `${cb.x}px`; toolCell.style.top = `${cb.y}px`; toolCell.style.width = `${cb.w}px`; toolCell.style.height = `${cb.h}px`;
+  }
+  function onToolMove(ev) { lastPt = { clientX: ev.clientX, clientY: ev.clientY }; paintToolCell(); }
+  function onToolLeave() { lastPt = null; paintToolCell(); }
+  /** Натискання інструментом. «Перехід» на вузлі — жест протягування (канвас не бачить натискання: ні вибору, ні перетягування вузла); S/D по вузлу чи ребру — нічого й ніде;
+   *  S/D у порожнечі — чекаємо відпускання без руху (рух — це пан, його канвас робить сам). */
+  function onToolDown(ev) {
+    if (tool === "select" || !toolActive() || gest || ev.button !== 0 || ev.isPrimary === false) return;
+    const over = toolOver(ev.clientX, ev.clientY);
+    if (!over) return;
+    if (tool === "transition") {
+      if (!over.ref) return;                                   // порожнеча й ребро — як завжди (пан тла, вибір ребра)
+      ev.stopPropagation();                                    // вузол під «Переходом»: ні вибору, ні перетягування вузла — навіть Фініш, з якого стрілки нема
+      const d = toolDrag(tool, over);
+      if (!d) return;
+      startGesture(ev, { kind: "arrow", owner: d.owner, side: exitSideToward(over.rect, { x: ev.clientX - kit.host.getBoundingClientRect().left, y: ev.clientY - kit.host.getBoundingClientRect().top }, over.kind), dyn: true });
+      return;
+    }
+    if (over.empty) { tp = { pid: ev.pointerId, x: ev.clientX, y: ev.clientY }; return; }
+    ev.stopPropagation();                                     // вузол/ребро/стан під S чи D: не вибираємо, не тягнемо
+  }
+  function onToolUp(ev) {
+    const press = tp;
+    if (!press || ev.pointerId !== press.pid) return;
+    tp = null;
+    if (ev.type !== "pointerup" || !toolActive() || gest || Math.hypot(ev.clientX - press.x, ev.clientY - press.y) >= DRAG_PX) return;
+    const flow = kit.flow()?.id, over = toolOver(ev.clientX, ev.clientY), w = over?.empty ? kit.toWorld(ev.clientX, ev.clientY) : null;
+    const r = flow ? toolClick(tool, over, w ? kit.cellAt(w.x, w.y) : null, flow) : null;
+    if (!r) return;
+    if (r.pick) {
+      const rb = kit.host.getBoundingClientRect();
+      openPick(null, null, { x: ev.clientX - rb.left, y: ev.clientY - rb.top }, { plan: r.pick });
+    } else kit.intent(r);
+  }
+  /** Клавіші V/S/D/A (Esc — повернути «Вибір»): ті самі запобіжники, що в F2/Delete (Т-Б12a): редагування, `keysEnabled`, не в полі, не під час жесту. */
+  function onToolKey(ev) {
+    if (!toolActive() || gest || dragging || kit.nodeDragging()) return;
+    const esc = ev.key === "Escape" && tool !== "select" && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229;
+    const to = esc ? "select" : toolKey(ev);
+    if (!to || typing(ev.target) || typing(document.activeElement) || ied || pick) return;
+    if (dep("keysEnabled")?.(ev) !== true) return;
+    if (esc) { ev.preventDefault(); ev.stopPropagation(); }     // Esc спершу повертає «Вибір»; вибір і драбинка Escape оболонки — наступним натисканням
+    else if (ev.repeat) return;
+    else ev.preventDefault();
+    setTool(to);
+  }
+  kit.host.addEventListener("pointerdown", onToolDown, true);
+  kit.host.addEventListener("pointermove", onToolMove);
+  kit.host.addEventListener("pointerleave", onToolLeave);
+  window.addEventListener("pointerup", onToolUp, true);
+  window.addEventListener("pointercancel", onToolUp, true);
+  document.addEventListener("keydown", onToolKey, true);
+
   const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
   const offs = [offSel, ...["hover", "select", "camera", "render"].map((ev) => view.on(ev, refresh))];
   refresh();
@@ -728,9 +836,23 @@ export function createFlowEdit(view, deps = {}) {
     /** Т-Б11: під час протягування стрілки порти джерела сховано. */
     setDragging(on) { dragging = !!on; refresh(); },
     closePick,
+    /** Т-Б21e: активний інструмент (`select|screen|decision|transition`). */
+    tool: () => tool,
+    setTool,
+    /** Т-Б21e: `on("tool", fn)` — `fn({tool})` на кожну зміну інструмента; повертає відписку. Інших подій тут нема. */
+    on(type, fn) {
+      if (type !== "tool" || typeof fn !== "function") return () => {};
+      toolSubs.add(fn);
+      return () => { toolSubs.delete(fn); };
+    },
     destroy() {
       if (dead) return;
       endGesture(); closePick(); closeIed(); closeMenu();
+      if (toolCell) { toolCell.remove(); toolCell = null; }
+      for (const t of TOOLS) kit.stage.classList.remove(`fv-tool-${t}`);
+      kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
+      window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
+      toolSubs.clear();
       document.removeEventListener("keydown", onKey); offDbl();
       for (const off of offs) off();
       dead = true;

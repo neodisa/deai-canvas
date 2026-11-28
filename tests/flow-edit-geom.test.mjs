@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CELL_MAX, INLINE_MAX, actionsFor, canRemove, canRename, clampCell, dblAction, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, placePanel, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
+import { CELL_MAX, INLINE_MAX, actionsFor, canRemove, canRename, clampCell, dblAction, TOOLS, exitSideToward, toolClick, toolDrag, toolKey, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, placePanel, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
 
 test("inZone: 44 px навколо — всередині, 45 — ні; кут рахується по обох осях", () => {
   const r = { x: 100, y: 100, w: 200, h: 100 };
@@ -303,4 +303,86 @@ test("placePanel: широка панель біля вертикального 
   const size = { w: 490, h: 36 }, a = { x: 260, y: 455 }, z = { x: 260, y: 548 };
   const c = placePanel({ size, bounds: { w: 1440, h: 900 }, anchor: { x: 260, top: 501, bottom: 501 }, avoid: [a, z], gap: 16 });
   for (const p of [a, z]) assert.equal(p.x >= c.left - 14 && p.x <= c.left + 490 + 14 && p.y >= c.top - 14 && p.y <= c.top + 36 + 14, false, `ручка ${p.y} поза панеллю`);
+});
+
+/* ── Т-Б21e: інструменти V / S / D / A ── */
+test("TOOLS: select, screen, decision, transition (порядок острівця)", () => {
+  assert.deepEqual(TOOLS, ["select", "screen", "decision", "transition"]);
+});
+test("toolKey: V/S/D/A (будь-який регістр) → інструмент; решта літер і Esc — null", () => {
+  assert.equal(toolKey({ key: "v" }), "select");
+  assert.equal(toolKey({ key: "s" }), "screen");
+  assert.equal(toolKey({ key: "d" }), "decision");
+  assert.equal(toolKey({ key: "a" }), "transition");
+  assert.equal(toolKey({ key: "S" }), "screen", "Caps Lock");
+  for (const key of ["x", "f", "Escape", "F2", "Delete", "1", " "]) assert.equal(toolKey({ key }), null, key);
+  assert.equal(toolKey(null), null);
+  assert.equal(toolKey({}), null);
+});
+test("toolKey: модифікатори, автоповтор, IME — нічого", () => {
+  for (const m of ["metaKey", "ctrlKey", "altKey", "shiftKey", "isComposing"]) assert.equal(toolKey({ key: "s", [m]: true }), null, m);
+  assert.equal(toolKey({ key: "s", repeat: true }), null);
+  assert.equal(toolKey({ key: "s", keyCode: 229 }), null);
+});
+test("toolKey: інша розкладка — за фізичною клавішею; латинська літера в іншій позиції (Dvorak) — за літерою", () => {
+  assert.equal(toolKey({ key: "і", code: "KeyS" }), "screen");
+  assert.equal(toolKey({ key: "в", code: "KeyD" }), "decision");
+  assert.equal(toolKey({ key: "ф", code: "KeyA" }), "transition");
+  assert.equal(toolKey({ key: "м", code: "KeyV" }), "select");
+  assert.equal(toolKey({ key: "s", code: "KeyO" }), "screen", "літера важить більше за code");
+  assert.equal(toolKey({ key: "o", code: "KeyS" }), null, "латинська `o` не стає S через code");
+  assert.equal(toolKey({ key: "ч", code: "KeyX" }), null);
+});
+test("toolClick: «Екран» на порожній клітинці → вибір екрана з flow і cell", () => {
+  assert.deepEqual(toolClick("screen", { empty: true }, { col: 3, row: 2 }, "f"), { pick: { flow: "f", cell: { col: 3, row: 2 } } });
+});
+test("toolClick: «Рішення» на порожній клітинці → add-decision з cell", () => {
+  assert.deepEqual(toolClick("decision", { empty: true }, { col: 1, row: 0 }, "f"), { op: "add-decision", flow: "f", cell: { col: 1, row: 0 } });
+});
+test("toolClick: cell обрізається до 0..CELL_MAX (clampCell); NaN, нема клітинки, нема флоу — null", () => {
+  assert.deepEqual(toolClick("decision", { empty: true }, { col: 99999, row: -4 }, "f").cell, { col: CELL_MAX, row: 0 });
+  assert.deepEqual(toolClick("screen", { empty: true }, { col: 2.9, row: 1.2 }, "f").pick.cell, { col: 2, row: 1 });
+  assert.equal(toolClick("screen", { empty: true }, { col: NaN, row: 1 }, "f"), null);
+  assert.equal(toolClick("screen", { empty: true }, null, "f"), null);
+  assert.equal(toolClick("decision", { empty: true }, { col: 1, row: 1 }, null), null);
+});
+test("toolClick: клік по вузлу чи стану, поза полотном — нічого (S і D)", () => {
+  const node = { ref: "a", kind: "screen", rect: { x: 0, y: 0, w: 10, h: 10 } };
+  for (const tool of ["screen", "decision"]) {
+    assert.equal(toolClick(tool, node, { col: 0, row: 0 }, "f"), null, `${tool}: вузол`);
+    assert.equal(toolClick(tool, { ...node, ref: "b#s1" }, { col: 0, row: 0 }, "f"), null, `${tool}: стан`);
+    assert.equal(toolClick(tool, null, { col: 0, row: 0 }, "f"), null, `${tool}: поза полотном`);
+  }
+});
+test("toolClick: «Вибір» і «Перехід» кліком нічого не створюють; невідомий інструмент — null", () => {
+  assert.equal(toolClick("select", { empty: true }, { col: 1, row: 1 }, "f"), null);
+  assert.equal(toolClick("transition", { empty: true }, { col: 1, row: 1 }, "f"), null);
+  assert.equal(toolClick("zzz", { empty: true }, { col: 1, row: 1 }, "f"), null);
+});
+test("toolDrag: «Перехід» на вузлі чи стані → початок жесту; на Фініші, порожнечі, іншим інструментом — нічого; Старт дозволено", () => {
+  assert.deepEqual(toolDrag("transition", { ref: "a", kind: "screen" }), { owner: "a" });
+  assert.deepEqual(toolDrag("transition", { ref: "b#s1", kind: "screen" }), { owner: "b#s1" });
+  assert.deepEqual(toolDrag("transition", { ref: "d", kind: "decision" }), { owner: "d" });
+  assert.deepEqual(toolDrag("transition", { ref: "s", kind: "start" }), { owner: "s" });
+  assert.equal(toolDrag("transition", { ref: "e", kind: "end" }), null, "з Фінішу виходу нема");
+  assert.equal(toolDrag("transition", { empty: true }), null);
+  assert.equal(toolDrag("transition", null), null);
+  for (const tool of ["select", "screen", "decision"]) assert.equal(toolDrag(tool, { ref: "a", kind: "screen" }), null, tool);
+});
+test("exitSideToward: домінантна вісь від центра; Старт лише R чи B", () => {
+  const r = { x: 0, y: 0, w: 100, h: 100 };
+  assert.equal(exitSideToward(r, { x: 300, y: 60 }, "screen"), "R");
+  assert.equal(exitSideToward(r, { x: -200, y: 60 }, "screen"), "L");
+  assert.equal(exitSideToward(r, { x: 60, y: 400 }, "screen"), "B");
+  assert.equal(exitSideToward(r, { x: 60, y: -300 }, "decision"), "T");
+  assert.equal(exitSideToward(r, { x: -200, y: 50 }, "start"), "R", "Старт: L недоступна");
+  assert.equal(exitSideToward(r, { x: 50, y: -300 }, "start"), "B", "Старт: T недоступна");
+  assert.equal(exitSideToward(r, { x: 50, y: 400 }, "start"), "B");
+});
+test("pickerIntent: план без from/side (інструмент «Екран») → add-screen / add-decision без from і side, з cell", () => {
+  const plan = { flow: "f", cell: { col: 2, row: 1 } };
+  assert.deepEqual(pickerIntent({ kind: "page", id: "home", name: "Home" }, plan), { op: "add-screen", flow: "f", pageId: "home", name: null, cell: { col: 2, row: 1 } });
+  assert.deepEqual(pickerIntent({ kind: "new", name: "Нова" }, plan), { op: "add-screen", flow: "f", pageId: null, name: "Нова", cell: { col: 2, row: 1 } });
+  assert.deepEqual(pickerIntent({ kind: "decision", name: "" }, plan), { op: "add-decision", flow: "f", cell: { col: 2, row: 1 } });
+  for (const it of [pickerIntent({ kind: "new", name: "x" }, plan), pickerIntent({ kind: "decision" }, plan)]) assert.equal("from" in it || "side" in it, false);
 });

@@ -1883,6 +1883,12 @@ const UK = {
   /* flow-2b: Т-Б16 */
   fxV1Why: 'Правка вимкнена: файл флоу у старому форматі (v1)',
   fxUnreadableWhy: 'Правка вимкнена: файл флоу або журнал правок не читається',
+  /* flow-2b: Т-Б21e */
+  fxToolSelect: 'Вибір · V',
+  fxToolScreen: 'Екран · S',
+  fxToolDecision: 'Рішення · D',
+  fxToolTransition: 'Перехід · A',
+  fxAlreadyInFlow: 'Цей екран уже є у флоу',
 };
 
 const EN = {
@@ -3525,6 +3531,12 @@ const EN = {
   /* flow-2b: Т-Б16 */
   fxV1Why: "Editing is off: the flow file is in the old format (v1)",
   fxUnreadableWhy: "Editing is off: the flow file or the edits log cannot be read",
+  /* flow-2b: Т-Б21e */
+  fxToolSelect: "Select · V",
+  fxToolScreen: "Screen · S",
+  fxToolDecision: "Decision · D",
+  fxToolTransition: "Transition · A",
+  fxAlreadyInFlow: "This screen is already in the flow",
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

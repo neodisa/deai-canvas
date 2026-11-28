@@ -2726,3 +2726,7 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .fv-obadge:focus-visible{outline:2px solid var(--sel-ink);outline-offset:2px}
 /* Причина «правка вимкнена» у заголовку полотна — один рядок, приглушений. */
 .fv-why{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* flow-2b: Т-Б21e */
+.fv-stage.fv-tool-screen,.fv-stage.fv-tool-decision,.fv-stage.fv-tool-transition{cursor:crosshair}
+.fv-stage.fv-tool-screen :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-decision :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-transition :is(.fv-hit,.fv-row[data-e]){cursor:crosshair}
