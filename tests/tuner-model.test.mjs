@@ -39,7 +39,7 @@ import test from "node:test";
 
 import {
   PKG_KIND, PKG_VERSION, clearEdit, editCount, elementKey, emptyTune,
-  fromPackage, markReady, packageJSON, setDs, setEdit, setNote,
+  fromPackage, markReady, packageJSON, resetPackage, setDs, setEdit, setNote,
 } from "../app/tuner-model.js";
 
 /* Ознаки елемента — рівно те, що віддає `CanvasInspector.identity(prop)`.
@@ -572,4 +572,39 @@ test("інструкція пакета пояснює `space:<id>` і `ds.sourc
   assert.match(text, /space:<id>/);
   assert.match(text, /ds\.source/);
   assert.match(text, /token file/i);
+});
+
+/* ── Т-В20: скидання пакета (панель «Агент») ── */
+test("resetPackage: готовий пакет із двома правками → порожня чернетка; факт про ДС лишається", () => {
+  let st = setEdit(emptyTune(), "it1/holovna", IDENT, TOKEN_DECL, "24px");
+  st = setEdit(st, "it1/poshuk", OTHER, HARD_DECL, "600");
+  st = setDs(setNote(st, "записка"), SPACE_INFO);
+  st = markReady(st);
+  assert.equal(packageJSON(st).editCount, 2);
+  assert.equal(packageJSON(st).status, "ready");
+  const out = resetPackage(st);
+  const pkg = packageJSON(out);
+  assert.equal(pkg.status, "draft", "після скидання «готово» нема: пакет порожній");
+  assert.equal(pkg.editCount, 0);
+  assert.deepEqual(pkg.elements, []);
+  assert.equal(pkg.note, "", "скидається ВЕСЬ пакет, записка теж");
+  assert.deepEqual(pkg.ds, packageJSON(st).ds, "ДС — факт про задачу, не про правки");
+  assert.equal(editCount(out), 0);
+});
+
+test("resetPackage: чиста — вхідний стан не мутується і не ділить посилань з виходом", () => {
+  let st = markReady(setEdit(emptyTune(), "it1/holovna", IDENT, TOKEN_DECL, "24px"));
+  st = setDs(st, SPACE_INFO);
+  const before = JSON.stringify(st);
+  const out = resetPackage(st);
+  assert.equal(JSON.stringify(st), before, "вхід не змінився");
+  assert.notEqual(out, st);
+  assert.notEqual(out.pages, st.pages);
+  assert.notEqual(out.ds, st.ds, "ds копіюється");
+  out.ds.profile = "x";
+  assert.equal(st.ds.profile, "space:s1");
+});
+
+test("resetPackage: порожній / сміттєвий вхід → порожня чернетка, не падає", () => {
+  for (const bad of [undefined, null, 7, {}]) assert.equal(packageJSON(resetPackage(bad)).editCount, 0);
 });

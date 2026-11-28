@@ -34,7 +34,7 @@ import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
+import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { mountMarks } from './agent-mark.js';
@@ -57,7 +57,7 @@ import { panelHTML } from './shell-panel.js';
 import { inspectHTML } from './shell-inspect.js';
 import { alignWrites, buildModel } from './insp-model.js';
 import {
-  clearEdit, editCount, elementKey, emptyTune, fromPackage, markReady, packageJSON,
+  clearEdit, editCount, elementKey, emptyTune, fromPackage, markReady, packageJSON, resetPackage,
   setDs, setEdit, setNote,
 } from './tuner-model.js';
 import {
@@ -84,7 +84,7 @@ import { cmtLabels, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
 import { FILTERS, audOf, openCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
-import { panelForPin, panelForPins } from './agent-sources.js';
+import { commentItems, panelForPin, panelForPins, tunerItems } from './agent-sources.js';
 import { flowsShowing } from './flow-pins.js';
 import { cardsOfPin, pinTarget } from './overview-pins.js';
 import { arrived, baseline, countNew, isNew, markSeen, newsByPage, newsItems, readSeen, replySeenKey, seenKey, writeSeen } from './comment-news.js';
@@ -174,7 +174,7 @@ let editsRaw = [], editsRev = '', editsError = null;
 let editsGen = 0;                 // росте на кожному `accept` контролера: відповідь читання, що летіла поверх операції, не затирає свіжіший знімок
 let editsPollTimer = null;
 let editCtlBox = null;            // {key: 'задача|ітерація', ctl}: контролер на пару — операція, що летить зі старої ітерації, пише у СВОЮ
-let agentMemo = null, agentSumMemo = null, agentPainted = null, agentBadgesModel = null;
+let agentMemo = null, agentSumMemo = null, agentPainted = null, agentBadgesModel = null, agentSrcMemo = null;
 let objBadges = null;
 let flowEdit = null;              // `createFlowEdit` над полотном «Флоу» (порти, поля, інструменти V S D A); одне на життя полотна
 let flowTreeEdit = false;         // дерево флоу правиться (v3 і обидва файли читаються); див. `buildFlow`
@@ -2251,7 +2251,7 @@ function paintComments() {
     try { el?.setSelectionRange(...keep.range); } catch (e) {}
   }
   if (cmtSel) cmtEl.querySelector(`[data-cid="${CSS.escape(cmtSel)}"]`)?.scrollIntoView({ block: 'nearest' });
-  paintIsland();
+  agentRefresh();   // Т-В20 (правило 5): знімок коментарів змінився — пігулка, панель «Агент» і бейджі беруть свіже (мемоїзація за `cmtSnap`)
 }
 /** Імʼя автора цього вікна — те, що пише коментатор (той самий origin); нема — «мого» нема (поправка 15). */
 const myName = () => { try { return localStorage.getItem('comment-layer:user') || ''; } catch (e) { return ''; } };
@@ -2461,11 +2461,9 @@ function flowCmtApply() {
   L.focus(p.id);
   paintComments();
 }
-/** DВ9: відкрити панель «Агент» і розгорнути картку `key` (`pin:<id>`). Самі картки пінів у панель підвезе Т-В20 (джерела pin/team); до того ключ просто не має картки. */
+/** DВ9: відкрити панель «Агент» і розгорнути картку `key` (`pin:<id>`; `null` — просто відкрити). Картки пінів дають джерела `pin`/`team` (`agentSources`, Т-В20). */
 function openPinInAgent(key) {
-  agentEnsureUi();
-  if (key) agentUi.open = key;
-  openAgent();
+  openAgent(key ? { focus: key } : {});
 }
 /** Відкладений показ `{ id, it, page, gen, armed, timer }`: живе до `ready` НОВОГО кадру, 6 с від початку його завантаження,
  *  перехід деінде чи зміну задачі. `armed` — кадр уже призначено (`applyMode`): старий документ його не зʼїсть. */
@@ -2873,6 +2871,21 @@ const agentLookup = {
     const base = (x) => String(x ?? '').split('#')[0];
     return `${agentLookup.nodeLabel(fid, base(e?.from))} → ${agentLookup.nodeLabel(fid, base(e?.to))}`;
   },
+  /* Т-В20: назва сторінки відкритої ітерації (дерево `panelPages`); ключ пакета тюнера — `<ітерація>/<сторінка>`; чого нема — сам id. */
+  pageTitle: (id) => {
+    const raw = typeof id === 'string' ? id : '';
+    const pid = raw.includes('/') && raw.startsWith(`${picked}/`) ? raw.slice(picked.length + 1) : raw;
+    try { return flattenPages(panelPages).find((f) => f.kind !== 'folder' && f.page.id === pid)?.page.name || pid; } catch (e) { return pid; }
+  },
+  /* Т-В20: вузли ВІДКРИТОГО флоу, чий кадр показує сторінку піна (`{flow, nodes}`). Полотно не відкрите — порожньо: бейджі лише на полотні. */
+  pinNodes: (c) => {
+    const none = { flow: '', nodes: [] };
+    if (mode3() !== 'flow' || !flowId || !flowParsedNow) return none;
+    const tg = pinTarget(c);
+    if (!tg) return none;
+    const refs = flowsShowing(flowParsedNow, tg, flowId).filter((h) => h.flowId === flowId).map((h) => String(h.ref).split('#')[0]);
+    return refs.length ? { flow: flowId, nodes: [...new Set(refs)] } : none;
+  },
 };
 
 /** Стан інтерфейсу панелі — на пару «задача | ітерація»: відкрита картка, скоуп, пошук і чернетки чужої ітерації не переходять. */
@@ -2881,33 +2894,49 @@ function agentEnsureUi() {
   if (key === agentUiKey) return;
   agentUiKey = key;
   Object.assign(agentUi, newUiState());
-  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null;
+  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null; agentSrcMemo = null;
 }
 /** Задача/простір змінились: журнал і стан панелі — про попередню (`resetPerTaskState`). */
 function agentResetState() {
   editsRaw = []; editsRev = ''; editsError = null; editsGen += 1;
   editCtlBox = null; agentUiKey = '';
-  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null;
+  agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null; agentSrcMemo = null;
 }
 const sameKey = (a, b) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Зведення для пігулки (`summaryOf`): ті самі правила, що в панелі. Запам'ятовується за посиланнями на вхідні дані — `paintBar` кличе часто. */
+/** Стан тюнера для панелі «Агент»: `tuneState` оголошений нижче за цей блок — читання до його ініціалізації (ранній `paintBar`) дає `null`, а не ReferenceError. */
+const tuneNow = () => { try { return tuneState; } catch (e) { return null; } };
+/** Джерела панелі «Агент» (Т-В20): `[flow, pin, team, tuner]`. Запам'ятовується за посиланнями на вхідні дані (знімок коментарів, стан тюнера, журнал і розбір флоу, дерево сторінок,
+ *  вид, імʼя, мова); `pin`/`team` — `commentItems` (DВ6), `tuner` — `tunerItems` (DВ8). Одна й та сама вибірка живить і пігулку, і панель, і бейджі. */
+function agentSources() {
+  const me = myName();
+  const tn = tuneNow();
+  const k = [editsRaw, flowRaw, flowParsedNow, flowId, mode3(), cmtSnap, tn, panelPages, picked, me, t('agTitle')];
+  if (agentSrcMemo && sameKey(agentSrcMemo.k, k)) return agentSrcMemo.v;
+  const ci = commentItems(cmtSnap, { t, lookup: agentLookup, me });
+  const ti = tn ? tunerItems(packageJSON(tn), { t, lookup: agentLookup }) : [];
+  const v = [{ source: 'flow', edits: editsRaw, raw: flowRaw }, { source: 'pin', items: ci.pin }, { source: 'team', items: ci.team }, { source: 'tuner', items: ti }];
+  agentSrcMemo = { k, v };
+  return v;
+}
+/** Зведення для пігулки (`summaryOfSources`): ті самі правила й ті самі джерела, що в панелі. Запам'ятовується за посиланнями на вхідні дані — `paintBar` кличе часто. */
 function agentSummary() {
   agentEnsureUi();
-  const k = [editsRaw, flowRaw, flowParsedNow, flowId, agentChecks(), t('agTitle')];
+  const src = agentSources();
+  const k = [src, agentChecks(), t('agTitle')];
   if (agentSumMemo && sameKey(agentSumMemo.k, k)) return agentSumMemo.v;
-  const v = summaryOf(editsRaw, agentChecks(), flowId, flowRaw, agentLookup, t);
+  const v = summaryOfSources(src, agentChecks(), flowId, agentLookup, t);
   agentSumMemo = { k, v };
   return v;
 }
-/** Модель панелі й бейджів (`panelModel`); джерело одне — правки флоу (шов під етап В: сюди додаються піни, командні коментарі, тюнер). */
-function agentSources() { return [{ source: 'flow', edits: editsRaw, raw: flowRaw }]; }
+/** Модель панелі й бейджів (`panelModel`) по ВСІХ джерелах (`agentSources`). */
 function agentModel() {
   agentEnsureUi();
   const me = myName();
-  const k = [editsRaw, editsError, flowRaw, flowParsedNow, flowId, agentChecks(), me, t('agTitle'), agentUi.query, agentUi.scope];
+  const src = agentSources();
+  const k = [src, editsError, agentChecks(), me, t('agTitle'), agentUi.query, agentUi.scope];
   if (agentMemo && sameKey(agentMemo.k, k)) return agentMemo.model;
-  const model = panelModel({ sources: agentSources(), checks: agentChecks(), query: agentUi.query, scope: agentUi.scope, flowId, lookup: agentLookup, me, t });
+  const model = panelModel({ sources: src, checks: agentChecks(), query: agentUi.query, scope: agentUi.scope, flowId, lookup: agentLookup, me, t });
   agentMemo = { k, model };
   return model;
 }
@@ -2939,19 +2968,24 @@ function agentRefresh() {
   paintIsland(); paintAgent(); agentBadges(); feSyncPoll();
 }
 
-function openAgent({ scope } = {}) {
+function openAgent({ scope, focus } = {}) {
   if (homeOpen || cleanView) return;
   closeModTool();
   closeHistory();
   closeAgentRivals();
   agentEnsureUi();
   if (scope !== undefined) agentUi.scope = scope;
+  if (typeof focus === 'string' && focus !== '') {   // Т-В20 (DВ9): картка `focus` (`pin:<id>` …) розгорнута; закрита — у складеній секції «Готово», тож розкриваємо її
+    agentUi.open = focus;
+    if (agentModel().sections.done.some((i) => i.key === focus)) agentUi.doneOpen = true;
+  }
   agentOpen = true;
   agentEl.hidden = false;
   document.body.classList.add('with-agent');
   paintAgent(true);
   agentBadges(true);
   paintBar();
+  if (typeof focus === 'string' && focus !== '') [...agentEl.querySelectorAll('.ag-it.on')].find((c) => c.dataset.key === focus)?.scrollIntoView({ block: 'nearest' });
 }
 /** Права панель одна: коментарі й інспектор відступають перед «Агентом». */
 function closeAgentRivals() {
@@ -3008,8 +3042,62 @@ async function agentShow(item) {
 }
 
 const agentToast = (key, ...args) => { lastToastKey = key; toast(keyHint(t(key, ...args), isMacPlatform())); };   // тексти пишуть ⌘; на Windows — Ctrl (agUndoDepth)
+/** Результат дії шару коментарів → `{ok, code?}` панелі: виняток чи відмова шару — `unavailable`, коментаря в знімку нема — `gone`. */
+const cmtAct = (id, fn) => {
+  const L = cmtLayer();
+  if (!L) return { ok: false, code: 'unavailable' };
+  if (!cmtSnap?.comments?.some((x) => x && x.id === id)) return { ok: false, code: 'gone' };
+  try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
+};
+/** Дії карток `pin`/`team` (Т-В20, правило 3): методи коментатора — `reply`, `resolveComment`/`reopenComment`, `setMeta`. Нитка одна: командний коментар, доручений агенту,
+ *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7). */
+const cmtHandlers = (take) => ({
+  reply: (id, text) => cmtAct(id, (L) => L.reply(id, text)),
+  resolve: (id) => cmtAct(id, (L) => { L.resolveComment(id); return true; }),
+  reopen: (id) => cmtAct(id, (L) => { L.reopenComment(id); return true; }),
+  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : {}),
+});
+/** «Показати» картки тюнера: «Макет» на сторінці першої правки (`<ітерація>/<сторінка>`); інспектор НЕ відкривається — він взаємовиключний з «Агентом» (DВ8). */
+async function tunerShow(item) {
+  const key = typeof item?.page === 'string' ? item.page : '';
+  const cut = key.indexOf('/');
+  const it = cut < 0 ? key : key.slice(0, cut), pg = cut < 0 ? null : key.slice(cut + 1);
+  if (!it) return;
+  if (!(curTask?.iterations || []).some((x) => x.id === it)) { agentToast('agErrGone'); return; }
+  const gen = taskSwitchGen;
+  await navigating(() => goTo({ ...curLoc(), it, p: pg, st: null, h: null, m: null, v: null }, { stillWanted: () => gen === taskSwitchGen }));
+}
+/** «Скинути правки тюнера» (Т-В20, правило 4): СВІДОМО — пакет уже «надіслано Клоду», тож питаємо тим самим вікном підтвердження, що й «скинути все» в інспекторі; без «так» нічого не чіпаємо.
+ *  Далі: живі стилі зі сторінки макета, порожній пакет у памʼяті (`resetPackage`) і `POST /api/tuner {action:"clear"}` (сервер видаляє файл; повтор безпечний). */
+async function tuneResetPackage() {
+  const pkg = packageJSON(tuneState);
+  if (pkg.status !== 'ready' || !(pkg.editCount > 0)) return { ok: false, code: 'gone' };
+  if (!await askYesNo(t('inspTunerResetAllAsk', pkg.editCount), { danger: true })) return { ok: false, reason: 'no-change' };
+  const page = tunePage();
+  const here = page ? tuneState.pages[page] : null;
+  for (const el of Object.values(here || {})) {
+    for (const prop of Object.keys(el.edits || {})) { forgetMissing(el.selector, prop); try { inspectorApi()?.clearBySelector(el.selector, prop); } catch (e) {} }
+  }
+  tuneState = resetPackage(tuneState);
+  inspDecls = new Map();
+  agentRefresh();
+  for (let i = 0; tuneSaving && i < 100; i++) await new Promise((r) => setTimeout(r, 20));   // запис, що летить, не мусить перегнати очищення
+  let ok = false;
+  try {
+    const res = await fetch('/api/tuner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'clear' }) });
+    if (res.ok) { tuneRev = (await res.json()).rev ?? null; ok = true; }
+  } catch (e) {}
+  paintInsp();
+  agentRefresh();
+  return ok ? { ok: true } : { ok: false, code: 'unavailable' };
+}
 const agentCtx = {
-  show: (item) => { agentShow(item); },
+  show: (item) => {
+    if (item?.source === 'pin' || item?.source === 'team') { showComment(item.id); return; }   // Т-В20, правило 6: «Показати» піна — наявним шляхом (сторінка, скрол, підсвітка)
+    if (item?.source === 'tuner') { tunerShow(item); return; }
+    agentShow(item);
+  },
+  handlers: { pin: cmtHandlers(false), team: cmtHandlers(true), tuner: { reset: () => tuneResetPackage() } },
   openHistory: () => { openHistory(picked || (curTask?.iterations || []).at(-1)?.id); },   // історія — про ІТЕРАЦІЮ, не про правку
   toast: agentToast,
   ui: agentUi,
@@ -3124,6 +3212,14 @@ window.addEventListener('beforeunload', () => { if (editsPollTimer !== null) { c
 /* Тестові входи (I-3): пласкі безумовні глобали, як `__dcIslandInset`/`__dcCmtTheme`; без `?dctest=1` й без перевірки на існування — тест мусить падати, коли входу нема. */
 window.__dcT = (key, ...args) => t(key, ...args);
 window.__dcPollNow = () => feTick();
+/* Т-В20 (правило 8): що в панелі «Агент» — ключі елементів (`pin:<id>`, `team:<id>`, `tuner:pkg`, `flow:<id>`) і кількість по джерелах (без пошуку й скоупа). */
+window.__dcAgentItems = () => { const s = agentModel().sections; return [...s.awaiting, ...s.queue, ...s.done].map((i) => i.key); };
+window.__dcAgentSources = () => {
+  const m = panelModel({ sources: agentSources(), checks: NO_CHECKS, flowId, lookup: agentLookup, me: myName(), t });
+  const n = { flow: 0, pin: 0, team: 0, tuner: 0 };
+  for (const i of [...m.sections.awaiting, ...m.sections.queue, ...m.sections.done]) n[i.source] = (n[i.source] ?? 0) + 1;
+  return n;
+};
 window.__dcFePanel = (ev) => onAgentEvent(ev);
 window.__dcLastToast = () => lastToastKey;
 window.__dcOpenHistory = (id) => openHistory(id);
@@ -3222,7 +3318,8 @@ function onCommentsEvent(src, m) {
     if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
-    /* DВ9 («Флоу»): пін агента відкриває панель «Агент» з розгорнутою карткою, командний — «Коментарі». Відкриті «Коментарі» не перемикаємо: людина в них працює. */
+    /* DВ9 («Флоу»; «Огляд» і «Макет» лишаються за старим — їхні живі тести чекають «Коментарі»): пін агента відкриває панель «Агент» з розгорнутою карткою (`pin:<id>`; доручений командний — `team:<id>`, але він командний: «Коментарі»), командний — «Коментарі».
+       Відкриті «Коментарі» не перемикаємо: людина в них працює (`cmtOpen` — автомат Т-В21). */
     const selPin = cmtSurface() === 'flow' && !cmtOpen && cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
     if (selPin && panelForPin(selPin) === 'agent') openPinInAgent(`pin:${cmtSel}`);
     else if (!cmtOpen) setCommentsOpen(true); else paintComments();
@@ -8292,9 +8389,11 @@ function adoptTune(pkg, rev) {
   tuneRev = rev ?? null;
   inspDecls = new Map();
   render();
+  agentRefresh();   // Т-В20: пакет змінила не ця вкладка (Клод очистив / сусідня вкладка) — картка `tuner` зникає чи зʼявляється разом із ним
 }
 
 async function saveTune() {
+  agentRefresh();   // Т-В20 (правило 5): стан тюнера змінився (правка, «Надіслати Клоду», записка) — картка `tuner` і пігулка; запис на диск нижче
   if (tuneSaving) { tunePendingSave = true; return; }
   tuneSaving = true;
   try {
@@ -9717,7 +9816,7 @@ async function finishWrite(r, kind = null) {
   } else {
     if (res.focus) { try { focusAfter(res.focus); } catch (e) { /* фокус — косметика: запис уже лежить */ } }
     /* відкрита історія цієї ітерації не мусить застаріти: запис змінив flow.json — перечитуємо список без закриття панелі (помилка — стара картина). */
-    try { if (histOpen && histOpen.id === picked) histRefresh(histOpen.id).catch(() => {}); } catch (e) { /* історія — другорядна */ }
+    try { if (!histRestoring && histOpen && histOpen.id === picked) histRefresh(histOpen.id).catch(() => {}); } catch (e) { /* історія — другорядна */ }
   }
   return res;
 }

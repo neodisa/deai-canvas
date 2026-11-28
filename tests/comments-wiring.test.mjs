@@ -643,7 +643,7 @@ test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й
 
 /* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */
 test("DВ9: onCluster і select у «Флоу» вибирають панель через panelForPins/panelForPin; безумовного setCommentsOpen(true) нема", () => {
-  assert.match(src, /import \{ panelForPin, panelForPins \} from '\.\/agent-sources\.js';/);
+  assert.match(src, /import \{ commentItems, panelForPin, panelForPins, tunerItems \} from '\.\/agent-sources\.js';/);
   const f = fn("ensureFlc"), i = f.indexOf("onCluster:");
   assert.ok(i > 0, "є onCluster");
   const cl = f.slice(i, f.indexOf("audiences:", i));
@@ -656,8 +656,8 @@ test("DВ9: onCluster і select у «Флоу» вибирають панель 
   assert.match(sel, /panelForPin\(selPin\) === 'agent'\) openPinInAgent\(`pin:\$\{cmtSel\}`\)/, "пін агента → «Агент» з карткою pin:<id>");
   assert.match(sel, /else if \(!cmtOpen\) setCommentsOpen\(true\); else paintComments\(\);/, "решта — як було");
   const op = fn("openPinInAgent");
-  assert.match(op, /agentUi\.open = key/);
-  assert.match(op, /openAgent\(\)/);
+  assert.match(op, /openAgent\(key \? \{ focus: key \} : \{\}\)/, "Т-В20: картка розгортається через openAgent({focus})");
+  assert.match(fn("openAgent"), /agentUi\.open = focus/);
 });
 
 test("«Показати» у «Флоу»: відкрите полотно — cardsOfPin(framesAt(1)); інший флоу — flowsShowing + openFlow + відкладений показ; інакше «Макет»", () => {

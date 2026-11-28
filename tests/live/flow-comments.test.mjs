@@ -263,7 +263,23 @@ test("10: клік по ЛОКАЛЬНОМУ піну на кадрі (пане�
   await page.close();
 });
 
-test.todo("клік по локальному піну: картка pin:<id> у «Агенті» розгорнута — Т-В20 (джерела pin/team у панелі «Агент»); ключ agentUi.open = pin:<id> уже виставлено");
+test("10b: клік по локальному піну (Т-В20): у «Агенті» є картка pin:<id> і вона розгорнута", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }] });
+  const id = readLocalComments(page)[0].id;
+  await page.locator('[data-layer-ref="a"]').first().click();
+  await settleFlow(page);
+  await zoomTo(page, 1);
+  await settleFlow(page);
+  await page.waitForSelector(PIN);
+  await page.locator(PIN).first().click();
+  await agentOpen(page);
+  await page.waitForSelector(`#agent-panel .ag-it.on[data-key="pin:${id}"]`);
+  assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1, "картка піна одна");
+  assert.match(await page.locator(`#agent-panel .ag-it.on[data-key="pin:${id}"]`).innerText(), /Підписка/);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
 
 test("11: командний пін і кластер із хоч одним командним — «Коментарі», не «Агент»", async () => {
   const page = await openFlowWithTeam(FLOW);
