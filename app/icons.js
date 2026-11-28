@@ -80,6 +80,14 @@ export const ICONS = {
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M4 8h5M13 8h7M4 16h11M19 16h1"/>
   <circle cx="11" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></symbol>`,
+  /* flow-2c: Т-В18 — піни агента й «Запитати агента»; без літералів кольору */
+  pin: `<symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>`,
+  ask: `<symbol id="i-ask" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M20.5 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.2-.65L4.5 21l1.3-4.3A7.5 7.5 0 0 1 13 4.5a7.5 7.5 0 0 1 7.5 8z"/>
+  <circle cx="13" cy="12.2" r="2.4" fill="currentColor" fill-opacity=".9" stroke="none"/></symbol>`,
   comment: `<symbol id="i-comment" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M20.5 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.2-.65L4.5 21l1.3-4.3A7.5 7.5 0 0 1 13 4.5a7.5 7.5 0 0 1 7.5 8z"/></symbol>`,

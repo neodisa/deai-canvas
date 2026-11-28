@@ -83,7 +83,30 @@ export function pinWorld(card, e, anchor, head) {
   const lx = fx === null ? e.x + PIN_OFFSET : e.x + fx * e.w;
   const ly = fy === null ? e.y + PIN_OFFSET : e.y + fy * e.h;
   if (ly < 0 || ly > card.h) return null;
-  return { x: card.x + lx, y: card.y + head + ly };
+  // Кадр флоу має власний масштаб знімка (`k`); «Огляд» його не ставить — тоді 1.
+  const k = card.k ?? 1;
+  const pt = { x: card.x + lx * k, y: card.y + head + ly * k };
+  // Довга сторінка згорнута: точка є в знімку, але нижче видимої частини кадру.
+  if (ly > (card.vis ?? card.h)) pt.below = true;
+  return pt;
+}
+
+/**
+ * Що робить політ до піна — чисте рішення (виконує його склейка). `worldOf(pin, card)` — як у `layoutPins`.
+ * Точка на видимій частині кадру (`{x,y}` без `below`) переважає: летимо туди, навіть якщо на іншому кадрі
+ * той самий пін лежить нижче згину. Точка нижче згину — `unfold` першого такого кадру (розгорнути довгу сторінку).
+ * Точки нема (`null`/`undefined`) — лише `focus` на першому кадрі сторінки; кадрів нема — `null`.
+ */
+export function revealPlan(pin, cards, worldOf) {
+  const mine = cardsOfPin(pin, cards);
+  let low = null;
+  for (const card of mine) {
+    const w = worldOf(pin, card);
+    if (w && !w.below) return { kind: "fly", w, card };
+    if (w && w.below && !low) low = card;
+  }
+  if (low) return { kind: "unfold", card: low };
+  return mine.length ? { kind: "focus", card: mine[0] } : null;
 }
 
 const inView = (x, y, v) => x >= v.left && x <= v.left + v.w && y >= v.top && y <= v.top + v.h;
@@ -103,7 +126,6 @@ const inView = (x, y, v) => x >= v.left && x <= v.left + v.w && y >= v.top && y 
  */
 export function layoutPins({ pins, cards, cam, cardW, view, worldOf }) {
   const out = [];
-  const clustered = cardW * cam.scale < CLUSTER_W;
   const sx = (wx) => view.left + cam.x + wx * cam.scale;
   const sy = (wy) => view.top + cam.y + wy * cam.scale;
   // Індекс «сторінка+стан → піни» — один прохід по пінах на кадр, а не по
@@ -117,19 +139,24 @@ export function layoutPins({ pins, cards, cam, cardW, view, worldOf }) {
     if (list) list.push(p); else byKey.set(k, [p]);
   }
   for (const card of cards) {
-    const mine = byKey.get(cardKey(card));
-    if (!mine) continue;
+    // На схемі стани окремих кадрів не мають: їхні піни йдуть у лічильник екрана (Р3 плану В).
+    const group = card.schema && card.members ? [card, ...card.members] : [card];
     const placed = [], off = [];
-    for (const p of mine) {
-      const w = worldOf(p, card);
-      if (w) placed.push([p, w]);
-      else if (w === null) off.push(p.id);
-      // undefined — геометрія ще їде: ні на кадрі, ні «поза» — чекаємо
+    for (const g of group) {
+      for (const p of byKey.get(cardKey(g)) ?? []) {
+        const w = worldOf(p, g);
+        if (w && !w.below) placed.push([p, w]);
+        else if (w === null || (w && w.below)) off.push(p.id);   // below: нижче згину — «поза кадром»
+        // undefined — геометрія ще їде: ні на кадрі, ні «поза» — чекаємо
+      }
     }
+    if (!placed.length && !off.length) continue;
+    const cw = card.w ?? cardW;
+    const clustered = Boolean(card.schema) || cw * cam.scale < CLUSTER_W;
     if (clustered) {
       if (placed.length) {
         // правий верхній кут кадру: там лічильник не накриває зміст
-        const x = sx(card.x + cardW), y = sy(card.y);
+        const x = sx(card.x + cw), y = sy(card.y);
         out.push({ key: `k:${card.id}`, x, y, ids: placed.map(([p]) => p.id), cluster: true, off: false, vis: inView(x, y, view) });
       }
     } else {
@@ -164,8 +191,9 @@ export function revealCam(pt, cam, view, minScale = REVEAL_MIN_SCALE) {
  */
 export function cardAt(cards, wx, wy, cardW, head) {
   for (const card of cards) {
-    const lx = wx - card.x, ly = wy - card.y - head;
-    if (lx >= 0 && lx <= cardW && ly >= 0 && ly <= card.h) return { card, lx, ly };
+    const k = card.k ?? 1, cw = card.w ?? cardW;
+    const lx = (wx - card.x) / k, ly = (wy - card.y - head) / k;
+    if (lx >= 0 && lx <= cw / k && ly >= 0 && ly <= (card.vis ?? card.h)) return { card, lx, ly };
   }
   return null;
 }
@@ -196,8 +224,9 @@ export function hitElement(els, lx, ly) {
  * `/commented` цієї сторінки й стану, тег версії `page_version_tag`, ширина
  * полотна як вьюпорт.
  */
-export function targetFor({ card, e, lx, ly, cam, view, head, it, iterNum, channel, canvasW, origin }) {
+export function targetFor({ card, e, lx, ly, cam, view, head, it, iterNum, channel, canvasW, origin, via = "overview" }) {
   const s = cam.scale;
+  const k = card.k ?? 1;
   const anchor = { fx: e.w ? (lx - e.x) / e.w : 0, fy: e.h ? (ly - e.y) / e.h : 0 };
   return {
     key: `${card.id}#${(e.path || []).join(">")}`,
@@ -205,8 +234,8 @@ export function targetFor({ card, e, lx, ly, cam, view, head, it, iterNum, chann
     fp: { tag: e.tag, stableId: e.stableId ?? null, text: e.text, textHash: e.textHash,
           structHash: e.structHash, styleHash: e.styleHash, path: e.path },
     anchor,
-    rect: { left: view.left + cam.x + (card.x + e.x) * s, top: view.top + cam.y + (card.y + head + e.y) * s,
-            width: e.w * s, height: e.h * s },
+    rect: { left: view.left + cam.x + (card.x + e.x * k) * s, top: view.top + cam.y + (card.y + head + e.y * k) * s,
+            width: e.w * k * s, height: e.h * k * s },
     geo: e,
     meta: {
       url: `${origin}/commented?it=${encodeURIComponent(it)}&page=${encodeURIComponent(card.page)}${stateQuery(card.state)}`,
@@ -214,7 +243,7 @@ export function targetFor({ card, e, lx, ly, cam, view, head, it, iterNum, chann
       version: card.page === IMPLICIT_PAGE ? String(iterNum) : `${iterNum}/${card.page}`,
       viewport: { w: canvasW, h: 900 },
       anchor,
-      via: "overview",
+      via,
     },
   };
 }

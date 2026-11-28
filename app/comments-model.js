@@ -66,6 +66,23 @@ export function commentSections(snapshot, { query = "", filter = "all", fresh = 
   };
 }
 
+/** Панель «Коментарі» v6 (flow-2c: Т-В19): командні (нові/відкриті/закриті) + відкриті попередніх ітерацій ОБОХ адресатів (щоб
+ *  піни агента з попередніх ітерацій лишались досяжними для перенесення). Поточні піни агента тут не видно: вони — в «Агенті». */
+export function teamSections(snapshot, { query = "", fresh = null } = {}) {
+  const all = list(snapshot), hit = (c) => matchQuery(c, query), team = (c) => audOf(c) === "project";
+  const open = (c) => c.status === "open" && c.scope === "current" && team(c) && hit(c);
+  return {
+    fresh: all.filter((c) => open(c) && isFreshIn(fresh, c)).sort(byNewest),
+    open: all.filter((c) => open(c) && !isFreshIn(fresh, c)).sort(byNewest),
+    earlier: all.filter((c) => c.status === "open" && c.scope === "earlier" && hit(c)).sort(byNewest),
+    closed: all.filter((c) => c.status === "resolved" && c.scope === "current" && team(c) && hit(c))
+      .sort((a, b) => (closedAt(b) - closedAt(a)) || byNewest(a, b)),
+  };
+}
+
+/** Відкриті поточні командні — число на кнопці «Коментарі» (піни агента рахує панель «Агент»). */
+export const teamOpenCount = (snapshot) => list(snapshot).filter((c) => c.status === "open" && c.scope === "current" && audOf(c) === "project").length;
+
 /** Відкриті поточні — число на кнопці острівця. */
 export function openCount(snapshot) {
   return list(snapshot).filter((c) => c.status === "open" && c.scope === "current").length;

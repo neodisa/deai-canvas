@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CLUSTER_W, PIN_OFFSET, cardMatches, cardsOfPin, layoutPins, pinTarget, pinWorld, revealCam,
+  CLUSTER_W, PIN_OFFSET, cardMatches, cardsOfPin, layoutPins, pinTarget, pinWorld, revealCam, revealPlan,
 } from "../app/overview-pins.js";
 
 const pin = (id, version, url = "", extra = {}) => ({ id, status: "open", meta: { version, url }, ...extra });
@@ -208,4 +208,103 @@ test("E4: на дрібному зумі кадр, де ВСІ піни поза
   const r = layoutPins({ pins: [pin("gone", "3")], cards, cam: { x: 0, y: 0, scale: 0.05 }, cardW: 1280,
     view: { left: 0, top: 0, w: 1000, h: 700 }, worldOf: () => null });
   assert.deepEqual(r.map((i) => i.key), ["o:k"], "зʼявився лічильник без пінів");
+});
+
+/* ── flow-2c: Т-В1 — картка флоу (власні w, k, vis, schema, members) ── */
+const flowCard = (o = {}) => ({ id: "a", page: "welcome", state: null, x: 100, y: 200, w: 640, h: 2400, vis: 800, k: 0.5, ...o });
+
+test("flow: pinWorld — точка масштабується на k, голова 0; нижче згину — below; нижче знімка — нема", () => {
+  const e = { x: 100, y: 300, w: 200, h: 40 };
+  assert.deepEqual(pinWorld(flowCard(), e, { fx: 0.5, fy: 0.5 }, 0), { x: 200, y: 360 });
+  assert.equal(pinWorld(flowCard(), { ...e, y: 1500 }, { fx: 0.5, fy: 0.5 }, 0).below, true);
+  assert.equal(pinWorld(flowCard(), { ...e, y: 2500 }, null, 0), null);
+  assert.deepEqual(pinWorld({ x: 10, y: 20, h: 500 }, { x: 5, y: 6, w: 10, h: 10 }, null, 34),
+    { x: 10 + 5 + PIN_OFFSET, y: 20 + 34 + 6 + PIN_OFFSET });
+});
+
+test("flow: cardAt — локальна точка в px знімка (ділимо на k); межі за w картки й за видимою висотою", () => {
+  const cards = [flowCard()];
+  const at = cardAt(cards, 100 + 320, 200 + 100, 1280, 0);
+  assert.deepEqual([at.lx, at.ly], [640, 200]);
+  assert.equal(cardAt(cards, 100 + 641, 200 + 10, 1280, 0), null, "правіше картки");
+  assert.equal(cardAt(cards, 100 + 10, 200 + 401, 1280, 0), null, "нижче видимої частини (vis 800 · 0.5 = 400)");
+});
+
+test("flow: cardAt — права межа береться з card.w, а не з cardW аргумента", () => {
+  const cards = [flowCard({ w: 400 })];                         // 400 / 0.5 = 800 px знімка
+  assert.ok(cardAt(cards, 100 + 300, 200 + 10, 1280, 0), "усередині (600 px знімка)");
+  assert.equal(cardAt(cards, 100 + 450, 200 + 10, 1280, 0), null, "900 px знімка > 800, хоч cardW = 1280");
+});
+
+test("flow: схема — піни екрана й його станів одним лічильником у правому верхньому куті картки", () => {
+  const st = { id: "a#s", page: "signup-taken", state: null, x: 0, y: 900, w: 1280, h: 800, k: 1 };
+  const card = { id: "a", page: "welcome", state: null, x: 0, y: 0, w: 1280, h: 800, k: 1, schema: true, members: [st] };
+  const pins = [pin("p1", "1/welcome"), pin("p2", "1/signup-taken")];
+  const out = layoutPins({ pins, cards: [card], cam: { x: 0, y: 0, scale: 1 }, cardW: 1280,
+    view: { left: 0, top: 0, w: 4000, h: 3000 }, worldOf: () => ({ x: 1, y: 1 }) });
+  assert.equal(out.length, 1, "широкий кадр, але схема → лічильник, а не два пін");
+  assert.deepEqual(out[0].ids.sort(), ["p1", "p2"]);
+  assert.deepEqual([out[0].x, out[0].y], [1280, 0]);
+  assert.equal(out[0].cluster, true);
+});
+
+test("flow: схема без members — лічильник лише власних пінів екрана; стан-піни не потрапляють", () => {
+  const card = { id: "a", page: "welcome", state: null, x: 0, y: 0, w: 1280, h: 800, k: 1, schema: true, members: [] };
+  const out = layoutPins({ pins: [pin("p1", "1/welcome"), pin("p2", "1/signup-taken")], cards: [card], cam: { x: 0, y: 0, scale: 1 },
+    cardW: 1280, view: { left: 0, top: 0, w: 4000, h: 3000 }, worldOf: () => ({ x: 1, y: 1 }) });
+  assert.deepEqual(out.map((o) => o.ids), [["p1"]]);
+});
+
+test("flow: пін нижче згину — у «поза кадром», а не окремим кружком на обрізаному кадрі", () => {
+  const out = layoutPins({ pins: [pin("p1", "1/welcome")], cards: [flowCard()], cam: { x: 0, y: 0, scale: 1 }, cardW: 1280,
+    view: { left: 0, top: 0, w: 4000, h: 3000 }, worldOf: () => ({ x: 5, y: 5, below: true }) });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].off, true);
+});
+
+test("flow: поріг лічильника береться з ширини КАРТКИ (card.w), а не з cardW аргумента", () => {
+  const narrow = flowCard({ w: 200 });
+  const out = layoutPins({ pins: [pin("p1", "1/welcome")], cards: [narrow], cam: { x: 0, y: 0, scale: 1 }, cardW: 1280,
+    view: { left: 0, top: 0, w: 4000, h: 3000 }, worldOf: () => ({ x: 5, y: 5 }) });
+  assert.equal(out[0].cluster, true);
+  assert.deepEqual([out[0].x, out[0].y], [100 + 200, 200]);
+});
+
+test("flow: широка картка без schema — окремий пін, не лічильник", () => {
+  const out = layoutPins({ pins: [pin("p1", "1/welcome")], cards: [flowCard({ w: 1280 })], cam: { x: 0, y: 0, scale: 1 }, cardW: 100,
+    view: { left: 0, top: 0, w: 4000, h: 3000 }, worldOf: () => ({ x: 5, y: 5 }) });
+  assert.equal(out[0].cluster, false);
+});
+
+test("flow: targetFor — rect і anchor з урахуванням k; via з аргумента (типово overview)", () => {
+  const card = flowCard({ x: 0, y: 0, k: 0.5 });
+  const e = { x: 200, y: 100, w: 400, h: 60, tag: "button", text: "ok", path: ["div[0]"] };
+  const base = { card, e, lx: 400, ly: 130, cam: { x: 10, y: 20, scale: 2 }, view: { left: 5, top: 7 }, head: 0,
+    it: "it1", iterNum: 1, channel: "local", canvasW: 1280, origin: "http://x" };
+  const t = targetFor({ ...base, via: "flow" });
+  assert.deepEqual(t.rect, { left: 5 + 10 + 200 * 0.5 * 2, top: 7 + 20 + 100 * 0.5 * 2, width: 400 * 0.5 * 2, height: 60 * 0.5 * 2 });
+  assert.equal(t.meta.via, "flow");
+  assert.equal(targetFor(base).meta.via, "overview");
+  assert.deepEqual(t.anchor, { fx: 0.5, fy: 0.5 });
+});
+
+/* ── Т-В6: revealPlan — що робить політ до піна (чисте рішення; склейка його лише виконує) ── */
+
+const RC = (id, o = {}) => ({ id, page: "welcome", state: null, x: 0, y: 0, h: 800, ...o });
+
+test("revealPlan: політ до точки переважає розгортання; нижче згину — unfold; нема точки — лише до кадру; нема кадру — null", () => {
+  const p = pin("p", "1/welcome");
+  assert.deepEqual(revealPlan(p, [RC("a"), RC("b")], (_, c) => (c.id === "b" ? { x: 5, y: 6 } : { x: 1, y: 2, below: true })),
+    { kind: "fly", w: { x: 5, y: 6 }, card: RC("b") }, "на другому кадрі точка є — летимо туди, а не розгортаємо перший");
+  assert.deepEqual(revealPlan(p, [RC("a")], () => ({ x: 1, y: 2, below: true })), { kind: "unfold", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [RC("a")], () => null), { kind: "focus", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [RC("a")], () => undefined), { kind: "focus", card: RC("a") });
+  assert.equal(revealPlan(p, [RC("z", { page: "other" })], () => null), null);
+});
+
+test("revealPlan: першим розгортається перший «нижче згину» кадр; кадри інших сторінок ігноруються", () => {
+  const p = pin("p", "1/welcome");
+  const plan = revealPlan(p, [RC("x", { page: "other" }), RC("a"), RC("b")], () => ({ x: 1, y: 2, below: true }));
+  assert.deepEqual(plan, { kind: "unfold", card: RC("a") });
+  assert.deepEqual(revealPlan(p, [], () => ({ x: 1, y: 2 })), null, "порожній список кадрів");
 });

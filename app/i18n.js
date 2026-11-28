@@ -1585,6 +1585,34 @@ const UK = {
   cmtFormArea: 'область · {target}',
   cmtFormMulti: 'Коментар до елементів: {n}',
   cmtFormClear: 'Очистити',
+  /* flow-2c: Т-В16 */
+  ptAskPh: 'Що агенту змінити тут?',
+  ptCommentPh: 'Напишіть коментар',
+  /* flow-2c: Т-В17 */
+  agxTunerTitle: (n) => `${n} ${plural(n, 'правка стилю', 'правки стилю', 'правок стилю')}`,
+  /* flow-2c: Т-В19 */
+  cmxEmptyOpen: 'Відкритих коментарів немає',
+  cmxWith: 'в агента',
+  /* flow-2c: Т-В18 */
+  agxTakeBack: 'Забрати в агента',
+  agxReopen: 'Відкрити знову',
+  agxTunerReset: 'Скинути правки тюнера',
+  /* flow-2c: Д Т-В2 */
+  fwkStep: (i, n) => `Крок ${i} з ${n}`,
+  fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
+  /* flow-2c: Д Т-В3 */
+  fexMdPath: 'Шлях',
+  fexMdNext: 'далі',
+  fexMdDecisions: 'Рішення',
+  fexMdStates: 'Стани',
+  fexMdIf: (cond) => `якщо ${cond}`,
+  fexMdOther: 'Поза основним шляхом',
+  fexMdSub: 'Вкладені флоу',
+  /* flow-2c: Д Т-В4 */
+  fexPage: (n, m) => `Сторінка ${n} з ${m}`,
+  fexPart: (c, r) => `частина ${c} · ${r}`,
+  fexSchemaNote: (why) => (why === 'memory' ? 'Схема: кадри не вміщаються в памʼять друку' : 'Схема: кадри не вміщаються на сторінки'),
+  fexToc: 'Зміст',
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3244,6 +3272,34 @@ const EN = {
   cmtFormArea: 'area · {target}',
   cmtFormMulti: 'Comment on {n} elements',
   cmtFormClear: 'Clear',
+  /* flow-2c: Т-В16 */
+  ptAskPh: 'What should the agent change here?',
+  ptCommentPh: 'Write a comment',
+  /* flow-2c: Т-В17 */
+  agxTunerTitle: (n) => `${n} style ${n === 1 ? 'tweak' : 'tweaks'}`,
+  /* flow-2c: Т-В19 */
+  cmxEmptyOpen: 'No open comments',
+  cmxWith: 'with the agent',
+  /* flow-2c: Т-В18 */
+  agxTakeBack: 'Take back from the agent',
+  agxReopen: 'Reopen',
+  agxTunerReset: 'Discard tuner tweaks',
+  /* flow-2c: Д Т-В2 */
+  fwkStep: (i, n) => `Step ${i} of ${n}`,
+  fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
+  /* flow-2c: Д Т-В3 */
+  fexMdPath: 'Path',
+  fexMdNext: 'next',
+  fexMdDecisions: 'Decisions',
+  fexMdStates: 'States',
+  fexMdIf: (cond) => `if ${cond}`,
+  fexMdOther: 'Off the main path',
+  fexMdSub: 'Nested flows',
+  /* flow-2c: Д Т-В4 */
+  fexPage: (n, m) => `Page ${n} of ${m}`,
+  fexPart: (c, r) => `part ${c} · ${r}`,
+  fexSchemaNote: (why) => (why === 'memory' ? 'Schema: the frames do not fit the print memory' : 'Schema: the frames do not fit the pages'),
+  fexToc: 'Contents',
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',

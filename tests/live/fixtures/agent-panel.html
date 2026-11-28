@@ -37,8 +37,18 @@ window.state = {
   ],
   checks: [{ code: "no-exit", flow: "f1", ref: "n2", text: "Екран без виходу" }],
 };
+// ?src=pin,team,tuner (Т-В18): додає готові елементи не-flow джерел; без параметра фікстура як у Б.
+const SRC = new URLSearchParams(location.search).get("src")?.split(",") ?? [];
+const item = (o) => ({ n: 0, at: 0, state: "new", where: "", flow: "", nodes: [], edge: null, diff: null, thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canClose: false,
+  canReopen: false, canTakeBack: false, canReset: false, overridden: false, edit: null, haystack: "", ...o });
+const EXTRA = {
+  pin: [item({ key: "pin:p1", source: "pin", id: "p1", type: "pin", n: 3, title: "Кнопка надто мала", where: "#3 · Головна", canClose: true, thread: [{ who: "agent", name: "Агент", text: "Збільшити до 40px?" }], state: "awaiting", last: "Збільшити до 40px?" })],
+  team: [item({ key: "team:b", source: "team", id: "b", type: "team", n: 4, title: "Колега: поправте відступи", where: "Колега · Головна", canClose: true, canTakeBack: true })],
+  tuner: [item({ key: "tuner:pkg", source: "tuner", id: "pkg", type: "tuner", title: "2 правки стилю", where: "Головна", canReset: true, details: [{ el: "Заголовок", prop: "font-size", from: "28px", to: "32px" }, { el: "Кнопка", prop: "padding", from: "8px", to: "12px" }], note: "Дрібниці" })],
+};
 window.render = () => {
-  const model = panelModel({ sources: [{ source: "flow", edits: window.state.edits, raw: RAW }], checks: window.state.checks, query: window.ui.query, scope: window.ui.scope, flowId: "f1", lookup: L, me: "Я", t });
+  const extra = SRC.filter((k) => EXTRA[k]).map((k) => ({ source: k, items: EXTRA[k] }));
+  const model = panelModel({ sources: [{ source: "flow", edits: window.state.edits, raw: RAW }, ...extra], checks: window.state.checks, query: window.ui.query, scope: window.ui.scope, flowId: "f1", lookup: L, me: "Я", t });
   renderAgentPanel(el, model, t, window.ui);
 };
 bindAgentPanel(el, { ui: window.ui, onEvent: (ev) => window.events.push(ev), rerender: window.render });

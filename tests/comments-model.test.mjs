@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FILTERS, assignedToClaude, audOf, commentSections, filterCounts, forClaude, matchQuery, openCount, repliesOf, shotSrc } from "../app/comments-model.js";
+import { FILTERS, assignedToClaude, audOf, commentSections, filterCounts, forClaude, matchQuery, openCount, repliesOf, shotSrc, teamOpenCount, teamSections } from "../app/comments-model.js";
 
 const C = (o) => ({ id: o.id, n: o.n, text: o.text || "", author: o.author || "Автор А", ts: o.ts || "",
   status: o.status || "open", scope: o.scope || "current", where: "here", meta: o.meta || {} });
@@ -160,4 +160,49 @@ test("filterCounts.fresh: {local, project} — свіжі відкриті за 
   ] };
   assert.deepEqual(filterCounts(snap, new Set(["rl", "p1", "rp", "rq"])).fresh, { local: 2, project: 3 });
   assert.deepEqual(filterCounts(snap, new Set(["rl"])).fresh, { local: 1, project: 0 });
+});
+
+/* flow-2c: Т-В19 — розділи панелі «Коментарі» v6 */
+const T = (o) => C({ ...o, text: o.text ?? "" });
+const TEAM = { version: "3", iteration: "3", comments: [
+  { ...T({ id: "pl", n: 9, text: "локальний пін" }) },
+  { ...T({ id: "t1", n: 5, text: "командний один" }), _aud: "project" },
+  { ...T({ id: "t2", n: 7, text: "командний два", author: "Анна" }), _aud: "project" },
+  { ...T({ id: "t3", n: 6, text: "командний нове" }), _aud: "project" },
+  { ...T({ id: "el", n: 3, text: "старий локальний", scope: "earlier" }) },
+  { ...T({ id: "et", n: 2, text: "старий командний", scope: "earlier" }), _aud: "project" },
+  { ...T({ id: "ec", n: 1, text: "старий закритий", scope: "earlier", status: "resolved" }) },
+  { ...T({ id: "c1", n: 4, text: "закритий командний", status: "resolved", meta: { resolvedAt: 50 } }), _aud: "project" },
+  { ...T({ id: "c2", n: 8, text: "закритий командний пізніше", status: "resolved", meta: { resolvedAt: 90 } }), _aud: "project" },
+  { ...T({ id: "cl", n: 10, text: "закритий локальний", status: "resolved" }) },
+] };
+const idsOf = (a) => a.map((c) => c.id);
+
+test("teamSections: нові/відкриті — лише командні відкриті поточні; попередні — відкриті ОБОХ адресатів; закриті — командні поточні", () => {
+  const s = teamSections(TEAM, { fresh: new Set(["t3"]) });
+  assert.deepEqual(idsOf(s.fresh), ["t3"]);
+  assert.deepEqual(idsOf(s.open), ["t2", "t1"]);
+  assert.deepEqual(idsOf(s.earlier), ["el", "et"]);
+  assert.deepEqual(idsOf(s.closed), ["c2", "c1"], "закриті — за часом закриття, локальні й попередні закриті не тут");
+});
+
+test("teamSections: без fresh нових нема; fresh із локальним id не робить його видимим; пошук фільтрує всі розділи", () => {
+  const s = teamSections(TEAM, { fresh: new Set(["pl"]) });
+  assert.deepEqual(idsOf(s.fresh), []);
+  assert.ok(!idsOf(s.open).includes("pl"));
+  const q = teamSections(TEAM, { query: "пізніше" });
+  assert.deepEqual([q.fresh, q.open, q.earlier].map(idsOf), [[], [], []]);
+  assert.deepEqual(idsOf(q.closed), ["c2"]);
+  assert.deepEqual(idsOf(teamSections(TEAM, { query: "#2" }).earlier), ["et"]);
+  assert.deepEqual(idsOf(teamSections(TEAM, { query: "анна" }).open), ["t2"]);
+});
+
+test("teamSections: порожній і зіпсований знімок — порожні розділи", () => {
+  for (const snap of [null, undefined, {}, { comments: "x" }]) assert.deepEqual(teamSections(snap), { fresh: [], open: [], earlier: [], closed: [] });
+});
+
+test("teamOpenCount: лише командні відкриті поточні (не піни, не закриті, не попередні)", () => {
+  assert.equal(teamOpenCount(TEAM), 3);
+  assert.equal(teamOpenCount(null), 0);
+  assert.equal(openCount(TEAM), 4, "загальний лічильник не змінився");
 });
