@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { INTENTS, applyIntent, newIds } from "../app/flow-mutate.js";
+import { INTENTS, applyIntent, newIds, revertEdit, reinstate, pruneOrphans, REVERT_KINDS } from "../app/flow-mutate.js";
 import { readFlows } from "../app/flow-model.js";
-import { newEdit, landed, JSON_MAX, PREV_MAX } from "../app/flow-edits-model.js";
+import { newEdit, landed, JSON_MAX, PREV_MAX, KINDS } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
 
 // Еквівалентний мутант: перенесення поля з `req` у `opt` цей тест НЕ ловить (форма лишається без перетину).
@@ -981,4 +981,439 @@ test("M5: тексти — «Прибрати «x»» нейтральне; зн
   }
   assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }, ctx()).edit.text, "feTextRelabelCleared");
   assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Далі" }, ctx()).edit.text, "feTextRelabel");
+});
+
+/* ═══ Т-Б4c: відкат правок, чистка осиротілих, тотальність ═══ */
+// Допоміжні: `ap` — застосувати намір до base() (з модифікатором), `rv` — відкат за записом.
+const ap = (intent, mod) => { const before = base(); if (mod) mod(before); const r = applyIntent(before, intent, ctx()); assert.equal(r.ok, true, JSON.stringify(r)); return { before, r }; };
+const rv = (raw, edit) => revertEdit(raw, edit, ctx());
+const FLOW = (raw, id = "f") => raw.flows.find((x) => x.id === id);
+const NODE = (raw, id) => FLOW(raw).nodes.find((n) => n.id === id);
+const D = { op: "add-decision", flow: "f", from: A("a"), side: "R" };
+
+// Вставка «на зайняте» (Т-Б4a, правило plusClick): зсув колонок несе prev.shifted; відкат мусить його повернути.
+CASES.push(
+  { name: "add-screen R від зайнятої клітинки (зсув b, end)", intent: { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null },
+    check: (r) => assert.deepEqual(r.edit.prev.shifted.map((x) => x.node).sort(), ["b", "end"]) },
+  { name: "add-decision R від зайнятої клітинки (зсув b, end)", intent: { ...D },
+    check: (r) => assert.deepEqual(r.edit.prev.shifted.map((x) => x.node).sort(), ["b", "end"]) },
+  { name: "add-state, другий стан у вузлі, що вже має стан s1", intent: { op: "add-state", flow: "f", node: "b", name: "Таймаут" },
+    check: (r) => assert.deepEqual(F(r).nodes[2].states.map((x) => x.id), ["s1", "st-new"]) },
+);
+
+// Усі наміри з обома формами базового файла й додатковими фікстурами: [назва, модифікатор вхідного файла, намір].
+const WITH_SHIFT = (r) => { const n = r.flows[0].nodes; n[2].pos = { col: 2, row: 0, hint: "keep" }; delete n[3].pos; };    // зсунутий вузол із невідомим ключем pos, інший — без pos
+const ALL = [
+  ...CASES.map((c) => [c.name, c.mod, c.intent]),
+  ...CONTRACT,
+  ["add-screen: зсув вузла з невідомим ключем pos і вузла без pos", WITH_SHIFT, { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null }],
+  ["add-screen B без зсуву", null, { op: "add-screen", flow: "f", from: A("a"), side: "B", pageId: "home", name: null }],
+  ["add-screen T (краєвий зсув рядків)", null, { op: "add-screen", flow: "f", from: A("a"), side: "T", pageId: "home", name: null }],
+  ["add-screen L від крайнього зліва", null, { op: "add-screen", flow: "f", from: A("start"), side: "L", pageId: "home", name: null }],
+  ["add-screen від рішення (branch)", (r) => { r.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 2 } }); }, { op: "add-screen", flow: "f", from: A("d1"), side: "B", pageId: "home", name: null }],
+  ["add-state на вузол без states", null, { op: "add-state", flow: "f", node: "a", name: "Помилка" }],
+  ["add-edge без сторін-колізій", null, { op: "add-edge", flow: "f", from: A("end"), to: A("start"), fromSide: "L", toSide: "R" }],
+  ["extract без path", (r) => { delete r.flows[0].path; }, { op: "extract", flow: "f", node: "a", title: "Вхід" }],
+  ["extract вузла з кількома виходами й внутрішнім ребром до стану", (r) => { const f = r.flows[0]; f.edges.push({ from: "b", to: "a" }, { from: "b#s1", to: "a", el: "x" }); f.nodes[2].agent = { k: 1 }; },
+    { op: "extract", flow: "f", node: "b", title: "Підрозділ" }],
+  ["extract вузла зі станом і ребром усередині", (r) => { r.flows[0].edges.push({ from: "b", to: "b#s1", kind: "when", when: "x" }); }, { op: "extract", flow: "f", node: "b", title: "T" }],
+  ["extract вузла з двома суміжними внутрішніми ребрами, за якими стороннє", (r) => { r.flows[0].edges.push({ from: "b", to: "b#s1", kind: "when", when: "x" }, { from: "b#s1", to: "b", el: "back" }, { from: "start", to: "end" }); },
+    { op: "extract", flow: "f", node: "b", title: "T" }],
+  ["redirect to: паралельне ребро з іншим el раніше в списку", (r) => { r.flows[0].edges.unshift({ from: "a", to: "end", el: "other" }); }, { op: "redirect", flow: "f", edge: AB, end: "to", to: A("end") }],
+  ["extract вузла без pos", (r) => { delete r.flows[0].nodes[1].pos; }, { op: "extract", flow: "f", node: "a", title: "T" }],
+  ["redirect to у стан", null, { op: "redirect", flow: "f", edge: AB, end: "to", to: A("b", "s1") }],
+  ["redirect from без el/gesture у ребра", (r) => { delete r.flows[0].edges[1].el; }, { op: "redirect", flow: "f", edge: { ...AB, el: undefined }, end: "from", to: A("start") }],
+  ["relabel kind when→back зберігає when", (r) => { r.flows[0].edges[1].kind = "when"; r.flows[0].edges[1].when = "стара"; }, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "back" }],
+  ["relabel kind back→go", (r) => { r.flows[0].edges[1].kind = "back"; }, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "go" }],
+  ["relabel when ребра", (r) => { r.flows[0].edges[1].kind = "when"; r.flows[0].edges[1].when = "стара"; }, { op: "relabel", flow: "f", target: { edge: AB }, field: "when", value: "нова" }],
+  ["relabel when зняття", (r) => { r.flows[0].edges[1].kind = "when"; r.flows[0].edges[1].when = "стара"; }, { op: "relabel", flow: "f", target: { edge: AB }, field: "when", value: "" }],
+  ["relabel підпис ребра: зняття", null, { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }],
+  ["move-flow першим серед сестер", (r) => { r.flows.push({ id: "h", title: "H", parent: "f", nodes: [], edges: [] }); }, { op: "move-flow", flow: "h", parent: "f", after: null }],
+  ["move-flow на корінь", null, { op: "move-flow", flow: "g", parent: null, after: "f" }],
+  ["move-flow: батько без дітей", (r) => { r.flows.push({ id: "h", title: "H", nodes: [], edges: [] }); }, { op: "move-flow", flow: "g", parent: "h", after: null }],
+  ["remove-flow", null, { op: "remove-flow", flow: "g" }],
+  ["add-flow вкладений у вкладений", null, { op: "add-flow", parent: "g", title: "Нижче" }],
+  ["anat-add: pages є, сторінки нема", null, { op: "anat-add", page: "signup", layer: "go", text: "T" }],
+  ["anat-add: pages нема", (r) => { delete r.pages; }, { op: "anat-add", page: "home", layer: "go", text: "T" }],
+  ["anat-add: anat уже список", (r) => { r.pages.home.anat = [{ layer: "input", text: "Q" }]; }, { op: "anat-add", page: "home", layer: "go", text: "T" }],
+  ["anat-add: anat null", (r) => { r.pages.home.anat = null; }, { op: "anat-add", page: "home", layer: "go", text: "T" }],
+  ["note без цілі", null, { op: "note", flow: "f", text: "загальне" }],
+];
+const LAYOUT_OPS = new Set(["edge-layout", "node-layout"]);
+
+test("відкат: revertEdit(applyIntent(x)) структурно дорівнює вхідному — для КОЖНОГО випадку (інваріант, без винятків)", () => {
+  let n = 0;
+  for (const [name, mod, intent] of ALL) {
+    const before = base(); if (mod) mod(before);
+    const r = applyIntent(before, intent, ctx());
+    assert.equal(r.ok, true, `${name}: ${JSON.stringify(r)}`);
+    if (!r.edit) continue;                                           // розкладка: журналу немає; її зворотний намір перевіряє окремий тест
+    const back = revertEdit(r.raw, r.edit, ctx());
+    assert.equal(back.ok, true, name + " " + JSON.stringify(back));
+    assert.equal(back.skipped, undefined, name + ": це перший відкат, не пропуск");
+    assert.deepEqual(back.raw, before, `${name}: відкат повертає файл структурно (порядок масивів, невідомі поля, відсутні ключі)`);
+    assert.deepEqual(r.raw === before, false, "вхід не мутовано і не повернуто як є");
+    n += 1;
+  }
+  assert.ok(n >= 60, "фікстур достатньо: " + n);
+});
+
+test("відкат ідемпотентний: другий відкат — skipped, файл не змінюється", () => {
+  for (const [name, mod, intent] of ALL) {
+    const before = base(); if (mod) mod(before);
+    const r = applyIntent(before, intent, ctx());
+    if (!r.edit || r.edit.kind === "note") continue;
+    const once = rv(r.raw, r.edit), twice = rv(once.raw, r.edit);
+    assert.deepEqual([twice.ok, twice.skipped === true], [true, true], name + " " + JSON.stringify(twice));
+    assert.equal(twice.note, undefined, name + ": повторний відкат — просто «вже в початковому стані», не «changed»");
+    assert.deepEqual(twice.raw, once.raw, name);
+  }
+});
+
+test("тотальність: кожен вид правок і кожен намір словника має відкат (або inverse для розкладки)", () => {
+  assert.deepEqual([...REVERT_KINDS].sort(), [...KINDS].sort(), "кожен вид правки має гілку відкату");
+  const seen = new Set(ALL.map(([, , i]) => i.op));
+  for (const op of Object.keys(INTENTS)) assert.equal(seen.has(op) || LAYOUT_OPS.has(op), true, `для наміру ${op} нема фікстури відкату — додайте її до ALL`);
+  // кожен намір, що дає запис, відкочується; намір, що дає лише розкладку, дає inverse, який повертає файл
+  for (const [name, mod, intent] of ALL) {
+    const before = base(); if (mod) mod(before);
+    const r = applyIntent(before, intent, ctx());
+    if (r.edit === null && LAYOUT_OPS.has(intent.op)) assert.deepEqual(applyIntent(r.raw, r.inverse, ctx()).raw, before, name + ": inverse");
+    else assert.equal(REVERT_KINDS.includes(r.edit.kind), true, name);
+  }
+  for (const intent of [{ op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 4, row: 4 } }] }, { op: "edge-layout", flow: "f", edge: AB, route: "straight", fromSide: "B", toSide: "T" }]) {
+    const r = applyIntent(base(), intent, ctx());
+    assert.deepEqual(applyIntent(r.raw, r.inverse, ctx()).raw, base(), intent.op);
+  }
+});
+
+test("M1: явні null/\"\"/removing:false не відновлюються точно — ключ ВИДАЛЯЄТЬСЯ (прийнято: читач їх не розрізняє)", () => {
+  const raw = base(); raw.flows[0].nodes[1].label = null;
+  const r = applyIntent(raw, { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "Вітання" }, ctx());
+  const back = rv(r.raw, r.edit);
+  assert.equal(Object.hasOwn(NODE(back.raw, "a"), "label"), false, "null → ключа нема");
+  const e2 = base(); e2.flows[0].nodes[1].removing = false;
+  const rr = applyIntent(e2, { op: "remove-node", flow: "f", node: "a" }, ctx());
+  assert.equal(Object.hasOwn(NODE(rv(rr.raw, rr.edit).raw, "a"), "removing"), false);
+  const st = base(); st.flows[0].nodes[1].states = [];
+  const rs = applyIntent(st, { op: "add-state", flow: "f", node: "a", name: "S" }, ctx());
+  assert.equal(Object.hasOwn(NODE(rv(rs.raw, rs.edit).raw, "a"), "states"), false, "порожній states, який був, не відновлюється");
+});
+
+test("extract: відкат повертає файл структурно (включно з path); змінений агентом підфлоу → blocked", () => {
+  const before = base();
+  const r = applyIntent(before, { op: "extract", flow: "f", node: "a", title: "Вхід" }, ctx());
+  assert.deepEqual(rv(r.raw, r.edit).raw, before);
+  const edited = copy(r.raw); edited.flows.find((x) => x.id === "f-new").nodes.push({ id: "agentAdded", page: "home" });                     // агент дописав у підфлоу
+  assert.deepEqual([rv(edited, r.edit).ok, rv(edited, r.edit).reason], [false, "blocked"]);
+  const moved = copy(r.raw); moved.flows.find((x) => x.id === "f-new").nodes[1].pos = { col: 4, row: 4 }; moved.flows[0].nodes[1].pos = { col: 8, row: 8 };   // розкладка — не зміст
+  assert.equal(rv(moved, r.edit).ok, true);
+  assert.equal(rv(moved, r.edit).skipped, undefined);
+  const stray = copy(r.raw); stray.flows[0].edges.push({ from: "s-new", to: "end" });                                                        // агент додав ребро з блока: стороннє, але блок змінився не сам
+  assert.equal(rv(stray, r.edit).ok, true, "додане агентом ребро поза перепідвішеними — не заважає");
+  const rewired = copy(r.raw); rewired.flows[0].edges[0].to = "b";                                                                           // агент перепідвісив ребро start→блок
+  assert.deepEqual([rv(rewired, r.edit).ok, rv(rewired, r.edit).reason], [false, "blocked"]);
+  const pathChanged = copy(r.raw); pathChanged.flows[0].path = ["start", "s-new", "end"];
+  assert.equal(rv(pathChanged, r.edit).reason, "blocked");
+  const blockEdited = copy(r.raw); blockEdited.flows[0].nodes[1].draft = false;
+  assert.equal(rv(blockEdited, r.edit).reason, "blocked");
+  const child = copy(r.raw); child.flows.push({ id: "kid", parent: "f-new", nodes: [], edges: [] });
+  assert.equal(rv(child, r.edit).reason, "blocked", "у підфлоу вже є дочірній флоу");
+  const half = copy(r.raw); half.flows = half.flows.filter((x) => x.id !== "f-new");
+  assert.equal(rv(half, r.edit).reason, "blocked", "підфлоу зникло, а блок лишився");
+  assert.equal(rv(base(), r.edit).skipped, true, "цілі нема взагалі — пропуск");
+  const noSub = applyIntent(base(), { op: "extract", flow: "f", node: "a", title: "T" }, ctx());
+  const tampered = copy(noSub.raw); tampered.flows[0].nodes.splice(1, 1);
+  assert.equal(rv(tampered, noSub.edit).reason, "blocked", "блока нема, підфлоу є");
+});
+
+test("change-guard: значення змінилось після правки → changed, змісту не торкаємось", () => {
+  const { r } = ap({ op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Далі" });
+  const edited = copy(r.raw); edited.flows[0].edges[1].label = "Агент перейменував";
+  const back = rv(edited, r.edit);
+  assert.deepEqual([back.ok, back.skipped, back.note], [true, true, "changed"]);
+  assert.equal(back.raw.flows[0].edges[1].label, "Агент перейменував");
+  assert.equal(rv(r.raw, r.edit).raw.flows[0].edges[1].label, "Go");
+  assert.equal(rv(r.raw, r.edit).note, undefined);
+  // вид ребра: інший вид / інша умова → changed
+  const k = applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "мережа" }, ctx());
+  const kk = copy(k.raw); kk.flows[0].edges[1].kind = "back";
+  assert.equal(rv(kk, k.edit).note, "changed");
+  const kw = copy(k.raw); kw.flows[0].edges[1].when = "інша";
+  assert.equal(rv(kw, k.edit).note, "changed");
+  const gone = copy(r.raw); gone.flows[0].edges.splice(1, 1);
+  assert.deepEqual([rv(gone, r.edit).ok, rv(gone, r.edit).skipped, rv(gone, r.edit).note], [true, true, undefined], "ребра нема — просто пропуск");
+  // rename-flow і підпис флоу
+  const rn = applyIntent(base(), { op: "rename-flow", flow: "f", title: "Нова" }, ctx());
+  const rne = copy(rn.raw); rne.flows[0].title = "Чужа";
+  assert.equal(rv(rne, rn.edit).note, "changed");
+  assert.equal(rv(rn.raw, rn.edit).raw.flows[0].title, "F");
+  const rl = applyIntent(base(), { op: "relabel", flow: "f", target: { flow: "g" }, field: "label", value: "Інша" }, ctx());
+  assert.equal(rv(rl.raw, rl.edit).raw.flows[1].title, "G");
+  assert.equal(rv(rl.raw, { ...rl.edit, target: { ...rl.edit.target, field: "label" } }).ok, true);
+});
+
+test("relabel: стан, вузол, зняття підпису; відкат пише prev, а не null; when лишається агентським, коли намір його не писав", () => {
+  const st = applyIntent(base(), { op: "relabel", flow: "f", target: { node: "b", state: "s1" }, field: "label", value: "Зайнято" }, ctx());
+  assert.deepEqual(rv(st.raw, st.edit).raw, base());
+  const cleared = applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }, ctx());
+  assert.equal(rv(cleared.raw, cleared.edit).raw.flows[0].edges[1].label, "Go", "знятий підпис повертається");
+  const raw = base(); raw.flows[0].edges[1].kind = "when"; raw.flows[0].edges[1].when = "стара";
+  const back = applyIntent(raw, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "back" }, ctx());
+  const agentWhen = copy(back.raw); agentWhen.flows[0].edges[1].when = "агентська";
+  assert.equal(rv(agentWhen, back.edit).raw.flows[0].edges[1].when, "агентська", "намір when не писав — і відкат його не чіпає");
+  assert.equal(rv(agentWhen, back.edit).raw.flows[0].edges[1].kind, "when");
+  // дубль id вузла/стану, покручені цілі
+  const dup = copy(st.raw); dup.flows[0].nodes.push({ id: "b", page: "signup" });
+  assert.equal(rv(dup, st.edit).reason, "blocked");
+  assert.equal(rv(base(), { ...st.edit, target: { node: "b", state: "s1", field: "colour", next: "x" } }).reason, "bad-intent");
+});
+
+test("redirect: відкат повертає кінець (і el/gesture для from); чужа зміна → changed; повернення, що дало б дубль → blocked", () => {
+  const to = applyIntent(base(), { op: "redirect", flow: "f", edge: AB, end: "to", to: A("end") }, ctx());
+  assert.deepEqual(rv(to.raw, to.edit).raw, base());
+  const agent = copy(to.raw); agent.flows[0].edges[1].to = "start";
+  assert.deepEqual([rv(agent, to.edit).skipped, rv(agent, to.edit).note], [true, "changed"]);
+  const dupTo = copy(to.raw); dupTo.flows[0].edges.push({ from: "a", to: "b", el: "go" });                         // агент уже створив a→b з тим самим el
+  assert.equal(rv(dupTo, to.edit).reason, "blocked");
+  const raw = base(); raw.flows[0].edges[1].gesture = "swipe";
+  const from = applyIntent(raw, { op: "redirect", flow: "f", edge: AB, end: "from", to: A("start") }, ctx());
+  assert.deepEqual(rv(from.raw, from.edit).raw, raw, "el і gesture повернулись");
+  const withEl = copy(from.raw); withEl.flows[0].edges[1].el = "agent";                                           // для from `el` ігнорується (амендмент 8)
+  assert.equal(rv(withEl, from.edit).skipped, undefined);
+  assert.equal(rv(base(), { ...to.edit, target: { ...to.edit.target, end: "middle" } }).reason, "bad-intent");
+});
+
+test("move-flow: відкат повертає батька й позицію (за index, без нього — за after); чужий перенос → changed; цикл і зниклий батько → blocked", () => {
+  const raw0 = () => ({ version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "b", nodes: [], edges: [] }, { id: "c", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }] });
+  const ord = (r) => r.flows.map((f) => f.id).join("");
+  for (const [flow, parent, after] of [["c", null, "a"], ["c", null, null], ["k", null, "b"], ["c", "b", null], ["b", "a", "k"], ["k", "c", null]]) {
+    const before = raw0();
+    const r = applyIntent(before, { op: "move-flow", flow, parent, after }, ctx());
+    assert.equal(r.ok, true, JSON.stringify([flow, parent, after, r]));
+    assert.deepEqual(rv(r.raw, r.edit).raw, before, `${flow}→${parent}/${after}: ${ord(r.raw)} → ${ord(before)}`);
+    const noIdx = copy(r.edit); delete noIdx.prev.index;
+    assert.deepEqual(rv(r.raw, noIdx).raw.flows.map((f) => [f.id, f.parent ?? null]).sort().join(), before.flows.map((f) => [f.id, f.parent ?? null]).sort().join(), "без index — той самий склад і батьки");
+    assert.equal(rv(rv(r.raw, r.edit).raw, r.edit).skipped, true);
+  }
+  const m = applyIntent(raw0(), { op: "move-flow", flow: "c", parent: "b", after: null }, ctx());
+  const agent = copy(m.raw); agent.flows.find((f) => f.id === "c").parent = "a";
+  assert.deepEqual([rv(agent, m.edit).skipped, rv(agent, m.edit).note], [true, "changed"]);
+  const mk = applyIntent(raw0(), { op: "move-flow", flow: "k", parent: null, after: "b" }, ctx());
+  const goneParent = copy(mk.raw); goneParent.flows = goneParent.flows.filter((f) => f.id !== "a");
+  assert.equal(rv(goneParent, mk.edit).reason, "blocked", "старого батька нема");
+  const cyc = copy(mk.raw); cyc.flows.find((f) => f.id === "a").parent = "k";                                   // агент підвісив a під k: повернення k під a зробило б цикл
+  assert.equal(rv(cyc, mk.edit).reason, "blocked");
+  assert.equal(rv(raw0(), mk.edit).skipped, true, "k уже під a, позиція та сама → пропуск");
+});
+
+test("add-flow: відкат прибирає флоу; дочірній флоу → has-children; цілі нема → skipped; надгробок містить флоу з індексом", () => {
+  const { before, r } = ap({ op: "add-flow", parent: "g", title: "Нижче" });
+  const back = rv(r.raw, r.edit);
+  assert.deepEqual([back.raw, back.removed.flows.map((x) => [x.at, x.raw.id])], [before, [[2, "f-new"]]]);
+  const kid = copy(r.raw); kid.flows.push({ id: "kid", parent: "f-new", nodes: [], edges: [] });
+  assert.deepEqual([rv(kid, r.edit).ok, rv(kid, r.edit).reason], [false, "has-children"]);
+  assert.equal(rv(before, r.edit).skipped, true);
+  const twice = copy(r.raw); twice.flows.push(copy(twice.flows[2]));
+  assert.equal(rv(twice, r.edit).reason, "blocked", "дубль id флоу — двозначність");
+});
+
+test("add-screen: відкат прибирає вузол і чернеткові ребра; недрафтове ребро до вузла → blocked; цілі вже нема → skipped", () => {
+  const r = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null }, ctx());
+  const ok = rv(r.raw, r.edit);
+  assert.deepEqual(ok.raw.flows[0].nodes.map((n) => n.id), ["start", "a", "b", "end"]);
+  assert.equal(ok.raw.flows[0].edges.length, 3);
+  const tangled = copy(r.raw); tangled.flows[0].edges.push({ from: "n-new", to: "end" });                          // агент привʼязав без draft
+  assert.deepEqual([rv(tangled, r.edit).ok, rv(tangled, r.edit).reason], [false, "blocked"]);
+  assert.equal(rv(base(), r.edit).skipped, true);
+  const dupNode = copy(r.raw); dupNode.flows[0].nodes.push({ id: "n-new", page: "home" });
+  assert.equal(rv(dupNode, r.edit).reason, "blocked", "дубль id вузла");
+  const drafts = copy(r.raw); drafts.flows[0].edges.push({ from: "n-new", to: "end", draft: true });               // ще одне чернеткове ребро від власника
+  assert.equal(rv(drafts, r.edit).ok, true);
+  assert.equal(rv(drafts, r.edit).raw.flows[0].edges.length, 3, "усі чернеткові ребра вузла прибрано");
+  assert.deepEqual(rv(drafts, r.edit).removed.edges.length, 2);
+});
+
+test("відкат add-screen повертає зсунуті вузли з prev.shifted; уже переміщений вузол пропускається з приміткою", () => {
+  const r = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null }, ctx());
+  assert.deepEqual(rv(r.raw, r.edit).raw, base());
+  const moved = copy(r.raw); moved.flows[0].nodes.find((n) => n.id === "b").pos = { col: 9, row: 9 };      // власник/агент вже перемістив b
+  const back = rv(moved, r.edit);
+  assert.equal(back.ok, true);
+  assert.deepEqual(back.raw.flows[0].nodes.find((n) => n.id === "b").pos, { col: 9, row: 9 }, "переміщений вузол не чіпаємо");
+  assert.deepEqual(back.raw.flows[0].nodes.find((n) => n.id === "end").pos, { col: 3, row: 0 }, "решта повернулась");
+  assert.ok(back.notes.includes("shift-skipped:b"));
+  assert.deepEqual(back.removed.shifted.map((x) => x.node), ["end"], "надгробок містить лише реально повернуте");
+  const gone = copy(r.raw); gone.flows[0].nodes = gone.flows[0].nodes.filter((n) => n.id !== "end");
+  assert.ok(rv(gone, r.edit).notes.includes("shift-skipped:end"), "зсунутого вузла вже нема");
+});
+
+test("add-edge / add-state: відкат прибирає створене; недрафтове — blocked; зникле — skipped; порожній states зникає", () => {
+  const e = applyIntent(base(), { op: "add-edge", flow: "f", from: A("b"), to: A("a"), fromSide: "T", toSide: "T" }, ctx());
+  assert.deepEqual(rv(e.raw, e.edit).raw, base());
+  const adopted = copy(e.raw); delete adopted.flows[0].edges.at(-1).draft;
+  assert.equal(rv(adopted, e.edit).reason, "blocked");
+  assert.equal(rv(base(), e.edit).skipped, true);
+  const s = applyIntent(base(), { op: "add-state", flow: "f", node: "a", name: "Помилка" }, ctx());
+  assert.equal(Object.hasOwn(NODE(rv(s.raw, s.edit).raw, "a"), "states"), false);
+  const stray = copy(s.raw); stray.flows[0].edges.push({ from: "a#st-new", to: "end" });                          // ребро зі стану без draft
+  assert.equal(rv(stray, s.edit).reason, "blocked");
+  assert.equal(rv(base(), s.edit).skipped, true);
+  const noNode = copy(s.raw); noNode.flows[0].nodes = noNode.flows[0].nodes.filter((n) => n.id !== "a");
+  assert.equal(rv(noNode, s.edit).skipped, true);
+});
+
+test("remove-*: відкат знімає removing; позначки нема → skipped; ціль зникла → skipped", () => {
+  for (const intent of [{ op: "remove-node", flow: "f", node: "a" }, { op: "remove-node", flow: "f", node: "b", state: "s1" }, { op: "remove-edge", flow: "f", edge: AB }, { op: "remove-flow", flow: "g" }]) {
+    const r = applyIntent(base(), intent, ctx());
+    assert.deepEqual(rv(r.raw, r.edit).raw, base(), intent.op);
+    assert.equal(rv(base(), r.edit).skipped, true, intent.op + ": позначки нема");
+  }
+  const r = applyIntent(base(), { op: "remove-node", flow: "f", node: "a" }, ctx());
+  const gone = copy(r.raw); gone.flows[0].nodes.splice(1, 1);
+  assert.equal(rv(gone, r.edit).skipped, true);
+});
+
+test("anat: відкат add прибирає пункт і створене (pages/сторінка/ключ); remove знімає removing; чернетка, прийнята агентом → blocked", () => {
+  const raw = base(); raw.pages.home.anat = [{ layer: "go", text: "Експорт" }];
+  const rm = applyIntent(raw, { op: "anat-remove", page: "home", layer: "go", text: "Експорт" }, ctx());
+  assert.deepEqual(rv(rm.raw, rm.edit).raw, raw);
+  const add = applyIntent(base(), { op: "anat-add", page: "welcome", layer: "go", text: "T" }, ctx());
+  assert.deepEqual(rv(add.raw, add.edit).raw, base(), "створена сторінка в pages прибрана");
+  const adopted = copy(add.raw); delete adopted.pages.welcome.anat[0].draft;
+  assert.equal(rv(adopted, add.edit).reason, "blocked");
+  const other = copy(add.raw); other.pages.welcome.agentNote = "x";
+  assert.deepEqual(rv(other, add.edit).raw.pages.welcome, { agentNote: "x" }, "сторінка з чужими ключами лишається");
+  assert.equal(rv(base(), add.edit).skipped, true);
+  const none = { version: 3, flows: base().flows };
+  const created = applyIntent(none, { op: "anat-add", page: "home", layer: "go", text: "T" }, ctx());
+  assert.deepEqual(rv(created.raw, created.edit).raw, none, "створений pages теж прибрано");
+  const noPrev = { ...add.edit, prev: null };
+  assert.equal(Object.hasOwn(rv(add.raw, noPrev).raw.pages.welcome ?? {}, "anat"), false, "старий запис без prev: порожній anat прибирається");
+});
+
+test("note: відкат змісту не торкається", () => {
+  const { r } = ap({ op: "note", flow: "f", node: "a", text: "перевір" });
+  const back = rv(r.raw, r.edit);
+  assert.deepEqual([back.ok, back.raw], [true, base()]);
+});
+
+test("надгробок: reinstate(revertEdit(x).raw, removed) структурно дорівнює файлу до відкату — для всіх, що видаляють (add-flow/screen/decision/edge/state)", () => {
+  let n = 0;
+  for (const [name, mod, intent] of ALL) {
+    const before = base(); if (mod) mod(before);
+    const r = applyIntent(before, intent, ctx());
+    if (!r.edit || !["add-flow", "add-screen", "add-decision", "add-edge", "add-state"].includes(r.edit.kind)) continue;
+    const back = rv(r.raw, r.edit);
+    assert.ok(back.removed, name + ": надгробок є");
+    assert.deepEqual(reinstate(back.raw, back.removed), r.raw, name + ": reinstate повертає файл, як він був ПЕРЕД відкатом");
+    assert.deepEqual(reinstate(reinstate(back.raw, back.removed), back.removed), r.raw, name + ": reinstate ідемпотентний");
+    n += 1;
+  }
+  assert.ok(n >= 25, "перевірено: " + n);
+  for (const junk of [null, undefined, 5, "x", [], { flow: 5 }, { flow: "f", nodes: "x", edges: [null], states: [{}], shifted: [5, { node: 1 }] }]) {
+    assert.doesNotThrow(() => reinstate(base(), junk), JSON.stringify(junk));
+    assert.deepEqual(reinstate(base(), junk), base(), JSON.stringify(junk));
+  }
+  assert.equal(reinstate(null, { flow: "f" }), null);
+});
+
+test("pruneOrphans (I-1): існувальні види з щезлою ціллю знімаються; значеннєві (relabel/rename-flow/move-flow/redirect) НІКОЛИ; working/done і приземлені лишаються", () => {
+  const e = (id, status, from) => ({ id, status, kind: "add-edge", flow: "f", target: { edge: { from, to: "b" } }, replies: [] });
+  const out = pruneOrphans([e("fe_a", "new", "x"), e("fe_b", "working", "x"), e("fe_c", "new", "a"), e("fe_d", "done", "x")], base());
+  assert.deepEqual(out.map((x) => x.id), ["fe_b", "fe_c", "fe_d"]);
+  const val = (id, kind, target, n) => ({ id, n, status: "new", kind, flow: "f", target, replies: [] });
+  const values = [
+    val("fe_r", "relabel", { edge: { from: "a", to: "b", el: "go" }, field: "label", next: "Чужий текст" }, 1),   // значення в файлі інше (агент перейменував)
+    val("fe_n", "rename-flow", { flow: "f", next: "Інша назва" }, 2),
+    val("fe_m", "move-flow", { flow: "f", parent: "g", after: null }, 3),
+    val("fe_d2", "redirect", { edge: { from: "a", to: "b" }, end: "to", to: { node: "end", state: null } }, 4),
+    val("fe_rm", "remove-edge", { edge: { from: "a", to: "b", el: "go" } }, 5),                                    // removing не стоїть: не існувальний вид
+  ];
+  assert.deepEqual(pruneOrphans(values, base()).map((x) => x.id), ["fe_r", "fe_n", "fe_m", "fe_d2", "fe_rm"], "значеннєві й remove-* не знімаються навіть якщо не приземлились");
+  // існувальні всіх видів: щезла ціль → знімаємо
+  const gone = [val("a1", "add-flow", { flow: "zz" }), val("a2", "add-screen", { node: "zz" }), val("a3", "add-decision", { node: "zz" }), val("a4", "add-state", { node: "a", state: "zz" }),
+    val("a5", "extract", { node: "a", flow: "zz", sub: "zz" }), val("a6", "anat", { page: "home", layer: "go", text: "нема" })];
+  assert.deepEqual(pruneOrphans(gone, base()), [], "жоден не приземлений");
+  assert.deepEqual(pruneOrphans(gone.map((x) => ({ ...x, status: "working" })), base()).length, 6, "working не чіпаємо");
+  assert.equal(pruneOrphans(gone.map((x) => ({ ...x, replies: [{ id: "fr_1", author: "AI", text: "?", ts: "t", agent: true }] })), base()).length, 6, "new із відповіддю агента — не осирота");
+});
+
+test("pruneOrphans: нечитний raw (v1, null, побитий) НІКОЛИ нічого не видаляє; нетипові елементи й не-масив не кидають", () => {
+  const edits = [{ id: "fe_a", n: 1, status: "new", kind: "add-screen", flow: "f", target: { node: "zz" }, replies: [] }, null, 5, { id: "fe_b" }];
+  for (const raw of [null, undefined, 0, "x", [], {}, { flows: [] }, { version: 3 }, { version: 3, flows: null }, { version: 2, flows: [] }]) {
+    const out = pruneOrphans(edits, raw);
+    assert.equal(out.length, edits.length, JSON.stringify(raw));
+    assert.notEqual(out, edits, "копія, не той самий масив");
+  }
+  assert.deepEqual(pruneOrphans(edits, base()), [null, 5, { id: "fe_b" }], "осироту знято, решта на місці (нетипові елементи не чіпаємо)");
+  for (const bad of [null, undefined, 5, "x", {}]) assert.deepEqual(pruneOrphans(bad, base()), []);
+});
+
+test("тотальність (4c): applyIntent і revertEdit на покручених raw та edit не кидають — або ok, або {ok:false, reason}", () => {
+  const raws = [null, undefined, 0, "x", [], {}, { version: 3 }, { version: 3, flows: null }, { version: 3, flows: [null, 5, { nodes: "x" }, { id: "f", nodes: [null, 7], edges: [1, { from: null }] }] },
+    { version: 3, flows: [{ id: "f", nodes: [{ id: "a" }], edges: [] }], pages: 5 }, { version: 3, flows: [{ id: "f", nodes: [{ id: "a", states: 5 }], edges: {} }], pages: { home: 5 } },
+    { version: 3, flows: [{ id: "f", nodes: [{ id: "a", states: [null] }, { id: "a" }], edges: [null] }, { id: "f" }], pages: { home: { anat: "x" } } }];
+  for (const raw of raws) for (const [name, , intent] of ALL) {
+    let r;
+    assert.doesNotThrow(() => { r = applyIntent(raw, intent, ctx()); }, `${JSON.stringify(raw)} / ${name}`);
+    assert.ok(r.ok === true || typeof r.reason === "string");
+  }
+  const edits = ALL.map(([, mod, intent]) => { const b = base(); if (mod) mod(b); return applyIntent(b, intent, ctx()).edit; }).filter(Boolean);
+  for (const raw of raws) for (const edit of edits) {
+    let r;
+    assert.doesNotThrow(() => { r = revertEdit(raw, edit, ctx()); }, `${JSON.stringify(raw)} / ${edit.kind}`);
+    assert.ok(r.ok === true || typeof r.reason === "string");
+    assert.equal(r.ok === false && r.raw !== undefined, false, "відмова не несе файла");
+  }
+  const poison = [{}, { kind: "relabel" }, { kind: "extract", target: null, prev: 5 }, { kind: "add-screen", flow: "f", target: { node: null } }, null, 5, "x", [], { kind: "teleport", target: {} },
+    ...KINDS.flatMap((kind) => [{ kind, flow: "f", target: {} }, { kind, flow: "f", target: { node: 5, edge: 5, flow: 5, page: 5, state: 5 }, prev: 5 }, { kind, flow: 5, target: { flow: "f", node: "a", edge: { from: "a", to: "b" }, end: "to", to: {}, page: "home", layer: "go", text: "x" }, prev: { shifted: 5, edges: 5, node: 5 } },
+      { kind, flow: "f", target: { flow: "f", node: "a", state: "s1", edge: { from: "a", to: "b" }, end: "from", to: { node: "end" }, field: "label", next: "x", sub: "s", page: "home", layer: "go", text: "x" }, prev: { shifted: [5, { node: "b" }], edges: [5, { index: "x" }, { index: 0, before: 5 }], node: { id: "a" }, nodeIndex: "x", path: 5 } }])];
+  for (const edit of poison) {
+    let r;
+    assert.doesNotThrow(() => { r = revertEdit(base(), edit, ctx()); }, JSON.stringify(edit));
+    assert.ok(r.ok === true || typeof r.reason === "string");
+    assert.doesNotThrow(() => revertEdit(base(), edit), "без ctx");
+  }
+  // геттер, що кидає, і Proxy у edit
+  const evil = { get kind() { throw new Error("kind"); } };
+  assert.deepEqual(revertEdit(base(), evil, ctx()), { ok: false, reason: "bad-intent" });
+  assert.equal(revertEdit(base(), new Proxy({}, { get() { throw new Error("p"); }, has() { throw new Error("p"); }, ownKeys() { throw new Error("p"); } }), ctx()).ok, false);
+  // не v1/no-flow
+  assert.equal(revertEdit(null, edits[0], ctx()).reason, "v1");
+  assert.equal(revertEdit({ version: 3, flows: null }, edits[0], ctx()).reason, "no-flow");
+  assert.equal(revertEdit({ flows: [] }, edits[0], ctx()).reason, "v1");
+});
+
+test("відкат не мутує вхід і не повертає його ж", () => {
+  for (const [name, mod, intent] of ALL) {
+    const before = base(); if (mod) mod(before);
+    const r = applyIntent(before, intent, ctx());
+    if (!r.edit) continue;
+    const snap = copy(r.raw);
+    const back = rv(r.raw, r.edit);
+    assert.deepEqual(r.raw, snap, name + ": вхід відкату не змінено");
+    assert.notEqual(back.raw, r.raw, name);
+  }
+});
+
+test("extract: сторонні зміни підфлоу (ребра, path) і відсутній батько → blocked, а не виняток", () => {
+  const r = applyIntent(base(), { op: "extract", flow: "f", node: "a", title: "Вхід" }, ctx());
+  const edge = copy(r.raw); edge.flows.find((x) => x.id === "f-new").edges.push({ from: "a", to: "start" });
+  assert.equal(rv(edge, r.edit).reason, "blocked", "агент дописав ребро в підфлоу");
+  const path = copy(r.raw); path.flows.find((x) => x.id === "f-new").path = ["start", "end"];
+  assert.equal(rv(path, r.edit).reason, "blocked", "агент змінив path підфлоу");
+  const lost = copy(r.raw); lost.flows = lost.flows.filter((x) => x.id !== "f");
+  assert.deepEqual(rv(lost, r.edit), { ok: false, reason: "blocked" }, "батьківського флоу нема, підфлоу є");
+});
+
+test("reinstate: зсув не повторюється, якщо вузол уже не на `was`; move-flow: сестри, після якої стояв флоу, вже нема → blocked", () => {
+  const r = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null }, ctx());
+  const back = rv(r.raw, r.edit);
+  const moved = copy(back.raw); moved.flows[0].nodes.find((n) => n.id === "end").pos = { col: 7, row: 7 };
+  assert.deepEqual(reinstate(moved, back.removed).flows[0].nodes.find((n) => n.id === "end").pos, { col: 7, row: 7 }, "чуже переміщення не перетираємо");
+  const raw = { version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "b", nodes: [], edges: [] }, { id: "c", nodes: [], edges: [] }] };
+  const m = applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "a" }, ctx());
+  const noSister = copy(m.raw); noSister.flows = noSister.flows.filter((f) => f.id !== "b");
+  assert.equal(rv(noSister, m.edit).reason, "blocked");
 });
