@@ -369,7 +369,9 @@ export function createFlowEdit(view, deps = {}) {
     }
     send(removeIntentOf(sel));
   }
-  document.addEventListener("keydown", onKey);
+  /* Захоплення (capture), як і в клавіш інструментів: глобальна клавіша оболонки F2 («перейменувати задачу») стоїть на `document` у фазі спливання й раніше за нас
+     забирала F2 у вибраного екрана. Ми діємо лише там, де є що перейменувати, і тоді `preventDefault` — оболонка бачить `defaultPrevented` і мовчить. */
+  document.addEventListener("keydown", onKey, true);
   const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
   /* ── панелі дій вузла й ребра (Т-Б12b) ──
@@ -854,7 +856,7 @@ export function createFlowEdit(view, deps = {}) {
       kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
       window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
       toolSubs.clear();
-      document.removeEventListener("keydown", onKey); offDbl();
+      document.removeEventListener("keydown", onKey, true); offDbl();
       for (const off of offs) off();
       dead = true;
       kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;

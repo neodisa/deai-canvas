@@ -1367,3 +1367,24 @@ test("Б17b-undo-gone. ↶ картки відмовляє (запису в жу
     await until(() => taskReads.length >= 1);
   } finally { await page.close(); }
 });
+
+/* ═══ Т-Б18, виправлення: F2 на вибраному екрані у «Флоу» ═══
+   Глобальна F2 оболонки («перейменувати задачу») стояла на `document` у фазі спливання й забирала клавішу в полотна; полотно слухає в фазі захоплення. */
+/** Клавіша на полотні: спершу знімаємо фокус із поля (у полі вводу гарячі клавіші полотна мовчать). */
+const press = async (page, k) => { await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }); await page.keyboard.press(k); };
+test("Б18-F2. F2 на вибраному екрані у «Флоу» відкриває поле назви (а не перейменування задачі); без вибору F2 лишається перейменуванням задачі", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await page.evaluate(() => window.__dcFvSelect({ type: "node", id: "n1" }));
+    await press(page, "F2");
+    await page.locator(".fv-ied input").waitFor({ timeout: 5000 });
+    assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), "tn-title", "фокус — у полі назви екрана, а не в назві задачі");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".fv-ied"));
+    await page.evaluate(() => window.__dcFvSelect(null));
+    await press(page, "F2");
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === "tn-title");   // без вибору — стара поведінка: перейменування задачі
+    await page.keyboard.press("Escape");
+  } finally { await page.close(); }
+});
+
