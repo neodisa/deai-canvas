@@ -9774,7 +9774,7 @@ function flowKeysEnabled(ev) {
 const walkFlow = () => flowShown?.flows.find((f) => f.id === flowId) ?? null;
 const walkOk = (flow) => !!flow && flowId !== DRAFT_ID && walkable(flow);
 /** Гейт клавіш проходу — ті самі умови, що в клавіш полотна (режим «Флоу», не «Задачі», нема палітри/діалогу, не поле вводу, нема C/G). */
-const walkKeysEnabled = (ev) => !!walk && flowKeysEnabled(ev);
+const walkKeysEnabled = (ev) => !!walk && !openDd && flowKeysEnabled(ev);   // відкрите меню смуги (експорт, «⋯») володіє клавіатурою: Esc закриває його, а не прохід
 function walkPaintBar() {
   const flow = walkFlow();
   if (walk && flow) walk.bar.show(walkBarModel(flow, walk.s, { t }));
