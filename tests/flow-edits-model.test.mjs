@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { KINDS, STATUSES, AGENT_MOVES, newEdit, nextN, newEditId, addReply, setWhy, isTaken, awaiting, awaitingCount, dropEdit, landed, partitionLanded,
-  groupEdits, delegateCheck, visibleChecks, restoreNote, cancelledBy, sameTarget, matches, newReplyId, kindLabel, KIND_KEYS } from "../app/flow-edits-model.js";
+  groupEdits, delegateCheck, visibleChecks, restoreNote, cancelledBy, sameTarget, matches, newReplyId, kindLabel, KIND_KEYS,
+  isV3, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
 
 const NOW = "2026-11-27T10:00:00Z";
@@ -63,10 +64,10 @@ test("setWhy і dropEdit — лише для не-взятої правки; dro
 
 test("landed: спільна фікстура (та сама, що в Python) — кожен вид і кожен випадок", () => {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/flow-edit-landed.json", import.meta.url), "utf8"));
-  assert.equal(cases.length, 53, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
+  assert.equal(cases.length, 278, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
   for (const k of KINDS) {
-    assert.ok(cases.some((c) => c.edit.kind === k && c.expect), "«так» для " + k);
-    if (k !== "note") assert.ok(cases.some((c) => c.edit.kind === k && !c.expect), "«ні» для " + k);
+    assert.ok(cases.some((c) => c.edit?.kind === k && c.expect), "«так» для " + k);
+    if (k !== "note") assert.ok(cases.some((c) => c.edit?.kind === k && !c.expect), "«ні» для " + k);
   }
   for (const c of cases) assert.equal(landed(c.raw, c.edit, c.edits ?? []), c.expect, c.name);
 });
@@ -174,13 +175,13 @@ test("setWhy / dropEdit: невідомий id; межа довжини; вхі�
 test("isTaken: відповідь власника в гілці не робить правку взятою; сміттєві replies не кидають", () => {
   const e = { ...mk(), replies: [{ id: "fr_o1xxxxx", author: "Я", text: "дописав", ts: NOW }] };
   assert.equal(isTaken(e), false);
-  assert.equal(isTaken({ ...mk(), replies: "x" }), false);
+  assert.equal(isTaken({ ...mk(), replies: "x" }), true, "replies не список — узято (безпечний бік)");
   assert.equal(awaiting({ ...mk(), replies: null }), false);
   assert.equal(isTaken({ ...mk(), replies: [agent("q")] }), true);
 });
 
 test("sameTarget: relabel — сутність і поле; redirect — ребро до/після; різні види й відсутні цілі — ні; симетрична", () => {
-  const r = (t) => ({ kind: "relabel", target: t });
+  const r = (t) => ({ kind: "relabel", flow: "f", target: t });
   const e1 = { from: "a", to: "b" };
   assert.ok(sameTarget(r({ edge: e1, field: "label" }), r({ edge: { ...e1 }, field: "label" })));
   assert.ok(sameTarget(r({ edge: e1, field: "label" }), r({ edge: { ...e1, el: null }, field: "label" })), "el null ≡ відсутній");
@@ -197,7 +198,7 @@ test("sameTarget: relabel — сутність і поле; redirect — реб�
   assert.ok(sameTarget(mv("f"), mv("f")) && !sameTarget(mv("f"), mv("g")));
   assert.ok(!sameTarget(rn("f"), mv("f")), "різні види");
   assert.ok(!sameTarget(rn(undefined), rn(undefined)), "без цілі — не та сама ціль");
-  const rd = (edge, end, to) => ({ kind: "redirect", target: { edge, end, to: { node: to, state: null } } });
+  const rd = (edge, end, to, flow = "f") => ({ kind: "redirect", flow, target: { edge, end, to: { node: to, state: null } } });
   const first = rd({ from: "a", to: "b" }, "to", "c");
   assert.ok(sameTarget(first, rd({ from: "a", to: "b" }, "to", "z")), "те саме ребро до правки");
   assert.ok(sameTarget(first, rd({ from: "a", to: "c" }, "to", "d")), "ребро після першої правки");
@@ -338,3 +339,176 @@ test("visibleChecks: інший код/ref не ховає; null ≡ відсу�
 });
 
 function ed_(kind, target, o = {}) { return { id: "fe_aaaaaa", n: 1, kind, flow: "f", target, status: "new", replies: [], ...o }; }
+
+/* ═══ Виправлення за ревʼю Т-Б3 ═══ */
+
+test("I1 sameTarget: relabel (вузол/ребро/стан) і redirect — лише в межах одного флоу; rename/move — глобальні id", () => {
+  const rl = (flow, t) => ({ kind: "relabel", flow, target: t });
+  assert.ok(sameTarget(rl("f", { node: "n", field: "label" }), rl("f", { node: "n", field: "label" })));
+  assert.ok(!sameTarget(rl("f", { node: "n", field: "label" }), rl("g", { node: "n", field: "label" })), "вузол");
+  assert.ok(!sameTarget(rl("f", { edge: { from: "a", to: "b" }, field: "label" }), rl("g", { edge: { from: "a", to: "b" }, field: "label" })), "ребро");
+  assert.ok(!sameTarget(rl("f", { node: "n", state: "s", field: "label" }), rl("g", { node: "n", state: "s", field: "label" })), "стан");
+  assert.ok(sameTarget(rl("f", { flow: "x", field: "label" }), rl("g", { flow: "x", field: "label" })), "підпис флоу — глобальний id");
+  const rd = (flow) => ({ kind: "redirect", flow, target: { edge: { from: "a", to: "b" }, end: "to", to: { node: "c", state: null } } });
+  assert.ok(sameTarget(rd("f"), rd("f")) && !sameTarget(rd("f"), rd("g")));
+  assert.ok(!sameTarget(rd(undefined), rd(undefined)), "без флоу — не та сама ціль");
+  const rn = (flow) => ({ kind: "rename-flow", flow, target: { flow: "x", next: "y" } });
+  assert.ok(sameTarget(rn("f"), rn("g")));
+  assert.ok(!sameTarget(rl("f", { field: "label" }), rl("f", { field: "label" })), "без цілі");
+  assert.ok(!sameTarget(rl("f", { node: "n", field: "id" }), rl("f", { node: "n", field: "id" })), "поле поза словником");
+  assert.ok(!sameTarget(rl("f", { node: "n", state: "s", field: "label" }), rl("f", { node: "n", field: "label" })), "стан ≠ вузол");
+  assert.ok(!sameTarget(rl("f", { state: "s", field: "label" }), rl("f", { state: "s", field: "label" })), "голий state — недійсна ціль");
+  assert.ok(!sameTarget(rl("f", { flow: "x", field: "label" }), rl("g", { flow: "x", field: "when" })), "підпис флоу: інше поле");
+  const noFlow = (t) => ({ kind: "relabel", target: t });
+  assert.ok(!sameTarget(noFlow({ edge: { from: "a", to: "b" }, field: "label" }), noFlow({ edge: { from: "a", to: "b" }, field: "label" })), "ребро без edit.flow");
+});
+
+test("I2 redirect from: el ребра не береться; to: береться", () => {
+  const from = ed_("redirect", { edge: { from: "a", to: "b", el: "btn" }, end: "from", to: { node: "c", state: null } });
+  assert.equal(landed(v3([fl([], [{ from: "c", to: "b" }])]), from), true);
+  const to = ed_("redirect", { edge: { from: "a", to: "b", el: "btn" }, end: "to", to: { node: "c", state: null } });
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "c" }])]), to), false);
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "c", el: "btn" }])]), to), true);
+});
+
+test("I3 читання не кидає: groupEdits/matches/awaitingCount/nextN/visibleChecks на сміттєвих входах", () => {
+  const bad = [undefined, null, "ab", 5, {}, [null], [5, "x", [], null]];
+  for (const x of bad) {
+    assert.doesNotThrow(() => groupEdits(x, x), String(x));
+    assert.doesNotThrow(() => awaitingCount(x));
+    assert.doesNotThrow(() => nextN(x));
+    assert.doesNotThrow(() => visibleChecks(x, x));
+    assert.doesNotThrow(() => visibleChecks([{ code: "a" }], x));
+    assert.doesNotThrow(() => visibleChecks(x, [mk()]));
+  }
+  assert.equal(nextN("ab"), 1);
+  assert.equal(nextN({}), 1);
+  assert.equal(nextN([null, { n: 2 }]), 3);
+  assert.equal(awaitingCount({}), 0);
+  assert.equal(awaitingCount("ab"), 0);
+  assert.equal(awaitingCount([null, "x", { ...mk(), replies: [agent("?")] }]), 1);
+  const g = groupEdits([null, 5, "x", mk({ n: 2 }), []], [null, { code: "x" }, 5, "y"]);
+  assert.deepEqual([g.active.map((e) => e.n), g.awaiting.length, g.done.length, g.checks], [[2], 0, 0, [{ code: "x" }]]);
+  assert.deepEqual(groupEdits("ab", {}), { awaiting: [], active: [], done: [], checks: [] });
+  assert.equal(matches(null, ""), false);
+  assert.equal(matches("x", "x"), false);
+  assert.equal(matches(undefined, "#1"), false);
+  assert.equal(matches([], ""), false);
+  assert.deepEqual(visibleChecks([null, { code: "a" }, 5], [null, 5, "x"]), [{ code: "a" }]);
+  assert.deepEqual(visibleChecks({}, undefined), []);
+  assert.deepEqual(visibleChecks([{ code: "a" }], "ab"), [{ code: "a" }]);
+});
+
+test("I4 partitionLanded: new із відповіддю агента — не осиротіла; чистий new без позначки — осиротіла; cancelledBy лишається new+working", () => {
+  const raw = v3([fl()]);
+  const asked = { ...mk({ id: "fe_bbbbbb", n: 2, target: { edge: { from: "x", to: "y" } } }), replies: [agent("уточніть")] };
+  const bare = mk({ id: "fe_cccccc", n: 3, target: { edge: { from: "x", to: "y" } } });
+  const p = partitionLanded([asked, bare], raw);
+  assert.deepEqual([p.live.map((e) => e.n), p.orphans.map((e) => e.n)], [[2], [3]]);
+  assert.deepEqual(cancelledBy([asked, bare], raw), ["fe_bbbbbb", "fe_cccccc"], "cancelledBy: new+working, фільтрує контролер Т-Б5c");
+  assert.deepEqual(partitionLanded([null, 5], raw).live, [null, 5], "не-об'єкти — не осиротілі");
+});
+
+test("I5 перекриття: цілий лише `n` (і o.n, і edit.n); \"1\", true, відсутній — без перекриття", () => {
+  const raw = v3([fl([], [{ from: "a", to: "b", label: "Готово" }])]);
+  const base = (o) => ed_("relabel", { edge: { from: "a", to: "b" }, field: "label", next: "Далі" }, o);
+  const later = ed_("relabel", { edge: { from: "a", to: "b" }, field: "label", next: "Готово" }, { id: "fe_bbbbbb", n: 2 });
+  assert.equal(landed(raw, base({}), [later]), true);
+  for (const n of ["1", true, undefined, 1.5, null]) assert.equal(landed(raw, base({ n }), [later]), false, String(n));
+  for (const n of ["2", 2.5, undefined, true, null, 1]) assert.equal(landed(raw, base({}), [{ ...later, n }]), false, String(n));
+});
+
+test("M1 relabel: поле лише label|question|when|kind", () => {
+  for (const field of ["id", "text", "removing", "draft", "", undefined, 5]) {
+    assert.equal(landed(v3([fl([{ id: "n1", [field]: "x" }])]), ed_("relabel", { node: "n1", field, next: "x" })), false, String(field));
+  }
+  for (const field of ["label", "question", "when", "kind"]) {
+    assert.equal(landed(v3([fl([{ id: "n1", [field]: "x" }])]), ed_("relabel", { node: "n1", field, next: "x" })), true, field);
+  }
+});
+
+test("M2 відсутні id не збігаються з відсутніми", () => {
+  assert.equal(landed(v3([{ nodes: [] }]), ed_("add-flow", {})), false);
+  assert.equal(landed(v3([fl([{ label: "x" }])]), ed_("add-screen", {})), false);
+  assert.equal(landed(v3([fl([], [{}])]), ed_("add-edge", { edge: {} })), false);
+  assert.equal(landed(v3([fl([{ states: [{}] }])]), ed_("add-state", {})), false);
+  assert.equal(landed(v3([fl([{ label: "x" }])]), ed_("remove-node", {})), false);
+  assert.equal(landed(v3([fl()]), ed_("remove-edge", {})), false);
+  assert.equal(landed(v3([fl()]), ed_("remove-flow", {})), false);
+  assert.equal(landed(v3([], { home: { anat: [{}] } }), ed_("anat", {})), false);
+});
+
+test("M3/M4: el:\"\" ≡ відсутній в edgeIn і edgeEq; rename-flow — той самий norm", () => {
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("add-edge", { edge: { from: "a", to: "b", el: "" } })), true);
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("remove-edge", { edge: { from: "a", to: "b", el: "" } })), false);
+  const r = (el) => ({ kind: "relabel", flow: "f", target: { edge: { from: "a", to: "b", el }, field: "label" } });
+  assert.ok(sameTarget(r(""), r(undefined)) && sameTarget(r(null), r("")) && !sameTarget(r("x"), r("")));
+  assert.equal(landed(v3([{ id: "f", nodes: [] }]), ed_("rename-flow", { flow: "f", next: "" })), true);
+  assert.equal(landed(v3([fl([], [], { title: "" })]), ed_("rename-flow", { flow: "f", next: null })), true);
+  assert.equal(landed(v3([fl([], [], { title: 1 })]), ed_("rename-flow", { flow: "f", next: "1" })), false);
+});
+
+test("M6: правка ребра, чиє ребро зникло, приземлилась, коли пізніший запис — redirect того ж ребра (один крок)", () => {
+  const e = { from: "a", to: "b" };
+  const rd = (o = {}) => ed_("redirect", { edge: e, end: "to", to: { node: "c", state: null } }, { id: "fe_bbbbbb", n: 2, ...o });
+  const moved = v3([fl([], [{ from: "a", to: "c" }])]);
+  for (const edit of [ed_("relabel", { edge: e, field: "label", next: "X" }), ed_("add-edge", { edge: e })]) {
+    assert.equal(landed(moved, edit, [edit, rd()]), true, edit.kind);
+    assert.equal(landed(moved, edit, [edit, rd({ target: { edge: { from: "x", to: "y" }, end: "to", to: { node: "c", state: null } } })]), false, "інше ребро");
+    assert.equal(landed(moved, edit, [edit, rd({ flow: "g" })]), false, "інший флоу");
+    assert.equal(landed(moved, edit, [edit, rd({ n: 1 })]), false, "не пізніший");
+    assert.equal(landed(v3([fl([], [{ from: "a", to: "b", label: "Інше" }])]), edit, [edit, rd()]), edit.kind === "add-edge", "ребро ще є");
+  }
+});
+
+test("M7 ліміти: константи; newEdit/addReply валідують; now — рядок", () => {
+  assert.deepEqual([TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, AUTHOR_MAX], [2000, 4000, 4000, 4096, 200]);
+  assert.equal(mk({ text: "x".repeat(2000) }).text.length, 2000);
+  assert.throws(() => mk({ text: "x".repeat(2001) }), /text/);
+  assert.throws(() => mk({ now: undefined }), /now/);
+  assert.throws(() => mk({ now: 5 }), /now/);
+  const big = { k: "я".repeat(2100) };  // ≈ 4200 байт UTF-8, 2100 символів
+  assert.throws(() => mk({ target: big }), /target/);
+  assert.throws(() => mk({ prev: big }), /prev/);
+  assert.equal(mk({ target: { k: "x".repeat(4096 - 8) } }).target.k.length, 4088, "рівно 4096 байт — у межах");
+  assert.throws(() => mk({ target: { k: "x".repeat(4096 - 7) } }), /target/);
+  assert.throws(() => mk({ prev: [] }), /prev/);
+  assert.throws(() => mk({ prev: "x" }), /prev/);
+  const cyc = {}; cyc.me = cyc;
+  assert.throws(() => mk({ target: cyc }), /target/);
+  assert.deepEqual(mk({ prev: { a: 1 } }).prev, { a: 1 });
+  const es = [mk()];
+  assert.throws(() => addReply(es, "fe_aaaaaa", { author: "Я", text: "x", now: undefined, rid: "fr_zzzzzz" }), /now/);
+  assert.throws(() => addReply(es, "fe_aaaaaa", { author: "Я", text: "x", now: 1, rid: "fr_zzzzzz" }), /now/);
+  assert.throws(() => addReply(es, "fe_aaaaaa", { author: "Я", text: "x".repeat(REPLY_MAX + 1), now: NOW, rid: "fr_zzzzzz" }));
+  assert.throws(() => setWhy(es, "fe_aaaaaa", "x".repeat(WHY_MAX + 1)));
+});
+
+test("M8: isTaken при replies не-списку — узято; agent лише булеве true; rnd не-скінченний → 0; від'ємний → 0", () => {
+  for (const replies of ["x", null, undefined, {}, 5]) assert.equal(isTaken({ ...mk(), replies }), true, String(replies));
+  assert.equal(isTaken(null), true);
+  for (const agentFlag of ["true", 1, "yes", {}, [], 0, false]) {
+    assert.equal(isTaken({ ...mk(), replies: [{ id: "fr_x", author: "A", text: "t", ts: NOW, agent: agentFlag }] }), false, String(agentFlag));
+    assert.equal(awaiting({ ...mk(), replies: [{ id: "fr_x", author: "A", text: "t", ts: NOW, agent: agentFlag }] }), false, String(agentFlag));
+  }
+  for (const v of [NaN, Infinity, -Infinity, undefined, null, "x", -1, -0.5]) assert.equal(newEditId(new Set(), () => v), "fe_aaaaaa", String(v));
+  assert.equal(newReplyId(new Set(), () => NaN), "fr_aaaaaa");
+});
+
+test("M11 isV3: рівно версія 3 і flows — список", () => {
+  assert.equal(isV3({ version: 3, flows: [] }), true);
+  for (const raw of [null, undefined, 3, "x", [], {}, { version: 3 }, { version: 3, flows: {} }, { version: 4, flows: [] }, { version: "3", flows: [] },
+    { version: true, flows: [] }, { version: 2, flows: [] }]) assert.equal(isV3(raw), false, JSON.stringify(raw));
+});
+
+test("relabel стану: одна форма {node, state, field, next}; голий {state} — false", () => {
+  const raw = v3([fl([{ id: "n1", states: [{ id: "st1", label: "L" }] }])]);
+  assert.equal(landed(raw, ed_("relabel", { node: "n1", state: "st1", field: "label", next: "L" })), true);
+  assert.equal(landed(raw, ed_("relabel", { state: "st1", field: "label", next: "L" })), false);
+});
+
+test("remove-*: недійсна ціль не «зникла»; стан \"\" — недійсний", () => {
+  assert.equal(landed(v3([fl([{ id: "n1" }])]), ed_("remove-node", { node: "n1", state: "" })), false);
+  assert.equal(landed(v3([fl([{ id: "n1" }])]), ed_("remove-node", { node: "n1", state: null })), false, "state null — це весь вузол");
+  assert.equal(landed(v3([fl([{ id: "n1", removing: true }])]), ed_("remove-node", { node: "n1", state: null })), true);
+});

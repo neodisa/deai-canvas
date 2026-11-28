@@ -1,6 +1,6 @@
 [
  {
-  "name": "add-flow: є",
+  "name": "#1 add-flow: є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -33,7 +33,7 @@
   "expect": true
  },
  {
-  "name": "add-flow: нема",
+  "name": "#2 add-flow: нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -60,7 +60,7 @@
   "expect": false
  },
  {
-  "name": "add-screen: вузол є у флоу правки",
+  "name": "#3 add-screen: вузол є у флоу правки",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -93,7 +93,7 @@
   "expect": true
  },
  {
-  "name": "add-screen: вузол лише в іншому флоу",
+  "name": "#4 add-screen: вузол лише в іншому флоу",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -129,7 +129,7 @@
   "expect": false
  },
  {
-  "name": "add-decision: є",
+  "name": "#5 add-decision: є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -162,7 +162,7 @@
   "expect": true
  },
  {
-  "name": "add-decision: нема",
+  "name": "#6 add-decision: нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -189,7 +189,7 @@
   "expect": false
  },
  {
-  "name": "add-edge: є",
+  "name": "#7 add-edge: є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -225,7 +225,7 @@
   "expect": true
  },
  {
-  "name": "add-edge: ребра нема",
+  "name": "#8 add-edge: ребра нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -255,7 +255,7 @@
   "expect": false
  },
  {
-  "name": "add-edge: el не збігається",
+  "name": "#9 add-edge: el не збігається",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -292,7 +292,7 @@
   "expect": false
  },
  {
-  "name": "add-edge: kind ребра ігнорується",
+  "name": "#10 add-edge: kind ребра ігнорується",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -328,7 +328,7 @@
   "expect": true
  },
  {
-  "name": "add-state: стан є",
+  "name": "#11 add-state: стан є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -366,7 +366,7 @@
   "expect": true
  },
  {
-  "name": "add-state: стану нема",
+  "name": "#12 add-state: стану нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -399,7 +399,7 @@
   "expect": false
  },
  {
-  "name": "extract: флоу й sub є",
+  "name": "#13 extract: флоу й sub є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -438,7 +438,7 @@
   "expect": true
  },
  {
-  "name": "extract: флоу є, sub нема",
+  "name": "#14 extract: флоу є, sub нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -472,7 +472,7 @@
   "expect": false
  },
  {
-  "name": "extract: sub є, флоу нема",
+  "name": "#15 extract: sub є, флоу нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -506,7 +506,7 @@
   "expect": false
  },
  {
-  "name": "redirect to: кінець змінено",
+  "name": "#16 redirect to: кінець змінено",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -546,7 +546,7 @@
   "expect": true
  },
  {
-  "name": "redirect to: кінець старий",
+  "name": "#17 redirect to: кінець старий",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -586,7 +586,7 @@
   "expect": false
  },
  {
-  "name": "redirect from: кінець змінено",
+  "name": "#18 redirect from: кінець змінено",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -626,7 +626,7 @@
   "expect": true
  },
  {
-  "name": "redirect: перекрито пізнішим redirect того ж ребра — true",
+  "name": "#19 redirect: перекрито пізнішим redirect того ж ребра — true",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -706,7 +706,7 @@
   ]
  },
  {
-  "name": "relabel: значення збігається з next",
+  "name": "#20 relabel: значення збігається з next",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -744,7 +744,7 @@
   "expect": true
  },
  {
-  "name": "relabel: значення інше (запис втрачено)",
+  "name": "#21 relabel: значення інше (запис втрачено)",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -782,7 +782,7 @@
   "expect": false
  },
  {
-  "name": "relabel: підпис вузла збігається",
+  "name": "#22 relabel: підпис вузла збігається",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -816,7 +816,7 @@
   "expect": true
  },
  {
-  "name": "relabel: підпис вузла інший",
+  "name": "#23 relabel: підпис вузла інший",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -850,7 +850,7 @@
   "expect": false
  },
  {
-  "name": "relabel kind: вид збігається",
+  "name": "#24 relabel kind: вид збігається",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -888,7 +888,7 @@
   "expect": true
  },
  {
-  "name": "relabel kind: вид інший",
+  "name": "#25 relabel kind: вид інший",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -926,7 +926,7 @@
   "expect": false
  },
  {
-  "name": "relabel: перекрито пізнішим relabel того ж target — true",
+  "name": "#26 relabel: перекрито пізнішим relabel того ж target — true",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -998,7 +998,7 @@
   ]
  },
  {
-  "name": "relabel: пізніший запис ДРУГОГО поля не перекриває — false",
+  "name": "#27 relabel: пізніший запис ДРУГОГО поля не перекриває — false",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1071,7 +1071,7 @@
   ]
  },
  {
-  "name": "relabel: ранішній запис (менший n) не перекриває — false",
+  "name": "#28 relabel: ранішній запис (менший n) не перекриває — false",
   "edit": {
    "id": "fe_bbbbbb",
    "n": 2,
@@ -1143,7 +1143,7 @@
   ]
  },
  {
-  "name": "rename-flow: збігається",
+  "name": "#29 rename-flow: збігається",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1171,7 +1171,7 @@
   "expect": true
  },
  {
-  "name": "rename-flow: інша назва",
+  "name": "#30 rename-flow: інша назва",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1199,7 +1199,7 @@
   "expect": false
  },
  {
-  "name": "rename-flow: перекрито пізнішим — true",
+  "name": "#31 rename-flow: перекрито пізнішим — true",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1253,7 +1253,7 @@
   ]
  },
  {
-  "name": "move-flow: parent збігається",
+  "name": "#32 move-flow: parent збігається",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1288,7 +1288,7 @@
   "expect": true
  },
  {
-  "name": "move-flow: parent інший",
+  "name": "#33 move-flow: parent інший",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1317,7 +1317,7 @@
   "expect": false
  },
  {
-  "name": "move-flow: parent null (корінь)",
+  "name": "#34 move-flow: parent null (корінь)",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1346,7 +1346,7 @@
   "expect": true
  },
  {
-  "name": "move-flow: перекрито пізнішим — true",
+  "name": "#35 move-flow: перекрито пізнішим — true",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1404,7 +1404,7 @@
   ]
  },
  {
-  "name": "remove-node: removing",
+  "name": "#36 remove-node: removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1437,7 +1437,7 @@
   "expect": true
  },
  {
-  "name": "remove-node: елемент зник (агент видалив)",
+  "name": "#37 remove-node: елемент зник (агент видалив)",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1464,7 +1464,7 @@
   "expect": true
  },
  {
-  "name": "remove-node: елемент є без removing — запис втрачено",
+  "name": "#38 remove-node: елемент є без removing — запис втрачено",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1496,7 +1496,7 @@
   "expect": false
  },
  {
-  "name": "remove-edge: removing",
+  "name": "#39 remove-edge: removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1532,7 +1532,7 @@
   "expect": true
  },
  {
-  "name": "remove-edge: ребро зникло",
+  "name": "#40 remove-edge: ребро зникло",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1562,7 +1562,7 @@
   "expect": true
  },
  {
-  "name": "remove-edge: ребро без removing",
+  "name": "#41 remove-edge: ребро без removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1597,7 +1597,7 @@
   "expect": false
  },
  {
-  "name": "remove-flow: removing",
+  "name": "#42 remove-flow: removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1625,7 +1625,7 @@
   "expect": true
  },
  {
-  "name": "remove-flow: флоу зникло",
+  "name": "#43 remove-flow: флоу зникло",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1651,7 +1651,7 @@
   "expect": true
  },
  {
-  "name": "remove-flow: флоу без removing",
+  "name": "#44 remove-flow: флоу без removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1678,7 +1678,7 @@
   "expect": false
  },
  {
-  "name": "anat: пункт є",
+  "name": "#45 anat: пункт є",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1710,7 +1710,7 @@
   "expect": true
  },
  {
-  "name": "anat: пункту нема",
+  "name": "#46 anat: пункту нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1736,7 +1736,7 @@
   "expect": false
  },
  {
-  "name": "anat remove: пункту нема",
+  "name": "#47 anat remove: пункту нема",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1763,7 +1763,7 @@
   "expect": true
  },
  {
-  "name": "anat remove: пункт removing",
+  "name": "#48 anat remove: пункт removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1796,7 +1796,7 @@
   "expect": true
  },
  {
-  "name": "anat remove: пункт є без removing",
+  "name": "#49 anat remove: пункт є без removing",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1828,7 +1828,7 @@
   "expect": false
  },
  {
-  "name": "note: завжди (raw null)",
+  "name": "#50 note: завжди (raw null)",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1844,7 +1844,7 @@
   "expect": true
  },
  {
-  "name": "note: завжди (v1)",
+  "name": "#51 note: завжди (v1)",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1862,7 +1862,7 @@
   "expect": true
  },
  {
-  "name": "будь-який вид, raw v1 — false",
+  "name": "#52 будь-який вид, raw v1 — false",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1895,7 +1895,7 @@
   "expect": false
  },
  {
-  "name": "будь-який вид, raw null — false",
+  "name": "#53 будь-який вид, raw null — false",
   "edit": {
    "id": "fe_aaaaaa",
    "n": 1,
@@ -1908,6 +1908,8552 @@
    "replies": []
   },
   "raw": null,
+  "expect": false
+ },
+ {
+  "name": "#54 Ф1 relabel вузла: пізніший запис ІНШОГО флоу не перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "A"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "X"
+      }
+     ],
+     "edges": []
+    },
+    {
+     "id": "g",
+     "title": "G",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "B"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "node": "n1",
+     "field": "label",
+     "next": "A"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "g",
+    "target": {
+     "node": "n1",
+     "field": "label",
+     "next": "B"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#55 Ф1 relabel вузла: пізніший запис ТОГО Ж флоу перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "A"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "X"
+      }
+     ],
+     "edges": []
+    },
+    {
+     "id": "g",
+     "title": "G",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "B"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "node": "n1",
+     "field": "label",
+     "next": "A"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "node": "n1",
+     "field": "label",
+     "next": "B"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#56 Ф1 relabel ребра: пізніший запис іншого флоу не перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "A"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "X"
+      }
+     ]
+    },
+    {
+     "id": "g",
+     "title": "G",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "B"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "A"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "g",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "B"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#57 Ф1 relabel стану: пізніший запис іншого флоу не перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1",
+    "field": "label",
+    "next": "A"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "label": "X"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "node": "n1",
+     "state": "st1",
+     "field": "label",
+     "next": "A"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "g",
+    "target": {
+     "node": "n1",
+     "state": "st1",
+     "field": "label",
+     "next": "B"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#58 Ф1 redirect: пізніший redirect того ж ребра в іншому флоу не перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "d"
+      }
+     ]
+    },
+    {
+     "id": "g",
+     "title": "G",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "d"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "g",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "c"
+     },
+     "end": "to",
+     "to": {
+      "node": "d",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#59 Ф1 rename-flow: глобальний id — запис з іншим edit.flow, але тим самим target.flow перекриває",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "next": "Нова"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "Ще",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "rename-flow",
+    "flow": "f",
+    "target": {
+     "flow": "f",
+     "next": "Нова"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "rename-flow",
+    "flow": "g",
+    "target": {
+     "flow": "f",
+     "next": "Ще"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#60 Ф1 move-flow: глобальний id — те саме",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "parent": "p",
+    "after": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [],
+     "parent": "q"
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "move-flow",
+    "flow": "f",
+    "target": {
+     "flow": "f",
+     "parent": "p",
+     "after": null
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "move-flow",
+    "flow": "g",
+    "target": {
+     "flow": "f",
+     "parent": "q",
+     "after": null
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#61 Ф1 relabel без edit.flow: цілі нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "A"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "A"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#62 Ф2 redirect from: ребро після правки без el — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "from",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "c",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#63 Ф2 redirect from: el у файлі ігнорується — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "from",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "c",
+       "to": "b",
+       "el": "other"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#64 Ф2 redirect from: кінець старий — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "from",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#65 Ф2 redirect to: el зберігається, збігається — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c",
+       "el": "btn"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#66 Ф2 redirect to: у файлі ребро без el — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#67 Ф2 redirect to: el інший — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c",
+       "el": "other"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#68 Ф2 redirect to: el:\"\" ≡ без el (будь-який el у файлі)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": ""
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c",
+       "el": "btn"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#69 Ф2 redirect from: перекрито пізнішим redirect (ребро без el після правки) — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "btn"
+    },
+    "end": "from",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "d",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b",
+      "el": "btn"
+     },
+     "end": "from",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "c",
+      "to": "b"
+     },
+     "end": "from",
+     "to": {
+      "node": "d",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#70 Ф2 redirect: end поза {from,to} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "up",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#71 Ф2 redirect: end відсутній — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#72 Ф3 relabel ребра, потім redirect того ж ребра — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#73 Ф3 add-edge, потім redirect того ж ребра — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "add-edge",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#74 Ф3 relabel ребра, потім redirect ІНШОГО ребра — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "x",
+      "to": "y"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#75 Ф3 add-edge, потім redirect ІНШОГО ребра — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "add-edge",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "x",
+      "to": "y"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#76 Ф3 redirect раніший (менший n) — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 3,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_aaaaaa",
+    "n": 3,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#77 Ф3 redirect у іншому флоу — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "g",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#78 Ф3 redirect із нецілим n — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2.5,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#79 Ф3 ребро ще є (з іншим підписом): redirect не рятує — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Інше"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#80 Ф3 редірект іншого виду (relabel того ж ребра) не рятує add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "add-edge",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     }
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Z"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#81 Ф3 без ланцюжків: redirect ребра ПІСЛЯ першого redirect не рятує — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "d"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "c"
+     },
+     "end": "to",
+     "to": {
+      "node": "d",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#82 Ф3 relabel ребра: пізніший redirect, чиє ребро з el:\"\" ≡ без el — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b",
+      "el": ""
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#83 Ф3 relabel ребра: пізніший redirect, чиє ребро з el:null ≡ без el — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b",
+      "el": null
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#84 Ф3 relabel ребра: пізніший redirect ребра з іншим el — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "redirect",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b",
+      "el": "btn"
+     },
+     "end": "to",
+     "to": {
+      "node": "c",
+      "state": null
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#85 Ф4 relabel стану: збігається — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1",
+    "field": "label",
+    "next": "Порожньо"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "label": "Порожньо"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#86 Ф4 relabel стану: значення інше — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1",
+    "field": "label",
+    "next": "Порожньо"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "label": "X"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#87 Ф4 relabel стану: стану нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1",
+    "field": "label",
+    "next": "Порожньо"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": []
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#88 Ф4 relabel стану: той самий id стану в ІНШОМУ вузлі — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1",
+    "field": "label",
+    "next": "Порожньо"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      },
+      {
+       "id": "n2",
+       "states": [
+        {
+         "id": "st1",
+         "label": "Порожньо"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#89 Ф4 relabel: голий {state} без node — false (id станів унікальні лише в межах вузла)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "state": "st1",
+    "field": "label",
+    "next": "Порожньо"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "label": "Порожньо"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#90 Ф4 relabel флоу: label читається з title — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "field": "label",
+    "next": "Нова"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "Нова",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#91 Ф4 relabel флоу: властивість label не рахується (підпис живе в title) — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "field": "label",
+    "next": "Нова"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [],
+     "label": "Нова"
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#92 Ф4 relabel question: збігається — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "d1",
+    "field": "question",
+    "next": "Так?"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "d1",
+       "question": "Так?"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#93 Ф4 relabel question: нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "d1",
+    "field": "question",
+    "next": "Так?"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "d1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#94 Ф4 relabel when: ребро — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "when",
+    "next": "якщо ок"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "when": "якщо ок"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#95 Ф4 relabel when: інше — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "when",
+    "next": "якщо ок"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "when": "ні"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#96 Ф4 relabel: поле поза label|question|when|kind — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "id",
+    "next": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#97 Ф4 relabel: поле text — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "text",
+    "next": "T"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "text": "T"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#98 Ф4 relabel: поле відсутнє — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#99 Ф4 очищення next:\"\": поле відсутнє — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#100 Ф4 очищення next:\"\": поле null — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": null
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#101 Ф4 очищення next:\"\": поле \"\" — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": ""
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#102 Ф4 очищення next:\"\": поле непорожнє — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "X"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#103 Ф4 очищення next:null: поле відсутнє — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#104 Ф4 очищення: вузла нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#105 Ф4 kind: відсутній ≡ go — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "kind",
+    "next": "go"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#106 Ф4 kind: null ≡ go — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "kind",
+    "next": "go"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "kind": null
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#107 Ф4 kind: \"\" ≠ go — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "kind",
+    "next": "go"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "kind": ""
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#108 Ф4 kind: back ≠ go — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "kind",
+    "next": "go"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "kind": "back"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#109 Ф4 kind: відсутній, next back — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "kind",
+    "next": "back"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#110 Ф5 redirect до c#st1: у файлі c#st1 — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": "st1"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c#st1"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#111 Ф5 redirect до c#st1: у файлі c — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": "st1"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#112 Ф5 redirect до c (state null): у файлі c#st1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c#st1"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#113 Ф5 redirect до c (state \"\"): у файлі c — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": ""
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#114 Ф5 redirect: state не рядок (1) — недійсна ціль — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "end": "to",
+    "to": {
+     "node": "c",
+     "state": 1
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "c#1"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#115 Ф5 add-state: стан на ІНШОМУ вузлі — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      },
+      {
+       "id": "n2",
+       "states": [
+        {
+         "id": "st1"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#116 Ф5 remove-node зі станом: стан removing — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "removing": true
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#117 Ф5 remove-node зі станом: стану нема — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": []
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#118 Ф5 remove-node зі станом: стан є без removing — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#119 Ф5 remove-node зі станом: вузол removing, стан — ні — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "removing": true,
+       "states": [
+        {
+         "id": "st1"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#120 Ф5 remove-node: state null — це ВЕСЬ вузол: вузол є без removing — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#121 Ф5 remove-node: state null, вузол removing — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "removing": true
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#122 Ф5 remove-node: state \"\" — недійсна ціль — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#123 Ф5 move-flow: parent у цілі відсутній, у флоу нема — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "after": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#124 Ф5 move-flow: parent у цілі відсутній, у флоу p — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "after": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [],
+     "parent": "p"
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#125 Ф5 move-flow: parent null у цілі, у флоу нема — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "parent": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#126 Ф5 rename-flow: next \"\" ≡ title відсутній — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#127 Ф5 rename-flow: next null ≡ title \"\" — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "next": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#128 Ф5 rename-flow: флоу нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "zz",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#129 Ф6 дубль id флоу: перший виграє (вузол лише в другому) — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    },
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#130 Ф6 дубль id флоу: перший виграє (вузол у першому) — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    },
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#131 Ф6 дубль id вузла: перший без removing — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      },
+      {
+       "id": "n1",
+       "removing": true
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#132 Ф6 дубль id вузла: перший removing — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "removing": true
+      },
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#133 Ф6 дубль id флоу, remove-flow: перший removing — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [],
+     "removing": true
+    },
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#134 Ф7 add-flow {} проти флоу без id — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#135 Ф7 add-flow {flow:\"\"} проти флоу з id \"\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "",
+     "nodes": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#136 Ф7 add-screen {} проти вузла без id — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "label": "X"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#137 Ф7 add-edge {edge:{}} проти ребра без from/to — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {}
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "label": "X"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#138 Ф7 add-state {} проти стану без id — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "states": [
+        {}
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#139 Ф7 add-state {node} без state проти стану без id — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {}
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#140 Ф7 extract {} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "extract",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "kind": "sub"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#141 Ф7 remove-node {} — false (ціль без id не «зникла»)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "label": "X"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#142 Ф7 remove-edge {edge:{}} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": {
+    "edge": {}
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#143 Ф7 remove-edge без edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#144 Ф7 remove-flow {} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#145 Ф7 relabel {field,next} без цілі — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "field": "label",
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#146 Ф7 anat без page/layer/text — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": [
+      {
+       "draft": true
+      }
+     ]
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#147 Ф7 anat remove без page — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "remove": true
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": []
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#148 Ф7 move-flow {} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": {},
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "nodes": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#149 Ф7 rename-flow {} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "next": ""
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "nodes": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#150 Ф7 edit.flow відсутній, remove-node — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "target": {
+    "node": "x"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#151 Ф7 edit.flow відсутній, add-screen у флоу без id — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#152 Ф8 remove-node: removing \"true\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "x"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "x",
+       "removing": "true"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#153 Ф8 remove-node: removing 1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "x"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "x",
+       "removing": 1
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#154 Ф8 remove-node: removing {} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "x"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "x",
+       "removing": {}
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#155 Ф8 remove-node: removing [] — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "x"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "x",
+       "removing": []
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#156 Ф8 remove-edge: removing \"true\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "removing": "true"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#157 Ф8 remove-flow: removing 1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [],
+     "removing": 1
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#158 Ф8 remove-node зі станом: removing 1 на стані — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        {
+         "id": "st1",
+         "removing": 1
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#159 Ф8 anat remove:1, пункту нема — false (не remove)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": []
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#160 Ф8 anat remove:\"true\", пункту нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": "true"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": []
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#161 Ф8 anat remove:1, пункт є — true (як звичайна)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": [
+      {
+       "layer": "inplace",
+       "text": "X"
+      }
+     ]
+    }
+   },
+   "flows": []
+  },
+  "expect": true
+ },
+ {
+  "name": "#162 Ф8 anat remove:true, пункт removing:1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": true
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": [
+      {
+       "layer": "inplace",
+       "text": "X",
+       "removing": 1
+      }
+     ]
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#163 Ф8 anat remove:false, пункту нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": false
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": []
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#164 Ф9 relabel next:1 проти підпису \"1\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#165 Ф9 relabel next:\"1\" проти підпису 1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": 1
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#166 Ф9 relabel next:0 проти відсутнього — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": 0
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#167 Ф9 relabel next:false проти відсутнього — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": false
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#168 Ф9 rename-flow next:1 проти title \"1\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "next": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "1",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#169 Ф9 {version:true} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": true,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#170 Ф9 {version:\"3\"} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": "3",
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#171 Ф9 {version:4} — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 4,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#172 Ф9 {version:3.0} — true (JSON-число 3)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#173 Ф9 {version:3} але flows не список — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": "f"
+  },
+  "expect": false
+ },
+ {
+  "name": "#174 Ф9 id флоу в правці число 1 проти \"1\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "1",
+     "nodes": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#175 Ф9 id флоу в правці \"1\" проти 1 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": 1,
+     "nodes": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#176 Ф9 id вузла 1 проти \"1\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": 1
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#177 Ф9 edit.flow 1 проти флоу \"1\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": 1,
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "1",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#178 Ф9 перекриття: edit.n цілий — true (контроль)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#179 Ф9 перекриття: edit.n \"1\" — false (не ціле)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": "1",
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": "1",
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#180 Ф9 перекриття: edit.n true — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": true,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": true,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#181 Ф9 перекриття: edit.n відсутній — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#182 Ф9 перекриття: edit.n 1.5 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1.5,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1.5,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#183 Ф9 перекриття: пізніший n \"2\" — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": "2",
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#184 Ф9 перекриття: пізніший n 2.5 — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2.5,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#185 Ф9 перекриття: пізніший n true — false (true > 0)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 0,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 0,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": true,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#186 Ф9 перекриття: пізніший n відсутній — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#187 Ф9 перекриття: рівний n — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#188 Ф9 перекриття: раніший запис ІНШОГО виду (remove-edge) — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "remove-edge",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     }
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#189 Ф9 перекриття: пізніший запис без target — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": [
+   {
+    "id": "fe_aaaaaa",
+    "n": 1,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Далі"
+    },
+    "status": "new",
+    "replies": []
+   },
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": null,
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#190 Ф9 перекриття: edits не список (рядок) — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": "ab"
+ },
+ {
+  "name": "#191 Ф9 перекриття: edits обʼєкт — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false,
+  "edits": {}
+ },
+ {
+  "name": "#192 Ф9 перекриття: edits зі сміттям (null, число, рядок) — true, коли є справжній пізніший",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "label": "Готово"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true,
+  "edits": [
+   null,
+   5,
+   "x",
+   [],
+   {
+    "id": "fe_bbbbbb",
+    "n": 2,
+    "kind": "relabel",
+    "flow": "f",
+    "target": {
+     "edge": {
+      "from": "a",
+      "to": "b"
+     },
+     "field": "label",
+     "next": "Готово"
+    },
+    "status": "new",
+    "replies": []
+   }
+  ]
+ },
+ {
+  "name": "#193 Ф10 NFC проти NFD — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "é"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "é"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#194 Ф10 NFD проти NFD — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "é"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "é"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#195 Ф10 регістр відрізняється — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "далі"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#196 Ф10 кінцевий пробіл — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "Далі "
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#197 Ф10 id вузла з іншим регістром — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "N1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#198 Ф10 id вузла NFC проти NFD — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "é"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "é"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#199 Ф10 anat: text з кінцевим пробілом — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X "
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": [
+      {
+       "layer": "inplace",
+       "text": "X"
+      }
+     ]
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#200 Ф10 rename-flow: кінцевий пробіл — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f",
+    "next": "Нова "
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "Нова",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#201 Ф11 nodes — рядок: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": "x",
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#202 Ф11 edges — рядок: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": [],
+     "edges": "x"
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#203 Ф11 states — рядок: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": "x"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#204 Ф11 nodes — обʼєкт: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": {},
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#205 Ф11 edges — обʼєкт: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": [],
+     "edges": {}
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#206 Ф11 states — обʼєкт: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": {}
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#207 Ф11 nodes — число: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": 5,
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#208 Ф11 edges — число: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": [],
+     "edges": 5
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#209 Ф11 states — число: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": 5
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#210 Ф11 nodes — null: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": null,
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#211 Ф11 edges — null: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "nodes": [],
+     "edges": null
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#212 Ф11 states — null: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": null
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#213 Ф11 null/число/рядок у nodes пропускаються — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      null,
+      5,
+      "x",
+      [],
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#214 Ф11 null/число у edges пропускаються — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      null,
+      5,
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#215 Ф11 null/число у states пропускаються — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "state": "st1"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "states": [
+        null,
+        7,
+        {
+         "id": "st1"
+        }
+       ]
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#216 Ф11 null у flows пропускається — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "g"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    null,
+    5,
+    "x",
+    {
+     "id": "g",
+     "title": "G",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#217 Ф11 pages — список: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": [],
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#218 Ф11 pages — список з ключем-рядком: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "0",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": [
+    {
+     "anat": [
+      {
+       "layer": "inplace",
+       "text": "X"
+      }
+     ]
+    }
+   ],
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#219 Ф11 pages — null: anat remove з валідною ціллю — true (пункту нема)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X",
+    "remove": true
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": null,
+   "flows": []
+  },
+  "expect": true
+ },
+ {
+  "name": "#220 Ф11 pages без ключа: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#221 Ф11 anat — рядок: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": "X"
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#222 Ф11 anat — обʼєкт: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": {}
+    }
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#223 Ф11 сторінка — null: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": null
+   },
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#224 Ф11 anat з null-елементами: пункт є — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "home",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {
+    "home": {
+     "anat": [
+      null,
+      5,
+      {
+       "layer": "inplace",
+       "text": "X"
+      }
+     ]
+    }
+   },
+   "flows": []
+  },
+  "expect": true
+ },
+ {
+  "name": "#225 Ф11 назва сторінки constructor — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "constructor",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#226 Ф11 назва сторінки __proto__ — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": {
+    "page": "__proto__",
+    "layer": "inplace",
+    "text": "X"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": []
+  },
+  "expect": false
+ },
+ {
+  "name": "#227 Ф11 raw — масив — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": [
+   {
+    "id": "f",
+    "title": "F",
+    "nodes": [],
+    "edges": []
+   }
+  ],
+  "expect": false
+ },
+ {
+  "name": "#228 Ф11 raw — рядок — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": "x",
+  "expect": false
+ },
+ {
+  "name": "#229 Ф11 raw — число — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": 3,
+  "expect": false
+ },
+ {
+  "name": "#230 Ф11 target null: add-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#231 Ф11 target масив: add-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#232 Ф11 target рядок: add-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-flow",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#233 Ф11 target null: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#234 Ф11 target масив: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#235 Ф11 target рядок: add-screen — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#236 Ф11 target null: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#237 Ф11 target масив: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#238 Ф11 target рядок: add-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#239 Ф11 target null: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#240 Ф11 target масив: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#241 Ф11 target рядок: add-state — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-state",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#242 Ф11 target null: add-decision — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-decision",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#243 Ф11 target масив: add-decision — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-decision",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#244 Ф11 target рядок: add-decision — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-decision",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#245 Ф11 target null: extract — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "extract",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#246 Ф11 target масив: extract — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "extract",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#247 Ф11 target рядок: extract — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "extract",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#248 Ф11 target null: redirect — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#249 Ф11 target масив: redirect — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#250 Ф11 target рядок: redirect — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "redirect",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#251 Ф11 target null: relabel — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#252 Ф11 target масив: relabel — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#253 Ф11 target рядок: relabel — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#254 Ф11 target null: rename-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#255 Ф11 target масив: rename-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#256 Ф11 target рядок: rename-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "rename-flow",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#257 Ф11 target null: move-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#258 Ф11 target масив: move-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#259 Ф11 target рядок: move-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "move-flow",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#260 Ф11 target null: remove-node — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#261 Ф11 target масив: remove-node — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#262 Ф11 target рядок: remove-node — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-node",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#263 Ф11 target null: remove-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#264 Ф11 target масив: remove-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#265 Ф11 target рядок: remove-edge — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#266 Ф11 target null: remove-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#267 Ф11 target масив: remove-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#268 Ф11 target рядок: remove-flow — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-flow",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#269 Ф11 target null: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#270 Ф11 target масив: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": [],
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#271 Ф11 target рядок: anat — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "anat",
+   "flow": "f",
+   "target": "x",
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#272 Ф11 note: target null — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "note",
+   "flow": "f",
+   "target": null,
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#273 Ф11 edit — null: false (не кидає)",
+  "edit": null,
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#274 Ф11 edit — рядок: false",
+  "edit": "x",
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#275 Ф11 edit — масив: false",
+  "edit": [],
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#276 Ф11 невідомий вид — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "teleport",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#277 Ф11 вид — не рядок — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": 5,
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#278 Ф11 вид __proto__ — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "__proto__",
+   "flow": "f",
+   "target": {
+    "flow": "f"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": []
+    }
+   ]
+  },
   "expect": false
  }
 ]
