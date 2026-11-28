@@ -3,7 +3,7 @@
  * що його копіюють люди, у тимчасовому просторі (`DEAI_HOME` — теж тимчасовий). Довіра — шов `DEAI_TRUST_CONFIRM`
  * (POST із «позначками браузера», як це робить сторінка канваса), увімкнення — звичайним `/api/module-enable`.
  *
- *   клавіша N → панель із назвою сторінки; нотатка + «Зберегти» → тост; перезавантаження сторінки → нотатка на місці;
+ *   клавіша O → панель із назвою сторінки; нотатка + «Зберегти» → тост; перезавантаження сторінки → нотатка на місці;
  *   інша сторінка → порожньо; ⌘K «Нотатки задачі» → тост «Нотаток: N»; незбережений текст при зміні сторінки не губиться.
  */
 import assert from "node:assert/strict";
@@ -70,9 +70,9 @@ test("приклад «Нотатки сторінок»: панель, збер
   const panelOpen = () => page.waitForFunction(() => !document.getElementById("mod-panel").hidden);
   const pageBtn = (id) => page.locator(`.row[data-page="${id}"]`);
 
-  // кнопка в острівці з підказкою `N`; клавіша відкриває панель із назвою поточної сторінки
-  assert.match(await page.locator(BTN).getAttribute("title"), /^Нотатки \(N\)$/);
-  await page.keyboard.press("n");
+  // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
+  assert.match(await page.locator(BTN).getAttribute("title"), /^Нотатки \(O\)$/);
+  await page.keyboard.press("o");
   await panelOpen();
   await panel().locator("#title").filter({ hasText: "Головна" }).waitFor({ timeout: 15000 });
   const note = panel().locator("#note");

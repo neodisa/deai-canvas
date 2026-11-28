@@ -38,10 +38,10 @@ test("актуальний: «Скопіювати» активна, «Онов�
   assert.match(btn(acts, "update"), /disabled/);
   const h = agentsBodyHTML(FILE);
   assert.doesNotMatch(h, /class="note"/);
-  assert.match(h, /<div class="ag-bar">[^]*?<span>\/u\/space\/AGENTS\.md<\/span>/);
+  assert.match(h, /<div class="agm-bar">[^]*?<span>\/u\/space\/AGENTS\.md<\/span>/);
   assert.ok(btn(h, "copypath"), "копіювати шлях");
-  assert.match(h, /<div class="ag-part"><div class="ag-g">З шаблону · Deai 0\.31\.0<\/div><pre role="region" tabindex="0" aria-label="З шаблону · Deai 0\.31\.0">/);
-  assert.match(h, /<div class="ag-part ag-own"><div class="ag-g">Ваше · не чіпається<\/div><pre role="region" tabindex="0" aria-label="Ваше · не чіпається">\n## Team/);
+  assert.match(h, /<div class="agm-part"><div class="agm-g">З шаблону · Deai 0\.31\.0<\/div><pre role="region" tabindex="0" aria-label="З шаблону · Deai 0\.31\.0">/);
+  assert.match(h, /<div class="agm-part agm-own"><div class="agm-g">Ваше · не чіпається<\/div><pre role="region" tabindex="0" aria-label="Ваше · не чіпається">\n## Team/);
 });
 
 test("застарілий: плашка з версіями й кнопкою, «Оновити» в голові активна", () => {
@@ -66,13 +66,13 @@ test("без блока: «Оновити» активна, частини «З 
   assert.doesNotMatch(btn(agentsActsHTML(a), "update"), /disabled/);
   const h = agentsBodyHTML(a);
   assert.doesNotMatch(h, /З шаблону/);
-  assert.match(h, /ag-own[^]*# Мій файл/);
+  assert.match(h, /agm-own[^]*# Мій файл/);
 });
 
 test("порожнє «Ваше» (лише пробіли й переводи рядків) — частину не показуємо", () => {
-  assert.doesNotMatch(agentsBodyHTML({ ...FILE, own: "\n" }), /ag-own/);
-  assert.doesNotMatch(agentsBodyHTML({ ...FILE, own: "  \n\t" }), /ag-own/);
-  assert.match(agentsBodyHTML({ ...FILE, own: "x" }), /ag-own/);
+  assert.doesNotMatch(agentsBodyHTML({ ...FILE, own: "\n" }), /agm-own/);
+  assert.doesNotMatch(agentsBodyHTML({ ...FILE, own: "  \n\t" }), /agm-own/);
+  assert.match(agentsBodyHTML({ ...FILE, own: "x" }), /agm-own/);
 });
 
 test("нема файла: «AGENTS.md ще нема» + «Створити»; голова без кнопок", () => {
@@ -81,7 +81,7 @@ test("нема файла: «AGENTS.md ще нема» + «Створити»; �
   const h = agentsBodyHTML(a);
   assert.match(h, /AGENTS\.md ще нема/);
   assert.ok(btn(h, "create"));
-  assert.doesNotMatch(h, /class="ag"/);
+  assert.doesNotMatch(h, /class="agm"/);
 });
 
 test("нема теки: повідомлення без жодної кнопки", () => {
@@ -131,10 +131,19 @@ test("a11y: прокручувані частини файла фокусовн�
   assert.match(agentsBodyHTML({ failed: { code: "unreadable" } }), /role="alert"/);
 });
 
+test("простір імен переглядача — `.agm`: у CSS нема голих `.ag`/`.ag-bar`/… (їх ділила б панель «Агент»), `.agm` має рамку", () => {
+  const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
+  assert.match(css, /^\.agm\{border:1px solid var\(--line\)/m, "правило .agm з рамкою");
+  assert.doesNotMatch(css, /^\.ag\{/m, "голе правило `.ag{…}` (рамка переглядача) повернулось: воно б’є й по панелі «Агент»");
+  for (const n of ["acts", "bar", "own", "part", "g"]) assert.doesNotMatch(css, new RegExp(`^\\.ag-${n}\\b`, "m"), `голе .ag-${n} у CSS`);
+  const view = readFileSync(new URL("../app/agents-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /class="ag[ "]|ag-(acts|bar|body|empty|g|own|part)\b/, "розмітка переглядача несе старі імена");
+});
+
 test("блоки файла: role=region і видимий :focus-visible на pre (токени, без колірних літералів)", () => {
   const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
-  const m = css.match(/\.ag pre:focus-visible\{([^}]*)\}/);
-  assert.ok(m, "правило :focus-visible для .ag pre");
+  const m = css.match(/\.agm pre:focus-visible\{([^}]*)\}/);
+  assert.ok(m, "правило :focus-visible для .agm pre");
   assert.match(m[1], /outline:\s*2px solid var\(--sel\)/);
   assert.doesNotMatch(m[1], /#[0-9a-f]{3,8}\b|rgb|hsl|oklch/i);
 });
@@ -148,7 +157,7 @@ test("AGENTS.md: рядок «Запуск агента» з командою cd
   assert.match(h, /<div class="set-rows fr-run">/);
   assert.match(h, /<code class="cn-code" id="fr-run-cmd">cd \/Users\/a\/deai-work\/p &amp;&amp; claude<\/code>/);
   assert.match(h, /data-th="ag" data-v="runcopy"/);
-  assert.ok(h.indexOf("fr-run") < h.indexOf('class="ag"'), "рядки — над файлом");
+  assert.ok(h.indexOf("fr-run") < h.indexOf('class="agm"'), "рядки — над файлом");
 });
 
 test("AGENTS.md: «Claude Code» — галочка для ok; «Підключити» для missing і no-import; unreadable — без кнопки", () => {

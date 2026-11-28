@@ -249,7 +249,7 @@ test("actionItems: порожнє й чуже", () => {
 });
 
 /* Проводка в app.js (функції не виносяться з модуля оболонки — перевіряємо джерело). */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 const APP = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const fnSrc = (name) => { const i = APP.indexOf(`function ${name}(`); assert.ok(i > 0, name); return APP.slice(i, APP.indexOf("\n}\n", i)); };
 
@@ -260,4 +260,24 @@ test("loadModExt: змінений список → paintBar (дропдаун �
 
 test("runModuleAction: порожній текст помилки → «—», як у гілці збою", () => {
   assert.match(fnSrc("runModuleAction"), /catch \(e\) \{\s*toast\(t\('modActFail', label, e\?\.message \|\| String\(e\?\.code \?\? ''\) \|\| '—'\)\);/);
+});
+
+test("кожен поставний приклад-модуль має ключ інструмента, вільний від CORE_KEYS (інакше ключ мовчки пропадає)", () => {
+  const root = new URL("../docs/modules/examples/", import.meta.url);
+  const dirs = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory());
+  assert.ok(dirs.length >= 1);
+  let checked = 0;
+  for (const d of dirs) {
+    const p = new URL(`${d.name}/module.json`, root);
+    if (!existsSync(p)) continue;
+    const man = JSON.parse(readFileSync(p, "utf8"));
+    for (const tl of man.tools ?? []) {
+      if (typeof tl.key !== "string") continue;
+      checked++;
+      assert.ok(!CORE_KEYS.includes(tl.key.toUpperCase()), `${d.name}/${tl.id}: ключ ${tl.key} зайнятий оболонкою (CORE_KEYS)`);
+      const ext = { tools: [{ module: d.name, ...tl, key: tl.key.toUpperCase() }] };
+      assert.equal(modKeyMap(ext, CORE_KEYS)[tl.key.toUpperCase()], `${d.name}/${tl.id}`, `${d.name}/${tl.id}: клавіша не потрапила в modKeyMap`);
+    }
+  }
+  assert.ok(checked >= 1, "хоч один приклад має ключ");
 });

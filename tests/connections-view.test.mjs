@@ -855,9 +855,9 @@ const AGF = { ok: true, path: "/u/studio/AGENTS.md", exists: true, hasBlock: tru
 
 test("розділ «AGENTS.md»: голова — h1 і кнопки праворуч; плашка й переглядач під нею; крапка в навігації лише коли шаблон новіший", () => {
   const h = connPageHTML(view({ sec: "agents", agents: AGF }));
-  assert.match(h, /<div class="th-head"><h1 class="th-h" id="cn-title">AGENTS\.md<\/h1><div class="ag-acts">[^]*?data-v="copy"[^]*?data-v="update"[^>]*>/);
+  assert.match(h, /<div class="th-head"><h1 class="th-h" id="cn-title">AGENTS\.md<\/h1><div class="agm-acts">[^]*?data-v="copy"[^]*?data-v="update"[^>]*>/);
   assert.match(h, /<div class="note" role="status">[^]*Шаблон Deai 0\.31\.0 новіший за цей файл \(0\.30\.0\)\./);
-  assert.match(h, /<div class="ag">[^]*ag-own/);
+  assert.match(h, /<div class="agm">[^]*agm-own/);
   assert.match(navBtn(h, "agents")[1], /<span class="set-dotb" title="Є новіший шаблон"><\/span>/);
   const cur = connPageHTML(view({ sec: "mods", agents: { ...AGF, outdated: false } }));
   assert.doesNotMatch(navBtn(cur, "agents")[1], /set-dotb/);
@@ -867,7 +867,7 @@ test("розділ «AGENTS.md»: голова — h1 і кнопки право
 test("розділ «AGENTS.md»: нема файла, нема теки, завантаження — без кнопок голови, окремі повідомлення", () => {
   const nof = connPageHTML(view({ sec: "agents", agents: { exists: false, hasBlock: false, path: "/p/AGENTS.md" } }));
   assert.match(nof, /AGENTS\.md ще нема[^]*data-v="create"/);
-  assert.doesNotMatch(nof, /class="ag-acts"/);
+  assert.doesNotMatch(nof, /class="agm-acts"/);
   const nfd = connPageHTML(view({ sec: "agents", agents: { failed: { code: "no-folder" } } }));
   assert.match(nfd, /У цього простору нема теки/);
   assert.doesNotMatch(nfd, /data-th="ag"/);

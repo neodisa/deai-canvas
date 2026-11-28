@@ -2046,26 +2046,26 @@ body:not(.home-open) .cn-drawer{display:none}
 .set-rows kbd{padding:2px 6px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;background:var(--s3);font:inherit;font-size:12px;color:var(--hi)}
 /* Розділ «AGENTS.md» (етап Е): плашка про новіший шаблон (бурштин), переглядач файла — рядок шляху + дві частини з лівою колонкою
    («З шаблону» / «Ваше»). Текст файла — `pre`, що переносить рядки; широкий рядок не розпирає сторінку. */
-.ag-acts{display:flex;align-items:center;gap:8px}
-.ag-empty{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0;color:var(--mid)}
-.ag-empty p{margin:0}
+.agm-acts{display:flex;align-items:center;gap:8px}
+.agm-empty{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0;color:var(--mid)}
+.agm-empty p{margin:0}
 .note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border-radius:var(--r);
   background:color-mix(in srgb,var(--open) 12%,transparent);border:1px solid color-mix(in srgb,var(--open) 35%,transparent)}
 /* Лише власна іконка плашки: кнопка «Оновити з шаблону» всередині теж несе `.ico` і лишається кольору кнопки. */
 .note>.ico{flex:none;color:var(--open)}
 .note p{flex:1;min-width:200px;margin:0;color:var(--hi)}
-.ag{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--s0);overflow:hidden}
-.ag-bar{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 6px 6px 12px;border-bottom:1px solid var(--line);
+.agm{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--s0);overflow:hidden}
+.agm-bar{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 6px 6px 12px;border-bottom:1px solid var(--line);
   font-family:var(--mono);font-size:12px;color:var(--mid)}
-.ag-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ag-body{overflow-x:auto}
-.ag-part{display:grid;grid-template-columns:96px minmax(0,1fr);border-bottom:1px solid var(--line)}
-.ag-part:last-child{border-bottom:0}
-.ag-g{padding:12px 10px;font-size:11px;font-weight:600;color:var(--dim);border-right:1px solid var(--line)}
-.ag-own .ag-g{color:var(--mid)}
-.ag pre{margin:0;padding:12px 14px;font:12px/1.6 var(--mono);color:var(--mid);white-space:pre-wrap;overflow-wrap:anywhere}
-.ag-own pre{color:var(--hi)}
-.ag pre:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+.agm-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agm-body{overflow-x:auto}
+.agm-part{display:grid;grid-template-columns:96px minmax(0,1fr);border-bottom:1px solid var(--line)}
+.agm-part:last-child{border-bottom:0}
+.agm-g{padding:12px 10px;font-size:11px;font-weight:600;color:var(--dim);border-right:1px solid var(--line)}
+.agm-own .agm-g{color:var(--mid)}
+.agm pre{margin:0;padding:12px 14px;font:12px/1.6 var(--mono);color:var(--mid);white-space:pre-wrap;overflow-wrap:anywhere}
+.agm-own pre{color:var(--hi)}
+.agm pre:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
 /* Розділ «Простір» (етап Е): назва, шість плиток кольору з мініатюрою у ВІДТІНКУ свого кольору (`.sw[data-val]` задає `--sp-h`,
    `:root,.sw-pv` перераховує поверхні), тека. Вибрана плитка — рамка `--sel`; радіогрупа ходить стрілками (`app.js`). */
 .sp-fld{display:flex;flex-direction:column;gap:6px;max-width:560px;margin:0 0 8px}
@@ -2174,8 +2174,8 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
   .set-nav h6{display:none}
   .nav-i{flex:none}
   .set-in{padding:18px 16px 60px}
-  .ag-part{grid-template-columns:1fr}
-  .ag-g{border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}
+  .agm-part{grid-template-columns:1fr}
+  .agm-g{border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}
 }
 
 /* ── «Перший запуск» (0.33.0) ─────────────────────────────────────────────────────────────────────────────────

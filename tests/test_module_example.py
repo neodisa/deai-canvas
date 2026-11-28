@@ -44,7 +44,7 @@ class PageNotesExampleTest(OwnEnv):
         self.assertEqual((m.status, m.trust, m.api), ('ok', 'trusted', 2), m.error)
         self.assertEqual(m.roles, [])
         self.assertEqual([(t['id'], t['icon'], t['key'], t['panel']) for t in m.tools],
-                         [('notes', 'doc', 'N', 'panel/index.html')])
+                         [('notes', 'doc', 'O', 'panel/index.html')])
         self.assertEqual([(a['id'], a['where']) for a in m.actions], [('summary', ('palette', 'task'))])
         for fn in ('check', 'tool_load', 'tool_save', 'action_summary'):
             self.assertTrue(callable(m.fn(fn)), fn)

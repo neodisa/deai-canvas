@@ -74,9 +74,18 @@ test("1: застарілий блок — плашка й крапка в на�
   assert.equal(live.outdated, true, "сервер вважає блок застарілим (фікстура справді стара)");
   assert.equal((await page.locator(".note p").textContent()).trim(), `Шаблон Deai ${live.version} новіший за цей файл (0.1.0).`);
   assert.equal(await page.locator('[data-th="ag"][data-v="update"]:not([disabled])').count(), 2, "кнопка в голові й у плашці активні");
-  assert.match(await page.locator(".ag-own pre").textContent(), /перед блоком, <b>не розмітка<\/b>[^]*після блоку/, "«Ваше» показане текстом, а не розміткою");
-  assert.equal(await page.locator(".ag-own pre b").count(), 0, "вміст файла екранований");
-  assert.match(await page.locator(".ag-part:not(.ag-own) pre").textContent(), /Старий текст шаблону/);
+  assert.match(await page.locator(".agm-own pre").textContent(), /перед блоком, <b>не розмітка<\/b>[^]*після блоку/, "«Ваше» показане текстом, а не розміткою");
+  assert.equal(await page.locator(".agm-own pre b").count(), 0, "вміст файла екранований");
+  /* Простір імен `.agm` (регресія проти 0.40: панель «Агент» несе `.ag`/`ag-body`/`ag-empty` — переглядач файла не мусить цих імен ділити). */
+  const look = await page.evaluate(() => { const v = document.querySelector(".agm"), cs = getComputedStyle(v), p = document.getElementById("agent-panel");
+    return { views: document.querySelectorAll(".agm").length, border: cs.borderTopWidth, overflow: cs.overflow, panelHiddenAg: !!p && p.classList.contains("ag") && p.hidden,
+      bodyX: getComputedStyle(document.querySelector(".agm-body")).overflowX }; });
+  assert.equal(look.views, 1, "переглядач файла один");
+  assert.equal(look.border, "1px", "переглядач AGENTS.md втратив рамку `.agm`");
+  assert.equal(look.overflow, "hidden");
+  assert.equal(look.bodyX, "auto", "`.agm-body{overflow-x:auto}` не діє");
+  assert.equal(look.panelHiddenAg, true, "панель «Агент» (class=\"insp ag\") лишилась схованою й окремою від переглядача");
+  assert.match(await page.locator(".agm-part:not(.agm-own) pre").textContent(), /Старий текст шаблону/);
 
   await page.click('.th-head [data-th="ag"][data-v="update"]');
   assert.equal((await toastText(page)).trim(), "AGENTS.md оновлено · ваші нотатки на місці");
@@ -91,7 +100,7 @@ test("1: застарілий блок — плашка й крапка в на�
   const disk = readFileSync(target, "utf8");
   assert.equal(disk, `${BEFORE}${after.block}${AFTER}`, "«Ваше» до й після — байт-у-байт, між ними — новий блок");
   assert.doesNotMatch(disk, /Старий текст шаблону|застарілий рядок/);
-  assert.match(await page.locator(".ag-part:not(.ag-own) .ag-g").textContent(), new RegExp(`З шаблону · Deai ${after.version.replace(/\./g, "\\.")}`));
+  assert.match(await page.locator(".agm-part:not(.agm-own) .agm-g").textContent(), new RegExp(`З шаблону · Deai ${after.version.replace(/\./g, "\\.")}`));
   assert.deepEqual(errors, []);
 });
 
@@ -102,16 +111,16 @@ test("2: простору без AGENTS.md — «Створити» пише ф�
   await gear(page);
   await toAgents(page);
   await page.waitForSelector('[data-th="ag"][data-v="create"]', { timeout: 15000 });
-  assert.match(await page.locator(".ag-empty").textContent(), /AGENTS\.md ще нема/);
-  assert.equal(await page.locator(".th-head .ag-acts").count(), 0, "кнопок голови нема, поки нема файла");
+  assert.match(await page.locator(".agm-empty").textContent(), /AGENTS\.md ще нема/);
+  assert.equal(await page.locator(".th-head .agm-acts").count(), 0, "кнопок голови нема, поки нема файла");
   assert.equal(await dot(page), 0);
 
   await page.click('[data-th="ag"][data-v="create"]');
   assert.equal((await toastText(page)).trim(), "AGENTS.md створено");
-  await page.waitForSelector(".ag", { timeout: 15000 });
+  await page.waitForSelector(".agm", { timeout: 15000 });
   const live = await api(server);
   assert.equal(readFileSync(target, "utf8"), live.block, "файл = згенерований блок");
-  assert.equal(await page.locator(".ag-own").count(), 0, "порожнє «Ваше» не показуємо");
+  assert.equal(await page.locator(".agm-own").count(), 0, "порожнє «Ваше» не показуємо");
   assert.equal(await page.locator('.th-head [data-v="update"][disabled]').count(), 1, "актуальний — «Оновити» неактивна");
   assert.equal(await page.evaluate(() => document.activeElement?.dataset?.v), "copy");
   assert.deepEqual(errors, []);
@@ -140,14 +149,14 @@ test("4: «Скопіювати» кладе файл як на диску в б
   const { page, errors, target } = server;
   await gear(page);
   await toAgents(page);
-  await page.waitForSelector(".ag", { timeout: 15000 });
+  await page.waitForSelector(".agm", { timeout: 15000 });
   await page.click('.th-head [data-v="copy"]');
   assert.equal((await toastText(page)).trim(), "AGENTS.md скопійовано");
   const live = await api(server);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), readFileSync(target, "utf8"), "буфер = файл на диску дослівно (текст зверху, блок, текст знизу), а не «блок + Ваше»");
   assert.notEqual(live.block + live.own, live.text, "фікстура справді має текст над блоком: старе склеювання дало б інший порядок");
   await page.waitForFunction(() => !document.querySelector("#cv-toast.show"), null, { timeout: 15000 });
-  await page.click('.ag-bar [data-v="copypath"]');
+  await page.click('.agm-bar [data-v="copypath"]');
   assert.equal((await toastText(page)).trim(), "Шлях скопійовано");
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), target);
   assert.deepEqual(errors, []);
