@@ -33,6 +33,7 @@ export const PREV_MAX = 65536;
 export const FLOW_MAX = 200;          // `edit.flow`
 export const AT_MAX = 40;             // `edit.at` (час)
 export const REPLY_ID_MAX = 64;
+export const REPLIES_MAX = 200;      // відповідей у гілці однієї правки (сервер відхиляє 201-шу; ревʼю Т-Б5b: стеля живе тут, поруч з іншими межами)
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x) => typeof x === "string" && x !== "";          // id-посилання: непорожній рядок
@@ -128,6 +129,7 @@ const indexOf = (edits, id) => edits.findIndex((e) => e?.id === id);
 export function addReply(edits, id, { author, text, now, rid }) {
   const i = indexOf(edits, id);
   if (i < 0) throw new Error("edit: " + id);
+  if (repliesOf(edits[i]).length >= REPLIES_MAX) throw new Error("too-many-replies");
   const body = typeof text === "string" ? text.trim() : "";
   if (body.length < 1 || body.length > REPLY_MAX || hasLoneSurrogate(body)) throw new Error("text");
   if (typeof now !== "string" || hasLoneSurrogate(now)) throw new Error("now");
@@ -170,10 +172,11 @@ const flowById = (raw, id) => (isStr(id) ? raw.flows.find((f) => isObj(f) && f.i
 const nodeIn = (f, id) => (f && isStr(id) ? listOf(f.nodes).find((n) => n.id === id) ?? null : null);
 const stateIn = (n, id) => (n && isStr(id) ? listOf(n.states).find((s) => s.id === id) ?? null : null);
 const edgeRefOk = (ref) => isObj(ref) && isStr(ref.from) && isStr(ref.to);
-// Ребро — за `from`/`to` (сирі рядки, можливо з `#станом`) і `el`, коли він заданий (`""`/null/відсутній ≡ не заданий: будь-який `el`).
+// Ребро — за `from`/`to` (сирі рядки, можливо з `#станом`) і ТОЧНИМ `el` (`""`/null/відсутній ≡ «без el»; ревʼю Т-Б5b: порожній `el` посилання раніше
+// збігався з будь-яким ребром `from→to`, зокрема з `el:"go"`, і `landed` давав хибне «приземлилось»; `revertAddEdge` так само вимагає `norm(e.el) === ""`).
 // `kind` ребра НЕ береться: його змінює сама правка, і зміна виду не повинна робити запис «осиротілим».
 const edgeIn = (f, ref) => (f && edgeRefOk(ref)
-  ? listOf(f.edges).find((e) => e.from === ref.from && e.to === ref.to && (norm(ref.el) === "" || e.el === ref.el)) ?? null : null);
+  ? listOf(f.edges).find((e) => e.from === ref.from && e.to === ref.to && norm(e.el) === norm(ref.el)) ?? null : null);
 const endRaw = (to) => {
   if (!isObj(to) || !isStr(to.node)) return null;
   if (to.state == null || to.state === "") return to.node;

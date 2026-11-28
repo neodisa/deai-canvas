@@ -10669,5 +10669,232 @@
    ]
   },
   "expect": false
+ },
+ {
+  "name": "#283 Ф13 add-edge: ref без el, у файлі лише ребро з el:go — false (інше ребро, не наше)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": "go",
+       "label": "Go"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#284 Ф13 add-edge: ref з el:go, у файлі ребро з el:go — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": "go"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": "go"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#285 Ф13 add-edge: ref el:null ≡ ребро з el:\"\" — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b",
+     "el": null
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": ""
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#286 Ф13 add-edge: ref без el, у файлі є і ребро з el:go, і ребро без el — true (наше знайдено)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": "go"
+      },
+      {
+       "from": "a",
+       "to": "b",
+       "draft": true
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#287 Ф13 relabel ребра: ref без el, значення збігається в ребра з el:go — false (інше ребро)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "relabel",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    },
+    "field": "label",
+    "next": "Далі"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": "go",
+       "label": "Далі"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#288 Ф13 remove-edge: ref без el, у файлі лише ребро з el:go без removing — true (ребра з таким ref нема)",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "remove-edge",
+   "flow": "f",
+   "target": {
+    "edge": {
+     "from": "a",
+     "to": "b"
+    }
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b",
+       "el": "go"
+      }
+     ]
+    }
+   ]
+  },
+  "expect": true
  }
 ]

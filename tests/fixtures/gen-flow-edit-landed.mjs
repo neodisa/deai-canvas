@@ -339,6 +339,16 @@ add("Ф3 remove-edge: ребро ще є без removing, пізніший redir
 add("Ф3 edit.n — рядок \"1\", ребра нема, пізніший redirect n:2 — false (n мусить бути цілим)", ed("relabel", { edge: e_ab, field: "label", next: "Далі" }, { n: "1" }), rawMoved, false, [rlE, rdLater()].map((x, i) => (i === 0 ? { ...x, n: "1" } : x)));
 add("Ф3 relabel {edge: null, node}: падає в гілку вузла — true", ed("relabel", { edge: null, node: "n1", field: "label", next: "Вхід" }), v3([fl([{ id: "n1", label: "Вхід" }])]), true);
 add("Ф3 relabel {edge: null, node}: падає в гілку вузла, підпис інший — false", ed("relabel", { edge: null, node: "n1", field: "label", next: "Вхід" }), v3([fl([{ id: "n1", label: "Home" }])]), false);
+/* ═══ Ф13 (ревʼю Т-Б5b): `edgeIn` ТОЧНИЙ за `el` — порожній `el` посилання ≡ ребро БЕЗ `el`, а не «будь-яке ребро from→to» ═══ */
+add("Ф13 add-edge: ref без el, у файлі лише ребро з el:go — false (інше ребро, не наше)", ed("add-edge", { edge: { from: "a", to: "b" } }), v3([fl([], [{ from: "a", to: "b", el: "go", label: "Go" }])]), false);
+add("Ф13 add-edge: ref з el:go, у файлі ребро з el:go — true", ed("add-edge", { edge: { from: "a", to: "b", el: "go" } }), v3([fl([], [{ from: "a", to: "b", el: "go" }])]), true);
+add("Ф13 add-edge: ref el:null ≡ ребро з el:\"\" — true", ed("add-edge", { edge: { from: "a", to: "b", el: null } }), v3([fl([], [{ from: "a", to: "b", el: "" }])]), true);
+add("Ф13 add-edge: ref без el, у файлі є і ребро з el:go, і ребро без el — true (наше знайдено)", ed("add-edge", { edge: { from: "a", to: "b" } }),
+  v3([fl([], [{ from: "a", to: "b", el: "go" }, { from: "a", to: "b", draft: true }])]), true);
+add("Ф13 relabel ребра: ref без el, значення збігається в ребра з el:go — false (інше ребро)", rl({ edge: { from: "a", to: "b" }, field: "label", next: "Далі" }),
+  v3([fl([], [{ from: "a", to: "b", el: "go", label: "Далі" }])]), false);
+add("Ф13 remove-edge: ref без el, у файлі лише ребро з el:go без removing — true (ребра з таким ref нема)", ed("remove-edge", { edge: { from: "a", to: "b" } }),
+  v3([fl([], [{ from: "a", to: "b", el: "go" }])]), true);
 // охоронець повноти: кожен вид має випадок «так», усі, крім note, — і «ні»
 for (const k of KINDS) {
   if (!cases.some((c) => c.edit?.kind === k && c.expect === true)) throw new Error("немає випадку «так» для " + k);

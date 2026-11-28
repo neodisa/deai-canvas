@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { INTENTS, applyIntent, newIds, revertEdit, reinstate, pruneOrphans, REVERT_KINDS } from "../app/flow-mutate.js";
+import { INTENTS, applyIntent, newIds, revertEdit, reinstate, pruneOrphans, isOrphan, orphansOf, isOverridden, REVERT_KINDS } from "../app/flow-mutate.js";
 import { readFlows } from "../app/flow-model.js";
 import { newEdit, landed, JSON_MAX, PREV_MAX, KINDS } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
@@ -1319,8 +1319,8 @@ test("надгробок: reinstate(revertEdit(x).raw, removed) структур
 });
 
 test("pruneOrphans (I-1): існувальні види з щезлою ціллю знімаються; значеннєві (relabel/rename-flow/move-flow/redirect) НІКОЛИ; working/done і приземлені лишаються", () => {
-  const e = (id, status, from) => ({ id, status, kind: "add-edge", flow: "f", target: { edge: { from, to: "b" } }, replies: [] });
-  const out = pruneOrphans([e("fe_a", "new", "x"), e("fe_b", "working", "x"), e("fe_c", "new", "a"), e("fe_d", "done", "x")], base());
+  const e = (id, status, from, el) => ({ id, status, kind: "add-edge", flow: "f", target: { edge: { from, to: "b", ...(el ? { el } : {}) } }, replies: [] });
+  const out = pruneOrphans([e("fe_a", "new", "x"), e("fe_b", "working", "x"), e("fe_c", "new", "a", "go"), e("fe_d", "done", "x")], base());
   assert.deepEqual(out.map((x) => x.id), ["fe_b", "fe_c", "fe_d"]);
   const val = (id, kind, target, n) => ({ id, n, status: "new", kind, flow: "f", target, replies: [] });
   const values = [
@@ -1328,9 +1328,9 @@ test("pruneOrphans (I-1): існувальні види з щезлою цілл
     val("fe_n", "rename-flow", { flow: "f", next: "Інша назва" }, 2),
     val("fe_m", "move-flow", { flow: "f", parent: "g", after: null }, 3),
     val("fe_d2", "redirect", { edge: { from: "a", to: "b" }, end: "to", to: { node: "end", state: null } }, 4),
-    val("fe_rm", "remove-edge", { edge: { from: "a", to: "b", el: "go" } }, 5),                                    // removing не стоїть: не існувальний вид
+    val("fe_rm", "remove-edge", { edge: { from: "a", to: "b", el: "go" } }, 5),                                    // removing не стоїть, ребро живе: ревʼю Т-Б5b — осирота
   ];
-  assert.deepEqual(pruneOrphans(values, base()).map((x) => x.id), ["fe_r", "fe_n", "fe_m", "fe_d2", "fe_rm"], "значеннєві й remove-* не знімаються навіть якщо не приземлились");
+  assert.deepEqual(pruneOrphans(values, base()).map((x) => x.id), ["fe_r", "fe_n", "fe_m", "fe_d2"], "значеннєві (значення змінив агент) не знімаються; remove-* без позначки на живій цілі — знімається");
   // існувальні всіх видів: щезла ціль → знімаємо
   const gone = [val("a1", "add-flow", { flow: "zz" }), val("a2", "add-screen", { node: "zz" }), val("a3", "add-decision", { node: "zz" }), val("a4", "add-state", { node: "a", state: "zz" }),
     val("a5", "extract", { node: "a", flow: "zz", sub: "zz" }), val("a6", "anat", { page: "home", layer: "go", text: "нема" })];
@@ -1685,4 +1685,44 @@ test("R5: відкат note — завжди skipped (змісту нема що
   const once = rv(r.raw, r.edit), twice = rv(once.raw, r.edit);
   assert.deepEqual([once.ok, once.skipped, once.raw], [true, true, r.raw]);
   assert.deepEqual([twice.ok, twice.skipped, twice.note], [true, true, undefined]);
+});
+
+test("ревʼю Т-Б5b: isOrphan/orphansOf — ОДИН предикат; remove-* без позначки на живій цілі — осирота; на зниклій/позначеній/недійсній — ні; значеннєві зі зміненим значенням — ні (isOverridden)", () => {
+  const rec = (id, kind, target, o = {}) => ({ id, n: 1, status: "new", kind, flow: "f", target, replies: [], ...o });
+  const raw = base();
+  raw.flows[0].nodes[1].removing = true;                       // a — позначений
+  raw.flows[0].edges[2].removing = true;                       // b→end — позначене
+  const cases = [
+    ["remove-node живий без позначки (end)", rec("r1", "remove-node", { node: "end" }), true],
+    ["remove-node з позначкою (a)", rec("r2", "remove-node", { node: "a" }), false],
+    ["remove-node вузла нема", rec("r3", "remove-node", { node: "zz" }), false],
+    ["remove-node стан живий без позначки", rec("r4", "remove-node", { node: "b", state: "s1" }), true],
+    ["remove-node стану нема", rec("r5", "remove-node", { node: "b", state: "zz" }), false],
+    ["remove-node без flow — недійсне посилання", rec("r6", "remove-node", { node: "end" }, { flow: "" }), false],
+    ["remove-edge живе без позначки", rec("r7", "remove-edge", { edge: { from: "a", to: "b", el: "go" } }), true],
+    ["remove-edge з позначкою", rec("r8", "remove-edge", { edge: { from: "b", to: "end" } }), false],
+    ["remove-edge: el інший — ребра нема", rec("r9", "remove-edge", { edge: { from: "a", to: "b", el: "other" } }), false],
+    ["remove-edge недійсне посилання", rec("r10", "remove-edge", { edge: { from: "a" } }), false],
+    ["remove-flow живий без позначки", rec("r11", "remove-flow", { flow: "g" }), true],
+    ["remove-flow флоу нема", rec("r12", "remove-flow", { flow: "zz" }), false],
+    ["remove-flow взятий (working) — не осирота", rec("r13", "remove-flow", { flow: "g" }, { status: "working" }), false],
+    ["remove-node із відповіддю агента — не осирота", rec("r14", "remove-node", { node: "end" }, { replies: [{ id: "fr_1", author: "AI", text: "?", ts: "t", agent: true }] }), false],
+    ["add-edge без цілі", rec("r15", "add-edge", { edge: { from: "x", to: "y" } }), true],
+    ["note — ніколи", rec("r16", "note", { flow: "f" }), false],
+    ["relabel: ціль є, значення інше", rec("r17", "relabel", { edge: { from: "a", to: "b", el: "go" }, field: "label", next: "Чужий" }), false],
+    ["relabel: цілі нема", rec("r18", "relabel", { edge: { from: "q", to: "w" }, field: "label", next: "X" }), true],
+  ];
+  const list = cases.map((c) => c[1]);
+  for (const [name, e, expect] of cases) assert.equal(isOrphan(e, raw, list), expect, name);
+  assert.deepEqual(orphansOf(list, raw).map((e) => e.id), cases.filter((c) => c[2]).map((c) => c[1].id), "orphansOf = фільтр предиката");
+  assert.deepEqual(pruneOrphans(list, raw).map((e) => e.id), list.filter((e) => !orphansOf(list, raw).includes(e)).map((e) => e.id), "pruneOrphans = доповнення orphansOf");
+  assert.deepEqual([isOrphan(null, raw, []), isOrphan(rec("x", "add-edge", { edge: { from: "x", to: "y" } }), null, []), orphansOf(null, raw), orphansOf(list, { flows: [] })], [false, false, [], []], "не кидає; не v3 — нічого");
+  // isOverridden: значеннєвий, не приземлений, ціль жива, не взятий
+  assert.equal(isOverridden(cases[16][1], raw, list), true);
+  assert.equal(isOverridden(cases[17][1], raw, list), false, "цілі нема — це осирота");
+  assert.equal(isOverridden(rec("o1", "relabel", { edge: { from: "a", to: "b", el: "go" }, field: "label", next: "Go" }), raw, list), false, "приземлений");
+  assert.equal(isOverridden({ ...cases[16][1], status: "working" }, raw, list), false, "взятий");
+  assert.equal(isOverridden(cases[0][1], raw, list), false, "remove-* — не значеннєвий");
+  assert.equal(isOverridden(cases[9][1], raw, list), false, "remove-edge з недійсним посиланням — не осирота й не «перекрито»");
+  assert.equal(isOverridden(rec("u1", "teleport", { x: 1 }), raw, list), false, "невідомий вид — ні");
 });

@@ -1,7 +1,7 @@
 // Контролер запису Флоу 2 (етап Б, Т-Б5b): ОДНА серійна черга над двома файлами (`flow.json` і журнал `flow-edits.json`), які не можна змінити
 // однією операцією. Порядок і відкат — «Запис: порядок і відкат» у плані; коротко:
 //  • змістова правка: C2-перевірка читабельності → пробний `applyIntent` → ЖУРНАЛ першим (на 409 — перерахувати `n`, `id` лишити) → ЗМІСТ
-//    (`saveWithRev({apply})` зі звіркою стабільних частин `{target, prev}`) → підсумок;
+//    (`saveWithRev({apply})` зі звіркою `{target, prev}` ПОВНІСТЮ, `prev.shifted` теж) → підсумок;
 //  • журнал відкочується ЛИШЕ за ПЕВНОЇ відмови; непевний результат → перечитати `flow.json` і вирішити через `landed`;
 //  • розкладка (`node-layout`/`edge-layout`) — лише `flow.json`, без журналу й `history`, але в тій самій черзі й стеку;
 //  • скасування правки (`dropEdit`) — навпаки: ЗМІСТ першим, потім запис журналу.
@@ -13,8 +13,8 @@
 //   state() → {raw, rev, flowAbsent, flowError, edits, editsRev, editsError}  (читається на початку КОЖНОЇ операції)
 //   accept(st) — синхронно, у кінці кожної операції, ДО її resolve: оболонка приймає свіжий знімок обох файлів.
 // Кожен результат — {ok, reason?, message?, which?, code?, edit?, inverse?, deleted?, focus?, note?, rollbackFailed?, uncertain?, state}.
-import { newIds, applyIntent, revertEdit, reinstate, pruneOrphans } from "./flow-mutate.js";
-import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed } from "./flow-edits-model.js";
+import { newIds, applyIntent, revertEdit, reinstate, pruneOrphans, orphansOf } from "./flow-mutate.js";
+import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed, REPLIES_MAX } from "./flow-edits-model.js";
 import { saveWithRev } from "./flow-save.js";
 
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -35,10 +35,10 @@ function deq(a, b) {
   return false;
 }
 
-/** Стабільні частини правки для звірки «агент не змінив ціль між журналом і змістом»: `target` і `prev` БЕЗ `prev.shifted` (розсув клітинок залежить від зайнятості
- *  на момент накладання і не є «ціллю»). `text` не порівнюється. */
-const stableOf = (e) => ({ target: e?.target ?? null, prev: isObj(e?.prev) ? Object.fromEntries(Object.entries(e.prev).filter(([k]) => k !== "shifted")) : (e?.prev ?? null) });
-export const sameStable = (a, b) => deq(stableOf(a), stableOf(b));
+/** Звірка «агент не змінив ціль між журналом і змістом» (C1): `target` і ПОВНИЙ `prev`, `prev.shifted` включно (ревʼю Т-Б5b). Журнальний `prev` сервер після запису
+ *  не змінює (immutable), тож розсув клітинок, порахований на іншому файлі, лишив би в журналі НЕПРАВДИВИЙ `shifted` (відкат тоді посунув би вузол агента чи не повернув
+ *  зсунутого). Будь-яка різниця → `changed-meanwhile` (певна відмова: журнал відкочується, жест повторюють). `text` не порівнюється. */
+export const sameEntry = (a, b) => deq(a?.target ?? null, b?.target ?? null) && deq(a?.prev ?? null, b?.prev ?? null);
 
 export const HISTORY_MAX = 120;
 /** Текст для історії ітерації: до 120 кодових точок (без одинокого сурогата), довший — перші 119 + «…». Рівно так само чистить сервер. */
@@ -47,8 +47,8 @@ export function historyText(text, prefix = "") {
   return chars.length > HISTORY_MAX ? chars.slice(0, HISTORY_MAX - 1).join("") + "…" : chars.join("");
 }
 
-/** Відповідей у гілці правки не більше за це (сервер відхиляє 201-шу). */
-export const REPLIES_MAX = 200;
+/** Відповідей у гілці правки не більше за це (сервер відхиляє 201-шу); сама стеля живе в `flow-edits-model.js` (`addReply` кидає `too-many-replies`). */
+export { REPLIES_MAX };
 const STACK_MAX = 50;
 /** Причини відмови, за яких «прибрати власну чернетку» (Р9) не відкат створення, а звичайне `removing` + нова правка. */
 const R9_FALLBACK = new Set(["taken", "gone", "blocked", "has-children", "bad-intent", "no-node", "no-flow"]);
@@ -63,17 +63,21 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   async function readFlowSnap() {
     const r = await tryAsync(() => flowRead());
     if (!isObj(r) || r.thrown !== undefined) return null;
-    const rev = typeof r.rev === "string" ? r.rev : "";
-    if (r.error) return { raw: null, rev, flowAbsent: false, flowError: String(r.error) };
-    const absent = (r.flow === null || r.flow === undefined) && rev === "";
-    return { raw: r.flow ?? null, rev, flowAbsent: absent, flowError: r.flow === null || r.flow === undefined ? (absent ? null : "unreadable") : null };
+    try {                                                       // геттер, що кидає, у відповіді читання = «не вдалось перечитати» (не виняток назовні)
+      const rev = typeof r.rev === "string" ? r.rev : "";
+      if (r.error) return { raw: null, rev, flowAbsent: false, flowError: String(r.error) };
+      const absent = (r.flow === null || r.flow === undefined) && rev === "";
+      return { raw: r.flow ?? null, rev, flowAbsent: absent, flowError: r.flow === null || r.flow === undefined ? (absent ? null : "unreadable") : null };
+    } catch { return null; }
   }
   async function readEditsSnap() {
     const r = await tryAsync(() => editsRead());
     if (!isObj(r) || r.thrown !== undefined) return null;
-    const rev = typeof r.rev === "string" ? r.rev : "";
-    if (r.error) return { edits: [], editsRev: rev, editsError: String(r.error) };
-    return { edits: arr(r.edits), editsRev: rev, editsError: Array.isArray(r.edits) ? null : "unreadable" };
+    try {
+      const rev = typeof r.rev === "string" ? r.rev : "";
+      if (r.error) return { edits: [], editsRev: rev, editsError: String(r.error) };
+      return { edits: arr(r.edits), editsRev: rev, editsError: Array.isArray(r.edits) ? null : "unreadable" };
+    } catch { return null; }
   }
   /** Свіжий знімок; файл, який не вдалось перечитати, лишається за попереднім знанням (`last`), а коли його нема — із позначкою помилки. */
   async function snapshot() {
@@ -126,37 +130,52 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   /* ═══ Журнал: запис з одним повтором на 409 stale ═══ */
   /** Класифікація відповіді журналу: {ok, rev} | {stale} | {reason, certain, message}. `409 unreadable` і `503 busy` — певні відмови, НЕ повторюються. */
   function classifyJournal(resp) {
-    const status = resp?.status, body = isObj(resp?.body) ? resp.body : null;
-    if (body?.ok === true) return { ok: true, rev: typeof body.rev === "string" ? body.rev : "" };
-    if (status === 409 && body?.code === "stale") return { stale: true };
-    const code = typeof body?.code === "string" && body.code !== "" ? body.code : null;
-    const certain = code !== null && ((Number.isInteger(status) && status >= 400 && status < 500) || (status === 503 && code === "busy"));
-    return { reason: certain ? code : "error", certain, message: typeof body?.error === "string" ? body.error : undefined, ...(code ? { code } : {}) };
+    try {
+      const status = resp?.status, body = isObj(resp?.body) ? resp.body : null;
+      if (body?.ok === true) return { ok: true, rev: typeof body.rev === "string" ? body.rev : "" };
+      if (status === 409 && body?.code === "stale") return { stale: true };
+      const code = typeof body?.code === "string" && body.code !== "" ? body.code : null;
+      const certain = code !== null && ((Number.isInteger(status) && status >= 400 && status < 500) || (status === 503 && code === "busy"));
+      return { reason: certain ? code : "error", certain, message: typeof body?.error === "string" ? body.error : undefined, ...(code ? { code } : {}) };
+    } catch (e) { return { reason: "error", certain: false, message: msgOf(e) }; }          // відповідь-покруч: запис міг ліг — НЕПЕВНО, не виняток
   }
   /**
-   * `build(list, attempt)` → `{list, meta?}` | `{fail: {reason, …}}` (кидати може: це `bad-intent`). Стартує з `edits0`/`rev0`; на 409 stale — читає свіжий журнал і накладає ТУ САМУ
-   * операцію ще раз (один повтор). → `{ok, edits, rev, meta}` | `{ok:false, reason, certain, which:"edits", …}`; `certain` — журнал певно НЕ змінено.
+   * `build(list, attempt)` → `{list, meta?}` | `{list, meta?, skip: true}` (нічого писати) | `{fail: {reason, …}}` (кидати може: це `bad-intent`). Стартує з `edits0`/`rev0`; на 409 stale —
+   * читає свіжий журнал і накладає ТУ САМУ операцію ще раз (один повтор). `probe(list)` — чи вже є в журналі те, що ми пишемо (id запису / відповіді): на НЕПЕВНІЙ відмові
+   * (виняток `fetch`, 5xx без коду, покручена відповідь) журнал перечитується, і знайдене = успіх (відповідь лише «втрачена»), інакше — повтор жесту не продублює запис.
+   * → `{ok, edits, rev, meta}` | `{ok:false, reason, certain, which:"edits", …}`; `certain` — журнал певно НЕ змінено (перечитали й запису нема — теж певно).
    */
-  async function writeJournal(edits0, rev0, build) {
+  async function writeJournal(edits0, rev0, build, probe) {
     let edits = edits0, rev = rev0;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let b;
       try { b = build(edits, attempt); } catch (e) { return { ok: false, reason: "bad-intent", certain: true, which: "edits", message: msgOf(e) }; }
       if (b.fail) return { ok: false, certain: true, which: "edits", ...b.fail };
-      let resp;
-      try { resp = await editsSend(b.list, rev); } catch (e) { return { ok: false, reason: "error", certain: false, which: "edits", message: msgOf(e) }; }
-      const c = classifyJournal(resp);
+      if (b.skip) return { ok: true, edits: b.list, rev, meta: b.meta, skipped: true };
+      let resp, thrown = null;
+      try { resp = await editsSend(b.list, rev); } catch (e) { thrown = msgOf(e); }
+      const c = thrown !== null ? { reason: "error", certain: false, message: thrown } : classifyJournal(resp);
       if (c.ok) { knowEdits(b.list, c.rev); return { ok: true, edits: b.list, rev: c.rev, meta: b.meta }; }
       if (c.stale) {
         if (attempt === 1) return { ok: false, reason: "stale", certain: true, which: "edits" };
         const fresh = await tryAsync(() => editsRead());
-        if (!isObj(fresh) || fresh.thrown !== undefined || fresh.error || !Array.isArray(fresh.edits) || typeof fresh.rev !== "string") {
-          return { ok: false, reason: "unreadable", certain: true, which: "edits", message: fresh?.thrown ?? (fresh?.error ? String(fresh.error) : undefined) };
-        }
-        edits = fresh.edits; rev = fresh.rev;
+        let nextEdits = null, nextRev = null, why;
+        try {                                                         // геттер, що кидає, — «не вдалось перечитати» (певна відмова: 409 = нічого не записано)
+          if (isObj(fresh) && fresh.thrown === undefined && !fresh.error && Array.isArray(fresh.edits) && typeof fresh.rev === "string") { nextEdits = fresh.edits; nextRev = fresh.rev; }
+          else why = fresh?.thrown ?? (fresh?.error ? String(fresh.error) : undefined);
+        } catch (e) { why = msgOf(e); }
+        if (nextEdits === null) return { ok: false, reason: "unreadable", certain: true, which: "edits", message: why };
+        edits = nextEdits; rev = nextRev;
         continue;
       }
-      return { ok: false, reason: c.reason, certain: c.certain, which: "edits", message: c.message, ...(c.code ? { code: c.code } : {}) };
+      const fail = { ok: false, reason: c.reason, certain: c.certain, which: "edits", message: c.message, ...(c.code ? { code: c.code } : {}) };
+      if (c.certain || !probe) return fail;
+      const fe = await freshEdits();                                  // непевно: перечитати й подивитись, чи запис ліг
+      if (!fe.ok) return fail;                                        // не вдалось перечитати — лишається непевним
+      let seen = false;
+      try { seen = probe(fe.edits) === true; } catch { seen = false; }
+      if (seen) { knowEdits(fe.edits, fe.rev); return { ok: true, edits: fe.edits, rev: fe.rev, meta: b.meta, lostResponse: true }; }
+      return { ...fail, certain: true };
     }
     return { ok: false, reason: "stale", certain: true, which: "edits" };
   }
@@ -173,12 +192,17 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     const g = gate({ ...s, edits: [], editsError: null }, { layout: true });
     return g ?? { ok: true, raw: s.raw, rev: s.rev, absent: s.flowAbsent };
   }
-  /** Прибрати запис журналу за id (відкат за певною відмовою змісту) на свіжому журналі. → `true`, коли запису в журналі більше нема. */
+  /** Прибрати запис журналу за id (відкат за певною відмовою змісту) на свіжому журналі. → `true`, коли запису в журналі більше нема. Взятий (`isTaken`) запис НЕ прибирається ніколи:
+   *  агент устиг його підхопити між нашим записом і відкатом (сервер відмовив би так само), тож це `false` → `rollbackFailed`; запис тоді лишається за агентом. */
   async function rollbackJournal(id) {
     const fe = await freshEdits();
     if (!fe.ok) return false;
     if (!fe.edits.some((e) => e?.id === id)) return true;
-    const w = await writeJournal(fe.edits, fe.rev, (list) => ({ list: list.filter((e) => e?.id !== id) }));
+    const w = await writeJournal(fe.edits, fe.rev, (list) => {
+      const cur = list.find((e) => e?.id === id);
+      if (cur && isTaken(cur)) return { fail: { reason: "taken" } };
+      return { list: list.filter((e) => e?.id !== id) };
+    });
     return w.ok;
   }
 
@@ -191,9 +215,6 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     return { ok: false, reason, ...(r.message !== undefined ? { message: r.message } : {}), ...(code ? { code } : {}), ...(reason === "unreadable" ? { which: "flow" } : {}),
       ...(r.node !== undefined ? { node: r.node } : {}) };
   }
-
-  /** Запис, який ми зберігаємо в журналі, але з `prev` тієї спроби, що справді ліг у файл. */
-  const entryFrom = (E, applied) => (isObj(applied?.edit) ? { ...E, prev: applied.edit.prev ?? null } : E);
 
   /* ═══ Стек Cmd+Z (мінімальний; Т-Б5c заміняє) ═══ */
   const pushStack = (rec) => { undoList.push(rec); if (undoList.length > STACK_MAX) undoList.shift(); redoList = []; };
@@ -254,8 +275,10 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   }
 
   /* ═══ commit ═══ */
-  async function commitOp(intent, opts) {
+  async function commitOp(intent, opts, sc) {
     const o = isObj(opts) ? opts : {};
+    /** Запис у стек — лише коли ключ області не змінився, поки операція була в черзі/польоті (`setScope` очистив стек: чужий запис у новому стеку був би хибним). */
+    const pushed = (res, rec) => { if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = rec; pushStack(rec); } };
     const st = startState();
     const isLayout = isObj(intent) && (intent.op === "node-layout" || intent.op === "edge-layout");
     const blocked = gate(st, { layout: isLayout });
@@ -273,7 +296,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       knowFlow(r.raw, r.rev);
       const inverse = r.applied?.inverse ?? trial.inverse;
       const res = { ok: true, edit: null, inverse, ...(r.applied?.focus ?? trial.focus ? { focus: r.applied?.focus ?? trial.focus } : {}) };
-      if (!o.noStack && !o.fromRedo) { res.stack = { type: "layout", intent, inverse }; pushStack(res.stack); }
+      pushed(res, { type: "layout", intent, inverse });
       return res;
     }
 
@@ -284,10 +307,12 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
         const d = await revertRecord(own.id, { history: false });
         if (d.ok) {
           const res = { ok: true, edit: null, deleted: { record: d.record, removed: d.removed ?? null }, ...(d.note ? { note: d.note } : {}) };
-          if (d.removed && !o.noStack && !o.fromRedo) { res.stack = { type: "delete-draft", intent, record: d.record, removed: d.removed }; pushStack(res.stack); }
+          if (d.removed) pushed(res, { type: "delete-draft", intent, record: d.record, removed: d.removed });
           return res;
         }
-        if (!R9_FALLBACK.has(d.reason)) return d;                    // нечитний файл / помилка мережі — не гадаємо, чи «взято»
+        // зміст уже відкочено, а запис журналу не видалився (агент устиг його взяти) — НЕ падаємо в «removing + новий запис»: ціль уже прибрана, новий `remove-*` був би хибним
+        // (залишкова гонка `dropEdit`/R9 — зміст першим, за планом; результат `{reason:"taken", contentReverted:true}`, оболонка Т-Б17a показує його користувачу)
+        if (d.contentReverted || !R9_FALLBACK.has(d.reason)) return d;   // нечитний файл / помилка мережі — не гадаємо, чи «взято»
       }
     }
 
@@ -299,12 +324,12 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       if (editId === null || taken.has(editId)) editId = newEditId(taken, rnd);        // `id` лишається на повторі (змінюється лише при колізії зі свіжим списком)
       const e = newEdit({ id: editId, n: nextN(list), kind: te.kind, flow: te.flow, target: te.target, text: te.text, prev: te.prev ?? null, now: at });
       return { list: [...list, e], meta: { entry: e } };
-    });
+    }, (list) => list.some((e) => isObj(e) && e.id === editId));
     if (!jw.ok) return { ok: false, reason: jw.reason, which: "edits", ...(jw.message !== undefined ? { message: jw.message } : {}), ...(jw.code ? { code: jw.code } : {}), ...(jw.certain ? {} : { uncertain: true }) };
     const E = jw.meta.entry;
     if (intent.op === "note") {                                       // нотатка змісту не торкається: лише журнал
       const res = { ok: true, edit: E, ...(trial.focus ? { focus: trial.focus } : {}) };
-      if (!o.noStack && !o.fromRedo) { res.stack = { type: "edit", editId: E.id, id: E.id, intent, ids }; pushStack(res.stack); }
+      pushed(res, { type: "edit", editId: E.id, intent, ids });
       return res;
     }
 
@@ -313,16 +338,15 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       apply: (fresh) => {
         const x = applyIntent(fresh, intent, ctx());
         if (!x.ok) return x;
-        if (!isObj(x.edit) || !sameStable(x.edit, E)) return { ok: false, reason: "changed-meanwhile" };
+        if (!isObj(x.edit) || !sameEntry(x.edit, E)) return { ok: false, reason: "changed-meanwhile" };
         return x;
       } });
     const written = jw.edits;
     if (r.ok) {
       knowFlow(r.raw, r.rev);
-      const entry = entryFrom(E, r.applied);
       const focus = r.applied?.focus ?? trial.focus;
-      const res = { ok: true, edit: entry, ...(focus ? { focus } : {}) };
-      if (!o.noStack && !o.fromRedo) { res.stack = { type: "edit", editId: E.id, id: E.id, intent, ids }; pushStack(res.stack); }
+      const res = { ok: true, edit: E, ...(focus ? { focus } : {}) };
+      pushed(res, { type: "edit", editId: E.id, intent, ids });
       return res;
     }
     if (!r.uncertain) {                                               // певна відмова: нічого не записано → журнал відкочуємо
@@ -332,11 +356,10 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     /* непевний результат: перечитати flow.json; приземлилось → лишити; ні → відкат; не вдалось перечитати → запис лишається (фільтр Р19) */
     const again = await freshFlow();
     if (!again.ok) return { ok: false, reason: "unknown", uncertain: true, message: r.message };
-    const entry = entryFrom(E, r.applied);
-    if (landed(again.raw, entry, written)) {
+    if (landed(again.raw, E, written)) {
       knowFlow(again.raw, again.rev);
-      const res = { ok: true, edit: entry, note: "lost-response", ...(trial.focus ? { focus: trial.focus } : {}) };
-      if (!o.noStack && !o.fromRedo) { res.stack = { type: "edit", editId: E.id, id: E.id, intent, ids }; pushStack(res.stack); }
+      const res = { ok: true, edit: E, note: "lost-response", ...(trial.focus ? { focus: trial.focus } : {}) };
+      pushed(res, { type: "edit", editId: E.id, intent, ids });
       return res;
     }
     const rolled = await rollbackJournal(E.id);
@@ -354,13 +377,11 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     const w = await writeJournal(st.edits, st.editsRev, (list) => {
       const rec = list.find((e) => e?.id === id);
       if (!rec) return { fail: { reason: "gone" } };
-      const replies = arr(rec.replies);
-      if (replies.length >= REPLIES_MAX) return { fail: { reason: "too-many-replies" } };
-      const taken = new Set(replies.map((x) => x?.id));
+      const taken = new Set(arr(rec.replies).map((x) => x?.id));
       if (rid === null || taken.has(rid)) rid = newReplyId(taken, rnd);
       try { return { list: addReply(list, id, { author, text, now: now(), rid }) }; }
-      catch (e) { return { fail: { reason: "bad-reply", message: msgOf(e) } }; }
-    });
+      catch (e) { return { fail: { reason: msgOf(e) === "too-many-replies" ? "too-many-replies" : "bad-reply", message: msgOf(e) } }; }      // стеля 200 — у `addReply`
+    }, (list) => arr(list.find((e) => isObj(e) && e.id === id)?.replies).some((x) => isObj(x) && x.id === rid));
     return w.ok ? { ok: true, edit: w.edits.find((e) => e?.id === id) } : failJ(w);
   }
   async function setWhyOp(id, why) {
@@ -384,16 +405,15 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       if (id === null || taken.has(id)) id = newEditId(taken, rnd);
       const e = delegateCheck(check, { id, n: nextN(list), now: at });
       return { list: [...list, e], meta: { entry: e } };
-    });
+    }, (list) => list.some((e) => isObj(e) && e.id === id));
     return w.ok ? { ok: true, edit: w.meta.entry } : failJ(w);
   }
   async function removeOrphansOp() {
     const fe = await freshEdits(); if (!fe.ok) return fe;
     const ff = await freshFlow(); if (!ff.ok) return ff;
-    const kept = pruneOrphans(fe.edits, ff.raw);
-    if (kept.length === fe.edits.length) return { ok: true, count: 0 };
-    const w = await writeJournal(fe.edits, fe.rev, (list) => ({ list: pruneOrphans(list, ff.raw) }));
-    return w.ok ? { ok: true, count: fe.edits.length - kept.length } : failJ(w);
+    if (orphansOf(fe.edits, ff.raw).length === 0) return { ok: true, count: 0 };            // той самий предикат, що й лічильник панелі (Т-Б15)
+    const w = await writeJournal(fe.edits, fe.rev, (list) => { const out = pruneOrphans(list, ff.raw); return { list: out, meta: { count: list.length - out.length } }; });
+    return w.ok ? { ok: true, count: w.meta.count } : failJ(w);
   }
 
   /** Чи все, що прибрав відкат (`removed`), знову є у файлі (`reinstate` мовчки пропускає ребра без кінців — тоді повертати нікуди). */
@@ -412,31 +432,38 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     if (!isObj(record) || !isObj(removed)) return { ok: false, reason: "bad-intent" };
     const fe = await freshEdits(); if (!fe.ok) return fe;
     const ff = await freshFlow(); if (!ff.ok) return ff;
-    let renumbered = false, entryOut = record;
+    let renumbered = false, inserted = false, entryOut = record;
     const jw = await writeJournal(fe.edits, fe.rev, (list) => {
-      if (list.some((e) => e?.id === record.id)) return { list, meta: { entry: record } };          // уже на місці (ідемпотентно)
-      const clash = list.some((e) => isObj(e) && e.n === record.n);
-      renumbered = clash;
-      entryOut = clash ? { ...record, n: nextN(list) } : record;
-      const at = list.findIndex((e) => isObj(e) && Number.isInteger(e.n) && e.n > entryOut.n);
-      const out = list.slice(); out.splice(at < 0 ? out.length : at, 0, entryOut);
-      return { list: out, meta: { entry: entryOut } };
-    });
+      const cur = list.find((e) => isObj(e) && e.id === record.id);
+      inserted = false; renumbered = false;
+      if (cur) {                                                       // уже на місці (ідемпотентно): чужого запису не чіпаємо; взятий — не наш, `taken`
+        if (isTaken(cur)) return { fail: { reason: "taken" } };
+        entryOut = cur;
+        return { list, meta: { entry: cur }, skip: true };
+      }
+      // сервер: новий запис мусить мати `n` більший за найбільший у журналі — інакше `forbidden`. Повертаємо `id`, `n` лишаємо, коли він вищий; інакше — наступний. Завжди в кінець.
+      const maxN = nextN(list) - 1;
+      renumbered = !(Number.isInteger(record.n) && record.n > maxN);
+      entryOut = renumbered ? { ...record, n: maxN + 1 } : record;
+      inserted = true;
+      return { list: [...list, entryOut], meta: { entry: entryOut } };
+    }, (list) => list.some((e) => isObj(e) && e.id === record.id));
     if (!jw.ok) return failJ(jw);
+    if (jw.lostResponse) { inserted = true; entryOut = jw.edits.find((e) => isObj(e) && e.id === record.id) ?? entryOut; renumbered = entryOut.n !== record.n; }   // запис ліг, відповідь втрачено — він наш
+    const giveUp = async (r) => ((inserted ? await rollbackJournal(record.id) : true) ? failOf(r) : { ...failOf(r), rollbackFailed: true });             // прибираємо лише те, що вставили самі
     const r = await saveFlow({ raw: ff.raw, rev: ff.rev, apply: (fresh) => { const raw = reinstate(fresh, removed); return restored(raw, removed) ? { ok: true, raw } : { ok: false, reason: "blocked" }; } });
     if (r.ok) { knowFlow(r.raw, r.rev); return { ok: true, edit: entryOut, ...(renumbered ? { note: "renumbered" } : {}) }; }
-    if (!r.uncertain) { const rolled = await rollbackJournal(record.id); return { ...failOf(r), ...(rolled ? {} : { rollbackFailed: true }) }; }
+    if (!r.uncertain) return giveUp(r);
     const again = await freshFlow();
     if (!again.ok) return { ok: false, reason: "unknown", uncertain: true };
-    if (restored(again.raw, removed)) { knowFlow(again.raw, again.rev); return { ok: true, edit: entryOut, note: "lost-response", ...(renumbered ? { renumbered: true } : {}) }; }
-    const rolled = await rollbackJournal(record.id);
-    return { ...failOf(r), ...(rolled ? {} : { rollbackFailed: true }) };
+    if (restored(again.raw, removed)) { knowFlow(again.raw, again.rev); return { ok: true, edit: entryOut, note: renumbered ? "renumbered" : "lost-response" }; }   // один сигнал: `renumbered` на обох шляхах
+    return giveUp(r);
   }
 
   const unsupported = () => run(async () => ({ ok: false, reason: "unsupported" }));      // undo/redo/restore — Т-Б5c
 
   return {
-    commit: (intent, opts) => run(() => commitOp(intent, opts)),
+    commit: (intent, opts) => { const sc = scope; return run(() => commitOp(intent, opts, sc)); },          // область — на момент постановки в чергу (item 9)
     dropEdit: (id) => run(async () => {
       const d = await revertRecord(id, { history: true });
       return d.ok ? { ok: true, edit: d.record, ...(d.note ? { note: d.note } : {}) } : d;

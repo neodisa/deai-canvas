@@ -506,27 +506,74 @@ function targetGone(raw, e) {
   return false;
 }
 
+// Види `remove-*`: «осирота», коли позначки `removing` у файлі нема, а ціль ЖИВА (мітку втрачено: повернення з історії, відкат агента).
+const REMOVE_KINDS = new Set(["remove-node", "remove-edge", "remove-flow"]);
+
+// Ціль `remove-*` жива в `raw` — ті самі пошуки (перший флоу з таким id, точний `el` ребра), що й у `landed`, тож `!landed && жива` ≡ «ціль є, позначки нема».
+function removeTargetAlive(raw, e) {
+  const tg = isObj(e.target) ? e.target : {};
+  if (e.kind === "remove-flow") return isStr(tg.flow) && raw.flows.some((f) => isObj(f) && f.id === tg.flow);
+  if (!isStr(e.flow)) return false;
+  const f = raw.flows.find((x) => isObj(x) && x.id === e.flow);
+  if (!f) return false;
+  if (e.kind === "remove-edge") {
+    const ref = tg.edge;
+    return isObj(ref) && isStr(ref.from) && isStr(ref.to) && edgesOf(f).some((x) => isObj(x) && x.from === ref.from && x.to === ref.to && norm(x.el) === norm(ref.el));
+  }
+  if (!isStr(tg.node)) return false;
+  const n = nodesOf(f).find((x) => isObj(x) && x.id === tg.node);
+  if (!n) return false;
+  if (tg.state === undefined || tg.state === null) return true;
+  return isStr(tg.state) && (Array.isArray(n.states) ? n.states : []).some((x) => isObj(x) && x.id === tg.state);
+}
+
 /**
- * Прибирає з журналу записи-осирот: НЕ взяті (`!isTaken`: статус `new`, без відповіді агента) без позначки у файлі (`!landed`):
- *  • існувальних видів — завжди;
- *  • значеннєвих (`relabel`/`rename-flow`/`move-flow`/`redirect`) — лише коли їхньої цілі в `raw` більше нема (напр., після відкату створення цієї цілі, Р9):
- *    такий запис ніколи не приземлиться. Ціль є, а значення інше (агент змінив) — не чіпаємо (I-1).
- * `raw` не v3 (v1, побитий, `null`) → нічого не прибирає: довести відсутність позначки не можна (Поправки №8, M11).
- * Не кидає: на покручених записах (Proxy, геттери) повертає копію журналу без змін; не масив → `[]`.
+ * ЄДИНИЙ предикат «осирота» (ревʼю Т-Б5b): `pruneOrphans`, «Прибрати» контролера й лічильник панелі (Т-Б15, `orphansOf`) — це ОДНЕ й те саме правило.
+ * Осирота = НЕ взятий (`!isTaken`: статус `new`, без відповіді агента) запис без позначки у файлі (`!landed`), коли:
+ *  • існувального виду — завжди;
+ *  • значеннєвого (`relabel`/`rename-flow`/`move-flow`/`redirect`) — лише коли цілі в `raw` більше нема (`targetGone`). Ціль є, а значення інше (агент змінив) —
+ *    НЕ осирота (I-1): це окремий стан «перекрито» (`isOverridden`);
+ *  • `remove-node`/`remove-edge`/`remove-flow` — коли ціль жива, а `removing` не стоїть (мітку втрачено): раніше такий запис не знімався ніколи.
+ * `raw` не v3 → `false` для всього: довести відсутність позначки не можна (Поправки №8, M11). Не кидає: на покручених даних — `false` (не осирота).
+ */
+export function isOrphan(e, raw, list = []) {
+  try {
+    if (!isObj(e) || isTaken(e) || !isV3(raw)) return false;
+    if (EXISTENCE_KINDS.has(e.kind)) return !landed(raw, e, list);
+    if (VALUE_KINDS.has(e.kind)) return !landed(raw, e, list) && targetGone(raw, e);
+    if (REMOVE_KINDS.has(e.kind)) return !landed(raw, e, list) && removeTargetAlive(raw, e);
+    return false;
+  } catch { return false; }
+}
+
+/** Записи-осироти журналу (`isOrphan` для кожного, `list` = увесь журнал для перекриттів). Не масив / покручений → `[]`. */
+export function orphansOf(edits, raw) {
+  if (!Array.isArray(edits)) return [];
+  try {
+    const list = Array.prototype.slice.call(edits);
+    return list.filter((e) => isOrphan(e, raw, list));
+  } catch { return []; }
+}
+
+/**
+ * «Перекрито» (для Т-Б15): значеннєвий запис (`relabel`/`rename-flow`/`move-flow`/`redirect`), не взятий, значення НЕ приземлилось, а ціль ЖИВА — агент змінив
+ * значення на інше. Це не осирота: «Прибрати» його не знімає. Не кидає.
+ */
+export function isOverridden(e, raw, list = []) {
+  try {
+    return isObj(e) && isV3(raw) && !isTaken(e) && VALUE_KINDS.has(e.kind) && !landed(raw, e, list) && !isOrphan(e, raw, list);
+  } catch { return false; }
+}
+
+/**
+ * Прибирає з журналу записи-осирот (`isOrphan`): НЕ взяті, без позначки у файлі; значеннєві — лише коли цілі нема; `remove-*` — коли ціль жива без `removing`.
+ * `raw` не v3 (v1, побитий, `null`) → нічого не прибирає. Не кидає: на покручених записах (Proxy, геттери) лишає запис; не масив → `[]`.
  */
 export function pruneOrphans(edits, raw) {
   if (!Array.isArray(edits)) return [];
   try {
     const list = Array.prototype.slice.call(edits);
-    if (!isV3(raw)) return list;
-    return list.filter((e) => {
-      try {
-        if (!isObj(e) || isTaken(e)) return true;
-        if (EXISTENCE_KINDS.has(e.kind)) return landed(raw, e, list);
-        if (VALUE_KINDS.has(e.kind)) return landed(raw, e, list) || !targetGone(raw, e);
-        return true;
-      } catch { return true; }                                           // покручений запис не знімаємо
-    });
+    return list.filter((e) => !isOrphan(e, raw, list));
   } catch {
     try { return Array.prototype.slice.call(edits); } catch { return []; }
   }

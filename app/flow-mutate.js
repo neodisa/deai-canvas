@@ -746,7 +746,7 @@ function opNodeLayout(env) {
 }
 
 // Відкат правок, чистка осиротілих і надгробок — Т-Б4c (окремий модуль, спільна точка входу).
-export { revertEdit, reinstate, pruneOrphans, REVERT_KINDS } from "./flow-revert.js";
+export { revertEdit, reinstate, pruneOrphans, isOrphan, orphansOf, isOverridden, REVERT_KINDS } from "./flow-revert.js";
 
 const OPS_4B = new Map([["extract", opExtract], ["redirect", opRedirect], ["relabel", opRelabel], ["rename-flow", opRenameFlow], ["move-flow", opMoveFlow],
   ["remove-node", opRemoveNode], ["remove-edge", opRemoveEdge], ["remove-flow", opRemoveFlow], ["note", opNote], ["edge-layout", opEdgeLayout], ["node-layout", opNodeLayout]]);

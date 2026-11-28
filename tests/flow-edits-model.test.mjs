@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { KINDS, STATUSES, AGENT_MOVES, newEdit, nextN, newEditId, addReply, setWhy, isTaken, awaiting, awaitingCount, dropEdit, landed, partitionLanded,
   groupEdits, delegateCheck, visibleChecks, restoreNote, cancelledBy, sameTarget, matches, newReplyId, kindLabel, KIND_KEYS,
-  isV3, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, PREV_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
+  isV3, REPLIES_MAX, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, PREV_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
 
 const NOW = "2026-11-27T10:00:00Z";
@@ -64,7 +64,7 @@ test("setWhy і dropEdit — лише для не-взятої правки; dro
 
 test("landed: спільна фікстура (та сама, що в Python) — кожен вид і кожен випадок", () => {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/flow-edit-landed.json", import.meta.url), "utf8"));
-  assert.equal(cases.length, 282, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
+  assert.equal(cases.length, 288, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
   for (const k of KINDS) {
     assert.ok(cases.some((c) => c.edit?.kind === k && c.expect), "«так» для " + k);
     if (k !== "note") assert.ok(cases.some((c) => c.edit?.kind === k && !c.expect), "«ні» для " + k);
@@ -439,8 +439,12 @@ test("M2 відсутні id не збігаються з відсутніми",
 });
 
 test("M3/M4: el:\"\" ≡ відсутній в edgeIn і edgeEq; rename-flow — той самий norm", () => {
-  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("add-edge", { edge: { from: "a", to: "b", el: "" } })), true);
-  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("remove-edge", { edge: { from: "a", to: "b", el: "" } })), false);
+  // ревʼю Т-Б5b: edgeIn ТОЧНИЙ — `el:""` посилання збігається лише з ребром БЕЗ el (не з будь-яким from→to)
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("add-edge", { edge: { from: "a", to: "b", el: "" } })), false);
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b" }])]), ed_("add-edge", { edge: { from: "a", to: "b", el: "" } })), true);
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "" }])]), ed_("add-edge", { edge: { from: "a", to: "b", el: null } })), true);
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b" }])]), ed_("remove-edge", { edge: { from: "a", to: "b", el: "" } })), false, "ребро без el є й без removing");
+  assert.equal(landed(v3([fl([], [{ from: "a", to: "b", el: "btn" }])]), ed_("remove-edge", { edge: { from: "a", to: "b", el: "" } })), true, "ребра з таким ref нема");
   const r = (el) => ({ kind: "relabel", flow: "f", target: { edge: { from: "a", to: "b", el }, field: "label" } });
   assert.ok(sameTarget(r(""), r(undefined)) && sameTarget(r(null), r("")) && !sameTarget(r("x"), r("")));
   assert.equal(landed(v3([{ id: "f", nodes: [] }]), ed_("rename-flow", { flow: "f", next: "" })), true);
@@ -549,4 +553,14 @@ test("addReply: rid ≤ 64; одинокий сурогат у text і author �
   assert.equal(ok({ text: "a😀" })[0].replies[0].text, "a😀");
   assert.throws(() => ok({ now: "a\ud800" }), /now/, "одинокий сурогат у now (Python відхиляє)");
   assert.equal(ok({ now: "2026-11-27T10:00:00😀" })[0].replies[0].ts, "2026-11-27T10:00:00😀");
+});
+
+test("ревʼю Т-Б5b: addReply — стеля 200 відповідей у гілці (як сервер): 200-та проходить, 201-ша кидає too-many-replies; вхід не мутується", () => {
+  assert.equal(REPLIES_MAX, 200);
+  const rs = (n) => Array.from({ length: n }, (_, i) => ({ id: `fr_${String(i).padStart(6, "0")}`, author: "Я", text: "t", ts: NOW }));
+  const es = [{ ...mk(), replies: rs(199) }];
+  const r = addReply(es, "fe_aaaaaa", { author: "Я", text: "двохсота", now: NOW, rid: "fr_zzzzzz" });
+  assert.equal(r[0].replies.length, 200);
+  assert.equal(es[0].replies.length, 199);
+  assert.throws(() => addReply(r, "fe_aaaaaa", { author: "Я", text: "двохсот перша", now: NOW, rid: "fr_yyyyyy" }), /too-many-replies/);
 });

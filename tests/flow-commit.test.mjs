@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { createEditController } from "../app/flow-commit.js";
 import { partitionLanded } from "../app/flow-edits-model.js";
 
@@ -9,31 +10,57 @@ const flowFile = () => ({ version: 3, flows: [{ id: "f", title: "F", nodes: [{ i
   { id: "end", kind: "end", pos: { col: 2, row: 0 } }], edges: [{ from: "start", to: "a" }, { from: "a", to: "end", el: "go", label: "Go" }] }] });
 const agentEdit = (n, o = {}) => ({ id: `fe_ag${n}xxx`.slice(0, 9), n, kind: "note", flow: "f", target: { flow: "f" }, text: "чужа", why: "", status: "working", replies: [], by: "owner", at: "2026-11-27T09:00:00Z", prev: null, ...o });
 
-/** Фейкова пара файлів. `failFlow` — відповідь, яку flowSend повертає замість запису; `throwFlow`: "before" — виняток ДО запису, "after" — запис ліг, відповідь «втрачена».
- *  `hook` — разова дія перед записом flow.json, `hookEdits` — разова дія перед ПЕРШИМ записом журналу. */
-function fake({ flow = flowFile(), flowRev = "r1", edits = [], failFlow = null, failEdits = null, failEditsOn = 0, throwFlow = null, failRead = false } = {}) {
-  const st = { flow, flowRev, edits, editsRev: "q1", log: [], histories: [], hook: null, hookEdits: null, editsCalls: 0 };
+/** Правила сервера для запису власника (дзеркало `validate_owner_write`, Т-Б6a): взятий запис не видаляється; новий запис — `n` більший за найбільший у журналі, статус new, гілка порожня;
+ *  наявний — незмінні `n/kind/flow/target/text/by/at/prev/status`, відповіді лише додаються (≤200), `why` — лише на не взятому. → код відмови або `null`. */
+const takenRec = (e) => e.status !== "new" || (e.replies || []).some((r) => r && r.agent === true);
+function serverRules(old, nw) {
+  const olds = new Map(old.map((e) => [e.id, e]));
+  const maxOld = old.reduce((m, e) => (Number.isInteger(e.n) && e.n > m ? e.n : m), 0);
+  const have = new Set(nw.map((e) => e.id));
+  for (const o of old) if (!have.has(o.id) && takenRec(o)) return "forbidden:taken-deleted";
+  for (const e of nw) {
+    const o = olds.get(e.id);
+    if (!o) { if (e.status !== "new" || (e.replies || []).length || e.by !== "owner") return "forbidden:new"; if (!(e.n > maxOld)) return "forbidden:n-must-grow"; continue; }
+    if (isDeepStrictEqual(o, e)) continue;
+    for (const k of ["n", "kind", "flow", "target", "text", "by", "at", "prev", "status"]) if (!isDeepStrictEqual(o[k], e[k])) return "forbidden:immutable-" + k;
+    if (!isDeepStrictEqual(o.why, e.why) && takenRec(o)) return "forbidden:why";
+    const [or, nr] = [o.replies || [], e.replies || []];
+    if (nr.length < or.length || !isDeepStrictEqual(nr.slice(0, or.length), or) || nr.length > 200) return "forbidden:replies";
+  }
+  return null;
+}
+
+/** Фейкова пара файлів (з ПРАВИЛАМИ СЕРВЕРА для журналу: `serverRules`). `st.throwFlow` / `st.throwEdits`: "before" — виняток ДО запису, "after" — запис ліг, відповідь «втрачена»; змінюються по ходу тесту.
+ *  `failFlow` — відповідь, яку flowSend повертає замість запису. `st.hook` — разова дія перед записом flow.json, `st.hookEdits` — разова дія перед ПЕРШИМ записом журналу, `st.afterFlow` — разова дія ПІСЛЯ нашого запису flow.json. */
+function fake({ flow = flowFile(), flowRev = "r1", edits = [], failFlow = null, failEdits = null, failEditsOn = 0, throwFlow = null, throwEdits = null, failRead = false, failEditsRead = false } = {}) {
+  const st = { flow, flowRev, edits, editsRev: "q1", log: [], histories: [], hook: null, hookEdits: null, afterFlow: null, editsCalls: 0, editsReads: 0, throwFlow, throwEdits, failEditsRead, serverRefusals: [] };
   const bump = (k) => { st[k] = `${k === "flowRev" ? "r" : "q"}${(Number(String(st[k]).slice(1)) || 0) + 1}`; };
   const api = {
     async flowSend(f, rev, extra) {
       st.log.push("flow"); st.histories.push(extra?.history ?? null);
-      if (throwFlow === "before") throw new Error("мережа");
+      if (st.throwFlow === "before") throw new Error("мережа");
       if (failFlow) return failFlow;
       if (st.hook) { const h = st.hook; st.hook = null; h(); }
       if (rev !== st.flowRev) return { status: 409, body: { ok: false, code: "stale", rev: st.flowRev } };
       st.flow = clone(f); bump("flowRev");
-      if (throwFlow === "after") throw new Error("відповідь втрачено");
+      if (st.afterFlow) { const h = st.afterFlow; st.afterFlow = null; h(); }
+      if (st.throwFlow === "after") throw new Error("відповідь втрачено");
       return { status: 200, body: { ok: true, rev: st.flowRev } };
     },
     async flowRead() { if (failRead) throw new Error("мережа"); return { flow: clone(st.flow), rev: st.flowRev }; },
     async editsSend(list, rev) {
       st.log.push("edits"); st.editsCalls += 1;
       if (st.hookEdits && st.editsCalls === 1) { const h = st.hookEdits; st.hookEdits = null; h(); }
+      if (st.throwEdits === "before") throw new Error("мережа");
       if (failEdits || (failEditsOn && st.editsCalls === failEditsOn)) return failEdits ?? { status: 500, body: { ok: false, error: "диск" } };
       if (rev !== st.editsRev) return { status: 409, body: { ok: false, code: "stale", rev: st.editsRev } };
-      st.edits = clone(list); bump("editsRev"); return { status: 200, body: { ok: true, rev: st.editsRev } };
+      const refusal = serverRules(st.edits, list);
+      if (refusal) { st.serverRefusals.push(refusal); return { status: 400, body: { ok: false, code: "forbidden", error: refusal } }; }
+      st.edits = clone(list); bump("editsRev");
+      if (st.throwEdits === "after") throw new Error("відповідь втрачено");
+      return { status: 200, body: { ok: true, rev: st.editsRev } };
     },
-    async editsRead() { return { edits: clone(st.edits), rev: st.editsRev }; },
+    async editsRead() { st.editsReads += 1; if (st.failEditsRead) throw new Error("мережа"); return { edits: clone(st.edits), rev: st.editsRev }; },
   };
   return { st, api };
 }
@@ -264,7 +291,7 @@ test("інваріант версії: після КОЖНОГО змістов�
 });
 
 /* ═══ Додатки виконавця: мутантні дірки плану, класифікація збоїв, історія, стек, відповіді ═══ */
-import { historyText, sameStable, REPLIES_MAX } from "../app/flow-commit.js";
+import { historyText, sameEntry, REPLIES_MAX } from "../app/flow-commit.js";
 const ADD_SCREEN = { op: "add-screen", flow: "f", from: { node: "a", state: null }, side: "R", pageId: "home", name: null };
 const renameFlow = (title = "Y") => ({ op: "rename-flow", flow: "f", title });
 
@@ -281,25 +308,45 @@ test("accept викликається ДО resolve: наступна опера�
   assert.equal(b.state.edits.length, 2);
 });
 
-test("запис журналу будується з `applied` — тієї спроби, що ЛЕГЛА: prev.shifted у результаті — зі свіжого файла (агент посунув Фініш між журналом і змістом); звірка ігнорує shifted", async () => {
+test("ревʼю Т-Б5b (P1): агент посунув Фініш на ЗАСТАРІЛЕ `now` між журналом і змістом → свіжий prev.shifted інший → changed-meanwhile: файл не пишемо, журнал відкочено (відкат не посунув би вузол агента)", async () => {
   const f = fake(), { ctl } = mkCtl(f);
-  f.st.hook = () => { f.st.flow.flows[0].nodes[2].pos = { col: 5, row: 0 }; f.st.flowRev = "r5"; };
+  f.st.hook = () => { f.st.flow.flows[0].nodes[2].pos = { col: 3, row: 0 }; f.st.flowRev = "r5"; };      // 3 = `now` першої спроби (розсув 2→3), але ВОНО вже агентське
   const r = await ctl.commit(ADD_SCREEN);
-  assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.edit.prev.shifted, [], "на свіжому файлі колонка (2,0) вільна — розсуву нема");
-  assert.equal(f.st.edits[0].prev.shifted.length, 1, "у журналі лишився prev першої спроби: відкат безпечний лише за pos === now (Т-Б4c)");
-  const nodes = Object.fromEntries(f.st.flow.flows[0].nodes.map((n) => [n.id, n.pos.col]));
-  assert.deepEqual([nodes.end, f.st.flow.flows[0].nodes.find((n) => n.draft).pos.col], [5, 2]);
-  assert.equal(sameStable({ target: { a: 1 }, prev: { shifted: [1], x: 2 } }, { target: { a: 1 }, prev: { x: 2, shifted: [] } }), true);
-  assert.equal(sameStable({ target: { a: 1 }, prev: { x: 2 } }, { target: { a: 1 }, prev: { x: 3 } }), false);
-  assert.equal(sameStable({ target: { a: 1 }, prev: null }, { target: { a: 1 } }), true);
+  assert.deepEqual([r.ok, r.reason, f.st.edits, f.st.log, f.st.flowRev], [false, "changed-meanwhile", [], ["edits", "flow", "edits"], "r5"], "жодного запису flow.json нашого");
+  assert.deepEqual(f.st.flow.flows[0].nodes[2].pos, { col: 3, row: 0 }, "вузол агента на місці");
+  assert.equal(f.st.flow.flows[0].nodes.some((n) => n.draft), false);
 });
 
-test("непевний збій ПІСЛЯ 409-повтору, а запис ЛІГ — edit несе prev з applied (тієї спроби, що ліг), а не першої", async () => {
-  const f = fake({ throwFlow: "after" }), { ctl } = mkCtl(f);
-  f.st.hook = () => { f.st.flow.flows[0].nodes[2].pos = { col: 5, row: 0 }; f.st.flowRev = "r5"; };
+test("ревʼю Т-Б5b (P1b): на свіжому файлі розсув ІНШИЙ (агент додав вузол у клітинку) → changed-meanwhile; розсув ТОЙ САМИЙ (агент дописав стороннє) → правка ok, журнальний prev = файловий", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  f.st.hook = () => { f.st.flow.flows[0].nodes.push({ id: "z", kind: "decision", pos: { col: 2, row: 0 } }); f.st.flowRev = "r5"; };
   const r = await ctl.commit(ADD_SCREEN);
-  assert.deepEqual([r.ok, r.note, r.edit.id === f.st.edits[0].id, r.edit.prev.shifted], [true, "lost-response", true, []]);
+  assert.deepEqual([r.ok, r.reason, f.st.edits], [false, "changed-meanwhile", []]);
+  const g = fake(), c2 = mkCtl(g).ctl;
+  g.st.hook = () => { g.st.flow.flows.push({ id: "agent-flow", nodes: [], edges: [] }); g.st.flowRev = "r5"; };
+  const ok = await c2.commit(ADD_SCREEN);
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.deepEqual(g.st.edits[0].prev.shifted.map((x) => x.node), ["end"], "розсув справді був");
+  assert.deepEqual(ok.edit, g.st.edits[0], "результат несе ТОЙ САМИЙ запис, що в журналі (prev не розходиться з файлом)");
+  const posOf = (id) => g.st.flow.flows[0].nodes.find((n) => n.id === id).pos.col;
+  assert.deepEqual([posOf("end"), g.st.flow.flows[0].nodes.find((n) => n.draft).pos.col], [3, 2]);
+  assert.equal(g.st.serverRefusals.length, 0);
+});
+
+test("ревʼю Т-Б5b: sameEntry — target і ПОВНИЙ prev (shifted теж); text не порівнюється; null ≡ відсутній", () => {
+  assert.equal(sameEntry({ target: { a: 1 }, prev: { x: 2, shifted: [] } }, { target: { a: 1 }, prev: { shifted: [], x: 2 } }), true, "порядок ключів неважливий");
+  assert.equal(sameEntry({ target: { a: 1 }, prev: { shifted: [1], x: 2 } }, { target: { a: 1 }, prev: { x: 2, shifted: [] } }), false, "shifted тепер у звірці");
+  assert.equal(sameEntry({ target: { a: 1 }, prev: { x: 2 } }, { target: { a: 1 }, prev: { x: 3 } }), false);
+  assert.equal(sameEntry({ target: { a: 1 }, prev: null }, { target: { a: 2 }, prev: null }), false, "target різний при однаковому prev");
+  assert.equal(sameEntry({ target: { a: 1 }, prev: null, text: "x" }, { target: { a: 1 }, text: "y" }), true);
+});
+
+test("непевний збій ПІСЛЯ 409-повтору, а запис ЛІГ — edit у результаті = запис журналу (prev не розходиться з файлом)", async () => {
+  const f = fake({ throwFlow: "after" }), { ctl } = mkCtl(f);
+  f.st.hook = () => { f.st.flow.flows.push({ id: "agent-flow", nodes: [], edges: [] }); f.st.flowRev = "r5"; };      // розсув той самий → повтор пише
+  const r = await ctl.commit(ADD_SCREEN);
+  assert.deepEqual([r.ok, r.note, r.edit], [true, "lost-response", f.st.edits[0]]);
+  assert.equal(f.st.edits[0].prev.shifted.length, 1);
 });
 
 test("409 unreadable і 503 busy ЖУРНАЛУ — певні відмови, не повторюються як stale; зміст не пишемо", async () => {
@@ -311,7 +358,10 @@ test("409 unreadable і 503 busy ЖУРНАЛУ — певні відмови, �
   }
   const f = fake({ failEdits: { status: 500, body: { ok: false, error: "диск" } } }), { ctl } = mkCtl(f);
   const r = await ctl.commit(addEdge());
-  assert.deepEqual([r.reason, r.uncertain, f.st.editsCalls], ["error", true, 1], "5xx без коду — непевна");
+  assert.deepEqual([r.reason, r.uncertain, f.st.editsCalls, f.st.log], ["error", undefined, 1, ["edits"]], "5xx без коду: перечитали журнал — запису нема → певно, зміст не пишемо");
+  const g = fake({ failEdits: { status: 500, body: { ok: false, error: "диск" } }, failEditsRead: true }), c2 = mkCtl(g).ctl;
+  const r2 = await c2.commit(addEdge());
+  assert.deepEqual([r2.reason, r2.uncertain], ["error", true], "перечитати не вдалось — лишається непевною");
 });
 
 test("409 unreadable і 503 busy ЗМІСТУ — певні: журнал відкочено, reason = код, зміст не повторюється", async () => {
@@ -399,7 +449,8 @@ test("розкладка: C2 вимагає лише flow.json (журнал н�
 test("запис у стек Cmd+Z: edit / layout / delete-draft; fromRedo і noStack — без запису; відмова стека не поповнює; setScope чистить", async () => {
   const f = fake(), { ctl } = mkCtl(f);
   const e = await ctl.commit(addEdge());
-  assert.deepEqual([e.stack.type, e.stack.editId, e.stack.id, e.stack.intent.op, Object.keys(e.stack.ids).sort()], ["edit", f.st.edits[0].id, f.st.edits[0].id, "add-edge", ["dec", "edge", "flow", "node", "state", "sub"]]);
+  assert.equal("id" in e.stack, false, "запис стека несе лише editId (ревʼю Т-Б5b)");
+  assert.deepEqual([e.stack.type, e.stack.editId, e.stack.intent.op, Object.keys(e.stack.ids).sort()], ["edit", f.st.edits[0].id, "add-edge", ["dec", "edge", "flow", "node", "state", "sub"]]);
   const layout = { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 1, row: 2 } }] };
   const l = await ctl.commit(layout);
   assert.deepEqual([l.stack.type, l.stack.intent === layout, l.stack.inverse === l.inverse], ["layout", true, true]);
@@ -566,4 +617,234 @@ test("dropEdit: після відкату знімає й записи new, чи
   const r = await ctl.dropEdit(first);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([f.st.log, f.st.edits.map((e) => e.status + ":" + e.kind)], [["flow", "edits"], ["working:note"]], "ребро нового вузла осиротіло й знято; запис агента лишився");
+});
+
+/* ═══ Ревʼю Т-Б5b: виправлення контролера ═══ */
+import { orphansOf } from "../app/flow-mutate.js";
+const draftNodeId = (f) => f.st.flow.flows[0].nodes.find((n) => n.draft).id;
+const seqRnd = () => { let i = 0; return () => ((i++ % 7) + 1) / 8; };
+const mkRaw = (f, over = {}) => ({ ...f.api, pages: () => PAGES, now: () => "2026-11-27T10:00:00Z", rnd: seqRnd(), t: (k) => k,
+  state: () => ({ raw: clone(f.st.flow), rev: f.st.flowRev, flowAbsent: false, flowError: null, edits: clone(f.st.edits), editsRev: f.st.editsRev, editsError: null }), accept() {}, ...over });
+const agentTook = (rec) => { rec.status = "working"; rec.replies = [{ id: "fr_ag1xxxx", author: "AI", text: "беру", ts: "t", agent: true }]; };
+
+test("undelete: `n` відновленого запису мусить перевищити найбільший n журналу (сервер: n must grow) — перенумерація, note renumbered, запис у кінець; вищий n лишається", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);                                                    // n=1
+  await ctl.commit(addEdge("a", "start"));                                         // n=2
+  const del = await ctl.commit({ op: "remove-node", flow: "f", node: draftNodeId(f) });
+  assert.deepEqual(f.st.edits.map((e) => e.n), [2]);
+  const back = await ctl.undelete(del.deleted);
+  assert.deepEqual([back.ok, back.note, back.edit.n, f.st.serverRefusals], [true, "renumbered", 3, []], "n=1 ≤ max=2 → 3");
+  assert.deepEqual(f.st.edits.map((e) => [e.kind, e.n]), [["add-edge", 2], ["add-screen", 3]], "в кінець");
+  assert.equal(back.edit.id, del.deleted.record.id, "id той самий");
+  const g = fake(), c2 = mkCtl(g).ctl;
+  await c2.commit(addEdge("a", "start"));                                          // n=1
+  await c2.commit(ADD_SCREEN);                                                     // n=2
+  const d2 = await c2.commit({ op: "remove-node", flow: "f", node: draftNodeId(g) });
+  const b2 = await c2.undelete(d2.deleted);
+  assert.deepEqual([b2.ok, b2.note, g.st.edits.map((e) => e.n)], [true, undefined, [1, 2]], "n=2 > max=1 — лишається без перенумерації");
+});
+
+test("undelete: непевний збій змісту, а відновлення ЛІГ → той самий сигнал note — `renumbered` (з перенумерацією) або `lost-response`", async () => {
+  for (const [first, expected] of [["edge", "renumbered"], ["screen", "lost-response"]]) {
+    const f = fake(), { ctl } = mkCtl(f);
+    if (first === "edge") { await ctl.commit(ADD_SCREEN); await ctl.commit(addEdge("a", "start")); } else { await ctl.commit(addEdge("a", "start")); await ctl.commit(ADD_SCREEN); }
+    const del = await ctl.commit({ op: "remove-node", flow: "f", node: draftNodeId(f) });
+    f.st.throwFlow = "after";
+    const back = await ctl.undelete(del.deleted);
+    assert.deepEqual([back.ok, back.note, "renumbered" in back, f.st.serverRefusals], [true, expected, false, []], first);
+  }
+});
+
+test("undelete ідемпотентний (N12): запис уже на місці й не взятий → журнал НЕ пишемо, зміст відновлюється, дубля нема; взятий → taken; блок змісту НЕ прибирає чужий (не вставлений нами) запис", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);
+  const del = await ctl.commit({ op: "remove-node", flow: "f", node: draftNodeId(f) });
+  assert.equal((await ctl.undelete(del.deleted)).ok, true);
+  f.st.log.length = 0;
+  const again = await ctl.undelete(del.deleted);
+  assert.deepEqual([again.ok, f.st.log, f.st.edits.length, f.st.flow.flows[0].nodes.filter((n) => n.draft).length], [true, ["flow"], 1, 1], "журналу не торкались");
+  const gone = new Set(["a", draftNodeId(f)]);
+  f.st.flow.flows[0].nodes = f.st.flow.flows[0].nodes.filter((n) => !gone.has(n.id)); f.st.flow.flows[0].edges = f.st.flow.flows[0].edges.filter((e) => !gone.has(e.from) && !gone.has(e.to)); f.st.flowRev = "r60";   // агент прибрав сусіда, наш вузол і ребра
+  f.st.log.length = 0;
+  const blocked = await ctl.undelete(del.deleted);
+  assert.deepEqual([blocked.ok, blocked.reason, blocked.rollbackFailed, f.st.edits.length, f.st.log], [false, "blocked", undefined, 1, []], "запис не наш (уже був) — не прибираємо; блок — до відправки");
+  agentTook(f.st.edits[0]); f.st.editsRev = "q60";
+  f.st.log.length = 0;
+  const taken = await ctl.undelete(del.deleted);
+  assert.deepEqual([taken.ok, taken.reason, f.st.edits.length, f.st.edits[0].status, f.st.log], [false, "taken", 1, "working", []], "взятий агентом запис не чіпаємо; змісту не пишемо");
+});
+
+test("rollbackJournal не прибирає ВЗЯТИЙ запис (P3b) і зберігає чужі записи (M4): агент устиг взяти наш запис до відкату → rollbackFailed, запис лишається; чужий запис агента цілий", async () => {
+  const f = fake();
+  f.api.flowSend = async () => { agentTook(f.st.edits[0]); f.st.edits.push(agentEdit(9)); f.st.editsRev = "q50"; return { status: 400, body: { ok: false, code: "bad-flow" } }; };
+  const { ctl } = mkCtl(f);
+  const r = await ctl.commit(addEdge());
+  assert.deepEqual([r.ok, r.code, r.rollbackFailed, f.st.edits.map((e) => [e.kind, e.status]), f.st.serverRefusals], [false, "bad-flow", true, [["add-edge", "working"], ["note", "working"]], []]);
+  const g = fake();
+  g.api.flowSend = async () => { g.st.edits.push(agentEdit(9)); g.st.editsRev = "q50"; return { status: 400, body: { ok: false, code: "bad-flow" } }; };
+  const r2 = await mkCtl(g).ctl.commit(addEdge());
+  assert.deepEqual([r2.ok, r2.rollbackFailed, g.st.edits.map((e) => e.kind)], [false, undefined, ["note"]], "наш запис прибрано, агентський лишився");
+});
+
+test("rollbackJournal: запис уже відсутній (M19) → відкат вдалий без запису журналу (rollbackFailed не ставиться)", async () => {
+  const f = fake();
+  f.api.flowSend = async () => { f.st.edits = []; f.st.editsRev = "q50"; return { status: 400, body: { ok: false, code: "bad-flow" } }; };
+  const { ctl } = mkCtl(f);
+  const r = await ctl.commit(addEdge());
+  assert.deepEqual([r.ok, r.rollbackFailed, f.st.editsCalls], [false, undefined, 1]);
+});
+
+test("R9: зміст відкочено, а запис журналу взято між кроками → {taken, contentReverted:true}, НЕ падаємо в «removing + новий запис» (N16, M13); dropEdit — те саме; запис агента цілий", async () => {
+  for (const via of ["remove", "drop"]) {
+    const f = fake(), { ctl } = mkCtl(f);
+    await ctl.commit(ADD_SCREEN);
+    const id = f.st.edits[0].id, nodeId = draftNodeId(f);
+    f.st.afterFlow = () => { agentTook(f.st.edits[0]); f.st.editsRev = "q9"; };                 // агент узяв запис після нашого відкату змісту
+    const r = via === "remove" ? await ctl.commit({ op: "remove-node", flow: "f", node: nodeId }) : await ctl.dropEdit(id);
+    assert.deepEqual([r.ok, r.reason, r.contentReverted, r.which], [false, "taken", true, "edits"], via);
+    assert.deepEqual([f.st.edits.length, f.st.edits[0].status, f.st.serverRefusals], [1, "working", []], "запис агента не видалено й не додано нового");
+    assert.equal(f.st.flow.flows[0].nodes.some((n) => n.id === nodeId), false, "зміст справді відкочено");
+  }
+});
+
+test("findOwnCreate не бере ВЗЯТИХ записів (M20): знімок оболонки показує запис взятим → відкату створення (revertRecord) не пробуємо — журнал не перечитується зайвий раз", async () => {
+  const f = fake(), { ctl, known } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);
+  const nodeId = draftNodeId(f);
+  agentTook(f.st.edits[0]); f.st.editsRev = "q9";
+  Object.assign(known, { edits: clone(f.st.edits), editsRev: f.st.editsRev });
+  f.st.editsReads = 0;
+  const r = await ctl.commit({ op: "remove-node", flow: "f", node: nodeId });
+  assert.deepEqual([r.ok, r.edit.kind, f.st.flow.flows[0].nodes.find((n) => n.id === nodeId).removing, f.st.editsReads], [true, "remove-node", true, 1], "лише фінальне оновлення знімка");
+});
+
+test("предикат «осирота» (N15): removeOrphans знімає add-* без цілі і remove-* без позначки на живій цілі; НЕ знімає взяті, значення, змінене агентом (overridden), відповіді агента; count точний", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const rec = (n, o) => agentEdit(n, { status: "new", id: `fe_o${n}xxxx`, ...o });
+  f.st.edits.push(
+    rec(1, { kind: "add-edge", target: { edge: { from: "x", to: "y" } } }),
+    rec(2, { kind: "add-edge", target: { edge: { from: "p", to: "q" } } }),
+    rec(3, { kind: "remove-node", target: { node: "end" } }),                                         // ціль жива, позначки нема → осирота
+    rec(4, { kind: "remove-node", target: { node: "a" }, status: "working" }),                          // взятий
+    rec(5, { kind: "relabel", target: { edge: { from: "a", to: "end", el: "go" }, field: "label", next: "Чужий" } }),   // значення інше — overridden
+    rec(6, { kind: "add-edge", target: { edge: { from: "m", to: "n" } }, replies: [{ id: "fr_a1xxxx", author: "AI", text: "?", ts: "t", agent: true }] }));
+  f.st.editsRev = "q50";
+  assert.equal(orphansOf(f.st.edits, f.st.flow).length, 3);
+  const r = await ctl.removeOrphans();
+  assert.deepEqual([r.ok, r.count, f.st.edits.map((e) => e.id)], [true, 3, ["fe_o4xxxx", "fe_o5xxxx", "fe_o6xxxx"]]);
+  assert.equal(orphansOf(f.st.edits, f.st.flow).length, 0, "лічильник панелі й «Прибрати» — один предикат");
+  const again = await ctl.removeOrphans();
+  assert.deepEqual([again.count, f.st.log.filter((x) => x === "edits").length], [0, 1], "порожньо — без запису");
+});
+
+test("p5: add-edge a→end при наявному ребрі a→end з el:go, send кидає ДО запису → НЕ lost-response (edgeIn точний): журнал відкочено", async () => {
+  const f = fake({ throwFlow: "before" }), { ctl } = mkCtl(f);
+  const r = await ctl.commit(addEdge("a", "end"));
+  assert.deepEqual([r.ok, r.reason, r.note, f.st.edits, f.st.flow.flows[0].edges.length], [false, "error", undefined, [], 2]);
+});
+
+test("відповідь-покруч: журнал записано, але відповідь кидає у геттері → перечитали, запис є → успіх; відкат із покрученою відповіддю → rollbackFailed (не голий виняток)", async () => {
+  const f = fake();
+  const orig = f.api.editsSend;
+  f.api.editsSend = async (...a) => { const r = await orig(...a); return { get status() { throw new Error("злий геттер"); }, body: r.body }; };
+  const { ctl } = mkCtl(f);
+  const r = await ctl.commit(addEdge());
+  assert.deepEqual([r.ok, f.st.edits.length, f.st.flow.flows[0].edges.at(-1).draft], [true, 1, true], "запис ліг — не дублюємо й не відкочуємо");
+  const g = fake();
+  g.api.flowSend = async () => ({ status: 400, body: { ok: false, code: "bad-flow" } });
+  const og = g.api.editsSend; let calls = 0;
+  g.api.editsSend = async (...a) => { calls += 1; const x = await og(...a); return calls === 2 ? { get status() { throw new Error("злий геттер"); }, body: x.body } : x; };
+  const r2 = await mkCtl(g).ctl.commit(addEdge());
+  assert.deepEqual([r2.ok, r2.reason, r2.code, r2.rollbackFailed], [false, "error", "bad-flow", true], "непевний відкат журналу = rollbackFailed");
+});
+
+test("геттер, що кидає, у читанні: на повторі після 409 журналу → unreadable which edits (певна); у знімку → попереднє знання, операція ok", async () => {
+  const f = fake();
+  f.st.hookEdits = () => { f.st.edits = [agentEdit(5)]; f.st.editsRev = "q9"; };
+  let n = 0;
+  f.api.editsRead = async () => { n += 1; return n === 1 ? { edits: [], get rev() { throw new Error("злий геттер"); } } : { edits: clone(f.st.edits), rev: f.st.editsRev }; };
+  const r = await mkCtl(f).ctl.commit(addEdge());
+  assert.deepEqual([r.ok, r.reason, r.which, f.st.log.filter((x) => x === "flow").length], [false, "unreadable", "edits", 0]);
+  const g = fake();
+  g.api.flowRead = async () => ({ flow: {}, get rev() { throw new Error("злий геттер"); } });
+  g.api.editsRead = async () => ({ get edits() { throw new Error("злий геттер"); }, rev: "q1" });
+  const r2 = await mkCtl(g).ctl.commit(renameFlow("Z"));
+  assert.deepEqual([r2.ok, typeof r2.state.rev, r2.state.flowError], [true, "string", null]);
+});
+
+test("непевний запис журналу (note / delegate / reply / add-edge): відповідь втрачено, а запис ЛІГ → перечитали, знайшли за id/rid → успіх, БЕЗ дубля; запис НЕ ліг → певна відмова", async () => {
+  const f = fake({ throwEdits: "after" }), { ctl } = mkCtl(f);
+  const n = await ctl.commit({ op: "note", flow: "f", node: "a", text: "перевір" });
+  assert.deepEqual([n.ok, f.st.edits.length, f.st.editsCalls], [true, 1, 1]);
+  const d = await ctl.delegate({ code: "dead-end", flow: "f", ref: "a", text: "глухий кут" });
+  assert.deepEqual([d.ok, f.st.edits.length, d.edit.id === f.st.edits.at(-1).id], [true, 2, true]);
+  const rp = await ctl.reply(f.st.edits[0].id, "Так", "Я");
+  assert.deepEqual([rp.ok, f.st.edits[0].replies.length], [true, 1]);
+  const a = await ctl.commit(addEdge());
+  assert.deepEqual([a.ok, f.st.edits.filter((e) => e.kind === "add-edge").length, f.st.flow.flows[0].edges.at(-1).draft], [true, 1, true]);
+  const g = fake({ throwEdits: "before" }), c2 = mkCtl(g).ctl;
+  const x = await c2.commit({ op: "note", flow: "f", node: "a", text: "x" });
+  assert.deepEqual([x.ok, x.reason, x.uncertain, g.st.edits.length], [false, "error", undefined, 0]);
+  const y = await c2.reply("fe_none", "t", "Я");
+  assert.equal(y.reason, "gone");
+  g.st.edits.push(agentEdit(3, { status: "new", id: "fe_rep001" })); g.st.editsRev = "q9";
+  const z = await mkCtl(g).ctl.reply("fe_rep001", "t", "Я");
+  assert.deepEqual([z.ok, z.reason, g.st.edits.find((e) => e.id === "fe_rep001").replies.length], [false, "error", 0], "до запису кинуло — відповіді нема, певно");
+});
+
+test("область (setScope) зафіксована на постановці в чергу: змінилась, поки правка летіла → запис у стек НЕ кладемо; без зміни — кладемо; lost-response теж кладе (N13)", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  ctl.setScope("it1|f");
+  const p = ctl.commit(renameFlow("A")); ctl.setScope("it1|g");
+  const r = await p;
+  assert.deepEqual([r.ok, r.stack, ctl.stackSize()], [true, undefined, { undo: 0, redo: 0 }]);
+  const q = await ctl.commit(renameFlow("B"));
+  assert.deepEqual([q.stack.type, ctl.stackSize().undo], ["edit", 1]);
+  const g = fake({ throwFlow: "after" }), c2 = mkCtl(g).ctl;
+  const l = await c2.commit(addEdge());
+  assert.deepEqual([l.note, l.stack.type, c2.stackSize().undo, "id" in l.stack], ["lost-response", "edit", 1, false]);
+  const nn = await c2.commit({ op: "note", flow: "f", node: "a", text: "x" });
+  assert.deepEqual([nn.stack.type, "id" in nn.stack], ["edit", false], "запис стека несе лише editId і для нотатки");
+});
+
+test("id запису лишається тим самим на повторі після 409 журналу (M8, невсталений rnd); при колізії зі свіжим списком — інший (N10)", async () => {
+  const f = fake(), sent = [];
+  const orig = f.api.editsSend;
+  f.api.editsSend = async (list, rev) => { sent.push(list.at(-1).id); if (sent.length === 1) { f.st.edits = [agentEdit(5)]; f.st.editsRev = "q9"; } return orig(list, rev); };
+  const r = await createEditController(mkRaw(f)).commit(addEdge());
+  assert.deepEqual([r.ok, sent.length, sent[0] === sent[1], f.st.edits.at(-1).id === sent[0], f.st.edits.at(-1).n], [true, 2, true, true, 6]);
+  const g = fake(), seen = [];
+  const og = g.api.editsSend;
+  g.api.editsSend = async (list, rev) => { seen.push(list.at(-1).id); if (seen.length === 1) { g.st.edits = [agentEdit(5, { id: list.at(-1).id })]; g.st.editsRev = "q9"; } return og(list, rev); };
+  const r2 = await createEditController(mkRaw(g)).commit(addEdge());
+  assert.deepEqual([r2.ok, seen[1] !== seen[0], g.st.edits.length, new Set(g.st.edits.map((e) => e.id)).size, g.st.serverRefusals], [true, true, 2, 2, []], "агентський запис із тим самим id не затерто");
+});
+
+test("оновлення знімка в кінці операції (M28): те, що агент записав ПІСЛЯ нашого запису, потрапляє в result.state і в accept; файл без вмісту з непорожнім rev — нечитний, не «порожній» (N9)", async () => {
+  const f = fake(), { ctl, known } = mkCtl(f);
+  f.st.afterFlow = () => { f.st.flow.flows[0].title = "Агент"; f.st.flowRev = "r77"; };
+  const r = await ctl.commit(addEdge());
+  assert.deepEqual([r.ok, r.state.rev, r.state.raw.flows[0].title, known.rev], [true, "r77", "Агент", "r77"]);
+  const g = fake({ flow: null, flowRev: "r5" }), c2 = mkCtl(g, { raw: null, rev: "r5", flowAbsent: true }).ctl;
+  const w = await c2.commit({ op: "add-flow", parent: null, title: "Н" });
+  assert.deepEqual([w.ok, w.reason, w.which, g.st.log], [false, "unreadable", "flow", []], "rev непорожній — файл не «відсутній»");
+  assert.deepEqual([w.state.flowAbsent, w.state.flowError, w.state.rev], [false, "unreadable", "r5"]);
+  const h = fake({ flow: null, flowRev: "" }), c3 = mkCtl(h, { raw: null, rev: "", flowAbsent: true }).ctl;
+  const w2 = await c3.commit({ op: "add-flow", parent: null, title: "Н" });
+  assert.deepEqual([w2.ok, w2.state.flowAbsent === false, w2.state.flowError], [true, true, null]);
+});
+
+test("геттер, що кидає, у ПЕРЕчитуванні на непевному шляху: flowRead → reason unknown (не голий виняток); editsRead при відкаті → rollbackFailed", async () => {
+  const f = fake({ throwFlow: "after" });
+  f.api.flowRead = async () => ({ flow: {}, get rev() { throw new Error("злий геттер"); } });
+  const r = await mkCtl(f).ctl.commit(addEdge());
+  assert.deepEqual([r.ok, r.reason, r.uncertain, f.st.edits.length], [false, "unknown", true, 1], "стан невідомий — запис лишається (фільтр Р19)");
+  const g = fake();
+  g.api.flowSend = async () => ({ status: 400, body: { ok: false, code: "bad-flow" } });
+  let n = 0; const orig = g.api.editsRead;
+  g.api.editsRead = async () => { n += 1; return { get edits() { throw new Error("злий геттер"); }, rev: "q1" }; };
+  const r2 = await mkCtl(g).ctl.commit(addEdge());
+  assert.deepEqual([r2.ok, r2.code, r2.rollbackFailed, g.st.edits.length], [false, "bad-flow", true, 1]);
+  void orig; void n;
 });
