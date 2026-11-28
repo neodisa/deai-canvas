@@ -193,7 +193,7 @@ export function dblAction(info, state) {
 export function canRename(d) {
   if (!d || d.removing || !d.raw) return false;
   if (d.type === "edge") return true;
-  return d.type === "node" && (d.kind === "screen" || d.kind === "decision" || d.kind === "sub");     // Старт, Фініш і стан — без «Назва»
+  return d.type === "node" && (d.kind === "screen" || d.kind === "decision" || d.kind === "sub");     // Старт, Фініш і стан — без «Назва» (Т-Б21b зробить Старт/Фініш іменованими: міняється лише тут, у `canRemove` і `LAYOUT_KINDS`)
 }
 export function canRemove(d) {
   if (!d || d.removing || !d.raw) return false;
@@ -207,4 +207,58 @@ export function keyAction(ev) {
   if (ev.key === "F2") return "rename";
   if (ev.key === "Delete" || ev.key === "Backspace") return "remove";
   return null;
+}
+
+/* ── Т-Б12b: панелі дій ── */
+const LAYOUT_KINDS = ["screen", "end"];       // вузли, що показують сторінку; Старт і рішення — ні. Т-Б21b (Старт/Фініш іменовані) змінює саме цей рядок і `canRename`/`canRemove`.
+/** Упорядкований список `data-act` панелі дій для опису `d` (`describe` у `flow-edit.js`: `{type, kind?, edgeKind?, removing, raw, openable?, anat?}`).
+ *  Єдине джерело: кнопки «Назва»/«Підпис» і «Прибрати» стоять тут рівно тоді, коли їх дозволяють `canRename`/`canRemove` (клавіші F2/Delete) — розійтися вони не можуть.
+ *  `opts.unremove` — оболонка знає запис `remove-*` `new` без відповідей для цього елемента (I-11): лише тоді в `removing` є «Не прибирати».
+ *  Те, що не пише (Макет, Відкрити), лишається й на «прибраному»; порожній список — панелі нема. */
+export function actionsFor(d, opts = {}) {
+  if (!d) return [];
+  const out = [];
+  if (d.type === "edge") {
+    if (canRename(d)) {
+      out.push("elbow", "curve", "straight");                              // розкладка: edge-layout, без правки
+      if (d.edgeKind !== "branch") out.push("go", "when", "back");        // гілка рішення має вид від джерела
+      out.push("label", "note");
+    }
+  } else {
+    const kind = d.type === "state" ? "state" : d.kind;
+    if (d.openable && (kind === "state" || LAYOUT_KINDS.includes(kind))) out.push("layout");
+    if (kind === "sub") out.push("open");
+    if (d.type === "node" && kind === "screen" && !d.removing && d.raw) out.push("state", ...(d.anat ? ["anatomy"] : []), "extract");
+    if (canRename(d) && d.type === "node") out.push("name");
+  }
+  if (canRemove(d)) out.push("remove");
+  else if (d.removing && opts.unremove === true) out.push("unremove");
+  return out;
+}
+
+export const PANEL_MARGIN = 8, PANEL_CLEAR = 14;        // поле до краю полотна; відстань, ближче якої панель не лягає на ручку чи порт
+/** Де стати панелі дій `size` (`{w, h}`) біля `anchor` (`{x, top, bottom}`: середина і верх/низ вибраного; для ребра `top === bottom`), у полотні `bounds` (`{w, h}`).
+ *  `avoid` — точки, на які панель не лягає ближче за `PANEL_CLEAR` (порти вузла, ручки кінців ребра); `own` — прямокутник самого вибраного (панель не лягає й на нього).
+ *  Кандидати за порядком: над по центру, під по центру, над ліворуч/праворуч, під ліворуч/праворуч; кожен затиснуто в межі. Береться перший без перетинів,
+ *  інакше той, де їх найменше. Повертає `{left, top}`. */
+export function placePanel({ size, anchor, bounds, avoid = [], own = null, gap = 10 }) {
+  const { w, h } = size, M = PANEL_MARGIN;
+  const clampX = (x) => Math.max(M, Math.min(x, bounds.w - w - M));
+  const clampY = (y) => Math.max(M, Math.min(y, bounds.h - h - M));
+  const xs = [anchor.x - w / 2, anchor.x - w - PANEL_CLEAR - 8, anchor.x + PANEL_CLEAR + 8];   // зсув більший за зону ручки: вертикальне ребро проходить поруч, а не під краєм панелі
+  const ys = [anchor.top - gap - h, anchor.bottom + gap];
+  const cands = [[xs[0], ys[0]], [xs[0], ys[1]], [xs[1], ys[0]], [xs[2], ys[0]], [xs[1], ys[1]], [xs[2], ys[1]]].map(([x, y]) => ({ left: clampX(x), top: clampY(y) }));
+  const hits = (c) => {
+    let n = 0;
+    for (const p of avoid) if (p.x >= c.left - PANEL_CLEAR && p.x <= c.left + w + PANEL_CLEAR && p.y >= c.top - PANEL_CLEAR && p.y <= c.top + h + PANEL_CLEAR) n++;
+    if (own && c.left < own.x + own.w && own.x < c.left + w && c.top < own.y + own.h && own.y < c.top + h) n++;
+    return n;
+  };
+  let best = cands[0], bn = hits(best);
+  for (const c of cands.slice(1)) {
+    if (bn === 0) break;
+    const n = hits(c);
+    if (n < bn) { best = c; bn = n; }
+  }
+  return best;
 }

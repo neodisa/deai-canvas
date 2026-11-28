@@ -2538,6 +2538,17 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-ports .fv-end{position:absolute;z-index:7;width:14px;height:14px;margin:-7px 0 0 -7px;padding:0;box-sizing:border-box;pointer-events:auto;cursor:grab;border-radius:50%;background:var(--card);border:2px solid var(--sel-ink)}
 .fv-ports .fv-end:hover{background:var(--sel-ink)}
 .fv-ports .fv-end:focus-visible{outline:2px solid var(--sel-ink);outline-offset:2px}
+/* flow-2b: Т-Б12b */
+/* Панель дій над вибраним: темна смужка в шарі портів (під полем правки, над портами); роздільники між групами; на час жесту стрілки/вузла її нема. */
+.fv-act{position:absolute;z-index:8;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;pointer-events:auto;white-space:nowrap;user-select:none;
+  background:color-mix(in oklch,var(--g900) 94%,transparent);color:#fff;box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
+.fv-act button{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;box-sizing:border-box;border:0;border-radius:7px;cursor:pointer;font:inherit;font-size:12px;color:rgba(255,255,255,.88);background:transparent}
+.fv-act button.ic{width:30px;padding:0;justify-content:center}
+.fv-act button:hover{background:rgba(255,255,255,.1);color:#fff}
+.fv-act button[aria-pressed="true"]{background:rgba(255,255,255,.2);color:#fff}
+.fv-act button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.fv-act .sep{display:block;flex:none;width:1px;height:18px;margin:0 3px;background:rgba(255,255,255,.18)}
+.fv-stage.moving .fv-act{display:none}
 /* flow-2b: Т-Б9 */
 /* Чернетки власника: пунктир кольору «пропонує агент»; «прибирається» — приглушено й закреслено. */
 .fv-pending{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(8px*var(--k));padding:0 6%;

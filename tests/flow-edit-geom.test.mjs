@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CELL_MAX, INLINE_MAX, canRemove, canRename, clampCell, dblAction, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
+import { CELL_MAX, INLINE_MAX, actionsFor, canRemove, canRename, clampCell, dblAction, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, placePanel, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
 
 test("inZone: 44 px навколо — всередині, 45 — ні; кут рахується по обох осях", () => {
   const r = { x: 100, y: 100, w: 200, h: 100 };
@@ -221,4 +221,86 @@ test("keyAction: F2 — rename, Delete/Backspace — remove; модифікат�
   assert.equal(keyAction({ key: "z", metaKey: true }), null, "Cmd+Z — оболонка");
   assert.equal(keyAction({ key: "a" }), null);
   assert.equal(INLINE_MAX, 200);
+});
+
+/* ── Т-Б12b: набір кнопок панелі дій — єдине джерело для клавіш і кнопок ── */
+const nd = (kind, extra = {}) => ({ type: "node", kind, removing: false, raw: true, openable: false, ...extra });
+const ed = (extra = {}) => ({ type: "edge", edgeKind: "go", removing: false, raw: true, ...extra });
+test("actionsFor: набір кнопок за видом вузла", () => {
+  assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true })), ["layout", "state", "anatomy", "extract", "name", "remove"]);
+  assert.deepEqual(actionsFor(nd("decision")), ["name", "remove"], "рішення: Назва (= label) і Прибрати");
+  assert.deepEqual(actionsFor(nd("sub")), ["open", "name", "remove"]);
+  assert.deepEqual(actionsFor(nd("start")), [], "Старт: панелі нема");
+  assert.deepEqual(actionsFor(nd("end")), [], "Фініш без сторінки: панелі нема");
+  assert.deepEqual(actionsFor(nd("end", { openable: true })), ["layout"], "Фініш зі сторінкою: лише Макет");
+  assert.deepEqual(actionsFor({ type: "state", removing: false, raw: true, openable: true }), ["layout", "remove"], "стан: без «Назва»");
+  assert.deepEqual(actionsFor({ type: "state", removing: false, raw: true, openable: false }), ["remove"], "стан-чернетка без сторінки");
+});
+test("actionsFor: чернетка екрана без сторінки не має Макета й Анатомії; без сирого запису — жодної змістової кнопки", () => {
+  assert.deepEqual(actionsFor(nd("screen", { openable: false, anat: false })), ["state", "extract", "name", "remove"]);
+  assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true, raw: false })), ["layout"], "лише навігація: Макет не пише");
+  assert.deepEqual(actionsFor(nd("sub", { raw: false })), ["open"]);
+  assert.deepEqual(actionsFor(null), []);
+  assert.deepEqual(actionsFor(undefined), []);
+});
+test("actionsFor: набір кнопок ребра; у branch нема виду Клік/Умова/Назад", () => {
+  assert.deepEqual(actionsFor(ed()), ["elbow", "curve", "straight", "go", "when", "back", "label", "note", "remove"]);
+  assert.deepEqual(actionsFor(ed({ edgeKind: "when" })), ["elbow", "curve", "straight", "go", "when", "back", "label", "note", "remove"]);
+  assert.deepEqual(actionsFor(ed({ edgeKind: "branch" })), ["elbow", "curve", "straight", "label", "note", "remove"]);
+  assert.deepEqual(actionsFor(ed({ raw: false })), [], "ребро без сирого запису: ні розкладки, ні правки");
+});
+test("actionsFor: removing — лише навігація і «Не прибирати» (коли запис є); без запису й видимого — нічого", () => {
+  assert.deepEqual(actionsFor(nd("screen", { removing: true, openable: true, anat: true })), ["layout"]);
+  assert.deepEqual(actionsFor(nd("screen", { removing: true, openable: true, anat: true }), { unremove: true }), ["layout", "unremove"]);
+  assert.deepEqual(actionsFor(nd("sub", { removing: true }), { unremove: true }), ["open", "unremove"]);
+  assert.deepEqual(actionsFor(nd("decision", { removing: true })), []);
+  assert.deepEqual(actionsFor(ed({ removing: true })), []);
+  assert.deepEqual(actionsFor(ed({ removing: true }), { unremove: true }), ["unremove"]);
+  assert.deepEqual(actionsFor({ type: "state", removing: true, raw: true, openable: true }, { unremove: true }), ["layout", "unremove"]);
+  assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true }), { unremove: true }).includes("unremove"), false, "не removing — «Не прибирати» нема, хоч би що сказала оболонка");
+  for (const d of [nd("start"), nd("end"), nd("screen", { raw: false }), ed({ raw: false }), { type: "state", removing: false, raw: false, openable: true }]) {
+    assert.equal(actionsFor(d, { unremove: true }).includes("unremove"), false, `${JSON.stringify(d)}: не removing — «Не прибирати» нема, навіть коли «Прибрати» теж нема`);
+  }
+});
+test("actionsFor ↔ canRename/canRemove: «name»/«label»/«remove» є рівно тоді, коли дозволяють клавіші (F2/Delete)", () => {
+  const kinds = ["screen", "decision", "sub", "start", "end"];
+  const ds = [];
+  for (const removing of [false, true]) for (const raw of [false, true]) {
+    for (const k of kinds) ds.push(nd(k, { removing, raw, openable: true, anat: true }));
+    ds.push({ type: "state", removing, raw, openable: true }, ed({ removing, raw }), ed({ removing, raw, edgeKind: "branch" }));
+  }
+  for (const d of ds) {
+    const a = actionsFor(d, { unremove: true });
+    const nameBtn = d.type === "edge" ? "label" : "name";
+    assert.equal(a.includes(nameBtn), canRename(d), `${JSON.stringify(d)}: ${nameBtn} ↔ canRename`);
+    assert.equal(a.includes("remove"), canRemove(d), `${JSON.stringify(d)}: remove ↔ canRemove`);
+  }
+});
+
+test("placePanel: над вибраним по центру; не вміщується згори — під; затиснута в межі полотна", () => {
+  const base = { size: { w: 200, h: 36 }, bounds: { w: 1000, h: 600 } };
+  assert.deepEqual(placePanel({ ...base, anchor: { x: 500, top: 300, bottom: 400 } }), { left: 400, top: 254 }, "центр, на gap над верхом");
+  const low = placePanel({ ...base, anchor: { x: 500, top: 20, bottom: 120 }, own: { x: 400, y: 20, w: 200, h: 100 } });
+  assert.ok(low.top >= 120, `над не вміщується — під (top=${low.top})`);
+  assert.equal(placePanel({ ...base, anchor: { x: 20, top: 300, bottom: 400 } }).left, 8, "затиснута зліва");
+  assert.equal(placePanel({ ...base, anchor: { x: 990, top: 300, bottom: 400 } }).left, 1000 - 200 - 8, "затиснута справа");
+});
+test("placePanel: не лягає на точки, яких слід уникати (ручки ребра, порти), і на сам вибраний вузол", () => {
+  const base = { size: { w: 200, h: 36 }, bounds: { w: 1000, h: 600 }, anchor: { x: 500, top: 300, bottom: 300 }, gap: 16 };
+  const free = placePanel(base);
+  assert.deepEqual(free, { left: 400, top: 248 });
+  const hit = placePanel({ ...base, avoid: [{ x: 500, y: 270 }] });          // ручка прямо під центром панелі
+  assert.notDeepEqual(hit, free, "зсунулась");
+  const clear = (c, p) => !(p.x >= c.left - 14 && p.x <= c.left + 200 + 14 && p.y >= c.top - 14 && p.y <= c.top + 36 + 14);
+  assert.equal(clear(hit, { x: 500, y: 270 }), true, "ручка поза панеллю");
+  const own = { x: 400, y: 10, w: 200, h: 100 };
+  const t = placePanel({ ...base, anchor: { x: 500, top: 10, bottom: 110 }, own, gap: 10 });
+  assert.equal(t.top >= 110, true, "згори місця нема — не на самому вузлі, а під ним");
+  const all = placePanel({ ...base, avoid: [{ x: 500, y: 270 }, { x: 500, y: 330 }, { x: 300, y: 270 }, { x: 700, y: 270 }, { x: 300, y: 330 }, { x: 700, y: 330 }] });
+  assert.ok(Number.isFinite(all.left) && Number.isFinite(all.top), "усе зайняте — усе одно якесь місце");
+});
+test("placePanel: широка панель біля вертикального ребра — обидві ручки на одній вертикалі — зсувається вбік, а не лягає на ручку", () => {
+  const size = { w: 490, h: 36 }, a = { x: 260, y: 455 }, z = { x: 260, y: 548 };
+  const c = placePanel({ size, bounds: { w: 1440, h: 900 }, anchor: { x: 260, top: 501, bottom: 501 }, avoid: [a, z], gap: 16 });
+  for (const p of [a, z]) assert.equal(p.x >= c.left - 14 && p.x <= c.left + 490 + 14 && p.y >= c.top - 14 && p.y <= c.top + 36 + 14, false, `ручка ${p.y} поза панеллю`);
 });

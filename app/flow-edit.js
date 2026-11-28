@@ -10,11 +10,15 @@
  * Подвійний клік і клавіші (Т-Б12a): `kit().claimDbl` забирає подвійний клік у редагуванні (поле підпису/назви, наближення, «Макет», підфлоу);
  * F2 / Delete / Backspace діють лише там, де є відповідна кнопка панелі дій (Т-Б12b) і лише коли оболонка дозволила клавіші (`keysEnabled`).
  *
+ * Панелі дій (Т-Б12b): `.fv-act` над вибраним вузлом/станом/ребром. Набір кнопок — лише з `actionsFor` (`flow-edit-geom.js`), та сама логіка, що в клавіш
+ * (`canRename`/`canRemove`): кнопки й клавіші розійтися не можуть. Кнопки шлють ті самі наміри, що клавіші й поля; «Не прибирати» (I-11) просить в оболонки
+ * `deps.removeEditOf(ref) → editId | null` і віддає `deps.onUnremove(editId)`, самого наміру не шле.
+ *
  * `deps`: `pages()` → `[{id, name, kind: "page"|"state"}]` — лише ВІДКРИВНІ сторінки й стани (теки не показуємо); `t` — переклад.
  */
 import { t as tDefault } from "./i18n.js";
 import { openInline } from "./flow-inline.js";
-import { INLINE_MAX, OPP, SIDE_N, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, keyAction, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "./flow-edit-geom.js";
+import { INLINE_MAX, OPP, SIDE_N, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, keyAction, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "./flow-edit-geom.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -24,6 +28,8 @@ export function createFlowEdit(view, deps = {}) {
   let portsKey = "";                     // що зараз намальовано в шарі портів: власник — щоб не пересоздавати кнопки (клік не губиться під час руху камери)
   let ied = null;                        // поле підпису гілки
   let endsKey = "";                      // чиї ручки кінців намальовано: `флоу|індекс ребра`
+  let panel = null;                      // панель дій: {el, key}
+  let panelOff = false;                  // змістова дія закрила панель — до наступного `select` вона не повертається
   let gest = null;                       // жест протягування: {kind, pid, started, last, els, …}
 
   const nodeOf = (ref) => kit.flow()?.nodes.find((n) => n.id === String(ref).split("#")[0]) ?? null;
@@ -50,10 +56,12 @@ export function createFlowEdit(view, deps = {}) {
   function refresh() {
     if (dead) return;
     const active = enabled && kit.editable();
+    if (!active) dropPanel();
     if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
     if (gest?.started) paintGesture();                      // камера поїхала (колесо, пан, автопан): стрілка й цілі — за новою камерою
     refreshPorts(active);
     refreshEnds(active);
+    refreshPanel(active);
   }
   /** Тільки наші кнопки: у шарі живуть ще й тимчасова стрілка та цільові точки жесту, їх `refresh` не чіпає. */
   const dropEls = (cls) => { for (const el of kit.ports.querySelectorAll(cls)) el.remove(); };
@@ -229,7 +237,13 @@ export function createFlowEdit(view, deps = {}) {
     const flow = kit.flow().id;
     const a = kit.edgeAnchor(edgeId) ?? fallback;
     openField(a, { w: 140, placeholder: tr("fxLabelPlaceholder"), chips: [{ label: tr("fxChipYes") }, { label: tr("fxChipNo") }] },
-      (value) => { kit.intent({ op: "relabel", flow, target: { edge: ref }, field: "label", value }); });
+      (value) => { send({ op: "relabel", flow, target: { edge: ref }, field: "label", value }); });
+  }
+  /** Змістовий намір з панелі чи клавіші: панель закривається одразу (повертається з наступним вибором). Розкладка (`edge-layout`) іде повз це — вона не «зміст». */
+  function send(it) {
+    panelOff = true;
+    refresh();
+    return kit.intent(it);
   }
   const stageMid = () => { const b = kit.host.getBoundingClientRect(); return { x: b.width / 2, y: b.height / 2 }; };
   /** Підпис ребра (`label`) чи умова (`when`) — поле на місці → `relabel`. Ребро без сирого запису правці не дається. */
@@ -237,7 +251,7 @@ export function createFlowEdit(view, deps = {}) {
     const flow = kit.flow(), e = flow?.edges?.[i], ref = edgeRef(e);
     if (!ref) return false;
     openField(kit.edgeAnchor(i) ?? stageMid(), { w: 160, value: (field === "when" ? e.when : e.label) ?? "", placeholder: tr(field === "when" ? "fxWhenField" : "fxLabelPlaceholder") },
-      (value) => { kit.intent({ op: "relabel", flow: flow.id, target: { edge: ref }, field, value }); });
+      (value) => { send({ op: "relabel", flow: flow.id, target: { edge: ref }, field, value }); });
     return true;
   }
   /** Назва екрана, рішення чи підфлоу — поле на місці → `relabel(label)` з `target.node` (рішення має лише `label`, поля `question` нема). */
@@ -246,7 +260,7 @@ export function createFlowEdit(view, deps = {}) {
     if (!flow || !n || !r) return false;
     const p = kit.toScreen(r.x, r.y), sc = kit.scale();
     openField({ x: p.x + (r.w * sc) / 2, y: p.y + (n.kind === "screen" ? 18 : (r.h * sc) / 2) }, { w: 200, value: n.label ?? "", placeholder: tr("fxNodeName") },
-      (value) => { kit.intent({ op: "relabel", flow: flow.id, target: { node: n.id }, field, value }); });
+      (value) => { send({ op: "relabel", flow: flow.id, target: { node: n.id }, field, value }); });
     return true;
   }
 
@@ -257,13 +271,14 @@ export function createFlowEdit(view, deps = {}) {
     const flow = kit.flow();
     if (typeof target === "object") {
       const e = flow?.edges?.[target.edge];
-      return e ? { type: "edge", removing: e.removing === true, raw: edgeRef(e) !== null } : null;
+      return e ? { type: "edge", edgeKind: e.kind, removing: e.removing === true, raw: edgeRef(e) !== null } : null;
     }
     const [top, stId] = String(target).split("#"), n = nodeOf(top);
     if (!n) return null;
-    if (stId === undefined) return { type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null };
+    /* `openable` — є що показати в «Макеті» (кадр зі сторінкою; чернетка без сторінки й стан-чернетка — ні); `anat` — у екрана є сторінка, куди писати анатомію. */
+    if (stId === undefined) return { type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null, openable: n.key != null && n.page != null, anat: n.page != null };
     const st = n.states?.find((x) => x.id === stId);
-    return st ? { type: "state", removing: st.removing === true || n.removing === true, raw: st.rawState != null && n.rawNode != null } : null;
+    return st ? { type: "state", removing: st.removing === true || n.removing === true, raw: st.rawState != null && n.rawNode != null, openable: !st.pending } : null;
   }
   const NONE = { type: "none" };
   /** Що вдарили подвійним кліком → вхід `dblAction`. Недоступне для правки (прибране, без сирого запису) — не поле: екран тоді просто навігація, решта — нічого. */
@@ -283,6 +298,14 @@ export function createFlowEdit(view, deps = {}) {
     if (n.kind !== "screen") return NONE;
     return info.type === "label" && canRename(describe(ref)) ? { type: "node-label", id: ref } : { type: "screen", id: ref };
   }
+  /** «Макет»: сторінка екрана чи стану (стан-URL — його id як параметр). Чернетка без сторінки й стан-чернетка — відкривати нічого. */
+  function openMockup(ref) {
+    const [top, stId] = String(ref).split("#"), n = nodeOf(top);
+    if (!n) return;
+    if (stId === undefined) { if (n.key != null && n.page != null) dep("onOpenPage")?.(n.page, null); return; }
+    const sd = n.states?.find((x) => x.id === stId);
+    if (sd && !sd.pending) dep("onOpenPage")?.(sd.page ?? n.page, sd.page ? null : sd.id);
+  }
   function onDbl(info) {
     if (dead || !enabled || !kit.editable() || gest) return false;          // readonly/edit:false — типова навігація полотна: поле не відкривається
     const d = dblInfoOf(info);
@@ -296,14 +319,17 @@ export function createFlowEdit(view, deps = {}) {
       if (n?.flow) dep("onOpenFlow")?.(n.flow);
     } else if (act.do === "focus") {
       view.focus(act.id);
-    } else if (act.do === "open-page") {
-      const n = nodeOf(act.id);
-      if (n && n.key != null && n.page != null) dep("onOpenPage")?.(n.page, null);       // чернетка без сторінки: відкривати нічого
-    } else if (act.do === "open-state") {
-      const [top, stId] = act.id.split("#"), n = nodeOf(top), sd = n?.states?.find((x) => x.id === stId);
-      if (sd && !sd.pending) dep("onOpenPage")?.(sd.page ?? n.page, sd.page ? null : sd.id);
+    } else if (act.do === "open-page" || act.do === "open-state") {
+      openMockup(act.id);
     }
     return true;                                                            // подію забрано, типової дії полотна нема (навіть для «none»)
+  }
+  /** Намір «Прибрати» вибраного — ОДИН для клавіші Delete й кнопки панелі: ребро — з `edgeRef`, вузол чи його стан — `node` (+ `state`). */
+  function removeIntentOf(sel) {
+    const flow = kit.flow();
+    if (sel.type === "edge") return { op: "remove-edge", flow: flow.id, edge: edgeRef(flow.edges[sel.id]) };
+    const [node, state] = sel.id.split("#");
+    return { op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) };
   }
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
   /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
@@ -323,17 +349,175 @@ export function createFlowEdit(view, deps = {}) {
       else editNodeName(sel.id);
       return;
     }
-    if (edge) { kit.intent({ op: "remove-edge", flow: flow.id, edge: edgeRef(flow.edges[sel.id]) }); return; }
-    const [node, state] = sel.id.split("#");
-    kit.intent({ op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) });
+    send(removeIntentOf(sel));
   }
   document.addEventListener("keydown", onKey);
   const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
+  /* ── панелі дій вузла й ребра (Т-Б12b) ──
+     Один `.fv-act` у шарі `.fv-ports`: над вибраним, слідує за камерою, перемальовується на `select`/`camera`/`render`/`hover`. Набір кнопок — `actionsFor`
+     (єдине джерело з клавішами). Елементи зберігаються, поки набір і позначки не змінились: клік не губиться під час руху камери. */
+  const ICON = {
+    mk: '<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4"/>',
+    open: '<path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/>',
+    st: '<circle cx="8" cy="8" r="5.2" stroke-dasharray="2.4 2"/><path d="M8 5.5v5M5.5 8h5"/>',
+    anat: '<rect x="2.5" y="2.5" width="11" height="5" rx="1"/><path d="M2.5 10.5h11M2.5 13.5h7"/>',
+    sub: '<rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 3.5v9M12 3.5v9"/>',
+    txt: '<path d="M3 4V3h10v1M8 3v10M6 13h4"/>',
+    cmt: '<path d="M3 3h10v7H7.5L4.5 13v-3H3z"/>',
+    del: '<path d="M2.5 4h9M5.5 4V2.5h3V4M4 4l.6 8h4.8L10 4"/>',
+    keep: '<path d="M3 8.5l3 3 7-7"/>',
+    elbow: '<path d="M2.5 12.5h5v-9h6"/>',
+    curve: '<path d="M2.5 12.5C8 12.5 8 3.5 13.5 3.5"/>',
+    straight: '<path d="M2.5 12.5l11-9"/>',
+    go: '<path d="M2 8h10M9 5l3 3-3 3"/>',
+    when: '<path d="M2 8h10" stroke-dasharray="2.5 2"/><path d="M9 5l3 3-3 3"/>',
+    back: '<path d="M13 8H4M7 5L4 8l3 3"/>',
+  };
+  /** `group` — кнопки однієї групи стоять поруч, між групами роздільник; `icon` — лише іконка (підпис у title/aria-label), інакше іконка й підпис. */
+  const ACT = {
+    layout: { group: "nav", icon: "mk", key: "fxActOpenLayout" }, open: { group: "nav", icon: "open", key: "fxActOpen" },
+    state: { group: "add", icon: "st", key: "fxActState" }, anatomy: { group: "add", icon: "anat", key: "fxActAnatomy" }, extract: { group: "add", icon: "sub", key: "fxActSub" },
+    name: { group: "text", icon: "txt", key: "fxActName" },
+    elbow: { group: "route", icon: "elbow", key: "fxActElbow", only: true }, curve: { group: "route", icon: "curve", key: "fxActCurve", only: true }, straight: { group: "route", icon: "straight", key: "fxActStraight", only: true },
+    go: { group: "kind", icon: "go", key: "fxActClick", only: true }, when: { group: "kind", icon: "when", key: "fxActWhen", only: true }, back: { group: "kind", icon: "back", key: "fxActBack", only: true },
+    label: { group: "text", icon: "txt", key: "fxActLabel" }, note: { group: "text", icon: "cmt", key: "fxActNote" },
+    remove: { group: "end", icon: "del", key: "fxActRemove" }, unremove: { group: "end", icon: "keep", key: "fxActUnremove" },
+  };
+  const svgIcon = (name) => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("width", "15"); s.setAttribute("height", "15"); s.setAttribute("viewBox", "0 0 16 16");
+    s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.5"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = ICON[name];                                  // сталі розмітки вище; даних користувача тут нема
+    return s;
+  };
+  /** Що зараз показує панель: вибір, його опис, список кнопок і чи є що «не прибирати». `null` — панелі нема (вибору нема, елемент зник, Старт…). */
+  function panelState() {
+    const sel = kit.selection(), flow = kit.flow();
+    if (!sel || !flow) return null;
+    const d = describe(sel.type === "edge" ? { edge: sel.id } : sel.id);
+    if (!d) return null;
+    const uid = unremoveId(sel, d);
+    const acts = actionsFor(d, { unremove: uid !== null });
+    return acts.length ? { sel, d, acts, uid } : null;
+  }
+  /** Ref для `deps.removeEditOf`: `{node}` / `{edge}` / `{state: "вузол#стан"}`. Стан, прибраний разом з вузлом, питає про вузол (запис — його). */
+  function removeRefOf(sel) {
+    const flow = kit.flow();
+    if (sel.type === "edge") { const r = edgeRef(flow?.edges?.[sel.id]); return r ? { edge: r } : null; }
+    const [top, stId] = sel.id.split("#"), n = nodeOf(top);
+    if (!n) return null;
+    if (stId === undefined) return { node: n.id };
+    return n.states?.find((x) => x.id === stId)?.removing === true ? { state: sel.id } : { node: n.id };
+  }
+  /** id запису `remove-*` (`new`, без відповідей), що прибрав цей елемент, — лише для прибраного елемента й лише якщо оболонка його назвала. Збій оболонки — «запису нема». */
+  function unremoveId(sel, d) {
+    if (!d.removing) return null;
+    const fn = dep("removeEditOf"), ref = typeof fn === "function" ? removeRefOf(sel) : null;
+    if (!ref) return null;
+    try { const id = fn(ref); return typeof id === "string" && id !== "" ? id : null; } catch { return null; }
+  }
+  function dropPanel() { if (panel) { panel.el.remove(); panel = null; } }
+  function mkAct(act, on) {
+    const m = ACT[act], label = tr(m.key);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = m.only ? "ic" : "";
+    b.dataset.act = act;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    if (on !== undefined) b.setAttribute("aria-pressed", String(on));
+    b.append(svgIcon(m.icon));
+    if (!m.only) { const t = document.createElement("span"); t.textContent = label; b.append(t); }
+    return b;
+  }
+  function buildPanel(st, key) {
+    const el = document.createElement("div");
+    el.className = "fv-act";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", tr("fxActBar"));
+    const e = st.sel.type === "edge" ? kit.flow()?.edges?.[st.sel.id] : null;
+    const route = e?.route === "straight" || e?.route === "curve" ? e.route : "elbow";
+    let prev = null;
+    for (const act of st.acts) {
+      const g = ACT[act].group;
+      if (prev !== null && g !== prev) { const i = document.createElement("i"); i.className = "sep"; el.append(i); }
+      prev = g;
+      el.append(mkAct(act, g === "route" ? act === route : g === "kind" ? act === e?.kind : undefined));
+    }
+    /* Натискання в панелі не доходить до жестів полотна: пан тла, вибір, перетягування вузла, подвійний клік. */
+    for (const type of ["pointerdown", "pointerup", "click", "dblclick", "contextmenu"]) el.addEventListener(type, (ev) => ev.stopPropagation());
+    el.addEventListener("click", (ev) => {
+      const b = ev.target instanceof Element ? ev.target.closest("[data-act]") : null;
+      if (b && el.contains(b)) onAct(b.dataset.act);
+    });
+    kit.ports.append(el);
+    panel = { el, key };
+  }
+  function refreshPanel(active) {
+    const st = active && !dragging && !gest?.started && !kit.nodeDragging() && !panelOff ? panelState() : null;
+    if (!st) { dropPanel(); return; }
+    /* Де стоїть вибране на екрані; поза полотном панелі нема (вона не мусить висіти край екрана без вузла). */
+    const hb = kit.host.getBoundingClientRect(), bounds = { w: hb.width, h: hb.height };
+    let anchor, own = null, avoid = [], gap = 10;
+    if (st.sel.type === "edge") {
+      const a = kit.edgeAnchor(st.sel.id), ends = kit.edgeEnds(st.sel.id);
+      if (!a || a.x < 0 || a.x > bounds.w || a.y < 0 || a.y > bounds.h) { dropPanel(); return; }
+      anchor = { x: a.x, top: a.y, bottom: a.y };
+      if (ends) avoid = [ends.from, ends.to];
+      gap = 16;
+    } else {
+      const g = sizeOf(st.sel.id);
+      if (!g || g.rect.x > bounds.w || g.rect.x + g.rect.w < 0 || g.rect.y > bounds.h || g.rect.y + g.rect.h < 0) { dropPanel(); return; }
+      anchor = { x: g.rect.x + g.rect.w / 2, top: g.rect.y, bottom: Math.max(g.rect.y + g.rect.h, g.anatBottom) };
+      own = g.rect;
+      avoid = portPoints(g.rect, st.sel.id.includes("#") ? "screen" : nodeOf(st.sel.id)?.kind, g.anatBottom);
+      gap = 38;                                              // над верхнім портом (він стоїть на 22 px зовні, ще 11 — його радіус)
+    }
+    const e = st.sel.type === "edge" ? kit.flow()?.edges?.[st.sel.id] : null;
+    const key = `${kit.flow()?.id}|${st.sel.type}|${st.sel.id}|${st.acts.join(",")}|${e?.route ?? ""}|${e?.kind ?? ""}`;
+    if (!panel || panel.key !== key) { dropPanel(); buildPanel(st, key); }
+    const at = placePanel({ size: { w: panel.el.offsetWidth, h: panel.el.offsetHeight }, anchor, bounds, avoid, own, gap });
+    panel.el.style.left = `${at.left}px`; panel.el.style.top = `${at.top}px`;
+  }
+  /** Куди ставити поле, що відкривається з панелі: просто під нею. */
+  function underPanel() {
+    const hb = kit.host.getBoundingClientRect(), pb = panel?.el.getBoundingClientRect();
+    return pb ? { x: pb.left - hb.left + pb.width / 2, y: pb.bottom - hb.top + 18 } : stageMid();
+  }
+  /** Тут буде меню шарів із лічильниками (Т-Б14): кнопка «Анатомія» стоїть уже зараз, меню — наступною задачею. */
+  function openAnatomyMenu() {}
+  function onAct(act) {
+    const st = dead ? null : panelState();
+    if (!st || !st.acts.includes(act)) return;                // панель застаріла (вибір змінився, елемент прибрано): кнопка нічого не робить
+    const { sel } = st, flow = kit.flow().id;
+    const e = sel.type === "edge" ? kit.flow().edges[sel.id] : null, ref = e ? edgeRef(e) : null;
+    const text = (placeholderKey, make) => openField(underPanel(), { w: 200, placeholder: tr(placeholderKey) }, (value) => { send(make(value)); });
+    switch (act) {
+      case "layout": openMockup(sel.id); break;
+      case "open": { const n = nodeOf(sel.id); if (n?.flow) dep("onOpenFlow")?.(n.flow); break; }
+      case "anatomy": openAnatomyMenu(sel.id); break;
+      case "state": text("fxStateName", (name) => ({ op: "add-state", flow, node: sel.id, name })); break;
+      case "extract": text("fxSubName", (title) => ({ op: "extract", flow, node: sel.id, title })); break;
+      case "name": editNodeName(sel.id); break;
+      case "elbow": case "curve": case "straight":
+        if (ref && (e.route === "straight" || e.route === "curve" ? e.route : "elbow") !== act) kit.intent({ op: "edge-layout", flow, edge: ref, route: act });   // розкладка: без правки, панель лишається
+        break;
+      case "go": case "back": if (ref && e.kind !== act) send({ op: "relabel", flow, target: { edge: ref }, field: "kind", value: act }); break;
+      case "when":
+        if (ref) openField(underPanel(), { w: 200, value: e.when ?? "", placeholder: tr("fxWhenField") }, (when) => { send({ op: "relabel", flow, target: { edge: ref }, field: "kind", value: "when", when }); });
+        break;
+      case "label": editEdgeText(sel.id, "label"); break;
+      case "note": if (ref) text("fxNoteField", (t) => ({ op: "note", flow, edge: ref, text: t })); break;
+      case "remove": send(removeIntentOf(sel)); break;
+      case "unremove": { const id = st.uid; panelOff = true; refresh(); dep("onUnremove")?.(id); break; }
+    }
+  }
+
   /* ── протягування стрілки й перепідключення кінця (Т-Б11) ──
      Слухаємо `window` у фазі захоплення: порт, що почав жест, на його час зникає (`setDragging`), а `pointerup` поза вікном теж мусить дійти. Окремо від жестів
      полотна (пан, перетягування вузла): натискання на порті/ручці до них не доходить (`stopPropagation`). */
-  const UI_SEL = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-show-btn";
+  const UI_SEL = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-show-btn,.fv-act";
   const DRAG_PX = 4;                                          // менше — це клік по порту (вибір екрана), а не жест
   const worldOf = (pt) => { const c = view.camera(); return { x: (pt.x - c.x) / c.s, y: (pt.y - c.y) / c.s }; };   // екранні точки стадії → світові
   const refRef = (n, st) => (st ? `${n}#${st}` : n);
@@ -496,7 +680,8 @@ export function createFlowEdit(view, deps = {}) {
     refresh();
   }
 
-  const offs = ["hover", "select", "camera", "render"].map((ev) => view.on(ev, refresh));
+  const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
+  const offs = [offSel, ...["hover", "select", "camera", "render"].map((ev) => view.on(ev, refresh))];
   refresh();
   return {
     enable(on) { enabled = on !== false; if (!enabled) { endGesture(); closePick(); } refresh(); },
@@ -509,7 +694,7 @@ export function createFlowEdit(view, deps = {}) {
       document.removeEventListener("keydown", onKey); offDbl();
       for (const off of offs) off();
       dead = true;
-      kit.ports.replaceChildren(); portsKey = ""; endsKey = "";
+      kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;
     },
   };
 }
