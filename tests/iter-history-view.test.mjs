@@ -86,3 +86,33 @@ test("dayKey: мітка зі зсувом пояса рахується за л
   const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12);
   assert.equal(dayKey(at, next), "Вчора");
 });
+
+test("flow-запис і flow-restore мають свої тексти; кнопка повернення — лише на записах із touchesFlow і sha, не в деградованій історії", () => {
+  setLang("uk");
+  const e = (o) => ({ sha: "a1b2c3d", at: "2026-11-27T10:00:00+01:00", actor: { kind: "person", name: "Я" }, kind: "flow", args: { note: "Новий перехід" }, text: "", files: [], more: 0, touchesFlow: true, ...o });
+  const html = histHTML({ label: "it1", entries: [e({}), e({ kind: "flow-restore", args: { sha: "9f8e7d6c" }, sha: "b2c3d4e" }), e({ kind: "page-rename", touchesFlow: false, sha: "c3d4e5f" }), e({ sha: "" })] }, { now: new Date("2026-11-27T12:00:00+01:00") });
+  assert.equal((html.match(/data-act="flow-restore"/g) || []).length, 2, "flow і flow-restore; не page-rename; не запис без sha");
+  assert.match(html, /data-sha="a1b2c3d"/);
+  assert.match(html, /Новий перехід/);
+  assert.match(html, /9f8e7d6/);
+  assert.doesNotMatch(histHTML({ label: "it1", entries: [e({})], degraded: true }), /data-act="flow-restore"/);
+});
+
+test("двокрокова розмітка: кнопка, підтвердження й скасування несуть sha; обидві мови", () => {
+  const ent = [{ sha: "a1b2c3d", at: "2026-11-27T10:00:00+01:00", actor: { kind: "person", name: "Я" }, kind: "flow", args: { note: "x" }, text: "", files: [], more: 0, touchesFlow: true }];
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    const html = histHTML({ label: "it1", entries: ent }, { now: new Date("2026-11-27T12:00:00+01:00") });
+    assert.match(html, /data-act="flow-restore-confirm" data-sha="a1b2c3d"/);
+    assert.match(html, /data-act="flow-restore-cancel"/);
+  }
+  setLang("uk");
+});
+
+test("текст запису — лише текст: розмітка в args.note екранується", () => {
+  setLang("uk");
+  const evil = '<img src=x onerror="window.__xss=1">';
+  const html = histHTML({ label: "it1", entries: [{ sha: "a1b2c3d", at: "2026-11-27T10:00:00+01:00", actor: { kind: "person", name: "Я" }, kind: "flow", args: { note: evil }, text: "", files: [], more: 0, touchesFlow: true }] }, { now: new Date("2026-11-27T12:00:00+01:00") });
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+});

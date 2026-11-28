@@ -731,6 +731,12 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 .hist-files{margin-top:4px;font:11.5px/1.45 var(--mono);color:var(--dim);overflow-wrap:anywhere}
 .hist-time{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;padding-top:1px}
 .hist-deg{margin:0 0 8px;font-size:12px;color:var(--dim)}
+/* flow-2b: Т-Б15b */
+.hist-fr{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
+.hist-fr-ask{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hist-fr-ask[hidden]{display:none}
+.hist-fr-btn{font:inherit;font-size:12px;padding:2px 8px;border-radius:var(--r-sm);border:1px solid var(--s3);background:transparent;color:var(--hi);cursor:pointer}
+.hist-fr-btn:hover{background:var(--s3)}
 /* `.pages-panel`/`.pp-*` нижче — розмітка старої панелі (План B Task 4 її
    замінив на `.panel`/`.panel--rail`/`.row*`/`.shots*`, кінець файла).
    Лишені НЕ вживаними свідомо, тим самим рядком думки, що вже стоїть для
