@@ -34,7 +34,7 @@ import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor } from './flow-edits-view.js';
+import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { mountMarks } from './agent-mark.js';
@@ -2741,20 +2741,36 @@ async function histRefresh(id) {
   } catch (e) { /* стара картина чесніша за порожню: питання вже знято, кнопка на місці */ }
 }
 let histRestoring = false;
-/** «Так»: флоу ітерації → до точки `sha` через контролер запису (той самий `finishWrite`: тост за `toastKeyFor`, перемальовка при відмові). Питання не висить за жодного результату. */
+/** «Так»: флоу ітерації → до точки `sha` через контролер запису (той самий `finishWrite`: тост за `toastKeyFor`, перемальовка при відмові). Питання не висить за жодного результату:
+ *  `settle` і перечитання історії стоять у `finally` (навіть коли `finishWrite` кине), а охоронець `histRestoring` тримається ДО кінця перечитання — свіжу відповідь
+ *  не затре запізніла перемальовка (клік у цьому вікні обробник ігнорує). */
 async function histRestore(sha, fr) {
   if (histRestoring || !histOpen) return;
   const id = histOpen.id;
   const settle = () => { if (!fr?.isConnected) return; for (const b of fr.querySelectorAll('button')) b.disabled = false; histAsk(fr, false); };
   if (id !== picked) { settle(); agentToast('agErrScope'); return; }       // контролер — на ітерацію, що на екрані; чужу не повертаємо
   histRestoring = true;
-  for (const b of fr?.querySelectorAll('button') ?? []) b.disabled = true;
-  const at = histOpen.entries?.find((e) => e.sha === sha)?.at;
-  let r;
-  try { r = await editCtlNow().restore(sha, typeof at === 'string' && at !== '' ? { at } : undefined); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
-  try { await finishWrite(r, 'flow-restore'); } finally { histRestoring = false; }
-  settle();
-  await histRefresh(id);
+  try {
+    for (const b of fr?.querySelectorAll('button') ?? []) b.disabled = true;
+    const at = histOpen.entries?.find((e) => e.sha === sha)?.at;
+    let r;
+    try { r = await editCtlNow().restore(sha, typeof at === 'string' && at !== '' ? { at } : undefined); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+    await finishWrite(r, 'flow-restore');
+  } finally {
+    try {
+      settle();
+      await histRefresh(id);
+      histFocusRestore(id, sha);
+    } finally { histRestoring = false; }
+  }
+}
+/** Після перечитання історії старий вузол фокуса зник: фокус — на нову кнопку «Повернути» цього запису, а нема її — на саму панель. */
+function histFocusRestore(id, sha) {
+  if (histOpen?.id !== id) return;
+  const b = [...histEl.querySelectorAll('[data-act="flow-restore"]')].find((x) => x.dataset.sha === sha && !x.hidden);
+  if (b) { b.focus({ preventScroll: true }); return; }
+  if (!histEl.hasAttribute('tabindex')) histEl.setAttribute('tabindex', '-1');
+  histEl.focus({ preventScroll: true });
 }
 histEl.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-act="histclose"]')) { closeHistory(); paintBar(); return; }
@@ -2763,7 +2779,7 @@ histEl.addEventListener('click', (ev) => {
   const fr = b.closest('.hist-fr');
   if (b.dataset.act === 'flow-restore') { histAsk(fr, true); fr?.querySelector('[data-act="flow-restore-cancel"]')?.focus({ preventScroll: true }); }
   else if (b.dataset.act === 'flow-restore-cancel') { histAsk(fr, false); fr?.querySelector('[data-act="flow-restore"]')?.focus({ preventScroll: true }); }
-  else if (b.dataset.act === 'flow-restore-confirm') histRestore(b.dataset.sha ?? '', fr);
+  else if (b.dataset.act === 'flow-restore-confirm') histRestore(b.dataset.sha ?? '', fr).catch(() => { /* `settle` у `finally` уже зняв питання; тост і перемальовка — у `finishWrite` */ });
 });
 
 function modSync() {
@@ -2920,15 +2936,17 @@ async function agentShow(item) {
   const tg = showTarget(item);
   if (!tg.flow) return;
   const openable = flattenPages(panelPages).filter((f) => f.kind !== 'folder').map((f) => ({ id: f.page.id, name: f.page.name }));
-  if (!readFlows(flowRaw, openable).flows.some((f) => f.id === tg.flow)) return;   // флоу вже нема (видалили/повернули)
+  if (!readFlows(flowRaw, openable).flows.some((f) => f.id === tg.flow)) { agentToast('agErrGone'); return; }   // флоу вже нема (видалили/повернули)
   if (mode3() !== 'flow') await BAR_ACTIONS.mode('flow');
   if (mode3() !== 'flow') return;
   if (flowId !== tg.flow) await openFlow(tg.flow);
   const fl = flowShown?.flows.find((f) => f.id === tg.flow);
-  if (!flowView || !fl) return;
+  if (!fl) { agentToast('agErrGone'); return; }   // флоу відкрили, а його вже нема у показаному знімку
   const top = typeof tg.node === 'string' ? tg.node.split('#')[0] : null;
   const hasNode = top !== null && fl.nodes.some((n) => n.id === top);
   const ei = tg.edge ? fl.edges.findIndex((e) => e.rawFrom === tg.edge.from && e.rawTo === tg.edge.to) : -1;
+  if (ei < 0 && !hasNode && (tg.edge || typeof tg.node === 'string')) { agentToast('agErrGone'); return; }   // ціль зникла: не мовчимо
+  if (!flowView) return;
   if (ei >= 0) { flowSelRef = null; flowView.select({ type: 'edge', id: ei }); flowPanelHighlight({ sel: null }); }
   else if (hasNode) { flowSelRef = top; flowView.select({ type: 'node', id: top }); flowPanelHighlight({ sel: top }); }
   if (hasNode) flowView.focus(top, { pulse: true });
@@ -2950,10 +2968,23 @@ async function onAgentEvent(ev) {
     return null;
   }
   if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
-  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || t('agYou') });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється
+  if (ev?.type === 'fe-undo') return cardUndo(ev);
+  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
 }
 bindAgentPanel(agentEl, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
 agentEl.setAttribute('aria-label', t('agTitle'));
+
+/** ↶ картки: глибина 1 → `ctl.undo()`, 0 → `dropEdit`, глибше — лише тост. Результат іде в ТОЙ САМИЙ `finishWrite`, що й ⌘Z і жести полотна (тост за `toastKeyFor`, перемальовка при відмові). */
+async function cardUndo(ev) {
+  const ctl = editCtlNow();
+  let r;
+  try {
+    const d = ctl.undoDepthOf(ev.id);
+    if (d > 1) { agentToast('agUndoDepth', d); return null; }
+    r = d === 1 ? await ctl.undo() : await ctl.dropEdit(ev.id);
+  } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  return finishWrite(r, 'undo');
+}
 
 /* ── Контролер запису (одна черга над `flow.json` і `flow-edits.json`) ──
    По одному на пару «задача | ітерація»: операція, що летить зі старої ітерації, пише у СВОЮ й не чіпає знімок нової (`accept` ігнорує чужі). Усі запити
