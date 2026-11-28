@@ -285,3 +285,132 @@ test("M11: locateEdge — застарілий rawEdge вказує на реб�
   assert.equal(hit.edge, r.flows[0].edges[1]);
   assert.equal(locateEdge(r, { flowId: "f", rawFlow: 0, rawEdge: 0, from: "a", to: "zzz" }), null, "жодного a→zzz");
 });
+
+/* ═══ Т-Б5a: saveWithRev({apply, history}) — запис із наміром, історією й чесною класифікацією збою ═══ */
+const FLOW_A = () => ({ version: 3, flows: [{ id: "f", nodes: [], edges: [] }] });
+
+test("б: saveWithRev з apply — на 409 той самий apply накладається на СВІЖИЙ файл; history їде в обох спробах; failure apply → reason, нічого не пишемо", async () => {
+  const fresh = { version: 3, flows: [{ id: "f", nodes: [], edges: [] }, { id: "agent", nodes: [], edges: [] }] };
+  const sent = [];
+  const apply = (raw) => ({ ok: true, raw: { ...raw, marker: raw.flows.length } });
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply, history: "підпис ребра",
+    send: async (flow, rev, extra) => { sent.push([flow.marker, rev, extra.history]); return sent.length === 1 ? { status: 409, body: { ok: false, code: "stale", rev: "r9" } } : { status: 200, body: { ok: true, rev: "r10" } }; },
+    read: async () => ({ flow: fresh, rev: "r9" }) });
+  assert.deepEqual([r.ok, sent], [true, [[1, "r1", "підпис ребра"], [2, "r9", "підпис ребра"]]], "друга спроба бачить файл агента (2 флоу)");
+  const bad = await saveWithRev({ raw: {}, rev: "r1", apply: () => ({ ok: false, reason: "no-node" }), send: async () => { throw new Error("не мало слати"); }, read: async () => null });
+  assert.deepEqual([bad.ok, bad.reason, bad.uncertain], [false, "no-node", false]);
+});
+
+test("б: класифікація збою — певні (uncertain:false) і непевні (true); send/read, що кидають, не вилітають", async () => {
+  const run = (send, read = async () => null) => saveWithRev({ raw: { version: 3, flows: [] }, rev: "r", apply: (raw) => ({ ok: true, raw }), send, read });
+  const u = async (send, read) => { const r = await run(send, read); return [r.ok, r.reason, r.uncertain]; };
+  assert.deepEqual(await u(async () => ({ status: 409, body: { ok: false, code: "downgrade", rev: "r" } })), [false, "downgrade", false]);
+  assert.deepEqual(await u(async () => ({ status: 409, body: { ok: false, code: "stale", rev: "r2" } }), async () => ({ flow: { version: 3, flows: [] }, rev: "r2" })), [false, "stale", false], "двічі stale → певна відмова");
+  assert.deepEqual(await u(async () => ({ status: 400, body: { ok: false, code: "missing-rev" } })), [false, "error", false], "4xx із кодом — сервер сказав «ні»");
+  assert.deepEqual(await u(async () => { throw new Error("мережа"); }), [false, "error", true], "виняток fetch — НЕ знаємо, чи ліг запис");
+  assert.deepEqual(await u(async () => ({ status: 502, body: null })), [false, "error", true]);
+  assert.deepEqual(await u(async () => ({ status: 200, body: { ok: false, error: "диск" } })), [false, "error", true], "ok:false без коду від сервера, що міг частково записати");
+  assert.deepEqual(await u(async () => ({ status: 409, body: { ok: false, code: "stale", rev: "r2" } }), async () => { throw new Error("мережа"); }), [false, "unreadable", true]);
+});
+
+test("б: непевні межі — 5xx із кодом, 409 без коду, status 0 із кодом (мережа), тіло не обʼєкт, send без відповіді; 4xx з іншим кодом — певна", async () => {
+  const run = async (resp) => { const r = await saveWithRev({ raw: FLOW_A(), rev: "r", apply: (raw) => ({ ok: true, raw }), send: async () => resp, read: async () => null }); return [r.ok, r.reason, r.uncertain]; };
+  assert.deepEqual(await run({ status: 500, body: { ok: false, code: "stale", rev: "r9" } }), [false, "error", true], "5xx навіть із кодом — сервер міг упасти після запису");
+  assert.deepEqual(await run({ status: 409, body: { ok: false, error: "x" } }), [false, "error", true], "409 без коду — не знаємо, що це");
+  assert.deepEqual(await run({ status: 0, body: { ok: false, code: "ECONN", error: "мережа" } }), [false, "error", true], "status 0 (fetch кинув) — навіть із кодом");
+  assert.deepEqual(await run({ status: 200, body: "html" }), [false, "error", true], "тіло не обʼєкт");
+  assert.deepEqual(await run({ status: 200, body: null }), [false, "error", true]);
+  assert.deepEqual(await run(undefined), [false, "error", true], "send повернув нічого");
+  assert.deepEqual(await run({ status: 400, body: { ok: false, code: "bad-flow" } }), [false, "error", false]);
+  assert.deepEqual(await run({ status: 409, body: { ok: false, code: "other", error: "x" } }), [false, "error", false]);
+  assert.deepEqual(await run({ status: 409, body: { ok: false, code: "downgrade" } }), [false, "downgrade", false]);
+  assert.deepEqual(await run({ status: 200, body: { ok: true, rev: "r2" } }).then((x) => x.slice(0, 1)), [true], "контроль: успіх лишається успіхом");
+});
+
+test("б: другий apply — на СВІЖОМУ файлі, і саме його результат (edit/prev) повертається; успіх несе applied з усіма полями apply", async () => {
+  const fresh = { version: 3, flows: [{ id: "f", nodes: [], edges: [] }, { id: "agent", nodes: [], edges: [] }] };
+  let n = 0;
+  const apply = (raw) => { n += 1; return { ok: true, raw: { ...raw, tag: `a${n}` }, edit: { kind: "add-edge", prev: { shifted: raw.flows.length } }, focus: { type: "edge", id: "e" } }; };
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply, history: "h",
+    send: async (flow) => (flow.tag === "a1" ? { status: 409, body: { ok: false, code: "stale", rev: "r9" } } : { status: 200, body: { ok: true, rev: "r10" } }),
+    read: async () => ({ flow: fresh, rev: "r9" }) });
+  assert.deepEqual([r.ok, r.rev, r.raw.tag, r.applied.edit.prev, r.applied.focus], [true, "r10", "a2", { shifted: 2 }, { type: "edge", id: "e" }], "запис журналу будується з ДРУГОЇ спроби (prev.shifted за свіжим файлом)");
+});
+
+test("б: apply, що відмовив на СВІЖОМУ файлі після 409 — певна відмова з усіма полями відмови (напр. node), записано нічого", async () => {
+  let writes = 0, calls = 0;
+  const apply = (raw) => { calls += 1; return calls === 1 ? { ok: true, raw } : { ok: false, reason: "dup-screen", node: "n7", message: "m" }; };
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply,
+    send: async () => { writes += 1; return { status: 409, body: { ok: false, code: "stale", rev: "r9" } }; }, read: async () => ({ flow: FLOW_A(), rev: "r9" }) });
+  assert.deepEqual([r.ok, r.reason, r.node, r.message, r.uncertain, writes], [false, "dup-screen", "n7", "m", false, 1]);
+});
+
+test("б: apply, що кидає, не вилітає — певна відмова, send не викликано", async () => {
+  let sends = 0;
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply: () => { throw new Error("бум"); }, send: async () => { sends += 1; return { status: 200, body: { ok: true, rev: "x" } }; }, read: async () => null });
+  assert.deepEqual([r.ok, r.reason, r.uncertain, sends], [false, "bad-intent", false, 0]);
+});
+
+test("б: apply без reason → reason bad-intent (не undefined)", async () => {
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply: () => ({ ok: false }), send: async () => { throw new Error("x"); }, read: async () => null });
+  assert.deepEqual([r.ok, r.reason, r.uncertain], [false, "bad-intent", false]);
+});
+
+test("б: коли є apply — changes ігнорується (клітинки не накладаються)", async () => {
+  const seen = [];
+  const r = await saveWithRev({ raw: raw(), rev: "r1", apply: (x) => ({ ok: true, raw: x }), changes: [{ ref: REF_FB, cell: { col: 9, row: 9 } }],
+    send: async (flow) => { seen.push(flow.flows[0].nodes[1].pos); return ok("r2"); }, read: async () => null });
+  assert.deepEqual([r.ok, seen], [true, [undefined]]);
+});
+
+test("б: history — лише коли задано непорожній рядок; без нього send отримує обʼєкт без ключа history; шлях changes (етап А) без змін", async () => {
+  const extras = [];
+  const send = async (flow, rev, extra) => { extras.push(extra); return ok("r2"); };
+  const ap = (x) => ({ ok: true, raw: x });
+  await saveWithRev({ raw: raw(), rev: "r", apply: ap, send, read: async () => null });
+  await saveWithRev({ raw: raw(), rev: "r", apply: ap, history: "", send, read: async () => null });
+  await saveWithRev({ raw: raw(), rev: "r", apply: ap, history: 5, send, read: async () => null });
+  await saveWithRev({ raw: raw(), rev: "r", changes: [{ ref: REF_FB, cell: { col: 2, row: 0 } }], history: "h", send, read: async () => null });
+  assert.deepEqual(extras.map((e) => Object.keys(e)), [[], [], [], ["history"]]);
+  const r = await saveWithRev({ raw: raw(), rev: "r1", changes: [{ ref: REF_FB, cell: { col: 2, row: 0 } }], send: async () => ok("r2"), read: async () => null });
+  assert.deepEqual(Object.keys(r).sort(), ["ok", "raw", "rev"], "результат успіху етапу А — як і був");
+  const miss = await saveWithRev({ raw: raw(), rev: "r1", changes: [{ ref: { ...REF_FB, nodeId: "zzz" }, cell: { col: 1, row: 1 } }], send: async () => { throw new Error("x"); }, read: async () => null });
+  assert.deepEqual([miss.ok, miss.reason, miss.uncertain, "missing" in miss && typeof miss.missing], [false, "missing", false, false], "шлях changes: missing, певна, без витоку ref");
+});
+
+test("б: send/read, що кидають, — і на шляху changes (етап А) не вилітають", async () => {
+  const base = { raw: raw(), rev: "r", changes: [{ ref: REF_FB, cell: { col: 2, row: 0 } }] };
+  const a = await saveWithRev({ ...base, send: async () => { throw new Error("мережа"); }, read: async () => null });
+  assert.deepEqual([a.ok, a.reason, a.uncertain, a.message], [false, "error", true, "мережа"]);
+  const b = await saveWithRev({ ...base, send: async () => stale("r9"), read: async () => { throw new Error("диск"); } });
+  assert.deepEqual([b.ok, b.reason, b.uncertain], [false, "unreadable", true]);
+});
+
+test("б: read повернув не-обʼєкт після 409 — unreadable, певна (409 = сервер не писав)", async () => {
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r", apply: (x) => ({ ok: true, raw: x }), send: async () => stale("r9"), read: async () => ({ flow: null, rev: "r9", error: "битий" }) });
+  assert.deepEqual([r.ok, r.reason, r.uncertain, r.message], [false, "unreadable", false, "битий"]);
+});
+
+test("б: рівно два send на два 409 з apply; повідомлення сервера й applied несе відмова після відправленої спроби", async () => {
+  let sends = 0;
+  const apply = (x) => ({ ok: true, raw: x, edit: { kind: "k", n: ++sends } });
+  let s2 = 0;
+  const r = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply, send: async () => { s2 += 1; return stale(`r${s2}`); }, read: async () => ({ flow: FLOW_A(), rev: "r5" }) });
+  assert.deepEqual([r.ok, r.reason, r.uncertain, s2, r.applied.edit.n], [false, "stale", false, 2, 2], "applied — з ОСТАННЬОЇ відправленої спроби (для landed контролера)");
+  const e = await saveWithRev({ raw: FLOW_A(), rev: "r1", apply: (x) => ({ ok: true, raw: x, edit: { kind: "k" } }), send: async () => { throw new Error("мережа"); }, read: async () => null });
+  assert.deepEqual([e.reason, e.uncertain, e.applied.edit.kind], ["error", true, "k"], "непевна відмова теж несе, що саме слали");
+});
+
+test("б: порожній code не робить 4xx певним; downgrade поза 4xx — непевний; applied є на відмові із 4xx", async () => {
+  const run = async (resp) => saveWithRev({ raw: FLOW_A(), rev: "r", apply: (x) => ({ ok: true, raw: x, edit: { kind: "k" } }), send: async () => resp, read: async () => null });
+  const e = await run({ status: 400, body: { ok: false, code: "" } });
+  assert.deepEqual([e.reason, e.uncertain], ["error", true], "code:\"\" — коду нема");
+  const d = await run({ status: 200, body: { ok: false, code: "downgrade" } });
+  assert.deepEqual([d.reason, d.uncertain], ["downgrade", true], "downgrade не з 4xx — не віримо");
+  const c = await run({ status: 400, body: { ok: false, code: "bad-flow", error: "x" } });
+  assert.deepEqual([c.uncertain, c.applied.edit.kind, c.message], [false, "k", "x"], "applied і message — на певній відмові сервера");
+});
+/* Еквівалентні мутанти (задокументовано, тест не дописуємо):
+   — `attempt < 2` → `attempt < 3`: межу повторів тримає ЯВНА гілка `attempt === 1` (друге 409 → `stale`); цикл до 3 нічого не змінює. Мутація самої гілки
+     (`attempt === 1` → `=== 2`) червона: тест «рівно ДВА запити на два 409 поспіль».
+   — `const body = resp?.body` без перевірки на обʼєкт: рядок/число не мають ні `ok`, ні `code`, ні `error`, тож усі гілки йдуть так само (`null` теж безпечний через `?.`). */
