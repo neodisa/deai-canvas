@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent mark (live-test fixture)</title>
+<link rel="stylesheet" href="../../../app/styles.css">
+<style>html,body{margin:0;background:var(--bg);color:var(--text)}#host{padding:24px}</style>
+</head>
+<body>
+<!-- One contract for the live test: window.AM (the module), window.paint(html) writes into #host and mounts the marks. -->
+<div id="host"></div>
+<script type="module">
+import * as AM from "../../../app/agent-mark.js";
+window.AM = AM;
+window.paint = (html) => { const h = document.getElementById("host"); h.innerHTML = html; AM.mountMarks(h); return h; };
+window.offset = 0;
+AM.__setNow(() => performance.now() + window.offset);
+window.ready = true;
+</script>
+</body>
+</html>

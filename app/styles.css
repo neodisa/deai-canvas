@@ -2561,3 +2561,6 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-ied .fv-chip{border:0;cursor:pointer;font:inherit;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card);color:var(--text);
   box-shadow:0 0 0 1px var(--g300)}
 .fv-ied .fv-chip:hover{background:var(--g100)}
+/* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
+.am{display:inline-block;vertical-align:middle;flex:none;overflow:hidden}
+.am-slot{display:inline-flex;vertical-align:middle;flex:none}
