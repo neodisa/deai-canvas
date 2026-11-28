@@ -1588,6 +1588,8 @@ const UK = {
   /* flow-2c: Т-В16 */
   ptAskPh: 'Що агенту змінити тут?',
   ptCommentPh: 'Напишіть коментар',
+  /* flow-2c: Т-В17 */
+  agxTunerTitle: (n) => `${n} ${plural(n, 'правка стилю', 'правки стилю', 'правок стилю')}`,
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3239,6 +3241,8 @@ const EN = {
   /* flow-2c: Т-В16 */
   ptAskPh: 'What should the agent change here?',
   ptCommentPh: 'Write a comment',
+  /* flow-2c: Т-В17 */
+  agxTunerTitle: (n) => `${n} style ${n === 1 ? 'tweak' : 'tweaks'}`,
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',

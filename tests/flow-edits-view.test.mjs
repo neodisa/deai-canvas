@@ -8,7 +8,7 @@ import path from "node:path";
 import { t, DICT } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
-  panelModel, summaryOf, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
+  panelModel, summaryOf, summaryOfSources, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
   routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS,
 } from "../app/flow-edits-view.js";
 
@@ -407,4 +407,50 @@ test("i18n: ключі ag* парні в UK і EN", () => {
   const a = Object.keys(DICT.uk).filter((k) => k.startsWith("ag")), b = Object.keys(DICT.en).filter((k) => k.startsWith("ag"));
   assert.deepEqual(a.sort(), b.sort());
   assert.ok(a.length >= 30);
+});
+
+/* sources: */
+const PIN = (o = {}) => ({ key: "pin:p1", source: "pin", id: "p1", n: 3, at: 0, type: "pin", state: "new", title: "Кнопка мала", where: "#3 · Екран", flow: "f1", nodes: ["n1"],
+  edge: null, diff: null, thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canClose: true, canReopen: false, canTakeBack: false, canReset: false,
+  overridden: false, edit: null, haystack: "кнопка мала #3 екран", ...o });
+const MS = (edits, items) => panelModel({ sources: [{ source: "flow", edits, raw: RAW() }, { source: "pin", items }], checks: [], query: "", scope: null, flowId: "f1", lookup: L, me: "Я", t });
+
+test("sources: готові елементи джерела зливаються з правками; лічильники, byNode, сортування за at", () => {
+  const m = MS([E("e1", { at: "2026-11-28T09:00:00Z" })], [PIN({ at: Date.parse("2026-11-28T11:00:00Z") }), PIN({ key: "pin:p2", id: "p2", state: "awaiting", n: 4, nodes: ["n2"], at: Date.parse("2026-11-28T10:00:00Z") })]);
+  assert.deepEqual(m.sections.awaiting.map((x) => x.id), ["p2"]);
+  assert.deepEqual(m.sections.queue.map((x) => x.id), ["p1", "e1"], "пін новіший за правку — вище");
+  assert.deepEqual([m.counts.open, m.counts.awaiting], [3, 1]);
+  assert.deepEqual(m.byNode["f1:n1"], { n: 2, awaiting: false });
+  assert.deepEqual(m.byNode["f1:n2"], { n: 1, awaiting: true });
+});
+
+test("sources: пошук #n і скоуп вузла діють на нові типи; done — у «Готово»", () => {
+  const items = [PIN(), PIN({ key: "pin:p2", id: "p2", n: 4, state: "done", haystack: "інший #4" })];
+  assert.deepEqual(MS([], items).sections.done.map((x) => x.id), ["p2"]);
+  const M2 = (extra) => panelModel({ sources: [{ source: "pin", items }], checks: [], flowId: "f1", lookup: L, me: "Я", t, ...extra });
+  assert.deepEqual(M2({ query: "#3" }).sections.queue.map((x) => x.id), ["p1"]);
+  assert.deepEqual(M2({ scope: { flow: "f1", node: "n9" } }).sections.queue, []);
+});
+
+test("sources: порядок за at, а не за n: правка з меншим n, але новіша, — вище за пін", () => {
+  const m = MS([E("e1", { at: "2026-11-28T12:00:00Z" })], [PIN({ n: 3, at: Date.parse("2026-11-28T11:00:00Z") })]);
+  assert.deepEqual(m.sections.queue.map((x) => x.id), ["e1", "p1"]);
+});
+
+test("sources: на рівних at порядок за n (як у Б); tuner (at 0) — нижче правок", () => {
+  const TUN = PIN({ key: "tuner:pkg", id: "pkg", source: "tuner", type: "tuner", n: 0, at: 0, nodes: [] });
+  const m = MS([E("e1", { at: "2026-11-28T09:00:00Z" }), E("e2", { at: "2026-11-28T09:00:00Z" })], [TUN]);
+  assert.deepEqual(m.sections.queue.map((x) => x.id), ["e2", "e1", "pkg"]);
+});
+
+test("sources: items джерела без edits — orphans 0 і не псують перевірки", () => {
+  const m = MS([], [PIN()]);
+  assert.equal(m.sections.orphans, 0);
+});
+
+test("summaryOfSources: пігулка рахує всі джерела; summaryOf без змін", () => {
+  const edits = [E("e1")];
+  const s = summaryOfSources([{ source: "flow", edits, raw: RAW() }, { source: "pin", items: [PIN({ state: "awaiting" })] }], [], "f1", L, t);
+  assert.deepEqual([s.open, s.awaiting, s.markState], [2, 1, "ask"]);
+  assert.deepEqual(summaryOf(edits, [], "f1", RAW(), L, t), summaryOfSources([{ source: "flow", edits, raw: RAW() }], [], "f1", L, t));
 });

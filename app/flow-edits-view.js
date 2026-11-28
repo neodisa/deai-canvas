@@ -93,6 +93,8 @@ const typeOf = (e) => (e.kind === "note" && isObj(e.target) && isObj(e.target.re
 /* ═══ Модель ═══ */
 
 function itemsOf(src, ctx) {
+  // Т-В17: готові елементи джерел pin/team/tuner (їх нормалізує agent-sources.js) — як є.
+  if (Array.isArray(src?.items)) return { items: src.items.filter(isObj), orphans: 0 };
   const edits = arr(src?.edits).filter(isObj), raw = src?.raw ?? null;
   const gone = withdrawnMap(edits);
   const orph = new Set(orphansOf(edits, raw));
@@ -122,7 +124,7 @@ function itemsOf(src, ctx) {
     const rs = repliesOf(e), lastR = rs[rs.length - 1];
     const own = e.by === "owner";
     const it = {
-      key: `${str(src?.source) || "flow"}:${e.id}`, source: str(src?.source) || "flow", id: e.id, n: e.n, type, state, title: str(e.text), where, flow: str(e.flow), nodes,
+      key: `${str(src?.source) || "flow"}:${e.id}`, source: str(src?.source) || "flow", id: e.id, n: e.n, at: Date.parse(str(e.at)) || 0, type, state, title: str(e.text), where, flow: str(e.flow), nodes,
       edge: isObj(e.target) && isObj(e.target.edge) ? e.target.edge : null, diff, thread,
       last: state === "awaiting" && lastR ? str(lastR.text) : "",
       askFirst: own && e.status === "new" && rs.length === 0 && str(e.why) === "",
@@ -146,7 +148,7 @@ const matchesQuery = (it, query) => {
 };
 const inScope = (it, scope) => !scope || (it.nodes.includes(scope.node) && (scope.flow === undefined || scope.flow === null || it.flow === scope.flow));
 
-const byN = (a, b) => (Number(b.n) || 0) - (Number(a.n) || 0);
+const byWhen = (a, b) => ((Number(b.at) || 0) - (Number(a.at) || 0)) || ((Number(b.n) || 0) - (Number(a.n) || 0));
 
 /** Перевірки → рядки (`delegated`: уже доручена відкритою правкою `note`). */
 function checkRows(checks, allEdits, flowId, lookup) {
@@ -161,19 +163,8 @@ function checkRows(checks, allEdits, flowId, lookup) {
   });
 }
 
-/** Зведення для пігулки острівця й бейджів: ті самі правила, що в панелі. */
-export function summaryOf(edits, checks, flowId, raw = null, lookup = null, t = tr) {
-  const src = { source: "flow", edits, raw };
-  const { items } = itemsOf(src, { lookup, me: "", t });
-  const open = items.filter((i) => i.state === "awaiting" || i.state === "working" || i.state === "new");
-  const aw = open.filter((i) => i.state === "awaiting").length;
-  const working = open.some((i) => i.state === "working");
-  const red = checkRows(checks, arr(edits), flowId, lookup).some((r) => !r.delegated);
-  return { open: open.length, awaiting: aw, markState: working ? "work" : aw > 0 ? "ask" : "idle", redDot: red };
-}
-
-/** Вхід: `{sources, checks, query, scope, flowId, lookup, me, t}` → `{sections, byNode, counts, empty, forceDone, scope, markState}`. */
-export function panelModel({ sources = [], checks = [], query = "", scope = null, flowId = null, lookup = null, me = "", t = tr } = {}) {
+/** Спільний збір елементів і лічильників по ВСІХ джерелах (одні правила для панелі й пігулки). */
+function collect(sources, checks, flowId, lookup, me, t) {
   const all = [];
   let orphans = 0;
   const allEdits = [];
@@ -182,7 +173,7 @@ export function panelModel({ sources = [], checks = [], query = "", scope = null
     const r = itemsOf(src, { lookup, me, t });
     all.push(...r.items);
     orphans += r.orphans;
-    allEdits.push(...arr(src.edits));
+    if (Array.isArray(src.edits)) allEdits.push(...src.edits);
   }
   const open = all.filter((i) => i.state === "awaiting" || i.state === "working" || i.state === "new");
   const rows = checkRows(checks, allEdits, flowId, lookup);
@@ -190,6 +181,23 @@ export function panelModel({ sources = [], checks = [], query = "", scope = null
     open: open.length, awaiting: open.filter((i) => i.state === "awaiting").length, working: open.filter((i) => i.state === "working").length,
     checks: rows.filter((r) => !r.delegated).length,
   };
+  return { all, open, rows, counts, orphans };
+}
+
+/** Зведення для пігулки острівця й бейджів по всіх джерелах: ті самі правила, що в панелі. */
+export function summaryOfSources(sources, checks, flowId, lookup = null, t = tr) {
+  const { counts } = collect(sources, checks, flowId, lookup, "", t);
+  return { open: counts.open, awaiting: counts.awaiting, markState: counts.working > 0 ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0 };
+}
+
+/** Зведення правок одного флоу (Б): обгортка над `summaryOfSources` з одним джерелом `flow`. */
+export function summaryOf(edits, checks, flowId, raw = null, lookup = null, t = tr) {
+  return summaryOfSources([{ source: "flow", edits, raw }], checks, flowId, lookup, t);
+}
+
+/** Вхід: `{sources, checks, query, scope, flowId, lookup, me, t}` → `{sections, byNode, counts, empty, forceDone, scope, markState}`. */
+export function panelModel({ sources = [], checks = [], query = "", scope = null, flowId = null, lookup = null, me = "", t = tr } = {}) {
+  const { all, open, rows, counts, orphans } = collect(sources, checks, flowId, lookup, me, t);
   const byNode = {};
   for (const it of open) for (const n of it.nodes) {
     const k = `${it.flow}:${n}`;
@@ -201,11 +209,11 @@ export function panelModel({ sources = [], checks = [], query = "", scope = null
   const filtering = q !== "" || !!scope;
   const shown = all.filter((i) => matchesQuery(i, q) && inScope(i, scope));
   const sections = {
-    awaiting: shown.filter((i) => i.state === "awaiting").sort(byN),
-    queue: [...shown.filter((i) => i.state === "working").sort(byN), ...shown.filter((i) => i.state === "new").sort(byN)],
+    awaiting: shown.filter((i) => i.state === "awaiting").sort(byWhen),
+    queue: [...shown.filter((i) => i.state === "working").sort(byWhen), ...shown.filter((i) => i.state === "new").sort(byWhen)],
     checks: filtering ? [] : rows,
     orphans,
-    done: shown.filter((i) => i.state === "done" || i.state === "withdrawn").sort(byN),
+    done: shown.filter((i) => i.state === "done" || i.state === "withdrawn").sort(byWhen),
   };
   const empty = filtering ? (sections.awaiting.length + sections.queue.length + sections.done.length === 0 ? "none" : null) : counts.open === 0 ? "clean" : null;
   const label = scope && typeof lookup?.nodeLabel === "function" ? str(lookup.nodeLabel(scope.flow, scope.node)) : scope ? str(scope.node) : "";
