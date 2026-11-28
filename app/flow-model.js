@@ -463,6 +463,27 @@ export function mainPath(flow) {
   return [];
 }
 
+/** Вузол бере участь у проході й експорті: він є, його не збираються прибрати (`removing`) і це не екран-чернетка без сторінки (`pending`). */
+export function alive(flow, id) { const n = flow.nodes.find((x) => x.id === id); return Boolean(n) && !n.removing && !n.pending; }
+
+/** Живий основний шлях: `mainPath` без вузлів, що не беруть участі (`alive`), і без повторів (лишається ПЕРШЕ входження). */
+export function livePath(flow) {
+  const seen = new Set();
+  return mainPath(flow).filter((id) => alive(flow, id) && !seen.has(id) && seen.add(id));
+}
+export const pathOf = livePath;
+
+/** ОДНЕ правило «основне ребро» для полотна, проходу й Markdown: на кожному переході між сусідніми вершинами шляху —
+ *  ПЕРШЕ ребро `go`/`branch` без `fromState` (не `back`, не `when`, не ребро зі стану екрана). Переходи без такого ребра пропущено. */
+export function mainEdgeIndices(flow, path) {
+  const out = [];
+  for (let i = 0; i + 1 < path.length; i++) {
+    const k = flow.edges.findIndex((e) => e.from === path[i] && e.to === path[i + 1] && e.fromState == null && (e.kind === "go" || e.kind === "branch"));
+    if (k >= 0) out.push(k);
+  }
+  return out;
+}
+
 const gridPos = (i, col0 = 0) => ({ col: col0 + (i % 4), row: Math.floor(i / 4) });
 const mkNode = (id, kind, label, extra = {}) => ({ id, kind, label, page: null, state: null, key: null, states: [],
   flow: null, pos: null, rawNode: null, draft: false, removing: false, pending: false, ...extra });

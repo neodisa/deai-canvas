@@ -28,7 +28,7 @@ function itemOf(c, source, { t, lookup, me }) {
   const place = typeof lookup?.pinNodes === "function" ? lookup.pinNodes(c) : null;
   const state = stateOf(c);
   const rs = repliesOf(c), lastR = rs[rs.length - 1];
-  const head = source === "team" ? str(c.author) : `#${c.n}`;
+  const head = source === "team" ? str(c.author) : c.n == null ? "" : `#${c.n}`;
   const where = [head, page].filter((x) => x !== "").join(" · ");
   const thread = rs.map((r) => (r.agent === true ? { who: "agent", name: t("agTitle"), text: str(r.text) }
     : !me || !str(r.author) || r.author === me ? { who: "me", name: t("agYou"), text: str(r.text) }
@@ -40,7 +40,7 @@ function itemOf(c, source, { t, lookup, me }) {
     askFirst: false, canUndo: false, canHistory: false,
     canClose: state !== "done", canReopen: state === "done", canTakeBack: source === "team" && state !== "done",
     canReset: false, overridden: false, edit: null, page: tg?.page ?? "",
-    haystack: [`#${c.n}`, str(c.text), where, page, str(c.author), ...thread.map((x) => x.text), ...thread.map((x) => x.name)].join(" ").toLowerCase(),
+    haystack: [c.n == null ? "" : `#${c.n}`, str(c.text), where, page, str(c.author), ...thread.map((x) => x.text), ...thread.map((x) => x.name)].join(" ").toLowerCase(),
   };
 }
 

@@ -1,11 +1,14 @@
 // flow-2c: Д Т-В4 — SVG плитки зі сцени (для друку). Чиста: рядок, без DOM. Колір — лише з `tokens` оркестратора.
-import { esc } from "./esc.js";
+import { esc as escRaw } from "./esc.js";
+
+/** Керівні символи, заборонені в XML 1.0 (лишаються \t \n \r): без них SVG не розбирає жоден XML-парсер. Спільний `esc` не чіпаємо. */
+const esc = (s) => escRaw(String(s ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ""));
 
 /** Знімки — лише власні `/shot?…` (дозволено ще `! ' ( ) *`, яких `encodeURIComponent` не екранує). */
 export const SHOT_HREF = /^\/shot\?[A-Za-z0-9_=&%.~@!'()*-]+$/;
 
 // Вид ребра → товщина (екранні px) і пунктир, як у v6. `back` — суцільна 1.4.
-const KIND = {
+const KIND = {   // порядок пріоритету: removing > draft (як у CSS полотна)
   main: { w: 2.6, dash: "" },
   other: { w: 1.4, dash: "" },
   back: { w: 1.4, dash: "" },
@@ -34,7 +37,7 @@ export function sceneToSvg(scene, tokens = {}, { tile, scale = 1, page = 0 } = {
   scene.items.forEach((it, i) => {
     if (it.type === "edge") {
       if (it.box && !hit(it.box, T)) return;
-      const kind = it.draft ? "draft" : it.removing ? "removing" : (KIND[it.kind] ? it.kind : "other");
+      const kind = it.removing ? "removing" : it.draft ? "draft" : (KIND[it.kind] ? it.kind : "other");
       const spec = KIND[kind];
       const c = col(kind);
       const sw = Number.isFinite(it.stroke) ? it.stroke : spec.w / (scene.s || 1);
@@ -52,7 +55,8 @@ export function sceneToSvg(scene, tokens = {}, { tile, scale = 1, page = 0 } = {
     }
     if (!hit(it, T)) return;
     if (it.type === "frame") {
-      const cap = it.caption?.text ? text(it.caption.text, it.x, it.y - it.caption.size * 0.35, it.caption.size, col("ink")) : "";
+      const csize = Number.isFinite(+it.caption?.size) && +it.caption.size > 0 ? +it.caption.size : 14;
+      const cap = it.caption?.text ? text(it.caption.text, it.x, it.y - csize * 0.35, csize, col("ink")) : "";
       if (it.src && SHOT_HREF.test(it.src)) {
         const id = `fxc-${page}-${i}`, k = it.k || 1, iw = it.srcW * k, ih = it.srcH * k;
         out.push(`<g data-frame="${esc(it.id)}"><clipPath id="${id}"><rect x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}"/></clipPath>`

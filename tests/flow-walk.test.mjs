@@ -177,3 +177,88 @@ test("walkRebase зі слідом: `i` перераховується й тод
   const r = walkRebase(g, st);
   assert.deepEqual([r.i, walkAt(r), r.via], [1, "t", "Так"]);
 });
+
+// ── ревʼю доріжки Д: одне правило основних ребер, живий шлях, стійкий прохід ──
+import { mainEdgeIndices, livePath, alive as aliveM, pathOf as pathOfM } from "../app/flow-model.js";
+import { mainEdgeSet } from "../app/flow-layout.js";
+import { alive as aliveW, pathOf as pathOfW } from "../app/flow-walk.js";
+import { flowMarkdown } from "../app/flow-export-md.js";
+
+const P3 = ["a", "b", "c", "e"].map((id) => ({ id, name: id }));
+const N3 = [{ id: "s", kind: "start" }, { id: "a", page: "a", states: [{ id: "x", state: { x: "1" }, label: "Стан" }] }, { id: "b", page: "b" }, { id: "c", page: "c" }, { id: "e", kind: "end" }];
+const fl3 = (edges, extra = {}, nodes = N3) => readFlows({ version: 3, flows: [{ id: "f", nodes, edges, path: ["s", "a", "b", "c", "e"], ...extra }] }, P3).flows[0];
+const LINE = [{ from: "s", to: "a" }, { from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "e" }];
+
+test("mainEdgeIndices: ребро зі стану, раніше за справжнє a→b, ні підписом кроку, ні основним ребром не стає", () => {
+  const f = fl3([{ from: "a#x", to: "b", label: "ЗІ СТАНУ" }, ...LINE]);
+  const idx = mainEdgeIndices(f, ["s", "a", "b", "c", "e"]);
+  assert.deepEqual(idx, [1, 2, 3, 4], "ребро 0 (fromState) пропущено");
+  assert.deepEqual([...mainEdgeSet(f)].sort(), [1, 2, 3, 4]);
+  assert.ok(!flowMarkdown({ flows: [f] }, "f", { t }).includes("ЗІ СТАНУ"));
+});
+
+test("mainEdgeIndices: паралельні go → лише перше; back і when між сусідніми не беруться", () => {
+  const f = fl3([{ from: "a", to: "b", kind: "back" }, { from: "a", to: "b", kind: "when", when: "якщо" }, ...LINE, { from: "a", to: "b", label: "дубль" }]);
+  assert.deepEqual(mainEdgeIndices(f, ["a", "b"]), [3]);
+  assert.deepEqual([...mainEdgeSet(f)].sort(), [2, 3, 4, 5]);
+  assert.ok(!flowMarkdown({ flows: [f] }, "f", { t }).includes("дубль"));
+  assert.deepEqual(mainEdgeIndices(f, ["a"]), [], "шлях з одного вузла — порожньо");
+});
+
+test("mainEdgeSet збігається з mainEdges проходу (без вузлів removing)", () => {
+  const f = fl3([{ from: "a#x", to: "b" }, ...LINE, { from: "a", to: "b", label: "дубль" }, { from: "a", to: "c", kind: "back" }]);
+  assert.deepEqual([...walkView(f, walkInit(f)).mainEdges].sort(), [...mainEdgeSet(f)].sort());
+});
+
+test("alive/pathOf живуть у flow-model; flow-walk реекспортує ті самі функції", () => {
+  assert.equal(aliveW, aliveM); assert.equal(pathOfW, pathOfM); assert.equal(pathOfM, livePath);
+});
+
+test("шлях із повторним id: livePath лишає перше входження; прохід і Markdown не нумерують вузол двічі", () => {
+  const f = fl3(LINE, { path: ["s", "a", "b", "a", "b", "c", "e"] });
+  assert.deepEqual(livePath(f), ["s", "a", "b", "c", "e"]);
+  assert.deepEqual(walkInit(f).main, ["s", "a", "b", "c", "e"]);
+  const md = flowMarkdown({ flows: [f] }, "f", { t });
+  assert.equal((md.match(/^\d+\. /gm) || []).length, 5);
+});
+
+test("walkBarModel: поточний вузол зник — null, без винятку", () => {
+  const f = fl3(LINE); let s = walkInit(f);
+  s = walkNext(f, walkNext(f, s));
+  const gone = { ...f, nodes: f.nodes.filter((n) => n.id !== "b") };
+  assert.equal(walkAt(s), "b");
+  assert.equal(walkBarModel(gone, s, { t }), null);
+  assert.ok(walkBarModel(f, s, { t }));
+});
+
+test("walkRebase: мертвий вузол СЕРЕДИНИ сліду ріже слід там (а не пропускається)", () => {
+  const nodes = [...N3, { id: "t1", page: "p1" }, { id: "t2", page: "p2" }, { id: "t3", page: "p3" }, { id: "d", kind: "decision" }];
+  const edges = [{ from: "s", to: "a" }, { from: "a", to: "d" }, { from: "d", to: "t1", kind: "branch" }, { from: "d", to: "b", kind: "branch" },
+    { from: "t1", to: "t2" }, { from: "t2", to: "t3" }, { from: "b", to: "c" }, { from: "c", to: "e" }];
+  const f = readFlows({ version: 3, flows: [{ id: "f", nodes, edges, path: ["s", "a", "d", "b", "e"] }] }, [...P3, ...["p1", "p2", "p3"].map((id) => ({ id, name: id }))]).flows[0];
+  const s = { main: ["s", "a", "d", "b", "e"], i: 2, trail: ["t1", "t2", "t3"], via: "v" };
+  const withDead = { ...f, nodes: f.nodes.map((n) => (n.id === "t2" ? { ...n, removing: true } : n)) };
+  assert.deepEqual(walkRebase(withDead, s).trail, ["t1"], "t2 мертвий — t3 після нього теж відрізано");
+  assert.deepEqual(walkRebase(f, s).trail, ["t1", "t2", "t3"]);
+  const noEdge = { ...f, edges: f.edges.filter((e) => !(e.from === "t1" && e.to === "t2")) };
+  assert.deepEqual(walkRebase(noEdge, s).trail, ["t1"], "немає ребра t1→t2 — слід обрізано");
+  assert.deepEqual(walkRebase(noEdge, { ...s, trail: ["t2"] }).trail, [], "перший ход без ребра від вузла шляху");
+});
+
+test("walkRebase: мертвий вузол посередині ріже слід, навіть коли далі є ребро «в обхід» (t1→t3)", () => {
+  const nodes = [...N3, { id: "t1", page: "p1" }, { id: "t2", page: "p2" }, { id: "t3", page: "p3" }, { id: "d", kind: "decision" }];
+  const edges = [{ from: "s", to: "a" }, { from: "a", to: "d" }, { from: "d", to: "t1", kind: "branch" }, { from: "d", to: "b", kind: "branch" },
+    { from: "t1", to: "t2" }, { from: "t2", to: "t3" }, { from: "t1", to: "t3" }, { from: "b", to: "c" }, { from: "c", to: "e" }];
+  const f = readFlows({ version: 3, flows: [{ id: "f", nodes, edges, path: ["s", "a", "d", "b", "e"] }] }, [...P3, ...["p1", "p2", "p3"].map((id) => ({ id, name: id }))]).flows[0];
+  const dead = { ...f, nodes: f.nodes.map((n) => (n.id === "t2" ? { ...n, removing: true } : n)) };
+  assert.deepEqual(walkRebase(dead, { main: ["s", "a", "d", "b", "e"], i: 2, trail: ["t1", "t2", "t3"], via: "v" }).trail, ["t1"]);
+});
+
+test("Markdown, рішення: гілка зі СТАНУ (fromState) у перелік рішень не потрапляє", () => {
+  const N = [{ id: "s", kind: "start" }, { id: "d", kind: "decision", label: "Рішення" }, { id: "a", page: "a" }, { id: "b", page: "b" }, { id: "e", kind: "end" }];
+  const E = [{ from: "s", to: "d" }, { from: "d", to: "a", kind: "branch", label: "ТАК" }, { from: "d", to: "b", kind: "branch", label: "СТАН" }, { from: "a", to: "e" }];
+  const parsed = readFlows({ version: 3, flows: [{ id: "f", nodes: N, edges: E, path: ["s", "d", "a", "e"] }] }, P3);
+  parsed.flows[0].edges[2].fromState = "x";   // читач станів у рішення не пускає — тож ребро зі стану збираємо руками
+  const md = flowMarkdown(parsed, "f", { t });
+  assert.ok(md.includes("ТАК") && !md.includes("СТАН"), md);
+});

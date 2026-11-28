@@ -100,3 +100,21 @@ test("модуль без кириличних літералів і без DOM/
   assert.doesNotMatch(src, /["'`][^"'`\n]*[а-яіїєґА-ЯІЇЄҐ][^"'`\n]*["'`]/);
   assert.doesNotMatch(src, /\bfetch\s*\(|\bdocument\b|\bwindow\b/);
 });
+
+// ── ревʼю доріжки Д: виживші мутанти ──
+test("командний закритий елемент не має «забрати назад»; відкритий — має", () => {
+  const T = (o) => C({ _aud: "project", meta: { version: "1/welcome", assignee: "claude" }, ...o });
+  const r = run(T({ id: "o" }), T({ id: "c", status: "resolved" })).team;
+  assert.deepEqual(r.map((x) => [x.id, x.canTakeBack, x.canClose, x.canReopen]), [["o", true, true, false], ["c", false, false, true]]);
+});
+
+test("commentItems: сміття замість коментаря ігнорується без винятку", () => {
+  const r = run(null, undefined, 5, "text", [], C({ id: "ok" }));
+  assert.deepEqual(r.pin.map((x) => x.id), ["ok"]);
+});
+
+test("where коментаря без n не друкує #undefined (ні в where, ні в haystack)", () => {
+  const [p] = run(C({ n: undefined })).pin;
+  assert.ok(!/undefined/.test(p.where + p.haystack));
+  assert.ok(p.where.includes("Екран welcome"));
+});

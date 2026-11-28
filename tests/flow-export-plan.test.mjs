@@ -73,3 +73,17 @@ test("estimateBytes: повна висота знімка × 4 байти", () =
   assert.equal(estimateBytes([{ srcW: 10, srcH: 20 }, { srcW: 1, srcH: 1 }]), 804);
   assert.equal(estimateBytes([]), 0);
 });
+
+test("planFlowPages: bytes не задано — це 0 (памʼять ОК), а не «схема через памʼять»", () => {
+  const box = (w, h) => ({ x: 0, y: 0, w, h });
+  const p = planFlowPages({ framesBox: box(800, 500), schemaBox: box(3000, 1200), W: 1280 });
+  assert.equal(p.level, "frames");
+  assert.equal(p.why, null);
+});
+
+test("fitDocumentBudget: запис без bytes не дає NaN і не ламає порядок", () => {
+  const e = (id, bytes) => ({ id, bytes, plan: { level: "frames", tiles: [{}] }, schemaPlan: { level: "schema", tiles: [{}] } });
+  const out = fitDocumentBudget([e("a"), e("b", 900e6)], 100e6);
+  assert.equal(out[1].plan.level, "schema");
+  assert.equal(out[0].plan.level, "frames");
+});

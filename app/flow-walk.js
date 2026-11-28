@@ -1,10 +1,8 @@
 // flow-2c: Д Т-В2 — «Пройти»: машина станів над відкритим флоу (результат `readFlows`). Чиста: без DOM і без записів.
-import { mainPath } from "./flow-model.js";
+import { alive, mainEdgeIndices, pathOf } from "./flow-model.js";
+export { alive, pathOf };   // живий шлях і `alive` тепер у flow-model; імена лишаються імпортованими звідси
 
 const nodeOf = (flow, id) => flow.nodes.find((n) => n.id === id) || null;
-/** Вузол бере участь у проході: він є, його не збираються прибрати (`removing`) і це не екран-чернетка без сторінки (`pending`). */
-export const alive = (flow, id) => { const n = nodeOf(flow, id); return Boolean(n) && !n.removing && !n.pending; };
-export const pathOf = (flow) => mainPath(flow).filter((id) => alive(flow, id));
 /** Спадкоємці кроку: ребра go/branch до живих вузлів, у порядку файла. `back` і `when` — не прохід; ребра зі СТАНУ екрана (`fromState`) — теж не прохід. */
 const outs = (flow, id) => flow.edges.map((e, edge) => ({ e, edge }))
   .filter(({ e }) => e.from === id && e.fromState == null && (e.kind === "go" || e.kind === "branch") && alive(flow, e.to));
@@ -48,7 +46,7 @@ export function walkPrev(s) {
 /**
  * Перебудова стану після перечитування `flow.json` (чиста; оболонка лише кличе її).
  * `null` — продовжувати нема чого: вузол основного шляху зник або шлях став коротшим за 3.
- * Бічний слід обрізається до останнього ЖИВОГО вузла (порожній слід — повернення на вузол розвилки); `i` перераховується за id.
+ * Бічний слід обрізається на першому переході без живого ребра (мертвий вузол посередині теж ріже слід) (порожній слід — повернення на вузол розвилки); `i` перераховується за id.
  */
 export function walkRebase(flow, s) {
   const main = pathOf(flow);
@@ -56,7 +54,8 @@ export function walkRebase(flow, s) {
   const bi = main.indexOf(s.main[s.i]);
   if (bi < 0) return null;
   const trail = [];
-  for (const id of s.trail) { if (!alive(flow, id)) break; trail.push(id); }
+  let prev = main[bi];
+  for (const id of s.trail) { if (!outs(flow, prev).some(({ e }) => e.to === id)) break; trail.push(id); prev = id; }
   return trail.length ? { main, i: bi, trail, via: s.via } : { main, i: bi, trail: [], via: null };
 }
 
@@ -64,9 +63,8 @@ export function walkRebase(flow, s) {
 export function walkView(flow, s) {
   const nodes = new Set([...s.main, ...s.trail]);
   const steps = new Map(s.main.map((id, k) => [id, k + 1]));
-  const edgeBetween = (a, b) => outs(flow, a).find(({ e }) => e.to === b)?.edge ?? null;
-  const mainEdges = new Set();
-  for (let k = 0; k + 1 < s.main.length; k++) { const x = edgeBetween(s.main[k], s.main[k + 1]); if (x !== null) mainEdges.add(x); }
+  const edgeBetween = (a, b) => mainEdgeIndices(flow, [a, b])[0] ?? null;
+  const mainEdges = new Set(mainEdgeIndices(flow, s.main));
   let curEdge = null;
   if (s.trail.length) curEdge = edgeBetween(s.trail.length > 1 ? s.trail[s.trail.length - 2] : s.main[s.i], walkAt(s));
   else if (s.i + 1 < s.main.length) curEdge = edgeBetween(s.main[s.i], s.main[s.i + 1]);
@@ -80,7 +78,9 @@ export function walkView(flow, s) {
 /** Модель панельки (чиста, без DOM). Назва Старт/Фініш — `label` вузла (його типове імʼя вже поставив `readFlows`), запасне — i18n.
  *  Чипи гілок — лише на вузлі-РІШЕННІ: екран із двома виходами чипів не дає (прототип проходу лінійний). */
 export function walkBarModel(flow, s, { t }) {
-  const n = nodeOf(flow, walkAt(s)), v = walkView(flow, s);
+  const n = nodeOf(flow, walkAt(s));
+  if (!n) return null;   // вузол зник після перечитування: панельку нічим малювати
+  const v = walkView(flow, s);
   const title = n.kind === "start" ? (n.label || t("flowStart")) : n.kind === "end" ? (n.label || t("flowEnd"))
     : (n.label || n.page || n.flow || n.id);
   const choices = walkChoices(flow, s);
