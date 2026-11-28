@@ -3,6 +3,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import flow_edits as fe
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'flow-edit-landed.json')
+C = chr                                                            # невидимі й сурогатні символи — лише через коди (літерали губляться в редакторах)
+EMOJI = C(0x1F600)
+PAIR = C(0xD83D) + C(0xDE00)                                       # пара сурогатів, складена вручну
 
 
 def edit(n=1, status='new', **kw):
@@ -97,10 +100,10 @@ class OwnerWrite(unittest.TestCase):
         put('  x  ')
         put('x' * 4000)
         put(' ' + 'x' * 4000 + ' ')                                                   # довжина — ПІСЛЯ trim
-        for blank in ('', ' ', '﻿', ' ', ' ', '　', '\t\n', ' ﻿  '):   # у JS це все trim забирає
+        for blank in ('', ' ', C(0xFEFF), C(0xA0), C(0x2028), C(0x3000), '\t\n', ' ' + C(0xFEFF) + C(0xA0) + ' '):   # у JS це все trim забирає
             with self.assertRaises(fe.FlowEditError, msg=repr(blank)):
                 put(blank)
-        for not_ws in ('\x85', '\x1c', '\x1f', '᠎', '​'):                    # а це JS trim НЕ забирає (Python strip забрав би U+0085, U+001C–1F)
+        for not_ws in (C(0x85), C(0x1C), C(0x1F), C(0x180E), C(0x200B)):                # а це JS trim НЕ забирає (Python strip забрав би U+0085, U+001C-1F)
             put(not_ws)
 
     def test_reply_id_forms(self):
@@ -124,17 +127,17 @@ class OwnerWrite(unittest.TestCase):
             fe.validate_owner_write([q], [{**q, 'replies': [{**own_reply(), 'author': '\ud800'}]}])
 
     def test_text_length_counts_utf16_units(self):
-        fe.validate_owner_write([], [edit(text='\U0001F600' * 1000)])                  # 2000 одиниць
+        fe.validate_owner_write([], [edit(text=EMOJI * 1000)])                  # 2000 одиниць
         with self.assertRaises(fe.FlowEditError):
-            fe.validate_owner_write([], [edit(text='\U0001F600' * 1001)])              # 2002 одиниці, але лише 1001 кодова точка
+            fe.validate_owner_write([], [edit(text=EMOJI * 1001)])              # 2002 одиниці, але лише 1001 кодова точка
         with self.assertRaises(fe.FlowEditError):
-            fe.validate_owner_write([], [edit(why='\U0001F600' * 2001)])               # 4002 одиниці
+            fe.validate_owner_write([], [edit(why=EMOJI * 2001)])               # 4002 одиниці
         with self.assertRaises(fe.FlowEditError):
-            fe.validate_owner_write([], [edit(flow='\U0001F600' * 101)])               # 202 одиниці
+            fe.validate_owner_write([], [edit(flow=EMOJI * 101)])               # 202 одиниці
         with self.assertRaises(fe.FlowEditError):
-            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [own_reply('\U0001F600' * 2001)]}])
+            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [own_reply(EMOJI * 2001)]}])
         with self.assertRaises(fe.FlowEditError):
-            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [{**own_reply(), 'author': '\U0001F600' * 101}]}])
+            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [{**own_reply(), 'author': EMOJI * 101}]}])
         self.assertEqual(fe.utf16_len('a\U0001F600'), 3)
 
     def test_ids_must_match_the_strict_pattern(self):
@@ -236,7 +239,7 @@ class AgentApply(unittest.TestCase):
         with self.assertRaises(fe.FlowEditError) as c:
             fe.apply_agent([edit(1)], 'fe_aaaa01', 'done', None, 'AI', self.NOW, 'fr_ag0009')
         self.assertEqual(c.exception.code, 'text-required')
-        for st, tx in ((None, None), (None, ''), (None, '  ﻿ ')):
+        for st, tx in ((None, None), (None, ''), (None, '  ' + C(0xFEFF) + ' ')):
             with self.assertRaises(fe.FlowEditError) as c:
                 fe.apply_agent([edit(1)], 'fe_aaaa01', st, tx, 'AI', self.NOW, 'fr_ag0009')
             self.assertEqual((c.exception.code, c.exception.status), ('empty', 400), (st, tx))
@@ -267,10 +270,10 @@ class AgentApply(unittest.TestCase):
         self.assertIsNot(out, old)
 
     def test_reply_text_is_trimmed_with_js_trim_and_capped(self):
-        out = fe.apply_agent([edit(1)], 'fe_aaaa01', None, '  ﻿хай  ', 'AI', self.NOW, 'fr_ag0009')[0]
+        out = fe.apply_agent([edit(1)], 'fe_aaaa01', None, '  ' + C(0xFEFF) + 'хай  ', 'AI', self.NOW, 'fr_ag0009')[0]
         self.assertEqual(out['replies'][0]['text'], 'хай')
         fe.apply_agent([edit(1)], 'fe_aaaa01', None, 'x' * 4000, 'AI', self.NOW, 'fr_ag0009')
-        for bad in ('x' * 4001, '\U0001F600' * 2001):
+        for bad in ('x' * 4001, EMOJI * 2001):
             with self.assertRaises(fe.FlowEditError, msg=len(bad)) as c:
                 fe.apply_agent([edit(1)], 'fe_aaaa01', 'done', bad, 'AI', self.NOW, 'fr_ag0009')
             self.assertEqual(c.exception.status, 400)
@@ -379,12 +382,14 @@ class Shape(unittest.TestCase):
         fe.validate_owner_write([], [edit(target={'k': 'x' * 4000})])      # ≈ 4000 байт — у межах
 
     def test_byte_limit_is_exact_compact_utf8(self):
-        fe.validate_owner_write([], [edit(target={'k': 'x' * 4088}, prev={'k': 'x' * 4088})])   # рівно 4096 байт
+        fe.validate_owner_write([], [edit(target={'k': 'x' * 4088}, prev={'k': 'x' * 4088})])   # target: рівно 4096 байт
         self.bad(target={'k': 'x' * 4089})
-        self.bad(prev={'k': 'x' * 4089})
+        fe.validate_owner_write([], [edit(prev={'k': 'x' * 65528})])                             # prev: стеля 65536 (рішення контролера), target лишається 4096
+        self.bad(prev={'k': 'x' * 65529})
         fe.validate_owner_write([], [edit(target={'k': 'я' * 2044})])                            # 2044·2 + 8 = 4096
         self.bad(target={'k': 'я' * 2045})
-        self.bad(prev={'k': 'я' * 2045})
+        fe.validate_owner_write([], [edit(prev={'k': 'я' * 32764})])                             # 32764·2 + 8 = 65536
+        self.bad(prev={'k': 'я' * 32765})
         self.bad(target={'k': 'ю' * 1020 + 'x' * 2100 + 'яя'})                                    # пробіли в JSON не рахуємо: компактна форма
         self.assertEqual(fe.json_bytes({'a': [1, 2]}), len(b'{"a":[1,2]}'))
         self.assertEqual(fe.json_bytes({'k': 'я'}), len('{"k":"'.encode()) + 2 + 2, 'ensure_ascii=False: кирилиця — 2 байти, а не \\uXXXX')
@@ -393,8 +398,8 @@ class Shape(unittest.TestCase):
         base = len(b'{"k":""}')
         self.assertEqual(fe.json_bytes({'k': '\ud800'}), base + 3)        # JS TextEncoder: U+FFFD = 3 байти
         self.assertEqual(fe.json_bytes({'k': '\udfff'}), base + 3)
-        self.assertEqual(fe.json_bytes({'k': '😀'}), base + 4)  # пара, складена вручну, — один символ (4 байти), як у JS
-        self.assertEqual(fe.json_bytes({'k': '\U0001F600'}), base + 4)
+        self.assertEqual(fe.json_bytes({'k': PAIR}), base + 4)  # пара, складена вручну, - один символ (4 байти), як у JS
+        self.assertEqual(fe.json_bytes({'k': EMOJI}), base + 4)
         self.assertEqual(fe.json_bytes({'k': '\ud83dx'}), base + 3 + 1)
         self.assertEqual(fe.json_bytes({'k': '\ude00\ud83d'}), base + 6)  # неправильний порядок — два одинаких
 
@@ -435,6 +440,187 @@ class Shape(unittest.TestCase):
             fe.validate_owner_write([edit(1, 'working', replies=[agent_reply()])], [edit(1, 'working', replies=[{**agent_reply(), 'choices': ['a']}])])
         with self.assertRaises(fe.FlowEditError):                          # …і у відповіді власника
             fe.validate_owner_write([edit(1)], [edit(1, replies=[{**own_reply(), 'x': 1}])])
+
+class Survivors(unittest.TestCase):
+    """Тести, додані після першого прогону мутацій (виживші мутанти)."""
+
+    def test_flow_may_be_the_empty_string(self):                       # add-flow несе `parent ?? ""`, нотатка відновлення — flow ""
+        fe.validate_owner_write([], [edit(flow='')])
+        fe.validate_owner_write([], [edit(kind='add-flow', flow=''), edit(2, kind='note', flow='')])
+
+    def test_unchanged_old_records_are_still_shape_checked(self):
+        for bad in ({'status': 'sent'}, {'n': 0}, {'by': 5}):
+            with self.assertRaises(fe.FlowEditError, msg=str(bad)):
+                rec = {**edit(1), **bad}
+                fe.validate_owner_write([rec], [dict(rec)])
+
+    def test_a_new_edit_cannot_reuse_the_n_of_a_deleted_one_in_the_same_write(self):
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([edit(5)], [{**edit(6), 'n': 5}])
+        fe.validate_owner_write([edit(5)], [{**edit(6), 'n': 6}])
+
+    def test_garbage_old_and_text_are_flow_edit_errors_not_crashes(self):
+        for old in (None, {}, 'x', 5):
+            with self.assertRaises(fe.FlowEditError, msg=repr(old)):
+                fe.validate_owner_write(old, [])
+        with self.assertRaises(fe.FlowEditError):
+            fe.apply_agent([edit(1)], 'fe_aaaa01', None, 5, 'AI', '2026-11-27T11:00:00Z', 'fr_ag0009')
+
+    # equivalent mutants (за коментарем, не за тестом): `len(new_r) < len(old_r)` у перевірці префікса надлишкова (префікс-звірка його покриває);
+    # `kind in KINDS` у `_landed` надлишкове (невідомий вид не збігається з жодною гілкою й `same_target` для нього False); `is_v3` рівність версії
+    # (`==3` проти `_seq`) відрізняється лише для bool, а той не дорівнює 3; `_seq` для рядків — порівняння рядка з нерядком і так хибне;
+    # `to is not None` у `redirect` — кінець `to` без `node` не збігається з ребром, бо `from`/`to` ребра — непорожні рядки;
+    # `cur is not _UNDEF` у relabel — `_seq(_UNDEF, <норм. значення>)` завжди хибне; `after_redirect` не перевіряє `end` повторно: `same_target` уже відсіяв.
+
+
+class SameTarget(unittest.TestCase):
+    def rl(self, target, flow='f', n=1):
+        return {'kind': 'relabel', 'flow': flow, 'n': n, 'target': target}
+
+    def test_relabel_targets_by_entity_field_and_flow(self):
+        e = {'from': 'a', 'to': 'b'}
+        same = [
+            (self.rl({'node': 'a', 'field': 'label'}), self.rl({'node': 'a', 'field': 'label'})),
+            (self.rl({'node': 'a', 'state': 's', 'field': 'label'}), self.rl({'node': 'a', 'state': 's', 'field': 'label'})),
+            (self.rl({'flow': 'g', 'field': 'label'}), self.rl({'flow': 'g', 'field': 'label'}, flow='other')),   # підпис флоу — за глобальним id
+            (self.rl({'edge': e, 'field': 'label'}), self.rl({'edge': e, 'field': 'label'})),
+            (self.rl({'edge': {**e, 'el': 1}, 'field': 'label'}), self.rl({'edge': {**e, 'el': 1.0}, 'field': 'label'})),   # у JS 1 і 1.0 — те саме
+            (self.rl({'edge': {**e, 'el': ''}, 'field': 'label'}), self.rl({'edge': e, 'field': 'label'})),
+            (self.rl({'edge': None, 'node': 'a', 'field': 'label'}), self.rl({'node': 'a', 'field': 'label'})),   # {edge: null} падає в гілку вузла
+        ]
+        for a, b in same:
+            self.assertTrue(fe.same_target(a, b), a)
+            self.assertTrue(fe.same_target(b, a), a)
+        diff = [
+            (self.rl({'node': 'a', 'field': 'label'}), self.rl({'node': 'a', 'field': 'question'})),
+            (self.rl({'node': 'a', 'state': 's', 'field': 'label'}), self.rl({'node': 'a', 'state': 's', 'field': 'when'})),
+            (self.rl({'flow': 'g', 'field': 'label'}), self.rl({'flow': 'g', 'field': 'kind'})),
+            (self.rl({'edge': e, 'field': 'label'}), self.rl({'edge': e, 'field': 'kind'})),
+            (self.rl({'edge': {**e, 'el': 'x'}, 'field': 'label'}), self.rl({'edge': {**e, 'el': 'y'}, 'field': 'label'})),
+            (self.rl({'edge': {**e, 'el': 'x'}, 'field': 'label'}), self.rl({'edge': e, 'field': 'label'})),
+            (self.rl({'edge': {**e, 'el': 1}, 'field': 'label'}), self.rl({'edge': {**e, 'el': True}, 'field': 'label'})),
+            (self.rl({'node': 'a', 'field': 'label'}), self.rl({'node': 'a', 'field': 'label'}, flow='g')),       # інший флоу
+            (self.rl({'node': 'a', 'state': 's', 'field': 'label'}), self.rl({'node': 'b', 'state': 's', 'field': 'label'})),
+            (self.rl({'node': 'a', 'field': 'bogus'}), self.rl({'node': 'a', 'field': 'bogus'})),
+            (self.rl({'node': None, 'field': 'label'}), self.rl({'node': None, 'field': 'label'})),
+            (self.rl({'node': 'a', 'field': 'label'}, flow=''), self.rl({'node': 'a', 'field': 'label'}, flow='')),
+        ]
+        for a, b in diff:
+            self.assertFalse(fe.same_target(a, b), (a, b))
+
+    def test_only_value_kinds_overlap_and_kinds_must_agree(self):
+        t = {'flow': 'g', 'edge': {'from': 'a', 'to': 'b'}, 'node': 'a'}
+        for kind in fe.KINDS:
+            if kind in ('relabel', 'rename-flow', 'move-flow', 'redirect'):
+                continue
+            self.assertFalse(fe.same_target({'kind': kind, 'flow': 'f', 'target': t}, {'kind': kind, 'flow': 'f', 'target': t}), kind)
+        self.assertFalse(fe.same_target({'kind': 'rename-flow', 'target': {'flow': 'g'}}, {'kind': 'move-flow', 'target': {'flow': 'g'}}))
+        self.assertTrue(fe.same_target({'kind': 'move-flow', 'target': {'flow': 'g'}}, {'kind': 'move-flow', 'target': {'flow': 'g'}}))
+        self.assertFalse(fe.same_target({'kind': 'rename-flow', 'target': {}}, {'kind': 'rename-flow', 'target': {}}), 'відсутній id не збігається з відсутнім')
+        for junk in (None, 5, 'x', [], {'kind': 'rename-flow'}):
+            self.assertFalse(fe.same_target(junk, {'kind': 'rename-flow', 'target': {'flow': 'g'}}))
+            self.assertFalse(fe.same_target({'kind': 'rename-flow', 'target': {'flow': 'g'}}, junk))
+
+    def rd(self, edge, end, to, flow='f'):
+        return {'kind': 'redirect', 'flow': flow, 'n': 1, 'target': {'edge': edge, 'end': end, 'to': to}}
+
+    def test_redirect_targets(self):
+        ab = {'from': 'a', 'to': 'b'}
+        self.assertTrue(fe.same_target(self.rd(ab, 'to', {'node': 'c'}), self.rd(ab, 'to', {'node': 'd'})))
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c'}), self.rd(ab, 'from', {'node': 'c'})), 'інший кінець')
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c'}), self.rd(ab, 'to', {'node': 'c'}, flow='g')), 'інший флоу')
+        self.assertFalse(fe.same_target(self.rd(ab, 'x', {'node': 'c'}), self.rd(ab, 'x', {'node': 'c'})), 'кінець поза from|to')
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c'}), self.rd({'from': 'z', 'to': 'b'}, 'to', {'node': 'c'})), 'інше ребро (from)')
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c'}), self.rd({'from': 'a', 'to': 'z'}, 'to', {'node': 'c'})), 'інше ребро (to)')
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c'}, flow=''), self.rd(ab, 'to', {'node': 'c'}, flow='')))
+        # ребро ДО правки одного = ребро ПІСЛЯ правки іншого — в обидва боки (ланцюжок x → y)
+        first = self.rd(ab, 'to', {'node': 'c'})
+        second = self.rd({'from': 'a', 'to': 'c'}, 'to', {'node': 'd'})
+        self.assertTrue(fe.same_target(first, second))
+        self.assertTrue(fe.same_target(second, first))
+        # для `to` `el` береться в «після»; для `from` — скидається
+        e1 = {'from': 'a', 'to': 'b', 'el': 'e1'}
+        self.assertTrue(fe.same_target(self.rd(e1, 'to', {'node': 'c'}), self.rd({'from': 'a', 'to': 'c', 'el': 'e1'}, 'to', {'node': 'd'})))
+        self.assertTrue(fe.same_target(self.rd({'from': 'a', 'to': 'c', 'el': 'e1'}, 'to', {'node': 'd'}), self.rd(e1, 'to', {'node': 'c'})))
+        self.assertTrue(fe.same_target(self.rd(e1, 'from', {'node': 'c'}), self.rd({'from': 'c', 'to': 'b'}, 'from', {'node': 'd'})))
+        self.assertTrue(fe.same_target(self.rd({'from': 'c', 'to': 'b'}, 'from', {'node': 'd'}), self.rd(e1, 'from', {'node': 'c'})))
+        # стан у кінці: `node#state`
+        self.assertTrue(fe.same_target(self.rd(ab, 'to', {'node': 'c', 'state': 's'}), self.rd({'from': 'a', 'to': 'c#s'}, 'to', {'node': 'd'})))
+        self.assertFalse(fe.same_target(self.rd(ab, 'to', {'node': 'c', 'state': 's'}), self.rd({'from': 'a', 'to': 'c'}, 'to', {'node': 'd'})))
+        self.assertTrue(fe.same_target(self.rd(ab, 'to', {'node': 'c', 'state': ''}), self.rd({'from': 'a', 'to': 'c'}, 'to', {'node': 'd'})))
+
+    def test_edge_eq_compares_from_to_and_el(self):
+        # A.from == B.from ЛИШЕ через ребро після правки: x після = {from: c, to: b}; y.edge = {from: c, to: b}
+        x = self.rd({'from': 'a', 'to': 'b'}, 'from', {'node': 'c'})
+        self.assertTrue(fe.same_target(x, self.rd({'from': 'c', 'to': 'b'}, 'from', {'node': 'q'})))
+        self.assertFalse(fe.same_target(x, self.rd({'from': 'k', 'to': 'b'}, 'from', {'node': 'q'})))
+        self.assertFalse(fe.same_target(x, self.rd({'from': 'c', 'to': 'z'}, 'from', {'node': 'q'})))
+
+
+class LandedRules(unittest.TestCase):
+    """Правила `landed`, які не покриває фікстура (виживші мутанти)."""
+
+    def raw(self, **fl):
+        flow = {'id': 'f', 'title': 'T', 'nodes': [{'id': 'a'}, {'id': 'b'}], 'edges': [{'from': 'a', 'to': 'b', 'el': 'x'}]}
+        flow.update(fl)
+        return {'version': 3, 'flows': [flow], 'pages': {}}
+
+    def test_edge_reference_semantics(self):
+        raw = self.raw()
+        mk = lambda ref, **kw: {'kind': 'add-edge', 'flow': 'f', 'n': 1, 'target': {'edge': ref}, **kw}
+        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b'})))
+        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': ''})))
+        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': None})))
+        self.assertTrue(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': 'x'})))
+        self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'b', 'el': 'y'})))
+        self.assertFalse(fe.landed(raw, mk({'from': 'z', 'to': 'b'})))
+        self.assertFalse(fe.landed(raw, mk({'from': 'a', 'to': 'z'})))
+
+    def test_later_redirect_needs_a_strictly_greater_n(self):
+        raw = self.raw(edges=[])
+        add = {'kind': 'add-edge', 'flow': 'f', 'n': 3, 'target': {'edge': {'from': 'a', 'to': 'b'}}}
+        rd = lambda n: {'kind': 'redirect', 'flow': 'f', 'n': n, 'target': {'edge': {'from': 'a', 'to': 'b'}, 'end': 'to', 'to': {'node': 'c'}}}
+        self.assertFalse(fe.landed(raw, add, [add, rd(3)]))
+        self.assertFalse(fe.landed(raw, add, [add, rd(2)]))
+        self.assertTrue(fe.landed(raw, add, [add, rd(4)]))
+
+    def test_remove_edge_needs_a_flow_and_a_valid_edge_reference(self):
+        raw = self.raw(edges=[])
+        self.assertTrue(fe.landed(raw, {'kind': 'remove-edge', 'flow': 'f', 'target': {'edge': {'from': 'a', 'to': 'b'}}}))
+        self.assertFalse(fe.landed(raw, {'kind': 'remove-edge', 'target': {'edge': {'from': 'a', 'to': 'b'}}}), 'без edit.flow')
+        self.assertFalse(fe.landed(raw, {'kind': 'remove-edge', 'flow': 'f', 'target': {'edge': {'from': 'a'}}}))
+
+    def both(self, raw, e, edits=()):
+        a = fe._landed(raw, e, edits)                                   # без охоронця: KeyError тут не ховається
+        self.assertIs(a, fe.landed(raw, e, edits))
+        return a
+
+    def test_anat_matches_layer_and_text_and_needs_all_three(self):
+        raw = self.raw()
+        raw['pages'] = {'p': {'anat': [{'layer': 'L1', 'text': 'T1'}, {'layer': 'L2', 'text': 'T2', 'removing': True}]}}
+        mk = lambda **t: {'kind': 'anat', 'flow': 'f', 'target': {'page': 'p', **t}}
+        self.assertTrue(self.both(raw, mk(layer='L1', text='T1')))
+        self.assertFalse(self.both(raw, mk(layer='L2', text='T1')), 'інший шар, той самий текст')
+        self.assertFalse(self.both(raw, mk(layer='L1', text='T2')), 'той самий шар, інший текст')
+        self.assertFalse(self.both(raw, mk(layer='L1')), 'без text')
+        self.assertFalse(self.both(raw, mk(text='T1')), 'без layer')
+        self.assertFalse(self.both(raw, {'kind': 'anat', 'target': {'layer': 'L1', 'text': 'T1'}}), 'без page')
+        self.assertTrue(self.both(raw, mk(layer='L2', text='T2', remove=True)))
+        self.assertTrue(self.both(raw, mk(layer='L9', text='T9', remove=True)))
+
+    def test_objects_compare_by_identity_not_by_value(self):
+        raw = self.raw(nodes=[{'id': 'a', 'label': {'x': 1}}])
+        e = {'kind': 'relabel', 'flow': 'f', 'n': 1, 'target': {'node': 'a', 'field': 'label', 'next': {'x': 1}}}
+        self.assertFalse(fe.landed(raw, e), 'у JS {} !== {}')
+
+    def test_non_list_edits_argument_is_ignored(self):
+        raw = self.raw()
+        e = {'kind': 'relabel', 'flow': 'f', 'n': 1, 'target': {'node': 'a', 'field': 'label', 'next': 'zzz'}}
+        for edits in (5, None, {'a': 1}, 'x', 1.5):
+            fe._landed(raw, e, edits)                                  # не падає
+            self.assertFalse(fe.landed(raw, e, edits))
+            self.assertFalse(fe.landed(raw, {'kind': 'add-edge', 'flow': 'f', 'n': 1, 'target': {'edge': {'from': 'a', 'to': 'q'}}}, edits))
+
 
 
 class Read(unittest.TestCase):
@@ -615,7 +801,7 @@ class Constants(unittest.TestCase):
         self.assertEqual(fe.STATUSES, ('new', 'working', 'done'))
         self.assertEqual(fe.FILE, 'flow-edits.json')
         self.assertEqual(fe.LIMITS, {'edits': 2000, 'text': 2000, 'why': 4000, 'reply': 4000, 'author': 200, 'replies': 200, 'flow': 200, 'at': 40,
-                                      'target': 4096, 'prev': 4096})
+                                      'target': 4096, 'prev': 65536})
         self.assertEqual(fe.EDIT_KEYS, {'id', 'n', 'kind', 'flow', 'target', 'text', 'why', 'status', 'replies', 'by', 'at', 'prev'})
         self.assertEqual(fe.REPLY_KEYS, {'id', 'author', 'text', 'ts', 'agent'})
 
@@ -625,10 +811,10 @@ class Constants(unittest.TestCase):
         self.assertEqual(fe.FlowEditError('busy', 'm').status, 400)
 
     def test_js_trim_matches_the_js_whitespace_set(self):
-        ws = ['\t', '\n', '\v', '\f', '\r', ' ', ' ', ' ', *map(chr, range(0x2000, 0x200b)), ' ', ' ', ' ', ' ', '　', '﻿']
+        ws = ['\t', '\n', '\v', '\f', '\r', ' ', C(0xA0), C(0x1680), *map(chr, range(0x2000, 0x200b)), C(0x2028), C(0x2029), C(0x202F), C(0x205F), C(0x3000), C(0xFEFF)]
         for c in ws:
             self.assertEqual(fe.js_trim(c + 'x' + c), 'x', hex(ord(c)))
-        for c in ('\x85', '\x1c', '\x1d', '\x1e', '\x1f', '᠎', '​', '⁠', '\x00'):
+        for c in (C(0x85), C(0x1C), C(0x1D), C(0x1E), C(0x1F), C(0x180E), C(0x200B), C(0x2060), C(0)):
             self.assertEqual(fe.js_trim(c + 'x' + c), c + 'x' + c, hex(ord(c)))
 
 

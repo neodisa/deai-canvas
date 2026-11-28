@@ -29,8 +29,9 @@ AGENT_MOVES = {'new': ('working', 'done'), 'working': ('working', 'done')}
 ID_RE = re.compile(r'^fe_[a-z0-9]{4,12}\Z')
 REPLY_ID_RE = re.compile(r'^fr_[a-z0-9]{4,12}\Z')
 # text, why, reply, author, flow, at — одиниці UTF-16 (як `.length` у JS); target/prev — байти компактного JSON у UTF-8.
+# `prev` має власну стелю (65536): «додати екран» у довгому ряду зсуває багато вузлів, і `prev.shifted` не вміщується в 4096.
 LIMITS = {'edits': 2000, 'text': 2000, 'why': 4000, 'reply': 4000, 'author': 200, 'replies': 200, 'flow': 200, 'at': 40,
-          'target': 4096, 'prev': 4096}
+          'target': 4096, 'prev': 65536}
 REPLY_ID_MAX = 64
 EDIT_KEYS = frozenset({'id', 'n', 'kind', 'flow', 'target', 'text', 'why', 'status', 'replies', 'by', 'at', 'prev'})
 REPLY_KEYS = frozenset({'id', 'author', 'text', 'ts', 'agent'})
@@ -38,8 +39,7 @@ REPLY_REQUIRED = ('id', 'author', 'text', 'ts')
 LOCK_TIMEOUT = 5.0
 
 # Набір пробілів `String.prototype.trim`: WhiteSpace + LineTerminator ECMAScript (U+0085, U+001C–1F, U+180E, U+200B в нього НЕ входять).
-JS_WS = ('\t\n\v\f\r              '
-         '    　﻿')
+JS_WS = ''.join(map(chr, (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF)))
 
 
 class FlowEditError(Exception):

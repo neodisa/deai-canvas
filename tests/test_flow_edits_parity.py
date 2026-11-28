@@ -10,7 +10,7 @@ NODE = shutil.which('node')
 
 def js_exports():
     code = ("import('./app/flow-edits-model.js').then(m=>console.log(JSON.stringify({KINDS:m.KINDS,STATUSES:m.STATUSES,AGENT_MOVES:m.AGENT_MOVES,"
-            "TEXT_MAX:m.TEXT_MAX,REPLY_MAX:m.REPLY_MAX,WHY_MAX:m.WHY_MAX,AUTHOR_MAX:m.AUTHOR_MAX,JSON_MAX:m.JSON_MAX})))")
+            "PREV_MAX:m.PREV_MAX,TEXT_MAX:m.TEXT_MAX,REPLY_MAX:m.REPLY_MAX,WHY_MAX:m.WHY_MAX,AUTHOR_MAX:m.AUTHOR_MAX,JSON_MAX:m.JSON_MAX})))")
     out = subprocess.run([NODE, '--input-type=module', '-e', code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise RuntimeError(out.stderr)
@@ -38,7 +38,13 @@ class Constants(unittest.TestCase):
         self.assertEqual(fe.LIMITS['why'], self.js['WHY_MAX'])
         self.assertEqual(fe.LIMITS['author'], self.js['AUTHOR_MAX'])
         self.assertEqual(fe.LIMITS['target'], self.js['JSON_MAX'])
-        self.assertEqual(fe.LIMITS['prev'], self.js['JSON_MAX'])
+
+    def test_prev_limit_matches(self):
+        # Рішення контролера: `prev` має стелю 65536 (`PREV_MAX`), `target` лишається 4096 (`JSON_MAX`). JS-еталон на 8792e40 ще має 4096 для `prev`
+        # і НЕ експортує `PREV_MAX`: поки гілка даних його не додала, звіряти нема з чим (після злиття перевірка вмикається сама).
+        if self.js.get('PREV_MAX') is None:
+            self.skipTest('JS-модель ще без PREV_MAX (очікується з feat/flow-2b-data); Python: %d' % fe.LIMITS['prev'])
+        self.assertEqual(fe.LIMITS['prev'], self.js['PREV_MAX'])
 
 
 class SharedFixture(unittest.TestCase):
