@@ -397,6 +397,22 @@ test("sceneAt: форма сцени — {w,h,t,s,level,items}; на кадра�
   await page.close();
 });
 
+test("sceneAt: `size` тексту — як на екрані при цьому масштабі: термінал/рішення/підфлоу у світових px (× F), картка схеми й підпис кадру — екранні px / s", async () => {
+  const page = await openScene();
+  for (const s of [1, 0.05]) {
+    const fr = await sceneOf(page, 1, s);
+    const by = (id) => fr.items.find((i) => i.id === id && i.type !== "edge");
+    for (const id of ["s", "d"]) assert.ok(by(id).size > 0 && Number.isFinite(by(id).size), `${id}: size є`);
+    assert.ok(by("s").size <= 34 && by("d").size <= 32, "не більше екранного розміру в світових px");
+    assert.equal(by("a").caption.size, Math.max(14, 13 / s));
+    const sch = await sceneOf(page, 0, s), card = sch.items.find((i) => i.type === "card");
+    assert.ok(Math.abs(card.size - Math.min(11 / s, 0.09 * card.w)) < 1e-6, `картка при s=${s}: ${card.size}`);
+  }
+  const near = (await sceneOf(page, 0, 1)).items.find((i) => i.type === "card").size, far = (await sceneOf(page, 0, 0.05)).items.find((i) => i.type === "card").size;
+  assert.ok(far > near * 3, `далеко текст картки більший у світових px: ${near} → ${far}`);
+  await page.close();
+});
+
 test("sceneAt: схема (t<0.5) — картки зі `members`, БЕЗ окремих карток станів і без frame; рівень міняється рівно на 0.5", async () => {
   const page = await openScene();
   const sc = await sceneOf(page, 0, 0.1);
@@ -674,5 +690,54 @@ test("setWalk: розмітка в назві вузла не виконуєть
   assert.equal(await page.evaluate(() => window.__xss), undefined);
   assert.equal(await page.locator('#flow-root img[src="x"]').count(), 0);
   assert.deepEqual(await page.locator(".fv-step").allTextContents(), ["1", "2"]);
+  await page.close();
+});
+
+/* ── flow-2c: П Т-В9 — оркестратор експорту над справжнім видом (оболонка — стаби `deps`) ── */
+async function exportRun(page, kind, over = {}) {
+  return page.evaluate(async ([kind, over]) => {
+    const { createFlowExport } = await import("/app/flow-export.js");
+    const { createFlowView } = await import("/app/flow-view.js");
+    const log = { toasts: [], downloads: [], printed: null, lite: 0 };
+    const parsed = window.mkParsed(window.BASE);
+    const live = { t: (k, ...a) => (typeof k === "string" ? k + (a.length ? `(${a.join(",")})` : "") : k), view: () => window.fv, parsed: () => parsed, flowId: () => "f", width: () => 1280, iteration: () => "it3",
+      now: () => new Date(2026, 10, 28), toast: (m) => log.toasts.push(m), copy: async () => !over.copyFails, download: (b, n) => log.downloads.push([n, b.type, b.size]),
+      print: async (root) => { log.printed = { pages: root.querySelectorAll(".fx-page").length, foot: [...root.querySelectorAll(".fx-f")].map((e) => e.textContent), head: [...root.querySelectorAll(".fx-h")].map((e) => e.textContent), images: root.querySelectorAll("image").length }; },
+      mkLiteView: (host) => { log.lite++; return createFlowView(host, { storage: null, shotSrc: () => "/__stub/1280x800.png", shotSize: () => ({ w: 1280, h: 800 }), geoOf: () => Promise.resolve(null), flowTitle: (id) => id }); } };
+    const fx = createFlowExport({ ...live, t: undefined });
+    const p = fx.run(kind);
+    log.busyDuring = fx.busy(); if (over.second) { await fx.run(kind); }
+    await p;
+    log.busyAfter = fx.busy(); log.items = fx.items().map((i) => i.kind);
+    return log;
+  }, [kind, over]);
+}
+test("createFlowExport: png — файл `flow-<flowId>-<iteration>.png` через download; md — у буфер, а при відмові — файл <flowId>.md; повторний запуск під час роботи — тост fexBusy", async () => {
+  const page = await open({ stubs: true });
+  await page.evaluate(() => window.__setT(1));
+  await page.waitForTimeout(300);
+  const png = await exportRun(page, "png");
+  assert.equal(png.downloads.length, 1); assert.equal(png.downloads[0][0], "flow-f-it3.png"); assert.equal(png.downloads[0][1], "image/png"); assert.ok(png.downloads[0][2] > 1000);
+  assert.deepEqual(png.items, ["pdf1", "pdfall", "png", "md"]); assert.equal(png.busyAfter, false);
+  const md = await exportRun(page, "md");
+  assert.equal(md.downloads.length, 0); assert.match(md.toasts[0], /^Скопійовано|^fexToastCopied/);
+  const md2 = await exportRun(page, "md", { copyFails: true });
+  assert.equal(md2.downloads[0][0], "f.md");
+  const busy = await exportRun(page, "md", { second: true });
+  assert.ok(busy.busyDuring, "під час роботи busy() = true"); assert.ok(busy.toasts.some((m) => /fexBusy|ще триває/.test(m)));
+  await page.close();
+});
+
+test("createFlowExport: pdf1 — сторінки з шапкою (шлях · ітерація · дата) і підвалом; pdfall — порожні флоу пропущено, офскрін-вид по одному й знищується", async () => {
+  const page = await open({ stubs: true });
+  await page.evaluate(() => window.__setT(1));
+  await page.waitForTimeout(300);
+  const one = await exportRun(page, "pdf1");
+  assert.ok(one.printed.pages >= 1); assert.match(one.printed.head[0], /it3 · 28\.11\.2026$/); assert.match(one.printed.foot[0], /^Сторінка 1 з /);
+  assert.equal(one.lite, 0, "pdf1 не створює офскрін-вид");
+  const all = await exportRun(page, "pdfall");
+  assert.equal(all.lite, 1, "флоу `g` порожній — пропущено, офскрін-вид один");
+  assert.ok(all.printed.pages >= 1);
+  assert.equal(await page.evaluate(() => document.querySelectorAll(".fv-root").length), 1, "офскрін-вид знищено, контейнер прибрано");
   await page.close();
 });

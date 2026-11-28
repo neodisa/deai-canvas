@@ -8,13 +8,33 @@ const esc = (s) => escRaw(String(s ?? "").replace(/[\u0000-\u0008\u000B\u000C\u0
 export const SHOT_HREF = /^\/shot\?[A-Za-z0-9_=&%.~@!'()*-]+$/;
 
 // Вид ребра → товщина (екранні px) і пунктир, як у v6. `back` — суцільна 1.4.
-const KIND = {   // порядок пріоритету: removing > draft (як у CSS полотна)
+export const KIND = {   // порядок пріоритету: removing > draft (як у CSS полотна)
   main: { w: 2.6, dash: "" },
   other: { w: 1.4, dash: "" },
   back: { w: 1.4, dash: "" },
   draft: { w: 2, dash: "7 5" },
   removing: { w: 1.4, dash: "4 5" },
 };
+
+/** Розмір тексту елемента: `it.size` (світові px, його кладе `sceneAt` за правилом екрана при цьому масштабі), якщо він скінченний і додатний; інакше типовий. */
+const sizeOf = (it, def) => (Number.isFinite(+it.size) && +it.size > 0 ? +it.size : def);
+
+/**
+ * Рядки тексту вузла (термінал, підфлоу, рішення, картка схеми): спільні для SVG і PNG-малювальника, щоб вони не розходились.
+ * `color` — ключ токена (`ink` | `muted`). Відступи пропорційні розміру: типові розміри дають старі 14/13/16·12 і зсуви 5/26/46.
+ * @returns {{text:string, x:number, y:number, size:number, color:string, anchor:string}[]}
+ */
+export function textRuns(it) {
+  if (it.type === "card") {
+    const ts = sizeOf(it, 16), ss = ts * 0.75, pad = ts * 14 / 16, runs = [{ text: it.title, x: it.x + pad, y: it.y + ts * 26 / 16, size: ts, color: "ink", anchor: "start" }];
+    if (it.sub) runs.push({ text: it.sub, x: it.x + pad, y: it.y + ts * 46 / 16, size: ss, color: "muted", anchor: "start" });
+    if (it.more) runs.push({ text: `+${it.more}`, x: it.x + it.w - pad, y: it.y + ts * 26 / 16, size: ss, color: "muted", anchor: "end" });
+    return runs;
+  }
+  if (it.type === "term" || it.type === "sub") { const sz = sizeOf(it, 14); return [{ text: it.text, x: it.x + it.w / 2, y: it.y + it.h / 2 + sz * 5 / 14, size: sz, color: "ink", anchor: "middle" }]; }
+  if (it.type === "decision") { const sz = sizeOf(it, 13); return [{ text: it.text, x: it.x + it.w / 2, y: it.y + it.h / 2 + sz * 5 / 13, size: sz, color: "ink", anchor: "middle" }]; }
+  return [];
+}
 
 const n = (v) => (Number.isFinite(+v) ? +(+v).toFixed(2) : 0);
 const hit = (it, t) => it.x < t.x + t.w && it.x + it.w > t.x && it.y < t.y + t.h && it.y + it.h > t.y;
@@ -31,6 +51,7 @@ export function sceneToSvg(scene, tokens = {}, { tile, scale = 1, page = 0 } = {
   const out = [];
   const text = (s, x, y, size, fill, anchor = "start") =>
     `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}" fill="${fill}" text-anchor="${anchor}" font-family="inherit">${esc(s)}</text>`;
+  const run = (it) => textRuns(it).map((r) => text(r.text, r.x, r.y, r.size, col(r.color), r.anchor)).join("");
   const shape = (it, tag, extra = "") =>
     `<${tag} x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" fill="${chip}" stroke="${col("muted")}" stroke-width="1.4"${extra}/>`;
 
@@ -66,14 +87,12 @@ export function sceneToSvg(scene, tokens = {}, { tile, scale = 1, page = 0 } = {
         out.push(`<g data-frame="${esc(it.id)}" data-noshot="1">${shape(it, "rect", ' stroke-dasharray="6 4"')}${cap}</g>`);
       }
     } else if (it.type === "card") {
-      out.push(`<g data-card="${esc(it.id)}">${shape(it, "rect", ' rx="10"')}${text(it.title, it.x + 14, it.y + 26, 16, col("ink"))}`
-        + (it.sub ? text(it.sub, it.x + 14, it.y + 46, 12, col("muted")) : "")
-        + (it.more ? text(`+${it.more}`, it.x + it.w - 14, it.y + 26, 12, col("muted"), "end") : "") + "</g>");
+      out.push(`<g data-card="${esc(it.id)}">${shape(it, "rect", ' rx="10"')}${run(it)}</g>`);
     } else if (it.type === "term" || it.type === "sub") {
-      out.push(`<g data-${it.type}="${esc(it.id)}">${shape(it, "rect", ` rx="${n(it.h / 2)}"`)}${text(it.text, it.x + it.w / 2, it.y + it.h / 2 + 5, 14, col("ink"), "middle")}</g>`);
+      out.push(`<g data-${it.type}="${esc(it.id)}">${shape(it, "rect", ` rx="${n(it.h / 2)}"`)}${run(it)}</g>`);
     } else if (it.type === "decision") {
       const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
-      out.push(`<g data-decision="${esc(it.id)}"><polygon points="${n(cx)},${n(it.y)} ${n(it.x + it.w)},${n(cy)} ${n(cx)},${n(it.y + it.h)} ${n(it.x)},${n(cy)}" fill="${chip}" stroke="${col("muted")}" stroke-width="1.4"/>${text(it.text, cx, cy + 5, 13, col("ink"), "middle")}</g>`);
+      out.push(`<g data-decision="${esc(it.id)}"><polygon points="${n(cx)},${n(it.y)} ${n(it.x + it.w)},${n(cy)} ${n(cx)},${n(it.y + it.h)} ${n(it.x)},${n(cy)}" fill="${chip}" stroke="${col("muted")}" stroke-width="1.4"/>${run(it)}</g>`);
     }
   });
 

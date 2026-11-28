@@ -2295,6 +2295,9 @@ export function createFlowView(root, deps) {
      стоїть під вузлом (той самий відступ, що на екрані без анатомії), кадр стану рахується тут, а не міряється в DOM. */
   const EDGE_W = { main: 2.6, other: 1.4, back: 1.4, draft: 2, removing: 1.4 };       // екранні px; дзеркало `KIND` у flow-export-svg.js (звіряє жива перевірка)
   const NUM = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi;
+  /* Розмір тексту вузлів у сцені (світові px) — за тим самим правилом, що CSS полотна на екрані при масштабі `s`: термінал `34·F`, рішення `32·F`, підфлоу `46·F` (вони ростуть
+     зі світом і далеко стискаються разом із ним), підпис картки схеми `min(11/s, 9% ширини)` (сталий екранний розмір). Підпис, що не вміщується у ширину вузла, стискається. */
+  const fitText = (text, size, w, share) => Math.min(size, Math.max(1, (w * share) / (Math.max(1, String(text ?? "").length) * 0.6)));
   const mapNums = (str, f) => str.replace(NUM, (v) => String(+f(Number(v)).toFixed(2)));
   function sceneAt(t = clamp01(curT), s = cam.s) {
     const tt = clamp01(finite(+t) ? +t : 0), sc = finite(+s) && +s > 0 ? +s : cam.s;
@@ -2323,7 +2326,7 @@ export function createFlowView(root, deps) {
         const sts = n.states.filter((x) => !x.pending && x.key);
         if (sch) {
           const members = sts.map((x) => ({ id: `${n.id}#${x.id}`, page: x.page ?? n.page, state: x.page ? null : x.state, key: x.key }));
-          const card = { type: "card", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, title: label, members };
+          const card = { type: "card", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, title: label, members, size: Math.min(11 / sc, 0.09 * box.w) };
           const sub = stateText(n.state);
           if (sub) card.sub = sub;
           if (members.length) card.more = members.length;
@@ -2337,12 +2340,13 @@ export function createFlowView(root, deps) {
         }
       } else if (n.kind === "decision") {
         const size = Math.min(box.w, box.h, 300 * ctx.d.F * Math.SQRT2), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-        items.push({ type: "decision", id: n.id, x: cx - size / 2, y: cy - size / 2, w: size, h: size, text: label });
+        items.push({ type: "decision", id: n.id, x: cx - size / 2, y: cy - size / 2, w: size, h: size, text: label, size: fitText(label, 32 * ctx.d.F, size, 0.68) });
       } else if (n.kind === "sub") {
-        items.push({ type: "sub", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text: n.label || deps.flowTitle?.(n.flow) || n.flow });
+        const text = n.label || deps.flowTitle?.(n.flow) || n.flow;
+        items.push({ type: "sub", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text, size: fitText(text, 46 * ctx.d.F, box.w, 0.8) });
       } else {
         const { kick, name } = termLabel(n, tr);
-        const it = { type: "term", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text: name ? `${kick} · ${name}` : kick };
+        const text = name ? `${kick} · ${name}` : kick, it = { type: "term", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text, size: fitText(text, 34 * ctx.d.F, box.w, 0.88) };
         if (n.kind === "end") it.end = true;
         items.push(it);
       }

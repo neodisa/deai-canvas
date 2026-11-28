@@ -2814,3 +2814,18 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .fv-walkbtn:hover{background:var(--acc-hi)}
 .fv-walkbtn:focus-visible{outline:2px solid var(--acc-hi);outline-offset:2px}
 .fv-walkbtn~.fv-checks-wrap{margin-left:0}
+
+/* flow-2c: П Т-В9 — друк експорту: корінь #fx-print стоїть у DOM лише на час window.print(). Кольори — з токенів, які ставить оркестратор (--fx-*). */
+@page{size:A3 landscape;margin:8mm}
+#fx-print{display:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body.fx-printing #fx-print{display:block}
+#fx-print .fx-page{box-sizing:border-box;width:404mm;height:280mm;overflow:hidden;display:flex;flex-direction:column;page-break-after:always;break-after:page;background:var(--fx-paper,Canvas);color:var(--fx-ink,CanvasText)}
+#fx-print .fx-page:last-child{page-break-after:auto;break-after:auto}
+#fx-print .fx-h,#fx-print .fx-f{flex:none;height:8mm;line-height:8mm;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fx-muted,GrayText)}
+#fx-print .fx-b{flex:1;min-height:0;display:flex}
+#fx-print .fx-b svg{width:100%;height:100%;display:block}
+#fx-print .fx-toc{width:100%;padding:8mm 12mm;font-size:14px}
+#fx-print .fx-toc-r{display:flex;justify-content:space-between;gap:16px;line-height:1.9}
+@media print{
+  body.fx-printing>*:not(#fx-print){display:none!important}
+}
