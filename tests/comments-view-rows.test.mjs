@@ -174,3 +174,29 @@ test("типова розмітка без rows не має ag-it; comments-view
   for (const r of [undefined, false, "yes", 1]) assert.doesNotMatch(commentsPanelHTML({ ...st(), rows: r }), /class="ag-it/);
   assert.doesNotMatch(readFileSync(new URL("../app/comments-view.js", import.meta.url), "utf8"), /agent-mark|agent-sources/);
 });
+
+// flow-2c: ревʼю Т-В19 — екранування плитки й data-cid, aria-pressed, порожній стан при пошуку
+test("rows: автор `<x` і id з `\"` та `&` — літера плитки, data-cid і data-val екрановані", () => {
+  const evilId = 'a"b&c';
+  const h = commentsPanelHTML(st({ snapshot: { ...snapshot, comments: [C({ id: evilId, n: 9, _aud: "project", author: "<x" })] } }));
+  assert.match(h, /<div class="ag-ic av">&lt;/, "літера плитки екранована");
+  assert.doesNotMatch(h, /<div class="ag-ic av"><x|<x/);
+  assert.match(h, /data-cid="a&quot;b&amp;c" data-act="cmtrow" data-val="a&quot;b&amp;c"/);
+  assert.doesNotMatch(h, /data-cid="a"b/);
+  assert.doesNotMatch(h, /data-val="a"b/);
+});
+
+test("rows: око `cmtpins` — aria-pressed відбиває pinsHidden", () => {
+  const eye = (h) => h.match(/<button[^>]*data-act="cmtpins"[^>]*>/)[0];
+  assert.match(eye(commentsPanelHTML(st())), /aria-pressed="false"/);
+  assert.match(eye(commentsPanelHTML(st({ snapshot: { ...snapshot, pinsHidden: true } }))), /aria-pressed="true"/);
+});
+
+test("rows: пошук, що знаходить лише попередні/закриті — ні «Відкритих немає», ні «Немає збігів»", () => {
+  for (const q of ["старий", "закритий"]) {
+    const h = commentsPanelHTML(st({ query: q, ...FOLDED }));
+    assert.doesNotMatch(h, new RegExp(t("cmxEmptyOpen")), `«${q}»: порожній стан не показується`);
+    assert.doesNotMatch(h, new RegExp(t("cmtNoMatch")), `«${q}»: збіги є`);
+    assert.match(h, /data-act="cmtsec"/, `«${q}»: розділ видно`);
+  }
+});
