@@ -599,3 +599,80 @@ live("_flow-fixture: openFlow піднімає «Флоу» зі знімкам�
   assert.ok(env.url.startsWith("http://127.0.0.1:"));
   await page.close();
 });
+
+/* ── Т-В8: `view.setWalk(visual | null)` — підсвітка проходу на полотні (окремий шар від замка `walk`) ── */
+const walkVisual = (page, pick) => page.evaluate(async (pick) => {
+  const { walkInit, walkView, walkPick } = await import("/app/flow-walk.js");
+  const flow = window.mkParsed(window.BASE).flows[0];
+  let s = walkInit(flow);
+  for (let k = 0; k < pick; k++) s = { ...s, i: s.i + 1 };
+  const v = walkView(flow, s);
+  window.fv.setWalk({ at: s.main[s.i], nodes: v.nodes, steps: v.steps, mainEdges: v.mainEdges, curEdge: v.curEdge });
+  return { main: s.main, curEdge: v.curEdge, mainEdges: [...v.mainEdges] };
+}, pick);
+const wstate = (page) => page.evaluate(() => ({
+  dim: [...document.querySelectorAll(".fv-node.dim")].map((e) => e.dataset.node).sort(),
+  steps: Object.fromEntries([...document.querySelectorAll(".fv-node > .fv-step")].map((e) => [e.parentElement.dataset.node, e.textContent])),
+  cur: [...document.querySelectorAll(".fv-node.cur")].map((e) => e.dataset.node),
+  curStep: [...document.querySelectorAll(".fv-node > .fv-step.cur")].map((e) => e.parentElement.dataset.node),
+  edgeDim: [...document.querySelectorAll(".fv-edges g.dim")].map((g) => Number(g.dataset.e)).sort((a, b) => a - b),
+  edgeCur: [...document.querySelectorAll(".fv-edges g.cur")].map((g) => Number(g.dataset.e)),
+  pulse: [...document.querySelectorAll(".fv-edges g.go-pulse")].map((g) => Number(g.dataset.e)),
+  nSteps: document.querySelectorAll(".fv-step").length,
+}));
+
+test("setWalk: вузол поза шляхом приглушено, вузли шляху мають номери 1…n, поточний — .cur, поточна стрілка — cur + go-pulse", async () => {
+  const page = await open();
+  const w = await walkVisual(page, 2);                         // поточний — «b» (третій у шляху s,a,b,d,l,e)
+  const st = await wstate(page);
+  assert.deepEqual(st.dim, ["pn"], "приглушено лише вузол поза шляхом");
+  assert.deepEqual(st.steps, { s: "1", a: "2", b: "3", d: "4", l: "5", e: "6" });
+  assert.deepEqual(st.cur, ["b"]);
+  assert.deepEqual(st.curStep, ["b"]);
+  assert.ok(w.curEdge !== null);
+  assert.deepEqual(st.edgeCur, [w.curEdge]);
+  assert.deepEqual(st.pulse, [w.curEdge]);
+  assert.deepEqual(st.edgeDim, [], "усі ребра фікстури лежать на шляху");
+  await page.close();
+});
+
+test("setWalk: стрілка поза шляхом приглушена, поточна — ніколи (навіть коли її нема в mainEdges)", async () => {
+  const page = await open();
+  await page.evaluate(() => window.fv.setWalk({ at: "a", nodes: new Set(["s", "a"]), steps: new Map([["s", 1], ["a", 2]]), mainEdges: new Set([0]), curEdge: 1 }));
+  const st = await wstate(page);
+  assert.deepEqual(st.edgeDim, [2, 3, 4], "ребро 0 на шляху, 1 — поточне, решта приглушені");
+  assert.deepEqual(st.edgeCur, [1]);
+  assert.deepEqual(st.dim, ["b", "d", "e", "l", "pn"]);
+  assert.deepEqual(st.steps, { s: "1", a: "2" });
+  await page.close();
+});
+
+test("setWalk: show() не скидає, крок рухається без перебудови DOM, setWalk(null) прибирає все", async () => {
+  const page = await open();
+  await walkVisual(page, 1);
+  await page.evaluate(() => { window.__nodeA = document.querySelector('.fv-node[data-node="a"]'); window.__badge = window.__nodeA.querySelector(":scope > .fv-step"); });
+  await page.evaluate(() => window.show({}));
+  let st = await wstate(page);
+  assert.deepEqual(st.dim, ["pn"]);
+  assert.equal(st.nSteps, 6);
+  assert.deepEqual(st.cur, ["a"]);
+  await walkVisual(page, 3);
+  st = await wstate(page);
+  assert.deepEqual(st.cur, ["d"]);
+  assert.equal(await page.evaluate(() => window.__nodeA === document.querySelector('.fv-node[data-node="a"]') && window.__badge === window.__nodeA.querySelector(":scope > .fv-step")), true, "вузол і значок — ті самі елементи");
+  await page.evaluate(() => window.fv.setWalk(null));
+  st = await wstate(page);
+  assert.deepEqual(st, { dim: [], steps: {}, cur: [], curStep: [], edgeDim: [], edgeCur: [], pulse: [], nSteps: 0 });
+  await page.close();
+});
+
+test("setWalk: розмітка в назві вузла не виконується; значки несуть лише числа", async () => {
+  const page = await open();
+  const EV = '<img src=x onerror="window.__xss=1">';
+  await page.evaluate((evil) => { window.show({ parsed: window.mkParsed(window.evilRaw(evil)) }); }, EV);
+  await page.evaluate(() => window.fv.setWalk({ at: "a", nodes: new Set(["a", "b"]), steps: new Map([["a", 1], ["b", 2]]), mainEdges: new Set([0]), curEdge: 0 }));
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.equal(await page.locator('#flow-root img[src="x"]').count(), 0);
+  assert.deepEqual(await page.locator(".fv-step").allTextContents(), ["1", "2"]);
+  await page.close();
+});

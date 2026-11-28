@@ -35,7 +35,7 @@ const KIND_CLS = { go: "k-go", when: "k-when", branch: "k-branch", back: "k-back
 const kindCls = (k) => (typeof k === "string" && Object.hasOwn(KIND_CLS, k) ? KIND_CLS[k] : "k-go");
 const AP_ZONE = 24, AP_MAX = 600;            // автопан під час перетягування: смуга біля краю стадії й стеля швидкості, px/с
 const MINI_PAD = 7;                           // поле мінікарти довкола вмісту, px
-const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act,[data-comment-layer]";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій, `[data-comment-layer]` — шар коментатора: інакше захоплення вказівника полотном забирає в піна й форми і `pointerup`, і `click`)
+const UI = ".fv-mini,.fv-zoom,.fv-legend,.fv-ied,.fv-pick,.fv-act,.fv-walk,[data-comment-layer]";   // поверхні, що самі ловлять указівник: тло під ними не тягнемо (`.fv-ied` — поле правки на місці, `.fv-pick` — вибір екрана, `.fv-act` — панель дій, `[data-comment-layer]` — шар коментатора: інакше захоплення вказівника полотном забирає в піна й форми і `pointerup`, і `click`)
 
 /* Налаштування виду (у `localStorage`, у файл не пишуться): стани екрана, анатомія й її п'ять шарів. */
 const DEFAULTS = { states: true, els: true, back: false, nav: false, an: { data: false, input: true, go: false, inplace: true, exit: true } };   // «Дані» й «Переходи» типово сховані (рішення власника)
@@ -149,6 +149,7 @@ export function createFlowView(root, deps) {
   let readonly = false;
   let lite = false;                 // `show({lite})`: офскрін-вид для експорту — без `<img>`, мінікарти й легенди (сцену дає `sceneAt`)
   let lock = null;                  // замок полотна: null | 'comment' (клік/перетягування вузлів не наші) | 'walk' (лише читання); переживає show()
+  let walk = null;                  // flow-2c: Т-В8 — підсвітка проходу {at, nodes:Set, steps:Map, mainEdges:Set, curEdge}; шар окремий від замка `walk`; переживає show()
   let edit = false;                 // змістові жести дозволено (`show({edit})`, лише при !readonly): порти, стрілки, панелі дій, поле правки
   let badge = null;                 // бейдж «флоу — чернетка» (лише в режимі редагування)
   let opts = mergeOpts(DEFAULTS, null);
@@ -784,9 +785,25 @@ export function createFlowView(root, deps) {
     reapply();
   }
 
+  /** Проход (Т-В8): `.dim` на вузлах поза шляхом, `.cur` на поточному, значок `.fv-step` з номером на вузлах основного шляху. Лише класи й один значок на вузол — DOM вузлів не перебудовується; стрілки малює `applyHL`. */
+  function paintWalk() {
+    stage.classList.toggle("fv-walking", !!walk);
+    for (const [id, el] of nodeEls) {
+      const on = !!walk, step = walk?.steps.get(id);
+      el.classList.toggle("dim", on && !walk.nodes.has(id));
+      el.classList.toggle("cur", on && walk.at === id);
+      let b = part(el, ".fv-step");
+      if (step === undefined) { b?.remove(); continue; }
+      if (!b) { b = mk("i", "fv-step"); b.setAttribute("aria-hidden", "true"); el.append(b); }
+      setText(b, String(step));
+      b.classList.toggle("cur", walk.at === id);
+    }
+  }
+
   /* Вибір, ховер і пульс живуть у модулі й накладаються після кожної зміни вузлів. Пульс знімаємо з усіх,
      крім свого вузла, поки він ще триває: елементи переживають `show()`, а з ними й клас. */
   function reapply() {
+    paintWalk();
     paintSel(); paintHov();
     clearTimeout(pulseTimer);
     const left = pulseEnd - performance.now();
@@ -1310,16 +1327,20 @@ export function createFlowView(root, deps) {
     const any = hl.size > 0;
     for (const rec of edgeRecs) {
       const e = rec.e, i = rec.i, on = hl.has(i), isSel = selEdge === i;
-      const dim = any && !on && !isSel;
+      const wd = !!walk && !walk.mainEdges.has(i) && walk.curEdge !== i;     // Т-В8: ребро поза шляхом проходу (поточне — ніколи)
+      const dim = (any && !on && !isSel) || (wd && !on && !isSel);
       const hid = e.kind === "back" && !opts.back && !isSel && !e.draft;      // «Назад» — лише на вимогу: вибране, чернетка чи опція
       rec.g.classList.toggle("hl", on); rec.g.classList.toggle("sel", isSel); rec.g.classList.toggle("dim", dim); rec.g.classList.toggle("bk", hid);
+      const wcur = !!walk && walk.curEdge === i;
+      rec.g.classList.toggle("cur", wcur); rec.g.classList.toggle("go-pulse", wcur);
       rec.path.classList.toggle("sel", isSel);              // і сама лінія: редактор і тести шукають виділене ребро як `path.e.sel`
       if (!rec.lbl) continue;
       const loud = sch ? e.kind === "branch" || e.draft || rec.gone
         : e.kind === "when" || e.kind === "branch" || e.draft || rec.gone || !!e.gesture || !rec.anch;
-      rec.want = (loud || on || isSel) && !dim && !hid;
+      const wOn = !!walk && (walk.mainEdges.has(i) || walk.curEdge === i);
+      rec.want = (loud || on || isSel || wOn) && !dim && !hid;
       rec.pri = on || isSel ? 3 : e.kind === "branch" ? 1.5 : 1;
-      rec.lbl.classList.toggle("off", hid || !(loud || on || isSel));
+      rec.lbl.classList.toggle("off", hid || !(loud || on || isSel || wOn));
       rec.lbl.classList.toggle("dim", dim);
     }
     for (const r of world.querySelectorAll(".fv-row[data-e]")) {
@@ -2415,6 +2436,13 @@ export function createFlowView(root, deps) {
       stage.classList.toggle("fv-lock-comment", lock === "comment");
       stage.classList.toggle("fv-lock-walk", lock === "walk");
       emit("lock", undefined);
+    },
+    /** Підсвітка проходу (Т-В8): `visual` = `{at, nodes, steps, mainEdges, curEdge}` з `walkView`; `null` — прибрати все. Переживає `show()`; замок `walk` — окремо (`setLock`). */
+    setWalk(visual) {
+      if (dead) return;
+      walk = visual ? { at: visual.at ?? null, nodes: new Set(visual.nodes ?? []), steps: new Map(visual.steps ?? []),
+        mainEdges: new Set(visual.mainEdges ?? []), curEdge: visual.curEdge ?? null } : null;
+      reapply();
     },
     /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
     pointerTarget: () => ptr?.target ?? null,

@@ -1598,6 +1598,13 @@ const UK = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Крок ${i} з ${n}`,
   fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
+  /* flow-2c: П Т-В8 */
+  fwkPrev: 'Попередній крок',
+  fwkNext: 'Наступний крок',
+  fwkClose: 'Закрити прохід',
+  fwkOpenPage: 'Макет',
+  fwkOpenSub: 'Відкрити підфлоу',
+  fwkChoose: 'Куди далі?',
   /* flow-2c: Д Т-В3 */
   fexMdPath: 'Шлях',
   fexMdNext: 'далі',
@@ -3296,6 +3303,13 @@ const EN = {
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Step ${i} of ${n}`,
   fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
+  /* flow-2c: П Т-В8 */
+  fwkPrev: 'Previous step',
+  fwkNext: 'Next step',
+  fwkClose: 'Close walk-through',
+  fwkOpenPage: 'Mockup',
+  fwkOpenSub: 'Open subflow',
+  fwkChoose: 'Where next?',
   /* flow-2c: Д Т-В3 */
   fexMdPath: 'Path',
   fexMdNext: 'next',

@@ -19,6 +19,7 @@ import { createFlowEdit } from "../../../app/flow-edit.js";
 import { createObjBadges } from "../../../app/flow-badges.js";
 import { readFlows } from "../../../app/flow-model.js";
 import { thresholds } from "../../../app/flow-layout.js";
+import { createWalkBar } from "../../../app/flow-walk-view.js";
 import { t } from "../../../app/i18n.js";
 
 const PAGES = ["welcome", "signup", "signup-taken", "home", "long"].map((id) => ({ id, name: id }));
@@ -128,6 +129,13 @@ window.mkLayer = () => {
   return host;
 };
 window.fe = createFlowEdit(window.fv, { t, pages: () => PAGES.map((p) => ({ id: p.id, name: p.name, kind: p.id === "signup-taken" ? "state" : "page" })).concat([{ id: "signup-empty", name: "signup empty", kind: "state" }]) });
+/* Т-В8: панелька проходу. `window.inset` — «висота острівця» для `deps.bottomInset` (тест міняє її й кидає `resize`); гачки лише записуються в `window.calls`. */
+window.inset = 70;
+window.calls = [];
+window.mkBar = (over = {}) => (window.bar = createWalkBar(document.querySelector("#flow-root"), {
+  t, bottomInset: () => window.inset,
+  onPrev: () => window.calls.push(["prev"]), onNext: () => window.calls.push(["next"]), onClose: () => window.calls.push(["close"]),
+  onPick: (to) => window.calls.push(["pick", to]), onOpenPage: (page) => window.calls.push(["page", page]), onOpenSub: (flow) => window.calls.push(["sub", flow]), ...over }));
 </script>
 </body>
 </html>
