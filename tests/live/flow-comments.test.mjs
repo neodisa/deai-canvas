@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowTwoTasks, openFlowTwoTasksTeam, openFlowWithTeam, pinCenter, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
+  armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowTwoTasks, openFlowTwoTasksTeam, openFlowWithTeam, pinCenter, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
   setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -675,4 +675,23 @@ test("G: останню задачу видалено із відкритого 
   await page.close();
 });
 
-test.todo("без командного каналу клавіша C у «Флоу» діє як G: відкриває #agent-panel, пін _aud: 'local' — Т-В21 (DВ4)");
+test("без командного каналу клавіша C у «Флоу» діє як G: відкриває #agent-panel, «Коментарі» недосяжні, пін — агентський (DВ4, Т-В21)", async () => {
+  resetComments();
+  const page = await openFlowSolo(FLOW);
+  await page.keyboard.press("c");
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  await page.waitForSelector(LOCK);
+  assert.equal(await page.evaluate(() => window.__dcPinAud()), "local");
+  assert.equal(await page.locator("#cmt-panel").isVisible(), false);
+  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "кнопки C без команди нема");
+  await page.locator('[data-layer-ref="a"]').first().click();
+  await settleFlow(page);
+  await clickAt(page, await elementPoint(page, "a", SUBSCRIBE));
+  await page.locator("[data-comment-layer] .compose textarea").fill("C як G");
+  await page.keyboard.press("Enter");
+  const c = await waitComment(page, /C як G/);
+  assert.notEqual(c._aud, "project");
+  await page.waitForFunction((id) => window.__dcAgentItems().includes(`pin:${id}`), c.id);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});

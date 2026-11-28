@@ -17,7 +17,7 @@ import { writeFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  clickOnFrame, createPinInFlow, openFlow, openFlowWithTeam, openMockupMode, post, readLocalComments, readTeamComments, resetComments, setupFlowFixture, settleFlow, teardownFlowFixture, waitComment,
+  clickOnFrame, createPinInFlow, openFlow, openFlowWithTeam, openMockupMode, pinCenter, post, readLocalComments, readTeamComments, resetComments, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
@@ -53,8 +53,8 @@ test("1: пін, поставлений у «Макеті», — картка pi
   resetComments();
   await post("/api/tuner", { action: "clear" });
   const { page } = await openMockupMode();
-  await page.keyboard.press("c");                                         // (G зʼявиться в Т-В21) C без командного каналу — панель «Коментарі» й озброєний шар
-  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await page.keyboard.press("g");                                         // «Запитати агента»: панель «Агент» і озброєний шар
+  await agentUp(page);
   await clickOnFrame(page, 120, 120);
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose textarea").fill("Кнопка мала");
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose .save").click();
@@ -62,8 +62,7 @@ test("1: пін, поставлений у «Макеті», — картка pi
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
   assert.equal((await page.locator(`${PILL} .ap-n`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
-  await pillClick(page);
-  const card = page.locator('#agent-panel .ag-it[data-src="pin"]');
+  const card = page.locator('#agent-panel .ag-it[data-src="pin"]');          // панель уже відкрита G
   assert.equal(await card.count(), 1);
   assert.match(await card.first().innerText(), /Кнопка мала/);
   assert.deepEqual((await items(page)).filter((k) => k.startsWith("pin:")), [`pin:${c.id}`]);
@@ -242,4 +241,39 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   await page.close();
 });
 
-test.todo("G у «Макеті»: пін, поставлений клавішею G (інструмент «Запитати агента»), зʼявляється карткою pin у #agent-panel — Т-В21 (клавіша G)");
+test("10: G у «Макеті»: пін, поставлений клавішею G (інструмент «Запитати агента»), зʼявляється карткою pin у #agent-panel (панель уже відкрита G, «Коментарі» — ні)", async () => {
+  resetComments();
+  const { page } = await openMockupMode();
+  await page.keyboard.press("g");
+  await agentUp(page);
+  assert.equal(await page.locator("#cmt-panel").isVisible(), false);
+  await clickOnFrame(page, 120, 120);
+  const f = page.locator("#frame").contentFrame();
+  await f.locator("[data-comment-layer] .compose textarea").fill("Кнопка G");
+  await f.locator("[data-comment-layer] .compose .save").click();
+  const c = await waitComment(page, /Кнопка G/);
+  await waitSrcs(page, { pin: 1 });
+  assert.equal(await page.locator(`#agent-panel .ag-it[data-key="pin:${c.id}"]`).count(), 1);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("11: «Показати» картки піна у «Флоу» летить до піна: камера, віддалена від кадру, наближається; пін на екрані", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [SEED()] });
+  await settleFlow(page);
+  await waitSrcs(page, { pin: 1 });
+  const inView = async () => { const pin = await pinCenter(page).catch(() => null); const b = await page.locator("#flow-root").boundingBox(); return !!pin && pin.x > b.x + 4 && pin.x < b.x + b.width - 4 && pin.y > b.y + 4 && pin.y < b.y + b.height - 4; };
+  await zoomTo(page, 1.6);                                                 // наближення в центр полотна: пін на кадрі «a» (не в центрі) виходить за межі
+  await settleFlow(page);
+  assert.equal(await inView(), false, "передумова: пін поза полотном");
+  const zoomed = await sOf(page);
+  await pillClick(page);
+  await page.locator('#agent-panel .ag-it[data-src="pin"]').click();      // клік по картці = «Показати» (`fe-show` → `showComment`)
+  await page.waitForFunction(async () => true);
+  await settleFlow(page);
+  const t0 = Date.now();
+  while (!(await inView())) { if (Date.now() - t0 > 8000) assert.fail(`«Показати» не довело камеру до піна (масштаб ${zoomed} → ${await sOf(page)})`); await page.waitForTimeout(150); }
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});

@@ -189,14 +189,14 @@ test("B+C: панель-пісочниця, міст, права панель о
       clip: { x: Math.max(0, box.x - 20), y: Math.max(0, box.y - 20), width: box.width + 40, height: box.height + 40 } });
   }
 
-  // C: коментарі витісняють інструмент, `J` повертає його, а коментарі закриває
+  // C: у цьому просторі командного каналу нема — C діє як G (Т-В21, DВ4): «Агент» витісняє інструмент, `J` повертає його, а «Агент» закриває
   await page.keyboard.press("c");
   await page.waitForFunction(() => document.getElementById("mod-panel").hidden);
-  assert.equal(await page.locator("#cmt-panel").isVisible(), true);
+  assert.equal(await page.locator("#agent-panel").isVisible(), true);
   assert.equal(await page.locator("#mod-panel iframe").count(), 0, "рамку закритої панелі не знято з розмітки");
   await page.keyboard.press("j");
   await page.waitForFunction(() => !document.getElementById("mod-panel").hidden);
-  assert.equal(await page.locator("#cmt-panel").isVisible(), false, "коментарі лишились разом з інструментом");
+  assert.equal(await page.locator("#agent-panel").isVisible(), false, "«Агент» лишився разом з інструментом");
   await page.keyboard.press("j");
   await page.waitForFunction(() => document.getElementById("mod-panel").hidden);
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-mod")), false);

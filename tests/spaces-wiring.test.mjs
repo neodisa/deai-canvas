@@ -78,8 +78,9 @@ test("канал коментарів: «Огляд» — комбіновани
     "локальна аудиторія «Огляду» — приватна (поправка 20), колір — спільний із `DUAL_AUDIENCES_JS`");
 });
 
-test("перемикач каналу прибрано повністю: жодного `effMode`/`commentMode`/`setAudience`/`dc-audience`/`dc-comment-mode`", () => {
-  for (const dead of [/\beffMode\b/, /\blet commentMode\b/, /\bsetAudience\b/, /dc-audience/, /dc-comment-mode/, /\bcmtch\b/, /\bBAR_ACTIONS\.aud\b/, /^  aud: /m, /effectiveCommentMode/]) {
+/* flow-2c: П Т-В21 — `setAudience` повернувся як інструмент піна C/G (DВ3, `applyPinAud`), а не перемикач каналу; решта мертвого лишається забороненою. */
+test("перемикач каналу прибрано повністю: жодного `effMode`/`commentMode`/`dc-audience`/`dc-comment-mode`", () => {
+  for (const dead of [/\beffMode\b/, /\blet commentMode\b/, /dc-audience/, /dc-comment-mode/, /\bcmtch\b/, /\bBAR_ACTIONS\.aud\b/, /^  aud: /m, /effectiveCommentMode/]) {
     assert.doesNotMatch(src, dead, String(dead));
   }
 });

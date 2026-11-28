@@ -11,10 +11,10 @@ import { METHOD_PERM, allowed } from "./page-rules.js";
 export const MAX_ISLAND_TOOLS = 3;
 
 /**
- * Одно-літерні клавіші ядра: `KEYS` (`shell-palette.js`) — C, I, H, N, + `M` (інспектор) і `P` (коментатор, старий режим):
+ * Одно-літерні клавіші ядра: `KEYS` (`shell-palette.js`) — C, G, I, H, N, + `M` (інспектор) і `P` (коментатор, старий режим):
  * їх слухають вендорні обробники в рамці (а `N` — полотно «Флоу»), тож модуль їх не займає. Тест звіряє список із `KEYS`.
  */
-export const CORE_KEYS = ["C", "H", "I", "M", "N", "P"];
+export const CORE_KEYS = ["C", "G", "H", "I", "M", "N", "P"];
 
 /** Ключ інструмента для `data-val`, `modKeyMap` і ⌘K: «<модуль>/<інструмент>». */
 export const modToolKey = (tool) => `${tool.module}/${tool.id}`;

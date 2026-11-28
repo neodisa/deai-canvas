@@ -446,7 +446,7 @@ test("K: коментар на «Огляді» — підсвітка, клік
   const page = await overview();
   await settleCam(page);
   await page.mouse.move(700, 450);
-  await page.keyboard.press("c");
+  await page.keyboard.press("g");
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true,
     "режим коментування не ввімкнувся");
   await page.waitForTimeout(450);   // панель виїхала — не накриває кадр
@@ -467,7 +467,7 @@ test("K: коментар на «Огляді» — підсвітка, клік
   assert.ok(await shadow(page, "return !!root.querySelector('.compose textarea');"), "композер не відкрився");
   /* 0.35: форма в «Огляді» — теж у токенах і мові оболонки (`host.theme`, `host.labels`). */
   assert.equal(await shadow(page, "return root.querySelector('.root').classList.contains('themed');"), true, "форма в «Огляді» без теми оболонки");
-  assert.equal(await shadow(page, "return root.querySelector('.compose textarea').getAttribute('placeholder');"), "Що змінити?");
+  assert.equal(await shadow(page, "return root.querySelector('.compose textarea').getAttribute('placeholder');"), "Що агенту змінити тут?", "Т-В21: G — форма агента (піни K і T — локальні, в `/api/local-comments`)");
   await page.keyboard.type("Правка з Огляду: заголовок третьої картки");
   const save = await shadow(page, "const r = root.querySelector('.compose .save').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };");
   await pressAt(page, save.x, save.y);
@@ -704,7 +704,7 @@ test("T: браузер без prompt() (вбудована панель Electro
   await page.waitForFunction(() => document.querySelector("#canvas [data-comment-layer]")?.shadowRoot?.querySelector(".handle"));
   await settleCam(page);
   await page.mouse.move(700, 450);
-  await page.keyboard.press("c");
+  await page.keyboard.press("g");
   await page.waitForTimeout(450);
   const tgt = await pointOf(page, "holovna", ".card:nth-child(6) h2", 0.4, 0.5);
   await page.mouse.move(tgt.x, tgt.y); await page.waitForTimeout(60);
@@ -752,17 +752,17 @@ test("U: живий вид у браузері без prompt() і без іме�
 /* ── Б2 (0.27.0, Task 12): «Огляд» у просторі з командним каналом і падіння командного ───────────────── */
 
 /** Пін на «Огляді» живою формою: клік по цілі, (за потреби) вибір чипа, текст, «Comment». Віддає чипи, що були у формі. */
-async function ovPin(page, sel, text, pick = null, submit = true) {
+/** `tool` — клавіша інструмента піна (Т-В21): "c" — «Коментар» (команда), "g" — «Запитати агента»; адресата дає інструмент, чипів у формі нема. */
+async function ovPin(page, sel, text, tool = "g", submit = true) {
   await settleCam(page);
   await page.mouse.move(700, 450);
-  await page.keyboard.press("c");
+  await page.keyboard.press(tool);
   await page.waitForTimeout(450);
   const tgt = await pointOf(page, "holovna", sel, 0.3, 0.5);
   await pressAt(page, Math.round(tgt.x), Math.round(tgt.y));
   assert.ok(await shadow(page, "return !!root.querySelector('.compose textarea');"), "композер не відкрився");
   const chips = await shadow(page, "return [...root.querySelectorAll('.compose .caud-b')].map((b) => [b.dataset.pick, b.getAttribute('aria-pressed')]);");
-  if (pick) await shadow(page, "root.querySelector(`.compose .caud-b[data-pick=\"${a}\"]`).click();", pick);
-  if (!submit) return chips;   // лише відкрити форму й зняти стан чипів (памʼять адресата)
+  if (!submit) return chips;   // лише відкрити форму й зняти стан чипів
   await page.keyboard.type(text);
   const save = await shadow(page, "const r = root.querySelector('.compose .save').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };");
   await pressAt(page, save.x, save.y);
@@ -781,31 +781,29 @@ test("V1: «Огляд» у просторі з командним канало�
   await page.close();
 });
 
-test("V2: пін «Огляду» — два чипи; локальний НЕ вантажить знімок у командне сховище, командний — вантажить", async () => {
+test("V2: пін «Огляду» — чипів нема, адресата дає інструмент (G — агент, C — команда); локальний НЕ вантажить знімок у командне сховище, командний — вантажить", async () => {
   const page = await overview();
   const before = storageHits().length;
   const chips = await ovPin(page, ".card:nth-child(2) h2", "V2 локальний");
-  assert.deepEqual(chips, [["local", "true"], ["project", "false"]], "форма «Огляду» у просторі з командою: два чипи, Claude типово");
+  assert.deepEqual(chips, [], "Т-В21: форма «Огляду» без чипів адресата (G озброєно)");
   const mine = await until2(() => localHas("V2 локальний"), "локальний пін у файлі каналу");
   assert.ok(mine);
   await page.waitForTimeout(1500);
   assert.equal(storageHits().length, before, `скріншот локального піна пішов у Storage команди: ${storageHits().slice(before).join(", ")}`);
   /* Позитивний контроль: командний пін ту ж саму дорогу проходить і знімок вантажить. */
-  await page.keyboard.press("Escape");
-  await ovPin(page, ".card:nth-child(4) h2", "V2 командний", "project");
+  await page.keyboard.press("Escape");   // закрити форму
+  await page.keyboard.press("Escape");   // зняти G
+  await ovPin(page, ".card:nth-child(4) h2", "V2 командний", "c");
   await until2(() => storageHits().length > before, "знімок командного піна у Storage (позитивний контроль)");
   assert.equal(await localHas("V2 командний"), null, "командний пін потрапив у локальний файл");
-  /* Памʼять адресата: вибір «Команді» хост «Огляду» запамʼятав, і НАСТУПНА форма вже відкривається з ним. */
-  assert.equal(await page.evaluate(() => localStorage.getItem("dc-cmt-aud")), "project", "вибір адресата на «Огляді» не запамʼятано");
-  await page.keyboard.press("Escape");
-  const again = await ovPin(page, ".card:nth-child(5) h2", "", null, false);
-  assert.deepEqual(again, [["local", "false"], ["project", "true"]], "наступна форма «Огляду» не памʼятає «Команді»");
+  /* Вибір адресата робить інструмент, а не людина: памʼять чипа (`dc-cmt-aud`) не пишеться. */
+  assert.equal(await page.evaluate(() => localStorage.getItem("dc-cmt-aud")), null, "інструмент не мусить писати памʼять чипа");
   await page.close();
 });
 
 test("V3: командна база впала на «Огляді» — у формі чипів нема, пін локальний", async () => {
   const page = await overview({ selectStatus: 402 });
-  const chips = await ovPin(page, ".card:nth-child(1) h2", "V3 при падінні");
+  const chips = await ovPin(page, ".card:nth-child(1) h2", "V3 при падінні", "c");   // C при впалому командному: інструмента адресата нема, пін локальний
   assert.deepEqual(chips, [], "чипи адресата при падінні командного");
   assert.ok(await until2(() => localHas("V3 при падінні"), "пін у файлі каналу"));
   await page.close();

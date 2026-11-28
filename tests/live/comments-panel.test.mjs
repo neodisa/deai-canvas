@@ -759,7 +759,7 @@ test("20: форма коментаря над макетом — themed, фон
   assert.equal(form.bg, shell.bg, "фон форми — не --s2 оболонки");
   assert.equal(form.ph, "Що змінити?");
   assert.equal(form.cancel, "Скасувати");
-  assert.equal(form.save, "Коментувати");
+  assert.equal(form.save, "Надіслати", "Т-В21 (DВ14): у Deai кнопка форми піна — «Надіслати» (`cmtLabelsPins`); у превʼю лишається «Коментувати»");
   assert.equal(form.code, "p");
   assert.equal(form.styles, 1);
   if (process.env.DC_SHOT_DIR) await page.screenshot({ path: path.join(process.env.DC_SHOT_DIR, "deai-compose.png") });   // для ревʼю вигляду

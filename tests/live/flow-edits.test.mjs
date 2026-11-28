@@ -792,7 +792,8 @@ test("Б17a-11. острівець «Флоу»: порядок [агент] | V
   const page = await openFlowMode(page0());
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools [data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
-    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition", "undo", "redo"]);
+    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition", "undo", "redo"]);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("comments") + 1 && order.indexOf("askagent") < order.indexOf("undo"), `порядок DВ11: … V S D A | C G | ↶ ↷: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);

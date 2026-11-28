@@ -14,14 +14,21 @@ import { keyHint } from "./nav.js";
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
 
 /** Кнопка «Коментарі»: нові від команди (амбер, `isl-count--new`) важливіші за «відкритих усього» — число одне, не два. */
-function commentsBtn({ commentsOn, commentsCount, commentsNew }) {
+function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKey") {
   const n = commentsNew > 0
     ? `<span class="isl-count isl-count--new" aria-hidden="true">${commentsNew > 99 ? "99+" : commentsNew}</span>`
     : commentsCount > 0
       ? `<span class="isl-count" aria-hidden="true">${commentsCount > 99 ? "99+" : commentsCount}</span>` : "";
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
   return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"`
-    + ` aria-label="${esc(label)}" title="${esc(t("cmtKey"))}">${ico("comment")}${n}</button>`;
+    + ` aria-label="${esc(label)}" title="${esc(t(tipKey))}">${ico("comment")}${n}</button>`;
+}
+
+/** Кнопка «Запитати агента · G» (flow-2c: П Т-В21): інструмент піна агента. `.isl-btn--on` + `aria-pressed`, поки G озброєно. */
+function askBtn(gArmed) {
+  const tip = esc(t("ptAskTip"));
+  return `<button class="isl-btn${gArmed ? " isl-btn--on" : ""}" data-act="askagent" aria-pressed="${!!gArmed}"`
+    + ` aria-label="${tip}" title="${tip}">${ico("ask")}</button>`;
 }
 
 function inspectorBtn(inspectorOn) {
@@ -73,13 +80,13 @@ function cleanBtn() {
 }
 
 /** Набори кнопок превʼю — у порядку й під ключами, відомими лише сюди (`bug`/AI у превʼю нема за визначенням). */
-const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
+export const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
 
 /**
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false, flowEdit = null, agent = {}, mac } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null, agent = {}, mac } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -93,10 +100,12 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool), '<span class="isl-sep" aria-hidden="true"></span>');
-    parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }));
+    /* C — лише з командним каналом (DВ4); G — завжди. Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */
+    if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "ptCommentTip"));   // превʼю лишає `cmtKey` («Коментарі · C»): його кнопка — панель, не інструмент
+    parts.push(askBtn(gArmed));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
-    const known = commentsOn && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
+    const known = (commentsOn || gArmed) && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
       ? commentTool.modes.filter((m) => typeof m === "string" && Object.hasOwn(MODE_ICON, m)) : [];
     if (known.length > 1) {
       const modes = known;

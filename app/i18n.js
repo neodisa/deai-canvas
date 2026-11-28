@@ -1611,6 +1611,13 @@ const UK = {
   fexPart: (c, r) => `частина ${c} · ${r}`,
   fexSchemaNote: (why) => (why === 'memory' ? 'Схема: кадри не вміщаються в памʼять друку' : 'Схема: кадри не вміщаються на сторінки'),
   fexToc: 'Зміст',
+  /* flow-2c: П Т-В21 */
+  ptComment: 'Коментар',
+  ptCommentTip: 'Коментар · C',
+  ptAsk: 'Запитати агента',
+  ptAskTip: 'Запитати агента · G',
+  ptOnScreens: 'Коментарі ставляться на екрани — клацніть по екрану',
+  cmtFormSend: 'Надіслати',
   /* flow-2c: П Т-В10 */
   fpnComment: 'Коментар',
   fpnNoGeo: 'Геометрії цього кадру ще нема — зніміть кадр, і пін стане на елемент',
@@ -3300,6 +3307,13 @@ const EN = {
   fexPart: (c, r) => `part ${c} · ${r}`,
   fexSchemaNote: (why) => (why === 'memory' ? 'Schema: the frames do not fit the print memory' : 'Schema: the frames do not fit the pages'),
   fexToc: 'Contents',
+  /* flow-2c: П Т-В21 */
+  ptComment: 'Comment',
+  ptCommentTip: 'Comment · C',
+  ptAsk: 'Ask the agent',
+  ptAskTip: 'Ask the agent · G',
+  ptOnScreens: 'Comments go on screens — click a screen',
+  cmtFormSend: 'Post',
   /* flow-2c: П Т-В10 */
   fpnComment: 'Comment',
   fpnNoGeo: 'This frame has no geometry yet — shoot the frame and the pin will land on an element',

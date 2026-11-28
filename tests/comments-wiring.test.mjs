@@ -581,17 +581,18 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.equal(src.match(/rightInset: \(\) =>/g).length, 1, "rightInset — лише в commentsHost");
   const ev = [];
   const store = new Map();
-  const mk = new Function("cmtOpen", "cmtEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "CMT_AUD_KEY", "localStorage", "queueMicrotask", "window",
+  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "CMT_AUD_KEY", "localStorage", "queueMicrotask", "window",
     `function commentsHost(src, extra) ${body}\nreturn commentsHost;`);
   const cmtEl = { hidden: false, getBoundingClientRect: () => ({ width: 320 }) };
   const canvasEl = { getBoundingClientRect: () => ({ top: 1 }) };
   const win = { __dcCmtTheme: () => "TH", __dcCmtLabels: () => "LB" };
-  const h = (cmtOpen, extra, src = "canvas") => mk(cmtOpen, cmtEl, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), "K",
+  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), "K",
     { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, (fn2) => fn2(), win)(src, extra);
   const host = h(true);
   assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "defaultAudience", "labels", "onAudiencePick", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort());
   assert.equal(host.rightInset(), 320);
   assert.equal(h(false).rightInset(), 0, "панель закрита — відступу нема");
+  assert.equal(h(false, undefined, "canvas", true).rightInset(), 280, "Т-В21: відкрита панель «Агент» теж не накриває форму піна");
   assert.equal(host.bottomInset(), "inset:1");
   assert.equal(host.theme(), "TH"); assert.equal(host.labels(), "LB");
   host.onReady(); host.onChange({ comments: [] }); host.onSelect("c1"); host.onMode(1);
@@ -618,7 +619,7 @@ test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд
   const flowBranch = body.slice(0, body.indexOf("flowRootEl.hidden = true;"));
   assert.ok(flowBranch.indexOf("buildFlow(") > 0 && flowBranch.indexOf("buildFlow(") < flowBranch.indexOf("ensureFlc().enter()"), "enter після buildFlow");
   assert.ok(flowBranch.indexOf("ovc.leave()") < flowBranch.indexOf("ensureFlc().enter()"), "ovc.leave() раніше за flc.enter()");
-  assert.match(flowBranch, /cmtOpen && flc\.layer && !flc\.layer\.commentMode\) flc\.layer\.setCommentMode\(true\)/, "I3: повернулись при відкритій панелі — режим озброєно");
+  assert.match(flowBranch, /\(cmtOpen \|\| gArmed\(\)\) && flc\.layer && !flc\.layer\.commentMode\) flc\.layer\.setCommentMode\(true\)/, "I3: повернулись при відкритій панелі — режим озброєно");
   assert.ok(body.slice(body.indexOf("flowRootEl.hidden = true;")).includes("flc?.leave();"), "поза «Флоу» flc вимкнено (одним рядком для «Огляду» й «Макета»)");
   const uses = src.split("\n").filter((l) => /ensureFlc\(\)/.test(l) && !/^\s*(\/\*|\*)/.test(l));
   assert.equal(uses.length, 2, "піднімається лише з applyMode (визначення + один виклик): ліниво, не при старті");
@@ -626,7 +627,7 @@ test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд
   const f = fn("ensureFlc");
   assert.match(f, /view\.on\('render', \(\) => \{ if \(cmtSurface\(\) === 'flow'\) \{ flc\.rebuild\(\); flowCmtApply\(\); \} \}\);/, "render → rebuild (і довести відкладений показ, Т-В10c) лише на поверхні «Флоу»");
   assert.match(f, /view\.on\('camera', \(\) => flc\.tick\(\)\)/);
-  assert.match(f, /onArmed: \(on\) => \{ view\.setLock\(on \? 'comment' : null\); \}/, "режим коментування = замок полотна");
+  assert.match(f, /onArmed: \(on\) => \{ if \(on\) view\.setLock\('comment'\); else if \(view\.kit\(\)\.locked\(\) === 'comment'\) view\.setLock\(null\); \}/, "режим коментування = замок полотна; знімаємо лише свій (T-В21)");
   assert.match(f, /head: 0, via: 'flow', bodySel: '\.fv-frame'/);
   assert.match(f, /new ResizeObserver\(\(\) => flc\.remeasure\(\)\)\.observe\(flowHostEl\)/);
   assert.match(fn("paintComments"), /cmtSurface\(\) === 'flow'\) flc\?\.remeasure\(\)/, "панель стискає `#flow-root` — перемірити");
@@ -639,7 +640,7 @@ test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й
   const br = b.slice(i, b.indexOf("} else {", i));
   assert.match(br, /cmtLayer\(\)/);
   assert.doesNotMatch(br, /ovc\./, "ні знімок, ні шар «Огляду» у «Флоу» не потрібні");
-  assert.match(br, /L && cmtOpen && !L\.commentMode\) L\.setCommentMode\(true\)/);
+  assert.match(br, /L && \(cmtOpen \|\| gArmed\(\)\) && !L\.commentMode\) L\.setCommentMode\(true\)/);
 });
 
 /* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */

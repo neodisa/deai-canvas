@@ -111,6 +111,7 @@ import { ico } from "./icons.js";
  *     пункти лишаються у формі 0.7.0 («GitLab», без `labelArgs`).
  *   shots: {have, stale, total, running, bad} | null — те, що `panelState()`
  *     кладе в `state.shots`; `null`, коли немає ітерації (той самий гейт).
+ *   noTeam: boolean — простір без командного каналу коментарів (`noTeamComments()`): запису «Коментар» (C) тоді нема, лишається «Запитати агента» (G).
  *   lang: 'uk'|'en' — поточна мова (`getLang()`).
  *   canInstall: boolean — Chrome віддав `beforeinstallprompt`, і подію ще не
  *     використано; standalone: boolean — вікно вже встановленого застосунку
@@ -276,7 +277,9 @@ export function paletteActions(state) {
   /* flow-2b: Т-Б16 — «Панель агента»: перемикач правої панелі в усіх видах (пігулка острівця веде туди ж). */
   out.push({ id: "agent", group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" });
   // Коментарі — «Макет» (коментатор у рамці), «Огляд» і «Флоу» (коментатор полотна). 0.26.0; «Флоу» — flow-2c Т-В10b.
-  out.push({ id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments" });
+  /* flow-2c: П Т-В21 — два інструменти піна: «Коментар» (C; лише з командним каналом, DВ4) і «Запитати агента» (G); у «Флоу» обидва доступні. */
+  if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "comments" });
+  out.push({ id: "ask-agent", group: "gView", labelKey: "ptAsk", icon: "ask", kbd: "G", act: "askagent" });
   if (s.mode === "layout") {
     // Інспектор працює по живому DOM макета — немає на полотні («Флоу», «Огляд»).
     out.push({ id: "inspector", group: "gView", labelKey: "inspector", icon: "inspect", kbd: "I", act: "inspector" });
@@ -592,6 +595,7 @@ export const KEYS = [
   { group: "layout", labelKey: "inspKeyAlt", kbd: "Alt" },
   { group: "layout", labelKey: "inspKeyChild", kbd: "↵" },
   { group: "layout", labelKey: "cmtTitle", kbd: "C" },
+  { group: "layout", labelKey: "ptAsk", kbd: "G" },
   { group: "layout", labelKey: "cmtPins", kbd: "H" },
 ];
 

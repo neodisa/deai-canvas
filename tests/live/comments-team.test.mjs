@@ -118,9 +118,9 @@ const frameOf = async (page) => (await (await page.$("#frame")).contentFrame());
 const SHADOW = "document.querySelector('[data-comment-layer]').shadowRoot";
 
 /** Оболонку відкрито, рамка підняла шар коментатора (і він готовий до режиму хоста). */
-async function openShell(env) {
+async function openShell(env, { team = true } = {}) {
   await env.page.goto(`${env.url}/app/`);
-  await env.page.waitForSelector('#hud [data-act="comments"]');
+  await env.page.waitForSelector(team ? '#hud [data-act="comments"]' : '#hud [data-act="askagent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
   const frame = await frameOf(env.page);
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   return frame;
@@ -173,11 +173,10 @@ async function seedLocal(env, spec) {
 const localFile = (env, task = "fixture") => path.join(env.dirs[task], ".dc-local-comments.json");
 const localList = (env, task = "fixture") => (existsSync(localFile(env, task)) ? JSON.parse(readFileSync(localFile(env, task), "utf8")) : []);
 
-/** Створити пін живою формою коментатора у рамці. `pick` — id чипа адресата (або `null` — як є). */
-async function addPin(frame, sel, text, pick = null) {
+/** Створити пін живою формою коментатора у рамці. Адресата дає озброєний інструмент (C — команда, G — агент; Т-В21: чипів у формі нема). */
+async function addPin(frame, sel, text) {
   await frame.click(sel);
   await frame.waitForFunction(`!!${SHADOW}.querySelector('.compose textarea')`);
-  if (pick) await frame.evaluate((p) => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(`.compose .caud-b[data-pick="${p}"]`).click(), pick);
   await frame.evaluate((tx) => {
     const r = document.querySelector("[data-comment-layer]").shadowRoot;
     const ta = r.querySelector(".compose textarea");
@@ -190,7 +189,7 @@ const chips = (frame) => frame.evaluate(() => [...document.querySelector("[data-
 
 /* ── 1: адресат і памʼять вибору ──────────────────────────────────────────────────────────────────── */
 
-test("1: форма має два чипи (Claude типово), «Команді» шле пін у memo без _aud і не на диск, вибір запамʼятовано", async (t) => {
+test("1: інструмент C ставить адресата замість чипів: форма без чипів, пін «Команді» — у memo без _aud й не на диск; G — пін агента на диск, не в memo; вибір чипа не памʼятається", async (t) => {
   const env = await boot(t);
   const { page, memo } = env;
   const frame = await openShell(env);
@@ -198,12 +197,8 @@ test("1: форма має два чипи (Claude типово), «Команд
 
   await frame.click("h1");
   await frame.waitForFunction(`!!${SHADOW}.querySelector('.compose textarea')`);
-  assert.deepEqual(await chips(frame), [["local", "true"], ["project", "false"]], "типово — Claude, чипів рівно два");
-  // Під «AI» підпису нема: власник 16.11.2026 — підписи, про які не просили, загромождають форму.
-  assert.equal(await frame.evaluate(`${SHADOW}.querySelector('.compose .caud-note')?.textContent ?? ""`), "", "під «AI» зʼявився підпис");
-  await frame.evaluate(`${SHADOW}.querySelector('.compose .caud-b[data-pick="project"]').click()`);
-  assert.deepEqual(await chips(frame), [["local", "false"], ["project", "true"]]);
-  assert.ok((await frame.evaluate(`${SHADOW}.querySelector('.compose .caud-note').textContent`)).length > 0, "нема рядка-примітки «команда бачить це в превʼю»");
+  assert.deepEqual(await chips(frame), [], "Т-В21: під озброєним C чипів адресата нема");
+  assert.equal(await frame.evaluate(`${SHADOW}.querySelector('.compose textarea').getAttribute('placeholder')`), "Напишіть коментар", "плейсхолдер команди");
   await frame.evaluate(() => {
     const r = document.querySelector("[data-comment-layer]").shadowRoot;
     const ta = r.querySelector(".compose textarea");
@@ -215,13 +210,25 @@ test("1: форма має два чипи (Claude типово), «Команд
   assert.equal("_aud" in row, false, "службове поле _aud потрапило в командне сховище");
   await sleep(600);
   assert.deepEqual(localList(env).map((c) => c.text), [], "командний пін потрапив у файл задачі");
-  assert.equal(await lsGet(page, "dc-cmt-aud"), "project", "вибір адресата не запамʼятовано");
+  assert.equal(await lsGet(page, "dc-cmt-aud"), null, "інструмент вирішує адресата — вибір чипа не пишеться (`onAudiencePick` мовчить)");
 
-  /* друга форма — вже «Команді» */
+  /* G: пін агента — на диск, не в memo. */
   await frame.waitForFunction(`!${SHADOW}.querySelector('.compose textarea')`);
+  await page.click('#hud [data-act="askagent"]');
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  await until(() => page.evaluate(() => window.__dcPinAud() === "local"), "G озброєно");
   await frame.click(".card:nth-child(2) h2");
   await frame.waitForFunction(`!!${SHADOW}.querySelector('.compose textarea')`);
-  assert.deepEqual(await chips(frame), [["local", "false"], ["project", "true"]], "друга форма не памʼятає вибір");
+  assert.deepEqual(await chips(frame), [], "форма G теж без чипів");
+  assert.equal(await frame.evaluate(`${SHADOW}.querySelector('.compose textarea').getAttribute('placeholder')`), "Що агенту змінити тут?");
+  await frame.evaluate(() => {
+    const r = document.querySelector("[data-comment-layer]").shadowRoot;
+    const ta = r.querySelector(".compose textarea");
+    ta.value = "Для агента"; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    r.querySelector(".compose .save").click();
+  });
+  await until(() => localList(env).some((c) => c.text === "Для агента"), "пін агента у файлі задачі");
+  assert.equal((memo.store.get(channelOf("fixture")) ?? []).some((c) => c.text === "Для агента"), false, "пін агента потрапив у командний кошик");
   assert.deepEqual(env.outside, []);
   assert.deepEqual(env.errors, [], env.errors.join("\n"));
 });
@@ -370,7 +377,7 @@ test("6: власний командний пін не «новий» — ні �
   const { page, memo } = env;
   const frame = await openShell(env);
   await openPanel(page);
-  await addPin(frame, "h1", "Мій для команди", "project");
+  await addPin(frame, "h1", "Мій для команди");   // C озброєно (openPanel) → пін командний
   await until(() => (memo.store.get(channelOf("fixture")) ?? []).some((c) => c.text === "Мій для команди"), "пін у memo");
   await page.click('#hud [data-act="comments"]');             // закрити панель
   await page.waitForSelector("#cmt-panel", { state: "hidden" });
@@ -667,50 +674,49 @@ test("14: модуль без підтримки відповідей → сму
 
 const keysOf = async (page, prefix) => (await lsKeys(page)).filter((k) => k.startsWith(prefix));
 
-test("15: БЕЗ команди (модуль не заведений) відповідь агента на локальний пін — новина: бейдж, тост, «Нове»; головний маркер не пишеться; після перезавантаження тосту нема", async (t) => {
+test("15: БЕЗ команди (модуль не заведений) відповідь агента на локальний пін — новина: тост (кнопки C з бейджем нема, DВ4); головний маркер не пишеться; після перезавантаження тосту нема", async (t) => {
   const env = await boot(t, { enable: false });
   const { page } = env;
   await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний" });
-  await openShell(env);
+  await openShell(env, { team: false });
+  const noticeN = () => page.locator('.cv-notice[data-notice="cmt-news"]').count();   // Т-В21 (DВ4): кнопки C без команди нема — бейдж «нове» немає де показати, лишається тост
   await until(async () => (await keysOf(page, "dc-seen-r:")).length === 1, "база маркера відповідей");
   assert.deepEqual(await keysOf(page, "dc-seen:"), [], "головний маркер записано без команди (залив би «Нове» колегами, що зʼявляться пізніше)");
-  assert.equal(await newCount(page), null);
+  assert.equal(await noticeN(), 0);
 
   const rows = localList(env);
   rows.find((c) => c.id === "loc-1").replies = [{ id: "rep-a", author: "Claude", agent: true, text: "Готово", ts: REPLY_TS }];
   writeFileSync(localFile(env), JSON.stringify(rows, null, 1));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await until(async () => (await newCount(page)) === "1", "бейдж від відповіді агента без команди", 8000);
+  await until(async () => (await noticeN()) === 1, "тост від відповіді агента без команди", 8000);
   assert.match(await (await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 5000 })).textContent(), /Нова відповідь від Claude · #\d+/);
   await page.click('.cv-notice[data-notice="cmt-news"] [data-act="cmtshownew"]');
   await page.waitForSelector('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:loc-1"]');   // Т-В20b: пін агента — в «Агенті»
   assert.deepEqual(await keysOf(page, "dc-seen:"), [], "відкриття панелі створило головний маркер без команди");
 
   await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
-  await until(async () => (await agentKeys(page)).includes("pin:loc-1"), "знімок після перезавантаження оброблено (пін агента в «Агенті»; число «Коментарів» без команди порожнє)");
-  assert.equal(await newCount(page), null, "відповідь знову «нова» після перезавантаження");
-  assert.equal(await page.locator('.cv-notice[data-notice="cmt-news"]').count(), 0, "тост про вже бачену відповідь");
+  await page.waitForSelector('#hud [data-act="askagent"]');
+  await until(async () => (await agentKeys(page)).includes("pin:loc-1"), "знімок після перезавантаження оброблено (пін агента в «Агенті»)");
+  assert.equal(await noticeN(), 0, "тост про вже бачену відповідь");
   const again = localList(env);
   again.find((c) => c.id === "loc-1").replies.push({ id: "rep-b", author: "Claude Другий", agent: true, text: "Ще", ts: REPLY_TS });
   writeFileSync(localFile(env), JSON.stringify(again, null, 1));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await until(async () => (await newCount(page)) === "1", "бейдж лише від другої відповіді", 8000);
+  await until(async () => (await noticeN()) === 1, "тост лише від другої відповіді", 8000);
   assert.match(await (await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 5000 })).textContent(), /Нова відповідь від Claude Другий/);
 });
 
-test("16: БЕЗ команди перше відкриття панелі зі старою відповіддю агента — вона не «Нове», панель «Коментарі» порожня (пін агента — в «Агенті»)", async (t) => {
+test("16: БЕЗ команди стара відповідь агента не «нова»: ні тосту, ні числа в дереві, пін агента — в «Агенті» (панель «Коментарі» без команди недосяжна, DВ4)", async (t) => {
   const env = await boot(t, { enable: false });
   const { page } = env;
   await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний",
     replies: [{ id: "rep-old", author: "Claude", agent: true, text: "Давня", ts: "19.11.2026 10:00" }] });
-  await openShell(env);
-  assert.equal(await newCount(page), null);
-  await openPanel(page);
-  await page.waitForSelector("#cmt-panel .ag-empty");
-  assert.equal(await page.locator("#cmt-panel .cmt-row").count(), 0, "пін агента в рядках «Коментарів»");
-  assert.equal(await page.locator("#cmt-panel .ag-dot").count(), 0, "стара відповідь із позначкою «нова»");
-  assert.ok((await agentKeys(page)).includes("pin:loc-1"));
+  await openShell(env, { team: false });
+  await until(async () => (await agentKeys(page)).includes("pin:loc-1"), "пін агента в «Агенті»");
+  await sleep(1200);
+  assert.equal(await page.locator('.cv-notice[data-notice="cmt-news"]').count(), 0, "давня відповідь стала новиною");
+  assert.equal(await page.locator(".row-news").count(), 0, "стара відповідь із числом у дереві");
+  assert.equal(await page.locator('#hud [data-act="comments"]').count(), 0, "кнопки C без команди нема");
 });
 
 test("17: повільний командний канал — поки він не прочитався, смуги «модуль не підтримує відповідей» не блимає", async (t) => {

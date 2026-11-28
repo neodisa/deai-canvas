@@ -13,9 +13,8 @@
  * Допоміжні Б — власні копії форм зі `flow-edits.test.mjs` (там вони не експортуються; файл Б не чіпається): `put`, `readFileRaw`, `readJson`,
  * `post`, `revOf`, `page0`, `openFlowMode`, `openOverviewMode`, `commitRawFlow`, `FLOW_V3` (останнє вимагає `pages: ["welcome","home","signup"]`).
  * Допоміжні В: `openFlow`, `putFlow`, `withTitle`, `withoutNode`, `elementPoint`, `pinCenter`, `readComments`, `waitComment`, `createPinInFlow`, `zoomTo`, `sOf`.
- * Проходу 2: `openFlowWithTeam`, `armTool`, `openMockupMode`, `clickOnFrame`.
- * ⚠️ ЗАГЛУШКИ до Т-В9: `openPaintFixture`, `mountPrint` (потрібні `app/flow-export-png.js` і `app/flow-export.js`); клавіша C у «Флоу» є з Т-В10b, G — з Т-В21 (`armTool(page, "G")` до того падає
- * ЧИТАБЕЛЬНОЮ помилкою, а не на імпорті).
+ * Проходу 2: `openFlowWithTeam`, `openFlowSolo`, `armTool`, `openMockupMode`, `clickOnFrame`.
+ * ⚠️ ЗАГЛУШКИ до Т-В9: `openPaintFixture`, `mountPrint` (потрібні `app/flow-export-png.js` і `app/flow-export.js`); клавіші C і G у «Флоу» є з Т-В10b і Т-В21.
  */
 // 4d-4b: Playwright-кеш і git-ідентичність у тимчасовому HOME — ДО будь-якого запуску браузера/git
 import "./_env.mjs";
@@ -243,6 +242,24 @@ export async function openFlowWithTeam(flow, opts = {}) {
   const env = envs.find((e) => e.kind === "team") ?? await bootTeam(opts.portBase ?? need().portBase + 100);
   return openFlowIn(env, flow, opts);
 }
+/** Простір БЕЗ командного каналу (`capabilities.comments: null`, модуль коментарів не ввімкнено): `noTeamComments()` істинне — кнопки C нема, клавіша C діє як G (DВ4). Піднімається ЛІНИВО й один раз. */
+export async function openFlowSolo(flow, opts = {}) {
+  const env = envs.find((e) => e.kind === "solo") ?? await bootSolo(opts.portBase ?? need().portBase + 400);
+  return openFlowIn(env, flow, opts);
+}
+async function bootSolo(portBase) {
+  const fx = t45Task();
+  const server = await startServer(null, {
+    portBase,
+    spaces: [{ name: "Solo", id: "solo", color: "space-2", tasks: { fixture: { dir: fx.dir, title: "Флоу В · без команди" } } }],
+    env: { PLAYWRIGHT_BROWSERS_PATH: browsersPath() },
+  });
+  const env = { kind: "solo", dir: fx.dir, url: server.url, child: server.child, pages: null, memo: null };
+  envs.push(env);
+  const r = await shootAll(env.url);
+  if (!r.ok) throw new Error(`_flow-fixture: зʼємка (без команди) не вдалась: ${JSON.stringify(r).slice(0, 300)}`);
+  return env;
+}
 /**
  * Те саме, але на сервері ДВІ задачі (`fixture` = A, `tb` = B; обидві зняті, поточна — A): сценарії зміни задачі під час відкладеної дії. `flowB`/`seedB` — флоу й піни задачі B
  * (id піна однаковий для однакових `seed` — `seedFlowPins` нумерує з 1). Піднімається ЛІНИВО й один раз; на виході поточна задача сервера — A, сторінка відкрита на `flowA`.
@@ -354,6 +371,8 @@ export function readLocalComments(page = null) {
   if (!existsSync(f)) return [];
   try { const j = JSON.parse(readFileSync(f, "utf8")); return Array.isArray(j) ? j : (j.comments ?? []); } catch { return []; }
 }
+/** Пише `.dc-local-comments.json` напряму, як агент (`inbox.py`): відповідь «з боку» без запиту через оболонку; вікно підхоплює її на `focus`. */
+export function writeLocalComments(page, rows) { writeFileSync(path.join(envFor(page).dir, ".dc-local-comments.json"), JSON.stringify(rows, null, 1)); }
 export function readTeamComments(page = null) {
   const env = envFor(page), out = [];
   if (env.memo) for (const [ch, list] of env.memo.store) if (ch === env.channel) out.push(...list);
@@ -391,7 +410,7 @@ export async function armTool(page, tool = "C") {
   await page.keyboard.press(String(tool).toLowerCase());
   try {
     await page.waitForSelector("#flow-root .fv-lock-comment", { timeout: 5000 });
-  } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось (замка полотна нема) — клавіша G у «Флоу» зʼявляється в Т-В21`); }
+  } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось (замка полотна нема)`); }
 }
 /** Чекає, поки камера «Флоу» перестане рухатись (матриця `.fv-world` однакова три читання підряд). */
 export async function settleFlow(page, { ms = 8000 } = {}) {
@@ -412,19 +431,15 @@ export async function clickAt(page, at) {
   await page.mouse.click(at.x, at.y);
 }
 /** Створює пін кліком по елементу кадру `ref` (за `pred`), вводить `text`, Enter; повертає id коментаря. Порядок: озброїти (панель коментарів стискає полотно) → політ до кадру
- *  через рядок шару `[data-layer-ref]` (`fly: false` — камера вже на місці) → камера стала → точка елемента → клік. `aud` ("project"/"local") — чип адресата, коли форма його має (командна фікстура). */
+ *  через рядок шару `[data-layer-ref]` (`fly: false` — камера вже на місці) → камера стала → точка елемента → клік. `aud` ("project"/"local") — інструмент C/G (Т-В21: чипів адресата у формі більше нема). */
 export async function createPinInFlow(page, ref, pred, text, { tool = "C", aud = null, fly = true } = {}) {
-  await armTool(page, tool);
+  await armTool(page, aud === "project" ? "C" : aud === "local" ? "G" : tool);   // Т-В21: адресата дає інструмент (C — команда, G — агент), чипів у формі нема
   await page.waitForTimeout(450);                                    // панель виїхала й полотно стиснуто — політ до кадру міряє вже справжній габарит
   if (fly) { await page.locator(`[data-layer-ref="${String(ref).split("#")[0]}"]`).first().click(); }
   await settleFlow(page);
   const at = await elementPoint(page, ref, pred);
   await clickAt(page, at);
   await page.locator("[data-comment-layer] .compose textarea").fill(text);
-  if (aud) {
-    await page.locator(`[data-comment-layer] .compose .caud-b[data-pick="${aud}"]`).click();
-    await page.locator("[data-comment-layer] .compose textarea").focus();   // клік по чипу забрав фокус: Enter без нього нікуди не піде
-  }
   await page.keyboard.press("Enter");
   return (await waitComment(page, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).id;
 }

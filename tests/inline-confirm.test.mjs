@@ -101,7 +101,7 @@ test("права панель одна: історія закривається 
   assert.match(app.slice(app.indexOf("function openModTool("), app.indexOf("function openModTool(") + 700), /\n  closeHistory\(\);/);
   assert.match(app, /  inspector: \(\) => \{[\s\S]{0,400}if \(!api\.on\) closeHistory\(\);/);
   assert.match(app, /if \(api && api\.on && histOpen\) closeHistory\(\);/);
-  assert.match(app, /else if \(m\.on && !cmtOpen\) \{ closeAgent\(\); closeHistory\(\); cmtOpen = true;/);
+  assert.match(app, /else if \(on && !cmtOpen && !gArmed\(\)\) \{ closeAgent\(\); closeHistory\(\); cmtOpen = true;/);
 });
 
 test("Т-Б16: п'ята права панель — «Агент» — теж виключна: усі шляхи відкриття сусідів її закривають, а вона закриває сусідів", () => {

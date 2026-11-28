@@ -37,7 +37,7 @@ test("занятість перевіряється ДО діалогу вида
 });
 
 test("⌘G: ціль рахується до preventDefault, автоповтор ігнорується", () => {
-  const i = src.indexOf("=== 'g'");
+  const i = src.indexOf("meta && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'g'");   // Т-В21: клавіша G без модифікатора («Запитати агента») стоїть раніше
   const ctx = src.slice(i, i + 900);
   assert.ok(ctx.indexOf("groupTargetIds(") < ctx.indexOf("preventDefault()"));
   assert.match(ctx, /ev\.repeat/);

@@ -595,6 +595,24 @@ test("«Коментарі» у «Флоу» — як в усіх режимах
   assert.doesNotMatch(h, /на полотні «Флоу» коментарі/);
 });
 
+test("flow-2c: П Т-В21 — «Запитати агента» (G) у палітрі в усіх видах без disabled; «Коментар» (C) називається ptComment і зникає без командного каналу; KEYS має рядок G", () => {
+  for (const mode of ["layout", "overview", "flow"]) {
+    const acts = paletteActions(S({ mode }));
+    const g = acts.find((a) => a.id === "ask-agent");
+    assert.deepEqual({ labelKey: g?.labelKey, kbd: g?.kbd, act: g?.act, group: g?.group, icon: g?.icon }, { labelKey: "ptAsk", kbd: "G", act: "askagent", group: "gView", icon: "ask" }, mode);
+    assert.equal(g.disabled, undefined, `${mode}: G не вимкнено`);
+    assert.equal(t("ptAsk"), "Запитати агента");
+    const c = acts.find((a) => a.id === "comments");
+    assert.equal(c.labelKey, "ptComment", mode);
+    assert.equal(c.disabled, undefined, `${mode}: C не вимкнено`);
+    const solo = paletteActions(S({ mode, noTeam: true }));
+    assert.equal(solo.some((a) => a.id === "comments"), false, `${mode}: без команди запису «Коментар» нема`);
+    assert.ok(solo.some((a) => a.id === "ask-agent"), `${mode}: без команди G лишається`);
+  }
+  assert.ok(!paletteActions(S({ homeOpen: true })).some((a) => a.id === "ask-agent"), "на «Задачах» запису нема");
+  assert.ok(KEYS.some((k) => k.kbd === "G" && k.labelKey === "ptAsk"), "у KEYS (довідка `?`) є рядок G");
+});
+
 test("«Коментарі» — у палітрі в обох видах з підказкою C; на екрані «Задачі» немає", () => {
   for (const mode of ["layout", "overview", "flow"]) {
     const a = paletteActions(S({ mode })).find((x) => x.id === "comments");

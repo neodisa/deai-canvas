@@ -87,10 +87,18 @@
   {
     "id": "comments",
     "group": "gView",
-    "labelKey": "cmtTitle",
+    "labelKey": "ptComment",
     "icon": "comment",
     "kbd": "C",
     "act": "comments"
+  },
+  {
+    "id": "ask-agent",
+    "group": "gView",
+    "labelKey": "ptAsk",
+    "icon": "ask",
+    "kbd": "G",
+    "act": "askagent"
   },
   {
     "id": "inspector",
