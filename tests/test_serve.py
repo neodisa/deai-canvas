@@ -4794,6 +4794,51 @@ class FlowEndpoints(unittest.TestCase):
         self.assertEqual(e.exception.code, 400)
         self.assertNotIn(b'missing-rev', e.exception.read())
 
+    def test_save_refuses_a_body_without_a_flows_list_and_touches_nothing(self):
+        """I1: обʼєкт без `flows`-списку (v1 і v3 однаково) — 400 `bad-flow` ДО `.bak` і запису.
+        Порядок: форма тіла перевіряється раніше за `rev`, тож зіпсоване тіло зі старим `rev` теж `bad-flow`."""
+        self._save({'version': 3, 'flows': [{'id': 'good'}]}, '')
+        self._save({'version': 3, 'flows': [{'id': 'good2'}]}, self._rev())
+        before = open(self._flow_path(), 'rb').read()
+        bak = open(self._flow_path() + '.bak', 'rb').read()
+        for body in ({'version': 3}, {'version': 3, 'flows': 'x'}, {'flows': {}}, {'flows': None}, {}):
+            for rev in (self._rev(), 'stale-rev'):
+                with self.subTest(body=body, rev=rev):
+                    e = self._refused(body, rev)
+                    self.assertEqual(e.code, 400)
+                    r = json.load(e)
+                    self.assertEqual((r['ok'], r['code']), (False, 'bad-flow'))
+                    self.assertEqual(r['error'], 'flow.flows must be a list')
+                    self.assertEqual(open(self._flow_path(), 'rb').read(), before)
+                    self.assertEqual(open(self._flow_path() + '.bak', 'rb').read(), bak)
+
+    def test_error_texts_carry_no_absolute_paths(self):
+        """M1: `OSError` несе повний шлях; у відповідь іде лише імʼя файла."""
+        self._save({'flows': []}, '')
+        os.makedirs(self._flow_path() + '.bak', exist_ok=True)   # копія в теку впаде
+        self.addCleanup(lambda: shutil.rmtree(self._flow_path() + '.bak', ignore_errors=True))
+        r = json.load(self._save({'flows': [{'id': 'x'}]}, self._rev()))
+        self.assertFalse(r['ok'])
+        self.assertIn('flow.json.bak', r['error'])
+        self.assertNotIn(self.tmp, r['error'])
+        self.assertNotIn(os.sep + 'iterations', r['error'])
+        os.remove(self._flow_path())
+        os.makedirs(self._flow_path())   # flow.json — тека: читання впаде з IsADirectoryError
+        self.addCleanup(lambda: shutil.rmtree(self._flow_path(), ignore_errors=True))
+        g = json.load(urllib.request.urlopen(f'{self.base}/api/flow?it=it1'))
+        self.assertIn('flow.json', g['error'])
+        self.assertNotIn(self.tmp, g['error'])
+        self.assertNotIn(os.sep + 'iterations', g['error'])
+
+    def test_iteration_name_with_trailing_newline_is_refused(self):
+        """M2: `$` у `NAME_RE` пускав `it1\n`."""
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f'{self.base}/api/flow?it=it1%0A')
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            post(f'{self.base}/api/flow-save', {'it': 'it1\n', 'flow': {'flows': []}, 'rev': ''})
+        self.assertEqual(e.exception.code, 400)
+
     def test_downgrade_body_without_rev_is_missing_rev(self):
         """S3: `rev` перевіряється ДО читання диска, тож і «зниження без rev» — `missing-rev`, а не `downgrade`."""
         self._save({'version': 3, 'flows': []}, '')

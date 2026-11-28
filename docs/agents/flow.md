@@ -115,12 +115,13 @@ forms for one page in one flow: the check says `dup-frame`. Targets are any open
 
 Replaces the whole file with the object `flow` and answers `{"ok": true, "rev": "<new revision>"}`.
 
-- `400` when `flow` is not an object; `400` with `"code": "missing-rev"` when `rev` is absent or not a string.
+- `400` when `flow` is not an object; `400` with `"code": "bad-flow"` when `flow.flows` is not a list (v1 and v3 alike; checked
+  before `rev`, nothing is written); `400` with `"code": "missing-rev"` when `rev` is absent or not a string.
 - `409` with `"code": "stale"` and the current `rev`: the file changed since you read it; read it again, merge, repeat.
 - `409` with `"code": "downgrade"`: the file on disk has a newer version than the body (a v3 file and a body without
   `"version": 3`); send `"version": 3`.
 - `{"ok": false, "error": "…"}` (status 200) when the file could not be written; it is not changed.
-- The canvas puts the previous content into `flow.json.bak` on every write.
+- The canvas puts the previous content into `flow.json.bak` on every write. It is one generation only: the next write replaces it.
 
 **Regenerating.** Write ONLY through `POST /api/flow-save`, with `rev`. Never write the file directly: the designer may have
 set `pos` and a direct write skips the revision and every guard. When you generate again keep `pos` and everything the owner

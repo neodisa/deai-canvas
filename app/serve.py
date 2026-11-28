@@ -65,6 +65,14 @@ from atomic_io import TMP_SUFFIX, WRITE_LOCK, atomic_write_json  # noqa: E402
 _FLOW_LOCK = threading.Lock()
 
 
+def _flow_os_error_text(e):
+    """Текст `OSError` для відповіді флоу БЕЗ абсолютного шляху: `{e}` несе повний шлях файла, а полотно показує його тостом.
+    Причина (`strerror`) + імʼя файла без теки; немає — імʼя класу винятку."""
+    why = e.strerror or type(e).__name__
+    name = os.path.basename(e.filename) if isinstance(e.filename, str) and e.filename else ''
+    return f'{why}: {name}' if name else why
+
+
 def _flow_is_downgrade(disk_bytes, body):
     """Чи запис `body` знизив би версію формату `flow.json`, що лежить на диску.
 
@@ -91,7 +99,7 @@ APP_DIR = os.path.join(ROOT, 'app')
 # публікація. Другий крок легко пропустити: 25.08.2026 на Vercel лишалась стара
 # обгортка, хоча джерело на диску вже мало нову. Мітка — база для попередження.
 SERVER_STARTED_AT = time.time()
-NAME_RE = re.compile(r'^[\w-]+$')
+NAME_RE = re.compile(r'^[\w-]+\Z')
 # Ключ кадру: сама сторінка (`poshuk`) АБО сторінка зі станом (`poshuk~30d36f19`),
 # і будь-яке з двох — з шириною суфіксом (`poshuk~30d36f19@390`).
 # Хвіст стану рахує `shotKey` у app/flow-model.js — рівно 8 шістнадцяткових цифр;
@@ -7431,7 +7439,7 @@ class Handler(SimpleHTTPRequestHandler):
         # OSError, тому його гілка мусить стояти ВИЩЕ за цю, інакше «файла нема»
         # почало б виглядати помилкою. Ширше за OSError не глушимо.
         except OSError as e:
-            self._send_json({'flow': None, 'rev': '', 'error': f'flow.json не читається: {e}'})
+            self._send_json({'flow': None, 'rev': '', 'error': f'flow.json не читається: {_flow_os_error_text(e)}'})
             return
         rev = pm._rev_of(raw)
         try:
@@ -7459,6 +7467,11 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(flow, dict):
             self.send_error(400, 'flow must be an object')
             return
+        # Форма, не вміст: без списку `flows` (v1 і v3 мають його в корені) запис зіпсував би єдину `.bak`-копію
+        # наступною виправленою спробою. Раніше за `rev` і за будь-яке читання/копіювання диска.
+        if not isinstance(flow.get('flows'), list):
+            self._send_json({'ok': False, 'code': 'bad-flow', 'error': 'flow.flows must be a list'}, status=400)
+            return
         # Ревізія обовʼязкова: без неї запис «наосліп» затирав би те, що агент дописав у файл
         # між читанням і записом. Відмови нового коду — прямий `_send_json`, бо `stale` мусить
         # нести поточний `rev` (`_tree_error` його не віддає).
@@ -7482,7 +7495,7 @@ class Handler(SimpleHTTPRequestHandler):
             except FileNotFoundError:
                 disk = None
             except OSError as e:
-                reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {e}'}, 200)
+                reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {_flow_os_error_text(e)}'}, 200)
                 disk = False
             if reply is None:
                 cur = pm._rev_of(disk)
@@ -7521,7 +7534,7 @@ class Handler(SimpleHTTPRequestHandler):
                     # місце. Раніше це вилітало з обробника, і канвас бачив обірване
                     # зʼєднання — «мережа впала» замість «не зберіг, і ось чому». Саме
                     # OSError, не Exception: причина мусить лишитись гучною в тексті.
-                    reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {e}'}, 200)
+                    reply = ({'ok': False, 'error': f'не вдалося зберегти flow.json: {_flow_os_error_text(e)}'}, 200)
             if reply is None:
                 # Файл УЖЕ замінено — тож збій перечитування не є «не вдалося зберегти». Ревізія тоді
                 # рахується з байтів, які ми щойно записали (так само, як їх серіалізує `atomic_write_json`).
