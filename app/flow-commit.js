@@ -281,7 +281,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   async function commitOp(intent, opts, sc) {
     const o = isObj(opts) ? opts : {};
     /** Запис у стек — лише коли ключ області не змінився, поки операція була в черзі/польоті (`setScope` очистив стек: чужий запис у новому стеку був би хибним). */
-    const pushed = (res, rec) => { entryOf.set(res, rec); if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = rec; stack.push(rec); } };
+    const pushed = (res, rec) => { entryOf.set(res, rec); if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = Object.freeze({ ...rec }); stack.push(rec); } };
     const st = startState();
     const isLayout = isObj(intent) && (intent.op === "node-layout" || intent.op === "edge-layout");
     const blocked = gate(st, { layout: isLayout });
@@ -467,6 +467,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   // Тимчасові збої (мережа, чужа гонка): запис лишається в стеку — користувач повторить. Решта причин для розкладки/видалення чернетки — запис уже не застосовний: стек чистимо,
   // щоб вершина, що вічно відмовляє, не заблокувала весь Cmd+Z (план мовчить; рішення виконавця).
   const TRANSIENT = new Set(["unreadable", "error", "busy", "stale", "unknown", "changed-meanwhile"]);
+  const transient = (r) => TRANSIENT.has(r.reason) || r.uncertain === true;           // непевний результат — теж тимчасовий: запис міг лягти, вершину не губимо
   const tagged = (r, type) => ({ ...r, undid: type });
 
   async function undoOp(sc) {
@@ -480,14 +481,14 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       const r = await commitOp(top.inverse, { noStack: true }, sc);
       if (r.ok) { if (live()) stack.moveToRedo(); return tagged(r, type); }
       if (r.reason === "changed") { if (live()) stack.clear(); return tagged({ ok: true, note: "changed" }, type); }      // хтось перемістив після нас: чужого не перетираємо
-      if (!TRANSIENT.has(r.reason) && live()) stack.clear();
+      if (!transient(r) && live()) stack.dropUndo();                          // відмова саме цього запису (напр. `no-node`: вузол видалено) — знімаємо лише вершину, решта стека справна
       return tagged(r, type);
     }
 
     if (type === "delete-draft") {                                            // ⌘Z видалення власної чернетки: журнал першим, потім `reinstate`
       const r = await undeleteOp({ record: top.record, removed: top.removed });
       if (r.ok) { if (live()) stack.moveToRedo(); return tagged(r, type); }
-      if (live()) stack.clear();
+      if (!transient(r) && live()) stack.clear();                           // тимчасовий збій (мережа, чужа гонка) стек не чіпає: користувач повторить
       return tagged(r, type);
     }
 
@@ -498,7 +499,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       if (live()) stack.moveToRedo();
       return tagged({ ok: true, edit: d.record, ...(d.note ? { note: d.note } : {}) }, type);
     }
-    if (d.reason === "gone") { if (live()) stack.dropUndo(); }                // запису вже нема в журналі: скасовувати нічого, вершину знято
+    if (d.reason === "gone" || d.reason === "bad-intent") { if (live()) stack.dropUndo(); }   // запису нема в журналі / запис покручений: скасовувати нічого, вершину знято (покручена не заблокує Cmd+Z назавжди)
     else if (d.reason === "taken" || d.reason === "blocked" || d.reason === "has-children") { if (live()) stack.clear(); }   // «взято» — єдиний шлях назад історія; «blocked» — зміст змінили
     return tagged(d, type);
   }
@@ -513,11 +514,11 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     const r = await commitOp(top.intent, type === "edit" ? { ids: top.ids, fromRedo: true } : { fromRedo: true }, sc);
     if (r.ok) {
       const back = entryOf.get(r);                                           // оновлений запис (новий editId / record+removed) або `undefined` → лишається старий
-      if (live()) stack.moveToUndo(back);
+      if (live()) { if (back) stack.moveToUndo(back); else stack.clear(); }  // нового запису нема (надгробка не лишилось): старий запис redo застарів — повторювати його не можна
       return tagged(r, type);
     }
     if (type === "layout" && r.reason === "changed") { if (live()) stack.clear(); return tagged({ ok: true, note: "changed" }, type); }
-    if (live()) stack.clearRedo();                                            // невдалий redo: далі повторювати нічого
+    if (!transient(r) && live()) stack.clearRedo();                           // певно невдалий redo: далі повторювати нічого; тимчасовий — запис лишається
     return tagged(r, type);
   }
 
@@ -528,6 +529,8 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     if (typeof sha !== "string" || !/^[0-9a-f]{7,40}$/.test(sha)) return { ok: false, reason: "bad-sha" };
     const ff = await freshFlow();
     if (!ff.ok) return ff;
+    const gateEdits = await freshEdits();                                     // C2: журнал мусить читатись ДО незворотного запису на сервері (нотатку «cancels» інакше не записати)
+    if (!gateEdits.ok) return gateEdits;
     let resp, thrown = null;
     try { resp = await flowRestore({ sha, rev: ff.rev }); } catch (e) { thrown = msgOf(e); }
     const c = thrown !== null ? { reason: "error", certain: false, message: thrown } : classifyWrite(resp);

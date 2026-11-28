@@ -333,6 +333,7 @@ export function landed(raw, edit, edits = []) {
  * Правка `new` із відповіддю агента — не осиротіла й не пропонується до «Прибрати»; `working`/`done` не ховаємо ніколи.
  * `raw` нечитний (не v3) → нічого не ховаємо, `unverified: true` (не можна довести, що позначки нема).
  */
+// @deprecated для споживачів Т-Б15/Т-Б17a: лічильник осиротілих — `orphansOf`, стан «перекрито» — `isOverridden` (flow-revert.js); поведінка й тести тут без змін.
 export function partitionLanded(edits, raw) {
   const list = Array.isArray(edits) ? edits : [];
   if (!isV3(raw)) return { live: list.slice(), orphans: [], unverified: true };

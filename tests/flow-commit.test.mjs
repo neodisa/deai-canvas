@@ -1112,8 +1112,9 @@ test("restore: запис-нотатка не вдався → повернен�
   const r = await ctl.restore("a1b2c3d4");
   assert.deepEqual([r.ok, r.note, r.history, r.edit, ctl.stackSize(), f.st.edits], [true, "journal-note-failed", { sha: "b2c3d4e" }, undefined, { undo: 0, redo: 0 }, before]);
   const g = fake();
+  let reads = 0;                                                                                // перше читання (перед сервером) вдається, перечитування ПІСЛЯ повернення — ні
   g.api.flowRestore = async () => ({ status: 200, body: { ok: true, rev: g.st.flowRev } });
-  const c5 = createEditController(mkRaw(g, { flowRestore: g.api.flowRestore, editsRead: async () => { throw new Error("мережа"); } }));
+  const c5 = createEditController(mkRaw(g, { flowRestore: g.api.flowRestore, editsRead: async () => { reads += 1; if (reads > 1) throw new Error("мережа"); return { edits: [], rev: g.st.editsRev }; } }));
   const r5 = await c5.restore("a1b2c3d4");
   assert.deepEqual([r5.ok, r5.note, g.st.edits.length], [true, "journal-note-failed", 0]);
 });
@@ -1126,4 +1127,99 @@ test("restore: стек скасування очищується при усп�
   assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 1 });
   assert.equal((await ctl.restore("a1b2c3d4")).ok, true);
   assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 0 });
+});
+
+/* ═══ Т-Б5c, ревʼю: F1–F5 і дрібні нотатки ═══ */
+test("F1 restore: rev у flowRestore — зі СВІЖОГО читання, а не зі знімка оболонки (агент записав, оболонка ще не прийняла)", async () => {
+  const f = fake(), { ctl, known } = mkCtl(f);
+  f.st.flowRev = "r7";                                                                          // агент записав flow.json; знімок оболонки лишився r1
+  assert.equal(known.rev, "r1");
+  let got = null;
+  f.api.flowRestore = async (b) => { got = b; return { status: 200, body: { ok: true, rev: "r8" } }; };
+  const r = await mkCtl(f, { rev: "r1" }).ctl.restore("a1b2c3d4");
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(got, { sha: "a1b2c3d4", rev: "r7" });
+  void ctl;
+});
+
+test("F2 delete-draft: тимчасовий збій undo (журнал нечитний) стек НЕ очищує; повтор проходить; нетимчасова відмова — очищує", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);
+  await ctl.commit({ op: "remove-node", flow: "f", node: draftNodeId(f) });
+  assert.deepEqual(ctl.stackSize(), { undo: 2, redo: 0 });
+  f.st.failEditsRead = true;
+  const bad = await ctl.undo();
+  assert.deepEqual([bad.ok, bad.reason, bad.undid, ctl.stackSize()], [false, "unreadable", "delete-draft", { undo: 2, redo: 0 }]);
+  f.st.failEditsRead = false;
+  const ok = await ctl.undo();
+  assert.deepEqual([ok.ok, ctl.stackSize()], [true, { undo: 1, redo: 1 }]);
+  // нетимчасова відмова (такий запис уже в журналі й узятий агентом → taken) очищує стек — поведінка не змінилась
+  const g = fake(), c2 = mkCtl(g).ctl;
+  await c2.commit(ADD_SCREEN);
+  const rec = clone(g.st.edits[0]);
+  await c2.commit({ op: "remove-node", flow: "f", node: draftNodeId(g) });
+  g.st.edits = [{ ...rec, status: "working" }]; g.st.editsRev = "q99";
+  const t = await c2.undo();
+  assert.deepEqual([t.ok, t.reason, c2.stackSize()], [false, "taken", { undo: 0, redo: 0 }]);
+});
+
+test("F2 redo: тимчасовий збій redo лишає запис у redo; повтор проходить", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(MOVE); await ctl.undo();
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 1 });
+  f.st.throwFlow = "before";
+  const bad = await ctl.redo();
+  assert.deepEqual([bad.ok, ctl.stackSize()], [false, { undo: 0, redo: 1 }]);
+  f.st.throwFlow = null;
+  assert.equal((await ctl.redo()).ok, true);
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 });
+});
+
+test("F3 layout undo: відмова саме цього запису (no-node: вузол видалено) знімає ЛИШЕ вершину, нижчий запис лишається", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(renameFlow("Нова")); await ctl.commit(MOVE);
+  f.st.flow.flows[0].nodes = f.st.flow.flows[0].nodes.filter((n) => n.id !== "a"); f.st.flow.flows[0].edges = f.st.flow.flows[0].edges.filter((e) => e.from !== "a" && e.to !== "a"); f.st.flowRev = "r9";
+  const r = await ctl.undo();
+  assert.deepEqual([r.ok, r.reason, r.undid, ctl.stackSize()], [false, "no-node", "layout", { undo: 1, redo: 0 }]);
+  assert.equal((await ctl.undo()).undid, "edit", "нижній запис ще доступний");
+});
+
+test("F4 restore: журнал нечитний ДО повернення → відмова unreadable/edits, flowRestore НЕ викликано, стек не чіпано (кидає, error, не список)", async () => {
+  for (const editsRead of [async () => { throw new Error("мережа"); }, async () => ({ error: "побитий json", rev: "q1" }), async () => ({ edits: "не список", rev: "q1" })]) {
+    const f = fake(); let calls = 0;
+    f.api.flowRestore = async () => { calls += 1; return { status: 200, body: { ok: true, rev: "r9" } }; };
+    const ctl = createEditController(mkRaw(f, { flowRestore: f.api.flowRestore, editsRead }));
+    const r = await ctl.restore("a1b2c3d4");
+    assert.deepEqual([r.ok, r.reason, r.which, calls], [false, "unreadable", "edits", 0]);
+  }
+});
+
+test("F5 undo: покручений запис журналу (bad-intent) знімає вершину — Cmd+Z не блокується назавжди", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(renameFlow("Нова")); await ctl.commit(addEdge("a", "start"));
+  f.st.edits[1].target = {}; f.st.editsRev = "q9";                                              // add-edge без target.edge
+  const r = await ctl.undo();
+  assert.deepEqual([r.ok, r.reason, ctl.stackSize()], [false, "bad-intent", { undo: 1, redo: 0 }]);
+  assert.equal((await ctl.undo()).ok, true, "наступний запис скасовується");
+});
+
+test("redo видалення чернетки без нового запису (надгробка нема) → стек очищено, застарілий запис не вертається в undo", async () => {
+  const f = fake(), { ctl, known } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);
+  await ctl.commit({ op: "remove-node", flow: "f", node: draftNodeId(f) });
+  await ctl.undo();
+  const stale = { ...known, raw: clone(known.raw), edits: clone(known.edits) };                  // знімок оболонки (чернетка ще є) — далі її прибирають поза нашим знімком
+  f.st.flow.flows[0].nodes = f.st.flow.flows[0].nodes.filter((n) => !n.draft); f.st.flow.flows[0].edges = f.st.flow.flows[0].edges.filter((e) => !e.draft); f.st.flowRev = "r9";
+  assert.equal(stale.raw.flows[0].nodes.some((n) => n.draft), true);
+  Object.assign(known, stale);                                                                  // оболонка ще не прийняла зміну
+  const r = await ctl.redo();
+  assert.deepEqual([r.ok, r.deleted === undefined ? null : r.deleted.removed, ctl.stackSize()], [true, null, { undo: 0, redo: 0 }], JSON.stringify(r).slice(0, 300));
+});
+
+test("публічний результат commit: stack — заморожена копія, а не внутрішній запис стека", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const r = await ctl.commit(renameFlow("Нова"));
+  assert.equal(Object.isFrozen(r.stack), true);
+  assert.throws(() => { r.stack.type = "layout"; });
+  assert.equal((await ctl.undo()).undid, "edit", "внутрішній запис не зачеплено");
 });
