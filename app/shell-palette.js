@@ -584,6 +584,8 @@ export const KEYS = [
   { group: "general", labelKey: "keyFlowSel", kbd: "⇧2" },
   { group: "general", labelKey: "keyFlowReset", kbd: "⇧0" },
   { group: "general", labelKey: "keyFlowNext", kbd: "N" },
+  { group: "general", labelKey: "keyFlowRename", kbd: "F2" },
+  { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
   { group: "layout", labelKey: "kFind", kbd: "⌘F" },
   { group: "layout", labelKey: "kFindNext", kbd: "⌘G" },
   { group: "layout", labelKey: "kFindPrev", kbd: "⇧⌘G" },

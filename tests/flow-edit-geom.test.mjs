@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CELL_MAX, clampCell, connectIntent, dropCellPlan, inZone, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
+import { CELL_MAX, INLINE_MAX, canRemove, canRename, clampCell, dblAction, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
 
 test("inZone: 44 px навколо — всередині, 45 — ні; кут рахується по обох осях", () => {
   const r = { x: 100, y: 100, w: 200, h: 100 };
@@ -141,4 +141,84 @@ test("tmpPath: крива від a до b; головка — трикутник
   const free = tmpPath({ x: 0, y: 0 }, [1, 0], { x: 50, y: 50 }, null);
   assert.match(free.d, /^M0,0C/, "без нормалі цілі — крива до курсора без падіння");
   assert.ok(!/NaN/.test(tmpPath({ x: 5, y: 5 }, [1, 0], { x: 5, y: 5 }, [-1, 0]).d + tmpPath({ x: 5, y: 5 }, [1, 0], { x: 5, y: 5 }, [-1, 0]).head), "нульова довжина — без NaN");
+});
+
+/* ── Т-Б12a ── */
+const far = { t: 1, nodeW: 100, stageW: 1000 }, near = { t: 1, nodeW: 700, stageW: 1000 }, moving = { t: 0.5, nodeW: 700, stageW: 1000 };
+test("dblAction: по рядку таблиці спеки §7", () => {
+  assert.deepEqual(dblAction({ type: "edge-label", id: 2, edgeKind: "go" }, far), { do: "inline", field: "label", target: { edge: 2 } });
+  assert.deepEqual(dblAction({ type: "edge-label", id: 2, edgeKind: "branch" }, far), { do: "inline", field: "label", target: { edge: 2 } }, "гілка — підпис");
+  assert.deepEqual(dblAction({ type: "edge-label", id: 2, edgeKind: "when" }, far), { do: "inline", field: "when", target: { edge: 2 } });
+  assert.deepEqual(dblAction({ type: "decision", id: "d" }, far), { do: "inline", field: "label", target: { node: "d" } }, "рішення: поля question нема — текст це label");
+  assert.deepEqual(dblAction({ type: "node-label", id: "a" }, far), { do: "inline", field: "label", target: { node: "a" } });
+  assert.deepEqual(dblAction({ type: "sub", id: "x" }, far), { do: "open-flow", id: "x" });
+  assert.deepEqual(dblAction({ type: "screen", id: "a" }, far), { do: "focus", id: "a" }, "далеко — наблизити");
+  assert.deepEqual(dblAction({ type: "screen", id: "a" }, near), { do: "open-page", id: "a" }, "уже зблизька — «Макет»");
+  assert.deepEqual(dblAction({ type: "screen", id: "a" }, moving), { do: "focus", id: "a" }, "камера ще в русі (t < 1) — не відкриваємо");
+  assert.deepEqual(dblAction({ type: "state", id: "b#s1" }, near), { do: "open-state", id: "b#s1" });
+  assert.deepEqual(dblAction({ type: "state", id: "b#s1" }, { t: 0.2, nodeW: 10, stageW: 1000 }), { do: "none" }, "кадрів станів на схемі нема");
+  assert.deepEqual(dblAction({ type: "nonsense" }, near), { do: "none" });
+  assert.deepEqual(dblAction(null, near), { do: "none" });
+});
+test("dblAction: «зблизька» і за масштабом фокуса — камера не менша за ту, куди веде focus (стеля 0.55 не дає 60 % ширини), але лише на кадрах", () => {
+  const f = (o) => dblAction({ type: "screen", id: "a" }, { t: 1, nodeW: 490, stageW: 1000, s: 0.55, focusS: 0.55, ...o }).do;
+  assert.equal(f({}), "open-page", "камера вже на масштабі фокуса");
+  assert.equal(f({ s: 0.54 }), "open-page", "в межах 2 %");
+  assert.equal(f({ s: 0.5 }), "focus", "ще є куди наближати");
+  assert.equal(f({ focusS: null }), "focus", "фокусу нема — лишається ширина (490 < 60 %)");
+  assert.equal(f({ t: 0.99 }), "focus", "кадри ще не проявлені");
+  assert.equal(f({ t: 0 }), "focus", "схема");
+});
+test("dblAction: поріг «зблизька» — рівно 60 % сцени включно", () => {
+  assert.equal(dblAction({ type: "screen", id: "a" }, { t: 1, nodeW: 600, stageW: 1000 }).do, "open-page");
+  assert.equal(dblAction({ type: "screen", id: "a" }, { t: 1, nodeW: 599, stageW: 1000 }).do, "focus");
+  assert.equal(dblAction({ type: "screen", id: "a" }, { t: 0.99, nodeW: 900, stageW: 1000 }).do, "focus");
+});
+test("edgeRef: {from, to} на сирі рядки; `el` лише непорожній; похідне ребро — null", () => {
+  assert.deepEqual(edgeRef({ rawFrom: "b#s1", rawTo: "b", from: "b", to: "b", el: null }), { from: "b#s1", to: "b" }, "сирі рядки, а не розібрані");
+  assert.deepEqual(edgeRef({ rawFrom: "a", rawTo: "d", el: "go" }), { from: "a", to: "d", el: "go" });
+  assert.deepEqual(edgeRef({ rawFrom: "a", rawTo: "d", el: "" }), { from: "a", to: "d" }, "порожній el не несемо");
+  assert.deepEqual(edgeRef({ rawFrom: "a", rawTo: "d", el: 5 }), { from: "a", to: "d" });
+  assert.equal(edgeRef({ rawFrom: null, rawTo: null, from: "a", to: "b" }), null);
+  assert.equal(edgeRef({ rawFrom: "a" }), null);
+  assert.equal(edgeRef(null), null);
+});
+test("redirectIntent несе el через edgeRef (і не несе, коли його нема)", () => {
+  const over = { ref: "x", kind: "screen" };
+  assert.deepEqual(redirectIntent({ flow: "f", edge: { rawFrom: "a", rawTo: "b", from: "a", to: "b", el: "go" }, end: "to", over }).edge, { from: "a", to: "b", el: "go" });
+  assert.deepEqual(redirectIntent({ flow: "f", edge: { rawFrom: "a", rawTo: "b", from: "a", to: "b", el: null }, end: "to", over }).edge, { from: "a", to: "b" });
+});
+test("canRename / canRemove: лише там, де є кнопка панелі дій (Р12)", () => {
+  const n = (kind, extra = {}) => ({ type: "node", kind, removing: false, raw: true, ...extra });
+  for (const k of ["screen", "decision", "sub"]) assert.equal(canRename(n(k)), true, `${k}: Назва`);
+  for (const k of ["start", "end"]) assert.equal(canRename(n(k)), false, `${k}: без Назви`);
+  assert.equal(canRename({ type: "state", removing: false, raw: true }), false, "стан іменується сторінкою");
+  assert.equal(canRename({ type: "edge", removing: false, raw: true }), true);
+  for (const k of ["screen", "decision", "sub"]) assert.equal(canRemove(n(k)), true, `${k}: Прибрати`);
+  for (const k of ["start", "end"]) assert.equal(canRemove(n(k)), false, `${k}: не прибирається`);
+  assert.equal(canRemove(n("end", { page: "home" })), false, "Фініш зі сторінкою теж");
+  assert.equal(canRemove({ type: "state", removing: false, raw: true }), true);
+  assert.equal(canRemove({ type: "edge", removing: false, raw: true }), true);
+  for (const d of [n("screen", { removing: true }), { type: "edge", removing: true, raw: true }, { type: "state", removing: true, raw: true }]) {
+    assert.equal(canRename(d), false, "removing: Назва — нічого");
+    assert.equal(canRemove(d), false, "removing: Прибрати — нічого (повертає «Не прибирати»)");
+  }
+  assert.equal(canRename(n("screen", { raw: false })), false, "без сирого запису наміру не склеїти");
+  assert.equal(canRemove({ type: "edge", removing: false, raw: false }), false);
+  assert.equal(canRename(null), false); assert.equal(canRemove(undefined), false);
+});
+test("keyAction: F2 — rename, Delete/Backspace — remove; модифікатори, повтор, IME — нічого", () => {
+  assert.equal(keyAction({ key: "F2" }), "rename");
+  assert.equal(keyAction({ key: "Delete" }), "remove");
+  assert.equal(keyAction({ key: "Backspace" }), "remove");
+  assert.equal(keyAction({ key: "Delete", repeat: true }), null, "затиснута клавіша не прибирає двічі");
+  assert.equal(keyAction({ key: "Backspace", metaKey: true }), null);
+  assert.equal(keyAction({ key: "Delete", ctrlKey: true }), null);
+  assert.equal(keyAction({ key: "F2", altKey: true }), null);
+  assert.equal(keyAction({ key: "Delete", shiftKey: true }), null);
+  assert.equal(keyAction({ key: "Delete", isComposing: true }), null);
+  assert.equal(keyAction({ key: "Delete", keyCode: 229 }), null);
+  assert.equal(keyAction({ key: "z", metaKey: true }), null, "Cmd+Z — оболонка");
+  assert.equal(keyAction({ key: "a" }), null);
+  assert.equal(INLINE_MAX, 200);
 });

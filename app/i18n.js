@@ -1738,6 +1738,11 @@ const UK = {
   /* flow-2b: Т-Б11 */
   fxEndFrom: 'Перепідключити початок стрілки',
   fxEndTo: 'Перепідключити кінець стрілки',
+  /* flow-2b: Т-Б12a */
+  fxNodeName: 'Назва',
+  fxWhenField: 'Умова',
+  keyFlowRename: 'Флоу: назва вибраного',
+  keyFlowDelete: 'Флоу: прибрати вибране',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'чекає на агента',
   fvFlowDraft: 'флоу ще чернетка — чекає на агента',
@@ -3238,6 +3243,11 @@ const EN = {
   /* flow-2b: Т-Б11 */
   fxEndFrom: 'Reconnect the start of the arrow',
   fxEndTo: 'Reconnect the end of the arrow',
+  /* flow-2b: Т-Б12a */
+  fxNodeName: 'Name',
+  fxWhenField: 'Condition',
+  keyFlowRename: 'Flow: rename the selection',
+  keyFlowDelete: 'Flow: remove the selection',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'waiting for the agent',
   fvFlowDraft: 'the flow is still a draft — waiting for the agent',

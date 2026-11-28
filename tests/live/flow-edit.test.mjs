@@ -790,9 +790,10 @@ test("Esc закриває вибір без наміру; клік повз —
   await zoomTo(page, "a");
   const input = await openPick(page, "a", "R");
   assert.equal(await page.locator('.fv-port[data-side="R"]').evaluate((e) => e.classList.contains("on")), true, "порт, від якого відкрито вибір, підсвічено");
+  await input.fill("Hom");                                  // є що «вибрати»: перший рядок без фільтра — сама сторінка джерела (no-op), тож Esc, що вибирав би, лишився б непоміченим
   await input.press("Escape");
   assert.equal(await page.locator(".fv-pick").count(), 0);
-  assert.deepEqual(await intents(page), [], "Esc — наміру нема");
+  assert.deepEqual(await intents(page), [], "Esc — наміру нема (навіть коли фільтр уже дав збіг)");
   await openPick(page, "a", "L");
   await page.mouse.click(5, 5);
   assert.equal(await page.locator(".fv-pick").count(), 0, "клік повз закриває вибір");
@@ -1419,3 +1420,421 @@ test("жест починає лише головна кнопка: тягти �
    Еквівалентні мутанти (виживають, і це добре): прибрана перевірка `!kit.editable()` у `startGesture` — порти й ручки при readonly/edit:false і так не малюються
    (`refreshPorts`/`refreshEnds`), тож жест нема з чого почати, а readonly ПОСЕРЕД жесту скасовує `refresh()` (мутант «readonly не скасовує» червоніє);
    `isPrimary === false` — Playwright-миша завжди первинна, перевірка потрібна лише для багатопальцевого дотику. */
+
+/* ══ Т-Б12a: подвійний клік і клавіші F2 / Delete / Backspace ══ */
+
+/** Редагування з поправкою ребра `i` (`edgePatch`) і/чи вузла `id` (`nodePatch`, `statePatch` — стан `b#s1`); `readonly` — для перевірки навігації. */
+const edit12 = (page, { edges = {}, nodes = {}, states = {}, readonly = false, edit = true } = {}) => page.evaluate(([edges, nodes, states, readonly, edit]) => window.show({
+  edit, readonly,
+  parsed: window.mkParsed({ ...window.BASE, flows: window.BASE.flows.map((f) => (f.id !== "f" ? f : { ...f,
+    edges: f.edges.map((e, k) => (edges[k] ? { ...e, ...edges[k] } : e)),
+    nodes: f.nodes.map((n) => (nodes[n.id] || n.id === "b" ? { ...n, ...(nodes[n.id] ?? {}), states: n.id === "b" ? n.states.map((s) => ({ ...s, ...(states[s.id] ?? {}) })) : n.states } : n)) })) }),
+}), [edges, nodes, states, readonly, edit]);
+const fieldIn = (page) => page.locator(".fv-ied input");
+const kinds = (page) => intents(page).then((l) => l.map((i) => i.op));
+const lblVisible = async (page, i) => {
+  await page.waitForSelector(`.fv-lbl[data-e="${i}"]`);
+  await page.waitForFunction((k) => Number(getComputedStyle(document.querySelector(`.fv-lbl[data-e="${k}"]`)).opacity) > 0.9, i);
+};
+const NO_LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+test("Б12a: подвійний клік по підпису ребра → поле з поточним підписом → Enter → relabel(label) із target.edge {from,to,el}; Esc нічого не шле", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 0: { label: "Почати", el: "go" } } });
+  await pick(page, { type: "edge", id: 0 });                                  // підпис звичайного ребра видно лише на вибраному (чи наведеному)
+  await lblVisible(page, 0);
+  await page.locator('.fv-lbl[data-e="0"]').dblclick();
+  await visibleBox(fieldIn(page));
+  assert.equal(await fieldIn(page).inputValue(), "Почати", "поле починається з поточного підпису");
+  await fieldIn(page).fill("Старт"); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "relabel", flow: "f", target: { edge: { from: "s", to: "a", el: "go" } }, field: "label", value: "Старт" }], "el ребра — у посиланні");
+  assertShape(got[0]);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "поле закрилось");
+  await page.evaluate(() => { window.events.length = 0; });
+  await pick(page, { type: "edge", id: 0 });
+  await page.locator('.fv-lbl[data-e="0"]').dblclick();
+  await fieldIn(page).fill("Інше"); await fieldIn(page).press("Escape");
+  assert.deepEqual(await intents(page), [], "Esc нічого не шле");
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.close();
+});
+
+test("Б12a: ребро без el — у target.edge ключа el нема; гілка рішення (d→b) — той самий шлях; подвійний клік по самій лінії ребра теж відкриває поле підпису", async () => {
+  const page = await open();
+  await edit12(page);
+  await lblVisible(page, 2);
+  await page.locator('.fv-lbl[data-e="2"]').dblclick();
+  await fieldIn(page).fill("так"); await fieldIn(page).press("Enter");
+  let got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.field, i.value, i.target.edge]), [["relabel", "label", "так", { from: "d", to: "b" }]]);
+  assert.equal("el" in got[0].target.edge, false, "порожнього el не несемо");
+  await page.evaluate(() => { window.events.length = 0; });
+  const a = await page.evaluate(() => window.fv.kit().edgeAnchor(4)), sb = await page.locator(".fv-stage").boundingBox();
+  await page.mouse.dblclick(sb.x + a.x, sb.y + a.y);
+  await visibleBox(fieldIn(page));
+  await fieldIn(page).fill("далі"); await fieldIn(page).press("Enter");
+  got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.field, i.target.edge]), [["relabel", "label", { from: "b", to: "x" }]], "лінія ребра b→x");
+  await page.close();
+});
+
+test("Б12a: ребро виду when — поле умови (поточна умова в полі) → relabel(field: when)", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 1: { kind: "when", when: "мережа" } } });
+  await pick(page, { type: "edge", id: 1 });
+  await lblVisible(page, 1);
+  await page.locator('.fv-lbl[data-e="1"]').dblclick();
+  assert.equal(await fieldIn(page).inputValue(), "мережа");
+  await fieldIn(page).fill("мережа впала"); await fieldIn(page).press("Enter");
+  assert.deepEqual((await intents(page)).map((i) => [i.op, i.field, i.value, i.target.edge]), [["relabel", "when", "мережа впала", { from: "a", to: "d" }]]);
+  await page.close();
+});
+
+test("Б12a: подвійний клік по рішенню → поле → relabel(label, target.node) — поля `question` нема", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); });
+  await page.waitForTimeout(700);
+  await page.locator('.fv-node[data-node="d"]').dblclick();
+  assert.equal(await fieldIn(page).inputValue(), "Є акаунт?");
+  await fieldIn(page).fill("Чи є акаунт?"); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got, [{ op: "relabel", flow: "f", target: { node: "d" }, field: "label", value: "Чи є акаунт?" }]);
+  assertShape(got[0]);
+  await page.close();
+});
+
+test("Б12a: подвійний клік по підпису кадру → relabel(label, target.node); по тілу екрана — наближення, а не поле", async () => {
+  const page = await open();
+  await page.evaluate(() => window.show({ edit: true }));
+  await zoomTo(page, "a");                                                     // підпис кадру є лише на кадрах (на схемі `.fv-head` прозорий)
+  await page.locator('.fv-node[data-node="a"] .fv-head').dblclick();
+  await fieldIn(page).fill("Вітання"); await fieldIn(page).press("Enter");
+  assert.deepEqual((await intents(page)).map((i) => [i.op, i.field, i.value, i.target.node]), [["relabel", "label", "Вітання", "a"]]);
+  await page.evaluate(() => window.fv.fit()); await page.waitForTimeout(700);
+  const s0 = (await cam(page)).s;
+  await page.locator('.fv-node[data-node="b"] .fv-frame, .fv-node[data-node="b"] .fv-sc-body').first().dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0, "тіло екрана поля не відкриває");
+  await page.waitForFunction((s) => window.fv.camera().s > s * 1.3, s0);
+  await page.close();
+});
+
+test("Б12a: подвійний клік по екрану: спершу наближення, вже зблизька — onOpenPage; по sub — onOpenFlow('g'); по кадру стану — його сторінка", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); });
+  await page.waitForTimeout(700);
+  const s0 = (await cam(page)).s;
+  const body = (id) => page.locator(`.fv-node[data-node="${id}"] .fv-frame, .fv-node[data-node="${id}"] .fv-sc-body`).first();
+  await body("a").dblclick();
+  await page.waitForFunction((s) => window.fv.camera().s > s * 1.3, s0);
+  assert.deepEqual(await eventsOf(page, "openPage"), [], "перший подвійний клік лише наближає");
+  await camSettled(page);
+  const near = await page.evaluate(() => { const k = window.fv.kit(); return { t: k.t(), s: k.scale(), f: k.focusScale("a") }; });
+  assert.equal(near.t, 1); assert.ok(near.s >= 0.98 * near.f, `після наближення камера на масштабі фокуса (${near.s} проти ${near.f}): стеля фокуса 0.55 не дає 60 % ширини сцени`);
+  await body("a").dblclick();
+  await page.waitForFunction(() => window.events.some((e) => e.type === "openPage" && e.page === "welcome"));
+  assert.deepEqual(await eventsOf(page, "openPage"), [{ type: "openPage", page: "welcome", state: null }], "рівно один");
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.evaluate(() => { window.events.length = 0; window.fv.fit(); }); await page.waitForTimeout(700);
+  await page.locator('.fv-node[data-node="x"]').dblclick();
+  await page.waitForFunction(() => window.events.some((e) => e.type === "openFlow" && e.id === "g"));
+  assert.equal(await page.locator(".fv-ied").count(), 0, "підфлоу не перейменовується подвійним кліком");
+  await page.evaluate(() => { window.events.length = 0; window.fv.focus("b#s1"); }); await camSettled(page);
+  await page.locator('.fv-node[data-node="b"] .fv-state[data-ref="b#s1"] .fv-frame').dblclick();
+  await page.waitForFunction(() => window.events.some((e) => e.type === "openPage"));
+  assert.deepEqual(await eventsOf(page, "openPage"), [{ type: "openPage", page: "signup-taken", state: null }]);
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.locator('.fv-node[data-node="b"] .fv-state[data-ref="b#s1"] .fv-head').dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0, "підпис кадру СТАНУ поля не відкриває: «Назви» в стану нема");
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("Б12a: Старт і Фініш — подвійний клік нічого; прибраний (removing) елемент — поле не відкривається, а екран усе ще навігує", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); }); await page.waitForTimeout(700);
+  for (const id of ["s", "e"]) await page.locator(`.fv-node[data-node="${id}"]`).dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await edit12(page, { nodes: { a: { removing: true }, d: { removing: true } }, edges: { 0: { label: "Почати", removing: true } } });
+  await page.evaluate(() => window.fv.fit()); await page.waitForTimeout(700);
+  await page.locator('.fv-node[data-node="d"]').dblclick();
+  await pick(page, { type: "edge", id: 0 });
+  await lblVisible(page, 0);
+  await page.locator('.fv-lbl[data-e="0"]').dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0, "прибране ребро і рішення: поля нема");
+  await zoomTo(page, "a");
+  await page.locator('.fv-node[data-node="a"] .fv-head').dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0, "прибраний екран: підпис кадру поля не відкриває");
+  await page.waitForFunction(() => window.events.some((e) => e.type === "openPage"));                    // а навігація (кадри → «Макет») працює
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("Б12a: readonly і edit:false — подвійний клік лише навігує (наближення, «Макет», підфлоу), поле не відкривається, намірів нема", async () => {
+  for (const mode of [{ readonly: true }, { edit: false }]) {
+    const page = await open();
+    await edit12(page, mode);
+    await page.evaluate(() => window.fv.fit()); await page.waitForTimeout(700);
+    const s0 = (await cam(page)).s;
+    await page.locator('.fv-node[data-node="a"] > .fv-frame').dblclick();                  // схема: наближення
+    await page.waitForFunction((s) => window.fv.camera().s > s * 1.3, s0);
+    await camSettled(page);
+    await page.locator('.fv-node[data-node="a"] .fv-head').dblclick();                     // підпис кадру без права на правку — не поле, а «Макет»
+    assert.equal(await page.locator(".fv-ied").count(), 0, `${JSON.stringify(mode)}: поля нема`);
+    await page.waitForFunction(() => window.events.some((e) => e.type === "openPage" && e.page === "welcome"));
+    await page.evaluate(() => { window.events.length = 0; window.fv.fit(); }); await page.waitForTimeout(700);
+    await page.locator('.fv-node[data-node="x"]').dblclick();
+    await page.waitForFunction(() => window.events.some((e) => e.type === "openFlow" && e.id === "g"));
+    await page.locator('.fv-node[data-node="d"]').dblclick();
+    assert.equal(await page.locator(".fv-ied").count(), 0, "рішення: поля нема");
+    assert.deepEqual(await intents(page), [], "жодного наміру");
+    await page.close();
+  }
+});
+
+test("Б12a: подвійний клік у readonly по підпису ребра — поля нема", async () => {
+  const page = await open();
+  await edit12(page, { readonly: true, edges: { 0: { label: "Почати" } } });
+  await pick(page, { type: "edge", id: 0 });
+  await lblVisible(page, 0);
+  await page.locator('.fv-lbl[data-e="0"]').dblclick();
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+/* ── клавіші ── */
+const pick = (page, sel) => page.evaluate((x) => window.fv.select(x), sel);        // вибір без чищення журналу подій
+const selectNode = (page, id) => page.evaluate((i) => { window.fv.select({ type: "node", id: i }); window.events.length = 0; }, id);
+const selectEdgeK = (page, id) => page.evaluate((i) => { window.fv.select({ type: "edge", id: i }); window.events.length = 0; }, id);
+
+test("Б12a: F2 перейменовує вибране (екран, рішення, підфлоу, ребро), Delete/Backspace прибирають (вузол, стан, ребро) — форма намірів за словником", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 0: { el: "go" } } });
+  await pick(page, { type: "node", id: "a" }); await page.evaluate(() => { window.events.length = 0; });
+  await page.keyboard.press("F2");
+  assert.equal(await fieldIn(page).inputValue(), "welcome");
+  await fieldIn(page).fill("Нове"); await fieldIn(page).press("Enter");
+  await page.keyboard.press("Delete");
+  await pick(page, { type: "node", id: "b" });
+  await page.keyboard.press("Backspace");
+  await pick(page, { type: "node", id: "d" });
+  await page.keyboard.press("F2"); await fieldIn(page).fill("Умова?"); await fieldIn(page).press("Enter");
+  await pick(page, { type: "node", id: "x" });
+  await page.keyboard.press("F2"); await fieldIn(page).fill("Підтвердити"); await fieldIn(page).press("Enter");
+  await page.keyboard.press("Delete");
+  await pick(page, { type: "node", id: "b#s1" });
+  await page.keyboard.press("Delete");
+  await pick(page, { type: "edge", id: 0 });
+  await page.keyboard.press("F2"); await fieldIn(page).fill("Далі"); await fieldIn(page).press("Enter");
+  await page.keyboard.press("Delete");
+  const got = await intents(page);
+  for (const g of got) assertShape(g);
+  assert.deepEqual(got, [
+    { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "Нове" },
+    { op: "remove-node", flow: "f", node: "a" },
+    { op: "remove-node", flow: "f", node: "b" },
+    { op: "relabel", flow: "f", target: { node: "d" }, field: "label", value: "Умова?" },
+    { op: "relabel", flow: "f", target: { node: "x" }, field: "label", value: "Підтвердити" },
+    { op: "remove-node", flow: "f", node: "x" },
+    { op: "remove-node", flow: "f", node: "b", state: "s1" },
+    { op: "relabel", flow: "f", target: { edge: { from: "s", to: "a", el: "go" } }, field: "label", value: "Далі" },
+    { op: "remove-edge", flow: "f", edge: { from: "s", to: "a", el: "go" } },
+  ]);
+  await page.close();
+});
+
+test("Б12a: Delete на екрані й Backspace на іншому — по одному remove-node; F2 на екрані → relabel", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
+  await page.keyboard.press("F2");
+  await fieldIn(page).fill("Нове"); await fieldIn(page).press("Enter");
+  await page.keyboard.press("Delete");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "b" }));
+  await page.keyboard.press("Backspace");
+  assert.deepEqual((await intents(page)).map((i) => [i.op, i.node ?? i.target.node]), [["relabel", "a"], ["remove-node", "a"], ["remove-node", "b"]]);
+  await page.close();
+});
+
+test("Б12a: Старт і Фініш — F2/Delete/Backspace нічого; стан — F2 нічого, Delete прибирає", async () => {
+  const page = await open();
+  await edit12(page, { nodes: { e: { page: "home" } } });
+  for (const id of ["s", "e"]) {
+    await selectNode(page, id);
+    for (const k of ["F2", "Delete", "Backspace"]) await page.keyboard.press(k);
+    assert.equal(await page.locator(".fv-ied").count(), 0, `${id}: поля нема`);
+    assert.deepEqual(await intents(page), [], `${id}: наміру нема`);
+  }
+  await selectNode(page, "b#s1");
+  await page.keyboard.press("F2");
+  assert.equal(await page.locator(".fv-ied").count(), 0, "стан: «Назви» нема");
+  assert.deepEqual(await intents(page), []);
+  await page.keyboard.press("Delete");
+  assert.deepEqual(await intents(page), [{ op: "remove-node", flow: "f", node: "b", state: "s1" }]);
+  await page.close();
+});
+
+test("Б12a: прибраний (removing) вузол, ребро і стан — F2/Delete/Backspace нічого", async () => {
+  const page = await open();
+  await edit12(page, { nodes: { a: { removing: true } }, edges: { 0: { removing: true } }, states: { s1: { removing: true } } });
+  for (const sel of [{ type: "node", id: "a" }, { type: "edge", id: 0 }, { type: "node", id: "b#s1" }]) {
+    await page.evaluate((s) => { window.fv.select(s); window.events.length = 0; }, sel);
+    for (const k of ["F2", "Delete", "Backspace"]) await page.keyboard.press(k);
+    assert.equal(await page.locator(".fv-ied").count(), 0, JSON.stringify(sel));
+    assert.deepEqual(await intents(page), [], JSON.stringify(sel));
+  }
+  await page.close();
+});
+
+test("Б12a: keysEnabled=false чи його нема, нема вибору, readonly, edit:false — клавіші нічого", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; window.setDeps({ keysEnabled: () => false }); });
+  await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+  await page.evaluate(() => window.setDeps({ keysEnabled: undefined }));
+  await page.keyboard.press("Backspace"); await page.keyboard.press("F2");
+  assert.deepEqual(await intents(page), []); assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.evaluate(() => window.setDeps({ keysEnabled: () => true, }));
+  await page.evaluate(() => { window.fv.select(null); window.events.length = 0; });
+  await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+  assert.deepEqual(await intents(page), [], "вибору нема");
+  for (const mode of [{ readonly: true }, { edit: false }]) {
+    await edit12(page, mode);
+    await selectNode(page, "a");
+    await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+    assert.deepEqual(await intents(page), [], JSON.stringify(mode));
+    assert.equal(await page.locator(".fv-ied").count(), 0, JSON.stringify(mode));
+  }
+  await page.close();
+});
+
+test("Б12a: фокус у полі вводу (чужому, у полі правки, у виборі екрана, contenteditable) — Delete/Backspace/F2 не діють", async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    window.show({ edit: true });
+    const i = document.createElement("input"); i.id = "alien"; document.body.append(i);
+    const c = document.createElement("div"); c.id = "ce"; c.contentEditable = "true"; c.tabIndex = 0; document.body.append(c);
+  });
+  await selectNode(page, "a");
+  await page.locator("#alien").focus();
+  for (const k of ["Delete", "Backspace", "F2"]) await page.keyboard.press(k);
+  await page.locator("#ce").focus();
+  for (const k of ["Delete", "Backspace", "F2"]) await page.keyboard.press(k);
+  assert.deepEqual(await intents(page), [], "чужі поля");
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("F2");                                          // відкрили поле правки: далі клавіші належать йому
+  await fieldIn(page).fill("abc");
+  await page.keyboard.press("Backspace"); await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+  assert.equal(await fieldIn(page).inputValue(), "ab", "Backspace стер символ у полі");
+  assert.deepEqual(await intents(page), [], "поле правки: вузол не прибрано");
+  await fieldIn(page).press("Escape");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  await zoomTo(page, "a");
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  await openPick(page, "a", "R");
+  await page.keyboard.type("x"); await page.keyboard.press("Backspace"); await page.keyboard.press("Delete");
+  assert.deepEqual(await intents(page), [], "вибір екрана: вузол не прибрано");
+  await page.close();
+});
+
+test("Б12a: автоповтор Delete (repeat) не дає другого наміру; Cmd/Ctrl/Alt/Shift+Delete й Cmd+Z — нічого; defaultPrevented лише коли діяли", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.__dp = []; window.addEventListener("keydown", (e) => window.__dp.push([e.key, e.defaultPrevented])); });
+  await selectNode(page, "a");
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", repeat: true, bubbles: true, cancelable: true })));
+  assert.deepEqual(await intents(page), [], "repeat: нічого");
+  await page.keyboard.press("Delete");
+  assert.deepEqual((await intents(page)).map((i) => i.op), ["remove-node"], "один справжній натиск — один намір");
+  await page.evaluate(() => { window.events.length = 0; window.__dp.length = 0; });
+  for (const k of ["Meta+Backspace", "Control+Delete", "Alt+Delete", "Shift+Delete", "Meta+z", "Meta+Shift+z"]) await page.keyboard.press(k);
+  assert.deepEqual(await intents(page), []);
+  const keys = () => page.evaluate(() => window.__dp.filter(([k]) => !["Meta", "Control", "Alt", "Shift"].includes(k)));
+  assert.ok((await keys()).length >= 6 && (await keys()).every(([, p]) => p === false), "не наше — не глушимо");
+  await page.evaluate(() => { window.__dp.length = 0; });
+  await page.keyboard.press("Delete");
+  assert.deepEqual(await keys(), [["Delete", true]], "діяли — подію погашено");
+  await page.close();
+});
+
+test("Б12a: під час протягування стрілки з порта клавіші Delete/F2 мовчать; Esc скасовує жест, потім Delete знову діє", async () => {
+  const page = await open();
+  await edit11(page);
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  const from = await portAt(page, "a", "R"), to = await centre(page, "b");
+  await hold(page, from, { x: to.x - 90, y: to.y });
+  assert.equal(await page.locator(".fv-tmp").count(), 1, "жест іде");
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.keyboard.press("Delete"); await page.keyboard.press("Backspace"); await page.keyboard.press("F2");
+  assert.deepEqual(await intents(page), []);
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  await page.keyboard.press("Delete");
+  assert.deepEqual((await intents(page)).map((i) => i.op), ["remove-node"]);
+  await page.close();
+});
+
+test("Б12a: поки вузол тягнуть, Delete/F2 мовчать (не прибираємо вузол з-під руки)", async () => {
+  const page = await open();
+  await edit11(page);
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  const c = await centre(page, "a");
+  await page.mouse.move(c.x, c.y); await page.mouse.down();
+  await page.mouse.move(c.x + 40, c.y + 10, { steps: 5 });
+  assert.equal(await page.evaluate(() => window.fv.kit().nodeDragging()), true, "вузол справді тягнуть");
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.keyboard.press("Delete"); await page.keyboard.press("F2");
+  assert.deepEqual(await intents(page), []);
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("Б12a: довжина поля — до 200 кодових точок без розірваного сурогата (підпис, назва, гілка); коротше 200 — як є", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 0: { label: "Почати" } } });
+  const long = "а".repeat(199) + "😀😀😀";                                   // 202 кодові точки, 205 одиниць UTF-16
+  await pick(page, { type: "edge", id: 0 });
+  await lblVisible(page, 0);
+  await page.locator('.fv-lbl[data-e="0"]').dblclick();
+  await fieldIn(page).fill(long); await fieldIn(page).press("Enter");
+  await pick(page, { type: "node", id: "a" });
+  await page.keyboard.press("F2"); await fieldIn(page).fill(long); await fieldIn(page).press("Enter");
+  await pick(page, { type: "node", id: "d" });
+  await page.keyboard.press("F2"); await fieldIn(page).fill("б".repeat(150)); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  assert.equal(got.length, 2 + 1);
+  const vals = got.map((i) => i.value);
+  for (const v of vals.slice(0, 2)) {
+    assert.equal([...v].length, 200, "рівно 200 кодових точок");
+    assert.ok(v.endsWith("😀") && !NO_LONE.test(v), "сурогат не розірвано");
+  }
+  assert.equal(vals[2], "б".repeat(150), "коротше стелі — без змін");
+  await page.close();
+});
+
+test("Б12a: підпис нової гілки (чипи) теж має стелю 200, а target.edge несе el ребра", async () => {
+  const page = await open();
+  await edit12(page, { edges: { 2: { el: "go" } } });
+  await page.evaluate(() => window.setDeps({ onIntent: (i) => { window.events.push({ type: "intent", intent: i }); return Promise.resolve(i.op === "add-edge" ? { ok: true, focus: { type: "edge", id: 2 } } : { ok: true }); } }));
+  await camSettled(page);
+  await drag(page, await portAt(page, "d", "R"), await centre(page, "e"));
+  await page.waitForSelector(".fv-ied");
+  await fieldIn(page).fill("в".repeat(260)); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => i.op), ["add-edge", "relabel"]);
+  assert.deepEqual(got[1].target.edge, { from: "d", to: "b", el: "go" }, "посилання з el");
+  assert.equal([...got[1].value].length, 200, "не 80 і не 260");
+  await page.close();
+});
+
+/* Мутації Т-Б12a (22 мутанти на запобіжниках; кожен червоніє юнітом чи живим тестом, 18 — обома):
+   Старт/Фініш прибираються, removing не блокує Delete/F2, F2 на стані, ev.repeat, клавіші в полях вводу, readonly відкриває поле, поріг NEAR_W, `el` губиться
+   в `edgeRef`, стеля 200→80, `question` замість `label` для рішення, Esc у полі комітить, `keysEnabled` ігнорується, клавіші під час перетягування вузла, відсутній
+   `focus` / `onOpenFlow`, `remove-node` без `state`, прибраний `preventDefault`, `node-label` без `canRename`, «зблизька» за масштабом фокуса, `t === 1`.
+   Виживають лише в живому файлі (їх ловить юніт `tests/flow-edit-geom.test.mjs`, це свідомо): поріг `NEAR_W` і вимога `t === 1` у `closeUp` — у живому прогоні
+   вузол завжди або на схемі (`t < 1`), або вже на масштабі фокуса, тож жоден з них сам по собі рішення не міняє.
+   Еквівалентний: прибрати `gest?.started` з `onKey` — жест протягування стрілки й так глушить клавіші на `window` у фазі захоплення (`startGesture`), до `document`
+   подія не доходить; тест «під час протягування стрілки» лишається як контракт, а перетягування ВУЗЛА (де такого глушіння нема) ловить `nodeDragging`. */

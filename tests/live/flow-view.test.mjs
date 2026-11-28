@@ -1197,7 +1197,9 @@ test("T9: destroy() знімає слухача keydown з document (облік 
   });
   await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
   await page.waitForFunction(() => window.fv && window.show);
-  assert.equal(await page.evaluate(() => window.__dk.size), 1, "полотно слухає Esc на document");
+  assert.equal(await page.evaluate(() => window.__dk.size), 2, "полотно слухає Esc на document і модуль редагування (F2/Delete, Т-Б12a) — по одному слухачу");
+  await page.evaluate(() => window.fe.destroy());
+  assert.equal(await page.evaluate(() => window.__dk.size), 1, "destroy() модуля редагування знімає свій слухач, полотнів лишається");
   await page.evaluate(() => window.fv.destroy());
   assert.equal(await page.evaluate(() => window.__dk.size), 0, "після destroy слухача keydown не лишилось");
   await page.close();

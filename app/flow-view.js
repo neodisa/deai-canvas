@@ -1529,8 +1529,11 @@ export function createFlowView(root, deps) {
     emit("dbl", { ...info, ev });
     let done = false;
     try { done = deps.onDblClick?.({ ...info, ev }) === true; } catch { done = false; }
+    /* Далі — модулі редагування (`kit().claimDbl`): перший, що відповів `true`, забирає подію; кинув — дорівнює `false`. */
+    if (!done) for (const fn of [...dblClaims]) { try { if (fn({ ...info, ev }) === true) { done = true; break; } } catch { /* збій модуля не ламає подвійний клік */ } }
     return done;
   }
+  const dblClaims = new Set();
   /** Подвійний клік: підфлоу — його флоу; екран — на схемі лише летимо до нього, на кадрах відкриваємо сторінку; кадр стану — його сторінку
    *  (параметричний стан без власної сторінки — сторінку екрана + id стану). Ромб, Старт, Фініш — нічого. Відкриття лише читає. */
   function openByRef(ref) {
@@ -1779,6 +1782,12 @@ export function createFlowView(root, deps) {
     emit("hover", undefined);
   }
 
+  /** Куди полетить камера на `focus(id)`: `null` — летіти нікуди (нема вузла чи розмірів). */
+  function focusTarget(top) {
+    const b = boxAt(top, 1);
+    if (!b || !canFit()) return null;
+    return fitTarget({ x: b.x - 140, y: b.y - 170, w: b.w + 280, h: Math.min(b.h, ctx.d.FOLD) + 290 }, view(), 0.55, 30);
+  }
   /** Камера до вузла чи стану. Повертає Promise, що вирішується, коли політ скінчився (одразу, якщо польоту нема). */
   function focus(id, { pulse = false } = {}) {
     if (dead) return Promise.resolve();
@@ -1787,9 +1796,9 @@ export function createFlowView(root, deps) {
     clearTimeout(pulseTimer);
     pulseId = null;
     for (const el of root.querySelectorAll(".pulse")) el.classList.remove("pulse");
-    if (!b || !canFit()) return Promise.resolve();
-    const pad = { x: b.x - 140, y: b.y - 170, w: b.w + 280, h: Math.min(b.h, ctx.d.FOLD) + 290 };
-    const flight = flyTo(fitTarget(pad, view(), 0.55, 30));
+    const target = focusTarget(top);
+    if (!b || !target) return Promise.resolve();
+    const flight = flyTo(target);
     if (pulse) {
       const el = world.querySelector(`.fv-node[data-node="${CSS.escape(top)}"]`);
       if (el) {
@@ -1916,6 +1925,12 @@ export function createFlowView(root, deps) {
     t: () => clamp01(curT), scale: () => cam.s,
     editable: () => edit,
     intent,
+    /* Т-Б12a: модуль редагування забирає подвійний клік (`fn(info) → true`) і читає ті самі залежності оболонки (`onOpenPage`, `onOpenFlow`, `keysEnabled`). */
+    claimDbl: (fn) => { if (typeof fn !== "function") return () => {}; dblClaims.add(fn); return () => dblClaims.delete(fn); },
+    deps: () => deps,
+    /** Масштаб, до якого `focus(id)` наблизить камеру; `null` — наближати нікуди. Вузол «уже зблизька», коли камера вже не менша за нього. */
+    focusScale: (id) => focusTarget(String(id).split("#")[0])?.s ?? null,
+    nodeDragging: () => !!ptr?.drag,
   };
 
   return {

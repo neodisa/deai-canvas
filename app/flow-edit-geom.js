@@ -106,16 +106,24 @@ export function connectIntent({ flow, from, over, p, fromSide, srcPoint }) {
   return { op: "add-edge", flow, from, to: parseRef(over.ref), fromSide, toSide: snapSide(over.rect, p, srcPoint) };
 }
 
-/** Намір перенаправити кінець ребра (`edge` — розібране ребро з `rawFrom`/`rawTo`). Нова ціль — не Старт, не поточний кінець і не протилежний
- *  (петлі нема): `null` тоді й коли ребро не має сирого запису. `edge` у наміру — посилання `{from, to, el?}` на сирі рядки. */
-export function redirectIntent({ flow, edge, end, over }) {
-  if (end !== "from" && end !== "to") return null;
+/** Посилання на ребро в намірі й записі: `{from, to, el?}` на СИРІ рядки файлу. `el` — лише коли він непорожній: дані впізнають ребро точно за `el`,
+ *  тож запис без `el` до ребра з `el` виглядав би «зниклим». `null` — ребро без сирого запису (похідне, `rawFrom`/`rawTo` не рядки). */
+export function edgeRef(edge) {
   if (typeof edge?.rawFrom !== "string" || typeof edge?.rawTo !== "string") return null;
-  const ref = (n, s) => (s ? `${n}#${s}` : n);
-  const banned = [ref(edge.from, edge.fromState), ref(edge.to, edge.toState)];       // обидва кінці: свій (нічого міняти) і протилежний (петля)
-  if (!targetOk(over, banned)) return null;
   const e = { from: edge.rawFrom, to: edge.rawTo };
   if (typeof edge.el === "string" && edge.el !== "") e.el = edge.el;
+  return e;
+}
+
+/** Намір перенаправити кінець ребра (`edge` — розібране ребро з `rawFrom`/`rawTo`). Нова ціль — не Старт, не поточний кінець і не протилежний
+ *  (петлі нема): `null` тоді й коли ребро не має сирого запису. `edge` у наміру — `edgeRef`. */
+export function redirectIntent({ flow, edge, end, over }) {
+  if (end !== "from" && end !== "to") return null;
+  const ref = (n, s) => (s ? `${n}#${s}` : n);
+  const e = edgeRef(edge);
+  if (!e) return null;
+  const banned = [ref(edge.from, edge.fromState), ref(edge.to, edge.toState)];       // обидва кінці: свій (нічого міняти) і протилежний (петля)
+  if (!targetOk(over, banned)) return null;
   return { op: "redirect", flow, edge: e, end, to: parseRef(over.ref) };
 }
 
@@ -150,4 +158,53 @@ export function tmpPath(a, na, b, nb) {
     d: `M${f(a.x)},${f(a.y)}C${f(c1.x)},${f(c1.y)} ${f(c2.x)},${f(c2.y)} ${f(b.x)},${f(b.y)}`,
     head: `M${f(b.x)},${f(b.y)}L${f(bx - dy * 4.5)},${f(by + dx * 4.5)}L${f(bx + dy * 4.5)},${f(by - dx * 4.5)}Z`,
   };
+}
+
+/* ── Т-Б12a: подвійний клік і клавіші ── */
+export const INLINE_MAX = 200;                // стеля довжини будь-якого поля правки на місці (кодових точок)
+export const NEAR_W = 0.6;                    // «зблизька»: вузол займає щонайменше стільки ширини сцени…
+export const NEAR_FOCUS = 0.98;               // …або камера вже не менша за ту, до якої її веде `focus(id)` (стеля масштабу фокуса 0.55 не дає досягти 60 % ширини на звичайних екранах)
+
+/** «Зблизька»: кадри повністю проявлені (`t === 1`) і вузол або займає ≥ 60 % сцени, або камера вже там, куди б її повів `focus` (повторний фокус нічого б не дав). */
+function closeUp(state) {
+  if (state?.t !== 1) return false;
+  return state.nodeW >= NEAR_W * state.stageW || (Number.isFinite(state.focusS) && Number.isFinite(state.s) && state.s >= NEAR_FOCUS * state.focusS);
+}
+
+/** Що робить подвійний клік (спека §7). `info` — `{type, id, edgeKind?}`: `edge-label` (стрілка чи її підпис), `decision`, `node-label` (підпис кадру екрана),
+ *  `sub`, `screen`, `state`; `state` — `{t, nodeW, stageW, s?, focusS?}` (`t` — рівень «схема→кадри», `nodeW` і `stageW` — екранні px, `s` — масштаб камери,
+ *  `focusS` — масштаб, до якого веде `focus(id)`).
+ *  Відповідь: `{do: "inline", field, target}` | `{do: "open-flow"|"open-page"|"open-state"|"focus", id}` | `{do: "none"}`.
+ *  Рішення не має поля `question`: його текст — `label`. Екран: далеко чи камера ще в русі — наблизити; вже зблизька (`t === 1`, ≥ 60 % сцени) — «Макет». */
+export function dblAction(info, state) {
+  switch (info?.type) {
+    case "edge-label": return { do: "inline", field: info.edgeKind === "when" ? "when" : "label", target: { edge: info.id } };
+    case "decision": return { do: "inline", field: "label", target: { node: info.id } };
+    case "node-label": return { do: "inline", field: "label", target: { node: info.id } };
+    case "sub": return { do: "open-flow", id: info.id };
+    case "state": return state?.t >= 0.5 ? { do: "open-state", id: info.id } : { do: "none" };      // кадри станів видно лише на кадрах
+    case "screen": return closeUp(state) ? { do: "open-page", id: info.id } : { do: "focus", id: info.id };
+    default: return { do: "none" };
+  }
+}
+
+/** Опис вибраного для клавіш і панелі дій: `{type: "edge"|"node"|"state", kind?, removing, raw}`; `raw` — елемент має сирий запис у файлі
+ *  (без нього намір не склеїти). Клавіші діють лише там, де є відповідна кнопка панелі дій (Т-Б12b, Р12). */
+export function canRename(d) {
+  if (!d || d.removing || !d.raw) return false;
+  if (d.type === "edge") return true;
+  return d.type === "node" && (d.kind === "screen" || d.kind === "decision" || d.kind === "sub");     // Старт, Фініш і стан — без «Назва»
+}
+export function canRemove(d) {
+  if (!d || d.removing || !d.raw) return false;
+  if (d.type === "edge" || d.type === "state") return true;
+  return d.type === "node" && d.kind !== "start" && d.kind !== "end";                                 // Старт і Фініш не прибираються
+}
+
+/** Клавіша → що робити: `F2` — `rename`, `Delete`/`Backspace` — `remove`; з модифікаторами, автоповтором (`repeat`: затиснутий Delete не прибирає двічі) і під IME — нічого. */
+export function keyAction(ev) {
+  if (!ev || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || ev.repeat) return null;
+  if (ev.key === "F2") return "rename";
+  if (ev.key === "Delete" || ev.key === "Backspace") return "remove";
+  return null;
 }

@@ -7,11 +7,14 @@
  * з ручки кінця вибраного ребра — `redirect` на місці. Жест слухає `window` (а не елемент порта: порти на час жесту зникають), Esc/pointercancel/blur/destroy
  * чистять усе, що жест намалював. Гілка з рішення одразу просить підпис («Так / Ні»).
  *
+ * Подвійний клік і клавіші (Т-Б12a): `kit().claimDbl` забирає подвійний клік у редагуванні (поле підпису/назви, наближення, «Макет», підфлоу);
+ * F2 / Delete / Backspace діють лише там, де є відповідна кнопка панелі дій (Т-Б12b) і лише коли оболонка дозволила клавіші (`keysEnabled`).
+ *
  * `deps`: `pages()` → `[{id, name, kind: "page"|"state"}]` — лише ВІДКРИВНІ сторінки й стани (теки не показуємо); `t` — переклад.
  */
 import { t as tDefault } from "./i18n.js";
 import { openInline } from "./flow-inline.js";
-import { OPP, SIDE_N, connectIntent, dropCellPlan, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "./flow-edit-geom.js";
+import { INLINE_MAX, OPP, SIDE_N, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, keyAction, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "./flow-edit-geom.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -207,24 +210,125 @@ export function createFlowEdit(view, deps = {}) {
     refresh();
   }
 
-  /* ── підпис нової гілки ── */
+  /* ── поле правки на місці: підпис гілки, підпис/назва за подвійним кліком чи F2 (Т-Б12a) ── */
   function closeIed() { if (ied) { const i = ied; ied = null; i.close(); } }
-  function openLabel(edgeId, fallback) {
-    const e = kit.flow()?.edges?.[edgeId];
-    if (!e) return;
-    const flow = kit.flow().id;
-    const a = kit.edgeAnchor(edgeId) ?? fallback;
-    const chips = [{ label: tr("fxChipYes") }, { label: tr("fxChipNo") }];
+  /** Єдине місце, де відкривається поле: стеля довжини однакова для всіх (`INLINE_MAX`), одне поле за раз, у межах полотна. */
+  function openField(at, { w = 160, value = "", placeholder = "", chips = [] }, onCommit) {
+    closePick();
     closeIed();
-    ied = openInline(kit.host, { x: Math.max(4, a.x - 70), y: Math.max(4, a.y - 14), w: 140, h: 28 }, {
-      chips, placeholder: tr("fxLabelPlaceholder"), maxLen: 80,
-      onCommit: (value) => {
-        ied = null;
-        kit.intent({ op: "relabel", flow, target: { edge: { from: e.rawFrom ?? e.from, to: e.rawTo ?? e.to } }, field: "label", value });
-      },
+    const hb = kit.host.getBoundingClientRect();
+    ied = openInline(kit.host, { x: Math.max(4, Math.min(at.x - w / 2, hb.width - w - 4)), y: Math.max(4, Math.min(at.y - 14, hb.height - 32)), w, h: 28 }, {
+      value, chips, placeholder, maxLen: INLINE_MAX,
+      onCommit: (v) => { ied = null; onCommit(v); },
       onCancel: () => { ied = null; },
     });
   }
+  function openLabel(edgeId, fallback) {
+    const e = kit.flow()?.edges?.[edgeId], ref = edgeRef(e);
+    if (!ref) return;
+    const flow = kit.flow().id;
+    const a = kit.edgeAnchor(edgeId) ?? fallback;
+    openField(a, { w: 140, placeholder: tr("fxLabelPlaceholder"), chips: [{ label: tr("fxChipYes") }, { label: tr("fxChipNo") }] },
+      (value) => { kit.intent({ op: "relabel", flow, target: { edge: ref }, field: "label", value }); });
+  }
+  const stageMid = () => { const b = kit.host.getBoundingClientRect(); return { x: b.width / 2, y: b.height / 2 }; };
+  /** Підпис ребра (`label`) чи умова (`when`) — поле на місці → `relabel`. Ребро без сирого запису правці не дається. */
+  function editEdgeText(i, field) {
+    const flow = kit.flow(), e = flow?.edges?.[i], ref = edgeRef(e);
+    if (!ref) return false;
+    openField(kit.edgeAnchor(i) ?? stageMid(), { w: 160, value: (field === "when" ? e.when : e.label) ?? "", placeholder: tr(field === "when" ? "fxWhenField" : "fxLabelPlaceholder") },
+      (value) => { kit.intent({ op: "relabel", flow: flow.id, target: { edge: ref }, field, value }); });
+    return true;
+  }
+  /** Назва екрана, рішення чи підфлоу — поле на місці → `relabel(label)` з `target.node` (рішення має лише `label`, поля `question` нема). */
+  function editNodeName(ref, field = "label") {
+    const flow = kit.flow(), n = nodeOf(ref), r = kit.rectOf(ref);
+    if (!flow || !n || !r) return false;
+    const p = kit.toScreen(r.x, r.y), sc = kit.scale();
+    openField({ x: p.x + (r.w * sc) / 2, y: p.y + (n.kind === "screen" ? 18 : (r.h * sc) / 2) }, { w: 200, value: n.label ?? "", placeholder: tr("fxNodeName") },
+      (value) => { kit.intent({ op: "relabel", flow: flow.id, target: { node: n.id }, field, value }); });
+    return true;
+  }
+
+  /* ── подвійний клік і клавіші (Т-Б12a) ── */
+  const dep = (name) => deps[name] ?? kit.deps?.()[name];
+  /** Опис елемента для правил `canRename`/`canRemove`: вузол/стан (`ref`) чи ребро (`{edge}`). `removing` стану — і його, і вузла-хазяїна. */
+  function describe(target) {
+    const flow = kit.flow();
+    if (typeof target === "object") {
+      const e = flow?.edges?.[target.edge];
+      return e ? { type: "edge", removing: e.removing === true, raw: edgeRef(e) !== null } : null;
+    }
+    const [top, stId] = String(target).split("#"), n = nodeOf(top);
+    if (!n) return null;
+    if (stId === undefined) return { type: "node", kind: n.kind, removing: n.removing === true, raw: n.rawNode != null };
+    const st = n.states?.find((x) => x.id === stId);
+    return st ? { type: "state", removing: st.removing === true || n.removing === true, raw: st.rawState != null && n.rawNode != null } : null;
+  }
+  const NONE = { type: "none" };
+  /** Що вдарили подвійним кліком → вхід `dblAction`. Недоступне для правки (прибране, без сирого запису) — не поле: екран тоді просто навігація, решта — нічого. */
+  function dblInfoOf(info) {
+    const flow = kit.flow();
+    if (!flow) return NONE;
+    if (info.type === "edge" || (info.type === "label" && info.of === "edge")) {
+      const e = flow.edges[info.id];
+      return e && canRename(describe({ edge: info.id })) ? { type: "edge-label", id: info.id, edgeKind: e.kind } : NONE;
+    }
+    const ref = String(info.id);
+    if (ref.includes("#")) return { type: "state", id: ref };
+    const n = nodeOf(ref);
+    if (!n) return NONE;
+    if (n.kind === "decision") return canRename(describe(ref)) ? { type: "decision", id: ref } : NONE;
+    if (n.kind === "sub") return { type: "sub", id: ref };
+    if (n.kind !== "screen") return NONE;
+    return info.type === "label" && canRename(describe(ref)) ? { type: "node-label", id: ref } : { type: "screen", id: ref };
+  }
+  function onDbl(info) {
+    if (dead || !enabled || !kit.editable() || gest) return false;          // readonly/edit:false — типова навігація полотна: поле не відкривається
+    const d = dblInfoOf(info);
+    const r = d.type === "screen" || d.type === "state" ? kit.rectOf(d.id) : null;
+    const act = dblAction(d, { t: kit.t(), s: kit.scale(), focusS: d.type === "screen" ? kit.focusScale(d.id) : null, nodeW: r ? r.w * kit.scale() : 0, stageW: kit.host.getBoundingClientRect().width });
+    if (act.do === "inline") {
+      if (act.target.edge !== undefined) editEdgeText(act.target.edge, act.field);
+      else editNodeName(act.target.node, act.field);
+    } else if (act.do === "open-flow") {
+      const n = nodeOf(act.id);
+      if (n?.flow) dep("onOpenFlow")?.(n.flow);
+    } else if (act.do === "focus") {
+      view.focus(act.id);
+    } else if (act.do === "open-page") {
+      const n = nodeOf(act.id);
+      if (n && n.key != null && n.page != null) dep("onOpenPage")?.(n.page, null);       // чернетка без сторінки: відкривати нічого
+    } else if (act.do === "open-state") {
+      const [top, stId] = act.id.split("#"), n = nodeOf(top), sd = n?.states?.find((x) => x.id === stId);
+      if (sd && !sd.pending) dep("onOpenPage")?.(sd.page ?? n.page, sd.page ? null : sd.id);
+    }
+    return true;                                                            // подію забрано, типової дії полотна нема (навіть для «none»)
+  }
+  const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
+  /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
+  function onKey(ev) {
+    if (dead || !enabled || !kit.editable() || gest?.started || dragging || kit.nodeDragging()) return;
+    const act = keyAction(ev);
+    if (!act || typing(ev.target) || typing(document.activeElement) || ied || pick) return;
+    if (dep("keysEnabled")?.(ev) !== true) return;
+    const sel = kit.selection(), flow = kit.flow();
+    if (!sel || !flow) return;
+    const edge = sel.type === "edge";
+    const d = describe(edge ? { edge: sel.id } : sel.id);
+    if (!(act === "rename" ? canRename(d) : canRemove(d))) return;
+    ev.preventDefault();
+    if (act === "rename") {
+      if (edge) editEdgeText(sel.id, flow.edges[sel.id].kind === "when" ? "when" : "label");
+      else editNodeName(sel.id);
+      return;
+    }
+    if (edge) { kit.intent({ op: "remove-edge", flow: flow.id, edge: edgeRef(flow.edges[sel.id]) }); return; }
+    const [node, state] = sel.id.split("#");
+    kit.intent({ op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) });
+  }
+  document.addEventListener("keydown", onKey);
+  const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
   /* ── протягування стрілки й перепідключення кінця (Т-Б11) ──
      Слухаємо `window` у фазі захоплення: порт, що почав жест, на його час зникає (`setDragging`), а `pointerup` поза вікном теж мусить дійти. Окремо від жестів
@@ -402,6 +506,7 @@ export function createFlowEdit(view, deps = {}) {
     destroy() {
       if (dead) return;
       endGesture(); closePick(); closeIed();
+      document.removeEventListener("keydown", onKey); offDbl();
       for (const off of offs) off();
       dead = true;
       kit.ports.replaceChildren(); portsKey = ""; endsKey = "";
