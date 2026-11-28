@@ -4,17 +4,22 @@
 //    (`saveWithRev({apply})` зі звіркою `{target, prev}` ПОВНІСТЮ, `prev.shifted` теж) → підсумок;
 //  • журнал відкочується ЛИШЕ за ПЕВНОЇ відмови; непевний результат → перечитати `flow.json` і вирішити через `landed`;
 //  • розкладка (`node-layout`/`edge-layout`) — лише `flow.json`, без журналу й `history`, але в тій самій черзі й стеку;
-//  • скасування правки (`dropEdit`) — навпаки: ЗМІСТ першим, потім запис журналу.
+//  • скасування правки (`dropEdit`) — навпаки: ЗМІСТ першим, потім запис журналу. Залишкова гонка (агент узяв запис між кроками): `{reason:"taken", contentReverted:true}` — оболонка мусить це показати;
+//  • Cmd+Z / ⇧Cmd+Z (Т-Б5c): контролер ВОЛОДІЄ стеком (`flow-undo.js`), `undo()`/`redo()` диспетчеризуються за типом вершини (edit / layout / delete-draft), результат несе `undid`;
+//    `restore(sha, {at?})` — повернення флоу до точки історії через `flowRestore`, один запис журналу (прибрати осиротілі `new` + `note` із `target.restore`), стек очищується;
+//  • таймаутів контролер НЕ має: `flowSend`/`editsSend`/`flowRestore` оболонки МУСЯТЬ перериватись самі (інакше висне вся черга).
 // Модуль не знає DOM, `fetch` і тостів: подає `reason`, текст вирішує оболонка. НІКОЛИ не кидає.
 //
-// createEditController({ flowSend, flowRead, editsSend, editsRead, pages, now, rnd, t, state, accept })
+// createEditController({ flowSend, flowRead, editsSend, editsRead, flowRestore?, pages, now, rnd, t, state, accept })
 //   flowSend(flow, rev, {history?}) → {status, body};  flowRead() → {flow, rev, error?}   (`flow: null` + `rev: ""` — файла нема)
 //   editsSend(list, rev) → {status, body};             editsRead() → {edits, rev, error?}
 //   state() → {raw, rev, flowAbsent, flowError, edits, editsRev, editsError}  (читається на початку КОЖНОЇ операції)
+//   flowRestore({sha, rev}) → {status, body}  — `POST /api/flow-restore` (Т-Б6c; без нього `restore` → `unsupported`).
 //   accept(st) — синхронно, у кінці кожної операції, ДО її resolve: оболонка приймає свіжий знімок обох файлів.
 // Кожен результат — {ok, reason?, message?, which?, code?, edit?, inverse?, deleted?, focus?, note?, rollbackFailed?, uncertain?, state}.
 import { newIds, applyIntent, revertEdit, reinstate, pruneOrphans, orphansOf } from "./flow-mutate.js";
-import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed, REPLIES_MAX } from "./flow-edits-model.js";
+import { createUndoStack } from "./flow-undo.js";
+import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed, cancelledBy, restoreNote, REPLIES_MAX } from "./flow-edits-model.js";
 import { saveWithRev } from "./flow-save.js";
 
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -49,14 +54,15 @@ export function historyText(text, prefix = "") {
 
 /** Відповідей у гілці правки не більше за це (сервер відхиляє 201-шу); сама стеля живе в `flow-edits-model.js` (`addReply` кидає `too-many-replies`). */
 export { REPLIES_MAX };
-const STACK_MAX = 50;
 /** Причини відмови, за яких «прибрати власну чернетку» (Р9) не відкат створення, а звичайне `removing` + нова правка. */
 const R9_FALLBACK = new Set(["taken", "gone", "blocked", "has-children", "bad-intent", "no-node", "no-flow"]);
 
-export function createEditController({ flowSend, flowRead, editsSend, editsRead, pages, now, rnd, t, state, accept }) {
+export function createEditController({ flowSend, flowRead, editsSend, editsRead, flowRestore, pages, now, rnd, t, state, accept }) {
   let tail = Promise.resolve(), pending = 0;
   let last = null;                                             // останній відомий знімок (запасний, коли перечитування не вдалось)
-  let undoList = [], redoList = [], scope = null;              // мінімальний стек Т-Б5b; Т-Б5c заміняє його на `createUndoStack`
+  const stack = createUndoStack();                              // Cmd+Z / ⇧Cmd+Z (Т-Б5c): контролер ВОЛОДІЄ стеком
+  let scope = null;                                            // ключ області `<itN>|<flowId>` (дублює стековий: його фіксують операції на постановці в чергу)
+  const entryOf = new WeakMap();                               // результат `commitOp` → запис стека, який він (міг би) покласти: redo бере звідси оновлений запис
 
   /* ═══ Знімок обох файлів ═══ */
   const tryAsync = async (fn) => { try { return await fn(); } catch (e) { return { thrown: msgOf(e) }; } };
@@ -129,7 +135,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
 
   /* ═══ Журнал: запис з одним повтором на 409 stale ═══ */
   /** Класифікація відповіді журналу: {ok, rev} | {stale} | {reason, certain, message}. `409 unreadable` і `503 busy` — певні відмови, НЕ повторюються. */
-  function classifyJournal(resp) {
+  function classifyWrite(resp) {
     try {
       const status = resp?.status, body = isObj(resp?.body) ? resp.body : null;
       if (body?.ok === true) return { ok: true, rev: typeof body.rev === "string" ? body.rev : "" };
@@ -154,7 +160,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       if (b.skip) return { ok: true, edits: b.list, rev, meta: b.meta, skipped: true };
       let resp, thrown = null;
       try { resp = await editsSend(b.list, rev); } catch (e) { thrown = msgOf(e); }
-      const c = thrown !== null ? { reason: "error", certain: false, message: thrown } : classifyJournal(resp);
+      const c = thrown !== null ? { reason: "error", certain: false, message: thrown } : classifyWrite(resp);
       if (c.ok) { knowEdits(b.list, c.rev); return { ok: true, edits: b.list, rev: c.rev, meta: b.meta }; }
       if (c.stale) {
         if (attempt === 1) return { ok: false, reason: "stale", certain: true, which: "edits" };
@@ -216,9 +222,6 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
       ...(r.node !== undefined ? { node: r.node } : {}) };
   }
 
-  /* ═══ Стек Cmd+Z (мінімальний; Т-Б5c заміняє) ═══ */
-  const pushStack = (rec) => { undoList.push(rec); if (undoList.length > STACK_MAX) undoList.shift(); redoList = []; };
-
   /* ═══ Видалення власної чернетки (Р9) і скасування правки ═══ */
   /**
    * Скасувати запис журналу: ЗМІСТ першим (`revertEdit`), потім видалення запису й чистка осиротілих. Рішення «взято» — на СВІЖОМУ журналі.
@@ -278,7 +281,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
   async function commitOp(intent, opts, sc) {
     const o = isObj(opts) ? opts : {};
     /** Запис у стек — лише коли ключ області не змінився, поки операція була в черзі/польоті (`setScope` очистив стек: чужий запис у новому стеку був би хибним). */
-    const pushed = (res, rec) => { if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = rec; pushStack(rec); } };
+    const pushed = (res, rec) => { entryOf.set(res, rec); if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = rec; stack.push(rec); } };
     const st = startState();
     const isLayout = isObj(intent) && (intent.op === "node-layout" || intent.op === "edge-layout");
     const blocked = gate(st, { layout: isLayout });
@@ -460,7 +463,99 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     return giveUp(r);
   }
 
-  const unsupported = () => run(async () => ({ ok: false, reason: "unsupported" }));      // undo/redo/restore — Т-Б5c
+  /* ═══ Cmd+Z / ⇧Cmd+Z і повернення з історії (Т-Б5c) ═══ */
+  // Тимчасові збої (мережа, чужа гонка): запис лишається в стеку — користувач повторить. Решта причин для розкладки/видалення чернетки — запис уже не застосовний: стек чистимо,
+  // щоб вершина, що вічно відмовляє, не заблокувала весь Cmd+Z (план мовчить; рішення виконавця).
+  const TRANSIENT = new Set(["unreadable", "error", "busy", "stale", "unknown", "changed-meanwhile"]);
+  const tagged = (r, type) => ({ ...r, undid: type });
+
+  async function undoOp(sc) {
+    if (scope !== sc) return { ok: false, reason: "scope-changed" };
+    const top = stack.peekUndo();
+    if (!top) return { ok: false, reason: "empty" };
+    const live = () => scope === sc;                                          // область змінилась, поки скасування летіло: стек уже очищено, його не чіпаємо
+    const type = top.type;
+
+    if (type === "layout") {                                                  // ⌘Z розкладки: зворотний намір тією ж чергою, без журналу й `history`
+      const r = await commitOp(top.inverse, { noStack: true }, sc);
+      if (r.ok) { if (live()) stack.moveToRedo(); return tagged(r, type); }
+      if (r.reason === "changed") { if (live()) stack.clear(); return tagged({ ok: true, note: "changed" }, type); }      // хтось перемістив після нас: чужого не перетираємо
+      if (!TRANSIENT.has(r.reason) && live()) stack.clear();
+      return tagged(r, type);
+    }
+
+    if (type === "delete-draft") {                                            // ⌘Z видалення власної чернетки: журнал першим, потім `reinstate`
+      const r = await undeleteOp({ record: top.record, removed: top.removed });
+      if (r.ok) { if (live()) stack.moveToRedo(); return tagged(r, type); }
+      if (live()) stack.clear();
+      return tagged(r, type);
+    }
+
+    /* edit: запис ЗА editId на СВІЖО перечитаному журналі (`revertRecord`: нема → gone, взято → taken), потім зміст `↶`, потім видалення запису */
+    const d = await revertRecord(top.editId, { history: true });
+    if (d.ok) {
+      if (d.note === "changed") { if (live()) stack.clear(); return tagged({ ok: true, edit: d.record, note: "changed" }, type); }   // значення змінив хтось інший: запис видалено, змісту не чіпали
+      if (live()) stack.moveToRedo();
+      return tagged({ ok: true, edit: d.record, ...(d.note ? { note: d.note } : {}) }, type);
+    }
+    if (d.reason === "gone") { if (live()) stack.dropUndo(); }                // запису вже нема в журналі: скасовувати нічого, вершину знято
+    else if (d.reason === "taken" || d.reason === "blocked" || d.reason === "has-children") { if (live()) stack.clear(); }   // «взято» — єдиний шлях назад історія; «blocked» — зміст змінили
+    return tagged(d, type);
+  }
+
+  async function redoOp(sc) {
+    if (scope !== sc) return { ok: false, reason: "scope-changed" };
+    const top = stack.peekRedo();
+    if (!top) return { ok: false, reason: "empty" };
+    const live = () => scope === sc;
+    const type = top.type;
+    // edit: ті самі `ids` (id вузлів), новий `n` і `id` запису; layout/delete-draft: той самий намір
+    const r = await commitOp(top.intent, type === "edit" ? { ids: top.ids, fromRedo: true } : { fromRedo: true }, sc);
+    if (r.ok) {
+      const back = entryOf.get(r);                                           // оновлений запис (новий editId / record+removed) або `undefined` → лишається старий
+      if (live()) stack.moveToUndo(back);
+      return tagged(r, type);
+    }
+    if (type === "layout" && r.reason === "changed") { if (live()) stack.clear(); return tagged({ ok: true, note: "changed" }, type); }
+    if (live()) stack.clearRedo();                                            // невдалий redo: далі повторювати нічого
+    return tagged(r, type);
+  }
+
+  /** Повернення флоу до точки історії: сервер (`flowRestore`) пише `flow.json` і коміт `flow <it>: повернення до <sha8>` → перечитати обидва файли → ОДИН запис журналу:
+   *  осиротілі `new` знімаються, дописується `note` із `target.restore = {sha, at, cancels}` (`cancels` — лише `working`: агент бачить, що з його роботи скасовано). Стек очищується. */
+  async function restoreOp(sha, opts) {
+    if (typeof flowRestore !== "function") return { ok: false, reason: "unsupported" };
+    if (typeof sha !== "string" || !/^[0-9a-f]{7,40}$/.test(sha)) return { ok: false, reason: "bad-sha" };
+    const ff = await freshFlow();
+    if (!ff.ok) return ff;
+    let resp, thrown = null;
+    try { resp = await flowRestore({ sha, rev: ff.rev }); } catch (e) { thrown = msgOf(e); }
+    const c = thrown !== null ? { reason: "error", certain: false, message: thrown } : classifyWrite(resp);
+    if (c.stale) return { ok: false, reason: "stale" };                      // 409: нічого не записано
+    if (!c.ok) {
+      return { ok: false, reason: c.certain ? c.reason : "error", ...(c.message !== undefined ? { message: c.message } : {}), ...(c.code ? { code: c.code } : {}), ...(c.certain ? {} : { uncertain: true }) };
+    }
+    stack.clear();                                                            // змістова історія скасувань більше не стосується файла
+    let history = null;
+    try { const h = resp?.body?.history; history = isObj(h) || h === null ? h : null; } catch { history = null; }
+    const out = { ok: true, rev: c.rev, history };
+    const [raw, fe] = [await freshFlow(), await freshEdits()];
+    if (!raw.ok || !fe.ok || raw.absent) return { ...out, note: "journal-note-failed" };
+    const at = typeof opts?.at === "string" && opts.at !== "" ? opts.at : now();
+    const stamp = now();
+    let noteId = null;
+    const w = await writeJournal(fe.edits, fe.rev, (list) => {
+      const done = new Set(cancelledBy(list, raw.raw));
+      const cancels = list.filter((e) => isObj(e) && e.status === "working" && done.has(e.id)).map((e) => e.id);
+      const taken = new Set(list.map((e) => e?.id));
+      if (noteId === null || taken.has(noteId)) noteId = newEditId(taken, rnd);
+      const pruned = pruneOrphans(list, raw.raw);
+      const note = restoreNote({ id: noteId, n: nextN(list), now: stamp, sha, at, cancels, t });         // n рахуємо від УСЬОГО журналу (до чистки): сервер вимагає n > max
+      return { list: [...pruned, note], meta: { entry: note, removed: list.length - pruned.length } };
+    }, (list) => list.some((e) => isObj(e) && e.id === noteId));
+    if (!w.ok) return { ...out, note: "journal-note-failed" };               // повернення не скасовується: нотатка агентові — лише довідка
+    return { ...out, edit: w.meta.entry, cancels: w.meta.entry.target.restore.cancels, pruned: w.meta.removed };
+  }
 
   return {
     commit: (intent, opts) => { const sc = scope; return run(() => commitOp(intent, opts, sc)); },          // область — на момент постановки в чергу (item 9)
@@ -474,10 +569,10 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     delegate: (check) => run(() => delegateOp(check)),
     removeOrphans: () => run(removeOrphansOp),
     busy: () => pending > 0,
-    undo: unsupported,
-    redo: unsupported,
-    restore: unsupported,
-    stackSize: () => ({ undo: undoList.length, redo: redoList.length }),
-    setScope: (key) => { if (key !== scope) { scope = key; undoList = []; redoList = []; } },
+    undo: () => { const sc = scope; return run(() => undoOp(sc)); },
+    redo: () => { const sc = scope; return run(() => redoOp(sc)); },
+    restore: (sha, opts) => run(() => restoreOp(sha, opts)),
+    stackSize: () => stack.size(),
+    setScope: (key) => { scope = key; stack.setScope(key); },
   };
 }

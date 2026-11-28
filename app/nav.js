@@ -81,6 +81,33 @@ export function findKeyOf(ev, mac) {
   return null;
 }
 
+// Поля вводу, де ⌘Z/Ctrl+Z — вбудоване скасування тексту, а не наше: рядкові `input`, `textarea`, `select`, `contenteditable`. Кнопки, прапорці й повзунки — не текстові.
+const NON_TEXT_INPUT = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"]);
+function inTextField(t) {
+  try {
+    if (!t || typeof t !== "object") return false;
+    if (t.isContentEditable === true) return true;
+    const tag = String(t.tagName || "").toUpperCase();
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    return tag === "INPUT" && !NON_TEXT_INPUT.has(String(t.type || "text").toLowerCase());
+  } catch (e) { return false; }
+}
+
+/**
+ * Клавіша скасування (чисто): `'undo'` для ⌘Z / Ctrl+Z, `'redo'` для ⇧⌘Z / Ctrl+⇧Z (і Ctrl+Y поза Mac), інакше `null`. Платформний модифікатор — як у `navKeyDir`/`findKeyOf`:
+ * на Mac лише ⌘, інакше лише Ctrl (Ctrl+Z на Mac і ⌘Z на Windows — чужі). `keyId`: на українській розкладці `Z` — `я`, `Y` — `н` (за фізичним `code`); Dvorak/Colemak — за `key`.
+ * У текстовому полі (`ev.target`) — `null`: там діє вбудоване скасування. Alt і композиція — не наше.
+ */
+export function undoKeyOf(ev, mac) {
+  if (ev.isComposing || ev.altKey) return null;
+  if (!(mac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey)) return null;
+  if (inTextField(ev.target)) return null;
+  const k = keyId(ev);
+  if (k === "z" || k === "KeyZ") return ev.shiftKey ? "redo" : "undo";
+  if (!mac && (k === "y" || k === "KeyY")) return ev.shiftKey ? null : "redo";
+  return null;
+}
+
 export function createNav({ win, store = null, getLoc, goTo, onChange = () => {}, cap = NAV_CAP }) {
   const norm = (loc) => formatLocation(loc);
   const urlOf = (hash) => `${win.location.pathname}${win.location.search}${hash}`;
