@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { INTENTS, applyIntent, newIds } from "../app/flow-mutate.js";
 import { readFlows } from "../app/flow-model.js";
+import { newEdit, landed, JSON_MAX, PREV_MAX } from "../app/flow-edits-model.js";
 
 // Еквівалентний мутант: перенесення поля з `req` у `opt` цей тест НЕ ловить (форма лишається без перетину).
 // Тому applyIntent (Т-Б4a) має власний тест «намір без req-поля → bad-intent», де такий мутант червоніє.
@@ -125,12 +126,14 @@ test("add-screen: відсутній флоу / вузол-джерело / ст
 test("add-screen: некоректні значення (сторона, клітинка, назва сторінки, повтор сторінки у флоу) → bad-intent, файл не змінено", () => {
   const mk = (o) => applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null, ...o }, ctx());
   for (const o of [{ side: "X" }, { side: "r" }, { side: null }, { cell: { col: 1.5, row: 0 } }, { cell: { col: "1", row: 0 } }, { cell: null },
-    { pageId: "ghost" }, { pageId: "signup" }, { from: "a" }, { from: null }, { from: { node: "", state: null } }, { flow: "" }, { name: "x".repeat(201), pageId: null }]) {
+    { pageId: "ghost" }, { cell: { col: -1, row: 0 } }, { cell: { col: 0, row: -1 } }, { cell: { col: 10001, row: 0 } }, { cell: { col: 0, row: 1e21 } }, { from: "a" }, { from: null }, { from: { node: "", state: null } }, { flow: "" }, { name: "x".repeat(201), pageId: null }]) {
     const r = mk(o);
     assert.deepEqual([r.ok, r.reason], [false, "bad-intent"], JSON.stringify(o));
   }
   assert.equal(mk({ state: { q: "1" } }).raw.flows[0].nodes.find((n) => n.id === "n-new").state.q, "1", "state — параметри кадру сторінки");
   assert.equal(mk({ state: "x" }).reason, "bad-intent");
+  assert.equal(mk({ cell: { col: 10000, row: 10000 } }).ok, true, "межа клітинки включно");
+  assert.equal(mk({ cell: { col: 0, row: 0 } }).ok, true);
   assert.equal(mk({ pageId: "signup", state: { q: "1" } }).ok, true, "та сама сторінка з іншим станом — інший кадр");
 });
 
@@ -144,7 +147,9 @@ test("файл v1: усі змістові наміри відмовляють r
   const empty = applyIntent({ flows: [] }, { op: "add-flow", parent: null, title: "X" }, ctx());
   assert.deepEqual([empty.ok, empty.reason], [false, "v1"], "порожній v1 — теж v1 (Р2)");
   assert.equal(applyIntent({ version: 1, flows: [] }, { op: "add-flow", parent: null, title: "X" }, ctx()).reason, "v1");
-  assert.equal(applyIntent({ version: 3, flows: {} }, { op: "add-flow", parent: null, title: "X" }, ctx()).reason, "v1", "flows не список — не v3");
+  assert.equal(applyIntent({ version: 3, flows: {} }, { op: "add-flow", parent: null, title: "X" }, ctx()).reason, "no-flow", "M5: v3 із зламаним flows — файл без флоу, не «v1»");
+  assert.equal(applyIntent({ version: 3, flows: null }, { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null }, ctx()).reason, "no-flow");
+  assert.equal(applyIntent({ version: 2, flows: {} }, { op: "add-flow", parent: null, title: "X" }, ctx()).reason, "v1", "не v3 — v1, навіть зі зламаним flows");
 });
 
 test("жоден намір не «знижує» формат: результат завжди version 3; без файла (raw=null) add-flow створює v3, інші наміри → no-flow", () => {
@@ -251,8 +256,8 @@ test("add-screen з cell (відпускання стрілки в порожн�
   const pos = posOf(r.raw);
   assert.deepEqual([pos["n-new"], pos.end, r.edit.prev.shifted], [[3, 1], [3, 0], []], "(3,0) зайнято Фінішем — вузол стає в (3,1), нічого не зсунуто");
   assert.deepEqual(r.raw.flows[0].edges.at(-1), { from: "a", to: "n-new", draft: true, fromSide: "R" });
-  const neg = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "L", pageId: "home", name: null, cell: { col: -2, row: -1 } }, ctx());
-  assert.deepEqual(neg.raw.flows[0].nodes.find((n) => n.id === "n-new").pos, { col: 0, row: 1 }, "відʼємна клітинка → 0,0; зайнято Стартом → перша вільна нижче");
+  const zero = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "L", pageId: "home", name: null, cell: { col: 0, row: 0 } }, ctx());
+  assert.deepEqual(zero.raw.flows[0].nodes.find((n) => n.id === "n-new").pos, { col: 0, row: 1 }, "(0,0) зайнято Стартом → перша вільна нижче");
   const free = applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null, cell: { col: 7, row: 4 } }, ctx());
   assert.deepEqual(free.raw.flows[0].nodes.find((n) => n.id === "n-new").pos, { col: 7, row: 4 }, "вільна клітинка — рівно та, що вказано");
 });
@@ -284,7 +289,8 @@ test("add-edge: від рішення — kind=branch; зі стану й до �
   assert.equal(mk({ from: A("b", "nope") }).reason, "no-state");
   assert.equal(mk({ to: A("a", "nope") }).reason, "no-state");
   assert.equal(mk({ to: A("b") }).reason, "bad-intent", "самопосилання вузла");
-  assert.equal(mk({ from: A("a"), to: A("b") }).reason, "bad-intent", "такий перехід a→b уже є: ціль правки була б двозначною");
+  assert.equal(mk({ from: A("start"), to: A("a") }).reason, "dup-edge", "такий перехід start→a (без el) уже є: ціль правки була б двозначною");
+  assert.equal(mk({ from: A("a"), to: A("b") }).ok, true, "M1: наявне a→b має el (перехід за кнопкою) — це не дубль");
   for (const o of [{ fromSide: "X" }, { toSide: "x" }, { fromSide: null }, { toSide: undefined }]) assert.equal(mk(o).reason, "bad-intent", JSON.stringify(o));
 });
 
@@ -315,6 +321,136 @@ test("ctx без ids / з неповними ids не кидає: bad-intent; ct
   const r = applyIntent(base(), { op: "add-flow", parent: null, title: "X" }, { pages: PAGES, ids: ids() });
   assert.equal(r.ok, true);
   assert.match(r.edit.text, /X/);
+});
+
+/* ═══ Ревʼю Т-Б4a: dup-screen, межі розміру, особа вузла, невідомі ключі, контракт «edit → newEdit → landed» ═══ */
+const SCREEN = { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null };
+
+test("I1: add-screen сторінки, що вже є вузлом флоу → dup-screen (із id наявного вузла); інший стан або екран без сторінки — не дубль", () => {
+  const r = applyIntent(base(), { ...SCREEN, pageId: "signup" }, ctx());
+  assert.deepEqual([r.ok, r.reason, r.node], [false, "dup-screen", "b"]);
+  const st = base(); st.flows[0].nodes[2].state = { q: "1" };
+  assert.equal(applyIntent(st, { ...SCREEN, pageId: "signup" }, ctx()).ok, true, "той самий page, але наявний вузол має стан — інший кадр");
+  assert.equal(applyIntent(st, { ...SCREEN, pageId: "signup", state: { q: "1" } }, ctx()).reason, "dup-screen", "page+state збігаються з наявним");
+  assert.equal(applyIntent(st, { ...SCREEN, pageId: "signup", state: { q: "2" } }, ctx()).ok, true);
+  const pend = base(); pend.flows[0].nodes.push({ id: "p", label: "Нова", draft: true, pos: { col: 5, row: 0 } });
+  assert.equal(applyIntent(pend, SCREEN, ctx()).ok, true, "екран-чернетка без сторінки кадру не займає");
+  const rm = base(); rm.flows[0].nodes[2].removing = true;
+  assert.equal(applyIntent(rm, { ...SCREEN, pageId: "signup" }, ctx()).reason, "dup-screen", "«прибираний» вузол теж тримає кадр: читач відхилив би дубль");
+  assert.equal(applyIntent(base(), { ...SCREEN, pageId: "ghost" }, ctx()).reason, "bad-intent", "загальна страховка читача лишається для інших випадків");
+});
+
+test("M1: dup-edge — лише наявне ребро без el і не removing; ребро з el чи «прибране» дублем не є", () => {
+  const E = { op: "add-edge", flow: "f", from: A("start"), to: A("a"), fromSide: "R", toSide: "L" };
+  assert.equal(applyIntent(base(), E, ctx()).reason, "dup-edge");
+  const rm = base(); rm.flows[0].edges[0].removing = true;
+  assert.equal(applyIntent(rm, E, ctx()).ok, true, "наявне ребро прибирається — нове дозволено");
+  const el = base(); el.flows[0].edges[0].el = "go";
+  assert.equal(applyIntent(el, E, ctx()).ok, true, "наявне ребро — за кнопкою, нове — звичайний перехід");
+  const emptyEl = base(); emptyEl.flows[0].edges[0].el = "";
+  assert.equal(applyIntent(emptyEl, E, ctx()).reason, "dup-edge", "el:\"\" ≡ без el");
+});
+
+test("I2: довгий ряд вузлів — add-screen R від першого дає prev.shifted > 4 КБ, але ok і newEdit-валідно; безглуздо великий target → too-large", () => {
+  const raw = { version: 3, flows: [{ id: "f", nodes: [{ id: "start", kind: "start", pos: { col: 0, row: 0 } },
+    ...Array.from({ length: 65 }, (_, i) => ({ id: `d${i}`, kind: "decision", label: "?", pos: { col: i + 1, row: 0 } }))], edges: [] }] };
+  const r = applyIntent(raw, { ...SCREEN, from: A("start"), pageId: "home" }, ctx());
+  assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200));
+  assert.equal(r.edit.prev.shifted.length, 65);
+  const sz = new TextEncoder().encode(JSON.stringify(r.edit.prev)).length;
+  assert.ok(sz > JSON_MAX && sz <= PREV_MAX, `prev ${sz} байт: більший за target-межу, у межах prev-межі`);
+  assert.doesNotThrow(() => newEdit({ id: "fe_x", n: 1, now: "t", ...r.edit }));
+  const big = { version: 3, flows: [{ id: "f", nodes: [{ id: "x".repeat(5000), page: "welcome", pos: { col: 0, row: 0 } }, { id: "b", page: "home", pos: { col: 1, row: 0 } }], edges: [] }] };
+  const huge = applyIntent(big, { op: "add-edge", flow: "f", from: A("x".repeat(5000)), to: A("b"), fromSide: "R", toSide: "L" }, ctx());
+  assert.deepEqual([huge.ok, huge.reason], [false, "too-large"]);
+  const t = applyIntent(big, { op: "add-state", flow: "f", node: "x".repeat(5000), name: "S" }, ctx());
+  assert.equal(t.reason, "too-large", "і для add-state: target.node несе агентський id");
+});
+
+test("I2: prev понад PREV_MAX (тисячі зсунутих вузлів) → too-large, файл не пишеться", () => {
+  const raw = { version: 3, flows: [{ id: "f", nodes: [{ id: "start", kind: "start", pos: { col: 0, row: 0 } },
+    ...Array.from({ length: 1300 }, (_, i) => ({ id: `d${i}`, kind: "decision", label: "?", pos: { col: i + 1, row: 0 } }))], edges: [] }] };
+  const r = applyIntent(raw, { ...SCREEN, from: A("start"), pageId: "home" }, ctx());
+  assert.deepEqual([r.ok, r.reason], [false, "too-large"]);
+});
+
+test("I3: невідомі ключі агента на зсунутих вузлах і на вузлі, що приймає стан, переживають запис (усе, крім pos/states)", () => {
+  const raw = base();
+  raw.flows[0].nodes[1].extra = "x"; raw.flows[0].nodes[1].note = { by: "agent", n: [1, 2] };
+  raw.flows[0].nodes[2].extra2 = { deep: [1] }; raw.flows[0].nodes[3].tag = "end-tag";
+  const snap = copy(raw);
+  const rest = (n, drop) => { const c = { ...n }; for (const k of drop) delete c[k]; return c; };
+  const sh = applyIntent(raw, { ...SCREEN, from: A("a"), side: "L" }, ctx());
+  for (const i of [1, 2, 3]) assert.deepEqual(rest(sh.raw.flows[0].nodes[i], ["pos"]), rest(snap.flows[0].nodes[i], ["pos"]), `зсунутий вузол ${snap.flows[0].nodes[i].id}`);
+  const host = applyIntent(raw, { op: "add-state", flow: "f", node: "b", name: "Err" }, ctx());
+  assert.deepEqual(rest(host.raw.flows[0].nodes[2], ["states"]), rest(snap.flows[0].nodes[2], ["states"]), "вузол-господар стану");
+  assert.deepEqual(host.raw.flows[0].nodes[2].states.slice(0, 1), snap.flows[0].nodes[2].states);
+});
+
+test("M2: state add-screen клонується (не аліас вхідного); циклічний → bad-intent; завеликий → too-large", () => {
+  const st = { q: { z: 1 } };
+  const r = applyIntent(base(), { ...SCREEN, pageId: "signup-taken", state: st }, ctx());
+  const n = r.raw.flows[0].nodes.find((x) => x.id === "n-new");
+  assert.deepEqual(n.state, st);
+  assert.notEqual(n.state, st);
+  st.q.z = 2;
+  assert.equal(n.state.q.z, 1, "наступна зміна вхідного обʼєкта запис не зачіпає");
+  const cyc = {}; cyc.c = cyc;
+  assert.equal(applyIntent(base(), { ...SCREEN, pageId: "signup-taken", state: cyc }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { ...SCREEN, pageId: "signup-taken", state: { k: "x".repeat(JSON_MAX) } }, ctx()).reason, "too-large");
+});
+
+test("M4: ctx.ids — лише [A-Za-z0-9_-]: #, __proto__, пробіл, порожній, не рядок → bad-intent", () => {
+  for (const bad of ["x#y", "__proto__!", "a b", "", "я", 5, null, "a.b"]) {
+    const r = applyIntent(base(), { op: "add-decision", flow: "f", cell: { col: 5, row: 5 } }, ctx({ ids: { ...ids(), dec: bad } }));
+    assert.deepEqual([r.ok, r.reason], [false, "bad-intent"], String(bad));
+  }
+  assert.equal(applyIntent(base(), { op: "add-decision", flow: "f", cell: { col: 5, row: 5 } }, ctx({ ids: { ...ids(), dec: "__proto__" } })).ok, true, "__proto__ — дозволені символи, але це звичайний рядок-id; небезпечне лише з #");
+  assert.equal(applyIntent(base(), { op: "add-decision", flow: "f", cell: { col: 5, row: 5 } }, ctx({ ids: { ...ids(), state: "s#1" } })).reason, "bad-intent", "перевіряються всі id контексту");
+});
+
+test("M7: текст правки обрізається за кодовими точками — одинокого сурогата не лишається", () => {
+  const raw = base(); raw.flows[0].nodes[1].label = "x" + "😀".repeat(2000);
+  const r = applyIntent(raw, { op: "add-edge", flow: "f", from: A("a"), to: A("end"), fromSide: "R", toSide: "L" }, ctx({ t: (k, a) => a }));
+  assert.equal(r.ok, true);
+  assert.ok(r.edit.text.length <= 2000);
+  assert.doesNotMatch(r.edit.text, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  assert.equal(r.edit.text.length, 1999, "пара не розрізана: 1 + 999 емодзі");
+  assert.doesNotThrow(() => newEdit({ id: "fe_x", n: 1, now: "t", ...r.edit }));
+});
+
+test("M12: назва з пробілами по краях зберігається обрізаною", () => {
+  assert.equal(applyIntent(base(), { op: "add-flow", parent: null, title: "  X  " }, ctx()).raw.flows[2].title, "X");
+  assert.equal(applyIntent(base(), { op: "add-state", flow: "f", node: "b", name: "  X  " }, ctx()).raw.flows[0].nodes[2].states.at(-1).label, "X");
+  assert.equal(applyIntent(base(), { ...SCREEN, pageId: null, name: "  X  " }, ctx()).raw.flows[0].nodes.find((n) => n.id === "n-new").label, "X");
+});
+
+// Контракт: кожна форма наміру, яку вміє applyIntent, дає `edit`, що проходить newEdit і для якого landed(результат) істинний.
+// Т-Б4b дописує сюди свої форми.
+const CONTRACT = [
+  ["add-flow корінь", null, { op: "add-flow", parent: null, title: "T" }],
+  ["add-flow вкладений", null, { op: "add-flow", parent: "f", title: "T" }],
+  ["add-screen зі сторінкою", null, { ...SCREEN }],
+  ["add-screen зі станом кадру", null, { ...SCREEN, pageId: "signup-taken", state: { q: "1" } }],
+  ["add-screen за назвою", null, { ...SCREEN, pageId: null, name: "Чек" }],
+  ["add-screen з cell", null, { ...SCREEN, cell: { col: 7, row: 4 } }],
+  ["add-decision з from", null, { op: "add-decision", flow: "f", from: A("a"), side: "B" }],
+  ["add-decision з cell", null, { op: "add-decision", flow: "f", cell: { col: 2, row: 2 } }],
+  ["add-edge", null, { op: "add-edge", flow: "f", from: A("b"), to: A("a"), fromSide: "T", toSide: "T" }],
+  ["add-edge у стан", null, { op: "add-edge", flow: "f", from: A("a"), to: A("b", "s1"), fromSide: "R", toSide: "L" }],
+  ["add-state", null, { op: "add-state", flow: "f", node: "b", name: "Err" }],
+];
+test("контракт: edit кожного наміру проходить newEdit, а landed(результат, edit) істинний", () => {
+  for (const [name, mod, intent] of CONTRACT) {
+    const raw = base(); if (mod) mod(raw);
+    const r = applyIntent(raw, intent, ctx());
+    assert.equal(r.ok, true, `${name}: ${JSON.stringify(r)}`);
+    if (r.edit === null) continue;
+    let e;
+    assert.doesNotThrow(() => { e = newEdit({ id: "fe_x", n: 1, now: "2026-11-28T00:00:00Z", ...r.edit }); }, name);
+    assert.equal(landed(r.raw, e, []), true, `${name}: landed`);
+    assert.equal(landed(raw, e, []), intent.op === "note", `${name}: до запису — не приземлилось`);
+  }
 });
 
 // Еквівалентні мутанти Т-Б4a (перевірено вручну, мутація не червоніє — і не повинна):

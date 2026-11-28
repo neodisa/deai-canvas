@@ -1,7 +1,8 @@
 // Словник намірів редагування флоу — контракт між UI (видає наміри) і записом (applyIntent, Т-Б4a).
 // Цей модуль — єдине джерело ФОРМИ намірів; семантика — у плані/спеці, перевірка значень — в applyIntent.
 import { t as tr } from "./i18n.js";
-import { readFlows } from "./flow-model.js";
+import { readFlows, shotKey } from "./flow-model.js";
+import { JSON_MAX, PREV_MAX } from "./flow-edits-model.js";
 import { placeCells } from "./flow-layout.js";
 import { locateFlow } from "./flow-save.js";
 
@@ -71,11 +72,24 @@ const nameOf = (x) => {
   const v = x.trim();
   return v !== "" && v.length <= NAME_MAX ? v : null;
 };
-const cellOk = (c) => isObj(c) && Number.isInteger(c.col) && Number.isInteger(c.row);
+const CELL_MAX = 10000;    // клітинка полотна: ціле 0..10000 (далі — сміття, а не розкладка)
+const cellInt = (x) => Number.isInteger(x) && x >= 0 && x <= CELL_MAX;
+const cellOk = (c) => isObj(c) && cellInt(c.col) && cellInt(c.row);
+const ID_RE = /^[A-Za-z0-9_-]+$/;       // id нових сутностей: без `#` (роздільник стану), `__proto__` тощо
+const bytesOf = (v) => { try { return new TextEncoder().encode(JSON.stringify(v)).length; } catch { return Infinity; } };
 /** `{node, state}` → форма; `null`, якщо не така. */
 const endOk = (e) => isObj(e) && isStr(e.node) && (e.state === undefined || e.state === null || isStr(e.state));
 const endRaw = (e) => (isStr(e.state) ? `${e.node}#${e.state}` : e.node);
-const textOf = (s) => (s.length > TEXT_CAP ? s.slice(0, TEXT_CAP) : s);
+/** Обрізання за кодовими точками: `TEXT_CAP` — у одиницях UTF-16 (як `newEdit`), але сурогатну пару не розрізаємо (інакше лишиться одинокий сурогат). */
+const textOf = (s) => {
+  if (s.length <= TEXT_CAP) return s;
+  let out = "", len = 0;
+  for (const ch of s) {
+    if (len + ch.length > TEXT_CAP) break;
+    out += ch; len += ch.length;
+  }
+  return out;
+};
 
 /** Форма наміру проти `INTENTS` і значення полів. `null` — усе гаразд, інакше повідомлення. */
 function badShape(intent) {
@@ -129,6 +143,8 @@ function placeNew({ rawFlow, parsed, src, side, cell }) {
       const c = cells.get(pn.id);
       if (!c || !pred(c)) continue;
       const rn = rawFlow.nodes[pn.rawNode];
+      // «захист у глибину»: другого зсуву того самого вузла в межах одного наміру зараз не буває (після краєвого зсуву цільова клітинка вільна),
+      // але `was` лишається вихідним, а не проміжним, навіть якщо правило колись зміниться
       const was = shifted.has(pn.id) ? shifted.get(pn.id).was : (isObj(rn.pos) ? clone(rn.pos) : null);
       const now = axis === "col" ? { col: c.col + 1, row: c.row } : { col: c.col, row: c.row + 1 };
       rn.pos = { ...now };               // явний `pos` і тим, що були без нього
@@ -140,12 +156,15 @@ function placeNew({ rawFlow, parsed, src, side, cell }) {
   const freeCell = (col, row) => { while (taken(col, row)) row += 1; return { col, row }; };
   let pos;
   if (cell) {
-    pos = freeCell(Math.max(0, cell.col), Math.max(0, cell.row));         // відпускання стрілки в порожнечі: без розсуву
+    // відпускання стрілки в порожнечі: без розсуву; `Math.max` — захист у глибину (відʼємну клітинку `badShape` уже відхилив)
+    pos = freeCell(Math.max(0, cell.col), Math.max(0, cell.row));
   } else {
     const S = cells.get(src.id);
     const d = { R: [1, 0], L: [-1, 0], T: [0, -1], B: [0, 1] }[side];
     let target = { col: S.col + d[0], row: S.row + d[1] };
-    if (target.col < 0) { shiftWhere("col", () => true); target.col = 0; }  // край: усі верхні вузли на +1, джерело теж
+    // край: усі верхні вузли на +1, джерело теж. Для `col` це лише захист у глибину: гілка R/L нижче й так бачить зайняту клітинку джерела й зсуває
+    // ті самі вузли (результат і `prev.shifted` однакові); для `row` (T) — суттєве, іншого зсуву рядків нема
+    if (target.col < 0) { shiftWhere("col", () => true); target.col = 0; }
     if (target.row < 0) { shiftWhere("row", () => true); target.row = 0; }
     const S2 = cells.get(src.id);
     if (side === "R" || side === "L") {
@@ -168,7 +187,7 @@ const labelOfNode = (n, pages) => n?.label || pages.find((p) => p.id === n?.page
 
 /**
  * @returns {ok:true, raw, edit:{kind,flow,target,text,prev}, focus?:{type:'node'|'edge'|'flow', id}} | {ok:false, reason, message?}
- * reason: v1 | no-flow | no-node | no-state | id-clash | bad-intent
+ * reason: v1 | no-flow | no-node | no-state | id-clash | dup-screen | dup-edge | too-large | bad-intent
  * ctx: { pages — відкривні сторінки ітерації, ids — newIds (контролер генерує раз на намір), t — переклад для `edit.text` }
  */
 export function applyIntent(raw, intent, ctx) {
@@ -178,13 +197,15 @@ export function applyIntent(raw, intent, ctx) {
   if (bad !== null) return fail("bad-intent", bad);
   if (raw === null || raw === undefined) {
     if (intent.op !== "add-flow") return fail("no-flow");
-  } else if (!(isObj(raw) && raw.version === 3 && Array.isArray(raw.flows))) return fail("v1");
+  } else if (!(isObj(raw) && raw.version === 3)) return fail("v1");
+  else if (!Array.isArray(raw.flows)) return fail("no-flow");        // v3 із зламаним `flows` — не «старий формат», а файл без флоу
   if (!["add-flow", "add-screen", "add-decision", "add-edge", "add-state"].includes(intent.op)) return fail("bad-intent", "op");
   const ids = isObj(c.ids) ? c.ids : {};
   const pages = Array.isArray(c.pages) ? c.pages : [];
   const T = typeof c.t === "function" ? c.t : tr;
   const idKey = { "add-flow": "flow", "add-screen": "node", "add-decision": "dec", "add-state": "state" }[intent.op];
   if (idKey && !isStr(ids[idKey])) return fail("bad-intent", "ids");
+  for (const v of Object.values(ids)) if (typeof v !== "string" || !ID_RE.test(v)) return fail("bad-intent", "ids");
 
   const out = raw === null || raw === undefined ? { version: 3, flows: [] } : clone(raw);
   const before = raw === null || raw === undefined ? [] : readFlows(raw, pages).problems;
@@ -213,13 +234,14 @@ export function applyIntent(raw, intent, ctx) {
       if (isStr(e.state) && !n.states.some((x) => x.id === e.state)) return fail("no-state");
       return n;
     };
-    const dupEdge = (from, to) => rawFlow.edges.some((e) => isObj(e) && e.from === from && e.to === to);
+    // дубль — лише ребро без `el` і не «прибране»: ребро з `el` — перехід за кнопкою, паралельне без `el` — інший перехід
+    const dupEdge = (from, to) => rawFlow.edges.some((e) => isObj(e) && e.from === from && e.to === to && (e.el === undefined || e.el === null || e.el === "") && e.removing !== true);
     if (intent.op === "add-edge") {
       const a = endCheck(intent.from); if (a.ok === false) return a;
       const b = endCheck(intent.to); if (b.ok === false) return b;
       const from = endRaw(intent.from), to = endRaw(intent.to);
       if (from === to) return fail("bad-intent", "self");
-      if (dupEdge(from, to)) return fail("bad-intent", "duplicate-edge");
+      if (dupEdge(from, to)) return fail("dup-edge");
       const edge = { from, to, ...(a.kind === "decision" && !isStr(intent.from.state) ? { kind: "branch" } : {}), draft: true, fromSide: intent.fromSide, toSide: intent.toSide };
       rawFlow.edges.push(edge);
       result = { edit: { kind: "add-edge", flow: intent.flow, target: { edge: { from, to } },
@@ -244,13 +266,26 @@ export function applyIntent(raw, intent, ctx) {
       if (rawFlow.nodes.some((n) => isObj(n) && n.id === newId)) return fail("id-clash");
       let src = null;
       if (intent.from !== undefined) { src = endCheck(intent.from); if (src.ok === false) return src; }
+      // параметри кадру — власна копія (не аліас вхідного наміру); циклічне/нескінченне → bad-intent, завелике → too-large
+      let state = null;
+      if (isScreen && isObj(intent.state)) {
+        try { state = clone(intent.state); } catch { return fail("bad-intent", "state"); }
+        if (bytesOf(state) > JSON_MAX) return fail("too-large");
+      }
+      // кадр (сторінка + стан) уже є вузлом цього флоу: новий екран його б не створив — UI веде такий вибір у `add-edge` до наявного вузла
+      if (isScreen && intent.pageId !== null) {
+        let key = null;
+        try { key = shotKey(intent.pageId, state); } catch { /* недійсний стан: далі скаже читач (bad-intent) */ }
+        const hit = key === null ? null : parsed.nodes.find((n) => n.kind === "screen" && n.key === key);
+        if (hit) return { ...fail("dup-screen"), node: hit.id };
+      }
       const { pos, shifted } = placeNew({ rawFlow, parsed, src, side: intent.side, cell: intent.cell });
       let node, name = null;                  // name — назва екрана без сторінки (лягає в target.name)
       let shown = "";                         // підпис екрана для тексту правки
       if (isScreen) {
         const hasPage = intent.pageId !== null;
         name = hasPage ? null : nameOf(intent.name);
-        node = hasPage ? { id: newId, page: intent.pageId, ...(isObj(intent.state) ? { state: intent.state } : {}), pos, draft: true }
+        node = hasPage ? { id: newId, page: intent.pageId, ...(state ? { state } : {}), pos, draft: true }
           : { id: newId, label: name, pos, draft: true };
         shown = hasPage ? (pages.find((p) => p.id === intent.pageId)?.name ?? intent.pageId) : name;
       } else node = { id: newId, kind: "decision", label: "?", pos, draft: true };
@@ -270,9 +305,9 @@ export function applyIntent(raw, intent, ctx) {
       result = { edit: { kind: intent.op, flow: intent.flow, target, text, prev: { shifted } },
         ...(edgeFrom !== null ? { edgeIndex: rawFlow.edges.length - 1 } : { focus: { type: "node", id: newId } }) };
     }
-    // страховка: не пишемо те, що читач відхилить (дубль кадру, невідома сторінка, самопосилання)
     result.rawFlowId = intent.flow;
   }
+  // страховка: не пишемо те, що читач відхилить (невідома сторінка, самопосилання, нова проблема файла); раніші проблеми не заважають
   const after = readFlows(out, pages);
   const known = [...before];
   for (const p of after.problems) {
@@ -287,5 +322,7 @@ export function applyIntent(raw, intent, ctx) {
     if (id >= 0) focus = { type: "edge", id };
   }
   result.edit.text = textOf(result.edit.text);
+  // `target`/`prev` лягають у журнал із власними лімітами (`newEdit`): завелике (напр., агентські id завдовжки у кілька КБ) не пишемо
+  if (bytesOf(result.edit.target) > JSON_MAX || (result.edit.prev !== null && bytesOf(result.edit.prev) > PREV_MAX)) return fail("too-large");
   return { ok: true, raw: out, edit: result.edit, ...(focus ? { focus } : {}) };
 }

@@ -22,12 +22,14 @@ export const KIND_KEYS = {
 export const kindLabel = (kind, t = tr) => (KIND_KEYS[kind] ? t(KIND_KEYS[kind]) : String(kind));
 
 /** Ліміти — ті самі, що в `LIMITS` Python-дзеркала (Т-Б6a): `text` правки ≤ TEXT_MAX, відповідь і «чому» ≤ REPLY_MAX / WHY_MAX,
- *  автор ≤ AUTHOR_MAX, `target`/`prev` ≤ JSON_MAX БАЙТ серіалізованого JSON (UTF-8). Довжина рядка — у одиницях UTF-16 (`.length`). */
+ *  автор ≤ AUTHOR_MAX, `target` ≤ JSON_MAX, `prev` ≤ PREV_MAX БАЙТ серіалізованого JSON (UTF-8). Довжина рядка — у одиницях UTF-16 (`.length`).
+ *  `prev` має власну, більшу межу: `prev.shifted` довгого ряду вузлів (60+) не вміщується в 4 КБ, а відкат без нього неможливий. */
 export const TEXT_MAX = 2000;
 export const REPLY_MAX = 4000;
 export const WHY_MAX = 4000;
 export const AUTHOR_MAX = 200;
 export const JSON_MAX = 4096;
+export const PREV_MAX = 65536;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x) => typeof x === "string" && x !== "";          // id-посилання: непорожній рядок
@@ -51,7 +53,7 @@ export function newEdit({ id, n, kind, flow, target, text, prev = null, now }) {
   if (typeof text !== "string" || text.length > TEXT_MAX) throw new Error("text");
   if (typeof now !== "string") throw new Error("now");
   if (bytesOf0(target) > JSON_MAX) throw new Error("target");
-  if (prev !== null && (!isObj(prev) || bytesOf0(prev) > JSON_MAX)) throw new Error("prev");
+  if (prev !== null && (!isObj(prev) || bytesOf0(prev) > PREV_MAX)) throw new Error("prev");
   return { id, n, kind, flow, target, text, why: "", status: "new", replies: [], by: "owner", at: now, prev };
 }
 

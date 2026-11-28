@@ -55,11 +55,12 @@ export function locateFlow(raw, ref) {
 export function locateNode(raw, ref) {
   const flow = locateFlow(raw, ref);
   if (!flow || !Array.isArray(flow.nodes) || !idOk(ref.nodeId) || ref.page === undefined && !idOk(ref.kind)) return null;
+  const pageGiven = ref.page !== undefined && ref.page !== null;       // як у `locate`: `undefined` — «сторінки не задано»; будь-що інше (навіть `0`, `false`, `{}`) — задана сторінка
   const withId = flow.nodes.filter((n) => isObj(n) && n.id === ref.nodeId);
   if (withId.length !== 1) return null;
   const node = withId[0];
   const hasPage = node.page !== undefined && node.page !== null;
-  if (typeof ref.page === "string") { if (node.page !== ref.page) return null; } else if (hasPage) return null;
+  if (pageGiven) { if (node.page !== ref.page) return null; } else if (hasPage) return null;
   if (ref.kind !== undefined && ref.kind !== null && (node.kind ?? "screen") !== ref.kind) return null;
   return { flow, node };
 }

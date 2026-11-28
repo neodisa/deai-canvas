@@ -216,11 +216,11 @@ test("б: locateNode і locate (етап А) однаково знаходять
   const r = raw3(); r.flows.pop();
   r.flows[0].nodes = r.flows[0].nodes.filter((n) => n.id !== "dup");
   for (const [i, n] of r.flows[0].nodes.entries()) {
-    for (const page of [n.page, "other", null, undefined]) {
+    for (const page of [n.page, "other", null, undefined, 5, 0, false, {}, [], ""]) {
       const ref = { flowId: "f", rawFlow: 0, rawNode: i, nodeId: n.id, page, synth: false };
       const a = locate(r, ref), b = locateNode(r, ref);
       if (page === undefined) { assert.equal(a, null); assert.equal(b, null); continue; }
-      assert.equal(b?.node ?? null, a?.node ?? null, `${n.id}/${String(page)}`);
+      assert.equal(b?.node ?? null, a?.node ?? null, `${n.id}/${JSON.stringify(page)}`);
     }
   }
 });
@@ -266,4 +266,22 @@ test("б: locateEdge — два однакові ребра: індекс rawEdg
   assert.equal(locateEdge(r, { ...ref, rawEdge: 1 }).index, 1);
   assert.equal(locateEdge(r, { ...ref, rawEdge: 0 }).index, 0);
   assert.equal(locateEdge(r, ref).index, 0, "без індексу — перше ребро");
+});
+
+test("б: locateNode — не рядкова непорожня page (5, 0, false, {}, []) — це «задана сторінка», а не «сторінки нема» (паритет із locate)", () => {
+  const r = raw3(); r.flows.pop();
+  for (const page of [5, 0, false, {}, []]) {
+    assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "s", page, kind: "start" }), null, `вузол без сторінки не знаходиться за page=${JSON.stringify(page)}`);
+    assert.equal(locateNode(r, { flowId: "f", rawFlow: 0, nodeId: "a", page }), null);
+  }
+  const w = raw3(); w.flows.pop(); w.flows[0].nodes[1].page = 0;
+  assert.equal(locateNode(w, { flowId: "f", rawFlow: 0, nodeId: "a", page: 0 })?.node, w.flows[0].nodes[1], "збіг за значенням — знайдено, як у locate");
+});
+
+test("M11: locateEdge — застарілий rawEdge вказує на ребро з тим самим from, але іншим to → не збігається, шукаємо далі за from/to", () => {
+  const r = { version: 3, flows: [{ id: "f", nodes: [], edges: [{ from: "a", to: "x" }, { from: "a", to: "b" }] }] };
+  const hit = locateEdge(r, { flowId: "f", rawFlow: 0, rawEdge: 0, from: "a", to: "b" });
+  assert.equal(hit.index, 1);
+  assert.equal(hit.edge, r.flows[0].edges[1]);
+  assert.equal(locateEdge(r, { flowId: "f", rawFlow: 0, rawEdge: 0, from: "a", to: "zzz" }), null, "жодного a→zzz");
 });

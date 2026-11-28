@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { KINDS, STATUSES, AGENT_MOVES, newEdit, nextN, newEditId, addReply, setWhy, isTaken, awaiting, awaitingCount, dropEdit, landed, partitionLanded,
   groupEdits, delegateCheck, visibleChecks, restoreNote, cancelledBy, sameTarget, matches, newReplyId, kindLabel, KIND_KEYS,
-  isV3, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
+  isV3, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, PREV_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
 
 const NOW = "2026-11-27T10:00:00Z";
@@ -462,18 +462,19 @@ test("M6: правка ребра, чиє ребро зникло, призем�
 });
 
 test("M7 ліміти: константи; newEdit/addReply валідують; now — рядок", () => {
-  assert.deepEqual([TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, AUTHOR_MAX], [2000, 4000, 4000, 4096, 200]);
+  assert.deepEqual([TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, PREV_MAX, AUTHOR_MAX], [2000, 4000, 4000, 4096, 65536, 200]);
   assert.equal(mk({ text: "x".repeat(2000) }).text.length, 2000);
   assert.throws(() => mk({ text: "x".repeat(2001) }), /text/);
   assert.throws(() => mk({ now: undefined }), /now/);
   assert.throws(() => mk({ now: 5 }), /now/);
   const big = { k: "я".repeat(2100) };  // ≈ 4200 байт UTF-8, 2100 символів
   assert.throws(() => mk({ target: big }), /target/);
-  assert.throws(() => mk({ prev: big }), /prev/);
+  assert.equal(mk({ prev: big }).prev.k.length, 2100, "prev має більшу межу (65536), ніж target (4096)");
   assert.equal(mk({ target: { k: "x".repeat(4096 - 8) } }).target.k.length, 4088, "рівно 4096 байт — у межах");
   assert.throws(() => mk({ target: { k: "x".repeat(4096 - 7) } }), /target/);
-  assert.equal(mk({ prev: { k: "x".repeat(4096 - 8) } }).prev.k.length, 4088, "prev: рівно 4096 байт — у межах");
-  assert.throws(() => mk({ prev: { k: "x".repeat(4096 - 7) } }), /prev/, "prev: 4097 байт — відхилено");
+  assert.equal(mk({ prev: { k: "x".repeat(65536 - 8) } }).prev.k.length, 65528, "prev: рівно 65536 байт — у межах");
+  assert.throws(() => mk({ prev: { k: "x".repeat(65536 - 7) } }), /prev/, "prev: 65537 байт — відхилено");
+  assert.throws(() => mk({ prev: { k: "я".repeat(33000) } }), /prev/, "prev міряється в БАЙТАХ UTF-8, не в символах");
   assert.throws(() => mk({ prev: [] }), /prev/);
   assert.throws(() => mk({ prev: "x" }), /prev/);
   const cyc = {}; cyc.me = cyc;
