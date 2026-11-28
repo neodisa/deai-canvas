@@ -205,7 +205,7 @@ The owner's drafts (`draft: true` on a flow, node or state) are not judged: a dr
 
 ## Walk, export and pins
 
-The owner's «Пройти» (walk) and the export (PDF, Markdown, PNG, SVG) both follow the `path` of the flow. Set `path` yourself:
+The owner's «Пройти» (walk) and the export (PDF, PNG, Markdown) both follow the `path` of the flow. Set `path` yourself:
 it is the main path. Without it the shortest path from Start to Finish over `go` and `branch` edges is used. At a decision
 the branch that continues the path is the main one; the other branch is a side trail. Nodes that are being removed or are
 unfinished drafts are skipped. The export only downloads, copies or prints: it changes no files, so never ask for it.
