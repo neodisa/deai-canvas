@@ -344,8 +344,6 @@ const UK = {
   cardOpenTitle: 'Відкрити сторінку',
   canvasFlowProblemsHeading: (n) => `flow.json: ${n}`,
   errPositionNotSaved: (bad) => (bad ? `Позиція не збереглась: ${bad}` : 'Позиція не збереглась'),
-  toastFlowStale: 'Флоу змінився на диску — позицію не збережено',
-  toastFlowDowngrade: 'У файлі флоу новіша версія формату — позицію не збережено',
   toastFlowUnreadable: 'Файл флоу не читається — позицію не збережено',
 
   // bar-model.js — Task 8, доповнено ревʼю якості: модель смуги віддає ІМЕНА
@@ -2161,8 +2159,6 @@ const EN = {
   cardOpenTitle: 'Open page',
   canvasFlowProblemsHeading: (n) => `flow.json: ${n}`,
   errPositionNotSaved: (bad) => (bad ? `Position not saved: ${bad}` : 'Position not saved'),
-  toastFlowStale: 'The flow changed on disk — position not saved',
-  toastFlowDowngrade: 'The flow file has a newer format version — position not saved',
   toastFlowUnreadable: 'The flow file is unreadable — position not saved',
 
   // bar-model.js — see the UK block for why these exist and where the

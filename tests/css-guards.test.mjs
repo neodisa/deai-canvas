@@ -1095,3 +1095,17 @@ test("Т-Б16: пігулка ширша за круглу кнопку; бей�
   assert.match(cssRule(css, ".fv-obadge"), /pointer-events:\s*auto/);
   assert.match(cssRule(css, ".fv-obadge"), /translate\(-30%,\s*-55%\)/);
 });
+
+/* Т-Б15b (історія) і Т-Б21b (іменовані Старт/Фініш): маркери стоять НЕ на початку відокремленого блоку, а посеред файла, тож «до наступного маркера» зачепило б чужі правила (0.33 `fr-*`, flow-2a). Тут — лише авторські правила: від маркера до порожнього рядка чи наступного коментаря. */
+test("Т-Б15b/Т-Б21b: ні #hex, ні rgb()/rgba()/hsl() у власних правилах блоків — лише токени", () => {
+  const css = readCss();
+  for (const id of ["Т-Б15b", "Т-Б21b"]) {
+    const a = css.indexOf(`/* flow-2b: ${id}`);
+    assert.ok(a >= 0, `немає блоку ${id}`);
+    const lines = css.slice(css.indexOf("\n", a) + 1).split("\n"), own = [];
+    for (const l of lines) { if (l.trim() === "" || l.startsWith("/*")) break; own.push(l); }
+    const body = own.join("\n");
+    assert.ok(own.length >= 4 && body.includes("{"), `блок ${id}: знайдено ${own.length} рядків правил`);
+    assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, `літерал кольору в правилах блоку ${id}`);
+  }
+});

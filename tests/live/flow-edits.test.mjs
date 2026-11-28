@@ -1087,6 +1087,24 @@ const stepSha = async (page, title) => {
   return (await histEntries()).find((e) => e.kind === "flow" && e.touchesFlow && !known.has(e.sha)).sha;
 };
 
+test("Б17b-hist-fresh. відкрита історія оновлюється після запису з полотна: ⌘Z додає запис у список без повторного відкриття панелі", async () => {
+  const page = await openFlowMode(page0());
+  try {
+    await fvIntent(page, { op: "rename-flow", flow: "a", title: `Свіжа ${++stepNo}` });
+    await untilA(async () => (await histEntries()).some((e) => e.kind === "flow" && e.touchesFlow));
+    await page.evaluate(() => window.__dcOpenHistory("it1"));
+    await page.waitForSelector("#hist-panel:not([hidden]) [data-act=\"flow-restore\"]");
+    const before = await histEntries();
+    const btns = () => page.locator('#hist-panel [data-act="flow-restore"]').count();
+    const n0 = await btns();
+    await page.locator("#flow-root .fv-node").first().click();     // фокус на полотні, історія лишається відкритою
+    await page.keyboard.press("Meta+z");
+    await untilA(async () => (await histEntries()).length > before.length);
+    await page.waitForFunction((n) => document.querySelectorAll('#hist-panel [data-act="flow-restore"]').length !== n, n0);   // без повторного відкриття
+    assert.equal(await page.locator("#hist-panel:not([hidden])").count(), 1, "панель лишилась відкритою");
+  } finally { await page.close(); }
+});
+
 test("Б17b-13. повернення з історії: двокрокова кнопка → flow.json = стан ПІСЛЯ вибраного запису; журнал: note з target.restore, new без цілі зникли, working лишились; з'являється запис flow-restore; тост agRestored", async () => {
   const page = await openFlowMode(page0());
   try {

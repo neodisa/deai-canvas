@@ -485,3 +485,20 @@ test("keyHint: ⌘ → Ctrl на не-Mac, ⇧⌘ → Ctrl+Shift; Mac і не-р
   assert.equal(keyHint(undefined, false), undefined);
   assert.equal(typeof keyHint("x"), "string", "без прапорця — за платформою, не кидає");
 });
+
+test("тост глибини агента: agUndoDepth крізь keyHint — Ctrl+Z на не-Mac, ⌘Z на Mac (обидві мови)", async () => {
+  const { DICT } = await import("../app/i18n.js");
+  for (const lang of ["uk", "en"]) {
+    const txt = DICT[lang].agUndoDepth(3);
+    assert.match(txt, /⌘Z/, lang);
+    assert.equal(keyHint(txt, true), txt);
+    assert.match(keyHint(txt, false), /Ctrl\+Z/, lang);
+    assert.doesNotMatch(keyHint(txt, false), /⌘/, lang);
+  }
+});
+
+test("app.js: agentToast пропускає текст тосту крізь keyHint (інакше ⌘Z лишиться на Windows)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(src, /const agentToast = \(key, \.\.\.args\) => \{[^\n]*toast\(keyHint\(t\(key, \.\.\.args\), isMacPlatform\(\)\)\)/);
+});
