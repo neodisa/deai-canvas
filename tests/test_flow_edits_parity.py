@@ -10,7 +10,8 @@ NODE = shutil.which('node')
 
 def js_exports():
     code = ("import('./app/flow-edits-model.js').then(m=>console.log(JSON.stringify({KINDS:m.KINDS,STATUSES:m.STATUSES,AGENT_MOVES:m.AGENT_MOVES,"
-            "PREV_MAX:m.PREV_MAX,TEXT_MAX:m.TEXT_MAX,REPLY_MAX:m.REPLY_MAX,WHY_MAX:m.WHY_MAX,AUTHOR_MAX:m.AUTHOR_MAX,JSON_MAX:m.JSON_MAX})))")
+            "PREV_MAX:m.PREV_MAX,TEXT_MAX:m.TEXT_MAX,REPLY_MAX:m.REPLY_MAX,WHY_MAX:m.WHY_MAX,AUTHOR_MAX:m.AUTHOR_MAX,JSON_MAX:m.JSON_MAX,"
+            "FLOW_MAX:m.FLOW_MAX,AT_MAX:m.AT_MAX,REPLY_ID_MAX:m.REPLY_ID_MAX})))")
     out = subprocess.run([NODE, '--input-type=module', '-e', code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise RuntimeError(out.stderr)
@@ -45,6 +46,25 @@ class Constants(unittest.TestCase):
         if self.js.get('PREV_MAX') is None:
             self.skipTest('JS-модель ще без PREV_MAX (очікується з feat/flow-2b-data); Python: %d' % fe.LIMITS['prev'])
         self.assertEqual(fe.LIMITS['prev'], self.js['PREV_MAX'])
+
+
+    def _strict_when_exported(self, key, py):
+        """`FLOW_MAX`/`AT_MAX`/`REPLY_ID_MAX`: JS-модель на `feat/flow-2b-data` їх має (200, 40, 64), у цій гілці її файл може бути старший.
+        Нема експорту — видимий пропуск (після злиття доріжок тест сам стає суворим); є — значення мусять збігатися."""
+        if self.js.get(key) is None:
+            self.skipTest('JS-модель ще без %s (очікується з feat/flow-2b-data); Python: %r' % (key, py))
+        self.assertEqual(py, self.js[key])
+
+    # Стелі лише Python (`LIMITS['replies']` = 200 відповідей у записі, `LIMITS['edits']` = 2000 записів) JS-аналога не мають: їх тримає
+    # лише сервер, тож тут звіряти нема з чим — це не пропуск, а свідома відсутність.
+    def test_flow_limit_matches(self):
+        self._strict_when_exported('FLOW_MAX', fe.LIMITS['flow'])
+
+    def test_at_limit_matches(self):
+        self._strict_when_exported('AT_MAX', fe.LIMITS['at'])
+
+    def test_reply_id_limit_matches(self):
+        self._strict_when_exported('REPLY_ID_MAX', fe.REPLY_ID_MAX)
 
 
 class SharedFixture(unittest.TestCase):

@@ -4622,6 +4622,18 @@ class PagesFromIterationsSkipsLock(unittest.TestCase):
         self.assertEqual(carried, [], 'журнал правок поїхав у нові сторінки')
         self.assertTrue(any('index.html' in names for _, _, names in os.walk(new)), 'свідок: вміст поїхав')
 
+    def test_the_set_aside_broken_journal_is_not_carried_either(self):
+        """Відкладений побитий журнал (`.flow-edits.broken-*`): сирий `listdir` переносу предиката не знає — префікс перевіряється явно."""
+        for it in ('it1', 'it2'):
+            with open(os.path.join(self.tmp, 'iterations', it, '.flow-edits.broken-20261128T101500Z'), 'w') as f:
+                f.write('{ broken')
+        body = json.load(post(self.base + '/api/pages-from-iterations', {'itIds': ['it1', 'it2']}))
+        self.assertTrue(body['ok'], body)
+        new = os.path.join(self.tmp, 'iterations', body['iteration'])
+        carried = [os.path.join(r, n) for r, _, names in os.walk(new) for n in names if 'flow-edits' in n]
+        self.assertEqual(carried, [], 'побитий журнал поїхав у нові сторінки')
+        self.assertTrue(any('index.html' in names for _, _, names in os.walk(new)), 'свідок: вміст поїхав')
+
 
 class FlowEndpoints(unittest.TestCase):
     """Граф юзер-флоу ітерації: читання й запис `<ітерація>/flow.json`."""
@@ -5488,6 +5500,205 @@ class FlowEditsEndpoints(unittest.TestCase):
             tracked = subprocess.run(['git', 'ls-files'], cwd=d, capture_output=True, text=True).stdout.split()
         self.assertIn('iterations/it1/index.html', tracked)
         self.assertEqual([t for t in tracked if 'flow-edits' in t], [], f'журнал потрапив у git: {tracked}')
+
+    # ---- ревʼю Т-Б6b: mtime, reset, ліміти
+    def _age_all(self, root, secs=24 * 3600):
+        old = time.time() - secs
+        for r, _, names in os.walk(root):
+            for n in names:
+                os.utime(os.path.join(r, n), (old, old))
+        return old
+
+    def test_journal_files_never_move_the_work_mtimes(self):
+        """F1: відповідь агента `done` пише лише журнал — картка задачі не «свіжіє», форк після pull не вигадується."""
+        d = tempfile.mkdtemp(prefix='dc-fedits-mt-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for n in ('index.html', 'flow.json', 'flow.json.bak', 'pages.json.bak', 'flow-edits.json', 'flow-edits.json.bak', '.flow-edits.lock',
+                  '.flow-edits.broken-20261128T101500Z'):
+            open(os.path.join(d, n), 'w').close()
+        old = self._age_all(d)
+        self.assertEqual((serve._dir_mtime(d), serve._authored_mtime(d)), (old, old))
+        for n in ('flow-edits.json', 'flow-edits.json.bak', '.flow-edits.lock', '.flow-edits.broken-20261128T101500Z'):
+            os.utime(os.path.join(d, n), None)                                       # свіжий mtime = зараз
+            self.assertEqual((serve._dir_mtime(d), serve._authored_mtime(d)), (old, old), n)
+        for n in ('flow.json.bak', 'pages.json.bak'):                                # службові копії — не робота (`*.bak`)
+            os.utime(os.path.join(d, n), None)
+            self.assertEqual(serve._authored_mtime(d), old, n)
+        os.utime(os.path.join(d, 'index.html'), None)                                # свідок: справжній вміст рухає обидва
+        self.assertGreater(serve._dir_mtime(d), old + 1000)
+        self.assertGreater(serve._authored_mtime(d), old + 1000)
+
+    def test_a_journal_named_file_in_a_subfolder_is_still_work(self):
+        d = tempfile.mkdtemp(prefix='dc-fedits-mt-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.makedirs(os.path.join(d, 'p'))
+        for n in ('index.html', os.path.join('p', 'flow-edits.json')):
+            open(os.path.join(d, n), 'w').close()
+        old = self._age_all(d)
+        os.utime(os.path.join(d, 'p', 'flow-edits.json'), None)
+        self.assertGreater(serve._dir_mtime(d), old + 1000, 'виняток лише для кореня ітерації')
+
+    def _break(self, raw=b'{ not json'):
+        with open(self._file(), 'wb') as f:
+            f.write(raw)
+        return self._get()['rev']
+
+    def _reset(self, rev, **extra):
+        return self._post('/api/flow-edits', {'it': 'it1', 'reset': True, 'rev': rev, **extra})
+
+    def test_reset_moves_a_broken_journal_aside_and_the_next_get_is_empty(self):
+        raw = b'{ not json \xd0\x96'
+        rev = self._break(raw)
+        st, body = self._reset(rev)
+        self.assertEqual((st, body), (200, {'ok': True, 'edits': [], 'rev': ''}))
+        self.assertFalse(os.path.exists(self._file()))
+        moved = [n for n in os.listdir(self.it1) if n.startswith('.flow-edits.broken-')]
+        self.assertEqual(len(moved), 1, moved)
+        self.assertRegex(moved[0], r'^\.flow-edits\.broken-\d{8}T\d{6}Z$')
+        self.assertEqual(open(os.path.join(self.it1, moved[0]), 'rb').read(), raw, 'нічого не видалено: вміст цілий')
+        self.assertNotIn(self.tmp, json.dumps(body))
+        self.assertEqual((self._get()['edits'], self._get()['rev']), ([], ''))
+        self._put([edit(1)], rev='')                                                 # і писати знову можна
+        self.assertEqual(self._get()['edits'], [edit(1)])
+
+    def test_reset_is_refused_on_a_readable_journal_a_stale_rev_a_missing_file_and_an_io_error(self):
+        st, body = self._reset('')
+        self.assertEqual((st, body['code']), (409, 'not-broken'), 'файла нема')
+        self._put([edit(1)], rev='')
+        before = open(self._file(), 'rb').read()
+        st, body = self._reset(self._get()['rev'])
+        self.assertEqual((st, body['code']), (409, 'not-broken'), 'читається — навіть з правильним rev')
+        self.assertEqual(open(self._file(), 'rb').read(), before)
+        rev = self._break()
+        st, body = self._reset('0' * 16)
+        self.assertEqual((st, body['code'], body['rev']), (409, 'stale', rev))
+        self.assertEqual(self._get()['rev'], rev, 'побитий файл не зачеплено')
+        os.remove(self._file())
+        os.mkdir(self._file())
+        st, body = self._reset('unreadable')
+        self.assertEqual((st, body['code']), (409, 'unreadable'))
+        self.assertTrue(os.path.isdir(self._file()))
+        self.assertEqual([n for n in os.listdir(self.it1) if n.startswith('.flow-edits.broken-')], [])
+
+    def test_reset_body_shape_and_origin(self):
+        rev = self._break()
+        for bad, code in (({'reset': 'yes'}, 'invalid'), ({'reset': 1}, 'invalid'), ({'reset': True, 'edits': []}, 'invalid')):
+            st, body = self._post('/api/flow-edits', {'it': 'it1', 'rev': rev, **bad})
+            self.assertEqual((st, body['code']), (400, code), bad)
+        for rv in (None, 5, []):
+            st, body = self._post('/api/flow-edits', {'it': 'it1', 'reset': True, **({'rev': rv} if rv is not None else {})})
+            self.assertEqual((st, body['code']), (400, 'missing-rev'), rv)
+        st, body = self._post('/api/flow-edits', {'it': '../x', 'reset': True, 'rev': rev})
+        self.assertEqual((st, body['code']), (400, 'bad-iteration'))
+        st, body = self._post('/api/flow-edits', {'it': 'it1', 'reset': True, 'rev': rev}, origin='https://evil.example')
+        self.assertEqual(st, 403)
+        self.assertTrue(os.path.exists(self._file()), 'жодна з відмов нічого не зсунула')
+        st, body = self._post('/api/flow-edits', {'it': 'it1', 'reset': False, 'edits': [], 'rev': rev})   # reset:false — звичайний запис (тут unreadable)
+        self.assertEqual((st, body['code']), (409, 'unreadable'))
+
+    def test_the_broken_copy_is_as_private_as_the_journal(self):
+        self._break()
+        self._reset(self._get()['rev'])
+        name = next(n for n in os.listdir(self.it1) if n.startswith('.flow-edits.broken-'))
+        dst = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dst, ignore_errors=True)
+        serve.copy_mockup(self.it1, dst)
+        self.assertEqual([n for n in os.listdir(dst) if 'flow-edits' in n], [])
+        self.assertIn('index.html', os.listdir(dst))
+        self.assertNotIn(name, [os.path.basename(p) for p in serve._mockup_files(self.it1)])
+        self.assertTrue(serve._is_tool_junk(name))
+        self.assertIn('.flow-edits.broken-*', serve.TASK_IGNORE)
+        old = self._age_all(self.it1)
+        os.utime(os.path.join(self.it1, name), None)
+        self.assertEqual((serve._dir_mtime(self.it1), serve._authored_mtime(self.it1)), (old, old))
+        self.assertEqual(serve._content_mtime(self.it1), old)
+
+    def test_the_broken_copy_is_never_committed_to_the_task_git(self):
+        name = '.flow-edits.broken-20261128T101500Z'
+        d = tempfile.mkdtemp(prefix='dc-fedits-git-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        it = os.path.join(d, 'iterations', 'it1')
+        os.makedirs(it)
+        for n, b in (('index.html', '<h1>x</h1>'), (name, '{ broken')):
+            with open(os.path.join(it, n), 'w') as f:
+                f.write(b)
+        env = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t',
+               'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_SYSTEM': os.devnull}
+        with mock.patch.dict(os.environ, env):
+            self.assertTrue(serve.git_autocommit(d, 'test')['sha'])
+            tracked = subprocess.run(['git', 'ls-files'], cwd=d, capture_output=True, text=True).stdout.split()
+        self.assertIn('iterations/it1/index.html', tracked)
+        self.assertEqual([t for t in tracked if 'flow-edits' in t], [], tracked)
+
+    def test_a_journal_of_about_2_mib_round_trips(self):
+        """F3: валідний журнал із великими `prev` і довгою гілкою перевищує 1 МіБ — власник не має отримати вічний 413."""
+        big = [edit(i, prev={'shifted': 'x' * 60000}) for i in range(1, 36)]          # ≈ 2,1 МіБ
+        self.assertGreater(len(json.dumps(big)), 2 * 1024 * 1024)
+        self.assertGreater(serve.FLOW_EDITS_BODY_MAX, len(json.dumps(big)))
+        self._put(big, rev='')
+        got = self._get()
+        self.assertEqual(got['edits'], big)
+        self._put(got['edits'] + [edit(36)])                                         # і ще раз, поверх великого
+        self.assertEqual(len(self._get()['edits']), 36)
+
+    def test_the_body_cap_is_8_mib(self):
+        self.assertEqual(serve.FLOW_EDITS_BODY_MAX, 8 * 1024 * 1024)
+
+    def test_agent_reply_ts_is_utc_with_z_even_when_the_machine_runs_in_another_zone(self):
+        import calendar
+        self._put([edit(1)], rev='')
+        old_tz = os.environ.get('TZ')
+        os.environ['TZ'] = 'Pacific/Kiritimati'                                      # UTC+14: localtime() розійшовся б з UTC на 14 годин
+        time.tzset()
+        try:
+            st, body = self._post('/api/flow-edit-reply', {'it': 'it1', 'id': 'fe_aaaa01', 'status': 'working', 'text': 'ок'})
+        finally:
+            if old_tz is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old_tz
+            time.tzset()
+        self.assertEqual(st, 200)
+        ts = body['edit']['replies'][-1]['ts']
+        self.assertTrue(ts.endswith('Z'), ts)
+        self.assertLess(abs(calendar.timegm(time.strptime(ts, '%Y-%m-%dT%H:%M:%SZ')) - time.time()), 30, ts)
+
+    def test_an_author_in_the_reply_payload_is_ignored(self):
+        self._put([edit(1)], rev='')
+        st, body = self._post('/api/flow-edit-reply', {'it': 'it1', 'id': 'fe_aaaa01', 'status': 'working', 'text': 'ок', 'author': 'Власник', 'agent': False,
+                                                       'ts': '2000-01-01T00:00:00Z', 'rid': 'fr_forged1'})
+        self.assertEqual(st, 200)
+        r = body['edit']['replies'][-1]
+        self.assertEqual((r['author'], r['agent']), ('AI', True))
+        self.assertNotEqual((r['ts'], r['id']), ('2000-01-01T00:00:00Z', 'fr_forged1'))
+
+    def test_a_bad_iteration_is_reported_before_a_missing_rev_or_bad_edits(self):
+        for payload in ({'it': '../x', 'edits': []}, {'it': '../x'}, {'it': '../x', 'edits': 5, 'rev': 5}, {'it': 'it1\n', 'reset': True}):
+            st, body = self._post('/api/flow-edits', payload)
+            self.assertEqual((st, body['code']), (400, 'bad-iteration'), payload)
+        st, body = self._post('/api/flow-edits', {'it': 'it1', 'edits': 5})
+        self.assertEqual(body['code'], 'bad-edits', 'за вірної ітерації — далі форма тіла, і bad-edits раніше за missing-rev')
+
+    def _raw_post(self, path, header):
+        import socket
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=3)
+        try:
+            sock.sendall(f'POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nContent-Type: application/json\r\nContent-Length: {header}\r\n\r\n'.encode())
+            data = b''
+            while b'\r\n\r\n' not in data:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            return data.split(b'\r\n', 1)[0].decode()
+        finally:
+            sock.close()
+
+    def test_a_negative_or_garbage_content_length_is_400_fast_on_the_flow_routes(self):
+        for path in ('/api/flow-edits', '/api/flow-edit-reply', '/api/flow-save'):
+            for header in ('-1', 'abc', '-99999999999'):
+                line = self._raw_post(path, header)                                   # висне до тайм-ауту сокета, якщо сервер чекає тіло
+                self.assertIn(' 400 ', line, (path, header, line))
 
 
 class AtomicWrites(unittest.TestCase):

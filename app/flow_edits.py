@@ -24,6 +24,7 @@ import time
 
 FILE = 'flow-edits.json'      # у теці ітерації; {"version": 1, "edits": [...]}; невідомі ключі верхнього рівня зберігає сервер
 LOCK = '.flow-edits.lock'     # dot-файл: службовий (`_is_tool_junk`), у TASK_IGNORE поруч із .pages.lock
+BROKEN_PREFIX = '.flow-edits.broken-'   # побитий журнал, відкладений `quarantine` (`.flow-edits.broken-<UTC yyyymmddThhmmssZ>[-N]`); dot-файл, як і замок
 KINDS = ('add-flow', 'add-screen', 'add-edge', 'add-state', 'add-decision', 'extract', 'redirect', 'relabel', 'rename-flow',
          'move-flow', 'remove-node', 'remove-edge', 'remove-flow', 'anat', 'note')
 STATUSES = ('new', 'working', 'done')
@@ -35,6 +36,8 @@ REPLY_ID_RE = re.compile(r'^fr_[a-z0-9]{4,12}\Z')
 LIMITS = {'edits': 2000, 'text': 2000, 'why': 4000, 'reply': 4000, 'author': 200, 'replies': 200, 'flow': 200, 'at': 40,
           'target': 4096, 'prev': 65536}
 REPLY_ID_MAX = 64
+# Стелі лише Python (JS-моделі їх не мають, парність їх не звіряє): `replies` (200 відповідей у записі) і `edits` (2000 записів) —
+# на них стоїть `too-many-replies` / довжина списку; JS-контролер їх не перевіряє (його перевіряє сервер).
 EDIT_KEYS = frozenset({'id', 'n', 'kind', 'flow', 'target', 'text', 'why', 'status', 'replies', 'by', 'at', 'prev'})
 REPLY_KEYS = frozenset({'id', 'author', 'text', 'ts', 'agent'})
 REPLY_REQUIRED = ('id', 'author', 'text', 'ts')
@@ -45,11 +48,12 @@ JS_WS = ''.join(map(chr, (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, *ran
 
 
 class FlowEditError(Exception):
-    def __init__(self, code, message, status=400):
+    def __init__(self, code, message, status=400, rev=None):
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
+        self.rev = rev          # поточна ревізія, коли відмова її несе (`stale`, `unreadable` у `quarantine`)
 
 
 def _bad(message, code='invalid', status=400):
@@ -58,6 +62,12 @@ def _bad(message, code='invalid', status=400):
 
 def js_trim(s):
     return s.strip(JS_WS)
+
+
+def is_private_name(name):
+    """Файл КОРЕНЯ ітерації, що належить журналу правок (самий журнал, його `.bak`, замок, відкладений побитий журнал). Єдиний предикат
+    для вибору «коли востаннє працювали» (`serve._dir_mtime`/`_authored_mtime`): запис журналу — не робота над макетом."""
+    return name in (FILE, FILE + '.bak', LOCK) or name.startswith(BROKEN_PREFIX)
 
 
 def utf16_len(s):
@@ -125,7 +135,8 @@ def _same(a, b):
 
 def read(it_dir):
     """`(edits | None, rev, error | None, doc | None)`. Файла нема → `([], '', None, None)`. Побитий → `(None, rev, error, None)`
-    (`rev` — щоб власник міг перезаписати побитий файл). Помилка вводу-виводу (тека замість файла, права) → `(None, 'unreadable', error, None)`:
+    (`rev` — відбиток побитих байтів: для показу і для `quarantine` (`POST /api/flow-edits {reset: true, rev}`), а НЕ для
+    перезапису — побитий файл ніколи не перезаписується, його лише відкладають убік). Помилка вводу-виводу (тека замість файла, права) → `(None, 'unreadable', error, None)`:
     записувач має відмовити, а `''` зарезервовано за «файла нема». `doc` — увесь файл (невідомі ключі верхнього рівня зберігає записувач).
     Тексти помилок без шляхів. `rev` — той самий відбиток, що `pages_model._rev_of`."""
     try:
@@ -149,6 +160,34 @@ def read(it_dir):
     if not isinstance(doc.get('edits'), list):
         return None, rev, 'flow-edits.json "edits" is not a list', None
     return doc['edits'], rev, None, doc
+
+
+def quarantine(it_dir, rev, now=None):
+    """Відкласти побитий журнал убік (`POST /api/flow-edits {reset: true, rev}`). ВИКЛИКАТИ ПІД `edits_lock`. Нічого не видаляє:
+    `os.replace` у `.flow-edits.broken-<UTC yyyymmddThhmmssZ>` (за колізії імені — суфікс `-2`, `-3`…, ніколи не перезаписує) у ТІЙ
+    САМІЙ теці. `.bak` журналу лишається на місці. Повертає `(edits=[], rev='')` — стан «файла нема».
+    Відмови (`FlowEditError`, усі 409): `not-broken` (журнал читається або його нема), `unreadable` (помилка вводу-виводу, `rev`
+    `'unreadable'`: що там — невідомо), `stale` (`rev` не збігається з поточним побитим файлом). Порядок: `unreadable` → `not-broken` → `stale`."""
+    edits, cur, err, _ = read(it_dir)
+    if cur == 'unreadable':
+        raise FlowEditError('unreadable', err, 409, cur)
+    if not err:
+        raise FlowEditError('not-broken', 'flow-edits.json is readable; nothing to reset', 409, cur)
+    if rev != cur:
+        raise FlowEditError('stale', 'flow-edits.json changed', 409, cur)
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', now or time.gmtime())
+    src = os.path.join(it_dir, FILE)
+    for n in range(1, 1000):
+        dst = os.path.join(it_dir, BROKEN_PREFIX + stamp + ('' if n == 1 else '-%d' % n))
+        if not os.path.lexists(dst):
+            break
+    else:
+        raise FlowEditError('io', 'cannot name the broken copy', 500)
+    try:
+        os.replace(src, dst)
+    except OSError:
+        raise FlowEditError('io', 'cannot set the broken flow-edits.json aside', 500) from None
+    return [], ''
 
 
 # ─────────────────────────────────────────────────────────── валідація запису власника
@@ -257,19 +296,30 @@ def validate_owner_write(old, new):
     # Незмінений запис (структурно дорівнює старому; числа — як у JS) НЕ перевіряється на форму: один дивний старий запис
     # (`1.0`, дописаний агентом ключ, відповідь без `ts`) інакше блокував би кожен наступний запис власника (I-1).
     unchanged = [_is_obj(e) and isinstance(e.get('id'), str) and e['id'] in olds and _same(olds[e['id']], e) for e in new]
+    # Дивні СТАРІ елементи (не обʼєкт чи без рядкового `id`: `null`, `5`, `{"id": 5}`) — вада старих даних; повернені як є вони теж
+    # «не змінені», інакше блокували б кожен запис власника. Кожен старий такий елемент «гасить» рівно один новий канонічно рівний.
+    odd_old = [_canon(o) for o in old if not (_is_obj(o) and isinstance(o.get('id'), str))]
+    odd_same = []
+    for e, u in zip(new, unchanged):
+        c = None if u else _canon(e)
+        hit = c is not None and c in odd_old
+        if hit:
+            odd_old.remove(c)
+        odd_same.append(hit)
+    unchanged = [u or h for u, h in zip(unchanged, odd_same)]
     fresh = [e for e, u in zip(new, unchanged) if not u]
     _walk_check(fresh)
     for e in fresh:
         o = olds.get(e.get('id')) if _is_obj(e) and isinstance(e.get('id'), str) else None
         _check_edit_shape(e, o['replies'] if o is not None and isinstance(o.get('replies'), list) else ())
-    ids = [e['id'] for e in new]
+    ids = [e['id'] for e, h in zip(new, odd_same) if not h]
     if len(set(ids)) != len(ids):
         _bad('duplicate edit id')
     ns = [e['n'] for e in fresh]                                   # дублі `n` серед НЕЗМІНЕНИХ — вада старих даних, не привід блокувати запис
     if len(set(ns)) != len(ns):
         _bad('duplicate n')
     max_old_n = max([o['n'] for o in olds.values() if _js_int(o.get('n'))], default=0)
-    new_by_id = {e['id']: e for e in new}
+    new_by_id = {e['id']: e for e, h in zip(new, odd_same) if not h}
 
     for oid, o in olds.items():                                    # кожен старий запис лишається, крім не взятого
         if oid not in new_by_id and is_taken(o):

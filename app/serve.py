@@ -201,7 +201,7 @@ TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                '.vercel/', '.dc-tuner.json', '.dc-local-comments.json',
                '.pages.lock', '.dc-local-shots/', '.trash/',
                # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
-               'flow-edits.json', '.flow-edits.lock')
+               'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*')
 
 
 def ensure_task_gitignore(task_dir):
@@ -1316,11 +1316,12 @@ def _dir_mtime(d):
     Dot-файли не рахуємо: `.pages.lock` (створюється справжнім записом дерева) і
     `.DS_Store` — службове, а не робота. Вибір робочої ітерації в `autosync` іде
     саме за цим числом, тож свіжий лок-файл на старій ітерації переставив би
-    вибір. Так само рахує `_authored_mtime`."""
+    вибір. Так само рахує `_authored_mtime`. Файли журналу правок флоу в корені (`fe.is_private_name`: журнал, `.bak`) теж не
+    робота: відповідь агента `done` лише дописує журнал, а не змінює макет."""
     newest = 0.0
     for root, _, names in os.walk(d):
         for n in names:
-            if n.startswith('.'):
+            if n.startswith('.') or (root == d and fe.is_private_name(n)):
                 continue
             try:
                 newest = max(newest, os.path.getmtime(os.path.join(root, n)))
@@ -1346,7 +1347,10 @@ def _authored_mtime(d, skip=None):
             dirs[:] = [n for n in dirs if n != 'shots']
         dirs[:] = [n for n in dirs if not n.startswith('.')]
         for n in names:
-            if n.startswith('.') or (skip and root == d and skip(n)):
+            # `*.bak` (`flow.json.bak`, `pages.json.bak`, `flow-edits.json.bak`) і журнал правок — службові копії/листування, не робота:
+            # інакше відповідь агента в журналі «освіжала» картку задачі й могла дати хибне «продовження моєї роботи» після pull.
+            if (n.startswith('.') or n.endswith('.bak') or (root == d and fe.is_private_name(n))
+                    or (skip and root == d and skip(n))):
                 continue
             try:
                 newest = max(newest, os.path.getmtime(os.path.join(root, n)))
@@ -6097,9 +6101,10 @@ LOCAL_SHOT_MAX = 8 * 1024 * 1024
 #: `POST /api/autosync`: тіло ≤ 2 МіБ (413 ДО читання). Stop-хук Claude Code шле туди весь JSON сесії (разом з текстом останньої
 #: відповіді), а з нього потрібен лише `cwd`; хук на 413 мовчить, наступна відповідь закомітить.
 AUTOSYNC_BODY_MAX = 2 * 1024 * 1024
-#: `POST /api/flow-edits|flow-edit-reply`: тіло ≤ 1 МіБ (413 ДО читання). Журнал — до 2000 записів по ≤ ~70 КБ (target+prev+текст), але
-#: у живих даних це кілька КБ; 1 МіБ — стеля запису, а не очікуваний розмір.
-FLOW_EDITS_BODY_MAX = 1024 * 1024
+#: `POST /api/flow-edits|flow-edit-reply`: тіло ≤ 8 МіБ (413 ДО читання). Журнал — до 2000 записів по ≤ ~70 КБ (target+prev+текст), а
+#: відповіді агента не мають сукупної стелі, тож валідний журнал може перевищити й 1 МіБ (це дало б власнику вічний 413). У живих
+#: даних це кілька КБ; 8 МіБ — стеля запису, а не очікуваний розмір.
+FLOW_EDITS_BODY_MAX = 8 * 1024 * 1024
 #: Імʼя знімка — id піна коментатора (UUID чи `c-<цифри>-<base36>`): без крапок і скісних, не з дефіса.
 LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 LOCAL_SHOT_DIR = '.dc-local-shots'
@@ -7618,6 +7623,9 @@ class Handler(SimpleHTTPRequestHandler):
         d = self._flow_edits_dir(payload.get('it', ''))
         if d is None:
             return
+        if payload.get('reset') not in (None, False):
+            self._flow_edits_reset(d, payload)
+            return
         edits, rev = payload.get('edits'), payload.get('rev')
         if not isinstance(edits, list):
             self._send_json({'ok': False, 'code': 'bad-edits', 'error': 'edits must be a list'}, status=400)
@@ -7646,6 +7654,28 @@ class Handler(SimpleHTTPRequestHandler):
                         reply = self._flow_edits_commit(d, doc, edits)
         except fe.FlowEditError as e:                       # `not-found` / `busy` / `lock-reentry` / `io` з замка
             reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
+        self._send_json(reply[0], status=reply[1])
+
+    def _flow_edits_reset(self, d, payload):
+        """`POST /api/flow-edits {it, reset: true, rev}` — вихід із нечитного журналу (власник/канвас; агентові не призначено). Побитий
+        файл з тим самим `rev` відкладається в `.flow-edits.broken-<UTC>` (`fe.quarantine`, нічого не видаляється) → `{ok, edits: [], rev: ''}`.
+        Відмови 409: `not-broken` (журнал читається чи його нема), `stale` (з поточним `rev`), `unreadable` (помилка вводу-виводу)."""
+        rev = payload.get('rev')
+        if payload.get('reset') is not True or 'edits' in payload:
+            self._send_json({'ok': False, 'code': 'invalid', 'error': 'reset must be true and sent without edits'}, status=400)
+            return
+        if not isinstance(rev, str):
+            self._send_json({'ok': False, 'error': 'rev (string) is required', 'code': 'missing-rev'}, status=400)
+            return
+        try:
+            with fe.edits_lock(d):
+                edits, new_rev = fe.quarantine(d, rev)
+            reply = ({'ok': True, 'edits': edits, 'rev': new_rev}, 200)
+        except fe.FlowEditError as e:
+            body = {'ok': False, 'code': e.code, 'error': e.message}
+            if e.rev is not None and e.code in ('stale', 'unreadable'):
+                body['rev'] = e.rev
+            reply = (body, e.status)
         self._send_json(reply[0], status=reply[1])
 
     def _flow_edit_reply(self, payload):
@@ -8262,7 +8292,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._take_task():
             return
         try:
-            if self.path in ('/api/module-tool', '/api/module-action'):
+            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-edits', '/api/flow-edit-reply'):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -9033,7 +9063,9 @@ class Handler(SimpleHTTPRequestHandler):
                 # нової сторінки він був би порожнім сміттям, що їде колегам;
                 # `flow.json.bak` — така сама службова копія запису флоу;
                 # `flow-edits.json`, його `.bak` і `.flow-edits.lock` — особистий журнал правок (Р18) і його службове
-                if n in ('pages.json', 'pages.json.bak', 'flow.json.bak', '.pages.lock', 'flow-edits.json', 'flow-edits.json.bak', '.flow-edits.lock'):
+                # `.flow-edits.broken-*` — відкладений побитий журнал (`fe.quarantine`): теж особисте, сирий `listdir` предиката не знає.
+                if (n in ('pages.json', 'pages.json.bak', 'flow.json.bak', '.pages.lock', 'flow-edits.json', 'flow-edits.json.bak', '.flow-edits.lock')
+                        or n.startswith(fe.BROKEN_PREFIX)):
                     continue
                 s = os.path.join(src_dir, n)
                 d = os.path.join(new_dir, pg['id'], n)
@@ -10040,7 +10072,7 @@ class Handler(SimpleHTTPRequestHandler):
         self._module_post(payload, 'check')
 
     def _refuse_unread(self, status, code, error):
-        """Відмова БЕЗ читання тіла (лише маршрути викликів модулів): `Connection: close` і закрите зʼєднання — тіло, яке клієнт
+        """Відмова БЕЗ читання тіла (виклики модулів і флоу-ендпоінти): `Connection: close` і закрите зʼєднання — тіло, яке клієнт
         обіцяв (`Content-Length: 99999999999`), не вичитуємо й не чекаємо."""
         self._body_read = True                  # центральна відмова тіло теж не вичитує
         self.close_connection = True

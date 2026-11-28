@@ -139,6 +139,16 @@ when the file cannot be read. Read-only for you.
     POST http://127.0.0.1:8765/api/flow-edits {"it": "itN", "edits": [ … ], "rev": "<revision>"}
 
 The canvas writes the journal with this; agents only read it (`409` `stale` / `unreadable` / `downgrade`, `400` for a record the owner may not write).
+The body is capped at 8 MiB (`413` `body-too-large`, answered before the body is read).
+
+    POST http://127.0.0.1:8765/api/flow-edits {"it": "itN", "reset": true, "rev": "<revision of the broken file>"}
+
+Owner/canvas only, not for agents: the way out of an unreadable journal (`409` `unreadable` otherwise has none). If the file is
+broken and `rev` is its current revision, the file is moved (never deleted) to `.flow-edits.broken-<UTC yyyymmddThhmmssZ>` in the
+iteration folder (a numeric suffix is added on a name clash, nothing is overwritten; the copy is as personal as the journal) and the
+answer is `{"ok": true, "edits": [], "rev": ""}`. Refused with `409`: `not-broken` (the journal reads fine, or there is no file),
+`stale` (carries the current `rev`), `unreadable` (an I/O error: the content is unknown). Do not call it: repair the file by hand
+or from `flow-edits.json.bak`, or leave it to the canvas.
 
     POST http://127.0.0.1:8765/api/flow-edit-reply {"it": "itN", "id": "fe_…", "status": "working|done", "text": "…"}
 

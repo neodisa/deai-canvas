@@ -272,6 +272,28 @@ class OwnerLockout(unittest.TestCase):
             fe.validate_owner_write([], [dict(odd)])
 
 
+    def test_odd_old_elements_echoed_back_unchanged_do_not_block_the_owner(self):
+        """Ревʼю Т-Б6b, F2: `null`, `5`, `{"id": 5}` у старому журналі (вада даних) — незмінені, якщо повернуті як є."""
+        rec = edit(1)
+        for odd in (None, 5, 'x', [1], {'id': 5}, {}, {'id': None, 'n': 1.0}):
+            fe.validate_owner_write([odd, rec], [odd, rec, edit(2)])
+            fe.validate_owner_write([rec, odd], [rec, odd])
+        fe.validate_owner_write([None, 5, rec], [5, None, rec])                      # порядок не важливий
+        fe.validate_owner_write([{'id': 5, 'n': 1.0}], [{'id': 5, 'n': 1}, edit(2)])    # числа — як у JS
+
+    def test_a_changed_or_extra_odd_element_is_still_refused_and_deleting_one_is_free(self):
+        rec = edit(1)
+        for old, new in (([None, 5, rec], [None, 6, rec]), ([{'id': 5, 'n': 1}, rec], [{'id': 5, 'n': 2}, rec]),
+                         ([None, 5, rec], [None, None, rec]), ([None, 5, rec], [rec, 'x'])):
+            with self.assertRaises(fe.FlowEditError, msg=str(new)):
+                fe.validate_owner_write(old, new)
+        with self.assertRaises(fe.FlowEditError):                                    # новий «дивний» елемент без старого двійника
+            fe.validate_owner_write([rec], [rec, None])
+        with self.assertRaises(fe.FlowEditError):                                    # старий один, нових два однакових: другий — новий
+            fe.validate_owner_write([None, rec], [None, None, rec])
+        fe.validate_owner_write([None, 5, rec], [rec])                               # прибрати вадні елементи можна
+
+
 class AgentDoneOnFullThread(unittest.TestCase):
     """Ревʼю Т-Б6a, I-2: `done` остаточний, тож закриває й повну гілку."""
     NOW = '2026-11-27T11:00:00Z'
@@ -793,6 +815,57 @@ class Read(unittest.TestCase):
             os.mkdir(os.path.join(d, fe.FILE))
             self.assertNotEqual(fe.read(d)[1], '')
             self.assertEqual(fe.read(d)[1], 'unreadable')
+
+
+class Quarantine(unittest.TestCase):
+    """Вихід із побитого журналу (`POST /api/flow-edits {reset: true, rev}`, серверна половина): файл відкладається, не видаляється."""
+
+    def _put(self, d, raw):
+        with open(os.path.join(d, fe.FILE), 'wb') as f:
+            f.write(raw)
+        return fe.read(d)[1]
+
+    def test_a_broken_file_is_moved_not_deleted_to_a_dot_name_with_a_utc_stamp(self):
+        with tempfile.TemporaryDirectory() as d:
+            rev = self._put(d, b'{ not json')
+            self.assertEqual(fe.quarantine(d, rev, now=time.gmtime(0)), ([], ''))
+            self.assertFalse(os.path.exists(os.path.join(d, fe.FILE)))
+            self.assertEqual(os.listdir(d), ['.flow-edits.broken-19700101T000000Z'])
+            self.assertEqual(open(os.path.join(d, '.flow-edits.broken-19700101T000000Z'), 'rb').read(), b'{ not json', 'вміст цілий')
+            self.assertEqual(fe.read(d), ([], '', None, None))
+
+    def test_a_name_collision_gets_a_suffix_and_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i, raw in enumerate((b'{ a', b'{ b', b'{ c')):
+                self.assertEqual(fe.quarantine(d, self._put(d, raw), now=time.gmtime(0)), ([], ''))
+            got = {n: open(os.path.join(d, n), 'rb').read() for n in os.listdir(d)}
+            self.assertEqual(got, {'.flow-edits.broken-19700101T000000Z': b'{ a', '.flow-edits.broken-19700101T000000Z-2': b'{ b',
+                                   '.flow-edits.broken-19700101T000000Z-3': b'{ c'})
+
+    def test_refusals_not_broken_stale_unreadable_and_nothing_is_touched(self):
+        with tempfile.TemporaryDirectory() as d:
+            e = code_of(fe.quarantine, d, '')                                        # файла нема
+            self.assertEqual((e.code, e.status), ('not-broken', 409))
+            good = json.dumps({'version': 1, 'edits': []}).encode()
+            rev = self._put(d, good)
+            e = code_of(fe.quarantine, d, rev)                                       # читається — навіть з правильним rev
+            self.assertEqual((e.code, e.status), ('not-broken', 409))
+            self.assertEqual(open(os.path.join(d, fe.FILE), 'rb').read(), good)
+            rev = self._put(d, b'{ broken')
+            e = code_of(fe.quarantine, d, 'zzz')
+            self.assertEqual((e.code, e.status, e.rev), ('stale', 409, rev))
+            self.assertEqual(os.listdir(d), [fe.FILE])
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, fe.FILE))                                       # помилка вводу-виводу: rev 'unreadable'
+            e = code_of(fe.quarantine, d, 'unreadable')
+            self.assertEqual((e.code, e.status), ('unreadable', 409))
+            self.assertTrue(os.path.isdir(os.path.join(d, fe.FILE)))
+
+    def test_is_private_name_knows_the_journal_family_and_nothing_else(self):
+        for n in (fe.FILE, fe.FILE + '.bak', fe.LOCK, '.flow-edits.broken-20261128T101500Z', '.flow-edits.broken-x-2'):
+            self.assertTrue(fe.is_private_name(n), n)
+        for n in ('flow.json', 'flow-edits-notes.html', 'index.html', '.flow-edits', 'flow-edits.json.old'):
+            self.assertFalse(fe.is_private_name(n), n)
 
 
 class Lock(unittest.TestCase):
