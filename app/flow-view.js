@@ -18,6 +18,7 @@ const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу кам�
 const WHEEL_K = 0.005, PINCH_K = 0.012;     // фактор зуму: ⌘ + колесо / щипок трекпада (ctrl без ⌘)
 const FLY_MS = 520;
 const PULSE_MS = 1200;
+const FOCUS_MIN_S = 0.27;                     // `focus(…, {withNext})`: нижче цього масштабу два вузли разом не вписуються — лише перший
 const OPTS_KEY = "dc-flow-opt";
 const FULL_KEY = "dc-flow-full";              // `dc-flow-full:<ітерація>:<флоу>` — список розгорнутих довгих екранів
 const LONG_PAD = 24;                          // px: сторінка довга, коли вища за перший екран більш ніж на стільки
@@ -1996,15 +1997,34 @@ export function createFlowView(root, deps) {
     if (!b || !canFit()) return null;
     return fitTarget({ x: b.x - 140, y: b.y - 170, w: b.w + 280, h: Math.min(b.h, ctx.d.FOLD) + 290 }, view(), 0.55, 30);
   }
+  /** Куди полетить камера на `focus(ref, {withNext, minS})` (Т-В7a). `ref` = `n#st` — кадр СТАНУ (його прямокутник міряється в DOM, як `rectOf`;
+   *  не виміряний — вузол). `withNext` (id вузла) — обʼєднана коробка двох вузлів із тими самими полями (140/170/280/290), якщо в ній масштаб
+   *  не менший за `minS`; інакше лише перший вузол. */
+  function focusTargetFor(ref, { withNext, minS = FOCUS_MIN_S } = {}) {
+    if (!ctx || !canFit()) return null;
+    const [top, st] = String(ref).split("#");
+    if (st !== undefined) {
+      const r = rectOf(`${top}#${st}`);
+      if (r) return fitTarget({ x: r.x - 140, y: r.y - 170, w: r.w + 280, h: r.h + 290 }, view(), 0.55, 30);
+    }
+    const single = focusTarget(top);
+    if (!single || withNext === undefined || withNext === null) return single;
+    const a = boxAt(top, 1), b = boxAt(String(withNext).split("#")[0], 1);
+    if (!a || !b) return single;
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + Math.min(a.h, ctx.d.FOLD), b.y + Math.min(b.h, ctx.d.FOLD));
+    const both = fitTarget({ x: x0 - 140, y: y0 - 170, w: x1 - x0 + 280, h: y1 - y0 + 290 }, view(), 0.55, 30);
+    return both.s >= (finite(minS) ? minS : FOCUS_MIN_S) ? both : single;
+  }
   /** Камера до вузла чи стану. Повертає Promise, що вирішується, коли політ скінчився (одразу, якщо польоту нема). */
-  function focus(id, { pulse = false } = {}) {
+  function focus(id, { pulse = false, withNext, minS } = {}) {
     if (dead) return Promise.resolve();
     const top = String(id).split("#")[0];
     const b = boxAt(top, 1);
     clearTimeout(pulseTimer);
     pulseId = null;
     for (const el of root.querySelectorAll(".pulse")) el.classList.remove("pulse");
-    const target = focusTarget(top);
+    const target = focusTargetFor(id, { withNext, minS });
     if (!b || !target) return Promise.resolve();
     const flight = flyTo(target);
     if (pulse) {
@@ -2123,8 +2143,55 @@ export function createFlowView(root, deps) {
       return r && typeof r === "object" ? r : { ok: false, reason: "bad-reply" };
     } catch { return { ok: false, reason: "error" }; }
   }
+  /* ── кадри для коментарів, проходу й експорту (Т-В7a): ті самі прямокутники, що в DOM, без читання DOM (крім кадрів станів) ──
+     Кадр екрана = `faceBox` вузла (та сама функція, що ставить вузол у `placeNodes`, плюс приріст розгорнутої довгої сторінки).
+     Кадр стану міряється в DOM (`rectOf('n#st')`): його положення залежить від масштабу камери, тож у схемі (`t < 0.5`) стани лише в `members`. */
+  const validSz = (sz) => !!sz && finite(sz.w) && sz.w > 0 && finite(sz.h) && sz.h > 0;
+  /** Картка кадру: світовий прямокутник області ЗОБРАЖЕННЯ `box`, розмір знімка `sz` (нема — розмір кадру), `k` — масштаб знімка у світі, `vis` — видима висота в px знімка. */
+  function cardOf(id, key, page, state, box, sz, full) {
+    const srcW = validSz(sz) ? sz.w : FW(), srcH = validSz(sz) ? sz.h : (ctx?.d.FOLD ?? 800) * srcW / FW();
+    const k = Math.max(box.w / srcW, box.h / srcH);
+    return { id, page, state, key, x: box.x, y: box.y, w: box.w, h: srcH, k, vis: full ? srcH : Math.min(srcH, box.h / k) };
+  }
+  function framesAt(t) {
+    if (dead || !ctx || !finite(t)) return [];
+    const tt = clamp01(t), schema = tt < 0.5, out = [];
+    for (const n of ctx.flow.nodes) {
+      if (n.kind !== "screen") continue;
+      const states = (n.states ?? []).filter((s) => !s.pending && s.key);       // чернетка без ключа кадру не має
+      const sts = states.map((s) => ({ s, page: s.page ?? n.page, state: s.page ? null : s.state }));
+      if (n.key) {
+        const box = faceBox(n.id, tt);
+        if (box) {
+          const card = cardOf(n.id, n.key, n.page, n.state ?? null, box, deps.shotSize?.(n.key), (extraH.get(n.id) ?? 0) > 0);
+          card.schema = schema;
+          if (schema) card.members = sts.map(({ s, page, state }) => ({ id: `${n.id}#${s.id}`, page, state, key: s.key }));
+          out.push(card);
+        }
+      }
+      if (schema) continue;
+      for (const { s, page, state } of sts) {
+        const r = rectOf(`${n.id}#${s.id}`);
+        if (!r) continue;
+        const card = cardOf(`${n.id}#${s.id}`, s.key, page, state, r, deps.shotSize?.(s.key), false);
+        card.schema = false;
+        out.push(card);
+      }
+    }
+    return out;
+  }
+  /** Тег `<img>` кадру вузла (`n`) чи стану (`n#st`); `null` — кадру нема чи знімка нема (`lite`, чернетка, збій). */
+  function imageOf(ref) {
+    if (!ctx || typeof ref !== "string") return null;
+    const [top, st] = ref.split("#");
+    const el = nodeEls.get(top);
+    if (!el) return null;
+    const fr = st === undefined ? el.querySelector(":scope > .fv-frame") : el.querySelector(`.fv-state[data-ref="${CSS.escape(ref)}"] > .fv-frame`);
+    return fr?.querySelector(":scope > img.fv-img") ?? null;
+  }
   const kit = {
     stage, world, ports, labels, host: root,
+    frames: () => framesAt(curT), framesAt, imageOf,
     toWorld, toScreen, rectOf, edgeAnchor, edgeEnds, cellAt: cellAtKit, cellBox: cellBoxKit,
     refAt: (el) => (el instanceof Element ? refAt(el) : null),
     edgeAt: (el) => (el instanceof Element ? edgeAt(el) : null),
@@ -2145,8 +2212,11 @@ export function createFlowView(root, deps) {
     anatAdd, anatCancel: closeAnAdd,
   };
 
+  /** Публічний політ камери до цілі `{x, y, s}` (положення світу на екрані, як у `camera()`); `ms <= 0` — миттєво. Promise вирішується, коли політ скінчився (дійшов, скасований новим польотом чи жестом, вид знищено). */
+  const publicFlyTo = (target, ms) => (dead || !target ? Promise.resolve() : flyTo(target, finite(ms) ? ms : FLY_MS));
+
   return {
-    show, select, hover, focus, on, autopan, kit: () => kit,
+    show, select, hover, focus, flyTo: publicFlyTo, on, autopan, kit: () => kit,
     /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
     pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),

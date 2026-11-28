@@ -18,6 +18,7 @@ import { createFlowView } from "../../../app/flow-view.js";
 import { createFlowEdit } from "../../../app/flow-edit.js";
 import { createObjBadges } from "../../../app/flow-badges.js";
 import { readFlows } from "../../../app/flow-model.js";
+import { thresholds } from "../../../app/flow-layout.js";
 import { t } from "../../../app/i18n.js";
 
 const PAGES = ["welcome", "signup", "signup-taken", "home", "long"].map((id) => ({ id, name: id }));
@@ -104,6 +105,9 @@ function applyFixtureIntent(intent) {
 window.fv = createFlowView(document.querySelector("#flow-root"), deps);
 window.show = (patch = {}) => { lastPatch = patch; return window.fv.show({ parsed: window.mkParsed(window.BASE), flowId: "f", width: 1280,
   scope: "it1|f|1280", checks: [], readonly: false, ...patch }); };
+/* Т-В7a: камера під морф `t` (0 схема … 1 кадри) для поточної ширини кадру, центр лишається тим самим світовим місцем: `s = T1 + t·(T2 − T1)` — зворотна `zoomT`. */
+window.__setT = (t, width = 1280) => { const { T1, T2 } = thresholds(width), c = window.fv.camera(), s = T1 + t * (T2 - T1);
+  return window.fv.flyTo({ s, x: c.W / 2 - ((c.W / 2 - c.x) / c.s) * s, y: c.H / 2 - ((c.H / 2 - c.y) / c.s) * s }, 0); };
 /* Редагування на полотні (порти, вибір екрана): сторінки для вибору — ті самі `PAGES` (усі відкривні). */
 /* Т-Б16: бейджі об'єктів — дані (`window.badges.update({byNode, open})`) дає тест; клік лише записується в `window.events` (оболонки нема). */
 window.badges = createObjBadges(window.fv, { t, onScope: (flow, node) => push({ type: "scope", flow, node }), labelOf: (flow, node) => `${flow}/${node}` });
