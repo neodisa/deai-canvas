@@ -349,6 +349,207 @@ test("I1: під setLock('comment') шар коментатора `[data-comment
   await page.close();
 });
 
+/* ── Т-В7c: сцена `sceneAt(t, s)`, готовність `settled()`, режим `lite` ── */
+/** Флоу тестів сцени: основний шлях s>a>b>d>l>e, ребро «поза шляхом» a>l, «назад» a#s1>a, чернетка «назад» b>a, ребро в стан a>a#p1. */
+const SCENE_FLOW = () => {
+  const raw = FLOW(), f = raw.flows[0];
+  f.edges.push({ from: "a", to: "l" }, { from: "a#s1", to: "a", kind: "back" }, { from: "b", to: "a", kind: "back", draft: true }, { from: "a", to: "a#p1" });
+  return raw;
+};
+async function openScene({ back = false, noDraftState = false } = {}) {
+  const page = await open();
+  await page.evaluate(([raw, back, nd]) => {
+    if (nd) {       // порівняння з DOM: стан-чернетка на екрані — перешкода, а в сцені кадру нема; екран-чернетку прибираємо з ряду, щоб не було рівноцінних обходів «зверху/знизу»
+      const f = raw.flows[0], a = f.nodes.find((n) => n.id === "a");
+      a.states = a.states.filter((x) => x.id !== "dr");
+      f.nodes.find((n) => n.id === "pn").pos = { col: 3, row: 1 };
+    }
+    window.BASE = raw;
+    window.setDeps({ shotSrc: (k) => `/shot?page=${k}` });
+    window.fv.setOptions({ back });
+    window.show({});
+  }, [SCENE_FLOW(), back, noDraftState]);
+  await page.evaluate(() => window.__setT(1));
+  await page.waitForTimeout(300);
+  return page;
+}
+const sceneOf = (page, t, s) => page.evaluate(([t, s]) => JSON.parse(JSON.stringify(window.fv.sceneAt(t, s))), [t ?? null, s ?? null]);
+const edgesOf = (sc) => sc.items.filter((i) => i.type === "edge");
+
+test("sceneAt: форма сцени — {w,h,t,s,level,items}; на кадрах — frame зі src/srcW/srcH/k/caption, чернетка без знімка — noshot, стан-чернетка без кадру пропущена; рішення, Старт/Фініш, вкладений", async () => {
+  const page = await openScene();
+  const sc = await sceneOf(page, 1, 0.5);
+  assert.equal(sc.level, "frames"); assert.equal(sc.t, 1); assert.equal(sc.s, 0.5);
+  assert.ok(sc.w > 1000 && sc.h > 700, `розміри сцени: ${sc.w}×${sc.h}`);
+  const by = (id) => sc.items.find((i) => i.id === id && i.type !== "edge");
+  const fa = by("a");
+  assert.equal(fa.type, "frame");
+  assert.match(fa.src, /^\/shot\?/); assert.equal(fa.srcW, 1280); assert.equal(fa.srcH, 800); assert.equal(fa.k, 1); assert.equal(fa.caption.text, "welcome", "підпис — назва вузла, як над кадром на екрані");
+  assert.ok(fa.w === 1280 && fa.h === 800 && !fa.noshot);
+  assert.equal(by("l").srcH, 2400);
+  assert.ok(by("l").h === 800 && by("l").k === 1, "довга сторінка згорнута: рамка — перший екран, k — масштаб знімка");
+  assert.ok(by("a#s1") && by("a#p1"), "стани — окремими кадрами");
+  assert.equal(by("a#dr"), undefined, "стан-чернетка без ключа кадру не має");
+  assert.equal(by("pn").type, "frame"); assert.equal(by("pn").noshot, true); assert.equal(by("pn").src, null);
+  assert.deepEqual([by("s").type, by("s").end, by("e").type, by("e").end, by("d").type, by("d").text], ["term", undefined, "term", true, "decision", "Так?"]);
+  assert.ok(sc.items.every((i) => i.type === "edge" || (Number.isFinite(i.x) && Number.isFinite(i.y) && i.w > 0 && i.h > 0)));
+  assert.ok(by("a#s1").y >= by("a").y + by("a").h, "ряд станів стоїть під вузлом");
+  await page.close();
+});
+
+test("sceneAt: схема (t<0.5) — картки зі `members`, БЕЗ окремих карток станів і без frame; рівень міняється рівно на 0.5", async () => {
+  const page = await openScene();
+  const sc = await sceneOf(page, 0, 0.1);
+  assert.equal(sc.level, "schema");
+  assert.ok(!sc.items.some((i) => i.type === "frame"), "кадрів у схемі нема");
+  const card = sc.items.find((i) => i.id === "a");
+  assert.equal(card.type, "card"); assert.equal(card.title, "welcome");
+  assert.deepEqual(card.members.map((m) => m.id), ["a#s1", "a#p1"]); assert.equal(card.more, 2);
+  assert.ok(!sc.items.some((i) => i.id === "a#s1" || i.id === "a#p1" || i.id === "a#dr"), "окремих карток станів нема");
+  assert.deepEqual([(await sceneOf(page, 0.4999, 1)).level, (await sceneOf(page, 0.5, 1)).level], ["schema", "frames"]);
+  await page.close();
+});
+
+test("sceneAt(t, s): детермінована для фіксованої пари і НЕ залежить від cam.x/cam.y; масштаб s міняє товщину (екранні px / s)", async () => {
+  const page = await openScene();
+  const a = await page.evaluate(() => JSON.stringify(window.fv.sceneAt(1, window.fv.camera().s)));
+  assert.equal(await page.evaluate(() => JSON.stringify(window.fv.sceneAt(1, window.fv.camera().s))), a, "повтор той самий");
+  await page.evaluate(() => window.__setCam({ x: 777, y: -333 }));
+  assert.equal(await page.evaluate(() => JSON.stringify(window.fv.sceneAt(1, window.fv.camera().s))), a, "cam.x/cam.y не впливають");
+  const hi = await sceneOf(page, 1, 2), lo = await sceneOf(page, 1, 0.5);
+  const e0 = (sc) => edgesOf(sc).find((e) => e.kind === "main");
+  assert.ok(e0(hi).stroke < e0(lo).stroke, `товщина — функція s: ${e0(hi).stroke} проти ${e0(lo).stroke}`);
+  assert.ok(Math.abs(e0(lo).stroke * 0.5 - 2.6) < 0.01, "екранна товщина основного ребра 2.6");
+  const def = await page.evaluate(() => JSON.stringify(window.fv.sceneAt()));
+  assert.equal(JSON.parse(def).t, 1); assert.equal(JSON.parse(def).s, (await cam(page)).s, "типово t = kit().t(), s = camera().s");
+  await page.close();
+});
+
+test("sceneAt: ребра збігаються з тим, що намалював DOM (±1px): шлях сцени × s + камера = d у DOM; кінці й вістря на тому самому місці", async () => {
+  const page = await openScene({ back: true, noDraftState: true });
+  const r = await page.evaluate(() => {
+    const c = window.fv.camera(), sc = window.fv.sceneAt(window.fv.kit().t(), c.s);
+    const dom = [...document.querySelectorAll("#flow-root g[data-e]")].filter((g) => g.style.display !== "none").map((g) => ({ i: Number(g.dataset.e), d: g.querySelector("path.e").getAttribute("d"), head: g.querySelector("path.head").getAttribute("d") }));
+    return { c, edges: sc.items.filter((i) => i.type === "edge"), dom };
+  });
+  const nums = (d) => d.match(/-?\d+(\.\d+)?/g).map(Number);
+  const toScr = (arr, c) => arr.map((v, k) => v * c.s + (k % 2 ? c.y : c.x));
+  const same = new Set([0, 1, 2, 3, 4, 6, 8]);      // s>a, a>b, b>d, d>l, l>e, a#s1>a (назад), a>a#p1: без рівноцінних обходів, кадри станів — теж на тому ж місці; a>l (обхід через b) — на межі рівноцінних, не порівнюємо
+  let compared = 0;
+  for (const x of r.dom) {
+    if (!same.has(x.i)) continue;
+    const sc = r.edges[x.i] && r.edges.find((e) => e.d && nums(e.d).length === nums(x.d).length && toScr(nums(e.d), r.c).every((v, k) => Math.abs(v - nums(x.d)[k]) <= 1));
+    assert.ok(sc, `ребро ${x.i}: у сцені нема шляху, що збігається з DOM ${x.d}`);
+    assert.ok(toScr(nums(sc.head), r.c).every((v, k) => Math.abs(v - nums(x.head)[k]) <= 1), `вістря ребра ${x.i}`);
+    compared++;
+  }
+  assert.equal(compared, 7, `порівняно ребер: ${compared}`);
+  await page.close();
+});
+
+test("sceneAt: вид ребра — main лише для ребер основного шляху (mainEdgeSet), back — для «назад», решта other; draft/removing як на екрані; кожне ребро має box", async () => {
+  const page = await openScene({ back: true });
+  const sc = await sceneOf(page, 1, 0.5);
+  const es = edgesOf(sc);
+  const kinds = await page.evaluate(() => { const f = window.fv.kit().flow(); return f.edges.map((e, i) => [i, e.kind]); });
+  assert.equal(es.length, 9, "усі дев'ять ребер (back уключено)");
+  assert.deepEqual(es.map((e) => e.kind), ["main", "main", "main", "main", "main", "other", "back", "back", "other"], "порядок — як у файлі (ребро 5 — поза шляхом, 6–7 — назад)");
+  assert.deepEqual(kinds.filter(([, k]) => k === "back").map(([i]) => i), [6, 7]);
+  assert.ok(es[7].draft === true && !es[6].draft, "draft — лише чернеткове");
+  for (const e of es) {
+    assert.ok(e.box && e.box.w > 0 && e.box.h > 0, "box є");
+    const n = e.d.match(/-?\d+(\.\d+)?/g).map(Number);
+    for (let k = 0; k < n.length; k += 2) assert.ok(n[k] >= e.box.x - 0.01 && n[k] <= e.box.x + e.box.w + 0.01 && n[k + 1] >= e.box.y - 0.01 && n[k + 1] <= e.box.y + e.box.h + 0.01, "точка маршруту всередині box");
+  }
+  assert.equal(es[3].label.text, "так", "підпис гілки");
+  await page.close();
+});
+
+test("sceneAt: «назад» — лише за опцією `back` (чернетка видна завжди, як на екрані)", async () => {
+  const off = await openScene({ back: false });
+  const e = edgesOf(await sceneOf(off, 1, 0.5));
+  assert.equal(e.filter((x) => x.kind === "back").length, 1, "лише чернеткове «назад»");
+  assert.ok(e.find((x) => x.kind === "back").draft);
+  assert.equal(e.length, 8);
+  await off.evaluate(() => window.fv.setOptions({ back: true }));
+  assert.equal(edgesOf(await sceneOf(off, 1, 0.5)).filter((x) => x.kind === "back").length, 2);
+  await off.close();
+});
+
+test("sceneAt → sceneToSvg: валідний SVG на обох рівнях; зафіксована товщина збігається з тією, що рахує малювальник (дзеркало KIND)", async () => {
+  const page = await openScene({ back: true });
+  const r = await page.evaluate(async () => {
+    const { sceneToSvg } = await import("/app/flow-export-svg.js");
+    const TOK = { main: "#111", other: "#222", back: "#333", draft: "#444", removing: "#555", ink: "#000", muted: "#777", chip: "#fff" };
+    const out = {};
+    for (const [name, t, s] of [["frames", 1, 0.5], ["schema", 0, 0.1]]) {
+      const sc = window.fv.sceneAt(t, s), svg = sceneToSvg(sc, TOK, { scale: 0.5 });
+      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      const bare = JSON.parse(JSON.stringify(sc)); bare.items.forEach((i) => { if (i.type === "edge") delete i.stroke; });
+      out[name] = { ok: !doc.querySelector("parsererror"), paths: doc.querySelectorAll("path[data-kind]").length, edges: sc.items.filter((i) => i.type === "edge").length, same: svg === sceneToSvg(bare, TOK, { scale: 0.5 }),
+        frames: doc.querySelectorAll("[data-frame]").length, cards: doc.querySelectorAll("[data-card]").length, tile: sceneToSvg(sc, TOK, { tile: { x: 0, y: 0, w: 400, h: 300 } }).length < svg.length };
+    }
+    return out;
+  });
+  assert.ok(r.frames.ok && r.schema.ok, "XML розбирається");
+  assert.ok(r.frames.paths >= r.frames.edges && r.schema.paths >= r.schema.edges, "кожне ребро намальоване");
+  assert.ok(r.frames.same && r.schema.same, "stroke сцени = stroke малювальника");
+  assert.ok(r.frames.frames >= 5 && r.schema.cards >= 3 && r.schema.frames === 0);
+  assert.ok(r.frames.tile, "плитка відсікає елементи (box працює)");
+  await page.close();
+});
+
+test("settled(): вирішується лише коли всі `geoOf` відкритого флоу відповіли й розкладку перебудовано; без запитів — одразу", async () => {
+  const page = await open();
+  assert.equal(await page.evaluate(() => window.fv.settled().then(() => "ok")), "ok", "без очікуваних відповідей — готово");
+  await page.evaluate(() => {
+    window.__geo = []; window.__done = false;
+    window.setDeps({ geoOf: (k) => new Promise((res) => window.__geo.push({ k, res })) });
+    window.show({});
+    window.fv.settled().then(() => { window.__done = true; });
+  });
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__done), false, "геометрії ще нема — не готово");
+  const n = await page.evaluate(() => window.__geo.length);
+  assert.ok(n >= 3, `запитано ключів: ${n}`);
+  await page.evaluate(() => { for (const g of window.__geo.slice(1)) g.res(null); });
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__done), false, "одна відповідь ще висить");
+  await page.evaluate(() => window.__geo[0].res({ flow: {} }));
+  await page.waitForFunction(() => window.__done === true);
+  await page.close();
+});
+
+test("settled(): знищений вид не висить; відповідь, що кинула, не блокує", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.setDeps({ geoOf: () => Promise.reject(new Error("збій")) }); window.show({}); });
+  assert.equal(await page.evaluate(() => window.fv.settled().then(() => "ok")), "ok", "відхилена відповідь не блокує");
+  const r = await page.evaluate(() => { window.setDeps({ geoOf: () => new Promise(() => {}) }); window.show({}); const p = window.fv.settled().then(() => "done"); window.fv.destroy(); return Promise.race([p, new Promise((res) => setTimeout(() => res("hang"), 800))]); });
+  assert.equal(r, "done", "destroy() вирішує очікувачів");
+  await page.close();
+});
+
+test("show({lite}): без <img> (жодного запиту знімка), без мінікарти й легенди; сцена несе src кадрів; show() без lite повертає знімки", async () => {
+  const page = await open();
+  await page.evaluate(() => window.setDeps({ shotSrc: () => "/__stub/1280x800.png" }));
+  const reqs = [];
+  page.on("request", (rq) => { if (/__stub\//.test(rq.url())) reqs.push(rq.url()); });
+  await page.evaluate(() => window.show({ lite: true }));
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator("#flow-root img").count(), 0, "жодного <img>");
+  assert.equal(await page.locator("#flow-root .fv-mini").count(), 0, "мінікарти нема");
+  assert.equal(await page.locator("#flow-root .fv-legend").count(), 0, "легенди нема");
+  assert.deepEqual(reqs, [], "жодного запиту знімка");
+  assert.ok((await sceneOf(page, 1, 0.5)).items.some((i) => i.type === "frame" && i.src), "сцена все одно несе src");
+  assert.ok(await page.evaluate(() => window.fv.kit().frames().length > 0), "кадри в kit() є");
+  await page.evaluate(() => window.show({}));
+  await page.waitForTimeout(400);
+  assert.ok(await page.locator("#flow-root img").count() >= 2, "без lite знімки повернулись");
+  assert.ok(await page.locator("#flow-root .fv-mini").count() === 1 && await page.locator("#flow-root .fv-legend").count() === 1, "мінікарта й легенда повернулись");
+  assert.ok(reqs.length >= 1, "шпигун справді ловить запити");
+  await page.close();
+});
+
 /* ── Т-В7c Step 0: `edgeGeoms` винесено з `draw` — те, що малює DOM, дає той самий код ── */
 test("edgeGeoms: геометрія, яку віддає `kit().edgeGeomsNow()`, збігається зі шляхами, що намалював draw — на схемі, посередині морфу й на кадрах", async () => {
   const page = await open();

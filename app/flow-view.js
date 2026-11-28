@@ -147,6 +147,7 @@ export function createFlowView(root, deps) {
   let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
   let selEdge = null, hovEdge = null;   // ребро (індекс у flow.edges): вибране / під указівником
   let readonly = false;
+  let lite = false;                 // `show({lite})`: офскрін-вид для експорту — без `<img>`, мінікарти й легенди (сцену дає `sceneAt`)
   let lock = null;                  // замок полотна: null | 'comment' (клік/перетягування вузлів не наші) | 'walk' (лише читання); переживає show()
   let edit = false;                 // змістові жести дозволено (`show({edit})`, лише при !readonly): порти, стрілки, панелі дій, поле правки
   let badge = null;                 // бейдж «флоу — чернетка» (лише в режимі редагування)
@@ -169,6 +170,7 @@ export function createFlowView(root, deps) {
   const geoCache = new Map(), geoSeq = new Map();   // ключ кадру → геометрія v3 | null; номер запиту (пізня відповідь не затирає свіжішу)
   const geoSig = new Map();         // ключ кадру → підпис вмісту геометрії: однакова за вмістом (нові обʼєкти) не перемальовує нічого
   const geoOwners = new Map();      // ключ кадру → id екранів, чия анатомія від нього залежить (власний ключ екрана; ключі станів анатомії не міняють)
+  const geoInflight = new Set();    // відповіді `deps.geoOf`, що ще не прийшли (`settled()` чекає на них)
   const geoDirty = new Set();       // екрани, чию анатомію треба перемалювати в наступному кадрі
   let frameRaf = 0, fontsHook = null;
   const routeCache = new Map();
@@ -365,6 +367,7 @@ export function createFlowView(root, deps) {
     /* Кадр був заглушкою чернетки, а тепер має знімок (агент збудував сторінку): заглушку прибираємо. */
     part(frame, ".fv-pending")?.remove(); part(frame, ".fv-state-pending")?.remove(); frame.classList.remove("pending");
     frame.dataset.key = key;
+    if (lite) { part(frame, "img.fv-img")?.remove(); part(frame, ".fv-noshot")?.remove(); return; }       // lite: знімків у DOM нема (експорт бере їх зі сцени)
     /* Адресу, яку браузер не зміг завантажити (файл знімка видалено), більше не пробуємо, поки URL той самий:
        інакше значок «биття» у кадрі, а повтор у циклі `show()`. Новий URL (перезйомка) — пробуємо знову. */
     const raw = deps.shotSrc?.(key) ?? null;
@@ -895,7 +898,7 @@ export function createFlowView(root, deps) {
       geoSeq.set(key, seq);
       let p;
       try { p = Promise.resolve(deps.geoOf(key)); } catch { continue; }
-      p.then((g) => {
+      const q = p.then((g) => {
         if (dead || geoSeq.get(key) !== seq) return;
         const v = g && typeof g === "object" ? g : null;
         if (geoCache.has(key) && geoCache.get(key) === v) return;    // те саме посилання (зокрема `null`) — без підпису
@@ -907,6 +910,8 @@ export function createFlowView(root, deps) {
         ver++;                                                      // стрілки застаріли негайно; малюємо разом за кадр
         scheduleFrame();
       }).catch(() => { /* геометрії нема (або відповідь не вдалося розібрати) — стрілка від середини сторони кадру */ });
+      geoInflight.add(q);
+      q.then(() => geoInflight.delete(q));
     }
   }
 
@@ -1986,8 +1991,10 @@ export function createFlowView(root, deps) {
   }
 
   /* ── API ── */
-  function show({ parsed, flowId, width, scope: sc, readonly: ro, edit: ed } = {}) {
+  function show({ parsed, flowId, width, scope: sc, readonly: ro, edit: ed, lite: lt } = {}) {
     if (dead) return;
+    lite = !!lt;
+    if (lite) { mini.remove(); legend.remove(); } else if (!mini.isConnected) stage.append(mini, legend);
     if (ptr?.drag && (ro || sc !== scope || flowId !== ctx?.flow.id)) cancelDrag();
     readonly = !!ro;
     edit = !!ed && !readonly;                        // `readonly` сильніший: v1-файл чи режим читання змістових жестів не дістане
@@ -2261,6 +2268,102 @@ export function createFlowView(root, deps) {
     const fr = st === undefined ? el.querySelector(":scope > .fv-frame") : el.querySelector(`.fv-state[data-ref="${CSS.escape(ref)}"] > .fv-frame`);
     return fr?.querySelector(":scope > img.fv-img") ?? null;
   }
+  /* ── сцена для експорту (Т-В7c): ті самі розкладка й маршрути, що на екрані, але БЕЗ DOM і БЕЗ камери ──
+     Контракт сцени — `flow-export-svg.js` (світові px; `level` — `frames` від t ≥ 0.5, інакше `schema`). Позиції — `ctx.L` на `t`; ребра — `edgeGeoms` у екранних px
+     масштабу `s` з початком камери в (0,0) (тому `cam.x/cam.y` на результат не впливають), потім діленням на `s` — у світ. Анатомії екрана в експорті нема: ряд станів
+     стоїть під вузлом (той самий відступ, що на екрані без анатомії), кадр стану рахується тут, а не міряється в DOM. */
+  const EDGE_W = { main: 2.6, other: 1.4, back: 1.4, draft: 2, removing: 1.4 };       // екранні px; дзеркало `KIND` у flow-export-svg.js (звіряє жива перевірка)
+  const NUM = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi;
+  const mapNums = (str, f) => str.replace(NUM, (v) => String(+f(Number(v)).toFixed(2)));
+  function sceneAt(t = clamp01(curT), s = cam.s) {
+    const tt = clamp01(finite(+t) ? +t : 0), sc = finite(+s) && +s > 0 ? +s : cam.s;
+    const sch = tt < 0.5, level = sch ? "schema" : "frames";
+    if (dead || !ctx) return { w: 0, h: 0, t: tt, s: sc, level, items: [] };
+    const fw = FW(), fh = ctx.d.FOLD, items = [], under = [], over = [];
+    /* Кадр стану: ряд під вузлом у порядку файла (чернетка без кадру теж займає місце, як на екрані), відступи — ті самі світові px, що в CSS `.fv-sts`/`.fv-state`. */
+    const stateRect = (nodeId, stId) => {
+      const n = ctx.byId.get(nodeId), face = faceBox(nodeId, tt), i = n ? n.states.findIndex((x) => x.id === stId) : -1;
+      if (!n || !face || i < 0 || !opts.states || n.states[i].key == null) return null;
+      return { x: face.x + i * (fw * 0.5 + fw * 0.012 + 8), y: face.y + face.h + fw * 0.12 + 40, w: fw * 0.5, h: fh * 0.5 };
+    };
+    const frameItem = (id, key, box, label, full) => {
+      const raw = key == null ? null : deps.shotSrc?.(key), src = typeof raw === "string" && raw ? raw : null;
+      const sz = key == null ? null : deps.shotSize?.(key), c = cardOf(id, key, null, null, box, sz, full);
+      const it = { type: "frame", id, x: box.x, y: box.y, w: box.w, h: box.h, src, srcW: validSz(sz) ? sz.w : fw, srcH: c.h, k: c.k, caption: { text: label, size: Math.max(14, 13 / sc) } };
+      if (!src) it.noshot = true;
+      return it;
+    };
+    for (const n of ctx.flow.nodes) {
+      if (!KINDS[n.kind]) continue;
+      const label = n.label ?? n.id;
+      const box = sch ? boxAt(n.id, tt) : faceBox(n.id, tt);
+      if (!box) continue;
+      if (n.kind === "screen") {
+        const sts = n.states.filter((x) => !x.pending && x.key);
+        if (sch) {
+          const members = sts.map((x) => ({ id: `${n.id}#${x.id}`, page: x.page ?? n.page, state: x.page ? null : x.state, key: x.key }));
+          const card = { type: "card", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, title: label, members };
+          const sub = stateText(n.state);
+          if (sub) card.sub = sub;
+          if (members.length) card.more = members.length;
+          items.push(card);
+        } else {
+          items.push(frameItem(n.id, n.key, box, label, (extraH.get(n.id) ?? 0) > 0));
+          for (const x of n.states) {
+            const r = stateRect(n.id, x.id);
+            if (r) items.push(frameItem(`${n.id}#${x.id}`, x.key, r, x.label ?? x.id, false));
+          }
+        }
+      } else if (n.kind === "decision") {
+        const size = Math.min(box.w, box.h, 300 * ctx.d.F * Math.SQRT2), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        items.push({ type: "decision", id: n.id, x: cx - size / 2, y: cy - size / 2, w: size, h: size, text: label });
+      } else if (n.kind === "sub") {
+        items.push({ type: "sub", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text: n.label || deps.flowTitle?.(n.flow) || n.flow });
+      } else {
+        const { kick, name } = termLabel(n, tr);
+        const it = { type: "term", id: n.id, x: box.x, y: box.y, w: box.w, h: box.h, text: name ? `${kick} · ${name}` : kick };
+        if (n.kind === "end") it.end = true;
+        items.push(it);
+      }
+    }
+    /* Ребра: ті, що є на екрані (обидва кінці — вузли; «назад» — лише за опцією чи чернетка, як у `applyHL`). */
+    const main = mainEdgeSet(ctx.flow), recs = [];
+    ctx.flow.edges.forEach((e, i) => {
+      if (!ctx.byId.has(e.from) || !ctx.byId.has(e.to) || !KINDS[ctx.byId.get(e.from).kind] || !KINDS[ctx.byId.get(e.to).kind]) return;
+      if (e.kind === "back" && !opts.back && !e.draft) return;
+      const { gs, text } = labelOf(e), lbl = [gs, text].filter(Boolean).join(" ");
+      recs.push({ i, e, lbl: lbl || null });
+    });
+    const res = edgeGeoms(recs, tt, sc, { stateRect, labelW: (r) => r.lbl.length * 6.5 + 18 });
+    for (const gm of res.list) {
+      if (gm.hidden) continue;
+      const { e, i, lbl } = gm.item, gone = edgeGone(e);
+      const kind = e.kind === "back" ? "back" : main.has(i) ? "main" : "other";
+      const d = mapNums(gm.d, (v) => v / sc), head = mapNums(gm.head, (v) => v / sc);
+      const num = (d + " " + head).match(NUM).map(Number);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let k = 0; k + 1 < num.length; k += 2) { x0 = Math.min(x0, num[k]); x1 = Math.max(x1, num[k]); y0 = Math.min(y0, num[k + 1]); y1 = Math.max(y1, num[k + 1]); }
+      const stroke = +(EDGE_W[gone ? "removing" : e.draft ? "draft" : kind] / sc).toFixed(3), pad = stroke + 2 / sc;
+      const it = { type: "edge", kind, d, head, stroke, box: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad } };
+      if (e.draft) it.draft = true;
+      if (gone) it.removing = true;
+      if (lbl) it.label = { text: lbl, x: gm.mid[0] / sc, y: gm.mid[1] / sc };
+      (sch && kind === "back" ? under : over).push(it);
+    }
+    const all = [...under, ...items, ...over];
+    /* `w`/`h` — правий і нижній край усього вмісту (початок координат — світовий нуль, як у `framesAt`; +2 px запасу на обводку); `x0`/`y0` — лівий і верхній край (підписи кадрів і обхідні
+       ребра виступають за нуль): плитка на весь вміст — `{x: x0, y: y0, w: w - x0, h: h - y0}`. */
+    let x0 = Infinity, y0 = Infinity, w = 0, h = 0;
+    const grow = (x, y, r = x, b = y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); w = Math.max(w, r); h = Math.max(h, b); };
+    for (const it of all) {
+      if (it.type === "edge") grow(it.box.x, it.box.y, it.box.x + it.box.w, it.box.y + it.box.h);
+      else grow(it.x, it.type === "frame" ? it.y - (it.caption?.size ?? 0) * 1.5 : it.y, it.x + it.w, it.y + it.h);
+      if (it.label) grow(it.label.x, it.label.y);
+    }
+    if (!all.length) x0 = y0 = 0;
+    return { w: Math.ceil(w) + 2, h: Math.ceil(h) + 2, x0: Math.floor(x0), y0: Math.floor(y0), t: tt, s: sc, level, items: all };
+  }
+
   const kit = {
     stage, world, ports, labels, host: root,
     /** Геометрія ребер на поточній камері тим самим кодом, що малює `draw` (для звірки з DOM): `[{i, d, head, mid, ends, hidden}]` в екранних px. */
@@ -2288,11 +2391,20 @@ export function createFlowView(root, deps) {
     anatAdd, anatCancel: closeAnAdd,
   };
 
+  /** Готовність (Т-В7c): усі запити геометрії відкритого флоу відповіли (чи відхилені) і розкладку перебудовано в кадрі rAF. Вид знищено — теж вирішується.
+   *  Таймауту нема: оболонка, що боїться завислого `geoOf`, ганяє `Promise.race` сама. */
+  async function settled() {
+    while (!dead && geoInflight.size) await Promise.race([Promise.all([...geoInflight]), new Promise((res) => frameWaiters.push(res))]);       // `destroy()` будить очікувачів кадру
+    if (dead) return;
+    await new Promise((res) => { frameWaiters.push(res); scheduleFrame(); });
+    if (!dead && geoInflight.size) return settled();        // за кадр прийшла нова геометрія (перебудова `show()`): чекаємо й її
+  }
+
   /** Публічний політ камери до цілі `{x, y, s}` (положення світу на екрані, як у `camera()`); `ms <= 0` — миттєво. Promise вирішується, коли політ скінчився (дійшов, скасований новим польотом чи жестом, вид знищено). */
   const publicFlyTo = (target, ms) => (dead || !target ? Promise.resolve() : flyTo(target, finite(ms) ? ms : FLY_MS));
 
   return {
-    show, select, hover, focus, flyTo: publicFlyTo, on, autopan, kit: () => kit, unfold,
+    show, select, hover, focus, flyTo: publicFlyTo, on, autopan, kit: () => kit, unfold, sceneAt, settled,
     /** Замок полотна (переживає `show()`): `null | 'comment' | 'walk'`; невідомий режим — як `null`. Подія `lock` лише на справжню зміну. */
     setLock(mode) {
       if (dead) return;
