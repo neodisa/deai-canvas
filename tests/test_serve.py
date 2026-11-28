@@ -5441,14 +5441,33 @@ class FlowHistoryEndpoints(unittest.TestCase):
         os.makedirs(os.path.join(parent, 'iterations', 'it1'))
         with open(os.path.join(parent, 'iterations', 'it1', 'flow.json'), 'w', encoding='utf-8') as f:
             json.dump(self.v3('ЧУЖИЙ'), f)
+        with open(self.flow_path(), 'w', encoding='utf-8') as f:                            # і ТОЙ САМИЙ шлях відносно теки задачі: git із теки задачі знайшов би «зміну» тут
+            json.dump(self.v3('ПОСЕРЕДНИК'), f)
         env = {**os.environ}
-        for a in (['init', '-q'], ['add', 'iterations'], ['commit', '-q', '-m', 'чужий']):
+        for a in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'чужий']):
             subprocess.run(['git', *a], cwd=parent, capture_output=True, env=env)
+        os.remove(self.flow_path())
         theirs = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=parent, capture_output=True, text=True).stdout.strip()
         self.assertTrue(theirs, 'свідок: батьківський репозиторій створено')
         st, r = self.restore(theirs)
         self.assertEqual((st, r['code']), (404, 'sha-not-found'))
         self.assertFalse(os.path.exists(self.flow_path()), 'чужий вміст не потрапив у флоу')
+
+    def test_a_foreign_commit_that_moved_head_between_our_read_and_the_commit_is_not_reported_as_ours(self):
+        """Конкурентний коміт (автосинк тощо) зсунув HEAD, а наш запис нічого не змінив: `git_autocommit` поверне sha ЧУЖОГО коміту —
+        `history` мусить лишитись `null`, бо тема того коміту не наша."""
+        self.save_with_history(self.v3('A'), 'перша')
+        real = serve.git_autocommit
+
+        def racing(task_dir, msg, push=None, paths=None):
+            with open(os.path.join(self.tmp, 'iterations', 'it1', 'other.txt'), 'w') as f:
+                f.write('сусід')
+            self.git('add', '-A')
+            self.git('commit', '-q', '-m', 'сторонній коміт')
+            return real(task_dir, msg, push=push, paths=paths)
+        with mock.patch.object(serve, 'git_autocommit', racing):
+            st, r = self.save(self.v3('A'), 'друга')                                      # флоу той самий → наш коміт порожній
+        self.assertEqual((st, r['ok'], r['history']), (200, True, None))
 
     def test_restore_of_a_root_commit_works(self):
         shutil.rmtree(os.path.join(self.tmp, '.git'))                                       # новий git: перший коміт — корінь і вже містить flow.json
