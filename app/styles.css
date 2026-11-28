@@ -2757,3 +2757,20 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .ag-tr span{color:var(--dim);overflow-wrap:anywhere}
 .ag-tr code{font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;color:var(--hi);overflow-wrap:anywhere}
 .ag-note{margin-top:7px;color:var(--mid);font-size:12.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* flow-2c: Т-В19 */
+/* Панель «Коментарі» v6 (`rows: true`): рядки наслідують `.ag-it` панелі «Агент»; плитка з літерою автора, чип «в агента», нитка й поля — під текстом. Лише токени. */
+.ag-ic.av{font-size:11px;font-weight:600;line-height:1;color:var(--mid)}
+.cmt-row.s-done .ag-ic.av{background:none;color:var(--dim)}
+.cmt-row.on .ag-t{display:block}
+.ag-w .ag-with{display:inline-flex;align-items:center;gap:4px;margin-left:8px;vertical-align:middle;color:var(--dim);font-size:11px}
+.ag-w .ag-with .am-slot{color:var(--mid)}
+.cmt-rc{color:var(--dim)}
+.cmt-rx{margin-top:8px;cursor:default;color:var(--hi);font-size:12px}
+.cmt-rx .cmt-thread{margin-top:8px}
+.cmt-rx .cmt-note,.cmt-rx .cmt-vp{margin:0 0 5px;color:var(--dim);font-size:12px;line-height:1.4}
+.cmt-row .ag-act{align-items:center;border-radius:7px;background:var(--s2)}
+.cmt-row.on{padding-right:10px}
+.cmt-row.on .ag-act{position:static;flex:none;align-self:flex-start;margin-top:-2px;background:none}
+.cmt-row .ag-act .cmt-act{white-space:nowrap}
+.cmt-row .ag-act .ag-ib .ico{width:14px;height:14px}

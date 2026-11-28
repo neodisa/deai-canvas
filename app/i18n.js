@@ -1590,6 +1590,9 @@ const UK = {
   ptCommentPh: 'Напишіть коментар',
   /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} ${plural(n, 'правка стилю', 'правки стилю', 'правок стилю')}`,
+  /* flow-2c: Т-В19 */
+  cmxEmptyOpen: 'Відкритих коментарів немає',
+  cmxWith: 'в агента',
   /* flow-2c: Т-В18 */
   agxTakeBack: 'Забрати в агента',
   agxReopen: 'Відкрити знову',
@@ -3247,6 +3250,9 @@ const EN = {
   ptCommentPh: 'Write a comment',
   /* flow-2c: Т-В17 */
   agxTunerTitle: (n) => `${n} style ${n === 1 ? 'tweak' : 'tweaks'}`,
+  /* flow-2c: Т-В19 */
+  cmxEmptyOpen: 'No open comments',
+  cmxWith: 'with the agent',
   /* flow-2c: Т-В18 */
   agxTakeBack: 'Take back from the agent',
   agxReopen: 'Reopen',

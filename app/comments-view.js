@@ -3,7 +3,7 @@
  * `BAR_ACTIONS` (делегація з `#cmt-panel` в `app.js`). Класи — лише `cmt-*`: `pin`/`cp`/`cbadge` належать коментатору
  * (`tests/principle6.test.mjs`). Тексти людей — лише через `esc()`; мініатюра — лише з `shotSrc`.
  */
-import { FILTERS, assignedToClaude, audOf, commentSections, filterCounts, openCount, repliesOf, shotSrc } from "./comments-model.js";
+import { FILTERS, assignedToClaude, audOf, commentSections, filterCounts, openCount, repliesOf, shotSrc, teamSections } from "./comments-model.js";
 import { esc } from "./esc.js";
 import { confirmHTML } from "./inline-confirm.js";
 import { ico } from "./icons.js";
@@ -77,7 +77,8 @@ function threadHTML(c, st) {
   const canReply = open && typeof st.repliesOff === "function" && off == null;
   const replying = canReply && st.replying === c.id;
   let sum = "";
-  if (n) {
+  if (n && st.flat) sum = "";   // flow-2c: Т-В19 — у рядковому вигляді список завжди розгорнутий, перемикача нема
+  else if (n) {
     const k = list.filter((r) => st.fresh && st.fresh.has(r.id)).length;
     const last = list[n - 1];
     const lastWhen = shortWhen(last.ts);
@@ -172,6 +173,94 @@ function foldHTML(key, title, items, st, kind) {
     + (open ? items.map((c) => cardHTML(c, st, kind)).join("") : "") + "</section>";
 }
 
+/* ── flow-2c: Т-В19 — рядковий вигляд v6 (`st.rows === true`; Deai). Без цієї опції `commentsPanelHTML` не змінюється ні на байт
+ *  (`tests/comments-view-default.test.mjs`). Додаткові необовʼязкові опції: `searching` (замість назви — поле `#cmt-q`), `pageTitle(c)` → рядок,
+ *  `markHTML(state, size, key)` → рядок (марку агента ПОДАЄ викликач: цей модуль їде в превʼю й модуль марки не імпортує), `agentState(c)`.
+ *  Дії — ті самі `data-act` (`BAR_ACTIONS`); `cmtrow` (клік по рядку) обробляє оболонка; вміст, у якому людина пише чи клацає (нитка, поле,
+ *  мініатюра), загорнуто в `cmtkeep` — найближчий `[data-act]`, що не вибирає й не згортає рядок. */
+const rowBtn = (act, val, label, inner) => `<button type="button" class="ag-ib" data-act="${act}" data-val="${esc(val)}"`
+  + ` aria-label="${esc(label)}" title="${esc(label)}">${inner}</button>`;
+
+function rowHTML(c, st, kind, fresh) {
+  const m = c.meta || {};
+  const team = audOf(c) === "project", handed = team && assignedToClaude(c);
+  const editing = c.id === st.editingId, asking = c.id === st.delAsk;
+  const on = c.id === st.selectedId || editing || asking;
+  const mark = (state, size, key) => (typeof st.markHTML === "function" ? st.markHTML(state, size, key) : "");
+  const page = typeof st.pageTitle === "function" ? String(st.pageTitle(c) || "") : "";
+  const who = [String(c.author || ""), page].filter((x) => x !== "").join(" · ");
+  const chip = handed ? `<span class="ag-with">${mark(typeof st.agentState === "function" ? st.agentState(c) : "idle", 14, `cmw:${c.id}`)}<span>${esc(t("cmxWith"))}</span></span>` : "";
+  const letter = [...String(c.author || "").trim()][0];
+  const tile = `<div class="ag-ic av">${esc(letter ? letter.toUpperCase() : "•")}${fresh ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
+  const n = repliesOf(c).length;
+  const head = editing ? "" : `<div class="ag-hd"><div class="ag-t">${esc(c.text || "")}</div><div class="ag-w">${esc(who)}${chip}</div>`
+    + `${!on && n ? `<div class="ag-w cmt-rc">${esc(t("cmtReplies", n))}</div>` : ""}</div>`;
+  let inner = "";
+  if (editing) {
+    inner = `<textarea class="cmt-edit" data-val="${esc(c.id)}" aria-label="${esc(t("cmtEdit"))}">${esc(c.text || "")}</textarea>`
+      + `<div class="cmt-acts">${btn("cmteditsave", c.id, t("cmtSave"))}${btn("cmteditcancel", c.id, t("cmtCancel"))}</div>`;
+  } else if (on) {
+    const ctx = ctxLine(m.ctx);
+    const where = c.where === "elsewhere" ? `<p class="cmt-note">${esc(t("cmtElsewhere"))}</p>`
+      : c.where === "offscreen" ? `<p class="cmt-note">${esc(t("cmtOffscreen"))}</p>` + (ctx ? `<p class="cmt-note cmt-ctx">${esc(ctx)}</p>` : "") : "";
+    const vp = m.viewport && m.viewport.w ? `<p class="cmt-vp">${esc(`${m.viewport.w}×${m.viewport.h || "?"}`)}</p>` : "";
+    const src = shotSrc(c);
+    const shot = src ? `<button type="button" class="cmt-shot" data-act="cmtshot" data-val="${esc(c.id)}" aria-label="${esc(t("cmtShot"))}">`
+      + `<img src="${esc(src)}" alt="${esc(t("cmtShot"))}"></button>` : "";
+    inner = `${where}${vp}${shot}${threadHTML(c, { ...st, threads: new Set([c.id]), flat: true })}`;
+  }
+  if (asking) {
+    inner += `<div class="cmt-acts cmt-acts--cfm">${confirmHTML({ title: n ? t("cfmDelCmtReplies", n) : t("cfmDelCmt"), yes: t("cmtDelete"), no: t("cmtCancel"),
+      yesAttrs: `data-act="cmtdelyes" data-val="${esc(c.id)}"`, noAttrs: 'data-act="cmtdelno"' })}</div>`;
+  }
+  const keep = inner ? `<div class="cmt-rx" data-act="cmtkeep">${inner}</div>` : "";
+  const del = rowBtn("cmtdel", c.id, t("cmtDelete"), ico("trash", 14));
+  let acts = "";
+  if (!editing && !asking) {
+    if (kind === "closed") acts = rowBtn("cmtreopen", c.id, t("agxReopen"), ico("refresh", 14)) + del;
+    else if (kind === "earlier") acts = btn("cmtcarry", c.id, t("cmtCarry", st.snapshot.iteration)) + del;
+    else {
+      const assign = !team ? "" : handed ? rowBtn("cmtunassign", c.id, t("agxTakeBack"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14))
+        : rowBtn("cmtassign", c.id, t("agDelegate"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14));
+      acts = rowBtn("cmtres", c.id, t("cmtResolve"), ico("check", 14)) + assign + rowBtn("cmtedit", c.id, t("cmtEdit"), ico("pencil", 14)) + del;
+    }
+  }
+  return `<div class="ag-it cmt-row ${kind === "closed" ? "s-done" : "s-open"}${on ? " on" : ""}" data-cid="${esc(c.id)}" data-act="cmtrow" data-val="${esc(c.id)}" tabindex="0">`
+    + `${tile}<div class="ag-m">${head}${keep}</div>${acts ? `<div class="ag-act">${acts}</div>` : ""}</div>`;
+}
+
+function rowFoldHTML(key, title, items, st, kind) {
+  if (!items.length) return "";
+  const open = !!(st.expanded && st.expanded[key]);
+  return `<button type="button" class="ag-fold${open ? " open" : ""}" data-act="cmtsec" data-val="${key}" aria-expanded="${open}">`
+    + `<span>${esc(title)}</span><b>${items.length}</b></button>` + (open ? items.map((c) => rowHTML(c, st, kind, false)).join("") : "");
+}
+
+function rowsPanelHTML(st) {
+  const hidden = !!(st.snapshot && st.snapshot.pinsHidden);
+  const ib = (act, label, inner, extra = "") => `<button type="button" class="ag-ib" data-act="${act}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${inner}</button>`;
+  const head = st.searching
+    ? `<label class="ag-search"><input class="ag-q" id="cmt-q" value="${esc(st.query || "")}" placeholder="${esc(t("cmtSearch"))}" aria-label="${esc(t("cmtSearch"))}"></label>`
+    : `<span class="ag-title">${esc(t("cmtTitle"))}</span>`;
+  const top = `<div class="ag-top cmt-top">${head}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
+    + `${ib("cmtsearch", t("cmtSearch"), ico("search", 16))}${ib("comments", t("cmtClose"), ico("x", 16))}</div>`;
+  const down = st.teamDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamDown", st.teamDown))}</p>`
+    : (typeof st.repliesDown === "string" && st.repliesDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamRepliesDown", st.repliesDown))}</p>` : "");
+  let body;
+  if (!st.snapshot) {
+    body = st.down ? `<p class="cmt-down" role="alert">${esc(t("cmtDown", st.down))}</p>` : `<p class="insp-hint">${esc(t("cmtLoading"))}</p>`;
+  } else {
+    const s = teamSections(st.snapshot, { query: st.query, fresh: st.fresh });
+    const none = !s.fresh.length && !s.open.length && !s.earlier.length && !s.closed.length;
+    const mk = (state, key) => (typeof st.markHTML === "function" ? st.markHTML(state, 26, key) : "");
+    const empty = none && st.query ? `<div class="ag-empty">${mk("idle", "cmx:empty")}<span>${esc(t("cmtNoMatch"))}</span></div>`
+      : !s.fresh.length && !s.open.length && !st.query ? `<div class="ag-empty">${mk("done", "cmx:empty")}<span>${esc(t("cmxEmptyOpen"))}</span></div>` : "";
+    body = empty + s.fresh.map((c) => rowHTML(c, st, "open", true)).join("") + s.open.map((c) => rowHTML(c, st, "open", false)).join("")
+      + rowFoldHTML("earlier", t("cmtEarlier"), s.earlier, st, "earlier") + rowFoldHTML("closed", t("cmtClosed"), s.closed, st, "closed");
+  }
+  return `${top}${down}<div class="ag-body cmt-body">${body}</div>`;
+}
+
 const FILTER_KEY = { local: "cmtFLocal", project: "cmtFTeam", all: "cmtFAll" };
 
 /** st: {snapshot, query, selectedId, editingId, delAsk (id картки з питанням «Видалити назавжди?»), expanded:{earlier,closed}, filter:'local'|'project'|'all', dual, teamDown, fresh:Set|null, down}
@@ -179,6 +268,7 @@ const FILTER_KEY = { local: "cmtFLocal", project: "cmtFTeam", all: "cmtFAll" };
  *  `replyDelAsk: "cid|rid"`, `repliesDown: рядок причини` (смуга «відповіді команди недоступні», коли команда жива), `isOwnReply(r)`, `canDeleteReply(r)`, `repliesOff(c) → рядок причини|null`, `repliesNote: false` (превʼю: «відповіді вимкнені» — тихо, без рядка-примітки під карткою); `fresh` — id коментарів І відповідей.
  *  Необовʼязково (превʼю, 0.32.0; без них — Deai як було): `isOwn(c)`, `actions: {any, own, closed}` (дозволені `data-act`), `adding: boolean` (кнопка «Додати коментар»), `emptyKey` (ключ i18n порожнього списку; за замовчуванням `cmtEmpty`). */
 export function commentsPanelHTML(st) {
+  if (st.rows === true) return rowsPanelHTML(st);   // flow-2c: Т-В19
   const filter = FILTERS.includes(st.filter) ? st.filter : "local";
   const hidden = !!(st.snapshot && st.snapshot.pinsHidden);
   const pins = `<button type="button" class="icob" data-act="cmtpins" aria-pressed="${hidden}"`
