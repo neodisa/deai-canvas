@@ -22,7 +22,8 @@ it. `--task` names a task instead of the current one (put it before the subcomma
 parallel). `--all` shows all team comments, not only those assigned to Claude. `--where` adds, for each open pin, the widget
 and how many identical elements are on the page; it needs the canvas running and a browser (Node and Playwright), and when it
 does not work the list is printed without widgets.
-`take`, `resolve` and `reply` also accept the ids of flow edits (`fe_…`) from the «ПРАВКИ ФЛОУ» block of the same list.
+The same command lists flow edits from `flow-edits.json` (the «ПРАВКИ ФЛОУ» block, ids `fe_…`; subcommands `take`/`resolve`/`reply`):
+`take` marks an edit as started, and the owner can no longer undo it. The topic `flow` describes them.
 
 `resolve` closes one or more pins (`<comment-id> …`): an id prefix of at least 6 characters (with a comments module a
 shorter id only in full); an ambiguous prefix is refused with the candidates, a closed pin is skipped. `--reason` is
