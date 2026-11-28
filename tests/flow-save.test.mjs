@@ -414,3 +414,114 @@ test("б: порожній code не робить 4xx певним; downgrade п
    — `attempt < 2` → `attempt < 3`: межу повторів тримає ЯВНА гілка `attempt === 1` (друге 409 → `stale`); цикл до 3 нічого не змінює. Мутація самої гілки
      (`attempt === 1` → `=== 2`) червона: тест «рівно ДВА запити на два 409 поспіль».
    — `const body = resp?.body` без перевірки на обʼєкт: рядок/число не мають ні `ok`, ні `code`, ні `error`, тож усі гілки йдуть так само (`null` теж безпечний через `?.`). */
+
+/* ═══ Ревʼю Т-Б5a ═══ */
+const THROWS = () => { throw new Error("boom"); };
+const hostile = (over) => new Proxy({}, { get: THROWS, ownKeys: THROWS, has: THROWS, getOwnPropertyDescriptor: THROWS, ...over });
+const okAp = (x) => ({ ok: true, raw: x, edit: { kind: "k" } });
+const swr = (o) => saveWithRev({ raw: FLOW_A(), rev: "r", apply: okAp, send: async () => ok("r2"), read: async () => ({ flow: FLOW_A(), rev: "r9" }), ...o });
+const stale409 = { status: 409, body: { ok: false, code: "stale", rev: "r9" } };
+
+test("Р1: saveWithRev не кидає на покручених результатах — apply (геттер, Proxy, spread) → певна відмова, send не викликано", async () => {
+  for (const [name, res] of [
+    ["геттер ok", { get ok() { throw new Error("ok"); } }],
+    ["геттер raw", { ok: true, get raw() { throw new Error("raw"); } }],
+    ["Proxy", hostile()],
+    ["відмова зі spread, що кидає", { ok: false, reason: "x", get extra() { throw new Error("spread"); } }],
+  ]) {
+    let sends = 0;
+    const r = await swr({ apply: () => res, send: async () => { sends += 1; return ok("r2"); } });
+    assert.deepEqual([r.ok, r.reason, r.uncertain, sends], [false, "error", false, 0], name);
+    assert.equal(typeof r.message, "string", name);
+  }
+});
+
+test("Р1: send, що повернув покручену відповідь (геттер body/status, Proxy) → непевна відмова; applied лишається", async () => {
+  for (const [name, resp] of [["геттер body", { status: 200, get body() { throw new Error("body"); } }], ["геттер status", { get status() { throw new Error("s"); }, body: null }], ["Proxy", hostile()],
+    ["body.ok кидає", { status: 200, body: { get ok() { throw new Error("ok"); } } }]]) {
+    const r = await swr({ send: async () => resp });
+    assert.deepEqual([r.ok, r.reason, r.uncertain, r.applied?.edit.kind], [false, "error", true, "k"], name);
+  }
+});
+
+test("Р1: read, що повернув покручений обʼєкт (геттер flow/rev, Proxy) → відмова без винятку, непевна (виняток після відправлення)", async () => {
+  for (const [name, fresh, reason] of [["геттер flow", { get flow() { throw new Error("f"); }, rev: "r9" }, "error"], ["геттер rev", { flow: FLOW_A(), get rev() { throw new Error("r"); } }, "error"],
+    ["Proxy (кидає вже на `await`, тобто це виняток read)", hostile(), "unreadable"]]) {
+    const r = await swr({ send: async () => stale409, read: async () => fresh });
+    assert.deepEqual([r.ok, r.reason, r.uncertain], [false, reason, true], name);
+  }
+});
+
+test("Р1: помилка з геттером message, що кидає (send і apply) — не вилітає; виклик без аргумента й з null — теж", async () => {
+  const bad = { get message() { throw new Error("m"); } };
+  const a = await swr({ send: async () => { throw bad; } });
+  assert.deepEqual([a.ok, a.reason, a.uncertain, a.message], [false, "error", true, undefined]);
+  const b = await swr({ apply: () => { throw bad; } });
+  assert.deepEqual([b.ok, b.reason, b.uncertain], [false, "bad-intent", false]);
+  const c = await swr({ send: async () => stale409, read: async () => { throw bad; } });
+  assert.deepEqual([c.reason, c.uncertain], ["unreadable", true]);
+  for (const args of [[], [null], [undefined], [5]]) {
+    const r = await saveWithRev(...args);
+    assert.deepEqual([r.ok, typeof r.reason, r.uncertain], [false, "string", false], JSON.stringify(args));
+  }
+  const d = await swr({ send: undefined });
+  assert.deepEqual([d.ok, d.reason], [false, "error"], "send не функція");
+});
+
+test("Р2: нема apply й нема (масиву) changes → bad-intent, певна, send не викликано; missing — лише коли вузла справді нема", async () => {
+  for (const changes of [undefined, null, "", "x", {}, 5]) {
+    let sends = 0;
+    const r = await saveWithRev({ raw: raw(), rev: "r", changes, send: async () => { sends += 1; return ok("r2"); }, read: async () => null });
+    assert.deepEqual([r.ok, r.reason, r.uncertain, sends], [false, "bad-intent", false, 0], String(changes));
+  }
+  const bad = await saveWithRev({ raw: raw(), rev: "r", changes: [{ cell: { col: 1, row: 1 } }], send: async () => ok("r2"), read: async () => null });
+  assert.deepEqual([bad.reason, bad.uncertain], ["bad-intent", false], "елемент без ref — не «вузла нема»");
+  const miss = await saveWithRev({ raw: raw(), rev: "r", changes: [{ ref: { ...REF_FB, nodeId: "zzz" }, cell: { col: 1, row: 1 } }], send: async () => ok("r2"), read: async () => null });
+  assert.deepEqual([miss.reason, miss.uncertain], ["missing", false]);
+});
+
+test("Р3: кожна спроба send отримує СВІЙ обʼєкт extra: мутація третього аргумента в спробі 1 не псує спробу 2", async () => {
+  const seen = [];
+  const r = await swr({ history: "h", send: async (_f, _r, extra) => { seen.push({ ...extra }); extra.history = "ЗІПСОВАНО"; extra.junk = 1; return seen.length === 1 ? stale409 : ok("r10"); } });
+  assert.equal(r.ok, true);
+  assert.deepEqual(seen, [{ history: "h" }, { history: "h" }]);
+});
+
+test("Р4: body.ok === true без рядкового rev → ok:true, rev:\"\" (ніколи undefined/число)", async () => {
+  for (const body of [{ ok: true }, { ok: true, rev: 5 }, { ok: true, rev: null }, { ok: true, rev: ["r"] }]) {
+    const r = await swr({ send: async () => ({ status: 200, body }) });
+    assert.deepEqual([r.ok, r.rev], [true, ""], JSON.stringify(body));
+  }
+  assert.equal((await swr({ send: async () => ({ status: 200, body: { ok: true, rev: "q7" } }) })).rev, "q7");
+});
+
+test("Р5: після 409 read повернув флоу без рядкового rev → unreadable, певна, другого send нема", async () => {
+  for (const fresh of [{ flow: FLOW_A() }, { flow: FLOW_A(), rev: 5 }, { flow: FLOW_A(), rev: null }]) {
+    let sends = 0;
+    const r = await swr({ send: async () => { sends += 1; return stale409; }, read: async () => fresh });
+    assert.deepEqual([r.ok, r.reason, r.uncertain, sends], [false, "unreadable", false, 1], JSON.stringify(fresh));
+  }
+  const empty = await swr({ send: async (_f, rev) => (rev === "r" ? stale409 : ok("r5")), read: async () => ({ flow: FLOW_A(), rev: "" }) });
+  assert.equal(empty.ok, true, "rev \"\" — це рядок (файл зник): пишемо");
+});
+
+test("Р6a: відмова apply, що несе й raw, send НЕ викликає", async () => {
+  let sends = 0;
+  const r = await swr({ apply: () => ({ ok: false, reason: "x", raw: FLOW_A(), node: "n1" }), send: async () => { sends += 1; return ok("r2"); } });
+  assert.deepEqual([r.ok, r.reason, r.node, r.uncertain, sends, "raw" in r], [false, "x", "n1", false, 0, false]);
+  const r2 = await swr({ apply: () => ({ ok: "yes", raw: FLOW_A() }), send: async () => { sends += 1; return ok("r2"); } });
+  assert.deepEqual([r2.ok, r2.reason, sends], [false, "bad-intent", 0], "ok не рівно true — не успіх");
+});
+
+test("Р6b/c: downgrade зі статусом 500 чи 399 — непевний; 200 {ok:false, code} — непевний; 4xx із кодом — певна", async () => {
+  const run = async (status, body) => { const r = await swr({ send: async () => ({ status, body }) }); return [r.reason, r.uncertain]; };
+  assert.deepEqual(await run(500, { ok: false, code: "downgrade" }), ["downgrade", true]);
+  assert.deepEqual(await run(399, { ok: false, code: "downgrade" }), ["downgrade", true]);
+  assert.deepEqual(await run(400, { ok: false, code: "downgrade" }), ["downgrade", false]);
+  assert.deepEqual(await run(499, { ok: false, code: "downgrade" }), ["downgrade", false]);
+  assert.deepEqual(await run(200, { ok: false, code: "x" }), ["error", true], "200 з кодом — не 4xx: непевна");
+  assert.deepEqual(await run(399, { ok: false, code: "x" }), ["error", true]);
+  assert.deepEqual(await run(500, { ok: false, code: "x" }), ["error", true]);
+  assert.deepEqual(await run(499, { ok: false, code: "x" }), ["error", false]);
+  assert.deepEqual(await run(400, { ok: false, code: "x" }), ["error", false]);
+});

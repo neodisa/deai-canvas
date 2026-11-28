@@ -98,10 +98,13 @@ export function applyCells(raw, changes) {
 
 /* Певна відмова сервера: код стану 4xx І непорожній рядковий `code`. Усе інше (мережа, 5xx, не обʼєкт, `ok:false` без коду, навіть
    `200 {ok:false}`) — НЕПЕВНЕ: сервер міг записати файл і не встигнути чи не змогти про це сказати. Помилитись у бік «непевне» дешево
-   (контролер перечитає файл), у бік «певне» — ні (відкотить журнал, хоча зміст ліг). */
+   (контролер перечитає файл), у бік «певне» — ні (відкотить журнал, хоча зміст ліг).
+   `200 {ok:false}` лишається непевним НАВМИСНЕ: тіло не несе коду, тож машинного контракту нема, а майбутня помилка ПІСЛЯ заміни файла
+   дала б хибний відкат журналу. */
 const certainRefusal = (status, body) => Number.isInteger(status) && status >= 400 && status < 500 && typeof body?.code === "string" && body.code !== "";
 const is4xx = (status) => Number.isInteger(status) && status >= 400 && status < 500;
-const msgOf = (e) => (e && typeof e.message === "string" ? e.message : undefined);
+/** Текст помилки; геттер `message`, що кидає, не вилітає. */
+const msgOf = (e) => { try { const m = e && e.message; return typeof m === "string" ? m : undefined; } catch { return undefined; } };
 
 /**
  * Записати зміни з ревізією; на `409 stale` — один раз перечитати й накласти ТОЙ САМИЙ намір на СВІЖИЙ файл.
@@ -111,45 +114,56 @@ const msgOf = (e) => (e && typeof e.message === "string" ? e.message : undefined
  *    `apply` запускається знову на свіжому файлі, а повернений `applied` — це результат тієї спроби, що справді пішла в `send`
  *    (запис журналу будується з нього, а не з першої спроби: `target`/`prev.shifted` мусять збігтись із файлом).
  * `history` — необовʼязковий непорожній рядок для запису в історію ітерації; їде в КОЖНІЙ спробі третім аргументом `send(flow, rev, {history})`
- * (без нього — порожній обʼєкт). Довжину/символи чистить сервер і контролер, тут текст не міняємо.
- * `send(flow, rev, extra) → {status, body}`, `read() → {flow, rev, error?}`; обидва можуть кидати — функція НЕ кидає ніколи.
+ * (без нього — порожній обʼєкт; кожна спроба отримує СВІЙ новий обʼєкт). Довжину/символи чистить сервер і контролер, тут текст не міняємо.
+ * `send(flow, rev, extra) → {status, body}`, `read() → {flow, rev, error?}`; обидва можуть кидати — функція НЕ кидає ніколи
+ * (навіть на покручених результатах: геттери, що кидають, Proxy, виклик без аргумента): будь-який виняток — `{ok:false, reason:"error", uncertain: <чи вже слали>}`.
  *
- * Результат `{ok, rev?, raw?, applied?, reason?, message?, uncertain?, …}`. `reason`: `missing` (вузла вже нема; лише шлях `changes`), `stale`
- * (знову змінився), `unreadable` (файл побитий / `read` кинув), `downgrade`, `error`, або `reason` відмови `apply` (разом з його додатковими
- * полями, напр. `node`). `uncertain` (лише на відмові): `false` — файл певно НЕ записано (`apply` відмовив, `missing`, `stale`, `downgrade`,
- * 4xx із кодом, `read` повернув не обʼєкт після `409`); `true` — не знаємо (виняток `send`/`read`, 5xx, 409 без коду, тіло не обʼєкт, `ok:false` без коду).
+ * Результат `{ok, rev?, raw?, applied?, reason?, message?, uncertain?, …}`. На успіху `rev` — завжди рядок (не рядок у відповіді → `""`).
+ * `reason`: `bad-intent` (нема ні `apply`, ні масиву `changes`, або `apply` кинув/не дав `reason`), `missing` (вузла вже нема; лише шлях `changes`), `stale`
+ * (знову змінився), `unreadable` (файл побитий / `read` кинув / без рядкового `rev`), `downgrade`, `error`, або `reason` відмови `apply` (разом з його
+ * додатковими полями, напр. `node`). `uncertain` (лише на відмові): `false` — файл певно НЕ записано (`apply` відмовив, `missing`, `stale`, `downgrade` із 4xx,
+ * 4xx із кодом, `read` повернув не те після `409`); `true` — не знаємо (виняток `send`/`read`, 5xx, 409 без коду, тіло не обʼєкт, `ok:false` без коду, будь-який
+ * несподіваний виняток після відправлення).
  * `applied` (лише з `apply`) — на успіху й на відмові після відправленої спроби: результат `apply` останньої відправленої спроби.
  */
-export async function saveWithRev({ raw, rev, changes, apply, history, send, read }) {
-  const extra = typeof history === "string" && history !== "" ? { history } : {};
-  let cur = raw, curRev = rev;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let ap;
-    try { ap = apply ? apply(cur) : applyCells(cur, changes); }
-    catch (e) { ap = { ok: false, reason: "bad-intent", message: msgOf(e) }; }
-    if (!isObj(ap) || ap.ok !== true || !isObj(ap.raw)) {
-      if (!apply) return { ok: false, reason: "missing", uncertain: false };
-      const { ok: _ok, raw: _raw, reason, uncertain: _u, ...rest } = isObj(ap) ? ap : {};
-      return { ...rest, ok: false, reason: typeof reason === "string" && reason !== "" ? reason : "bad-intent", uncertain: false };
+export async function saveWithRev(args = {}) {
+  let sent = false, done = {};
+  try {
+    const { raw, rev, changes, apply, history, send, read } = args;
+    const extra = typeof history === "string" && history !== "" ? { history } : {};
+    let cur = raw, curRev = rev;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let ap, thrown = false;
+      if (!apply && !Array.isArray(changes)) return { ok: false, reason: "bad-intent", uncertain: false };
+      try { ap = apply ? apply(cur) : applyCells(cur, changes); }
+      catch (e) { thrown = true; ap = { ok: false, reason: "bad-intent", message: msgOf(e) }; }
+      if (!isObj(ap) || ap.ok !== true || !isObj(ap.raw)) {
+        if (!apply) return { ok: false, reason: thrown ? "bad-intent" : "missing", uncertain: false };
+        const { ok: _ok, raw: _raw, reason, uncertain: _u, ...rest } = isObj(ap) ? ap : {};
+        return { ...rest, ok: false, reason: typeof reason === "string" && reason !== "" ? reason : "bad-intent", uncertain: false };
+      }
+      if (apply) done = { applied: ap };
+      let resp;
+      sent = true;
+      try { resp = await send(ap.raw, curRev, { ...extra }); }
+      catch (e) { return { ok: false, reason: "error", message: msgOf(e), uncertain: true, ...done }; }
+      const status = resp?.status;
+      const body = isObj(resp?.body) ? resp.body : null;
+      if (body?.ok === true) return { ok: true, rev: typeof body.rev === "string" ? body.rev : "", raw: ap.raw, ...done };
+      if (body?.code === "downgrade") return { ok: false, reason: "downgrade", message: body.error, uncertain: !is4xx(status), ...done };
+      if (status === 409 && body?.code === "stale") {
+        if (attempt === 1) return { ok: false, reason: "stale", uncertain: false, ...done };
+        let fresh;
+        try { fresh = await read(); }
+        catch (e) { return { ok: false, reason: "unreadable", message: msgOf(e), uncertain: true, ...done }; }
+        if (!fresh || !isObj(fresh.flow) || typeof fresh.rev !== "string") return { ok: false, reason: "unreadable", message: fresh?.error, uncertain: false, ...done };   // 409 = сервер не писав; без рядкового `rev` слати нічого
+        cur = fresh.flow; curRev = fresh.rev;
+        continue;
+      }
+      return { ok: false, reason: "error", message: body?.error, uncertain: !certainRefusal(status, body), ...done };
     }
-    const done = apply ? { applied: ap } : {};
-    let resp;
-    try { resp = await send(ap.raw, curRev, extra); }
-    catch (e) { return { ok: false, reason: "error", message: msgOf(e), uncertain: true, ...done }; }
-    const status = resp?.status;
-    const body = isObj(resp?.body) ? resp.body : null;
-    if (body?.ok === true) return { ok: true, rev: body.rev, raw: ap.raw, ...done };
-    if (body?.code === "downgrade") return { ok: false, reason: "downgrade", message: body.error, uncertain: !is4xx(status), ...done };
-    if (status === 409 && body?.code === "stale") {
-      if (attempt === 1) return { ok: false, reason: "stale", uncertain: false, ...done };
-      let fresh;
-      try { fresh = await read(); }
-      catch (e) { return { ok: false, reason: "unreadable", message: msgOf(e), uncertain: true, ...done }; }
-      if (!fresh || !isObj(fresh.flow)) return { ok: false, reason: "unreadable", message: fresh?.error, uncertain: false, ...done };
-      cur = fresh.flow; curRev = fresh.rev;
-      continue;
-    }
-    return { ok: false, reason: "error", message: body?.error, uncertain: !certainRefusal(status, body), ...done };
+    return { ok: false, reason: "stale", uncertain: false };
+  } catch (e) {
+    return { ok: false, reason: "error", message: msgOf(e) ?? "unexpected", uncertain: sent, ...(sent ? done : {}) };
   }
-  return { ok: false, reason: "stale", uncertain: false };
 }

@@ -104,6 +104,7 @@ function revertAddNode(out, edit) {
   if (idxs.length === 0) return skipped(out);
   if (idxs.length > 1) return fail("blocked");
   if (f.nodes[idxs[0]].draft !== true) return fail("blocked");           // сам вузол уже не чернетка власника: агент його збудував
+  if (Array.isArray(f.nodes[idxs[0]].states) && f.nodes[idxs[0]].states.some((s) => !isObj(s) || s.draft !== true)) return fail("blocked");   // стани, яких не додавав власник
   const edges = edgesOf(f);
   const touch = (e) => isObj(e) && (belongs(e.from, id) || belongs(e.to, id));
   if (edges.some((e) => touch(e) && e.draft !== true)) return fail("blocked");
@@ -407,7 +408,7 @@ const REVERTERS = {
   "add-flow": revertAddFlow, "add-screen": revertAddNode, "add-decision": revertAddNode, "add-edge": revertAddEdge, "add-state": revertAddState,
   extract: revertExtract, redirect: revertRedirect, relabel: revertValue, "rename-flow": revertValue, "move-flow": revertMoveFlow,
   "remove-node": revertRemoveNode, "remove-edge": revertRemoveEdge, "remove-flow": revertRemoveFlow, anat: revertAnat,
-  note: (out) => done(out),                                              // нотатка змісту не торкається
+  note: (out) => skipped(out),                                           // нотатка змісту не торкається: відкочувати нічого (і перший, і повторний відкат — skipped)
 };
 /** Види правок, для яких є відкат (тест тотальності звіряє з `KINDS`). */
 export const REVERT_KINDS = Object.keys(REVERTERS);
