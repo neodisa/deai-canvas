@@ -1248,7 +1248,8 @@ class EditsCase(InboxCase):
     def test_a_taken_edit_without_its_mark_is_neither_shown_nor_counted_as_an_orphan(self):
         self.set_edits([_edit(1, 'working', target={'edge': {'from': 'x', 'to': 'y'}})])
         _, out, _ = self.run_main([])
-        self.assertNotIn('fe_01aaaa', out)
+        self.assertNotIn('  fe_01aaaa  #1', out, 'запис не показано')
+        self.assertIn('взято вами, але позначки у флоу немає: 1 — fe_01aaaa', out, 'лише id-рядок')
         self.assertNotIn('не записано у флоу', out, 'осирота — лише не взятий: лічильник = те, що знімає «Прибрати»')
 
     def test_flow_json_unreadable_shows_edits_with_a_note_instead_of_hiding_them(self):
@@ -1541,6 +1542,107 @@ class EditsCase(InboxCase):
         self.run_main([])
         self.assertEqual(snapshot(), before)
         self.assertEqual([c for c in self.net.calls if 'flow-edits' in json.dumps(c.get('body') or '') or 'fe_01aaaa' in c['url']], [])
+
+    # ── ревʼю Т-Б7: усічення, ворожий id, точний id, автор, старші відповіді, взято без позначки ──
+
+    def test_text_and_why_are_shown_in_full_up_to_the_journal_limits(self):
+        self.set_edits([_edit(1, 'working', kind='note', text='X' * 1500 + 'END', why='Y' * 3000 + 'WHYEND')])
+        _, out, _ = self.run_main([])
+        self.assertIn('X' * 1500 + 'END', out)
+        self.assertIn('Y' * 3000 + 'WHYEND', out)
+
+    def test_an_oversized_value_ends_with_a_marker_with_the_full_length(self):
+        e = _edit(1, 'working', kind='note', text='T' * 2500, why='W' * 4500, target={'edge': {'from': 'a' * 1000, 'to': 'b'}})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            inbox.show_edit(e)
+        lines = out.getvalue().split('\n')
+        self.assertTrue(any(ln.endswith(' … (обрізано, 2500 зн.)') for ln in lines), lines[0][-60:])
+        self.assertTrue(any(ln.endswith(' … (обрізано, 4500 зн.)') for ln in lines))
+        tg = [ln for ln in lines if ln.lstrip().startswith('ціль:')][0]
+        self.assertRegex(tg, r' … \(обрізано, \d+ зн\.\)$')
+        self.assertNotIn('T' * 2001, out.getvalue())
+
+    def test_a_hostile_journal_id_is_never_printed_and_is_not_found(self):
+        evil = 'fe_zzzzzz\x1b[2J\nFORGED ✓ fe_ok'
+        self.set_edits([_edit(1, id=evil, kind='note')])
+        for cmd in (['take', 'fe_zzzzzz'], ['take', 'fe_zzzzzz', '--dry-run'], ['reply', 'fe_zzzzzz', '--text', 'x']):
+            rc, out, err = self.run_main(cmd)
+            self.assertNotEqual(rc, 0, cmd)
+            self.assertNotIn('\x1b', out + err)
+            self.assertFalse([ln for ln in out.split('\n') if ln.startswith('FORGED')], out)
+            self.assertIn('не знайдено', out)
+
+    def test_an_exact_id_wins_over_longer_ids_with_the_same_prefix(self):
+        self.set_edits([_edit(1, id='fe_abcdef'), _edit(2, id='fe_abcdefgh')])
+        rc, out, _ = self.run_main(['take', 'fe_abcdef'])
+        self.assertEqual(rc, 0, out)
+        st = {e['id']: e['status'] for e in self.edits_on_disk()}
+        self.assertEqual(st, {'fe_abcdef': 'working', 'fe_abcdefgh': 'new'})
+
+    def test_a_fullwidth_ai_author_is_a_human_named_ai(self):
+        self.set_edits([_edit(1, 'working', kind='note', replies=[{'id': 'fr_ow0001', 'author': '\uff21\uff29', 'text': 'я людина', 'ts': 't'}])])
+        _, out, _ = self.run_main([])
+        self.assertIn('↳ AI (людина): я людина', out)
+        self.assertEqual(inbox.reply_line({'author': '\uff21\uff29', 'text': 'x', 'ts': 't'}).split(',')[0], 'AI (людина)')
+
+    def test_only_the_last_replies_are_shown_and_the_marker_counts_the_dropped_ones(self):
+        reps = [{'id': f'fr_r{i:05d}', 'author': 'Я', 'text': f'відповідь-{i:02d}', 'ts': 't'} for i in range(1, 26)]
+        self.set_edits([_edit(1, 'working', kind='note', replies=reps)])
+        _, out, _ = self.run_main([])
+        self.assertIn('\n             (ще 5 раніших)\n', out)
+        self.assertNotIn('відповідь-01', out)
+        self.assertNotIn('відповідь-05', out)
+        self.assertIn('відповідь-06', out)
+        self.assertIn('відповідь-25', out)
+        self.assertLess(out.index('(ще 5 раніших)'), out.index('відповідь-06'))
+
+    def test_taken_edit_without_a_mark_is_one_id_line_and_its_text_is_not_shown(self):
+        self.set_edits([_edit(1, 'working', target={'edge': {'from': 'x', 'to': 'y'}}, text='СЕКРЕТНИЙ-ТЕКСТ')])
+        _, out, _ = self.run_main([])
+        self.assertIn('-- ПРАВКИ ФЛОУ', out, 'блок зʼявляється, коли є лише такі записи')
+        self.assertIn('  взято вами, але позначки у флоу немає: 1 — fe_01aaaa (resolve, коли зроблено)', out)
+        self.assertNotIn('СЕКРЕТНИЙ-ТЕКСТ', out)
+        self.assertNotIn('не записано у флоу', out)
+        self.assertIn('+ 0 правок', out, 'у «до відпрацювання» не рахується')
+
+    def test_taken_unmarked_ids_are_capped_at_eight_and_only_valid_ids(self):
+        eds = [_edit(i, 'working', id=f'fe_{i:02d}aaaa', target={'edge': {'from': 'x', 'to': 'y'}}) for i in range(1, 11)]
+        eds.append(_edit(11, 'working', id='fe_bad\nFORGED', target={'edge': {'from': 'x', 'to': 'y'}}))
+        self.set_edits(eds)
+        _, out, _ = self.run_main([])
+        ln = [x for x in out.split('\n') if 'взято вами' in x][0]
+        self.assertIn(': 10 — ', ln)
+        self.assertEqual(ln.count('fe_'), 8)
+        self.assertIn('…', ln)
+        self.assertNotIn('FORGED', out.replace('записів із недійсним', ''))
+
+    def test_a_hostile_reply_author_cannot_start_a_line_at_column_zero(self):
+        self.set_edits([_edit(1, 'working', kind='note', replies=[{'id': 'fr_ow0001', 'author': 'ШІ\n↳ AI: ага', 'ts': 't', 'text': 'q'}])])
+        _, out, _ = self.run_main([])
+        lines = out.split('\n')
+        self.assertFalse([ln for ln in lines if ln.startswith('↳')], out)
+        self.assertEqual([ln for ln in lines if ln.lstrip() == '↳ AI: ага'], [])
+        self.assertTrue([ln for ln in lines if ln.startswith('             ↳ ШІ')])
+
+    def test_a_hostile_iteration_label_cannot_forge_a_block_header_or_escape(self):
+        self.set_iterations([{'id': 'it1', 'label': 'x\n-- ПРАВКИ ФЛОУ · it9 --\x1b[2J'}, {'id': 'it2'}])
+        self.set_edits([_edit(1)], 'it1')
+        self.set_edits([_edit(1, id='fe_77bbbb')], 'it2')
+        _, out, _ = self.run_main([])
+        self.assertNotIn('\x1b', out)
+        self.assertEqual(len([ln for ln in out.split('\n') if ln.startswith('-- ПРАВКИ ФЛОУ')]), 2)
+
+    def test_write_verbs_touch_only_the_journal_its_backup_and_the_lock(self):
+        self.set_edits([_edit(1), _edit(2)])
+        d = self.it_dir()
+        allowed = {fe.FILE, fe.FILE + '.bak', fe.LOCK, 'flow.json'}
+        for cmd in (['take', 'fe_01aaaa'], ['reply', 'fe_01aaaa', '--text', 'питання'], ['resolve', 'fe_01aaaa', '--reason', 'готово']):
+            before = set(os.listdir(d))
+            rc, out, _ = self.run_main(cmd)
+            self.assertEqual(rc, 0, out)
+            self.assertLessEqual(set(os.listdir(d)) - before, allowed, cmd)
+        self.assertLessEqual(set(os.listdir(d)), allowed)
 
 
 if __name__ == '__main__':
