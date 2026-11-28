@@ -1,0 +1,492 @@
+// Панель «Агент» (Флоу 2, етап Б, Т-Б15): чиста модель (`panelModel`), розмітка рядком (`panelHTML`), прив'язка подій (`bindAgentPanel`)
+// і маршрутизація подій у контролер запису (`routePanelEvent`). Оболонка лише монтує це в `#agent-panel` (Т-Б16) і пересилає події (Т-Б17a).
+// Модуль чистий: ні DOM, ні мережі на імпорті; DOM торкаються лише `renderAgentPanel`/`bindAgentPanel`/`disposeAgentPanel`, що приймають елемент.
+// Усі рядки UI — через `t()`; кириличних літералів тут нема.
+//
+// Джерела: `sources = [{source:'flow', edits, raw, ctl?}]` — етап Б дає одне; етап В додасть 'pin' | 'team' | 'tuner' без зміни підпису моделі.
+// Нормалізований елемент: { key:'flow:e12', source, id, n, type:'edit'|'revert'|'check', state:'awaiting'|'working'|'new'|'done'|'withdrawn',
+//   title, where, flow, nodes, edge, diff:{was,now}|null, thread:[{who,name,text}], last, askFirst, canUndo, canHistory, haystack, edit }.
+import { t as tr } from "./i18n.js";
+import { esc } from "./esc.js";
+import { ico } from "./icons.js";
+import { agentMarkSlot, mountMarks, disposeAgentMarks } from "./agent-mark.js";
+import { awaiting, isTaken, isV3, visibleChecks } from "./flow-edits-model.js";
+import { orphansOf, isOverridden } from "./flow-revert.js";
+
+const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+const arr = (x) => (Array.isArray(x) ? x : []);
+const str = (x) => (typeof x === "string" ? x : "");
+const repliesOf = (e) => arr(e?.replies).filter(isObj);
+
+/* ═══ Допоміжне ═══ */
+
+/** `HH:MM` локального часу з ISO-рядка; не дата → рядок як є (нічого не вигадуємо). */
+export function clockOf(at) {
+  const s = str(at);
+  const d = new Date(s);
+  if (s === "" || Number.isNaN(d.getTime())) return s;
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** id → `{sha, at}` для записів, яких торкнулась нотатка відновлення (`target.restore.cancels`); пізніша нотатка перекриває. */
+export function withdrawnMap(edits) {
+  const map = new Map();
+  for (const e of arr(edits)) {
+    const r = isObj(e) && e.kind === "note" && isObj(e.target) ? e.target.restore : null;
+    if (!isObj(r)) continue;
+    for (const id of arr(r.cancels)) if (typeof id === "string") map.set(id, { sha: str(r.sha), at: str(r.at) });
+  }
+  return map;
+}
+
+/** Вузли, яких стосується правка (для скоупу, бейджів і пошуку): унікальні, у порядку знаходження. */
+export function nodesOf(e) {
+  const tg = isObj(e?.target) ? e.target : {};
+  const out = [];
+  const add = (v) => { if (typeof v === "string" && v !== "" && !out.includes(v)) out.push(v); };
+  add(tg.node);
+  if (isObj(tg.edge)) { add(tg.edge.from); add(tg.edge.to); }
+  add(tg.from); add(typeof tg.to === "string" ? tg.to : null);
+  if (isObj(tg.to)) add(tg.to.node);
+  if (isObj(e?.prev)) add(e.prev.node);
+  if (isObj(tg.check) && typeof tg.check.ref === "string") add(tg.check.ref.split("#")[0]);
+  return out;
+}
+
+const KIND_TOKEN = { go: "fxActClick", when: "fxActWhen", back: "fxActBack" };
+
+/** «Було / Стало» для значеннєвих і видаляльних правок; решта (додавання, нотатки, анатомія) → `null`. */
+export function diffOf(e, lookup, t = tr) {
+  if (!isObj(e)) return null;
+  const tg = isObj(e.target) ? e.target : {}, prev = isObj(e.prev) ? e.prev : {}, L = isObj(lookup) ? lookup : {};
+  const flowTitle = (id) => (typeof L.flowTitle === "function" ? str(L.flowTitle(id)) : "");
+  const nodeLabel = (id) => (typeof L.nodeLabel === "function" ? str(L.nodeLabel(e.flow, id)) : "");
+  const edgeText = (ed) => (typeof L.edgeText === "function" ? str(L.edgeText(e.flow, ed)) : "");
+  const parentTitle = (id) => (id === null || id === undefined || id === "" ? t("agTopLevel") : flowTitle(id));
+  switch (e.kind) {
+    case "relabel": {
+      if (tg.field === "kind") {
+        const tok = (v) => t(KIND_TOKEN[v ?? "go"] ?? KIND_TOKEN.go);
+        return { was: tok(prev.value), now: tg.next === "when" && tg.when ? `${tok("when")} · ${tg.when}` : tok(tg.next) };
+      }
+      return { was: str(prev.value), now: str(tg.next) };
+    }
+    case "rename-flow": return { was: str(prev.value), now: str(tg.next) };
+    case "move-flow": return { was: parentTitle(prev.parent), now: parentTitle(tg.parent) };
+    case "redirect": {
+      const was = nodeLabel(prev.node), now = nodeLabel(isObj(tg.to) ? tg.to.node : null);
+      return was !== "" && now !== "" ? { was, now } : { was: was || edgeText(tg.edge), now: now || edgeText(tg.edge) };
+    }
+    case "remove-node": return { was: nodeLabel(tg.node), now: t("agRemoved") };
+    case "remove-edge": return { was: edgeText(tg.edge), now: t("agRemoved") };
+    case "remove-flow": return { was: flowTitle(tg.flow), now: t("agRemoved") };
+    default: return null;
+  }
+}
+
+/** Перевірки полотна для відкритого флоу: його власні + глобальні (`flow: null`) — D9. */
+export const checksFor = (checks, flowId) => arr(checks).filter((c) => isObj(c) && (c.flow === null || c.flow === undefined || c.flow === flowId));
+
+const typeOf = (e) => (e.kind === "note" && isObj(e.target) && isObj(e.target.restore) ? "revert" : e.kind === "note" && isObj(e.target) && isObj(e.target.check) ? "check" : "edit");
+
+/* ═══ Модель ═══ */
+
+function itemsOf(src, ctx) {
+  const edits = arr(src?.edits).filter(isObj), raw = src?.raw ?? null;
+  const gone = withdrawnMap(edits);
+  const orph = new Set(orphansOf(edits, raw));
+  const verified = isV3(raw);
+  const { lookup, me, t } = ctx;
+  const out = [];
+  for (const e of edits) {
+    if (orph.has(e)) continue;
+    const type = typeOf(e);
+    const cancelled = e.status !== "done" && gone.has(e.id);
+    const state = cancelled ? "withdrawn" : e.status === "done" ? "done" : awaiting(e) ? "awaiting" : e.status === "working" ? "working" : "new";
+    const ov = state === "new" && isOverridden(e, raw, edits);
+    const flowTitle = typeof lookup?.flowTitle === "function" ? str(lookup.flowTitle(e.flow)) : "";
+    let where = type === "revert" ? t("agRevertNow", clockOf(e.target.restore.at)) : flowTitle;
+    if (ov) where += t("agOverridden");
+    else if (!verified && state === "new" && !isTaken(e) && e.kind !== "note") where += t("agUnverified");
+    if (state === "withdrawn") where += t("agWithdrawn", clockOf(gone.get(e.id).at));
+    const diff = diffOf(e, lookup, t);
+    const thread = [];
+    if (str(e.why) !== "") thread.push({ who: "me", name: t("agYou"), text: e.why });
+    for (const r of repliesOf(e)) {
+      if (r.agent === true) thread.push({ who: "agent", name: t("agTitle"), text: str(r.text) });
+      else if (!me || !str(r.author) || r.author === me) thread.push({ who: "me", name: t("agYou"), text: str(r.text) });
+      else thread.push({ who: "other", name: r.author, text: str(r.text) });
+    }
+    const nodes = nodesOf(e);
+    const rs = repliesOf(e), lastR = rs[rs.length - 1];
+    const own = e.by === "owner";
+    const it = {
+      key: `${str(src?.source) || "flow"}:${e.id}`, source: str(src?.source) || "flow", id: e.id, n: e.n, type, state, title: str(e.text), where, flow: str(e.flow), nodes,
+      edge: isObj(e.target) && isObj(e.target.edge) ? e.target.edge : null, diff, thread,
+      last: state === "awaiting" && lastR ? str(lastR.text) : "",
+      askFirst: own && e.status === "new" && rs.length === 0 && str(e.why) === "",
+      canUndo: own && !isTaken(e) && state === "new" && !ov && type !== "revert",
+      canHistory: isTaken(e) && type === "edit" && e.kind !== "note" && state !== "withdrawn",
+      overridden: ov, edit: e,
+    };
+    const labels = nodes.map((n) => (typeof lookup?.nodeLabel === "function" ? str(lookup.nodeLabel(e.flow, n)) : ""));
+    it.haystack = [it.title, it.where, flowTitle, diff?.was, diff?.now, ...thread.map((x) => x.text), ...thread.map((x) => x.name), "#" + e.n, ...labels]
+      .filter((x) => typeof x === "string").join(" ").toLowerCase();
+    out.push(it);
+  }
+  return { items: out, orphans: orph.size };
+}
+
+const matchesQuery = (it, query) => {
+  const q = str(query).trim().toLowerCase();
+  if (q === "") return true;
+  if (q.startsWith("#")) return String(it.n) === q.slice(1).trim();
+  return it.haystack.includes(q);
+};
+const inScope = (it, scope) => !scope || (it.nodes.includes(scope.node) && (scope.flow === undefined || scope.flow === null || it.flow === scope.flow));
+
+const byN = (a, b) => (Number(b.n) || 0) - (Number(a.n) || 0);
+
+/** Перевірки → рядки (`delegated`: уже доручена відкритою правкою `note`). */
+function checkRows(checks, allEdits, flowId, lookup) {
+  const rows = checksFor(checks, flowId);
+  const visible = new Set(visibleChecks(rows, allEdits));
+  return rows.map((c) => {
+    const ref = c.ref ?? null;
+    return {
+      key: `check:${str(c.code)}:${str(ref)}:${str(c.flow)}`, kind: "check", code: c.code, ref, flow: c.flow ?? null, text: str(c.text), delegated: !visible.has(c), check: c,
+      where: c.flow && typeof lookup?.flowTitle === "function" ? str(lookup.flowTitle(c.flow)) : "", nodes: typeof ref === "string" ? [ref.split("#")[0]] : [],
+    };
+  });
+}
+
+/** Зведення для пігулки острівця й бейджів: ті самі правила, що в панелі. */
+export function summaryOf(edits, checks, flowId, raw = null, lookup = null, t = tr) {
+  const src = { source: "flow", edits, raw };
+  const { items } = itemsOf(src, { lookup, me: "", t });
+  const open = items.filter((i) => i.state === "awaiting" || i.state === "working" || i.state === "new");
+  const aw = open.filter((i) => i.state === "awaiting").length;
+  const working = open.some((i) => i.state === "working");
+  const red = checkRows(checks, arr(edits), flowId, lookup).some((r) => !r.delegated);
+  return { open: open.length, awaiting: aw, markState: working ? "work" : aw > 0 ? "ask" : "idle", redDot: red };
+}
+
+/** Вхід: `{sources, checks, query, scope, flowId, lookup, me, t}` → `{sections, byNode, counts, empty, forceDone, scope, markState}`. */
+export function panelModel({ sources = [], checks = [], query = "", scope = null, flowId = null, lookup = null, me = "", t = tr } = {}) {
+  const all = [];
+  let orphans = 0;
+  const allEdits = [];
+  for (const src of arr(sources)) {
+    if (!isObj(src)) continue;
+    const r = itemsOf(src, { lookup, me, t });
+    all.push(...r.items);
+    orphans += r.orphans;
+    allEdits.push(...arr(src.edits));
+  }
+  const open = all.filter((i) => i.state === "awaiting" || i.state === "working" || i.state === "new");
+  const rows = checkRows(checks, allEdits, flowId, lookup);
+  const counts = {
+    open: open.length, awaiting: open.filter((i) => i.state === "awaiting").length, working: open.filter((i) => i.state === "working").length,
+    checks: rows.filter((r) => !r.delegated).length,
+  };
+  const byNode = {};
+  for (const it of open) for (const n of it.nodes) {
+    const k = `${it.flow}:${n}`;
+    const b = byNode[k] ?? (byNode[k] = { n: 0, awaiting: false });
+    b.n += 1;
+    if (it.state === "awaiting") b.awaiting = true;
+  }
+  const q = str(query).trim();
+  const filtering = q !== "" || !!scope;
+  const shown = all.filter((i) => matchesQuery(i, q) && inScope(i, scope));
+  const sections = {
+    awaiting: shown.filter((i) => i.state === "awaiting").sort(byN),
+    queue: [...shown.filter((i) => i.state === "working").sort(byN), ...shown.filter((i) => i.state === "new").sort(byN)],
+    checks: filtering ? [] : rows,
+    orphans,
+    done: shown.filter((i) => i.state === "done" || i.state === "withdrawn").sort(byN),
+  };
+  const empty = filtering ? (sections.awaiting.length + sections.queue.length + sections.done.length === 0 ? "none" : null) : counts.open === 0 ? "clean" : null;
+  const label = scope && typeof lookup?.nodeLabel === "function" ? str(lookup.nodeLabel(scope.flow, scope.node)) : scope ? str(scope.node) : "";
+  const working = counts.working > 0;
+  return {
+    sections, byNode, counts, empty, forceDone: q !== "", scope: scope ? { ...scope, label } : null,
+    markState: working ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0,
+  };
+}
+
+/** Куди вести оболонку при кліку по картці. */
+export function showTarget(item) {
+  const nodes = arr(item?.nodes);
+  return { flow: str(item?.flow), node: nodes[0] ?? null, edge: item?.edge ?? null, nodes };
+}
+
+/** Подія відповіді з поля картки: перший текст власної нової правки без відповідей і «чому» — це «чому» (`fe-why`), далі — відповідь (`fe-reply`). */
+export function replyEventFor(item, text) {
+  if (item.askFirst) return { type: "fe-why", id: item.id, key: item.key, text };
+  return { type: "fe-reply", id: item.id, key: item.key, text, awaiting: item.state === "awaiting" };
+}
+
+/* ═══ Стан інтерфейсу панелі ═══ */
+
+/** Живе в оболонці, переживає перемальовування: розгорнута картка, складені секції, пошук, скоуп, чернетки. */
+export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: false, searching: false, query: "", scope: null, drafts: {}, wantFocus: null, model: null, rendering: false });
+
+/* ═══ Розмітка ═══ */
+
+const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn" };
+
+function cardHTML(it, t, ui) {
+  const open = ui.open === it.key;
+  const live = it.state === "new" || it.state === "awaiting";
+  const draft = str(ui.drafts[it.key]);
+  const cls = ["ag-it", open ? "on" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
+  const icon = it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
+    : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
+  const acts = [
+    it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(t("agUndo"))}" aria-label="${esc(t("agUndo"))}">${ico("undo", 14)}</button>` : "",
+    it.canHistory ? `<button class="ag-ib" type="button" data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
+  ].join("");
+  const diff = open && it.diff ? `<div class="ag-diff"><div class="was"><i>${esc(t("agWas"))}</i><span class="ag-was">${esc(it.diff.was)}</span></div><div class="now"><i>${esc(t("agNow"))}</i><span class="ag-now">${esc(it.diff.now)}</span></div></div>` : "";
+  const thread = open && it.thread.length ? `<div class="ag-thr">${it.thread.map((m) => `<div class="ag-r"><b>${esc(m.name)}</b>${esc(m.text)}</div>`).join("")}</div>` : "";
+  const say = !open && it.last !== "" ? `<div class="ag-say">${esc(it.last)}</div>` : "";
+  const field = live && (open || it.state === "awaiting")
+    ? `<div class="ag-rep"><textarea data-rep="${esc(it.id)}" rows="1" placeholder="${esc(t("agReply"))}" aria-label="${esc(t("agReply"))}">${esc(draft)}</textarea><button class="ag-send" type="button"${draft.trim() === "" ? " hidden" : ""}>${esc(t("agSend"))}</button></div>` : "";
+  return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}" tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
+    + `<div class="ag-w">${esc(it.where)}</div></div>${say}${diff}${thread}${field}</div><div class="ag-act">${acts}</div></div>`;
+}
+
+function checkRowHTML(r, t) {
+  const btn = r.delegated ? "" : `<button class="ag-ib" type="button" data-delegate="${esc(r.key)}" title="${esc(t("agDelegate"))}" aria-label="${esc(t("agDelegate"))}">${agentMarkSlot("idle", 16, "dg:" + r.key)}</button>`;
+  return `<div class="ag-it ag-ck${r.delegated ? " delegated" : ""}" data-ck="${esc(r.key)}" tabindex="0"><div class="ag-ic">${ico("warn", 14)}</div>`
+    + `<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(r.text)}</div><div class="ag-w">${esc(r.where)}</div></div></div><div class="ag-act">${btn}</div></div>`;
+}
+
+const foldHTML = (action, label, n, open) => `<button class="ag-fold${open ? " open" : ""}" type="button" data-ag="${action}" aria-expanded="${open ? "true" : "false"}"><span>${esc(label)}</span><b>${n}</b></button>`;
+
+/** Усе тіло панелі рядком (для тестів і для `renderAgentPanel`). */
+export function panelHTML(model, t, ui) {
+  const mark = agentMarkSlot(model.markState, 22, "agent-head");
+  const head = ui.searching
+    ? `<label class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}"></label>`
+    : `<span class="ag-title">${esc(t("agTitle"))}</span>`;
+  const top = `<div class="ag-top">${mark}${head}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
+    + `<button class="ag-ib" type="button" data-ag="close" title="${esc(t("agClose"))}" aria-label="${esc(t("agClose"))}">${ico("x", 16)}</button></div>`;
+  const scope = model.scope ? `<div class="ag-scopebar"><button class="ag-scope" type="button" data-ag="unscope" title="${esc(t("agScopeAll"))}" aria-label="${esc(t("agScopeAll"))}">${esc(model.scope.label)}<span aria-hidden="true">×</span></button></div>` : "";
+  const s = model.sections;
+  const parts = [];
+  if (model.empty) parts.push(`<div class="ag-empty">${agentMarkSlot(model.empty === "clean" ? "done" : "idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
+  if (s.awaiting.length) parts.push(`<div class="ag-sec">${esc(t("agAwaiting"))}</div>`, ...s.awaiting.map((i) => cardHTML(i, t, ui)));
+  if (s.queue.length) {
+    if (s.awaiting.length) parts.push(`<div class="ag-sec">${esc(t("agQueue"))}</div>`);
+    parts.push(...s.queue.map((i) => cardHTML(i, t, ui)));
+  }
+  if (s.checks.length) {
+    parts.push(foldHTML("fold-checks", t("agNoticed"), model.counts.checks, ui.checksOpen));
+    if (ui.checksOpen) parts.push(...s.checks.map((r) => checkRowHTML(r, t)));
+  }
+  if (s.orphans > 0) parts.push(`<div class="ag-orph"><span>${esc(t("agOrphans", s.orphans))}</span><button class="ag-lnk" type="button" data-ag="orphans-clear">${esc(t("agOrphansClear"))}</button></div>`);
+  if (s.done.length) {
+    const open = ui.doneOpen || model.forceDone;
+    parts.push(foldHTML("fold-done", t("agDone"), s.done.length, open));
+    if (open) parts.push(...s.done.map((i) => cardHTML(i, t, ui)));
+  }
+  return `${top}${scope}<div class="ag-body">${parts.join("")}</div>`;
+}
+
+const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; };
+
+/** Перемальовує панель в `el`. Чернетки, фокус із кареткою, прокрутка й годинники марок переживають перемальовування. */
+export function renderAgentPanel(el, model, t, ui) {
+  ui.model = model;
+  const doc = el.ownerDocument, act = doc.activeElement && el.contains(doc.activeElement) ? doc.activeElement : null;
+  const keep = act ? {
+    q: act.classList.contains("ag-q"), rep: act.matches("[data-rep]") ? act.closest(".ag-it")?.dataset.key : null,
+    card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
+  } : null;
+  const scroll = el.querySelector(".ag-body")?.scrollTop ?? 0;
+  ui.rendering = true;
+  try {
+    el.innerHTML = panelHTML(model, t, ui);
+    mountMarks(el);
+    const body = el.querySelector(".ag-body");
+    if (body) body.scrollTop = scroll;
+    for (const ta of el.querySelectorAll("[data-rep]")) autosize(ta);
+    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.rep ? "rep:" + keep.rep : keep.card ? "card:" + keep.card : null) : null);
+    ui.wantFocus = null;
+    let target = null;
+    if (want === "q") target = el.querySelector(".ag-q");
+    else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector("[data-rep]") ?? null;
+    else if (want?.startsWith("card:")) target = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5)) ?? null;
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches("[data-rep]") || target.matches(".ag-q"))) {
+        try { target.setSelectionRange(keep.start, keep.end ?? keep.start); } catch { /* тип поля без виділення */ }
+      }
+    }
+  } finally { ui.rendering = false; }
+}
+
+/** Знімає марки панелі (годинники й аніматор) — перед тим, як елемент залишає DOM. */
+export function disposeAgentPanel(el) { disposeAgentMarks(el); el.innerHTML = ""; }
+
+/* ═══ Події ═══ */
+
+const allItems = (ui) => { const s = ui.model?.sections; return s ? [...s.awaiting, ...s.queue, ...s.done] : []; };
+
+/**
+ * Делегування подій на `el`. `onEvent(ev)`: `fe-show {id,key,item}`, `fe-undo {id}`, `fe-history {id}`, `fe-reply {id,key,text,awaiting}`, `fe-why {id,key,text}`,
+ * `fe-delegate {check}`, `fe-orphans-clear`, `fe-search {query}`, `fe-unscope`, `fe-close`. `rerender()` — оболонка перебудовує модель і кличе `renderAgentPanel`.
+ * Повертає функцію зняття слухачів.
+ */
+export function bindAgentPanel(el, { ui, onEvent, rerender }) {
+  const emit = (ev) => onEvent(ev);
+  const find = (key) => allItems(ui).find((i) => i.key === key) ?? null;
+  const closeSearch = () => { ui.query = ""; ui.searching = false; rerender(); emit({ type: "fe-search", query: "" }); };
+  const send = (card) => {
+    const ta = card?.querySelector("[data-rep]");
+    if (!ta) return;
+    const text = ta.value.trim(), item = find(card.dataset.key);
+    if (text === "" || !item) { ta.focus(); return; }
+    ui.drafts[item.key] = "";
+    emit(replyEventFor(item, text));
+    ta.value = "";
+    autosize(ta);
+    const b = card.querySelector(".ag-send"); if (b) b.hidden = true;
+  };
+  const onClick = (e) => {
+    const tg = e.target;
+    if (!tg?.closest) return;
+    const ag = tg.closest("[data-ag]");
+    if (ag && el.contains(ag)) {
+      switch (ag.dataset.ag) {
+        case "search": ui.searching = true; ui.wantFocus = "q"; rerender(); break;
+        case "close": emit({ type: "fe-close" }); break;
+        case "unscope": ui.scope = null; rerender(); emit({ type: "fe-unscope" }); break;
+        case "orphans-clear": emit({ type: "fe-orphans-clear" }); break;
+        case "fold-checks": ui.checksOpen = !ui.checksOpen; rerender(); break;
+        case "fold-done": ui.doneOpen = !ui.doneOpen; rerender(); break;
+        default: break;
+      }
+      return;
+    }
+    const undo = tg.closest("[data-undo]"), hist = tg.closest("[data-hist]"), del = tg.closest("[data-delegate]");
+    if (undo) { emit({ type: "fe-undo", id: undo.dataset.undo }); return; }
+    if (hist) { emit({ type: "fe-history", id: hist.dataset.hist }); return; }
+    if (del) { const row = ui.model?.sections.checks.find((r) => r.key === del.dataset.delegate); if (row) emit({ type: "fe-delegate", check: row.check }); return; }
+    if (tg.closest("[data-rep]")) return;
+    const sendBtn = tg.closest(".ag-send");
+    if (sendBtn) { send(sendBtn.closest(".ag-it")); return; }
+    const ck = tg.closest(".ag-ck");
+    if (ck) { const row = ui.model?.sections.checks.find((r) => r.key === ck.dataset.ck); if (row) emit({ type: "fe-show", id: row.key, key: row.key, item: row }); return; }
+    const card = tg.closest(".ag-it[data-key]");
+    if (!card) return;
+    const key = card.dataset.key, item = find(key);
+    if (!item) return;
+    if (ui.open === key) { if (tg.closest(".ag-hd,.ag-ic")) { ui.open = null; rerender(); } return; }
+    ui.open = key;
+    rerender();
+    emit({ type: "fe-show", id: item.id, key, item });
+  };
+  const onInput = (e) => {
+    const tg = e.target;
+    if (tg.matches?.("[data-rep]")) {
+      const card = tg.closest(".ag-it"), b = card.querySelector(".ag-send");
+      ui.drafts[card.dataset.key] = tg.value;
+      if (b) b.hidden = tg.value.trim() === "";
+      autosize(tg);
+    } else if (tg.matches?.(".ag-q")) {
+      ui.query = tg.value;
+      rerender();
+      emit({ type: "fe-search", query: ui.query });
+    }
+  };
+  const onKey = (e) => {
+    const tg = e.target;
+    if (tg.matches?.("[data-rep]")) {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(tg.closest(".ag-it")); }
+      else if (e.key === "Escape") tg.blur();
+      return;
+    }
+    if (tg.matches?.(".ag-q")) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(); } return; }
+    if (!tg.matches?.(".ag-it[data-key]")) return;
+    if (e.key === "Enter") {
+      const item = find(tg.dataset.key);
+      if (item) { e.preventDefault(); ui.open = item.key; rerender(); emit({ type: "fe-show", id: item.id, key: item.key, item }); }
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const cards = [...el.querySelectorAll(".ag-it[data-key]")], i = cards.indexOf(tg), j = Math.max(0, Math.min(cards.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      ui.open = cards[j].dataset.key;
+      ui.wantFocus = "card:" + ui.open;
+      rerender();
+      el.querySelector(`.ag-it[data-key="${CSS.escape(ui.open)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+  };
+  const onFocusOut = (e) => {
+    if (ui.rendering) return;
+    const q = e.target;
+    if (q.matches?.(".ag-q") && q.value.trim() === "") closeSearch();
+  };
+  el.addEventListener("click", onClick);
+  el.addEventListener("input", onInput);
+  el.addEventListener("keydown", onKey);
+  el.addEventListener("focusout", onFocusOut);
+  return () => {
+    el.removeEventListener("click", onClick); el.removeEventListener("input", onInput);
+    el.removeEventListener("keydown", onKey); el.removeEventListener("focusout", onFocusOut);
+  };
+}
+
+/* ═══ Маршрутизація в контролер ═══ */
+
+/** Код відмови контролера/сервера → ключ i18n тосту. Невідомий → `agErrGeneric`. */
+const TOAST_BY_REASON = {
+  unreadable: "agErrUnreadable", busy: "agErrBusy", stale: "agErrStale", "changed-meanwhile": "agErrChanged", taken: "agErrTaken", gone: "agErrGone", unknown: "agErrUnknown",
+  "too-many-replies": "agErrTooMany", "bad-reply": "agErrBadReply", "bad-why": "agErrBadReply", empty: "agErrEmpty", "scope-changed": "agErrScope", "bad-sha": "agErrBadSha",
+  "bad-intent": "agErrBadIntent", "dup-screen": "agErrDupScreen", "sha-not-found": "agErrNoFlowAtPoint",
+};
+/** Усі ключі, які може повернути `toastKeyFor` (оболонка й тест звіряють їх зі словником). */
+export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agErrRollback", "agErrGeneric"])];
+
+/** Результат контролера → ключ тосту або `null` (тихо). Невдалий відкат власного запису (`rollbackFailed`) важливіший за причину. */
+export function toastKeyFor(ev, res) {
+  if (!isObj(res)) return null;
+  if (res.ok === false) {
+    if (res.rollbackFailed) return "agErrRollback";
+    return TOAST_BY_REASON[res.code] ?? TOAST_BY_REASON[res.reason] ?? "agErrGeneric";
+  }
+  return res.ok === true && ev?.type === "fe-reply" && ev.awaiting === true ? "agSent" : null;
+}
+
+/**
+ * Подія панелі → дія контролера. `ctx`: `{me, show(item), openHistory(id), toast(key, ...args), ui?, rerender?}`. Повертає результат контролера (або `null`).
+ * Невдала відповідь повертає чернетку в поле (`ui.drafts[key]`), щоб текст не пропав.
+ */
+export async function routePanelEvent(ev, ctl, ctx) {
+  const toast = (k, ...a) => { if (typeof ctx?.toast === "function") ctx.toast(k, ...a); };
+  let res = null;
+  switch (ev?.type) {
+    case "fe-show": if (typeof ctx?.show === "function") ctx.show(ev.item ?? null); return null;
+    case "fe-history": if (typeof ctx?.openHistory === "function") ctx.openHistory(ev.id); return null;
+    case "fe-undo": {
+      const d = ctl.undoDepthOf(ev.id);
+      if (d > 1) { toast("agUndoDepth", d); return null; }
+      res = d === 1 ? await ctl.undo() : await ctl.dropEdit(ev.id);
+      break;
+    }
+    case "fe-reply": res = await ctl.reply(ev.id, ev.text, ctx?.me); break;
+    case "fe-why": res = await ctl.setWhy(ev.id, ev.text); break;
+    case "fe-delegate": res = await ctl.delegate(ev.check); break;
+    case "fe-orphans-clear": res = await ctl.removeOrphans(); break;
+    default: return null;                                     // fe-search / fe-close / fe-unscope — справа оболонки й `ui`
+  }
+  const key = toastKeyFor(ev, res);
+  if (key) toast(key);
+  if (isObj(res) && res.ok === false && (ev.type === "fe-reply" || ev.type === "fe-why") && ev.key && ctx?.ui?.drafts) {
+    ctx.ui.drafts[ev.key] = ev.text;
+    if (typeof ctx.rerender === "function") ctx.rerender();
+  }
+  return res;
+}

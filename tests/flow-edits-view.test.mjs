@@ -1,0 +1,410 @@
+// Т-Б15: панель «Агент» — чиста модель, розмітка рядком і маршрутизація подій (без DOM; живий рендер — tests/live/flow-edits-view.test.mjs).
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+import { t, DICT } from "../app/i18n.js";
+import { ICONS, ico } from "../app/icons.js";
+import {
+  panelModel, summaryOf, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
+  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS,
+} from "../app/flow-edits-view.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const L = { flowTitle: (id) => (id ? "Флоу " + id : ""), nodeLabel: (f, n) => "Екран " + n, edgeText: (f, e) => "Перехід " + (e?.from ?? e) };
+
+// Сирий flow.json v3, у якому типова правка E() «приземлилась» (підпис n1 = X).
+const RAW = () => ({ version: 3, flows: [{ id: "f1", title: "Флоу f1", nodes: [{ id: "n1", kind: "screen", label: "X" }, { id: "n2", kind: "screen", label: "Z" }], edges: [] }], pages: {} });
+const E = (id, patch = {}) => ({
+  id, n: Number(String(id).replace(/\D/g, "")) || 1, kind: "relabel", flow: "f1", target: { node: "n1", field: "label", next: "X" },
+  text: "Текст " + id, why: "", status: "new", replies: [], by: "owner", at: "2026-11-28T10:00:00Z", prev: { value: "Y" }, ...patch,
+});
+const AGENT = (text = "Питання?") => ({ id: "fr_a" + Math.random().toString(36).slice(2, 6), author: "Агент", text, ts: "t", agent: true });
+const ME = (text = "Відповідь") => ({ id: "fr_m" + Math.random().toString(36).slice(2, 6), author: "Я", text, ts: "t" });
+const M = (edits, { raw = RAW(), ...extra } = {}) => panelModel({ sources: [{ source: "flow", edits, raw }], checks: [], query: "", scope: null, flowId: "f1", lookup: L, me: "Я", t, ...extra });
+const ids = (list) => list.map((x) => x.id);
+
+/* 1 */
+test("розкладка за станами: працює перед новою; awaiting окремо; done окремо", () => {
+  const m = M([E("e1"), E("e2", { status: "working" }), E("e3", { replies: [AGENT()], status: "working" }), E("e4", { status: "done" }), E("e5")]);
+  assert.deepEqual(ids(m.sections.awaiting), ["e3"]);
+  assert.deepEqual(ids(m.sections.queue), ["e2", "e5", "e1"]);
+  assert.deepEqual(ids(m.sections.done), ["e4"]);
+  assert.equal(m.sections.awaiting[0].state, "awaiting");
+  assert.equal(m.sections.queue[0].state, "working");
+  assert.equal(m.sections.queue[1].state, "new");
+  assert.equal(m.sections.awaiting[0].key, "flow:e3");
+  assert.equal(m.sections.awaiting[0].last, "Питання?");
+});
+
+/* 2 */
+test("знята (D5): у cancels і не done → withdrawn у «Готово», суфікс з годиною; нотатка — type revert", () => {
+  const at = new Date(2026, 10, 28, 9, 5).toISOString();
+  const note = E("e9", { kind: "note", flow: "", target: { restore: { sha: "abcdef12", at, cancels: ["e2"] } }, text: "Повернено" });
+  const m = M([E("e2", { status: "working" }), note]);
+  const w = m.sections.done.find((x) => x.id === "e2");
+  assert.ok(w, "знята правка в done");
+  assert.equal(w.state, "withdrawn");
+  assert.ok(w.where.endsWith(t("agWithdrawn", "09:05")), w.where);
+  const r = [...m.sections.queue, ...m.sections.done].find((x) => x.id === "e9");
+  assert.equal(r.type, "revert");
+  assert.deepEqual([...withdrawnMap([note]).keys()], ["e2"]);
+});
+
+/* 3 */
+test("відкат не знімає done: запис у cancels, але статус done → лишається done", () => {
+  const note = E("e9", { kind: "note", flow: "", target: { restore: { sha: "abcdef12", at: "x", cancels: ["e2"] } } });
+  const m = M([E("e2", { status: "done" }), note]);
+  assert.equal(m.sections.done.find((x) => x.id === "e2").state, "done");
+  assert.equal(m.sections.done.find((x) => x.id === "e2").where.includes(t("agWithdrawn", "x")), false);
+});
+
+/* 4 */
+test("сироти виключені зі списків і лише збільшують orphans", () => {
+  const orphan = E("e7", { kind: "add-screen", target: { node: "nX" }, prev: null });
+  const m = M([E("e1"), orphan]);
+  assert.equal(m.sections.orphans, 1);
+  assert.deepEqual(ids([...m.sections.awaiting, ...m.sections.queue, ...m.sections.done]), ["e1"]);
+  assert.equal(m.counts.open, 1);
+});
+
+/* 5 */
+test("перекрито: лишається в черзі, суфікс, без скасування", () => {
+  const ov = E("e1", { target: { node: "n2", field: "label", next: "Q" } });          // ціль жива, значення Z ≠ Q
+  const m = M([ov]);
+  const it = m.sections.queue[0];
+  assert.equal(it.id, "e1");
+  assert.ok(it.where.endsWith(t("agOverridden")), it.where);
+  assert.equal(it.canUndo, false);
+});
+
+/* 6 */
+test("не перевірено: raw не v3 → суфікс у черзі", () => {
+  const m = panelModel({ sources: [{ source: "flow", edits: [E("e1")], raw: null }], checks: [], query: "", scope: null, flowId: "f1", lookup: L, me: "Я", t });
+  assert.ok(m.sections.queue[0].where.endsWith(t("agUnverified")), m.sections.queue[0].where);
+});
+
+/* 7 */
+test("canUndo лише для своєї не взятої; canHistory лише для взятої", () => {
+  const own = E("e1"), taken = E("e2", { status: "working" }), withAgent = E("e3", { replies: [AGENT()] }), other = E("e4", { by: "agent" });
+  const answered = E("e6", { replies: [AGENT(), ME()] });                                      // агент спитав, власник відповів: стан `new`, але вже взята
+  const m = M([own, taken, withAgent, other, answered]);
+  const by = Object.fromEntries([...m.sections.awaiting, ...m.sections.queue].map((x) => [x.id, x]));
+  assert.deepEqual([by.e1.canUndo, by.e1.canHistory], [true, false]);
+  assert.deepEqual([by.e2.canUndo, by.e2.canHistory], [false, true]);
+  assert.deepEqual([by.e3.canUndo, by.e3.canHistory], [false, true]);
+  assert.equal(by.e4.canUndo, false);
+  assert.deepEqual([by.e6.state, by.e6.canUndo, by.e6.canHistory], ["new", false, true]);
+});
+
+/* 8 */
+test("фільтр: текст, назва флоу, Було/Стало, нитка, #n, автор, екран; запит форсує «Готово»", () => {
+  const edits = [
+    E("e1", { text: "Перша правка" }),
+    E("e2", { text: "Друга", replies: [ME("унікальнийсловоНитки")] }),
+    E("e3", { text: "Третя", prev: { value: "унікальнеБуло" }, target: { node: "n1", field: "label", next: "унікальнеСтало" } }),
+    E("e4", { text: "Четверта", status: "done" }),
+    E("e5", { text: "П'ята", replies: [{ id: "fr_x", author: "Марина", text: "ок", ts: "t" }] }),
+  ];
+  const f = (q) => { const m = M(edits, { query: q }); return ids([...m.sections.awaiting, ...m.sections.queue, ...m.sections.done]).sort(); };
+  assert.deepEqual(f("перша"), ["e1"]);
+  assert.deepEqual(f("унікальнийсловонитки"), ["e2"]);
+  assert.deepEqual(f("унікальнебуло"), ["e3"]);
+  assert.deepEqual(f("унікальнестало"), ["e3"]);
+  assert.deepEqual(f("марина"), ["e5"]);
+  assert.deepEqual(f("#4"), ["e4"]);
+  assert.deepEqual(f("#1"), ["e1"]);
+  assert.deepEqual(f("флоу f1").length, 5);
+  assert.deepEqual(f("екран n1").length, 5);
+  assert.equal(M(edits, { query: "четверта" }).forceDone, true);
+  assert.equal(M(edits, { query: "" }).forceDone, false);
+});
+
+/* 9 */
+test("скоуп вузла: лише елементи про вузол; counts не міняється від фільтра/скоупу", () => {
+  const edits = [E("e1"), E("e2", { target: { node: "n2", field: "label", next: "Z" } }), E("e3", { text: "Ще" })];
+  const all = M(edits), sc = M(edits, { scope: { flow: "f1", node: "n2" } }), q = M(edits, { query: "ще" });
+  assert.deepEqual(ids(sc.sections.queue), ["e2"]);
+  assert.deepEqual(sc.counts, all.counts);
+  assert.deepEqual(q.counts, all.counts);
+  assert.equal(sc.scope.label, "Екран n2");
+  assert.equal(sc.sections.checks.length, 0, "перевірки при скоупі ховаються");
+});
+
+/* 10 */
+test("empty: clean, none, null", () => {
+  assert.equal(M([]).empty, "clean");
+  assert.equal(M([E("e1", { status: "done" })]).empty, "clean");
+  assert.equal(M([E("e1")]).empty, null);
+  assert.equal(M([E("e1")], { query: "немає такого" }).empty, "none");
+  assert.equal(M([E("e1", { status: "done", text: "знайдена" })], { query: "знайдена" }).empty, null);
+});
+
+/* 11 */
+test("byNode: лічильник на вузол і прапор awaiting; done не рахуються", () => {
+  const m = M([E("e1"), E("e2", { replies: [AGENT()] }), E("e3", { status: "done" }), E("e4", { target: { node: "n2", field: "label", next: "Z" } })]);
+  assert.deepEqual(m.byNode["f1:n1"], { n: 2, awaiting: true });
+  assert.deepEqual(m.byNode["f1:n2"], { n: 1, awaiting: false });
+});
+
+/* 12 */
+test("перевірки: поточний флоу + глобальні; делеговані dimmed; counts.checks лише неделеговані", () => {
+  const checks = [
+    { code: "a", flow: "f1", ref: "n1", text: "A" }, { code: "b", flow: "f2", ref: "n9", text: "B" }, { code: "c", flow: null, ref: "p1", text: "C" }, { code: "d", flow: "f1", ref: "n2", text: "D" },
+  ];
+  assert.deepEqual(checksFor(checks, "f1").map((c) => c.code), ["a", "c", "d"]);
+  const del = E("e8", { kind: "note", target: { flow: "f1", check: { code: "d", ref: "n2" } }, text: "D" });
+  const m = M([del], { checks });
+  const rows = m.sections.checks;
+  assert.deepEqual(rows.map((r) => [r.code, r.delegated]), [["a", false], ["c", false], ["d", true]]);
+  assert.equal(m.counts.checks, 2);
+  assert.equal(m.sections.queue[0].type, "check");
+});
+
+/* 13 */
+test("два джерела (шов В): злиття з ключами flow:id; джерело без edits не падає", () => {
+  const m = panelModel({
+    sources: [{ source: "flow", edits: [E("e1")], raw: RAW() }, { source: "flow", edits: [E("e2")], raw: RAW() }, { source: "flow" }],
+    checks: [], query: "", scope: null, flowId: "f1", lookup: L, me: "Я", t,
+  });
+  assert.deepEqual(m.sections.queue.map((x) => x.key).sort(), ["flow:e1", "flow:e2"]);
+});
+
+/* 14 */
+test("summaryOf: markState work > ask > idle; redDot — неделеговані перевірки", () => {
+  const both = [E("e1", { status: "working" }), E("e2", { replies: [AGENT()] })];
+  assert.equal(summaryOf(both, [], "f1").markState, "work");
+  assert.equal(summaryOf([E("e2", { replies: [AGENT()] })], [], "f1").markState, "ask");
+  assert.equal(summaryOf([E("e1")], [], "f1").markState, "idle");
+  const s = summaryOf(both, [], "f1");
+  assert.deepEqual([s.open, s.awaiting, s.redDot], [2, 1, false]);
+  assert.equal(summaryOf([], [{ code: "a", flow: "f1", ref: "n1", text: "A" }], "f1").redDot, true);
+  assert.equal(summaryOf([E("e8", { kind: "note", target: { flow: "f1", check: { code: "a", ref: "n1" } } })], [{ code: "a", flow: "f1", ref: "n1", text: "A" }], "f1").redDot, false);
+});
+
+/* 15 */
+test("diffOf: relabel, rename-flow, move-flow, redirect, remove-*, add/note/anat → null", () => {
+  const D = (e) => diffOf(e, L, t);
+  assert.deepEqual(D(E("e1", { prev: { value: "Було" }, target: { node: "n1", field: "label", next: "Стало" } })), { was: "Було", now: "Стало" });
+  assert.deepEqual(D(E("e1", { kind: "rename-flow", prev: { value: "A" }, target: { flow: "f1", next: "B" } })), { was: "A", now: "B" });
+  assert.deepEqual(D(E("e1", { kind: "move-flow", prev: { parent: "f2", after: null, index: 0 }, target: { flow: "f1", parent: "f3", after: null } })), { was: "Флоу f2", now: "Флоу f3" });
+  assert.deepEqual(D(E("e1", { kind: "move-flow", prev: { parent: null, after: null, index: 0 }, target: { flow: "f1", parent: "f3", after: null } })), { was: t("agTopLevel"), now: "Флоу f3" });
+  const rd = D(E("e1", { kind: "redirect", prev: { node: "n2", state: null }, target: { edge: { from: "n1", to: "n2" }, end: "to", to: { node: "n3", state: null } } }));
+  assert.deepEqual(rd, { was: "Екран n2", now: "Екран n3" });
+  assert.deepEqual(D(E("e1", { kind: "remove-node", prev: null, target: { node: "n1" } })), { was: "Екран n1", now: t("agRemoved") });
+  assert.deepEqual(D(E("e1", { kind: "remove-edge", prev: null, target: { edge: { from: "n1", to: "n2" } } })), { was: "Перехід n1", now: t("agRemoved") });
+  assert.deepEqual(D(E("e1", { kind: "remove-flow", prev: null, target: { flow: "f9" } })), { was: "Флоу f9", now: t("agRemoved") });
+  for (const kind of ["add-screen", "add-edge", "add-state", "add-decision", "add-flow", "note", "anat", "extract"]) assert.equal(D(E("e1", { kind, prev: null, target: { node: "n1" } })), null, kind);
+});
+
+/* 16 */
+test("нитка: why — перше повідомлення «Ви»; далі за thread; агент і «інший»", () => {
+  const m = M([E("e1", { why: "Бо так", replies: [AGENT("Ок?"), ME("Так"), { id: "fr_z", author: "Марина", text: "я теж", ts: "t" }] })]);
+  const th = m.sections.queue[0].thread ?? m.sections.awaiting[0].thread;
+  assert.deepEqual(th.map((x) => [x.who, x.name, x.text]), [["me", t("agYou"), "Бо так"], ["agent", "Агент", "Ок?"], ["me", t("agYou"), "Так"], ["other", "Марина", "я теж"]]);
+});
+
+/* 17 */
+test("askFirst: власна, нова, без відповідей і без why", () => {
+  const m = M([E("e1"), E("e2", { why: "є" }), E("e3", { replies: [ME()] }), E("e4", { status: "working" }), E("e5", { by: "agent" })]);
+  const by = Object.fromEntries(m.sections.queue.map((x) => [x.id, x.askFirst]));
+  assert.deepEqual(by, { e1: true, e2: false, e3: false, e4: false, e5: false });
+  assert.deepEqual(replyEventFor(m.sections.queue.find((x) => x.id === "e1"), "привіт"), { type: "fe-why", id: "e1", key: "flow:e1", text: "привіт" });
+  assert.deepEqual(replyEventFor(m.sections.queue.find((x) => x.id === "e3"), "привіт"), { type: "fe-reply", id: "e3", key: "flow:e3", text: "привіт", awaiting: false });
+});
+
+test("nodesOf / clockOf / showTarget", () => {
+  assert.deepEqual(nodesOf(E("e1", { kind: "add-edge", target: { edge: { from: "a", to: "b" } } })), ["a", "b"]);
+  assert.deepEqual(nodesOf(E("e1", { kind: "redirect", prev: { node: "p" }, target: { edge: { from: "a", to: "b" }, end: "to", to: { node: "c", state: null } } })).sort(), ["a", "b", "c", "p"]);
+  assert.deepEqual(nodesOf(E("e1", { kind: "note", target: { flow: "f1", check: { code: "x", ref: "n7#s1" } } })), ["n7"]);
+  assert.equal(clockOf(new Date(2026, 0, 2, 3, 4).toISOString()), "03:04");
+  assert.equal(clockOf("не дата"), "не дата");
+  const m = M([E("e1")]);
+  assert.deepEqual(showTarget(m.sections.queue[0]), { flow: "f1", node: "n1", edge: null, nodes: ["n1"] });
+});
+
+/* ═══ Розмітка ═══ */
+const HT = (m, ui = newUiState()) => panelHTML(m, t, ui);
+
+test("розмітка: без пілюль статусу, часу, номера n, степера", () => {
+  const m = M([E("e12", { text: "Звичайна правка" }), E("e13", { status: "done" })]);
+  const ui = newUiState(); ui.open = "flow:e12"; ui.doneOpen = true;
+  const html = HT(m, ui);
+  assert.doesNotMatch(html, /class="[^"]*(?:pill|badge|stepper|\bag-n\b|\bag-time\b|\bag-st\b)/);
+  assert.doesNotMatch(html, /#12|>12<|10:00|2026-11-28/);
+});
+
+test("розмітка: крапка лише в awaiting", () => {
+  const html = HT(M([E("e1"), E("e2", { replies: [AGENT()] })]));
+  const card = (id) => html.split('<div class="ag-it').find((c) => c.includes(`data-it="${id}"`));
+  assert.match(card("e2"), /class="ag-dot"/);
+  assert.doesNotMatch(card("e1"), /ag-dot/);
+  assert.equal((html.match(/class="ag-dot"/g) ?? []).length, 1);
+});
+
+test("розмітка: розгорнута картка має Було/Стало; Було закреслене (.ag-was)", () => {
+  const m = M([E("e1", { prev: { value: "Було" }, target: { node: "n1", field: "label", next: "Стало" } })]);
+  const ui = newUiState(); ui.open = "flow:e1";
+  const html = HT(m, ui);
+  assert.match(html, /class="ag-diff"/);
+  assert.match(html, new RegExp(`${t("agWas")}[\\s\\S]*class="ag-was"[^>]*>Було<`));
+  assert.match(html, new RegExp(`${t("agNow")}[\\s\\S]*>Стало<`));
+  assert.doesNotMatch(HT(m), /ag-diff/, "згорнута картка без блоку");
+});
+
+test("розмітка: видалення — «Стало» = прибрано", () => {
+  const raw = RAW(); raw.flows[0].nodes[0].removing = true;
+  const m = M([E("e1", { kind: "remove-node", prev: null, target: { node: "n1" } })], { raw });
+  const ui = newUiState(); ui.open = "flow:e1";
+  assert.match(HT(m, ui), new RegExp(`class="ag-now"[^>]*>${t("agRemoved")}<`));
+});
+
+test("розмітка: усе, що вводить користувач, екранується", () => {
+  const evil = "<script>alert(1)</script>";
+  const m = M([E("e1", { text: evil, why: evil, replies: [AGENT(evil), ME(evil)], prev: { value: evil }, target: { node: "n1", field: "label", next: evil } })]);
+  const ui = newUiState(); ui.open = "flow:e1"; ui.query = evil; ui.searching = true; ui.drafts["flow:e1"] = evil;
+  const html = HT(m, ui);
+  assert.doesNotMatch(html, /<script/);
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test("розмітка: порожні стани, секції, сироти, рядок «Полотно помітило»", () => {
+  assert.match(HT(M([])), new RegExp(t("agEmpty")));
+  assert.match(HT(M([E("e1")], { query: "ніщо" })), new RegExp(t("agNone")));
+  const orph = E("e7", { kind: "add-screen", target: { node: "nX" }, prev: null });
+  const h = HT(M([orph], {}));
+  assert.match(h, /data-ag="orphans-clear"/);
+  assert.match(h, new RegExp(t("agOrphans", 1)));
+  const h2 = HT(M([E("e1"), E("e2", { replies: [AGENT()] })]));
+  assert.match(h2, new RegExp(t("agAwaiting")));
+  assert.match(h2, new RegExp(t("agQueue")));
+  assert.doesNotMatch(HT(M([E("e1")])), new RegExp(t("agQueue")), "«Черга» без «Чекає» не підписується");
+  assert.match(HT(M([E("e1")], { checks: [{ code: "a", flow: "f1", ref: "n1", text: "A" }] })), new RegExp(t("agNoticed")));
+  assert.doesNotMatch(HT(M([E("e1")], { checks: [{ code: "a", flow: "f1", ref: "n1", text: "A" }], query: "правка" })), new RegExp(t("agNoticed")), "ховається при пошуку");
+});
+
+test("розмітка: дії (undo/hist/delegate), поле відповіді, режим пошуку", () => {
+  const m = M([E("e1"), E("e2", { status: "working" }), E("e3", { replies: [AGENT()] })], { checks: [{ code: "a", flow: "f1", ref: "n1", text: "A" }] });
+  const ui = newUiState(); ui.checksOpen = true;
+  const html = HT(m, ui);
+  assert.match(html, /data-undo="e1"/);
+  assert.doesNotMatch(html, /data-undo="e2"/);
+  assert.match(html, /data-hist="e2"/);
+  assert.match(html, /data-delegate=/);
+  assert.match(html, /data-rep="e3"/, "awaiting: поле відповіді одразу");
+  assert.doesNotMatch(html, /data-rep="e2"/, "working: без поля");
+  assert.doesNotMatch(html, /class="ag-q"/);
+  const s = newUiState(); s.searching = true; s.query = "аб";
+  assert.match(HT(m, s), /<input class="ag-q"[^>]*value="аб"/);
+});
+
+test("публічні функції DOM-шару експортовані", () => {
+  assert.equal(typeof renderAgentPanel, "function");
+  assert.equal(typeof bindAgentPanel, "function");
+});
+
+/* ═══ Маршрутизація ═══ */
+function fakeCtl(depth = 1) {
+  const c = { calls: [] };
+  const ok = async (name, ...a) => { c.calls.push([name, ...a]); return { ok: true }; };
+  Object.assign(c, {
+    undoDepthOf: (id) => { c.calls.push(["undoDepthOf", id]); return depth; },
+    undo: () => ok("undo"), dropEdit: (id) => ok("dropEdit", id), reply: (id, text, me) => ok("reply", id, text, me),
+    setWhy: (id, text) => ok("setWhy", id, text), delegate: (chk) => ok("delegate", chk), removeOrphans: () => ok("removeOrphans"),
+  });
+  return c;
+}
+const fakeCtx = () => { const x = { log: [], drafts: {} }; return Object.assign(x, { me: "Я", show: (i) => x.log.push(["show", i]), openHistory: (id) => x.log.push(["hist", id]), toast: (k, ...a) => x.log.push(["toast", k, ...a]), ui: { drafts: x.drafts }, rerender: () => x.log.push(["rerender"]) }); };
+const calls = (c) => c.calls.filter((x) => x[0] !== "undoDepthOf");
+
+test("fe-undo: глибина 1 → undo; >1 → тост із глибиною; 0 → dropEdit", async () => {
+  let c = fakeCtl(1), x = fakeCtx();
+  await routePanelEvent({ type: "fe-undo", id: "e1" }, c, x);
+  assert.deepEqual(calls(c), [["undo"]]);
+  c = fakeCtl(3); x = fakeCtx();
+  await routePanelEvent({ type: "fe-undo", id: "e1" }, c, x);
+  assert.deepEqual(calls(c), []);
+  assert.deepEqual(x.log, [["toast", "agUndoDepth", 3]]);
+  c = fakeCtl(0); x = fakeCtx();
+  await routePanelEvent({ type: "fe-undo", id: "e1" }, c, x);
+  assert.deepEqual(calls(c), [["dropEdit", "e1"]]);
+});
+
+test("fe-reply: awaiting → тост agSent; не awaiting → без тосту; відмова → чернетка повертається й тост помилки", async () => {
+  let c = fakeCtl(), x = fakeCtx();
+  await routePanelEvent({ type: "fe-reply", id: "e1", text: "так", awaiting: true }, c, x);
+  assert.deepEqual(calls(c), [["reply", "e1", "так", "Я"]]);
+  assert.deepEqual(x.log, [["toast", "agSent"]]);
+  c = fakeCtl(); x = fakeCtx();
+  await routePanelEvent({ type: "fe-reply", id: "e1", text: "так", awaiting: false }, c, x);
+  assert.deepEqual(x.log, []);
+  c = fakeCtl(); c.reply = async () => ({ ok: false, reason: "taken" }); x = fakeCtx();
+  await routePanelEvent({ type: "fe-reply", id: "e1", text: "так", awaiting: true, key: "flow:e1" }, c, x);
+  assert.equal(x.drafts["flow:e1"], "так");
+  assert.deepEqual(x.log, [["toast", "agErrTaken"], ["rerender"]]);
+});
+
+test("fe-why і fe-reply — різні виклики контролера", async () => {
+  const c = fakeCtl(), x = fakeCtx();
+  await routePanelEvent({ type: "fe-why", id: "e1", text: "чому" }, c, x);
+  assert.deepEqual(calls(c), [["setWhy", "e1", "чому"]]);
+});
+
+test("fe-delegate і fe-orphans-clear — рівно один виклик", async () => {
+  const c = fakeCtl(), x = fakeCtx();
+  const chk = { code: "a", flow: "f1", ref: "n1", text: "A" };
+  await routePanelEvent({ type: "fe-delegate", check: chk }, c, x);
+  await routePanelEvent({ type: "fe-orphans-clear" }, c, x);
+  assert.deepEqual(calls(c), [["delegate", chk], ["removeOrphans"]]);
+});
+
+test("fe-show / fe-history / fe-search — лише ctx", async () => {
+  const c = fakeCtl(), x = fakeCtx();
+  const item = { id: "e1", flow: "f1", nodes: ["n1"] };
+  await routePanelEvent({ type: "fe-show", id: "e1", item }, c, x);
+  await routePanelEvent({ type: "fe-history", id: "e1" }, c, x);
+  await routePanelEvent({ type: "fe-search", query: "x" }, c, x);
+  assert.deepEqual(c.calls, []);
+  assert.deepEqual(x.log, [["show", item], ["hist", "e1"]]);
+});
+
+test("toastKeyFor: усі коди контролера й сервера мають ключ; невідомий → загальний; успіх reply → agSent", () => {
+  const codes = ["unreadable", "busy", "stale", "changed-meanwhile", "taken", "gone", "unknown", "too-many-replies", "bad-reply", "empty", "scope-changed", "bad-sha", "bad-intent", "dup-screen", "sha-not-found"];
+  const seen = new Set();
+  for (const reason of codes) {
+    const k = toastKeyFor({ type: "fe-reply" }, { ok: false, reason });
+    assert.ok(k && DICT.uk[k] !== undefined && DICT.en[k] !== undefined, `${reason} → ${k}`);
+    assert.notEqual(k, "agErrGeneric", `${reason} має власний ключ`);
+    seen.add(k);
+  }
+  assert.equal(seen.size, codes.length, "кожен код має свій ключ");
+  assert.equal(toastKeyFor({ type: "fe-undo" }, { ok: false, reason: "error", code: "sha-not-found" }), toastKeyFor({}, { ok: false, reason: "sha-not-found" }));
+  assert.equal(toastKeyFor({}, { ok: false, reason: "щось-нове" }), "agErrGeneric");
+  assert.equal(toastKeyFor({}, { ok: false, reason: "stale", rollbackFailed: true }), "agErrRollback");
+  assert.equal(toastKeyFor({ type: "fe-reply", awaiting: true }, { ok: true }), "agSent");
+  assert.equal(toastKeyFor({ type: "fe-reply", awaiting: false }, { ok: true }), null);
+  assert.equal(toastKeyFor({ type: "fe-undo" }, { ok: true }), null);
+  for (const k of TOAST_KEYS) assert.ok(DICT.uk[k] !== undefined && DICT.en[k] !== undefined, k);
+});
+
+/* ═══ Охоронці ═══ */
+test("іконки: agent, undo, redo, clock, flowedit, revert; ico кидає на невідомій", () => {
+  for (const n of ["agent", "undo", "redo", "clock", "flowedit", "revert", "search", "x", "warn"]) assert.doesNotThrow(() => ico(n), n);
+  assert.throws(() => ico("nope"));
+  const src = readFileSync(path.join(ROOT, "app/icons.js"), "utf8");
+  for (const m of src.matchAll(/^ {2}([a-z][a-zA-Z0-9]*): `/gm)) assert.ok(ICONS[m[1]], m[1]);
+});
+
+test("модуль без кириличних літералів і без DOM/мережі на імпорті", () => {
+  const src = readFileSync(path.join(ROOT, "app/flow-edits-view.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(?<!:)\/\/[^\n]*/g, "");
+  assert.doesNotMatch(src, /["'`][^"'`\n]*[а-яіїєґА-ЯІЇЄҐ][^"'`\n]*["'`]/);
+  assert.doesNotMatch(src, /\bfetch\s*\(/);
+});
+
+test("i18n: ключі ag* парні в UK і EN", () => {
+  const a = Object.keys(DICT.uk).filter((k) => k.startsWith("ag")), b = Object.keys(DICT.en).filter((k) => k.startsWith("ag"));
+  assert.deepEqual(a.sort(), b.sort());
+  assert.ok(a.length >= 30);
+});

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Панель «Агент» (фікстура живих тестів)</title>
+<link rel="stylesheet" href="../../../app/styles.css">
+<style>html,body{margin:0;height:100%;background:var(--bg)}</style>
+</head>
+<body>
+<!-- ОДИН контракт для живого тесту панелі: `window.ui`, `window.events` (журнал onEvent), `window.render()` (перебудова моделі й розмітки, як це робить оболонка),
+     `window.state` ({edits, checks}), `window.ready`. -->
+<aside id="agent-panel" class="insp ag"></aside>
+<script type="module">
+import { SPRITE } from "../../../app/icons.js";
+import { t } from "../../../app/i18n.js";
+import { panelModel, renderAgentPanel, bindAgentPanel, newUiState } from "../../../app/flow-edits-view.js";
+
+document.body.insertAdjacentHTML("afterbegin", SPRITE);
+const RAW = { version: 3, flows: [{ id: "f1", title: "Флоу 1", nodes: [{ id: "n1", kind: "screen", label: "X" }, { id: "n2", kind: "screen", label: "Z" }], edges: [] }], pages: {} };
+const edit = (id, n, patch = {}) => ({
+  id, n, kind: "relabel", flow: "f1", target: { node: "n1", field: "label", next: "X" }, text: "Текст " + id, why: "", status: "new", replies: [], by: "owner",
+  at: "2026-11-28T10:00:00Z", prev: { value: "Було" }, ...patch,
+});
+const L = { flowTitle: (id) => (id ? "Флоу " + id : ""), nodeLabel: (f, n) => "Екран " + n, edgeText: (f, e) => "Перехід" };
+const el = document.getElementById("agent-panel");
+window.ui = newUiState();
+window.events = [];
+window.state = {
+  edits: [
+    edit("e1", 1, { text: "Чекає відповіді", replies: [{ id: "fr_1", author: "Агент", text: "Яке саме значення?", ts: "t", agent: true }] }),
+    edit("e2", 2, { text: "Агент працює", status: "working" }),
+    edit("e3", 3, { text: "Нова правка" }),
+    edit("e4", 4, { text: "Зроблена правка", status: "done" }),
+    edit("e5", 5, { text: "Знята правка", status: "working" }),
+    edit("e6", 6, { kind: "note", flow: "", target: { restore: { sha: "abcdef12", at: "2026-11-28T09:05:00Z", cancels: ["e5"] } }, text: "Повернено", prev: null }),
+  ],
+  checks: [{ code: "no-exit", flow: "f1", ref: "n2", text: "Екран без виходу" }],
+};
+window.render = () => {
+  const model = panelModel({ sources: [{ source: "flow", edits: window.state.edits, raw: RAW }], checks: window.state.checks, query: window.ui.query, scope: window.ui.scope, flowId: "f1", lookup: L, me: "Я", t });
+  renderAgentPanel(el, model, t, window.ui);
+};
+bindAgentPanel(el, { ui: window.ui, onEvent: (ev) => window.events.push(ev), rerender: window.render });
+window.render();
+window.ready = true;
+</script>
+</body>
+</html>
