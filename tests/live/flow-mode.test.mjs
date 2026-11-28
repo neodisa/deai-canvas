@@ -1,6 +1,6 @@
 /**
  * Режим «Флоу» в оболонці (Flow 2а, T13c-1 — каркас): стан трьох режимів, адреса `m=f`/`fl=`, `dc-mode`, порожній `#flow-root`,
- * ⌥M між «Макетом» і останнім режимом полотна, коментарі у «Флоу» вимкнені. Наповнення полотна — T13c-2/T13c-3.
+ * ⌥M між «Макетом» і останнім режимом полотна, коментарі у «Флоу» (flc, Т-В10b). Наповнення полотна — T13c-2/T13c-3.
  */
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -257,15 +257,24 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.close();
   });
 
-  await t.test("у «Флоу» C і кнопка «Коментарі» не відкривають панель; кнопка острівця disabled", async () => {
+  await t.test("у «Флоу» C і кнопка «Коментарі» відкривають/закривають панель, як в інших режимах; кнопка острівця жива (flow-2c Т-В10b)", async () => {
     const page = await openApp(browser, url);
     await flowBtn(page).click();
     await pressedIs(page, "flow");
+    const btn = page.locator('#isl-tools [data-act="comments"]');
+    assert.equal(await btn.isDisabled(), false);
+    assert.doesNotMatch((await btn.getAttribute("title")) ?? "", /етап С/);
     await page.keyboard.press("c");
-    assert.equal(await page.locator("#cmt-panel:visible").count(), 0);
-    assert.equal(await page.locator('#isl-tools [data-act="comments"]').isDisabled(), true);
+    await page.waitForSelector("#cmt-panel:not([hidden])");
+    assert.equal(await btn.getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("c");
+    await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
+    await btn.click();
+    await page.waitForSelector("#cmt-panel:not([hidden])");
     await page.close();
   });
+  /* DВ4: без командного каналу (`noTeamComments()`, як у цій фікстурі) C діятиме як G і відкриватиме `#agent-panel`; до Т-В21 C — як на «Огляді». */
+  t.todo("без командного каналу клавіша C у «Флоу» = G: відкриває #agent-panel, пін _aud: 'local' — Т-В21 (DВ4)");
 
   await t.test("геометрія: #flow-root закінчується там само, де #canvas, за КОЖНОЇ комбінації правих панелей", async () => {
     const page = await openApp(browser, url);
@@ -375,13 +384,18 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.close();
   });
 
-  await t.test("панель коментарів, відкрита в «Макеті», закривається при вході у «Флоу»", async () => {
+  await t.test("панель коментарів, відкрита в «Макеті», лишається відкритою при вході у «Флоу» (там свій коментатор) і при поверненні", async () => {
     const page = await openApp(browser, url);
     await page.locator('#isl-tools [data-act="comments"]').click();
     await page.waitForSelector("#cmt-panel:not([hidden])");
     await flowBtn(page).click();
     await pressedIs(page, "flow");
-    assert.equal(await page.locator("#cmt-panel:visible").count(), 0);
+    assert.equal(await page.locator("#cmt-panel:visible").count(), 1, "панель не закривається");
+    await page.waitForSelector("#flow-root [data-comment-layer]", { state: "attached", timeout: 10000 });
+    await page.waitForSelector("#flow-root .fv-lock-comment", { timeout: 10000 });   // замок полотна `comment`: режим коментування озброєно при вході
+    await page.locator('[data-act="mode"][data-val="layout"]').click();
+    await pressedIs(page, "layout");
+    assert.equal(await page.locator("#cmt-panel:visible").count(), 1);
     await page.close();
   });
 });
@@ -1677,7 +1691,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   assert.ok(dotTitle && items.includes(dotTitle.split("\n")[0]), `крапка на рядку k з текстом перевірки в title: ${dotTitle}`);
   await page.keyboard.press("Escape");
 
-  /* п. 13: ⌘F не перехоплюється; C не відкриває коментарі; чистий перегляд ховає #flow-head */
+  /* п. 13: ⌘F не перехоплюється; C відкриває й закриває коментарі (flow-2c Т-В10b); чистий перегляд ховає #flow-head */
   const prevented = await page.evaluate(() => {
     const ev = new KeyboardEvent("keydown", { code: "KeyF", key: "f", metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), bubbles: true, cancelable: true });
     document.dispatchEvent(ev);
@@ -1685,7 +1699,9 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   });
   assert.equal(prevented, false, "⌘F лишається рідним пошуком браузера");
   await page.keyboard.press("c");
-  assert.equal(await page.locator("#cmt-panel:visible").count(), 0, "C не відкриває коментарі");
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await page.keyboard.press("c");
+  await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
   await page.keyboard.press("Shift+Meta+Backslash");
   await page.waitForFunction(() => document.documentElement.classList.contains("cv-clean"));
   assert.equal(await page.locator("#flow-head").isVisible(), false, "чистий перегляд ховає #flow-head");

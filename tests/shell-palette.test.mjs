@@ -582,18 +582,17 @@ test("запис переходу «Макет ↔ останній режим �
   assert.equal(DICT.en.modeToggle, "Layout / Canvas");
 });
 
-test("«Коментарі» у «Флоу» вимкнені з видимою причиною whyCommentsFlow; в інших режимах — як було", () => {
-  const c = (mode) => paletteActions(S({ mode })).find((a) => a.id === "comments");
-  assert.deepEqual([c("flow").disabled, c("flow").whyKey], [true, "whyCommentsFlow"]);
-  for (const mode of ["layout", "overview"]) {
-    assert.equal(c(mode).disabled, undefined, mode);
-    assert.equal(c(mode).whyKey, undefined, mode);
+test("«Коментарі» у «Флоу» — як в усіх режимах: без disabled і причини (flow-2c Т-В10b)", () => {
+  for (const mode of ["layout", "overview", "flow"]) {
+    const c = paletteActions(S({ mode })).find((a) => a.id === "comments");
+    assert.equal(c.disabled, undefined, mode);
+    assert.equal(c.whyKey, undefined, mode);
   }
-  assert.ok(DICT.uk.whyCommentsFlow && DICT.en.whyCommentsFlow);
+  assert.equal(DICT.uk.whyCommentsFlow, undefined);
+  assert.equal(DICT.en.whyCommentsFlow, undefined);
   const h = paletteListHTML(paletteActions(S({ mode: "flow" })).filter((a) => a.id === "comments"), "", 0);
-  /* Причину палітра малює в слоті клавіші (`.sp`, `itemHTML`), а не рядком `.dd-why` — так само, як усі вимкнені пункти ⌘K. */
-  assert.match(h, /<span class="sp">на полотні «Флоу» коментарі/);
-  assert.doesNotMatch(h, /<span class="sp">C<\/span>/);
+  assert.match(h, /<span class="sp">C<\/span>/, "підказка клавіші C на місці");
+  assert.doesNotMatch(h, /на полотні «Флоу» коментарі/);
 });
 
 test("«Коментарі» — у палітрі в обох видах з підказкою C; на екрані «Задачі» немає", () => {

@@ -204,11 +204,11 @@ test("виключність: «Агент» ↔ «Коментарі», «Ін�
   } finally { await page.close(); }
 });
 
-test("у «Флоу»: історія відкривається (її вхід більше не лише для «Макета») і виключна з «Агентом»; коментарі вимкнені", async () => {
+test("у «Флоу»: історія відкривається (її вхід більше не лише для «Макета») і виключна з «Агентом»; кнопка коментарів жива (Т-В10b)", async () => {
   const page = await openFlowMode(page0());
   try {
     await openPanel(page);
-    assert.equal(await page.locator('#isl-tools [data-act="comments"]').isDisabled(), true);
+    assert.equal(await page.locator('#isl-tools [data-act="comments"]').isDisabled(), false);
     await page.evaluate(() => window.__dcOpenHistory("it1"));
     await page.waitForSelector("#hist-panel:not([hidden])");
     assert.equal(await panelOpen(page), false, "історія закрила агента");

@@ -275,11 +275,8 @@ export function paletteActions(state) {
   out.push({ id: "vp-mobile", group: "gView", labelKey: "vpMobile", icon: "mobile", act: "vp", val: "mobile" });
   /* flow-2b: Т-Б16 — «Панель агента»: перемикач правої панелі в усіх видах (пігулка острівця веде туди ж). */
   out.push({ id: "agent", group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" });
-  // Коментарі — «Макет» (коментатор у рамці) і «Огляд» (коментатор полотна). 0.26.0. На полотні «Флоу» — вимкнені з видимою причиною.
-  out.push({
-    id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments",
-    ...(s.mode === "flow" ? { disabled: true, whyKey: "whyCommentsFlow" } : {}),
-  });
+  // Коментарі — «Макет» (коментатор у рамці), «Огляд» і «Флоу» (коментатор полотна). 0.26.0; «Флоу» — flow-2c Т-В10b.
+  out.push({ id: "comments", group: "gView", labelKey: "cmtTitle", icon: "comment", kbd: "C", act: "comments" });
   if (s.mode === "layout") {
     // Інспектор працює по живому DOM макета — немає на полотні («Флоу», «Огляд»).
     out.push({ id: "inspector", group: "gView", labelKey: "inspector", icon: "inspect", kbd: "I", act: "inspector" });

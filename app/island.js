@@ -13,16 +13,14 @@ import { agentMarkSlot } from "./agent-mark.js";
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
 
 /** Кнопка «Коментарі»: нові від команди (амбер, `isl-count--new`) важливіші за «відкритих усього» — число одне, не два. */
-function commentsBtn({ commentsOn, commentsCount, commentsNew, off = false, whyKey = "" }) {
+function commentsBtn({ commentsOn, commentsCount, commentsNew }) {
   const n = commentsNew > 0
     ? `<span class="isl-count isl-count--new" aria-hidden="true">${commentsNew > 99 ? "99+" : commentsNew}</span>`
     : commentsCount > 0
       ? `<span class="isl-count" aria-hidden="true">${commentsCount > 99 ? "99+" : commentsCount}</span>` : "";
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
-  /* Вимкнена (полотно «Флоу»): причина — в `title` й `aria-label` (острівець — іконки, рядка `.dd-why` нема). */
-  const why = off && whyKey ? t(whyKey) : "";
-  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"${off ? " disabled" : ""}`
-    + ` aria-label="${esc(why ? `${label} — ${why}` : label)}" title="${esc(why || t("cmtKey"))}">${ico("comment")}${n}</button>`;
+  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"`
+    + ` aria-label="${esc(label)}" title="${esc(t("cmtKey"))}">${ico("comment")}${n}</button>`;
 }
 
 function inspectorBtn(inspectorOn) {
@@ -94,7 +92,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool), '<span class="isl-sep" aria-hidden="true"></span>');
-    parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew, off: flow === true, whyKey: "whyCommentsFlow" }));
+    parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
     const known = commentsOn && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)

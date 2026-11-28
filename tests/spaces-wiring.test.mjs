@@ -72,7 +72,8 @@ test("список просторів: спершу задача відкрит�
 test("канал коментарів: «Огляд» — комбінований за наявності командного каналу, інакше локальний; рамка без `ch`", () => {
   assert.equal([...src.matchAll(/&ch=/g)].length, 0, "рамка просить `ch` — його вибір тепер на боці сервера (`host=1`)");
   assert.match(src, /channel: \(\) => \(noTeamComments\(\) \? 'local' : 'dual'\),/);
-  assert.match(src, /audiences: \(\) => \(noTeamComments\(\) \? \[\] : \[/, "без командного каналу (роль `comments`) чипів адресата нема");
+  assert.match(src, /const cmtAudiences = \(\) => \(noTeamComments\(\) \? \[\] : \[/, "без командного каналу (роль `comments`) чипів адресата нема");
+  assert.equal([...src.matchAll(/audiences: cmtAudiences,/g)].length, 2, "«Огляд» і «Флоу» беруть один і той самий перелік");
   assert.match(src, /id: 'local', label: t\('audChipLocal'\), icon: 'bot', color: LOCAL_PIN_COLOR, private: true/,
     "локальна аудиторія «Огляду» — приватна (поправка 20), колір — спільний із `DUAL_AUDIENCES_JS`");
 });

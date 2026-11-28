@@ -14,8 +14,8 @@
  * `post`, `revOf`, `page0`, `openFlowMode`, `openOverviewMode`, `commitRawFlow`, `FLOW_V3` (останнє вимагає `pages: ["welcome","home","signup"]`).
  * Допоміжні В: `openFlow`, `putFlow`, `withTitle`, `withoutNode`, `elementPoint`, `pinCenter`, `readComments`, `waitComment`, `createPinInFlow`, `zoomTo`, `sOf`.
  * Проходу 2: `openFlowWithTeam`, `armTool`, `openMockupMode`, `clickOnFrame`.
- * ⚠️ ЗАГЛУШКИ до Т-В9: `openPaintFixture`, `mountPrint` (потрібні `app/flow-export-png.js` і `app/flow-export.js`); `armTool`/`createPinInFlow` покладаються на
- * клавіші C/G у «Флоу» (Т-В10b/Т-В21) — до них падають з ЧИТАБЕЛЬНОЮ помилкою, а не на імпорті.
+ * ⚠️ ЗАГЛУШКИ до Т-В9: `openPaintFixture`, `mountPrint` (потрібні `app/flow-export-png.js` і `app/flow-export.js`); клавіша C у «Флоу» є з Т-В10b, G — з Т-В21 (`armTool(page, "G")` до того падає
+ * ЧИТАБЕЛЬНОЮ помилкою, а не на імпорті).
  */
 // 4d-4b: Playwright-кеш і git-ідентичність у тимчасовому HOME — ДО будь-якого запуску браузера/git
 import "./_env.mjs";
@@ -284,14 +284,25 @@ export async function pinCenter(page) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** Усі коментарі фікстури сторінки: локальний файл задачі + (командна) рядки `memo`. */
-export function readComments(page = null) {
+/** Локальні коментарі задачі сторінки (`.dc-local-comments.json`) і, окремо, рядки командного сховища `memo` (лише командна фікстура). */
+export function readLocalComments(page = null) {
   const env = envFor(page), f = path.join(env.dir, ".dc-local-comments.json");
-  let rows = [];
-  if (existsSync(f)) { try { const j = JSON.parse(readFileSync(f, "utf8")); rows = Array.isArray(j) ? j : (j.comments ?? []); } catch { rows = []; } }
-  if (env.memo) for (const [ch, list] of env.memo.store) if (ch === env.channel) rows = rows.concat(list);
-  return rows;
+  if (!existsSync(f)) return [];
+  try { const j = JSON.parse(readFileSync(f, "utf8")); return Array.isArray(j) ? j : (j.comments ?? []); } catch { return []; }
 }
+export function readTeamComments(page = null) {
+  const env = envFor(page), out = [];
+  if (env.memo) for (const [ch, list] of env.memo.store) if (ch === env.channel) out.push(...list);
+  return out;
+}
+/** Порожнить сховище коментарів фікстури (локальний файл задачі й командний `memo`): тести одного файла ділять сервер, а пін, що лишився на тій самій кнопці, перехоплює наступний клік. */
+export function resetComments(page = null) {
+  const env = envFor(page);
+  writeFileSync(path.join(env.dir, ".dc-local-comments.json"), "[]");
+  if (env.memo) for (const k of [...env.memo.store.keys()]) env.memo.store.set(k, []);
+}
+/** Усі коментарі фікстури сторінки: локальний файл задачі + (командна) рядки `memo`. */
+export const readComments = (page = null) => readLocalComments(page).concat(readTeamComments(page));
 /** Чекає коментар із текстом за `re` (`RegExp`) і повертає його. */
 export async function waitComment(page, re, { ms = 8000 } = {}) {
   const t0 = Date.now();
@@ -303,19 +314,45 @@ export async function waitComment(page, re, { ms = 8000 } = {}) {
   }
 }
 
-/** ⚠️ Покладається на клавіші C/G у «Флоу» (Т-В10b/Т-В21): `tool` — "C" (командний) чи "G" (агент). До них падає читабельною помилкою. */
+/** Озброює коментування клавішею (`tool` — "C" командний чи "G" агента; G зʼявиться в Т-В21) і чекає замка полотна `comment` (`onArmed` → `setLock('comment')`). */
 export async function armTool(page, tool = "C") {
   await page.keyboard.press(String(tool).toLowerCase());
   try {
-    await page.waitForFunction(() => { const a = document.querySelector("[data-comment-layer]")?.dataset.armed; return !!a && a !== "0"; }, null, { timeout: 5000 });
-  } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось — клавіші C/G у «Флоу» зʼявляються в Т-В10b/Т-В21`); }
+    await page.waitForSelector("#flow-root .fv-lock-comment", { timeout: 5000 });
+  } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось (замка полотна нема) — клавіша G у «Флоу» зʼявляється в Т-В21`); }
 }
-/** Створює пін кліком по елементу кадру `ref` (за `pred`), вводить `text`, Enter; повертає id коментаря. ⚠️ Залежить від Т-В10b/Т-В21 (див. `armTool`). */
-export async function createPinInFlow(page, ref, pred, text, { tool = "C" } = {}) {
-  const at = await elementPoint(page, ref, pred);
-  await armTool(page, tool);
+/** Чекає, поки камера «Флоу» перестане рухатись (матриця `.fv-world` однакова три читання підряд). */
+export async function settleFlow(page, { ms = 8000 } = {}) {
+  const t0 = Date.now();
+  let prev = null, same = 0;
+  while (Date.now() - t0 < ms) {
+    const cur = await page.locator("#flow-root .fv-world").evaluate((e) => getComputedStyle(e).transform);
+    same = cur === prev ? same + 1 : 0; prev = cur;
+    if (same >= 3) return;
+    await page.waitForTimeout(100);
+  }
+  throw new Error("settleFlow: камера не заспокоїлась");
+}
+/** Клік у точку полотна в режимі коментування: спершу наведення (коментатор рахує ціль з `pointermove` і підсвічує елемент), потім клік; без паузи ціль ще не відома й клік пропадає. */
+export async function clickAt(page, at) {
+  await page.mouse.move(at.x, at.y);
+  await page.waitForTimeout(120);
   await page.mouse.click(at.x, at.y);
+}
+/** Створює пін кліком по елементу кадру `ref` (за `pred`), вводить `text`, Enter; повертає id коментаря. Порядок: озброїти (панель коментарів стискає полотно) → політ до кадру
+ *  через рядок шару `[data-layer-ref]` (`fly: false` — камера вже на місці) → камера стала → точка елемента → клік. `aud` ("project"/"local") — чип адресата, коли форма його має (командна фікстура). */
+export async function createPinInFlow(page, ref, pred, text, { tool = "C", aud = null, fly = true } = {}) {
+  await armTool(page, tool);
+  await page.waitForTimeout(450);                                    // панель виїхала й полотно стиснуто — політ до кадру міряє вже справжній габарит
+  if (fly) { await page.locator(`[data-layer-ref="${String(ref).split("#")[0]}"]`).first().click(); }
+  await settleFlow(page);
+  const at = await elementPoint(page, ref, pred);
+  await clickAt(page, at);
   await page.locator("[data-comment-layer] .compose textarea").fill(text);
+  if (aud) {
+    await page.locator(`[data-comment-layer] .compose .caud-b[data-pick="${aud}"]`).click();
+    await page.locator("[data-comment-layer] .compose textarea").focus();   // клік по чипу забрав фокус: Enter без нього нікуди не піде
+  }
   await page.keyboard.press("Enter");
   return (await waitComment(page, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).id;
 }

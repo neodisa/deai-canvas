@@ -184,15 +184,13 @@ test("modTools порожній/відсутній — розмітка байт
   assert.equal(islandToolsHTML({ ...base, modTools: undefined }), plain);
 });
 
-test("«Флоу»: кнопка коментарів вимкнена з причиною в title/aria-label (острівець — іконки, рядка .dd-why нема); без flow — живa", () => {
-  const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true });
-  const btn = h.match(/<button[^>]*data-act="comments"[^>]*>/)[0];
-  assert.match(btn, / disabled/);
-  assert.match(btn, /aria-label="[^"]*на полотні «Флоу» коментарі/);
-  assert.match(btn, /title="[^"]*на полотні «Флоу» коментарі/);
-  assert.doesNotMatch(h, /dd-why/);
-  for (const o of [{ mode: "overview" }, { mode: "overview", flow: false }, { mode: "layout" }]) {
-    assert.doesNotMatch(islandToolsHTML({ screen: "task", ...o }).match(/<button[^>]*data-act="comments"[^>]*>/)[0], / disabled/);
+test("«Флоу»: кнопка коментарів жива (flow-2c Т-В10b) — так само, як у «Макеті» й «Огляді»", () => {
+  for (const o of [{ mode: "overview", flow: true }, { mode: "overview" }, { mode: "overview", flow: false }, { mode: "layout" }]) {
+    const h = islandToolsHTML({ screen: "task", ...o });
+    const btn = h.match(/<button[^>]*data-act="comments"[^>]*>/)[0];
+    assert.doesNotMatch(btn, / disabled/, JSON.stringify(o));
+    assert.doesNotMatch(btn, /етап С|come later/, JSON.stringify(o));
+    assert.doesNotMatch(h, /dd-why/);
   }
 });
 

@@ -1804,6 +1804,7 @@ async function showNoTask() {
  */
 function blankStage() {
   ovc.leave();
+  flc?.leave();
   canvasEl.hidden = true; stage.hidden = false;
   if (frame.getAttribute('src') !== 'about:blank') frame.src = 'about:blank';
   picked = null; pickedPage = null; pickedState = null;
@@ -2151,15 +2152,16 @@ async function editTaskTags(id) {
  */
 /* ===== Панель «Коментарі» (0.26.0) ===== */
 
-/** Де зараз живе коментатор: `'frame'` — рамка «Макета», `'overview'` — полотно. Єдиний вузол відповіді на це питання для коду
- *  коментарів (раніше скрізь стояв `mode === 'canvas'`). Т-В10a: «Флоу» поки та сама поверхня, що «Огляд» (власного коментатора
- *  `flc` ще нема), тож `'flow'` не віддається — Т-В10b додасть його тут. */
-const cmtSurface = () => (mode !== 'canvas' ? 'frame' : 'overview');
-/** Поверхня за ярликом джерела події коментатора: `src` ∈ 'frame' | 'canvas' (полотно «Огляду») | 'flow' (Т-В10b). */
+/** Де зараз живе коментатор: `'frame'` — рамка «Макета», `'overview'` — полотно «Огляду», `'flow'` — полотно «Флоу» (`flc`, Т-В10b).
+ *  Єдиний вузол відповіді на це питання для коду коментарів (раніше скрізь стояв `mode === 'canvas'`). */
+const cmtSurface = () => (mode !== 'canvas' ? 'frame' : canvasView === 'flow' ? 'flow' : 'overview');
+/** Поверхня за ярликом джерела події коментатора: `src` ∈ 'frame' | 'canvas' (полотно «Огляду») | 'flow' (полотно «Флоу»). */
 const surfaceOfSrc = (src) => (src === 'canvas' ? 'overview' : src);
 /** Живий коментатор поточного виду або `null` (ще вантажиться / виду нема). */
 function cmtLayer() {
-  if (cmtSurface() === 'overview') return ovc.layer || null;
+  const s = cmtSurface();
+  if (s === 'overview') return ovc.layer || null;
+  if (s === 'flow') return flc?.layer || null;
   if (!frameCmtReady) return null;
   try { return frame.contentWindow?.CommentLayer || null; } catch (e) { return null; }
 }
@@ -2229,6 +2231,7 @@ function paintComments() {
   /* Панель стискає полотно БЕЗ події `resize` вікна, а коментатор «Огляду» міряє габарит лише на ній: стара ширина
      збивала б переліт до піна (центр — не центр видимого полотна). */
   if (wasWith !== !!html && cmtSurface() === 'overview') ovc.remeasure();
+  else if (wasWith !== !!html && cmtSurface() === 'flow') flc?.remeasure();   // `#flow-root` теж стиснуто панеллю без `resize` вікна
   cmtEl.innerHTML = html;
   const body = cmtEl.querySelector('.cmt-body');
   if (body && top) body.scrollTop = top;
@@ -3126,6 +3129,12 @@ function cmtViewSwitch() {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
     cmtTeamDown = readTeamDown(ovc.layer);
+  } else if (surface === 'flow') {
+    if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
+    const L = cmtLayer();   // `flc.layer` (знімок лише ЇЇ шару: `ovc` у «Флоу» мовчить); шару ще нема — його `onReady` дасть знімок
+    cmtSnap = L ? L.snapshot() : null;
+    cmtTeamDown = readTeamDown(L);
+    if (L && cmtOpen && !L.commentMode) L.setCommentMode(true);
   } else {
     const L = cmtLayer();
     cmtSnap = L ? L.snapshot() : null;
@@ -3610,7 +3619,6 @@ const BAR_ACTIONS = {
   /* Панель «Коментарі» (0.26.0): дії над живим коментатором поточного виду (`cmtLayer()`); знімок вертає `change`. */
   comments: () => {
     if (homeOpen || cleanView) return;
-    if (mode3() === 'flow') { toast(t('whyCommentsFlow')); return; }   // у «Флоу» коментарів нема (етап С): ні панель, ні `C`
     setCommentsOpen(!cmtOpen);
   },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
@@ -6139,6 +6147,7 @@ async function afterModulesChange() {
      шар на старому сервісі, і нові піни йшли б туди до перезавантаження сторінки (фінальне ревʼю 0.5.0). Раніше за
      `loadSpaces`: інвалідація нічого не читає, а старий шар тим часом не повинен опитувати сервіс, якого вже нема. */
   ovc.invalidate();
+  flc?.invalidate();   // той самий ключ «ітерація | канал» і в коментатора «Флоу» (якщо його вже піднімали)
   await loadSpaces();
   const seq = connState.seq;
   /* `keepFrame` — лише поки оверлей відкритий (`homeOpen`): рамка тоді схована, а при виході `leaveHome` → `render()` її
@@ -7867,6 +7876,14 @@ function commentsHost(src, extra = {}) {
     ...extra,
   };
 }
+/** Аудиторії піна на полотні (поправки 11, 12, 20): без командного каналу — одна (чипів нема). Спільні для «Огляду» і «Флоу». */
+const cmtAudiences = () => (noTeamComments() ? [] : [
+  { id: 'local', label: t('audChipLocal'), icon: 'bot', color: LOCAL_PIN_COLOR, private: true },
+  { id: 'project', label: t('audChipTeam'), icon: 'team', note: t('audChipTeamNote') },
+]);
+/** Коментатор полотна «Флоу» (Т-В10b): той самий `overviewComments` із гачками флоу-полотна. ЛІНИВИЙ — `ensureFlc()` піднімає його при ПЕРШОМУ вході
+ *  у «Флоу» (інакше зайве сховище й підписка на кожен клієнт: квота egress); до того `flc === null`, а всі споживачі питають `flc?.…`. */
+let flc = null;
 /* Коментарі прямо на «Огляді» (T-45): comment-layer у режимі «полотно». Оболонка
    дає йому камеру, кадри й канал — пінів сама не малює (принцип 6 PRODUCT.md).
    Усі залежності — замикання, а не знімки: їх читають на кожному кадрі камери. */
@@ -7885,11 +7902,7 @@ const ovc = overviewComments({
     camTo(focusBox({ x: card.x, y: card.y, w: cardW() },
                    { w: canvasEl.clientWidth, h: canvasEl.clientHeight }));
   },
-  /* Аудиторії піна на «Огляді» (поправки 11, 12, 20): без командного каналу — одна (чипів нема). */
-  audiences: () => (noTeamComments() ? [] : [
-    { id: 'local', label: t('audChipLocal'), icon: 'bot', color: LOCAL_PIN_COLOR, private: true },
-    { id: 'project', label: t('audChipTeam'), icon: 'team', note: t('audChipTeamNote') },
-  ]),
+  audiences: cmtAudiences,
   onArmed: (on) => { commentArmed = !!on; canvasEl.classList.toggle('cv-commenting', commentArmed); },
   /* Панель коментарів — оболонки (0.26.0): коментатор полотна живе в цьому ж вікні й кличе приймач напряму. */
   host: commentsHost('canvas'),
@@ -9487,6 +9500,41 @@ function ensureFlowView() {
   flowEdit.on('tool', () => paintIsland());
   return flowView;
 }
+/** Піднімає `flc` (раз): коментатор живе в постійному `.fv-host` (DВ15), тож монтується один раз і не потребує `invalidate()` при перестворенні виду. */
+function ensureFlc() {
+  if (flc) return flc;
+  const view = ensureFlowView();
+  const kit = () => view.kit();
+  flc = overviewComments({
+    canvasEl: flowHostEl,
+    cam: () => { const c = view.camera(); return { x: c.x, y: c.y, scale: c.s }; },
+    cards: () => kit().frames(),
+    cardsAt: (tt) => kit().framesAt(tt),
+    cardW: () => canvasW,
+    head: 0, via: 'flow', bodySel: '.fv-frame',
+    imgOf: (card) => kit().imageOf(card.id),
+    picked: () => picked,
+    channel: () => (noTeamComments() ? 'local' : 'dual'),
+    frameKeyOf: (card) => frameKey(card.key, canvasW),
+    shotOf: (card) => shotManifest.shots?.[frameKey(card.key, canvasW)] || null,
+    camTo: (c) => { view.flyTo({ x: c.x, y: c.y, s: c.scale }); },
+    focusCard: (card) => { view.focus(card.id); },
+    unfold: (card) => view.unfold(card.id, true),
+    /* Лічильник-кластер: поки що панель «Коментарі» (куди веде клік за адресатом — DВ9, Т-В10c). */
+    onCluster: () => { if (!cmtOpen) setCommentsOpen(true); },
+    audiences: cmtAudiences,
+    /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замка проходу ще нема — Т-В11.) */
+    onArmed: (on) => { view.setLock(on ? 'comment' : null); },
+    host: commentsHost('flow', { bottomInset: () => islandInsetOver(flowRootEl.getBoundingClientRect()), enterSends: true }),
+    offLabel: (n) => t('pinsOffFrame', n),
+    fail: (e) => toast(t('toastOverviewCommentsDown', (e && e.message) || String(e))),
+  });
+  view.on('camera', () => flc.tick());
+  /* `render` летить і під час проходу в «Огляді»/«Макеті», коли `flc` вимкнено: перебудова ЛИШЕ на своїй поверхні. */
+  view.on('render', () => { if (cmtSurface() === 'flow') flc.rebuild(); });
+  new ResizeObserver(() => flc.remeasure()).observe(flowHostEl);   // панель оболонки стискає полотно без `resize` вікна
+  return flc;
+}
 let flowChecksOpen = false;           // перелік перевірок відкритий; переживає `paintFlowHead()` (він іде на кожен render і приїзд геометрії)
 function setFlowChecksOpen(on) {
   flowChecksOpen = on;
@@ -9797,12 +9845,14 @@ function applyMode(task, { keepFrame = false } = {}) {
     frameHash = null;
     stage.hidden = true; canvasEl.hidden = true; flowRootEl.hidden = false;
     ovc.leave();
-    if (cmtOpen) setCommentsOpen(false);
     buildFlow(task, { panel: false });
+    ensureFlc().enter();   // ПІСЛЯ `buildFlow`: кадри вже на полотні, габарит `.fv-host` справжній
     cmtViewSwitch();
+    if (cmtOpen && flc.layer && !flc.layer.commentMode) flc.layer.setCommentMode(true);   // шару ще нема — його `onReady` зробить те саме
     return;
   }
   flowRootEl.hidden = true;
+  flc?.leave();
   if (flowChecksOpen) setFlowChecksOpen(false);   // вийшли з «Флоу»: перелік не лишається «відкритим» невидимим
   if (mode === 'canvas') {
     frameHash = null;

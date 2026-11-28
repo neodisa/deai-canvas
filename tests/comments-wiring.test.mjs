@@ -503,7 +503,7 @@ test("усі «Показати» (панель і обидва тости но�
 /* ===== Т-В10a: поверхня коментатора `cmtSurface()` і спільний `commentsHost` (рефакторинг без зміни поведінки) ===== */
 const line1 = (re, what) => { const m = re.exec(src); assert.ok(m, `у app.js нема ${what}`); return m[0]; };
 
-test("surfaceOfSrc: 'canvas' (Огляд) → 'overview', інші джерела — як є; cmtSurface у В10a не віддає 'flow'", () => {
+test("surfaceOfSrc: 'canvas' (Огляд) → 'overview', інші джерела — як є; cmtSurface віддає 'flow' лише на полотні «Флоу»", () => {
   const surfaceOfSrc = new Function(`${line1(/^const surfaceOfSrc = .*$/m, "surfaceOfSrc")}\nreturn surfaceOfSrc;`)();
   assert.equal(surfaceOfSrc("canvas"), "overview");
   assert.equal(surfaceOfSrc("frame"), "frame");
@@ -512,7 +512,7 @@ test("surfaceOfSrc: 'canvas' (Огляд) → 'overview', інші джерел�
   assert.equal(mk("single", "grid")(), "frame");
   assert.equal(mk("single", "flow")(), "frame");
   assert.equal(mk("canvas", "grid")(), "overview");
-  assert.equal(mk("canvas", "flow")(), "overview", "«Флоу» до В10b — та сама поверхня, що «Огляд» (flc ще нема, поведінка як була)");
+  assert.equal(mk("canvas", "flow")(), "flow", "Т-В10b: «Флоу» має власного коментатора `flc`");
 });
 
 test("onCommentsEvent: подія НЕ поточної поверхні ігнорується (знімок панелі — знімок того шару, що на екрані)", () => {
@@ -544,10 +544,24 @@ test("onCommentsEvent: подія НЕ поточної поверхні ігн�
   assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint"]]);
   r = run("frame", "frame", { ev: "change", snapshot: snap });
   assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint", "apply"]]);
+  /* Т-В10b: «Флоу» — третя поверхня. Події «Огляду» й рамки у «Флоу» ігноруються (знімок панелі — лише `flc.layer`), події «Флоу» — лише на ній самій. */
+  for (const other of ["canvas", "frame"]) {
+    r = run("flow", other, { ev: "change", snapshot: snap });
+    assert.deepEqual([r.cmtSnap, r.calls], ["old", []], `«Флоу» на екрані: подія ${other} ігнорується`);
+    r = run("flow", other, { ev: "select", id: "x" });
+    assert.deepEqual([r.cmtSel, r.calls], [null, []], `«Флоу» на екрані: вибір з ${other} ігнорується`);
+  }
+  for (const surface of ["overview", "frame"]) {
+    r = run(surface, "flow", { ev: "change", snapshot: snap });
+    assert.deepEqual([r.cmtSnap, r.calls], ["old", []], `${surface} на екрані: подія «Флоу» ігнорується`);
+  }
+  r = run("flow", "flow", { ev: "change", snapshot: snap });
+  assert.deepEqual([r.cmtSnap, r.calls], [snap, ["news", "paint"]], "своя подія «Флоу» працює (без cmtPendingApply — це лише для рамки)");
 });
 
 test("cmtLayer, cmtViewSwitch і всі коментарні місця питають поверхню, а не `mode`", () => {
-  assert.match(fn("cmtLayer"), /cmtSurface\(\) === 'overview'\) return ovc\.layer/);
+  assert.match(fn("cmtLayer"), /s === 'overview'\) return ovc\.layer/);
+  assert.match(fn("cmtLayer"), /s === 'flow'\) return flc\?\.layer \|\| null;/, "«Флоу»: знімок і дії панелі — лише `flc.layer`, ніколи `ovc.layer`");
   assert.doesNotMatch(fn("cmtLayer"), /\bmode\b/);
   for (const name of ["cmtViewSwitch", "dropFrameCmt", "onCommentsEvent", "cmtDown", "showComment"]) {
     assert.match(fn(name), /cmtSurface\(\)|surfaceOfSrc\(/, `${name}: поверхня`);
@@ -561,6 +575,8 @@ test("cmtLayer, cmtViewSwitch і всі коментарні місця пита
 test("commentsHost(src, extra): спільні колбеки полотна в одному місці; ovc бере їх звідти", () => {
   const body = fn("commentsHost");
   assert.match(src, /host: commentsHost\('canvas'\),/, "ovc: спільний хост, src = 'canvas'");
+  assert.equal(src.match(/commentsHost\('flow', \{/g).length, 1, "flc: спільний хост, src = 'flow'; відступи й Enter — через `extra`");
+  assert.match(src, /commentsHost\('flow', \{ bottomInset: \(\) => islandInsetOver\(flowRootEl\.getBoundingClientRect\(\)\), enterSends: true \}\)/, "низ — від `#flow-root`, Enter надсилає");
   assert.equal(src.match(/rightInset: \(\) =>/g).length, 1, "rightInset — лише в commentsHost");
   const ev = [];
   const store = new Map();
@@ -586,4 +602,41 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.equal(x.rightInset(), 7); assert.equal(x.enterSends, true);
   x.onSelect("z");
   assert.deepEqual(ev, [["flow", { ev: "select", id: "z" }]]);
+});
+
+/* ===== Т-В10b: `flc` — коментатор полотна «Флоу» (життєвий цикл, кнопки, замок полотна) ===== */
+test("whyCommentsFlow ніде нема: ні в app, ні в тестах; C у «Флоу» не має винятку", () => {
+  const dir = new URL("../app/", import.meta.url);
+  for (const f of ["app.js", "island.js", "shell-palette.js", "i18n.js"]) assert.doesNotMatch(readFileSync(new URL(f, dir), "utf8"), /whyCommentsFlow/, f);
+  assert.doesNotMatch(act("comments"), /mode3\(\)/, "BAR_ACTIONS.comments без винятку для «Флоу»");
+  assert.doesNotMatch(fn("applyMode"), /if \(cmtOpen\) setCommentsOpen\(false\)/, "вхід у «Флоу» не закриває панель коментарів");
+});
+
+test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд» і «Макет» — flc?.leave(); flc лінивий; render лише на своїй поверхні", () => {
+  const body = fn("applyMode");
+  const flowBranch = body.slice(0, body.indexOf("flowRootEl.hidden = true;"));
+  assert.ok(flowBranch.indexOf("buildFlow(") > 0 && flowBranch.indexOf("buildFlow(") < flowBranch.indexOf("ensureFlc().enter()"), "enter після buildFlow");
+  assert.ok(flowBranch.indexOf("ovc.leave()") < flowBranch.indexOf("ensureFlc().enter()"), "ovc.leave() раніше за flc.enter()");
+  assert.match(flowBranch, /cmtOpen && flc\.layer && !flc\.layer\.commentMode\) flc\.layer\.setCommentMode\(true\)/, "I3: повернулись при відкритій панелі — режим озброєно");
+  assert.ok(body.slice(body.indexOf("flowRootEl.hidden = true;")).includes("flc?.leave();"), "поза «Флоу» flc вимкнено (одним рядком для «Огляду» й «Макета»)");
+  const uses = src.split("\n").filter((l) => /ensureFlc\(\)/.test(l) && !/^\s*(\/\*|\*)/.test(l));
+  assert.equal(uses.length, 2, "піднімається лише з applyMode (визначення + один виклик): ліниво, не при старті");
+  assert.match(src, /^let flc = null;$/m, "до першого входу у «Флоу» шару нема");
+  const f = fn("ensureFlc");
+  assert.match(f, /view\.on\('render', \(\) => \{ if \(cmtSurface\(\) === 'flow'\) flc\.rebuild\(\); \}\);/, "render → rebuild лише на поверхні «Флоу»");
+  assert.match(f, /view\.on\('camera', \(\) => flc\.tick\(\)\)/);
+  assert.match(f, /onArmed: \(on\) => \{ view\.setLock\(on \? 'comment' : null\); \}/, "режим коментування = замок полотна");
+  assert.match(f, /head: 0, via: 'flow', bodySel: '\.fv-frame'/);
+  assert.match(f, /new ResizeObserver\(\(\) => flc\.remeasure\(\)\)\.observe\(flowHostEl\)/);
+  assert.match(fn("paintComments"), /cmtSurface\(\) === 'flow'\) flc\?\.remeasure\(\)/, "панель стискає `#flow-root` — перемірити");
+  assert.match(fn("blankStage"), /flc\?\.leave\(\)/);
+});
+
+test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й озброює шар при відкритій панелі", () => {
+  const b = fn("cmtViewSwitch"), i = b.indexOf("surface === 'flow'");
+  assert.ok(i > 0, "є гілка flow");
+  const br = b.slice(i, b.indexOf("} else {", i));
+  assert.match(br, /cmtLayer\(\)/);
+  assert.doesNotMatch(br, /ovc\./, "ні знімок, ні шар «Огляду» у «Флоу» не потрібні");
+  assert.match(br, /L && cmtOpen && !L\.commentMode\) L\.setCommentMode\(true\)/);
 });
