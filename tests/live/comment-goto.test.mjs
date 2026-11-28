@@ -1,153 +1,121 @@
 /**
- * «Показати» в панелі «Коментарі» веде до коментаря, де б він не жив (0.39.1) — живе проведення.
+ * «Показати» веде до коментаря, де б він не жив (0.39.1; Т-В20b — на командних рядках v6) — живе проведення.
  *
- * Раніше `focus(id)` коментатора скролив лише до елемента В ЦЬОМУ документі: картка з іншої сторінки чи ітерації мала «Показати»,
- * але клік нічого не робив. Тепер `focus` повертає `false`, а оболонка веде на ітерацію й сторінку з тегу версії піна тими ж
- * кроками, що й клік користувача, і доводить показ, коли новий коментатор шле `ready`.
+ * `focus(id)` коментатора скролить лише в ЦЬОМУ документі, тож для піна з іншої сторінки/ітерації `focus` повертає `false`, а оболонка
+ * веде на ітерацію й сторінку з тегу версії тими ж кроками, що й клік користувача, і доводить показ на `ready` нового коментатора.
+ * Після DВ10 «Показати» є лише в командних рядках «Коментарів» (`cmtrow`) і в плашці «нового коментаря»; піни агента живуть в «Агенті».
  *
- * Фікстура: дві ітерації (it1, it2), дві сторінки (holovna, poshuk), піни засіяні файлом задачі у тій формі, яку пише коментатор.
- * Картка «з попередніх ітерацій» «Показати» не має (лише «Перенести»), тож міжітераційний перехід перевіряємо з карткою, яку
- * оболонці повертає змінений знімок: у ньому скоуп піна it1 підроблено на `current` (так він виглядає в «Нове»).
+ * Фікстура: командне оточення `_team-env.mjs` (простір з `memo`), дві ітерації (it1, it2), дві сторінки (holovna, poshuk); пін —
+ * командний, у `memo`. Міжітераційний перехід (старий сценарій 2) — з плашки: піни ранішої ітерації в згорнутому «З попередніх
+ * ітерацій» «Показати» не мають, тож шлях до них — лише новина.
  */
 import assert from "node:assert/strict";
-import { cpSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { startServer, taskFixture } from "./fixture.mjs";
+import { bootTeam, frameOf, openShell, fpOf, seedTeam, seenKey, until, sleep } from "./_team-env.mjs";
 
 const PORT_BASE = 49000;
-const PAGE = () => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:40px">
-<main><h1 id="t">Заголовок</h1><div style="height:2400px"></div><p id="p">Абзац для коментаря</p></main></body></html>`;
-
-const until = async (fn, ms = 15000) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); }
-  throw new Error(`умова не виконалась за ${ms} мс`);
-};
-const pinFp = { tag: "p", stableId: null, text: "Абзац для коментаря", textHash: "x", structHash: "x", styleHash: "x", path: ["p[0]"] };
-const seedPin = (extra) => ({ author: "Клод", status: "open", fp: pinFp, htmlSnapshot: null, bornV: 1, ts: "13.11.2026 10:00", ...extra });
-
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-/** Сервер з it1+it2; відкрита it2. `pins` — піни, що лягають у файл задачі до старту. Чекає `ready` коментатора рамки. */
-async function boot(t, portOff, pins, { openPanel = true, filter = null } = {}) {
-  const { dir } = taskFixture({ html: PAGE });
-  cpSync(path.join(dir, "iterations", "it1"), path.join(dir, "iterations", "it2"), { recursive: true });
-  writeFileSync(path.join(dir, "iterations.json"), JSON.stringify({ iterations: [
-    { id: "it1", date: "24.08.2026 12:00", note: "перша", published: true },
-    { id: "it2", date: "25.08.2026 12:00", note: "друга", published: true }] }));
-  writeFileSync(path.join(dir, ".dc-local-comments.json"), JSON.stringify(pins));
-  const { child, url } = await startServer(dir, { portBase: PORT_BASE + portOff });
-  t.after(() => child.kill());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  t.after(() => page.close());
-  if (filter) await page.addInitScript((f) => { try { localStorage.setItem("dc-cmt-filter", f); } catch (e) {} }, filter);
-  await page.addInitScript(() => {
-    window.__cmtMsgs = [];
-    window.addEventListener("message", (e) => { if (e.data && e.data.type === "dc-comments") window.__cmtMsgs.push(e.data.ev); });
-  });
-  await page.goto(`${url}/app/`);
-  await page.waitForSelector('#hud [data-act="comments"]');
-  await until(() => page.evaluate(() => window.__cmtMsgs.includes("ready")));
-  if (openPanel) {
-    await page.click('#hud [data-act="comments"]');
-    await page.waitForSelector("#cmt-panel .cmt-sec");
-  }
-  return { page };
-}
-
-const fr = (page) => page.evaluate(() => document.getElementById("frame").contentWindow);
-const frameOf = async (page) => (await (await page.$("#frame")).contentFrame());
 const src = (page) => page.getAttribute("#frame", "src");
-const selTexts = (page) => page.$$eval("#cmt-panel .cmt-card--sel .cmt-text", (e) => e.map((x) => x.textContent));
-const showBtn = (page, text) => page.locator(`#cmt-panel .cmt-card:has-text("${text}") [data-act="cmtshow"]`);
+const lsGet = (page, k) => page.evaluate((key) => localStorage.getItem(key), k);
+const onRows = (page) => page.$$eval("#cmt-panel .cmt-row.on", (e) => e.map((x) => x.dataset.cid));
 const toastText = (page) => page.evaluate(() => { const el = document.getElementById("cv-toast"); return el && el.classList.contains("show") ? el.textContent : null; });
-/** Елемент `#p` у вікні рамки (після плавного скролу). */
-const pInView = async (page) => {
-  const f = await frameOf(page);
-  return f.evaluate(() => { const r = document.getElementById("p").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+/** Цільовий елемент у вікні рамки видно (після плавного скролу). */
+const inView = async (page, sel) => (await frameOf(page)).evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, sel);
+const openRows = async (page) => {
+  await page.click('#hud [data-act="comments"]');
+  await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
 };
-/** Знімок коментатора рамки, у якому скоуп піна `id` підроблено на `current` (так він виглядає у «Нове» з кнопкою «Показати»). */
-async function fakeCurrent(page, id, patch = {}) {
-  const f = await frameOf(page);
-  const snap = await f.evaluate(() => window.CommentLayer.snapshot());
-  snap.comments = snap.comments.map((c) => (c.id === id ? { ...c, scope: "current", where: "elsewhere", ...patch } : c));
-  await f.evaluate((sn) => parent.postMessage({ type: "dc-comments", ev: "change", snapshot: sn }, location.origin), snap);
-  await page.waitForSelector(`#cmt-panel .cmt-card[data-cid="${id}"] [data-act="cmtshow"]`);
+/** Відкрита оболонка з базою маркера «бачив»: піни, що з'являться після, — «нові». */
+async function shell(t, portOff, opts = {}) {
+  const env = await bootTeam(t, browser, { portBase: PORT_BASE + portOff, twoIt: true, ...opts });
+  await openShell(env);
+  await until(async () => (await lsGet(env.page, seenKey())) !== null, "маркер-база dc-seen");
+  return env;
 }
+const notice = (page) => page.locator('.cv-notice[data-notice="cmt-news"] [data-act="cmtshownew"]');
 
-test("1: «Показати» на картці іншої сторінки тієї ж ітерації веде на цю сторінку; картка вибрана, елемент у кадрі", async (t) => {
-  const { page } = await boot(t, 0, [seedPin({ id: "p1", text: "На пошуку", meta: { iteration: "2", version: "2/poshuk", seq: 1, viewport: { w: 1440, h: 900 } } })]);
+test("1: клік по рядку піна з іншої сторінки тієї ж ітерації веде на цю сторінку; рядок вибраний, панель відкрита", async (t) => {
+  const env = await bootTeam(t, browser, { portBase: PORT_BASE, twoIt: true });
+  const { page } = env;
+  await seedTeam(env, { id: "p1", text: "На пошуку", pageId: "poshuk", sel: "#q", it: "2", seq: 1 });
+  await openShell(env);
+  await openRows(page);
+  await page.waitForSelector('#cmt-panel .cmt-row[data-cid="p1"]');
   assert.match(await src(page), /it=it2/);
   assert.doesNotMatch(await src(page), /page=poshuk/);
-  await showBtn(page, "На пошуку").click();
-  await until(async () => /page=poshuk/.test(await src(page)));
+  await page.click('#cmt-panel .cmt-row[data-cid="p1"] .ag-t');
+  await until(async () => /page=poshuk/.test(await src(page)), "перехід на сторінку пошуку");
   assert.match(await src(page), /it=it2/);
-  await until(async () => (await selTexts(page)).includes("На пошуку"));
-  await until(() => pInView(page));
+  await until(async () => (await onRows(page)).includes("p1"), "рядок вибраний після переходу");
+  await until(() => inView(page, "#q"), "елемент у кадрі");
   assert.equal(await page.evaluate(() => !document.getElementById("cmt-panel").hidden), true, "панель коментарів лишилась відкритою");
 });
 
-test("2: «Показати» на картці іншої ітерації веде на її ітерацію й сторінку, зберігаючи ширину мобайла", async (t) => {
-  const { page } = await boot(t, 100, [seedPin({ id: "p2", text: "З першої ітерації", meta: { iteration: "1", version: "1/poshuk", seq: 1, viewport: { w: 1440, h: 900 } } })]);
+test("2: плашка нового коментаря з ранішої ітерації: «Показати» веде на її ітерацію й сторінку, зберігаючи ширину мобайла", async (t) => {
+  const env = await shell(t, 100);
+  const { page } = env;
   await page.click('#bar [data-act="vp"][data-val="mobile"]');
-  await until(async () => (await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width)) < 500);
+  await until(async () => (await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width)) < 500, "мобайл");
   const w0 = await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width);
-  await fakeCurrent(page, "p2");
-  await showBtn(page, "З першої ітерації").click();
-  await until(async () => /it=it1/.test(await src(page)) && /page=poshuk/.test(await src(page)));
-  await until(async () => (await selTexts(page)).includes("З першої ітерації"));
-  await until(() => pInView(page));
+  await seedTeam(env, { id: "p2", text: "З першої ітерації", pageId: "poshuk", sel: "#q", it: "1", seq: 1 }, { replace: true });
+  await notice(page).waitFor({ timeout: 8000 });
+  await notice(page).click();
+  await until(async () => /it=it1/.test(await src(page)) && /page=poshuk/.test(await src(page)), "перехід на it1/poshuk");
+  await until(() => inView(page, "#q"), "елемент у кадрі");
   assert.equal(await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width), w0, "ширина вьюпорта збережена");
   assert.equal(await page.evaluate(() => !document.getElementById("cmt-panel").hidden), true);
 });
 
 test("3: ціль без розбору — мовчки; ітерації чи сторінки в цілі нема — тост; рамка не рухається ні в одному випадку", async (t) => {
-  const { page } = await boot(t, 200, [
-    seedPin({ id: "g1", text: "Зниклий", meta: { iteration: "99", version: "99/zzz", seq: 1, viewport: { w: 1440, h: 900 } } }),
-    seedPin({ id: "g2", text: "Без тегу", meta: { route: "/commented", seq: 2, viewport: { w: 1440, h: 900 } } }),
-    seedPin({ id: "g3", text: "Нема сторінки", meta: { iteration: "2", version: "2/zzz", seq: 3, viewport: { w: 1440, h: 900 } } }),
-  ]);
+  const env = await shell(t, 200);
+  const { page } = env;
   const before = await src(page);
-  const hide = () => page.evaluate(() => document.getElementById("cv-toast")?.classList.remove("show"));
-  for (const [id, text] of [["g1", "Зниклий"], ["g3", "Нема сторінки"]]) {
-    await fakeCurrent(page, id);
-    await showBtn(page, text).click();
-    await until(async () => /Не вдалося знайти/.test((await toastText(page)) || ""));
-    assert.equal(await src(page), before, `${id}: рамка не мусить рухатись`);
+  const hide = async () => {   // «Показати» відкриває «Коментарі», а при відкритій панелі нові коментарі плашки не дають — закриваємо
+    await page.evaluate(() => document.getElementById("cv-toast")?.classList.remove("show"));
+    if (await page.evaluate(() => !document.getElementById("cmt-panel").hidden)) await page.click('#hud [data-act="comments"]');
+  };
+  const fp = await fpOf(env, "holovna", "h1");
+  for (const [spec, text] of [[{ id: "g1", pageId: "zzz", it: "99" }, "Зниклий"], [{ id: "g3", pageId: "zzz", it: "2" }, "Нема сторінки"]]) {
+    await seedTeam(env, { ...spec, text, fp, seq: 1 }, { replace: true });
+    await notice(page).waitFor({ timeout: 8000 }).catch((e) => { throw new Error(`${spec.id}: ${e.message}`); });
+    await notice(page).click();
+    await until(async () => /Не вдалося знайти/.test((await toastText(page)) || ""), `тост для ${spec.id}`);
+    assert.equal(await src(page), before, `${spec.id}: рамка не мусить рухатись`);
     await hide();
   }
-  await fakeCurrent(page, "g2");
-  await showBtn(page, "Без тегу").click();
-  await new Promise((r) => setTimeout(r, 1200));
+  await seedTeam(env, { id: "g2", text: "Без тегу", fp, noTag: true, seq: 2 }, { replace: true });
+  await notice(page).waitFor({ timeout: 8000 });
+  await notice(page).click();
+  await sleep(1200);
   assert.equal(await toastText(page), null, "нерозбірлива ціль — без нового повідомлення");
   assert.equal(await src(page), before);
 });
 
-test("4: «Показати» на тій самій сторінці скролить до елемента без переходу", async (t) => {
-  const { page } = await boot(t, 300, [seedPin({ id: "s1", text: "Тут же", meta: { iteration: "2", version: "2/holovna", seq: 1, viewport: { w: 1440, h: 900 } } })]);
+test("4: клік по рядку піна на тій самій сторінці скролить до елемента без переходу", async (t) => {
+  const env = await bootTeam(t, browser, { portBase: PORT_BASE + 300, twoIt: true });
+  const { page } = env;
+  await seedTeam(env, { id: "s1", text: "Тут же", pageId: "holovna", sel: "footer p", it: "2", seq: 1 });
+  await openShell(env);
+  await openRows(page);
   const before = await src(page);
-  await showBtn(page, "Тут же").click();
-  await until(() => pInView(page));
-  await until(async () => (await selTexts(page)).includes("Тут же"));
+  await page.click('#cmt-panel .cmt-row[data-cid="s1"] .ag-t');
+  await until(() => inView(page, "footer p"), "елемент у кадрі");
+  await until(async () => (await onRows(page)).includes("s1"), "рядок вибраний");
   assert.equal(await src(page), before);
 });
 
-test("5: тост «нового коментаря» на іншій сторінці: «Показати» веде туди й вибирає картку", async (t) => {
-  const { page } = await boot(t, 400, [seedPin({ id: "nw", text: "Нове від Олени", author: "Олена", meta: { iteration: "2", version: "2/poshuk", seq: 1, viewport: { w: 1440, h: 900 } } })], { openPanel: false, filter: "all" });
-  const f = await frameOf(page);
-  const snap = await f.evaluate(() => window.CommentLayer.snapshot());
-  const post = (comments) => f.evaluate((sn) => parent.postMessage({ type: "dc-comments", ev: "change", snapshot: sn }, location.origin), { ...snap, comments });
-  /* Спершу знімок без нього (маркер «бачив» уже є), потім із ним як командним: так він «надходить». */
-  await post(snap.comments.filter((c) => c.id !== "nw"));
-  await post(snap.comments.map((c) => (c.id === "nw" ? { ...c, _aud: "project", where: "elsewhere" } : c)));
-  const btn = page.locator('.cv-notice [data-act="cmtshownew"]');
-  await btn.waitFor();
-  await btn.click();
-  await until(async () => /page=poshuk/.test(await src(page)));
-  await until(async () => (await selTexts(page)).includes("Нове від Олени"));
-  await until(() => pInView(page));
+test("5: плашка «нового коментаря» на іншій сторінці: «Показати» веде туди й вибирає рядок", async (t) => {
+  const env = await shell(t, 400);
+  const { page } = env;
+  const fp = await fpOf(env, "poshuk", "#q", "it2");
+  await seedTeam(env, { id: "nw", text: "Нове від Олени", author: "Олена", pageId: "poshuk", it: "2", fp, seq: 1 }, { replace: true });
+  await notice(page).waitFor({ timeout: 8000 });
+  await notice(page).click();
+  await until(async () => /page=poshuk/.test(await src(page)), "перехід на сторінку пошуку");
+  await until(async () => (await onRows(page)).includes("nw"), "рядок вибраний");
+  await until(() => inView(page, "#q"), "елемент у кадрі");
 });

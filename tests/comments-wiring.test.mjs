@@ -28,33 +28,28 @@ const act = (key) => {
   return m[0];
 };
 
-test("cmtfilter: лише значення з FILTERS, вибір памʼятається в dc-cmt-filter", () => {
-  assert.match(act("cmtfilter"), /cmtfilter: \(f\) => setCmtFilter\(f\),/, "дія ділить шлях із тостом новин");
-  const a = fn("setCmtFilter");
-  assert.match(a, /if \(!FILTERS\.includes\(f\)\) return;/, "довільне значення не мусить потрапити ні в стан, ні в localStorage");
-  assert.match(a, /localStorage\.setItem\('dc-cmt-filter', f\)/);
-  assert.ok(a.indexOf("FILTERS.includes") < a.indexOf("cmtFilter = f"));
-  assert.match(src, /localStorage\.getItem\('dc-cmt-filter'\); return FILTERS\.includes\(v\) \? v : 'local'/, "немає чи сміття — вкладка «Для AI» (рішення власника 16.11.2026)");
+test("Т-В20b: фільтра панелі нема (cmtfilter, setCmtFilter, dc-cmt-filter); є cmtrow і cmtsearch, а cmtkeep — навмисно без обробника", () => {
+  assert.doesNotMatch(src, /cmtfilter|setCmtFilter|dc-cmt-filter|cmtFilter/, "решти вкладок фільтра в оболонці не лишилось");
+  assert.match(act("cmtrow"), /cmtrow: \(id\) =>/);
+  assert.match(act("cmtsearch"), /cmtsearch: \(\) => \{/);
+  assert.doesNotMatch(src, /^  cmtkeep: /m, "cmtkeep — no-op: найближчий [data-act] лишає рядок як є");
 });
 
-test("тост новин: «Показати» з вкладки «Для AI» веде на «Команду» через спільний шлях; з «Команда»/«Усі» вкладку не чіпає", () => {
+test("тост новин: «Показати» відкриває «Коментарі» й вибирає рядок цього коментаря (без вкладок)", () => {
   const body = fn("newsToast");
-  assert.match(body, /if \(cmtFilter === 'local'\) setCmtFilter\('project'\);/);
-  assert.ok(body.indexOf("setCmtFilter('project')") < body.indexOf("setCommentsOpen(true)"), "вкладку міняємо до відкриття панелі");
+  assert.doesNotMatch(body, /setCmtFilter|cmtFilter/);
   /* поведінка: виконуємо `run` із підставленими залежностями */
-  const run = (filter) => {
-    const calls = [];
-    const notice = (id, text, actions) => { calls.push(["notice"]); notice.run = actions[0].run; };
-    const mk = new Function("notice", "t", "dropNotice", "setCommentsOpen", "paintComments", "showComment", "setCmtFilter", "state",
-      `let cmtFilter = state.f; let cmtSel = null; function newsToast(came) ${body}\nnewsToast([{ id: "x", author: "a" }]); return () => { state.f = cmtFilter; };`);
-    const state = { f: filter };
-    mk(notice, (k) => k, () => {}, () => calls.push(["open"]), () => {}, () => null, (f) => calls.push(["filter", f]), state);
-    notice.run();
-    return calls.filter((c) => c[0] !== "notice");
-  };
-  assert.deepEqual(run("local"), [["filter", "project"], ["open"]]);
-  assert.deepEqual(run("all"), [["open"]]);
-  assert.deepEqual(run("project"), [["open"]]);
+  const calls = [];
+  const notice = (id, text, actions) => { notice.run = actions[0].run; };
+  const mk = new Function("notice", "t", "dropNotice", "setCommentsOpen", "paintComments", "showComment", "state",
+    `let cmtQuery = "x"; let cmtSearching = true; let cmtSel = null; function newsToast(came) ${body}\nnewsToast([{ id: "x", author: "a" }]); return () => { state.sel = cmtSel; state.q = cmtQuery; state.s = cmtSearching; };`);
+  const state = {};
+  const fin = mk(notice, (k) => k, () => {}, () => calls.push("open"), () => {}, (id) => calls.push(["show", id]), state);
+  notice.run(); fin();
+  assert.deepEqual(calls, ["open", ["show", "x"]]);
+  assert.equal(state.sel, "x", "рядок вибрано");
+  assert.equal(state.q, "", "пошук міг сховати рядок — скинуто");
+  assert.equal(state.s, false);
 });
 
 test("«Огляд»: аудиторія «AI» має підказку під чипом, як і «Команді»", () => {
@@ -105,7 +100,7 @@ test("відкриття панелі посуває маркер «бачив»
 });
 
 test("панель, острівець і дерево отримують дані «нових»; «Огляд» — комбінований із памʼяттю адресата", () => {
-  assert.match(fn("paintComments"), /filter: cmtFilter, dual: !noTeamComments\(\), teamDown: cmtTeamDown,\s+fresh: cmtFresh/);
+  assert.match(fn("paintComments"), /teamDown: cmtTeamDown,\s+rows: true, searching: cmtSearching \|\| cmtQuery !== ''[^\n]*\n[^\n]*\n\s+fresh: cmtFresh/);
   assert.match(fn("paintIsland"), /commentsNew: cmtNewsN/);
   assert.match(src, /news: cmtNewsPages\[p\.id\] \|\| 0,/);
   assert.match(src, /defaultAudience: \(\) => \{ try \{ return localStorage\.getItem\(CMT_AUD_KEY\); \} catch \(e\) \{ return null; \} \},/);
@@ -337,7 +332,7 @@ test("кошик у картці (етап В): cmtdel питає, cmtdelyes в�
   assert.match(act("cmtdelyes"), /if \(cmtDelAsk !== id\) return;/);
   assert.match(act("cmtdelyes"), /removeComment\(id, \{ confirmed: true \}\)/);
   assert.match(act("cmtdelno"), /cmtdelno: \(\) => closeDelAsk\(true\),/);
-  assert.match(src, /function closeDelAsk\(refocus\) \{\s*const id = cmtDelAsk;\s*cmtDelAsk = null;\s*paintComments\(\);\s*if \(refocus && id\) cmtEl\.querySelector\(`\[data-act="cmtdel"\]\[data-val="\$\{CSS\.escape\(id\)\}"\]`\)\?\.focus\(\);/, "після «Скасувати»/Esc фокус — на кошику тієї картки");
+  assert.match(src, /function closeDelAsk\(refocus\) \{\s*const id = cmtDelAsk;\s*cmtDelAsk = null;\s*paintComments\(\);\s*if \(refocus && id\) \{[\s\S]*?\.cmt-row\[data-cid="\$\{CSS\.escape\(id\)\}"\]`\)\?\.focus\(\);\s*cmtEl\.querySelector\(`\[data-act="cmtdel"\]\[data-val="\$\{CSS\.escape\(id\)\}"\]`\)\?\.focus\(\);/, "після «Скасувати»/Esc фокус — на кошику тієї картки (спершу рядок: дії видно лише над ним, Т-В20b)");
   assert.match(src, /window\.addEventListener\('blur', \(\) => setTimeout\(\(\) => \{\s*if \(cmtDelAsk && document\.activeElement\?\.tagName === 'IFRAME'\) \{ cmtDelAsk = null; paintComments\(\); \}/, "клік у макет знімає питання");
   assert.match(src, /act\.closest\('\.cmt-acts--cfm'\)/, "перемальовка панелі повертає фокус на кнопку питання");
   assert.match(src, /if \(cmtFree && cmtOpen && cmtDelAsk && ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); closeDelAsk\(true\); return; \}/);
@@ -497,7 +492,8 @@ test("усі «Показати» (панель і обидва тости но�
     assert.match(body, /showComment\(/, `${name}: showComment`);
     assert.doesNotMatch(body, /cmtLayer\(\)\?\.focus\(/, `${name}: прямий focus повертає мовчазний no-op`);
   }
-  assert.match(src, /cmtshow: \(id\) => showComment\(id\)/);
+  assert.match(src, /cmtrow: \(id\) =>[^\n]*showComment\(id\)/);   // Т-В20b: «Показати» — клік по рядку (`cmtrow`); `cmtshow` рядковий вигляд не малює
+  assert.doesNotMatch(src, /\bcmtshow:/, 'мертвий обробник cmtshow лишився');
 });
 
 /* ===== Т-В10a: поверхня коментатора `cmtSurface()` і спільний `commentsHost` (рефакторинг без зміни поведінки) ===== */
@@ -647,17 +643,18 @@ test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й
 });
 
 /* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */
-test("DВ9: onCluster і select у «Флоу» вибирають панель через panelForPins/panelForPin; безумовного setCommentsOpen(true) нема", () => {
+test("DВ9: onCluster («Огляд» і «Флоу») і select вибирають панель через panelForPins/panelForPin; безумовного setCommentsOpen(true) нема", () => {
   assert.match(src, /import \{ commentItems, panelForPin, panelForPins, tunerItems \} from '\.\/agent-sources\.js';/);
   const f = fn("ensureFlc"), i = f.indexOf("onCluster:");
   assert.ok(i > 0, "є onCluster");
-  const cl = f.slice(i, f.indexOf("audiences:", i));
+  assert.match(f.slice(i, f.indexOf("audiences:", i)), /onCluster: clusterPanel,/, "«Флоу»: спільне правило кластера");
+  assert.match(src, /const ovc = overviewComments\(\{[\s\S]*?onCluster: clusterPanel,/, "«Огляд»: те саме правило, а не копія");
+  const cl = fn("clusterPanel");
   assert.match(cl, /panelForPins\(pins\) === 'comments'\) setCommentsOpen\(true\); else openPinInAgent\(null\)/, "командний → «Коментарі», інакше «Агент»");
-  assert.match(cl, /cardsOfPin\(x, \[card\]\)/, "піни саме цієї картки");
-  assert.doesNotMatch(cl, /onCluster: \(\) =>/, "плейсхолдер без картки прибрано");
+  assert.match(cl, /pinOnLayer\(x\) && cardsOfPin\(x, \[card\]\)/, "піни саме цієї картки, які шар малює");
   const ev = fn("onCommentsEvent"), j = ev.indexOf("m.ev === 'select'");
   const sel = ev.slice(j, ev.indexOf("m.ev === 'mode'"));
-  assert.match(sel, /cmtSurface\(\) === 'flow' && !cmtOpen/, "лише «Флоу» й лише коли «Коментарі» ще закриті");
+  assert.doesNotMatch(sel, /cmtSurface\(\) === 'flow'|!cmtOpen \? |&& !cmtOpen/, "DВ9 на всіх поверхнях і при відкритих «Коментарях»");
   assert.match(sel, /panelForPin\(selPin\) === 'agent'\) openPinInAgent\(`pin:\$\{cmtSel\}`\)/, "пін агента → «Агент» з карткою pin:<id>");
   assert.match(sel, /else if \(!cmtOpen\) setCommentsOpen\(true\); else paintComments\(\);/, "решта — як було");
   const op = fn("openPinInAgent");

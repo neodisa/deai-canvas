@@ -186,7 +186,8 @@ export const withoutNode = (flow, id) => {
   return c;
 };
 
-/** Піни-«насіння» в локальний канал із СПРАВЖНІМ відбитком (`CommentLayerAnchor.fingerprint` у bare-сторінці): `[{page, target (CSS), text}]`. */
+/** Піни-«насіння» в локальний канал із СПРАВЖНІМ відбитком (`CommentLayerAnchor.fingerprint` у bare-сторінці): `[{page, target (CSS), text, aud?, status?}]`.
+ *  `aud: "project"` (Т-В20b) — командний пін: рядок лягає в `memo` середовища з командним каналом (там він і з'являється в «Коментарях»: піни агента — в «Агенті», DВ10). */
 async function seedFlowPins(env, seed) {
   const bare = await newPage(env, { width: 1280, height: 900 });
   const rows = [];
@@ -197,12 +198,21 @@ async function seedFlowPins(env, seed) {
     const fp = await bare.evaluate((sel) => { const el = document.querySelector(sel); return el ? window.CommentLayerAnchor.fingerprint(el, document.body) : null; }, s.target);
     if (!fp) throw new Error(`seed: немає цілі ${s.page} ${s.target}`);
     seq += 1;
-    rows.push({ id: `flow-seed-${s.page}-${seq}`, author: "Фікстура", text: s.text ?? `Правка ${seq}`, status: "open", fp, htmlSnapshot: null, bornV: 1, ts: "28.11.2026 12:00",
-      meta: { url: `${env.url}/commented?it=it1&page=${s.page}&ch=local`, route: "/commented", version: `1/${s.page}`, iteration: "1", viewport: { w: 1280, h: 900 }, seq, sel: s.target } });
+    const team = s.aud === "project";
+    rows.push({ id: `flow-seed-${team ? "team-" : ""}${s.page}-${seq}`, author: team ? "Колега" : "Фікстура", text: s.text ?? `Правка ${seq}`, status: s.status ?? "open", fp, htmlSnapshot: null, bornV: 1, ts: "28.11.2026 12:00",
+      meta: { url: `${env.url}/commented?it=it1&page=${s.page}&ch=${team ? "project" : "local"}`, route: "/commented", version: `1/${s.page}`, iteration: "1", viewport: { w: 1280, h: 900 }, seq, sel: s.target } });
   }
   await bare.close();
-  const r = await fetch(`${env.url}/api/local-comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comments: rows }) });
-  if (!r.ok) throw new Error(`seed: /api/local-comments ${r.status}`);
+  const isTeam = (c) => c.author === "Колега";
+  const teamRows = rows.filter(isTeam), localRows = rows.filter((c) => !isTeam(c));
+  if (teamRows.length) {
+    if (!env.memo) throw new Error("seed: `aud: 'project'` потребує середовища з командним каналом (`openFlowWithTeam`)");
+    env.memo.store.set(env.channel, [...(env.memo.store.get(env.channel) ?? []), ...teamRows]);
+  }
+  if (localRows.length || !teamRows.length) {
+    const r = await fetch(`${env.url}/api/local-comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comments: localRows }) });
+    if (!r.ok) throw new Error(`seed: /api/local-comments ${r.status}`);
+  }
   return rows;
 }
 
@@ -242,6 +252,35 @@ export async function openFlowTwoTasks(flowA, flowB, { seedA = null, seedB = nul
   const sw = (id) => post("/api/task-switch", { id }, env);
   await sw("tb"); await putFlowIn(env, flowB); await seedFlowPins(env, seedB ?? []); await sw("fixture");
   return openFlowIn(env, flowA, { seed: seedA ?? [], viewport });
+}
+/** Дві задачі (`fixture` = A, `tb` = B) І командний канал (`memo`, простір `mod`): як `openFlowTwoTasks`, але командні піни A (`seedA` з `aud: "project"`) видно в «Коментарях». */
+export async function openFlowTwoTasksTeam(flowA, flowB, { seedA = null, seedB = null, portBase = null, viewport = VIEW } = {}) {
+  const env = envs.find((e) => e.kind === "teamtwo") ?? await bootTwoTeam(portBase ?? need().portBase + 300);
+  const sw = (id) => post("/api/task-switch", { id }, env);
+  await sw("tb"); await putFlowIn(env, flowB); await seedFlowPins(env, seedB ?? []); await sw("fixture");
+  return openFlowIn(env, flowA, { seed: seedA ?? [], viewport });
+}
+async function bootTwoTeam(portBase) {
+  const memo = await startMemo();
+  const A = t45Task(), B = t45Task();
+  const server = await startServer(null, {
+    portBase,
+    spaces: [{ name: "Mod", id: "mod", color: "space-3", tasks: { fixture: { dir: A.dir, title: "Флоу В · команда A" }, tb: { dir: B.dir, title: "Задача B" } } }],
+    env: { DEAI_EXTRA_MODULES: path.resolve(ROOT, "tests/fixtures/modules"), PLAYWRIGHT_BROWSERS_PATH: browsersPath() },
+  });
+  const env = { kind: "teamtwo", dir: A.dir, url: server.url, child: server.child, pages: null, memo, channel: "deai/mod/fixture" };
+  envs.push(env);
+  const en = await (await fetch(`${env.url}/api/module-enable`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ space: "mod", id: "memo-comments", settings: { endpoint: memo.url }, secrets: { token: "TOKEN-PRIVATE", pubkey: "PUBKEY" } }) })).json();
+  if (en.ok !== true) throw new Error(`_flow-fixture: module-enable: ${JSON.stringify(en).slice(0, 300)}`);
+  const sw = (id) => post("/api/task-switch", { id }, env);
+  for (const id of ["fixture", "tb"]) {
+    await sw(id);
+    const r = await shootAll(env.url);
+    if (!r.ok) throw new Error(`_flow-fixture: зʼємка (${id}) не вдалась: ${JSON.stringify(r).slice(0, 300)}`);
+  }
+  await sw("fixture");
+  return env;
 }
 async function bootTwo(portBase) {
   const A = t45Task(), B = t45Task();
@@ -325,6 +364,14 @@ export function resetComments(page = null) {
   const env = envFor(page);
   writeFileSync(path.join(env.dir, ".dc-local-comments.json"), "[]");
   if (env.memo) for (const k of [...env.memo.store.keys()]) env.memo.store.set(k, []);
+}
+/** Порожнить ЛИШЕ командне сховище (`memo`) команди-середовища, якщо воно вже піднято (до `openFlowWithTeam`, що сіє піни): `resetComments(page)` потребує сторінки, а сіяти після відкриття пізно. */
+export function resetTeamComments() {
+  for (const env of envs) {
+    if (!env.memo) continue;
+    for (const k of [...env.memo.store.keys()]) env.memo.store.set(k, []);
+    writeFileSync(path.join(env.dir, ".dc-local-comments.json"), "[]");
+  }
 }
 /** Усі коментарі фікстури сторінки: локальний файл задачі + (командна) рядки `memo`. */
 export const readComments = (page = null) => readLocalComments(page).concat(readTeamComments(page));

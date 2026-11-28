@@ -17,6 +17,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 import { startServer, taskFixture } from "./fixture.mjs";
+import { bootTeam, openShell, seedTeam } from "./_team-env.mjs";
 
 const PORT_BASE = 15400;
 const PAGE = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
@@ -80,27 +81,23 @@ test("A+B: картка каже «немає на екрані» з конте�
   assert.ok(lightbox && lightbox.startsWith("data:image/svg"), "клік по стрілці мовчить замість знімка");
 });
 
-test("A+B у оболонці (0.26.0): картка в панелі коментарів каже «немає на екрані», мініатюра відкриває знімок у рамці", async (t) => {
-  /* Прямий `/commented` (без host=1) лишається з власною панеллю коментатора — її стережуть тести вище; дизайнер же в
-     оболонці бачить картку `#cmt-panel`, а лайтбокс знімка й далі малює коментатор усередині рамки. */
-  const { dir } = taskFixture({ html: PAGE, pages: ["kartka"] });
-  const { child, url } = await startServer(dir, { portBase: PORT_BASE + 500 });
-  t.after(() => child.kill());
-  const r = await fetch(`${url}/api/local-comments`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ comments: [ghost(url, { shot: PNG })] }) });
-  assert.ok(r.ok, `посів пінів: ${r.status}`);
+test("A+B у оболонці (0.26.0; Т-В20b — командний рядок): вибраний рядок каже «немає на екрані», мініатюра відкриває знімок у рамці", async (t) => {
+  /* Прямий `/commented` (без host=1) лишається з власною панеллю коментатора — її стережуть тести вище; дизайнер же в оболонці
+     бачить рядок `#cmt-panel` (командний — DВ10: локальні піни живуть в «Агенті»), а лайтбокс знімка малює коментатор у рамці. */
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.goto(`${url}/app/`);
-  await page.waitForSelector('#hud [data-act="comments"]');
-  const frame = await (await page.$("#frame")).contentFrame();
-  await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
-  await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector('#cmt-panel [data-cid="ghost-1"]', { timeout: 10000 });
-  const note = await page.textContent('#cmt-panel [data-cid="ghost-1"] .cmt-note');
+  const env = await bootTeam(t, browser, { portBase: PORT_BASE + 500 });
+  const g = ghost(env.url, { shot: PNG });
+  const row = await seedTeam(env, { id: "ghost-1", text: g.text, fp: g.fp, seq: 1 });
+  row.meta.shot = PNG;
+  const frame = await openShell(env);
+  await env.page.click('#hud [data-act="comments"]');
+  await env.page.waitForSelector('#cmt-panel .cmt-row[data-cid="ghost-1"]', { timeout: 10000 });
+  await env.page.click('#cmt-panel .cmt-row[data-cid="ghost-1"] .ag-t');   // деталі (примітка, знімок) — у вибраному рядку
+  await env.page.waitForSelector('#cmt-panel .cmt-row.on[data-cid="ghost-1"] .cmt-note', { timeout: 10000 });
+  const note = await env.page.textContent('#cmt-panel .cmt-row.on[data-cid="ghost-1"] .cmt-note');
   assert.match(note, /Елемента зараз немає на екрані/);
-  await page.click('#cmt-panel [data-cid="ghost-1"] [data-act="cmtshot"]');
+  await env.page.click('#cmt-panel .cmt-row.on[data-cid="ghost-1"] [data-act="cmtshot"]');
   await frame.waitForFunction(() => {
     const lb = document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".cllb img");
     return lb && lb.getAttribute("src").startsWith("data:image/png");

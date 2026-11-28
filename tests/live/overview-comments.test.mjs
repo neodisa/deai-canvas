@@ -57,7 +57,7 @@ import { chromium } from "playwright";
 
 import { CLUSTER_W } from "../../app/overview-pins.js";
 import { startServer } from "./fixture.mjs";
-import { hermeticLiga } from "./_liga-supabase.mjs";
+import { LIGA_SB_HOST, hermeticLiga } from "./_liga-supabase.mjs";
 import { ANCHOR, TARGETS, seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
 
 const PORT_BASE = 12090;
@@ -89,6 +89,9 @@ test.after(async () => {
 
 const SHELL_PANEL = "#cmt-panel:not([hidden])";
 const shellPanelOpen = (page) => page.evaluate(() => !document.getElementById("cmt-panel").hidden);
+const agentPinKeys = (page) => page.evaluate(() => window.__dcAgentItems().filter((k) => k.startsWith("pin:")));
+const agentOpen = (page) => page.evaluate(() => !document.getElementById("agent-panel").hidden);
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS" };
 const islCount = (page) => page.evaluate(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count')?.textContent ?? null);
 const commenting = (page) => page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting"));
 
@@ -99,10 +102,15 @@ async function pressAt(page, x, y) {
   await page.mouse.up();
 }
 
-async function overview({ selectStatus } = {}) {
+async function overview({ selectStatus, rows } = {}) {
   const page = await browser.newPage({ viewport: VIEW });
-  /* `selectStatus` — командна база ВПАЛА (402/500…): пізніший маршрут перекриває загальний із `newPage`. */
-  if (selectStatus) await hermeticLiga(page, { seen: NET, selectStatus });
+  /* `selectStatus` — командна база ВПАЛА (402/500…): пізніший маршрут перекриває загальний із `newPage`. `rows` (Т-В20b) — командні
+     коментарі, які віддає база: пін командний (`_aud: 'project'`), а не агентський; таблицю відповідей віддаємо порожньою. */
+  if (selectStatus || rows) await hermeticLiga(page, { seen: NET, selectStatus, rows });
+  if (rows) {
+    await page.route((u) => u.hostname === LIGA_SB_HOST && u.pathname.endsWith("/comment_replies"), (route) => (route.request().method() === "OPTIONS"
+      ? route.fulfill({ status: 204, headers: CORS }) : route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: "[]" })));
+  }
   await page.goto(`${server.url}/app/`);
   // рамка живого виду встигає підняти свій comment-layer — G перевіряє, що він мовчить
   await page.waitForFunction(() => {
@@ -116,6 +124,18 @@ async function overview({ selectStatus } = {}) {
     return Boolean(h && h.shadowRoot && h.shadowRoot.querySelectorAll(".cp").length);
   }, null, { timeout: 20000 });
   return page;
+}
+
+/** Рядок таблиці `comments` командного коментаря на елементі `sel` сторінки `pid` (відбиток — справжній `fingerprint`). */
+async function teamRow(id, pid, sel, { status = "open", seq = 100 } = {}) {
+  const bare = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await bare.goto(`${server.url}/commented?it=it1&page=${pid}&bare=1`);
+  await bare.addScriptTag({ content: ANCHOR });
+  const fp = await bare.evaluate((x) => window.CommentLayerAnchor.fingerprint(document.querySelector(x), document.body), sel);
+  await bare.close();
+  return { id, project_id: "t45-team", author: "Колега", text: `Командний ${id}`, status, fp, html_snapshot: null,
+    meta: { url: `${server.url}/commented?it=it1&page=${pid}`, route: "/commented", version: `1/${pid}`, iteration: "1", viewport: { w: 1280, h: 900 }, seq, sel },
+    born_v: 1, resolved_v: null, resolve_reason: null, ts: "29.09.2026 12:00" };
 }
 
 /** Піни полотна з shadow root: ключ, ідентифікатори, кластер, центр кружка. */
@@ -240,24 +260,58 @@ test("C: на дрібному зумі піни злипаються в ліч�
   await page.close();
 });
 
-test("D+E: клік по піну відкриває картку; клік по картці — переліт камери до піна", async () => {
+test("D: клік по піну агента відкриває «Агент» з карткою pin:<id> (DВ9); «Коментарі» не відкриваються", async () => {
   const page = await overview();
   const pin = (await pinsOf(page)).find((p) => !p.cluster && p.vis && p.ids[0] === "t45-holovna-2");
   assert.ok(pin, "пін кнопки «Підписатися» не на екрані");
   await pressAt(page, pin.cx, pin.cy);
-  await page.waitForSelector(`${SHELL_PANEL} [data-cid="${pin.ids[0]}"].cmt-card--sel`, { timeout: 5000 });
-  // Полотно стискається під панель — міряти вже після того, як камера й розмір стали.
+  await page.waitForSelector(`#agent-panel:not([hidden]) .ag-it.on[data-key="pin:${pin.ids[0]}"]`, { timeout: 5000 });
+  assert.equal(await shellPanelOpen(page), false, "«Коментарі» відкрились замість «Агента»");
+  await page.close();
+});
+
+test("X1 (E): командний пін «Огляду» відкриває «Коментарі» з вибраним рядком; клік по рядку — переліт камери до піна; при відкритих «Коментарях» пін агента веде в «Агент»", async () => {
+  const rows = [await teamRow("team-open-h", "holovna", ".card:nth-child(3) h2", { seq: 101 }), await teamRow("team-open-p", "poshuk", "ol li:nth-child(3)", { seq: 102 })];
+  const page = await overview({ rows });
+  await page.waitForFunction(() => document.querySelector("#canvas [data-comment-layer]").shadowRoot.querySelectorAll(".cp").length >= 10, null, { timeout: 15000 });
+  const tpin = (await pinsOf(page)).find((p) => !p.cluster && p.vis && p.ids[0] === "team-open-h");
+  assert.ok(tpin, "командний пін не на екрані");
+  await pressAt(page, tpin.cx, tpin.cy);
+  await page.waitForSelector(`${SHELL_PANEL} .cmt-row.on[data-cid="team-open-h"]`, { timeout: 5000 });
+  assert.equal(await agentOpen(page), false, "«Агент» відкрився на командний пін");
+  assert.equal(await islCount(page), "2", "число «Коментарів» — відкриті командні, піни агента не рахуються");
   await page.waitForTimeout(450);
-  // Картка ІНШОГО піна (сторінка «Пошук») — «Показати» → переліт через пів полотна.
-  const target = "t45-poshuk-1";
-  await page.click(`${SHELL_PANEL} [data-cid="${target}"] [data-act="cmtshow"]`);
+
+  const target = "team-open-p";   // рядок ІНШОЇ сторінки («Пошук») — клік → переліт через пів полотна
+  await page.click(`${SHELL_PANEL} .cmt-row[data-cid="${target}"] .ag-t`);
   const cam = await settleCam(page);
   assert.ok(cam.scale >= 0.5 - 1e-6, `переліт лишив дрібний масштаб ${cam.scale}`);
   const p = (await pinsOf(page)).find((x) => x.ids[0] === target && !x.cluster);
   const cx = cam.left + cam.w / 2, cy = cam.top + cam.h / 2;
-  assert.ok(p && Math.abs(p.cx - cx) <= 40 && Math.abs(p.cy - cy) <= 40,
-    `пін після перельоту не в центрі: ${p && `${p.cx.toFixed(0)},${p.cy.toFixed(0)}`} проти ${cx},${cy}`);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/overview-reveal.png` });
+  assert.ok(p && Math.abs(p.cx - cx) <= 40 && Math.abs(p.cy - cy) <= 40, `пін після перельоту не в центрі: ${p && `${p.cx.toFixed(0)},${p.cy.toFixed(0)}`} проти ${cx},${cy}`);
+  await page.waitForSelector(`${SHELL_PANEL} .cmt-row.on[data-cid="${target}"]`);
+
+  /* «Коментарі» відкриті: клік по піну агента все одно веде в «Агент». */
+  const loc = (await pinsOf(page)).find((x) => !x.cluster && x.vis && x.ids[0] === "t45-poshuk-0");
+  assert.ok(loc, "локальний пін «Пошуку» не на екрані після перельоту");
+  await pressAt(page, loc.cx, loc.cy);
+  await page.waitForSelector('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:t45-poshuk-0"]', { timeout: 5000 });
+  assert.equal(await shellPanelOpen(page), false, "«Коментарі» лишились відкритими поруч з «Агентом»");
+  await page.close();
+});
+
+test("X2 (F): кластер на кадрі з відкритими пінами агента й ЗАКРИТИМ командним пінами — «Агент» (закритий не малюється, у кластер не входить)", async () => {
+  const page = await overview({ rows: [await teamRow("team-done-h", "holovna", ".card:nth-child(3) h2", { status: "resolved", seq: 103 })] });
+  await page.waitForFunction(() => document.querySelector("#canvas [data-comment-layer]").shadowRoot.querySelectorAll(".cp").length >= 9, null, { timeout: 15000 });
+  await page.mouse.move(700, 400);
+  for (let i = 0; i < 30; i += 1) await zoomWheel(page, 0, 120);
+  await settleCam(page);
+  const k = (await pinsOf(page)).find((x) => x.key === "k:holovna");
+  assert.ok(k && k.cluster, "кластера holovna нема");
+  assert.equal(k.text, String(TARGETS.holovna.length), "закритий командний потрапив у лічильник");
+  await pressAt(page, k.cx, k.cy);
+  await page.waitForSelector("#agent-panel:not([hidden])", { timeout: 5000 });
+  assert.equal(await shellPanelOpen(page), false, "закритий командний пін у кластері відкрив «Коментарі»");
   await page.close();
 });
 
@@ -308,12 +362,13 @@ test("G: на «Огляді» C бере коментатор полотна (�
   await page.close();
 });
 
-test("I: число на кнопці острівця — усі відкриті піни ітерації, а не «цього маршруту»", async () => {
+test("I: число на кнопці «Коментарі» — лише командні; усі відкриті піни ітерації (агентські) — картки «Агента», а не «цього маршруту»", async () => {
   // Оболонка живе на `/app/`, піни народжені на `/commented`: рахунок по маршруту
   // давав 0 при восьми пінах на полотні (знайдено скриншотом першого прогону).
   const page = await overview();
-  await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count'), null, { timeout: 10000 });
-  assert.equal(await islCount(page), String(comments.length));
+  await page.waitForFunction(() => window.__dcAgentItems().length >= 1, null, { timeout: 10000 });
+  assert.equal((await agentPinKeys(page)).length, comments.length);
+  assert.equal(await islCount(page), null, "число «Коментарів» рахує піни агента");
   await page.close();
 });
 
@@ -330,15 +385,15 @@ test("J: шапка панелі коментарів — під смугою о
     const h = head.getBoundingClientRect();
     return { head: h.top, canvas: document.getElementById("canvas").getBoundingClientRect().top,
              hit: !!document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('#cmt-panel [data-act="comments"]'),
-             /* Фільтр адресата (коли є) — друга ціль шапки: його теж не мусить накривати смуга. */
-             segHit: [...document.querySelectorAll('#cmt-panel [data-act="cmtfilter"]')].map((b) => {
+             /* Лупа пошуку — друга ціль шапки: її теж не мусить накривати смуга. */
+             segHit: [...document.querySelectorAll('#cmt-panel [data-act="cmtsearch"]')].map((b) => {
                const q = b.getBoundingClientRect();
-               return !!document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#cmt-panel [data-act="cmtfilter"]');
+               return !!document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#cmt-panel [data-act="cmtsearch"]');
              }) };
   });
   assert.ok(r.head >= r.canvas - 0.5, `шапка панелі вище полотна: ${JSON.stringify(r)}`);
   assert.equal(r.hit, true, "✕ панелі накриває смуга оболонки");
-  assert.ok(r.segHit.every(Boolean), `фільтр адресата панелі накриває смуга оболонки: ${JSON.stringify(r.segHit)}`);
+  assert.ok(r.segHit.length === 1 && r.segHit.every(Boolean), `лупу панелі накриває смуга оболонки: ${JSON.stringify(r.segHit)}`);
   await page.close();
 });
 
@@ -472,7 +527,7 @@ test("L: у режимі коментування перетягування п�
 
 /* ── Ревʼю T-45: D1–D4 і D7. Після K/L — деякі пишуть у спільну фікстуру. ── */
 
-test("M: пін без місця на кадрі — лічильник «поза кадром: 1» над кадром; клік — панель на ньому", async () => {
+test("M: пін без місця на кадрі — лічильник «поза кадром: 1» над кадром; клік — картка піна в «Агенті» (DВ9)", async () => {
   const page = await overview();
   await settleCam(page);
   const off = (await pinsOf(page)).find((p) => p.off);
@@ -482,14 +537,15 @@ test("M: пін без місця на кадрі — лічильник «по�
   assert.equal(off.text, "поза кадром: 1");
   await pressAt(page, off.cx, off.cy);
   await page.waitForTimeout(100);
-  await page.waitForSelector(`${SHELL_PANEL} [data-cid="t45-ghost"].cmt-card--sel`, { timeout: 5000 });
+  await page.waitForSelector('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:t45-ghost"]', { timeout: 5000 });   // DВ9: пін агента → «Агент»
+  assert.equal(await shellPanelOpen(page), false);
   await page.close();
 });
 
 test("O (D2): пін, лишений у живому виді, видно на «Огляді» після повернення — канал перечитується", async () => {
   const page = await overview();
-  await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count'), null, { timeout: 10000 });
-  const before = await islCount(page);
+  await page.waitForFunction(() => window.__dcAgentItems().length >= 1, null, { timeout: 10000 });
+  const before = (await agentPinKeys(page)).length;
   // запис живого виду — той самий ендпоінт, що бере local-adapter рамки
   const list = (await (await fetch(`${server.url}/api/local-comments`)).json()).comments;
   const src = list.find((c) => c.id === "t45-poshuk-0");
@@ -499,7 +555,7 @@ test("O (D2): пін, лишений у живому виді, видно на �
   // «Макет» виконується асинхронно: без очікування «Огляд» клікнувся б раніше, ніж `leave()` встиг би спрацювати
   await page.waitForFunction(() => document.getElementById("canvas").hidden);
   await page.getByRole("button", { name: /Огляд/ }).click();
-  await page.waitForFunction((b) => document.querySelector('#isl-tools [data-act="comments"] .isl-count')?.textContent === String(Number(b) + 1), before, { timeout: 10000 });
+  await page.waitForFunction((b) => window.__dcAgentItems().filter((k) => k.startsWith("pin:")).length === b + 1, before, { timeout: 10000 });
   await page.close();
 });
 

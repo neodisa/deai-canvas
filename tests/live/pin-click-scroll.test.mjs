@@ -26,7 +26,7 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-test("клік по піну влучає, хоча макет шле scroll кожні 30 мс; після кліку картка вибрана", async (t) => {
+test("клік по піну влучає, хоча макет шле scroll кожні 30 мс; після кліку картка піна агента розгорнута в «Агенті» (DВ9)", async (t) => {
   const { dir } = taskFixture({ html: PAGE, pages: ["kartka"] });
   writeFileSync(path.join(dir, ".dc-local-comments.json"), JSON.stringify([
     { id: "k1", author: "Клод", status: "open", text: "Піну не можна губити клік", fp, htmlSnapshot: null, bornV: 1, ts: "13.11.2026 10:00",
@@ -40,7 +40,7 @@ test("клік по піну влучає, хоча макет шле scroll к�
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector("#cmt-panel .cmt-card");
+  await page.waitForSelector("#cmt-panel .ag-top");   // Т-В20b: рядкова панель; пін локальний — картка pin:k1 живе в «Агенті» (DВ9)
   await until(() => frame.evaluate(() => !!document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".pin")));
   await frame.evaluate(() => { setInterval(() => window.dispatchEvent(new Event("scroll")), 30); });
   const box = async () => frame.evaluate(() => {
@@ -49,12 +49,12 @@ test("клік по піну влучає, хоча макет шле scroll к�
     return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 };
   });
   for (let i = 0; i < 5; i++) {
-    await page.evaluate(() => { document.querySelectorAll("#cmt-panel .cmt-card--sel").forEach((e) => e.classList.remove("cmt-card--sel")); });
+    await page.evaluate(() => { document.querySelectorAll("#agent-panel .ag-it.on").forEach((e) => e.classList.toggle("on", false)); });
     const b = await box();
     await page.mouse.move(b.x, b.y, { steps: 4 });
     await pause(120);
     await page.mouse.down(); await pause(150); await page.mouse.up();
-    await until(async () => (await page.$$("#cmt-panel .cmt-card--sel")).length > 0, 3000)
+    await until(async () => (await page.$$('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:k1"]')).length > 0, 3000)
       .catch(() => assert.fail(`спроба ${i + 1}: клік по піну загубився під скролом`));
   }
 });

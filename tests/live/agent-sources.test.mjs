@@ -177,8 +177,6 @@ test("6: командний коментар, доручений агенту, �
   resetComments(page);
   const id = await createPinInFlow(page, "a", SUBSCRIBE, "Командний пін", { aud: "project" });
   const cardInPanel = `#cmt-panel [data-cid="${id}"]`;
-  const filterTeam = page.locator('#cmt-panel [data-act="cmtfilter"][data-val="project"]');   // вкладки-фільтри «Кому» є до Т-В19 (DВ10 їх прибирає — тоді рядок піде)
-  if (await filterTeam.count()) await filterTeam.click();
   await page.waitForSelector(cardInPanel);
   assert.deepEqual(await srcs(page), { flow: 0, pin: 0, team: 0, tuner: 0 }, "недоручений командний — лише в «Коментарях»");
   await page.locator(cardInPanel).first().hover();

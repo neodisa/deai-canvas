@@ -37,7 +37,7 @@ import { histHTML } from './iter-history-view.js';
 import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
-import { mountMarks } from './agent-mark.js';
+import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
@@ -82,7 +82,7 @@ import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { islandToolsHTML } from './island.js';
 import { cmtLabels, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
-import { FILTERS, audOf, openCount } from './comments-model.js';
+import { audOf, repliesOf, teamOpenCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
 import { commentItems, panelForPin, panelForPins, tunerItems } from './agent-sources.js';
 import { flowsShowing } from './flow-pins.js';
@@ -193,6 +193,8 @@ let lastFrameSrc = null;   // адреса рамки на момент попе
 let cmtTool = null;   // `CommentLayer.tool()` поточного виду для острівця (режими коментування, поправка 19)
 let cmtDelAsk = null;   // id картки, де показано питання «Видалити назавжди?» (етап В)
 let cmtOpen = false, cmtSnap = null, cmtSel = null, cmtQuery = '', cmtEditing = null, cmtDraft = null, frameCmtReady = false;
+/* flow-2c: Т-В20b — поле пошуку рядкової панелі відкрите (лупа); непорожній запит тримає його відкритим сам. `cmtPainting` — час запису `innerHTML`: втрата фокусу від заміни вузла не «закриває» поле. */
+let cmtSearching = false, cmtPainting = false;
 const cmtExpanded = { earlier: false, closed: false };
 /** Відповіді (0.35): розгорнуті гілки (id коментарів), коментар із відкритим полем, чернетки полів (id → текст), правка відповіді
  *  `"cid|rid"` із чернеткою, питання «Видалити відповідь?» `"cid|rid"`. Скидаються там, де `cmtEditing`/`cmtDelAsk`. */
@@ -200,8 +202,6 @@ const cmtThreads = new Set();
 const cmtReplyDraft = new Map();
 let cmtReplying = null, cmtReplyEdit = null, cmtReplyEditDraft = null, cmtReplyDelAsk = null;
 function cmtReplyReset() { cmtThreads.clear(); cmtReplyDraft.clear(); cmtReplying = null; cmtReplyEdit = null; cmtReplyEditDraft = null; cmtReplyDelAsk = null; }
-/** Фільтр панелі «Для Claude / Команда / Усі» (Б2) — памʼятається на вікно; типова — «Для Claude». */
-let cmtFilter = (() => { try { const v = localStorage.getItem('dc-cmt-filter'); return FILTERS.includes(v) ? v : 'local'; } catch (e) { return 'local'; } })();
 /** Причина, з якої командні недоступні (`L.store.teamDown`), або `null`. */
 let cmtTeamDown = null;
 /** «Нові від команди» цього відкриття панелі (поправка 13), id попереднього знімка (поправка 14), число нових для острівця. */
@@ -1311,7 +1311,7 @@ function paintIsland() {
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
   const sum = agentSummary();
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
-    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: openCount(cmtSnap), commentsNew: cmtNewsN,
+    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN,
     commentTool: cmtTool,
     agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
@@ -2199,7 +2199,11 @@ function closeDelAsk(refocus) {
   const id = cmtDelAsk;
   cmtDelAsk = null;
   paintComments();
-  if (refocus && id) cmtEl.querySelector(`[data-act="cmtdel"][data-val="${CSS.escape(id)}"]`)?.focus();
+  if (refocus && id) {
+    /* Т-В20b: у рядку дії видно лише над ним чи при `:focus-within` — спершу сам рядок, тоді кошик (інакше `focus()` на схованій кнопці мовчить). */
+    cmtEl.querySelector(`.cmt-row[data-cid="${CSS.escape(id)}"]`)?.focus();
+    cmtEl.querySelector(`[data-act="cmtdel"][data-val="${CSS.escape(id)}"]`)?.focus();
+  }
 }
 /** Зняти питання «Видалити відповідь?»; `refocus` — фокус назад на кошик тієї відповіді. */
 function closeReplyDelAsk(refocus) {
@@ -2212,7 +2216,9 @@ let cmtRestoringFocus = false;
 function paintComments() {
   const L = cmtLayer();
   const html = cmtOpen && !homeOpen ? commentsPanelHTML({ snapshot: cmtSnap, query: cmtQuery, selectedId: cmtSel,
-    editingId: cmtEditing, delAsk: cmtDelAsk, expanded: cmtExpanded, filter: cmtFilter, dual: !noTeamComments(), teamDown: cmtTeamDown,
+    editingId: cmtEditing, delAsk: cmtDelAsk, expanded: cmtExpanded, teamDown: cmtTeamDown,
+    rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
+    agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
@@ -2226,7 +2232,8 @@ function paintComments() {
   const rKind = act && cmtEl.contains(act) ? ['cmt-rta', 'cmt-redit'].find((k) => act.classList.contains(k)) : null;
   const keep = act && cmtEl.contains(act) && (act.id === 'cmt-q' || act.classList.contains('cmt-edit') || rKind)
     ? { sel: rKind ? `.${rKind}[data-val="${CSS.escape(act.dataset.val || '')}"]` : (act.id === 'cmt-q' ? '#cmt-q' : '.cmt-edit'), range: [act.selectionStart, act.selectionEnd] }
-    : (cfmSel ? { sel: cfmSel, range: [0, 0] } : null);
+    : (cfmSel ? { sel: cfmSel, range: [0, 0] }
+      : (act && cmtEl.contains(act) && act.classList.contains('cmt-row') ? { sel: `.cmt-row[data-cid="${CSS.escape(act.dataset.cid || '')}"]`, range: [0, 0] } : null));   // Т-В20b: фокус на самому рядку (Enter/↑/↓) переживає перемальовку
   const top = cmtEl.querySelector('.cmt-body')?.scrollTop || 0;
   cmtEl.hidden = !html;
   const wasWith = document.body.classList.contains('with-cmt');
@@ -2235,7 +2242,9 @@ function paintComments() {
      збивала б переліт до піна (центр — не центр видимого полотна). */
   if (wasWith !== !!html && cmtSurface() === 'overview') ovc.remeasure();
   else if (wasWith !== !!html && cmtSurface() === 'flow') flc?.remeasure();   // `#flow-root` теж стиснуто панеллю без `resize` вікна
-  cmtEl.innerHTML = html;
+  cmtPainting = true;
+  try { cmtEl.innerHTML = html; } finally { cmtPainting = false; }
+  if (html) mountMarks(cmtEl); else disposeAgentMarks(cmtEl);   // Т-В20b: марка агента в рядках — слот, оживає після кожного запису
   const body = cmtEl.querySelector('.cmt-body');
   if (body && top) body.scrollTop = top;
   /* Чернетка редагування: шаблон малює textarea зі ЗБЕРЕЖЕНИМ текстом, а знімок коментатора приходить і сам (збереження
@@ -2369,13 +2378,6 @@ function cmtNewsTree() {
   cmtNewsPagesKey = k;
   if (curTask) renderPanel();
 }
-/** Вибір вкладки фільтра панелі: лише значення з FILTERS; памʼятається в `dc-cmt-filter`; перемальовує панель. */
-function setCmtFilter(f) {
-  if (!FILTERS.includes(f)) return;
-  cmtFilter = f;
-  try { localStorage.setItem('dc-cmt-filter', f); } catch (e) {}
-  paintComments();
-}
 /** Тост про нову відповідь (0.35): автор і номер піна-батька; «Показати» відкриває панель, вибирає батька й розгортає його гілку. */
 function replyNewsToast(r) {
   const par = cmtSnap?.comments?.find((c) => c && c.id === r.parent);
@@ -2383,10 +2385,13 @@ function replyNewsToast(r) {
     act: 'cmtshownew', label: t('cmtShowNew'),
     run: () => {
       dropNotice('cmt-news');
-      /* Вкладка — адресата батька: відповідь на локальний пін видно на «Для AI», на командний — на «Команді». */
-      const want = par && audOf(par) === 'project' ? 'project' : 'local';
-      if (cmtFilter !== 'all' && cmtFilter !== want) setCmtFilter(want);
-      cmtQuery = '';   // пошук міг сховати батька; поле очищає перемальовка
+      /* Т-В20b (DВ9): відповідь на пін агента поточної ітерації — картка в «Агенті»; решта — рядок у «Коментарях». */
+      if (par && par.scope === 'current' && panelForPin(par) === 'agent') {
+        cmtMarkSeen(repliesOf(par).map((r) => r.id)); cmtNewsUpdate();   // «Коментарі» не відкриваємо — їхнє «бачив» тут ставимо самі (лише відповіді цього піна)
+        openPinInAgent(`pin:${par.id}`);
+        return;
+      }
+      cmtQuery = ''; cmtSearching = false;   // пошук міг сховати батька; поле очищає перемальовка
       if (par && par.scope === 'earlier') cmtExpanded.earlier = true;   // батько в згорнутому «З попередніх ітерацій»
       setCommentsOpen(true); cmtSel = r.parent; cmtThreads.add(r.parent); paintComments(); showComment(r.parent);
     },
@@ -2398,8 +2403,8 @@ function newsToast(came) {
   const last = comments[comments.length - 1];
   notice('cmt-news', comments.length === 1 ? t('cmtNewToast', last.author || '—') : t('cmtNewToastN', comments.length), [{
     act: 'cmtshownew', label: t('cmtShowNew'),
-    /* Новини — завжди командні: на «Для Claude» їх (недорученими) не видно, тож «Показати» веде на «Команду». */
-    run: () => { dropNotice('cmt-news'); if (cmtFilter === 'local') setCmtFilter('project'); setCommentsOpen(true); cmtSel = last.id; showComment(last.id); },
+    /* Новини — завжди командні: «Коментарі» і рядок цього коментаря (Т-В20b: вкладок фільтра нема). */
+    run: () => { dropNotice('cmt-news'); cmtQuery = ''; cmtSearching = false; setCommentsOpen(true); cmtSel = last.id; showComment(last.id); },
   }]);
 }
 /** «Показати» (0.39.1): коментатор показує пін у ЦЬОМУ документі; `false` — пін живе в іншій ітерації чи на іншій сторінці
@@ -2480,6 +2485,13 @@ function flowCmtApply() {
 /** Пін, який шар справді малює на полотні: відкритий і з поточного скоупу ітерації (`_placeCanvasPins`: `status === 'open' && _inScope`; у знімку `scope === 'current'`).
  *  Вирішені й піни ранніх/чужих ітерацій на полотні не стоять — у кластер вони не входять (DВ9: «хоч один командний пін У КЛАСТЕРІ»). */
 const pinOnLayer = (x) => !!x && x.status === 'open' && x.scope === 'current';
+/** Лічильник-кластер на кадрі (DВ9; «Огляд» і «Флоу» — одне правило): рахуємо лише піни, які шар справді малює (`pinOnLayer`), на цьому кадрі;
+ *  хоч один командний — «Коментарі», інакше «Агент». Відкриті «Коментарі» не перемикаємо. */
+function clusterPanel(card) {
+  if (cmtOpen) return;
+  const pins = (cmtSnap?.comments || []).filter((x) => pinOnLayer(x) && cardsOfPin(x, [card]).length);
+  if (panelForPins(pins) === 'comments') setCommentsOpen(true); else openPinInAgent(null);
+}
 /** DВ9: відкрити панель «Агент» і розгорнути картку `key` (`pin:<id>`; `null` — просто відкрити). Картки пінів дають джерела `pin`/`team` (`agentSources`, Т-В20). */
 function openPinInAgent(key) {
   openAgent(key ? { focus: key } : {});
@@ -2535,7 +2547,7 @@ function setCommentsOpen(on) {
   /* Інспектор і коментарі — взаємно виключні: обидва ділять праву панель і обидва ловлять клік по макету. */
   if (on) { const api = inspectorApi(); if (api?.on) { api.set(false); paintBar(); } }
   cmtOpen = on;
-  if (!on) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); }
+  if (!on) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtSearching = false; }
   else {
     /* Маркер «бачив» посуваємо ОДРАЗУ на відкритті: нові стають розділом «Нові від команди» цього відкриття (поправка 13). */
     const news = newsItems(cmtSnap?.comments);
@@ -3337,9 +3349,9 @@ function onCommentsEvent(src, m) {
     if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
-    /* DВ9 («Флоу»; «Огляд» і «Макет» лишаються за старим — їхні живі тести чекають «Коментарі»): пін агента відкриває панель «Агент» з розгорнутою карткою (`pin:<id>`; доручений командний — `team:<id>`, але він командний: «Коментарі»), командний — «Коментарі».
-       Відкриті «Коментарі» не перемикаємо: людина в них працює (`cmtOpen` — автомат Т-В21). */
-    const selPin = cmtSurface() === 'flow' && !cmtOpen && cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
+    /* DВ9 (усі поверхні — «Макет», «Огляд», «Флоу», і при відкритих «Коментарях»): пін агента відкриває панель «Агент» з розгорнутою карткою
+       `pin:<id>` (відкриття «Агента» саме закриває «Коментарі», DВ5); командний — «Коментарі» з виділеним рядком. */
+    const selPin = cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
     if (selPin && panelForPin(selPin) === 'agent') openPinInAgent(`pin:${cmtSel}`);
     else if (!cmtOpen) setCommentsOpen(true); else paintComments();
   } else if (m.ev === 'mode') {
@@ -3792,7 +3804,6 @@ const BAR_ACTIONS = {
   undo: () => { flowUndoRedo('undo'); },
   redo: () => { flowUndoRedo('redo'); },
   fxtool: (val) => { if (mode3() === 'flow') flowEdit?.setTool(val); },
-  cmtshow: (id) => showComment(id),
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
   cmtreopen: (id) => { cmtLayer()?.reopenComment(id); },
   /* Кошик (етап В): спершу питання в картці, видаляє лише явне «Видалити». `{ confirmed: true }` — оболонка спитала сама,
@@ -3843,7 +3854,13 @@ const BAR_ACTIONS = {
   cmtcarry: (id) => { cmtLayer()?.carry(id); },
   cmtshot: (id) => { cmtLayer()?.openShot(id); },
   cmtsec: (k) => { if (k in cmtExpanded) { cmtExpanded[k] = !cmtExpanded[k]; paintComments(); } },
-  cmtfilter: (f) => setCmtFilter(f),
+  /* flow-2c: Т-В20b — рядковий вигляд (DВ10). `cmtrow` — клік/Enter по рядку: вибрати й показати пін (як давній `cmtshow`); повторний — згорнути.
+     `cmtkeep` (вміст рядка, де людина пише чи клацає) обробника НЕ має: найближчий `[data-act]` лишає рядок як є. */
+  cmtrow: (id) => { if (cmtSel === id) { cmtSel = null; paintComments(); } else showComment(id); },
+  cmtsearch: () => {
+    if (cmtSearching || cmtQuery !== '') { cmtSearching = false; cmtQuery = ''; paintComments(); return; }
+    cmtSearching = true; paintComments(); cmtEl.querySelector('#cmt-q')?.focus();
+  },
   cmtassign: (id) => { cmtLayer()?.setMeta?.(id, { assignee: 'claude' }); },
   cmtunassign: (id) => { cmtLayer()?.setMeta?.(id, { assignee: null }); },
   cmtpins: () => { cmtLayer()?.togglePins(); },
@@ -8068,6 +8085,7 @@ const ovc = overviewComments({
                    { w: canvasEl.clientWidth, h: canvasEl.clientHeight }));
   },
   audiences: cmtAudiences,
+  onCluster: clusterPanel,   // Т-В20b: те саме правило, що на «Флоу» (`ensureFlc`)
   onArmed: (on) => { commentArmed = !!on; canvasEl.classList.toggle('cv-commenting', commentArmed); },
   /* Панель коментарів — оболонки (0.26.0): коментатор полотна живе в цьому ж вікні й кличе приймач напряму. */
   host: commentsHost('canvas'),
@@ -9266,6 +9284,12 @@ function armReplyBox(ta) {
   for (const b of cmtEl.querySelectorAll('.cmt-rbox--on')) if (b !== box) b.classList.remove('cmt-rbox--on');   // розгорнутий рядок — один
   box?.classList.add('cmt-rbox--on');
 }
+/* Т-В20b: поле пошуку без запиту, з якого пішов фокус, закривається; непорожній запит тримає його відкритим. Заміну вузла перемальовкою й клік по лупі (її `cmtsearch` сам перемикає) не рахуємо. */
+cmtEl.addEventListener('focusout', (ev) => {
+  if (cmtPainting || ev.target.id !== 'cmt-q' || ev.target.value !== '' || !cmtSearching) return;
+  if (ev.relatedTarget?.closest?.('[data-act="cmtsearch"]')) return;
+  cmtSearching = false; paintComments();
+});
 cmtEl.addEventListener('focusin', (ev) => {
   if (cmtRestoringFocus) return;
   const ta = ev.target.closest?.('.cmt-rta');
@@ -9273,6 +9297,18 @@ cmtEl.addEventListener('focusin', (ev) => {
 });
 /* ⌘/Ctrl+Enter зберігає редагування, Esc скасовує; `stopPropagation`, щоб глобальний Esc не закрив панель. */
 cmtEl.addEventListener('keydown', (ev) => {
+  /* Т-В20b: рядок (`tabindex=0`) — Enter/Пробіл вибирає, ↑/↓ ходять між рядками. Лише коли фокус на САМОМУ рядку: кнопки, поля й пошук усередині лишаються собі. */
+  const row = ev.target.classList?.contains('cmt-row') ? ev.target : null;
+  if (row && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.isComposing) {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); BAR_ACTIONS.cmtrow(row.dataset.val); return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const rows = [...cmtEl.querySelectorAll('.cmt-row')];
+      rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)]?.focus();
+      return;
+    }
+  }
+  if (ev.target.id === 'cmt-q' && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cmtSearching = false; cmtQuery = ''; paintComments(); return; }   // Esc закриває й очищає пошук, панель лишається
   const ta = ev.target.closest?.('.cmt-edit, .cmt-rta, .cmt-redit');
   if (!ta) return;
   const [save, cancel] = ta.classList.contains('cmt-rta') ? ['cmtreplysend', 'cmtreplycancel']
@@ -9697,11 +9733,7 @@ function ensureFlc() {
     focusCard: (card) => { view.focus(card.id); },
     unfold: (card) => view.unfold(card.id, true),
     /* Лічильник-кластер (DВ9): хоч один командний пін — «Коментарі», інакше «Агент». Відкриті «Коментарі» не перемикаємо. */
-    onCluster: (card) => {
-      if (cmtOpen) return;
-      const pins = (cmtSnap?.comments || []).filter((x) => pinOnLayer(x) && cardsOfPin(x, [card]).length);
-      if (panelForPins(pins) === 'comments') setCommentsOpen(true); else openPinInAgent(null);
-    },
+    onCluster: clusterPanel,
     audiences: cmtAudiences,
     /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замка проходу ще нема — Т-В11.) */
     onArmed: (on) => { view.setLock(on ? 'comment' : null); },
