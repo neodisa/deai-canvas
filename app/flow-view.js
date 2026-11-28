@@ -10,7 +10,7 @@ import { t as tDefault } from "./i18n.js";
 import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, placeCells, zoomT } from "./flow-layout.js";
-import { along, bez, curveCtl, elbow, roundPath, simplify } from "./flow-route.js";
+import { along, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
 import { anatomyOf, LAYERS } from "./flow-anatomy.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
@@ -23,7 +23,9 @@ const LONG_PAD = 24;                          // px: сторінка довга
 const SRC_BELOW = 40;                         // елемент-джерело ребра, що починається нижче `FOLD − 40` (760 при 800), розгортає кадр одразу
 const HYST = 44;                              // px: ховер лишається, поки указівник не відійшов від кадру далі
 const DBL_MS = 400;                           // вікно подвійного кліку (клік приходить із pointerup, не з dblclick)
-const EDGE_MARGIN = 600, PAN_FAST = 300;      // стрілки поза екраном (з цим запасом) не маршрутизуємо; зсув менший за запас — лише зсув шару
+/* Стрілки поза екраном (з запасом `edgeMargin(s)`: 600 px, на далекому зумі 150) не маршрутизуємо; зсув менший за ПОЛОВИНУ запасу — лише зсув шару.
+   Під час зуму й польоту елбоу-стрілки малюємо прямими замінниками, справжній маршрут — після затишшя `SETTLE_MS`. */
+const SETTLE_MS = 140;
 const NRM = { R: [1, 0], L: [-1, 0], B: [0, 1], T: [0, -1] };
 const SVGNS = "http://www.w3.org/2000/svg";
 /* Клас лінії — лише з білого списку: `kind` приходить із файла, а не з коду. */
@@ -159,6 +161,9 @@ export function createFlowView(root, deps) {
   const geoDirty = new Set();       // екрани, чию анатомію треба перемалювати в наступному кадрі
   let frameRaf = 0, fontsHook = null;
   const routeCache = new Map();
+  /* Т-Б21d: під час зуму й польоту ліктьові/криві стрілки — прямі замінники; справжній маршрут — після затишшя (`SETTLE_MS`). */
+  let zoomUntil = 0, flyMoving = false, settleT = 0, realNow = false;
+  const edgeStats = { routed: 0, straight: 0, visible: 0, margin: edgeMargin(1), draws: 0, lastMs: 0, boxes: 0, nearAvg: 0 };
   try { opts = mergeOpts(opts, JSON.parse(storage.get(OPTS_KEY) ?? "null")); } catch { /* зіпсоване — типові */ }
   const belowH = new Map();         // id екрана → виміряна висота «під кадром» (анатомія + стани), світові px: її резервує розкладка
   const anSig = new WeakMap();      // елемент анатомії → підпис останньої розмітки (дифимо, а не перебудовуємо на кожен show())
@@ -782,6 +787,13 @@ export function createFlowView(root, deps) {
     const k = F.box.w / sw;
     let R = { x: F.box.x + r[0] * k, y: F.box.y + r[1] * k, w: r[2] * k, h: r[3] * k };
     let below = false;
+    /* Інші елементи кадру (світові px): `plan()` вибирає бік виходу, не перетинаючи їх. */
+    const others = [];
+    for (const [id, v] of Object.entries(flow)) {
+      const q = id === e.el ? null : v?.r;
+      if (!Array.isArray(q) || q.length < 4 || !q.slice(0, 4).every(finite)) continue;
+      others.push({ x: F.box.x + q[0] * k, y: F.box.y + q[1] * k, w: q[2] * k, h: q[3] * k });
+    }
     /* Елемент нижче першого екрана згорнутої довгої сторінки: кінець біля нижнього краю кадру, з позначкою. */
     if (cyo(R) > F.box.y + F.box.h - 8) {
       const u = 1 / cam.s;
@@ -789,7 +801,7 @@ export function createFlowView(root, deps) {
       R = { x: R.x, y: F.box.y + F.box.h - pill - 30 * u, w: R.w, h: 24 * u };      // кінець НАД плашкою, а не на ній
       below = true;
     }
-    return { R, below };
+    return { R, below, others: below ? [] : others };
   }
 
   /** Кінці й нормалі ребра у світових px (без маршруту). */
@@ -803,14 +815,21 @@ export function createFlowView(root, deps) {
     let fs = e.fromSide;
     /* Явний верх/низ перебиває привʼязку до елемента: кнопка лежить усередині кадру, а вертикальний вихід із неї
        різав би сам кадр. */
-    const an = fs === "T" || fs === "B" ? null : anchorOf(e, F, sch);
+    let an = fs === "T" || fs === "B" ? null : anchorOf(e, F, sch);
     let p1, n1;
     if (an) {
       const R = an.R, fb = F.box, tb = T.box;
-      const right = fs ? fs !== "L" : own || ownBack ? true
+      let right = fs ? fs !== "L" : own || ownBack ? true
         : tb.x >= fb.x + fb.w - 1 ? true : tb.x + tb.w <= fb.x + 1 ? false : fb.x + fb.w - (R.x + R.w) <= R.x - fb.x;
-      p1 = [right ? R.x + R.w : R.x, cyo(R)]; n1 = [right ? 1 : -1, 0];
-    } else {
+      /* Бік не задано (і це не стан↔свій екран, що тримається правого боку): не крізь сусідні елементи кадру; обидва боки зайняті —
+         вихід із середини краю кадру (кінець без елемента: підпис стає «гучним»). */
+      if (!fs && !own && !ownBack) {
+        const side = exitSide(R, fb, an.others, right ? "R" : "L");
+        if (side === null) an = null; else right = side === "R";
+      }
+      if (an) { p1 = [right ? R.x + R.w : R.x, cyo(R)]; n1 = [right ? 1 : -1, 0]; }
+    }
+    if (!an) {
       /* Назад і майже в тому ж ряду (схема): знизу під обидва кадри, інакше лінія йшла б крізь сусідів. */
       const back = sch && !fs && !e.toSide && T.box.x + T.box.w <= F.box.x + 1 && Math.abs(cyo(T.box) - cyo(F.box)) < Math.max(F.box.h, T.box.h);
       fs = fs || (back ? "B" : own || ownBack ? "R" : facing(F.box, T.box));
@@ -844,15 +863,13 @@ export function createFlowView(root, deps) {
   /** Одинадцять внутрішніх точок відрізка — для грубої перевірки «крива різала б кадр». */
   const sampled = (a, b) => Array.from({ length: 11 }, (_, i) => [a[0] + (b[0] - a[0]) * (i + 1) / 12, a[1] + (b[1] - a[1]) * (i + 1) / 12]);
 
-  function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; }
-
   function clearTransforms() { edges.style.transform = ""; edgesUnder.style.transform = ""; labels.style.transform = ""; }
 
   function draw() {
     if (dead) return;
     const b = drawBase;
     if (b && b.ver === ver && b.s === cam.s && b.t === curT && b.W === W && b.H === H
-        && Math.abs(cam.x - b.x) < PAN_FAST && Math.abs(cam.y - b.y) < PAN_FAST) {
+        && Math.abs(cam.x - b.x) < b.margin / 2 && Math.abs(cam.y - b.y) < b.margin / 2) {
       const tf = `translate(${cam.x - b.x}px,${cam.y - b.y}px)`;
       edges.style.transform = tf; edgesUnder.style.transform = tf; labels.style.transform = tf;
       return;
@@ -862,7 +879,14 @@ export function createFlowView(root, deps) {
 
   function fullDraw() {
     clearTransforms();
-    if (!ctx || edgeRecs.length === 0) { drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H }; return; }
+    const t0 = performance.now(), margin = edgeMargin(cam.s);
+    const moving = !realNow && (flyMoving || t0 < zoomUntil);
+    let nRouted = 0, nStraight = 0, nVisible = 0, nearSum = 0, nearN = 0;
+    if (!ctx || edgeRecs.length === 0) {
+      drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H, margin };
+      Object.assign(edgeStats, { routed: 0, straight: 0, visible: 0, margin });
+      return;
+    }
     const sch = curT < 0.5;
     const rr = root.getBoundingClientRect(), stc = new Map();
     /* Кадр стану — з DOM (його положення залежить від зуму): у світові px через поточну камеру. */
@@ -884,7 +908,7 @@ export function createFlowView(root, deps) {
     spreadEnds(plans);
     /* Кадри-перешкоди — у СТАБІЛЬНОМУ порядку (за id): стеля коридорів у `elbow` рахує в порядку масиву, і порядок вузлів у файлі
        не мусить міняти маршрути. Будуємо ліниво: чисто прямі й криві їх не потребують. */
-    let boxes = null, boxMap = null, boxKey = "";
+    let boxes = null, boxMap = null;
     const needBoxes = () => {
       if (boxes) return;
       boxes = [];
@@ -902,7 +926,6 @@ export function createFlowView(root, deps) {
       }
       boxes.sort(byId);
       boxMap = new Map(boxes.map((x) => [x.id, x]));
-      boxKey = hash(boxes.map((x) => `${x.id}:${num(x.x0)},${num(x.y0)},${num(x.x1)},${num(x.y1)}`).join("|")).toString(36);
     };
     if (routeCache.size > 2000) routeCache.clear();
     for (const rec of edgeRecs) {
@@ -915,11 +938,16 @@ export function createFlowView(root, deps) {
       const a = S(pl.p1), b2 = S(pl.p2);
       if (![a[0], a[1], b2[0], b2[1]].every(finite)) { hide(); continue; }
       /* Лише видимі: ребро, чий обмежувальний прямокутник далі за запас від екрана, не маршрутизуємо. */
-      const x0 = Math.min(a[0], b2[0]) - EDGE_MARGIN, x1 = Math.max(a[0], b2[0]) + EDGE_MARGIN;
-      const y0 = Math.min(a[1], b2[1]) - EDGE_MARGIN, y1 = Math.max(a[1], b2[1]) + EDGE_MARGIN;
+      const x0 = Math.min(a[0], b2[0]) - margin, x1 = Math.max(a[0], b2[0]) + margin;
+      const y0 = Math.min(a[1], b2[1]) - margin, y1 = Math.max(a[1], b2[1]) + margin;
       if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) { hide(); continue; }
       rec.g.style.display = "";
-      const routeKind = e.route === "straight" || e.route === "curve" ? e.route : "elbow";
+      nVisible++;
+      let routeKind = e.route === "straight" || e.route === "curve" ? e.route : "elbow";
+      /* Прямий замінник на час руху: лише для ребер, що інакше викликали б пошук маршруту (крива з перевіркою кадрів, лікоть). */
+      const cheap = routeKind === "elbow" && (!!pl.u || ((pl.own || pl.ownBack) && !e.fromSide && !e.toSide));
+      let standIn = false;
+      if (moving && routeKind !== "straight" && !cheap) { routeKind = "straight"; standIn = true; nStraight++; } else nRouted++;
       const frac = e.kind === "branch" ? 0.3 : 0.5;
       const ln = rec.i % 5;                                    // за індексом у файлі, а не за видимістю: смуга не стрибає від панорами
       let P = null, d, c2, mid, end = null, start = a;
@@ -972,10 +1000,14 @@ export function createFlowView(root, deps) {
           if (pl.F.kind !== "state" || sch) skip.add(pl.F.host);
           /* Кадр джерела (екранна коробка вузла чи стану) — лише для стрілок, закріплених на елементі всередині нього. */
           const src = pl.R ? boxMap.get(pl.F.ref) ?? null : null;
-          const key = [num(a[0]), num(a[1]), pl.n1, num(b2[0]), num(b2[1]), pl.n2, ln, [...skip].sort().join(","), src ? `${num(src.x0)},${num(src.y0)},${num(src.x1)},${num(src.y1)}` : "", boxKey].join("|");
+          /* Перешкоди — лише коробки в bbox ребра + 300 px; кадр-джерело завжди серед них. */
+          const near = boxesNear(boxes, a, b2);
+          if (src && !near.includes(src)) near.push(src);
+          nearSum += near.length; nearN++;
+          const key = routeKey({ a, na: pl.n1, b: b2, nb: pl.n2, ln, skip, src, near });
           let hit = routeCache.get(key);
           if (!hit) {
-            hit = elbow({ a, na: pl.n1, b: b2, nb: pl.n2, boxes, skip, lane: ln, src });
+            hit = elbow({ a, na: pl.n1, b: b2, nb: pl.n2, boxes: near, skip, lane: ln, src });
             routeCache.set(key, hit.map((q) => [q[0], q[1]]));
           }
           P = hit.map((q) => [q[0], q[1]]);                    // копія: кеш не мусить ділити посилання з малюванням
@@ -994,7 +1026,7 @@ export function createFlowView(root, deps) {
         mid = along(P, fr);
       }
       if (!end) end = P ? P[P.length - 1] : b2;
-      rec.path.setAttribute("d", d); rec.hit.setAttribute("d", d);
+      rec.path.setAttribute("d", d); rec.hit.setAttribute("d", standIn ? "" : d);        // замінник не ловить указівник: пряма лягла б поверх кадрів
       let dx = end[0] - c2[0], dy = end[1] - c2[1];
       const L2 = Math.hypot(dx, dy) || 1; dx /= L2; dy /= L2;
       const hl = sch ? 7 : 9, hw = sch ? 3.6 : 4.5, bx = end[0] - dx * hl, by = end[1] - dy * hl;
@@ -1006,8 +1038,18 @@ export function createFlowView(root, deps) {
       rec.mid = mid; rec.ends = [start, end];
       if (rec.lbl) { rec.lbl.style.left = `${mid[0]}px`; rec.lbl.style.top = `${mid[1]}px`; }
     }
-    drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H };
+    drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H, margin };
+    Object.assign(edgeStats, { routed: nRouted, straight: nStraight, visible: nVisible, margin, draws: edgeStats.draws + 1, lastMs: performance.now() - t0, boxes: boxes?.length ?? 0, nearAvg: nearN ? nearSum / nearN : 0 });
+    if (nStraight > 0) { clearTimeout(settleT); settleT = setTimeout(settle, SETTLE_MS + 10); }
     applyHL();
+  }
+
+  /** Затишшя після зуму/польоту: перемальовуємо справжніми маршрутами (стрілки не лишаються прямими замінниками). */
+  function settle() {
+    settleT = 0;
+    if (dead) return;
+    realNow = true; drawBase = null;
+    try { fullDraw(); } finally { realNow = false; }
   }
 
   const labelW = (rec) => {
@@ -1130,11 +1172,12 @@ export function createFlowView(root, deps) {
   function zoomAt(px, py, k) {
     const s2 = Math.max(MIN_S, Math.min(MAX_S, cam.s * k)), r = s2 / cam.s;
     cam = { x: px - (px - cam.x) * r, y: py - (py - cam.y) * r, s: s2 };
+    zoomUntil = performance.now() + SETTLE_MS;
     apply({ x: px, y: py });
   }
 
   function cancelFly() {
-    cancelAnimationFrame(anim); anim = 0; flowing = false;
+    cancelAnimationFrame(anim); anim = 0; flowing = false; flyMoving = false;
     const done = flyDone; flyDone = null;
     done?.();                                    // перерваний політ теж закінчився: хто чекав на focus(), не повисне
   }
@@ -1156,6 +1199,7 @@ export function createFlowView(root, deps) {
       const s = Math.exp(Math.log(s0) + (Math.log(s1) - Math.log(s0)) * k);
       const cx = c0[0] + (c1[0] - c0[0]) * k, cy = c0[1] + (c1[1] - c0[1]) * k;
       cam = { s, x: W / 2 - cx * s, y: H / 2 - cy * s };
+      flyMoving = x < 1 && ms > 0;                  // останній кадр і миттєвий перехід — справжніми маршрутами
       /* Прапор знімаємо ПІСЛЯ останнього `apply()`: інакше фінальний кадр компенсував би якір і камера
          лягала б повз ціль (виміряно: 15 px на флоу з кількома рядами). */
       apply();
@@ -1825,7 +1869,7 @@ export function createFlowView(root, deps) {
     dead = true;
     cancelFly();
     clearTimeout(pulseTimer);
-    cancelAnimationFrame(frameRaf); frameRaf = 0; geoDirty.clear();
+    cancelAnimationFrame(frameRaf); frameRaf = 0; clearTimeout(settleT); settleT = 0; geoDirty.clear();
     if (fontsHook) document.fonts?.removeEventListener?.("loadingdone", fontsHook);
     fontsHook = null;
     ro.disconnect();
@@ -1938,6 +1982,8 @@ export function createFlowView(root, deps) {
     /* Для живих тестів і T9: елемент під указівником у мить натискання (клік по вузлу виводиться з нього). */
     pointerTarget: () => ptr?.target ?? null,
     camera: () => ({ x: cam.x, y: cam.y, s: cam.s, W, H }),
+    /* Для живих тестів: підсумок останнього повного малювання стрілок. */
+    stats: () => ({ ...edgeStats }),
     fit: () => { if (!dead) fitNow(0); },
     setOptions, options: () => ({ ...opts, an: { ...opts.an } }),
     destroy,

@@ -155,3 +155,46 @@ export function elbow({ a, na, b, nb, boxes, skip = new Set(), lane: laneIn = 0,
   }
   return core(a, na, b, nb, boxes, skip, lane);
 }
+
+/* ── Т-Б21d ── */
+
+/** Сторона виходу стрілки з елемента R (світові px) усередині кадру `box`: `"R"`/`"L"`. Бік заблокований, якщо в смузі стрілки
+ *  (горизонталь через середину R) лежить інший елемент кадру, що виходить за відповідний край R і всередині кадру. Контейнер,
+ *  що охоплює R, і елементи всередині R не блокують. Бажана `pref`, якщо вона вільна; інакше протилежна; обидві заблоковані — `null`
+ *  (виклик виходить із середини краю кадру). */
+export function exitSide(R, box, rects, pref) {
+  const cy = R.y + R.h / 2, rx1 = R.x + R.w, bx1 = box.x + box.w;
+  let right = false, left = false;
+  for (const r of rects) {
+    if (!(r.y < cy + 1 && r.y + r.h > cy - 1)) continue;
+    if (r.x <= R.x + 1 && r.x + r.w >= rx1 - 1 && r.y <= R.y + 1 && r.y + r.h >= R.y + R.h - 1) continue;   // контейнер R
+    if (r.x + r.w > rx1 + 1 && r.x < bx1) right = true;
+    if (r.x < R.x - 1 && r.x + r.w > box.x) left = true;
+  }
+  const want = pref === "L" ? "L" : "R";
+  if (right && left) return null;
+  if (want === "R") return right ? "L" : "R";
+  return left ? "R" : "L";
+}
+
+/** Коробки, що лежать у bbox ребра (a, b), розширеному на `pad` px. Порядок вхідного масиву зберігається. */
+export function boxesNear(boxes, a, b, pad = 300) {
+  const x0 = Math.min(a[0], b[0]) - pad, x1 = Math.max(a[0], b[0]) + pad;
+  const y0 = Math.min(a[1], b[1]) - pad, y1 = Math.max(a[1], b[1]) + pad;
+  return boxes.filter((B) => B.x1 >= x0 && B.x0 <= x1 && B.y1 >= y0 && B.y0 <= y1);
+}
+
+/** Ключ кешу ліктьового маршруту: кінці, нормалі, смуга, `skip`, кадр-джерело й ЛИШЕ близькі коробки (далекі маршрут не міняють). */
+export function routeKey({ a, na, b, nb, ln, skip, src, near }) {
+  const f = (n) => n.toFixed(2);
+  let h = 2166136261;
+  for (const B of near) {
+    const s = `${B.id}:${f(B.x0)},${f(B.y0)},${f(B.x1)},${f(B.y1)}|`;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  }
+  return [f(a[0]), f(a[1]), na, f(b[0]), f(b[1]), nb, ln, [...skip].sort().join(","),
+    src ? `${f(src.x0)},${f(src.y0)},${f(src.x1)},${f(src.y1)}` : "", near.length, (h >>> 0).toString(36)].join("|");
+}
+
+/** Запас (екранні px) навколо екрана, у межах якого ребра ще малюємо: на далекому зумі стрілок багато й вони короткі. */
+export function edgeMargin(s) { return s < 0.12 ? 150 : 600; }
