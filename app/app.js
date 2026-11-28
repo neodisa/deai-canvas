@@ -12,8 +12,9 @@ import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
 import { readFlows, framesOf, shotKey, shotVersion, stateQuery, stateToHash, stateFromHash, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
-import { saveWithRev } from './flow-save.js';
 import { createFlowView } from './flow-view.js';
+import { createFlowEdit } from './flow-edit.js';
+import { isTaken } from './flow-edits-model.js';
 import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
@@ -33,7 +34,7 @@ import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget } from './flow-edits-view.js';
+import { newUiState, panelModel, summaryOf, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { mountMarks } from './agent-mark.js';
@@ -90,7 +91,7 @@ import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
 import { mountPanelResize } from './panel-resize.js';
-import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, navKeyDir } from './nav.js';
+import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
 import { claudeToastKey, runCommand, unhookToastKey } from './setup-model.js';
@@ -172,6 +173,9 @@ let editsPollTimer = null;
 let editCtlBox = null;            // {key: 'задача|ітерація', ctl}: контролер на пару — операція, що летить зі старої ітерації, пише у СВОЮ
 let agentMemo = null, agentSumMemo = null, agentPainted = null, agentBadgesModel = null;
 let objBadges = null;
+let flowEdit = null;              // `createFlowEdit` над полотном «Флоу» (порти, поля, інструменти V S D A); одне на життя полотна
+let flowTreeEdit = false;         // дерево флоу правиться (v3 і обидва файли читаються); див. `buildFlow`
+let flowEditNow = false;          // правка в «Флоу» дозволена (v3, обидва файли читаються, флоу не readonly): за цим живуть острівець, ⌘Z і дерево
 let flowParsedNow = null;         // розбір `flow.json` останнього `buildFlow` (див. коментар біля `flowShown`)
 let flowChecksNow = [];           // перевірки відкритого флоу
 let lastToastKey = null;
@@ -1303,7 +1307,7 @@ function paintIsland() {
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
   const sum = agentSummary();
-  const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow',
+  const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: openCount(cmtSnap), commentsNew: cmtNewsN,
     commentTool: cmtTool,
     agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
@@ -2743,7 +2747,7 @@ const isOpenEdit = (e) => !!e && (e.status === 'new' || e.status === 'working');
 /** Чому правка на полотні вимкнена: `''` — причини нема (вона дозволена, або вимкнена без причини — «Макет», віртуальний флоу). Нечитний файл — завжди причина. */
 function flowEditWhy(state, parsed) {
   if (flowError || editsError) return 'fxUnreadableWhy';
-  if (state === 'flows' && parsed.version !== 3) return 'fxV1Why';
+  if ((state === 'flows' || state === 'draft') && parsed.version !== 3) return 'fxV1Why';   // порожній v1 (`{flows: []}`) — теж v1: «+» його не підніме мовчки
   return '';
 }
 
@@ -2955,6 +2959,14 @@ function editCtlNow() {
   return ctl;
 }
 
+/** Що острівець показує в «Флоу» з дозволеною правкою: активний інструмент і чи є що скасовувати/повторювати (за `ctl.stackSize()`); `null` — інструментів і ↶ ↷ нема. Контролер
+ *  не створюємо заради малювання: без нього стек порожній. */
+function flowEditIsland() {
+  if (mode3() !== 'flow' || !flowEditNow) return null;
+  const sz = editCtlBox?.key === `${curTask?.id ?? ''}|${picked ?? ''}` ? editCtlBox.ctl.stackSize() : { undo: 0, redo: 0 };
+  return { tool: flowEdit?.tool() ?? 'select', canUndo: sz.undo > 0, canRedo: sz.redo > 0 };
+}
+
 /* ── Опитування журналу: кожні 15 с, лише у «Флоу», лише поки вкладка видима, лише коли є правка new/working і черга контролера порожня ── */
 function feSyncPoll() {
   const want = mode3() === 'flow' && !homeOpen && document.visibilityState === 'visible' && editsRaw.some(isOpenEdit);
@@ -2992,6 +3004,7 @@ window.__dcOpenHistory = (id) => openHistory(id);
 window.__dcFvSelect = (sel) => flowView.select(sel);
 window.__dcFvSelection = () => flowView.kit().selection();
 window.__dcFvEditable = () => !!flowView && flowView.kit().editable();
+window.__dcFvIntent = (intent) => onFlowIntent(intent);
 
 /* Міст: приймаємо ЛИШЕ від вікна рамки відкритого інструмента (`ev.source`): походження непрозоре (`'null'`), на нього
    покладатись не можна. Відповідь не доставляємо, якщо інструмент тим часом закрили чи замінили. */
@@ -3523,6 +3536,10 @@ const BAR_ACTIONS = {
   },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
+  /* flow-2b: Т-Б17a — острівець «Флоу»: ↶ ↷ (ті самі ⌘Z / ⇧⌘Z) і інструменти V S D A (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
+  undo: () => { flowUndoRedo('undo'); },
+  redo: () => { flowUndoRedo('redo'); },
+  fxtool: (val) => { if (mode3() === 'flow') flowEdit?.setTool(val); },
   cmtshow: (id) => showComment(id),
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
   cmtreopen: (id) => { cmtLayer()?.reopenComment(id); },
@@ -9325,6 +9342,13 @@ function ensureFlowView() {
     if (li) { showFlowCheck(li); return; }
     if (ev.target.closest?.('.fv-checks')) setFlowChecksOpen(!flowChecksOpen);
   });
+  /* Подвійний клік по назві флоу в крихтах → поле перейменування на його рядку в дереві (подія `flow-crumb-dbl` на корені панелі; без панелі — нічого). */
+  flowHeadEl.addEventListener('dblclick', (ev) => {
+    const c = ev.target.closest?.('.ft-crumb[data-flow], .fv-crumbs b');
+    if (!c || !flowTreeEdit || mode3() !== 'flow') return;
+    const id = c.dataset.flow ?? flowId;
+    if (id) flowPanelRoot()?.dispatchEvent(new CustomEvent('flow-crumb-dbl', { detail: { id } }));
+  });
   flowHeadEl.addEventListener('keydown', (ev) => {
     const li = ev.target.closest?.('.fv-checks-list li[data-ref]');
     if (!li || (ev.key !== 'Enter' && ev.key !== ' ')) return;
@@ -9363,11 +9387,19 @@ function ensureFlowView() {
     onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
     onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
     onSavePos: flowSavePos,
+    onIntent: (intent) => onFlowIntent(intent),
+    removeEditOf: flowRemoveEditOf,
+    onUnremove: (id) => { flowUnremove(id); },
+    toast: (msg) => toast(msg),
     keysEnabled: flowKeysEnabled,
     storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
   });
   objBadges = createObjBadges(flowView, { t, onScope: (fid, nid) => agentScope(fid, nid), labelOf: (fid, nid) => agentLookup.nodeLabel(fid, nid) });
+  /* Редагування на полотні (етап Б): наміри йдуть у `deps.onIntent` (контролер запису), решту залежностей (`removeEditOf`, `onUnremove`, `keysEnabled`, `onOpen*`) воно бере з `kit().deps()`.
+     Вибір екрана показує відкривні сторінки й стани дерева сторінок. Зміна інструмента → острівець (кнопки V S D A тримають `aria-pressed` з `flowEdit.tool()`). */
+  flowEdit = createFlowEdit(flowView, { t, pages: () => flattenPages(panelPages).filter((f) => f.kind !== 'folder').map((f) => ({ id: f.page.id, name: f.page.name, kind: f.kind === 'state' ? 'state' : 'page' })) });
+  flowEdit.on('tool', () => paintIsland());
   return flowView;
 }
 let flowChecksOpen = false;           // перелік перевірок відкритий; переживає `paintFlowHead()` (він іде на кожен render і приїзд геометрії)
@@ -9416,6 +9448,7 @@ function paintFlowPanel() {
     foldedLayers: flowLayersFolded(), foldedLayersKey: flowFoldLayersKeyNow(),
     problemsByRef: flowChecks(flowChecksNow, flowId).byRef,   // той самий перелік, що в бейджі ⚠
     sel: flowSelRef, hover: flowHoverRef,
+    edit: flowTreeEdit,
   });
   return true;
 }
@@ -9436,46 +9469,108 @@ function wireFlowPanel(el) {
     flowView?.hover(flowHoverRef);
     flowPanelHighlight({ hover: flowHoverRef });
   });
+  /* Правка дерева (Т-Б13): `+ новий флоу`, перейменування, прибрати, перенести — наміри до контролера запису; відкриття нового/наступного флоу — `onTreeIntent`. */
+  el.addEventListener('flow-intent', (e) => { onTreeIntent(e.detail); });
   /* Alt+клік шле fold-change і для нащадків, що не змінились: це «перевір», а не «щось змінилось». Рядки вже перемальовані
      самою панелею — звіряємо лише підсвітку з тим, що знає оболонка. */
   el.addEventListener('fold-change', () => { flowPanelHighlight({ sel: flowSelRef, hover: flowHoverRef, flowId }); });
 }
-/** Запис `pos` у `flow.json`: ревізія, один повтор на свіжому файлі (`flow-save.js`). Вирішується ПІСЛЯ того, як нова розкладка
- *  передана в `show()` — тоді вузол не мигає (полотно знімає оптимістичний зсув, коли розкладка ставить вузол у клітинку-ціль). */
+/** Вузол відкритого флоу за id з розбору й сирого файла: `{rawNode, ref}` | `null` (нема / не сирий запис). `flowRefOf` дає індекси в `flowRaw`, `rawNode` — сам запис. */
 function flowRefOf(fid, nodeId) {
   const fl = flowParsedNow?.flows.find((f) => f.id === fid);
   const n = fl?.nodes.find((x) => x.id === nodeId);
   if (!fl || !n || !Number.isInteger(fl.rawFlow) || fl.rawFlow < 0 || !Number.isInteger(n.rawNode)) return null;
   const rawNode = flowRaw?.flows?.[fl.rawFlow]?.nodes?.[n.rawNode];
-  return { rawFlow: fl.rawFlow, rawNode: n.rawNode, flowId: fid, nodeId, page: rawNode?.page ?? null, synth: !!fl.synth };
+  return { rawFlow: fl.rawFlow, rawNode: n.rawNode, flowId: fid, nodeId, page: rawNode?.page ?? null, kind: rawNode?.kind, pos: rawNode?.pos, synth: !!fl.synth };
 }
+/** Розкладка з полотна → намір `node-layout` через ТОЙ САМИЙ контролер (одна черга, стек ⌘Z, без журналу й без коміту в історію). `from` — сирий `pos` вузла з файлу
+ *  (`null`, коли його нема); не цілі `col/row` у файлі — не гадаємо, відмова `stale`. Вирішується ПІСЛЯ `accept` (нова розкладка вже в `show()`) — вузол не мигає. */
 async function flowSavePos(fid, changes) {
   if (fid === DRAFT_ID || fid === LOOSE_ID) return false;     // захист у глибину: ці флоу readonly
-  const it = picked, tid = curTask?.id ?? null;               // ітерації різних задач часто мають однакове імʼя (`it1`): сама `picked` не відрізнить
-  const refs = changes.map((c) => ({ ref: flowRefOf(fid, c.nodeId), cell: c.cell }));
-  const fail = (msg) => { toast(msg); render(); return false; };
-  if (refs.some((r) => !r.ref)) return fail(t('toastFlowStale'));
-  const send = async (flow, rev) => {
-    try { return { status: 200, body: await post('/api/flow-save', { it, flow, rev }) }; }
-    catch (e) { return { status: e.status ?? 0, body: { ok: false, code: e.code, error: e.message } }; }
-  };
-  const read = () => api(`/api/flow?it=${encodeURIComponent(it)}`);
-  let res;
-  try { res = await saveWithRev({ raw: flowRaw, rev: flowRev, changes: refs, send, read }); }
-  catch (e) { res = { ok: false, reason: 'error', message: e.message }; }
-  if (picked !== it || (curTask?.id ?? null) !== tid) return false;   // за час запису перейшли в іншу ітерацію чи задачу: їхнє полотно (і `flowRaw`) не чіпаємо
-  if (res.ok) {
-    flowRaw = res.raw; flowRev = res.rev;
-    /* Нова розкладка — у `show()` ДО відповіді полотну. Файл УЖЕ збережено: якщо перемальовка кинула, це не «позицію не збережено» —
-       перемальовуємо повним `render()` і все одно відповідаємо `true`. */
-    try { buildFlow(curTask); } catch (e) { render(); }
-    return true;
+  const moves = [];
+  for (const c of changes) {
+    const r = flowRefOf(fid, c.nodeId);
+    const p = r?.pos;
+    const from = p === undefined || p === null ? null : (typeof p === 'object' && Number.isInteger(p.col) && Number.isInteger(p.row) ? { col: p.col, row: p.row } : undefined);
+    if (!r || from === undefined) { await finishWrite({ ok: false, reason: 'stale' }); return false; }
+    moves.push({ node: { id: c.nodeId, kind: typeof r.kind === 'string' && r.kind !== '' ? r.kind : 'screen', page: r.page }, from, to: { col: c.cell.col, row: c.cell.row } });
   }
-  if (res.reason === 'downgrade') return fail(t('toastFlowDowngrade'));
-  if (res.reason === 'unreadable') return fail(t('toastFlowUnreadable'));
-  if (res.reason === 'error') return fail(t('errPositionNotSaved', res.message || ''));
-  return fail(t('toastFlowStale'));                           // missing | stale
+  const r = await onFlowIntent({ op: 'node-layout', flow: fid, moves });
+  return r.ok === true;
 }
+
+/* ── Запис із полотна, дерева й ⌘Z: наміри → контролер запису ──
+   Усе, що змінює флоу, іде ОДНИМ шляхом (`ctl.commit`/`undo`/`redo`/`dropEdit`) і закінчується в `finishWrite`: тост за єдиною мапою `toastKeyFor`
+   (`agErr*`), а будь-яка відмова — `render()`, щоб вузол/кінець став на місце. Нічого не кидає (контролер не кидає, а збій обгортки — теж відмова). */
+function focusAfter(focus) {
+  if (!focus || !flowView || mode3() !== 'flow') return;
+  if (focus.type === 'node' && typeof focus.id === 'string') { flowSelRef = focus.id; flowView.select({ type: 'node', id: focus.id }); flowPanelHighlight({ sel: flowSelRef }); }
+  else if (focus.type === 'edge' && Number.isInteger(focus.id)) { flowSelRef = null; flowView.select({ type: 'edge', id: focus.id }); flowPanelHighlight({ sel: null }); }
+}
+/** Результат контролера → тост і (при відмові) перемальовка. `kind` — `'undo'`/`'redo'` для скасування (`note: 'changed'` теж варте тосту). Повертає сам результат. */
+async function finishWrite(r, kind = null) {
+  const res = r && typeof r === 'object' ? r : { ok: false, reason: 'error' };
+  const key = toastKeyFor(kind ? { type: kind } : null, res);
+  if (key) agentToast(key);
+  if (res.ok !== true) {
+    if (res.reason !== 'empty' && res.reason !== 'scope-changed') { try { await render(); } catch (e) { /* перемальовка не мусить валити жест */ } }   // нічого не записано й нічого не змінилось — перемальовувати нема чого
+  } else if (res.focus) focusAfter(res.focus);
+  return res;
+}
+async function onFlowIntent(intent) {
+  let r;
+  try { r = await editCtlNow().commit(intent); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  return finishWrite(r);
+}
+/** ⌘Z / ⇧⌘Z і кнопки ↶ ↷: лише «Флоу» з дозволеною правкою. */
+async function flowUndoRedo(kind) {
+  if (mode3() !== 'flow' || !flowEditNow) return null;
+  const ctl = editCtlNow();
+  let r;
+  try { r = await (kind === 'redo' ? ctl.redo() : ctl.undo()); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  return finishWrite(r, kind);
+}
+/** `removeEditOf` полотна (I-11): id запису `remove-*`, що прибрав цей елемент, — лише якщо його ще не взято (`new`, без відповідей агента). Найновіший за `n`. Нема — `null`. */
+function flowRemoveEditOf(ref) {
+  const fid = flowId, same = (a, b) => a?.from === b?.from && a?.to === b?.to && String(a?.el ?? '') === String(b?.el ?? '');
+  let best = null;
+  for (const e of editsRaw) {
+    if (!e || e.flow !== fid || isTaken(e) || !e.target) continue;
+    const tg = e.target;
+    const hit = ref.edge !== undefined ? e.kind === 'remove-edge' && same(tg.edge, ref.edge)
+      : ref.state !== undefined ? e.kind === 'remove-node' && `${tg.node}#${tg.state}` === ref.state
+      : ref.node !== undefined ? e.kind === 'remove-node' && tg.node === ref.node && (tg.state === undefined || tg.state === null)
+      : ref.flow !== undefined ? e.kind === 'remove-flow' && tg.flow === ref.flow : false;
+    if (hit && (best === null || (e.n ?? 0) > (best.n ?? 0))) best = e;
+  }
+  return best ? best.id : null;
+}
+/** «Не прибирати»: скасувати запис журналу контролером (зміст першим, потім запис) — те саме, що ↶ у картці, але без стека. */
+async function flowUnremove(id) {
+  let r;
+  try { r = await editCtlNow().dropEdit(id); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  return finishWrite(r);
+}
+/** Події дерева флоу (`flow-intent`): намір → контролер; новий флоу відкривається, прибраний поточний → батько чи перший. */
+async function onTreeIntent(it) {
+  if (!it || typeof it !== 'object') return;
+  let next = null;
+  if (it.op === 'remove-flow' && it.flow === flowId && flowParsedNow) {
+    next = flowCrumbs(flowParsedNow, it.flow).at(-2)?.id ?? flowTree(flowParsedNow).map((n) => n.id).find((id) => id !== it.flow) ?? null;
+  }
+  const r = await onFlowIntent(it);
+  if (r.ok !== true) return;
+  if (it.op === 'add-flow' && r.focus?.type === 'flow') openFlow(r.focus.id);
+  else if (it.op === 'remove-flow' && it.flow === flowId && next !== null) openFlow(next);
+}
+document.addEventListener('keydown', (ev) => {
+  if (mode3() !== 'flow' || !flowEditNow) return;
+  const k = undoKeyOf(ev, NAV_MAC);
+  if (!k || !flowKeysEnabled(ev)) return;
+  ev.preventDefault();
+  flowUndoRedo(k);
+}, true);
+
 /** Заголовок полотна: крихти, бейдж чернетки, бейдж перевірок. Увесь текст з даних — через `textContent` (крихти екранує `esc`). */
 function paintFlowHead(shown, state, checks, editWhy = '') {
   flowHeadEl.textContent = '';
@@ -9530,6 +9625,7 @@ function buildFlow(task, { panel = true } = {}) {
     /* Перелік сторінок не завантажився: звіряти граф нема з чим, а вигадані «немає сторінки» збрехали б. Смуга каже «Флоу», тож у сітку
        не відступаємо — кажемо причину. */
     flowHostEl.hidden = true;
+    flowEditNow = false; flowTreeEdit = false;
     view.show({ parsed: null, flowId: null, width: canvasW, scope: null, checks: [], readonly: true });
     const err = document.createElement('div');
     err.className = 'fv-err';
@@ -9574,6 +9670,11 @@ function buildFlow(task, { panel = true } = {}) {
     const shownFlow = shown.flows.find((f) => f.id === flowId);
     const editWhy = flowEditWhy(state, parsed);
     const edit = editWhy === '' && state === 'flows' && !!shownFlow && !shownFlow.readonly && !shownFlow.synth;
+    flowEditNow = edit;
+    /* Дерево (+ новий флоу, «⋯», перетягування) правиться, коли файл правиться взагалі: v3, обидва файли читаються. Не залежить від того, який флоу відкрито (є й порожній «чернетковий» вид). */
+    flowTreeEdit = editWhy === '' && (state === 'flows' || state === 'draft');
+    /* Стек ⌘Z — на пару «ітерація | флоу»: інший флоу чи ітерація — чистий стек (той самий ключ нічого не чіпає, тож повторні `paint` безпечні). */
+    if (picked && curTask) editCtlNow().setScope(`${picked}|${flowId}`);
     paintFlowHead(shown, state, checks, editWhy);
     view.show({ parsed: shown, flowId, width: canvasW, scope: `${picked}|${flowId}|${canvasW}`, checks, readonly: !!shownFlow?.readonly, edit });
     paintFlowProblems();

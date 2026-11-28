@@ -51,6 +51,22 @@ function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red 
     + `${agentMarkSlot(markState, 22, "island")}<span class="ap-t">${tip}</span>${badge}${red ? '<span class="ap-w"></span>' : ""}</button>`;
 }
 
+/** Інструменти створення на полотні «Флоу» (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід». Літера клавіші — у самій кнопці; назва з клавішею — `title`/`aria-label`. */
+const FLOW_TOOLS = [["select", "V", "fxToolSelect"], ["screen", "S", "fxToolScreen"], ["decision", "D", "fxToolDecision"], ["transition", "A", "fxToolTransition"]];
+function flowToolBtns(tool) {
+  return FLOW_TOOLS.map(([id, letter, key]) => {
+    const on = tool === id, tip = esc(t(key));
+    return `<button class="isl-btn isl-key${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}" aria-label="${tip}" title="${tip}">`
+      + `<span aria-hidden="true">${letter}</span></button>`;
+  }).join("");
+}
+/** ↶ / ↷ (Т-Б17a): дії, не перемикачі; `disabled`, коли стек порожній. Те саме, що ⌘Z / ⇧⌘Z. */
+function flowUndoBtns({ canUndo = false, canRedo = false } = {}) {
+  const u = esc(t("agUndo")), r = esc(t("agRedo"));
+  return `<button class="isl-btn" data-act="undo"${canUndo ? "" : " disabled"} aria-label="${u}" title="${u}">${ico("undo")}</button>`
+    + `<button class="isl-btn" data-act="redo"${canRedo ? "" : " disabled"} aria-label="${r}" title="${r}">${ico("redo")}</button>`;
+}
+
 /** «Сховати інтерфейс» — лише в превʼю (0.32.0): чистий перегляд макета, підказка з акордом. */
 function cleanBtn() {
   const tip = esc(t("islandCleanKey"));
@@ -64,7 +80,7 @@ const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false, agent = {} } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, tools = null, modTools = [], flow = false, flowEdit = null, agent = {} } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -75,6 +91,9 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   const parts = [];
   if (screen === "task") {
     parts.push(agentBtn(agent), '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
+    /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
+    const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
+    if (fe) parts.push(flowToolBtns(fe.tool), '<span class="isl-sep" aria-hidden="true"></span>');
     parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew, off: flow === true, whyKey: "whyCommentsFlow" }));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
@@ -101,6 +120,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
       parts.push(inspectorBtn(inspectorOn));
       if (Array.isArray(modTools)) for (const x of modTools) parts.push(modToolBtn(x, !!x?.on));
     }
+    if (fe) parts.push('<span class="isl-sep" aria-hidden="true"></span>', flowUndoBtns(fe));   // ⌘Z ⇧⌘Z — останніми перед багом
     parts.push('<span class="isl-sep" aria-hidden="true"></span>');
   }
   const fb = esc(t("fbIsland"));

@@ -2748,3 +2748,9 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 /* flow-2b: Т-Б21e */
 .fv-stage.fv-tool-screen,.fv-stage.fv-tool-decision,.fv-stage.fv-tool-transition{cursor:crosshair}
 .fv-stage.fv-tool-screen :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-decision :is(.fv-hit,.fv-row[data-e]),.fv-stage.fv-tool-transition :is(.fv-hit,.fv-row[data-e]){cursor:crosshair}
+
+/* flow-2b: Т-Б17a */
+/* Острівець «Флоу»: інструменти V S D A — літера клавіші замість іконки; ↶ ↷ без запису в стеку — напівпрозорі й без наведення. */
+.isl-btn.isl-key{font-size:13px;font-weight:600;line-height:1}
+.isl-btn[data-act="undo"]:disabled,.isl-btn[data-act="redo"]:disabled{cursor:default;opacity:.4}
+.isl-btn[data-act="undo"]:disabled:hover,.isl-btn[data-act="redo"]:disabled:hover{background:none}

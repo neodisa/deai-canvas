@@ -248,3 +248,58 @@ test("пігулка «Агент»: aria-label і data-tip = назва пан�
   setLang("en");
   try { assert.match(pill(islandToolsHTML({ screen: "task", mode: "layout" })), /aria-label="Agent" data-tip="Agent"/); } finally { setLang("uk"); }
 });
+
+/* ---- flow-2b: Т-Б17a — інструменти V S D A і ↶/↷ у «Флоу» ---- */
+const FE = (o = {}) => ({ tool: "select", canUndo: false, canRedo: false, ...o });
+const btn = (h, act, val) => h.match(new RegExp(`<button[^>]*data-act="${act}"${val ? ` data-val="${val}"` : ""}[^>]*>[\\s\\S]*?</button>`))?.[0] ?? "";
+
+test("«Флоу» з редагуванням: порядок острівця — пігулка | V S D A | коментарі | ↶ ↷ | баг", () => {
+  const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() });
+  assert.deepEqual(acts(h), ["agent", "fxtool", "fxtool", "fxtool", "fxtool", "comments", "undo", "redo", "feedback"]);
+  assert.deepEqual([...h.matchAll(/data-act="fxtool" data-val="([a-z]+)"/g)].map((m) => m[1]), ["select", "screen", "decision", "transition"]);
+  const sep = (s) => (s.match(/isl-sep/g) || []).length;
+  assert.ok(sep(h.slice(h.indexOf('data-act="agent"'), h.indexOf('data-act="fxtool"'))) >= 1, "роздільник між пігулкою й інструментами");
+  assert.ok(sep(h.slice(h.indexOf('data-act="comments"'), h.indexOf('data-act="undo"'))) >= 1, "роздільник перед ↶ ↷");
+  assert.ok(sep(h.slice(h.indexOf('data-act="redo"'), h.indexOf('data-act="feedback"'))) >= 1, "роздільник перед багом");
+});
+
+test("«Флоу» без редагування (v1, нечитний файл, «Макет», «Огляд», «Задачі»): ні інструментів, ні ↶ ↷", () => {
+  for (const o of [{ mode: "overview", flow: true }, { mode: "overview", flow: true, flowEdit: null }, { mode: "layout" }, { mode: "overview" }]) {
+    const h = islandToolsHTML({ screen: "task", ...o });
+    assert.equal(/data-act="(fxtool|undo|redo)"/.test(h), false, JSON.stringify(o));
+  }
+  assert.equal(/data-act="(fxtool|undo|redo)"/.test(islandToolsHTML({ screen: "home", mode: "layout", flowEdit: FE() })), false);
+  assert.equal(/data-act="(fxtool|undo|redo)"/.test(islandToolsHTML({ tools: ["cmt", "insp", "clean"], flowEdit: FE() })), false, "зовнішнє превʼю");
+});
+
+test("інструменти: aria-pressed лише в активного; назва й підказка — fxTool* (UK/EN); у кнопці літера клавіші", () => {
+  const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ tool: "decision" }) });
+  const pressed = [...h.matchAll(/data-act="fxtool" data-val="([a-z]+)" aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(pressed, [["select", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
+  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" title="Рішення · D"/);
+  assert.match(btn(h, "fxtool", "select"), />V<\/span>/);
+  assert.match(btn(h, "fxtool", "screen"), />S<\/span>/);
+  assert.match(btn(h, "fxtool", "decision"), />D<\/span>/);
+  assert.match(btn(h, "fxtool", "transition"), />A<\/span>/);
+  assert.match(btn(h, "fxtool", "decision"), /isl-btn--on/);
+  assert.doesNotMatch(btn(h, "fxtool", "select"), /isl-btn--on/);
+  setLang("en");
+  try { assert.match(btn(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() }), "fxtool", "screen"), /aria-label="Screen · S"/); } finally { setLang("uk"); }
+});
+
+test("↶/↷: іконки undo/redo, title й aria-label = agUndo/agRedo, `disabled` за canUndo/canRedo, незалежно одна від одної", () => {
+  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() });
+  assert.match(btn(off, "undo"), / disabled/);
+  assert.match(btn(off, "redo"), / disabled/);
+  const u = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true }) });
+  assert.doesNotMatch(btn(u, "undo"), / disabled/);
+  assert.match(btn(u, "redo"), / disabled/);
+  const r = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canRedo: true }) });
+  assert.match(btn(r, "undo"), / disabled/);
+  assert.doesNotMatch(btn(r, "redo"), / disabled/);
+  assert.match(btn(u, "undo"), /aria-label="Скасувати · ⌘Z" title="Скасувати · ⌘Z"/);
+  assert.match(btn(u, "redo"), /aria-label="Повторити · ⇧⌘Z" title="Повторити · ⇧⌘Z"/);
+  assert.match(btn(u, "undo"), /#i-undo/);
+  assert.match(btn(u, "redo"), /#i-redo/);
+  assert.doesNotMatch(btn(u, "undo"), /aria-pressed/, "це дія, не перемикач");
+});

@@ -446,17 +446,24 @@ const TOAST_BY_REASON = {
   unreadable: "agErrUnreadable", busy: "agErrBusy", stale: "agErrStale", "changed-meanwhile": "agErrChanged", taken: "agErrTaken", gone: "agErrGone", unknown: "agErrUnknown",
   "too-many-replies": "agErrTooMany", "bad-reply": "agErrBadReply", "bad-why": "agErrBadReply", empty: "agErrEmpty", "scope-changed": "agErrScope", "bad-sha": "agErrBadSha",
   "bad-intent": "agErrBadIntent", "dup-screen": "agErrDupScreen", "sha-not-found": "agErrNoFlowAtPoint",
+  /* Т-Б17a: причини наміру з полотна/дерева й скасування. Ціль зникла (`no-*`) = «вже немає»; решта — власні ключі. */
+  "no-node": "agErrGone", "no-edge": "agErrGone", "no-state": "agErrGone", "no-flow": "agErrGone", changed: "agErrChanged",
+  "id-clash": "agErrIdClash", v1: "agErrV1", downgrade: "agErrDowngrade", blocked: "agErrBlocked", "has-children": "agErrHasChildren",
 };
 /** Усі ключі, які може повернути `toastKeyFor` (оболонка й тест звіряють їх зі словником). */
-export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agErrRollback", "agErrGeneric"])];
+export const TOAST_KEYS = [...new Set([...Object.values(TOAST_BY_REASON), "agSent", "agErrRollback", "agErrGeneric", "agErrLogFailed"])];
 
-/** Результат контролера → ключ тосту або `null` (тихо). Невдалий відкат власного запису (`rollbackFailed`) важливіший за причину. */
+/** Результат контролера → ключ тосту або `null` (тихо). Невдалий відкат власного запису (`rollbackFailed`) важливіший за причину.
+ *  Тихо й `no-change` (жест нічого не змінив); збій запису ЖУРНАЛУ (`which: "edits"`, `reason: "error"`, без коду сервера) — `agErrLogFailed`: змісту не торкались. */
 export function toastKeyFor(ev, res) {
   if (!isObj(res)) return null;
   if (res.ok === false) {
     if (res.rollbackFailed) return "agErrRollback";
+    if (res.reason === "no-change" && !res.code) return null;
+    if (res.reason === "error" && res.which === "edits" && !TOAST_BY_REASON[res.code]) return "agErrLogFailed";
     return TOAST_BY_REASON[res.code] ?? TOAST_BY_REASON[res.reason] ?? "agErrGeneric";
   }
+  if (res.ok === true && res.note === "changed" && (ev?.type === "undo" || ev?.type === "redo")) return "agErrChanged";   // скасування застало чуже значення: запис знято, змісту не чіпали
   return res.ok === true && ev?.type === "fe-reply" && ev.awaiting === true ? "agSent" : null;
 }
 

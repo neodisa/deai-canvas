@@ -389,6 +389,27 @@ test("toastKeyFor: усі коди контролера й сервера маю
   for (const k of TOAST_KEYS) assert.ok(DICT.uk[k] !== undefined && DICT.en[k] !== undefined, k);
 });
 
+test("toastKeyFor (Т-Б17a): причини наміру → ключі; збій журналу → agErrLogFailed; no-change тихо; note «changed» при скасуванні → agErrChanged", () => {
+  const key = (res, ev = {}) => toastKeyFor(ev, { ok: false, ...res });
+  for (const r of ["no-node", "no-edge", "no-state", "no-flow"]) assert.equal(key({ reason: r }), "agErrGone", r);
+  assert.equal(key({ reason: "changed" }), "agErrChanged");
+  assert.equal(key({ reason: "id-clash" }), "agErrIdClash");
+  assert.equal(key({ reason: "v1" }), "agErrV1");
+  assert.equal(key({ reason: "downgrade" }), "agErrDowngrade");
+  assert.equal(key({ reason: "blocked" }), "agErrBlocked");
+  assert.equal(key({ reason: "has-children" }), "agErrHasChildren");
+  assert.equal(key({ reason: "error", which: "edits" }), "agErrLogFailed", "журнал не записано");
+  assert.equal(key({ reason: "error", which: "edits", code: "net" }), "agErrLogFailed", "невідомий код транспорту теж = збій журналу");
+  assert.equal(key({ reason: "error", which: "edits", code: "busy" }), "agErrBusy", "відомий код сервера важливіший");
+  assert.equal(key({ reason: "error" }), "agErrGeneric", "помилка не журналу — загальний ключ");
+  assert.equal(key({ reason: "no-change" }), null, "жест нічого не змінив — тихо");
+  assert.equal(toastKeyFor({ type: "undo" }, { ok: true, note: "changed" }), "agErrChanged");
+  assert.equal(toastKeyFor({ type: "redo" }, { ok: true, note: "changed" }), "agErrChanged");
+  assert.equal(toastKeyFor({ type: "undo" }, { ok: true }), null);
+  assert.equal(toastKeyFor({ type: "fe-undo" }, { ok: true, note: "changed" }), null, "панельна подія своїх правил не змінює");
+  for (const k of ["agErrLogFailed", "agErrIdClash", "agErrV1", "agErrDowngrade", "agErrBlocked", "agErrHasChildren"]) assert.ok(TOAST_KEYS.includes(k) && DICT.uk[k] && DICT.en[k], k);
+});
+
 /* ═══ Охоронці ═══ */
 test("іконки: agent, undo, redo, clock, flowedit, revert; ico кидає на невідомій", () => {
   for (const n of ["agent", "undo", "redo", "clock", "flowedit", "revert", "search", "x", "warn"]) assert.doesNotThrow(() => ico(n), n);

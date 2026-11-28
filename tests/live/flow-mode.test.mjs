@@ -821,6 +821,24 @@ async function zoomToFrames(page) {
   assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "рівень «кадри»");
 }
 
+/** Подвійний клік по кадру. Файл v3 — полотно правиться (етап Б): екран, що ще не «зблизька», подвійний клік лише веде камеру до нього (`dblAction` → focus), а наступний
+ *  уже відкриває «Макет»; стан діє лише на рівні «кадри». Тож: клік, чекаємо камеру, і (якщо «Макет» не відкрився) ще раз за свіжими координатами. */
+async function openByDbl(page, loc, what, dy) {
+  const layoutOn = async () => (await page.locator('[data-act="mode"][data-val="layout"]').getAttribute("aria-pressed")) === "true";
+  for (let i = 0; i < 3; i++) {
+    let b = await sizedBox(loc, what);
+    const vh = page.viewportSize().height, cy0 = b.y + dy(b);
+    if (cy0 > vh - 40 || cy0 < 40) {                                     // кадр поза екраном (стан під екраном): колесо без модифікатора панорамує полотно
+      await page.mouse.move(700, vh / 2); await page.mouse.wheel(0, cy0 - vh / 2); await settledFlowCam(page);
+      b = await sizedBox(loc, what);
+    }
+    await page.mouse.dblclick(b.x + b.width / 2, b.y + dy(b));
+    if (await layoutOn()) return;
+    await settledFlowCam(page);
+    if (await layoutOn()) return;
+  }
+}
+
 test("«Флоу»: запис pos, панель, звʼязок, чистий перегляд", async (t) => {
   const { dir, it1 } = taskFixture({ html: PAGE, pages: ["holovna", "poshuk", "dovidka"] });
   const { child, url } = await startServer(dir, { portBase: PORT_BASE + 800 });
@@ -944,7 +962,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     const s = midOf(await sizedBox(faceOf(page, "s"), "s")), e = midOf(await sizedBox(faceOf(page, "e"), "e"));
     await dragTo(page, e, s); await page.mouse.up();
     await page.waitForSelector("#cv-toast.show");
-    assert.match(await page.locator("#cv-toast").textContent(), /не збережено/);
+    assert.match(await page.locator("#cv-toast").textContent(), /Цього запису вже немає/);   // розкладка йде через контролер запису: єдина мапа тостів `toastKeyFor` (agErrGone)
     const disk = await diskFlow(page);
     assert.deepEqual(disk.flows[0].nodes.map((n) => n.id), ["s"], "правку агента не перезаписано");
     assert.deepEqual(disk.flows[0].nodes[0].pos, { col: 0, row: 0 }, "наша позиція не лягла");
@@ -980,7 +998,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.close();
   });
 
-  await t.test("збій запису на диск ВИДНО: тост «Позиція не збереглась», вузол вертається в свою клітинку, файл цілий", async () => {
+  await t.test("збій запису на диск ВИДНО: тост «Не вийшло — спробуйте ще раз», вузол вертається в свою клітинку, файл цілий", async () => {
     const page = await fresh(SE);
     const s0 = midOf(await sizedBox(faceOf(page, "s"), "s"));
     const wasFile = readFileSync(path.join(it1, "flow.json"), "utf8");
@@ -989,7 +1007,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     try {
       await swapSE(page);
       await page.waitForSelector("#cv-toast.show", { timeout: 10000 });
-      assert.match(await page.locator("#cv-toast").textContent(), /Позиція не збереглась/);
+      assert.match(await page.locator("#cv-toast").textContent(), /Не вийшло — спробуйте ще раз/);   // agErrGeneric: розкладка йде через контролер запису
       assert.ok(await page.locator("#cv-toast").isVisible(), "тост невидимий");
       await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-node").length === 2);
       await page.waitForTimeout(400);
@@ -1134,8 +1152,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     // кадри: екран → «Макет» на його сторінці
     for (let i = 0; i < 6 && !(await page.locator(".fv-stage.at-frames").count()); i++) await zoomTo(1.6);
     assert.equal(await page.locator(".fv-stage.at-frames").count(), 1, "рівень «кадри»");
-    const box = await sizedBox(page.locator('#flow-root .fv-node[data-node="a"] .fv-frame').first(), "кадр екрана");
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + 6);
+    await openByDbl(page, page.locator('#flow-root .fv-node[data-node="a"] .fv-frame').first(), "кадр екрана", () => 6);
     await pressedIs(page, "layout");
     await page.waitForFunction(() => /p=holovna/.test(location.hash));
     await page.waitForFunction(() => /page=holovna/.test(document.getElementById("frame").getAttribute("src") ?? ""));
@@ -1143,9 +1160,8 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.locator('[data-act="mode"][data-val="flow"]').click();
     await pressedIs(page, "flow");
     await page.waitForSelector('#flow-root [data-ref="a#q"]');
-    await settledFlowCam(page);
-    const sb = await sizedBox(page.locator('#flow-root [data-ref="a#q"]'), "кадр стану");
-    await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await zoomToFrames(page);
+    await openByDbl(page, page.locator('#flow-root [data-ref="a#q"]'), "кадр стану", (b) => b.height / 2);
     await pressedIs(page, "layout");
     await page.waitForFunction(() => /page=holovna/.test(document.getElementById("frame").getAttribute("src") ?? "") && /[?&]mode=empty/.test(document.getElementById("frame").getAttribute("src") ?? ""));
     await page.close();
@@ -1215,7 +1231,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.close();
   });
 
-  await t.test("два швидкі перетягування при запису 500 мс: 200 / 409 → повтор / 200; файл і вид правильні, без тосту", async () => {
+  await t.test("два швидкі перетягування при запису 500 мс: одна черга (200 / 200, без 409); файл і вид правильні, без тосту", async () => {
     const N = (id, col, kind) => ({ id, kind, pos: { col, row: 0 }, label: id });
     const page = await fresh({ version: 3, flows: [{ id: "f", nodes: [N("s", 0, "start"), N("a", 1, "decision"), N("b", 2, "decision"), N("e", 3, "end")], edges: [] }] });
     const statuses = [];
@@ -1226,10 +1242,10 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
       await dragTo(page, a, b); await page.mouse.up();
     };
     await swap("s", "a");
-    await swap("b", "e");                 // перший запис ще летить: його ревізія застаріє
+    await swap("b", "e");                 // перший запис ще летить: другий стає в чергу контролера й іде на свіжій ревізії
     const disk = await waitDisk(page, (f) => f.flows[0].nodes.find((n) => n.id === "e")?.pos?.col === 2 && f.flows[0].nodes.find((n) => n.id === "s")?.pos?.col === 1, 12000);
     assert.deepEqual(Object.fromEntries(disk.flows[0].nodes.map((n) => [n.id, n.pos.col])), { s: 1, a: 0, b: 3, e: 2 });
-    assert.deepEqual(statuses, [200, 409, 200], "перший прийнято, другий застарів і повторений на свіжому файлі");
+    assert.deepEqual(statuses, [200, 200], "запис розкладки — через чергу контролера: другий іде після першого на свіжій ревізії, без 409");
     await page.waitForFunction(() => {
       const x = (id) => document.querySelector(`#flow-root .fv-node[data-node="${id}"]`)?.getBoundingClientRect().left;
       return x("a") < x("s") && x("e") < x("b");
@@ -1254,9 +1270,10 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await page.close();
   });
   await refusal("відмова «новіша версія формату» (downgrade) — свій тост", { status: 409, body: { ok: false, code: "downgrade", error: "x" } }, /новіша версія/);
-  await refusal("відмова сервера з текстом — тост показує його ТЕКСТОМ (не розміткою)", { status: 200, body: { ok: false, error: evil } }, /^Позиція не збереглась: <img src=x/);
-  await refusal("відмова 500 з поясненням — тост із поясненням", { status: 500, body: { ok: false, error: "boom" } }, /^Позиція не збереглась: boom$/);
-  await refusal("відмова без пояснення — тост без висячої двокрапки", { status: 200, body: { ok: false } }, /^Позиція не збереглась$/);
+  /* Розкладка йде через контролер запису: тост — з єдиної мапи `toastKeyFor` (відмова без відомого коду = `agErrGeneric`); текст сервера в тост не потрапляє (ні розміткою, ні текстом). */
+  await refusal("відмова сервера з розміткою в тексті — загальний тост, розмітка не потрапляє на сторінку", { status: 200, body: { ok: false, error: evil } }, /^Не вийшло — спробуйте ще раз$/);
+  await refusal("відмова 500 з поясненням — загальний тост без тексту сервера", { status: 500, body: { ok: false, error: "boom" } }, /^Не вийшло — спробуйте ще раз$/);
+  await refusal("відмова без пояснення — загальний тост", { status: 200, body: { ok: false } }, /^Не вийшло — спробуйте ще раз$/);
 
   await t.test("відмова «файл флоу не читається» (unreadable) — свій тост", async () => {
     const page = await fresh(SE);
@@ -1296,8 +1313,7 @@ test("«Флоу»: запис pos, панель, звʼязок, чистий �
     await zoomToFrames(page);
     await page.waitForSelector('#flow-root [data-ref="a#q"]');
     await settledFlowCam(page);
-    const sb = await sizedBox(page.locator('#flow-root [data-ref="a#q"]'), "кадр стану");
-    await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await openByDbl(page, page.locator('#flow-root [data-ref="a#q"]'), "кадр стану", (b) => b.height / 2);
     await pressedIs(page, "layout");
     await page.waitForFunction(() => /[#&]st=/.test(location.hash));
     assert.doesNotMatch(await page.evaluate(() => location.hash), /object/i);
@@ -1744,7 +1760,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   const dd = midOf(await sizedBox(faceOf(page, "d"), "d")), ee = midOf(await sizedBox(faceOf(page, "e"), "e"));
   await dragTo(page, dd, ee); await page.mouse.up();
   await page.waitForSelector("#cv-toast.show");
-  assert.match(await page.locator("#cv-toast").textContent(), /не збережено/);
+  assert.match(await page.locator("#cv-toast").textContent(), /Цього запису вже немає/);   // розкладка — через контролер запису: єдина мапа тостів (agErrGone)
   disk = await diskFlow(page);
   assert.equal(disk.flows[0].nodes.some((n) => n.id === "d"), false, "правку агента не перезаписано");
   await page.unroute("**/api/flow-save");
