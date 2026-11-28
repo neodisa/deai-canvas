@@ -1683,6 +1683,7 @@ async function restoreIteration(slot, label, taskId) {
  * і на макет ляже пакет ПОПЕРЕДНЬОЇ задачі.
  */
 async function resetPerTaskState() {
+  exportEpoch += 1;   // flow-2c: В15 — експорт, що триває, належить попередній задачі (`taskSwitchGen` зростає лише в кінці перемикання, після мережі)
   walkStop();   // flow-2c: П Т-В11 — прохід належить флоу попередньої задачі
   /* Плашка «Опубліковано локально» — про ТУ задачу, яку щойно опублікували (стійка, без таймера): на
      іншій задачі чи в іншому просторі вона бреше про те, що опубліковано. */
@@ -9868,8 +9869,9 @@ document.addEventListener('keydown', (ev) => {
    Оболонка лише проводить: оркестратор — `flow-export.js` (Т-В9). Експорт нічого не пише у файли власника: PDF — друк, PNG — завантаження, текст — буфер обміну. */
 /** Іконка й меню є лише у «Флоу» з побудованим полотном: не екран проблем (побитий `flow.json`), не «Макет»/«Огляд», не збій переліку сторінок. */
 function flowExportOk() {
-  return mode3() === 'flow' && !homeOpen && !!flowView && !!flowShown && flowId != null && flowShown.flows.some((f) => f.id === flowId);
+  return mode3() === 'flow' && !homeOpen && !!flowView && !!flowShown && flowId != null && flowId !== DRAFT_ID && flowShown.flows.some((f) => f.id === flowId);
 }
+let exportEpoch = 0;
 let flowExporter = null;
 function flowExp() {
   if (flowExporter) return flowExporter;
@@ -9880,13 +9882,20 @@ function flowExp() {
     flowId: () => flowId,
     width: () => canvasW,
     iteration: () => picked,
+    gen: () => `${exportEpoch}:${taskSwitchGen}:${picked}`,   // зміна задачі чи ітерації посеред експорту скасовує його
+    get settleMaxMs() { return window.__dcExportSeam?.settleMaxMs; },       // лише для живих тестів: скоротити межі очікування
+    get printFallbackMs() { return window.__dcExportSeam?.printFallbackMs; },
     now: () => new Date(),
     toast: (msg) => toast(msg),
     /* Офскрін-вид «усі флоу»: ті самі знімки й геометрія, що в живого, але без клавіш, сховища й наслідків (жодного `document`-слухача після `destroy()`, жодного `dc-flow-*` у `localStorage`, жодної адреси чи запису). */
-    mkLiteView: (host) => createFlowView(host, flowViewDeps({
-      onSelect() {}, onHover() {}, onSavePos: async () => false, onIntent() {}, onOpenFlow() {}, onComment() {}, onOpenPage() {}, onUnremove() {},
-      onLockedClick() {}, toast() {}, keysEnabled: () => false, storage: null,
-    })),
+    mkLiteView: (host) => {
+      const v = createFlowView(host, flowViewDeps({
+        onSelect() {}, onHover() {}, onSavePos: async () => false, onIntent() {}, onOpenFlow() {}, onComment() {}, onOpenPage() {}, onUnremove() {},
+        onLockedClick() {}, toast() {}, keysEnabled: () => false, storage: null,
+      }));
+      const gate = window.__dcExportSeam?.settleGate;   // лише для живих тестів: «знімок, що не відповідає» (проміс, який тест тримає чи не вирішує)
+      return gate ? { ...v, settled: async () => { await gate; return v.settled(); } } : v;
+    },
     async copy(text) { try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; } },   // нема дозволу чи фокуса → `false`, оркестратор завантажить файл
     download(blob, name) {
       const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -10166,6 +10175,7 @@ async function onFlowIntent(intent) {
 /** ⌘Z / ⇧⌘Z і кнопки ↶ ↷: лише «Флоу» з дозволеною правкою. */
 async function flowUndoRedo(kind) {
   if (mode3() !== 'flow' || !flowEditNow) return null;
+  if (flowView?.kit().locked() === 'walk') return null;   // під проходом ↶/↷ вимкнені, тож і ⌘Z не пише у flow.json з-під нього
   const ctl = editCtlNow();
   let r;
   try { r = await (kind === 'redo' ? ctl.redo() : ctl.undo()); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
@@ -10275,6 +10285,7 @@ function buildFlow(task, { panel = true } = {}) {
     /* Перелік сторінок не завантажився: звіряти граф нема з чим, а вигадані «немає сторінки» збрехали б. Смуга каже «Флоу», тож у сітку
        не відступаємо — кажемо причину. */
     flowHostEl.hidden = true;
+    walkStop();   // екран помилки не має ні панельки проходу, ні замка
     flowEditNow = false; flowTreeEdit = false;
     view.show({ parsed: null, flowId: null, width: canvasW, scope: null, checks: [], readonly: true });
     const err = document.createElement('div');

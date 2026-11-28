@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  openFlow, openFlowSolo, openFlowTwoTasks, putFlow, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
+  openFlow, openFlowSolo, openFlowTwoTasks, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
 } from "./_flow-fixture.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
@@ -296,5 +296,39 @@ test("⌘K: «Пройти флоу» є у «Флоу» й веде в прох
   const rows = await page.$$eval(".keysheet dt", (els) => els.map((e) => e.textContent));
   for (const key of ["keyWalkNext", "keyWalkPrev", "keyWalkExit"]) assert.ok(rows.includes(await page.evaluate((k) => window.__dcT(k), key)), `у довідці нема ${key}`);
   await page.keyboard.press("Escape");
+  await page.close();
+});
+
+test("⌘Z / ⇧⌘Z під проходом не діють (замок walk), після виходу ⌘Z знову скасовує правку (В15-1)", async () => {
+  const page = await openFlow(FLOW_TWO);
+  const title = () => readJson("it1", "flow.json").flows.find((f) => f.id === "f").title;
+  const until = async (fn, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail("не дочекались"); };
+  await page.evaluate(() => window.__dcFvIntent({ op: "rename-flow", flow: "f", title: "Нова" }));
+  await until(() => title() === "Нова");
+  await start(page);
+  await page.keyboard.press("Meta+z");
+  await page.waitForTimeout(700);
+  assert.equal(title(), "Нова", "⌘Z під проходом не скасовує правку");
+  await page.keyboard.press("Shift+Meta+z");
+  await page.waitForTimeout(500);
+  assert.equal(title(), "Нова", "⇧⌘Z під проходом теж нічого не робить");
+  await page.keyboard.press("Escape");
+  await walkGone(page);
+  await page.keyboard.press("Meta+z");
+  await until(() => title() === "Перший");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("екран помилки переліку сторінок зупиняє прохід: ні панельки, ні замка walk (В15-6)", async () => {
+  const page = await openFlow(FLOW_TWO);
+  await start(page);
+  assert.equal(await page.evaluate(() => window.__dcFvLock()), "walk");
+  await page.route("**/api/iteration-pages*", (r) => r.abort());
+  await reread(page);
+  await page.waitForSelector("#flow-root .fv-err");
+  await page.waitForFunction(() => !document.querySelector(".fv-walk:not([hidden])") && window.__dcFvLock() !== "walk", null, { timeout: 4000 });
+  assert.equal(await page.locator(".fv-walk:not([hidden])").count(), 0);
+  assert.notEqual(await page.evaluate(() => window.__dcFvLock()), "walk");
   await page.close();
 });

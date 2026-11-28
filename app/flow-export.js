@@ -72,21 +72,30 @@ export function buildPrintRoot(doc, { t = tDefault, date = "", iteration = "", t
   return root;
 }
 
+/** Safari не блокує `print()`: корінь тримаємо до `afterprint`, але не довше за цю межу (захист, якщо подія не прийде). */
+export const PRINT_FALLBACK_MS = 60000;
+/** «Усі флоу»: скільки максимум чекати знімки й геометрію ОДНОГО флоу. Далі друкуємо те, що є (кадри без знімка — сірі заглушки). */
+export const SETTLE_MAX_MS = 15000;
+const STALE = Object.assign(new Error("flow-export: stale"), { stale: true });
+
 /** Друк: ставить `body.fx-printing`, кличе `window.print()`, прибирає корінь і клас на `afterprint` і одразу після повернення (ідемпотентно). Без `window.print` — тост, у DOM нічого.
  *  Справжній `print()` блокує вкладку й повертає `undefined` — тоді прибираємо одразу після повернення. Якщо повернув обіцянку (обгортка, вбудований перегляд) — тримаємо корінь, поки вона не закінчиться
  *  або не прийде `afterprint`: від цього залежить і `busy()` оркестратора (він знімається, коли друк закінчено). */
-export async function printRoot(root, { toast, t = tDefault } = {}) {
+export async function printRoot(root, { toast, t = tDefault, fallbackMs = PRINT_FALLBACK_MS } = {}) {
   if (typeof window.print !== "function") { toast?.(t("fexPrintFail")); return; }
-  let ended;
+  let ended, fired = false, timer;
   const over = new Promise((r) => { ended = r; });
-  const done = () => { window.removeEventListener("afterprint", done); root.remove(); document.body.classList.remove("fx-printing"); ended(); };
-  window.addEventListener("afterprint", done);
+  const done = () => { window.removeEventListener("afterprint", onAfter); root.remove(); document.body.classList.remove("fx-printing"); ended(); };
+  const onAfter = () => { fired = true; done(); };
+  window.addEventListener("afterprint", onAfter);
   document.body.append(root);
   document.body.classList.add("fx-printing");
   try {
     const r = window.print();
+    if (fired) return;                                                                          // Chrome: print() блокує, afterprint уже прийшов — корінь прибрано
     if (r && typeof r.then === "function") await Promise.race([r.then(() => {}, () => {}), over]);
-  } finally { done(); }
+    else await Promise.race([over, new Promise((res) => { timer = setTimeout(res, fallbackMs); })]);   // Safari: print() повертає одразу, а діалог ще малюється з кореня
+  } finally { clearTimeout(timer); done(); }
 }
 
 /** Знімки друк бере з SVG `<image>`: чекаємо завантаження й декодування ВСІХ (плитками по 4), інакше аркуш вийде порожнім. */
@@ -122,25 +131,31 @@ export function createFlowExport(deps) {
     { kind: "png", label: t("fexPng") },
     { kind: "md", label: t("fexMd"), sub: t("fexMdS") },
   ];
-  const stamp = () => ({ date: dmy(deps.now ? deps.now() : new Date()), iteration: String(deps.iteration?.() ?? "") });
+  const stamp = (iteration) => ({ date: dmy(deps.now ? deps.now() : new Date()), iteration });
+  /** Знімок «покоління» (задача + ітерація) на старті запуску: зміна посеред експорту скасовує його, а не мішає ітерації. */
+  const watch = () => { const g0 = deps.gen?.(); return () => { if (deps.gen && deps.gen() !== g0) throw STALE; }; };
   const countNoShots = (docEntries) => docEntries.reduce((s, e) => s + (e.plan.level === "frames" ? e.scenes.frames.items.filter((i) => i.type === "frame" && i.noshot).length : 0), 0);
 
-  async function printDoc(entries, tokens) {
+  async function printDoc(entries, tokens, { iteration, guard }) {
+    guard();
     const fitted = fitDocumentBudget(entries);
     const doc = planDocument(fitted);
     const miss = countNoShots(doc.entries);
     if (miss) deps.toast(t("fexNoShots", miss));
-    const root = buildPrintRoot(doc, { t, tokens, ...stamp() });
+    const root = buildPrintRoot(doc, { t, tokens, ...stamp(iteration) });
     await preload(root);
-    await (deps.print ? deps.print(root) : printRoot(root, { toast: deps.toast, t }));
+    guard();
+    await (deps.print ? deps.print(root) : printRoot(root, { toast: deps.toast, t, fallbackMs: deps.printFallbackMs }));
   }
 
   async function pdf1() {
+    const guard = watch(), iteration = String(deps.iteration?.() ?? "");
     const view = deps.view(), parsed = deps.parsed(), id = deps.flowId();
-    await printDoc([collectEntry(view, parsed, id, deps.width())], readTokens(view.kit().stage));
+    await printDoc([collectEntry(view, parsed, id, deps.width())], readTokens(view.kit().stage), { iteration, guard });
   }
 
   async function pdfall() {
+    const guard = watch(), iteration = String(deps.iteration?.() ?? "");
     const view = deps.view(), parsed = deps.parsed(), W = deps.width(), tokens = readTokens(view.kit().stage);
     const flows = [];
     const walk = (n) => { if (n.steps > 0) flows.push(n.id); n.kids.forEach(walk); };
@@ -156,20 +171,24 @@ export function createFlowExport(deps) {
       const lite = deps.mkLiteView(host);
       try {
         lite.show({ parsed, flowId: flows[i], width: W, lite: true, readonly: true });
-        await lite.settled();
+        let timer;
+        try { await Promise.race([lite.settled(), new Promise((r) => { timer = setTimeout(r, deps.settleMaxMs ?? SETTLE_MAX_MS); })]); } finally { clearTimeout(timer); }
+        guard();
         entries.push(collectEntry(lite, parsed, flows[i], W));
       } finally { lite.destroy(); host.remove(); }       // по одному: у памʼяті живий лише один вид
     }
-    await printDoc(entries, tokens);
+    await printDoc(entries, tokens, { iteration, guard });
   }
 
   async function png() {
+    const guard = watch(), iteration = String(deps.iteration?.() ?? "");
     const view = deps.view(), cam = view.camera(), kit = view.kit();
     const scene = view.sceneAt(kit.t(), cam.s);
     const miss = scene.level === "frames" ? scene.items.filter((i) => i.type === "frame" && i.noshot).length : 0;
     if (miss) deps.toast(t("fexNoShots", miss));
     const blob = await paintPng(scene, { cam, W: cam.W, H: cam.H, dpr: globalThis.devicePixelRatio || 1, tokens: readTokens(kit.stage) });
-    const name = `flow-${safeName(deps.flowId())}-${safeName(deps.iteration?.() ?? "")}.png`;
+    guard();
+    const name = `flow-${safeName(deps.flowId())}-${safeName(iteration)}.png`;
     deps.download(blob, name);
     deps.toast(t("fexToastSaved", name));
   }
@@ -190,7 +209,7 @@ export function createFlowExport(deps) {
     if (!KINDS[kind]) return;
     busy = true;
     try { await KINDS[kind](); }
-    catch (e) { console.error("flow-export", e); deps.toast(t("fexFail")); }
+    catch (e) { if (e !== STALE) console.error("flow-export", e); deps.toast(t("fexFail")); }
     finally { busy = false; }
   }
   return { items, run, busy: () => busy };

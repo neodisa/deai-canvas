@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { openFlow, put, readFileRaw, setupFlowFixture, settleFlow, teardownFlowFixture } from "./_flow-fixture.mjs";
+import { openFlow, openFlowTwoTasks, put, readFileRaw, setupFlowFixture, settleFlow, teardownFlowFixture } from "./_flow-fixture.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 /** Два флоу: `f` «Новини» (шлях `s a e`, екран `holovna`) і `g` «Другий» (`s b e`, екран `poshuk`). */
@@ -273,4 +273,105 @@ test("⌘K: чотири записи експорту у «Флоу», у «М�
   await p2.waitForTimeout(200);
   assert.equal((await p2.locator(".pal-it").allTextContents()).filter((x) => /Експорт:/.test(x)).length, 0, "у «Макеті» записів експорту нема");
   await p2.close();
+});
+
+/* ── В15: фінальне ревʼю етапу В ── */
+const seam = (page, o) => page.evaluate((o) => { window.__dcExportSeam = o; }, o);
+const toastText = (page) => page.evaluate(() => document.getElementById("cv-toast")?.textContent ?? "");
+/** Друк, що повертає `undefined` одразу й нічого не стріляє (Safari); лічильник у `window.__printed`. */
+const stubPrintSafari = (page) => page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed += 1; }; });
+
+test("В15-2. «усі флоу»: знімок, що не відповідає, не вішає експорт — після межі друк іде, busy знімається", async () => {
+  const page = await openFlow(FLOW);
+  await page.evaluate(() => { window.__dcExportSeam = { settleMaxMs: 400, settleGate: new Promise(() => {}) }; });   // `settled()` кожного флоу не вирішиться ніколи
+  await stubPrint(page);
+  await page.keyboard.press("Shift+Meta+KeyE");
+  await page.locator(ITEM("pdfall")).click();
+  await page.waitForFunction(() => window.__printed === 1, null, { timeout: 8000 });
+  assert.ok(await page.locator("#fx-print .fx-page").count() >= 3, "документ побудовано з тим, що є");
+  await afterprint(page);
+  await page.locator(ICON).click();
+  await page.locator(ITEM("pdf1")).click();
+  await page.waitForFunction(() => window.__printed === 2, null, { timeout: 8000 });     // busy знято: другий запуск дійшов до друку
+  await afterprint(page);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("В15-3a. Safari-like print() (undefined, без afterprint): корінь лишається, поки не прийде afterprint; тоді зникає й busy знімається", async () => {
+  const page = await openFlow(FLOW);
+  await stubPrintSafari(page);
+  await page.locator(ICON).click();
+  await page.locator(ITEM("pdf1")).click();
+  await page.waitForFunction(() => window.__printed === 1);
+  await page.waitForTimeout(500);
+  assert.equal((await printState(page)).root, 1, "корінь не прибрано одразу після повернення print()");
+  await afterprint(page);
+  await page.waitForFunction(() => !document.getElementById("fx-print"));
+  assert.deepEqual(await printState(page), { root: 0, cls: false, pageRules: 0 });
+  await page.locator(ICON).click();
+  await page.locator(ITEM("pdf1")).click();
+  await page.waitForFunction(() => window.__printed === 2, null, { timeout: 6000 });
+  await afterprint(page);
+  await page.close();
+});
+
+test("В15-3b. Chrome-like print() (afterprint усередині, потім return): корінь прибрано одразу", async () => {
+  const page = await openFlow(FLOW);
+  await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed += 1; window.dispatchEvent(new Event("afterprint")); }; });
+  await page.locator(ICON).click();
+  await page.locator(ITEM("pdf1")).click();
+  await page.waitForFunction(() => window.__printed === 1);
+  await page.waitForTimeout(150);
+  assert.deepEqual(await printState(page), { root: 0, cls: false, pageRules: 0 });
+  await page.close();
+});
+
+test("В15-3c. Safari-like без afterprint: корінь прибирає запасний таймер", async () => {
+  const page = await openFlow(FLOW);
+  await seam(page, { printFallbackMs: 700 });
+  await stubPrintSafari(page);
+  await page.locator(ICON).click();
+  await page.locator(ITEM("pdf1")).click();
+  await page.waitForFunction(() => window.__printed === 1);
+  await page.waitForTimeout(250);
+  assert.equal((await printState(page)).root, 1, "до межі корінь на місці");
+  await page.waitForFunction(() => !document.getElementById("fx-print"), null, { timeout: 5000 });
+  assert.deepEqual(await printState(page), { root: 0, cls: false, pageRules: 0 });
+  await page.close();
+});
+
+test("В15-4. зміна задачі посеред «усіх флоу»: друку нема, тост fexFail, у DOM нічого", async () => {
+  const FL = { version: 3, flows: FLOW.flows };
+  const page = await openFlowTwoTasks(FL, FL);
+  await stubPrint(page);
+  await page.evaluate(() => { window.__dcExportSeam = { settleGate: new Promise((r) => { window.__release = r; }) }; });
+  await page.keyboard.press("Shift+Meta+KeyE");
+  await page.locator(ITEM("pdfall")).click();
+  await page.waitForFunction(() => /Готую PDF: 1 з 2/.test(document.getElementById("cv-toast")?.textContent ?? ""), null, { timeout: 8000 });
+  await page.click('#tabs [data-act="home"]');
+  await page.locator('#th-grid .th-card[data-id="tb"]').click();
+  await page.waitForFunction(() => /t=tb/.test(location.hash), null, { timeout: 10000 });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__release());
+  await page.waitForFunction(() => /Експорт не вдався/.test(document.getElementById("cv-toast")?.textContent ?? ""), null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__printed), 0, "друк не стартував");
+  assert.deepEqual(await printState(page), { root: 0, cls: false, pageRules: 0 });
+  assert.equal(await page.locator('body > [aria-hidden="true"]:not(#fx-print)[style*="-20000px"]').count(), 0, "офскрін-вузол прибрано");
+  await page.close();
+});
+
+test("В15-5. чернетка (нема flow.json): іконки експорту нема, ⇧⌘E нічого не відкриває, у ⌘K записів експорту нема", async () => {
+  const page = await openFlow({ version: 3, flows: [] });
+  await page.waitForSelector("#flow-head .fv-draft-badge");
+  assert.equal(await page.locator(ICON).count(), 0, "іконки нема");
+  await page.keyboard.press("Shift+Meta+KeyE");
+  assert.equal(await page.locator(ITEM("md")).count(), 0, "меню не відкрилось");
+  await page.keyboard.press("Meta+KeyK");
+  await page.keyboard.type("експорт");
+  await page.waitForTimeout(400);
+  assert.equal((await page.locator(".pal-it").allTextContents()).filter((x) => /Експорт:/.test(x)).length, 0, "записів експорту нема");
+  await page.keyboard.press("Escape");
+  put("it1", "flow.json", FLOW);
+  await page.close();
 });
