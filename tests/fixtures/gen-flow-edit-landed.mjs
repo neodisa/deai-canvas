@@ -349,6 +349,11 @@ add("Ф13 relabel ребра: ref без el, значення збігаєтьс
   v3([fl([], [{ from: "a", to: "b", el: "go", label: "Далі" }])]), false);
 add("Ф13 remove-edge: ref без el, у файлі лише ребро з el:go без removing — true (ребра з таким ref нема)", ed("remove-edge", { edge: { from: "a", to: "b" } }),
   v3([fl([], [{ from: "a", to: "b", el: "go" }])]), true);
+// Ф14 (Т-Б21e, D8): `add-screen` із вільним розміщенням — `target` без `edge`, вузол-чернетка в клітинці без ребра
+const freeScreen = (o = {}) => ed("add-screen", { node: "n1", page: "home", name: null, ...o });
+add("Ф14 add-screen без ребра (cell без from): вузол є — true", freeScreen(), v3([fl([{ id: "n1", page: "home", pos: { col: 3, row: 1 }, draft: true }])]), true);
+add("Ф14 add-screen без ребра: вузла нема — false", freeScreen(), v3([fl([{ id: "n2", page: "home", draft: true }])]), false);
+add("Ф14 add-screen без ребра, за назвою: вузол є — true", freeScreen({ page: null, name: "Чек" }), v3([fl([{ id: "n1", label: "Чек", draft: true }])]), true);
 // охоронець повноти: кожен вид має випадок «так», усі, крім note, — і «ні»
 for (const k of KINDS) {
   if (!cases.some((c) => c.edit?.kind === k && c.expect === true)) throw new Error("немає випадку «так» для " + k);

@@ -1235,3 +1235,22 @@ test("undoDepthOf: глибина правки в стеку (розкладка
   assert.equal((await ctl.undo()).ok, true);
   assert.deepEqual([ctl.undoDepthOf(idB), ctl.undoDepthOf(idA)], [0, 2]);
 });
+
+test("add-screen без from (Т-Б21e, D8): commit → журнал+файл; ⌘Z прибирає лише вузол-чернетку; ⇧⌘Z повертає ТОЙ САМИЙ вузол; без ребер", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const free = { op: "add-screen", flow: "f", pageId: "home", name: null, cell: { col: 7, row: 4 } };
+  const before = clone(f.st.flow);
+  const r = await ctl.commit(free);
+  assert.equal(r.ok, true, r.reason);
+  const node = f.st.flow.flows[0].nodes.find((n) => n.draft);
+  assert.deepEqual([node.page, node.pos, f.st.flow.flows[0].edges.length], ["home", { col: 7, row: 4 }, 2], "вузол є, ребер не додано");
+  assert.deepEqual([f.st.edits.length, f.st.edits[0].kind, f.st.edits[0].target.edge], [1, "add-screen", undefined]);
+  assert.equal(partitionLanded(f.st.edits, f.st.flow).orphans.length, 0, "приземлилось — не осирота");
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.undid], [true, "edit"]);
+  assert.deepEqual([f.st.flow, f.st.edits], [before, []], "відкат: файл як до, запис знято");
+  const rd = await ctl.redo();
+  assert.equal(rd.ok, true, rd.reason);
+  assert.deepEqual(f.st.flow.flows[0].nodes.find((n) => n.draft).id, node.id, "redo — ті самі id");
+  assert.equal(f.st.edits.length, 1);
+});

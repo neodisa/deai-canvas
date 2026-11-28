@@ -10,7 +10,7 @@ import { locateFlow, locateNode, locateEdge } from "./flow-save.js";
 export const INTENTS = {
   "add-flow": { req: ["parent", "title"], opt: [] },
   // cell — відпускання стрілки в порожнечі: клітинка під курсором (без розсуву)
-  "add-screen": { req: ["flow", "from", "side", "pageId", "name"], opt: ["state", "cell"] },
+  "add-screen": { req: ["flow", "pageId", "name"], opt: ["from", "side", "state", "cell"] },   // D8: без `from` — вільне розміщення в `cell` (лише вузол-чернетка, ребра немає)
   "add-decision": { req: ["flow"], opt: ["from", "side", "cell"] },
   "add-edge": { req: ["flow", "from", "to", "fromSide", "toSide"], opt: [] },
   "add-state": { req: ["flow", "node", "name"], opt: [] },
@@ -106,8 +106,10 @@ function badShape(intent) {
     if (nameOf(intent.title) === null) return "title";
   }
   if (op === "add-screen") {
-    if (!endOk(intent.from)) return "from";
-    if (!SIDES.includes(intent.side)) return "side";
+    if (intent.from !== undefined && !endOk(intent.from)) return "from";
+    if (intent.side !== undefined && !SIDES.includes(intent.side)) return "side";
+    if ((intent.from === undefined) !== (intent.side === undefined)) return intent.from === undefined ? "from" : "side";      // `from` і `side` — разом або жодного
+    if (intent.from === undefined && intent.cell === undefined) return "cell";                                                  // без `from` — лише вільне розміщення: `cell` обовʼязкова
     if (intent.pageId === null) { if (nameOf(intent.name) === null) return "name"; } else if (!isStr(intent.pageId)) return "pageId";
     else if (intent.name !== null && intent.name !== undefined && nameOf(intent.name) === null) return "name";
     if (intent.state !== undefined && intent.state !== null && !isObj(intent.state)) return "state";

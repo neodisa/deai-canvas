@@ -70,8 +70,8 @@ class SharedFixture(unittest.TestCase):
             cls.cases = json.load(f)
 
     def test_fixture_size(self):
-        self.assertEqual(len(self.cases), 288)                         # перегенеруйте: node tests/fixtures/gen-flow-edit-landed.mjs
-        self.assertEqual(len({c['name'] for c in self.cases}), 288, 'імена унікальні')
+        self.assertEqual(len(self.cases), 291)                         # перегенеруйте: node tests/fixtures/gen-flow-edit-landed.mjs
+        self.assertEqual(len({c['name'] for c in self.cases}), 291, 'імена унікальні')
         self.assertEqual({c['expect'] for c in self.cases}, {True, False})
 
     def test_every_case_agrees_with_the_js_model(self):

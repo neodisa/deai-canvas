@@ -64,7 +64,7 @@ test("setWhy і dropEdit — лише для не-взятої правки; dro
 
 test("landed: спільна фікстура (та сама, що в Python) — кожен вид і кожен випадок", () => {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/flow-edit-landed.json", import.meta.url), "utf8"));
-  assert.equal(cases.length, 288, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
+  assert.equal(cases.length, 291, "перегенеруйте фікстуру: node tests/fixtures/gen-flow-edit-landed.mjs");
   for (const k of KINDS) {
     assert.ok(cases.some((c) => c.edit?.kind === k && c.expect), "«так» для " + k);
     if (k !== "note") assert.ok(cases.some((c) => c.edit?.kind === k && !c.expect), "«ні» для " + k);

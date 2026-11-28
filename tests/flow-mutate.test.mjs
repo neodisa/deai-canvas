@@ -1726,3 +1726,64 @@ test("ревʼю Т-Б5b: isOrphan/orphansOf — ОДИН предикат; remo
   assert.equal(isOverridden(cases[9][1], raw, list), false, "remove-edge з недійсним посиланням — не осирота й не «перекрито»");
   assert.equal(isOverridden(rec("u1", "teleport", { x: 1 }), raw, list), false, "невідомий вид — ні");
 });
+
+/* ═══ Т-Б21e (крок 1, D8): add-screen з вільним розміщенням — `cell` без `from` ═══ */
+const FREE = { op: "add-screen", flow: "f", pageId: "home", name: null, cell: { col: 7, row: 4 } };
+const nodeNew = (r) => r.raw.flows[0].nodes.find((n) => n.id === "n-new");
+
+test("add-screen без from: словник (req/opt) і вузол-чернетка в cell без ребра", () => {
+  assert.deepEqual(INTENTS["add-screen"], { req: ["flow", "pageId", "name"], opt: ["from", "side", "state", "cell"] });
+  const before = base();
+  const r = applyIntent(before, FREE, ctx());
+  assert.equal(r.ok, true, r.reason);
+  const f = r.raw.flows[0];
+  assert.equal(f.nodes.length, before.flows[0].nodes.length + 1, "рівно один новий вузол");
+  assert.deepEqual(nodeNew(r), { id: "n-new", page: "home", pos: { col: 7, row: 4 }, draft: true });
+  assert.deepEqual(f.edges, before.flows[0].edges, "ребер не додано");
+  assert.deepEqual([r.edit.kind, r.edit.target, r.edit.prev], ["add-screen", { node: "n-new", page: "home", name: null }, { shifted: [] }]);
+  assert.deepEqual(r.focus, { type: "node", id: "n-new" });
+  const named = applyIntent(base(), { ...FREE, pageId: null, name: "Чек" }, ctx());
+  assert.deepEqual(nodeNew(named), { id: "n-new", label: "Чек", pos: { col: 7, row: 4 }, draft: true });
+  assert.equal(named.raw.flows[0].edges.length, 3);
+});
+
+test("add-screen без from: зайнята клітинка → перша вільна цієї колонки, без розсуву", () => {
+  const r = applyIntent(base(), { ...FREE, cell: { col: 3, row: 0 } }, ctx());          // (3,0) — Фініш
+  assert.deepEqual([nodeNew(r).pos, r.edit.prev.shifted, posOf(r.raw).end], [{ col: 3, row: 1 }, [], [3, 0]]);
+});
+
+test("add-screen: from і side — разом або жодного; без from обовʼязкова cell (bad-intent «cell»); cell — цілі 0..10000", () => {
+  const bad = (o) => applyIntent(base(), { ...FREE, ...o }, ctx());
+  const noCell = { ...FREE }; delete noCell.cell;
+  const r0 = applyIntent(base(), noCell, ctx());
+  assert.deepEqual([r0.ok, r0.reason, r0.message], [false, "bad-intent", "cell"], "без from і без cell");
+  assert.deepEqual([bad({ from: A("a") }).reason, bad({ from: A("a") }).message], ["bad-intent", "side"], "from без side");
+  assert.deepEqual([bad({ side: "R" }).reason, bad({ side: "R" }).message], ["bad-intent", "from"], "side без from");
+  assert.equal(bad({ from: A("a"), side: "R" }).ok, true, "from+side+cell — як раніше");
+  assert.equal(applyIntent(base(), { ...noCell, from: A("a"), side: "R" }, ctx()).ok, true, "from+side без cell — як раніше");
+  for (const cell of [{ col: -1, row: 0 }, { col: 10001, row: 0 }, { col: 1.5, row: 0 }, { col: 0, row: "1" }, null, {}]) assert.equal(bad({ cell }).message, "cell", JSON.stringify(cell));
+  assert.equal(bad({ cell: { col: 10000, row: 10000 } }).ok, true);
+  assert.equal(bad({ cell: { col: 0, row: 0 } }).ok, true);
+  assert.equal(bad({ from: A("a"), side: "R", cell: { col: -1, row: 0 } }).message, "cell");
+  assert.equal(bad({ side: "X", from: A("a") }).message, "side");
+  assert.equal(bad({ from: "a", side: "R" }).message, "from");
+});
+
+test("add-screen без from: життєвий цикл запису — newEdit, landed, відкат лише чернеткового вузла, осирота", () => {
+  const r = applyIntent(base(), FREE, ctx());
+  const e = newEdit({ ...r.edit, id: "fe_aaaaaa", n: 1, by: "owner", now: "2026-11-27T10:00:00Z" });
+  assert.equal(landed(r.raw, e, [e]), true, "вузол є → приземлилось");
+  assert.equal(landed(base(), e, [e]), false);
+  assert.equal(isOrphan(e, r.raw, [e]), false);
+  assert.equal(isOrphan(e, base(), [e]), true, "вузла нема — осирота");
+  const rv = revertEdit(r.raw, e, ctx());
+  assert.equal(rv.ok, true);
+  assert.deepEqual(rv.raw, base(), "відкат прибирає лише вузол-чернетку; решта файла побайтово та сама");
+  assert.deepEqual(rv.removed?.edges ?? [], [], "ребер для відновлення нема");
+  const accepted = copy(r.raw); delete nodeNew({ raw: accepted }).draft;                // агент прийняв вузол (зняв draft)
+  assert.equal(revertEdit(accepted, e, ctx()).reason, "blocked", "недрафтовий вузол не видаляється");
+  const withEdge = copy(r.raw); withEdge.flows[0].edges.push({ from: "a", to: "n-new" });   // агент привʼязав вузол недрафтовим ребром
+  assert.equal(revertEdit(withEdge, e, ctx()).reason, "blocked", "чуже ребро блокує відкат");
+  const back = reinstate(rv.raw, rv.removed);
+  assert.deepEqual(back.raw ?? back, r.raw, "надгробок повертає вузол");
+});

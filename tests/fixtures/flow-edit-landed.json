@@ -10896,5 +10896,114 @@
    ]
   },
   "expect": true
+ },
+ {
+  "name": "#289 Ф14 add-screen без ребра (cell без from): вузол є — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "page": "home",
+    "name": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "page": "home",
+       "pos": {
+        "col": 3,
+        "row": 1
+       },
+       "draft": true
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "#290 Ф14 add-screen без ребра: вузла нема — false",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "page": "home",
+    "name": null
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n2",
+       "page": "home",
+       "draft": true
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "#291 Ф14 add-screen без ребра, за назвою: вузол є — true",
+  "edit": {
+   "id": "fe_aaaaaa",
+   "n": 1,
+   "kind": "add-screen",
+   "flow": "f",
+   "target": {
+    "node": "n1",
+    "page": null,
+    "name": "Чек"
+   },
+   "status": "new",
+   "replies": []
+  },
+  "raw": {
+   "version": 3,
+   "pages": {},
+   "flows": [
+    {
+     "id": "f",
+     "title": "F",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "Чек",
+       "draft": true
+      }
+     ],
+     "edges": []
+    }
+   ]
+  },
+  "expect": true
  }
 ]

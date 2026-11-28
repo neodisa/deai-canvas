@@ -36,6 +36,14 @@ class OwnerWrite(unittest.TestCase):
             with self.assertRaises(fe.FlowEditError, msg=str(bad)):
                 fe.validate_owner_write([], [edit(**bad)])
 
+    def test_add_screen_free_placement_record_without_an_edge_passes(self):
+        # Т-Б21e (D8): `add-screen` без `from` — `target` без `edge`; сервер приймає запис і бачить його «приземленим», коли вузол є
+        rec = edit(kind='add-screen', target={'node': 'n1', 'page': 'home', 'name': None}, prev={'shifted': []})
+        fe.validate_owner_write([], [rec])
+        raw = {'version': 3, 'flows': [{'id': 'f', 'nodes': [{'id': 'n1', 'page': 'home', 'pos': {'col': 3, 'row': 1}, 'draft': True}], 'edges': []}]}
+        self.assertTrue(fe.landed(raw, rec, [rec]))
+        self.assertFalse(fe.landed({'version': 3, 'flows': [{'id': 'f', 'nodes': [], 'edges': []}]}, rec, [rec]))
+
     def test_n_must_grow_and_ids_must_be_unique(self):
         with self.assertRaises(fe.FlowEditError):
             fe.validate_owner_write([edit(5, 'working')], [edit(5, 'working'), edit(3)])
