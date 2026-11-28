@@ -121,11 +121,40 @@ Replaces the whole file with the object `flow` and answers `{"ok": true, "rev": 
 - `409` with `"code": "downgrade"`: the file on disk has a newer version than the body (a v3 file and a body without
   `"version": 3`); send `"version": 3`.
 - `{"ok": false, "error": "…"}` (status 200) when the file could not be written; it is not changed.
+- `history` (optional string, canvas only): the text of the owner's edit for the iteration history. After a successful write the canvas commits `flow.json` with it and the answer carries `"history": {"sha"}` (`null` when nothing was committed). Do not send it; pin your own write with `POST /api/autosync {}` (topic `iterations`).
 - The canvas puts the previous content into `flow.json.bak` on every write. It is one generation only: the next write replaces it.
 
 **Regenerating.** Write ONLY through `POST /api/flow-save`, with `rev`. Never write the file directly: the designer may have
 set `pos` and a direct write skips the revision and every guard. When you generate again keep `pos` and everything the owner
 set: read the current file, merge your nodes and edges by id, do not replace the file whole (you append, you do not rewrite).
+
+### Edits journal (API)
+
+The owner's edits to the flow are recorded in `<iteration>/flow-edits.json` (personal: never copied, published or committed).
+
+    GET http://127.0.0.1:8765/api/flow-edits?it=itN
+
+`{"edits": [ … ], "rev": "<revision>"}`; `{"edits": [], "rev": ""}` when there is no file; `{"edits": null, "rev": "…", "error": "…"}`
+when the file cannot be read. Read-only for you.
+
+    POST http://127.0.0.1:8765/api/flow-edits {"it": "itN", "edits": [ … ], "rev": "<revision>"}
+
+The canvas writes the journal with this; agents only read it (`409` `stale` / `unreadable` / `downgrade`, `400` for a record the owner may not write).
+The body is capped at 8 MiB (`413` `body-too-large`, answered before the body is read).
+
+    POST http://127.0.0.1:8765/api/flow-edits {"it": "itN", "reset": true, "rev": "<revision of the broken file>"}
+
+Owner/canvas only, not for agents: the way out of an unreadable journal (`409` `unreadable` otherwise has none). If the file is
+broken and `rev` is its current revision, the file is moved (never deleted) to `.flow-edits.broken-<UTC yyyymmddThhmmssZ>` in the
+iteration folder (a numeric suffix is added on a name clash, nothing is overwritten; the copy is as personal as the journal) and the
+answer is `{"ok": true, "edits": [], "rev": ""}`. Refused with `409`: `not-broken` (the journal reads fine, or there is no file),
+`stale` (carries the current `rev`), `unreadable` (an I/O error: the content is unknown). Do not call it: repair the file by hand
+or from `flow-edits.json.bak`, or leave it to the canvas.
+
+    POST http://127.0.0.1:8765/api/flow-edit-reply {"it": "itN", "id": "fe_…", "status": "working|done", "text": "…"}
+
+Your channel: set the status of one edit and/or add a reply to its thread (`done` needs a `text`). No `rev`; answers
+`{"ok": true, "edit": {…}, "rev": "…"}`. The full edits section follows with the agent docs for edits.
 
 ## Check
 
