@@ -3,6 +3,74 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [Unreleased]
+
+Flow 2, stage A: a «Флоу» mode with flow folders, a canvas of screens with semantic zoom, arrows from the buttons that
+lead somewhere, the anatomy of each screen and a check an agent can run. Editing on the canvas and comments in «Флоу»
+come in the next stages; this part is not released yet.
+
+### Додано
+- «Флоу» mode next to «Макет» and «Огляд» (the segment «Флоу · Макет · Огляд»). The address keeps the place:
+  `#…&m=f&fl=<flow id>`; ⌘K and the palette know the mode; the last mode is remembered per window (`dc-mode`).
+- Flow folders: the left panel in «Флоу» shows the flows of the iteration as a tree (nested flows, screens, states)
+  and «Поза флоу» — pages that are in no flow. A task without `flow.json` gets a draft flow built from the links between
+  its pages.
+- The flow canvas: screens as nodes, semantic zoom (a schema of named boxes far away, real frames from shots up close),
+  Start / Finish, decisions and nested flows; pan, zoom, fit (⇧1), zoom to selection (⇧2), 100 % (⇧0), next / previous
+  screen on the main path (N / ⇧N), a minimap.
+- Arrows start at the element that leads to the next screen (a button or a link from the shot's geometry), with labels,
+  hover and selection; arrows avoid other frames.
+- The anatomy of a screen under its frame (what it shows, what it asks for, where it leads) and its states in a row.
+  The «Дані» and «Переходи» layers are hidden by default; «Показати» turns layers on and off.
+- Long pages: the frame is cut at the first screen with a fold; a click expands it, and the choice is remembered per
+  page.
+- Dragging a screen moves it in its column or swaps it with another; the position is saved to `flow.json`.
+- A double click opens the screen in «Макет» (a state opens that state).
+- The header of a flow lists its problems behind ⚠ (dead ends, screens without a way back, missing pages…).
+- For agents: `flow.json` format v3 (`docs/agents/flow.md`): flows with `parent`, nodes `start` / `end` / `decision` /
+  `sub`, states as their own nodes, `when` on edges, `el` from the page the arrow leaves, `gesture`. Writing goes through
+  `POST /api/flow-save` with the revision `rev` from `GET /api/flow`. `bin/flow-check.mjs` runs the same check from the
+  terminal (`--json`, `--task`; exit code 0 / 1 / 2), and a shoot ends with a `FLOW CHECK:` line when the flow has
+  problems.
+- Mockup marks `data-flow-el` (the element an arrow starts from) and `data-flow-role="go|exit|input|inplace"` (which
+  anatomy layer an element belongs to).
+- Shot geometry v3: frames record the marked elements and the links to other pages (`geo.flow`), so arrows know their
+  source element.
+
+### Змінено
+- The «Сітка / Флоу» view switch in «Огляд» is gone, with the old flow view of «Огляд». Old links with `m=o&v=flow`
+  open «Флоу».
+- ⌥M toggles «Макет» and the last canvas mode («Флоу» or «Огляд»).
+- `flow-save` requires the revision (`400 missing-rev` without it): a stale one gets `409 stale`, a body in an older
+  format than the file on disk gets `409 downgrade`, a body whose `flows` is not a list gets `400 bad-flow`. Each write
+  keeps the previous file as `flow.json.bak`.
+- Frames of ALL iterations are re-shot quietly the next time «Огляд» or «Флоу» opens (geometry v3). The time depends on
+  the number of pages; no «outdated» badge is shown for this.
+- The demo task is in format v3.
+
+### Виправлено
+- A link in the mockup to a page state opens that state (before, the frame stayed on the raw file and the commenter did
+  not work there).
+- Renaming or moving a page in the tree no longer makes the shots of the whole iteration look outdated: the stamp of
+  the iteration root counted the tool's own `pages.json.bak` copy. Any `*.bak` is now skipped.
+
+### Owner actions after update
+- None. Old `flow.json` files (v1) are read as they are; the canvas never rewrites them except for the positions of
+  dragged screens. An agent that writes v3 must send `"version": 3`.
+- A v3 `flow.json` needs this version of Deai or later: an older canvas shows it as a list of problems. Do not put v3
+  flows into a shared space before the team has updated.
+
+### Known limits
+- `flow.json.bak` keeps one generation: the second write replaces it. An agent that writes the file directly, not
+  through `flow-save`, bypasses the revision check.
+- Comments are off in «Флоу» until stage C.
+- Editing a flow on the canvas (adding screens, transitions, decisions, renaming) is the next stage; for now the agent
+  writes `flow.json`.
+- With about 200 screens and many arrows across the flow, zooming can stutter: the arrows are routed again while the
+  camera moves.
+- An arrow from a button inside a frame can cross other elements of that frame.
+- The tree in the left panel is not navigable with the arrow keys yet.
+
 ## [0.40.0] — 25.11.2026
 
 Names and navigation: full page names in the left panel, the canvas keeps its place in the address, Back / Forward /
