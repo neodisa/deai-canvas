@@ -1003,3 +1003,419 @@ test("add-edge від кадру стану: from несе {node, state}; кол
   assertShape(got[0]);
   await page.close();
 });
+
+/* ══════════ Т-Б11: протягування стрілок, прилипання, перепідключення кінців, чипи гілок ══════════ */
+
+/** Центр вузла (лице) в екранних px сторінки. */
+const centre = (page, ref) => page.evaluate((r) => { const k = window.fv.kit(), q = k.rectOf(r), s = k.toScreen(q.x + q.w / 2, q.y + q.h / 2), b = k.stage.getBoundingClientRect(); return { x: b.left + s.x, y: b.top + s.y }; }, ref);
+/** Центр порта `side` вузла `node` (наводимо на вузол, тоді читаємо порт). */
+const portAt = async (page, node, side) => {
+  const c = await centre(page, node);
+  await page.mouse.move(c.x, c.y);
+  const b = await page.locator(`.fv-port[data-side="${side}"]`).boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+const drag = async (page, from, to) => {
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+};
+/** Почати протягування й лишити кнопку натиснутою (на `to`). */
+async function hold(page, from, to) {
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+}
+const edit11 = async (page) => { await page.evaluate(() => window.show({ edit: true })); await camSettled(page); };
+const noTrace = async (page) => {
+  assert.equal(await page.locator(".fv-tmp").count(), 0, "тимчасова стрілка прибрана");
+  assert.equal(await page.locator(".fv-dropcell").count(), 0, "підсвітка клітинки прибрана");
+  assert.equal(await page.locator(".fv-tport").count(), 0, "цільові точки прибрані");
+};
+const endHandle = async (page, end) => { const b = await visibleBox(page.locator(`.fv-end[data-end="${end}"]`)); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const selectEdge = async (page, id) => { await page.evaluate((i) => { window.fv.select({ type: "edge", id: i }); window.events.length = 0; }, id); await page.waitForSelector('.fv-end[data-end="to"]'); };
+
+test("протяг із порта R вузла a на b → один add-edge; toSide за точкою відпускання; під час жесту — тимчасова стрілка, порти джерела сховано, цільові точки на b", async () => {
+  const page = await open();
+  await edit11(page);
+  const from = await portAt(page, "a", "R"), to = await centre(page, "b");
+  await hold(page, from, { x: to.x - 90, y: to.y });                        // у лівій половині b, не в центрі
+  assert.equal(await page.locator(".fv-tmp").count(), 1, "тимчасова стрілка");
+  await visibleBox(page.locator(".fv-tmp"));
+  assert.equal(await portsOf(page).count(), 0, "порти джерела сховано під час протягування");
+  assert.equal(await page.locator(".fv-tport").count(), 4, "цільові точки на сторонах b");
+  assert.equal(await page.locator(".fv-tport.on").count(), 1, "одна — сторона, до якої прилипає курсор");
+  assert.equal(await page.locator(".fv-dropcell").count(), 0, "над вузлом клітинку не підсвічено");
+  await page.mouse.up();
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.from.node, i.to.node, i.fromSide, i.toSide]), [["add-edge", "a", "b", "R", "L"]]);
+  assertShape(got[0]);
+  await noTrace(page);
+  assert.ok((await portsOf(page).count()) >= 3, "порти повернулись");
+  await page.close();
+});
+
+test("сторона цілі — за snapSide від точки відпускання: згори від центра b → T, знизу → B", async () => {
+  const page = await open();
+  await edit11(page);
+  const from = await portAt(page, "a", "R"), b = await page.evaluate(() => { const k = window.fv.kit(), q = k.rectOf("b"), s = k.toScreen(q.x, q.y), r = k.stage.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y, w: q.w * k.scale(), h: q.h * k.scale() }; });
+  await drag(page, from, { x: b.x + b.w / 2, y: b.y + 3 });
+  await drag(page, await portAt(page, "a", "R"), { x: b.x + b.w / 2, y: b.y + b.h - 3 });
+  assert.deepEqual((await intents(page)).map((i) => i.toSide), ["T", "B"]);
+  await page.close();
+});
+
+test("ціль — стан під екраном: to несе {node, state}", async () => {
+  const page = await open({ width: 1440, height: 1400 });             // кадр стану лежить під екраном: висоти 900 не вистачає
+  await edit11(page);
+  await zoomTo(page, "b");
+  await page.evaluate(() => { window.events.length = 0; });
+  const st = await centre(page, "b#s1");
+  await drag(page, await portAt(page, "b", "T"), st);
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.from, i.to]), [["add-edge", { node: "b", state: null }, { node: "b", state: "s1" }]]);
+  await page.close();
+});
+
+test("відпустити в ПОРОЖНЕЧІ: dropcell під час жесту; на відпусканні — вибір екрана біля курсора; вибір → один add-screen з цілим cell; Esc → нічого", async () => {
+  const page = await open();
+  await edit11(page);
+  const from = await portAt(page, "a", "R");
+  await hold(page, from, { x: from.x + 5, y: from.y + 300 });
+  assert.equal(await page.locator(".fv-dropcell").count(), 1, "клітинка під курсором підсвічена");
+  await visibleBox(page.locator(".fv-dropcell"));
+  assert.equal(await page.locator(".fv-tport").count(), 0, "цільових точок нема: цілі нема");
+  await page.mouse.up();
+  await page.waitForSelector(".fv-pick");
+  const pb = await visibleBox(page.locator(".fv-pick"));
+  assert.ok(Math.abs(pb.x - (from.x + 5)) < 40 && Math.abs(pb.y - (from.y + 300)) < 40, "вибір відкрито біля курсора");
+  assert.deepEqual(await intents(page), [], "до вибору наміру нема: екран-осирота не створюється");
+  await page.locator(".fv-pick input").fill("Hom"); await page.keyboard.press("Enter");
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.pageId, i.side, Number.isInteger(i.cell?.col) && Number.isInteger(i.cell?.row)]), [["add-screen", "home", "R", true]]);
+  assertShape(got[0]);
+  await noTrace(page);
+  await page.evaluate(() => { window.events.length = 0; });
+  await drag(page, await portAt(page, "a", "R"), { x: from.x + 5, y: from.y + 300 });
+  await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick input").fill("Hom");                      // є що «вибрати»: Esc, що вибирав би перший рядок, дав би add-screen
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), [], "Esc у виборі — нічого");
+  await page.close();
+});
+
+test("порожнеча: клік повз вибір — нічого; «Нове рішення» → add-decision із cell; нова назва → add-screen із name і cell; наявна у флоу сторінка → add-edge без cell", async () => {
+  const page = await open();
+  await edit11(page);
+  const spot = async () => { const f = await portAt(page, "a", "R"); return { f, to: { x: f.x + 5, y: f.y + 300 } }; };
+  let s = await spot();
+  await drag(page, s.f, s.to);
+  await page.waitForSelector(".fv-pick");
+  await page.mouse.click(40, 40);
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), [], "клік повз — нічого");
+  s = await spot(); await drag(page, s.f, s.to); await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick-i.decision").dispatchEvent("pointerdown");
+  s = await spot(); await drag(page, s.f, s.to); await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick input").fill("Нова тема"); await page.keyboard.press("Enter");
+  s = await spot(); await drag(page, s.f, s.to); await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick input").fill("signup"); await page.keyboard.press("Enter");       // signup уже вузол b
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => i.op), ["add-decision", "add-screen", "add-edge"]);
+  assert.ok(Number.isInteger(got[0].cell.col) && got[0].side === "R");
+  assert.deepEqual([got[1].pageId, got[1].name, Number.isInteger(got[1].cell.row)], [null, "Нова тема", true]);
+  assert.deepEqual([got[2].to, got[2].fromSide, got[2].toSide, "cell" in got[2]], [{ node: "b", state: null }, "R", "L", false]);
+  for (const g of got) assertShape(g);
+  await page.close();
+});
+
+test("порожнеча: вибір власної сторінки джерела — нічого", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await drag(page, f, { x: f.x + 5, y: f.y + 300 }); await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick input").fill("welcome"); await page.keyboard.press("Enter");
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("cell: відпускання далеко за межами вмісту (кут вікна) дає цілі col/row у 0..10000, не NaN і не від'ємні", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "L");
+  await drag(page, f, { x: 6, y: 892 });
+  await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick-i.decision").dispatchEvent("pointerdown");
+  const got = await intents(page);
+  assert.equal(got.length, 1);
+  const { col, row } = got[0].cell;
+  for (const v of [col, row]) assert.ok(Number.isInteger(v) && v >= 0 && v <= 10000, `cell ${col},${row}`);
+  await page.close();
+});
+
+test("стрілка на Старт, на самого себе — жодного наміру, жодного вибору; наведення на них не підсвічує цільових точок; на Фініш — можна", async () => {
+  const page = await open();
+  await edit11(page);
+  const s = await centre(page, "s");
+  await hold(page, await portAt(page, "a", "R"), s);
+  assert.equal(await page.locator(".fv-tport").count(), 0, "Старт — не ціль: точок нема");
+  assert.equal(await page.locator(".fv-dropcell").count(), 0, "і клітинки під Стартом теж нема");
+  await page.mouse.up();
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  const a = await centre(page, "a");
+  await hold(page, await portAt(page, "a", "R"), a);
+  assert.equal(await page.locator(".fv-tport").count(), 0, "сам джерело — не ціль");
+  await page.mouse.up();
+  assert.deepEqual(await intents(page), []);
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  await noTrace(page);
+  await drag(page, await portAt(page, "a", "R"), await centre(page, "e"));
+  assert.deepEqual((await intents(page)).map((i) => [i.op, i.to.node]), [["add-edge", "e"]]);
+  await page.close();
+});
+
+test("жест менший за 4 px — це клік по порту (вибір екрана), а не протягування", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await page.mouse.move(f.x, f.y); await page.mouse.down(); await page.mouse.move(f.x + 2, f.y + 1); await page.mouse.up();
+  await page.waitForSelector(".fv-pick");
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("з рішення d на b → add-edge, одразу поле підпису з чипами; чип «Так» (pointerdown) → relabel нового ребра з target.edge", async () => {
+  const page = await open();
+  await edit11(page);
+  await drag(page, await portAt(page, "d", "R"), await centre(page, "b"));
+  await page.waitForSelector(".fv-ied");
+  await visibleBox(page.locator(".fv-ied .fv-chip", { hasText: "Так" }));
+  await visibleBox(page.locator(".fv-ied .fv-chip", { hasText: "Ні" }));
+  await page.locator(".fv-ied .fv-chip", { hasText: "Так" }).dispatchEvent("pointerdown");       // одразу, без Enter
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => i.op), ["add-edge", "relabel"]);
+  for (const g of got) assertShape(g);
+  assert.deepEqual([got[1].field, got[1].value, got[1].target.edge.from, got[1].target.edge.to, got[1].flow], ["label", "Так", "d", "b", "f"]);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "поле закрилось");
+  await page.close();
+});
+
+test("гілка з рішення в порожнечу (вибір → add-screen із cell) теж просить підпис; Esc у полі — ребро лишається без підпису, нічого зайвого", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "d", "R");
+  await drag(page, f, { x: f.x + 5, y: f.y + 300 }); await page.waitForSelector(".fv-pick");
+  await page.locator(".fv-pick input").fill("Hom"); await page.keyboard.press("Enter");
+  await page.waitForSelector(".fv-ied");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".fv-ied").count(), 0);
+  assert.deepEqual((await intents(page)).map((i) => i.op), ["add-screen"], "Esc не створює relabel");
+  await page.close();
+});
+
+test("зі звичайного екрана підпис не просять; якщо onIntent не дав focus ребра — підпис не відкривається", async () => {
+  const page = await open();
+  await edit11(page);
+  await drag(page, await portAt(page, "a", "R"), await centre(page, "b"));
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "екран → екран: підпису нема");
+  await page.evaluate(() => window.setDeps({ onIntent: (i) => { window.events.push({ type: "intent", intent: i }); return Promise.resolve({ ok: true }); } }));
+  await drag(page, await portAt(page, "d", "R"), await centre(page, "e"));
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator(".fv-ied").count(), 0, "без focus ребра — поле не відкриваємо");
+  assert.deepEqual((await intents(page)).map((i) => i.op), ["add-edge", "add-edge"]);
+  await page.close();
+});
+
+test("ручки кінців: на вибраному ребрі `.fv-end[data-end=from|to]` видимі, на кінцях стрілки; на невибраному і при readonly — нема", async () => {
+  const page = await open();
+  await edit11(page);
+  assert.equal(await page.locator(".fv-ports .fv-end").count(), 0, "без вибору ребра ручок нема");
+  await selectEdge(page, 4);                                                // b → x
+  const fh = await endHandle(page, "from"), th = await endHandle(page, "to");
+  const bx = await centre(page, "b"), xx = await centre(page, "x");
+  assert.ok(Math.hypot(fh.x - bx.x, fh.y - bx.y) < Math.hypot(th.x - bx.x, th.y - bx.y), "from ближче до b, to — до x");
+  assert.ok(Math.hypot(th.x - xx.x, th.y - xx.y) < Math.hypot(fh.x - xx.x, fh.y - xx.y));
+  await page.evaluate(() => window.fv.select({ type: "node", id: "a" }));
+  assert.equal(await page.locator(".fv-ports .fv-end").count(), 0, "вибрали вузол — ручок нема");
+  await page.evaluate(() => { window.fv.select({ type: "edge", id: 4 }); window.show({ edit: true, readonly: true }); window.fv.select({ type: "edge", id: 4 }); });
+  assert.equal(await page.locator(".fv-ports .fv-end").count(), 0, "readonly — ручок нема");
+  await page.close();
+});
+
+test("кінець `to` вибраного ребра на інший вузол → один redirect із сирими from/to ребра; кінець `from` — теж; решта цілей — нічого", async () => {
+  const page = await open();
+  await edit11(page);
+  await selectEdge(page, 4);                                                // b → x
+  await drag(page, await endHandle(page, "to"), await centre(page, "e"));
+  let got = await intents(page);
+  assert.deepEqual(got, [{ op: "redirect", flow: "f", edge: { from: "b", to: "x" }, end: "to", to: { node: "e", state: null } }]);
+  assertShape(got[0]);
+  await noTrace(page);
+  await selectEdge(page, 4);
+  await drag(page, await endHandle(page, "from"), await centre(page, "a"));
+  got = await intents(page);
+  assert.deepEqual(got, [{ op: "redirect", flow: "f", edge: { from: "b", to: "x" }, end: "from", to: { node: "a", state: null } }]);
+  await page.close();
+});
+
+test("перепідключення: на той самий кінець, на протилежний, на Старт, у порожнечу — нічого (і вибору екрана нема, і підсвітки клітинки нема)", async () => {
+  const page = await open();
+  await edit11(page);
+  for (const [end, target] of [["to", "x"], ["to", "b"], ["to", "s"], ["from", "b"], ["from", "x"], ["from", "s"]]) {
+    await selectEdge(page, 4);                                              // b → x
+    const h = await endHandle(page, end);
+    await hold(page, h, await centre(page, target));
+    assert.equal(await page.locator(".fv-dropcell").count(), 0);
+    assert.equal(await page.locator(".fv-tport").count(), 0, `${end}→${target}: недопустима ціль — цільових точок нема`);
+    await page.mouse.up();
+  }
+  await selectEdge(page, 4);
+  const h = await endHandle(page, "to");
+  await hold(page, h, { x: h.x + 5, y: h.y + 300 });
+  assert.equal(await page.locator(".fv-dropcell").count(), 0, "підсвітка клітинки — лише для нової стрілки");
+  await page.mouse.up();
+  assert.equal(await page.locator(".fv-pick").count(), 0, "перепідключення в порожнечу вибору екрана не відкриває");
+  assert.deepEqual(await intents(page), []);
+  await noTrace(page);
+  await page.close();
+});
+
+test("перепідключення: під час жесту — тимчасова стрілка від протилежного кінця, цільові точки на валідній цілі", async () => {
+  const page = await open();
+  await edit11(page);
+  await selectEdge(page, 4);
+  await hold(page, await endHandle(page, "to"), await centre(page, "e"));
+  assert.equal(await page.locator(".fv-tmp").count(), 1);
+  assert.equal(await page.locator(".fv-tport").count(), 4);
+  assert.equal(await page.locator(".fv-ports .fv-end").count(), 0, "ручки на час жесту сховано");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("скасування жесту: Esc, pointercancel, blur вікна — стрілку, клітинку й цільові точки прибрано, порти повернулись, наміру нема; Esc не знімає вибір", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await page.evaluate(() => { window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
+  for (const how of ["esc", "cancel", "blur"]) {
+    await hold(page, f, { x: f.x + 5, y: f.y + 300 });
+    assert.equal(await page.locator(".fv-tmp").count(), 1, how);
+    assert.equal(await page.locator(".fv-dropcell").count(), 1, how);
+    if (how === "esc") await page.keyboard.press("Escape");
+    else if (how === "cancel") await page.evaluate(() => document.body.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, bubbles: true })));
+    else await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await noTrace(page);
+    assert.ok((await portsOf(page).count()) >= 3, `${how}: порти повернулись`);
+    await page.mouse.up();
+    assert.equal(await page.locator(".fv-pick").count(), 0, `${how}: відпускання після скасування вибору не відкриває`);
+    assert.deepEqual(await intents(page), [], how);
+    await page.mouse.move(f.x, f.y);
+  }
+  assert.deepEqual(await page.evaluate(() => window.fv.kit().selection()), { type: "node", id: "a" }, "Esc жесту не знімає вибір");
+  await page.close();
+});
+
+test("destroy() посеред жесту: стрілку прибрано, слухачі знято (відпускання нічого не робить, клавіші не глушаться)", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await hold(page, f, { x: f.x + 5, y: f.y + 300 });
+  await page.evaluate(() => { window.__keys = 0; window.addEventListener("keydown", () => { window.__keys++; }); window.fe.destroy(); });
+  await noTrace(page);
+  await page.mouse.up();
+  await page.keyboard.press("x");
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), []);
+  assert.equal(await page.evaluate(() => window.__keys), 1, "клавіша дійшла до решти слухачів");
+  await page.close();
+});
+
+test("readonly посеред жесту скасовує його; readonly/edit:false — протягнути нічого (портів нема)", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await hold(page, f, { x: f.x + 5, y: f.y + 300 });
+  await page.evaluate(() => window.show({ edit: true, readonly: true }));
+  await noTrace(page);
+  await page.mouse.up();
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), []);
+  const c = await centre(page, "a");
+  await drag(page, c, await centre(page, "b"));
+  assert.deepEqual(await intents(page), [], "readonly: ні портів, ні жестів");
+  await page.close();
+});
+
+test("клавіші під час протягування не доходять до гарячих клавіш полотна (камера не летить, слухач вікна мовчить)", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await hold(page, f, { x: f.x + 5, y: f.y + 300 });
+  const c0 = await cam(page);
+  await page.evaluate(() => { window.__k = []; window.addEventListener("keydown", (e) => window.__k.push(e.key)); });
+  await page.keyboard.press("f"); await page.keyboard.press("n"); await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  assert.deepEqual(await cam(page), c0, "камера не рушилась");
+  assert.deepEqual(await page.evaluate(() => window.__k), [], "жодна клавіша жесту не дійшла до слухачів вікна");
+  await page.mouse.up();
+  await page.close();
+});
+
+test("камера під час протягування: колесо/пан не ламають стрілку (початок лишається на стороні джерела); автопан біля краю везе камеру й стрілка тягнеться за курсором", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await hold(page, f, { x: f.x + 5, y: f.y + 300 });
+  const startOf = () => page.evaluate(() => { const d = document.querySelector(".fv-tmp path:not(.fv-tmp-head)").getAttribute("d"), m = /^M([-\d.]+),([-\d.]+)/.exec(d); return { x: +m[1], y: +m[2] }; });
+  const srcSide = () => page.evaluate(() => { const k = window.fv.kit(), q = k.rectOf("a"), p = k.toScreen(q.x + q.w, q.y + q.h / 2); return { x: p.x, y: p.y }; });
+  const near = (a, b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 2, `${JSON.stringify(a)} ≉ ${JSON.stringify(b)}`);
+  near(await startOf(), await srcSide());
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(250);
+  near(await startOf(), await srcSide());
+  const c1 = await cam(page);
+  await page.mouse.move(8, 400, { steps: 4 });                              // біля лівого краю: автопан
+  await page.waitForTimeout(500);
+  const c2 = await cam(page);
+  assert.ok(c2.x > c1.x + 5, `автопан поїхав (x ${c1.x} → ${c2.x})`);
+  near(await startOf(), await srcSide());
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const c3 = await cam(page); await page.waitForTimeout(250);
+  assert.deepEqual((await cam(page)).x, c3.x, "після відпускання автопан зупинено");
+  await page.close();
+});
+
+test("відпускання поза стадією (над мінікартою) — нічого", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  const mb = await page.locator(".fv-mini:not(.off)").first().boundingBox().catch(() => null);
+  if (!mb) { await page.close(); return; }
+  await drag(page, f, { x: mb.x + mb.width / 2, y: mb.y + mb.height / 2 });
+  assert.equal(await page.locator(".fv-pick").count(), 0);
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+test("жест починає лише головна кнопка: тягти порт правою кнопкою — ні стрілки, ні наміру", async () => {
+  const page = await open();
+  await edit11(page);
+  const f = await portAt(page, "a", "R");
+  await page.mouse.move(f.x, f.y); await page.mouse.down({ button: "right" });
+  await page.mouse.move(f.x + 5, f.y + 120, { steps: 4 });
+  assert.equal(await page.locator(".fv-tmp").count(), 0, "правою кнопкою стрілку не тягнуть");
+  await page.mouse.up({ button: "right" });
+  assert.deepEqual(await intents(page), []);
+  await page.close();
+});
+
+/* Мутації Т-Б11 (30 мутантів на запобіжниках: 29 червоніють, 1 еквівалентний; двічі спіймано саме цим): Esc у виборі, що вибирав би перший рядок, виживав, поки перший
+   рядок був власною сторінкою джерела (вибір самого себе — теж «нічого»), тому Esc-тест вводить «Hom» перед Escape; blur без фільтра `target === window` ловив
+   blur знятого порта й гасив жест на першому русі (червоніє майже все).
+   Еквівалентні мутанти (виживають, і це добре): прибрана перевірка `!kit.editable()` у `startGesture` — порти й ручки при readonly/edit:false і так не малюються
+   (`refreshPorts`/`refreshEnds`), тож жест нема з чого почати, а readonly ПОСЕРЕД жесту скасовує `refresh()` (мутант «readonly не скасовує» червоніє);
+   `isPrimary === false` — Playwright-миша завжди первинна, перевірка потрібна лише для багатопальцевого дотику. */

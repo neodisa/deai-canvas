@@ -69,3 +69,85 @@ export function pickerItems(pages, query) {
   out.push({ kind: "decision", name: "" });
   return out;
 }
+
+/* ── Т-Б11: протягування стрілок, прилипання, перепідключення ── */
+export const SIDE_N = { R: [1, 0], L: [-1, 0], B: [0, 1], T: [0, -1] };   // зовнішня нормаль сторони
+export const CELL_MAX = 10000;                                            // стеля клітинки в намірі: col/row — цілі в 0..CELL_MAX
+
+/** Клітинка для наміру: цілі `col`/`row` у 0..CELL_MAX; усе інше (не число, NaN, ±Infinity, нема поля) — `null`. */
+export function clampCell(c) {
+  if (!c || !Number.isFinite(c.col) || !Number.isFinite(c.row) || typeof c.col !== "number" || typeof c.row !== "number") return null;
+  const f = (v) => Math.min(CELL_MAX, Math.max(0, Math.floor(v)));
+  return { col: f(c.col), row: f(c.row) };
+}
+
+/** Середина сторони прямокутника. */
+export function sidePoint(rect, side) {
+  const { x, y, w, h } = rect;
+  return side === "R" ? { x: x + w, y: y + h / 2 } : side === "L" ? { x, y: y + h / 2 } : side === "B" ? { x: x + w / 2, y: y + h } : { x: x + w / 2, y };
+}
+
+/** `"b#s1"` → `{node: "b", state: "s1"}`; `"b"` → `{node: "b", state: null}`. */
+export function parseRef(ref) {
+  const [node, state] = String(ref).split("#");
+  return { node, state: state ?? null };
+}
+const refOf = (e) => (e.state ? `${e.node}#${e.state}` : e.node);
+
+/** Чи може `over` (`{ref, kind?}`, що під указівником) бути кінцем стрілки: це вузол, не Старт і не з `banned` (повні посилання `вузол` / `вузол#стан`). */
+export function targetOk(over, banned = []) {
+  return !!over && typeof over.ref === "string" && over.kind !== "start" && !banned.includes(over.ref);
+}
+
+/** Намір «стрілка від `from` до вузла під указівником» (`over: {ref, kind?, rect}`; `rect`, `p`, `srcPoint` — в одних координатах).
+ *  `null`, коли цілі нема, це сам початок (вузол І стан) чи Старт. Сторона цілі — `snapSide` від точки відпускання. */
+export function connectIntent({ flow, from, over, p, fromSide, srcPoint }) {
+  if (!targetOk(over, [refOf(from)])) return null;
+  return { op: "add-edge", flow, from, to: parseRef(over.ref), fromSide, toSide: snapSide(over.rect, p, srcPoint) };
+}
+
+/** Намір перенаправити кінець ребра (`edge` — розібране ребро з `rawFrom`/`rawTo`). Нова ціль — не Старт, не поточний кінець і не протилежний
+ *  (петлі нема): `null` тоді й коли ребро не має сирого запису. `edge` у наміру — посилання `{from, to, el?}` на сирі рядки. */
+export function redirectIntent({ flow, edge, end, over }) {
+  if (end !== "from" && end !== "to") return null;
+  if (typeof edge?.rawFrom !== "string" || typeof edge?.rawTo !== "string") return null;
+  const ref = (n, s) => (s ? `${n}#${s}` : n);
+  const banned = [ref(edge.from, edge.fromState), ref(edge.to, edge.toState)];       // обидва кінці: свій (нічого міняти) і протилежний (петля)
+  if (!targetOk(over, banned)) return null;
+  const e = { from: edge.rawFrom, to: edge.rawTo };
+  if (typeof edge.el === "string" && edge.el !== "") e.el = edge.el;
+  return { op: "redirect", flow, edge: e, end, to: parseRef(over.ref) };
+}
+
+/** План відпускання стрілки в порожнечі: звідки, з якого боку і в яку клітинку; `null`, коли клітинки нема (поза полотном, NaN). */
+export function dropCellPlan({ flow, from, fromSide, cell }) {
+  const c = clampCell(cell);
+  return c ? { flow, from, side: fromSide, cell: c } : null;
+}
+
+/** Рядок вибору екрана → намір. З `plan.cell` (відпускання в порожнечі) несе `cell`; без нього (порт) — без. */
+export function pickerIntent(item, plan) {
+  if (!plan) return null;
+  const base = { flow: plan.flow, from: plan.from, side: plan.side };
+  const out = item.kind === "decision"
+    ? { op: "add-decision", ...base }
+    : { op: "add-screen", ...base, pageId: item.kind === "new" ? null : item.id, name: item.kind === "new" ? item.name : null };
+  if (plan.cell) out.cell = plan.cell;
+  return out;
+}
+
+/** Тимчасова стрілка: крива від `a` (нормаль `na`) до `b` (нормаль цілі `nb`, `null` — вільний кінець) і трикутна головка на `b`. */
+export function tmpPath(a, na, b, nb) {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y), k = Math.min(140, Math.max(24, dist * 0.4));
+  const n1 = na ?? [b.x >= a.x ? 1 : -1, 0], n2 = nb ?? [b.x >= a.x ? -1 : 1, 0];
+  const c1 = { x: a.x + n1[0] * k, y: a.y + n1[1] * k }, c2 = { x: b.x + n2[0] * k, y: b.y + n2[1] * k };
+  let dx = b.x - c2.x, dy = b.y - c2.y;
+  const L = Math.hypot(dx, dy) || 1;
+  dx /= L; dy /= L;
+  const bx = b.x - dx * 9, by = b.y - dy * 9;
+  const f = (n) => Math.round(n * 10) / 10;
+  return {
+    d: `M${f(a.x)},${f(a.y)}C${f(c1.x)},${f(c1.y)} ${f(c2.x)},${f(c2.y)} ${f(b.x)},${f(b.y)}`,
+    head: `M${f(b.x)},${f(b.y)}L${f(bx - dy * 4.5)},${f(by + dx * 4.5)}L${f(bx + dy * 4.5)},${f(by - dx * 4.5)}Z`,
+  };
+}

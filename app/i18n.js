@@ -1735,6 +1735,9 @@ const UK = {
   fxChipYes: 'Так',
   fxChipNo: 'Ні',
   fxLabelPlaceholder: 'Підпис гілки',
+  /* flow-2b: Т-Б11 */
+  fxEndFrom: 'Перепідключити початок стрілки',
+  fxEndTo: 'Перепідключити кінець стрілки',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'чекає на агента',
   fvFlowDraft: 'флоу ще чернетка — чекає на агента',
@@ -3232,6 +3235,9 @@ const EN = {
   fxChipYes: 'Yes',
   fxChipNo: 'No',
   fxLabelPlaceholder: 'Branch label',
+  /* flow-2b: Т-Б11 */
+  fxEndFrom: 'Reconnect the start of the arrow',
+  fxEndTo: 'Reconnect the end of the arrow',
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'waiting for the agent',
   fvFlowDraft: 'the flow is still a draft — waiting for the agent',

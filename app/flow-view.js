@@ -909,7 +909,7 @@ export function createFlowView(root, deps) {
       const e = rec.e, pl = rec.plan;
       const host = sch && e.kind === "back" ? edgesUnder : edges;
       if (rec.g.parentNode !== host) host.append(rec.g);
-      rec.mid = null;
+      rec.mid = null; rec.ends = null;
       const hide = () => { rec.g.style.display = "none"; rec.lbl?.classList.add("cull"); };
       if (!pl) { hide(); continue; }
       const a = S(pl.p1), b2 = S(pl.p2);
@@ -1003,7 +1003,7 @@ export function createFlowView(root, deps) {
       rec.org.setAttribute("r", pl.below ? 4.5 : sch ? 2.4 : 3.2);
       rec.org.classList.toggle("below", pl.below);
       rec.anch = !!pl.R;
-      rec.mid = mid;
+      rec.mid = mid; rec.ends = [start, end];
       if (rec.lbl) { rec.lbl.style.left = `${mid[0]}px`; rec.lbl.style.top = `${mid[1]}px`; }
     }
     drawBase = { ver, s: cam.s, t: curT, x: cam.x, y: cam.y, W, H };
@@ -1873,6 +1873,22 @@ export function createFlowView(root, deps) {
     const b = drawBase;
     return { x: rec.mid[0] + (b ? cam.x - b.x : 0), y: rec.mid[1] + (b ? cam.y - b.y : 0) };
   }
+  /** Екранні (відносно стадії) кінці ламаної `i`-го ребра: де стоїть початок і вістря стрілки (ручки перепідключення, Т-Б11). `null` — ребра нема чи воно не малюється. */
+  function edgeEnds(i) {
+    if (dead || !ctx) return null;
+    draw();
+    const rec = edgeRecs.find((r) => r.i === i);
+    if (!rec?.ends || rec.g.style.display === "none") return null;
+    const b = drawBase, dx = b ? cam.x - b.x : 0, dy = b ? cam.y - b.y : 0;
+    const [s, e] = rec.ends;
+    return { from: { x: s[0] + dx, y: s[1] + dy }, to: { x: e[0] + dx, y: e[1] + dy } };
+  }
+  /** Світовий прямокутник клітинки під світовою точкою (той самий пошук, що в `cellAt`; для підсвітки цілі стрілки). `null` — нема розкладки. */
+  function cellBoxKit(wx, wy) {
+    if (!ctx || !finite(wx) || !finite(wy)) return null;
+    const c = cellAt({ x: wx, y: wy });
+    return c ? { x: c.x, y: c.y, w: c.w, h: c.h } : null;
+  }
   /** Клітинка сітки під світовою точкою — ТОЙ САМИЙ код, що в перетягуванні вузла (за `rec.c`/`rec.r`, не за індексом масиву). `virt` — віртуальна в кінці. */
   function cellAtKit(wx, wy) {
     if (!ctx || !finite(wx) || !finite(wy)) return null;
@@ -1891,7 +1907,7 @@ export function createFlowView(root, deps) {
   }
   const kit = {
     stage, world, ports, labels, host: root,
-    toWorld, toScreen, rectOf, edgeAnchor, cellAt: cellAtKit,
+    toWorld, toScreen, rectOf, edgeAnchor, edgeEnds, cellAt: cellAtKit, cellBox: cellBoxKit,
     refAt: (el) => (el instanceof Element ? refAt(el) : null),
     edgeAt: (el) => (el instanceof Element ? edgeAt(el) : null),
     flow: () => ctx?.flow ?? null, parsed: () => ctx?.parsed ?? null, width: () => FW(),

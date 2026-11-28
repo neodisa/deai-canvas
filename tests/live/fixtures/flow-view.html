@@ -79,8 +79,8 @@ function applyFixtureIntent(intent) {
   if (!fl) return { ok: false, reason: "no-flow" };
   const src = fl.nodes.find((n) => n.id === intent.from?.node);
   const id = `n-${fl.nodes.length}`;
-  if (intent.op === "add-decision") fl.nodes.push({ id, kind: "decision", draft: true, label: "?" });
-  else if (intent.op === "add-screen") fl.nodes.push({ id, page: intent.pageId ?? undefined, kind: "screen", draft: true, label: intent.name ?? undefined });
+  if (intent.op === "add-decision") fl.nodes.push({ id, kind: "decision", draft: true, label: "?", ...(intent.cell ? { pos: { col: intent.cell.col, row: intent.cell.row } } : {}) });
+  else if (intent.op === "add-screen") fl.nodes.push({ id, page: intent.pageId ?? undefined, kind: "screen", draft: true, label: intent.name ?? undefined, ...(intent.cell ? { pos: { col: intent.cell.col, row: intent.cell.row } } : {}) });
   if (intent.op === "add-edge") fl.edges.push({ from: intent.from.state ? `${intent.from.node}#${intent.from.state}` : intent.from.node, to: intent.to.state ? `${intent.to.node}#${intent.to.state}` : intent.to.node, draft: true });
   else if (intent.from) fl.edges.push({ from: intent.from.state ? `${intent.from.node}#${intent.from.state}` : intent.from.node, to: id, kind: src?.kind === "decision" ? "branch" : "go", draft: true });
   window.BASE = raw;
