@@ -1787,3 +1787,18 @@ test("add-screen без from: життєвий цикл запису — newEdit
   const back = reinstate(rv.raw, rv.removed);
   assert.deepEqual(back.raw ?? back, r.raw, "надгробок повертає вузол");
 });
+
+test("Т-Б21b: relabel Старту/Фінішу пише `label` (не `title`); порожнє — bad-intent; remove-node лишається відмовою «protected»", () => {
+  for (const [id, idx] of [["start", 0], ["end", 3]]) {
+    const r = applyIntent(base(), { op: "relabel", flow: "f", target: { node: id }, field: "label", value: "Вхід" }, ctx());
+    assert.ok(r.edit, `${id}: relabel дозволено`);
+    assert.equal(r.raw.flows[0].nodes[idx].label, "Вхід", `${id}: назва лежить у label`);
+    assert.equal(Object.hasOwn(r.raw.flows[0].nodes[idx], "title"), false, `${id}: title не з'являється`);
+    assert.equal(r.edit.target.node, id);
+    const empty = applyIntent(base(), { op: "relabel", flow: "f", target: { node: id }, field: "label", value: "" }, ctx());
+    assert.equal(empty.reason, "bad-intent", `${id}: порожня назва не пишеться`);
+    assert.equal(empty.message, "value");
+    const rm = applyIntent(base(), { op: "remove-node", flow: "f", node: id }, ctx());
+    assert.equal(rm.reason, "bad-intent"); assert.equal(rm.message, "protected", `${id}: прибрати не можна`);
+  }
+});

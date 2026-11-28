@@ -92,7 +92,7 @@ forms for one page in one flow: the check says `dup-frame`. Targets are any open
 - Node kinds: `screen` (default; `page`, optional `state` as URL parameters, `label`, `states`, `pos` `{col, row}` with
   integers from 0), `start` (exactly one), `end` (at least one), `decision` (`label`), `sub` (`flow`: the id of the flow it
   opens). Start and Finish accept an optional `label`: the owner's name for them (without it the canvas shows only the
-  default "Start" / "Finish"). Never rename them and never remove them. The URL parameter names `it`, `page`, `bare`, `ch`, `v`, `host` are reserved.
+  default "Start" / "Finish"); the owner sets it by renaming on the canvas, so keep an existing `label` and do not invent one. Never remove them. The URL parameter names `it`, `page`, `bare`, `ch`, `v`, `host` are reserved.
 - Edge kinds: `go` (default: a click; `el`, optional `gesture`), `when` (`when` text), `branch` (only from a `decision`;
   `label` is the answer), `back`. Optional: `label`, `route` (`elbow`, `curve`, `straight`). An edge from a node or state to
   itself is dropped with a problem (`n#st` to `n` is fine). Loops are allowed.

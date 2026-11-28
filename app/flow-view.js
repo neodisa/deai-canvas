@@ -6,7 +6,7 @@
  * Модуль не знає ні про `app.js`, ні про мережу: усе зовнішнє приходить у `deps` (контракт — у плані,
  * T8a), тож той самий код живе і в оболонці, і в окремій фікстурі живих тестів.
  */
-import { t as tDefault } from "./i18n.js";
+import { DICT, t as tDefault } from "./i18n.js";
 import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
@@ -78,6 +78,14 @@ export function flowKeyOf(e) {
 
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2);
 const finite = (n) => Number.isFinite(n);
+
+/** Підписи Старту/Фінішу: `kick` — «Старт»/«Фініш» (мовою `tr`), `name` — власна назва з `label`; порожня, коли `label` дорівнює типовому (укр. чи англ.) — тоді показуємо лише кікер. */
+export function termLabel(n, tr) {
+  const key = n?.kind === "end" ? "flowEnd" : "flowStart";
+  const kick = tr(key), label = typeof n?.label === "string" ? n.label.trim() : "";
+  const isDefault = label === "" || label === kick || label === DICT.uk[key] || label === DICT.en[key];
+  return { kick, name: isDefault ? "" : label };
+}
 
 /**
  * Опис параметрів і повернення — у плані (Task 8a). Коротко: `root` — порожній контейнер, який полотно
@@ -657,8 +665,23 @@ export function createFlowView(root, deps) {
     setText(part(el, ".fv-dq-out"), n.label);
   }
 
-  const makeTerm = (el) => el.append(mk("div", "fv-term"));
-  const paintTerm = (el, n) => setText(part(el, ".fv-term"), n.label);
+  /* Старт/Фініш: зблизька — пілюля (кікер над іменем), здалеку — крапка з підписом; що видно, вирішує `--t` (як у ромба). Коробка вузла не змінюється. */
+  const makeTerm = (el) => el.append(
+    mk("div", "fv-term fv-tn", mk("small"), mk("span", "fv-tname")),
+    mk("div", "fv-tdot fv-tf"),
+    mk("div", "fv-tcap fv-tf", mk("small"), mk("span")));
+  function paintTerm(el, n) {
+    const { kick, name } = termLabel(n, tr);
+    const pill = part(el, ".fv-term"), cap = part(el, ".fv-tcap");
+    setText(part(pill, "small"), kick);
+    const b = part(pill, ".fv-tname");
+    setText(b, name);
+    b.hidden = name === "";
+    setText(part(cap, "small"), kick);
+    const nm = part(cap, "span");
+    setText(nm, name);
+    nm.hidden = name === "";
+  }
 
   /* Вкладений флоу: назва — `label` вузла, інакше назва флоу від викликача; кроки — значки екранів і ромбів. */
   const makeSub = (el) => el.append(

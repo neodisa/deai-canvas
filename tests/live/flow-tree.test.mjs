@@ -294,17 +294,22 @@ test("перейменування: Esc скасовує; клік повз зб
   await page.close();
 });
 
-test("шари: подвійний клік по екрану → relabel(label) вузла; рішення — теж; Старт, Фініш і стан — не перейменовуються", async () => {
+test("шари: подвійний клік по екрану → relabel(label) вузла; рішення, Старт і Фініш — теж; стан — ні", async () => {
   const page = await openEdit();
   await page.locator('.ft-row.ft-ly[data-layer-ref="n1"]').dblclick(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type("Вітання"); await page.keyboard.press("Enter");
   await page.locator('.ft-row.ft-ly[data-layer-ref="q"]').dblclick(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type("Чи так"); await page.keyboard.press("Enter");
   assert.deepEqual(await intents(page), [
     { op: "relabel", flow: "a", target: { node: "n1" }, field: "label", value: "Вітання" },
     { op: "relabel", flow: "a", target: { node: "q" }, field: "label", value: "Чи так" }]);
-  for (const ref of ["s", "z"]) {
-    await page.locator(`.ft-row.ft-ly[data-layer-ref="${ref}"]`).dblclick();
-    assert.equal(await page.locator(".ft-ied-layer .fv-ied").count(), 0, `${ref}: поля нема`);
+  await page.evaluate(() => { window.events.length = 0; });
+  for (const [ref, v] of [["s", "Вхід"], ["z", "Готово"]]) {
+    await page.locator(`.ft-row.ft-ly[data-layer-ref="${ref}"]`).dblclick(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type(v); await page.keyboard.press("Enter");
   }
+  assert.deepEqual(await intents(page), [
+    { op: "relabel", flow: "a", target: { node: "s" }, field: "label", value: "Вхід" },
+    { op: "relabel", flow: "a", target: { node: "z" }, field: "label", value: "Готово" }], "Старт і Фініш у дереві — relabel label");
+  await page.locator('.ft-row.ft-ly[data-layer-ref="s"]').dblclick(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.press("Backspace"); await page.keyboard.press("Enter");
+  assert.equal((await intents(page)).length, 2, "порожня назва — скасування, наміру нема");
   await page.close();
 });
 

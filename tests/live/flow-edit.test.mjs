@@ -1551,11 +1551,16 @@ test("Б12a: подвійний клік по екрану: спершу наб�
   await page.close();
 });
 
-test("Б12a: Старт і Фініш — подвійний клік нічого; прибраний (removing) елемент — поле не відкривається, а екран усе ще навігує", async () => {
+test("Б12a (+Т-Б21b): Старт і Фініш — подвійний клік відкриває поле назви; прибраний (removing) елемент — поле не відкривається, а екран усе ще навігує", async () => {
   const page = await open();
   await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); }); await page.waitForTimeout(700);
-  for (const id of ["s", "e"]) await page.locator(`.fv-node[data-node="${id}"]`).dblclick();
-  assert.equal(await page.locator(".fv-ied").count(), 0);
+  for (const id of ["s", "e"]) {
+    await page.locator(`.fv-node[data-node="${id}"]`).dblclick();
+    await page.waitForSelector(".fv-ied input");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".fv-ied").count(), 0, `${id}: Esc закриває`);
+  }
+  assert.deepEqual(await intents(page), [], "Esc — без наміру");
   await edit12(page, { nodes: { a: { removing: true }, d: { removing: true } }, edges: { 0: { label: "Почати", removing: true } } });
   await page.evaluate(() => window.fv.fit()); await page.waitForTimeout(700);
   await page.locator('.fv-node[data-node="d"]').dblclick();
@@ -1657,14 +1662,18 @@ test("Б12a: Delete на екрані й Backspace на іншому — по о
   await page.close();
 });
 
-test("Б12a: Старт і Фініш — F2/Delete/Backspace нічого; стан — F2 нічого, Delete прибирає", async () => {
+test("Б12a (+Т-Б21b): Старт і Фініш — F2 відкриває назву, Delete/Backspace нічого; стан — F2 нічого, Delete прибирає", async () => {
   const page = await open();
   await edit12(page, { nodes: { e: { page: "home" } } });
   for (const id of ["s", "e"]) {
     await selectNode(page, id);
-    for (const k of ["F2", "Delete", "Backspace"]) await page.keyboard.press(k);
-    assert.equal(await page.locator(".fv-ied").count(), 0, `${id}: поля нема`);
+    for (const k of ["Delete", "Backspace"]) await page.keyboard.press(k);
+    assert.equal(await page.locator(".fv-ied").count(), 0, `${id}: Delete не відкриває поле`);
     assert.deepEqual(await intents(page), [], `${id}: наміру нема`);
+    await page.keyboard.press("F2");
+    await page.waitForSelector(".fv-ied input");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await intents(page), [], `${id}: Esc — без наміру`);
   }
   await selectNode(page, "b#s1");
   await page.keyboard.press("F2");
@@ -1848,14 +1857,14 @@ const clearEvents = (page) => page.evaluate(() => { window.events.length = 0; wi
 /** Коробки `.fv-end` ручок і панелі дій у координатах сторінки. */
 const boxesOverlap = (a, b, pad = 0) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
 
-test("Б12b: панель дій — набір кнопок за видом вузла (screen/decision/sub/state; Старт і Фініш без сторінки — панелі нема)", async () => {
+test("Б12b (+Т-Б21b): панель дій — набір кнопок за видом вузла (screen/decision/sub/state; Старт і Фініш — лише «Назва»)", async () => {
   const page = await open();
   await page.evaluate(() => window.show({ edit: true }));
   assert.deepEqual(await actsFor(page, { type: "node", id: "a" }), ["layout", "state", "anatomy", "extract", "name", "remove"]);
   assert.deepEqual(await actsFor(page, { type: "node", id: "d" }), ["name", "remove"], "рішення");
   assert.deepEqual(await actsFor(page, { type: "node", id: "b#s1" }), ["layout", "remove"], "стан: Макет і Прибрати, без «Назва»");
   assert.deepEqual(await actsFor(page, { type: "node", id: "x" }), ["open", "name", "remove"], "підфлоу");
-  for (const id of ["s", "e"]) { await sel12(page, { type: "node", id }); assert.equal(await panelCount(page), 0, `${id}: Старт/Фініш без сторінки — панелі нема`); }
+  for (const id of ["s", "e"]) assert.deepEqual(await actsFor(page, { type: "node", id }), ["name"], `${id}: лише «Назва»`);
   await page.close();
 });
 
@@ -2250,12 +2259,11 @@ test("Б12b: єдине джерело — клавіші й кнопки не �
   await page.close();
 });
 
-test("Б12b: destroy() прибирає панель; зміна вибору на Старт чи зняття вибору — панель зникає; show() іншого флоу — теж", async () => {
+test("Б12b: destroy() прибирає панель; зміна вибору на Старт — панель перемальована, зняття вибору — зникає; show() іншого флоу — теж", async () => {
   const page = await open();
   await page.evaluate(() => window.show({ edit: true }));
   await actsFor(page, { type: "node", id: "a" });
-  await sel12(page, { type: "node", id: "s" });
-  assert.equal(await panelCount(page), 0, "Старт");
+  assert.deepEqual(await actsFor(page, { type: "node", id: "s" }), ["name"], "Старт: панель лише з «Назва» (Т-Б21b)");
   await actsFor(page, { type: "node", id: "a" });
   await page.evaluate(() => window.fv.select(null));
   assert.equal(await panelCount(page), 0, "вибору нема");
@@ -2386,5 +2394,45 @@ test("Б14: поле переживає перемальовування ана�
   await page.evaluate(() => window.show({ edit: true }));
   await page.waitForTimeout(100);
   assert.equal(await page.locator(".fv-ied").count(), 0, "повернення edit не воскрешає поле");
+  await page.close();
+});
+
+/* ── Т-Б21b: іменовані Старт/Фініш — перейменування на полотні ── */
+test("Т-Б21b: подвійний клік по Старту/Фінішу → поле з поточною назвою; Enter → relabel {node, label}; F2 те саме", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); }); await page.waitForTimeout(700);
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.locator('.fv-node[data-node="s"]').dblclick();
+  await page.waitForSelector(".fv-ied input");
+  assert.equal(await fieldIn(page).inputValue(), "Старт", "у полі — поточна назва");
+  await fieldIn(page).fill("Вхід"); await fieldIn(page).press("Enter");
+  await pick(page, { type: "node", id: "e" });
+  await page.keyboard.press("F2");
+  await page.waitForSelector(".fv-ied input");
+  await fieldIn(page).fill("Готово"); await fieldIn(page).press("Enter");
+  const got = await intents(page);
+  for (const g of got) assertShape(g);
+  assert.deepEqual(got, [
+    { op: "relabel", flow: "f", target: { node: "s" }, field: "label", value: "Вхід" },
+    { op: "relabel", flow: "f", target: { node: "e" }, field: "label", value: "Готово" }]);
+  await page.close();
+});
+
+test("Т-Б21b: порожня назва Старту — скасування (наміру нема); Esc теж; кнопка «Назва» панелі відкриває те саме поле; Delete на Старті нічого", async () => {
+  const page = await open();
+  await page.evaluate(() => { window.show({ edit: true }); window.fv.fit(); }); await page.waitForTimeout(700);
+  await page.evaluate(() => { window.events.length = 0; });
+  await page.locator('.fv-node[data-node="s"]').dblclick();
+  await page.waitForSelector(".fv-ied input");
+  await fieldIn(page).fill(""); await fieldIn(page).press("Enter");
+  assert.deepEqual(await intents(page), [], "порожня назва — без наміру");
+  await pick(page, { type: "node", id: "s" });
+  await page.keyboard.press("Delete"); await page.keyboard.press("Backspace");
+  assert.deepEqual(await intents(page), [], "Старт не прибирається");
+  await page.waitForSelector('.fv-act [data-act="name"]');
+  await page.locator('.fv-act [data-act="name"]').click();
+  await page.waitForSelector(".fv-ied input");
+  await fieldIn(page).fill("Вхід"); await fieldIn(page).press("Enter");
+  assert.deepEqual(await intents(page), [{ op: "relabel", flow: "f", target: { node: "s" }, field: "label", value: "Вхід" }]);
   await page.close();
 });

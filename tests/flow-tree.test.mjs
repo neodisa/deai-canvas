@@ -289,13 +289,13 @@ test("topMove: після кореня ланцюга; без циклу", () =>
   assert.deepEqual(topMove(P4, "b"), { parent: null, after: "a" });
 });
 
-test("layerRenamable: екран, рішення й підфлоу — так; Старт, Фініш, стан, прибране, без сирого запису — ні", () => {
+test("layerRenamable: екран, рішення, підфлоу, Старт і Фініш — так; стан, прибране, без сирого запису — ні", () => {
   const f = readFlows({ version: 3, flows: [{ id: "f", nodes: [
     { id: "s", kind: "start" }, { id: "n", page: "x", states: [{ id: "e", state: { e: "1" } }] }, { id: "q", kind: "decision" },
     { id: "u", kind: "sub", flow: "g" }, { id: "z", kind: "end" }, { id: "r", page: "x", removing: true }], edges: [] }] }, [{ id: "x", name: "X" }]).flows[0];
   const yes = (ref) => layerRenamable(f, ref);
   assert.equal(yes("n"), true); assert.equal(yes("q"), true); assert.equal(yes("u"), true);
-  assert.equal(yes("s"), false); assert.equal(yes("z"), false); assert.equal(yes("n#e"), false); assert.equal(yes("r"), false); assert.equal(yes("zzz"), false);
+  assert.equal(yes("s"), true, "Старт іменується (Т-Б21b)"); assert.equal(yes("z"), true, "Фініш теж"); assert.equal(yes("n#e"), false); assert.equal(yes("r"), false); assert.equal(yes("zzz"), false);
   const virt = { id: "v", nodes: [{ id: "n", kind: "screen", rawNode: null }] };
   assert.equal(layerRenamable(virt, "n"), false, "без сирого запису — ні");
 });

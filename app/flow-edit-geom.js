@@ -171,7 +171,7 @@ function closeUp(state) {
   return state.nodeW >= NEAR_W * state.stageW || (Number.isFinite(state.focusS) && Number.isFinite(state.s) && state.s >= NEAR_FOCUS * state.focusS);
 }
 
-/** Що робить подвійний клік (спека §7). `info` — `{type, id, edgeKind?}`: `edge-label` (стрілка чи її підпис), `decision`, `node-label` (підпис кадру екрана),
+/** Що робить подвійний клік (спека §7). `info` — `{type, id, edgeKind?}`: `edge-label` (стрілка чи її підпис), `decision`, `term` (Старт/Фініш), `node-label` (підпис кадру екрана),
  *  `sub`, `screen`, `state`; `state` — `{t, nodeW, stageW, s?, focusS?}` (`t` — рівень «схема→кадри», `nodeW` і `stageW` — екранні px, `s` — масштаб камери,
  *  `focusS` — масштаб, до якого веде `focus(id)`).
  *  Відповідь: `{do: "inline", field, target}` | `{do: "open-flow"|"open-page"|"open-state"|"focus", id}` | `{do: "none"}`.
@@ -181,6 +181,7 @@ export function dblAction(info, state) {
     case "edge-label": return { do: "inline", field: info.edgeKind === "when" ? "when" : "label", target: { edge: info.id } };
     case "decision": return { do: "inline", field: "label", target: { node: info.id } };
     case "node-label": return { do: "inline", field: "label", target: { node: info.id } };
+    case "term": return { do: "inline", field: "label", target: { node: info.id } };       // Старт/Фініш: назва = `label` (Т-Б21b, D4)
     case "sub": return { do: "open-flow", id: info.id };
     case "state": return state?.t >= 0.5 ? { do: "open-state", id: info.id } : { do: "none" };      // кадри станів видно лише на кадрах
     case "screen": return closeUp(state) ? { do: "open-page", id: info.id } : { do: "focus", id: info.id };
@@ -193,7 +194,7 @@ export function dblAction(info, state) {
 export function canRename(d) {
   if (!d || d.removing || !d.raw) return false;
   if (d.type === "edge") return true;
-  return d.type === "node" && (d.kind === "screen" || d.kind === "decision" || d.kind === "sub");     // Старт, Фініш і стан — без «Назва» (Т-Б21b зробить Старт/Фініш іменованими: міняється лише тут, у `canRemove` і `LAYOUT_KINDS`)
+  return d.type === "node" && (d.kind === "screen" || d.kind === "decision" || d.kind === "sub" || d.kind === "start" || d.kind === "end");     // стан — без «Назва» (його ім'я — сторінка); Старт і Фініш іменуються через `label` (Т-Б21b)
 }
 export function canRemove(d) {
   if (!d || d.removing || !d.raw) return false;
@@ -210,7 +211,7 @@ export function keyAction(ev) {
 }
 
 /* ── Т-Б12b: панелі дій ── */
-const LAYOUT_KINDS = ["screen", "end"];       // вузли, що показують сторінку; Старт і рішення — ні. Т-Б21b (Старт/Фініш іменовані) змінює саме цей рядок і `canRename`/`canRemove`.
+const LAYOUT_KINDS = ["screen"];             // вузли, що показують сторінку; Старт, Фініш і рішення — ні (Старт/Фініш — лише «Назва», Т-Б21b)
 /** Упорядкований список `data-act` панелі дій для опису `d` (`describe` у `flow-edit.js`: `{type, kind?, edgeKind?, removing, raw, openable?, anat?}`).
  *  Єдине джерело: кнопки «Назва»/«Підпис» і «Прибрати» стоять тут рівно тоді, коли їх дозволяють `canRename`/`canRemove` (клавіші F2/Delete) — розійтися вони не можуть.
  *  `opts.unremove` — оболонка знає запис `remove-*` `new` без відповідей для цього елемента (I-11): лише тоді в `removing` є «Не прибирати».
