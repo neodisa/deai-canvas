@@ -2572,3 +2572,19 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .fv-ied .fv-chip{border:0;cursor:pointer;font:inherit;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card);color:var(--text);
   box-shadow:0 0 0 1px var(--g300)}
 .fv-ied .fv-chip:hover{background:var(--g100)}
+/* flow-2b: Т-Б13a */
+/* Дерево флоу: «+» у заголовку секції, «⋯» у рядку, меню й поле правки — в шарі `.ft-ied-layer` поза перемальовуваним вмістом. */
+.ft-root{position:relative}
+.ft-ied-layer{position:absolute;inset:0;z-index:20;pointer-events:none}
+.ft-ied-layer>*{pointer-events:auto}
+.ft-add{margin-left:auto;width:24px;height:24px;display:grid;place-items:center;flex:none;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dim);cursor:pointer}
+.ft-add:hover{background:var(--s3);color:var(--hi)}
+.ft-add:focus-visible,.ft-more:focus-visible,.ft-mi:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+.ft-more{width:22px;height:22px;display:grid;place-items:center;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dim);cursor:pointer;opacity:0}
+.ft-row:hover .ft-more,.ft-row:focus-within .ft-more,.ft-more[aria-expanded="true"]{opacity:1}
+.ft-more:hover,.ft-more[aria-expanded="true"]{background:var(--s4);color:var(--hi)}
+.ft-menu{position:absolute;min-width:200px;box-sizing:border-box;padding:4px;background:var(--s1);border:1px solid var(--line2);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px rgba(0,0,0,.4)}
+.ft-mi{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:var(--r-sm,6px);background:transparent;color:var(--mid);font:inherit;text-align:left;cursor:pointer}
+.ft-mi:hover{background:var(--s3);color:var(--hi)}
+.ft-mi.bad{margin-top:5px;position:relative}
+.ft-mi.bad::before{content:"";position:absolute;left:2px;right:2px;top:-3px;height:1px;background:var(--line)}

@@ -1767,6 +1767,14 @@ const UK = {
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'чекає на агента',
   fvFlowDraft: 'флоу ще чернетка — чекає на агента',
+  /* flow-2b: Т-Б13a */
+  ftNewFlow: 'Новий флоу',
+  ftNewNested: 'Новий вкладений флоу',
+  ftRename: 'Перейменувати',
+  ftToTop: 'На верхній рівень',
+  ftRemove: 'Прибрати флоу',
+  ftMenu: 'Дії з флоу',
+  ftNameField: 'Назва флоу',
 };
 
 const EN = {
@@ -3293,6 +3301,14 @@ const EN = {
   /* flow-2b: Т-Б9 */
   fvPendingStub: 'waiting for the agent',
   fvFlowDraft: 'the flow is still a draft — waiting for the agent',
+  /* flow-2b: Т-Б13a */
+  ftNewFlow: 'New flow',
+  ftNewNested: 'New nested flow',
+  ftRename: 'Rename',
+  ftToTop: 'Move to top level',
+  ftRemove: 'Remove flow',
+  ftMenu: 'Flow actions',
+  ftNameField: 'Flow name',
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

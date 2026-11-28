@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFlows, LOOSE_ID } from "../app/flow-model.js";
-import { t } from "../app/i18n.js";
+import { t, setLang } from "../app/i18n.js";
 import {
   flowTree, treeRows, layerRows, flowCrumbs, flowChecks, rowHTML, layerHTML, crumbsHTML,
+  menuItems, menuHTML, layerRenamable, topMove,
 } from "../app/flow-tree.js";
 
 const parsed = readFlows({ version: 3, flows: [
@@ -241,4 +242,75 @@ test("крихти: без title — id", () => {
 test("«Поза флоу» (`__loose`) не потрапляє в дерево флоу: у нього власний рядок", () => {
   const withLoose = { ...parsed, flows: [...parsed.flows, { id: LOOSE_ID, title: "Поза флоу", parent: null, nodes: [], edges: [] }] };
   assert.deepEqual(treeRows(flowTree(withLoose), new Set()).map((r) => r.id), ["a", "b", "c", "d"]);
+});
+
+/* flow-2b: Т-Б13a — меню «⋯», правила перейменування */
+const P4 = readFlows({ version: 3, flows: [
+  { id: "a", nodes: [], edges: [] }, { id: "b", parent: "a", nodes: [], edges: [] },
+  { id: "c", parent: "b", nodes: [], edges: [] }, { id: "d", nodes: [], edges: [] }] }, []);
+
+test("menuItems: «На верхній рівень» лише для вкладених", () => {
+  assert.deepEqual(menuItems(P4, "a").map((m) => m.act), ["new", "rename", "remove"]);
+  assert.deepEqual(menuItems(P4, "b").map((m) => m.act), ["new", "rename", "top", "remove"]);
+  assert.deepEqual(menuItems(P4, "c").map((m) => m.act), ["new", "rename", "top", "remove"]);
+  assert.deepEqual(menuItems(P4, "__loose"), [], "«Поза флоу» меню не має");
+  assert.deepEqual(menuItems(P4, "nope"), []);
+});
+
+test("menuItems: пункти мають підписи, без пояснювального рядка; прибране й не-сирe флоу меню не мають", () => {
+  for (const m of menuItems(P4, "b")) { assert.equal(typeof m.label, "string"); assert.ok(m.label.length > 0); assert.deepEqual(Object.keys(m).sort(), ["act", "label"]); }
+  assert.equal(menuItems(P4, "b").find((m) => m.act === "remove").label, t("ftRemove"));
+  const rm = readFlows({ version: 3, flows: [{ id: "a", removing: true, nodes: [], edges: [] }] }, []);
+  assert.deepEqual(menuItems(rm, "a"), []);
+  const synth = { flows: [{ id: "x", title: "X", parent: null, rawFlow: -1, nodes: [] }] };
+  assert.deepEqual(menuItems(synth, "x"), []);
+});
+
+test("розмітка меню — текстом: назва флоу з розміткою", () => {
+  const evil = '<img src=x onerror="window.__xss=1">';
+  const p = readFlows({ version: 3, flows: [{ id: "a", title: evil, nodes: [], edges: [] }] }, []);
+  const html = menuHTML(menuItems(p, "a"), p.flows[0]);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+  const q = 'a" onmouseover="x';
+  const h2 = menuHTML(menuItems(P4, "a"), { id: q, title: "t" });
+  assert.doesNotMatch(h2, /" onmouseover="/);
+});
+
+test("menuHTML: пункти — кнопки з data-act, без підпису-наслідку", () => {
+  const h = menuHTML(menuItems(P4, "b"), P4.flows[1]);
+  assert.deepEqual([...h.matchAll(/data-act="(\w+)"/g)].map((m) => m[1]), ["new", "rename", "top", "remove"]);
+  assert.doesNotMatch(h, /<small|ft-hint|лишаються/);
+});
+
+test("topMove: після кореня ланцюга; без циклу", () => {
+  assert.deepEqual(topMove(P4, "c"), { parent: null, after: "a" });
+  assert.deepEqual(topMove(P4, "b"), { parent: null, after: "a" });
+});
+
+test("layerRenamable: екран, рішення й підфлоу — так; Старт, Фініш, стан, прибране, без сирого запису — ні", () => {
+  const f = readFlows({ version: 3, flows: [{ id: "f", nodes: [
+    { id: "s", kind: "start" }, { id: "n", page: "x", states: [{ id: "e", state: { e: "1" } }] }, { id: "q", kind: "decision" },
+    { id: "u", kind: "sub", flow: "g" }, { id: "z", kind: "end" }, { id: "r", page: "x", removing: true }], edges: [] }] }, [{ id: "x", name: "X" }]).flows[0];
+  const yes = (ref) => layerRenamable(f, ref);
+  assert.equal(yes("n"), true); assert.equal(yes("q"), true); assert.equal(yes("u"), true);
+  assert.equal(yes("s"), false); assert.equal(yes("z"), false); assert.equal(yes("n#e"), false); assert.equal(yes("r"), false); assert.equal(yes("zzz"), false);
+  const virt = { id: "v", nodes: [{ id: "n", kind: "screen", rawNode: null }] };
+  assert.equal(layerRenamable(virt, "n"), false, "без сирого запису — ні");
+});
+
+test("rowHTML: «⋯» лише коли дозволено; aria-expanded відбиває відкрите меню", () => {
+  const row = { id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 0 };
+  assert.doesNotMatch(rowHTML(row, { sel: false, hover: false }), /data-act/);
+  const h = rowHTML(row, { sel: false, hover: false, more: true });
+  assert.match(h, /<button[^>]*class="ft-more"[^>]*data-act="menu"/);
+  assert.match(h, /aria-expanded="false"/);
+  assert.match(rowHTML(row, { sel: false, hover: false, more: true, menuOpen: true }), /data-act="menu"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-act="menu"/);
+});
+
+test("i18n: ключі меню є в обох мовах", () => {
+  const keys = ["ftNewFlow", "ftNewNested", "ftRename", "ftToTop", "ftRemove", "ftMenu", "ftNameField"];
+  try {
+    for (const lang of ["uk", "en"]) { setLang(lang); for (const k of keys) { assert.ok(t(k)); assert.notEqual(t(k), k, `${lang}:${k}`); } }
+  } finally { setLang("uk"); }
 });
