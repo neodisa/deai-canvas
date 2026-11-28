@@ -3,6 +3,7 @@ import test from "node:test";
 import { INTENTS, applyIntent, newIds } from "../app/flow-mutate.js";
 import { readFlows } from "../app/flow-model.js";
 import { newEdit, landed, JSON_MAX, PREV_MAX } from "../app/flow-edits-model.js";
+import { DICT } from "../app/i18n.js";
 
 // Еквівалентний мутант: перенесення поля з `req` у `opt` цей тест НЕ ловить (форма лишається без перетину).
 // Тому applyIntent (Т-Б4a) має власний тест «намір без req-поля → bad-intent», де такий мутант червоніє.
@@ -501,7 +502,7 @@ const CASES = [
     check: (r) => { assert.deepEqual(r.raw, base()); assert.equal(r.edit.kind, "note"); assert.equal(r.edit.target.node, "a"); } },
   { name: "edge-layout — лише route/сторони, правки немає, inverse видаляє ключі, яких не було", intent: { op: "edge-layout", flow: "f", edge: AB, route: "curve", fromSide: "B" },
     check: (r) => { assert.deepEqual(F(r).edges[1], { from: "a", to: "b", el: "go", label: "Go", agentField: 1, route: "curve", fromSide: "B" }); assert.equal(r.edit, null);
-      assert.deepEqual(r.inverse, { op: "edge-layout", flow: "f", edge: AB, route: null, fromSide: null, expect: { route: "curve", fromSide: "B" } }); } },
+      assert.deepEqual(r.inverse, { op: "edge-layout", flow: "f", edge: { rawFlow: 0, rawEdge: 1, flowId: "f", from: "a", to: "b", el: "go" }, route: null, fromSide: null, expect: { route: "curve", fromSide: "B" } }); } },
   { name: "node-layout — pos вузла; edit=null; inverse міняє from/to", intent: { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 1, row: 1 } }] },
     check: (r) => { assert.deepEqual(F(r).nodes[1].pos, { col: 1, row: 1 }); assert.equal(r.edit, null);
       assert.deepEqual(r.inverse, { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 1 }, to: { col: 1, row: 0 } }] }); } },
@@ -607,15 +608,15 @@ test("extract: не екран / нема вузла / id-clash / порожня
   assert.equal(Object.hasOwn(applyIntent(noPath, { op: "extract", flow: "f", node: "a", title: "T" }, ctx()).raw.flows[0], "path"), false, "path не вигадуємо");
 });
 
-test("relabel: prev — сире значення; kind несе {value, when}; move-flow: after — id сестри, перенос у нащадка → blocked", () => {
+test("relabel: prev — сире значення; kind несе {value, when}; move-flow: after — id сестри, перенос у нащадка → cycle", () => {
   const k = applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "мережа впала" }, ctx());
   assert.deepEqual([k.edit.prev, k.edit.target.next], [{ value: null, when: null }, "when"]);
   const l = applyIntent(base(), { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "Вітання" }, ctx());
   assert.equal(l.edit.prev.value, null, "поля label не було — відкат його видалить");
   const raw = base(); raw.flows.push({ id: "h", title: "H", nodes: [], edges: [] });
   const m = applyIntent(raw, { op: "move-flow", flow: "h", parent: "g", after: null }, ctx());
-  assert.deepEqual([m.raw.flows.find((x) => x.id === "h").parent, m.edit.prev], ["g", { parent: null, after: "f" }]);
-  assert.equal(applyIntent(raw, { op: "move-flow", flow: "f", parent: "g", after: null }, ctx()).reason, "blocked");
+  assert.deepEqual([m.raw.flows.find((x) => x.id === "h").parent, m.edit.prev], ["g", { parent: null, after: "f", index: 2 }]);
+  assert.equal(applyIntent(raw, { op: "move-flow", flow: "f", parent: "g", after: null }, ctx()).reason, "cycle");
 });
 
 test("relabel: вид — прев несе попередні kind/when; ребро branch не міняє вид; той самий вид → bad-intent; порожній підпис ребра знімає ключ", () => {
@@ -624,22 +625,22 @@ test("relabel: вид — прев несе попередні kind/when; реб
   assert.deepEqual([k.edit.prev, F(k).edges[1].kind, F(k).edges[1].when], [{ value: "when", when: "стара" }, "back", "стара"]);
   const w = applyIntent(raw, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "нова" }, ctx());
   assert.deepEqual([w.ok, F(w).edges[1].when, w.edit.target.when], [true, "нова", "нова"], "той самий вид when, але інша умова — зміна");
-  assert.equal(applyIntent(raw, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "стара" }, ctx()).reason, "bad-intent");
-  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "go" }, ctx()).reason, "bad-intent", "kind відсутній ≡ go");
+  assert.equal(applyIntent(raw, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "стара" }, ctx()).reason, "no-change");
+  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "go" }, ctx()).reason, "no-change", "kind відсутній ≡ go");
   assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "branch" }, ctx()).reason, "bad-intent");
   const br = base(); br.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 1 } }); br.flows[0].edges.push({ from: "d1", to: "b", kind: "branch" });
   assert.equal(applyIntent(br, { op: "relabel", flow: "f", target: { edge: { from: "d1", to: "b" } }, field: "kind", value: "back" }, ctx()).reason, "bad-intent");
   const clear = applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "  " }, ctx());
   assert.deepEqual([clear.ok, Object.hasOwn(F(clear).edges[1], "label"), clear.edit.prev, clear.edit.target.next], [true, false, { value: "Go" }, ""]);
   assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: " " }, ctx()).reason, "bad-intent", "підпис вузла не порожній");
-  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Go" }, ctx()).reason, "bad-intent", "без зміни — не правка");
+  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Go" }, ctx()).reason, "no-change", "без зміни — не правка");
 });
 
-test("relabel: форми цілі — вузол (question лише для рішення), стан (лише label), підпис флоу; невідомі цілі й поля → відмови", () => {
+test("relabel: форми цілі — вузол (текст рішення — це label; поля question НЕМА), стан (лише label), підпис флоу; невідомі цілі й поля → відмови", () => {
   const raw = base(); raw.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 1 } });
-  const q = applyIntent(raw, { op: "relabel", flow: "f", target: { node: "d1" }, field: "question", value: "Оплата пройшла?" }, ctx());
-  assert.deepEqual([F(q).nodes[4].question, q.edit.target, q.edit.prev], ["Оплата пройшла?", { node: "d1", field: "question", next: "Оплата пройшла?" }, { value: null }]);
-  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { node: "a" }, field: "question", value: "x" }, ctx()).reason, "bad-intent");
+  const q = applyIntent(raw, { op: "relabel", flow: "f", target: { node: "d1" }, field: "label", value: "Оплата пройшла?" }, ctx());
+  assert.deepEqual([F(q).nodes[4].label, Object.hasOwn(F(q).nodes[4], "question"), q.edit.target, q.edit.prev], ["Оплата пройшла?", false, { node: "d1", field: "label", next: "Оплата пройшла?" }, { value: "?" }]);
+  for (const t of [{ node: "d1" }, { node: "a" }]) assert.equal(applyIntent(raw, { op: "relabel", flow: "f", target: t, field: "question", value: "x" }, ctx()).reason, "bad-intent", "question не існує: ні для рішення, ні для екрана");
   assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { node: "a" }, field: "kind", value: "go" }, ctx()).reason, "bad-intent");
   const st = applyIntent(base(), { op: "relabel", flow: "f", target: { node: "b", state: "s1" }, field: "label", value: "Зайнято" }, ctx());
   assert.deepEqual(st.edit.target, { node: "b", state: "s1", field: "label", next: "Зайнято" });
@@ -677,34 +678,34 @@ test("redirect: дубль ребра / те саме місце / недійс�
 });
 
 test("rename-flow / move-flow / remove-*: без зміни, подвійне прибирання, Старт і Фініш, позиція в списку", () => {
-  assert.equal(applyIntent(base(), { op: "rename-flow", flow: "f", title: "F" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "rename-flow", flow: "f", title: "F" }, ctx()).reason, "no-change");
   assert.equal(applyIntent(base(), { op: "rename-flow", flow: "f", title: " " }, ctx()).reason, "bad-intent");
   for (const id of ["start", "end"]) assert.equal(applyIntent(base(), { op: "remove-node", flow: "f", node: id }, ctx()).reason, "bad-intent", id);
   const once = applyIntent(base(), { op: "remove-node", flow: "f", node: "a" }, ctx());
-  assert.equal(applyIntent(once.raw, { op: "remove-node", flow: "f", node: "a" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(once.raw, { op: "remove-node", flow: "f", node: "a" }, ctx()).reason, "no-change");
   assert.equal(applyIntent(base(), { op: "remove-node", flow: "f", node: "b", state: "nope" }, ctx()).reason, "no-state");
   assert.deepEqual(applyIntent(base(), { op: "remove-node", flow: "f", node: "b", state: "s1" }, ctx()).edit.target, { node: "b", state: "s1" });
   const e1 = applyIntent(base(), { op: "remove-edge", flow: "f", edge: AB }, ctx());
   assert.deepEqual(e1.edit.target, { edge: { from: "a", to: "b", el: "go" } });
-  assert.equal(applyIntent(e1.raw, { op: "remove-edge", flow: "f", edge: AB }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(e1.raw, { op: "remove-edge", flow: "f", edge: AB }, ctx()).reason, "no-change");
   const rf = applyIntent(base(), { op: "remove-flow", flow: "f" }, ctx());
-  assert.equal(applyIntent(rf.raw, { op: "remove-flow", flow: "f" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(rf.raw, { op: "remove-flow", flow: "f" }, ctx()).reason, "no-change");
   // move-flow: позиція в `flows` — після сестри / першим серед сестер / без сестер у кінець; prev.after — попередня сестра ДО переносу
   const raw = { version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "b", nodes: [], edges: [] }, { id: "c", nodes: [], edges: [] }, { id: "k", parent: "a", nodes: [], edges: [] }] };
   const ord = (r) => r.raw.flows.map((f) => f.id).join("");
   const m1 = applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "a" }, ctx());
-  assert.deepEqual([ord(m1), m1.edit.prev], ["acbk", { parent: null, after: "b" }]);
+  assert.deepEqual([ord(m1), m1.edit.prev], ["acbk", { parent: null, after: "b", index: 2 }]);
   const m2 = applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: null }, ctx());
-  assert.deepEqual([ord(m2), m2.edit.prev], ["cabk", { parent: null, after: "b" }]);
+  assert.deepEqual([ord(m2), m2.edit.prev], ["cabk", { parent: null, after: "b", index: 2 }]);
   const m3 = applyIntent(raw, { op: "move-flow", flow: "k", parent: null, after: "b" }, ctx());
-  assert.deepEqual([ord(m3), Object.hasOwn(m3.raw.flows[3], "parent"), m3.edit.prev], ["abkc", false, { parent: "a", after: null }], "кореневий — без ключа parent");
+  assert.deepEqual([ord(m3), Object.hasOwn(m3.raw.flows[3], "parent"), m3.edit.prev], ["abkc", false, { parent: "a", after: null, index: 3 }], "кореневий — без ключа parent");
   const m4 = applyIntent(raw, { op: "move-flow", flow: "c", parent: "b", after: null }, ctx());
   assert.deepEqual([ord(m4), m4.raw.flows[2].parent], ["abck", "b"], "батько без дітей — одразу після нього");
-  assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "b" }, ctx()).reason, "bad-intent", "c уже стоїть після b: без зміни");
+  assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "b" }, ctx()).reason, "no-change", "c уже стоїть після b: без зміни");
   assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "zzz" }, ctx()).reason, "no-flow");
   assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: null, after: "k" }, ctx()).reason, "bad-intent", "k не сестра кореня");
-  assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: "c", after: null }, ctx()).reason, "blocked");
-  assert.equal(applyIntent(raw, { op: "move-flow", flow: "a", parent: "k", after: null }, ctx()).reason, "blocked", "у нащадка");
+  assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: "c", after: null }, ctx()).reason, "cycle");
+  assert.equal(applyIntent(raw, { op: "move-flow", flow: "a", parent: "k", after: null }, ctx()).reason, "cycle", "у нащадка");
   assert.equal(applyIntent(raw, { op: "move-flow", flow: "c", parent: "zzz", after: null }, ctx()).reason, "no-flow");
 });
 
@@ -712,7 +713,7 @@ test("anat: remove ставить removing на пункт, тримає text д
   const raw = base(); raw.pages.home.anat = [{ layer: "go", text: "Експорт" }];
   const r = applyIntent(raw, { op: "anat-remove", page: "home", layer: "go", text: "Експорт" }, ctx());
   assert.deepEqual([r.raw.pages.home.anat, r.edit.target, r.edit.flow, r.edit.kind], [[{ layer: "go", text: "Експорт", removing: true }], { page: "home", layer: "go", text: "Експорт", remove: true }, "", "anat"]);
-  assert.equal(applyIntent(r.raw, { op: "anat-remove", page: "home", layer: "go", text: "Експорт" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(r.raw, { op: "anat-remove", page: "home", layer: "go", text: "Експорт" }, ctx()).reason, "no-change");
   assert.equal(applyIntent(raw, { op: "anat-remove", page: "home", layer: "go", text: "Немає" }, ctx()).reason, "no-node");
   assert.equal(applyIntent(raw, { op: "anat-remove", page: "welcome", layer: "go", text: "Експорт" }, ctx()).reason, "no-node");
   for (const o of [{ page: "ghost" }, { layer: "zzz" }, { text: "  " }, { text: "x".repeat(201) }, { page: "" }]) {
@@ -805,7 +806,7 @@ CONTRACT.push(
   ["relabel ребро kind when", null, { op: "relabel", flow: "f", target: { edge: AB }, field: "kind", value: "when", when: "умова" }],
   ["relabel ребро label очищення", null, { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }],
   ["relabel вузол", null, { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "Вітання" }],
-  ["relabel рішення question", (r) => { r.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 1 } }); }, { op: "relabel", flow: "f", target: { node: "d1" }, field: "question", value: "Так?" }],
+  ["relabel рішення label", (r) => { r.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 1 } }); }, { op: "relabel", flow: "f", target: { node: "d1" }, field: "label", value: "Так?" }],
   ["relabel стан", null, { op: "relabel", flow: "f", target: { node: "b", state: "s1" }, field: "label", value: "Зайнято" }],
   ["relabel флоу", null, { op: "relabel", flow: "f", target: { flow: "g" }, field: "label", value: "Інша" }],
   ["rename-flow", null, { op: "rename-flow", flow: "f", title: "Нова назва" }],
@@ -846,4 +847,138 @@ test("тотальність (4b): жоден намір не кидає на п
     assert.doesNotThrow(() => applyIntent(base(), intent, ctx()), JSON.stringify(intent));
     assert.equal(applyIntent(base(), intent, ctx()).ok, false);
   }
+});
+
+/* ═══ Виправлення ревʼю Т-Б4b ═══ */
+test("I1: поля question НЕМА — текст рішення це label; i18n-ключа feTextRelabelQuestion більше нема", () => {
+  const raw = base(); raw.flows[0].nodes.push({ id: "d1", kind: "decision", label: "?", pos: { col: 1, row: 1 } });
+  assert.equal(applyIntent(raw, { op: "relabel", flow: "f", target: { node: "d1" }, field: "question", value: "Так?" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(raw, { op: "relabel", flow: "f", target: { node: "d1" }, field: "label", value: "Так?" }, ctx()).ok, true);
+  for (const lang of ["uk", "en"]) assert.equal(Object.hasOwn(DICT[lang], "feTextRelabelQuestion"), false, lang);
+});
+
+test("I2: node-layout не губить невідомі ключі pos; inverse повертає файл структурно", () => {
+  const raw = base(); raw.flows[0].nodes[1].pos = { col: 1, row: 0, agentHint: "keep", z: 2 };
+  const go = applyIntent(raw, { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 4, row: 2 } }] }, ctx());
+  assert.deepEqual(F(go).nodes[1].pos, { col: 4, row: 2, agentHint: "keep", z: 2 });
+  assert.deepEqual(applyIntent(go.raw, go.inverse, ctx()).raw, raw);
+  const odd = base(); odd.flows[0].nodes[1].pos = "x";                       // `pos` не обʼєкт: from:null не збігається, перезапис — чистий обʼєкт
+  assert.equal(applyIntent(odd, { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 1, row: 1 } }] }, ctx()).reason, "changed");
+});
+
+test("I3: inverse розкладки будується лише з білого списку полів посилання", () => {
+  const edge = { ...AB, junk: { deep: 1 }, kind: "go" }, node = { id: "a", page: "welcome", kind: "screen", junk: [1] };
+  const e = applyIntent(base(), { op: "edge-layout", flow: "f", edge, route: "curve" }, ctx());
+  assert.deepEqual(e.inverse.edge, { rawFlow: 0, rawEdge: 1, flowId: "f", from: "a", to: "b", el: "go" });
+  const n = applyIntent(base(), { op: "node-layout", flow: "f", moves: [{ node, from: { col: 1, row: 0 }, to: { col: 1, row: 1 } }] }, ctx());
+  assert.deepEqual(n.inverse.moves[0].node, { id: "a", kind: "screen", page: "welcome" });
+  const objy = applyIntent(base(), { op: "edge-layout", flow: "f", edge: { ...AB, synth: { x: 1 }, flowId: ["f"] }, route: "curve" }, ctx());
+  assert.deepEqual([objy.ok, objy.inverse.edge], [true, { rawFlow: 0, rawEdge: 1, from: "a", to: "b", el: "go" }], "обʼєктні значення білих ключів не переходять у inverse");
+});
+
+test("I3: applyIntent не кидає на цикл, BigInt, геттер, що кидає, Proxy — у намірі й у ctx", () => {
+  const cyc = { ...AB }; cyc.self = cyc;
+  const cycNode = { id: "a", page: "welcome" }; cycNode.self = cycNode;
+  const thrower = (o) => Object.defineProperty(o, "boom", { enumerable: true, get() { throw new Error("getter"); } });
+  const proxy = (o) => new Proxy(o, { get() { throw new Error("proxy get"); }, ownKeys() { throw new Error("proxy keys"); }, has() { throw new Error("proxy has"); }, getOwnPropertyDescriptor() { throw new Error("proxy gopd"); } });
+  const intents = [
+    { op: "edge-layout", flow: "f", edge: cyc, route: "curve" },
+    { op: "node-layout", flow: "f", moves: [{ node: cycNode, from: { col: 1, row: 0 }, to: { col: 1, row: 1 } }] },
+    { op: "edge-layout", flow: "f", edge: { ...AB, el: 10n }, route: "curve" },
+    { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: 10n }, from: { col: 1, row: 0 }, to: { col: 1, row: 1 } }] },
+    { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "x", when: 10n },
+    { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null, state: { n: 10n } },
+    { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null, state: thrower({}) },
+    thrower({ op: "rename-flow", flow: "f", title: "T" }),
+    { op: "edge-layout", flow: "f", edge: thrower({ ...AB }), route: "curve" },
+    proxy({ op: "rename-flow", flow: "f", title: "T" }),
+    { op: "edge-layout", flow: "f", edge: proxy({ from: "a", to: "b" }), route: "curve" },
+    { op: "node-layout", flow: "f", moves: proxy([]) },
+    { op: "note", flow: "f", text: "x", check: proxy({ code: "c" }) },
+  ];
+  intents.forEach((intent, i) => {
+    let r;
+    assert.doesNotThrow(() => { r = applyIntent(base(), intent, ctx()); }, `намір №${i}`);
+    assert.ok(r.ok === true || typeof r.reason === "string");
+  });
+  for (const c of [proxy({}), { get ids() { throw new Error("ids"); } }, { t: () => { throw new Error("t"); }, ids: ids(), pages: PAGES }]) {
+    let r;
+    assert.doesNotThrow(() => { r = applyIntent(base(), { op: "rename-flow", flow: "f", title: "Нова" }, c); });
+    assert.equal(r.ok, false);
+  }
+  assert.equal(applyIntent(base(), { op: "edge-layout", flow: "f", edge: cyc, route: "curve" }, ctx()).ok, true, "цикл у зайвих полях посилання не шкодить: inverse — з білого списку");
+  assert.deepEqual(applyIntent(base(), thrower({ op: "rename-flow", flow: "f", title: "T" }), ctx()), { ok: false, reason: "bad-intent" });
+  assert.deepEqual(applyIntent(base(), { op: "note", flow: "f", text: "x", check: proxy({ code: "c" }) }, ctx()), { ok: false, reason: "bad-intent" });
+});
+
+test("I3: одинокий сурогат у будь-якому рядку наміру → bad-intent (у flow.json він би зламав запис на сервері)", () => {
+  const lone = "a\ud800b", pair = "a\ud83d\ude00b";
+  assert.equal(applyIntent(base(), { op: "rename-flow", flow: "f", title: lone }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "note", flow: "f", text: lone }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "anat-add", page: "home", layer: "go", text: lone }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "add-screen", flow: "f", from: A("a"), side: "R", pageId: "home", name: null, state: { q: lone } }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "rename-flow", flow: "f", title: pair }, ctx()).ok, true, "коректна пара — не сурогат-сирота");
+});
+
+test("I4: extract — вузол в іншій клітинці або без pos: у підфлоу Старт (0,0), вузол (1,0), Фініш (2,0); у батьківському блок займає клітинку вузла", () => {
+  const far = base(); far.flows[0].nodes[1].pos = { col: 5, row: 3 };
+  const r = applyIntent(far, { op: "extract", flow: "f", node: "a", title: "Вхід" }, ctx());
+  const sub = r.raw.flows.find((x) => x.id === "f-new");
+  assert.deepEqual(sub.nodes.map((n) => [n.id, n.pos]), [["start", { col: 0, row: 0 }], ["a", { col: 1, row: 0 }], ["end", { col: 2, row: 0 }]]);
+  assert.deepEqual(r.raw.flows[0].nodes[1].pos, { col: 5, row: 3 });
+  const none = base(); delete none.flows[0].nodes[1].pos;
+  const r2 = applyIntent(none, { op: "extract", flow: "f", node: "a", title: "Вхід" }, ctx());
+  assert.deepEqual(r2.raw.flows.find((x) => x.id === "f-new").nodes.map((n) => n.pos), [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
+});
+
+test("I4: подвійне прибирання стану й вузла-стану → no-change; anat-add дубль — message duplicate", () => {
+  const once = applyIntent(base(), { op: "remove-node", flow: "f", node: "b", state: "s1" }, ctx());
+  assert.deepEqual([once.ok, applyIntent(once.raw, { op: "remove-node", flow: "f", node: "b", state: "s1" }, ctx())], [true, { ok: false, reason: "no-change" }]);
+  const raw = base(); raw.pages.home.anat = [{ layer: "go", text: "Експорт" }];
+  assert.deepEqual(applyIntent(raw, { op: "anat-add", page: "home", layer: "go", text: "Експорт" }, ctx()), { ok: false, reason: "bad-intent", message: "duplicate" });
+});
+
+test("no-change: relabel / rename-flow / move-flow без зміни й remove-* по вже removing; Старт і Фініш лишаються bad-intent", () => {
+  const nc = { ok: false, reason: "no-change" };
+  assert.deepEqual(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Go" }, ctx()), nc);
+  assert.deepEqual(applyIntent(base(), { op: "relabel", flow: "f", target: { flow: "g" }, field: "label", value: "G" }, ctx()), nc);
+  assert.deepEqual(applyIntent(base(), { op: "rename-flow", flow: "f", title: "F" }, ctx()), nc);
+  assert.deepEqual(applyIntent(base(), { op: "move-flow", flow: "g", parent: "f", after: null }, ctx()), nc);
+  for (const intent of [{ op: "remove-node", flow: "f", node: "a" }, { op: "remove-edge", flow: "f", edge: AB }, { op: "remove-flow", flow: "f" }]) {
+    const once = applyIntent(base(), intent, ctx());
+    assert.deepEqual(applyIntent(once.raw, intent, ctx()), nc, intent.op);
+  }
+  assert.equal(applyIntent(base(), { op: "remove-node", flow: "f", node: "start" }, ctx()).reason, "bad-intent");
+  assert.equal(applyIntent(base(), { op: "remove-node", flow: "f", node: "end" }, ctx()).reason, "bad-intent");
+});
+
+test("cycle: перенос флоу в нього самого чи в нащадка → cycle (blocked лишається лише для відкату)", () => {
+  const raw = base(); raw.flows.push({ id: "h", title: "H", parent: "g", nodes: [], edges: [] });
+  for (const [flow, parent] of [["f", "f"], ["f", "g"], ["f", "h"], ["g", "h"]]) assert.deepEqual(applyIntent(raw, { op: "move-flow", flow, parent, after: null }, ctx()), { ok: false, reason: "cycle" }, `${flow}→${parent}`);
+});
+
+test("M2: anat-add записує в prev, що саме створив (pages / запис сторінки / стан ключа anat)", () => {
+  const mk = (mod, page) => { const r = base(); mod(r); return applyIntent(r, { op: "anat-add", page, layer: "go", text: "X" }, ctx()).edit.prev; };
+  assert.deepEqual(mk((r) => { delete r.pages; }, "home"), { pages: true, page: true, anat: "absent" });
+  assert.deepEqual(mk(() => {}, "welcome"), { pages: false, page: true, anat: "absent" });
+  assert.deepEqual(mk(() => {}, "home"), { pages: false, page: false, anat: "absent" });
+  assert.deepEqual(mk((r) => { r.pages.home.anat = null; }, "home"), { pages: false, page: false, anat: "null" });
+  assert.deepEqual(mk((r) => { r.pages.home.anat = [{ layer: "input", text: "Q" }]; }, "home"), { pages: false, page: false, anat: "list" });
+  // prev лишається в межах журналу
+  assert.doesNotThrow(() => newEdit({ id: "fe_x", n: 1, now: "t", ...applyIntent(base(), { op: "anat-add", page: "home", layer: "go", text: "X" }, ctx()).edit }));
+});
+
+test("M3: move-flow prev несе index — початкову позицію у flows", () => {
+  const raw = { version: 3, flows: [{ id: "a", nodes: [], edges: [] }, { id: "b", nodes: [], edges: [] }, { id: "c", nodes: [], edges: [] }] };
+  assert.deepEqual(applyIntent(raw, { op: "move-flow", flow: "b", parent: null, after: null }, ctx()).edit.prev, { parent: null, after: "a", index: 1 });
+});
+
+test("M5: тексти — «Прибрати «x»» нейтральне; зняття підпису має власну форму (обидві мови)", () => {
+  for (const [lang, rm, cleared] of [["uk", "Прибрати «Welcome»", "Підпис «Welcome → Signup» знято"], ["en", "Remove “Welcome”", "Label of “Welcome → Signup” removed"]]) {
+    const T = (k, ...a) => (typeof DICT[lang][k] === "function" ? DICT[lang][k](...a) : DICT[lang][k]);
+    assert.equal(applyIntent(base(), { op: "remove-node", flow: "f", node: "a" }, ctx({ t: T })).edit.text, rm, lang);
+    assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }, ctx({ t: T })).edit.text, cleared, lang);
+  }
+  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "" }, ctx()).edit.text, "feTextRelabelCleared");
+  assert.equal(applyIntent(base(), { op: "relabel", flow: "f", target: { edge: AB }, field: "label", value: "Далі" }, ctx()).edit.text, "feTextRelabel");
 });

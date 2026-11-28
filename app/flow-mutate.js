@@ -2,7 +2,7 @@
 // Цей модуль — єдине джерело ФОРМИ намірів; семантика — у плані/спеці, перевірка значень — в applyIntent.
 import { t as tr } from "./i18n.js";
 import { readFlows, shotKey, ANAT_LAYERS } from "./flow-model.js";
-import { JSON_MAX, PREV_MAX } from "./flow-edits-model.js";
+import { JSON_MAX, PREV_MAX, anyLoneSurrogate } from "./flow-edits-model.js";
 import { placeCells } from "./flow-layout.js";
 import { locateFlow, locateNode, locateEdge } from "./flow-save.js";
 
@@ -145,7 +145,7 @@ function badShape(intent) {
     if (forms !== 1) return "target";
     if (isObj(t.edge) && !edgeRefOk(t.edge)) return "target";
     if (isStr(t.state) && !isStr(t.node)) return "target";                 // стан без вузла — id станів унікальні лише в межах вузла
-    if (!["label", "question", "when", "kind"].includes(intent.field)) return "field";
+    if (!["label", "when", "kind"].includes(intent.field)) return "field";   // поля `question` немає: текст рішення — його `label`
     if (typeof intent.value !== "string") return "value";
     if (intent.when !== undefined && intent.when !== null && typeof intent.when !== "string") return "when";
   }
@@ -260,12 +260,19 @@ const labelOfNode = (n, pages) => n?.label || pages.find((p) => p.id === n?.page
 /**
  * @returns {ok:true, raw, edit:{kind,flow,target,text,prev}|null, inverse?, focus?:{type:'node'|'edge'|'flow', id}} | {ok:false, reason, message?, node?}
  *   `edit === null` — лише розкладка (`node-layout`/`edge-layout`): журналу немає, `inverse` — зворотний намір для Cmd+Z.
- * reason: v1 | no-flow | no-node | no-edge | no-state | id-clash | dup-screen (+ `node`) | dup-edge | too-large | blocked | changed | bad-intent
+ * reason: v1 | no-flow | no-node | no-edge | no-state | id-clash | dup-screen (+ `node`) | dup-edge | too-large | changed | no-change | cycle | bad-intent
+ *   (`blocked` — лише відкат, `revertEdit`)
  * ctx: { pages — відкривні сторінки ітерації, ids — newIds (контролер генерує раз на намір), t — переклад для `edit.text` }
  */
 export function applyIntent(raw, intent, ctx) {
+  // зміна `flow.json` власника не має права кидати: будь-який виняток (геттер, Proxy, BigInt, цикл у чужих полях) — відмова `bad-intent`
+  try { return applyIntentUnsafe(raw, intent, ctx); } catch { return fail("bad-intent"); }
+}
+
+function applyIntentUnsafe(raw, intent, ctx) {
   if (!isObj(intent) || typeof intent.op !== "string" || !Object.hasOwn(INTENTS, intent.op)) return fail("bad-intent", "op");
   const c = isObj(ctx) ? ctx : {};
+  if (anyLoneSurrogate(intent)) return fail("bad-intent", "text");     // одинокий сурогат не кодується в UTF-8: ні в `flow.json`, ні в журнал
   const bad = badShape(intent);
   if (bad !== null) return fail("bad-intent", bad);
   const isLayout = intent.op === "edge-layout" || intent.op === "node-layout";
@@ -429,6 +436,17 @@ const edgeOf = (env, ref) => locateEdge(env.out, { ...env.flowRef, rawEdge: ref.
 /** Ідентичність ребра для `target`: лише `{from, to, el?}` (агент не знає індексів). */
 const edgeId = (e) => ({ from: e.from, to: e.to, ...(normEl(e.el) !== "" ? { el: e.el } : {}) });
 const edgeWhat = (env, e) => `${refLabel(env, e.from)} → ${refLabel(env, e.to)}`;
+/** Лише названі ключі з примітивними значеннями: зворотний намір не несе чужих/циклічних/BigInt-полів посилання UI. */
+const pick = (o, keys) => {
+  const out = {};
+  for (const k of keys) {
+    const v = o[k];
+    if (v === null || ["string", "number", "boolean"].includes(typeof v)) out[k] = v;
+  }
+  return out;
+};
+const EDGE_REF_KEYS = ["rawFlow", "rawEdge", "flowId", "synth", "from", "to", "el"];
+const NODE_REF_KEYS = ["id", "kind", "page"];
 const rawVal = (v) => (v === undefined ? null : clone(v));       // сире значення для `prev`; `null` — ключа не було (відкат його ВИДАЛИТЬ)
 
 function opExtract(env) {
@@ -513,10 +531,9 @@ function opRelabel(env) {
     if (sts.length !== 1) return fail("no-state");
     holder = sts[0]; tgt = { node: n.id, state: tg.state }; what = labelOfNode(n, pages); focus = { type: "node", id: n.id };
   } else if (isStr(tg.node)) {
-    if (field !== "label" && field !== "question") return fail("bad-intent", "field");
+    if (field !== "label") return fail("bad-intent", "field");
     const n = nodeById(env.parsed, rawFlow, tg.node);
     if (!n) return fail("no-node");
-    if (field === "question" && n.kind !== "decision") return fail("bad-intent", "field");
     holder = rawFlow.nodes[n.rawNode]; tgt = { node: n.id }; what = labelOfNode(n, pages); focus = { type: "node", id: n.id };
   } else {
     const f = locateFlow(out, { flowId: tg.flow });
@@ -531,7 +548,7 @@ function opRelabel(env) {
     if (cur === "branch") return fail("bad-intent", "branch");          // вид гілки рішення задає джерело, не користувач
     const w = intent.value === "when" ? nameOf(intent.when) : null;
     if (intent.value === "when" && w === null) return fail("bad-intent", "when");
-    if (intent.value === cur && (intent.value !== "when" || w === holder.when)) return fail("bad-intent", "same");
+    if (intent.value === cur && (intent.value !== "when" || w === holder.when)) return fail("no-change");
     prev = { value: rawVal(holder.kind), when: rawVal(holder.when) };
     holder.kind = intent.value;
     if (w !== null) { holder.when = w; extra = { when: w }; }
@@ -540,12 +557,12 @@ function opRelabel(env) {
     const v = intent.value.trim();
     const clearable = isObj(tg.edge) && (field === "label" || field === "when");      // підпис/умову ребра можна зняти
     if (v === "" ? !clearable : v.length > NAME_MAX) return fail("bad-intent", "value");
-    if (normEl(holder[key]) === v) return fail("bad-intent", "same");
+    if (normEl(holder[key]) === v) return fail("no-change");
     prev = { value: rawVal(holder[key]) };
     if (v === "") delete holder[key]; else holder[key] = v;
     next = v;
   }
-  const tkey = { label: "feTextRelabel", question: "feTextRelabelQuestion", when: "feTextRelabelWhen", kind: "feTextRelabelKind" }[field];
+  const tkey = field === "label" && next === "" ? "feTextRelabelCleared" : { label: "feTextRelabel", when: "feTextRelabelWhen", kind: "feTextRelabelKind" }[field];
   const text = field === "kind" ? T(tkey, what, next, extra.when ?? "") : T(tkey, what, next);
   return { edit: { kind: "relabel", flow: intent.flow, target: { ...tgt, field, next, ...extra }, text, prev },
     ...(edgeIndex !== undefined ? { edgeIndex } : focus ? { focus } : {}) };
@@ -554,7 +571,7 @@ function opRelabel(env) {
 function opRenameFlow(env) {
   const { rawFlow, intent, T } = env;
   const title = nameOf(intent.title);
-  if (normEl(rawFlow.title) === title) return fail("bad-intent", "same");
+  if (normEl(rawFlow.title) === title) return fail("no-change");
   const prev = { value: rawVal(rawFlow.title) };
   const was = String(rawFlow.title ?? intent.flow);
   rawFlow.title = title;
@@ -573,7 +590,7 @@ function opMoveFlow(env) {
     // перенос флоу в нього самого чи в його нащадка зациклив би дерево
     const seen = new Set();
     for (let cur = parentFlow; isObj(cur) && !seen.has(cur); cur = flows.find((f) => isObj(f) && normPar(cur.parent) !== null && f.id === cur.parent)) {
-      if (cur === F) return fail("blocked");
+      if (cur === F) return fail("cycle");
       seen.add(cur);
     }
   }
@@ -586,8 +603,9 @@ function opMoveFlow(env) {
   const oldParent = normPar(F.parent);
   const idx = flows.indexOf(F);
   const before = flows.slice(0, idx).filter((f) => isObj(f) && normPar(f.parent) === oldParent);
-  const prev = { parent: oldParent, after: before.length ? before[before.length - 1].id ?? null : null };
-  if (newParent === oldParent && after === prev.after) return fail("bad-intent", "same");
+  // `index` — початкова позиція у `flows` (підказка для побайтового відкату; `after`+`parent` лишаються єдиною формою порядку)
+  const prev = { parent: oldParent, after: before.length ? before[before.length - 1].id ?? null : null, index: idx };
+  if (newParent === oldParent && after === prev.after) return fail("no-change");
   flows.splice(idx, 1);
   if (newParent === null) delete F.parent; else F.parent = newParent;
   let at;
@@ -611,14 +629,14 @@ function opRemoveNode(env) {
     if (!n.states.some((x) => x.id === intent.state)) return fail("no-state");
     const sts = Array.isArray(rn.states) ? rn.states.filter((x) => isObj(x) && x.id === intent.state) : [];
     if (sts.length !== 1) return fail("no-state");
-    if (sts[0].removing === true) return fail("bad-intent", "removing");
+    if (sts[0].removing === true) return fail("no-change");
     sts[0].removing = true;
     const st = n.states.find((x) => x.id === intent.state);
     return { edit: { kind: "remove-node", flow: intent.flow, target: { node: n.id, state: intent.state },
       text: T("feTextRemoveState", String(st?.label ?? intent.state), labelOfNode(n, pages)), prev: null } };
   }
   if (n.kind === "start" || n.kind === "end") return fail("bad-intent", "protected");           // Старт і Фініш не прибираються
-  if (rn.removing === true) return fail("bad-intent", "removing");
+  if (rn.removing === true) return fail("no-change");
   rn.removing = true;
   return { edit: { kind: "remove-node", flow: intent.flow, target: { node: n.id }, text: T("feTextRemoveNode", labelOfNode(n, pages)), prev: null } };
 }
@@ -627,14 +645,14 @@ function opRemoveEdge(env) {
   const { intent, T } = env;
   const hit = edgeOf(env, intent.edge);
   if (!hit) return fail("no-edge");
-  if (hit.edge.removing === true) return fail("bad-intent", "removing");
+  if (hit.edge.removing === true) return fail("no-change");
   hit.edge.removing = true;
   return { edit: { kind: "remove-edge", flow: intent.flow, target: { edge: edgeId(hit.edge) }, text: T("feTextRemoveEdge", edgeWhat(env, hit.edge)), prev: null } };
 }
 
 function opRemoveFlow(env) {
   const { rawFlow, intent, T } = env;
-  if (rawFlow.removing === true) return fail("bad-intent", "removing");
+  if (rawFlow.removing === true) return fail("no-change");
   rawFlow.removing = true;
   return { edit: { kind: "remove-flow", flow: intent.flow, target: { flow: intent.flow }, text: T("feTextRemoveFlow", String(rawFlow.title ?? intent.flow)), prev: null } };
 }
@@ -651,15 +669,18 @@ function opAnat({ out, intent, pages, T }) {
   const text = intent.text.trim();
   const same = (a) => isObj(a) && a.layer === intent.layer && (a.text === text || a.text === intent.text);
   if (intent.op === "anat-add") {
+    // дубль — і серед `removing`-пунктів: читач такий пункт викинув би, а повторне додавання лишило б два однакових у файлі
     if (list.some(same)) return fail("bad-intent", "duplicate");
+    // `prev` — що саме створив намір (для точного відкату: прибрати створене, не лишивши порожніх `{}`/`[]`)
+    const prev = { pages: !isObj(out.pages), page: holder === undefined, anat: holder?.anat === undefined ? "absent" : holder.anat === null ? "null" : "list" };
     if (!isObj(out.pages)) out.pages = {};
     const h = out.pages[intent.page] ?? (out.pages[intent.page] = {});
     h.anat = [...list, { layer: intent.layer, text, draft: true }];
-    return { edit: { kind: "anat", flow: "", target: { page: intent.page, layer: intent.layer, text }, text: T("feTextAnatAdd", page.name ?? intent.page, intent.layer, text), prev: null } };
+    return { edit: { kind: "anat", flow: "", target: { page: intent.page, layer: intent.layer, text }, text: T("feTextAnatAdd", page.name ?? intent.page, intent.layer, text), prev } };
   }
   const it = list.find(same);
   if (!it) return fail("no-node");
-  if (it.removing === true) return fail("bad-intent", "removing");
+  if (it.removing === true) return fail("no-change");
   it.removing = true;
   return { edit: { kind: "anat", flow: "", target: { page: intent.page, layer: intent.layer, text: it.text, remove: true },
     text: T("feTextAnatRemove", page.name ?? intent.page, intent.layer, it.text), prev: null } };
@@ -690,7 +711,7 @@ function opEdgeLayout(env) {
   const cur = (k) => (e[k] === undefined || e[k] === null ? null : e[k]);
   const named = LAYOUT_FIELDS.filter((k) => intent[k] !== undefined);
   for (const [k, v] of Object.entries(intent.expect ?? {})) if (cur(k) !== v) return fail("changed");
-  const inverse = { op: "edge-layout", flow: intent.flow, edge: clone(intent.edge), expect: {} };
+  const inverse = { op: "edge-layout", flow: intent.flow, edge: pick(intent.edge, EDGE_REF_KEYS), expect: {} };
   for (const k of named) {
     inverse[k] = cur(k);
     inverse.expect[k] = intent[k];
@@ -708,8 +729,8 @@ function opNodeLayout(env) {
     const cur = hit.node.pos;
     const ok = m.from === null ? cur === undefined || cur === null : isObj(cur) && cur.col === m.from.col && cur.row === m.from.row;
     if (!ok) return fail("changed");                                   // хтось уже перемістив: усе або нічого (працюємо над копією)
-    if (m.to === null) delete hit.node.pos; else hit.node.pos = { col: m.to.col, row: m.to.row };
-    inverseMoves.push({ node: clone(m.node), from: m.to === null ? null : { col: m.to.col, row: m.to.row }, to: m.from === null ? null : { col: m.from.col, row: m.from.row } });
+    if (m.to === null) delete hit.node.pos; else hit.node.pos = { ...(isObj(cur) ? cur : {}), col: m.to.col, row: m.to.row };   // невідомі ключі `pos` (агент) лишаються
+    inverseMoves.push({ node: pick(m.node, NODE_REF_KEYS), from: m.to === null ? null : { col: m.to.col, row: m.to.row }, to: m.from === null ? null : { col: m.from.col, row: m.from.row } });
   }
   return { edit: null, inverse: { op: "node-layout", flow: intent.flow, moves: inverseMoves } };
 }

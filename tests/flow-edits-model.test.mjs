@@ -515,3 +515,36 @@ test("remove-*: недійсна ціль не «зникла»; стан \"\" �
   assert.equal(landed(v3([fl([{ id: "n1" }])]), ed_("remove-node", { node: "n1", state: null })), false, "state null — це весь вузол");
   assert.equal(landed(v3([fl([{ id: "n1", removing: true }])]), ed_("remove-node", { node: "n1", state: null })), true);
 });
+
+/* ═══ Межі як у Python `LIMITS` (ревʼю Т-Б6a): flow ≤ 200, at ≤ 40, rid ≤ 64, одинокі сурогати ═══ */
+import { FLOW_MAX, AT_MAX, REPLY_ID_MAX } from "../app/flow-edits-model.js";
+test("newEdit: flow ≤ 200, now ≤ 40 (UTF-16), як у LIMITS Python-дзеркала", () => {
+  assert.equal(mk({ flow: "f".repeat(FLOW_MAX) }).flow.length, 200);
+  assert.throws(() => mk({ flow: "f".repeat(FLOW_MAX + 1) }), /flow/);
+  assert.equal(mk({ now: "t".repeat(AT_MAX) }).at.length, 40);
+  assert.throws(() => mk({ now: "t".repeat(AT_MAX + 1) }), /now/);
+});
+
+test("newEdit: одинокий сурогат у text, у рядках target і prev (і в ключах) — кидає; коректна пара проходить", () => {
+  const lone = "a\ud800b", pair = "a😀b";
+  assert.throws(() => mk({ text: lone }), /text/);
+  assert.throws(() => mk({ target: { node: lone } }), /target/);
+  assert.throws(() => mk({ target: { deep: { list: ["ok", lone] } } }), /target/);
+  assert.throws(() => mk({ target: { [lone]: 1 } }), /target/);
+  assert.throws(() => mk({ prev: { value: lone } }), /prev/);
+  assert.throws(() => mk({ prev: { a: [{ b: lone }] } }), /prev/);
+  assert.throws(() => mk({ flow: lone }), /flow/);
+  assert.equal(mk({ text: pair, target: { node: pair }, prev: { value: pair } }).text, pair);
+  assert.throws(() => mk({ text: "\udc00x" }), /text/, "нижній сурогат без верхнього");
+  assert.throws(() => mk({ text: "\ud800𐀀" }), /text/, "перший верхній — сирота, друга пара валідна");
+});
+
+test("addReply: rid ≤ 64; одинокий сурогат у text і author — кидає", () => {
+  const es = [mk()];
+  const ok = (o) => addReply(es, "fe_aaaaaa", { author: "Я", text: "Так", now: NOW, rid: "fr_zzzzzz", ...o });
+  assert.equal(ok({ rid: "r".repeat(REPLY_ID_MAX) })[0].replies.length, 1);
+  assert.throws(() => ok({ rid: "r".repeat(REPLY_ID_MAX + 1) }), /rid/);
+  assert.throws(() => ok({ text: "a\ud800" }), /text/);
+  assert.throws(() => ok({ author: "\udc00" }), /author/);
+  assert.equal(ok({ text: "a😀" })[0].replies[0].text, "a😀");
+});

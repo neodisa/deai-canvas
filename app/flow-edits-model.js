@@ -30,12 +30,31 @@ export const WHY_MAX = 4000;
 export const AUTHOR_MAX = 200;
 export const JSON_MAX = 4096;
 export const PREV_MAX = 65536;
+export const FLOW_MAX = 200;          // `edit.flow`
+export const AT_MAX = 40;             // `edit.at` (час)
+export const REPLY_ID_MAX = 64;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x) => typeof x === "string" && x !== "";          // id-посилання: непорожній рядок
 const isInt = (x) => Number.isInteger(x) && typeof x !== "boolean";
 const repliesOf = (e) => (Array.isArray(e?.replies) ? e.replies : []);
 const arr = (x) => (Array.isArray(x) ? x : []);
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+/** Рядок має одинокий сурогат (не кодується в UTF-8; Python-дзеркало такий запис відхиляє). */
+export const hasLoneSurrogate = (s) => typeof s === "string" && LONE_SURROGATE.test(s);
+/** Одинокий сурогат у будь-якому рядку або ключі структури; ітеративно, цикли не зациклюють (множина відвіданих). */
+export function anyLoneSurrogate(root) {
+  const seen = new Set(), stack = [root];
+  while (stack.length) {
+    const x = stack.pop();
+    if (typeof x === "string") { if (LONE_SURROGATE.test(x)) return true; continue; }
+    if (x === null || typeof x !== "object" || seen.has(x)) continue;
+    seen.add(x);
+    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) stack.push(x[i]); continue; }
+    for (const k of Object.keys(x)) { if (LONE_SURROGATE.test(k)) return true; stack.push(x[k]); }
+  }
+  return false;
+}
 const bytesOf = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 /* ═══ Створення, нумерація, id ═══ */
@@ -48,12 +67,13 @@ export function newEdit({ id, n, kind, flow, target, text, prev = null, now }) {
   if (!KINDS.includes(kind)) throw new Error("kind: " + kind);
   if (typeof id !== "string" || id === "") throw new Error("id");
   if (!Number.isInteger(n) || n < 1) throw new Error("n");
-  if (typeof flow !== "string") throw new Error("flow");
+  if (typeof flow !== "string" || flow.length > FLOW_MAX || hasLoneSurrogate(flow)) throw new Error("flow");
   if (!isObj(target)) throw new Error("target");
-  if (typeof text !== "string" || text.length > TEXT_MAX) throw new Error("text");
-  if (typeof now !== "string") throw new Error("now");
-  if (bytesOf0(target) > JSON_MAX) throw new Error("target");
-  if (prev !== null && (!isObj(prev) || bytesOf0(prev) > PREV_MAX)) throw new Error("prev");
+  if (typeof text !== "string" || text.length > TEXT_MAX || hasLoneSurrogate(text)) throw new Error("text");
+  if (typeof now !== "string" || now.length > AT_MAX || hasLoneSurrogate(now)) throw new Error("now");
+  if (hasLoneSurrogate(id)) throw new Error("id");
+  if (bytesOf0(target) > JSON_MAX || anyLoneSurrogate(target)) throw new Error("target");
+  if (prev !== null && (!isObj(prev) || bytesOf0(prev) > PREV_MAX || anyLoneSurrogate(prev))) throw new Error("prev");
   return { id, n, kind, flow, target, text, why: "", status: "new", replies: [], by: "owner", at: now, prev };
 }
 
@@ -109,10 +129,10 @@ export function addReply(edits, id, { author, text, now, rid }) {
   const i = indexOf(edits, id);
   if (i < 0) throw new Error("edit: " + id);
   const body = typeof text === "string" ? text.trim() : "";
-  if (body.length < 1 || body.length > REPLY_MAX) throw new Error("text");
+  if (body.length < 1 || body.length > REPLY_MAX || hasLoneSurrogate(body)) throw new Error("text");
   if (typeof now !== "string") throw new Error("now");
-  if (typeof author !== "string" || author === "" || author.length > AUTHOR_MAX) throw new Error("author");
-  if (typeof rid !== "string" || rid === "" || repliesOf(edits[i]).some((r) => r?.id === rid)) throw new Error("rid");
+  if (typeof author !== "string" || author === "" || author.length > AUTHOR_MAX || hasLoneSurrogate(author)) throw new Error("author");
+  if (typeof rid !== "string" || rid === "" || rid.length > REPLY_ID_MAX || hasLoneSurrogate(rid) || repliesOf(edits[i]).some((r) => r?.id === rid)) throw new Error("rid");
   const out = edits.slice();
   out[i] = { ...edits[i], replies: [...repliesOf(edits[i]), { id: rid, author, text: body, ts: now }] };
   return out;
