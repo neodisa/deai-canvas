@@ -94,7 +94,7 @@ import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
 import { mountPanelResize } from './panel-resize.js';
-import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, navKeyDir, undoKeyOf } from './nav.js';
+import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
 import { claudeToastKey, runCommand, unhookToastKey } from './setup-model.js';
@@ -3007,7 +3007,7 @@ async function agentShow(item) {
   if (hasNode) flowView.focus(top, { pulse: true });
 }
 
-const agentToast = (key, ...args) => { lastToastKey = key; toast(t(key, ...args)); };
+const agentToast = (key, ...args) => { lastToastKey = key; toast(keyHint(t(key, ...args), isMacPlatform())); };   // тексти пишуть ⌘; на Windows — Ctrl (agUndoDepth)
 const agentCtx = {
   show: (item) => { agentShow(item); },
   openHistory: () => { openHistory(picked || (curTask?.iterations || []).at(-1)?.id); },   // історія — про ІТЕРАЦІЮ, не про правку
@@ -9714,7 +9714,11 @@ async function finishWrite(r, kind = null) {
     let busy = false;
     try { busy = editCtlNow().busy() === true; } catch (e) { /* без контролера черги нема */ }
     if (!quiet && !busy) { try { await render(); } catch (e) { /* перемальовка не мусить валити жест */ } }
-  } else if (res.focus) { try { focusAfter(res.focus); } catch (e) { /* фокус — косметика: запис уже лежить */ } }
+  } else {
+    if (res.focus) { try { focusAfter(res.focus); } catch (e) { /* фокус — косметика: запис уже лежить */ } }
+    /* відкрита історія цієї ітерації не мусить застаріти: запис змінив flow.json — перечитуємо список без закриття панелі (помилка — стара картина). */
+    try { if (histOpen && histOpen.id === picked) histRefresh(histOpen.id).catch(() => {}); } catch (e) { /* історія — другорядна */ }
+  }
   return res;
 }
 async function onFlowIntent(intent) {

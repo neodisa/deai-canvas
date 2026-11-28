@@ -2908,3 +2908,82 @@ test("Т-Б21b: порожня назва Старту — скасування 
   assert.deepEqual(await intents(page), [{ op: "relabel", flow: "f", target: { node: "s" }, field: "label", value: "Вхід" }]);
   await page.close();
 });
+
+/* ══ Ревʼю доріжки UI: клавіші лише з фокусом на полотні; бейдж не краде влучання ══ */
+test("ревʼю: клавіші полотна (Backspace/Delete/F2, V/S/D/A) НЕ діють, поки фокус на картці бічної панелі; фокус на полотні чи ніде — діють", async () => {
+  const page = await open();
+  await tool21(page, null);
+  await page.evaluate(() => { const d = document.createElement("div"); d.id = "side"; d.tabIndex = 0; document.body.append(d); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
+  await page.locator("#side").focus();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "side");
+  for (const k of ["Backspace", "Delete", "F2", "s", "d", "a"]) await page.keyboard.press(k);
+  assert.deepEqual(await intents(page), [], "вузол не прибрано з-під фокусу в панелі");
+  assert.equal(await page.locator(".fv-ied").count(), 0, "F2 не відкрив поле");
+  assert.equal(await toolOf(page), "select", "інструмент не змінився");
+  assert.deepEqual(await toolEvents(page), []);
+  await page.evaluate(() => document.activeElement.blur());                  // фокус нікуди (body) — полотно
+  await page.keyboard.press("s");
+  assert.equal(await toolOf(page), "screen", "фокус ніде — клавіша працює");
+  await page.keyboard.press("v");
+  await page.keyboard.press("Backspace");
+  assert.deepEqual((await intents(page)).map((i) => [i.op, i.node]), [["remove-node", "a"]], "Backspace на полотні прибирає вибране");
+  await page.evaluate(() => { const h = document.createElement("button"); h.id = "inhost"; window.fv.kit().host.append(h); window.events.length = 0; });
+  await page.locator("#inhost").focus();                                      // фокус усередині полотна — теж полотно
+  await page.keyboard.press("d");
+  assert.equal(await toolOf(page), "decision");
+  await page.close();
+});
+
+/** Точка всередині І бейджа, І вузла (бейдж виступає за кут вузла: стоїть лише частково над ним). */
+async function badgeOverNode(page, node) {
+  return page.evaluate((n) => {
+    const b = document.querySelector(`#flow-root .fv-obadge[data-node="${n}"]`).getBoundingClientRect();
+    const r = window.fv.kit().rectOf(n), k = window.fv.kit(), st = k.stage.getBoundingClientRect();
+    const a = k.toScreen(r.x, r.y), z = k.toScreen(r.x + r.w, r.y + r.h);
+    const x0 = Math.max(b.left, st.left + a.x), x1 = Math.min(b.right, st.left + z.x), y0 = Math.max(b.top, st.top + a.y), y1 = Math.min(b.bottom, st.top + z.y);
+    return x1 - x0 > 4 && y1 - y0 > 4 ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : null;
+  }, node);
+}
+
+test("ревʼю: стрілку, відпущену над бейджем вузла, прикріплено до самого вузла — вибір екрана не відкривається", async () => {
+  const page = await open();
+  await edit11(page);
+  await page.evaluate(() => window.badges.update({ byNode: { "f:b": { n: 2, awaiting: true } }, open: true }));
+  await page.waitForSelector("#flow-root .fv-obadge");
+  const over = await badgeOverNode(page, "b");
+  assert.ok(over, "бейдж перекриває кут вузла b");
+  assert.equal(await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y).closest(".fv-obadge"), over), true, "у цій точці зверху справді бейдж");
+  await page.evaluate(() => { window.events.length = 0; });
+  const from = await portAt(page, "a", "R");
+  await hold(page, from, over);
+  await page.mouse.up();
+  const got = await intents(page);
+  assert.deepEqual(got.map((i) => [i.op, i.from.node, i.to.node]), [["add-edge", "a", "b"]], "ребро a→b, а не add-screen");
+  assert.equal(await page.locator(".fv-pick").count(), 0, "вибору екрана нема");
+  await page.close();
+});
+
+test("ревʼю: інструмент S, клік по бейджу вузла — ні вибору екрана, ні наміру; onScope бейджа спрацьовує один раз", async () => {
+  const page = await open();
+  await tool21(page, "screen");
+  await page.evaluate(() => window.badges.update({ byNode: { "f:b": { n: 2, awaiting: true } }, open: true }));
+  await page.waitForSelector("#flow-root .fv-obadge");
+  const over = await badgeOverNode(page, "b");
+  assert.ok(over);
+  await page.evaluate(() => { window.events.length = 0; });
+  await clickAt(page, over);
+  assert.equal(await page.locator(".fv-pick").count(), 0, "вибору екрана нема");
+  assert.deepEqual(await intents(page), []);
+  assert.equal((await page.evaluate(() => window.events.filter((e) => e.type === "scope"))).length, 1, "клік по бейджу відкрив його скоуп");
+  const out = await page.evaluate(() => {                                 // верхній лівий куток бейджа — ПОЗА вузлом, над порожнечею полотна
+    const b = document.querySelector("#flow-root .fv-obadge").getBoundingClientRect(), k = window.fv.kit(), r = k.rectOf("b"), st = k.stage.getBoundingClientRect(), a = k.toScreen(r.x, r.y);
+    const p = { x: b.left + 3, y: b.top + 3 };
+    return { p, outside: p.x < st.left + a.x || p.y < st.top + a.y, onBadge: !!document.elementFromPoint(p.x, p.y)?.closest(".fv-obadge") };
+  });
+  assert.equal(out.outside && out.onBadge, true, "точка на бейджі й поза вузлом");
+  await clickAt(page, out.p);
+  assert.equal(await page.locator(".fv-pick").count(), 0, "над порожнечею під бейджем вибір екрана теж не відкривається");
+  assert.deepEqual(await intents(page), []);
+  assert.equal((await page.evaluate(() => window.events.filter((e) => e.type === "scope"))).length, 2);
+  await page.close();
+});

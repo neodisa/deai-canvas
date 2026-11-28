@@ -270,6 +270,30 @@ test("розмітка: усе, що вводить користувач, екр
   assert.match(html, /&lt;script&gt;/);
 });
 
+test("розмітка: рядок перевірки (текст, «де», ключ) і чіп скоупу екрануються — з назв вузлів/флоу, що приходять із файла", () => {
+  const evil = '<img src=x onerror="window.__xss=1">"\'><b id=pwn>x</b>';
+  const lookup = { ...L, flowTitle: () => evil, nodeLabel: () => evil };
+  const ui = newUiState(); ui.checksOpen = true;
+  const rows = HT(M([E("e1")], { checks: [{ code: evil, flow: "f1", ref: "n1", text: evil }], lookup }), ui);
+  assert.doesNotMatch(rows, /<img|<b id=pwn/, "жодної живої розмітки з даних");
+  assert.match(rows, /data-ck=/, "рядок перевірки намальовано");
+  assert.match(rows, /class="ag-t">&lt;img/, "текст перевірки екранований");
+  assert.match(rows, /class="ag-w">&lt;img/, "«де» перевірки екрановане");
+  assert.doesNotMatch(rows, /data-ck="[^"]*"[^>]*onerror/, "ключ рядка не виходить з атрибута");
+  const chip = HT(M([E("e1")], { scope: { flow: "f1", node: "n1" }, lookup }), newUiState());
+  assert.doesNotMatch(chip, /<img|<b id=pwn/);
+  assert.match(chip, /class="ag-scope"[^>]*>&lt;img/, "підпис чіпа скоупу екранований");
+});
+
+test("картка: підказка ↶ — ⌘Z на Mac, Ctrl+Z на інших; сама розмітка без втрати", () => {
+  const m = M([E("e1")]);
+  for (const [mac, want] of [[true, "Скасувати · ⌘Z"], [false, "Скасувати · Ctrl+Z"]]) {
+    const ui = newUiState(); ui.mac = mac;
+    const html = HT(m, ui);
+    assert.ok(html.includes(`data-undo="e1" title="${want}" aria-label="${want}"`), String(mac));
+  }
+});
+
 test("розмітка: порожні стани, секції, сироти, рядок «Полотно помітило»", () => {
   assert.match(HT(M([])), new RegExp(t("agEmpty")));
   assert.match(HT(M([E("e1")], { query: "ніщо" })), new RegExp(t("agNone")));

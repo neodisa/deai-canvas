@@ -1046,6 +1046,19 @@ test("Т-Б21c: токени стрілок у :root і жодного коль�
   for (const tok of ["--fv-main", "--fv-hi", "--fv-edge", "--fv-chip-border"]) assert.ok(css.includes(`${tok}:var(`), `${tok} на .fv-stage — з існуючих токенів`);
 });
 
+/* Власник: у правилах лише токени. Блоки Т-Б12b (панель дій), Т-Б13a/b (меню, привид), Т-Б14 (меню «Анатомія») — від маркера до наступного `/* flow-2b:`. */
+test("Т-Б12b/13a/13b/14: ні #hex, ні rgb()/rgba()/hsl() у правилах блоків — лише токени (тіні й білий — через color-mix від `--g*`)", () => {
+  const css = readCss();
+  for (const id of ["Т-Б12b", "Т-Б13a", "Т-Б13b", "Т-Б14"]) {
+    const a = css.indexOf(`/* flow-2b: ${id} */`);
+    assert.ok(a >= 0, `немає блоку ${id}`);
+    const n = css.indexOf("/* flow-2b: ", a + 10);
+    const body = stripComments(css.slice(a, n > a ? n : undefined));
+    assert.ok(body.includes("{"), `блок ${id} без правил`);
+    assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, `літерал кольору в правилах блоку ${id}`);
+  }
+});
+
 /* ===================================================================
    Т-Б16: пігулка «Агент», бейдж об'єкта, п'ята права панель
    =================================================================== */
@@ -1081,4 +1094,18 @@ test("Т-Б16: пігулка ширша за круглу кнопку; бей�
   assert.match(cssRule(css, ".fv-obadges"), /pointer-events:\s*none/);
   assert.match(cssRule(css, ".fv-obadge"), /pointer-events:\s*auto/);
   assert.match(cssRule(css, ".fv-obadge"), /translate\(-30%,\s*-55%\)/);
+});
+
+/* Т-Б15b (історія) і Т-Б21b (іменовані Старт/Фініш): маркери стоять НЕ на початку відокремленого блоку, а посеред файла, тож «до наступного маркера» зачепило б чужі правила (0.33 `fr-*`, flow-2a). Тут — лише авторські правила: від маркера до порожнього рядка чи наступного коментаря. */
+test("Т-Б15b/Т-Б21b: ні #hex, ні rgb()/rgba()/hsl() у власних правилах блоків — лише токени", () => {
+  const css = readCss();
+  for (const id of ["Т-Б15b", "Т-Б21b"]) {
+    const a = css.indexOf(`/* flow-2b: ${id}`);
+    assert.ok(a >= 0, `немає блоку ${id}`);
+    const lines = css.slice(css.indexOf("\n", a) + 1).split("\n"), own = [];
+    for (const l of lines) { if (l.trim() === "" || l.startsWith("/*")) break; own.push(l); }
+    const body = own.join("\n");
+    assert.ok(own.length >= 4 && body.includes("{"), `блок ${id}: знайдено ${own.length} рядків правил`);
+    assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, `літерал кольору в правилах блоку ${id}`);
+  }
 });

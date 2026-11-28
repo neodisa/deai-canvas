@@ -22,6 +22,16 @@ export function badgeSpecs({ byNode, flowId, open }) {
   return out;
 }
 
+/** Розмітка бейджів рядком (чисто): усе, що походить з даних (`flow`, `node`, назва), — через `esc`. */
+export function badgesHTML(specs, labelOf, t = tr) {
+  return specs.map((s) => {
+    const label = labelOf(s.flow, s.node);
+    const aria = s.awaiting ? t("agObjAsk", label, s.n) : t("agObj", label, s.n);
+    return `<button class="fv-obadge${s.awaiting ? " ask" : ""}" type="button" data-flow="${esc(s.flow)}" data-node="${esc(s.node)}" aria-label="${esc(aria)}" title="${esc(aria)}">`
+      + `${agentMarkSlot(s.awaiting ? "ask" : "idle", 16, `obj:${s.flow}:${s.node}`)}<b>${s.n}</b></button>`;
+  }).join("");
+}
+
 /**
  * `view` — полотно (`createFlowView`: `kit()` і `on(type, fn)`). `deps`: `{onScope(flowId, nodeId), labelOf?(flowId, nodeId), t?}`.
  * Повертає `{update({byNode, open}), destroy()}`. `update` лише запам'ятовує дані й перемальовує; позиції рахуються з камери при кожному `render`/`camera`.
@@ -47,12 +57,7 @@ export function createObjBadges(view, deps = {}) {
     if (sig !== key) {
       key = sig;
       disposeAgentMarks(layer);
-      layer.innerHTML = specs.map((s) => {
-        const label = labelOf(s.flow, s.node);
-        const aria = s.awaiting ? t("agObjAsk", label, s.n) : t("agObj", label, s.n);
-        return `<button class="fv-obadge${s.awaiting ? " ask" : ""}" type="button" data-flow="${esc(s.flow)}" data-node="${esc(s.node)}" aria-label="${esc(aria)}" title="${esc(aria)}">`
-          + `${agentMarkSlot(s.awaiting ? "ask" : "idle", 16, `obj:${s.flow}:${s.node}`)}<b>${s.n}</b></button>`;
-      }).join("");
+      layer.innerHTML = badgesHTML(specs, labelOf, t);
       mountMarks(layer);
     }
     for (const el of layer.children) {

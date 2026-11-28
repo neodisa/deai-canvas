@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { RESERVED_Q, LOOSE_ID, DRAFT_ID, ANAT_LAYERS, draftFlow, looseFlow, flowStateOf, shotKey, stateQuery, checkState, readFlows, framesOf, mainPath } from "../app/flow-model.js";
 import { LAYERS as ANATOMY_LAYERS } from "../app/flow-anatomy.js";
 import { checkFlows } from "../app/flow-check.js";
-import { t } from "../app/i18n.js";
+import { t, DICT } from "../app/i18n.js";
 import * as FM from "../app/flow-model.js";
 import { stateToHash, stateFromHash } from "../app/flow-model.js";
 import { formatLocation, parseLocation } from "../app/location-model.js";
@@ -712,4 +712,19 @@ test("б (M3): віртуальні флоу несуть null у сирих п�
     gesture: null, label: null, when: null, route: null, fromSide: null, toSide: null, draft: false, removing: false });
   const l = looseFlow(PG.slice(0, 1));
   assert.equal(l.nodes[0].rawNode, null);
+});
+
+test("v3: `page` на start/end/decision/sub не читається — одна скарга на вузол, а не мовчки", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [
+    { id: "s", kind: "start", page: "welcome" }, { id: "d", kind: "decision", page: "welcome" },
+    { id: "x", kind: "sub", flow: "g", page: "welcome" }, { id: "e", kind: "end", page: "home" }, { id: "ok", kind: "end" }], edges: [] },
+    { id: "g", title: "Вкладений", parent: "f", nodes: [], edges: [] }]), FPAGES);
+  assert.deepEqual(r.problems, [t("flowPageIgnored", "s", "start"), t("flowPageIgnored", "d", "decision"), t("flowPageIgnored", "x", "sub"), t("flowPageIgnored", "e", "end")]);
+  assert.equal(r.flows[0].nodes.length, 5, "вузли лишаються, `page` у них порожня");
+  assert.ok(r.flows[0].nodes.every((n) => n.page === null));
+});
+
+test("EN: Старт/Фініш — Start/Finish (не End)", () => {
+  assert.equal(DICT.en.flowEnd, "Finish");
+  assert.match(DICT.en.chkNoEnd("X"), /no Finish node/);
 });

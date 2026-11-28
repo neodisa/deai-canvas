@@ -353,11 +353,13 @@ export function createFlowEdit(view, deps = {}) {
     return { op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) };
   }
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
+  /** Фокус стоїть поза полотном (картка агента, рядок дерева, кнопка оболонки…): клавіші полотна — не його. Нікуди не сфокусовано (`body`) — полотно. */
+  const focusOffCanvas = () => { const a = document.activeElement; return !!a && a !== document.body && a !== document.documentElement && !kit.host.contains(a); };
   /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
   function onKey(ev) {
     if (dead || !canEdit() || gest?.started || dragging || kit.nodeDragging()) return;
     const act = keyAction(ev);
-    if (!act || typing(ev.target) || typing(document.activeElement) || ied || pick) return;
+    if (!act || typing(ev.target) || typing(document.activeElement) || focusOffCanvas() || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;
     const sel = kit.selection(), flow = kit.flow();
     if (!sel || !flow) return;
@@ -372,7 +374,9 @@ export function createFlowEdit(view, deps = {}) {
     }
     send(removeIntentOf(sel));
   }
-  document.addEventListener("keydown", onKey);
+  /* Захоплення (capture), як і в клавіш інструментів: глобальна клавіша оболонки F2 («перейменувати задачу») стоїть на `document` у фазі спливання й раніше за нас
+     забирала F2 у вибраного екрана. Ми діємо лише там, де є що перейменувати, і тоді `preventDefault` — оболонка бачить `defaultPrevented` і мовчить. */
+  document.addEventListener("keydown", onKey, true);
   const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
   /* ── панелі дій вузла й ребра (Т-Б12b) ──
@@ -657,11 +661,16 @@ export function createFlowEdit(view, deps = {}) {
     const c = view.camera();
     return { point: { x: c.x + g.fixedW.x * c.s, y: c.y + g.fixedW.y * c.s }, n: null };
   }
+  /** Верхній елемент під точкою, КРІЗЬ бейджі об'єктів (`.fv-obadges`): бейдж — не поверхня, а позначка на вузлі; стрілка, відпущена над ним, влучає у вузол під ним. */
+  function hitAt(cx, cy) {
+    const all = document.elementsFromPoint(cx, cy);
+    return all.find((e) => !e.closest(".fv-obadges")) ?? null;
+  }
   /** Що під указівником: `{ref, kind, rect}` — вузол чи стан; `{empty: true}` — порожнеча полотна; `null` — поза стадією чи над її поверхнею (мінікарта, легенда…). */
   function overAt(cx, cy) {
     const rb = kit.host.getBoundingClientRect();
     if (cx < rb.left || cx > rb.right || cy < rb.top || cy > rb.bottom) return null;
-    const el = document.elementFromPoint(cx, cy);
+    const el = hitAt(cx, cy);
     if (!(el instanceof Element) || !kit.host.contains(el) || el.closest(UI_SEL)) return null;
     const ref = kit.refAt(el);
     if (!ref) return { empty: true };
@@ -773,7 +782,8 @@ export function createFlowEdit(view, deps = {}) {
   function toolOver(cx, cy) {
     const rb = kit.host.getBoundingClientRect();
     if (cx < rb.left || cx > rb.right || cy < rb.top || cy > rb.bottom) return null;
-    const el = document.elementFromPoint(cx, cy);
+    if (document.elementFromPoint(cx, cy)?.closest(".fv-obadge")) return null;          // клік по самому бейджу — його справа (скоуп), не інструмента
+    const el = hitAt(cx, cy);
     if (!(el instanceof Element) || !kit.host.contains(el) || el.closest(`${UI_SEL},.fv-port,.fv-end[data-end],.fv-tport`)) return null;
     if (kit.edgeAt(el) !== null) return { edge: true };
     return overAt(cx, cy);
@@ -826,7 +836,7 @@ export function createFlowEdit(view, deps = {}) {
     if (!toolActive() || gest || dragging || kit.nodeDragging()) return;
     const esc = ev.key === "Escape" && tool !== "select" && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229;
     const to = esc ? "select" : toolKey(ev);
-    if (!to || typing(ev.target) || typing(document.activeElement) || ied || pick) return;
+    if (!to || typing(ev.target) || typing(document.activeElement) || focusOffCanvas() || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;
     if (esc) { ev.preventDefault(); ev.stopPropagation(); }     // Esc спершу повертає «Вибір»; вибір і драбинка Escape оболонки — наступним натисканням
     else if (ev.repeat) return;
@@ -865,7 +875,7 @@ export function createFlowEdit(view, deps = {}) {
       kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
       window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
       toolSubs.clear();
-      document.removeEventListener("keydown", onKey); offDbl();
+      document.removeEventListener("keydown", onKey, true); offDbl();
       for (const off of offs) off();
       dead = true;
       kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;

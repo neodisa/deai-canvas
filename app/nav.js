@@ -45,6 +45,15 @@ export function isMacPlatform(nav) {
 }
 
 /**
+ * Підказка з клавішею під платформу (чисто): тексти словника пишуть ⌘; на не-Mac показуємо Ctrl (⇧⌘Z → Ctrl+Shift+Z, ⌘Z → Ctrl+Z).
+ * `mac` не задано — визначаємо за `isMacPlatform()`. Інші символи рядка не чіпає.
+ */
+export function keyHint(text, mac) {
+  const m = mac === undefined ? isMacPlatform() : mac === true;
+  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
+}
+
+/**
  * Ідентифікатор клавіші (чисто): якщо `key` — один друкований ASCII-символ, вирішує він (Dvorak/Colemak: фізична F там видає `u`/`e`
  * і не мусить красти ⌘U/⌘E); інакше (нелатинська розкладка, мертві клавіші) — фізичний `code`. Латинь `key` — у нижньому регістрі.
  */

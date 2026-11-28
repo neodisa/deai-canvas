@@ -9,6 +9,7 @@
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
+import { keyHint } from "./nav.js";
 import { agentMarkSlot, mountMarks, disposeAgentMarks } from "./agent-mark.js";
 import { awaiting, isTaken, isV3, visibleChecks } from "./flow-edits-model.js";
 import { orphansOf, isOverridden } from "./flow-revert.js";
@@ -263,7 +264,7 @@ function cardHTML(it, t, ui) {
     other && it.canTakeBack ? ib("data-takeback", "agxTakeBack", agentMarkSlot("idle", 16, "tb:" + it.key)) : "",
     other && it.canReopen ? ib("data-reopen", "agxReopen", ico("refresh", 14)) : "",
     other && it.canReset ? ib("data-treset", "agxTunerReset", ico("x", 14)) : "",
-    it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(t("agUndo"))}" aria-label="${esc(t("agUndo"))}">${ico("undo", 14)}</button>` : "",
+    it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(keyHint(t("agUndo"), ui.mac))}" aria-label="${esc(keyHint(t("agUndo"), ui.mac))}">${ico("undo", 14)}</button>` : "",
     it.canHistory ? `<button class="ag-ib" type="button" data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
   ].join("");
   const diff = open && it.diff ? `<div class="ag-diff"><div class="was"><i>${esc(t("agWas"))}</i><span class="ag-was">${esc(it.diff.was)}</span></div><div class="now"><i>${esc(t("agNow"))}</i><span class="ag-now">${esc(it.diff.now)}</span></div></div>` : "";

@@ -2563,13 +2563,13 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 /* flow-2b: Т-Б12b */
 /* Панель дій над вибраним: темна смужка в шарі портів (під полем правки, над портами); роздільники між групами; на час жесту стрілки/вузла її нема. */
 .fv-act{position:absolute;z-index:8;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;pointer-events:auto;white-space:nowrap;user-select:none;
-  background:color-mix(in oklch,var(--g900) 94%,transparent);color:#fff;box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
-.fv-act button{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;box-sizing:border-box;border:0;border-radius:7px;cursor:pointer;font:inherit;font-size:12px;color:rgba(255,255,255,.88);background:transparent}
+  background:color-mix(in oklch,var(--g900) 94%,transparent);color:var(--g50);box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
+.fv-act button{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;box-sizing:border-box;border:0;border-radius:7px;cursor:pointer;font:inherit;font-size:12px;color:color-mix(in srgb,var(--g50) 88%,transparent);background:transparent}
 .fv-act button.ic{width:30px;padding:0;justify-content:center}
-.fv-act button:hover{background:rgba(255,255,255,.1);color:#fff}
-.fv-act button[aria-pressed="true"]{background:rgba(255,255,255,.2);color:#fff}
-.fv-act button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
-.fv-act .sep{display:block;flex:none;width:1px;height:18px;margin:0 3px;background:rgba(255,255,255,.18)}
+.fv-act button:hover{background:color-mix(in srgb,var(--g50) 10%,transparent);color:var(--g50)}
+.fv-act button[aria-pressed="true"]{background:color-mix(in srgb,var(--g50) 20%,transparent);color:var(--g50)}
+.fv-act button:focus-visible{outline:2px solid var(--g50);outline-offset:-2px}
+.fv-act .sep{display:block;flex:none;width:1px;height:18px;margin:0 3px;background:color-mix(in srgb,var(--g50) 18%,transparent)}
 .fv-stage.moving .fv-act{display:none}
 /* flow-2b: Т-Б9 */
 /* Чернетки власника: пунктир кольору «пропонує агент»; «прибирається» — приглушено й закреслено. */
@@ -2605,7 +2605,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-more{width:22px;height:22px;display:grid;place-items:center;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dim);cursor:pointer;opacity:0}
 .ft-row:hover .ft-more,.ft-row:focus-within .ft-more,.ft-more[aria-expanded="true"]{opacity:1}
 .ft-more:hover,.ft-more[aria-expanded="true"]{background:var(--s4);color:var(--hi)}
-.ft-menu{position:absolute;min-width:200px;box-sizing:border-box;padding:4px;background:var(--s1);border:1px solid var(--line2);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px rgba(0,0,0,.4)}
+.ft-menu{position:absolute;min-width:200px;box-sizing:border-box;padding:4px;background:var(--s1);border:1px solid var(--line2);border-radius:var(--r-lg,10px);box-shadow:0 12px 32px color-mix(in oklch,var(--g950) 40%,transparent)}
 .ft-mi{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:var(--r-sm,6px);background:transparent;color:var(--mid);font:inherit;text-align:left;cursor:pointer}
 .ft-mi:hover{background:var(--s3);color:var(--hi)}
 .ft-mi.bad{margin-top:5px;position:relative}
@@ -2619,7 +2619,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 .ft-row.dz-before::after{top:-1px}
 .ft-row.dz-after::after{bottom:-1px}
 .ft-row.dz-no{cursor:not-allowed;opacity:.45}
-.ft-ghost{position:fixed;z-index:400;pointer-events:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 10px;border-radius:6px;background:var(--s1);color:var(--hi);font-size:12px;border:1px solid var(--line2);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.ft-ghost{position:fixed;z-index:400;pointer-events:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 10px;border-radius:6px;background:var(--s1);color:var(--hi);font-size:12px;border:1px solid var(--line2);box-shadow:0 6px 18px color-mix(in oklch,var(--g950) 35%,transparent)}
 body.ft-dragging{user-select:none;cursor:grabbing}
 
 /* flow-2b: Т-Б20 — марка агента. Кольори — currentColor; гачки --am-eye, --am-frame, --am-frame-opacity (.6), --am-off-opacity (.5) задає споживач. */
@@ -2652,7 +2652,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .fv-an-err{font-size:.62em;line-height:1.4;color:var(--bad-ink)}
 /* Меню «Анатомія» під панеллю дій: шари з лічильниками. */
 .fv-act-menu{position:absolute;left:0;top:calc(100% + 6px);display:flex;flex-direction:column;gap:2px;padding:3px;border-radius:10px;min-width:100%;box-sizing:border-box;
-  background:color-mix(in oklch,var(--g900) 94%,transparent);color:#fff;box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
+  background:color-mix(in oklch,var(--g900) 94%,transparent);color:var(--g50);box-shadow:0 6px 20px color-mix(in oklch,var(--g900) 30%,transparent)}
 .fv-act-menu button{justify-content:flex-start}
 
 /* flow-2b: Т-Б15 */

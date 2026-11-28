@@ -258,12 +258,16 @@ function readOne(f, id, at, byId, problems, v3) {
       n.label = str(node.label) || page.name;
       n.states = readStates(node, byId, problems, v3);
     } else if (kind === "start") {
+      if (node.page !== undefined && node.page !== null) problems.push(t("flowPageIgnored", node.id, kind));
       n.label = str(node.label) || t("flowStart");
     } else if (kind === "end") {
+      if (node.page !== undefined && node.page !== null) problems.push(t("flowPageIgnored", node.id, kind));
       n.label = str(node.label) || t("flowEnd");
     } else if (kind === "decision") {
+      if (node.page !== undefined && node.page !== null) problems.push(t("flowPageIgnored", node.id, kind));
       n.label = str(node.label) || "?";
     } else {                          // sub
+      if (node.page !== undefined && node.page !== null) problems.push(t("flowPageIgnored", node.id, kind));
       if (!str(node.flow)) { problems.push(t("flowSubNoFlow", node.id)); continue; }
       n.flow = node.flow;
       n.label = typeof node.label === "string" ? node.label : "";   // назву флоу підставляє полотно

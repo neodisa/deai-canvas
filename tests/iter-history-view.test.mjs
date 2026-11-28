@@ -116,3 +116,11 @@ test("текст запису — лише текст: розмітка в args.
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img/);
 });
+
+test("кнопки повернення флоу: `sha` з історії екранується в усіх трьох атрибутах", () => {
+  setLang("uk");
+  const evil = 'a1" onclick="window.__xss=1" x="';
+  const html = histHTML({ label: "it1", entries: [{ sha: evil, at: "2026-11-27T10:00:00+01:00", actor: { kind: "person", name: "Я" }, kind: "flow", args: { note: "x" }, text: "", files: [], more: 0, touchesFlow: true }] }, { now: new Date("2026-11-27T12:00:00+01:00") });
+  assert.doesNotMatch(html, /" onclick="/, "лапка не виходить з атрибута");
+  assert.equal((html.match(/data-sha="a1&quot; onclick=&quot;window\.__xss=1&quot; x=&quot;"/g) ?? []).length, 3);
+});
