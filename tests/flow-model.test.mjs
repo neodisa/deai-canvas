@@ -677,3 +677,39 @@ test("б: сторінка без anat і без data дістає порожн�
 test("б: ANAT_LAYERS у читачі збігається з LAYERS анатомії (цикл імпортів не дозволяє імпортувати, тож парність стереже тест)", () => {
   assert.deepEqual([...ANAT_LAYERS].sort(), [...ANATOMY_LAYERS].sort());
 });
+
+// ═══ Т-Б1, виправлення після ревʼю ═══
+
+test("б (I1): draft — поняття v3: у v1 вузол без page лишається flowNoPage, стан без page/state — flowStateOneOf", () => {
+  const r = readFlows({ flows: [{ id: "f", nodes: [{ id: "n", draft: true }, { id: "a", page: "welcome", states: [{ id: "s", draft: true }] }], edges: [] }] }, FPAGES);
+  assert.equal(r.version, 1);
+  assert.deepEqual(r.flows[0].nodes.map((n) => n.id), ["a"], "v1-чернетка без page відкинута, як до етапу Б");
+  assert.deepEqual(r.flows[0].nodes[0].states, []);
+  assert.deepEqual(r.problems, [t("flowNoPage", t("flowNode", "n"), undefined), t("flowStateOneOf", "s", "a")]);
+});
+
+test("б (M1): anat із самих пробілів — не пункт; задовгий невідомий layer обрізується в повідомленні", () => {
+  const long = "x".repeat(1_000_000);
+  const r = readFlows(v3([], { pages: { home: { anat: [{ layer: "go", text: "   \n\t" }, { layer: long, text: "а" }] } } }), FPAGES);
+  assert.deepEqual(r.pages.home.anat, []);
+  assert.equal(r.problems[0], t("flowAnatBad", "home", 1));
+  assert.ok(r.problems[1].length < 300, "повідомлення не росте разом із чужим рядком");
+  assert.equal(r.problems[1], t("flowAnatLayer", "home", `${"x".repeat(80)}…`));
+});
+
+test("б (M2): стан із параметрами й draft:true без page — НЕ pending, ключ кадру є", () => {
+  const r = readFlows(v3([{ id: "f", nodes: [{ id: "a", page: "welcome", states: [{ id: "p", state: { a: "1" }, draft: true }] }], edges: [] }]), FPAGES);
+  const [s] = r.flows[0].nodes[0].states;
+  assert.deepEqual([s.pending, s.draft, s.key], [false, true, shotKey("welcome", { a: "1" })]);
+  assert.deepEqual(r.problems, []);
+});
+
+test("б (M3): віртуальні флоу несуть null у сирих полях вузла, стану й ребра", () => {
+  const d = draftFlow(PG.slice(0, 2), (id) => (id === "a" ? [{ to: "b" }] : []), (id) => (id === "b" ? "a" : null));
+  assert.deepEqual(d.nodes.find((n) => n.id === "a").states[0], { id: "b", page: "b", state: null, key: shotKey("b", null), label: PG[1].name,
+    rawState: null, draft: false, removing: false, pending: false });
+  assert.deepEqual(d.edges[0], { rawEdge: null, rawFrom: null, rawTo: null, from: "__start", fromState: null, to: "a", toState: null, kind: "go", el: null,
+    gesture: null, label: null, when: null, route: null, fromSide: null, toSide: null, draft: false, removing: false });
+  const l = looseFlow(PG.slice(0, 1));
+  assert.equal(l.nodes[0].rawNode, null);
+});
