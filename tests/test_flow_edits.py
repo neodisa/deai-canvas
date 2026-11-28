@@ -1,0 +1,636 @@
+import copy, json, os, subprocess, sys, tempfile, threading, time, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+import flow_edits as fe
+
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'flow-edit-landed.json')
+
+
+def edit(n=1, status='new', **kw):
+    e = {'id': f'fe_aaaa{n:02d}' if isinstance(n, int) and not isinstance(n, bool) and n < 100 else 'fe_aaaa99', 'n': n, 'kind': 'add-edge', 'flow': 'f', 'target': {'edge': {'from': 'a', 'to': 'b'}}, 'text': 't',
+         'why': '', 'status': status, 'replies': [], 'by': 'owner', 'at': '2026-11-27T10:00:00Z', 'prev': None}
+    e.update(kw)
+    return e
+
+
+def agent_reply(text='питання', rid='fr_ag0001'):
+    return {'id': rid, 'author': 'AI', 'text': text, 'ts': '2026-11-27T10:05:00Z', 'agent': True}
+
+
+def own_reply(text='відповідь', rid='fr_ow0001'):
+    return {'id': rid, 'author': 'Я', 'text': text, 'ts': '2026-11-27T10:06:00Z'}
+
+
+def code_of(fn, *a, **kw):
+    with __import__('unittest').TestCase().assertRaises(fe.FlowEditError) as c:
+        fn(*a, **kw)
+    return c.exception
+
+
+class OwnerWrite(unittest.TestCase):
+    def test_new_edit_must_be_a_fresh_owner_edit(self):
+        fe.validate_owner_write([], [edit()])
+        for bad in ({'status': 'working'}, {'status': 'done'}, {'by': 'agent'}, {'replies': [own_reply()]}):
+            with self.assertRaises(fe.FlowEditError, msg=str(bad)):
+                fe.validate_owner_write([], [edit(**bad)])
+
+    def test_n_must_grow_and_ids_must_be_unique(self):
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([edit(5, 'working')], [edit(5, 'working'), edit(3)])
+        fe.validate_owner_write([edit(5, 'working')], [edit(5, 'working'), edit(6)])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [edit(1), edit(2, id='fe_aaaa01')])
+        with self.assertRaises(fe.FlowEditError):                                   # n унікальне
+            fe.validate_owner_write([], [edit(1), {**edit(2), 'n': 1}])
+
+    def test_owner_cannot_change_status_or_rewrite_the_record(self):
+        old = [edit(1, 'working')]
+        for new in ([{**old[0], 'status': 'done'}], [{**old[0], 'status': 'new'}], [{**old[0], 'text': 'інше'}], [{**old[0], 'target': {'node': 'x'}}],
+                    [{**old[0], 'kind': 'note'}], [{**old[0], 'prev': {'x': 1}}], [{**old[0], 'flow': 'g'}], [{**old[0], 'at': 'x'}],
+                    [{**old[0], 'by': 'agent'}], [{**old[0], 'n': 9}], [{**old[0], 'id': 'fe_zzzz01'}]):
+            with self.assertRaises(fe.FlowEditError, msg=str(new)):
+                fe.validate_owner_write(old, new)
+
+    def test_status_change_is_bad_transition_other_rewrites_are_forbidden(self):
+        old = [edit(1, 'working')]
+        self.assertEqual(code_of(fe.validate_owner_write, old, [{**old[0], 'status': 'done'}]).code, 'bad-transition')
+        self.assertEqual(code_of(fe.validate_owner_write, old, [{**old[0], 'text': 'x'}]).code, 'forbidden')
+        self.assertEqual(code_of(fe.validate_owner_write, [edit(1, 'done')], []).code, 'forbidden')
+        self.assertEqual(code_of(fe.validate_owner_write, [], [edit(extra=1)]).code, 'invalid')
+        self.assertEqual(code_of(fe.validate_owner_write, [], [edit(status='working')]).code, 'bad-transition')
+
+    def test_only_a_new_untaken_edit_may_be_deleted_and_only_it_may_get_a_why(self):
+        fe.validate_owner_write([edit(1)], [])
+        fe.validate_owner_write([edit(1)], [{**edit(1), 'why': 'бо так'}])
+        for taken in (edit(1, 'working'), edit(1, 'done'), edit(1, replies=[agent_reply()])):
+            with self.assertRaises(fe.FlowEditError, msg=str(taken)):
+                fe.validate_owner_write([taken], [])
+            with self.assertRaises(fe.FlowEditError, msg=str(taken)):
+                fe.validate_owner_write([taken], [{**taken, 'why': 'пізно'}])
+        # власна відповідь не робить запис «взятим»
+        mine = edit(1, replies=[own_reply()])
+        fe.validate_owner_write([mine], [])
+        fe.validate_owner_write([mine], [{**mine, 'why': 'ще можна'}])
+
+    def test_replies_are_append_only_and_owners_own(self):
+        q = edit(1, replies=[agent_reply()])
+        fe.validate_owner_write([q], [{**q, 'replies': [agent_reply(), own_reply()]}])
+        for bad in ([own_reply()], [agent_reply('інше')], [agent_reply(), {**own_reply(), 'agent': True}], [agent_reply(), own_reply(' ')],
+                    [agent_reply(), own_reply('x' * 4001)], [agent_reply(), own_reply(rid='fr_ag0001')], [],
+                    [agent_reply(), own_reply(), own_reply(rid='fr_ow0002')][:1] + [own_reply(), own_reply()]):
+            with self.assertRaises(fe.FlowEditError, msg=str(bad)):
+                fe.validate_owner_write([q], [{**q, 'replies': bad}])
+        # зміна старої відповіді в префіксі — навіть коли довжина росте
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([q], [{**q, 'replies': [{**agent_reply(), 'ts': 'x'}, own_reply()]}])
+        # автор відповіді: рядок ≤ 200
+        for bad_author in (5, '', 'a' * 201, None):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad_author)):
+                fe.validate_owner_write([q], [{**q, 'replies': [agent_reply(), {**own_reply(), 'author': bad_author}]}])
+        fe.validate_owner_write([q], [{**q, 'replies': [agent_reply(), {**own_reply(), 'author': 'a' * 200}]}])
+
+    def test_reply_text_is_checked_after_a_js_trim(self):
+        q = edit(1)
+
+        def put(text):
+            fe.validate_owner_write([q], [{**q, 'replies': [own_reply(text)]}])
+        put('x')
+        put('  x  ')
+        put('x' * 4000)
+        put(' ' + 'x' * 4000 + ' ')                                                   # довжина — ПІСЛЯ trim
+        for blank in ('', ' ', '﻿', ' ', ' ', '　', '\t\n', ' ﻿  '):   # у JS це все trim забирає
+            with self.assertRaises(fe.FlowEditError, msg=repr(blank)):
+                put(blank)
+        for not_ws in ('\x85', '\x1c', '\x1f', '᠎', '​'):                    # а це JS trim НЕ забирає (Python strip забрав би U+0085, U+001C–1F)
+            put(not_ws)
+
+    def test_reply_id_forms(self):
+        q = edit(1)
+        for ok in ('fr_ow0001', 'будь-який', 'x' * 64):
+            fe.validate_owner_write([q], [{**q, 'replies': [own_reply(rid=ok)]}])
+        for bad in ('', 'x' * 65, 5, None):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([q], [{**q, 'replies': [own_reply(rid=bad)]}])
+
+    def test_lone_surrogate_and_oversized_text_are_refused(self):
+        for bad in (edit(text='\ud800'), edit(text='x' * 2001), edit(why='y' * 4001), edit(target={'k': '\udc00'}), edit(target={'\ud800': 1}),
+                    edit(flow='\ud800'), edit(prev={'a': ['\ud800']})):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([], [bad])
+        fe.validate_owner_write([], [edit(text='x' * 2000, why='y' * 4000)])
+        q = edit(1)
+        with self.assertRaises(fe.FlowEditError):                                      # сурогат у відповіді
+            fe.validate_owner_write([q], [{**q, 'replies': [own_reply('\ud800')]}])
+        with self.assertRaises(fe.FlowEditError):                                      # …і в чужому полі відповіді
+            fe.validate_owner_write([q], [{**q, 'replies': [{**own_reply(), 'author': '\ud800'}]}])
+
+    def test_text_length_counts_utf16_units(self):
+        fe.validate_owner_write([], [edit(text='\U0001F600' * 1000)])                  # 2000 одиниць
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [edit(text='\U0001F600' * 1001)])              # 2002 одиниці, але лише 1001 кодова точка
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [edit(why='\U0001F600' * 2001)])               # 4002 одиниці
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [edit(flow='\U0001F600' * 101)])               # 202 одиниці
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [own_reply('\U0001F600' * 2001)]}])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [{**own_reply(), 'author': '\U0001F600' * 101}]}])
+        self.assertEqual(fe.utf16_len('a\U0001F600'), 3)
+
+    def test_ids_must_match_the_strict_pattern(self):
+        for bad in ('fe_aaaa01\n', 'fe_abc', 'fe_' + 'a' * 13, 'FE_aaaa01', 'fx_aaaa01', '', 5, None, 'fe_aaaa0é'):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([], [edit(id=bad)])
+        fe.validate_owner_write([], [edit(id='fe_abcd'), edit(2, id='fe_' + 'a1' * 6)])
+        self.assertIsNone(fe.ID_RE.match('fe_aaaa\n'))
+        self.assertIsNone(fe.REPLY_ID_RE.match('fr_aaaa\n'))
+
+    def test_n_is_a_unique_integer_at_least_one_and_not_a_bool(self):
+        for bad in (True, False, 0, -1, 1.5, '1', None, 1.0):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([], [edit(n=bad)])
+
+    def test_kind_status_and_by_vocabulary(self):
+        for kw in ({'kind': 'nope'}, {'kind': 5}, {'kind': ['note']}, {'status': 'sent'}, {'status': 'question'}, {'by': 5}):
+            with self.assertRaises(fe.FlowEditError, msg=str(kw)):
+                fe.validate_owner_write([], [edit(**kw)])
+        for kind in fe.KINDS:
+            fe.validate_owner_write([], [edit(kind=kind)])
+
+    def test_list_and_record_shape(self):
+        for bad in (None, {}, 'x', [None], [[]], ['x'], [5]):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([], bad)
+        for key in sorted(fe.EDIT_KEYS):                                                # журнал — закритий формат: усі 12 ключів обовʼязкові
+            e = edit()
+            del e[key]
+            with self.assertRaises(fe.FlowEditError, msg=key):
+                fe.validate_owner_write([], [e])
+        for bad in (None, 'x', {}, 5):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([], [edit(replies=bad)])
+        for bad in (None, 'x', [None], [5], [{**own_reply(), 'agent': 'yes'}]):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)):
+                fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [bad] if not isinstance(bad, list) else bad}])
+        for k in ('id', 'author', 'text', 'ts'):                                        # обовʼязкові ключі відповіді
+            r = own_reply()
+            del r[k]
+            with self.assertRaises(fe.FlowEditError, msg=k):
+                fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [r]}])
+        for bad in (5, None, ['x']):
+            for k in ('text', 'ts'):
+                with self.assertRaises(fe.FlowEditError, msg=(k, bad)):
+                    fe.validate_owner_write([edit(1)], [{**edit(1), 'replies': [{**own_reply(), k: bad}]}])
+
+    def test_caps_on_edits_replies_and_the_why_gate(self):
+        many = [{**edit(1), 'id': f'fe_{i:06d}', 'n': i} for i in range(1, 2001)]
+        fe.validate_owner_write([], many)
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], many + [{**edit(1), 'id': 'fe_x00001', 'n': 2001}])
+        full = edit(1, replies=[agent_reply(rid=f'fr_a{i:05d}') for i in range(200)])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([full], [{**full, 'replies': full['replies'] + [own_reply()]}])
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [edit(1, replies=[agent_reply(rid=f'fr_a{i:05d}') for i in range(201)])])
+
+    def test_non_finite_numbers_are_refused(self):
+        for v in (float('nan'), float('inf')):
+            with self.assertRaises(fe.FlowEditError):
+                fe.validate_owner_write([], [edit(target={'k': v})])
+
+    def test_old_list_is_not_modified_and_junk_in_old_is_ignored(self):
+        old = [edit(1, 'working'), 'сміття']
+        snap = copy.deepcopy(old)
+        fe.validate_owner_write(old, [edit(1, 'working'), edit(2)])
+        self.assertEqual(old, snap)
+
+
+class AgentApply(unittest.TestCase):
+    NOW = '2026-11-27T11:00:00Z'
+
+    def test_allowed_transitions_and_reply_text(self):
+        for old, new in (('new', 'working'), ('new', 'done'), ('working', 'working'), ('working', 'done')):
+            out = fe.apply_agent([edit(1, old)], 'fe_aaaa01', new, 'зроблено' if new == 'done' else None, 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual(out[0]['status'], new, (old, new))
+
+    def test_forbidden_transitions_are_409_with_current_status(self):
+        for old in ('done', 'weird'):
+            with self.assertRaises(fe.FlowEditError) as c:
+                fe.apply_agent([edit(1, old)], 'fe_aaaa01', 'working', None, 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual((c.exception.code, c.exception.status), ('bad-transition', 409))
+            self.assertIn(old, c.exception.message)
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([edit(1, 'done')], 'fe_aaaa01', 'done', 'ще раз', 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual(c.exception.status, 409)
+
+    def test_agent_can_set_only_working_or_done(self):
+        for bad in ('new', 'sent', '', 5, ['done'], True):
+            with self.assertRaises(fe.FlowEditError, msg=repr(bad)) as c:
+                fe.apply_agent([edit(1)], 'fe_aaaa01', bad, 'x', 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual((c.exception.code, c.exception.status), ('invalid', 400), repr(bad))
+
+    def test_done_needs_text_empty_call_is_refused_unknown_id_is_404(self):
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([edit(1)], 'fe_aaaa01', 'done', ' ', 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual((c.exception.code, c.exception.status), ('text-required', 400))
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([edit(1)], 'fe_aaaa01', 'done', None, 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual(c.exception.code, 'text-required')
+        for st, tx in ((None, None), (None, ''), (None, '  ﻿ ')):
+            with self.assertRaises(fe.FlowEditError) as c:
+                fe.apply_agent([edit(1)], 'fe_aaaa01', st, tx, 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual((c.exception.code, c.exception.status), ('empty', 400), (st, tx))
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([edit(1)], 'fe_zzzzzz', 'done', 'x', 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual((c.exception.code, c.exception.status), ('unknown-edit', 404))
+
+    def test_working_without_text_adds_no_reply(self):
+        out = fe.apply_agent([edit(1)], 'fe_aaaa01', 'working', None, 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual(out[0]['replies'], [])
+
+    def test_text_without_status_is_a_question_in_the_thread_and_changes_nothing_else(self):
+        before = edit(1, 'working', why='бо так')
+        out = fe.apply_agent([before], 'fe_aaaa01', None, 'Прибрати й крок?', 'AI', self.NOW, 'fr_ag0009')[0]
+        self.assertEqual(out['status'], 'working')
+        self.assertEqual(out['replies'], [{'id': 'fr_ag0009', 'author': 'AI', 'text': 'Прибрати й крок?', 'ts': self.NOW, 'agent': True}])
+        for k in ('id', 'n', 'kind', 'flow', 'target', 'text', 'why', 'by', 'at', 'prev'):
+            self.assertEqual(out[k], before[k], k)
+        done = fe.apply_agent([edit(1, 'done')], 'fe_aaaa01', None, 'ще слово', 'AI', self.NOW, 'fr_ag0009')[0]
+        self.assertEqual(done['status'], 'done')                                        # відповідь без status статус не чіпає
+
+    def test_inputs_are_not_mutated_and_other_edits_are_untouched(self):
+        old = [edit(1), edit(2, 'working', replies=[agent_reply()])]
+        snap = copy.deepcopy(old)
+        out = fe.apply_agent(old, 'fe_aaaa01', 'done', 'зроблено', 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual(old, snap)
+        self.assertEqual(out[1], snap[1])
+        self.assertIsNot(out, old)
+
+    def test_reply_text_is_trimmed_with_js_trim_and_capped(self):
+        out = fe.apply_agent([edit(1)], 'fe_aaaa01', None, '  ﻿хай  ', 'AI', self.NOW, 'fr_ag0009')[0]
+        self.assertEqual(out['replies'][0]['text'], 'хай')
+        fe.apply_agent([edit(1)], 'fe_aaaa01', None, 'x' * 4000, 'AI', self.NOW, 'fr_ag0009')
+        for bad in ('x' * 4001, '\U0001F600' * 2001):
+            with self.assertRaises(fe.FlowEditError, msg=len(bad)) as c:
+                fe.apply_agent([edit(1)], 'fe_aaaa01', 'done', bad, 'AI', self.NOW, 'fr_ag0009')
+            self.assertEqual(c.exception.status, 400)
+        fe.apply_agent([edit(1)], 'fe_aaaa01', None, '\u0085', 'AI', self.NOW, 'fr_ag0009')   # U+0085 — не пробіл у JS
+        with self.assertRaises(fe.FlowEditError):
+            fe.apply_agent([edit(1)], 'fe_aaaa01', None, '\ud800', 'AI', self.NOW, 'fr_ag0009')
+
+    def test_author_rid_and_now_are_checked(self):
+        for author in ('', 'a' * 201, 5, None):
+            with self.assertRaises(fe.FlowEditError, msg=repr(author)):
+                fe.apply_agent([edit(1)], 'fe_aaaa01', None, 'x', author, self.NOW, 'fr_ag0009')
+        for rid in ('', 5, None, 'fr_ag0001'):
+            with self.assertRaises(fe.FlowEditError, msg=repr(rid)):
+                fe.apply_agent([edit(1, replies=[agent_reply()])], 'fe_aaaa01', None, 'x', 'AI', self.NOW, rid)
+        with self.assertRaises(fe.FlowEditError):
+            fe.apply_agent([edit(1)], 'fe_aaaa01', None, 'x', 'AI', 5, 'fr_ag0009')
+
+    def test_thread_is_capped(self):
+        full = edit(1, replies=[agent_reply(rid=f'fr_a{i:05d}') for i in range(200)])
+        with self.assertRaises(fe.FlowEditError) as c:
+            fe.apply_agent([full], 'fe_aaaa01', None, 'ще', 'AI', self.NOW, 'fr_ag0009')
+        self.assertEqual((c.exception.code, c.exception.status), ('too-many-replies', 400))
+        almost = edit(1, replies=[agent_reply(rid=f'fr_a{i:05d}') for i in range(199)])
+        self.assertEqual(len(fe.apply_agent([almost], 'fe_aaaa01', None, 'ще', 'AI', self.NOW, 'fr_ag0009')[0]['replies']), 200)
+
+    def test_bad_input_shapes(self):
+        for old in (None, {}, 'x'):
+            with self.assertRaises(fe.FlowEditError):
+                fe.apply_agent(old, 'fe_aaaa01', 'done', 'x', 'AI', self.NOW, 'fr_ag0009')
+        with self.assertRaises(fe.FlowEditError):                                       # запис без списку відповідей — не доповнюємо
+            fe.apply_agent([{**edit(1), 'replies': None}], 'fe_aaaa01', 'done', 'x', 'AI', self.NOW, 'fr_ag0009')
+
+
+class Landed(unittest.TestCase):
+    """Точкові перевірки порту (повна звірка зі спільною фікстурою — у test_flow_edits_parity)."""
+    RAW = {'version': 3, 'pages': {}, 'flows': [{'id': 'f', 'title': 'T', 'nodes': [{'id': 'a'}, {'id': 'b'}], 'edges': [{'from': 'a', 'to': 'b', 'label': 'L'}]}]}
+
+    def test_note_always_lands_unknown_kind_and_junk_never(self):
+        self.assertTrue(fe.landed(None, {'kind': 'note'}))
+        self.assertTrue(fe.landed('ні', {'kind': 'note'}))
+        for edit_, raw in ((None, self.RAW), ('x', self.RAW), ({'kind': 'нема'}, self.RAW), ({'kind': 'add-flow', 'target': {'flow': 'f'}}, None),
+                           ({'kind': 'add-flow', 'target': {'flow': 'f'}}, {'version': 2, 'flows': []})):
+            self.assertFalse(fe.landed(raw, edit_), repr((edit_, raw)))
+
+    def test_bool_is_not_an_integer_for_n(self):
+        raw = {'version': 3, 'flows': [{'id': 'f', 'title': 'Старе', 'nodes': [], 'edges': []}]}
+        e = {'kind': 'rename-flow', 'flow': 'f', 'n': 1, 'target': {'flow': 'f', 'next': 'Нове'}}
+        later = {'kind': 'rename-flow', 'flow': 'f', 'n': 2, 'target': {'flow': 'f', 'next': 'Ще'}}
+        self.assertTrue(fe.landed(raw, e, [e, later]))
+        self.assertFalse(fe.landed(raw, e, [e, {**later, 'n': True}]), 'n=True ≠ 1')
+        self.assertFalse(fe.landed(raw, {**e, 'n': True}, [{**e, 'n': True}, {**later, 'n': 5}]))
+
+    def test_strict_typing_in_comparisons(self):
+        raw = {'version': 3, 'flows': [{'id': 'f', 'title': 'T', 'nodes': [{'id': 'a', 'label': 1}], 'edges': []}]}
+        mk = lambda nxt: {'kind': 'relabel', 'flow': 'f', 'n': 1, 'target': {'node': 'a', 'field': 'label', 'next': nxt}}
+        self.assertTrue(fe.landed(raw, mk(1)))
+        self.assertTrue(fe.landed(raw, mk(1.0)))                                        # у JS 1 === 1.0
+        self.assertFalse(fe.landed(raw, mk('1')))
+        self.assertFalse(fe.landed(raw, mk(True)), 'True ≠ 1 (у Python True == 1)')
+
+    def test_never_raises_on_twisted_data(self):
+        weird = [None, 0, 1, True, '', 'x', [], {}, [None], {'a': None}, float('nan'), {'edge': []}, {'edge': {'from': [], 'to': {}}}, {'node': {}, 'state': []},
+                 {'flow': [], 'end': {}}, {'edge': {'from': 'a', 'to': 'b', 'el': []}, 'end': 'to', 'to': {'node': [], 'state': {}}}]
+        for kind in fe.KINDS:
+            for tg in weird:
+                for flow in weird[:6]:
+                    for raw in (self.RAW, {'version': 3, 'flows': [None, 1, {'id': 'f', 'nodes': 5, 'edges': [None], 'states': {}}], 'pages': []}, {'version': 3, 'flows': weird, 'pages': weird}):
+                        e = {'kind': kind, 'target': tg, 'flow': flow, 'n': 1}
+                        later = {'kind': kind, 'target': tg, 'flow': flow, 'n': 2}
+                        fe._landed(raw, e, [e, later, None, 5])                         # внутрішня функція без охоронця: має не падати сама
+                        fe._landed(raw, e, 'не список')
+                        fe.same_target(e, later)
+                        fe.same_target(tg, flow)
+
+    def test_the_public_function_has_a_safety_net(self):
+        orig = fe._landed
+        fe._landed = lambda *a, **k: 1 / 0
+        try:
+            self.assertFalse(fe.landed(self.RAW, {'kind': 'add-flow'}))
+        finally:
+            fe._landed = orig
+
+    def test_is_taken_and_is_v3(self):
+        self.assertFalse(fe.is_taken(edit(1)))
+        self.assertFalse(fe.is_taken(edit(1, replies=[own_reply()])))
+        for taken in (edit(1, 'working'), edit(1, 'done'), edit(1, replies=[agent_reply()]), edit(1, replies=None), {**edit(1), 'replies': 'x'}, None, 'x'):
+            self.assertTrue(fe.is_taken(taken), repr(taken))
+        self.assertTrue(fe.is_v3({'version': 3, 'flows': []}))
+        for bad in (None, {}, {'version': 2, 'flows': []}, {'version': 3}, {'version': '3', 'flows': []}, {'version': True, 'flows': []}, []):
+            self.assertFalse(fe.is_v3(bad), repr(bad))
+
+
+class Shape(unittest.TestCase):
+    """I-13: форма запису журналу — закрита."""
+    def bad(self, **kw):
+        with self.assertRaises(fe.FlowEditError, msg=','.join(kw)) as c:
+            fe.validate_owner_write([], [edit(**kw)])
+        self.assertEqual(c.exception.code, 'invalid')
+
+    def test_target_and_prev_are_dict_or_null_and_capped(self):
+        fe.validate_owner_write([], [edit(target=None, prev=None)])
+        for v in ('рядок', ['a'], 5, True):
+            self.bad(target=v)
+            self.bad(prev=v)
+        self.bad(target={'k': 'я' * 3000})                                   # 3000 символів ≈ 6000 байт UTF-8 > 4096
+        fe.validate_owner_write([], [edit(target={'k': 'x' * 4000})])      # ≈ 4000 байт — у межах
+
+    def test_byte_limit_is_exact_compact_utf8(self):
+        fe.validate_owner_write([], [edit(target={'k': 'x' * 4088}, prev={'k': 'x' * 4088})])   # рівно 4096 байт
+        self.bad(target={'k': 'x' * 4089})
+        self.bad(prev={'k': 'x' * 4089})
+        fe.validate_owner_write([], [edit(target={'k': 'я' * 2044})])                            # 2044·2 + 8 = 4096
+        self.bad(target={'k': 'я' * 2045})
+        self.bad(prev={'k': 'я' * 2045})
+        self.bad(target={'k': 'ю' * 1020 + 'x' * 2100 + 'яя'})                                    # пробіли в JSON не рахуємо: компактна форма
+        self.assertEqual(fe.json_bytes({'a': [1, 2]}), len(b'{"a":[1,2]}'))
+        self.assertEqual(fe.json_bytes({'k': 'я'}), len('{"k":"'.encode()) + 2 + 2, 'ensure_ascii=False: кирилиця — 2 байти, а не \\uXXXX')
+
+    def test_json_bytes_encodes_lone_surrogates_as_the_replacement_char(self):
+        base = len(b'{"k":""}')
+        self.assertEqual(fe.json_bytes({'k': '\ud800'}), base + 3)        # JS TextEncoder: U+FFFD = 3 байти
+        self.assertEqual(fe.json_bytes({'k': '\udfff'}), base + 3)
+        self.assertEqual(fe.json_bytes({'k': '😀'}), base + 4)  # пара, складена вручну, — один символ (4 байти), як у JS
+        self.assertEqual(fe.json_bytes({'k': '\U0001F600'}), base + 4)
+        self.assertEqual(fe.json_bytes({'k': '\ud83dx'}), base + 3 + 1)
+        self.assertEqual(fe.json_bytes({'k': '\ude00\ud83d'}), base + 6)  # неправильний порядок — два одинаких
+
+    def test_deeply_nested_target_is_invalid_not_a_crash(self):
+        deep = cur = {}
+        for _ in range(50000):
+            cur['a'] = {}
+            cur = cur['a']
+        self.bad(target=deep)
+        deep_l = [0]
+        for _ in range(50000):
+            deep_l = [deep_l]
+        self.bad(target={'k': deep_l})
+
+    def test_flow_and_at_are_capped_strings(self):
+        self.bad(flow=5)
+        self.bad(flow='f' * 201)
+        self.bad(at=5)
+        self.bad(at='2' * 41)
+        fe.validate_owner_write([], [edit(flow='f' * 200, at='2026-11-27T10:00:00+01:00')])
+        fe.validate_owner_write([], [edit(at='2' * 40)])
+
+    def test_text_and_why_must_be_strings(self):
+        self.bad(text=5)
+        self.bad(text=None)
+        self.bad(why=5)
+        self.bad(why=None)
+
+    def test_unknown_keys_are_invalid(self):
+        self.bad(extra=1)
+        e = edit()
+        e['replies'] = []
+        e2 = edit(2)
+        e2['replies'] = []
+        with self.assertRaises(fe.FlowEditError):
+            fe.validate_owner_write([], [e, {**e2, 'sent': True}])
+        with self.assertRaises(fe.FlowEditError):                          # невідомий ключ у відповіді агента
+            fe.validate_owner_write([edit(1, 'working', replies=[agent_reply()])], [edit(1, 'working', replies=[{**agent_reply(), 'choices': ['a']}])])
+        with self.assertRaises(fe.FlowEditError):                          # …і у відповіді власника
+            fe.validate_owner_write([edit(1)], [edit(1, replies=[{**own_reply(), 'x': 1}])])
+
+
+class Read(unittest.TestCase):
+    def test_missing_file_is_empty_with_empty_rev(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(fe.read(d), ([], '', None, None))
+
+    def test_valid_file_gives_edits_rev_and_the_whole_doc(self):
+        with tempfile.TemporaryDirectory() as d:
+            doc = {'version': 1, 'edits': [edit(1)], 'agentNote': 'x'}
+            raw = json.dumps(doc, ensure_ascii=False).encode('utf-8')
+            with open(os.path.join(d, fe.FILE), 'wb') as f:
+                f.write(raw)
+            edits, rev, err, got = fe.read(d)
+            self.assertEqual((edits, err, got), ([edit(1)], None, doc))
+            import hashlib
+            self.assertEqual(rev, hashlib.sha1(raw).hexdigest()[:16])
+
+    def test_broken_files_give_error_and_a_rev_but_no_edits_and_no_paths(self):
+        for raw in (b'{ not json', b'[]', b'"x"', b'{}', b'{"edits": {}}', b'{"edits": null}', b'\xff\xfe', b'{"edits": [], "x": NaN}', b'', b'\xef\xbb\xbf{"edits": []}'):
+            with tempfile.TemporaryDirectory() as d:
+                with open(os.path.join(d, fe.FILE), 'wb') as f:
+                    f.write(raw)
+                edits, rev, err, doc = fe.read(d)
+                self.assertEqual((edits, doc), (None, None), raw)
+                self.assertTrue(rev and isinstance(err, str) and err, raw)
+                self.assertNotIn(d, err)
+
+    def test_a_directory_in_place_of_the_file_is_an_error_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, fe.FILE))
+            edits, rev, err, doc = fe.read(d)
+            self.assertEqual((edits, doc), (None, None))
+            self.assertTrue(err)
+            self.assertNotIn(d, err)
+
+
+class Lock(unittest.TestCase):
+    def test_lock_is_not_reentrant_in_one_process_and_fails_fast(self):
+        with tempfile.TemporaryDirectory() as d:
+            t0 = time.monotonic()
+            with fe.edits_lock(d):
+                with self.assertRaises(fe.FlowEditError) as c:
+                    with fe.edits_lock(d):
+                        pass
+            self.assertEqual((c.exception.code, c.exception.status), ('lock-reentry', 500))
+            self.assertLess(time.monotonic() - t0, 1.0, 'без 5-секундного очікування')
+            with fe.edits_lock(d):                                         # після виходу лок знову доступний
+                pass
+
+    def test_reentry_is_detected_through_a_different_spelling_of_the_same_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            link = d + '-link'
+            os.symlink(d, link)
+            try:
+                with fe.edits_lock(d):
+                    with self.assertRaises(fe.FlowEditError) as c:
+                        with fe.edits_lock(link):
+                            pass
+                    self.assertEqual(c.exception.code, 'lock-reentry')
+            finally:
+                os.remove(link)
+
+    def test_failed_body_releases_the_lock_and_the_reentry_marker(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ZeroDivisionError):
+                with fe.edits_lock(d):
+                    1 / 0
+            with fe.edits_lock(d):
+                pass
+
+    def test_different_dirs_do_not_conflict(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            with fe.edits_lock(a):
+                with fe.edits_lock(b):
+                    pass
+
+    def test_missing_iteration_dir_is_not_created_by_the_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            ghost = os.path.join(d, 'it9')
+            with self.assertRaises(fe.FlowEditError) as c:
+                with fe.edits_lock(ghost):
+                    pass
+            self.assertEqual((c.exception.code, c.exception.status, os.path.exists(ghost)), ('not-found', 404, False))
+
+    def test_lock_file_is_the_dot_file_in_the_iteration_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            with fe.edits_lock(d):
+                pass
+            self.assertEqual(fe.LOCK, '.flow-edits.lock')
+            self.assertTrue(os.path.isfile(os.path.join(d, '.flow-edits.lock')))
+
+    def test_another_thread_waits_then_gets_the_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            got = []
+            started = threading.Event()
+
+            def other():
+                started.set()
+                with fe.edits_lock(d, timeout=3):
+                    got.append(time.monotonic())
+            with fe.edits_lock(d):
+                t = threading.Thread(target=other)
+                t.start()
+                started.wait()
+                time.sleep(0.15)
+                self.assertEqual(got, [], 'поки лок утримано, інший потік чекає (а не отримує lock-reentry)')
+                released = time.monotonic()
+            t.join()
+            self.assertEqual(len(got), 1)
+            self.assertGreaterEqual(got[0], released)
+
+    def test_a_held_lock_gives_busy_after_the_timeout(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = []
+
+            def other():
+                try:
+                    with fe.edits_lock(d, timeout=0.2):
+                        res.append('got')
+                except fe.FlowEditError as e:
+                    res.append((e.code, e.status))
+            with fe.edits_lock(d):
+                t = threading.Thread(target=other)
+                t0 = time.monotonic()
+                t.start()
+                t.join()
+                self.assertGreaterEqual(time.monotonic() - t0, 0.19)
+            self.assertEqual(res, [('busy', 503)])
+
+    def test_default_timeout_is_the_module_constant_read_at_call_time(self):
+        self.assertEqual(fe.LOCK_TIMEOUT, 5.0)
+        with tempfile.TemporaryDirectory() as d:
+            old = fe.LOCK_TIMEOUT
+            fe.LOCK_TIMEOUT = 0.2
+            try:
+                res = []
+
+                def other():
+                    try:
+                        with fe.edits_lock(d):
+                            res.append('got')
+                    except fe.FlowEditError as e:
+                        res.append(e.code)
+                with fe.edits_lock(d):
+                    t = threading.Thread(target=other)
+                    t0 = time.monotonic()
+                    t.start()
+                    t.join()
+                    self.assertLess(time.monotonic() - t0, 2.0)
+                self.assertEqual(res, ['busy'])
+            finally:
+                fe.LOCK_TIMEOUT = old
+
+    def test_another_process_holding_the_lock_blocks_us(self):
+        with tempfile.TemporaryDirectory() as d:
+            code = ('import sys,time; sys.path.insert(0, sys.argv[1]); import flow_edits as fe\n'
+                    'with fe.edits_lock(sys.argv[2]):\n    print("held", flush=True); time.sleep(3)\n')
+            p = subprocess.Popen([sys.executable, '-B', '-c', code, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'), d],
+                                 stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(p.stdout.readline().strip(), 'held')
+                with self.assertRaises(fe.FlowEditError) as c:
+                    with fe.edits_lock(d, timeout=0.2):
+                        pass
+                self.assertEqual(c.exception.code, 'busy')
+            finally:
+                p.kill()
+                p.wait()
+                p.stdout.close()
+            with fe.edits_lock(d, timeout=1):                              # процес помер — лок вільний
+                pass
+
+
+class Constants(unittest.TestCase):
+    def test_vocabulary(self):
+        self.assertEqual(len(fe.KINDS), 15)
+        self.assertEqual(fe.STATUSES, ('new', 'working', 'done'))
+        self.assertEqual(fe.FILE, 'flow-edits.json')
+        self.assertEqual(fe.LIMITS, {'edits': 2000, 'text': 2000, 'why': 4000, 'reply': 4000, 'author': 200, 'replies': 200, 'flow': 200, 'at': 40,
+                                      'target': 4096, 'prev': 4096})
+        self.assertEqual(fe.EDIT_KEYS, {'id', 'n', 'kind', 'flow', 'target', 'text', 'why', 'status', 'replies', 'by', 'at', 'prev'})
+        self.assertEqual(fe.REPLY_KEYS, {'id', 'author', 'text', 'ts', 'agent'})
+
+    def test_error_carries_code_message_status(self):
+        e = fe.FlowEditError('invalid', 'x', 400)
+        self.assertEqual((e.code, e.message, e.status, str(e)), ('invalid', 'x', 400, 'x'))
+        self.assertEqual(fe.FlowEditError('busy', 'm').status, 400)
+
+    def test_js_trim_matches_the_js_whitespace_set(self):
+        ws = ['\t', '\n', '\v', '\f', '\r', ' ', ' ', ' ', *map(chr, range(0x2000, 0x200b)), ' ', ' ', ' ', ' ', '　', '﻿']
+        for c in ws:
+            self.assertEqual(fe.js_trim(c + 'x' + c), 'x', hex(ord(c)))
+        for c in ('\x85', '\x1c', '\x1d', '\x1e', '\x1f', '᠎', '​', '⁠', '\x00'):
+            self.assertEqual(fe.js_trim(c + 'x' + c), c + 'x' + c, hex(ord(c)))
+
+
+if __name__ == '__main__':
+    unittest.main()
