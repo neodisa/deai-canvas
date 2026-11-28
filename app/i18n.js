@@ -1597,6 +1597,9 @@ const UK = {
   agxTakeBack: 'Забрати в агента',
   agxReopen: 'Відкрити знову',
   agxTunerReset: 'Скинути правки тюнера',
+  /* flow-2c: Д Т-В2 */
+  fwkStep: (i, n) => `Крок ${i} з ${n}`,
+  fwkBranch: (answer, j) => `Гілка «${answer}» · ${j}`,
   tabsNav: 'Відкриті задачі',
   islandNav: 'Інструменти',
   islandClean: 'Сховати інтерфейс',
@@ -3257,6 +3260,9 @@ const EN = {
   agxTakeBack: 'Take back from the agent',
   agxReopen: 'Reopen',
   agxTunerReset: 'Discard tuner tweaks',
+  /* flow-2c: Д Т-В2 */
+  fwkStep: (i, n) => `Step ${i} of ${n}`,
+  fwkBranch: (answer, j) => `Branch “${answer}” · ${j}`,
   tabsNav: 'Open tasks',
   islandNav: 'Tools',
   islandClean: 'Hide interface',
