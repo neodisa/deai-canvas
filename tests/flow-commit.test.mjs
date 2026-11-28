@@ -1223,3 +1223,15 @@ test("публічний результат commit: stack — заморожен
   assert.throws(() => { r.stack.type = "layout"; });
   assert.equal((await ctl.undo()).undid, "edit", "внутрішній запис не зачеплено");
 });
+
+test("undoDepthOf: глибина правки в стеку (розкладка між правками рахується); після undo — 0 / зсув; невідомий id — 0", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const a = await ctl.commit(addEdge("a", "start"));
+  const layout = { op: "node-layout", flow: "f", moves: [{ node: { id: "a", page: "welcome" }, from: { col: 1, row: 0 }, to: { col: 1, row: 2 } }] };
+  await ctl.commit(layout);
+  const b = await ctl.commit(addEdge("a", "end"));
+  const idA = a.stack.editId, idB = b.stack.editId;
+  assert.deepEqual([ctl.undoDepthOf(idB), ctl.undoDepthOf(idA), ctl.undoDepthOf("nope")], [1, 3, 0]);
+  assert.equal((await ctl.undo()).ok, true);
+  assert.deepEqual([ctl.undoDepthOf(idB), ctl.undoDepthOf(idA)], [0, 2]);
+});

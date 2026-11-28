@@ -58,3 +58,19 @@ test("dropUndo знімає вершину без redo; clearRedo чистить
   s.moveToUndo(); for (let i = 0; i < 5; i++) s.push(E("w" + i));
   assert.ok(s.size().undo <= UNDO_MAX);
 });
+
+test("depthOf: 1-based від вершини, розкладка й видалення чернетки рахуються, відсутнього — 0; redo не рахується", () => {
+  const s = createUndoStack();
+  s.push(E("e1"));
+  s.push({ type: "layout", intent: {}, inverse: {} });
+  s.push({ type: "delete-draft", intent: {}, record: { id: "fe_x" }, removed: {} });
+  s.push(E("e2"));
+  assert.equal(s.depthOf("e2"), 1);
+  assert.equal(s.depthOf("e1"), 4, "шар і видалення чернетки між ними рахуються");
+  assert.equal(s.depthOf("nope"), 0);
+  assert.equal(s.depthOf(undefined), 0);
+  assert.equal(s.depthOf("fe_x"), 0, "id запису видаленої чернетки — не editId");
+  s.moveToRedo();
+  assert.equal(s.depthOf("e2"), 0, "скасована (у redo) — глибини в undo нема");
+  assert.equal(s.depthOf("e1"), 3);
+});

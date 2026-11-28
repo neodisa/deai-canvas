@@ -577,6 +577,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     redo: () => { const sc = scope; return run(() => redoOp(sc)); },
     restore: (sha, opts) => run(() => restoreOp(sha, opts)),
     stackSize: () => stack.size(),
+    undoDepthOf: (editId) => stack.depthOf(editId),
     setScope: (key) => { scope = key; stack.setScope(key); },
   };
 }

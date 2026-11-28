@@ -39,5 +39,11 @@ export function createUndoStack() {
     /** Інший ключ — інша область (ітерація чи флоу): обидва стеки очищуються; той самий ключ нічого не чіпає. */
     setScope(key) { if (key !== scope) { scope = key; undo = []; redo = []; } },
     size: () => ({ undo: undo.length, redo: redo.length }),
+    /** Глибина правки `editId` у стеку undo: 1 — вершина (скасується першою ⌘Z), 2 — під нею… Рахуються ВСІ записи (розкладка й видалення чернетки теж скасовуються ⌘Z). Немає — 0. */
+    depthOf(id) {
+      if (typeof id !== "string" || id === "") return 0;
+      for (let i = undo.length - 1, d = 1; i >= 0; i--, d++) if (undo[i].type === "edit" && undo[i].editId === id) return d;
+      return 0;
+    },
   };
 }
