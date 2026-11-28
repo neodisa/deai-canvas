@@ -101,7 +101,8 @@ export function applyCells(raw, changes) {
    (контролер перечитає файл), у бік «певне» — ні (відкотить журнал, хоча зміст ліг).
    `200 {ok:false}` лишається непевним НАВМИСНЕ: тіло не несе коду, тож машинного контракту нема, а майбутня помилка ПІСЛЯ заміни файла
    дала б хибний відкат журналу. */
-const certainRefusal = (status, body) => Number.isInteger(status) && status >= 400 && status < 500 && typeof body?.code === "string" && body.code !== "";
+const certainRefusal = (status, body) => typeof body?.code === "string" && body.code !== ""
+  && ((Number.isInteger(status) && status >= 400 && status < 500) || (status === 503 && body.code === "busy"));   // `503 busy` — замок не взято, нічого не писали: ЄДИНИЙ певний 5xx
 const is4xx = (status) => Number.isInteger(status) && status >= 400 && status < 500;
 /** Текст помилки; геттер `message`, що кидає, не вилітає. */
 const msgOf = (e) => { try { const m = e && e.message; return typeof m === "string" ? m : undefined; } catch { return undefined; } };
@@ -119,10 +120,11 @@ const msgOf = (e) => { try { const m = e && e.message; return typeof m === "stri
  * (навіть на покручених результатах: геттери, що кидають, Proxy, виклик без аргумента): будь-який виняток — `{ok:false, reason:"error", uncertain: <чи вже слали>}`.
  *
  * Результат `{ok, rev?, raw?, applied?, reason?, message?, uncertain?, …}`. На успіху `rev` — завжди рядок (не рядок у відповіді → `""`).
+ * Загальна відмова сервера (`reason: "error"`) несе `code` сервера, якщо він був (контролер розрізняє `unreadable`/`busy`).
  * `reason`: `bad-intent` (нема ні `apply`, ні масиву `changes`, або `apply` кинув/не дав `reason`), `missing` (вузла вже нема; лише шлях `changes`), `stale`
  * (знову змінився), `unreadable` (файл побитий / `read` кинув / без рядкового `rev`), `downgrade`, `error`, або `reason` відмови `apply` (разом з його
  * додатковими полями, напр. `node`). `uncertain` (лише на відмові): `false` — файл певно НЕ записано (`apply` відмовив, `missing`, `stale`, `downgrade` із 4xx,
- * 4xx із кодом, `read` повернув не те після `409`); `true` — не знаємо (виняток `send`/`read`, 5xx, 409 без коду, тіло не обʼєкт, `ok:false` без коду, будь-який
+ * 4xx із кодом, `503 busy`, `read` повернув не те після `409`); `true` — не знаємо (виняток `send`/`read`, 5xx, 409 без коду, тіло не обʼєкт, `ok:false` без коду, будь-який
  * несподіваний виняток після відправлення).
  * `applied` (лише з `apply`) — на успіху й на відмові після відправленої спроби: результат `apply` останньої відправленої спроби.
  */
@@ -160,7 +162,7 @@ export async function saveWithRev(args = {}) {
         cur = fresh.flow; curRev = fresh.rev;
         continue;
       }
-      return { ok: false, reason: "error", message: body?.error, uncertain: !certainRefusal(status, body), ...done };
+      return { ok: false, reason: "error", message: body?.error, ...(typeof body?.code === "string" && body.code !== "" ? { code: body.code } : {}), uncertain: !certainRefusal(status, body), ...done };
     }
     return { ok: false, reason: "stale", uncertain: false };
   } catch (e) {

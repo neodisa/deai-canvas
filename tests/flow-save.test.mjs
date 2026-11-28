@@ -525,3 +525,17 @@ test("Р6b/c: downgrade зі статусом 500 чи 399 — непевний;
   assert.deepEqual(await run(499, { ok: false, code: "x" }), ["error", false]);
   assert.deepEqual(await run(400, { ok: false, code: "x" }), ["error", false]);
 });
+
+test("Р7: 503 busy — певна відмова (замок не взято); 503 без/з іншим кодом, 500 busy — непевні; загальна відмова несе code сервера", async () => {
+  const run = async (status, body) => { const r = await swr({ send: async () => ({ status, body }) }); return [r.reason, r.uncertain, r.code]; };
+  assert.deepEqual(await run(503, { ok: false, code: "busy" }), ["error", false, "busy"]);
+  assert.deepEqual(await run(503, { ok: false, code: "other" }), ["error", true, "other"]);
+  assert.deepEqual(await run(503, { ok: false }), ["error", true, undefined]);
+  assert.deepEqual(await run(500, { ok: false, code: "busy" }), ["error", true, "busy"]);
+  assert.deepEqual(await run(502, { ok: false, code: "busy" }), ["error", true, "busy"]);
+  assert.deepEqual(await run(409, { ok: false, code: "unreadable" }), ["error", false, "unreadable"], "409 unreadable — певна, НЕ stale, без повтору");
+  let sends = 0;
+  await swr({ send: async () => { sends += 1; return { status: 409, body: { ok: false, code: "unreadable" } }; } });
+  assert.equal(sends, 1);
+  assert.deepEqual(await run(400, { ok: false, code: "" }), ["error", true, undefined], "порожній code — коду нема");
+});
