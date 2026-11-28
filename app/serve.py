@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -34,6 +35,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
 import pages_model as pm  # чиста модель сторінок ітерації (Task 1)
+import flow_edits as fe  # журнал правок флоу (етап Б): формат, валідація, замок; спільний із bin/inbox.py
 import spaces  # простори машини: який файл задач діє для запиту (етап 1 Deai 1.0)
 import isolation  # закон ізоляції й шви тестів (4d-4b; раніше `implicit.py`)
 import iter_trash  # кошик ітерацій задачі (фаза И)
@@ -197,7 +199,9 @@ def _ssl_context():
 #: дзеркало їх теж не бере; статична публікація крапкові теки не возить (`_is_tool_junk`).
 TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                '.vercel/', '.dc-tuner.json', '.dc-local-comments.json',
-               '.pages.lock', '.dc-local-shots/', '.trash/')
+               '.pages.lock', '.dc-local-shots/', '.trash/',
+               # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
+               'flow-edits.json', '.flow-edits.lock')
 
 
 def ensure_task_gitignore(task_dir):
@@ -705,7 +709,10 @@ def _is_tool_junk(name):
     той шлях до предиката — окрема правка з власним ризиком для міграції.
     """
     return (name in SKIP or name.endswith(('.py', '.bak', '.zip', '.patch', TMP_SUFFIX))
-            or name.startswith(('comments-for-ai', '.')))
+            or name.startswith(('comments-for-ai', '.'))
+            # Журнал правок флоу — ОСОБИСТИЙ (власник ↔ агент, Р18): не копіюється в нову ітерацію чи форк, не публікується,
+            # не йде в превʼю й відбиток. `.bak` і `.flow-edits.lock` уже службові за суфіксом/крапкою.
+            or name == fe.FILE)
 
 
 def copy_mockup(src_dir, dst_dir):
@@ -1350,7 +1357,7 @@ def _authored_mtime(d, skip=None):
 
 #: Файли кореня ітерації, що НЕ є вмістом рамки: дерево перечитує панель
 #: (`refreshPanelFromDisk`), а `flow.json` пише сам канвас на драг вузла.
-_NOT_CONTENT = ('pages.json', 'flow.json')
+_NOT_CONTENT = ('pages.json', 'flow.json', fe.FILE)   # журнал правок — теж не вміст рамки (його пише канвас/агент, а не дизайн)
 
 
 def _content_mtime(d):
@@ -6090,6 +6097,9 @@ LOCAL_SHOT_MAX = 8 * 1024 * 1024
 #: `POST /api/autosync`: тіло ≤ 2 МіБ (413 ДО читання). Stop-хук Claude Code шле туди весь JSON сесії (разом з текстом останньої
 #: відповіді), а з нього потрібен лише `cwd`; хук на 413 мовчить, наступна відповідь закомітить.
 AUTOSYNC_BODY_MAX = 2 * 1024 * 1024
+#: `POST /api/flow-edits|flow-edit-reply`: тіло ≤ 1 МіБ (413 ДО читання). Журнал — до 2000 записів по ≤ ~70 КБ (target+prev+текст), але
+#: у живих даних це кілька КБ; 1 МіБ — стеля запису, а не очікуваний розмір.
+FLOW_EDITS_BODY_MAX = 1024 * 1024
 #: Імʼя знімка — id піна коментатора (UUID чи `c-<цифри>-<base36>`): без крапок і скісних, не з дефіса.
 LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 LOCAL_SHOT_DIR = '.dc-local-shots'
@@ -7084,6 +7094,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.split('?')[0] == '/api/flow':
             self._flow_get()
             return
+        if self.path.split('?')[0] == '/api/flow-edits':
+            self._flow_edits_get()
+            return
         if self.path.startswith('/commented'):
             self._commented()
             return
@@ -7546,6 +7559,134 @@ class Handler(SimpleHTTPRequestHandler):
                 except OSError:
                     new_rev = pm._rev_of(json.dumps(flow, ensure_ascii=False, indent=2).encode('utf-8'))
                 reply = ({'ok': True, 'rev': new_rev}, 200)
+        self._send_json(reply[0], status=reply[1])
+
+    # ---------- журнал правок флоу (`<ітерація>/flow-edits.json`, етап Б) ----------
+
+    def _flow_edits_dir(self, it):
+        """Тека ітерації для журналу або `None` (JSON 400 `bad-iteration` уже надіслано)."""
+        if self._iteration_or_400(it) is None:
+            return None
+        _, task = self._current_task()
+        return _iter_dir(task, it)
+
+    def _flow_edits_get(self):
+        """`GET /api/flow-edits?it=`: `{edits, rev}`. Файла нема — `{edits: [], rev: ''}` (Р14); нечитний (побитий, не обʼєкт, без списку
+        `edits`, помилка вводу-виводу) — `{edits: null, rev, error}`: «побитий» ≠ «порожній», власник бачить причину. Без замка:
+        запис атомарний (`os.replace`), а читач — власний канвас. Розмір відповіді не обмежено свідомо (див. `FLOW_EDITS_BODY_MAX`)."""
+        it = parse_qs(urlparse(self.path).query).get('it', [''])[0]
+        d = self._flow_edits_dir(it)
+        if d is None:
+            return
+        edits, rev, err, _ = fe.read(d)
+        if err:
+            self._send_json({'edits': None, 'rev': rev, 'error': err})
+            return
+        self._send_json({'edits': edits, 'rev': rev})
+
+    def _flow_edits_commit(self, d, doc, edits):
+        """Записати `{**doc, version: 1, edits}` під УЖЕ взятим `edits_lock`: `.bak` (збій копії = збій запису) → атомарний запис.
+        Повертає `(відповідь, статус)`; нічого не кидає назовні (відповідь збирається під замком, відправляється ПОЗА ним)."""
+        path_ = os.path.join(d, fe.FILE)
+        try:
+            if os.path.exists(path_):
+                shutil.copyfile(path_, path_ + '.bak')       # `copyfile`, не `copy2`: у наявну ТЕКУ `.bak` `copy2` поклав би копію всередину
+                try:
+                    shutil.copystat(path_, path_ + '.bak')
+                except OSError:
+                    pass                                      # час/права копії — косметика
+            atomic_write_json(path_, {**(doc or {}), 'version': 1, 'edits': edits})
+        except OSError as e:
+            return {'ok': False, 'code': 'io', 'error': f'не вдалося зберегти flow-edits.json: {_flow_os_error_text(e)}'}, 500
+        try:
+            with open(path_, 'rb') as f:
+                new_rev = pm._rev_of(f.read())
+        except OSError:
+            new_rev = pm._rev_of(json.dumps({**(doc or {}), 'version': 1, 'edits': edits}, ensure_ascii=False, indent=2).encode('utf-8'))
+        return {'ok': True, 'rev': new_rev}, 200
+
+    @staticmethod
+    def _flow_edits_newer(doc):
+        """Охоронець зниження: на диску `version` > 1 (новіший формат) — не перезаписуємо його старим."""
+        v = doc.get('version') if isinstance(doc, dict) else None
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1
+
+    def _flow_edits_post(self, payload):
+        """`POST /api/flow-edits {it, edits, rev}` — запис власника (канвас). Агентові лише читати: його канал — `flow-edit-reply`.
+        Порядок: форма тіла (до замка) → замок → читання диска → `unreadable` / `stale` / `downgrade` → `validate_owner_write` →
+        `.bak` → запис. Помилки без абсолютних шляхів; `FlowEditError` віддає свої `code`/`status`."""
+        d = self._flow_edits_dir(payload.get('it', ''))
+        if d is None:
+            return
+        edits, rev = payload.get('edits'), payload.get('rev')
+        if not isinstance(edits, list):
+            self._send_json({'ok': False, 'code': 'bad-edits', 'error': 'edits must be a list'}, status=400)
+            return
+        if not isinstance(rev, str):
+            self._send_json({'ok': False, 'error': 'rev (string) is required', 'code': 'missing-rev'}, status=400)
+            return
+        reply = None
+        try:
+            with fe.edits_lock(d):
+                old, cur, err, doc = fe.read(d)
+                if err:
+                    # Нечитний журнал не перезаписуємо: не знаємо, що в ньому (його читає й канвас — `editsError`, запис лише за «прочитано»).
+                    reply = ({'ok': False, 'code': 'unreadable', 'rev': cur, 'error': err}, 409)
+                elif rev != cur:
+                    reply = ({'ok': False, 'error': 'flow-edits.json changed', 'code': 'stale', 'rev': cur}, 409)
+                elif self._flow_edits_newer(doc):
+                    reply = ({'ok': False, 'code': 'downgrade', 'rev': cur,
+                              'error': 'flow-edits.json has a newer version than this server writes'}, 409)
+                else:
+                    try:
+                        fe.validate_owner_write(old, edits)
+                    except fe.FlowEditError as e:
+                        reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
+                    else:
+                        reply = self._flow_edits_commit(d, doc, edits)
+        except fe.FlowEditError as e:                       # `not-found` / `busy` / `lock-reentry` / `io` з замка
+            reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
+        self._send_json(reply[0], status=reply[1])
+
+    def _flow_edit_reply(self, payload):
+        """`POST /api/flow-edit-reply {it, id, status?, text?}` — канал агента: змінює лише `status` і гілку відповідей ОДНОГО запису.
+        Без `rev` (агент не тримає ревізії): зміна накладається на свіже читання під тим самим замком, що й запис власника, тож
+        відповідь агента не затирається записом власника й навпаки. `rid` і час — серверні; автор — `AI`."""
+        d = self._flow_edits_dir(payload.get('it', ''))
+        if d is None:
+            return
+        eid, status, text = payload.get('id'), payload.get('status'), payload.get('text')
+        for v in (eid, status, text):
+            if v is not None and not isinstance(v, str):
+                self._send_json({'ok': False, 'code': 'invalid', 'error': 'id, status and text must be strings'}, status=400)
+                return
+        if not eid:
+            self._send_json({'ok': False, 'code': 'invalid', 'error': 'id is required'}, status=400)
+            return
+        reply = None
+        try:
+            with fe.edits_lock(d):
+                old, cur, err, doc = fe.read(d)
+                if err:
+                    reply = ({'ok': False, 'code': 'unreadable', 'rev': cur, 'error': err}, 409)
+                elif self._flow_edits_newer(doc):
+                    reply = ({'ok': False, 'code': 'downgrade', 'rev': cur,
+                              'error': 'flow-edits.json has a newer version than this server writes'}, 409)
+                else:
+                    used = {r.get('id') for e in old if isinstance(e, dict) and isinstance(e.get('replies'), list)
+                            for r in e['replies'] if isinstance(r, dict)}
+                    rid = next(c for c in ('fr_' + secrets.token_hex(4) for _ in itertools.count()) if c not in used)
+                    try:
+                        new = fe.apply_agent(old, eid, status, text, 'AI', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), rid)
+                    except fe.FlowEditError as e:
+                        reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
+                    else:
+                        done, code = self._flow_edits_commit(d, doc, new)
+                        if done.get('ok'):
+                            done['edit'] = next(e for e in new if isinstance(e, dict) and e.get('id') == eid)
+                        reply = (done, code)
+        except fe.FlowEditError as e:
+            reply = ({'ok': False, 'code': e.code, 'error': e.message}, e.status)
         self._send_json(reply[0], status=reply[1])
 
     def _shoot(self, payload):
@@ -8142,6 +8283,9 @@ class Handler(SimpleHTTPRequestHandler):
             if length > AUTOSYNC_BODY_MAX and self.path in ('/api/autosync',):   # кортеж, не `==`: той самий довід, що й у `local-shots`
                 self._refuse_unread(413, 'body-too-large', 'autosync body is too large')       # так само: ДО читання
                 return
+            if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
+                return
             raw_body = self.rfile.read(length) if length else b''
             self._body_read = True      # далі центральна відмова тіло вже не вичитує
             payload = json.loads(raw_body) if length else {}
@@ -8212,6 +8356,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._shoot_stop(payload)
         elif self.path == '/api/flow-save':
             self._flow_save(payload)
+        elif self.path == '/api/flow-edits':
+            self._flow_edits_post(payload)
+        elif self.path == '/api/flow-edit-reply':
+            self._flow_edit_reply(payload)
         # ⛔ Нові адреси `/api/vcs-push|pull` — ОКРЕМІ гілки, а не кортеж `in (…)`: охоронець `bad-body` (`test_serve`) збирає маршрути
         # регексом `self.path == '/api/…'`, і кортеж пропустив би нову адресу повз перевірку «тіло — не обʼєкт».
         elif self.path == '/api/gitlab-sync':
@@ -8883,8 +9031,9 @@ class Handler(SimpleHTTPRequestHandler):
             for n in os.listdir(src_dir):
                 # `.pages.lock` — службовий файл лока (див. TASK_IGNORE): у теці
                 # нової сторінки він був би порожнім сміттям, що їде колегам;
-                # `flow.json.bak` — така сама службова копія запису флоу
-                if n in ('pages.json', 'pages.json.bak', 'flow.json.bak', '.pages.lock'):
+                # `flow.json.bak` — така сама службова копія запису флоу;
+                # `flow-edits.json`, його `.bak` і `.flow-edits.lock` — особистий журнал правок (Р18) і його службове
+                if n in ('pages.json', 'pages.json.bak', 'flow.json.bak', '.pages.lock', 'flow-edits.json', 'flow-edits.json.bak', '.flow-edits.lock'):
                     continue
                 s = os.path.join(src_dir, n)
                 d = os.path.join(new_dir, pg['id'], n)

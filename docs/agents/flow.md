@@ -127,6 +127,24 @@ Replaces the whole file with the object `flow` and answers `{"ok": true, "rev": 
 set `pos` and a direct write skips the revision and every guard. When you generate again keep `pos` and everything the owner
 set: read the current file, merge your nodes and edges by id, do not replace the file whole (you append, you do not rewrite).
 
+### Edits journal (API)
+
+The owner's edits to the flow are recorded in `<iteration>/flow-edits.json` (personal: never copied, published or committed).
+
+    GET http://127.0.0.1:8765/api/flow-edits?it=itN
+
+`{"edits": [ … ], "rev": "<revision>"}`; `{"edits": [], "rev": ""}` when there is no file; `{"edits": null, "rev": "…", "error": "…"}`
+when the file cannot be read. Read-only for you.
+
+    POST http://127.0.0.1:8765/api/flow-edits {"it": "itN", "edits": [ … ], "rev": "<revision>"}
+
+The canvas writes the journal with this; agents only read it (`409` `stale` / `unreadable` / `downgrade`, `400` for a record the owner may not write).
+
+    POST http://127.0.0.1:8765/api/flow-edit-reply {"it": "itN", "id": "fe_…", "status": "working|done", "text": "…"}
+
+Your channel: set the status of one edit and/or add a reply to its thread (`done` needs a `text`). No `rev`; answers
+`{"ok": true, "edit": {…}, "rev": "…"}`. The full edits section follows with the agent docs for edits.
+
 ## Check
 
     node <deai>/bin/flow-check.mjs --it itN [--url http://127.0.0.1:8765] [--task <task-id>] [--json]
