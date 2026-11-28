@@ -30,6 +30,10 @@ export function readTokens(stage) {
 export function buildPrintRoot(doc, { t = tDefault, date = "", iteration = "", tokens = {} } = {}) {
   const root = document.createElement("div");
   root.id = "fx-print";
+  /* `@page` — лише в корені друку: правило в `styles.css` робило б A3 альбомну для КОЖНОГО `window.print()` застосунку. Стиль іде в DOM разом із коренем і зникає разом із ним. */
+  const pageRule = document.createElement("style");
+  pageRule.textContent = "@page{size:A3 landscape;margin:8mm}";
+  root.append(pageRule);
   for (const [k, p] of [["ink", "--fx-ink"], ["muted", "--fx-muted"], ["paper", "--fx-paper"]]) if (tokens[k]) root.style.setProperty(p, tokens[k]);
   const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text != null) e.textContent = text; return e; };
   const page = (head, fillBody, foot) => {
@@ -68,14 +72,21 @@ export function buildPrintRoot(doc, { t = tDefault, date = "", iteration = "", t
   return root;
 }
 
-/** Друк: ставить `body.fx-printing`, кличе `window.print()`, прибирає корінь і клас на `afterprint` і одразу після повернення (ідемпотентно). Без `window.print` — тост, у DOM нічого. */
+/** Друк: ставить `body.fx-printing`, кличе `window.print()`, прибирає корінь і клас на `afterprint` і одразу після повернення (ідемпотентно). Без `window.print` — тост, у DOM нічого.
+ *  Справжній `print()` блокує вкладку й повертає `undefined` — тоді прибираємо одразу після повернення. Якщо повернув обіцянку (обгортка, вбудований перегляд) — тримаємо корінь, поки вона не закінчиться
+ *  або не прийде `afterprint`: від цього залежить і `busy()` оркестратора (він знімається, коли друк закінчено). */
 export async function printRoot(root, { toast, t = tDefault } = {}) {
   if (typeof window.print !== "function") { toast?.(t("fexPrintFail")); return; }
-  const done = () => { window.removeEventListener("afterprint", done); root.remove(); document.body.classList.remove("fx-printing"); };
+  let ended;
+  const over = new Promise((r) => { ended = r; });
+  const done = () => { window.removeEventListener("afterprint", done); root.remove(); document.body.classList.remove("fx-printing"); ended(); };
   window.addEventListener("afterprint", done);
   document.body.append(root);
   document.body.classList.add("fx-printing");
-  try { window.print(); } finally { done(); }
+  try {
+    const r = window.print();
+    if (r && typeof r.then === "function") await Promise.race([r.then(() => {}, () => {}), over]);
+  } finally { done(); }
 }
 
 /** Знімки друк бере з SVG `<image>`: чекаємо завантаження й декодування ВСІХ (плитками по 4), інакше аркуш вийде порожнім. */

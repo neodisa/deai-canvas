@@ -2815,8 +2815,7 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .fv-walkbtn:focus-visible{outline:2px solid var(--acc-hi);outline-offset:2px}
 .fv-walkbtn~.fv-checks-wrap{margin-left:0}
 
-/* flow-2c: П Т-В9 — друк експорту: корінь #fx-print стоїть у DOM лише на час window.print(). Кольори — з токенів, які ставить оркестратор (--fx-*). */
-@page{size:A3 landscape;margin:8mm}
+/* flow-2c: П Т-В9 — друк експорту: корінь #fx-print стоїть у DOM лише на час window.print(). Кольори — з токенів, які ставить оркестратор (--fx-*). `@page` — НЕ тут, а в `<style>` самого кореня (Т-В12): глобальне правило робило б A3 альбомну кожен друк застосунку. */
 #fx-print{display:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 body.fx-printing #fx-print{display:block}
 #fx-print .fx-page{box-sizing:border-box;width:404mm;height:280mm;overflow:hidden;display:flex;flex-direction:column;page-break-after:always;break-after:page;background:var(--fx-paper,Canvas);color:var(--fx-ink,CanvasText)}
@@ -2829,3 +2828,6 @@ body.fx-printing #fx-print{display:block}
 @media print{
   body.fx-printing>*:not(#fx-print){display:none!important}
 }
+
+/* flow-2c: П Т-В12 — експорт: іконка в `.zone-2x` ховається на тому ж ярусі, що ширини (`TIERS.view`), і переїжджає в «⋯» пунктом «Експорт…». Меню — стандартний `.dd`. */
+@container (max-width:1060px){ .exp-extra{display:none} }

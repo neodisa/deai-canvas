@@ -1056,3 +1056,56 @@ test("trashLeft: дні округлено, години вниз, менше г
   assert.deepEqual(trashLeft(at, end - 3 * 24 * H), { text: "3 days left", soon: false });
   setLang("uk");
 });
+
+/* flow-2c: П Т-В12 — експорт: іконка в `.zone-2x` (клас `exp-extra` ховає її на ≤ TIERS.view, як `view-extra`), меню з чотирьох пунктів, дубль у «⋯». */
+test("flow-2c Т-В12: кнопка експорту — data-act/aria-haspopup/aria-expanded/підказка; лише коли модель її віддала", () => {
+  setLang("uk");
+  const h = html({ mode: "flow", flowExport: true });
+  const m = /<button[^>]*data-act="export"[^>]*>/.exec(h);
+  assert.ok(m, "кнопка data-act=export");
+  assert.match(m[0], /aria-haspopup="menu"/);
+  assert.match(m[0], /aria-expanded="false"/);
+  assert.match(m[0], /title="Експорт · ⇧⌘E"/);
+  assert.match(m[0], /data-dd="export"/, "кнопка відкриває меню, а не запускає експорт");
+  assert.match(h, /class="ddhost exp-extra"/, "клас ярусу, яким ховає її контейнерний запит");
+  const z2x = /<div class="zone-2x">[\s\S]*?<\/div>\s*<div class="ddhost view-more">/.exec(h);
+  assert.ok(z2x && z2x[0].includes('data-act="export"'), "між ширинами й «⋯», у зоні 2x");
+  for (const o of [{ mode: "flow" }, { mode: "layout", flowExport: true }, { mode: "overview", flowExport: true }]) {
+    assert.doesNotMatch(html(o), /data-act="export"|exp-extra/, JSON.stringify(o));
+  }
+});
+
+test("flow-2c Т-В12: відкрите меню — чотири пункти з data-act=export і data-val=pdf1/pdfall/png/md, aria-expanded=true", () => {
+  setLang("uk");
+  const h = html({ mode: "flow", flowExport: true, openDd: "export" });
+  assert.match(/<button[^>]*data-dd="export"[^>]*>/.exec(h)[0], /aria-expanded="true"/);
+  const vals = [...h.matchAll(/data-act="export" data-val="(\w+)"/g)].map((x) => x[1]);
+  assert.deepEqual(vals, ["pdf1", "pdfall", "png", "md"]);
+  const dd = /<div class="dd dd--right dd--export"[^>]*>[\s\S]*?<\/div>\s*<\/div>/.exec(h)[0];
+  for (const s of ["PDF · цей флоу", "PDF · усі флоу", "PNG · видима частина", "Текст · Markdown"]) assert.ok(dd.includes(s), s);
+  assert.match(dd, /role="menu"/);
+  assert.doesNotMatch(html({ mode: "flow", flowExport: true }), /dd--export/, "закрите — меню нема");
+});
+
+test("flow-2c Т-В12: у «⋯» — пункт «Експорт…» (лише з експортом); `exportx` малює ті самі чотири пункти в «⋯»", () => {
+  setLang("uk");
+  const more = html({ mode: "flow", flowExport: true, openDd: "more" });
+  assert.match(more, /data-act="exportmore"/);
+  assert.ok(more.includes("Експорт…"));
+  assert.doesNotMatch(html({ mode: "flow", openDd: "more" }), /exportmore/, "без експорту пункта нема");
+  assert.doesNotMatch(html({ mode: "layout", flowExport: true, openDd: "more" }), /exportmore/);
+  const x = html({ mode: "flow", flowExport: true, openDd: "exportx" });
+  assert.deepEqual([...x.matchAll(/data-act="export" data-val="(\w+)"/g)].map((m) => m[1]), ["pdf1", "pdfall", "png", "md"]);
+  assert.match(/<button[^>]*data-dd="more"[^>]*>/.exec(x)[0], /aria-expanded="true"/);
+  assert.ok(x.indexOf("view-more") < x.indexOf('data-val="pdf1"'), "меню висить на «⋯»");
+  assert.equal([...html({ mode: "flow", flowExport: true, openDd: "export" }).matchAll(/data-val="pdf1"/g)].length, 1, "відкрите на кнопці — одне меню, не два");
+});
+
+test("flow-2c Т-В12: EN — підпис і підказка англійською", () => {
+  setLang("en");
+  try {
+    const h = html({ mode: "flow", flowExport: true, openDd: "export" });
+    assert.match(h, /title="Export · ⇧⌘E"/);
+    assert.ok(h.includes("PDF · this flow"));
+  } finally { setLang("uk"); }
+});

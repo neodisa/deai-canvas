@@ -1641,6 +1641,14 @@ const UK = {
   fexProgress: (i, m) => `Готую PDF: ${i} з ${m}`,
   fexToastCopied: (title) => `Скопійовано: ${title}`,
   fexToastSaved: (name) => `Збережено: ${name}`,
+  /* flow-2c: П Т-В12 */
+  fexTip: 'Експорт · ⇧⌘E',
+  fexMore: 'Експорт…',
+  fexPalPdf1: 'Експорт: PDF · цей флоу',
+  fexPalPdfAll: 'Експорт: PDF · усі флоу',
+  fexPalPng: 'Експорт: PNG · видима частина',
+  fexPalMd: 'Експорт: текст · Markdown',
+  keyExport: 'Флоу: експорт (меню)',
   /* flow-2c: П Т-В21 */
   ptComment: 'Коментар',
   ptCommentTip: 'Коментар · C',
@@ -3369,6 +3377,14 @@ const EN = {
   fexProgress: (i, m) => `Preparing PDF: ${i} of ${m}`,
   fexToastCopied: (title) => `Copied: ${title}`,
   fexToastSaved: (name) => `Saved: ${name}`,
+  /* flow-2c: П Т-В12 */
+  fexTip: 'Export · ⇧⌘E',
+  fexMore: 'Export…',
+  fexPalPdf1: 'Export: PDF · this flow',
+  fexPalPdfAll: 'Export: PDF · all flows',
+  fexPalPng: 'Export: PNG · visible part',
+  fexPalMd: 'Export: text · Markdown',
+  keyExport: 'Flow: export (menu)',
   /* flow-2c: П Т-В21 */
   ptComment: 'Comment',
   ptCommentTip: 'Comment · C',

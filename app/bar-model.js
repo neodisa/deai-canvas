@@ -211,6 +211,10 @@ export function barModel(s) {
     ],
   });
 
+  /* flow-2c: П Т-В12 — експорт флоу: іконка поруч із ширинами, лише «Флоу» з побудованим полотном (`s.flowExport` рахує `app.js`: не екран проблем).
+     Ярус `TIERS.view`, як `vp`: на вузькому вікні переїжджає в «⋯» («Експорт…»). */
+  if (s.mode === "flow" && s.flowExport === true) zone2.push({ id: "export", tier: TIERS.view, labelKey: "fexTitle", tipKey: "fexTip" });
+
   /* Підпис репозиторію (етап 4a). Типовий — «GitLab» (`labelKey: "gitlab"`: ЛІГА й репо на GitLab): тоді поля `brand`
      у зоні НЕМА взагалі, а палітра не отримує `labelArgs` — `legacy-golden` порівнює їх побайтно. Нетиповий — `GitHub`/`Git`
      (і нейтральний «Git» у звичайному просторі, де репо ще невідоме): свій ключ підпису, а поле `brand` DOM-шар передає

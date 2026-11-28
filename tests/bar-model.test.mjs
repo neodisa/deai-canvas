@@ -729,3 +729,25 @@ test("«В Figma» вимкнено в просторі — кнопки нем�
   assert.ok(ids(sp).includes("figma"), "відповідь без `tools` — увімкнено");
   assert.ok(ids({ ...sp, tools: { figma: false } }).includes("publish"), "решта зони 3 лишається");
 });
+
+/* flow-2c: П Т-В12 — іконка експорту в зоні 2: лише «Флоу» з побудованим полотном (`flowExport`), ярус `TIERS.view` (на вузькому вікні — в «⋯»). */
+test("flow-2c Т-В12: контрол `export` є лише при mode flow і flowExport; ярус TIERS.view", () => {
+  const ex = (s) => barModel(s).zone2.find((x) => x.id === "export");
+  const c = ex({ ...base, mode: "flow", flowExport: true });
+  assert.ok(c, "у «Флоу» з полотном іконка є");
+  assert.equal(c.tier, TIERS.view);
+  assert.equal(ex({ ...base, mode: "flow" }), undefined, "без flowExport (проблеми, порожнє полотно) — нема");
+  assert.equal(ex({ ...base, mode: "flow", flowExport: false }), undefined);
+  for (const mode of ["layout", "overview"]) assert.equal(ex({ ...base, mode, flowExport: true }), undefined, `${mode}: у «Макеті» й «Огляді» нема`);
+  assert.equal(ex({ ...base, mode: "flow", flowExport: true, homeOpen: true }), undefined, "екран «Задачі» — склад порожній");
+});
+
+test("flow-2c Т-В12: на ярусі нижче TIERS.view експорт — у «⋯», вище — у смузі; решту контролів не зсунуто", () => {
+  const s = { ...base, mode: "flow", flowExport: true };
+  const z = barModel(s).zone2;
+  assert.ok(overflowAt(z, TIERS.view).map((x) => x.id).includes("export"), "рівно на порозі — вже в «⋯»");
+  assert.ok(visibleAt(z, TIERS.view + 1).map((x) => x.id).includes("export"), "на порозі+1 — у смузі");
+  assert.deepEqual(z.filter((x) => x.id !== "export").map((x) => x.id), barModel({ ...base, mode: "flow" }).zone2.map((x) => x.id), "решта зони 2 — та сама, в тому самому порядку");
+  const ids = [...barModel(s).zone1, ...z, ...barModel(s).zone3].map((x) => x.id);
+  assert.equal(new Set(ids).size, ids.length, "id унікальні");
+});

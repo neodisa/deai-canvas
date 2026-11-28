@@ -323,8 +323,18 @@ function vpSeg(model) {
    лише `vp` (ширини), тобто контроли з `tier === TIERS.view`. Порахувати
    це з моделі, а не продублювати список руками, — щоб дропдаун не розійшовся
    зі складом бару, якщо колись зʼявиться третій контрол цього ярусу. */
+/* flow-2c: П Т-В12 — меню експорту: чотири пункти оркестратора (`createFlowExport.items()` мають ті самі види й підписи — ключі `fex*`). Пункт = `data-act="export"` + `data-val` = вид. */
+const EXPORT_ITEMS = [
+  { kind: "pdf1", icon: "doc", key: "fexPdfOne", sub: "fexPdfOneS" },
+  { kind: "pdfall", icon: "doc", key: "fexPdfAll", sub: "fexPdfAllS" },
+  { kind: "png", icon: "camera", key: "fexPng" },
+  { kind: "md", icon: "copy", key: "fexMd", sub: "fexMdS" },
+];
+const exportItems = () => EXPORT_ITEMS.map((x) => ddItem({ act: "export", val: x.kind, icon: x.icon, title: t(x.key), sub: x.sub ? t(x.sub) : "" })).join("");
+
 function ddMore(model, state) {
   const overflow = model.zone2.filter((x) => x.tier === TIERS.view);
+  if (state?.openDd === "exportx") return `<div class="dd dd--right dd--export" role="menu"><div class="dd-head">${esc(t("fexTitle"))}</div>${exportItems()}</div>`;
   const parts = overflow.map((c) => {
     if (c.items) {
       return c.items.map((sub) => ddItem({
@@ -332,6 +342,8 @@ function ddMore(model, state) {
         title: t(sub.labelKey), on: sub.id === c.value,
       })).join("");
     }
+    /* flow-2c: П Т-В12 — іконка експорту переїхала сюди: пункт відкриває те саме меню, але вже на «⋯» (кнопка схована). */
+    if (c.id === "export") return ddItem({ act: "exportmore", icon: "download", title: t("fexMore") });
     return "";
   }).join("");
   return `<div class="dd dd--right"><div class="dd-head">${esc(t("view"))}</div>${parts}</div>`;
@@ -343,13 +355,24 @@ function zone2HTML(model) {
   return seg(model, "mode");
 }
 /* Решта зони 2 — на початку зони 3 (потік, не абсолют): так вона СТИСКАЄТЬСЯ (причина «Флоу» → «…»), а не налазить на кнопки зони 3. */
-function zone2xHTML(model, state, openDd) {
-  const more = `<div class="ddhost view-more">
-    <button class="ctl ctl--icon" data-dd="more" aria-expanded="${openDd === "more"}"
-      title="${esc(t("view"))}">${ico("dots")}</button>
-    ${openDd === "more" ? ddMore(model, state) : ""}
+/* flow-2c: П Т-В12 — кнопка експорту: відкриває меню (`data-dd`), а `data-act="export"` без `data-val` лише називає її для тестів і підказок; пункти меню мають `data-val`. */
+function exportBtn(model, openDd) {
+  if (!model.zone2.some((x) => x.id === "export")) return "";
+  const open = openDd === "export";
+  return `<div class="ddhost exp-extra">
+    <button class="ctl ctl--icon" data-dd="export" data-act="export" aria-haspopup="menu" aria-expanded="${open}"
+      title="${esc(t("fexTip"))}" aria-label="${esc(t("fexTitle"))}">${ico("download")}</button>
+    ${open ? `<div class="dd dd--right dd--export" role="menu">${exportItems()}</div>` : ""}
   </div>`;
-  return `<div class="zone-2x">${vpSeg(model)}${more}</div>`;
+}
+function zone2xHTML(model, state, openDd) {
+  const moreOpen = openDd === "more" || openDd === "exportx";
+  const more = `<div class="ddhost view-more">
+    <button class="ctl ctl--icon" data-dd="more" aria-expanded="${moreOpen}"
+      title="${esc(t("view"))}">${ico("dots")}</button>
+    ${moreOpen ? ddMore(model, { ...state, openDd }) : ""}
+  </div>`;
+  return `<div class="zone-2x">${vpSeg(model)}${exportBtn(model, openDd)}${more}</div>`;
 }
 
 /* ── зона 3: GitLab і публікація ──────────────────────────────────────────── */

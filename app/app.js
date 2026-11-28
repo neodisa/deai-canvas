@@ -15,6 +15,7 @@ import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanel
 import { createFlowView, flowKeyOf } from './flow-view.js';
 import { walkable, walkInit, walkNext, walkPrev, walkPick, walkRebase, walkView, walkBarModel, walkAt } from './flow-walk.js';   // flow-2c: П Т-В11
 import { createWalkBar } from './flow-walk-view.js';
+import { createFlowExport } from './flow-export.js';   // flow-2c: П Т-В12
 import { createFlowEdit } from './flow-edit.js';
 import { isTaken } from './flow-edits-model.js';
 import { confirmHTML } from './inline-confirm.js';
@@ -1198,6 +1199,7 @@ function barState() {
     figmaBusy,
     tasksErr,
     tasksErrKey,
+    flowExport: flowExportOk(),   // flow-2c: П Т-В12
     openDd, iterUi,
     /* Дії модулів у дропдауні ітерації (ціль — відкрита задача й ітерація `picked`). */
     modActs: actionItems(modExtNow(), 'iteration'),
@@ -3910,6 +3912,9 @@ const BAR_ACTIONS = {
   askagent: () => { armAsk(); },
   /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */
   walk: () => { walkStart(); },
+  /* flow-2c: П Т-В12 — експорт флоу. З `val` (пункт меню, ⌘K) — запуск виду; без нього — відкрити меню. `exportmore` — пункт «Експорт…» у «⋯» (кнопка на вузькому вікні схована): те саме меню, але на «⋯». */
+  export: (kind) => { if (kind) flowExportRun(kind); else flowExportMenu(); },
+  exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
   /* flow-2b: Т-Б17a — острівець «Флоу»: ↶ ↷ (ті самі ⌘Z / ⇧⌘Z) і інструменти V S D A (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
@@ -9857,6 +9862,91 @@ document.addEventListener('keydown', (ev) => {
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (act === 'exit') walkStop(); else walkMove(act);
 }, true);
+/* ── flow-2c: П Т-В12 — експорт флоу ──
+   Оболонка лише проводить: оркестратор — `flow-export.js` (Т-В9). Експорт нічого не пише у файли власника: PDF — друк, PNG — завантаження, текст — буфер обміну. */
+/** Іконка й меню є лише у «Флоу» з побудованим полотном: не екран проблем (побитий `flow.json`), не «Макет»/«Огляд», не збій переліку сторінок. */
+function flowExportOk() {
+  return mode3() === 'flow' && !homeOpen && !!flowView && !!flowShown && flowId != null && flowShown.flows.some((f) => f.id === flowId);
+}
+let flowExporter = null;
+function flowExp() {
+  if (flowExporter) return flowExporter;
+  flowExporter = createFlowExport({
+    t,
+    view: () => flowView,
+    parsed: () => flowShown,
+    flowId: () => flowId,
+    width: () => canvasW,
+    iteration: () => picked,
+    now: () => new Date(),
+    toast: (msg) => toast(msg),
+    /* Офскрін-вид «усі флоу»: ті самі знімки й геометрія, що в живого, але без клавіш, сховища й наслідків (жодного `document`-слухача після `destroy()`, жодного `dc-flow-*` у `localStorage`, жодної адреси чи запису). */
+    mkLiteView: (host) => createFlowView(host, flowViewDeps({
+      onSelect() {}, onHover() {}, onSavePos: async () => false, onIntent() {}, onOpenFlow() {}, onComment() {}, onOpenPage() {}, onUnremove() {},
+      onLockedClick() {}, toast() {}, keysEnabled: () => false, storage: null,
+    })),
+    async copy(text) { try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; } },   // нема дозволу чи фокуса → `false`, оркестратор завантажить файл
+    download(blob, name) {
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; a.hidden = true;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    },
+  });
+  return flowExporter;
+}
+function flowExportRun(kind) {
+  if (!flowExportOk()) return;
+  return flowExp().run(kind);
+}
+/** Відкрити меню експорту там, де видно його кнопку: на широкому вікні — на ній, на вузькому (кнопка схована контейнерним запитом) — на «⋯». */
+function flowExportMenu() {
+  if (!flowExportOk()) return;
+  const btn = bar.querySelector('[data-dd="export"]');
+  openDd = btn && btn.getClientRects().length ? 'export' : 'exportx';
+  paintBar();
+  bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true });
+}
+
+/** flow-2c: П Т-В12 — залежності полотна «Флоу» (знімки, геометрія, назви, сховище). Виведено з `ensureFlowView`, щоб офскрін-вид експорту (`mkLiteView`) брав ТІ САМІ джерела знімків і геометрії,
+ *  що й живий; `overrides` замінює лише те, що офскрін-вид не мусить робити (клавіші, сховище, наміри). Поведінка живого виду не змінилась: без `overrides` обʼєкт той самий. */
+function flowViewDeps(overrides = {}) {
+  return {
+    t,
+    shotSrc(key) {
+      const fkey = frameKey(key, canvasW), shot = shotManifest.shots?.[fkey];
+      /* `v` = `shotVersion(shot)` (хеш байтів кадру): ПЕРЕЗЙОМКА міняє URL — інакше запамʼятоване «битим» посилання
+         тримало б кадр на «немає знімка» до перезавантаження. */
+      return shot ? `/shot?it=${encodeURIComponent(picked)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(shotVersion(shot))}` : null;
+    },
+    shotInfo(key) {
+      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
+      return shot ? { stale: !!shot.stale, problem: shot.problem ?? null } : null;
+    },
+    shotSize(key) {
+      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
+      const w = shot ? num(shot.w) : null, h = shot ? num(shot.h) : null;
+      return w && h ? { w, h } : null;
+    },
+    geoOf: (key) => flowGeoLoad(frameKey(key, canvasW)),
+    flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
+    onOpenFlow: (id) => openFlow(id),
+    onComment: (ref) => flowComment(ref),
+    onOpenPage: (page, stateId) => { pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
+    onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
+    onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
+    onSavePos: flowSavePos,
+    onIntent: (intent) => onFlowIntent(intent),
+    removeEditOf: flowRemoveEditOf,
+    onUnremove: (id) => { flowUnremove(id); },
+    toast: (msg) => toast(msg),
+    keysEnabled: flowKeysEnabled,
+    onLockedClick: () => agentToast('ptOnScreens'),   // Т-В21: під замком `comment` вузол/ребро без кадру — підказка, куди клацати
+    storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
+    ...overrides,
+  };
+}
 function ensureFlowView() {
   if (flowView) return flowView;
   flowHostEl = document.createElement('div');
@@ -9891,40 +9981,7 @@ function ensureFlowView() {
     if (ev.key !== 'Escape' || !flowChecksOpen || mode3() !== 'flow') return;   // прихований перелік чужих Escape не їсть
     setFlowChecksOpen(false); ev.preventDefault(); ev.stopImmediatePropagation();
   });
-  flowView = createFlowView(flowHostEl, {
-    t,
-    shotSrc(key) {
-      const fkey = frameKey(key, canvasW), shot = shotManifest.shots?.[fkey];
-      /* `v` = `shotVersion(shot)` (хеш байтів кадру): ПЕРЕЗЙОМКА міняє URL — інакше запамʼятоване «битим» посилання
-         тримало б кадр на «немає знімка» до перезавантаження. */
-      return shot ? `/shot?it=${encodeURIComponent(picked)}&node=${encodeURIComponent(fkey)}&v=${encodeURIComponent(shotVersion(shot))}` : null;
-    },
-    shotInfo(key) {
-      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
-      return shot ? { stale: !!shot.stale, problem: shot.problem ?? null } : null;
-    },
-    shotSize(key) {
-      const shot = shotManifest.shots?.[frameKey(key, canvasW)];
-      const w = shot ? num(shot.w) : null, h = shot ? num(shot.h) : null;
-      return w && h ? { w, h } : null;
-    },
-    geoOf: (key) => flowGeoLoad(frameKey(key, canvasW)),
-    flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
-    onOpenFlow: (id) => openFlow(id),
-    onComment: (ref) => flowComment(ref),
-    onOpenPage: (page, stateId) => { pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
-    onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
-    onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
-    onSavePos: flowSavePos,
-    onIntent: (intent) => onFlowIntent(intent),
-    removeEditOf: flowRemoveEditOf,
-    onUnremove: (id) => { flowUnremove(id); },
-    toast: (msg) => toast(msg),
-    keysEnabled: flowKeysEnabled,
-    onLockedClick: () => agentToast('ptOnScreens'),   // Т-В21: під замком `comment` вузол/ребро без кадру — підказка, куди клацати
-    storage: { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища налаштування виду не памʼятаються */ } } },
-  });
+  flowView = createFlowView(flowHostEl, flowViewDeps());
   objBadges = createObjBadges(flowView, { t, onScope: (fid, nid) => agentScope(fid, nid), labelOf: (fid, nid) => agentLookup.nodeLabel(fid, nid) });
   /* Редагування на полотні (етап Б): наміри йдуть у `deps.onIntent` (контролер запису), решту залежностей (`removeEditOf`, `onUnremove`, `keysEnabled`, `onOpen*`) воно бере з `kit().deps()`.
      Вибір екрана показує відкривні сторінки й стани дерева сторінок. Зміна інструмента → острівець (кнопки V S D A тримають `aria-pressed` з `flowEdit.tool()`). */
@@ -10224,6 +10281,7 @@ function buildFlow(task, { panel = true } = {}) {
     flowRootEl.append(err);
     nodeProblems = []; paintFlowProblems();
     flowShown = null; flowParsedNow = null; flowChecksNow = [];   // панель «Флоу» нема з чого малювати: лишається дерево сторінок
+    paintBar();   // flow-2c: П Т-В12 — полотна нема: іконки експорту теж
     agentAfterFlowPaint();
     return;
   }
@@ -10271,6 +10329,7 @@ function buildFlow(task, { panel = true } = {}) {
     paintFlowProblems();
     agentAfterFlowPaint();
     walkSync();   // flow-2c: П Т-В11 — файл перечитано / приїхала геометрія
+    paintBar();   // flow-2c: П Т-В12 — іконка експорту з'являється, коли полотно побудоване (флоу відкрито), і зникає, коли ні
     if (withPanel) paintFlowPanel();
   };
   /* Панель з `render()` малює `renderPanel()` одразу ПІСЛЯ `applyMode` (`panel: false`): інакше повна перебудова `innerHTML` ішла б двічі. */
@@ -11046,6 +11105,7 @@ function paletteState() {
     hasTask: !!st.taskId,
     noTeam: noTeamComments(),
     walkable: mode3() === 'flow' && walkOk(walkFlow()),   // flow-2c: П Т-В11
+    flowExport: flowExportOk(),                            // flow-2c: П Т-В12
     modTools: paletteModTools(modExtNow()),
     modActs: actionItems(modExtNow(), 'palette'),
   };
@@ -11287,6 +11347,12 @@ document.addEventListener('keydown', (ev) => {
   if (meta && ev.shiftKey && !ev.altKey && ev.code === 'Backslash') {
     ev.preventDefault();
     toggleClean();
+    return;
+  }
+  /* ⇧⌘E — меню експорту флоу (flow-2c: П Т-В12). Лише «Флоу» з побудованим полотном; не в полі вводу, без діалогу й палітри (вище), без автоповтору. Прохід і коментування НЕ перешкода: експорт читає сцену, а не жести. */
+  if (meta && ev.shiftKey && !ev.altKey && ev.code === 'KeyE' && !ev.repeat && !ev.isComposing && !shellModalOpen() && mode3() === 'flow' && flowExportOk()) {
+    ev.preventDefault();
+    flowExportMenu();
     return;
   }
   if (meta && !ev.shiftKey && !ev.altKey && (ev.key === '\\' || ev.code === 'Backslash')) {

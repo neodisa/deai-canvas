@@ -112,6 +112,7 @@ import { ico } from "./icons.js";
  *   shots: {have, stale, total, running, bad} | null — те, що `panelState()`
  *     кладе в `state.shots`; `null`, коли немає ітерації (той самий гейт).
  *   walkable: boolean — відкритий «Флоу» має шлях, який можна пройти (`walkable`, не чернетка): запис `walk` лише тоді (flow-2c: П Т-В11).
+ *   flowExport: boolean — відкритий «Флоу» має побудоване полотно (не екран проблем): чотири записи `export-*` лише тоді (flow-2c: П Т-В12).
  *   noTeam: boolean — простір без командного каналу коментарів (`noTeamComments()`): запису «Коментар» (C) тоді нема, лишається «Запитати агента» (G).
  *   lang: 'uk'|'en' — поточна мова (`getLang()`).
  *   canInstall: boolean — Chrome віддав `beforeinstallprompt`, і подію ще не
@@ -283,6 +284,13 @@ export function paletteActions(state) {
   out.push({ id: "ask-agent", group: "gView", labelKey: "ptAsk", icon: "ask", kbd: "G", act: "askagent" });
   /* flow-2c: П Т-В11 — «Пройти флоу»: лише «Флоу», де відкритий флоу можна пройти (`walkable`: шлях ≥ 3, не чернетка; рахує `app.js`). */
   if (s.mode === "flow" && s.walkable === true) out.push({ id: "walk", group: "gView", labelKey: "fwkWalkPal", icon: "flow", act: "walk" });
+  /* flow-2c: П Т-В12 — експорт: чотири записи на ті самі види, що в меню смуги (`val` = вид оркестратора `flow-export.js`); лише «Флоу» з побудованим полотном. */
+  if (s.mode === "flow" && s.flowExport === true) {
+    out.push({ id: "export-pdf1", group: "gView", labelKey: "fexPalPdf1", icon: "doc", act: "export", val: "pdf1" });
+    out.push({ id: "export-pdfall", group: "gView", labelKey: "fexPalPdfAll", icon: "doc", act: "export", val: "pdfall" });
+    out.push({ id: "export-png", group: "gView", labelKey: "fexPalPng", icon: "camera", act: "export", val: "png" });
+    out.push({ id: "export-md", group: "gView", labelKey: "fexPalMd", icon: "copy", act: "export", val: "md" });
+  }
   if (s.mode === "layout") {
     // Інспектор працює по живому DOM макета — немає на полотні («Флоу», «Огляд»).
     out.push({ id: "inspector", group: "gView", labelKey: "inspector", icon: "inspect", kbd: "I", act: "inspector" });
@@ -593,6 +601,8 @@ export const KEYS = [
   { group: "general", labelKey: "keyWalkNext", kbd: "→" },
   { group: "general", labelKey: "keyWalkPrev", kbd: "←" },
   { group: "general", labelKey: "keyWalkExit", kbd: "Esc" },
+  /* flow-2c: П Т-В12 — експорт флоу: ⇧⌘E відкриває меню (лише «Флоу» з полотном) */
+  { group: "general", labelKey: "keyExport", kbd: "⇧⌘E" },
   { group: "general", labelKey: "keyFlowRename", kbd: "F2" },
   { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
   { group: "layout", labelKey: "kFind", kbd: "⌘F" },

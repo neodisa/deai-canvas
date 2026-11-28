@@ -1320,3 +1320,29 @@ test("flow-2c: П Т-В11 — запис «Пройти флоу» є лише �
   }
   for (const lang of ["uk", "en"]) { setLang(lang); try { for (const key of ["fwkWalk", "fwkLost", "fwkWalkPal"]) assert.notEqual(t(key), key, `${lang}: нема ${key}`); } finally { setLang("uk"); } }
 });
+
+/* flow-2c: П Т-В12 — експорт у ⌘K: чотири записи, лише «Флоу» з побудованим полотном (`flowExport`), група gView, act `export` з val = вид. */
+test("flow-2c Т-В12: палітра має exportPdf1/PdfAll/Png/Md лише у «Флоу» з flowExport; act export, val = вид", () => {
+  const ids = (st) => paletteActions(S(st)).filter((a) => a.id.startsWith("export-")).map((a) => `${a.id}:${a.act}:${a.val}:${a.group}`);
+  assert.deepEqual(ids({ mode: "flow", flowExport: true }), ["export-pdf1:export:pdf1:gView", "export-pdfall:export:pdfall:gView", "export-png:export:png:gView", "export-md:export:md:gView"]);
+  for (const st of [{ mode: "flow" }, { mode: "flow", flowExport: false }, { mode: "layout", flowExport: true }, { mode: "overview", flowExport: true }]) assert.deepEqual(ids(st), [], JSON.stringify(st));
+  for (const a of paletteActions(S({ mode: "flow", flowExport: true })).filter((x) => x.id.startsWith("export-"))) {
+    assert.ok(ico(a.icon), `${a.id}: іконки нема у спрайті`);
+    for (const lang of ["uk", "en"]) assert.ok(DICT[lang][a.labelKey] !== undefined, `${lang}.${a.labelKey}`);
+  }
+});
+
+test("flow-2c Т-В12: довідка клавіш має ⇧⌘E (keyExport) в обох мовах; ⌘K знаходить «експорт»/«export»", () => {
+  assert.ok(KEYS.some((k) => k.labelKey === "keyExport" && k.kbd === "⇧⌘E"));
+  for (const lang of ["uk", "en"]) assert.notEqual(DICT[lang].keyExport, undefined);
+  const list = (lang, q) => { setLang(lang); try { return filterActions(paletteActions(S({ mode: "flow", flowExport: true, lang })), q).map((a) => a.id); } finally { setLang("uk"); } };
+  assert.ok(list("uk", "експорт").includes("export-pdf1"));
+  assert.ok(list("en", "export").includes("export-md"));
+});
+
+test("flow-2c Т-В12: act `export` має обробник у BAR_ACTIONS, а `exportmore` і ⇧⌘E — у app.js", () => {
+  const appSrc = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "app", "app.js"), "utf8");
+  assert.match(appSrc, /\n  export: \(/);
+  assert.match(appSrc, /\n  exportmore: \(/);
+  assert.match(appSrc, /ev\.code === 'KeyE'/);
+});
