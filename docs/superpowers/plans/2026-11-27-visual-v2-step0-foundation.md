@@ -4,15 +4,15 @@
 
 **Goal:** покласти в застосунок фундамент нової дизайн-системи: токени `--ds-*` з генератором кольору (`app/tokens.css`), модуль руху (`app/motion.js`), локальний Inter і охоронці (контраст і гамут генератора, храповик літералів) — так, щоб жоден піксель оболонки не змінився.
 
-**Architecture:** усе адитивне. `app/tokens.css` оголошує лише власні властивості `--ds-*` і `@font-face` — нічого не фарбує, доки правило не візьме `var(--ds-*)` (це стереже тест). Генератор — чистий CSS (`oklch()` + `calc()` + `color-mix()`); колір простору — акцент, через той самий атрибут `data-space-color` на `<html>`, що вже веде `--sp-h`/`--sp-k`. `app/motion.js` — без глобалів, середовище передається явно, тому тестується в node. Охоронці рахують генератор із самого `tokens.css` (`tests/_ds-eval.mjs`), а не з копії формул. Підключення (`<link>` в `index.html` і в обгортці превʼю) — остання задача, лише після злиття Флоу А.
+**Architecture:** усе адитивне. `app/tokens.css` оголошує лише власні властивості `--ds-*` і `@font-face` — нічого не фарбує, доки правило не візьме `var(--ds-*)` (це стереже тест). Генератор — чистий CSS (`oklch()` + `calc()` + `color-mix()`); колір простору — акцент, через той самий атрибут `data-space-color` на `<html>`, що вже веде `--sp-h`/`--sp-k`. `app/motion.js` — без глобалів, середовище передається явно, тому тестується в node. Охоронці рахують генератор із самого `tokens.css` (`tests/_ds-eval.mjs`), а не з копії формул. Підключення (`<link>` в `index.html` і в обгортці превʼю) — остання задача, лише після злиття всього Флоу (А, Б, В) у `main` (рішення власника 29.11.2026).
 
 **Tech Stack:** CSS Custom Properties, OKLCH, View Transitions API, Web Animations API, vanilla JS ES modules, `node --test`.
 
-**Спека:** `docs/superpowers/specs/2026-11-27-visual-v2-design.md` — розділи 4 (токени), 5 (рух), 6.1 (храповик), 8 (крок 0), 9 (співіснування з Флоу 2), 10 (рішення власника 27.11.2026: колір простору — акцент; світла тема — пізніше; сцена — світла; шрифт — Inter). Прототип поза репо: `refs/deai-visual-v3-2026-11-27/` — `tokens.css` і утиліта руху на початку `proto.js`. Код цього плану перевірено на копії `app/styles.css` з v0.40.0 (усі тести зелені, мутації ловляться).
+**Спека:** `docs/superpowers/specs/2026-11-27-visual-v2-design.md` — розділи 4 (токени), 5 (рух), 6.1 (храповик), 8 (крок 0), 9 (співіснування з Флоу 2), 10 (рішення власника 27.11.2026: колір простору — акцент; світла тема — пізніше; сцена — світла; шрифт — Inter; 29.11.2026: крок 0 — після злиття всього Флоу). Прототип поза репо: `refs/deai-visual-v3-2026-11-27/` — `tokens.css` і утиліта руху на початку `proto.js`. Код цього плану перевірено на копії `app/styles.css` з v0.40.0 (усі тести зелені, мутації ловляться).
 
 **База:** гілка `docs/visual-v2` (main a961c12 / v0.40.0 + спека й цей план). Гілка реалізації `feat/ds-foundation`, окремий worktree (не worktree Флоу).
 
-**Межа з Флоу 2:** задачі 1–5 створюють лише НОВІ файли (`app/tokens.css`, `app/motion.js`, `app/fonts/`, `tests/ds-*.test.mjs`, `tests/_ds-*.mjs`, `tests/_ds-ratchet.json`) — їх можна робити зараз, паралельно з Флоу А. Задача 6 правиться в `app/index.html` і `app/serve.py` — лише коли Флоу А вже в `main`, і після повідомлення сесії-контролеру Флоу. Не торкатися worktree `deai-canvas-flow`, `deai-canvas-flow-b`, `deai-canvas-flow-c`, `deai-canvas-flow-plan`, гілок `feat/flow-2a*`, `docs/flow-2b-plan`.
+**Межа з Флоу 2:** задачі 1–5 створюють лише НОВІ файли (`app/tokens.css`, `app/motion.js`, `app/fonts/`, `tests/ds-*.test.mjs`, `tests/_ds-*.mjs`, `tests/_ds-ratchet.json`) — їх можна робити зараз, паралельно з Флоу. Задача 6 правиться в `app/index.html` і `app/serve.py` — лише після злиття ВСЬОГО Флоу (А, Б, В) у `main` (рішення власника 29.11.2026: UI Б і В збудовано на старих літералах, тож раніше злитий храповик червонів би на кожному їхньому злитті), і після повідомлення сесії-контролеру Флоу. Не торкатися worktree `deai-canvas-flow`, `deai-canvas-flow-b`, `deai-canvas-flow-c`, `deai-canvas-flow-plan`, гілок `feat/flow-2a*`, `docs/flow-2b-plan`.
 
 **Рівень строгості:** середній — один ревʼюер на задачу, фінальний ревʼю контролера. Ризикованіша — задача 6 (обгортка превʼю, перелік `SHELL_MODULES`). Один виконавець за раз.
 
@@ -959,21 +959,21 @@ Expected: лише `app/tokens.css`, `app/motion.js`, `app/fonts/InterVariable.w
 
 - [ ] **Step 3: Ревʼю** — `superpowers:requesting-code-review` по всій гілці проти спеки (розділи 4–6, 8 крок 0, 10).
 
-- [ ] **Step 4: Зупинитися.** Не зливати й не пушити: гілка чекає на злиття Флоу А (задача 6). Коротко доповісти власнику: що готово, що задача 6 чекає Флоу А.
+- [ ] **Step 4: Зупинитися.** Не зливати й не пушити: гілка чекає на злиття всього Флоу (А, Б, В) у `main` (задача 6). Коротко доповісти власнику: що готово, що задача 6 чекає злиття всього Флоу.
 
 ---
 
-### Task 6: Підключення (лише після злиття Флоу А в `main`)
+### Task 6: Підключення (лише після злиття ВСЬОГО Флоу (А, Б, В) у `main`)
 
-**Передумова:** Флоу А вже в `main`; сесії-контролеру Флоу написано, що крок 0 Visual v2 підключає `tokens.css` в `app/index.html` і `app/serve.py` (два рядки), і вона не заперечує.
+**Передумова:** увесь Флоу (А, Б, В) уже в `main` (рішення власника 29.11.2026); сесії-контролеру Флоу написано, що крок 0 Visual v2 підключає `tokens.css` в `app/index.html` і `app/serve.py` (два рядки), і вона не заперечує.
 
 **Files:**
 - Create: `tests/ds-wiring.test.mjs`
 - Modify: `app/index.html` (рядок `<link rel="stylesheet" href="styles.css">`)
 - Modify: `app/serve.py` (кортеж `SHELL_MODULES`; рядок `PAGES_PREVIEW_PAGE` з `shell/styles.css`) — шукати за якорем-текстом, не за номером рядка
-- Modify: `tests/_ds-ratchet.json` (новий знімок після Флоу А)
+- Modify: `tests/_ds-ratchet.json` (один новий знімок після всього Флоу)
 
-- [ ] **Step 1: Перебазуватися на `main` з Флоу А**
+- [ ] **Step 1: Перебазуватися на `main` з усім Флоу (А, Б, В)**
 
 Run: `git rebase main`
 Expected: без конфліктів (гілка має лише нові файли).
@@ -981,10 +981,10 @@ Expected: без конфліктів (гілка має лише нові фа�
 - [ ] **Step 2: Перезняти знімок храповика й перевірити охоронці токенів**
 
 Run: `UPDATE_DS_RATCHET=1 node --test tests/ds-ratchet.test.mjs && node --test tests/ds-ratchet.test.mjs tests/ds-tokens.test.mjs tests/motion.test.mjs && git diff tests/_ds-ratchet.json`
-Expected: усе зелене; у диффі — числа зросли рівно на літерали, які приніс Флоу А. Якщо `ds-tokens` червоний на «styles.css не оголошує `--ds-*`» або на «простори…» — зупинитися й з'ясувати з контролером Флоу, а не правити тест.
+Expected: усе зелене; у диффі — числа зросли рівно на літерали, які приніс увесь Флоу (А, Б, В): одне перезняття вбирає їх усі разом, а не по одному на кожне злиття Флоу. Орієнтир — пробне злиття з `feat/flow-2c-p` (А+Б+В) 29.11: font-size 230→309, radius 107→166, shadow 33→71, z-index 14→32, uppercase 12→18, duration 10→15, easing 7→10, color 69→69. Якщо `ds-tokens` червоний на «styles.css не оголошує `--ds-*`» або на «простори…» — зупинитися й з'ясувати з контролером Флоу, а не правити тест.
 
 ```bash
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): знімок храповика після злиття Флоу А" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/_ds-ratchet.json
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): знімок храповика після злиття всього Флоу (А, Б, В)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/_ds-ratchet.json
 ```
 
 - [ ] **Step 3: Написати тест `tests/ds-wiring.test.mjs`**
@@ -1035,7 +1035,7 @@ Expected: FAIL обидва — `немає <link rel="stylesheet" href="tokens.
 ```
 
 - [ ] **Step 6: Підключити в превʼю** — `app/serve.py`:
-  - у кортежі `SHELL_MODULES` одразу після `'styles.css',` дописати `'tokens.css',` (файл їде в `publish/shell/` байт у байт, як і решта);
+  - у кортежі `SHELL_MODULES` одразу після `'styles.css',` дописати `'tokens.css',` (шукати за якорем: поруч Флоу дописав `'agent-mark.js'`, `'key-hint.js'`; файл їде в `publish/shell/` байт у байт, як і решта);
   - у `PAGES_PREVIEW_PAGE` рядок перед `<link rel="stylesheet" href="shell/styles.css">`:
 
 ```html
@@ -1059,7 +1059,7 @@ git add -- tests/ds-wiring.test.mjs
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): підключити tokens.css перед styles.css в інструменті й у превʼю (видимих змін немає)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/index.html app/serve.py tests/ds-wiring.test.mjs
 ```
 
-- [ ] **Step 11: Доповісти власнику й контролеру Флоу:** крок 0 готовий до злиття; видимих змін немає; номер версії призначає контролер Флоу; Флоу Б після злиття будує нові панелі лише на `--ds-*`, `popover` і `motion.js`.
+- [ ] **Step 11: Доповісти власнику й контролеру Флоу:** крок 0 готовий до злиття; видимих змін немає; номер версії призначає контролер Флоу; нові екрани Флоу (агентська панель, журнал правок, піни на полотні флоу, діалог експорту) мігрують на `--ds-*`, `popover` і `motion.js` хвилями кроків 1–7.
 
 ---
 
