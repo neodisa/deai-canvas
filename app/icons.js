@@ -255,6 +255,10 @@ export const ICONS = {
   fxtransition: `<symbol id="i-fxtransition" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M4 19h6V6h9"/><path d="M16 3l3 3-3 3"/></symbol>`,
+  /* flow-2g: Г3 — «Рука» острівця (сітка 24; форма з прототипу v8) */
+  hand: `<symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>`,
   /* flow-2g: Г1 — типи вузлів і шари анатомії (сітка 24; форми з прототипу v8) */
   kstart: `<symbol id="i-kstart" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">

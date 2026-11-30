@@ -1,7 +1,7 @@
 /**
  * Редагування на полотні (етап Б): «+»-порти біля вибраного/наведеного вузла і вибір екрана від порта.
  * Модуль нічого не пише: усе, що змінює флоу, іде НАМІРОМ через `view.kit().intent` (закритий словник `INTENTS`, `flow-mutate.js`).
- * Шов із полотном — `view.on(hover|select|camera|render)` і `view.kit()`; сирого стану полотна модуль не знає.
+ * Шов із полотном — `view.on(hover|select|camera|render|lock|pointer)` і `view.kit()`; сирого стану полотна модуль не знає.
  *
  * Протягування (Т-Б11): з порта — нова стрілка (на вузол/стан → `add-edge`; у порожнечу → вибір екрана → ОДИН `add-screen`/`add-decision` із `cell`);
  * з ручки кінця вибраного ребра — `redirect` на місці. Жест слухає `window` (а не елемент порта: порти на час жесту зникають), Esc/pointercancel/blur/destroy
@@ -26,6 +26,7 @@ import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
 import { installTabBridge, isCompact } from "./flow-edit-ui.js";
+import { groupBox, pointerOf, removeOrder } from "./flow-select.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -43,6 +44,8 @@ export function createFlowEdit(view, deps = {}) {
   let toolCell = null;                   // підсвітка клітинки під курсором для S/D
   let lastPt = null;                     // останній указівник над полотном: {clientX, clientY}
   let tp = null;                         // натискання S/D у порожнечі, що чекає відпускання: {pid, x, y}
+  let gbox = null, pill = null;          // Г3: спільна рамка групи й плашка «N вибрано · Прибрати» ({el, key})
+  let pillOff = false;                   // Г3: «Прибрати» групи сховало плашку — до наступного вибору (як `panelOff`)
 
   const nodeOf = (ref) => kit.flow()?.nodes.find((n) => n.id === String(ref).split("#")[0]) ?? null;
   const fromOf = (ref) => { const [node, state] = String(ref).split("#"); return { node, state: state ?? null }; };
@@ -73,18 +76,20 @@ export function createFlowEdit(view, deps = {}) {
     if (kit.locked()) { closePick(); closeIed(); }           // замок: відкритий вибір екрана й поле правки не переживають
     if (!active) dropPanel();
     if (!active && tool !== "select") setTool("select");     // readonly/edit:false/enable(false): інструмент створення не лишається
-    if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
+    syncPointer();                                          // Г3: режим лівої кнопки — за остаточним інструментом і дозволом правки (до раннього виходу нижче)
+    if (!active && gest) { dropGroup(); endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано; рамка й плашка групи — теж (`refreshGroup` нижче не дістанеться)
     if (gest?.started) paintGesture();                      // камера поїхала (колесо, пан, автопан): стрілка й цілі — за новою камерою
     refreshPorts(active);
     refreshEnds(active);
     refreshPanel(active);
+    refreshGroup(active);
     paintToolCell();
   }
   /** Тільки наші кнопки: у шарі живуть ще й тимчасова стрілка та цільові точки жесту, їх `refresh` не чіпає. */
   const dropEls = (cls) => { for (const el of kit.ports.querySelectorAll(cls)) el.remove(); };
   function refreshPorts(active) {
     const layer = kit.ports;
-    const owner = active
+    const owner = active && kit.pointerMode?.() !== "hand"   // Г3: «Рука» (H чи затиснутий пробіл) — навігація: портів нема
       ? portsOwner({ selected: selectedNode(), hovered: kit.hoverRef() ?? pick?.owner ?? null, dragging })
       : null;
     const node = owner ? nodeOf(owner) : null;
@@ -354,15 +359,34 @@ export function createFlowEdit(view, deps = {}) {
     const [node, state] = sel.id.split("#");
     return { op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) };
   }
+  /** Г3: що з групи можна прибрати — у порядку `removeOrder` (ребра, стани, вузли) і лише те, що дозволяє `canRemove` (Старт, Фініш, уже прибране — ні). */
+  const removableOf = (items) => removeOrder(items).filter((it) => canRemove(describe(it.type === "edge" ? { edge: it.id } : it.id)));
+  /** Г3: прибрати групу — по наміру на елемент, ОДНИМ кроком ⌘Z (`kit.intents` → `commitMany`). Панель і плашка ховаються до наступного вибору. → чи було що прибирати. */
+  function removeMany(items) {
+    if (dead || !canEdit() || !kit.flow()) return false;
+    const list = removableOf(items).map(removeIntentOf);
+    if (!list.length) return false;
+    panelOff = true; pillOff = true;
+    refresh();
+    void kit.intents(list);
+    return true;
+  }
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
   /** Фокус стоїть поза полотном (картка агента, рядок дерева, кнопка оболонки…): клавіші полотна — не його. Нікуди не сфокусовано (`body`) — полотно. */
   const focusOffCanvas = () => { const a = document.activeElement; return !!a && a !== document.body && a !== document.documentElement && !kit.host.contains(a); };
   /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
   function onKey(ev) {
     if (dead || !canEdit() || gest?.started || dragging || kit.nodeDragging()) return;
+    if (kit.marquee?.()) return;                            // посеред рамки вибір ще провізорний: Delete не має прибрати групу, яку людина ще не відпустила
     const act = keyAction(ev);
     if (!act || typing(ev.target) || typing(document.activeElement) || focusOffCanvas() || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;
+    /* Г3: група — лише Delete/Backspace («Прибрати» всього, що можна; F2 групі не дається). */
+    const all = kit.selectionAll?.() ?? [];
+    if (all.length > 1) {
+      if (act === "remove" && removeMany(all)) ev.preventDefault();
+      return;
+    }
     const sel = kit.selection(), flow = kit.flow();
     if (!sel || !flow) return;
     const edge = sel.type === "edge";
@@ -521,6 +545,59 @@ export function createFlowEdit(view, deps = {}) {
     panel.el.classList.toggle("compact", isCompact(own ? own.w : null));       // UI-16: вузол < 300 px на екрані — лише іконки (клас ДО виміру розміру)
     const at = placePanel({ size: { w: panel.el.offsetWidth, h: panel.el.offsetHeight }, anchor, bounds, avoid, own, gap });
     panel.el.style.left = `${at.left}px`; panel.el.style.top = `${at.top}px`;
+  }
+  /* ── Г3: група (вибрано більше одного) — спільна рамка `.fv-gbox` і плашка `.fv-act.fv-selbar` «N вибрано · Прибрати» (вигляд — прототип v8 P15) ──
+     Обидві — у шарі портів (екранні px), перемальовуються на тих самих подіях, що й панель дій; місце плашки — той самий `placePanel` (над групою по центру,
+     нема місця — під нею, затиснуто в межі полотна). Група повністю поза полотном — нічого не малюємо. Кнопка «Прибрати» — та сама, що в панелі одиночного вибору. */
+  function groupRects(items) {
+    const out = [];
+    for (const it of items) {
+      if (it.type === "edge") {
+        const e = kit.edgeEnds(it.id);
+        if (e) out.push({ x0: Math.min(e.from.x, e.to.x), y0: Math.min(e.from.y, e.to.y), x1: Math.max(e.from.x, e.to.x), y1: Math.max(e.from.y, e.to.y) });
+        continue;
+      }
+      const g = sizeOf(it.id);                             // низ — з «анатомією» (розгорнута довга сторінка, підписи під кадром), як у панелі одиночного вибору
+      if (g) out.push({ x0: g.rect.x, y0: g.rect.y, x1: g.rect.x + g.rect.w, y1: Math.max(g.rect.y + g.rect.h, g.anatBottom) });
+    }
+    return out;
+  }
+  function dropGroup() { gbox?.remove(); gbox = null; pill?.el.remove(); pill = null; }
+  const GPAD = 8;                        // поле спільної рамки довкола групи, px
+  function refreshGroup(active) {
+    const items = active && !dragging && !gest?.started && !kit.nodeDragging() ? kit.selectionAll?.() ?? [] : [];
+    const gb = items.length > 1 ? groupBox(groupRects(items)) : null;
+    const hb = kit.host.getBoundingClientRect();
+    if (!gb || gb.x1 < 0 || gb.y1 < 0 || gb.x0 > hb.width || gb.y0 > hb.height) { dropGroup(); return; }
+    const x = gb.x0 - GPAD, y = gb.y0 - GPAD, w = gb.x1 - gb.x0 + 2 * GPAD, h = gb.y1 - gb.y0 + 2 * GPAD;
+    if (!gbox) {
+      gbox = document.createElement("div");
+      gbox.className = "fv-gbox";
+      for (const c of ["tl", "tr", "bl", "br"]) { const i = document.createElement("i"); i.className = c; gbox.append(i); }
+      kit.ports.append(gbox);
+    }
+    gbox.style.left = `${x}px`; gbox.style.top = `${y}px`; gbox.style.width = `${w}px`; gbox.style.height = `${h}px`;
+    if (pillOff) { pill?.el.remove(); pill = null; return; }
+    const can = removableOf(items).length > 0, key = `${items.length}|${can}`;
+    if (!pill || pill.key !== key) { pill?.el.remove(); pill = { el: buildPill(items.length, can), key }; kit.ports.append(pill.el); }
+    const at = placePanel({ size: { w: pill.el.offsetWidth, h: pill.el.offsetHeight }, anchor: { x: x + w / 2, top: y, bottom: y + h },
+      bounds: { w: hb.width, h: hb.height }, own: { x, y, w, h }, gap: 10 });
+    pill.el.style.left = `${at.left}px`; pill.el.style.top = `${at.top}px`;
+  }
+  function buildPill(n, can) {
+    const el = document.createElement("div");
+    el.className = "fv-act fv-selbar";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", tr("fgSelBar"));
+    const b = document.createElement("b");
+    b.textContent = tr("fgSelCount", n);
+    const rm = mkAct("remove");
+    rm.disabled = !can;                                     // у групі нема що прибирати (лише Старт/Фініш чи вже прибране) — кнопка є, але вимкнена
+    el.append(b, rm);
+    /* Натискання в плашці не доходить до жестів полотна (пан, рамка, вибір, подвійний клік). */
+    for (const type of ["pointerdown", "pointerup", "click", "dblclick", "contextmenu"]) el.addEventListener(type, (ev) => ev.stopPropagation());
+    rm.addEventListener("click", () => { removeMany(kit.selectionAll?.() ?? []); });
+    return el;
   }
   /** Куди ставити поле, що відкривається з панелі: просто під нею. */
   function underPanel() {
@@ -809,6 +886,8 @@ export function createFlowEdit(view, deps = {}) {
      Чиста модель — `TOOLS`/`toolKey`/`toolClick`/`toolDrag` у `flow-edit-geom.js`; тут лише стан, клавіші й жести. Нічого нового не малюємо й не вибираємо:
      «Екран» відкриває ТОЙ САМИЙ вибір екрана (Т-Б10), «Перехід» запускає ТОЙ САМИЙ жест протягування (Т-Б11), підсвітка цілі — ТА САМА `.fv-dropcell`. */
   const toolActive = () => !dead && canEdit();
+  /** Г3: режим лівої кнопки полотна — від інструмента й дозволу правки (`pointerOf`); пробіл полотно додає саме. */
+  const syncPointer = () => kit.setPointer?.(pointerOf(tool, toolActive()));
   const emitTool = () => { for (const fn of [...toolSubs]) { try { fn({ tool }); } catch { /* чужий слухач */ } } };
   /** Поставити інструмент; `false` — не поставлено (невідомий, редагування вимкнено). Вимкнене редагування завжди дає «Вибір». Подія `tool` — лише на справжню зміну. */
   function setTool(next) {
@@ -820,7 +899,7 @@ export function createFlowEdit(view, deps = {}) {
       tp = null;
       if (pick && !pick.owner) closePick();                   // вибір екрана, відкритий інструментом, не переживає зміну інструмента
       for (const t of TOOLS) kit.stage.classList.toggle(`fv-tool-${t}`, t !== "select" && t === tool);
-      paintToolCell();
+      refresh();                                               // режим лівої кнопки й порти («Рука» їх ховає) — за новим інструментом
       emitTool();
     }
     return ok;
@@ -837,7 +916,7 @@ export function createFlowEdit(view, deps = {}) {
   }
   /** Підсвітка клітинки під указівником (S/D) — `.fv-dropcell` у світі полотна; є лише коли інструмент той, указівник над порожнечею, жесту й вибору екрана нема. */
   function paintToolCell() {
-    const want = lastPt && (tool === "screen" || tool === "decision") && toolActive() && !gest && !pick && !kit.nodeDragging();
+    const want = lastPt && (tool === "screen" || tool === "decision") && toolActive() && !gest && !pick && !kit.nodeDragging() && kit.pointerMode?.() !== "hand";
     const over = want ? toolOver(lastPt.clientX, lastPt.clientY) : null;
     const w = over?.empty ? kit.toWorld(lastPt.clientX, lastPt.clientY) : null;
     const cb = w ? kit.cellBox(w.x, w.y) : null;
@@ -851,7 +930,7 @@ export function createFlowEdit(view, deps = {}) {
   /** Натискання інструментом. «Перехід» на вузлі — жест протягування (канвас не бачить натискання: ні вибору, ні перетягування вузла); S/D по вузлу чи ребру — нічого й ніде;
    *  S/D у порожнечі — чекаємо відпускання без руху (рух — це пан, його канвас робить сам). */
   function onToolDown(ev) {
-    if (tool === "select" || !toolActive() || gest || ev.button !== 0 || ev.isPrimary === false) return;
+    if (tool === "select" || tool === "hand" || kit.pointerMode?.() === "hand" || !toolActive() || gest || ev.button !== 0 || ev.isPrimary === false) return;   // Г3: «Рука» й пробіл — лише пан
     const over = toolOver(ev.clientX, ev.clientY);
     if (!over) return;
     if (tool === "transition") {
@@ -897,8 +976,8 @@ export function createFlowEdit(view, deps = {}) {
   window.addEventListener("pointercancel", onToolUp, true);
   document.addEventListener("keydown", onToolKey, true);
 
-  const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
-  const offs = [offSel, ...["hover", "select", "camera", "render", "lock"].map((ev) => view.on(ev, refresh))];
+  const offSel = view.on("select", (p) => { if (!p?.moved) { panelOff = false; pillOff = false; } });   // новий вибір (і повторний `select()` оболонки) повертає панель і плашку; `{moved:true}` — вибір лише зсунувся разом з даними (зникла власна чернетка): сховане після «Прибрати» не вертаємо
+  const offs = [offSel, ...["hover", "select", "camera", "render", "lock", "pointer"].map((ev) => view.on(ev, refresh))];   // Г3: "pointer" — пробіл узяв/віддав «Руку»
   refresh();
   return {
     enable(on) { enabled = on !== false; if (!enabled) { endGesture(); closePick(); } refresh(); },
@@ -908,6 +987,10 @@ export function createFlowEdit(view, deps = {}) {
     /** Т-Б21e: активний інструмент (`select|screen|decision|transition`). */
     tool: () => tool,
     setTool,
+    /** Г3: прибрати все вибране (контекстне меню оболонки) → чи було що прибирати. */
+    removeSelection: () => removeMany(kit.selectionAll?.() ?? []),
+    /** Г3: скільки з вибраного можна прибрати (пункт «Прибрати вибране» меню полотна є лише коли > 0). */
+    removable: () => (!dead && canEdit() ? removableOf(kit.selectionAll?.() ?? []).length : 0),
     /** Т-Б21e: `on("tool", fn)` — `fn({tool})` на кожну зміну інструмента; повертає відписку. Інших подій тут нема. */
     on(type, fn) {
       if (type !== "tool" || typeof fn !== "function") return () => {};
@@ -919,13 +1002,14 @@ export function createFlowEdit(view, deps = {}) {
       endGesture(); closePick(); closeIed(); closeMenu();
       if (toolCell) { toolCell.remove(); toolCell = null; }
       for (const t of TOOLS) kit.stage.classList.remove(`fv-tool-${t}`);
+      kit.setPointer?.("pan");
       kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
       window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
       toolSubs.clear();
       document.removeEventListener("keydown", onKey, true); offTabBridge(); offDbl();
       for (const off of offs) off();
       dead = true;
-      kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;
+      kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null; gbox = null; pill = null;
     },
   };
 }

@@ -2944,3 +2944,25 @@ body.fx-printing #fx-print{display:block}
 /* порт «+»: обвідка 1,7 px як у системі іконок — внутрішньою тінню (рамка округлюється до цілого px); решта тіней порту збережена */
 .fv-port{border-width:0;box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 1px 4px color-mix(in oklch,var(--g900) 18%,transparent)}
 .fv-port.on{box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 0 0 4px color-mix(in oklch,var(--sel-ink) 25%,transparent)}
+
+/* flow-2g: Г3 */
+/* Вказівник і рука (DГ6, прототип v8 P15): V — звичайна стрілка, H і затиснутий пробіл — долоня, на час пану — стиснута; перетягування вузла лишається «grabbing». */
+.fv-stage.fv-ptr-select{cursor:default}
+.fv-stage.fv-ptr-select.moving{cursor:grabbing}
+.fv-stage.fv-ptr-hand,.fv-stage.fv-ptr-hand :is(.fv-hit,.fv-lbl,.fv-row[data-e],.fv-tg[data-flow]){cursor:grab}
+.fv-stage.fv-ptr-hand.panning,.fv-stage.fv-ptr-hand.panning :is(.fv-hit,.fv-lbl,.fv-row[data-e],.fv-tg[data-flow]){cursor:grabbing}
+/* Рамка вибору: тонкий контур кольору вибору й легка заливка; указівника не ловить. */
+.fv-marq{position:absolute;z-index:6;pointer-events:none;box-sizing:border-box;border:1px solid var(--sel-ink);background:color-mix(in oklch,var(--sel-ink) 10%,transparent);border-radius:2px}
+.fv-stage.marquee{cursor:default}
+/* Поки тягнуть рамку, живий вибір може на мить стати одиночним: панель дій, порти й ручки кінців ребра під рамкою не блимають. */
+.fv-stage.marquee :is(.fv-act,.fv-port,.fv-end){display:none}
+
+/* Група (DГ6, прототип v8 P15): пунктирна спільна рамка з квадратиками в кутах (лише декор) і плашка «N вибрано · Прибрати» — родина панелі дій `.fv-act`. */
+.fv-gbox{position:absolute;z-index:5;box-sizing:border-box;border:1.5px dashed var(--sel-ink);border-radius:6px;pointer-events:none}
+.fv-gbox i{position:absolute;width:8px;height:8px;box-sizing:border-box;background:var(--card);border:1.5px solid var(--sel-ink)}
+.fv-gbox .tl{left:-5px;top:-5px}.fv-gbox .tr{right:-5px;top:-5px}.fv-gbox .bl{left:-5px;bottom:-5px}.fv-gbox .br{right:-5px;bottom:-5px}
+.fv-act.fv-selbar{padding-left:12px}
+.fv-selbar b{font-weight:600;font-size:12px;margin-right:6px;color:var(--g50)}
+.fv-act.fv-selbar button:disabled{opacity:.45;cursor:default}
+.fv-stage.marquee .fv-gbox,.fv-stage.moving .fv-gbox{display:none}
+.fv-lock-walk .fv-gbox{display:none}

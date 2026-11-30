@@ -607,6 +607,10 @@ export const KEYS = [
   { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
   /* flow-2c: П Т-В15-fix2 — стадія Б: інструменти створення (`flow-edit.js`, `onToolKey`) і скасування/повтор у «Флоу» (`app.js`, `undoKeyOf`) */
   { group: "general", labelKey: "keyFlowToolSelect", kbd: "V" },
+  /* flow-2g Г3 (DГ6): «Рука» (`toolKey`), пробіл — тимчасова рука, Shift+клік — додати до вибору (`flow-select.js`: `spaceKey`, `addsToSel`) */
+  { group: "general", labelKey: "fgKeyHand", kbd: "H" },
+  { group: "general", labelKey: "fgKeySpacePan", kbd: "␣" },
+  { group: "general", labelKey: "fgKeyShiftClick", kbd: "⇧" },
   { group: "general", labelKey: "keyFlowToolScreen", kbd: "S" },
   { group: "general", labelKey: "keyFlowToolDecision", kbd: "D" },
   { group: "general", labelKey: "keyFlowToolTransition", kbd: "A" },

@@ -274,12 +274,13 @@ export function placePanel({ size, anchor, bounds, avoid = [], own = null, gap =
   return best;
 }
 
-/* ── Т-Б21e: інструменти створення V / S / D / A (D8) ── */
-export const TOOLS = ["select", "screen", "decision", "transition"];
-const TOOL_OF_KEY = { v: "select", s: "screen", d: "decision", a: "transition" };
-const TOOL_OF_CODE = { KeyV: "select", KeyS: "screen", KeyD: "decision", KeyA: "transition" };
+/* ── Т-Б21e: інструменти створення V / S / D / A (D8); Г3: «Рука» H ── */
+/* Г3 (DГ6): «Рука» H — інструмент навігації між «Вказівником» і створенням (прототип v8 P15). */
+export const TOOLS = ["select", "hand", "screen", "decision", "transition"];
+const TOOL_OF_KEY = { v: "select", h: "hand", s: "screen", d: "decision", a: "transition" };
+const TOOL_OF_CODE = { KeyV: "select", KeyH: "hand", KeyS: "screen", KeyD: "decision", KeyA: "transition" };
 
-/** Клавіша → інструмент: V/S/D/A без модифікаторів, автоповтору й IME. Не-латинська розкладка (`key` не буква a–z) — за фізичною клавішею (`code`), як у Figma. */
+/** Клавіша → інструмент: V/H/S/D/A без модифікаторів, автоповтору й IME. Не-латинська розкладка (`key` не буква a–z) — за фізичною клавішею (`code`), як у Figma. */
 export function toolKey(ev) {
   if (!ev || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || ev.repeat) return null;
   const k = typeof ev.key === "string" ? ev.key : "";

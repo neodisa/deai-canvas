@@ -253,12 +253,14 @@ test("пігулка «Агент»: aria-label і data-tip = назва пан�
 const FE = (o = {}) => ({ tool: "select", canUndo: false, canRedo: false, ...o });
 const btn = (h, act, val) => h.match(new RegExp(`<button[^>]*data-act="${act}"${val ? ` data-val="${val}"` : ""}[^>]*>[\\s\\S]*?</button>`))?.[0] ?? "";
 
-test("«Флоу» з редагуванням: порядок острівця — пігулка | V S D A | коментарі | баг (↶ ↷ — у контекстному меню полотна)", () => {
+test("«Флоу» з редагуванням: порядок острівця — пігулка | V H | S D A | коментарі | баг (Г3)", () => {
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() });
-  assert.deepEqual(acts(h), ["agent", "askagent", "fxtool", "fxtool", "fxtool", "fxtool", "comments", "feedback"]);
-  assert.deepEqual([...h.matchAll(/data-act="fxtool" data-val="([a-z]+)"/g)].map((m) => m[1]), ["select", "screen", "decision", "transition"]);
+  assert.deepEqual(acts(h), ["agent", "askagent", "fxtool", "fxtool", "fxtool", "fxtool", "fxtool", "comments", "feedback"]);
+  assert.deepEqual([...h.matchAll(/data-act="fxtool" data-val="([a-z]+)"/g)].map((m) => m[1]), ["select", "hand", "screen", "decision", "transition"]);
   const sep = (s) => (s.match(/isl-sep/g) || []).length;
   assert.ok(sep(h.slice(h.indexOf('data-act="agent"'), h.indexOf('data-act="fxtool"'))) >= 1, "роздільник між пігулкою й інструментами");
+  assert.equal(sep(h.slice(h.indexOf('data-val="hand"'), h.indexOf('data-val="screen"'))), 1, "роздільник між навігацією (V H) і створенням (S D A) — прототип v8 P15");
+  assert.equal(sep(h.slice(h.indexOf('data-val="select"'), h.indexOf('data-val="hand"'))), 0);
   assert.ok(sep(h.slice(h.indexOf('data-act="comments"'), h.indexOf('data-act="feedback"'))) >= 1, "роздільник перед багом");
 });
 
@@ -274,9 +276,12 @@ test("«Флоу» без редагування (v1, нечитний файл,
 test("інструменти: aria-pressed лише в активного; назва й підказка — fxTool* (UK/EN); у кнопці іконка (без літери)", () => {
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ tool: "decision" }) });
   const pressed = [...h.matchAll(/data-act="fxtool" data-val="([a-z]+)" aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(pressed, [["select", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
+  assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
   assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" title="Рішення · D"/);
   assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
+  assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
+  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" title="Рука · H"/);
+  assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
   assert.match(btn(h, "fxtool", "screen"), /<use href="#i-fxscreen"\/>/);
   assert.match(btn(h, "fxtool", "decision"), /<use href="#i-fxdecision"\/>/);
   assert.match(btn(h, "fxtool", "transition"), /<use href="#i-fxtransition"\/>/);
@@ -327,9 +332,9 @@ test("острівець: режими коментатора видно й пі
 
 test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A (навіть коли стеки непорожні); без нього — як було", () => {
   const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
-  for (const id of ["select", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
   const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
-  for (const id of ["select", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
 });
 
 test("кнопка «Коментарі»: Deai передає клавішу C через aria-keyshortcuts, превʼю — без нього (UI-07c)", () => {
