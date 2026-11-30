@@ -64,3 +64,12 @@ test("винятки М5 названо поіменно й лише для кл
   assert.deepEqual(Object.keys(TRANSITION_EXCEPTIONS), [".ds-seg__thumb"]);
   assert.deepEqual(TRANSITION_EXCEPTIONS[".ds-seg__thumb"], ["width"]);
 });
+
+/* ───── 2a: кроки @keyframes (дихання стану агента на вкладці) ───── */
+test("зразки: кроки @keyframes — значення перевіряються, простір і примус ні; назва анімації — лише ds-*", () => {
+  assert.deepEqual(kinds("@keyframes ds-a{to{opacity:var(--_low)}}"), []);
+  assert.deepEqual(kinds("@keyframes ds-a{from,50%{opacity:1}to{opacity:.4}}"), ["literal"]);
+  assert.deepEqual(kinds("@keyframes ds-a{to{transform:translateX(var(--_x))}}"), ["move"]);
+  assert.deepEqual(kinds("@keyframes spin{to{opacity:0}}"), ["keyframes"]);
+  assert.deepEqual(kinds("from{color:var(--ds-fg-1)}.x{color:var(--ds-fg-1)}"), ["scope"], "поза @keyframes крок не рятує сусіда");
+});
