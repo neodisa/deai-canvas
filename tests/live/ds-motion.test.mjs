@@ -184,7 +184,182 @@ const CHECKS = {
     await page.hover(`${pal} [role="option"] >> nth=4`);
     assert.deepEqual(await anims(page, pal), [], "за курсором — миттєво (М1)");
   },
+  /* ───── Партія 2a ───── */
+  async "row-select"(page) {
+    const s = at("row-select"), row = (n) => `${s} .ds-row >> nth=${n}`;
+    await page.hover(row(1));
+    assert.deepEqual(await anims(page, s), [], "наведення — миттєво (М1)");
+    await page.click(row(1));
+    assert.equal(await page.getAttribute(row(1), "aria-current"), "page");
+    await page.click(row(0), { modifiers: ["Shift"] });
+    assert.equal(await page.getAttribute(row(0), "aria-selected"), "true");
+    assert.deepEqual(await anims(page, s), [], "вибір — миттєво");
+  },
+  async "row-expand"(page, m) {
+    const row = at("row-expand", ".ds-row"), chev = `${row} .ds-row__chev`;
+    await page.click(chev);
+    assert.equal(await page.getAttribute(row, "aria-expanded"), "true");
+    assert.equal(await page.locator(at("row-expand", ".ds-row")).count(), 2, "дитина зʼявляється одразу, висота не анімується (М5)");
+    expectPhase(await anims(page, chev), m, "enter");
+    await settle(page, chev);
+    await page.click(chev);
+    expectPhase(await anims(page, chev), m, "exit");
+    await settle(page, chev);
+    await page.focus(row);
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.getAttribute(row, "aria-expanded"), "true");
+    assert.deepEqual(await anims(page, chev), [], "від клавіші — стрибок (М3)");
+  },
+  async "row-drag"(page, m) {
+    const s = at("row-drag"), ghost = at("row-drag", ".ds-row-ghost"), line = at("row-drag", ".ds-row-line");
+    await page.mouse.move(...await rowPoint(page, s, "Budgets", 0.5));
+    await page.mouse.down();
+    const [x, y] = await rowPoint(page, s, "Budgets", 0.5);
+    await page.mouse.move(x + 3, y + 2);
+    assert.equal(await gone(page, ghost), true, "до порогу 4 px — ще не жест (М9)");
+    await page.mouse.move(...await rowPoint(page, s, "Taxes", 0.8));
+    assert.equal(await gone(page, ghost), false);
+    assert.deepEqual(await anims(page, ghost), [], "привид іде за вказівником 1:1, без переходу");
+    expectPhase(await anims(page, line), m, "enter");
+    await settle(page, line);
+    await page.mouse.move(...await rowPoint(page, s, "Overview", 0.2));
+    assert.deepEqual(await anims(page, line), [], "лінія перескакує, а не їде");
+    await page.mouse.move(...await rowPoint(page, s, "Taxes", 0.8));
+    await page.mouse.up();
+    expectPhase(await anims(page, ghost), m, "exit");
+    assert.deepEqual(await names(page, s), ["Overview", "Taxes", "Budgets", "Reports"]);
+    await settle(page, ghost);
+    assert.equal(await page.$eval(ghost, (g) => getComputedStyle(g).display), "none",
+      "згаслий привид виходить із розкладки — не висить невидимим фіксованим шаром над сторінкою");
+  },
+  async "row-drag-cancel"(page, m) {
+    const s = at("row-drag-cancel"), ghost = at("row-drag-cancel", ".ds-row-ghost"), line = at("row-drag-cancel", ".ds-row-line");
+    const before = await names(page, s);
+    await page.mouse.move(...await rowPoint(page, s, "Budgets", 0.5));
+    await page.mouse.down();
+    await page.mouse.move(...await rowPoint(page, s, "Taxes", 0.8));
+    await settle(page, line);
+    await page.keyboard.press("Escape");
+    expectPhase(await anims(page, ghost), m, "exit");
+    assert.equal(await page.$eval(line, (l) => l.classList.contains("ds-row-line--on")), false, "лінія зникає");
+    await page.mouse.up();
+    assert.deepEqual(await names(page, s), before, "нічого не змінено (М9)");
+  },
+  async "tabs-switch"(page) {
+    const s = at("tabs-switch");
+    const widths = () => page.$$eval(`${s} .ds-tab`, (ts) => ts.map((t) => t.getBoundingClientRect().width));
+    const w = await widths();
+    await page.hover(`${s} [data-tab="m1"]`);
+    assert.deepEqual(await anims(page, s), [], "наведення — миттєво (М1)");
+    await page.click(`${s} [data-tab="m1"] .ds-tab__main`);
+    assert.equal(await page.getAttribute(`${s} [data-tab="m1"] .ds-tab__main`, "aria-current"), "page");
+    assert.deepEqual(await anims(page, s), [], "перемикання — миттєво");
+    assert.deepEqual(await widths(), w, "вкладки не міняють ширини — сусіди не зсуваються (М7)");
+  },
+  async "tabs-new"(page, m) {
+    const s = at("tabs-new");
+    /* З клавіатури (картка: так само): клік мишею дав би ще й стиск кнопки «+» — свій перехід, не цієї картки. */
+    await page.focus(`${s} [data-flip="add"]`);
+    await page.keyboard.press("Enter");
+    const list = await anims(page, s);
+    expectPhase(list, m, "enter");
+    assert.ok(list.some((a) => a.props.includes("opacity")) && list.some((a) => a.props.includes("transform")), "нова проявляється, «+» доїжджає");
+  },
+  async "tabs-close"(page, m) {
+    const s = at("tabs-close"), tab = (id) => `${s} [data-tab="${id}"]`;
+    await page.hover(tab("m1"));
+    await page.click(`${tab("m1")} .ds-tab__close`);
+    expectPhase(await anims(page, tab("m1")), m, "exit");
+    await page.waitForFunction((sel) => !document.querySelector(sel), tab("m1"));
+    const slide = await anims(page, s);
+    expectPhase(slide, m, "enter");
+    assert.ok(slide.length >= 3 && slide.every((a) => a.props.includes("transform")), "сусіди праворуч і «+» доїжджають");
+    await settle(page, s);
+    const b = await page.locator(tab("m2")).boundingBox();
+    await page.mouse.click(b.x + 24, b.y + b.height / 2, { button: "middle" });
+    await page.waitForFunction((sel) => !document.querySelector(sel), tab("m2"));
+  },
+  async "tabs-working"(page, m) {
+    const dot = at("tabs-working", ".ds-tab__state--working");
+    const list = await page.$eval(dot, (el) => el.getAnimations().map((a) => ({ t: a.effect.getTiming(),
+      props: [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !["offset", "computedOffset", "easing", "composite"].includes(k)),
+      easing: [...new Set(a.effect.getKeyframes().map((k) => k.easing.replace(/\s/g, "")))] })));
+    assert.equal(list.length, 1);
+    const [a] = list;
+    assert.deepEqual(a.props, m.animates);
+    assert.deepEqual({ duration: a.t.duration, iterations: a.t.iterations, direction: a.t.direction },
+      { duration: DURATIONS[m.enter.d] * m.loop * SLOW, iterations: Infinity, direction: "alternate" });
+    assert.deepEqual(a.easing, [cssCurve(m.enter.ease).replace(/\s/g, "")]);
+    assert.equal(await page.getAttribute(dot, "role"), "img", "стан — ще й іконка з підписом (М11)");
+  },
+  async "tabs-scroll"(page) {
+    const list = at("tabs-scroll", ".ds-tabs__list");
+    const cut = await page.$eval(list, (l) => {
+      const r = l.getBoundingClientRect();
+      const t = [...l.querySelectorAll(".ds-tab")].find((x) => { const b = x.getBoundingClientRect(); return b.left < r.right - 16 && b.right > r.right; });
+      const b = t.getBoundingClientRect();
+      return { x: b.left + 8, y: b.top + b.height / 2 };
+    });
+    await page.mouse.click(cut.x, cut.y);
+    const xs = await page.evaluate(async (sel) => {
+      const l = document.querySelector(sel), out = [];
+      for (let i = 0; i < 6; i += 1) { await new Promise((r) => requestAnimationFrame(r)); out.push(l.scrollLeft); }
+      return out;
+    }, list);
+    assert.ok(xs[0] > 0 && xs[0] < xs[5], `прокрутка йде кадрами, а не стрибком: ${xs}`);
+    const [a, b] = await page.evaluate(async (sel) => {
+      const l = document.querySelector(sel);
+      l.dispatchEvent(new WheelEvent("wheel"));
+      const x = l.scrollLeft;
+      for (let i = 0; i < 4; i += 1) await new Promise((r) => requestAnimationFrame(r));
+      return [x, l.scrollLeft];
+    }, list);
+    assert.equal(a, b, "колесо зупиняє твін");
+    /* Від клавіш — одразу: перша вкладка у фокусі, смугу відкручено в кінець, Enter. */
+    await page.focus(`${list} [data-tab="m0"] .ds-tab__main`);
+    await page.$eval(list, (l) => { l.scrollLeft = l.scrollWidth; });
+    await page.keyboard.press("Enter");
+    assert.equal(await page.$eval(list, (l) => l.scrollLeft), 0, "від клавіші — одразу (М3)");
+  },
+  async "panel-open"(page, m) {
+    const s = at("panel-open"), panel = `${s} .ds-panel`, inner = `${panel} > .ds-panel__inner`;
+    const width = () => page.$eval(panel, (p) => p.getBoundingClientRect().width);
+    assert.deepEqual(await anims(page, panel), [], "відкрита з першої появи сторінки — стоїть, не вʼїжджає (М8)");
+    const w = await width();
+    await page.click(`${s} > .ds-btn`);
+    expectPhase(await anims(page, inner), m, "exit");
+    assert.equal(await width(), w, "місце лишається, поки гасне вміст");
+    await settle(page, panel);
+    assert.equal(await page.$eval(panel, (p) => getComputedStyle(p).display), "none", "потім місце зникає одразу");
+    await page.click(`${s} > .ds-btn`);
+    assert.equal(await width(), w, "місце зʼявляється одразу — доріжка не анімується (М5)");
+    expectPhase(await anims(page, inner), m, "enter");
+    await settle(page, panel);
+    await page.focus(`${panel} [data-ds-panel="close"]`);
+    await page.keyboard.press("Enter");
+    expectPhase(await anims(page, inner), m, "exit");
+  },
+  async "panel-grip"(page, m) {
+    const grip = at("panel-grip", ".ds-grip");
+    const timing = () => page.$eval(grip, (g) => g.getAnimations({ subtree: true }).map((a) => ({ prop: a.transitionProperty,
+      duration: a.effect.getTiming().duration, delay: a.effect.getTiming().delay, easing: a.effect.getTiming().easing.replace(/\s/g, "") })));
+    await page.hover(grip);
+    assert.deepEqual(await timing(), [{ prop: "opacity", duration: DURATIONS[m.enter.d] * SLOW, delay: (DURATIONS[1] * SLOW * 3) / 5,
+      easing: cssCurve(m.enter.ease).replace(/\s/g, "") }], "проявляється після 60 мс спокою (М8)");
+    await settle(page, grip);
+    await page.mouse.move(4, 4);
+    assert.deepEqual(await timing(), [{ prop: "opacity", duration: DURATIONS[m.exit.d] * SLOW, delay: 0,
+      easing: cssCurve(m.exit.ease).replace(/\s/g, "") }]);
+  },
 };
+
+/** Точка всередині рядка `name` живого дерева: `k` — частка висоти рядка. */
+const rowPoint = async (page, scope, name, k) => {
+  const b = await page.locator(`${scope} [data-name="${name}"]`).boundingBox();
+  return [b.x + 40, b.y + b.height * k];
+};
+const names = (page, scope) => page.$$eval(`${scope} .ds-row`, (rs) => rs.map((r) => r.dataset.name));
+const gone = (page, sel) => page.$eval(sel, (g) => g.classList.contains("ds-row-ghost--gone"));
 
 test("кожен запис MOTION має перевірку тут, і навпаки", () => {
   assert.deepEqual(Object.keys(CHECKS), MOTION.map((m) => m.id));
@@ -243,6 +418,42 @@ test("покадровий перегляд: Pause зупиняє анімаці
   await page.click("#g-pause");
   assert.equal(await page.getAttribute("#g-pause", "aria-pressed"), "false");
   await page.waitForFunction(() => document.getElementById("m-dialog-dlg").getAnimations().every((a) => a.playState !== "paused"));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* ───── 2a: менше руху ───── */
+test("менше руху (М10), партія 2a: шеврон стрибає, нова вкладка й панель лише згасають, дихання стоїть, прокрутка — одразу", async () => {
+  const { page, errors } = await open({ reduced: true });
+  const flat = (list) => list.every((a) => a.still);
+  await page.click(at("row-expand", ".ds-row__chev"));
+  assert.deepEqual(await anims(page, at("row-expand", ".ds-row__chev")), [], "шеврон повертається одразу");
+  const breathe = await page.$eval(at("tabs-working", ".ds-tab__state--working"), (el) => el.getAnimations().map((a) => a.effect.getComputedTiming().activeDuration));
+  assert.ok(breathe.every((d) => d === 0), `дихання стоїть: ${breathe}`);
+  await page.focus(at("tabs-new", '[data-flip="add"]'));
+  await page.keyboard.press("Enter");
+  const added = await anims(page, at("tabs-new"));
+  assert.ok(added.some((a) => a.props.includes("opacity")) && flat(added), "нова вкладка лише проявляється, «+» стрибає");
+  await page.click(at("panel-open", "> .ds-btn"));
+  await settle(page, at("panel-open", ".ds-panel"));
+  await page.click(at("panel-open", "> .ds-btn"));
+  const opened = await anims(page, at("panel-open", ".ds-panel__inner"));
+  assert.ok(opened.some((a) => a.props.includes("opacity")) && flat(opened), "панель лише проявляється");
+  const list = at("tabs-scroll", ".ds-tabs__list");
+  await page.locator(`[data-motion="tabs-scroll"]`).scrollIntoViewIfNeeded();
+  const cut = await page.$eval(list, (l) => {
+    const r = l.getBoundingClientRect();
+    const t = [...l.querySelectorAll(".ds-tab")].find((x) => { const b = x.getBoundingClientRect(); return b.left < r.right - 16 && b.right > r.right; });
+    const b = t.getBoundingClientRect();
+    return { x: b.left + 8, y: b.top + b.height / 2 };
+  });
+  await page.mouse.click(cut.x, cut.y);
+  const xs = await page.evaluate(async (sel) => {
+    const l = document.querySelector(sel), out = [l.scrollLeft];
+    for (let i = 0; i < 3; i += 1) { await new Promise((r) => requestAnimationFrame(r)); out.push(l.scrollLeft); }
+    return out;
+  }, list);
+  assert.ok(xs[0] > 0 && xs.every((x) => x === xs[0]), `прокрутка — одразу: ${xs}`);
   assert.deepEqual(errors, []);
   await page.close();
 });
