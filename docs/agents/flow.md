@@ -19,7 +19,7 @@ Go in this order: tasks, flows, main path, decisions, edge-case states, anatomy,
 1. List what the user is trying to do: one flow per task.
 2. Draw the main path from Start to Finish first (`path` lists its node ids; without it the shortest path over `go` and
    `branch` edges is used).
-3. Add decisions (a `decision` node with exactly two `branch` edges, labelled with the answers).
+3. Add decisions (a `decision` node with two or more `branch` edges, each labelled with its answer). A choice among 3+ options (sections, plans) is one decision with 3+ branches; do not split it into a chain of yes/no decisions.
 4. Add edge-case states under their screens (empty, error, modal, menu).
 5. Mark the elements the arrows start from (below), fill `pages.<id>.data` with what each page shows.
 6. Re-shoot (topic `shots`) so the marks reach the geometry, then run the check and fix what it says.
@@ -196,7 +196,7 @@ The owner's drafts (`draft: true` on a flow, node or state) are not judged: a dr
 | `start-alone` | Start has no outgoing edge | connect it to the first screen |
 | `unreachable` | no path from the first Start to this screen or state | add the missing edge or remove the node |
 | `dead-end` | a screen with no way out that is not a Finish, sub-flow or decision (states are never dead ends) | add an edge, or end it with a Finish |
-| `decision-branches` | a decision without exactly two `branch` edges (a decision with no exits reports only this) | give it two labelled branches |
+| `decision-branches` | a decision with fewer than two `branch` edges (a decision with no exits reports only this) | give it two or more labelled branches |
 | `el-nowhere` | a marked `go` element that no edge leaves from | add the edge with that `el`, or give the element another role |
 | `el-missing` | an edge `el` that is not on the page the edge leaves from | mark the element in that page and re-shoot, or fix the name |
 | `dup-frame` | the same frame in two forms in one flow | keep one form (see "States: one form only") |
@@ -321,7 +321,7 @@ Examples of what you find (a node and a state of the owner, a mark to remove, an
 | `add-screen` | dropped a screen: a node with a `label` and no `page` (`draft`) | build the page named by the label, put it into the iteration, set `page`, drop `draft` on the node and on its edge |
 | `add-edge` | drew an arrow | make the page match (the element the arrow starts from, `data-flow-el`, and a real link), set `el`, drop `draft` |
 | `add-state` | added a state under a screen (a state with no `page` and no `state`) | build the state, set `page` or `state`, drop `draft` |
-| `add-decision` | added a decision | check it has two labelled `branch` edges, wire the branches, drop `draft` |
+| `add-decision` | added a decision | check it has two or more labelled `branch` edges, wire the branches, drop `draft` |
 | `extract` | moved a block of nodes into a new flow (a `sub` node stands in its place) | fill the new flow, drop `draft` |
 | `redirect`, `relabel`, `rename-flow`, `move-flow` | changed an end of an arrow, a label, a flow name or place | already applied in `flow.json`: make the pages match |
 | `remove-node`, `remove-edge`, `remove-flow` | marked an element `removing` | delete it with the mark and close the edit |
