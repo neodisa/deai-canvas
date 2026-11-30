@@ -88,13 +88,13 @@ test("dup-frame: той самий кадр у двох різних флоу �
   assert.ok(!codes(run([f("f"), f("g")])).some((c) => c.startsWith("dup-frame")));
 });
 
-test("рішення: одна й три гілки — проблема, дві — ні", () => {
+test("рішення: одна гілка — проблема, дві й три — ні (вибір з 3+ варіантів законний)", () => {
   const mk = (branches) => run([{ id: "f", nodes: [{ id: "s", kind: "start" }, { id: "d", kind: "decision", label: "?" },
     { id: "e", kind: "end" }, { id: "e2", kind: "end" }, { id: "e3", kind: "end" }],
     edges: [{ from: "s", to: "d" }, ...branches.map((to, i) => ({ from: "d", to, kind: "branch", label: `b${i}` }))] }])
     .filter((x) => x.code === "decision-branches");
   assert.deepEqual(codes(mk(["e"])), ["decision-branches:d"]);
-  assert.deepEqual(codes(mk(["e", "e2", "e3"])), ["decision-branches:d"]);
+  assert.deepEqual(mk(["e", "e2", "e3"]), []);
   assert.deepEqual(mk(["e", "e2"]), []);
 });
 

@@ -70,7 +70,9 @@ function checkOne(flow, geoOf, out) {
   for (const v of verts) {
     if (fd || v.draft || v.node.kind !== "decision") continue;
     const n = out_.get(v.k).filter((e) => e.kind === "branch").length;
-    if (n !== 2) add("decision-branches", v.ref, t("chkDecisionBranches", v.label, n));
+    // Щонайменше дві: вибір з 3+ варіантів (розділи, тарифи) — законне рішення. Правило «рівно дві» штовхало агента
+    // дробити такий вибір на ланцюжок «Так / Ні», і флоу переставав збігатися з інтерфейсом.
+    if (n < 2) add("decision-branches", v.ref, t("chkDecisionBranches", v.label, n));
   }
 
   // Елементи: `el` ребра шукаємо на сторінці вершини, З ЯКОЇ воно виходить. Спершу всі `el-nowhere`, потім усі `el-missing`.
