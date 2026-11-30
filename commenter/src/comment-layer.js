@@ -533,6 +533,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .root.themed .compose *,.root.themed .mcompose *{font-family:system-ui,sans-serif}
     .root.themed .compose .csel{margin:0 0 8px;padding:0;border:0;background:none;border-radius:0;font-style:normal;font-size:11.5px;color:var(--dim,var(--lo));
       white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .root.themed .compose textarea::placeholder{color:var(--dim,var(--lo))}
     .root.themed .compose .csel code{font:11px ui-monospace,monospace;color:var(--mid);background:var(--s3);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:4px}
     .root.themed .compose .csel svg{display:inline-block;vertical-align:-2px}
     .root.themed .mchead{font-size:11.5px;color:var(--dim,var(--lo));margin-bottom:8px}
@@ -2017,14 +2018,22 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (!h || typeof h.labels !== 'function') return r;
       let o = null; try { o = h.labels(); } catch (e) { o = null; }
       if (o && typeof o === 'object') LABEL_KEYS.forEach((k) => { if (typeof o[k] === 'string' && o[k]) r[k] = o[k]; });
+      if (o && o.tagNames && typeof o.tagNames === 'object') r.tagNames = Object.fromEntries(Object.entries(o.tagNames).filter(([k, v]) => typeof v === 'string' && v));
       return r;
     },
     /** Рядок цілі для форми: тег (у темі — чипом `<code>`) і, коли є текст, шаблон `target`; без тексту — самий тег. */
     _targetHTML(L, tag, text) {
-      const tg = this._sh.classList.contains('themed') ? '<code>' + esc(tag) + '</code>' : '&lt;' + esc(tag) + '&gt;';
+      const themed = this._sh.classList.contains('themed');
+      const raw = themed ? '<code>' + esc(tag) + '</code>' : '&lt;' + esc(tag) + '&gt;';
       const tx = (text || '').slice(0, 50);
-      if (L.target) return tx ? fillLabel(L.target, { tag: tg, text: esc(tx) }) : tg;
-      return tg + (tx ? ' · “' + esc(tx) + '”' : '');
+      const names = themed && L && L.tagNames ? L.tagNames : null;            // лише з хоста; без нього — рівно як було
+      if (L.target) {
+        if (!names) return tx ? fillLabel(L.target, { tag: raw, text: esc(tx) }) : raw;
+        const nm = Object.prototype.hasOwnProperty.call(names, tag) ? names[tag] : '';
+        const tg = nm ? esc(nm) : (tx ? '' : raw);                              // невідомий тег: з текстом — лише текст; без тексту — сам тег, ціль не порожня
+        return (tx ? fillLabel(L.target, { tag: tg, text: esc(tx) }) : tg).trim();
+      }
+      return raw + (tx ? ' · “' + esc(tx) + '”' : '');
     },
     /** Підписи форми «Кілька» (вона одна на весь час життя): переписуємо лише коли набір підписів змінився. Без підписів — розмітка
      *  не чіпається взагалі. `.mccount` після переписування знаходимо знову й наповнюємо поточним лічильником. */

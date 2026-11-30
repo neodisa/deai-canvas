@@ -28,7 +28,8 @@ export function cmtTheme(cs) {
  * `cmtLabels`: текст кнопки в опублікованих превʼю не міняється.
  */
 export function cmtLabelsPins(tr) {
-  return { ...cmtLabels(tr), submit: tr("cmtFormSend"), placeholderLocal: tr("ptAskPh"), placeholderProject: tr("ptCommentPh") };
+  return { ...cmtLabels(tr), submit: tr("cmtFormSend"), placeholderLocal: tr("ptAskPh"), placeholderProject: tr("ptCommentPh"),
+    tagNames: { a: tr("fgUTagA"), button: tr("fgUTagButton"), input: tr("fgUTagInput"), img: tr("fgUTagImg"), h1: tr("fgUTagHeading"), h2: tr("fgUTagHeading"), h3: tr("fgUTagHeading") } };
 }
 
 /** Підписи форми мовою оболонки: `tr` — її `t()`; шаблони `{tag}`/`{text}`/`{target}`/`{n}` підставляє коментатор. */

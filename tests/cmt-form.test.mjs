@@ -28,7 +28,9 @@ test("cmtLabels: усі вісім підписів є в обох мовах, �
 
 test("cmtLabelsPins: усе з cmtLabels, але кнопка й плейсхолдери за адресатом; cmtLabels без змін", () => {
   const k = cmtLabelsPins((x) => x);
-  assert.deepEqual(k, { ...cmtLabels((x) => x), submit: "cmtFormSend", placeholderLocal: "ptAskPh", placeholderProject: "ptCommentPh" });
+  assert.deepEqual(k, { ...cmtLabels((x) => x), submit: "cmtFormSend", placeholderLocal: "ptAskPh", placeholderProject: "ptCommentPh",
+    tagNames: { a: "fgUTagA", button: "fgUTagButton", input: "fgUTagInput", img: "fgUTagImg", h1: "fgUTagHeading", h2: "fgUTagHeading", h3: "fgUTagHeading" } });
+  assert.ok(!("tagNames" in cmtLabels((x) => x)), "превʼю не отримує назв ролей");
   assert.equal(cmtLabels((x) => x).submit, "cmtFormSubmit", "превʼю лишається з «Коментувати»");
   assert.ok(!("placeholderLocal" in cmtLabels((x) => x)) && !("placeholderProject" in cmtLabels((x) => x)));
   for (const lang of ["uk", "en"]) for (const key of ["ptAskPh", "ptCommentPh"]) assert.equal(typeof DICT[lang][key], "string", `${lang}.${key}`);
