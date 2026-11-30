@@ -24,7 +24,7 @@ import { t as tDefault } from "./i18n.js";
 import { icoInline, KIND_ICON } from "./icons.js";
 import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
-import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
+import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -405,11 +405,12 @@ export function createFlowEdit(view, deps = {}) {
   /** `group` — кнопки однієї групи стоять поруч, між групами роздільник; `icon` — лише іконка (підпис у title/aria-label), інакше іконка й підпис. */
   const ACT = {
     layout: { group: "nav", icon: "mk", key: "fxActOpenLayout" }, comment: { group: "nav", icon: "comment", key: "fpnComment" }, open: { group: "nav", icon: "open", key: "fxActOpen" },
-    state: { group: "add", icon: "st", key: "fxActState" }, anatomy: { group: "add", icon: "anat", key: "fxActAnatomy" }, extract: { group: "add", icon: "sub", key: "fxActSub" },
+    state: { group: "add", kind: "state", key: "fxActState" }, anatomy: { group: "add", icon: "anat", key: "fxActAnatomy" }, extract: { group: "add", kind: "sub", key: "fxActSub" },
     name: { group: "text", icon: "txt", key: "fxActName" },
     elbow: { group: "route", icon: "elbow", key: "fxActElbow", only: true }, curve: { group: "route", icon: "curve", key: "fxActCurve", only: true }, straight: { group: "route", icon: "straight", key: "fxActStraight", only: true },
     go: { group: "kind", icon: "go", key: "fxActClick", only: true }, when: { group: "kind", icon: "when", key: "fxActWhen", only: true }, back: { group: "kind", icon: "back", key: "fxActBack", only: true },
     label: { group: "text", icon: "txt", key: "fxActLabel" }, note: { group: "text", icon: "cmt", key: "fxActNote" },
+    more: { group: "end", sprite: "dots", only: true, key: "fgActMore" },
     remove: { group: "end", icon: "del", key: "fxActRemove" }, unremove: { group: "end", icon: "keep", key: "fxActUnremove" },
   };
   const svgIcon = (name) => {
@@ -418,6 +419,13 @@ export function createFlowEdit(view, deps = {}) {
     s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.5"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = ICON[name];                                  // сталі розмітки вище; даних користувача тут нема
     return s;
+  };
+  /** Іконка кнопки: типи вузлів і «⋯» — з єдиного набору `icons.js` (інлайн: панель живе й там, де спрайта нема); решта — локальні 16-grid. */
+  const iconEl = (a) => {
+    if (!a.kind && !a.sprite) return svgIcon(a.icon);
+    const w = document.createElement("span");
+    w.innerHTML = icoInline(a.kind ? KIND_ICON[a.kind] : a.sprite, 15);   // сталий SVG з icons.js; даних користувача тут нема
+    return w.firstElementChild;
   };
   /** Що зараз показує панель: вибір, його опис, список кнопок і чи є що «не прибирати». `null` — панелі нема (вибору нема, елемент зник, Старт…). */
   function panelState() {
@@ -461,7 +469,7 @@ export function createFlowEdit(view, deps = {}) {
     b.title = label;
     b.setAttribute("aria-label", label);
     if (on !== undefined) b.setAttribute("aria-pressed", String(on));
-    b.append(svgIcon(m.icon));
+    b.append(iconEl(m));
     if (!m.only) { const t = document.createElement("span"); t.textContent = label; b.append(t); }
     return b;
   }
@@ -564,9 +572,40 @@ export function createFlowEdit(view, deps = {}) {
     document.addEventListener("keydown", key, true);
     menu = { el, away, key };
   }
+  /** «Ще» (P14/P19): форма лінії й «Нотатка агенту» для ребра, «У підфлоу» для екрана. */
+  function openMoreMenu(st) {
+    const had = menu?.kind === "more";
+    if (menu) closeMenu();
+    if (had || !panel) return;                              // повторний клік по «Ще» закриває меню
+    closePick(); closeIed(); kit.anatCancel?.();
+    const el = document.createElement("div");
+    el.className = "fv-act-menu fv-act-menu--more";
+    el.setAttribute("role", "menu");
+    const heads = { route: "fgMoreRoute", agent: "fgMoreAgent" };
+    const e = st.sel.type === "edge" ? kit.flow()?.edges?.[st.sel.id] : null;
+    const route = e?.route === "straight" || e?.route === "curve" ? e.route : "elbow";   // та сама формула, що в `onAct`
+    for (const g of moreItems(st.d)) {
+      if (heads[g.group]) { const h = document.createElement("div"); h.className = "fv-menu-h"; h.textContent = tr(heads[g.group]); el.append(h); }
+      for (const act of g.acts) {
+        const b = document.createElement("button");
+        b.type = "button"; b.dataset.more = act; b.setAttribute("role", "menuitem");   // НЕ `data-act`: клік панелі `.fv-act` ловить `[data-act]` (меню — її нащадок) і виконав би дію вдруге
+        if (g.group === "route") b.setAttribute("aria-pressed", String(route === act));
+        b.append(iconEl(ACT[act]));
+        const lab = document.createElement("span"); lab.textContent = tr(ACT[act].key); b.append(lab);
+        b.addEventListener("click", () => { closeMenu(); onAct(act); });
+        el.append(b);
+      }
+    }
+    panel.el.append(el);
+    const away = (ev) => { if (!(ev.target instanceof Element) || !el.contains(ev.target) && !ev.target.closest('.fv-act [data-act="more"]')) closeMenu(); };
+    const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); } };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key, true);
+    menu = { el, away, key, kind: "more" };
+  }
   function onAct(act) {
     const st = dead ? null : panelState();
-    if (!st || !st.acts.includes(act)) return;                // панель застаріла (вибір змінився, елемент прибрано): кнопка нічого не робить
+    if (!st || !(st.acts.includes(act) || moreActs(st.d).includes(act))) return;   // «Ще»-дії не в `st.acts`, але легальні; панель застаріла (вибір змінився, елемент прибрано) — кнопка нічого не робить
     const { sel } = st, flow = kit.flow().id;
     const e = sel.type === "edge" ? kit.flow().edges[sel.id] : null, ref = e ? edgeRef(e) : null;
     const text = (placeholderKey, make) => openField(underPanel(), { w: 200, placeholder: tr(placeholderKey) }, (value) => { send(make(value)); });
@@ -575,6 +614,7 @@ export function createFlowEdit(view, deps = {}) {
       case "comment": dep("onComment")?.(sel.id); break;
       case "open": { const n = nodeOf(sel.id); if (n?.flow) dep("onOpenFlow")?.(n.flow); break; }
       case "anatomy": openAnatomyMenu(sel.id); break;
+      case "more": openMoreMenu(st); break;
       case "state": text("fxStateName", (name) => ({ op: "add-state", flow, node: sel.id, name })); break;
       case "extract": text("fxSubName", (title) => ({ op: "extract", flow, node: sel.id, title })); break;
       case "name": editNodeName(sel.id); break;

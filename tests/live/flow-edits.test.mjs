@@ -1636,7 +1636,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
     await t.test("4. «У підфлоу» → блок sub на батьківському полотні, flow.json — новий флоу з parent; ⌘Z повертає файл структурно", async () => {
       const before = readJson("it1", "flow.json");
       await page.evaluate(() => window.__dcFvSelect({ type: "node", id: "n1" }));
-      await page.locator('.fv-act [data-act="extract"]').click();
+      await page.locator('.fv-act [data-act="more"]').click(); await page.locator('.fv-act-menu--more [data-more="extract"]').click();
       await page.locator(".fv-ied input").fill("Вхід"); await page.keyboard.press("Enter");
       const ex = await untilV(() => jr().find((e) => e.kind === "extract") && readJson("it1", "flow.json").flows.length === before.flows.length + 1 && jr().find((e) => e.kind === "extract"));
       const after = readJson("it1", "flow.json");

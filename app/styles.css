@@ -2854,3 +2854,6 @@ body.fx-printing #fx-print{display:block}
 .fv-ah .fv-ah-ic{flex:none;width:1.2em;height:1.2em;color:var(--g500)}
 .fv-lg-an .fv-lg-ic,.fv-lg-ck .fv-lg-ic{display:inline-flex;flex:none;color:var(--mid)}
 .fv-act-menu button .ico{flex:none;opacity:.75}
+/* P14/P19: меню «Ще» на панелі дій; натиснутий пункт (форма лінії) — стилем `.fv-act button[aria-pressed]`, він успадковується */
+.fv-act-menu--more{left:auto;right:0;min-width:176px}
+.fv-act-menu--more .fv-menu-h{padding:6px 10px 2px;font-size:11px;color:color-mix(in srgb,var(--g50) 55%,transparent)}

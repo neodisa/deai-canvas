@@ -402,7 +402,7 @@ test("15: «Коментар» у панелі дій: лише екран і р
   await page.evaluate((x) => window.__dcFvSelect(x), { type: "edge", id: 1 });
   await page.waitForSelector(".fv-act");
   const ea = await acts();
-  assert.ok(ea.includes("note") && !ea.includes("comment"), `ребро: «Нотатка» є, «Коментар» нема: ${ea}`);
+  assert.ok(ea.includes("more") && !ea.includes("comment"), `ребро: «Ще» (з «Нотаткою») є, «Коментар» нема: ${ea}`);
   await sel("a");
   await page.waitForSelector('.fv-act [data-act="comment"]');
   await page.locator('.fv-act [data-act="comment"]').click();
