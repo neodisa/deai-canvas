@@ -114,3 +114,13 @@
 .ds-menu__kbd{margin-left:auto;color:var(--ds-fg-3);font-family:var(--ds-font);font-size:var(--ds-fs-2)}
 .ds-menu__head{padding:var(--ds-g-3) var(--ds-g-4) var(--ds-g-2);color:var(--ds-fg-3);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);font-weight:var(--ds-fw-2)}
 .ds-menu__sep{height:1px;margin:var(--ds-g-2) 0;background:var(--ds-line-1)}
+
+/* ───── Тултіп ───── */
+.ds-tip{--_h:var(--ds-h-2);--_max:360px;box-sizing:border-box;display:inline-flex;align-items:center;gap:var(--ds-g-3);height:var(--_h);max-width:var(--_max);padding:0 var(--ds-g-4);
+  border:0;border-radius:var(--ds-r-2);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap;pointer-events:none}
+.ds-tip[popover]{position:fixed;inset:auto;margin:0;overflow:visible;
+  transition:opacity var(--ds-d-1) var(--ds-ease-out),display var(--ds-d-1) allow-discrete,overlay var(--ds-d-1) allow-discrete}
+.ds-tip[popover]:not(:popover-open){opacity:0}
+@starting-style{.ds-tip:popover-open{opacity:0}}
+.ds-tip__text{min-width:0;overflow:hidden;text-overflow:ellipsis}
