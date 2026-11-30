@@ -11,3 +11,23 @@
 /* ───── Спільне ───── */
 .ds-btn,.ds-field,.ds-seg,.ds-seg__item,.ds-badge,.ds-kbd,.ds-chip{box-sizing:border-box}
 .ds-btn,.ds-field,.ds-seg,.ds-chip{font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+
+/* ───── Бейдж, клавіша, чип ───── */
+.ds-badge{--_h:20px;--_mix:40%;display:inline-flex;align-items:center;height:var(--_h);padding:0 var(--ds-g-3);
+  border-radius:var(--ds-r-full);box-shadow:inset 0 0 0 1px var(--ds-line-2);color:var(--ds-fg-2);
+  font-family:var(--ds-font);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-2);white-space:nowrap}
+.ds-badge--sm{--_h:18px}
+.ds-badge--accent{box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-accent) var(--_mix),transparent);color:var(--ds-accent-text)}
+.ds-badge--ok{box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-ok) var(--_mix),transparent);color:var(--ds-ok)}
+.ds-badge--warn{box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-warn) var(--_mix),transparent);color:var(--ds-warn)}
+.ds-badge--danger{box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-danger) var(--_mix),transparent);color:var(--ds-danger)}
+.ds-kbd{--_h:20px;display:inline-grid;place-items:center;min-width:var(--_h);height:var(--_h);padding:0 var(--ds-g-2);
+  border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);box-shadow:inset 0 -1px 0 var(--ds-line-2);color:var(--ds-fg-3);
+  font-family:var(--ds-font);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1)}
+.ds-chip{--_h:var(--ds-h-2);display:inline-flex;align-items:center;gap:var(--ds-g-3);max-width:100%;height:var(--_h);padding:0 var(--ds-g-5);
+  border:0;border-radius:var(--ds-r-full);background-color:transparent;box-shadow:inset 0 0 0 1px var(--ds-line-2);
+  color:var(--ds-fg-1);font-weight:var(--ds-fw-2);cursor:pointer;transition:background-color var(--ds-d-1) var(--ds-ease-out)}
+.ds-chip>.ico{flex:none}
+.ds-chip__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-chip:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
+.ds-chip:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:1px}
