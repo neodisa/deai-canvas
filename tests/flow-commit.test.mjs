@@ -1265,6 +1265,7 @@ test("Г3: commitMany — N намірів дають N записів журн�
   const r = await ctl.commitMany([RM_EDGE, RM_A]);
   assert.equal(r.ok, true);
   assert.deepEqual([r.count, r.of], [2, 2]);
+  assert.deepEqual(f.st.log, ["edits", "flow", "edits", "flow"], "другий намір — на свіжому знімку: жодного 409 stale і повторного запису");
   assert.deepEqual(f.st.edits.map((e) => [e.kind, e.n]), [["remove-edge", 1], ["remove-node", 2]]);
   assert.deepEqual(marks(f), [true, true]);
   assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 });
