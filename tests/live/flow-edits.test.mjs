@@ -792,7 +792,7 @@ test("Б17a-11. острівець «Флоу»: порядок [агент] | V
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools [data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
     assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("comments") + 1 && order.indexOf("askagent") < order.indexOf("feedback"), `порядок DВ11: … V S D A | C G | баг: ${order}`);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("agent") + 1 && order.indexOf("askagent") < order.indexOf("fxtool:select"), `порядок: [Агент +] | V S D A | C | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
@@ -1754,8 +1754,9 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       /* острівець: пігулка | V S D A | … | ↶ ↷ */
       const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools button")].map((b) => (b.dataset.act || "") + (b.dataset.val ? `:${b.dataset.val}` : "")));
       assert.equal(order[0], "agent", "пігулка першою");
-      assert.deepEqual(order.slice(1, 5).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool"], "V S D A");
-      assert.equal(new Set(order.slice(1, 5)).size, 4);
+      assert.equal(order[1], "askagent", "«+» (G) — усередині групи пігулки, одразу за нею (поправка 2)");
+      assert.deepEqual(order.slice(2, 6).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool"], "V S D A");
+      assert.equal(new Set(order.slice(2, 6)).size, 4);
       assert.equal(await page.locator(pill).getAttribute("aria-label"), await T("agTitle"));
       assert.equal(await page.locator(`${pill} [data-am-slot][data-am-size="22"]`).count(), 1, "марка на пігулці");
       /* шапка панелі: 44 px, марка 22, назва, лупа, × */

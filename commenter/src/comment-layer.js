@@ -97,7 +97,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     freeze: '<path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/><path d="M12 6.5l2.5-2M12 6.5L9.5 4.5M12 17.5l2.5 2M12 17.5l-2.5 2"/>',
     // For audience rows. Generic on purpose — a host picks one of these by
     // NAME; this widget must not learn what its channels mean.
-    bot: '<path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/>'
+    bot: '<path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
+    // Марка агента (рамка, око, «рука» під рамкою) — лише в шапці форми піна, коли хост задав адресата `local`.
+    agent: '<rect x="3.5" y="3.5" width="17" height="13" rx="3.5"/><rect x="9" y="8" width="6" height="3.5" rx="1.75" fill="currentColor" stroke="none"/><path d="M6.5 20.5h5"/>'
       + '<path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>',
     team: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>'
       + '<path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>',
@@ -205,6 +207,13 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   function icon(n, s) {
     return '<svg class="ic" width="' + (s || 16) + '" height="' + (s || 16) + '" viewBox="0 0 24 24" fill="none" ' +
       'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[n] || '') + '</svg>';
+  }
+
+  /* Шапка форми піна. Марка в ній — лише коли адресата ЗАДАВ хост (`setAudience`), а його аудиторія просить марку полем `mark` (імʼя
+     значка зі списку ICONS; коментатор не знає, що це за канал). Без `setAudience` (превʼю, будь-який інший хост) `mark` порожній і розмітка
+     лишається байт у байт як була. */
+  function cselHTML(inner, mark) {
+    return '<div class="csel">' + (mark ? '<span class="cagent" aria-hidden="true">' + icon(mark, 16) + '</span>' : '') + inner + '</div>';
   }
 
   const STYLE = `
@@ -399,6 +408,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .csel{font-size:12.5px;line-height:1.45;color:var(--mid);border-left:2px solid var(--open);background:rgba(251,188,85,.08);border-radius:0 6px 6px 0;padding:6px 10px;font-style:italic}
     .c .csel{margin-top:8px}
     .compose .csel{margin-bottom:10px}
+    .cagent{display:inline-block;margin-right:6px;vertical-align:-3px;color:var(--hi,var(--mid))}
     .clmark{background:rgba(251,188,85,.32);color:var(--hi);border-radius:2px;padding:0 1px}
     .editform textarea.editta{width:100%;height:72px;resize:vertical;background:var(--s2);color:var(--hi);border:1px solid var(--line);border-radius:var(--rsm);padding:9px 10px;font:14px/1.5 inherit;margin-bottom:8px;outline:none}
     .editform textarea.editta:focus{border-color:var(--line2)}
@@ -1218,7 +1228,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       box.className = 'compose';
       this._applyTheme(); this._themeForm(box); const L = this._labels();
       const tgt = this._targetHTML(L, t.fp && t.fp.tag || '?', t.fp && t.fp.text || '');
-      box.innerHTML = `<div class="csel">${L.target ? tgt : 'on ' + tgt}</div><textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
+      box.innerHTML = `${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
         ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box);
       /* Права межа — за СПРАВЖНІМИ ширинами композера й панелі. Числа 260/340
@@ -1307,7 +1317,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         : m === 'area' ? `${icon('area', 13)} ` + (L.area ? fillLabel(L.area, { target: desc(el) }) : `area · ${desc(el)}`)
         : sel ? (L.quote ? fillLabel(L.quote, { text: esc(sel.slice(0, 120)) }) : `on: “${esc(sel.slice(0, 120))}”`)
         : (L.target ? desc(el) : `on ${desc(el)}`);
-      box.innerHTML = `<div class="csel">${note}</div><textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
+      box.innerHTML = `${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
         ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box);
       /* Хост: праву межу рахуємо за СПРАВЖНЬОЮ шириною композера (260 — менше за неї) і за місцем, яке тримає хост. */
@@ -2097,6 +2107,12 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     },
     /** Адресат, якого зараз задає ІНСТРУМЕНТ хоста («Коментар»/«Запитати агента»), або `null`. Перевіряється щоразу: командний канал міг упасти — тоді аудиторія лишилась одна, і інструмент нічого не вирішує. */
     _pinAudNow() { const a = this._pinAud; return a && this._formAuds().some((x) => x.id === a) ? a : null; },
+    /** Значок-марка аудиторії, яку зараз задає ІНСТРУМЕНТ хоста (`audiences[i].mark`, лише імʼя з ICONS), інакше `null`. */
+    _pinMark() {
+      const id = this._pinAudNow(), list = this.opts && this.opts.audiences;
+      const a = id && Array.isArray(list) ? list.find((x) => x && x.id === id) : null;
+      return a && typeof a.mark === 'string' && Object.prototype.hasOwnProperty.call(ICONS, a.mark) ? a.mark : null;
+    },
     /** Хост озброює інструмент: адресат задано — форма без чипів. `null` — знову чипи (як без виклику). */
     setAudience(id) {
       if (!this._inited) return false;

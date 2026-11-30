@@ -2734,6 +2734,12 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .isl-agent .ap-q{background:var(--open);color:var(--on-sel)}
 .isl-agent .ap-n{background:color-mix(in srgb,var(--hi) 16%,transparent);color:var(--hi)}
 .isl-agent .ap-w{position:absolute;left:25px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--bad);pointer-events:none}
+/* Капсула «Агент»: пігулка + внутрішній круглий «+» (G) — одна форма з двох сусідніх кнопок; «притиснуто» видно, поки G озброєно */
+.isl-agentgrp{display:inline-flex;align-items:center;gap:2px;padding-right:4px;border-radius:999px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.isl-agentgrp.on,.isl-agentgrp.armed{background:color-mix(in srgb,currentColor 16%,transparent)}
+.isl-agentgrp .isl-btn.isl-agent{background:none}
+.isl-btn.isl-agent-add{width:28px;height:28px;border:1px solid color-mix(in srgb,currentColor 35%,transparent)}
+.isl-btn.isl-agent-add.isl-btn--on{background:color-mix(in srgb,currentColor 32%,transparent);border-color:currentColor}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}
 .fv-obadge{position:absolute;z-index:6;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px 0 4px;transform:translate(-30%,-55%);box-sizing:border-box;
@@ -2904,5 +2910,3 @@ body.fx-printing #fx-print{display:block}
 .fv-walk-sep[hidden]{display:none}
 .fv-walk-side{display:inline-flex;flex:none;gap:2px}
 
-/* P4: «+» у шапці «Агента» — натиснутий, поки G озброєно */
-.ag-ib.on{background:var(--sel-tint-2);color:var(--hi)}

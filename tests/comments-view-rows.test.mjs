@@ -201,12 +201,9 @@ test("rows: пошук, що знаходить лише попередні/за
   }
 });
 
-// flow-2g Г1 Т-Г1.9 (P4): «+» у шапці «Коментарів» — лише з `st.add === true`; без стану натиснутості (C озброєно, поки панель відкрита).
-test("P4: rows — «+» (data-act=cmtnew) перед оком лише з add:true; без нього розмітка без кнопки", () => {
+// flow-2g Г1 поправка 2: «+» у шапці «Коментарів» прибрано (без дії: C озброєно весь час, поки панель відкрита).
+test("поправка 2: rows — шапка без «+» (cmtnew), навіть з add:true", () => {
   assert.ok(!commentsPanelHTML(st()).includes('data-act="cmtnew"'));
-  const h = commentsPanelHTML(st({ add: true }));
-  assert.match(h, /data-act="cmtnew"/);
-  assert.ok(!/data-act="cmtnew"[^>]*aria-pressed/.test(h), "стану натиснутості нема");
-  assert.ok(h.indexOf('data-act="cmtnew"') < h.indexOf('data-act="cmtpins"'));
-  assert.ok(h.includes(t("ptCommentTip")));
+  assert.ok(!commentsPanelHTML(st({ add: true })).includes('data-act="cmtnew"'));
+  assert.match(commentsPanelHTML(st()), /data-act="cmtpins"/);
 });

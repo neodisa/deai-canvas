@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { until } from "./_team-env.mjs";
 import {
-  openFlowSolo, openFlowWithTeam, openFlowMode, page0, readJson, setupFlowFixture, settleFlow, teardownFlowFixture,
+  clickAt, elementPoint, openFlowSolo, openFlowWithTeam, openFlowMode, page0, readJson, setupFlowFixture, settleFlow, teardownFlowFixture,
 } from "./_flow-fixture.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
@@ -253,34 +253,66 @@ test("3 (P3): панелька проходу — один aria-live, смуга
   await en.close();
 });
 
-test("4 (P4): «+» в «Агенті» озброює G (aria-pressed), в «Коментарях» — C (без aria-pressed); без команди кнопки в «Коментарях» нема", async () => {
+test("4 (P4, поправка 2): «+» усередині пігулки «Агент» озброює G (aria-pressed, панель «Агент» відкрита); повторний клік і Esc знімають; окремого askagent і «+» у шапках нема; форма піна агента — з маркою й «Надіслати агенту», форма C — без них", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  await page.click(PILL);
-  await page.waitForSelector("#agent-panel:not([hidden])");
-  const add = '#agent-panel [data-ag="add"]';
-  assert.equal(await page.locator(add).getAttribute("aria-pressed"), "false", "відкриття «Агента» G не озброює");
-  await page.locator(add).click();
+  const PLUS = '#isl-tools .isl-agentgrp [data-act="askagent"]';
+  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').count(), 1, "рівно один askagent");
+  assert.equal(await page.locator(PLUS).count(), 1, "askagent — усередині групи пігулки «Агент»");
+  assert.equal(await page.locator(`#isl-tools [data-act="askagent"]:not(.isl-agentgrp [data-act="askagent"])`).count(), 0, "окремої кнопки G поруч із C нема");
+  assert.equal(await page.locator(`${PLUS} .ico use[href="#i-plus"]`).count(), 1, "«+» з іконкою plus");
+  assert.equal(await page.locator("#isl-tools button button").count(), 0, "кнопка в кнопці не вкладена");
+  assert.equal(await page.locator(PLUS).getAttribute("aria-pressed"), "false");
+  // «+» → G озброєно, «Агент» відкрито
+  await page.locator(PLUS).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
-  assert.equal(await page.locator(add).getAttribute("aria-pressed"), "true", "G озброєно");
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal(await page.locator(PLUS).getAttribute("aria-pressed"), "true", "G озброєно");
+  // у шапках панелей «+» нема
+  assert.equal(await page.locator('#agent-panel [data-ag="add"]').count(), 0, "у шапці «Агента» «+» нема");
+  // повторний клік знімає
+  await page.locator(PLUS).click();
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", PLUS);
+  // Esc знімає
+  await page.locator(PLUS).click();
+  await page.waitForSelector("#flow-root .fv-lock-comment");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", add);
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", PLUS);
+  // пін із озброєним G: форма агента
+  await page.locator(PLUS).click();
+  await page.waitForSelector("#flow-root .fv-lock-comment");
+  await page.waitForTimeout(450);
+  await page.locator('[data-layer-ref="a"]').first().click();
+  await settleFlow(page);
+  const SUB = (e) => e.tag === "button" && /підписатися/i.test(e.text);
+  await clickAt(page, await elementPoint(page, "a", SUB));
+  await page.waitForSelector("[data-comment-layer] .compose textarea");
+  assert.equal(await page.locator("[data-comment-layer] .compose .cagent").count(), 1, "форма агента: марка агента в шапці");
+  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати агенту");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-comment-layer] .compose"));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  // C (команда): форма без марки й без «Надіслати агенту»
   await page.click(BTN_COMMENTS);
   await page.waitForSelector("#cmt-panel:not([hidden])");
-  const nw = '#cmt-panel [data-act="cmtnew"]';
-  assert.equal(await page.locator(nw).count(), 1);
-  assert.equal(await page.locator(nw).getAttribute("aria-pressed"), null, "стану натиснутості в кнопки «Коментарів» нема");
-  // C ⇔ відкрита панель «Коментарі» (шар не лишає панель без озброєного інструмента), тож «розброєного» стану для перевірки «+» немає: перевіряємо, що клік лишає C озброєним
-  await page.locator(nw).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
-  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "«+» лишає C озброєним (адресат — команда)");
-  assert.equal(await page.locator(nw).getAttribute("aria-pressed"), null, "і після кліку також");
+  assert.equal(await page.locator('#cmt-panel [data-act="cmtnew"]').count(), 0, "у шапці «Коментарів» «+» нема");
+  await page.waitForTimeout(450);
+  await page.locator('[data-layer-ref="a"]').first().click();
+  await settleFlow(page);
+  await clickAt(page, await elementPoint(page, "a", SUB));
+  await page.waitForSelector("[data-comment-layer] .compose textarea");
+  assert.equal(await page.locator("[data-comment-layer] .compose .cagent").count(), 0, "форма C: марки нема");
+  assert.notEqual((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати агенту");
+  await page.keyboard.press("Escape");
   assert.deepEqual(page.__errors, []);
   await page.close();
   const solo = await openFlowSolo(FLOW);
   await settleFlow(solo);
-  assert.equal(await solo.locator('[data-act="cmtnew"]').count(), 0, "без команди кнопки в «Коментарях» нема");
+  assert.equal(await solo.locator('[data-act="cmtnew"]').count(), 0);
   assert.equal(await solo.locator(BTN_COMMENTS).count(), 0, "без команди нема й самих «Коментарів»");
   assert.deepEqual(solo.__errors, []);
   await solo.close();

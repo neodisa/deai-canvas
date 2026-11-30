@@ -53,7 +53,7 @@ test("тост новин: «Показати» відкриває «Комен�
 });
 
 test("«Огляд»: аудиторія «AI» має підказку під чипом, як і «Команді»", () => {
-  assert.match(src, /\{ id: 'local', label: t\('audChipLocal'\), icon: 'bot', color: LOCAL_PIN_COLOR, private: true \}/);
+  assert.match(src, /\{ id: 'local', label: t\('audChipLocal'\), icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR, private: true \}/);
   assert.match(src, /\{ id: 'project', label: t\('audChipTeam'\), icon: 'team', note: t\('audChipTeamNote'\) \}/);
 });
 
@@ -712,4 +712,12 @@ test("flow-edit: дія comment — лише екрани й рядки стан
 test("i18n: fpnComment/fpnNoGeo/fpnNoElement — у UK і EN", () => {
   const i18n = readFileSync(new URL("../app/i18n.js", import.meta.url), "utf8");
   for (const k of ["fpnComment", "fpnNoGeo", "fpnNoElement"]) assert.equal((i18n.match(new RegExp(`^  ${k}: '`, "gm")) || []).length, 2, `${k}: UK + EN`);
+});
+
+test("поправка 2: форма піна агента (pinAud === 'local') надсилає fgSendAgent; команда/без адресата — загальний підпис; ключ в обох мовах", async () => {
+  assert.match(src, /pinAud === 'local' \? \{ \.\.\.L, placeholder: L\.placeholderLocal, submit: t\('fgSendAgent'\) \}/);
+  assert.ok(!/placeholder: L\.placeholderProject, submit/.test(src), "для команди підпис не міняється");
+  const { DICT } = await import("../app/i18n.js");
+  assert.equal(DICT.uk.fgSendAgent, "Надіслати агенту");
+  assert.equal(DICT.en.fgSendAgent, "Send to agent");
 });

@@ -1941,6 +1941,9 @@ class DualPagesTest(PagesEnv):
         self.assertIn("'dc-cmt-aud'", serve.HOST_ARG)
         self.assertEqual(re.findall(r"const LOCAL_PIN_COLOR = '(#[0-9A-Fa-f]{6})';", js), ['#7C6CF0'])
         self.assertIn("color: '#7C6CF0'", serve.DUAL_AUDIENCES_JS)
+        # поправка 2 (flow-2g Г1): марка агента в формі піна просить її аудиторія `local` — і в оболонці, і в рамці «Макета»
+        self.assertIn("mark: 'agent'", serve.DUAL_AUDIENCES_JS)
+        self.assertIn("icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR", js)
 
     def test_host_arg_asks_the_shell_for_the_island_inset(self):
         """Пара «Python ↔ JS» (Deai 0.27.0, T11): рамка питає в оболонки, скільки знизу займає острівець, через

@@ -1266,7 +1266,8 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
    лише коли аудиторій ≥ 2, а без командного каналу їх нема — тож тут підміняємо й загальний). */
 window.__dcCmtLabels = () => {
   const L = cmtLabelsPins(t);
-  return pinAud === 'local' ? { ...L, placeholder: L.placeholderLocal } : pinAud === 'project' && pinAudOk ? { ...L, placeholder: L.placeholderProject } : L;
+  return pinAud === 'local' ? { ...L, placeholder: L.placeholderLocal, submit: t('fgSendAgent') } :   // поправка 2: форма піна агента надсилає «агенту», а не загальне «Надіслати»
+     pinAud === 'project' && pinAudOk ? { ...L, placeholder: L.placeholderProject } : L;
 };
 /**
  * Записати розмітку в контейнер, не гублячи фокус клавіатури: `innerHTML` знищує вузол, а з ним і фокус. Той самий рядок,
@@ -1337,7 +1338,6 @@ function paintIsland() {
     agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
   if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
-  agentAddSync();   // озброєння/зняття G ЗАВЖДИ перемальовує острівець — тож стан «+» в «Агенті» оновлюється тут, без правок у armAsk/disarmG
   if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
 }
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
@@ -2294,7 +2294,7 @@ function paintComments() {
     rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
     agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
-    add: true, threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
+    threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
   cmtTool = (cmtOpen || gArmed()) && !homeOpen ? readTool(cmtLayer()) : null;   // flow-2c: Т-В21 — режими коментатора й під G
   /* Фокус і каретку поля пошуку / редагування — назад після перезапису (той самий прийом, що в `paintInsp`). */
@@ -3099,15 +3099,8 @@ function agentModel() {
   return model;
 }
 
-/** «+» у шапці «Агента» (P4): натиснутий, поки G озброєно. Стан живе в `agentUi.addOn` (його читає розмітка); наявну кнопку підсвічуємо прямо — без перемальовки панелі. */
-function agentAddSync() {
-  agentUi.addOn = gArmed();
-  const b = agentEl?.querySelector('[data-ag="add"]');
-  if (b) { b.classList.toggle('on', agentUi.addOn); b.setAttribute('aria-pressed', String(agentUi.addOn)); }
-}
 function paintAgent(force = false) {
   if (!agentOpen) return;
-  agentAddSync();
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   if (!force && agentPainted === model) return;
@@ -3293,7 +3286,6 @@ async function onAgentEvent(ev) {
     islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
     return null;
   }
-  if (ev?.type === 'fe-add') { armAsk(); return null; }   // flow-2g Г1 (P4): «+» у шапці «Агента» — те саме, що G
   if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
   if (ev?.type === 'fe-undo') return cardUndo(ev);
   return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
@@ -4047,14 +4039,6 @@ const BAR_ACTIONS = {
   cmtassign: (id) => { cmtLayer()?.setMeta?.(id, { assignee: 'claude' }); },
   cmtunassign: (id) => { cmtLayer()?.setMeta?.(id, { assignee: null }); },
   cmtpins: () => { cmtLayer()?.togglePins(); },
-  /* flow-2g Г1 (P4): «+» у шапці «Коментарів» — озброїти C. Панель відкрита ⇒ C і так озброєно (DВ5), тож це лише повертає режим коментатора, що згас після піна; стану натиснутості в кнопки нема. */
-  cmtnew: () => {
-    if (!cmtOpen || noTeamComments() || homeOpen) return;
-    pinAud = cAud(); applyPinAud();
-    const L = cmtLayer();
-    if (L && !L.commentMode) L.setCommentMode(true);
-    paintComments(); paintIsland();
-  },
   /* Режими й заморозка коментатора — в острівці (поправка 19); `data-val` — режим. */
   cmtmode: (m) => { const L = cmtLayer(); if (L && typeof L.setMode === 'function' && L.setMode(m)) { cmtTool = readTool(L); paintIsland(); } },
   cmtfreeze: () => { const L = cmtLayer(); if (cmtTool && L && typeof L.setFreeze === 'function' && L.setFreeze(!cmtTool.freeze)) { cmtTool = readTool(L); paintIsland(); } },
@@ -8252,7 +8236,7 @@ function commentsHost(src, extra = {}) {
 }
 /** Аудиторії піна на полотні (поправки 11, 12, 20): без командного каналу — одна (чипів нема). Спільні для «Огляду» і «Флоу». */
 const cmtAudiences = () => (noTeamComments() ? [] : [
-  { id: 'local', label: t('audChipLocal'), icon: 'bot', color: LOCAL_PIN_COLOR, private: true },
+  { id: 'local', label: t('audChipLocal'), icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR, private: true },
   { id: 'project', label: t('audChipTeam'), icon: 'team', note: t('audChipTeamNote') },
 ]);
 /** Коментатор полотна «Флоу» (Т-В10b): той самий `overviewComments` із гачками флоу-полотна. ЛІНИВИЙ — `ensureFlc()` піднімає його при ПЕРШОМУ вході

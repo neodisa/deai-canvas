@@ -74,7 +74,7 @@ test("канал коментарів: «Огляд» — комбіновани
   assert.match(src, /channel: \(\) => \(noTeamComments\(\) \? 'local' : 'dual'\),/);
   assert.match(src, /const cmtAudiences = \(\) => \(noTeamComments\(\) \? \[\] : \[/, "без командного каналу (роль `comments`) чипів адресата нема");
   assert.equal([...src.matchAll(/audiences: cmtAudiences,/g)].length, 2, "«Огляд» і «Флоу» беруть один і той самий перелік");
-  assert.match(src, /id: 'local', label: t\('audChipLocal'\), icon: 'bot', color: LOCAL_PIN_COLOR, private: true/,
+  assert.match(src, /id: 'local', label: t\('audChipLocal'\), icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR, private: true/,
     "локальна аудиторія «Огляду» — приватна (поправка 20), колір — спільний із `DUAL_AUDIENCES_JS`");
 });
 

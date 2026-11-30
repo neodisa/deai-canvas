@@ -293,9 +293,7 @@ export function panelHTML(model, t, ui) {
   const head = ui.searching
     ? `<label class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}"></label>`
     : `<span class="ag-title">${esc(t("agTitle"))}</span>`;
-  const add = typeof ui.addOn === "boolean"
-    ? `<button class="ag-ib${ui.addOn ? " on" : ""}" type="button" data-ag="add" aria-pressed="${ui.addOn ? "true" : "false"}" title="${esc(t("ptAskTip"))}" aria-label="${esc(t("ptAskTip"))}">${ico("plus", 16)}</button>` : "";
-  const top = `<div class="ag-top">${mark}${head}${add}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
+  const top = `<div class="ag-top">${mark}${head}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
     + `<button class="ag-ib" type="button" data-ag="close" title="${esc(t("agClose"))}" aria-label="${esc(t("agClose"))}">${ico("x", 16)}</button></div>`;
   const scope = model.scope ? `<div class="ag-scopebar"><button class="ag-scope" type="button" data-ag="unscope" title="${esc(t("agScopeAll"))}" aria-label="${esc(t("agScopeAll"))}">${esc(model.scope.label)}<span aria-hidden="true">×</span></button></div>` : "";
   const s = model.sections;
@@ -385,7 +383,6 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     const ag = tg.closest("[data-ag]");
     if (ag && el.contains(ag)) {
       switch (ag.dataset.ag) {
-        case "add": emit({ type: "fe-add" }); break;
         case "search": ui.searching = true; ui.wantFocus = "q"; rerender(); break;
         case "close": emit({ type: "fe-close" }); break;
         case "unscope": ui.scope = null; rerender(); emit({ type: "fe-unscope" }); break;

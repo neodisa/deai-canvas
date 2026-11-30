@@ -23,11 +23,11 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
     + ` aria-label="${esc(label)}" title="${esc(t(tipKey))}">${ico("comment")}${n}</button>`;
 }
 
-/** Кнопка «Запитати агента · G» (flow-2c: П Т-В21): інструмент піна агента. `.isl-btn--on` + `aria-pressed`, поки G озброєно. */
+/** Внутрішній «+» пігулки «Агент» («Запитати агента · G», поправка 2): інструмент піна агента. `aria-pressed` + `.isl-btn--on`, поки G озброєно. */
 function askBtn(gArmed) {
   const tip = esc(t("ptAskTip"));
-  return `<button class="isl-btn${gArmed ? " isl-btn--on" : ""}" data-act="askagent" aria-pressed="${!!gArmed}"`
-    + ` aria-label="${tip}" title="${tip}">${ico("ask")}</button>`;
+  return `<button class="isl-btn isl-agent-add${gArmed ? " isl-btn--on" : ""}" data-act="askagent" aria-pressed="${!!gArmed}"`
+    + ` aria-label="${tip}" title="${tip}">${ico("plus", 16)}</button>`;
 }
 
 function inspectorBtn(inspectorOn) {
@@ -88,13 +88,13 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   }
   const parts = [];
   if (screen === "task") {
-    parts.push(agentBtn(agent), '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
+    /* Одна капсула з ДВОХ сусідніх кнопок (кнопку в кнопці не вкладаємо): [марка · «Агент» · лічильник] і внутрішній «+» (G) */
+    parts.push(`<div class="isl-agentgrp${agent?.on ? " on" : ""}${gArmed ? " armed" : ""}" role="group" aria-label="${esc(t("agTitle"))}">${agentBtn(agent)}${askBtn(gArmed)}</div>`, '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
-    /* C — лише з командним каналом (DВ4); G — завжди. Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */
+    /* C — лише з командним каналом (DВ4); G тепер усередині пігулки «Агент». Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */
     if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "ptCommentTip"));   // превʼю лишає `cmtKey` («Коментарі · C»): його кнопка — панель, не інструмент
-    parts.push(askBtn(gArmed));
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
     const known = (commentsOn || gArmed) && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)

@@ -87,7 +87,8 @@ test("пін під G: форма без чипів, плейсхолдер аг
   await f.locator("textarea").waitFor();
   assert.equal(await f.locator(".caud, .caud-b").count(), 0, "чипів адресата нема");
   assert.equal(await f.locator("textarea").getAttribute("placeholder"), await T(page, "ptAskPh"));
-  assert.equal((await f.locator(".save").textContent()).trim(), await T(page, "cmtFormSend"), "кнопка форми піна — «Надіслати»");
+  assert.equal((await f.locator(".save").textContent()).trim(), await T(page, "fgSendAgent"), "кнопка форми піна агента — «Надіслати агенту» (поправка 2)");
+  assert.equal(await f.locator(".cagent").count(), 0, "без команди аудиторія одна: `setAudience` не діє, марки нема (з командою — є: flow-2g1 тест 4)");
   await f.locator("textarea").fill("Збільшити кнопку");
   await f.locator(".save").click();
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1, null, { timeout: 8000 });

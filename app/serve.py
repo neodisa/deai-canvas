@@ -3520,7 +3520,7 @@ DUAL_AUDIENCES_JS = """(function () {
         var en = { local: 'AI', team: 'Team', note: 'Team comments are visible to colleagues in the preview' };
         var L = uk;
         try { if (localStorage.getItem('dc-lang') === 'en') L = en; } catch (e) {}
-        return [{ id: 'local', label: L.local, icon: 'bot', color: '#7C6CF0', private: true },
+        return [{ id: 'local', label: L.local, icon: 'bot', mark: 'agent', color: '#7C6CF0', private: true },
                 { id: 'project', label: L.team, icon: 'team', note: L.note }];
       })()"""
 

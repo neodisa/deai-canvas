@@ -612,15 +612,13 @@ test("OWNER_AUTHOR: службове слово `owner` читається як 
   }
 });
 
-/* flow-2g Г1 Т-Г1.9 (P4): «+» у шапці «Агента» — лише коли оболонка передала `ui.addOn` (булеве); натиснутий стан = G озброєно. */
-test("P4: «Агент» — «+» стоїть перед пошуком; без addOn кнопки нема (типова розмітка не змінилась)", () => {
+/* flow-2g Г1 поправка 2: «+» у шапці «Агента» прибрано — «Запитати агента» живе в пігулці острівця (дубль). */
+test("поправка 2: шапка «Агента» без «+» (data-ag=add), навіть якщо оболонка передала addOn", () => {
   const m = M([E("e1")]);
-  assert.ok(!HT(m).includes('data-ag="add"'));
-  const on = newUiState(); on.addOn = true;
-  assert.match(HT(m, on), /class="ag-ib on" type="button" data-ag="add" aria-pressed="true"/);
-  const idle = newUiState(); idle.addOn = false;
-  const hi = HT(m, idle);
-  assert.match(hi, /class="ag-ib" type="button" data-ag="add" aria-pressed="false"/);
-  assert.ok(hi.indexOf('data-ag="add"') < hi.indexOf('data-ag="search"'));
-  assert.ok(hi.includes(t("ptAskTip")));
+  const ui = newUiState(); ui.addOn = true;
+  for (const h of [HT(m), HT(m, ui)]) {
+    assert.ok(!h.includes('data-ag="add"'));
+    assert.ok(!h.includes(t("ptAskTip")));
+    assert.ok(h.includes('data-ag="search"') && h.includes('data-ag="close"'));
+  }
 });
