@@ -1892,7 +1892,7 @@ test("Б12b: кнопки панелі видимі, мають розмір, п
     const b = await visibleBox(page.locator(`.fv-act [data-act="${act}"]`));
     assert.ok(b.x >= panel.x - 1 && b.x + b.width <= panel.x + panel.width + 1, `${act} усередині панелі`);
     /* «Ще» — лише іконка (title/aria-label). Вузол фікстури вужчий за 300 px на екрані → панель «compact» (UI-16): текст у span прихований, назва лишається в aria-label. */
-    if (act !== "more") { const l = page.locator(`.fv-act [data-act="${act}"]`); assert.ok(((await l.innerText()).trim() || (await l.getAttribute("aria-label")) || "").length > 0, `${act}: підпис кнопки`); }
+    if (act !== "more") { const l = page.locator(`.fv-act [data-act="${act}"]`); assert.ok((await l.locator("span").evaluate((e) => e.textContent.trim())).length > 0, `${act}: текст підпису в span (textContent не залежить від display:none у compact)`); assert.ok(((await l.getAttribute("aria-label")) || "").length > 0, `${act}: aria-label`); }
   }
   await actsFor(page, { type: "edge", id: 0 });
   for (const act of ["label", "go", "when", "back", "more"]) {
@@ -2092,7 +2092,7 @@ test("Б12b: «Не прибирати» (I-11): removing із записом �
   await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
   assert.deepEqual((await actsOf(page)).filter((x) => x === "remove" || x === "unremove"), ["unremove"], "замість «Прибрати»");
   assert.equal(await page.locator('.fv-act [data-act="name"], .fv-act [data-act="state"]').count(), 0, "прибраний вузол не правиться");
-  { const u = page.locator('.fv-act [data-act="unremove"]'); assert.equal(((await u.innerText()).trim() || (await u.getAttribute("aria-label")) || "").length > 0, true, "підпис (у compact-панелі — aria-label)"); }
+  { const u = page.locator('.fv-act [data-act="unremove"]'); assert.ok((await u.locator("span").evaluate((e) => e.textContent.trim())).length > 0, "текст підпису в span (textContent не залежить від compact)"); assert.ok(((await u.getAttribute("aria-label")) || "").length > 0, "aria-label"); }
   await page.locator('.fv-act [data-act="unremove"]').click();
   assert.deepEqual(await page.evaluate(() => window.events), [{ type: "unremove", id: "fe_aaaaaa" }], "лише скасування запису: ні remove-, ні змістового наміру");
   assert.equal(await panelCount(page), 0);

@@ -195,6 +195,8 @@ test("6 (UI-16): на ~10% панель дій компактна (лише ік
   assert.ok(!/\/\s*[\d.]+\s*\)/.test(menu.bg) && !/rgba\([^)]*,\s*0(\.\d+)?\)/.test(menu.bg) && menu.bg !== "transparent", `фон меню напівпрозорий: ${menu.bg}`);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector(".fv-act-menu"));
+  assert.equal(await page.locator(".fv-act-menu").count(), 0, "меню «Анатомія» закрилось на Esc");
+  assert.equal(await page.locator("#flow-root .fv-node.sel").count(), 1, "Esc при відкритому меню не зняв виділення");
   // Tab із вибраного вузла веде на панель, Esc повертає назад і виділення не знімає
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Tab");
@@ -214,9 +216,13 @@ test("7 (UI-17/19): рамка видимої області мінікарти 
   const vp = await page.locator(".fv-mini-vp").evaluate((e) => {
     const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     c.clearRect(0, 0, 1, 1); c.fillStyle = getComputedStyle(e).borderTopColor; c.fillRect(0, 0, 1, 1);
-    return { alpha: c.getImageData(0, 0, 1, 1).data[3], w: e.getBoundingClientRect().width };
+    // еталон: токен, який Г1-ui задає рамці (--g700), розв'язаний у сторінці через computed color зонда
+    const probe = document.createElement("i"); probe.style.color = "var(--g700)"; document.body.appendChild(probe);
+    const want = getComputedStyle(probe).color; probe.remove();
+    return { alpha: c.getImageData(0, 0, 1, 1).data[3], w: e.getBoundingClientRect().width, border: getComputedStyle(e).borderTopColor, want };
   });
   assert.ok(vp.alpha > 0, `рамка мінікарти прозора: α=${vp.alpha}`);
+  assert.equal(vp.border, vp.want, "рамка видимої області мінікарти — токен --g700, не старий --g500");
   assert.ok(vp.w > 0, "рамка видимої області має ширину");
   await page.goto(`${new URL(page.url()).origin}/app/#it=it1&m=f&fl=g`);
   await page.reload();
@@ -302,7 +308,11 @@ test("13 (іконки): іконки шарів у «Показати» 14 px; 
   await page.locator(".fv-lg-an").waitFor({ state: "visible" });
   assert.equal(await page.locator(".fv-lg-ic svg").first().evaluate((e) => getComputedStyle(e).width), "14px");
   const [start, end] = await Promise.all(["s", "e"].map((id) => page.locator(`[data-layer-ref="${id}"] .ft-ic svg`).first().innerHTML()));
+  const cnt = (h, re) => (h.match(re) || []).length;
   assert.ok(start.length > 0 && end.length > 0 && start !== end, "іконки Старт і Фініш збігаються");
+  assert.equal(cnt(start, /<circle/g), 1, "Старт: одна заливна крапка");
+  assert.equal(cnt(end, /<circle/g), 2, "Фініш: кільце + крапка");
+  assert.ok(!/<rect/.test(start) && !/<rect/.test(end), "Старт і Фініш без капсули (rect)");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
