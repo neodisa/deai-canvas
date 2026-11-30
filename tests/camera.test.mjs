@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   FIT_MAX_SCALE, FIT_MIN_SCALE, MAX_SCALE, MIN_SCALE, clamp, fitBox, focusBox,
   PINCH_GAIN, panBy, quantScale, step, wheelIntent,
-  zoomAt,
+  keepCentre, zoomAt,
 } from "../app/camera.js";
 
 test("clamp тримає межі", () => {
@@ -243,4 +243,14 @@ test("wheelIntent: рядки ×16, сторінки × висоту вьюпо�
 });
 test("panBy: рух камери проти напрямку прокрутки, масштаб не змінюється", () => {
   assert.deepEqual(panBy({ x: 10, y: 20, scale: 0.5 }, 3, 40), { x: 7, y: -20, scale: 0.5 });
+});
+
+test("keepCentre: ширина зменшилась на 294 — камера зсувається на половину, центр виду той самий", () => {
+  assert.deepEqual(keepCentre({ x: 100, y: 50, s: 0.5 }, { w: 1194, h: 800 }, { w: 900, h: 800 }), { x: -47, y: 50, s: 0.5 });
+});
+test("keepCentre: висота теж; масштаб не міняється; нульовий старий розмір — камера без змін; вхід не мутується", () => {
+  const c = { x: 0, y: 0, s: 1 };
+  assert.deepEqual(keepCentre(c, { w: 800, h: 600 }, { w: 800, h: 500 }), { x: 0, y: -50, s: 1 });
+  assert.deepEqual(keepCentre({ x: 5, y: 5, s: 1 }, { w: 0, h: 0 }, { w: 800, h: 500 }), { x: 5, y: 5, s: 1 });
+  assert.deepEqual(c, { x: 0, y: 0, s: 1 });
 });

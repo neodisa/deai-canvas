@@ -9,6 +9,7 @@
 import { DICT, t as tDefault } from "./i18n.js";
 import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
+import { keepCentre } from "./camera.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
 import { along, autoAvoidPortB, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
 import { anatomyOf, LAYERS, LAYER_META } from "./flow-anatomy.js";
@@ -2006,9 +2007,11 @@ export function createFlowView(root, deps) {
   const ro = new ResizeObserver(() => {
     if (dead) return;
     const untouched = camUntouched();          // до зміни розміру: камера ще дорівнює автоматичному вписуванню?
+    const was = { w: W, h: H };
     W = root.clientWidth; H = root.clientHeight;
     relayout();                      // root міг бути без розмірів, коли міряли «під кадром»
-    if ((needFit || untouched) && canFit()) fitNow(0); else apply();
+    if ((needFit || untouched) && canFit()) fitNow(0);
+    else { cam = keepCentre(cam, was, { w: W, h: H }); apply(); }   // UI-14: панель стиснула полотно — центр виду лишається
   });
   ro.observe(root);
   W = root.clientWidth; H = root.clientHeight;

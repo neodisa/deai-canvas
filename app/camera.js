@@ -174,3 +174,9 @@ export function focusBox(box, view, pad = 60) {
     scale,
   };
 }
+
+/** Камера `{x,y,s}`, що лишає в центрі виду ту саму світову точку, коли вікно перегляду змінило розмір `from → to` (праву панель відкрили/закрили). Нульовий старий розмір — без змін. Вхід не мутується; решта полів (масштаб) копіюється як є. */
+export function keepCentre(cam, from, to) {
+  if (!(from.w > 0 && from.h > 0)) return { ...cam };
+  return { ...cam, x: cam.x + (to.w - from.w) / 2, y: cam.y + (to.h - from.h) / 2 };
+}
