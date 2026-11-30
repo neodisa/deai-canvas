@@ -155,7 +155,7 @@ test("2: пін на вузлі, перетягування вузла (обмі
   await page.keyboard.press("Escape");                                     // знімаємо коментування: тягнути вузли можна лише без замка
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   if (await panelOpen(page, "#agent-panel")) await page.click(PILL);      // права панель не закриває сусідню клітинку
-  await zoomTo(page, 0.35);                                                // обидві клітинки на екрані: тягнемо вузол у сусідню
+  await zoomTo(page, 0.25);                                                // обидві клітинки на екрані: тягнемо вузол у сусідню (UI-14: камера лишає центр виду, «a» стоїть посередині — при 0.35 «b» уже за краєм вікна)
   await settleFlow(page);
   const FACE = ":is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card)";
   const mid = async (id) => { const b = await page.locator(`#flow-root .fv-node[data-node="${id}"] ${FACE}`).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };

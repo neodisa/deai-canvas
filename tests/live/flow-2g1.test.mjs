@@ -370,12 +370,12 @@ test("7 (P8): крихти вкладеного флоу — кнопка без
   await page.close();
 });
 
-test("8 (P9): мінікарта 0.5 у спокої, 1 на hover; на перетягу клас drag", async () => {
+test("8 (P9): мінікарта 0.7 у спокої (UI-17: було 0.5, зроблено виразнішою), 1 на hover; на перетягу клас drag", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);
   await page.waitForSelector(".fv-mini:not(.off)");
   await page.mouse.move(5, 5);
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".fv-mini")).opacity === "0.5");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".fv-mini")).opacity === "0.7");
   const box = await page.locator(".fv-mini").boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".fv-mini")).opacity === "1");

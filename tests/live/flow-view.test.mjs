@@ -1199,7 +1199,7 @@ test("T9: destroy() знімає слухача keydown з document (облік 
   });
   await page.goto(`${base}/tests/live/fixtures/flow-view.html`);
   await page.waitForFunction(() => window.fv && window.show);
-  assert.equal(await page.evaluate(() => window.__dk.size), 3, "полотно слухає Esc на document, модуль редагування — F2/Delete (Т-Б12a) і клавіші інструментів V/S/D/A (Т-Б21e): по одному слухачу");
+  assert.equal(await page.evaluate(() => window.__dk.size), 4, "полотно слухає Esc на document, модуль редагування — F2/Delete (Т-Б12a) і клавіші інструментів V/S/D/A (Т-Б21e): міст Tab/Esc до панелі дій (UI-16, Т-Г1u.7) — ще один; по одному слухачу");
   await page.evaluate(() => window.fe.destroy());
   assert.equal(await page.evaluate(() => window.__dk.size), 1, "destroy() модуля редагування знімає свій слухач, полотнів лишається");
   await page.evaluate(() => window.fv.destroy());
@@ -2854,12 +2854,14 @@ test("resize: камеру, яку людина зрушила (колесо), �
   const page = await open();
   await page.evaluate(() => window.fv.fit());
   await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaX: 90, deltaY: 40, bubbles: true, cancelable: true })));
-  const before = await cam(page);
+  const before = await cam(page), wBefore = await page.evaluate(() => window.fv.camera().W);
   await page.evaluate(() => { document.querySelector("#flow-root").style.width = "700px"; });
   await page.waitForFunction(() => window.fv.camera().W === 700);
   await page.waitForTimeout(150);
   const after = await cam(page);
-  assert.deepEqual({ x: after.x, y: after.y, s: after.s }, { x: before.x, y: before.y, s: before.s }, "камера та сама");
+  /* UI-14: камеру не «вписуємо» наново (масштаб і вертикаль ті самі), але центр виду лишається на місці — x зсувається на пів різниці ширин */
+  assert.deepEqual({ y: after.y, s: after.s }, { y: before.y, s: before.s }, "масштаб і вертикаль ті самі");
+  assert.ok(Math.abs(after.x - (before.x + (700 - wBefore) / 2)) <= 1, `центр виду лишився: x ${before.x} → ${after.x}, ширина ${wBefore} → 700`);
   await page.close();
 });
 

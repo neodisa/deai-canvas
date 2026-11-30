@@ -735,7 +735,7 @@ test("32: тост відповіді на пін «З попередніх іт
 });
 
 /* ───────── 0.35: форма над макетом — у токенах і мові оболонки (`host.theme`, `host.labels`) ───────── */
-test("20: форма коментаря над макетом — themed, фон = --s2 оболонки, підписи мовою оболонки (uk), тег чипом", async (t) => {
+test("20: форма коментаря над макетом — themed, фон = --s2 оболонки, підписи мовою оболонки (uk), без сирого тега-чипа (UI-13)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 50);
   await page.click('#hud [data-act="comments"]');
   await until(() => modesShown(frame));
@@ -760,7 +760,7 @@ test("20: форма коментаря над макетом — themed, фон
   assert.equal(form.ph, "Що змінити?");
   assert.equal(form.cancel, "Скасувати");
   assert.equal(form.save, "Надіслати", "Т-В21 (DВ14): у Deai кнопка форми піна — «Надіслати» (`cmtLabelsPins`); у превʼю лишається «Коментувати»");
-  assert.equal(form.code, "p");
+  assert.equal(form.code, null, "UI-13 (Т-Г1u.8): невідомий оболонці тег `p` із текстом — лише текст, без сирого чипа <code>");
   assert.equal(form.styles, 1);
   if (process.env.DC_SHOT_DIR) await page.screenshot({ path: path.join(process.env.DC_SHOT_DIR, "deai-compose.png") });   // для ревʼю вигляду
 });

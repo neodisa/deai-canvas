@@ -1891,7 +1891,8 @@ test("Б12b: кнопки панелі видимі, мають розмір, п
   for (const act of ["layout", "state", "anatomy", "name", "more", "remove"]) {
     const b = await visibleBox(page.locator(`.fv-act [data-act="${act}"]`));
     assert.ok(b.x >= panel.x - 1 && b.x + b.width <= panel.x + panel.width + 1, `${act} усередині панелі`);
-    if (act !== "more") assert.ok((await page.locator(`.fv-act [data-act="${act}"]`).innerText()).trim().length > 0, `${act}: підпис кнопки`);   // «Ще» — лише іконка (title/aria-label)
+    /* «Ще» — лише іконка (title/aria-label). Вузол фікстури вужчий за 300 px на екрані → панель «compact» (UI-16): текст у span прихований, назва лишається в aria-label. */
+    if (act !== "more") { const l = page.locator(`.fv-act [data-act="${act}"]`); assert.ok(((await l.innerText()).trim() || (await l.getAttribute("aria-label")) || "").length > 0, `${act}: підпис кнопки`); }
   }
   await actsFor(page, { type: "edge", id: 0 });
   for (const act of ["label", "go", "when", "back", "more"]) {
@@ -2091,7 +2092,7 @@ test("Б12b: «Не прибирати» (I-11): removing із записом �
   await actsFor(page, { type: "node", id: "a" }); await clearEvents(page);
   assert.deepEqual((await actsOf(page)).filter((x) => x === "remove" || x === "unremove"), ["unremove"], "замість «Прибрати»");
   assert.equal(await page.locator('.fv-act [data-act="name"], .fv-act [data-act="state"]').count(), 0, "прибраний вузол не правиться");
-  assert.equal((await page.locator('.fv-act [data-act="unremove"]').innerText()).trim().length > 0, true);
+  { const u = page.locator('.fv-act [data-act="unremove"]'); assert.equal(((await u.innerText()).trim() || (await u.getAttribute("aria-label")) || "").length > 0, true, "підпис (у compact-панелі — aria-label)"); }
   await page.locator('.fv-act [data-act="unremove"]').click();
   assert.deepEqual(await page.evaluate(() => window.events), [{ type: "unremove", id: "fe_aaaaaa" }], "лише скасування запису: ні remove-, ні змістового наміру");
   assert.equal(await panelCount(page), 0);
