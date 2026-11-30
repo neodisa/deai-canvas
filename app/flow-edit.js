@@ -25,7 +25,7 @@ import { icoInline, KIND_ICON } from "./icons.js";
 import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
-import { isCompact } from "./flow-edit-ui.js";
+import { installTabBridge, isCompact } from "./flow-edit-ui.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -379,6 +379,7 @@ export function createFlowEdit(view, deps = {}) {
   /* Захоплення (capture), як і в клавіш інструментів: глобальна клавіша оболонки F2 («перейменувати задачу») стоїть на `document` у фазі спливання й раніше за нас
      забирала F2 у вибраного екрана. Ми діємо лише там, де є що перейменувати, і тоді `preventDefault` — оболонка бачить `defaultPrevented` і мовчить. */
   document.addEventListener("keydown", onKey, true);
+  const offTabBridge = installTabBridge({ getPanel: () => panel, isDead: () => dead, canKeys: (ev) => canEdit() && dep("keysEnabled")?.(ev) === true, typing, offCanvas: focusOffCanvas });
   const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
   /* ── панелі дій вузла й ребра (Т-Б12b) ──
@@ -921,7 +922,7 @@ export function createFlowEdit(view, deps = {}) {
       kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
       window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
       toolSubs.clear();
-      document.removeEventListener("keydown", onKey, true); offDbl();
+      document.removeEventListener("keydown", onKey, true); offTabBridge(); offDbl();
       for (const off of offs) off();
       dead = true;
       kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;
