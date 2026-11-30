@@ -134,3 +134,23 @@
   transition:opacity var(--ds-d-3) var(--ds-ease-out),transform var(--ds-d-3) var(--ds-ease-out)}
 @starting-style{.ds-toast{opacity:0;transform:translateY(calc(var(--_rise)*var(--ds-move)))}}
 .ds-toast__text{margin-right:var(--ds-g-3);padding:var(--ds-g-3) 0}
+
+/* ───── Діалог ───── */
+.ds-dialog{--_w:440px;--_from:.02;box-sizing:border-box;width:min(var(--_w),calc(100% - var(--ds-g-8)));max-height:calc(100% - var(--ds-g-8));
+  padding:0;border:0;border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-3),inset 0 0 0 1px var(--ds-line-1);
+  color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3);overflow:auto;
+  opacity:0;transform:scale(calc(1 - var(--_from)*var(--ds-move)));
+  transition:opacity var(--ds-d-2) var(--ds-ease-in),transform var(--ds-d-2) var(--ds-ease-in),display var(--ds-d-2) allow-discrete,overlay var(--ds-d-2) allow-discrete}
+.ds-dialog[open]{opacity:1;transform:none;transition-duration:var(--ds-d-3);transition-timing-function:var(--ds-ease-out)}
+@starting-style{.ds-dialog[open]{opacity:0;transform:scale(calc(1 - var(--_from)*var(--ds-move)))}}
+.ds-dialog--wide{--_w:560px}
+.ds-dialog::backdrop{--_scrim:60%;background:color-mix(in oklch,var(--ds-bg-base) var(--_scrim),transparent);opacity:0;
+  transition:opacity var(--ds-d-2) var(--ds-ease-in),display var(--ds-d-2) allow-discrete,overlay var(--ds-d-2) allow-discrete}
+.ds-dialog[open]::backdrop{opacity:1;transition-duration:var(--ds-d-3)}
+@starting-style{.ds-dialog[open]::backdrop{opacity:0}}
+.ds-dialog__head{display:flex;align-items:center;gap:var(--ds-g-4);min-height:var(--ds-h-head);padding:0 var(--ds-g-4) 0 var(--ds-g-6)}
+.ds-dialog__title{flex:1;margin:0;font-size:var(--ds-fs-4);line-height:var(--ds-lh-4);letter-spacing:var(--ds-tr-4);font-weight:var(--ds-fw-3)}
+.ds-dialog__body{padding:0 var(--ds-g-6) var(--ds-g-6);color:var(--ds-fg-2)}
+.ds-dialog__body:first-child{padding-top:var(--ds-g-6)}
+.ds-dialog__body:has(>.ds-pal){padding:0}
+.ds-dialog__foot{display:flex;justify-content:flex-end;gap:var(--ds-g-4);padding:var(--ds-g-5) var(--ds-g-6);box-shadow:inset 0 1px 0 var(--ds-line-1)}
