@@ -146,7 +146,7 @@
 .ds-dialog--wide{--_w:560px}
 .ds-dialog::backdrop{--_scrim:60%;background:color-mix(in oklch,var(--ds-bg-base) var(--_scrim),transparent);opacity:0;
   transition:opacity var(--ds-d-2) var(--ds-ease-in),display var(--ds-d-2) allow-discrete,overlay var(--ds-d-2) allow-discrete}
-.ds-dialog[open]::backdrop{opacity:1;transition-duration:var(--ds-d-3)}
+.ds-dialog[open]::backdrop{opacity:1;transition-duration:var(--ds-d-3);transition-timing-function:var(--ds-ease-out)}
 @starting-style{.ds-dialog[open]::backdrop{opacity:0}}
 .ds-dialog__head{display:flex;align-items:center;gap:var(--ds-g-4);min-height:var(--ds-h-head);padding:0 var(--ds-g-4) 0 var(--ds-g-6)}
 .ds-dialog__title{flex:1;margin:0;font-size:var(--ds-fs-4);line-height:var(--ds-lh-4);letter-spacing:var(--ds-tr-4);font-weight:var(--ds-fw-3)}
