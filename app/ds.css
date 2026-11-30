@@ -59,3 +59,16 @@
 .ds-split{display:inline-flex;gap:1px}
 .ds-split>.ds-btn:first-child{border-radius:var(--ds-r-2) 0 0 var(--ds-r-2)}
 .ds-split>.ds-btn:last-child{border-radius:0 var(--ds-r-2) var(--ds-r-2) 0}
+
+/* ───── Поле ───── */
+.ds-field{--_h:var(--ds-ctl);--_ring:30%;display:flex;align-items:center;gap:var(--ds-g-3);height:var(--_h);padding:0 var(--ds-g-4);
+  border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);box-shadow:inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-3);
+  cursor:text;transition:box-shadow var(--ds-d-1) var(--ds-ease-out)}
+.ds-field>.ico{flex:none}
+.ds-field:is(:hover,[data-ds-force~="hover"]){box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-field:is(:focus-within,[data-ds-force~="focus"]){box-shadow:inset 0 0 0 1px var(--ds-focus),0 0 0 2px color-mix(in oklch,var(--ds-focus) var(--_ring),transparent)}
+.ds-field--invalid{box-shadow:inset 0 0 0 1px var(--ds-danger)}
+.ds-field[aria-disabled="true"]{color:var(--ds-fg-4);cursor:default}
+.ds-field__input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:var(--ds-fg-1);font:inherit}
+.ds-field__input::placeholder{color:var(--ds-fg-3)}
+.ds-field__input:disabled{color:var(--ds-fg-4)}
