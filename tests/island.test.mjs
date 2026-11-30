@@ -113,7 +113,7 @@ test("порядок: коментарі, режими, заморозка, ін
 
 /* ---- 0.32.0 Task 2: острівець превʼю (набір кнопок) ---- */
 const SEP = '<span class="isl-sep" aria-hidden="true"></span>';
-const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
+const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}"${title === "Коментар · C" ? ' aria-keyshortcuts="c"' : ""} aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
 const ASK_BTN = (on = false) => `<button class="isl-btn isl-agent-add${on ? " isl-btn--on" : ""}" data-act="askagent" aria-pressed="${on}" aria-label="Запитати агента · G" title="Запитати агента · G"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg></button>`;
 const INSP_BTN = (on) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
 const AGENT_BTN = (extra = "", on = false) => `<button class="isl-btn isl-agent${on ? " on isl-btn--on" : ""}" data-act="agent" aria-pressed="${on}" aria-label="Агент" data-tip="Агент"><span class="am-slot" data-am-slot data-am-state="idle" data-am-size="22" data-am-key="island"></span><span class="ap-t">Агент</span>${extra}</button>`;
@@ -125,7 +125,7 @@ test("Deai без опції `tools` — розмітка байт у байт (
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsOn: true, commentsCount: 3 }),
     GRP() + SEP + CMT_BTN(true, 3, "Коментар · C") + INSP_BTN(true) + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", commentsNew: 2 }),
-    GRP() + SEP + `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" title="Коментар · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
+    GRP() + SEP + `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-keyshortcuts="c" aria-label="Коментарі: нових від команди — 2" title="Коментар · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "home" }), BUG_BTN);
 });
 
@@ -330,4 +330,9 @@ test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A (навіть к
   for (const id of ["select", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
   const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
   for (const id of ["select", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
+});
+
+test("кнопка «Коментарі»: Deai передає клавішу C через aria-keyshortcuts, превʼю — без нього (UI-07c)", () => {
+  assert.match(islandToolsHTML({ screen: "task", mode: "layout", team: true }), /data-act="comments" aria-pressed="false" aria-keyshortcuts="c" aria-label=/);
+  assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
 });

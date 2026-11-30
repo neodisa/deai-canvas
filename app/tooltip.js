@@ -21,8 +21,9 @@ export function tipText(el) {
 }
 
 /** Позиція плашки: під елементом, притиснута до меж вікна; біля низу — над елементом. */
-export function placeTip({ rect, w, h, vw, vh, gap = 6, pad = 8 }) {
-  const left = Math.max(pad, Math.min(rect.left, vw - w - pad));
+export function placeTip({ rect, w, h, vw, vh, gap = 6, pad = 8, center = false }) {
+  const x = center ? (rect.left + (rect.right ?? rect.left)) / 2 - w / 2 : rect.left;   // острівець: підказка під кнопкою по центру, а не зсунута до її лівого краю
+  const left = Math.max(pad, Math.min(x, vw - w - pad));
   let top = rect.bottom + gap;
   if (top + h > vh - pad) top = Math.max(pad, rect.top - gap - h);
   return { left, top };
@@ -43,7 +44,7 @@ export function mountTooltip(doc = document, { delay = TIP_DELAY } = {}) {
     tip.textContent = text;
     tip.classList.add("on");   // спершу робимо видимою — щоб виміряти, потім ставимо
     const { left, top } = placeTip({
-      rect: el.getBoundingClientRect(), w: tip.offsetWidth, h: tip.offsetHeight, vw: win.innerWidth, vh: win.innerHeight,
+      rect: el.getBoundingClientRect(), w: tip.offsetWidth, h: tip.offsetHeight, vw: win.innerWidth, vh: win.innerHeight, center: !!el.closest?.(".island"),
     });
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;

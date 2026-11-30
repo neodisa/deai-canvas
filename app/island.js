@@ -19,7 +19,8 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
     : commentsCount > 0
       ? `<span class="isl-count" aria-hidden="true">${commentsCount > 99 ? "99+" : commentsCount}</span>` : "";
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
-  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"`
+  const ks = tipKey === "cmtKey" ? "" : ' aria-keyshortcuts="c"';   // Deai: підказка «· C» передається й у доступному дереві; превʼю — байт у байт без змін
+  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"${ks}`
     + ` aria-label="${esc(label)}" title="${esc(t(tipKey))}">${ico("comment")}${n}</button>`;
 }
 
