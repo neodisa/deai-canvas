@@ -142,6 +142,10 @@ export function createFlowView(root, deps) {
   /* ── стан ── */
   let cam = { x: 0, y: 0, s: 1 };
   let W = 0, H = 0;                 // розмір root, з яким камеру застосовано востаннє
+  /* Останній НЕнульовий розмір, під який камера вже підігнана (`keepCentre` рахує різницю саме від нього). `W/H` не годяться: `show()` оновлює їх на кожен
+     `render()` оболонки, тож якщо панель змінила розмір раніше за колбек `ResizeObserver`, той бачив `було == стало` і центр не зсувався (UI-14 поверталась
+     плаваючою вадою). Нуль не записуємо: сховане полотно (інший режим) не має стирати памʼять про розмір, під який камеру підігнано. */
+  let cw = 0, ch = 0;
   let ctx = null;                   // {flow, width, d, cells, L} — після show()
   let scope = null, needFit = false;
   let curT = -1;                    // t морфу, під який стоять вузли (−1 — ще не ставили)
@@ -2110,14 +2114,16 @@ export function createFlowView(root, deps) {
   const ro = new ResizeObserver(() => {
     if (dead) return;
     const untouched = camUntouched();          // до зміни розміру: камера ще дорівнює автоматичному вписуванню?
-    const was = { w: W, h: H };
+    const was = { w: cw, h: ch };
     W = root.clientWidth; H = root.clientHeight;
     relayout();                      // root міг бути без розмірів, коли міряли «під кадром»
     if ((needFit || untouched) && canFit()) fitNow(0);
     else { cam = keepCentre(cam, was, { w: W, h: H }); apply(); }   // UI-14: панель стиснула полотно — центр виду лишається
+    if (canFit()) { cw = W; ch = H; }          // ідемпотентність: після цього `show()` бачить «розмір не змінився» і вдруге не зсуває
   });
   ro.observe(root);
   W = root.clientWidth; H = root.clientHeight;
+  if (canFit()) { cw = W; ch = H; }
   setWorld();
   /* Шрифти догрузились — чипи й рядки анатомії переносяться інакше, а виміряна висота «під кадром» застаріла. Усе (в т.ч. перша
      готовність, що могла статись до `show()`) — через той самий кадровий шедулер, що й відповіді геометрії. */
@@ -2171,7 +2177,13 @@ export function createFlowView(root, deps) {
       if (next.length !== sel.length || next.some((x, n) => x !== sel[n])) { sel = next; selMoved = true; }
     }
     curT = -1;                       // вузли ставляться наново під t поточної камери
-    W = root.clientWidth; H = root.clientHeight;
+    /* UI-14, миттєві зміни розміру: `render()` оболонки міг прийти ПІСЛЯ того, як панель стиснула полотно, але ДО колбека `ResizeObserver`. Тоді центр виду
+       компенсуємо тут (від останнього підігнаного розміру `cw×ch`), а колбек побачить `cw×ch == новий` і не зсуне вдруге. Вписаній камері (її вперіщить
+       `fitNow`/`autoRefit`) і новому `scope` компенсація не потрібна. `W/H` лишаються справжніми, у тому числі нулями: від них залежить `canFit()`. */
+    const nw = root.clientWidth, nh = root.clientHeight;
+    if (sc === scope && !needFit && !camUntouched()) cam = keepCentre(cam, { w: cw, h: ch }, { w: nw, h: nh });
+    W = nw; H = nh;
+    if (canFit()) { cw = W; ch = H; }
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
        перечитує флоу, а вписувати щоразу — відібрати в людини її зум. Інший `scope` — вписуємо. */
     if (sc !== scope) {

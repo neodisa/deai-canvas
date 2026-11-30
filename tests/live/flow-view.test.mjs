@@ -2865,6 +2865,62 @@ test("resize: камеру, яку людина зрушила (колесо), �
   await page.close();
 });
 
+/* UI-14 (ревʼю I-1/I-2): центр виду лишається й на МИТТЄВИХ змінах розміру — коли `show()` (render оболонки) біжить раніше за `ResizeObserver`. */
+const touchCam = async (page) => {
+  await page.evaluate(() => window.fv.fit());
+  await page.evaluate(() => document.querySelector("#flow-root").dispatchEvent(new WheelEvent("wheel", { deltaX: 90, deltaY: 40, bubbles: true, cancelable: true })));
+  return camSettled(page);
+};
+const centreWorld = (c) => ({ x: (c.W / 2 - c.x) / c.s, y: (c.H / 2 - c.y) / c.s });
+
+test("UI-14 I-1: торкана камера → root сховали (display:none) → показали з тим самим розміром: камера не змінилась", async () => {
+  const page = await open();
+  const before = await touchCam(page);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = "none"; });
+  await page.waitForFunction(() => window.fv.camera().W === 0);
+  await page.evaluate(() => window.show({}));              // render() оболонки при схованому полотні
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = ""; });
+  await page.waitForFunction(() => window.fv.camera().W === 1440);
+  await page.evaluate(() => window.show({}));
+  await page.waitForTimeout(150);
+  const after = await cam(page);
+  assert.deepEqual({ x: after.x, y: after.y, s: after.s }, { x: before.x, y: before.y, s: before.s }, "камера лишилась як була");
+  await page.close();
+});
+
+test("UI-14 I-1: торкана камера → сховали → доступна ширина змінилась, поки схований → показали: центр виду — та сама світова точка (±1 px)", async () => {
+  const page = await open();
+  const before = await touchCam(page), w0 = centreWorld(before);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = "none"; });
+  await page.waitForFunction(() => window.fv.camera().W === 0);
+  await page.evaluate(() => { document.querySelector("#flow-root").style.width = "1000px"; });   // «панель» відкрили, поки полотно сховане
+  await page.evaluate(() => window.show({}));
+  await page.evaluate(() => { document.querySelector("#flow-root").style.display = ""; });
+  await page.waitForFunction(() => window.fv.camera().W === 1000);
+  await page.evaluate(() => window.show({}));
+  await page.waitForTimeout(150);
+  const after = await cam(page), w1 = centreWorld(after);
+  assert.ok(Math.abs(w1.x - w0.x) * after.s <= 1 && Math.abs(w1.y - w0.y) * after.s <= 1, `центр зсунувся: ${JSON.stringify(w0)} → ${JSON.stringify(w1)}`);
+  await page.close();
+});
+
+test("UI-14 I-2: розмір змінився й render() (show) прийшов у ТІЙ САМІЙ задачі до ResizeObserver: центр лишився (±1 px) і колбек не зсуває вдруге", async () => {
+  const page = await open();
+  const before = await touchCam(page), w0 = centreWorld(before);
+  const sync = await page.evaluate(() => {
+    document.querySelector("#flow-root").style.width = "900px";
+    window.show({});                                        // синхронно: ResizeObserver ще не стрільнув
+    return window.fv.camera();
+  });
+  const ws = centreWorld(sync);
+  assert.equal(sync.W, 900);
+  assert.ok(Math.abs(ws.x - w0.x) * sync.s <= 1 && Math.abs(ws.y - w0.y) * sync.s <= 1, `центр зсунувся одразу після show(): ${JSON.stringify(w0)} → ${JSON.stringify(ws)}`);
+  await page.waitForTimeout(250);                           // ResizeObserver відпрацював
+  const after = await cam(page);
+  assert.deepEqual({ x: after.x, y: after.y, s: after.s }, { x: sync.x, y: sync.y, s: sync.s }, "ResizeObserver зсунув удруге");
+  await page.close();
+});
+
 /* ───────── T11: правки за ревʼю (перетягування переживає контекст) ───────── */
 const pendDeps = (page) => page.evaluate(() => {
   window.__pend = [];
