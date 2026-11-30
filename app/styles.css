@@ -2849,3 +2849,8 @@ body.fx-printing #fx-print{display:block}
 .fv-crumbs .ft-crumb:hover{background:var(--s3);color:var(--hi)}
 .fv-crumbs .ft-crumb:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .fv-crumbs .ft-sep{display:inline-flex;vertical-align:middle;margin:0 2px;color:var(--dim)}
+
+/* P18: іконка шару перед назвою — під кадром (em: масштабується разом із кадром), у легенді й у меню «Анатомія» */
+.fv-ah .fv-ah-ic{flex:none;width:1.2em;height:1.2em;color:var(--g500)}
+.fv-lg-an .fv-lg-ic,.fv-lg-ck .fv-lg-ic{display:inline-flex;flex:none;color:var(--mid)}
+.fv-act-menu button .ico{flex:none;opacity:.75}

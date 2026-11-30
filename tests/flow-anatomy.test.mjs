@@ -155,3 +155,8 @@ test("б: стан-сторінка має свої пункти (pageInfo ст�
   const junk = { anat: [null, { layer: "nope", text: "x" }, { layer: "go", text: "" }, { layer: "go", text: "ok" }] };
   assert.deepEqual(anatomyOf(f, { node: "h", state: null }, null, junk).go.map((x) => x.text), ["ok"]);
 });
+
+import { LAYER_META as LM2, LAYERS as LAYERS2 } from "../app/flow-anatomy.js";
+test("P18: LAYER_META покриває рівно п’ять шарів у порядку LAYERS", () => {
+  assert.deepEqual(Object.keys(LM2), LAYERS2);
+});

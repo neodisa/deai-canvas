@@ -21,6 +21,8 @@
  * `deps`: `pages()` → `[{id, name, kind: "page"|"state"}]` — лише ВІДКРИВНІ сторінки й стани (теки не показуємо); `t` — переклад.
  */
 import { t as tDefault } from "./i18n.js";
+import { icoInline, KIND_ICON } from "./icons.js";
+import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
 
@@ -541,7 +543,11 @@ export function createFlowEdit(view, deps = {}) {
       b.type = "button";
       b.dataset.layer = layer;
       b.setAttribute("role", "menuitem");
-      b.textContent = tr("fxAnatMenuCount", tr(key), counts[layer] ?? 0);
+      const lab = document.createElement("span");
+      lab.textContent = tr("fxAnatMenuCount", tr(key), counts[layer] ?? 0);   // текст — лише textContent
+      b.append(lab);
+      b.insertAdjacentHTML("afterbegin", icoInline(LAYER_META[layer].icon, 14));
+      b.title = tr(LAYER_META[layer].tip);
       b.addEventListener("click", () => {
         closeMenu();
         const o = view.options();

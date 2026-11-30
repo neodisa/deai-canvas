@@ -4,6 +4,15 @@
 
 export const LAYERS = ["data", "input", "go", "inplace", "exit"];
 
+/** Для кожного шару: ключ назви, ключ підказки (лише hover) й імʼя іконки з `icons.js`. Ключі шарів у даних НЕ змінюються. */
+export const LAYER_META = {
+  data:    { label: "fvAnData",    tip: "fgAnDataTip",    icon: "andata" },
+  input:   { label: "fvAnInput",   tip: "fgAnInputTip",   icon: "aninput" },
+  go:      { label: "fvAnGo",      tip: "fgAnGoTip",      icon: "ango" },
+  inplace: { label: "fvAnInplace", tip: "fgAnInplaceTip", icon: "refresh" },
+  exit:    { label: "fvAnExit",    tip: "fgAnExitTip",    icon: "anexit" },
+};
+
 const str = (v) => (typeof v === "string" ? v : "");
 
 /**

@@ -1249,7 +1249,7 @@ test("T10a: групи анатомії — у порядку LAYERS, порож
   assert.deepEqual(await groupsOf(page, "b"), ["data"], "в b — лише дані (елементів і ребер нема)");
   assert.equal(await page.locator('.fv-node[data-node="x"] .fv-els').count(), 0, "не екран — анатомії нема");
   const heads = await page.locator('.fv-node[data-node="a"] .fv-els > .fv-ag > .fv-ah > span').allTextContents();
-  assert.deepEqual(heads, ["Дані", "Поля", "Переходи", "На місці", "Вихід"]);
+  assert.deepEqual(heads, ["Що показуємо", "Що вводять", "Куди ведуть кліки", "Що змінюється тут", "Як вийти"]);
   const chips = await page.locator('.fv-node[data-node="a"] .fv-ag[data-g="data"] .fv-chip').allTextContents();
   assert.deepEqual(chips, ["balance", "transactions[]"]);
   assert.equal(await page.locator('.fv-node[data-node="a"] .fv-ag').first().evaluate((e) => getComputedStyle(e).fontSize), "26px", "1280");

@@ -2342,7 +2342,7 @@ test("Б14: «Анатомія» вмикає прихований шар і в�
   await page.evaluate(() => { window.fv.setOptions({ an: { inplace: false } }); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
   await page.locator('.fv-act [data-act="anatomy"]').click();
   const menu = await page.locator(".fv-act [data-layer]").allTextContents();
-  assert.deepEqual(menu, ["Дані 1", "Поля 0", "Переходи 2", "На місці 0", "Вихід 0"], "меню шарів із лічильниками");
+  assert.deepEqual(menu, ["Що показуємо 1", "Що вводять 0", "Куди ведуть кліки 2", "Що змінюється тут 0", "Як вийти 0"], "меню шарів із лічильниками");
   await page.locator('.fv-act [data-layer="inplace"]').click();
   assert.equal(await page.evaluate(() => window.fv.options().an.inplace), true);
   assert.equal(await page.locator(A + '.fv-an-group[data-layer="inplace"] .fv-ied').count(), 1);

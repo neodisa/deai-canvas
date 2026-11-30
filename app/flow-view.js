@@ -11,7 +11,8 @@ import { mainPath, stateQuery } from "./flow-model.js";
 import { keyId } from "./nav.js";
 import { dims, fitBest, fitTarget, gridLayout, lerpBox, mainEdgeSet, placeCells, zoomT } from "./flow-layout.js";
 import { along, autoAvoidPortB, bez, boxesNear, curveCtl, edgeMargin, elbow, exitSide, roundPath, routeKey, simplify } from "./flow-route.js";
-import { anatomyOf, LAYERS } from "./flow-anatomy.js";
+import { anatomyOf, LAYERS, LAYER_META } from "./flow-anatomy.js";
+import { icoInline } from "./icons.js";
 import { openInline } from "./flow-inline.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
@@ -518,7 +519,7 @@ export function createFlowView(root, deps) {
     for (const g of LAYERS) {
       const items = an[g];
       if (!opts.an[g] || !(items.length || adding === g)) continue;     // порожніх груп у DOM немає (крім групи «для вводу» на час поля)
-      out.push({ g, title: tr(AN_KEY[g]), count: items.length, add, slot: adding === g,
+      out.push({ g, title: tr(AN_KEY[g]), tip: tr(LAYER_META[g].tip), count: items.length, add, slot: adding === g,
         chips: g === "data" ? items.map(chipOf) : null, rows: g === "data" ? [] : items.map((i) => rowOf(i, g)) });
     }
     return out;
@@ -638,6 +639,8 @@ export function createFlowView(root, deps) {
     }
     box.replaceChildren(...model.map((g) => {
       const head = mk("div", "fv-ah", mk("span", "", g.title), mk("i", "", String(g.count)));
+      head.title = g.tip;                                                                            // P18: визначення шару — лише hover
+      head.insertAdjacentHTML("afterbegin", icoInline(LAYER_META[g.g].icon, 12, "ico fv-ah-ic"));   // ПЕРЕД `span`: селектор `.fv-ah > span` (живі тести) лишається чинним
       if (g.add) head.append(anBtn("fv-an-add", "anat-add", tr("fxAnatAdd"), "+", () => { anatAdd(n.id, g.g); }));
       const ag = mk("div", "fv-ag fv-an-group", head);
       ag.dataset.g = g.g;
@@ -1912,16 +1915,20 @@ export function createFlowView(root, deps) {
 
   /* ── «Показати»: легенда ліній, шари виду й кнопки довгих сторінок ──
      Збирається ОДИН раз; `paintLegend()` лише оновлює тексти (мова) й прапорці з `opts`. Усі тексти — з i18n, прапорці — `setOptions`. */
-  const lg = { texts: [], boxes: new Map(), an: null, btn: null };
+  const lg = { texts: [], boxes: new Map(), an: null, btn: null, tips: [] };
   function lgText(key, tag = "span", cls = "") {
     const el = mk(tag, cls);
     lg.texts.push([el, key]);
     return el;
   }
-  function lgCheck(label, attr, name, cls = "fv-lg-ck") {
+  function lgCheck(label, attr, name, cls = "fv-lg-ck", meta = null) {
     const inp = mk("input"); inp.type = "checkbox"; inp.dataset[attr] = name;
     lg.boxes.set(`${attr}:${name}`, inp);
-    return mk("label", cls, inp, lgText(label));
+    const ic = meta ? mk("span", "fv-lg-ic") : null;
+    if (ic) ic.innerHTML = icoInline(meta.icon, 12);                      // сталий SVG з icons.js (P18)
+    const lab = mk("label", cls, inp, ...(ic ? [ic] : []), lgText(label));
+    if (meta) lg.tips.push([lab, meta.tip]);
+    return lab;
   }
   function lgSample(kc) {
     const svg = svgEl("svg", "fv-lg-s");
@@ -1940,7 +1947,7 @@ export function createFlowView(root, deps) {
     btn.setAttribute("aria-haspopup", "dialog"); btn.setAttribute("aria-controls", legend.id);
     zoomBox.prepend(btn);
     lg.btn = btn;
-    lg.an = mk("div", "fv-lg-an", ...LAYERS.map((g) => lgCheck(AN_KEY[g], "an", g, "")));
+    lg.an = mk("div", "fv-lg-an", ...LAYERS.map((g) => lgCheck(AN_KEY[g], "an", g, "", LAYER_META[g])));
     const longBtn = (key, on) => { const b = lgText(key, "button"); b.type = "button"; b.dataset.long = on ? "1" : "0"; return b; };
     legend.append(
       lgText("fvLegend", "h6"),
@@ -1970,6 +1977,7 @@ export function createFlowView(root, deps) {
   }
   function paintLegend() {
     for (const [el, key] of lg.texts) setText(el, tr(key));
+    for (const [el, key] of lg.tips) el.title = tr(key);
     for (const [id, inp] of lg.boxes) {
       const [attr, name] = id.split(":");
       inp.checked = attr === "opt" ? !!opts[name] : !!opts.an[name];
