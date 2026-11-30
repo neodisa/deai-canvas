@@ -2933,6 +2933,9 @@ body.fx-printing #fx-print{display:block}
 .fv-act,.fv-act-menu{background:var(--g900)}
 .fv-act.compact>button>span{display:none}
 .fv-act.compact>button{width:30px;padding:0;justify-content:center}
+/* UI-16 (ревʼю M-4): меню біля краю полотна — `flow-edit.js` (`keepMenuInside`) міряє його після відкриття й притискає до потрібного краю панелі */
+.fv-act-menu.fv-act-menu--end{left:auto;right:0}
+.fv-act-menu.fv-act-menu--start{left:0;right:auto}
 /* іконки: текст «Поза флоу» — того ж кольору, що в сусідів (`.ft-row`), іконка лишається --dim; іконки шарів у «Показати» — 14 px (CSS перебиває `width`/`height` атрибутів) */
 .ft-loose{color:var(--mid)}
 .fv-lg-ic svg{width:14px;height:14px}

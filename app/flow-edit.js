@@ -626,6 +626,15 @@ export function createFlowEdit(view, deps = {}) {
     m.el.remove();
     if (hadFocus) panel?.el.querySelector(`:scope > [data-act="${m.kind === "more" ? "more" : "anatomy"}"]`)?.focus();
   }
+  /** Меню — дитя вузької (compact) панелі з `left:0; min-width:100%`, тож біля правого краю воно вилазило за полотно. Міряємо ПІСЛЯ відкриття: правий край поза
+   *  полотном — притискаємо меню правим краєм до панелі; якщо тоді вилізе ліворуч — лишаємо як було (краще обрізане справа, ніж ліворуч, де його не знайти). */
+  function keepMenuInside(el) {
+    const lim = kit.host.getBoundingClientRect();
+    if (el.getBoundingClientRect().right > lim.right + 0.5) {
+      el.classList.add("fv-act-menu--end");
+      if (el.getBoundingClientRect().left < lim.left - 0.5) el.classList.remove("fv-act-menu--end");
+    } else if (el.getBoundingClientRect().left < lim.left - 0.5) el.classList.add("fv-act-menu--start");   // «Ще» стоїть правим краєм: біля лівого краю вилазить ліворуч
+  }
   function openAnatomyMenu(id) {
     if (menu?.kind === "anatomy") { closeMenu(); return; }   // повторний клік по «Анатомія» закриває меню; чуже («Ще») — закриваємо й відкриваємо своє
     if (menu) closeMenu();
@@ -655,6 +664,7 @@ export function createFlowEdit(view, deps = {}) {
       el.append(b);
     }
     panel.el.append(el);
+    keepMenuInside(el);
     const away = (ev) => { if (!(ev.target instanceof Element) || !el.contains(ev.target) && !ev.target.closest('.fv-act [data-act="anatomy"]')) closeMenu(); };
     const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); } };
     document.addEventListener("pointerdown", away, true);
@@ -686,6 +696,7 @@ export function createFlowEdit(view, deps = {}) {
       }
     }
     panel.el.append(el);
+    keepMenuInside(el);
     const away = (ev) => { if (!(ev.target instanceof Element) || !el.contains(ev.target) && !ev.target.closest('.fv-act [data-act="more"]')) closeMenu(); };
     const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); } };
     document.addEventListener("pointerdown", away, true);

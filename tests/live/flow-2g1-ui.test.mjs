@@ -245,6 +245,37 @@ test("16b (ревʼю M-2): панель перебудована, поки фо
   await page.close();
 });
 
+test("17 (ревʼю M-4): вузька панель біля правого краю — меню «Анатомія» не виходить за правий край полотна; «Ще» біля лівого — не виходить ліворуч", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await select(page, { type: "node", id: "a" });
+  await page.waitForSelector('.fv-act [data-act="anatomy"]');
+  // панель, ширша за вміст меню, меню не перевищить; тому ставимо ВУЗЬКУ (110 px) панель впритул до краю — так, як це робить compact на дрібному вузлі
+  const pin = (side) => page.evaluate((sd) => {
+    const p = document.querySelector(".fv-act"), host = document.querySelector("#flow-root").getBoundingClientRect();
+    p.style.width = "110px"; p.style.left = sd === "right" ? `${host.width - 114}px` : "4px";
+  }, side);
+  const geo = () => page.evaluate(() => {
+    const r = document.querySelector("#flow-root").getBoundingClientRect(), e = document.querySelector(".fv-act-menu").getBoundingClientRect();
+    return { right: e.right, limit: r.right, left: e.left, limitL: r.left, w: e.width };
+  });
+  await pin("right");
+  await page.locator('.fv-act [data-act="anatomy"]').evaluate((b) => b.click());
+  await page.waitForSelector(".fv-act-menu [data-layer]");
+  const m = await geo();
+  assert.ok(m.w > 110, `меню ширше за вузьку панель (інакше тест нічого не міряє): ${m.w}`);
+  assert.ok(m.right <= m.limit + 1 && m.left >= m.limitL - 1, `меню «Анатомія» вийшло за полотно: ${JSON.stringify(m)}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".fv-act-menu"));
+  await pin("left");
+  await page.locator('.fv-act [data-act="more"]').evaluate((b) => b.click());
+  await page.waitForSelector(".fv-act-menu [data-more]");
+  const l = await geo();
+  assert.ok(l.left >= l.limitL - 1 && l.right <= l.limit + 1, `меню «Ще» вийшло за полотно: ${JSON.stringify(l)}`);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
 test("7 (UI-17/19): рамка видимої області мінікарти не прозора; крихти підфлоу мають контраст ≥ 4,5 на шапці", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);

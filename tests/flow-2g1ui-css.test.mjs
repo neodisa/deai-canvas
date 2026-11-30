@@ -70,3 +70,9 @@ test("UI-15: аркуш клавіш — світлий колір тексту,
   const bg = tokenRgb(src, "s1"), fg = tokenRgb(src, "mid");
   if (bg && fg) assert.ok(ratio(fg, bg) >= 4.5, `контраст --mid на --s1 = ${ratio(fg, bg).toFixed(2)}`);
 });
+
+test("UI-16 (M-4): класи якоря меню біля краю — в блоці Г1-ui, до Г3", () => {
+  assert.match(block, /\.fv-act-menu\.fv-act-menu--end\{left:auto;right:0\}/);
+  assert.match(block, /\.fv-act-menu\.fv-act-menu--start\{left:0;right:auto\}/);
+  assert.ok(src.indexOf("/* flow-2g: Г3 */") > at + block.length - 1, "Г3 лежить після Г1-ui");
+});
