@@ -2910,3 +2910,14 @@ body.fx-printing #fx-print{display:block}
 .fv-walk-sep[hidden]{display:none}
 .fv-walk-side{display:inline-flex;flex:none;gap:2px}
 
+/* flow-2g: Г3 */
+/* Вказівник і рука (DГ6, прототип v8 P15): V — звичайна стрілка, H і затиснутий пробіл — долоня, на час пану — стиснута; перетягування вузла лишається «grabbing». */
+.fv-stage.fv-ptr-select{cursor:default}
+.fv-stage.fv-ptr-select.moving{cursor:grabbing}
+.fv-stage.fv-ptr-hand,.fv-stage.fv-ptr-hand :is(.fv-hit,.fv-lbl,.fv-row[data-e],.fv-tg[data-flow]){cursor:grab}
+.fv-stage.fv-ptr-hand.panning,.fv-stage.fv-ptr-hand.panning :is(.fv-hit,.fv-lbl,.fv-row[data-e],.fv-tg[data-flow]){cursor:grabbing}
+/* Рамка вибору: тонкий контур кольору вибору й легка заливка; указівника не ловить. */
+.fv-marq{position:absolute;z-index:6;pointer-events:none;box-sizing:border-box;border:1px solid var(--sel-ink);background:color-mix(in oklch,var(--sel-ink) 10%,transparent);border-radius:2px}
+.fv-stage.marquee{cursor:default}
+/* Поки тягнуть рамку, живий вибір може на мить стати одиночним: панель дій, порти й ручки кінців ребра під рамкою не блимають. */
+.fv-stage.marquee :is(.fv-act,.fv-port,.fv-end){display:none}

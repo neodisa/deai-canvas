@@ -3404,6 +3404,7 @@ window.__dcCmtSnap = () => cmtSnap;
 window.__dcOpenHistory = (id) => openHistory(id);
 window.__dcFvSelect = (sel) => flowView.select(sel);
 window.__dcFvSelection = () => flowView.kit().selection();
+window.__dcFvSelectionAll = () => flowView.kit().selectionAll();   // flow-2g Г3: увесь вибір (група) для живих тестів
 window.__dcFvEditable = () => !!flowView && flowView.kit().editable();
 window.__dcFvIntent = (intent) => onFlowIntent(intent);
 /* flow-2c: П Т-В11 — для живих тестів: шар коментатора «Флоу» й замок полотна (проводка `onArmed`). */

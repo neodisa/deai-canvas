@@ -14,6 +14,7 @@ import { along, autoAvoidPortB, bez, boxesNear, curveCtl, edgeMargin, elbow, exi
 import { anatomyOf, LAYERS, LAYER_META } from "./flow-anatomy.js";
 import { icoInline } from "./icons.js";
 import { openInline } from "./flow-inline.js";
+import { addsToSel, marqueeSel, normRect, selNorm, selOne, selSame, selToggle, spaceKey } from "./flow-select.js";
 
 const MIN_S = 0.03, MAX_S = 1.6;            // межі масштабу камери
 const WHEEL_K = 0.005, PINCH_K = 0.012;     // фактор зуму: ⌘ + колесо / щипок трекпада (ctrl без ⌘)
@@ -145,8 +146,13 @@ export function createFlowView(root, deps) {
   let curT = -1;                    // t морфу, під який стоять вузли (−1 — ще не ставили)
   let flowing = false;              // триває політ камери: компенсацію якоря вимкнено
   let anim = 0, pulseTimer = 0;
-  let selId = null, hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
-  let selEdge = null, hovEdge = null;   // ребро (індекс у flow.edges): вибране / під указівником
+  let hovId = null, pulseId = null, pulseEnd = 0;   // стан виду переживає show(): вузли перебудовуються
+  /* Г3 (DГ6): вибір — МНОЖИНА `[{type: "node"|"edge", id}]` (`flow-select.js`): вузол чи стан — рядок `n`/`n#st`, ребро — індекс у flow.edges.
+     Одиночний — масив з одного; `kit.selection()` віддає його (група — `null`), тож панель дій, порти, ручки й F2 живуть як були. */
+  let sel = [], hovEdge = null;     // `hovEdge` — ребро під указівником
+  let pointer = "pan";              // Г3: що робить ліва кнопка — "select" (V), "hand" (H) чи "pan" (до Г3: читання, замки, S/D/A); ставить `flow-edit.js` (`kit.setPointer`)
+  let space = false, overStage = false;   // Г3: затиснутий пробіл — тимчасова «Рука»; указівник над полотном (лише тоді пробіл — наш)
+  let marqEl = null;                // Г3: рамка вибору на час жесту
   let readonly = false;
   let lite = false;                 // `show({lite})`: офскрін-вид для експорту — без `<img>`, мінікарти й легенди (сцену дає `sceneAt`)
   let lock = null;                  // замок полотна: null | 'comment' (клік/перетягування вузлів не наші) | 'walk' (лише читання); переживає show()
@@ -188,11 +194,17 @@ export function createFlowView(root, deps) {
   let fullKey = null;
 
   const FW = () => ctx?.d.W ?? 1280;
+  /** Г3: id вибраного вузла чи стану, коли вибрано рівно його (⇧2, N/⇧N); інакше `null`. */
+  const selNodeId = () => { const o = selOne(sel); return o?.type === "node" ? o.id : null; };
+  /** Г3: режим лівої кнопки з урахуванням пробілу. */
+  const ptrMode = () => (space ? "hand" : pointer);
+  /** Г3: чи є ще у флоу вузол чи стан `ref` (вибір переживає `show()`; привидів у групі не рахуємо). */
+  const refLive = (ref) => { const [top, st] = String(ref).split("#"), n = ctx?.byId.get(top); return !!n && (st === undefined || (n.states ?? []).some((x) => x.id === st)); };
 
   /* ── події полотна для редагування (лише НОВІ: `camera`, `render`, `dbl`, `hover`, `select`; два останні без даних — стан читають з `kit()`) ──
      `onSelect`/`onHover`/відкриття флоу й сторінки лишаються залежностями етапу А й тут не дублюються. Мапа, а не обʼєкт:
      `on("constructor", …)` не мусить знайти метод прототипа. Слухач, що кинув, не ламає ні полотно, ні решту слухачів. */
-  const listeners = new Map([["lock", new Set()], ["camera", new Set()], ["render", new Set()], ["dbl", new Set()], ["hover", new Set()], ["select", new Set()]]);
+  const listeners = new Map([["lock", new Set()], ["camera", new Set()], ["render", new Set()], ["dbl", new Set()], ["hover", new Set()], ["select", new Set()], ["pointer", new Set()]]);
   function on(type, fn) {
     const set = listeners.get(type);
     if (!set || typeof fn !== "function") return () => {};
@@ -1328,8 +1340,9 @@ export function createFlowView(root, deps) {
     if (hovId) for (const rec of edgeRecs) { const e = rec.e; if (vref(e.from, e.fromState) === hovId || vref(e.to, e.toState) === hovId) hl.add(rec.i); }
     if (hovEdge !== null) hl.add(hovEdge);
     const any = hl.size > 0;
+    const selE = new Set(sel.filter((x) => x.type === "edge").map((x) => x.id));   // Г3: вибраних ребер може бути кілька
     for (const rec of edgeRecs) {
-      const e = rec.e, i = rec.i, on = hl.has(i), isSel = selEdge === i;
+      const e = rec.e, i = rec.i, on = hl.has(i), isSel = selE.has(i);
       const wd = !!walk && !walk.mainEdges.has(i) && walk.curEdge !== i;     // Т-В8: ребро поза шляхом проходу (поточне — ніколи)
       const dim = (any && !on && !isSel) || (wd && !on && !isSel);
       const hid = e.kind === "back" && !opts.back && !isSel && !e.draft;      // «Назад» — лише на вимогу: вибране, чернетка чи опція
@@ -1348,7 +1361,7 @@ export function createFlowView(root, deps) {
     }
     for (const r of world.querySelectorAll(".fv-row[data-e]")) {
       const i = Number(r.dataset.e);
-      r.classList.toggle("hl", hl.has(i)); r.classList.toggle("sel", selEdge === i);
+      r.classList.toggle("hl", hl.has(i)); r.classList.toggle("sel", selE.has(i));
     }
     cullLabels();
   }
@@ -1698,24 +1711,29 @@ export function createFlowView(root, deps) {
   function onDown(e) {
     if (legend.classList.contains("open") && !e.target.closest?.(".fv-legend,.fv-show-btn")) setLegend(false);   // клік по тлу закриває «Показати»
     if (e.button !== 0 || e.target.closest?.(UI) || (ptr && ptr.id !== e.pointerId)) return;     // другий палець не перекриває перший
-    /* `target` — для T9: під захопленням указівника `click` падає на `root`, тож клік по вузлу/ребру виводиться
-       з `pointerup` і цього елемента. */
-    const node = lock ? null : grabId(e.target);              // під замком вузли не тягнуть: тло панорамується, вузол лишається на місці
+    /* `target` — для T9: під захопленням указівника `click` падає на `root`, тож клік по вузлу/ребру виводиться з `pointerup` і цього елемента.
+       Г3: «Рука» (H чи пробіл) вузлів не тягне й нічого не вибирає — лише панорамує; «Вказівник» з порожнього полотна малює рамку. */
+    const mode = ptrMode();
+    const node = lock || mode === "hand" ? null : grabId(e.target);              // під замком вузли не тягнуть: тло панорамується, вузол лишається на місці
+    const marq = mode === "select" && !lock && !node && edgeAt(e.target) === null && !refAt(e.target) && !e.target.closest?.(".fv-tg")
+      ? { add: addsToSel(e), base: sel.slice(), w0: worldAt(e), shown: null } : null;
     ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, target: e.target,
-      node, w0: node ? worldAt(e) : null, drag: false, cell: null };
+      node, w0: node ? worldAt(e) : null, drag: false, cell: null, hand: mode === "hand", marq };
     try { root.setPointerCapture(e.pointerId); } catch { /* синтетична подія без активного вказівника */ }
   }
   function onMove(e) {
+    overStage = true;
     if (!ptr) { hoverAt(e); return; }
     if (e.pointerId !== ptr.id) return;
     const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
-    if (!ptr.moved && Math.hypot(dx, dy) > 4) {       // менше 4 px — це клік, а не пан чи перетягування вузла
+    if (!ptr.moved && Math.hypot(dx, dy) > 4) {       // менше 4 px — це клік, а не пан, рамка чи перетягування вузла
       ptr.moved = true;
       cancelFly();
-      if (ptr.node) beginDrag(); else stage.classList.add("panning");
+      if (ptr.node) beginDrag(); else if (ptr.marq) beginMarq(); else stage.classList.add("panning");
     }
     if (!ptr.moved) return;
     if (ptr.drag) { moveDrag(e); return; }
+    if (ptr.marq) { moveMarq(e); return; }
     cam = { ...cam, x: ptr.cx + dx, y: ptr.cy + dy };
     apply();
   }
@@ -1726,14 +1744,68 @@ export function createFlowView(root, deps) {
     stage.classList.remove("panning");
     try { root.releasePointerCapture(e.pointerId); } catch { /* вже відпущено */ }
     if (p.drag) { endDrag(p, e, e.type === "pointerup"); return; }       // перетягування ніколи не вибирає вузол
-    if (!p.moved && e.type === "pointerup") onClick(p.target, e);
+    if (p.marq && p.moved) { endMarq(p, e.type === "pointerup"); return; }   // Г3: рамка; `pointercancel` повертає вибір, що був до жесту
+    if (!p.moved && e.type === "pointerup") onClick(p.target, e, p.hand);       // Г3: клік «Рукою» нічого не вибирає (див. `onClick`)
   }
-  const onLeave = () => { if (!ptr) setHover(null); };
+  const onLeave = () => { overStage = false; if (!ptr) setHover(null); };
   /* Указівник загублено (інше вікно, система перехопила): жест, що чекає pointerup, інакше висів би вічно. */
-  function onLost(e) { if (ptr?.drag && e.pointerId === ptr.id) cancelDrag(); }
+  function onLost(e) {
+    if (ptr?.drag && e.pointerId === ptr.id) cancelDrag();
+    else if (ptr?.marq && e.pointerId === ptr.id) cancelMarq();
+  }
   function onBlur() {
     cancelDrag();
+    cancelMarq();
+    if (space) { space = false; paintPointer(); }                    // Г3: keyup пробілу в іншому вікні сюди не дійде
     if (miniId !== null) { try { mini.releasePointerCapture(miniId); } catch { /* вже відпущено */ } miniId = null; mini.classList.remove("drag"); }
+  }
+
+  /* ── Г3: рамка вибору (V + тягнення по порожньому полотну, DГ6) ──
+     Влучання — в ЕКРАННИХ координатах проти «лиць» вузлів на поточній камері (`refRect` → `faceBox`): рамка однаково працює і з сьогоднішнім морфом коробок
+     за зумом, і з «однією коробкою» Г2 (там зміниться лише `faceBox`). Початок рамки — у СВІТОВИХ px, тож колесо посеред жесту її не зриває. Рамка бере лише
+     вузли (екрани, рішення, Старт/Фініш, підфлоу) — не стани й не ребра: їх додають Shift+кліком. Наживо лише малюємо `.sel`; `select` і `onSelect` — на відпусканні. */
+  function nodeBoxesNow() {
+    const out = [];
+    if (!ctx) return out;
+    for (const n of ctx.flow.nodes) {
+      if (!KINDS[n.kind] || !nodeEls.has(n.id)) continue;
+      const r = refRect(n.id);
+      if (r) out.push({ id: n.id, ...r });
+    }
+    return out;
+  }
+  function beginMarq() {
+    const m = ptr.marq;
+    last = null;                                      // рамка не стає першим кліком подвійного
+    if (!m.add && sel.length) userSelectMany([]);     // без Shift рамка починає новий вибір: старий знято одразу (панель дій зникає з-під руки)
+    m.shown = sel.slice();                            // останнє, про що сповіщено
+    marqEl = mk("div", "fv-marq");
+    stage.append(marqEl);
+    stage.classList.add("marquee");
+  }
+  function moveMarq(e) {
+    const m = ptr.marq, r = normRect(toScreen(m.w0.x, m.w0.y), rel(e));
+    marqEl.style.left = `${r.x0}px`; marqEl.style.top = `${r.y0}px`;
+    marqEl.style.width = `${r.x1 - r.x0}px`; marqEl.style.height = `${r.y1 - r.y0}px`;
+    const next = marqueeSel(m.base, r, nodeBoxesNow(), m.add);
+    if (!selSame(next, sel)) { sel = next; paintSel(); }
+  }
+  /** Кінець рамки: `commit` — відпущено (лишається те, що в рамці); інакше (Esc, `pointercancel`, втрата вказівника, зміна режиму) — вибір, що був до жесту. */
+  function endMarq(p, commit) {
+    marqEl?.remove(); marqEl = null;
+    stage.classList.remove("marquee");
+    const m = p.marq, fin = commit ? sel : m.base;
+    sel = m.shown ?? m.base;
+    if (selSame(fin, sel)) { paintSel(); return; }
+    userSelectMany(fin);
+  }
+  function cancelMarq() {
+    const p = ptr;
+    if (!p?.marq) return;
+    ptr = null;
+    stage.classList.remove("panning");
+    try { root.releasePointerCapture(p.id); } catch { /* вже відпущено */ }
+    if (p.moved) endMarq(p, false);
   }
 
   /* ── ховер, вибір, подвійний клік ──
@@ -1788,16 +1860,19 @@ export function createFlowView(root, deps) {
     if (!ref && hovId && nearRef(hovId, e)) return;
     setHover(ref ? { type: "node", id: ref } : null);
   }
-  /** Вибір користувача (на відміну від `select()` оболонки): кличе `onSelect`, лише коли вибір справді змінився. */
-  function userSelect(sel) {
-    const nid = sel?.type === "node" ? sel.id : null, eid = sel?.type === "edge" ? sel.id : null;
-    if (nid === selId && eid === selEdge) return;
-    selId = nid; selEdge = eid;
+  /** Вибір користувача (на відміну від `select()` оболонки): кличе `onSelect`, лише коли вибір справді змінився. Г3: `onSelect` отримує елемент одиночного
+   *  вибору; група чи порожньо — `null` (панель шарів підсвічує один рядок). */
+  function userSelectMany(list) {
+    const next = selNorm(list);
+    if (selSame(next, sel)) return;
+    sel = next;
     paintSel();
     emit("select", undefined);
-    deps.onSelect?.(sel ?? null);
+    deps.onSelect?.(selOne(sel));
   }
-  function onClick(target, e) {
+  const userSelect = (it) => userSelectMany(it ? [it] : []);
+  /** `hand` (Г3) — клік «Рукою» (H чи пробіл): ціль іншого флоу й плашка довгої сторінки працюють, а вибору й подвійного кліку нема. */
+  function onClick(target, e, hand = false) {
     if (dead || !(target instanceof Element) || target.closest(UI)) return;
     /* Ціль переходу в іншому флоу: клік по ній відкриває той флоу (а не виділяє ребро). */
     const fl = target.closest(".fv-tg[data-flow]");
@@ -1805,9 +1880,13 @@ export function createFlowView(root, deps) {
     /* Плашка довгої сторінки: розгорнути/згорнути цей кадр; вибору вузла не міняє. */
     const mo = target.closest(".fv-more");
     if (mo) { const id = mo.dataset.more; if (id) setFull([id], fullMap.get(id) !== true); return; }
+    if (hand) { last = null; return; }
     if (lock === "comment") { lockedClick(target); return; }
     const ei = edgeAt(target), ref = ei === null ? refAt(target) : null;
-    userSelect(ei !== null ? { type: "edge", id: ei } : ref ? { type: "node", id: ref } : null);
+    const it = ei !== null ? { type: "edge", id: ei } : ref ? { type: "node", id: ref } : null;
+    /* Г3: Shift+клік «Вказівником» додає елемент до вибору чи знімає з нього; Shift+клік по порожньому вибір лишає. Подвійного кліку тут нема. */
+    if (pointer === "select" && addsToSel(e)) { last = null; if (it) userSelectMany(selToggle(sel, it)); return; }
+    userSelect(it);
     const key = ei !== null ? `e${ei}` : ref ? `n${ref}` : null, now = performance.now();
     const dbl = key && last && last.key === key && now - last.t < DBL_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
     last = dbl || !key ? null : { key, t: now, x: e.clientX, y: e.clientY };
@@ -1875,6 +1954,18 @@ export function createFlowView(root, deps) {
       const mo = e.target.closest(".fv-more");
       if (mo?.dataset.more) { setFull([mo.dataset.more], fullMap.get(mo.dataset.more) !== true); e.preventDefault(); return; }
     }
+    /* Г3: пробіл — тимчасова «Рука» (DГ6), лише коли указівник над полотном, фокус не стоїть на чомусь поза полотном (кнопка оболонки, картка) і клавіші полотна
+       дозволені (не в полі, без діалогу й «Коментарів»). Автоповтор теж споживаємо: сторінка не гортається. Інакше пробіл лишається клавіатурі (кнопки, прапорці). */
+    if (spaceKey(e)) {
+      if (space) { e.preventDefault(); return; }
+      const a = document.activeElement, focusOk = !a || a === document.body || a === document.documentElement || root.contains(a);
+      if (!ptr && !e.repeat && overStage && focusOk && deps.keysEnabled?.(e) === true) { space = true; paintPointer(); e.preventDefault(); return; }
+    }
+    /* Г3: поки тягнуть рамку — Esc скасовує її (вибір — як до жесту), решта клавіш полотна мовчить. */
+    if (ptr?.marq && ptr.moved) {
+      if (e.key === "Escape") { cancelMarq(); e.preventDefault(); }
+      return;
+    }
     if (e.key === "Escape") {
       /* Найвужчий щабель драбинки Escape: відкрита легенда закривається першою й споживає подію (вибір лишається). */
       if (legend.classList.contains("open")) {
@@ -1882,10 +1973,11 @@ export function createFlowView(root, deps) {
         setLegend(false); e.preventDefault();
         return;
       }
-      if (selId === null && selEdge === null) return;
+      if (!sel.length) return;
       if (!deps.keysEnabled?.(e)) return;
-      selId = null; selEdge = null;
+      sel = [];
       paintSel();
+      emit("select", undefined);                     // Г3 (DГ3-12): рамка групи й плашка (`flow-edit.js`) зникають разом із вибором
       deps.onSelect?.(null);
       e.preventDefault();
       return;
@@ -1894,7 +1986,8 @@ export function createFlowView(root, deps) {
     if (!act || !deps.keysEnabled?.(e)) return;
     if (act === "fit") { fitNow(FLY_MS); e.preventDefault(); return; }
     if (act === "sel") {
-      if (selId !== null) { focus(selId); e.preventDefault(); }
+      const one = selNodeId();
+      if (one !== null) { focus(one); e.preventDefault(); }
       return;
     }
     if (act === "reset") {
@@ -1907,10 +2000,17 @@ export function createFlowView(root, deps) {
     /* N / ⇧N: наступний / попередній вузол основного шляху (по колу: без вибору ⇧N іде на ОСТАННІЙ вузол, N — на перший); немає шляху — нічого. */
     const path = mainPath(ctx.flow);
     if (!path.length) return;
-    const i = selId !== null ? path.indexOf(selId) : -1;
+    const cur = selNodeId(), i = cur !== null ? path.indexOf(cur) : -1;
     const j = i < 0 ? (act === "prev" ? path.length - 1 : 0) : (i + (act === "prev" ? -1 : 1) + path.length) % path.length;
     userSelect({ type: "node", id: path[j] });
     focus(path[j]);
+    e.preventDefault();
+  }
+  /** Г3: відпустили пробіл — «Рука» знята (жест, що вже йде, доходить до кінця сам: `ptr.hand` узято на натисканні). */
+  function onKeyUp(e) {
+    if (!space || !(e.code === "Space" || e.key === " ")) return;
+    space = false;
+    paintPointer();
     e.preventDefault();
   }
   const onZoomBtn = () => fitNow(FLY_MS);
@@ -1999,6 +2099,7 @@ export function createFlowView(root, deps) {
   window.addEventListener("blur", onBlur);
   root.addEventListener("pointerleave", onLeave);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("keyup", onKeyUp);
   zoomBtn.addEventListener("click", onZoomBtn);
 
   /* Розмір root змінюється й без нашої участі (панель, вікно): камера мусить знати новий W×H, а той, хто
@@ -2027,6 +2128,7 @@ export function createFlowView(root, deps) {
     lite = !!lt;
     if (lite) { mini.remove(); legend.remove(); } else if (!mini.isConnected) stage.append(mini, legend);
     if (ptr?.drag && (ro || sc !== scope || flowId !== ctx?.flow.id)) cancelDrag();
+    if (ptr?.marq && (ro || sc !== scope || flowId !== ctx?.flow.id)) cancelMarq();
     readonly = !!ro;
     edit = !!ed && !readonly;                        // `readonly` сильніший: v1-файл чи режим читання змістових жестів не дістане
     stage.classList.toggle("editing", edit);
@@ -2047,7 +2149,7 @@ export function createFlowView(root, deps) {
       scope = sc; needFit = true; fitCam = null;
       /* Вибір, ховер і пульс належать СВОМУ флоу: на іншому той самий `id` вузла означав би зовсім інший вузол
          (`a` є в кожному флоу), і вибір «воскресав» би там, де його ніхто не робив. */
-      selId = null; hovId = null; selEdge = null; hovEdge = null; pulseId = null; pulseEnd = 0; last = null;
+      sel = []; hovId = null; hovEdge = null; pulseId = null; pulseEnd = 0; last = null;
       clearTimeout(pulseTimer);
     }
     /* Політ скасовуємо лише коли вписуємо: `render()` оболонки йде на кожну подію, і скасований посеред шляху
@@ -2071,15 +2173,35 @@ export function createFlowView(root, deps) {
   const refsOf = (id) => [...root.querySelectorAll("[data-node],[data-ref]")]
     .filter((el) => el.dataset.node === id || el.dataset.ref === id);
 
-  /* Ручки вибору — чотири квадрати 8×8 екранних px у кутах кадру вибраного вузла чи стану (лише декор: тягнуть за кадр). */
+  /* Ручки вибору — чотири квадрати 8×8 екранних px у кутах кадру вибраного вузла чи стану (лише декор: тягнуть за кадр).
+     Г3: ручки — лише в ОДИНОЧНОГО вибору; у групи — контур на кожному й спільна рамка (`flow-edit.js`). Один прохід по DOM: рамка перемальовує це на кожному русі. */
   function paintSel() {
     for (const el of root.querySelectorAll(".fv-node.sel,.fv-state.sel")) el.classList.remove("sel");
     for (const h of root.querySelectorAll(".fv-handle")) h.remove();
-    if (selId) for (const el of refsOf(selId)) {
+    const want = new Set(sel.filter((x) => x.type === "node").map((x) => x.id)), one = sel.length === 1;
+    if (want.size) for (const el of root.querySelectorAll("[data-node],[data-ref]")) {
+      if (!want.has(el.dataset.node) && !want.has(el.dataset.ref)) continue;
       el.classList.add("sel");
-      if (!readonly) for (const c of ["tl", "tr", "bl", "br"]) el.append(mk("i", `fv-handle ${c}`));
+      if (!readonly && one) for (const c of ["tl", "tr", "bl", "br"]) el.append(mk("i", `fv-handle ${c}`));
     }
     applyHL();
+  }
+  /** Г3: курсор і клас режиму на стадії: `fv-ptr-select` (стрілка), `fv-ptr-hand` (долоня; пробіл теж). Зміна режиму — подія `pointer`:
+   *  `flow-edit.js` ховає порти під «Рукою» й під пробілом. */
+  let paintedPtr = "pan";
+  function paintPointer() {
+    const m = ptrMode();
+    stage.classList.toggle("fv-ptr-select", m === "select");
+    stage.classList.toggle("fv-ptr-hand", m === "hand");
+    if (m !== paintedPtr) { paintedPtr = m; emit("pointer", undefined); }
+  }
+  /** Г3: режим лівої кнопки від інструмента (`flow-edit.js`); невідоме — "pan". Посеред рамки зміна режиму її скасовує. */
+  function setPointer(m) {
+    const next = m === "select" || m === "hand" ? m : "pan";
+    if (dead || next === pointer) return;
+    pointer = next;
+    cancelMarq();
+    paintPointer();
   }
   function paintHov() {
     for (const el of root.querySelectorAll(".hov")) el.classList.remove("hov");
@@ -2087,10 +2209,9 @@ export function createFlowView(root, deps) {
     applyHL();
   }
   /* `select`/`hover` — виклики оболонки (панель шарів): `onSelect`/`onHover` не кличуться, це не жест користувача. */
-  function select(sel) {
+  function select(s) {
     if (dead) return;
-    selId = sel?.type === "node" ? sel.id : null;
-    selEdge = sel?.type === "edge" && Number.isInteger(sel.id) ? sel.id : null;
+    sel = s?.type === "node" || (s?.type === "edge" && Number.isInteger(s.id)) ? selNorm([s]) : [];
     paintSel();
     emit("select", undefined);
   }
@@ -2178,6 +2299,7 @@ export function createFlowView(root, deps) {
     window.removeEventListener("blur", onBlur);
     root.removeEventListener("pointerleave", onLeave);
     document.removeEventListener("keydown", onKey);
+    document.removeEventListener("keyup", onKeyUp);
     zoomBtn.removeEventListener("click", onZoomBtn);
     mini.removeEventListener("pointerdown", onMiniDown);
     mini.removeEventListener("pointermove", onMiniMove);
@@ -2253,6 +2375,17 @@ export function createFlowView(root, deps) {
       const r = await fn(it);
       return r && typeof r === "object" ? r : { ok: false, reason: "bad-reply" };
     } catch { return { ok: false, reason: "error" }; }
+  }
+  /** Г3: кілька намірів ОДНИМ кроком ⌘Z (`deps.onIntents` → контролер `commitMany`). Без цієї залежності (фікстура) — по одному через `intent`; відповідь — перша відмова чи `{ok: true}`. */
+  async function intents(list) {
+    const items = Array.isArray(list) ? list : [];
+    const fn = deps.onIntents;
+    if (typeof fn === "function") {
+      try { const r = await fn(items); return r && typeof r === "object" ? r : { ok: false, reason: "bad-reply" }; } catch { return { ok: false, reason: "error" }; }
+    }
+    let bad = null;
+    for (const it of items) { const r = await intent(it); if (!r.ok && !bad) bad = r; }
+    return bad ?? { ok: true };
   }
   /* ── кадри для коментарів, проходу й експорту (Т-В7a): ті самі прямокутники, що в DOM, без читання DOM (крім кадрів станів) ──
      Кадр екрана = `faceBox` вузла (та сама функція, що ставить вузол у `placeNodes`, плюс приріст розгорнутої довгої сторінки).
@@ -2410,12 +2543,20 @@ export function createFlowView(root, deps) {
     edgeAt: (el) => (el instanceof Element ? edgeAt(el) : null),
     flow: () => ctx?.flow ?? null, parsed: () => ctx?.parsed ?? null, width: () => FW(),
     hoverRef: () => hovId,
-    selection: () => (selId !== null ? { type: "node", id: selId } : selEdge !== null ? { type: "edge", id: selEdge } : null),
+    selection: () => selOne(sel),
+    /** Г3: увесь вибір — копії `{type, id}` лише живих елементів флоу; одиночний — той самий, що `selection()`. */
+    selectionAll: () => sel.filter((x) => (x.type === "edge" ? !!ctx && x.id < ctx.flow.edges.length : refLive(x.id))).map((x) => ({ ...x })),
+    /** Г3: режим лівої кнопки від інструмента острівця (`flow-edit.js`): "select" (V), "hand" (H), інакше "pan". */
+    setPointer,
+    /** Г3: що зараз робить ліва кнопка — з урахуванням затиснутого пробілу ("hand"). */
+    pointerMode: () => ptrMode(),
+    /** Г3: екранні прямокутники «лиць» вузлів на поточній камері (`{id, x0, y0, x1, y1}` відносно стадії) — ті самі, проти яких б'є рамка. */
+    nodeBoxes: () => nodeBoxesNow(),
     t: () => clamp01(curT), scale: () => cam.s,
     editable: () => edit,
     /** Замок полотна: `null | 'comment' | 'walk'` — порти, панелі дій, поле правки й інструменти створення під ним не зʼявляються (`flow-edit.js`). */
     locked: () => lock,
-    intent,
+    intent, intents,
     /* Т-Б12a: модуль редагування забирає подвійний клік (`fn(info) → true`) і читає ті самі залежності оболонки (`onOpenPage`, `onOpenFlow`, `keysEnabled`). */
     claimDbl: (fn) => { if (typeof fn !== "function") return () => {}; dblClaims.add(fn); return () => dblClaims.delete(fn); },
     deps: () => deps,
@@ -2448,6 +2589,7 @@ export function createFlowView(root, deps) {
       if (next === lock) return;
       lock = next;
       if (lock && ptr?.drag) cancelDrag();
+      if (lock) cancelMarq();
       stage.classList.toggle("fv-lock-comment", lock === "comment");
       stage.classList.toggle("fv-lock-walk", lock === "walk");
       emit("lock", undefined);

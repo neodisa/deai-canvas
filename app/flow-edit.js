@@ -1,7 +1,7 @@
 /**
  * Редагування на полотні (етап Б): «+»-порти біля вибраного/наведеного вузла і вибір екрана від порта.
  * Модуль нічого не пише: усе, що змінює флоу, іде НАМІРОМ через `view.kit().intent` (закритий словник `INTENTS`, `flow-mutate.js`).
- * Шов із полотном — `view.on(hover|select|camera|render)` і `view.kit()`; сирого стану полотна модуль не знає.
+ * Шов із полотном — `view.on(hover|select|camera|render|lock|pointer)` і `view.kit()`; сирого стану полотна модуль не знає.
  *
  * Протягування (Т-Б11): з порта — нова стрілка (на вузол/стан → `add-edge`; у порожнечу → вибір екрана → ОДИН `add-screen`/`add-decision` із `cell`);
  * з ручки кінця вибраного ребра — `redirect` на місці. Жест слухає `window` (а не елемент порта: порти на час жесту зникають), Esc/pointercancel/blur/destroy
@@ -25,6 +25,7 @@ import { icoInline, KIND_ICON } from "./icons.js";
 import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
+import { pointerOf } from "./flow-select.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -72,6 +73,7 @@ export function createFlowEdit(view, deps = {}) {
     if (kit.locked()) { closePick(); closeIed(); }           // замок: відкритий вибір екрана й поле правки не переживають
     if (!active) dropPanel();
     if (!active && tool !== "select") setTool("select");     // readonly/edit:false/enable(false): інструмент створення не лишається
+    syncPointer();                                          // Г3: режим лівої кнопки — за остаточним інструментом і дозволом правки (до раннього виходу нижче)
     if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
     if (gest?.started) paintGesture();                      // камера поїхала (колесо, пан, автопан): стрілка й цілі — за новою камерою
     refreshPorts(active);
@@ -83,7 +85,7 @@ export function createFlowEdit(view, deps = {}) {
   const dropEls = (cls) => { for (const el of kit.ports.querySelectorAll(cls)) el.remove(); };
   function refreshPorts(active) {
     const layer = kit.ports;
-    const owner = active
+    const owner = active && kit.pointerMode?.() !== "hand"   // Г3: «Рука» (H чи затиснутий пробіл) — навігація: портів нема
       ? portsOwner({ selected: selectedNode(), hovered: kit.hoverRef() ?? pick?.owner ?? null, dragging })
       : null;
     const node = owner ? nodeOf(owner) : null;
@@ -806,6 +808,8 @@ export function createFlowEdit(view, deps = {}) {
      Чиста модель — `TOOLS`/`toolKey`/`toolClick`/`toolDrag` у `flow-edit-geom.js`; тут лише стан, клавіші й жести. Нічого нового не малюємо й не вибираємо:
      «Екран» відкриває ТОЙ САМИЙ вибір екрана (Т-Б10), «Перехід» запускає ТОЙ САМИЙ жест протягування (Т-Б11), підсвітка цілі — ТА САМА `.fv-dropcell`. */
   const toolActive = () => !dead && canEdit();
+  /** Г3: режим лівої кнопки полотна — від інструмента й дозволу правки (`pointerOf`); пробіл полотно додає саме. */
+  const syncPointer = () => kit.setPointer?.(pointerOf(tool, toolActive()));
   const emitTool = () => { for (const fn of [...toolSubs]) { try { fn({ tool }); } catch { /* чужий слухач */ } } };
   /** Поставити інструмент; `false` — не поставлено (невідомий, редагування вимкнено). Вимкнене редагування завжди дає «Вибір». Подія `tool` — лише на справжню зміну. */
   function setTool(next) {
@@ -817,7 +821,7 @@ export function createFlowEdit(view, deps = {}) {
       tp = null;
       if (pick && !pick.owner) closePick();                   // вибір екрана, відкритий інструментом, не переживає зміну інструмента
       for (const t of TOOLS) kit.stage.classList.toggle(`fv-tool-${t}`, t !== "select" && t === tool);
-      paintToolCell();
+      refresh();                                               // режим лівої кнопки й порти («Рука» їх ховає) — за новим інструментом
       emitTool();
     }
     return ok;
@@ -834,7 +838,7 @@ export function createFlowEdit(view, deps = {}) {
   }
   /** Підсвітка клітинки під указівником (S/D) — `.fv-dropcell` у світі полотна; є лише коли інструмент той, указівник над порожнечею, жесту й вибору екрана нема. */
   function paintToolCell() {
-    const want = lastPt && (tool === "screen" || tool === "decision") && toolActive() && !gest && !pick && !kit.nodeDragging();
+    const want = lastPt && (tool === "screen" || tool === "decision") && toolActive() && !gest && !pick && !kit.nodeDragging() && kit.pointerMode?.() !== "hand";
     const over = want ? toolOver(lastPt.clientX, lastPt.clientY) : null;
     const w = over?.empty ? kit.toWorld(lastPt.clientX, lastPt.clientY) : null;
     const cb = w ? kit.cellBox(w.x, w.y) : null;
@@ -848,7 +852,7 @@ export function createFlowEdit(view, deps = {}) {
   /** Натискання інструментом. «Перехід» на вузлі — жест протягування (канвас не бачить натискання: ні вибору, ні перетягування вузла); S/D по вузлу чи ребру — нічого й ніде;
    *  S/D у порожнечі — чекаємо відпускання без руху (рух — це пан, його канвас робить сам). */
   function onToolDown(ev) {
-    if (tool === "select" || !toolActive() || gest || ev.button !== 0 || ev.isPrimary === false) return;
+    if (tool === "select" || tool === "hand" || kit.pointerMode?.() === "hand" || !toolActive() || gest || ev.button !== 0 || ev.isPrimary === false) return;   // Г3: «Рука» й пробіл — лише пан
     const over = toolOver(ev.clientX, ev.clientY);
     if (!over) return;
     if (tool === "transition") {
@@ -895,7 +899,7 @@ export function createFlowEdit(view, deps = {}) {
   document.addEventListener("keydown", onToolKey, true);
 
   const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
-  const offs = [offSel, ...["hover", "select", "camera", "render", "lock"].map((ev) => view.on(ev, refresh))];
+  const offs = [offSel, ...["hover", "select", "camera", "render", "lock", "pointer"].map((ev) => view.on(ev, refresh))];   // Г3: "pointer" — пробіл узяв/віддав «Руку»
   refresh();
   return {
     enable(on) { enabled = on !== false; if (!enabled) { endGesture(); closePick(); } refresh(); },
@@ -916,6 +920,7 @@ export function createFlowEdit(view, deps = {}) {
       endGesture(); closePick(); closeIed(); closeMenu();
       if (toolCell) { toolCell.remove(); toolCell = null; }
       for (const t of TOOLS) kit.stage.classList.remove(`fv-tool-${t}`);
+      kit.setPointer?.("pan");
       kit.host.removeEventListener("pointerdown", onToolDown, true); kit.host.removeEventListener("pointermove", onToolMove); kit.host.removeEventListener("pointerleave", onToolLeave);
       window.removeEventListener("pointerup", onToolUp, true); window.removeEventListener("pointercancel", onToolUp, true); document.removeEventListener("keydown", onToolKey, true);
       toolSubs.clear();

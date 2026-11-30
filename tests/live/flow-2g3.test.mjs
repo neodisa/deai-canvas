@@ -1,0 +1,245 @@
+/**
+ * Живий тест етапу Г3 (flow-2g): вибір і «Рука» (DГ6, P15) проти справжнього сервера й Chromium (`_flow-fixture.mjs`).
+ * Стани ловлять гачки (`__dcFvSelectionAll`, `__dcFlowUndo`, `aria-pressed`, класи стадії `fv-ptr-*`, `fv-tool-*`) і файли задачі (`flow.json`, `flow-edits.json`), а не пікселі.
+ * Номери: 1 острівець і «Рука» · 2 Shift+клік · 3 рамка на двох масштабах · 4 Delete групи й ⌘Z · 5 пробіл · 6 плашка й ПКМ · 7 H і «Коментарі» · 8 EN.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { until } from "./_team-env.mjs";
+import { openFlowMode, openFlowWithTeam, page0, readJson, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, zoomTo } from "./_flow-fixture.mjs";
+
+const NODE = (id, o = {}) => ({ id, ...o });
+/** `s → a → d → (Так: t | Ні: h=підфлоу g) → e`; два ряди — рамці є що брати й що лишати. */
+const decisionFlow = (lang = "uk") => {
+  const uk = lang === "uk";
+  return { version: 3, flows: [
+    { id: "f", title: uk ? "Новини" : "News", nodes: [
+      NODE("s", { kind: "start", pos: { col: 0, row: 0 } }), NODE("a", { page: "holovna", pos: { col: 1, row: 0 }, states: [{ id: "s1", page: "poshuk", label: uk ? "Стан" : "State" }] }),
+      NODE("d", { kind: "decision", label: uk ? "Є запит?" : "Query?", pos: { col: 2, row: 0 } }), NODE("t", { page: "poshuk", pos: { col: 3, row: 0 } }),
+      NODE("h", { kind: "sub", flow: "g", pos: { col: 3, row: 1 } }), NODE("e", { kind: "end", pos: { col: 4, row: 1 } })],
+    edges: [{ from: "s", to: "a" }, { from: "a", to: "d" }, { from: "d", to: "t", kind: "branch", label: uk ? "Так" : "Yes" },
+      { from: "d", to: "h", kind: "branch", label: uk ? "Ні" : "No" }, { from: "h", to: "e" }], path: ["s", "a", "d", "h", "e"] },
+    { id: "g", title: uk ? "Вкладений" : "Nested", parent: "f", nodes: [NODE("s", { kind: "start", pos: { col: 0, row: 0 } }), NODE("b", { page: "poshuk", pos: { col: 1, row: 0 } }), NODE("e", { kind: "end", pos: { col: 2, row: 0 } })],
+      edges: [{ from: "s", to: "b" }, { from: "b", to: "e" }], path: ["s", "b", "e"] }] };
+};
+const FLOW = decisionFlow();
+const FLOW_EN = decisionFlow("en");
+const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
+const TOOL = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
+const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
+const NO_LBL = '#flow-root .fv-lbl[data-e="3"]';       // підпис гілки «Ні» (d → h): ребро з індексом 3
+const CYR = /[Ѐ-ӿ]/;
+
+test.before(async () => { await setupFlowFixture({ portBase: 64300 }); });
+test.after(async () => { await teardownFlowFixture(); });
+
+const selAll = (page) => page.evaluate(() => window.__dcFvSelectionAll());
+const cam = (page) => page.locator("#flow-root .fv-world").evaluate((e) => { const m = new DOMMatrix(getComputedStyle(e).transform); return { x: m.e, y: m.f, s: m.a }; });
+const edits = () => { try { return readJson("it1", "flow-edits.json").edits ?? []; } catch { return []; } };
+const removing = () => { const f = readJson("it1", "flow.json").flows[0]; return [...f.nodes.filter((n) => n.removing).map((n) => n.id), ...f.edges.filter((e) => e.removing).map((e) => `${e.from}>${e.to}`)].sort(); };
+const posOf = (id) => readJson("it1", "flow.json").flows[0].nodes.find((n) => n.id === id)?.pos ?? null;
+/** Точка вузла, не прикрита чужим шаром (ліва панель, панель дій): центр чи поруч; `null` — не видно. */
+const nodePoint = (page, id) => page.evaluate((nid) => {
+  const n = document.querySelector(`#flow-root .fv-node[data-node="${nid}"]`);
+  if (!n) return null;
+  const r = n.getBoundingClientRect();
+  for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.3], [0.3, 0.5], [0.7, 0.5], [0.5, 0.7]]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy, e = document.elementFromPoint(x, y);
+    if (e && n.contains(e) && !e.closest(".fv-state,.fv-more,.fv-obadges,.fv-below")) return { x, y };
+  }
+  return null;
+}, id);
+async function clickNode(page, id, { shift = false } = {}) {
+  const at = await nodePoint(page, id);
+  assert.ok(at, `вузол ${id} видно`);
+  if (shift) await page.keyboard.down("Shift");
+  await page.mouse.click(at.x, at.y);
+  if (shift) await page.keyboard.up("Shift");
+}
+/** Порожня точка полотна поблизу (x, y), до 120 px вліво-вгору: під нею лише тло. */
+const emptyNear = (page, x, y) => page.evaluate(([x0, y0]) => {
+  const root = document.querySelector("#flow-root").getBoundingClientRect();
+  const ok = (x, y) => {
+    if (x < root.left + 6 || y < root.top + 6 || x > root.right - 6 || y > root.bottom - 6) return false;
+    const e = document.elementFromPoint(x, y);
+    return !!e && !!e.closest("#flow-root") && !e.closest(".fv-node,.fv-lbl,.fv-tg,.fv-row,.fv-mini,.fv-zoom,.fv-legend,.fv-show-btn,.fv-act,.fv-walk,.fv-port,.fv-gbox,.fv-draft-badge,svg path,[data-comment-layer]");
+  };
+  for (let r = 0; r <= 120; r += 6) for (let k = 0; k <= 8; k++) {
+    const a = (k * Math.PI) / 16, x = x0 - r * Math.cos(a), y = y0 - r * Math.sin(a);
+    if (ok(x, y)) return { x, y };
+  }
+  return null;
+}, [x, y]);
+/** Вільна точка полотна внизу праворуч (як у живому тесті Г1). */
+const freePoint = (page) => page.evaluate(() => {
+  const root = document.querySelector("#flow-root").getBoundingClientRect();
+  for (let y = root.bottom - 160; y > root.top + 80; y -= 24) for (let x = root.right - 240; x > root.left + 40; x -= 24) {
+    const e = document.elementFromPoint(x, y);
+    if (e && e.closest("#flow-root") && !e.closest(".fv-node, .fv-lbl, .fv-mini, .fv-zoom, .fv-legend, .fv-show-btn, .fv-act, .fv-gbox, .fv-walk, svg path, [data-comment-layer]")) return { x, y };
+  }
+  return null;
+});
+const nodeRects = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#flow-root .fv-node")].map((n) => { const r = n.getBoundingClientRect(); return [n.dataset.node, { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }]; })));
+const hits = (a, b) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+async function drag(page, from, to, { shift = false, steps = 8 } = {}) {
+  await page.mouse.move(from.x, from.y);
+  if (shift) await page.keyboard.down("Shift");
+  await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps }); await page.mouse.up();
+  if (shift) await page.keyboard.up("Shift");
+}
+/** Рамка від порожньої точки над лівим верхнім кутом вузла `a` до центру вузла `b`. Оракул — DOM-прямокутники `.fv-node`, незалежні від `faceBox`; рамка
+ *  закінчується в центрі `b` (верхня половина ряду), тож довга сторінка, що виступає з кадру донизу (її `faceBox` рахує, а `.fv-node` — ні), відповіді не міняє. */
+async function marquee(page, a, b, o = {}) {
+  const R = await nodeRects(page);
+  const start = await emptyNear(page, R[a].x0 - 16, Math.min(R[a].y0, R[b].y0) - 16);
+  assert.ok(start, `порожня точка біля ${a}`);
+  const end = { x: (R[b].x0 + R[b].x1) / 2, y: (R[b].y0 + R[b].y1) / 2 };
+  const box = { x0: Math.min(start.x, end.x), y0: Math.min(start.y, end.y), x1: Math.max(start.x, end.x), y1: Math.max(start.y, end.y) };
+  await drag(page, start, end, o);
+  return Object.entries(R).filter(([, r]) => hits(box, r)).map(([id]) => id);
+}
+/** Два видимі вузли одного ряду (вертикальні проміжки перетинаються), лівий-правий за x. */
+const visiblePair = (page) => page.evaluate(() => {
+  const root = document.querySelector("#flow-root").getBoundingClientRect();
+  const seen = [...document.querySelectorAll("#flow-root .fv-node")].map((n) => ({ id: n.dataset.node, r: n.getBoundingClientRect(), n }))
+    .filter(({ r, n }) => { const x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 40), e = document.elementFromPoint(x, y); return r.left > root.left + 30 && r.right < root.right - 30 && r.top > root.top + 40 && r.bottom < root.bottom && e && n.contains(e); })
+    .sort((p, q) => p.r.left - q.r.left);
+  for (let i = 0; i < seen.length; i++) for (let j = i + 1; j < seen.length; j++) if (seen[i].r.top < seen[j].r.bottom && seen[j].r.top < seen[i].r.bottom) return [seen[i].id, seen[j].id];
+  return null;
+});
+const nodeIds = async (page) => (await selAll(page)).filter((x) => x.type === "node").map((x) => x.id).sort();
+
+test("1: острівець — V H | S D A; H: тягнення з вузла панорамує (вузол на місці, вибору нема), клік нічого не вибирає; тачпад панорамує з H і з V; V — знову стрілка", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  assert.deepEqual(await page.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((b) => b.dataset.val)), ["select", "hand", "screen", "decision", "transition"]);
+  assert.ok(await page.evaluate(() => { const s = document.querySelector('#isl-tools [data-val="screen"]'); for (let n = document.querySelector('#isl-tools [data-val="hand"]').nextElementSibling; n && n !== s; n = n.nextElementSibling) if (n.classList.contains("isl-sep")) return true; return false; }), "роздільник між H і S");
+  assert.equal(await page.locator(TOOL("select")).getAttribute("aria-pressed"), "true");
+  await page.waitForSelector("#flow-root .fv-stage.fv-ptr-select");
+  await page.evaluate(() => document.activeElement?.blur?.());     // фокус на кнопці режиму оболонки — клавіші полотна не її (`focusOffCanvas`)
+  await page.keyboard.press("h");
+  await page.waitForSelector("#flow-root .fv-stage.fv-tool-hand.fv-ptr-hand");
+  assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "true");
+  const pos0 = posOf("a"), c0 = await cam(page), at = await nodePoint(page, "a");
+  await drag(page, at, { x: at.x + 80, y: at.y + 40 });
+  const c1 = await cam(page);
+  assert.ok(Math.abs(c1.x - c0.x - 80) < 3 && Math.abs(c1.y - c0.y - 40) < 3, `«Рука» панорамує з вузла: ${JSON.stringify([c0, c1])}`);
+  assert.deepEqual(await selAll(page), [], "тягнення «Рукою» нічого не вибрало");
+  const at2 = await nodePoint(page, "a");
+  await page.mouse.click(at2.x, at2.y);
+  assert.deepEqual(await selAll(page), [], "клік «Рукою» нічого не вибирає");
+  assert.equal(await page.locator("#flow-root .fv-port").count(), 0, "портів під «Рукою» нема");
+  assert.deepEqual(posOf("a"), pos0, "вузол не переїхав");
+  await page.mouse.wheel(30, 20); await page.waitForTimeout(80);
+  const c2 = await cam(page);
+  assert.ok(Math.abs(c2.x - c1.x + 30) < 3 && Math.abs(c2.y - c1.y + 20) < 3, "тачпад панорамує з «Рукою»");
+  await page.keyboard.press("v");
+  await page.waitForSelector("#flow-root .fv-stage.fv-ptr-select");
+  assert.equal(await page.locator("#flow-root .fv-stage.fv-ptr-hand").count(), 0);
+  await page.mouse.wheel(30, 20); await page.waitForTimeout(80);
+  assert.ok(Math.abs((await cam(page)).x - c2.x + 30) < 3, "тачпад панорамує і з V");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("2: Shift+клік додає й знімає вузли й ребро; одиночний вибір — ручки, група — без ручок; Shift+клік по порожньому вибір лишає; Esc знімає все", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await clickNode(page, "a");
+  assert.deepEqual(await selAll(page), [{ type: "node", id: "a" }]);
+  await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length === 4);
+  await clickNode(page, "t", { shift: true });
+  await page.locator(NO_LBL).click({ modifiers: ["Shift"], force: true });   // на загальному плані підпис згаслий (`cull`, pointer-events:none) — клік іде в хіт-лінію того самого ребра
+  assert.deepEqual(await selAll(page), [{ type: "node", id: "a" }, { type: "node", id: "t" }, { type: "edge", id: 3 }]);
+  assert.equal(await page.locator("#flow-root .fv-handle").count(), 0, "ручок у групи нема");
+  assert.equal(await page.locator("#flow-root .fv-node.sel").count(), 2);
+  assert.equal(await page.locator("#flow-root .fv-edges g.sel").count(), 1);
+  await clickNode(page, "a", { shift: true });
+  assert.deepEqual(await selAll(page), [{ type: "node", id: "t" }, { type: "edge", id: 3 }], "повторний Shift+клік знімає");
+  const fp = await freePoint(page);
+  await page.keyboard.down("Shift"); await page.mouse.click(fp.x, fp.y); await page.keyboard.up("Shift");
+  assert.equal((await selAll(page)).length, 2, "Shift+клік по порожньому вибір лишає");
+  await page.mouse.click(fp.x, fp.y);
+  assert.deepEqual(await selAll(page), [], "клік по порожньому знімає");
+  await clickNode(page, "t"); await clickNode(page, "h", { shift: true });
+  await page.keyboard.press("Escape");
+  await until(async () => (await selAll(page)).length === 0, "Esc знімає вибір");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("3: рамка на двох масштабах — влучені рівно ті вузли, чиї прямокутники вона перетинає; Shift+рамка додає; рамка зникає з відпусканням", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  const s0 = await sOf(page);
+  const want1 = await marquee(page, "a", "d");
+  assert.ok(want1.includes("a") && want1.includes("d") && !want1.includes("e"), `оракул: ${want1}`);
+  assert.deepEqual(await nodeIds(page), want1.sort());
+  assert.equal(await page.locator("#flow-root .fv-marq").count(), 0, "рамка зникла");
+  const want2 = await marquee(page, "t", "h", { shift: true });
+  assert.deepEqual(await nodeIds(page), [...new Set([...want1, ...want2])].sort(), "Shift+рамка додає");
+  await zoomTo(page, s0 * 2.2);                                   // крок колеса ≈ 1.22×: 2.2 = 1.22⁴ лягає на драбинку масштабів (рівно 2× потрапляє між щаблями й `zoomTo` не сходиться)
+  await settleFlow(page);
+  assert.ok((await sOf(page)) / s0 > 1.8, "другий масштаб");
+  await page.mouse.wheel(-230, 0); await page.waitForTimeout(80);   // зум іде від центру полотна: перший екран ряду виступає за ліву межу — зсуваємо тачпадом, щоб два вузли були видимі повністю
+  await settleFlow(page);
+  const pair = await visiblePair(page);
+  assert.ok(pair, "на другому масштабі є два видимі вузли одного ряду");
+  const want3 = await marquee(page, pair[0], pair[1]);
+  assert.ok(want3.length >= 2, `оракул: ${want3}`);
+  assert.deepEqual(await nodeIds(page), want3.sort(), "без Shift рамка — новий вибір");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("5: пробіл + тягнення — тимчасова «Рука» навіть із вузла; відпустили — стрілка й рамка; пробіл з указівником поза полотном не перехоплюється", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await page.evaluate(() => document.activeElement?.blur?.());     // фокус на кнопці оболонки — пробіл лишається їй (DГ3-6)
+  const pos0 = posOf("a"), at = await nodePoint(page, "a");
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Space");
+  await page.waitForSelector("#flow-root .fv-stage.fv-ptr-hand");
+  const c0 = await cam(page);
+  await page.mouse.down(); await page.mouse.move(at.x + 70, at.y + 30, { steps: 6 }); await page.mouse.up();
+  await page.keyboard.up("Space");
+  await page.waitForSelector("#flow-root .fv-stage.fv-ptr-select");
+  const c1 = await cam(page);
+  assert.ok(Math.abs(c1.x - c0.x - 70) < 3 && Math.abs(c1.y - c0.y - 30) < 3, `пробіл + тягнення панорамує: ${JSON.stringify([c0, c1])}`);
+  assert.deepEqual(await selAll(page), []);
+  assert.deepEqual(posOf("a"), pos0, "вузол на місці");
+  const p = await freePoint(page);
+  await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(p.x - 60, p.y - 40, { steps: 4 });
+  assert.equal(await page.locator("#flow-root .fv-marq").count(), 1, "знову V: з порожнього — рамка");
+  await page.mouse.up();
+  await page.evaluate(() => { window.__spc = []; window.addEventListener("keydown", (e) => { if (e.code === "Space") window.__spc.push(e.defaultPrevented); }); });
+  const bar = await page.locator("#bar").boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.keyboard.press("Space");
+  assert.deepEqual(await page.evaluate(() => window.__spc), [false], "указівник поза полотном — пробіл не наш");
+  assert.equal(await page.locator("#flow-root .fv-stage.fv-ptr-hand").count(), 0);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("7: H поступається «Коментарям»: з відкритою панеллю H забирає оболонка (піни), «Рука» не озброюється; закрили — H знову «Рука»", async () => {
+  const page = await openFlowWithTeam(FLOW);
+  await settleFlow(page);
+  await page.evaluate(() => { window.__hk = []; window.addEventListener("keydown", (e) => { if (e.code === "KeyH") window.__hk.push(e.defaultPrevented); }); });
+  await page.click(BTN_COMMENTS);
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await page.keyboard.press("h");
+  assert.deepEqual(await page.evaluate(() => window.__hk), [true], "H забрала оболонка");
+  assert.equal(await page.locator("#flow-root .fv-stage.fv-tool-hand").count(), 0);
+  assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "false");
+  await page.keyboard.press("h");                                   // піни назад
+  await page.click(BTN_COMMENTS);
+  await page.waitForFunction(() => !document.querySelector("#cmt-panel:not([hidden])"));
+  await page.evaluate(() => document.activeElement?.blur?.());   // фокус на кнопці оболонки — клавіші полотна не її
+  await page.keyboard.press("h");
+  await page.waitForSelector("#flow-root .fv-stage.fv-tool-hand");
+  assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
