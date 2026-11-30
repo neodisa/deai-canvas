@@ -145,3 +145,44 @@ test("flip: без руху або без зсуву — лише зміна, б
   assert.equal(flip(rm, () => {}, reduced(true)), null);
   assert.equal(rm.calls.length, 0);
 });
+
+/* ───── 1c: множники руху з CSS (спека компонентів, 5.1 М12) ───── */
+import { cssMotion, browserEnv } from "../app/motion.js";
+
+/** Вікно-підробка: `getComputedStyle(<html>)` віддає `vars` (як браузер — рядком, інколи з пробілом попереду). */
+function fakeWin(vars) {
+  const root = {};
+  const doc = { documentElement: root };
+  root.ownerDocument = doc;
+  const win = {
+    document: doc,
+    performance: { now: () => 0 },
+    getComputedStyle: (el) => ({ getPropertyValue: (name) => (el === root ? String(vars[name] ?? "") : "") }),
+  };
+  doc.defaultView = win;
+  return win;
+}
+
+test("cssMotion: `--ds-motion` і `--ds-move` з обчислених стилів; нема значення чи елемента — 1", () => {
+  assert.deepEqual(cssMotion(fakeWin({ "--ds-motion": " 4", "--ds-move": " 0" }).document.documentElement), { scale: 4, move: 0 });
+  assert.deepEqual(cssMotion(fakeWin({}).document.documentElement), { scale: 1, move: 1 });
+  assert.deepEqual(cssMotion(null), { scale: 1, move: 1 });
+});
+
+test("browserEnv: scale і move читаються з CSS щоразу — «×4» і «без переміщень» вітрини діють і на JS", () => {
+  const vars = { "--ds-motion": "1", "--ds-move": "1" };
+  const env = browserEnv(fakeWin(vars));
+  assert.equal(env.scale, 1);
+  assert.equal(canMove(env), true);
+  vars["--ds-motion"] = "4";
+  vars["--ds-move"] = "0";
+  assert.equal(env.scale, 4);
+  assert.equal(env.move, 0);
+  assert.equal(canMove(env), false, "--ds-move: 0 вимикає переміщення й без matchMedia");
+});
+
+test("canMove: `move: 0` у середовищі вимикає рух; matchMedia лишається запасним шляхом", () => {
+  assert.equal(canMove({ move: 0 }), false);
+  assert.equal(canMove({ move: 1 }), true);
+  assert.equal(canMove({ move: 1, ...reduced(true) }), false);
+});

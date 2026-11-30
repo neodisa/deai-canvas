@@ -60,8 +60,19 @@ export const EASE = Object.freeze({ out: bezier(CURVES.out), inOut: bezier(CURVE
 /** Крива як рядок CSS — для `el.animate()`. */
 export const cssCurve = (name) => `cubic-bezier(${CURVES[name].join(",")})`;
 
-/** Чи можна переміщати. Під `prefers-reduced-motion: reduce` — ні. */
+/**
+ * Множники руху з CSS (спека компонентів, 5.1 М12): `--ds-motion` — час (×4 у вітрині), `--ds-move` — відстань (0 під
+ * reduced motion і «без переміщень»). Одне джерело — `tokens.css` і вбудований стиль `<html>`; нема значення — 1.
+ */
+export function cssMotion(el) {
+  const cs = el?.ownerDocument?.defaultView?.getComputedStyle?.(el);
+  const num = (name) => { const v = parseFloat(cs?.getPropertyValue(name)); return Number.isFinite(v) ? v : 1; };
+  return { scale: num("--ds-motion"), move: num("--ds-move") };
+}
+
+/** Чи можна переміщати: ні, коли `env.move` = 0 (`--ds-move` з CSS) або під `prefers-reduced-motion: reduce`. */
 export function canMove(env) {
+  if (env.move === 0) return false;
   return !env.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 }
 
@@ -113,14 +124,19 @@ export function flip(el, mutate, env, opts = {}) {
     { duration: ms, easing: opts.easing ?? cssCurve("inOut") });
 }
 
-/** Середовище браузера для помічників вище. */
+/**
+ * Середовище браузера для помічників вище. `scale` і `move` — геттери: читаються з CSS щоразу (М12), тож панель вітрини
+ * й системне «менше руху» міняють лише CSS. Не розгортати обʼєкт (`{ ...env }`): розгортання заморозить їхні значення.
+ */
 export function browserEnv(win = globalThis) {
+  const root = win.document?.documentElement;
   return {
     document: win.document,
     matchMedia: win.matchMedia?.bind(win),
     raf: win.requestAnimationFrame?.bind(win),
     caf: win.cancelAnimationFrame?.bind(win),
     now: () => win.performance.now(),
-    scale: 1,
+    get scale() { return cssMotion(root).scale; },
+    get move() { return cssMotion(root).move; },
   };
 }
