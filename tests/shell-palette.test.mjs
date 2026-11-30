@@ -10,6 +10,7 @@ import { CORE_KEYS, modKeyMap, paletteModTools } from "../app/module-host.js";
 import { flowKeyOf } from "../app/flow-view.js";
 import { findKeyOf, navKeyDir, undoKeyOf } from "../app/nav.js";
 import { toolKey } from "../app/flow-edit-geom.js";
+import { addsToSel, spaceKey } from "../app/flow-select.js";
 import {
   KEYS, filterActions, keysHTML, paletteActions, paletteHTML, paletteListHTML,
 } from "../app/shell-palette.js";
@@ -439,7 +440,10 @@ function navBindings() {
   if (fv(")", "Digit0", { shiftKey: true }) === "reset") out.push({ key: "0", mods: new Set(["shift"]), file: "flow-view.js" });
   if (fv("n", "KeyN") === "next") out.push({ key: "n", mods: new Set(), file: "flow-view.js" });
   /* flow-2c: П Т-В15-fix2 — інструменти V/S/D/A (`toolKey`) і ⌘Z/⇧⌘Z (`undoKeyOf`) — теж чисті функції, а не літерали. */
-  for (const k of ["v", "s", "d", "a"]) if (toolKey(ev(k, `Key${k.toUpperCase()}`, { metaKey: false })) !== null) out.push({ key: k, mods: new Set(), file: "flow-edit-geom.js" });
+  for (const k of ["v", "h", "s", "d", "a"]) if (toolKey(ev(k, `Key${k.toUpperCase()}`, { metaKey: false })) !== null) out.push({ key: k, mods: new Set(), file: "flow-edit-geom.js" });
+  /* flow-2g Г3: пробіл — тимчасова «Рука» (`spaceKey`), Shift+клік — додати до вибору (`addsToSel`): теж чисті функції, а не літерали. */
+  if (spaceKey(ev(" ", "Space", { metaKey: false }))) out.push({ key: " ", mods: new Set(), file: "flow-select.js" });
+  if (addsToSel(ev("", "", { metaKey: false, shiftKey: true }))) out.push({ key: "", mods: new Set(["shift"]), file: "flow-select.js" });
   if (undoKeyOf(ev("z", "KeyZ"), true) === "undo") out.push({ key: "z", mods: new Set(["meta"]), file: "nav.js" });
   if (undoKeyOf(ev("Z", "KeyZ", { shiftKey: true }), true) === "redo") out.push({ key: "z", mods: new Set(["meta", "shift"]), file: "nav.js" });
   return out;
@@ -1361,4 +1365,15 @@ test("flow-2c Т-В15-fix2: довідка клавіш має V S D A і ⌘Z �
   }
   assert.ok(KEYS.some((k) => k.group === "layout" && k.kbd === "C") && KEYS.some((k) => k.group === "layout" && k.kbd === "G"));
   assert.match(keysHTML(), /<kbd>⇧⌘Z<\/kbd>/);
+});
+
+test("flow-2g Г3: довідка `?` — V «Вказівник», H «Рука», ␣ пробіл+тягнення, ⇧ Shift+клік (general), в обох мовах; H коментарів (layout) лишилась", () => {
+  const want = { keyFlowToolSelect: "V", fgKeyHand: "H", fgKeySpacePan: "␣", fgKeyShiftClick: "⇧" };
+  for (const [key, kbd] of Object.entries(want)) {
+    assert.ok(KEYS.some((k) => k.group === "general" && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
+    for (const lang of ["uk", "en"]) assert.ok(typeof DICT[lang][key] === "string" && DICT[lang][key] !== "", `${lang}.${key}`);
+  }
+  assert.ok(KEYS.some((k) => k.group === "layout" && k.labelKey === "cmtPins" && k.kbd === "H"));
+  const i = KEYS.findIndex((k) => k.labelKey === "keyFlowToolSelect");
+  assert.deepEqual(KEYS.slice(i, i + 4).map((k) => k.labelKey), ["keyFlowToolSelect", "fgKeyHand", "fgKeySpacePan", "fgKeyShiftClick"]);
 });

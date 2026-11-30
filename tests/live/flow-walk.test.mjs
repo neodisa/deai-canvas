@@ -102,17 +102,17 @@ test("під замком проходу: ручок вибору й порті�
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });
   assert.equal(await handles(), 4, "до проходу вибраний вузол має чотири ручки");
   const before = await tools();
-  assert.equal(before.length, 4, "V S D A є на острівці");
-  assert.equal(before.slice(0, 4).every((d) => d === false), true, "до проходу інструменти створення живі");
+  assert.equal(before.length, 5, "V H S D A є на острівці");
+  assert.equal(before.slice(0, 5).every((d) => d === false), true, "до проходу інструменти створення живі");
   await start(page);
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });   // ручки в DOM лишаються (вибір не знято)…
   assert.equal(await handles(), 0, "під замком проходу видно ручки вибору");
   assert.equal(await page.locator(".fv-port").count(), 0, "під замком проходу портів нема");
-  assert.deepEqual(await tools(), [true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
+  assert.deepEqual(await tools(), [true, true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
   await page.keyboard.press("Escape");
   await walkGone(page);
   assert.equal(await handles(), 4, "після виходу ручки повернулись");
-  assert.deepEqual((await tools()).slice(0, 4), [false, false, false, false], "після виходу інструменти створення живі");
+  assert.deepEqual((await tools()).slice(0, 5), [false, false, false, false, false], "після виходу інструменти створення живі");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -343,7 +343,7 @@ test("збій створення панельки проходу не лиша�
   assert.equal(await page.evaluate(() => window.__dcFvLock()), null, "замок `walk` лишився після збою");
   assert.equal(await page.locator(WALK).count(), 0, "напівзібрана панелька лишилась");
   const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
-  assert.equal(tools.length, 4);
+  assert.equal(tools.length, 5);
   assert.ok(tools.every((d) => d === false), "інструменти створення острівця лишились вимкнені");
   await start(page);
   assert.equal(await page.evaluate(() => window.__dcFvLock()), "walk", "другий «Пройти» не став");

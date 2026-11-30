@@ -56,11 +56,14 @@ function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red 
     + `${agentMarkSlot(markState, 22, "island")}<span class="ap-t">${tip}</span>${badge}${red ? '<span class="ap-w"></span>' : ""}</button>`;
 }
 
-/** Інструменти створення на полотні «Флоу» (Т-Б21e, D8): V «Вибір» · S «Екран» · D «Рішення» · A «Перехід». Іконка в кнопці; назва з клавішею — `title`/`aria-label`. */
-const FLOW_TOOLS = [["select", "fxToolSelect", ico("fxselect")], ["screen", "fxToolScreen", ico("fxscreen")], ["decision", "fxToolDecision", ico("fxdecision")], ["transition", "fxToolTransition", ico("fxtransition")]];
+/** Інструменти полотна «Флоу» (Т-Б21e, D8; Г3, DГ6): «Вказівник» V · «Рука» H | «Екран» S · «Рішення» D · «Перехід» A. `null` — роздільник між навігацією
+ *  й створенням (прототип v8 P15). Іконка в кнопці; назва з клавішею — `title`/`aria-label`. */
+const FLOW_TOOLS = [["select", "fxToolSelect", ico("fxselect")], ["hand", "fgToolHand", ico("hand")], null,
+  ["screen", "fxToolScreen", ico("fxscreen")], ["decision", "fxToolDecision", ico("fxdecision")], ["transition", "fxToolTransition", ico("fxtransition")]];
 function flowToolBtns(tool, locked = false) {
-  return FLOW_TOOLS.map(([id, key, icon]) => {
-    const on = tool === id, tip = esc(t(key));
+  return FLOW_TOOLS.map((x) => {
+    if (x === null) return '<span class="isl-sep" aria-hidden="true"></span>';
+    const [id, key, icon] = x, on = tool === id, tip = esc(t(key));
     return `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? " disabled" : ""} aria-label="${tip}" title="${tip}">`
       + `${icon}</button>`;
   }).join("");
@@ -90,7 +93,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   if (screen === "task") {
     /* Одна капсула з ДВОХ сусідніх кнопок (кнопку в кнопці не вкладаємо): [марка · «Агент» · лічильник] і внутрішній «+» (G) */
     parts.push(`<div class="isl-agentgrp${agent?.on ? " on" : ""}${gArmed ? " armed" : ""}" role="group" aria-label="${esc(t("agTitle"))}">${agentBtn(agent)}${askBtn(gArmed)}</div>`, '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
-    /* «Флоу» з редагуванням (Т-Б17a): інструменти V S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
+    /* «Флоу» з редагуванням (Т-Б17a): інструменти V H | S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
     /* C — лише з командним каналом (DВ4); G тепер усередині пігулки «Агент». Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */

@@ -1865,7 +1865,7 @@ const UK = {
   keyFlowRename: 'Флоу: назва вибраного',
   keyFlowDelete: 'Флоу: прибрати вибране',
   /* flow-2c: П Т-В15-fix2 */
-  keyFlowToolSelect: 'Флоу: інструмент «Вибір»',
+  keyFlowToolSelect: 'Флоу: вказівник',
   keyFlowToolScreen: 'Флоу: інструмент «Екран»',
   keyFlowToolDecision: 'Флоу: інструмент «Рішення»',
   keyFlowToolTransition: 'Флоу: інструмент «Перехід»',
@@ -1975,7 +1975,7 @@ const UK = {
   fxV1Why: 'Правка вимкнена: файл флоу у старому форматі (v1)',
   fxUnreadableWhy: 'Правка вимкнена: файл флоу або журнал правок не читається',
   /* flow-2b: Т-Б21e */
-  fxToolSelect: 'Вибір · V',
+  fxToolSelect: 'Вказівник · V',
   fxToolScreen: 'Екран · S',
   fxToolDecision: 'Рішення · D',
   fxToolTransition: 'Перехід · A',
@@ -1993,6 +1993,14 @@ const UK = {
   fgCtxRedo: 'Повторити',
   fgWalkOffPath: 'поза основним шляхом',
   fgWalkDone: 'Кінець шляху',
+  /* flow-2g: Г3 */
+  fgToolHand: 'Рука · H',
+  fgSelCount: (n) => `${n} вибрано`,
+  fgSelBar: 'Вибране',
+  fgCtxRemoveSel: 'Прибрати вибране',
+  fgKeyHand: 'Флоу: рука (панорама)',
+  fgKeySpacePan: 'Флоу: пробіл + перетягування — рука',
+  fgKeyShiftClick: 'Флоу: Shift + клік — додати до вибраного чи зняти',
 };
 
 const EN = {
@@ -3617,7 +3625,7 @@ const EN = {
   keyFlowRename: 'Flow: rename the selection',
   keyFlowDelete: 'Flow: remove the selection',
   /* flow-2c: П Т-В15-fix2 */
-  keyFlowToolSelect: 'Flow: Select tool',
+  keyFlowToolSelect: 'Flow: Pointer',
   keyFlowToolScreen: 'Flow: Screen tool',
   keyFlowToolDecision: 'Flow: Decision tool',
   keyFlowToolTransition: 'Flow: Transition tool',
@@ -3727,7 +3735,7 @@ const EN = {
   fxV1Why: "Editing is off: the flow file is in the old format (v1)",
   fxUnreadableWhy: "Editing is off: the flow file or the edits log cannot be read",
   /* flow-2b: Т-Б21e */
-  fxToolSelect: "Select · V",
+  fxToolSelect: "Pointer · V",
   fxToolScreen: "Screen · S",
   fxToolDecision: "Decision · D",
   fxToolTransition: "Transition · A",
@@ -3745,6 +3753,14 @@ const EN = {
   fgCtxRedo: "Redo",
   fgWalkOffPath: "off the main path",
   fgWalkDone: "End of the path",
+  /* flow-2g: Г3 */
+  fgToolHand: "Hand · H",
+  fgSelCount: (n) => `${n} selected`,
+  fgSelBar: "Selection",
+  fgCtxRemoveSel: "Remove selected",
+  fgKeyHand: "Flow: Hand (pan)",
+  fgKeySpacePan: "Flow: Space + drag — hand",
+  fgKeyShiftClick: "Flow: Shift + click — add to or remove from the selection",
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

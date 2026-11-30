@@ -311,8 +311,8 @@ test("placePanel: широка панель біля вертикального 
 });
 
 /* ── Т-Б21e: інструменти V / S / D / A ── */
-test("TOOLS: select, screen, decision, transition (порядок острівця)", () => {
-  assert.deepEqual(TOOLS, ["select", "screen", "decision", "transition"]);
+test("TOOLS: select, hand, screen, decision, transition (порядок острівця, Г3)", () => {
+  assert.deepEqual(TOOLS, ["select", "hand", "screen", "decision", "transition"]);
 });
 test("toolKey: V/S/D/A (будь-який регістр) → інструмент; решта літер і Esc — null", () => {
   assert.equal(toolKey({ key: "v" }), "select");
@@ -337,6 +337,13 @@ test("toolKey: інша розкладка — за фізичною клаві�
   assert.equal(toolKey({ key: "s", code: "KeyO" }), "screen", "літера важить більше за code");
   assert.equal(toolKey({ key: "o", code: "KeyS" }), null, "латинська `o` не стає S через code");
   assert.equal(toolKey({ key: "ч", code: "KeyX" }), null);
+});
+test("Г3: toolKey — H (будь-який регістр і за фізичною клавішею) → «Рука»; з модифікаторами й автоповтором — нічого", () => {
+  assert.equal(toolKey({ key: "h" }), "hand");
+  assert.equal(toolKey({ key: "H" }), "hand");
+  assert.equal(toolKey({ key: "р", code: "KeyH" }), "hand", "українська розкладка");
+  for (const m of ["metaKey", "ctrlKey", "altKey", "shiftKey"]) assert.equal(toolKey({ key: "h", [m]: true }), null, m);
+  assert.equal(toolKey({ key: "h", repeat: true }), null);
 });
 test("toolClick: «Екран» на порожній клітинці → вибір екрана з flow і cell", () => {
   assert.deepEqual(toolClick("screen", { empty: true }, { col: 3, row: 2 }, "f"), { pick: { flow: "f", cell: { col: 3, row: 2 } } });

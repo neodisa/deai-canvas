@@ -791,9 +791,9 @@ test("Б17a-11. острівець «Флоу»: порядок [агент] | V
   const page = await openFlowMode(page0());
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools [data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
-    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("agent") + 1 && order.indexOf("askagent") < order.indexOf("fxtool:select"), `порядок: [Агент +] | V S D A | C | баг: ${order}`);
-    for (const [v, key] of [["select", "fxToolSelect"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
+    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("agent") + 1 && order.indexOf("askagent") < order.indexOf("fxtool:select"), `порядок: [Агент +] | V H S D A | C | баг: ${order}`);
+    for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
       assert.equal(await page.locator(tool(v)).getAttribute("title"), want);
@@ -807,7 +807,7 @@ test("Б17a-12. кнопки інструментів викликають setTo
     assert.equal(await page.locator(tool("select")).getAttribute("aria-pressed"), "true");
     await page.locator(tool("screen")).click();
     await page.waitForSelector(".fv-stage.fv-tool-screen");
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#isl-tools [data-act="fxtool"]')].map((b) => b.getAttribute("aria-pressed"))), ["false", "true", "false", "false"]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#isl-tools [data-act="fxtool"]')].map((b) => b.getAttribute("aria-pressed"))), ["false", "false", "true", "false", "false"]);
     await page.locator(tool("decision")).click();
     await page.waitForSelector(".fv-stage.fv-tool-decision");
     assert.equal(await page.locator(".fv-stage.fv-tool-screen").count(), 0);
@@ -1751,12 +1751,12 @@ test("Б18. наскрізний сценарій правки: жест → ж�
     await t.test("7b. v6: відповідність острівця, панелі й полотна затвердженому прототипу (усе, що видно в DOM)", async () => {
       const T = (k) => page.evaluate((x) => window.__dcT(x), k);
       const card = (id) => page.locator(`#agent-panel [data-it="${id}"]`);
-      /* острівець: пігулка | V S D A | … | ↶ ↷ */
+      /* острівець: пігулка | V H S D A | … | ↶ ↷ */
       const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools button")].map((b) => (b.dataset.act || "") + (b.dataset.val ? `:${b.dataset.val}` : "")));
       assert.equal(order[0], "agent", "пігулка першою");
       assert.equal(order[1], "askagent", "«+» (G) — усередині групи пігулки, одразу за нею (поправка 2)");
-      assert.deepEqual(order.slice(2, 6).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool"], "V S D A");
-      assert.equal(new Set(order.slice(2, 6)).size, 4);
+      assert.deepEqual(order.slice(2, 7).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool", "fxtool"], "V H S D A");
+      assert.equal(new Set(order.slice(2, 7)).size, 5);
       assert.equal(await page.locator(pill).getAttribute("aria-label"), await T("agTitle"));
       assert.equal(await page.locator(`${pill} [data-am-slot][data-am-size="22"]`).count(), 1, "марка на пігулці");
       /* шапка панелі: 44 px, марка 22, назва, лупа, × */
