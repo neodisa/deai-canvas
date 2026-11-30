@@ -12,6 +12,8 @@ const APP = new URL("../app/", import.meta.url);
 const BUILDER_OF = {
   buttonHTML: "button", splitButtonHTML: "split", badgeHTML: "badge", kbdHTML: "kbd", chipHTML: "chip",
   fieldHTML: "field", segmentHTML: "segment",
+  menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
+  paletteHTML: "palette", paletteListHTML: "palette",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -44,4 +46,21 @@ test("поле і сегмент — усі стани зі спеки", () => {
   }
   for (const v of ["text", "why", "icons", "sm"]) assert.ok(has("segment", v), `segment ${v}`);
   assert.ok(has("segment", "text", "focus"));
+});
+
+test("оверлеї: меню в станах, тултіп, тост (з дією, у ведучому), діалог (звичайний, небезпечний, широкий), палітра", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("menu", "items", s), `menu ${s}`);
+  for (const v of ["plain", "kbd"]) assert.ok(has("tooltip", v), `tooltip ${v}`);
+  for (const v of ["plain", "action", "in host"]) assert.ok(has("toast", v), `toast ${v}`);
+  for (const v of ["default", "danger", "wide"]) assert.ok(has("dialog", v), `dialog ${v}`);
+  for (const v of ["results", "query", "empty"]) assert.ok(has("palette", v), `palette ${v}`);
+});
+
+test("жоден випадок не має `title` — тултіп і `title` разом дали б дві підказки", () => {
+  assert.deepEqual(CASES.filter((c) => /\stitle="/.test(c.html)).map((c) => `${c.component}/${c.variant}`), []);
+});
+
+test("id у вітрині унікальні — поповери, діалоги й палітри шукаються за id", () => {
+  const ids = CASES.flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
 });

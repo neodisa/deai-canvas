@@ -9,6 +9,11 @@ import { buttonHTML, splitButtonHTML, BUTTON_KINDS } from "./ds-button.js";
 import { badgeHTML, kbdHTML, chipHTML, TONES } from "./ds-tag.js";
 import { fieldHTML } from "./ds-field.js";
 import { segmentHTML, attachSegment } from "./ds-segment.js";
+import { menuHTML, attachMenu } from "./ds-menu.js";
+import { tipHTML, mountTooltips } from "./ds-tooltip.js";
+import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
+import { dialogHTML, openDialog } from "./ds-dialog.js";
+import { paletteHTML, attachPalette } from "./ds-palette.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
 export const force = (html, state) => html.replace(/^<([a-z]+)/, `<$1 data-ds-force="${state}"`);
@@ -84,7 +89,69 @@ function segmentCases() {
   ];
 }
 
-export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases()]);
+/* ───── Оверлеї (партія 1b) ───── */
+const MENU_ITEMS = [
+  { type: "header", label: "Page" },
+  { label: "Rename", icon: "pencil", kbd: "F2", attrs: 'data-value="rename"' },
+  { label: "Duplicate", icon: "copy", kbd: "⌘D", attrs: 'data-value="duplicate"' },
+  { type: "check", label: "Show grid", checked: true, attrs: 'data-value="grid"' },
+  { type: "sep" },
+  { label: "Publish", icon: "up", disabled: true, why: "Nothing changed since last publish" },
+  { label: "Delete", icon: "trash", danger: true, attrs: 'data-value="delete"' },
+];
+const PAL_GROUPS = [
+  { label: "Go to", items: [
+    { id: "flow", label: "Flow", icon: "flow", kbd: "⌥1" },
+    { id: "layout", label: "Layout", icon: "layout", kbd: "⌥2" },
+    { id: "overview", label: "Overview", icon: "overview", kbd: "⌥3" },
+  ] },
+  { label: "Page", items: [
+    { id: "rename", label: "Rename page", icon: "pencil" },
+    { id: "duplicate", label: "Duplicate page", icon: "copy" },
+    { id: "publish", label: "Publish", icon: "up", hint: "to Vercel" },
+  ] },
+];
+const PAL_EMPTY = "No commands found";
+/** Фільтр вітрини: підрядок без регістру (у застосунку — `filterActions` з `shell-palette.js`). */
+const palFilter = (query, groups) => {
+  const q = query.trim().toLowerCase();
+  return q ? groups.map((g) => ({ ...g, items: g.items.filter((it) => it.label.toLowerCase().includes(q)) })) : groups;
+};
+/** Статичний показ у потоці сторінки: меню без `popover` (інакше його не видно), діалог відкритий немодально. */
+const inline = (html) => html.replace(' popover="auto"', "");
+const opened = (html) => html.replace("<dialog ", "<dialog open ");
+
+function overlayCases() {
+  const menu = (n) => inline(menuHTML({ id: `g-case-menu-${n}`, label: "Page actions", items: MENU_ITEMS }));
+  const dialog = (n, opts) => opened(dialogHTML({ id: `g-case-dialog-${n}`, closeLabel: "Close", ...opts }));
+  const palette = (n, query, groups) => paletteHTML({ id: `g-case-pal-${n}`, label: "Commands", placeholder: "Type a command or search…",
+    query, groups, emptyText: PAL_EMPTY });
+  const toast = toastHTML({ text: "Page deleted", action: "Undo", closeLabel: "Dismiss" });
+  return [
+    { component: "menu", variant: "items", state: "rest", html: menu(1) },
+    { component: "menu", variant: "items", state: "hover", html: menu(2).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="hover"') },
+    { component: "menu", variant: "items", state: "focus", html: menu(3).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
+    { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
+    { component: "tooltip", variant: "kbd", state: "rest", html: tipHTML({ text: "Search", kbd: "⌘K" }) },
+    { component: "toast", variant: "plain", state: "rest", html: toastHTML({ text: "Page published", closeLabel: "Dismiss" }) },
+    { component: "toast", variant: "action", state: "rest", html: toast },
+    { component: "toast", variant: "in host", state: "rest", html: toastHostHTML().replace("></div>", `>${toast}</div>`) },
+    { component: "dialog", variant: "default", state: "rest", html: dialog(1, { title: "Rename page",
+      bodyHTML: fieldHTML({ label: "Page name", value: "Budgets" }),
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Rename", kind: "primary", value: "rename" }] }) },
+    { component: "dialog", variant: "danger", state: "rest", html: dialog(2, { title: "Delete page?",
+      bodyHTML: "<p>“Budgets” and its 3 iterations will be deleted. This can’t be undone.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Delete", kind: "danger", value: "delete" }] }) },
+    { component: "dialog", variant: "wide", state: "rest", html: dialog(3, { title: "Publish", width: 560,
+      bodyHTML: "<p>The page goes to Vercel with its current iteration. Comments stay private.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Publish", kind: "primary", value: "publish" }] }) },
+    { component: "palette", variant: "results", state: "rest", html: palette(1, "", PAL_GROUPS) },
+    { component: "palette", variant: "query", state: "rest", html: palette(2, "pa", palFilter("pa", PAL_GROUPS)) },
+    { component: "palette", variant: "empty", state: "rest", html: palette(3, "zebra", palFilter("zebra", PAL_GROUPS)) },
+  ];
+}
+
+export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases()]);
 
 /* ───── Токени ───── */
 const COLORS = {
@@ -123,6 +190,28 @@ function componentsHTML() {
   }).join("");
 }
 
+/** Живий розділ: меню, тултіпи, тости, діалог і палітра з настоящим фокусом і клавіатурою. */
+function liveHTML() {
+  return `<section id="live"><h2>Live</h2><p class="g-note">Real focus, keyboard and timing. Hover any icon button for a tooltip; ⌘K opens the palette.</p>`
+    + `<div class="g-row">`
+    + buttonHTML({ label: "Page actions", icon: "dots", kind: "line", attrs: 'id="g-menu-btn"' })
+    + menuHTML({ id: "g-menu", label: "Page actions", items: MENU_ITEMS })
+    + buttonHTML({ label: "Show toast", kind: "line", attrs: 'id="g-toast-btn"' })
+    + buttonHTML({ label: "Toast with action", kind: "line", attrs: 'id="g-toast-act"' })
+    + buttonHTML({ label: "Delete page…", kind: "danger", attrs: 'id="g-dialog-btn"' })
+    + buttonHTML({ label: "Command palette", icon: "search", kind: "line", kbd: "⌘K", attrs: 'id="g-pal-btn"' })
+    + buttonHTML({ label: "Inspect", icon: "inspect", iconOnly: true, kind: "ghost", kbd: "I", attrs: 'id="g-tip-btn"' })
+    + `<span class="g-trunc" id="g-trunc" data-tip-overflow>Quarterly budget review — final numbers for the board</span>`
+    + `</div><p class="g-out" id="g-out" aria-live="polite"></p>`
+    + dialogHTML({ id: "g-dialog", title: "Delete page?", closeLabel: "Close",
+      bodyHTML: "<p>“Budgets” and its 3 iterations will be deleted. This can’t be undone.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Delete", kind: "danger", value: "delete" }] })
+    + dialogHTML({ id: "g-pal-dialog", label: "Command palette", width: 560,
+      bodyHTML: paletteHTML({ id: "g-pal", label: "Commands", placeholder: "Type a command or search…", groups: PAL_GROUPS, emptyText: PAL_EMPTY }) })
+    + toastHostHTML({ attrs: 'id="g-toasts"' })
+    + "</section>";
+}
+
 function toolbarHTML() {
   return `<header class="g-bar"><strong>Deai DS</strong>`
     + segmentHTML({ label: "Space", items: [1, 2, 3, 4, 5, 6].map((n) => ({ value: `space-${n}`, label: String(n) })), value: "space-1", size: "sm", attrs: 'id="g-space"' })
@@ -142,13 +231,46 @@ function ratio(doc, fg, bg) {
   return (x + 0.05) / (y + 0.05);
 }
 
+/** Оживити оверлеї вітрини. Що сталося — пише в `#g-out` (його читає живий тест). */
+function attachLive(doc, genv) {
+  const out = doc.getElementById("g-out");
+  const say = (text) => { out.textContent = text; };
+  attachMenu(doc.getElementById("g-menu-btn"), doc.getElementById("g-menu"), {
+    onSelect: ({ value, checked }) => say(`Menu: ${value}${checked == null ? "" : ` ${checked}`}`),
+  });
+  const host = doc.getElementById("g-toasts");
+  doc.getElementById("g-toast-btn").addEventListener("click", () => showToast(host, { text: "Page published", closeLabel: "Dismiss" }, genv));
+  doc.getElementById("g-toast-act").addEventListener("click", () => showToast(host,
+    { text: "Page deleted", action: "Undo", closeLabel: "Dismiss", onAction: () => say("Toast: undo") }, genv));
+  const dialog = doc.getElementById("g-dialog");
+  doc.getElementById("g-dialog-btn").addEventListener("click", async () => say(`Dialog: ${await openDialog(dialog)}`));
+  const palDialog = doc.getElementById("g-pal-dialog");
+  const pal = attachPalette(palDialog.querySelector(".ds-pal"),
+    { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY, onRun: (id) => palDialog.close(id) }, genv);
+  const openPal = async () => {
+    if (palDialog.open) return;
+    palDialog.querySelector(".ds-pal__input").value = "";
+    pal.refresh();
+    const id = await openDialog(palDialog);
+    if (id) say(`Palette: ${id}`);
+  };
+  doc.getElementById("g-pal-btn").addEventListener("click", openPal);
+  doc.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
+  });
+  for (const p of doc.querySelectorAll(".g-main [data-case] .ds-pal")) {
+    attachPalette(p, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY }, genv);
+  }
+  mountTooltips(doc, genv);
+}
+
 /** Намалювати вітрину в `doc` і оживити її. `env` — середовище `motion.js` (`browserEnv()`), його `scale` міняє панель. */
 export function renderGallery(doc, env) {
   const root = doc.getElementById("ds-gallery");
   const html = doc.documentElement;
   const state = { still: false };
   const genv = { ...env, matchMedia: (q) => (state.still && q.includes("reduced-motion") ? { matches: true } : env.matchMedia?.(q)) };
-  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}</main>`;
+  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${liveHTML()}</main>`;
   const ratios = () => {
     const panel = doc.querySelector('[data-token="bg-panel"]');
     for (const el of doc.querySelectorAll("[data-ratio]")) {
@@ -168,6 +290,7 @@ export function renderGallery(doc, env) {
   doc.getElementById("g-contrast").addEventListener("input", (e) => { html.style.setProperty("--ds-contrast", e.target.value); ratios(); });
   doc.getElementById("g-play").addEventListener("click", () => { for (const d of doc.querySelectorAll(".g-dot")) d.classList.toggle("g-dot--end"); });
   for (const seg of root.querySelectorAll(".g-main .ds-seg")) attachSegment(seg, {}, genv);
+  attachLive(doc, genv);
   ratios();
   return { cases: root.querySelectorAll("[data-case]").length };
 }

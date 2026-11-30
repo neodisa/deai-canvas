@@ -38,3 +38,9 @@ test("app/ds.css дотримується правил", () => {
   assert.match(CSS, /\.ds-[a-z][^{]*\{/, "у ds.css немає жодного правила `.ds-*` — охоронцю нічого стерегти");
   assert.deepEqual(cssViolations(CSS), []);
 });
+
+test("зразки: правила всередині @starting-style і @media перевіряються так само", () => {
+  assert.deepEqual(kinds("@starting-style{.ds-a:popover-open{transform:translateY(var(--_lift))}}"), ["move"]);
+  assert.deepEqual(kinds("@media (prefers-reduced-motion:reduce){.ds-a{color:#000}}"), ["color"]);
+  assert.deepEqual(kinds("@starting-style{.ds-a:popover-open{opacity:0;transform:translateY(calc(var(--_lift)*var(--ds-move)))}}"), []);
+});

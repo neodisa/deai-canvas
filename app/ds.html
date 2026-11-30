@@ -14,9 +14,9 @@
   .g-range{display:inline-flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-2)}
   .g-range input{accent-color:var(--ds-accent)}
   .g-main{display:grid;gap:var(--ds-g-7);padding:var(--ds-g-7) var(--ds-g-6);max-width:1280px}
-  .g-main section{padding:var(--ds-g-6);border-radius:var(--ds-r-3);background:var(--ds-bg-panel);box-shadow:inset 0 0 0 1px var(--ds-line-1)}
-  .g-main h2{margin:0 0 var(--ds-g-5);font-size:var(--ds-fs-5);line-height:var(--ds-lh-5);letter-spacing:var(--ds-tr-5);text-transform:capitalize}
-  .g-main h3{margin:var(--ds-g-6) 0 var(--ds-g-4);font-size:var(--ds-fs-2);color:var(--ds-fg-3);font-weight:var(--ds-fw-2)}
+  .g-main>section{padding:var(--ds-g-6);border-radius:var(--ds-r-3);background:var(--ds-bg-panel);box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+  .g-main>section>h2{margin:0 0 var(--ds-g-5);font-size:var(--ds-fs-5);line-height:var(--ds-lh-5);letter-spacing:var(--ds-tr-5);text-transform:capitalize}
+  .g-main>section>h3{margin:var(--ds-g-6) 0 var(--ds-g-4);font-size:var(--ds-fs-2);color:var(--ds-fg-3);font-weight:var(--ds-fw-2)}
   code{font-family:var(--ds-mono);font-size:var(--ds-fs-1);color:var(--ds-fg-3)}
   .g-swatches,.g-row{display:flex;flex-wrap:wrap;gap:var(--ds-g-5)}
   .g-sw,.g-box{display:grid;gap:var(--ds-g-2);justify-items:start;min-width:120px}
@@ -32,7 +32,13 @@
   .g-grid td{padding:var(--ds-g-4) var(--ds-g-5);vertical-align:top}
   .g-grid small{display:block;margin-top:var(--ds-g-2);font-size:var(--ds-fs-1);color:var(--ds-fg-4)}
   .g-cell{display:flex;align-items:center;min-height:var(--ds-h-4)}
-  .g-cell .ds-field{width:220px}
+  .g-cell>.ds-field{width:220px}
+  .g-cell>.ds-dialog{position:static;width:var(--_w);margin:0}
+  .g-cell>.ds-toasts{position:static}
+  .g-cell>.ds-pal{width:480px;border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1)}
+  .g-note{margin:0 0 var(--ds-g-5);color:var(--ds-fg-3)}
+  .g-trunc{align-self:center;display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-2)}
+  .g-out{min-height:var(--ds-lh-3);margin:var(--ds-g-5) 0 0;color:var(--ds-fg-3)}
 </style>
 </head>
 <body>
