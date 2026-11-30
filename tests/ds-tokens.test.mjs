@@ -166,3 +166,19 @@ test("шрифт: назва гарнітури власна — шар коме
 test("reduced motion: `--ds-move` стає 0 під prefers-reduced-motion", () => {
   assert.match(stripComments(TOKENS), /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{\s*--ds-move:\s*0\s*\}\s*\}/);
 });
+
+/* ───── Компоненти, партія 2a: маркер простору на елементі ───── */
+test("маркер на елементі: таблиця `[data-space-color]:not(:root)` дорівнює таблиці вікна, формула `--ds-marker` — та сама", () => {
+  const rule = (sel) => {
+    const i = TOKENS.indexOf(`${sel}{`);
+    assert.ok(i >= 0, `немає правила ${sel}`);
+    return TOKENS.slice(i + sel.length + 1, TOKENS.indexOf("}", i));
+  };
+  for (const n of SPACES) {
+    const root = rule(`:root[data-space-color="space-${n}"]`);
+    assert.equal(rule(`[data-space-color="space-${n}"]:not(:root)`), root, `простір ${n}`);
+  }
+  const formula = (TOKENS.match(/^\s*--ds-marker:([^;]+);/m) || [])[1];
+  assert.ok(formula, "немає --ds-marker вікна");
+  assert.equal(rule("[data-space-color]:not(:root)"), `--ds-marker:${formula}`);
+});

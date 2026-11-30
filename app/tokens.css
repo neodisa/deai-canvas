@@ -99,5 +99,16 @@
   --ds-stage-raised:oklch(.27 .004 var(--ds-base-h));--ds-stage-line:oklch(1 0 0/.14);
 }
 
+/* Маркер простору на окремому елементі — крапка вкладки задачі з іншого простору (компоненти, партія 2): атрибут
+   `data-space-color` на самому елементі дає його відтінок і хрому, а `--ds-marker` рахується тією ж формулою, що й у
+   вікна. Решта токенів успадковується з вікна. Таблиця дорівнює `:root[data-space-color]` вище — охоронець звіряє. */
+[data-space-color]:not(:root){--ds-marker:oklch(.76 calc(var(--ds-space-c)*1.25) var(--ds-space-h))}
+[data-space-color="space-1"]:not(:root){--ds-space-h:162;--ds-space-c:.05}
+[data-space-color="space-2"]:not(:root){--ds-space-h:240;--ds-space-c:.07}
+[data-space-color="space-3"]:not(:root){--ds-space-h:80;--ds-space-c:.08}
+[data-space-color="space-4"]:not(:root){--ds-space-h:30;--ds-space-c:.08}
+[data-space-color="space-5"]:not(:root){--ds-space-h:300;--ds-space-c:.07}
+[data-space-color="space-6"]:not(:root){--ds-space-h:200;--ds-space-c:.06}
+
 /* reduced motion: час лишається (згасання й далі кажуть «стан змінився»), відстань — нуль */
 @media (prefers-reduced-motion:reduce){:root{--ds-move:0}}
