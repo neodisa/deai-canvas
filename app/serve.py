@@ -4227,6 +4227,7 @@ PAGES_PREVIEW_PAGE = """<!DOCTYPE html><html lang="uk"><head><meta charset="utf-
      назву задачі оболонка ставить уже під ВІДКРИТИМ гейтом (правило
      30.07.2026). Тут її нема звідки взяти — див. `preview_index_html`. -->
 <title>Перегляд макета</title>
+<link rel="stylesheet" href="shell/tokens.css">
 <link rel="stylesheet" href="shell/styles.css">
 </head><body>
 {gate}
@@ -4289,7 +4290,7 @@ LAYER_BUNDLE = 'comment-layer.min.js'
 #: інструмент.
 SHELL_MODULES = ('i18n.js', 'icons.js', 'shell-panel.js', 'viewport.js',
                  'camera.js', 'canvas-geom.js', 'layout.js', 'rows-model.js',
-                 'styles.css', 'ask.js', 'esc.js', 'ext-shell.js', 'ext-bar.js',
+                 'styles.css', 'tokens.css', 'ask.js', 'esc.js', 'ext-shell.js', 'ext-bar.js',
                  'tree-model.js', 'clean-view.js', 'island.js', 'agent-mark.js',
                  'ext-comments.js', 'comments-view.js', 'comments-model.js', 'inline-confirm.js', 'cmt-form.js',
                  'ext-inspect.js', 'shell-inspect.js', 'insp-panel.js', 'insp-model.js', 'ext-follow.js',
