@@ -2857,3 +2857,18 @@ body.fx-printing #fx-print{display:block}
 /* P14/P19: меню «Ще» на панелі дій; натиснутий пункт (форма лінії) — стилем `.fv-act button[aria-pressed]`, він успадковується */
 .fv-act-menu--more{left:auto;right:0;min-width:176px}
 .fv-act-menu--more .fv-menu-h{padding:6px 10px 2px;font-size:11px;color:color-mix(in srgb,var(--g50) 55%,transparent)}
+/* P7: порти — 24px, хрест двома смужками (grid-комірка по центру), обвідка 2px; кінці ребер — 16px */
+.fv-port{width:24px;height:24px;margin:-12px 0 0 -12px;border-width:2px;font-size:0;line-height:0}
+.fv-port::before,.fv-port::after{content:"";grid-area:1/1;width:10px;height:2px;border-radius:1px;background:currentColor}
+.fv-port::after{width:2px;height:10px}
+.fv-ports .fv-end{width:16px;height:16px;margin:-8px 0 0 -8px}
+/* P9: мінікарта — у спокої напівпрозора без плашки, на hover/перетягу — повна: світла картка, вузли за видом, рамка видимої області в акценті */
+.fv-mini{opacity:.5;background:transparent;box-shadow:0 0 0 1px color-mix(in oklch,var(--g900) 18%,transparent);transition:opacity .2s,background .2s,box-shadow .2s}
+.fv-mini:hover,.fv-mini.drag{opacity:1;background:var(--card);box-shadow:0 0 0 1px var(--g300),0 6px 18px color-mix(in oklch,var(--g950) 18%,transparent)}
+.fv-mini-nodes>i{background:var(--g500)}
+.fv-mini-nodes>i.k-decision{background:var(--g700)}
+.fv-mini-nodes>i.k-sub{background:var(--sel-ink)}
+.fv-mini-nodes>i.k-term{background:var(--g400)}
+.fv-mini-vp{border-color:var(--g500);background:transparent}
+.fv-mini:hover .fv-mini-vp,.fv-mini.drag .fv-mini-vp{border-color:var(--sel-ink);background:color-mix(in oklch,var(--sel-ink) 12%,transparent);box-shadow:0 0 0 1px var(--card)}
+@media (prefers-reduced-motion:reduce){.fv-mini{transition:none}}

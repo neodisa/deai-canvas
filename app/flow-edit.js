@@ -98,7 +98,7 @@ export function createFlowEdit(view, deps = {}) {
     }
     for (const p of pts) {
       const el = layer.querySelector(`.fv-port[data-side="${p.side}"]`);
-      if (el) { el.style.left = `${p.x}px`; el.style.top = `${p.y}px`; el.classList.toggle("on", pick?.owner === owner && pick.side === p.side); }
+      if (el) { el.style.left = `${Math.round(p.x)}px`; el.style.top = `${Math.round(p.y)}px`; el.classList.toggle("on", pick?.owner === owner && pick.side === p.side); }
     }
   }
   /** Ручки кінців вибраного ребра (`.fv-end[data-end]`): лише для ребра з сирим записом у файлі й не «прибираного»; на час жесту їх нема. */
@@ -114,7 +114,7 @@ export function createFlowEdit(view, deps = {}) {
     }
     for (const end of ["from", "to"]) {
       const el = kit.ports.querySelector(`.fv-end[data-end="${end}"]`);
-      if (el) { el.style.left = `${ends[end].x}px`; el.style.top = `${ends[end].y}px`; }
+      if (el) { el.style.left = `${Math.round(ends[end].x)}px`; el.style.top = `${Math.round(ends[end].y)}px`; }
     }
   }
   function mkEnd(edgeId, end) {
@@ -138,7 +138,6 @@ export function createFlowEdit(view, deps = {}) {
     b.className = "fv-port";
     b.dataset.side = side;
     b.dataset.owner = owner;
-    b.textContent = "+";
     b.title = tr("fxPortAdd");
     b.setAttribute("aria-label", tr("fxPortAdd"));
     /* Натискання на порті не мусить дійти до жестів полотна (пан тла, вибір, перетягування вузла). */

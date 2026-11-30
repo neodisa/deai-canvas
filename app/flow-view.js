@@ -1529,6 +1529,7 @@ export function createFlowView(root, deps) {
     /* Колесо й панорама над мінікартою — справа стадії (`wheel` спливає до root); тут лише клік і перетягування лівою кнопкою. */
     if (e.button !== 0 || miniId !== null || !miniT) return;
     miniId = e.pointerId;
+    mini.classList.add("drag");                                   // P9: на перетягу мінікарта повна, як на hover
     try { mini.setPointerCapture(e.pointerId); } catch { /* синтетична подія без активного вказівника */ }
     miniJump(e);
   }
@@ -1536,6 +1537,7 @@ export function createFlowView(root, deps) {
   function onMiniUp(e) {
     if (e.pointerId !== miniId) return;
     miniId = null;
+    mini.classList.remove("drag");
     try { mini.releasePointerCapture(e.pointerId); } catch { /* вже відпущено */ }
     paintMini();
   }
@@ -1731,7 +1733,7 @@ export function createFlowView(root, deps) {
   function onLost(e) { if (ptr?.drag && e.pointerId === ptr.id) cancelDrag(); }
   function onBlur() {
     cancelDrag();
-    if (miniId !== null) { try { mini.releasePointerCapture(miniId); } catch { /* вже відпущено */ } miniId = null; }
+    if (miniId !== null) { try { mini.releasePointerCapture(miniId); } catch { /* вже відпущено */ } miniId = null; mini.classList.remove("drag"); }
   }
 
   /* ── ховер, вибір, подвійний клік ──
