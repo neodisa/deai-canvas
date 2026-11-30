@@ -25,7 +25,7 @@ import { icoInline, KIND_ICON } from "./icons.js";
 import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
-import { pointerOf } from "./flow-select.js";
+import { groupBox, pointerOf, removeOrder } from "./flow-select.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -43,6 +43,8 @@ export function createFlowEdit(view, deps = {}) {
   let toolCell = null;                   // підсвітка клітинки під курсором для S/D
   let lastPt = null;                     // останній указівник над полотном: {clientX, clientY}
   let tp = null;                         // натискання S/D у порожнечі, що чекає відпускання: {pid, x, y}
+  let gbox = null, pill = null;          // Г3: спільна рамка групи й плашка «N вибрано · Прибрати» ({el, key})
+  let pillOff = false;                   // Г3: «Прибрати» групи сховало плашку — до наступного вибору (як `panelOff`)
 
   const nodeOf = (ref) => kit.flow()?.nodes.find((n) => n.id === String(ref).split("#")[0]) ?? null;
   const fromOf = (ref) => { const [node, state] = String(ref).split("#"); return { node, state: state ?? null }; };
@@ -79,6 +81,7 @@ export function createFlowEdit(view, deps = {}) {
     refreshPorts(active);
     refreshEnds(active);
     refreshPanel(active);
+    refreshGroup(active);
     paintToolCell();
   }
   /** Тільки наші кнопки: у шарі живуть ще й тимчасова стрілка та цільові точки жесту, їх `refresh` не чіпає. */
@@ -355,6 +358,18 @@ export function createFlowEdit(view, deps = {}) {
     const [node, state] = sel.id.split("#");
     return { op: "remove-node", flow: flow.id, node, ...(state !== undefined ? { state } : {}) };
   }
+  /** Г3: що з групи можна прибрати — у порядку `removeOrder` (ребра, стани, вузли) і лише те, що дозволяє `canRemove` (Старт, Фініш, уже прибране — ні). */
+  const removableOf = (items) => removeOrder(items).filter((it) => canRemove(describe(it.type === "edge" ? { edge: it.id } : it.id)));
+  /** Г3: прибрати групу — по наміру на елемент, ОДНИМ кроком ⌘Z (`kit.intents` → `commitMany`). Панель і плашка ховаються до наступного вибору. → чи було що прибирати. */
+  function removeMany(items) {
+    if (dead || !canEdit() || !kit.flow()) return false;
+    const list = removableOf(items).map(removeIntentOf);
+    if (!list.length) return false;
+    panelOff = true; pillOff = true;
+    refresh();
+    void kit.intents(list);
+    return true;
+  }
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest("input,textarea,select,.fv-ied,.fv-pick"));
   /** Фокус стоїть поза полотном (картка агента, рядок дерева, кнопка оболонки…): клавіші полотна — не його. Нікуди не сфокусовано (`body`) — полотно. */
   const focusOffCanvas = () => { const a = document.activeElement; return !!a && a !== document.body && a !== document.documentElement && !kit.host.contains(a); };
@@ -364,6 +379,12 @@ export function createFlowEdit(view, deps = {}) {
     const act = keyAction(ev);
     if (!act || typing(ev.target) || typing(document.activeElement) || focusOffCanvas() || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;
+    /* Г3: група — лише Delete/Backspace («Прибрати» всього, що можна; F2 групі не дається). */
+    const all = kit.selectionAll?.() ?? [];
+    if (all.length > 1) {
+      if (act === "remove" && removeMany(all)) ev.preventDefault();
+      return;
+    }
     const sel = kit.selection(), flow = kit.flow();
     if (!sel || !flow) return;
     const edge = sel.type === "edge";
@@ -520,6 +541,59 @@ export function createFlowEdit(view, deps = {}) {
     if (!panel || panel.key !== key) { dropPanel(); buildPanel(st, key); }
     const at = placePanel({ size: { w: panel.el.offsetWidth, h: panel.el.offsetHeight }, anchor, bounds, avoid, own, gap });
     panel.el.style.left = `${at.left}px`; panel.el.style.top = `${at.top}px`;
+  }
+  /* ── Г3: група (вибрано більше одного) — спільна рамка `.fv-gbox` і плашка `.fv-act.fv-selbar` «N вибрано · Прибрати» (вигляд — прототип v8 P15) ──
+     Обидві — у шарі портів (екранні px), перемальовуються на тих самих подіях, що й панель дій; місце плашки — той самий `placePanel` (над групою по центру,
+     нема місця — під нею, затиснуто в межі полотна). Група повністю поза полотном — нічого не малюємо. Кнопка «Прибрати» — та сама, що в панелі одиночного вибору. */
+  function groupRects(items) {
+    const out = [];
+    for (const it of items) {
+      if (it.type === "edge") {
+        const e = kit.edgeEnds(it.id);
+        if (e) out.push({ x0: Math.min(e.from.x, e.to.x), y0: Math.min(e.from.y, e.to.y), x1: Math.max(e.from.x, e.to.x), y1: Math.max(e.from.y, e.to.y) });
+        continue;
+      }
+      const g = sizeOf(it.id);                             // низ — з «анатомією» (розгорнута довга сторінка, підписи під кадром), як у панелі одиночного вибору
+      if (g) out.push({ x0: g.rect.x, y0: g.rect.y, x1: g.rect.x + g.rect.w, y1: Math.max(g.rect.y + g.rect.h, g.anatBottom) });
+    }
+    return out;
+  }
+  function dropGroup() { gbox?.remove(); gbox = null; pill?.el.remove(); pill = null; }
+  const GPAD = 8;                        // поле спільної рамки довкола групи, px
+  function refreshGroup(active) {
+    const items = active && !dragging && !gest?.started && !kit.nodeDragging() ? kit.selectionAll?.() ?? [] : [];
+    const gb = items.length > 1 ? groupBox(groupRects(items)) : null;
+    const hb = kit.host.getBoundingClientRect();
+    if (!gb || gb.x1 < 0 || gb.y1 < 0 || gb.x0 > hb.width || gb.y0 > hb.height) { dropGroup(); return; }
+    const x = gb.x0 - GPAD, y = gb.y0 - GPAD, w = gb.x1 - gb.x0 + 2 * GPAD, h = gb.y1 - gb.y0 + 2 * GPAD;
+    if (!gbox) {
+      gbox = document.createElement("div");
+      gbox.className = "fv-gbox";
+      for (const c of ["tl", "tr", "bl", "br"]) { const i = document.createElement("i"); i.className = c; gbox.append(i); }
+      kit.ports.append(gbox);
+    }
+    gbox.style.left = `${x}px`; gbox.style.top = `${y}px`; gbox.style.width = `${w}px`; gbox.style.height = `${h}px`;
+    if (pillOff) { pill?.el.remove(); pill = null; return; }
+    const can = removableOf(items).length > 0, key = `${items.length}|${can}`;
+    if (!pill || pill.key !== key) { pill?.el.remove(); pill = { el: buildPill(items.length, can), key }; kit.ports.append(pill.el); }
+    const at = placePanel({ size: { w: pill.el.offsetWidth, h: pill.el.offsetHeight }, anchor: { x: x + w / 2, top: y, bottom: y + h },
+      bounds: { w: hb.width, h: hb.height }, own: { x, y, w, h }, gap: 10 });
+    pill.el.style.left = `${at.left}px`; pill.el.style.top = `${at.top}px`;
+  }
+  function buildPill(n, can) {
+    const el = document.createElement("div");
+    el.className = "fv-act fv-selbar";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", tr("fgSelBar"));
+    const b = document.createElement("b");
+    b.textContent = tr("fgSelCount", n);
+    const rm = mkAct("remove");
+    rm.disabled = !can;                                     // у групі нема що прибирати (лише Старт/Фініш чи вже прибране) — кнопка є, але вимкнена
+    el.append(b, rm);
+    /* Натискання в плашці не доходить до жестів полотна (пан, рамка, вибір, подвійний клік). */
+    for (const type of ["pointerdown", "pointerup", "click", "dblclick", "contextmenu"]) el.addEventListener(type, (ev) => ev.stopPropagation());
+    rm.addEventListener("click", () => { removeMany(kit.selectionAll?.() ?? []); });
+    return el;
   }
   /** Куди ставити поле, що відкривається з панелі: просто під нею. */
   function underPanel() {
@@ -898,7 +972,7 @@ export function createFlowEdit(view, deps = {}) {
   window.addEventListener("pointercancel", onToolUp, true);
   document.addEventListener("keydown", onToolKey, true);
 
-  const offSel = view.on("select", () => { panelOff = false; });         // новий вибір (і повторний `select()` оболонки) повертає панель
+  const offSel = view.on("select", () => { panelOff = false; pillOff = false; });   // новий вибір (і повторний `select()` оболонки) повертає панель і плашку
   const offs = [offSel, ...["hover", "select", "camera", "render", "lock", "pointer"].map((ev) => view.on(ev, refresh))];   // Г3: "pointer" — пробіл узяв/віддав «Руку»
   refresh();
   return {
@@ -909,6 +983,10 @@ export function createFlowEdit(view, deps = {}) {
     /** Т-Б21e: активний інструмент (`select|screen|decision|transition`). */
     tool: () => tool,
     setTool,
+    /** Г3: прибрати все вибране (контекстне меню оболонки) → чи було що прибирати. */
+    removeSelection: () => removeMany(kit.selectionAll?.() ?? []),
+    /** Г3: скільки з вибраного можна прибрати (пункт «Прибрати вибране» меню полотна є лише коли > 0). */
+    removable: () => (!dead && canEdit() ? removableOf(kit.selectionAll?.() ?? []).length : 0),
     /** Т-Б21e: `on("tool", fn)` — `fn({tool})` на кожну зміну інструмента; повертає відписку. Інших подій тут нема. */
     on(type, fn) {
       if (type !== "tool" || typeof fn !== "function") return () => {};
@@ -927,7 +1005,7 @@ export function createFlowEdit(view, deps = {}) {
       document.removeEventListener("keydown", onKey, true); offDbl();
       for (const off of offs) off();
       dead = true;
-      kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null;
+      kit.ports.replaceChildren(); portsKey = ""; endsKey = ""; panel = null; gbox = null; pill = null;
     },
   };
 }

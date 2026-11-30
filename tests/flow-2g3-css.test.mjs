@@ -24,3 +24,10 @@ test("курсори: V — стрілка, H/пробіл — долоня, п�
   assert.match(block, /\.fv-marq\{[^}]*pointer-events:none/);
   assert.match(block, /\.fv-stage\.marquee :is\(\.fv-act,\.fv-port,\.fv-end\)\{display:none\}/, "під рамкою панель дій і порти не блимають");
 });
+
+test("група: пунктирна рамка кольору вибору з квадратиками в кутах; плашка — родина .fv-act; під час рамки й перетягу групи не видно", () => {
+  assert.match(block, /\.fv-gbox\{[^}]*border:1\.5px dashed var\(--sel-ink\)[^}]*pointer-events:none/);
+  assert.match(block, /\.fv-gbox i\{[^}]*width:8px[^}]*height:8px[^}]*background:var\(--card\)/);
+  assert.match(block, /\.fv-selbar b\{[^}]*font-weight:600/);
+  assert.match(block, /\.fv-stage\.marquee \.fv-gbox,\.fv-stage\.moving \.fv-gbox\{display:none\}/);
+});

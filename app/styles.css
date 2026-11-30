@@ -2921,3 +2921,13 @@ body.fx-printing #fx-print{display:block}
 .fv-stage.marquee{cursor:default}
 /* Поки тягнуть рамку, живий вибір може на мить стати одиночним: панель дій, порти й ручки кінців ребра під рамкою не блимають. */
 .fv-stage.marquee :is(.fv-act,.fv-port,.fv-end){display:none}
+
+/* Група (DГ6, прототип v8 P15): пунктирна спільна рамка з квадратиками в кутах (лише декор) і плашка «N вибрано · Прибрати» — родина панелі дій `.fv-act`. */
+.fv-gbox{position:absolute;z-index:5;box-sizing:border-box;border:1.5px dashed var(--sel-ink);border-radius:6px;pointer-events:none}
+.fv-gbox i{position:absolute;width:8px;height:8px;box-sizing:border-box;background:var(--card);border:1.5px solid var(--sel-ink)}
+.fv-gbox .tl{left:-5px;top:-5px}.fv-gbox .tr{right:-5px;top:-5px}.fv-gbox .bl{left:-5px;bottom:-5px}.fv-gbox .br{right:-5px;bottom:-5px}
+.fv-act.fv-selbar{padding-left:12px}
+.fv-selbar b{font-weight:600;font-size:12px;margin-right:6px;color:var(--g50)}
+.fv-act.fv-selbar button:disabled{opacity:.45;cursor:default}
+.fv-stage.marquee .fv-gbox,.fv-stage.moving .fv-gbox{display:none}
+.fv-lock-walk .fv-gbox{display:none}

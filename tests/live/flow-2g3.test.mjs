@@ -243,3 +243,86 @@ test("7: H поступається «Коментарям»: з відкрит�
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
+
+test("4: Delete прибирає групу — N намірів (N записів журналу, Старт пропущено), ⌘Z повертає все ОДНИМ кроком, ⇧⌘Z прибирає знову", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await clickNode(page, "s");
+  for (const id of ["t", "h"]) await clickNode(page, id, { shift: true });
+  await page.locator(NO_LBL).click({ modifiers: ["Shift"], force: true });   // при вписаному масштабі підпис відсічено (pointer-events:none) — клік лягає на хіт-контур того ж ребра
+  assert.equal((await selAll(page)).length, 4);
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("Delete");
+  await until(() => edits().length === 3, "три записи журналу (Старт не прибирається)");
+  assert.deepEqual(edits().map((e) => e.kind).sort(), ["remove-edge", "remove-node", "remove-node"]);
+  await until(() => removing().join() === ["d>h", "h", "t"].join(), "у flow.json три «прибрати»");
+  await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return u.canUndo && !u.canRedo; });
+  await page.keyboard.press("ControlOrMeta+z");
+  await until(() => edits().length === 0 && removing().length === 0, "⌘Z повернув усе");
+  await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return !u.canUndo && u.canRedo; });   // ОДИН крок: більше скасовувати нічого
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await until(() => edits().length === 3 && removing().length === 3, "⇧⌘Z прибрав групу знову");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("6: плашка «N вибрано · Прибрати» над групою (без панелі одиночного вибору), біля верхнього краю — під групою в межах полотна; «Прибрати» прибирає групу; ПКМ — «Прибрати вибране» лише з вибором", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  const fp = await freePoint(page);
+  await page.mouse.click(fp.x, fp.y, { button: "right" });
+  await page.waitForSelector("#cv-ctx.fg-flow");
+  assert.equal(await page.locator('#cv-ctx.fg-flow [role="menuitem"]').count(), 2, "без вибору — меню Г1");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("cv-ctx"));
+  await clickNode(page, "t"); await clickNode(page, "h", { shift: true });
+  await page.waitForSelector(".fv-act.fv-selbar");
+  assert.equal(await page.locator(".fv-act:not(.fv-selbar)").count(), 0, "панелі одиночного вибору в групи нема");
+  assert.equal((await page.locator(".fv-selbar b").innerText()).trim(), "2 вибрано");
+  const box = (s) => page.locator(s).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; });
+  const root = await box("#flow-root");
+  let g = await box(".fv-gbox"), pl = await box(".fv-selbar");
+  assert.ok(pl.y1 <= g.y0 + 1, `плашка над групою: ${JSON.stringify([pl, g])}`);
+  assert.ok(Math.abs((pl.x0 + pl.x1) / 2 - (g.x0 + g.x1) / 2) < 2, "по центру групи");
+  await page.mouse.move(fp.x, fp.y);
+  await page.mouse.wheel(0, g.y0 - root.y0 - 4); await page.waitForTimeout(120);
+  g = await box(".fv-gbox"); pl = await box(".fv-selbar");
+  assert.ok(pl.y0 >= g.y1 - 1, `нема місця над групою — плашка під нею: ${JSON.stringify([pl, g])}`);
+  assert.ok(pl.x0 >= root.x0 && pl.x1 <= root.x1 && pl.y0 >= root.y0 && pl.y1 <= root.y1, "плашка в межах полотна");
+  await page.locator('.fv-selbar [data-act="remove"]').click();
+  await until(() => edits().length === 2, "«Прибрати» плашки — два записи");
+  await page.waitForFunction(() => !document.querySelector(".fv-selbar") && !!document.querySelector(".fv-gbox"));   // плашка до наступного вибору ховається, рамка лишається
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("ControlOrMeta+z");
+  await until(() => edits().length === 0, "⌘Z");
+  await page.keyboard.press("Escape");
+  await clickNode(page, "t"); await clickNode(page, "h", { shift: true });
+  const fp2 = await freePoint(page);
+  await page.mouse.click(fp2.x, fp2.y, { button: "right" });
+  await page.waitForSelector('#cv-ctx.fg-flow [data-ctx="remove-sel"]');
+  assert.equal(await page.locator('#cv-ctx.fg-flow [role="menuitem"]').count(), 3);
+  await page.locator('#cv-ctx [data-ctx="remove-sel"]').click();
+  await until(() => edits().length === 2, "ПКМ «Прибрати вибране» — два записи");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("8: EN — підказки інструментів острівця й плашка групи без кирилиці («Pointer · V», «Hand · H», «2 selected», «Remove»)", async () => {
+  const en = await openFlowMode(page0({ flow: FLOW_EN }));
+  await en.evaluate(() => { localStorage.setItem("dc-lang", "en"); });
+  await en.reload();
+  await en.click(MODE("flow"));
+  await en.waitForSelector("#flow-root .fv-node");
+  await settleFlow(en);
+  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.title}`))).join(" ");
+  assert.ok(!CYR.test(tips), tips);
+  assert.match(tips, /Pointer · V/); assert.match(tips, /Hand · H/);
+  await clickNode(en, "t"); await clickNode(en, "h", { shift: true });
+  await en.waitForSelector(".fv-selbar");
+  const txt = await en.locator(".fv-selbar").evaluate((el) => [el.textContent, ...[el, ...el.querySelectorAll("*")].flatMap((x) => ["aria-label", "title"].map((a) => x.getAttribute(a) ?? ""))].join(" "));
+  assert.ok(!CYR.test(txt), txt);
+  assert.match(txt, /2 selected/); assert.match(txt, /Remove/);
+  await en.evaluate(() => { localStorage.removeItem("dc-lang"); });
+  assert.deepEqual(en.__errors, []);
+  await en.close();
+});

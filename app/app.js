@@ -1358,13 +1358,13 @@ function flowCtxMenu(anchor, fe) {
   const m = document.createElement('div');
   m.id = 'cv-ctx'; m.className = 'cv-ctx fg-flow';
   m.setAttribute('role', 'menu'); m.setAttribute('aria-label', t('viewFlow'));
-  for (const it of flowCtxItems({ canUndo: fe.canUndo, canRedo: fe.canRedo, locked: fe.locked, mac: NAV_MAC, t })) {
+  for (const it of flowCtxItems({ canUndo: fe.canUndo, canRedo: fe.canRedo, removable: fe.removable, locked: fe.locked, mac: NAV_MAC, t })) {
     const b = document.createElement('button');
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.ctx = it.id; b.disabled = it.disabled;
     const l = document.createElement('span'); l.textContent = it.label;
     const k = document.createElement('kbd'); k.textContent = it.kbd;
     b.append(l, k);
-    b.onclick = () => { close(); flowUndoRedo(it.id); };
+    b.onclick = () => { close(); if (it.id === 'remove-sel') flowEdit?.removeSelection(); else flowUndoRedo(it.id); };
     m.append(b);
   }
   document.body.appendChild(m);
@@ -3354,7 +3354,7 @@ function editCtlNow() {
 function flowEditIsland() {
   if (mode3() !== 'flow' || !flowEditNow) return null;
   const sz = editCtlBox?.key === `${curTask?.id ?? ''}|${picked ?? ''}` ? editCtlBox.ctl.stackSize() : { undo: 0, redo: 0 };
-  return { tool: flowEdit?.tool() ?? 'select', canUndo: sz.undo > 0, canRedo: sz.redo > 0, locked: flowView?.kit().locked() === 'walk' };   // під проходом інструменти створення й ↶/↷ вимкнені (Т-В22)
+  return { tool: flowEdit?.tool() ?? 'select', canUndo: sz.undo > 0, canRedo: sz.redo > 0, locked: flowView?.kit().locked() === 'walk', removable: flowEdit?.removable?.() ?? 0 };   // під проходом інструменти створення й ↶/↷ вимкнені (Т-В22)
 }
 
 /* ── Опитування журналу: кожні 15 с, лише у «Флоу», лише поки вкладка видима, лише коли є правка new/working і черга контролера порожня ── */
@@ -10017,6 +10017,7 @@ function flowViewDeps(overrides = {}) {
     onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
     onSavePos: flowSavePos,
     onIntent: (intent) => onFlowIntent(intent),
+    onIntents: (list) => onFlowIntents(list),          // flow-2g Г3: «прибрати вибране» — одним кроком ⌘Z
     removeEditOf: flowRemoveEditOf,
     onUnremove: (id) => { flowUnremove(id); },
     toast: (msg) => toast(msg),
@@ -10240,6 +10241,12 @@ async function finishWrite(r, kind = null) {
 async function onFlowIntent(intent) {
   let r;
   try { r = await editCtlNow().commit(intent); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
+  return finishWrite(r);
+}
+/** flow-2g Г3: група намірів («прибрати вибране») ОДНИМ кроком ⌘Z (`commitMany` контролера); тост і перемальовка — той самий `finishWrite`. */
+async function onFlowIntents(list) {
+  let r;
+  try { r = await editCtlNow().commitMany(list); } catch (e) { r = { ok: false, reason: 'error', message: e?.message }; }
   return finishWrite(r);
 }
 /** ⌘Z / ⇧⌘Z і кнопки ↶ ↷: лише «Флоу» з дозволеною правкою. */
