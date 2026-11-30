@@ -9,6 +9,13 @@ export function walkAxisLeft(islandRect, rootRect) {
   return Math.round(islandRect.left + islandRect.width / 2 - rootRect.left);
 }
 
+/** Затискає центр панельки в межах хоста (`#flow-root` має overflow:hidden; з двома відкритими панелями він вужчий за панельку —
+ *  без затиску «Макет» і ✕ обрізало б). Хост вужчий за панельку з відступами — центруємо в ньому. */
+export function walkClampLeft(axis, barWidth, hostWidth, pad = 14) {
+  if (hostWidth < barWidth + 2 * pad) return hostWidth / 2;
+  return Math.min(Math.max(axis, barWidth / 2 + pad), hostWidth - barWidth / 2 - pad);
+}
+
 /**
  * @param {HTMLElement} host  позиціонований предок (полотно «Флоу»)
  * @param {{t:Function, onPrev:Function, onNext:Function, onPick:(to:string)=>void, onOpenPage:(page:string)=>void,
@@ -50,7 +57,7 @@ export function createWalkBar(host, deps) {
   const place = () => {
     el.style.bottom = `${Math.max(0, Number(deps.bottomInset?.()) || 0) + 16}px`;
     const ax = typeof deps.axis === "function" ? Number(deps.axis()) : NaN;
-    if (Number.isFinite(ax)) el.style.left = `${ax}px`;
+    if (Number.isFinite(ax)) el.style.left = `${Math.round(host.clientWidth > 0 ? walkClampLeft(ax, el.offsetWidth, host.clientWidth) : ax)}px`;
     else el.style.removeProperty("left");                    // осі нема (фікстура) — CSS-типове 50%
   };
   el.addEventListener("click", (e) => {
