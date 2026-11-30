@@ -253,6 +253,41 @@ export const MOTION = Object.freeze([
   { id: "palette-highlight", component: "palette", name: "Row highlight", trigger: "Pointer; ↑ ↓",
     animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
     note: "The selected row's background changes at once (M1, M3)." },
+  /* Партія 2a — рядки таблиці 5.4. `loop` — скільки кроків `enter` триває один подих циклічної анімації; `scroll` —
+     прокрутка, яку веде твін на годиннику (не перехід CSS). */
+  { id: "row-select", component: "row", name: "Hover and select", trigger: "Pointer; click, Shift- or ⌘-click",
+    animates: [], enter: null, exit: null, keyboard: "none", interrupt: "none", reduced: "none",
+    note: "Background and the selection mark change at once (M1). The open page also gets weight, not only colour (M11)." },
+  { id: "row-expand", component: "row", name: "Expand", trigger: "Chevron; → ← on the row",
+    animates: ["transform"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "jump", interrupt: "retarget", reduced: "jump",
+    note: "Only the chevron turns 90°. Children appear at once: trees get long, and height never animates (M5). Keys jump (M3)." },
+  { id: "row-drag", component: "row", name: "Drag", trigger: "Press and move more than 4 px (the gesture lives in app.js)",
+    animates: ["opacity"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "jump", interrupt: "none", reduced: "fade",
+    note: "The ghost follows the pointer 1:1; the insertion line and the inside highlight jump with it. Only the line's appearance and the ghost's fade on drop animate." },
+  { id: "row-drag-cancel", component: "row", name: "Cancel a drag", trigger: "Esc, blur, pointercancel",
+    animates: ["opacity"], enter: null, exit: { d: 1, ease: "in" }, keyboard: "same", interrupt: "none", reduced: "fade",
+    note: "The ghost fades and the line goes; nothing is changed or saved (M9)." },
+  { id: "tabs-switch", component: "tabs", name: "Hover and switch", trigger: "Pointer; click",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "Background, close button and marker change at once; the label keeps its weight, so nothing shifts (M1, M7)." },
+  { id: "tabs-new", component: "tabs", name: "New tab", trigger: "+, opening a task",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "The new tab fades in; + and everything to its right slide over by FLIP." },
+  { id: "tabs-close", component: "tabs", name: "Close", trigger: "Close button, middle click",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "The tab fades first (exit), then its neighbours slide in by FLIP (enter)." },
+  { id: "tabs-working", component: "tabs", name: "Agent working", trigger: "Task state",
+    animates: ["opacity"], enter: { d: 4, ease: "inOut" }, loop: 5, exit: null, keyboard: "none", interrupt: "none", reduced: "none",
+    note: "The dot breathes 1 → 0.45 and back. Reduced motion stops it; the state icon stays (M11)." },
+  { id: "tabs-scroll", component: "tabs", name: "Scroll to the active tab", trigger: "Choosing a tab cut off by the edge",
+    animates: ["scroll"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "jump", interrupt: "replace", reduced: "jump",
+    note: "A tween on the clock; the wheel, a touch or a press stops it. From the keyboard — at once." },
+  { id: "panel-open", component: "panel", name: "Open and close", trigger: "Island and panel buttons",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "The grid track appears and goes at once: the preview iframe sits next to it (M5). Only the content fades and shifts 8px." },
+  { id: "panel-grip", component: "panel", name: "Width handle", trigger: "Pointer resting on the edge for 60 ms; press",
+    animates: ["opacity"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "jump", interrupt: "retarget", reduced: "fade",
+    note: "Appears after a 60 ms rest on the edge (M8). Dragging, Esc and double-click live in panel-resize.js; ← → step at once." },
 ].map(Object.freeze));
 
 const M_MENU = [{ label: "Rename", kbd: "F2" }, { label: "Duplicate" }, { label: "Move to…" }, { type: "sep" }, { label: "Delete", danger: true }];
@@ -273,11 +308,36 @@ const STAGES = {
     + dialogHTML({ id: "m-dialog-dlg", title: "Rename page", closeLabel: "Close", bodyHTML: "<p>The page keeps its iterations and comments.</p>",
       actions: [{ label: "Cancel", value: "cancel" }, { label: "Rename", kind: "primary", value: "rename" }] }),
   "palette-highlight": () => paletteHTML({ id: "m-pal", label: "Commands", placeholder: "Type a command…", groups: PAL_GROUPS, emptyText: PAL_EMPTY }),
+  "row-select": () => treeHTML({ label: "Pages", rowsHTML: rowHTML({ name: "Overview", selected: true, tabbable: true })
+    + rowHTML({ name: "Budgets" }) + rowHTML({ name: "Taxes", multi: true }) }),
+  "row-expand": () => treeHTML({ label: "Pages", rowsHTML: rowHTML({ name: "Reports", icon: "folder", chevron: "closed", chevronLabel: "Expand", tabbable: true }) }),
+  "row-drag": () => dragStage(),
+  "row-drag-cancel": () => dragStage(),
+  "tabs-switch": () => strip(M_TABS.slice(0, 3)),
+  "tabs-new": () => strip(M_TABS.slice(0, 2)),
+  "tabs-close": () => strip(M_TABS.slice(0, 4)),
+  "tabs-working": () => strip([{ ...TABS[1], active: true }]),
+  "tabs-scroll": () => strip(M_TABS),
+  "panel-open": () => buttonHTML({ label: "Toggle panel", kind: "line" }) + `<div class="g-split">${panelHTML({ title: "Comments",
+    closeLabel: "Close panel", bodyHTML: '<p class="g-note">Two comments on this page.</p>' })}</div>`,
+  "panel-grip": () => `<div class="g-split">${panelHTML({ title: "Pages", side: "left", bodyHTML: '<p class="g-note">Rest the pointer on the edge.</p>' })}`
+    + `${gripHTML({ label: "Panel width", now: 200, min: 160, max: 320 })}</div>`,
 };
+
+/** Вкладки живих екземплярів: короткі назви, кожна — свій простір; перша активна. */
+const M_TABS = ["Budgets", "Taxes", "Landing", "Onboarding", "Payments", "Reports", "Pricing", "Support"]
+  .map((name, i) => ({ id: `m${i}`, name, space: `space-${(i % 6) + 1}`, active: i === 0, closeLabel: `Close ${name}` }));
+/** Дерево для перетягування: `data-name` — щоб тест читав порядок, `data-kind` — тека приймає «всередину». */
+function dragStage() {
+  const rows = ["Overview", "Budgets", "Taxes", "Reports"].map((name, i) => rowHTML({ name, icon: i === 3 ? "folder" : "page",
+    attrs: `data-name="${name}"${i === 3 ? ' data-kind="folder"' : ""}` })).join("");
+  return treeHTML({ label: "Pages", rowsHTML: rows + rowLineHTML() }) + ghostGone(rowGhostHTML({ name: "Budgets" }));
+}
 
 const CURVE = { out: "ease-out", inOut: "ease-in-out", in: "ease-in" };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const timing = (t) => (t ? `--ds-d-${t.d} · ${DURATIONS[t.d]} ms · ${CURVE[t.ease]}` : "—");
+/** Час фази картки; `loop` — один подих циклічної анімації триває стільки кроків. */
+const timing = (t, loop = 1) => (t ? `${loop > 1 ? `${loop} × ` : ""}--ds-d-${t.d} · ${DURATIONS[t.d] * loop} ms · ${CURVE[t.ease]}` : "—");
 const WORDS = {
   keyboard: { jump: "Jumps, no animation (M3)", same: "Same as the pointer", none: "—" },
   interrupt: { retarget: "Turns from where it is (M4)", replace: "The new one replaces the old", none: "—" },
@@ -291,7 +351,7 @@ export function motionHTML() {
     + `<div class="g-cards">${MOTION.map((m) => `<article class="g-card" data-motion="${m.id}"><div class="g-card__head"><h3>${cap(m.component)} · ${m.name}</h3>`
       + buttonHTML({ label: "Replay", icon: "refresh", kind: "ghost", size: "sm", attrs: `data-replay="${m.id}"` }) + "</div>"
       + `<div class="g-stage" id="m-${m.id}">${STAGES[m.id]()}</div><dl class="g-dl">`
-      + [["Trigger", m.trigger], ["Moves", m.animates.join(", ") || "Nothing: changes at once"], ["Enter", timing(m.enter)], ["Exit", timing(m.exit)],
+      + [["Trigger", m.trigger], ["Moves", m.animates.join(", ") || "Nothing: changes at once"], ["Enter", timing(m.enter, m.loop)], ["Exit", timing(m.exit)],
         ["Keys", WORDS.keyboard[m.keyboard]], ["Interrupted", WORDS.interrupt[m.interrupt]], ["Reduced motion", WORDS.reduced[m.reduced]]]
         .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")
       + `</dl><p class="g-note">${m.note}</p></article>`).join("")}</div></section>`;
@@ -411,6 +471,183 @@ function attachLive(doc, env) {
   mountTooltips(doc, env);
 }
 
+/* ───── Демо партії 2a: вибір і розгортання рядків, перетягування, вкладки, панель ───── */
+
+/** Вибір у дереві: клік — відкрита сторінка, Shift / ⌘ — додати до вибраних. Усе миттєво (М1). */
+function selectDemo(tree) {
+  tree.addEventListener("click", (e) => {
+    const row = e.target.closest(".ds-row");
+    if (!row) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      if (row.hasAttribute("aria-current")) return;
+      const on = row.getAttribute("aria-selected") !== "true";
+      row.setAttribute("aria-selected", String(on));
+      row.classList.toggle("ds-row--multi", on);
+      return;
+    }
+    for (const r of tree.querySelectorAll(".ds-row")) {
+      const me = r === row;
+      r.setAttribute("aria-selected", String(me));
+      r.classList.remove("ds-row--multi");
+      if (me) r.setAttribute("aria-current", "page"); else r.removeAttribute("aria-current");
+      r.tabIndex = me ? 0 : -1;
+    }
+  });
+}
+
+/** Розгортання: шеврон — поворот переходом, → ← на рядку — стрибком (М3); дитина зʼявляється й зникає одразу. */
+function expandDemo(tree) {
+  const toggle = (row, how) => {
+    const open = row.getAttribute("aria-expanded") !== "true";
+    setExpanded(row, open, { how, label: open ? "Collapse" : "Expand" });
+    if (open) row.insertAdjacentHTML("afterend", rowHTML({ name: "Q1 report", depth: 1 }));
+    else row.nextElementSibling?.remove();
+  };
+  tree.addEventListener("click", (e) => { const c = e.target.closest(".ds-row__chev"); if (c) toggle(c.closest(".ds-row"), "pointer"); });
+  tree.addEventListener("keydown", (e) => {
+    const row = e.target.closest?.(".ds-row[aria-expanded]");
+    const open = row?.getAttribute("aria-expanded") === "true";
+    if (row && ((e.key === "ArrowRight" && !open) || (e.key === "ArrowLeft" && open))) { e.preventDefault(); toggle(row, "key"); }
+  });
+  return { toggle };
+}
+
+/**
+ * Перетягування рядка — демо для карток (у застосунку жест живе в `app.js`): поріг 4 px (М9), привид іде за вказівником
+ * 1:1, лінія вставки й «всередину» перескакують за ним; кидок — привид гасне; Esc, `pointercancel` і `blur` скасовують і
+ * нічого не змінюють. `play` — той самий жест сценарієм для «Replay».
+ */
+function dragDemo(stage) {
+  const tree = stage.querySelector(".ds-tree");
+  const line = tree.querySelector(".ds-row-line");
+  const ghost = stage.querySelector(".ds-row-ghost");
+  const doc = stage.ownerDocument;
+  const rows = () => [...tree.querySelectorAll(".ds-row")];
+  let press = null, drag = null;
+  const move = (x, y) => {
+    if (!drag) {
+      if (Math.hypot(x - press.x, y - press.y) <= 4) return;
+      drag = { row: press.row, target: null };
+      ghost.querySelector(".ds-row-ghost__name").textContent = press.row.querySelector(".ds-row__name").textContent;
+      ghost.classList.remove("ds-row-ghost--gone");   // зʼявляється одразу: перехід стоїть лише на згасанні
+    }
+    ghost.style.transform = `translate(${x + 12}px,${y + 8}px)`;
+    for (const r of rows()) r.removeAttribute("data-drop");
+    drag.target = null;
+    const r = rows().find((el) => { const b = el.getBoundingClientRect(); return y >= b.top && y < b.bottom; });
+    if (!r || r === drag.row) { line.classList.remove("ds-row-line--on"); return; }
+    const b = r.getBoundingClientRect();
+    const k = (y - b.top) / b.height;
+    if (r.dataset.kind === "folder" && k > 0.25 && k < 0.75) {
+      r.setAttribute("data-drop", "inside");
+      line.classList.remove("ds-row-line--on");
+      drag.target = { row: r, where: "inside" };
+      return;
+    }
+    const after = k >= 0.5;
+    line.style.top = `${r.offsetTop + (after ? r.offsetHeight : 0) - 1}px`;
+    line.classList.add("ds-row-line--on");
+    drag.target = { row: r, where: after ? "after" : "before" };
+  };
+  const end = (drop) => {
+    press = null;
+    if (!drag) return;
+    const { row, target } = drag;
+    drag = null;
+    ghost.classList.add("ds-row-ghost--gone");
+    line.classList.remove("ds-row-line--on");
+    for (const r of rows()) r.removeAttribute("data-drop");
+    if (!drop || !target) return;
+    if (target.where === "inside") { row.style.setProperty("--_d", "1"); target.row.after(row); return; }
+    row.style.setProperty("--_d", "0");
+    target.row.insertAdjacentElement(target.where === "after" ? "afterend" : "beforebegin", row);
+  };
+  tree.addEventListener("pointerdown", (e) => {
+    const row = e.target.closest(".ds-row");
+    if (!row || e.button !== 0) return;
+    press = { row, x: e.clientX, y: e.clientY };
+    tree.setPointerCapture(e.pointerId);
+  });
+  tree.addEventListener("pointermove", (e) => { if (press) move(e.clientX, e.clientY); });
+  tree.addEventListener("pointerup", () => end(true));
+  tree.addEventListener("pointercancel", () => end(false));
+  tree.addEventListener("lostpointercapture", () => end(false));
+  doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && drag) { e.preventDefault(); end(false); } });
+  doc.defaultView.addEventListener("blur", () => end(false));
+  return {
+    async play(wait, { cancel = false } = {}) {
+      const r = rows();
+      const at = (el, k) => { const b = el.getBoundingClientRect(); return [b.left + 40, b.top + b.height * k]; };
+      const [x, y] = at(r[1], 0.5);
+      press = { row: r[1], x, y };
+      for (const [el, k] of [[r[1], 0.7], [r[2], 0.3], [r[2], 0.8], [r[3], 0.5]]) { move(...at(el, k)); await wait(260); }
+      end(!cancel);
+    },
+  };
+}
+
+/** Вкладки живого екземпляра з власною моделлю: вибір, закриття, «+». */
+function tabsDemo(root, env, tabs) {
+  let model = tabs.map((t) => ({ ...t }));
+  let n = 0;
+  const ctl = attachTabs(root, {
+    onSelect: (id, how) => { model = model.map((t) => ({ ...t, active: t.id === id })); ctl.render(model, { how }); },
+    onClose: (id) => { model = model.filter((t) => t.id !== id); ctl.render(model); },
+    onAdd: () => {
+      n += 1;
+      model = [...model.map((t) => ({ ...t, active: false })),
+        { id: `new${n}`, name: `Untitled ${n}`, space: "space-1", active: true, closeLabel: `Close Untitled ${n}` }];
+      ctl.render(model);
+    },
+  }, env);
+  return {
+    get model() { return model; },
+    select: (id) => { model = model.map((t) => ({ ...t, active: t.id === id })); ctl.render(model); },
+    close: (id) => ctl.close(id),
+    add: () => root.querySelector('[data-flip="add"]').click(),
+    reset: () => { model = tabs.map((t) => ({ ...t })); ctl.render(model); },
+  };
+}
+
+/** Живі екземпляри й «Replay» карток партії 2a. */
+function motion2a(doc, env, { stage, wait, flash }) {
+  selectDemo(stage("row-select").querySelector(".ds-tree"));
+  const expand = expandDemo(stage("row-expand").querySelector(".ds-tree"));
+  const drags = Object.fromEntries(["row-drag", "row-drag-cancel"].map((id) => [id, dragDemo(stage(id))]));
+  const tabs = Object.fromEntries(["tabs-switch", "tabs-new", "tabs-close", "tabs-working", "tabs-scroll"].map((id) =>
+    [id, tabsDemo(stage(id).querySelector(".ds-tabs"), env, id === "tabs-working" ? [{ ...TABS[1], active: true }]
+      : M_TABS.slice(0, { "tabs-switch": 3, "tabs-new": 2, "tabs-close": 4, "tabs-scroll": 8 }[id]))]));
+  const panel = stage("panel-open").querySelector(".ds-panel");
+  stage("panel-open").querySelector(":scope > .ds-btn").addEventListener("click", () => setPanelOpen(panel, panel.hidden));
+  panel.querySelector('[data-ds-panel="close"]').addEventListener("click", () => setPanelOpen(panel, false));
+  return {
+    "row-select": async () => { for (const r of stage("row-select").querySelectorAll(".ds-row")) await flash(r, "hover", 300); },
+    "row-expand": async () => { const r = stage("row-expand").querySelector(".ds-row"); expand.toggle(r, "pointer"); await wait(800); expand.toggle(r, "pointer"); },
+    "row-drag": () => drags["row-drag"].play(wait),
+    "row-drag-cancel": () => drags["row-drag-cancel"].play(wait, { cancel: true }),
+    "tabs-switch": () => {
+      const t = tabs["tabs-switch"];
+      const i = t.model.findIndex((x) => x.active);
+      t.select(t.model[(i + 1) % t.model.length].id);
+    },
+    "tabs-new": () => (tabs["tabs-new"].model.length >= 4 ? tabs["tabs-new"].reset() : tabs["tabs-new"].add()),
+    "tabs-close": () => {
+      const t = tabs["tabs-close"];
+      if (t.model.length <= 1) { t.reset(); return; }
+      t.close(t.model[t.model.length > 2 ? 1 : 0].id);
+    },
+    "tabs-working": () => tabs["tabs-working"].reset(),
+    "tabs-scroll": async () => {
+      const t = tabs["tabs-scroll"];
+      t.select(t.model[t.model.length - 1].id);
+      await wait(900);
+      t.select(t.model[0].id);
+    },
+    "panel-open": async () => { setPanelOpen(panel, panel.hidden); await wait(900); setPanelOpen(panel, panel.hidden); },
+    "panel-grip": () => flash(stage("panel-grip").querySelector(".ds-grip"), "hover", 900),
+  };
+}
+
 /** «Replay» кожної картки Motion: запустити мікровзаємодію на її екземплярі. Паузи сценарію × `--ds-motion`: «×4» сповільнює й їх. */
 function attachMotion(doc, env) {
   const stage = (id) => doc.getElementById(`m-${id}`);
@@ -457,6 +694,7 @@ function attachMotion(doc, env) {
       const input = pal.querySelector(".ds-pal__input");
       for (let i = 0; i < 3; i += 1) { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await wait(250); }
     },
+    ...motion2a(doc, env, { stage, wait, flash }),
   };
   for (const b of doc.querySelectorAll("[data-replay]")) b.addEventListener("click", () => REPLAY[b.dataset.replay]());
 }
