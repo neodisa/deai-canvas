@@ -14,6 +14,7 @@ import { tipHTML, mountTooltips } from "./ds-tooltip.js";
 import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
 import { dialogHTML, openDialog } from "./ds-dialog.js";
 import { paletteHTML, attachPalette } from "./ds-palette.js";
+import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
 export const force = (html, state) => html.replace(/^<([a-z]+)/, `<$1 data-ds-force="${state}"`);
@@ -153,6 +154,89 @@ function overlayCases() {
 
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases()]);
 
+/* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
+
+/**
+ * Мікровзаємодії партії 1 — по рядку таблиці 5.3 спеки. З цих записів вітрина малює картки розділу Motion, і їх же
+ * проходить живий `tests/live/ds-motion.test.mjs`. `enter` / `exit` — крок тривалості (`--ds-d-N`) і крива токена
+ * (`out`, `inOut`, `in`); `keyboard`: `jump` (М3), `same` (одиночна дія), `none`; `interrupt`: `retarget` (М4), `replace`,
+ * `none`; `reduced` — що лишається під «менше руху»: `fade`, `jump`, `none` (нічого не рухається).
+ */
+export const MOTION = Object.freeze([
+  { id: "button-hover", component: "button", name: "Hover", trigger: "Pointer over a button or a chip",
+    animates: [], enter: null, exit: null, keyboard: "none", interrupt: "none", reduced: "none",
+    note: "The background changes at once: a fading hover trails the pointer by one control (M1)." },
+  { id: "button-press", component: "button", name: "Press", trigger: ":active from the pointer, Space or Enter",
+    animates: ["transform"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "same", interrupt: "retarget", reduced: "none",
+    note: "Shrinks by 2% while held; a release turns it back from where it is." },
+  { id: "field-focus", component: "field", name: "Focus ring", trigger: "Focus",
+    animates: [], enter: null, exit: null, keyboard: "same", interrupt: "none", reduced: "none",
+    note: "The ring appears at once (M2)." },
+  { id: "segment-select", component: "segment", name: "Select", trigger: "Click; ← → Home End",
+    animates: ["transform", "width"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "jump", interrupt: "retarget", reduced: "jump",
+    note: "The thumb slides from where it is. Width is the named exception (M5): the thumb is absolute and rounded, so scaling would bend its radius, and it pushes nothing. Keys jump (M3)." },
+  { id: "menu-open", component: "menu", name: "Open and close", trigger: "Click; Enter, Space, ↓ ↑ on the button; Esc",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Drops 4px into place; closing only fades, a step faster (M6)." },
+  { id: "menu-highlight", component: "menu", name: "Item highlight", trigger: "Pointer; ↑ ↓ Home End, first letter",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "Focus and background move to the item at once (M1, M3)." },
+  { id: "tooltip-show", component: "tooltip", name: "Show and hide", trigger: "Hover or keyboard focus: 500 ms, warm group 300 ms",
+    animates: ["opacity"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Only fades, on the shortest step both ways. The wait is for the resting pointer only (M8)." },
+  { id: "toast", component: "toast", name: "Appear and leave", trigger: "showToast; after 4 s, the action, Dismiss",
+    animates: ["opacity", "transform"], enter: { d: 3, ease: "out" }, exit: { d: 2, ease: "in" }, keyboard: "same", interrupt: "replace", reduced: "fade",
+    note: "Rises 8px into place and leaves by fading. A new toast replaces the old one." },
+  { id: "dialog", component: "dialog", name: "Open and close", trigger: "openDialog; Esc or an action",
+    animates: ["opacity", "transform"], enter: { d: 3, ease: "out" }, exit: { d: 2, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Grows from 98% and shrinks back on close; the backdrop only fades." },
+  { id: "palette-highlight", component: "palette", name: "Row highlight", trigger: "Pointer; ↑ ↓",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "The selected row's background changes at once (M1, M3)." },
+].map(Object.freeze));
+
+const M_MENU = [{ label: "Rename", kbd: "F2" }, { label: "Duplicate" }, { label: "Move to…" }, { type: "sep" }, { label: "Delete", danger: true }];
+const menuStage = (id) => buttonHTML({ label: "Page actions", icon: "dots", kind: "line", attrs: `id="m-${id}-btn"` })
+  + menuHTML({ id: `m-${id}-menu`, label: "Page actions", items: M_MENU });
+
+/** Живий екземпляр кожної картки; картку й екземпляр знаходять за `id="m-<id>"` (так і живий тест). */
+const STAGES = {
+  "button-hover": () => buttonHTML({ label: "Hover me" }) + chipHTML({ label: "Budgets", icon: "page" }),
+  "button-press": () => buttonHTML({ label: "Press me", kind: "primary" }),
+  "field-focus": () => fieldHTML({ label: "Search pages", placeholder: "Search pages…", icon: "search" }),
+  "segment-select": () => segmentHTML({ label: "Mode", items: MODES, value: "layout" }),
+  "menu-open": () => menuStage("menu-open"),
+  "menu-highlight": () => menuStage("menu-highlight"),
+  "tooltip-show": () => buttonHTML({ label: "Inspect", icon: "inspect", iconOnly: true, kind: "ghost", kbd: "I" }),
+  toast: () => buttonHTML({ label: "Show toast", kind: "line" }) + toastHostHTML(),
+  dialog: () => buttonHTML({ label: "Open dialog", kind: "line" })
+    + dialogHTML({ id: "m-dialog-dlg", title: "Rename page", closeLabel: "Close", bodyHTML: "<p>The page keeps its iterations and comments.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Rename", kind: "primary", value: "rename" }] }),
+  "palette-highlight": () => paletteHTML({ id: "m-pal", label: "Commands", placeholder: "Type a command…", groups: PAL_GROUPS, emptyText: PAL_EMPTY }),
+};
+
+const CURVE = { out: "ease-out", inOut: "ease-in-out", in: "ease-in" };
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const timing = (t) => (t ? `--ds-d-${t.d} · ${DURATIONS[t.d]} ms · ${CURVE[t.ease]}` : "—");
+const WORDS = {
+  keyboard: { jump: "Jumps, no animation (M3)", same: "Same as the pointer", none: "—" },
+  interrupt: { retarget: "Turns from where it is (M4)", replace: "The new one replaces the old", none: "—" },
+  reduced: { fade: "Fades only", jump: "Jumps", none: "Nothing moves" },
+};
+
+/** Розділ Motion: картка на кожен запис `MOTION` — живий екземпляр, «Replay», тригер, що рухається, час, клавіші. */
+export function motionHTML() {
+  return `<section id="motion"><h2>Motion</h2><p class="g-note">Every micro-interaction in the components (spec, section 5). `
+    + "Replay runs it on the instance in the card. Pause in the bar stops every animation on the page; the time slider then scrubs them frame by frame.</p>"
+    + `<div class="g-cards">${MOTION.map((m) => `<article class="g-card" data-motion="${m.id}"><div class="g-card__head"><h3>${cap(m.component)} · ${m.name}</h3>`
+      + buttonHTML({ label: "Replay", icon: "refresh", kind: "ghost", size: "sm", attrs: `data-replay="${m.id}"` }) + "</div>"
+      + `<div class="g-stage" id="m-${m.id}">${STAGES[m.id]()}</div><dl class="g-dl">`
+      + [["Trigger", m.trigger], ["Moves", m.animates.join(", ") || "Nothing: changes at once"], ["Enter", timing(m.enter)], ["Exit", timing(m.exit)],
+        ["Keys", WORDS.keyboard[m.keyboard]], ["Interrupted", WORDS.interrupt[m.interrupt]], ["Reduced motion", WORDS.reduced[m.reduced]]]
+        .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")
+      + `</dl><p class="g-note">${m.note}</p></article>`).join("")}</div></section>`;
+}
+
 /* ───── Токени ───── */
 const COLORS = {
   Surfaces: ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "bg-sunken"],
@@ -218,6 +302,9 @@ function toolbarHTML() {
     + segmentHTML({ label: "Scene", items: [{ value: "light", label: "Light scene" }, { value: "dark", label: "Dark scene" }], value: "light", size: "sm", attrs: 'id="g-scene"' })
     + `<label class="g-range">Contrast <input type="range" id="g-contrast" min="0" max="1" step="0.1" value="0.5"></label>`
     + segmentHTML({ label: "Motion", items: [{ value: "normal", label: "Normal" }, { value: "slow", label: "Slow ×4" }, { value: "still", label: "No movement" }], value: "normal", size: "sm", attrs: 'id="g-motion"' })
+    + buttonHTML({ label: "Pause", kind: "line", size: "sm", pressed: false, attrs: 'id="g-pause"' })
+    + `<label class="g-range">Time <input type="range" id="g-time" min="0" max="320" step="16" value="0" disabled></label>`
+    + `<output class="g-time" id="g-time-out" for="g-time">0 ms · frame 0</output>`
     + `</header>`;
 }
 
@@ -232,21 +319,21 @@ function ratio(doc, fg, bg) {
 }
 
 /** Оживити оверлеї вітрини. Що сталося — пише в `#g-out` (його читає живий тест). */
-function attachLive(doc, genv) {
+function attachLive(doc, env) {
   const out = doc.getElementById("g-out");
   const say = (text) => { out.textContent = text; };
   attachMenu(doc.getElementById("g-menu-btn"), doc.getElementById("g-menu"), {
     onSelect: ({ value, checked }) => say(`Menu: ${value}${checked == null ? "" : ` ${checked}`}`),
   });
   const host = doc.getElementById("g-toasts");
-  doc.getElementById("g-toast-btn").addEventListener("click", () => showToast(host, { text: "Page published", closeLabel: "Dismiss" }, genv));
+  doc.getElementById("g-toast-btn").addEventListener("click", () => showToast(host, { text: "Page published", closeLabel: "Dismiss" }, env));
   doc.getElementById("g-toast-act").addEventListener("click", () => showToast(host,
-    { text: "Page deleted", action: "Undo", closeLabel: "Dismiss", onAction: () => say("Toast: undo") }, genv));
+    { text: "Page deleted", action: "Undo", closeLabel: "Dismiss", onAction: () => say("Toast: undo") }, env));
   const dialog = doc.getElementById("g-dialog");
   doc.getElementById("g-dialog-btn").addEventListener("click", async () => say(`Dialog: ${await openDialog(dialog)}`));
   const palDialog = doc.getElementById("g-pal-dialog");
   const pal = attachPalette(palDialog.querySelector(".ds-pal"),
-    { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY, onRun: (id) => palDialog.close(id) }, genv);
+    { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY, onRun: (id) => palDialog.close(id) });
   const openPal = async () => {
     if (palDialog.open) return;
     palDialog.querySelector(".ds-pal__input").value = "";
@@ -259,18 +346,101 @@ function attachLive(doc, genv) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   });
   for (const p of doc.querySelectorAll(".g-main [data-case] .ds-pal")) {
-    attachPalette(p, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY }, genv);
+    attachPalette(p, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY });
   }
-  mountTooltips(doc, genv);
+  mountTooltips(doc, env);
 }
 
-/** Намалювати вітрину в `doc` і оживити її. `env` — середовище `motion.js` (`browserEnv()`), його `scale` міняє панель. */
+/** «Replay» кожної картки Motion: запустити мікровзаємодію на її екземплярі. Паузи сценарію × `--ds-motion`: «×4» сповільнює й їх. */
+function attachMotion(doc, env) {
+  const stage = (id) => doc.getElementById(`m-${id}`);
+  const wait = (ms) => new Promise((r) => { setTimeout(r, ms * (env.scale ?? 1)); });
+  const flash = async (el, state, ms) => { el.setAttribute("data-ds-force", state); await wait(ms); el.removeAttribute("data-ds-force"); };
+  const seg = attachSegment(stage("segment-select").querySelector(".ds-seg"));
+  const menus = Object.fromEntries(["menu-open", "menu-highlight"].map((id) => [id, attachMenu(stage(id).querySelector(".ds-btn"), stage(id).querySelector(".ds-menu"))]));
+  const toastHost = stage("toast").querySelector(".ds-toasts");
+  stage("toast").querySelector(".ds-btn").addEventListener("click", () => showToast(toastHost, { text: "Page saved", closeLabel: "Dismiss" }, env));
+  const dialog = stage("dialog").querySelector("dialog");
+  stage("dialog").querySelector(".ds-btn").addEventListener("click", () => openDialog(dialog));
+  const pal = stage("palette-highlight").querySelector(".ds-pal");
+  attachPalette(pal, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY });
+  const tipBtn = stage("tooltip-show").querySelector(".ds-btn");
+  const REPLAY = {
+    "button-hover": () => { for (const el of stage("button-hover").children) flash(el, "hover", 600); },
+    "button-press": () => flash(stage("button-press").querySelector(".ds-btn"), "active", 300),
+    "field-focus": () => flash(stage("field-focus").querySelector(".ds-field"), "focus", 800),
+    "segment-select": () => {
+      const items = [...stage("segment-select").querySelectorAll(".ds-seg__item")];
+      const i = items.findIndex((b) => b.getAttribute("aria-checked") === "true");
+      seg.select(items[(i + 1) % items.length].dataset.value);
+    },
+    "menu-open": async () => { menus["menu-open"].open(0); await wait(900); menus["menu-open"].close(); },
+    /* Фокус зі сценарію після кліку миші — не `:focus-visible`, тож підсвітку показує примус вітрини, пункт за пунктом. */
+    "menu-highlight": async () => {
+      const m = menus["menu-highlight"];
+      m.open(0);
+      for (const el of stage("menu-highlight").querySelectorAll(".ds-menu__item")) {
+        el.setAttribute("data-ds-force", "hover");
+        await wait(250);
+        el.removeAttribute("data-ds-force");
+      }
+      m.close();
+    },
+    "tooltip-show": async () => {
+      tipBtn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      await wait(1400);
+      tipBtn.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    },
+    toast: () => stage("toast").querySelector(".ds-btn").click(),
+    dialog: async () => { const done = openDialog(dialog); await wait(900); dialog.close("replay"); await done; },
+    "palette-highlight": async () => {
+      const input = pal.querySelector(".ds-pal__input");
+      for (let i = 0; i < 3; i += 1) { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await wait(250); }
+    },
+  };
+  for (const b of doc.querySelectorAll("[data-replay]")) b.addEventListener("click", () => REPLAY[b.dataset.replay]());
+}
+
+/**
+ * Покадровий перегляд (спека, 5.6): «Pause» зупиняє всі анімації сторінки — і CSS-переходи, і WAAPI; повзунок ставить їм
+ * `currentTime` (крок 16 мс — стрілками). Поки на паузі, нові анімації (Replay) теж стають на час повзунка.
+ */
+function attachFrames(doc) {
+  const btn = doc.getElementById("g-pause");
+  const range = doc.getElementById("g-time");
+  const out = doc.getElementById("g-time-out");
+  const win = doc.defaultView;
+  const end = (a) => a.effect?.getComputedTiming().endTime ?? 0;
+  let paused = false, raf = 0;
+  const seek = () => {
+    const t = Number(range.value);
+    for (const a of doc.getAnimations()) { a.pause(); a.currentTime = Math.min(t, end(a)); }
+    out.textContent = `${t} ms · frame ${Math.round(t / 16)}`;
+  };
+  const hold = () => {
+    const all = doc.getAnimations();
+    const longest = Math.max(320, ...all.map(end).filter(Number.isFinite));
+    range.max = String(Math.ceil(longest / 16) * 16);
+    if (all.some((a) => a.playState === "running")) seek();
+    raf = win.requestAnimationFrame(hold);
+  };
+  btn.addEventListener("click", () => {
+    paused = !paused;
+    btn.setAttribute("aria-pressed", String(paused));
+    range.disabled = !paused;
+    if (paused) { range.value = "0"; seek(); hold(); return; }
+    win.cancelAnimationFrame(raf);
+    for (const a of doc.getAnimations()) a.play();
+  });
+  range.addEventListener("input", seek);
+}
+
+/** Намалювати вітрину в `doc` і оживити її. `env` — середовище `motion.js` (`browserEnv()`): множники руху воно читає з CSS
+    (М12), тож панель вітрини міняє лише CSS. */
 export function renderGallery(doc, env) {
   const root = doc.getElementById("ds-gallery");
   const html = doc.documentElement;
-  const state = { still: false };
-  const genv = { ...env, matchMedia: (q) => (state.still && q.includes("reduced-motion") ? { matches: true } : env.matchMedia?.(q)) };
-  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${liveHTML()}</main>`;
+  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
   const ratios = () => {
     const panel = doc.querySelector('[data-token="bg-panel"]');
     for (const el of doc.querySelectorAll("[data-ratio]")) {
@@ -278,19 +448,20 @@ export function renderGallery(doc, env) {
       el.textContent = `${ratio(doc, getComputedStyle(fg).backgroundColor, getComputedStyle(panel).backgroundColor).toFixed(1)}:1 on panel`;
     }
   };
-  attachSegment(doc.getElementById("g-space"), { onChange: (v) => { html.dataset.spaceColor = v; ratios(); } }, genv);
-  attachSegment(doc.getElementById("g-scene"), { onChange: (v) => { if (v === "dark") html.dataset.scene = "dark"; else delete html.dataset.scene; } }, genv);
+  attachSegment(doc.getElementById("g-space"), { onChange: (v) => { html.dataset.spaceColor = v; ratios(); } });
+  attachSegment(doc.getElementById("g-scene"), { onChange: (v) => { if (v === "dark") html.dataset.scene = "dark"; else delete html.dataset.scene; } });
   attachSegment(doc.getElementById("g-motion"), { onChange: (v) => {
-    state.still = v === "still";
-    genv.scale = v === "slow" ? 4 : 1;
-    /* Знімаємо, а не ставимо 1: інакше вбудований стиль перебив би системне «менше руху» з tokens.css. */
-    if (genv.scale === 4) html.style.setProperty("--ds-motion", "4"); else html.style.removeProperty("--ds-motion");
-    if (state.still) html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
-  } }, genv);
+    /* Знімаємо, а не ставимо 1: інакше вбудований стиль перебив би системне «менше руху» з tokens.css. JS читає обидва
+       множники з CSS (М12), тож іншого перемикача не треба. */
+    if (v === "slow") html.style.setProperty("--ds-motion", "4"); else html.style.removeProperty("--ds-motion");
+    if (v === "still") html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
+  } });
   doc.getElementById("g-contrast").addEventListener("input", (e) => { html.style.setProperty("--ds-contrast", e.target.value); ratios(); });
   doc.getElementById("g-play").addEventListener("click", () => { for (const d of doc.querySelectorAll(".g-dot")) d.classList.toggle("g-dot--end"); });
-  for (const seg of root.querySelectorAll(".g-main .ds-seg")) attachSegment(seg, {}, genv);
-  attachLive(doc, genv);
+  for (const seg of root.querySelectorAll(".g-main [data-case] .ds-seg")) attachSegment(seg);
+  attachLive(doc, env);
+  attachMotion(doc, env);
+  attachFrames(doc);
   ratios();
   return { cases: root.querySelectorAll("[data-case]").length };
 }

@@ -64,3 +64,43 @@ test("id у вітрині унікальні — поповери, діалог
   const ids = CASES.flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
 });
+
+/* ───── 1c: мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
+import { MOTION, motionHTML } from "../app/ds-gallery.js";
+import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
+
+/** Рядки таблиці 5.3 спеки — по запису `MOTION` на кожен. Новий рядок спеки додається сюди й у `MOTION` разом. */
+const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
+  "tooltip-show", "toast", "dialog", "palette-highlight"];
+
+test("MOTION: по запису на кожен рядок таблиці 5.3 — без зайвих і без повторів", () => {
+  assert.deepEqual(MOTION.map((m) => m.id), ROWS_5_3);
+});
+
+test("MOTION: поля картки за 5.2 — кроки 1…4, криві токенів, словники keyboard / interrupt / reduced", () => {
+  for (const m of MOTION) {
+    for (const t of [m.enter, m.exit].filter(Boolean)) {
+      assert.ok(Number.isInteger(t.d) && t.d >= 1 && t.d <= 4, `${m.id}: крок ${t.d}`);
+      assert.ok(["out", "inOut", "in"].includes(t.ease), `${m.id}: крива ${t.ease}`);
+    }
+    assert.ok(["jump", "same", "none"].includes(m.keyboard), `${m.id}: keyboard ${m.keyboard}`);
+    assert.ok(["retarget", "replace", "none"].includes(m.interrupt), `${m.id}: interrupt ${m.interrupt}`);
+    assert.ok(["fade", "jump", "none"].includes(m.reduced), `${m.id}: reduced ${m.reduced}`);
+    assert.equal(m.animates.length === 0, m.enter == null, `${m.id}: нічого не рухається ⇔ немає часу появи`);
+    assert.ok(m.component && m.name && m.trigger && m.note, `${m.id}: тексти картки`);
+  }
+});
+
+test("MOTION називає лише те, що пропускає охоронець ds.css (М5)", () => {
+  const allowed = [...TRANSITION_PROPS, ...Object.values(TRANSITION_EXCEPTIONS).flat()];
+  assert.deepEqual(MOTION.flatMap((m) => m.animates.filter((p) => !allowed.includes(p)).map((p) => `${m.id}: ${p}`)), []);
+});
+
+test("розділ Motion: картка, живий екземпляр і «Replay» на кожен запис; id унікальні разом із випадками", () => {
+  const html = motionHTML();
+  for (const m of MOTION) {
+    for (const attr of [`data-motion="${m.id}"`, `id="m-${m.id}"`, `data-replay="${m.id}"`]) assert.ok(html.includes(attr), `${m.id}: ${attr}`);
+  }
+  const ids = [...CASES, { html }].flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((x) => x[1]));
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});
