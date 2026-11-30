@@ -1068,8 +1068,10 @@ test("flow-2c Т-В12: кнопка експорту — data-act/aria-haspopup/
   assert.match(m[0], /title="Експорт · ⇧⌘E"/);
   assert.match(m[0], /data-dd="export"/, "кнопка відкриває меню, а не запускає експорт");
   assert.match(h, /class="ddhost exp-extra"/, "клас ярусу, яким ховає її контейнерний запит");
-  const z2x = /<div class="zone-2x">[\s\S]*?<\/div>\s*<div class="ddhost view-more">/.exec(h);
-  assert.ok(z2x && z2x[0].includes('data-act="export"'), "між ширинами й «⋯», у зоні 2x");
+  const zx = h.indexOf('class="zone-2x"'), mo = h.indexOf('class="ddhost view-more"'), ex = h.indexOf('data-act="export"'), fg = h.indexOf('data-act="figma"');
+  assert.ok(zx >= 0 && mo > zx && ex > mo, "P6: експорт — після «⋯», тобто поза зоною 2x, у правій частині смуги");
+  assert.ok(h.indexOf('class="zone zone-3"') < ex, "експорт лежить усередині зони 3");
+  assert.ok(fg > ex, "P6: «В Figma» є й стоїть правіше за експорт");
   for (const o of [{ mode: "flow" }, { mode: "layout", flowExport: true }, { mode: "overview", flowExport: true }]) {
     assert.doesNotMatch(html(o), /data-act="export"|exp-extra/, JSON.stringify(o));
   }

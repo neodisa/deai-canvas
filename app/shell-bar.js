@@ -372,7 +372,7 @@ function zone2xHTML(model, state, openDd) {
       title="${esc(t("view"))}">${ico("dots")}</button>
     ${moreOpen ? ddMore(model, { ...state, openDd }) : ""}
   </div>`;
-  return `<div class="zone-2x">${vpSeg(model)}${exportBtn(model, openDd)}${more}</div>`;
+  return `<div class="zone-2x">${vpSeg(model)}${more}</div>`;
 }
 
 /* ── зона 3: GitLab і публікація ──────────────────────────────────────────── */
@@ -561,7 +561,7 @@ export function barHTML(model, state) {
   const zone2 = home ? "" : zone2HTML(model);
   const publish = model.zone3.find((x) => x.id === "publish");
   const zone3 = home ? ""
-    : `${zone2xHTML(model, state, openDd)}${figmaBtn(model)}${zoneGl(model, state ?? {}, openDd)}${zonePublish(publish, openDd)}`;
+    : `${zone2xHTML(model, state, openDd)}${exportBtn(model, openDd)}${figmaBtn(model)}${zoneGl(model, state ?? {}, openDd)}${zonePublish(publish, openDd)}`;
 
   const errbar = model.error
     ? `<div class="errbar">${ico("warn")}<span>${esc(t(model.error.whyKey))}</span>
