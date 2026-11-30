@@ -2910,3 +2910,16 @@ body.fx-printing #fx-print{display:block}
 .fv-walk-sep[hidden]{display:none}
 .fv-walk-side{display:inline-flex;flex:none;gap:2px}
 
+
+/* flow-2g: Г1-ui */
+/* UI-03: перелік ⚠ лежить у контексті шапки (z 3), а «Показати»/зум — у контексті полотна (z 6/8); поки перелік відкритий, шапка вище */
+.flow-head:has(.fv-checks-list:not([hidden])){z-index:9}
+/* UI-04: кружок кроку проходу — у правому верхньому куті вузла: заголовок кадру стоїть над лівим */
+.fv-step{left:auto;right:calc(-11px*var(--k))}
+/* UI-19: крихти на світлій шапці полотна — тіньові токени оболонки (--dim) тут давали ≈1,9:1 */
+.fv-crumbs .ft-crumb{color:var(--muted)}
+.fv-crumbs .ft-crumb:hover{background:var(--g200);color:var(--text)}
+.fv-crumbs .ft-sep{color:var(--muted)}
+/* UI-17: мінікарта в спокої — виразніша, рамка видимої області читається й напівпрозорою */
+.fv-mini{opacity:.7}
+.fv-mini-vp{border-color:var(--g700);background:color-mix(in oklch,var(--g700) 10%,transparent)}
