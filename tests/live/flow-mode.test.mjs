@@ -1595,7 +1595,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   }, [flow, it]);
   const revOf = (it = "it1") => page.evaluate(async (it) => (await (await fetch(`/api/flow?it=${it}`, { cache: "no-store" })).json()).rev, it);
   const hash = () => page.evaluate(() => location.hash);
-  const crumbs = () => page.locator("#flow-head .fv-crumbs").innerText();
+  const crumbs = () => page.locator("#flow-head .fv-crumbs").evaluate((el) => [...el.querySelectorAll(".ft-crumb, b")].map((e) => e.textContent.trim()).join("/"));
   const openAt = async (h) => {
     await page.goto(`${url}/app/${h}`);
     await page.reload();
@@ -1625,7 +1625,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   await page.waitForFunction(() => document.querySelector("#flow-head .fv-crumbs")?.innerText.trim() === "A");
   await page.click('[data-act="navback"]');
   await page.waitForFunction(() => /fl=b/.test(location.hash));
-  await page.waitForFunction(() => /A\s*\/\s*B/.test(document.querySelector("#flow-head .fv-crumbs")?.innerText ?? ""));
+  await page.waitForFunction(() => [...document.querySelectorAll("#flow-head .fv-crumbs .ft-crumb, #flow-head .fv-crumbs b")].map((e) => e.textContent.trim()).join("/") === "A/B");
 
   /* п. 3: «Вписати» на малому флоу — кадри; ⌘ + колесо від себе до кінця — схема */
   await page.locator("#flow-root .fv-zoom-pct").click();

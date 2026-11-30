@@ -7,6 +7,7 @@ import {
   menuItems, menuHTML, layerRenamable, topMove,
   dropZone, isInside, canDrop, planMove, isNoopMove, dropPlan,
 } from "../app/flow-tree.js";
+import { icoInline, KIND_ICON } from "../app/icons.js";
 
 const parsed = readFlows({ version: 3, flows: [
   { id: "a", title: "A", nodes: [{ id: "s", kind: "start" }], edges: [] },
@@ -198,7 +199,7 @@ test("kind із прототипного ланцюга не дає функці
   for (const kind of ["toString", "__proto__", "constructor", "hasOwnProperty"]) {
     const h = L({ kind });
     assert.doesNotMatch(h, /function|\[native|undefined/);
-    assert.match(h, /<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect/, kind);
+    assert.ok(h.includes(icoInline(KIND_ICON.screen, 14)), kind);   // запасна — «екран» з єдиного набору
   }
 });
 
@@ -376,4 +377,31 @@ test("isNoopMove / dropPlan: те саме місце — нічого; інше
   assert.equal(isNoopMove(P, "d", { parent: null, after: "x" }), true);
   assert.equal(isNoopMove(P, "x", { parent: null, after: null }), true, "перший лишається першим");
   assert.equal(isNoopMove(P, "d", { parent: "e", after: null }), false);
+});
+
+/* ── flow-2g Г1 ── */
+test("P21: підфлоу в «Шарах» — власний підпис, інакше назва дочірнього флоу, інакше типова", () => {
+  const p = readFlows({ version: 3, flows: [
+    { id: "f", title: "F", nodes: [{ id: "s", kind: "start" }, { id: "a", kind: "sub", flow: "child" }, { id: "b", kind: "sub", flow: "child", label: "Свій підпис" },
+      { id: "c", kind: "sub", flow: "nope" }], edges: [{ from: "s", to: "a" }], path: ["s", "a"] },
+    { id: "child", title: "Дочірній", parent: "f", nodes: [], edges: [] }] }, []);
+  const titles = new Map(p.flows.map((f) => [f.id, f.title]));
+  const by = Object.fromEntries(layerRows(p.flows[0], new Set(), { flowTitle: (id) => titles.get(id) ?? null, fallback: "Підфлоу" }).map((r) => [r.ref, r.label]));
+  assert.deepEqual([by.a, by.b, by.c], ["Дочірній", "Свій підпис", "Підфлоу"]);
+  assert.equal(layerRows(p.flows[0]).find((r) => r.ref === "a").label, "", "без третього аргументу — як було");
+});
+test("P8: роздільник крихт — іконка-шеврон, а не «/»; поточна — <b>; попередні — кнопки", () => {
+  const h = crumbsHTML([{ id: "r", title: "Корінь" }, { id: "c", title: "Дитина" }]);
+  assert.ok(!h.includes(">/<"));
+  assert.match(h, /<span class="ft-sep" aria-hidden="true"><svg [^>]*viewBox="0 0 24 24"/);
+  assert.match(h, /<b>Дитина<\/b>/);
+  assert.match(h, /<button[^>]*data-flow="r"/);
+});
+test("P20: рядки «Шарів» і «Флоу» малюють іконки єдиного набору (інлайн, без спрайта) для кожного типу вузла", () => {
+  for (const kind of ["screen", "state", "decision", "sub", "start", "end"]) {
+    const h = layerHTML({ ref: "n", label: "N", kind, depth: 0, step: null }, { problems: [], sel: false, hover: false });
+    assert.ok(h.includes(icoInline(KIND_ICON[kind], 14)), kind);
+    assert.ok(!h.includes("<use"), `${kind}: без <use>`);
+  }
+  assert.ok(rowHTML({ id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 1 }, { sel: false, hover: false }).includes(icoInline(KIND_ICON.flow, 14)));
 });

@@ -2842,3 +2842,10 @@ body.fx-printing #fx-print{display:block}
 .fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
 .isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
 .isl-btn[data-act="fxtool"]:disabled:hover{background:none}
+
+/* flow-2g: Г1 */
+/* P8: крихти — тихі посилання з шевроном замість «/» (шапка полотна темна: токени оболонки) */
+.fv-crumbs .ft-crumb{padding:3px 6px;border:0;background:none;font:inherit;color:var(--dim);text-decoration:none;border-radius:6px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;cursor:pointer}
+.fv-crumbs .ft-crumb:hover{background:var(--s3);color:var(--hi)}
+.fv-crumbs .ft-crumb:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.fv-crumbs .ft-sep{display:inline-flex;vertical-align:middle;margin:0 2px;color:var(--dim)}

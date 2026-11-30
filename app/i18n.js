@@ -1978,7 +1978,8 @@ const UK = {
   fxToolScreen: 'Екран · S',
   fxToolDecision: 'Рішення · D',
   fxToolTransition: 'Перехід · A',
-  fxAlreadyInFlow: 'Цей екран уже є у флоу',
+  fxAlreadyInFlow: 'Цей екран уже є у флоу',  /* flow-2g: Г1 */
+  fgSubDefault: 'Підфлоу',
 };
 
 const EN = {
@@ -3716,7 +3717,8 @@ const EN = {
   fxToolScreen: "Screen · S",
   fxToolDecision: "Decision · D",
   fxToolTransition: "Transition · A",
-  fxAlreadyInFlow: "This screen is already in the flow",
+  fxAlreadyInFlow: "This screen is already in the flow",  /* flow-2g: Г1 */
+  fgSubDefault: "Subflow",
 };
 
 /** Підтримувані мови інтерфейсу, у порядку типовості: українська — типова. */

@@ -11,6 +11,7 @@ import { t as tr } from "./i18n.js";
 import { mainPath, LOOSE_ID } from "./flow-model.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, canRename } from "./flow-edit-geom.js";
+import { icoInline, KIND_ICON } from "./icons.js";
 
 /** Ключ збереження згорнутих флоу (JSON-список id): свій на задачу (id флоу в різних задачах повторюються). */
 export const foldKey = (task) => `dc-flow-fold:${task ?? ""}`;
@@ -56,7 +57,7 @@ export function treeRows(tree, folded) {
 
 /** Шари відкритого флоу: вузли (шлях — першим, у порядку шляху; решта — як у файлі), номер кроку для вузлів
  *  mainPath, стани вкладені. `foldedLayers` — `ref` вузлів, чиї стани сховано. */
-export function layerRows(flow, foldedLayers = new Set()) {
+export function layerRows(flow, foldedLayers = new Set(), { flowTitle = null, fallback = "" } = {}) {
   const path = mainPath(flow);
   const at = new Map(path.map((id, i) => [id, i]));
   const nodes = flow.nodes.map((n, i) => ({ n, i }));
@@ -70,7 +71,9 @@ export function layerRows(flow, foldedLayers = new Set()) {
   for (const { n } of nodes) {
     const states = n.states ?? [];
     const open = !foldedLayers.has(n.id);
-    rows.push({ ref: n.id, label: n.label, kind: n.kind, depth: 0, step: at.has(n.id) ? at.get(n.id) + 1 : null,
+    // P21: підфлоу без власного підпису показує назву дочірнього флоу, далі — типову (ланцюжок n.label → назва → типова)
+    const label = n.kind === "sub" ? (n.label || flowTitle?.(n.flow) || fallback) : n.label;
+    rows.push({ ref: n.id, label, kind: n.kind, depth: 0, step: at.has(n.id) ? at.get(n.id) + 1 : null,
       hasKids: states.length > 0, open });
     if (open) for (const s of states) {
       rows.push({ ref: `${n.id}#${s.id}`, label: s.label, kind: "state", depth: 1, step: null, hasKids: false, open: true });
@@ -107,18 +110,8 @@ export function flowChecks(checks, flowId) {
 const CHEV = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 2l3 3-3 3"/></svg>';
 const DOTS = '<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/><circle cx="11" cy="7" r="1.2"/></svg>';
 const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2v8M2 6h8"/></svg>';
-const ICON = {
-  flow: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 3.5v9M12 3.5v9"/></svg>',
-  loose: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 2"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/></svg>',
-  screen: '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="11" height="9" rx="1.3"/><path d="M1.5 5h11"/></svg>',
-  state: '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="6" r="3.6"/></svg>',
-  decision: '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M7 1.5L12.5 7 7 12.5 1.5 7z"/></svg>',
-  start: '<svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor"><rect x="1" y="4" width="12" height="6" rx="3"/></svg>',
-  end: '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="4.5" width="11" height="5" rx="2.5"/></svg>',
-  sub: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 3.5v9M12 3.5v9"/></svg>',
-};
-// Внутрішні SVG-константи — не дані; тип вузла з даних береться лише як ключ таблиці, у розмітку не йде.
-const iconOf = (kind) => (Object.hasOwn(ICON, kind) ? ICON[kind] : ICON.screen);
+// Іконки — єдиний набір `icons.js` (інлайн: фікстура й експорт не мають спрайта); тип з даних береться лише ключем таблиці, у розмітку не йде.
+const iconOf = (kind) => icoInline(Object.hasOwn(KIND_ICON, kind) ? KIND_ICON[kind] : KIND_ICON.screen, 14);
 const depthOf = (d) => Math.max(0, Number(d) || 0);
 
 const chevHTML = (attr, id, hasKids, open) => (hasKids
@@ -131,7 +124,7 @@ export function rowHTML(row, { sel, hover, more = false, menuOpen = false }) {
   const cls = `ft-row${sel ? " sel" : ""}${hover ? " hv" : ""}`;
   return `<div class="${cls}" data-flow-row="${esc(row.id)}" role="treeitem" tabindex="0"${expandedAttr(row.hasKids, row.open)} style="--d:${depthOf(row.depth)}">`
     + chevHTML("data-chev", row.id, row.hasKids, row.open)
-    + `<span class="ft-ic">${ICON.flow}</span><span class="ft-nm">${esc(row.title)}</span>`
+    + `<span class="ft-ic">${icoInline(KIND_ICON.flow, 14)}</span><span class="ft-nm">${esc(row.title)}</span>`
     + `<span class="ft-mt" title="${esc(tr("ftSteps", row.steps))}">${row.steps ? esc(row.steps) : ""}</span>`
     + (more ? `<button type="button" class="ft-more" data-act="menu" aria-haspopup="menu" aria-expanded="${menuOpen ? "true" : "false"}" aria-label="${esc(tr("ftMenu"))}">${DOTS}</button>` : "")
     + `</div>`;
@@ -154,7 +147,7 @@ export function crumbsHTML(crumbs) {
   const last = crumbs.length - 1;
   return crumbs.map((c, i) => (i === last
     ? `<b>${esc(c.title)}</b>`
-    : `<button type="button" class="ft-crumb" data-flow="${esc(c.id)}">${esc(c.title)}</button><span class="ft-sep">/</span>`)).join("");
+    : `<button type="button" class="ft-crumb" data-flow="${esc(c.id)}">${esc(c.title)}</button><span class="ft-sep" aria-hidden="true">${icoInline("chevright", 12)}</span>`)).join("");
 }
 
 /* ── правка (Т-Б13a): правила й меню — чиста частина ── */
@@ -287,14 +280,15 @@ function paint(el) {
   const loose = parsed?.orphans?.length ?? 0;
   if (loose) {
     h += `<div class="ft-row ft-loose${flowId === LOOSE_ID ? " sel" : ""}" data-loose role="treeitem" tabindex="0" style="--d:0">`
-      + `<span class="ft-chev none" aria-hidden="true">${CHEV}</span><span class="ft-ic">${ICON.loose}</span>`
+      + `<span class="ft-chev none" aria-hidden="true">${CHEV}</span><span class="ft-ic">${icoInline(KIND_ICON.loose, 14)}</span>`
       + `<span class="ft-nm">${esc(T("ftLoose"))}</span><span class="ft-mt">${esc(loose)}</span></div>`;
   }
   h += "</div></section>";
   const flow = (parsed?.flows ?? []).find((f) => f.id === flowId);
   if (flow) {
     h += `<section class="ft-sec grow" data-ft-sec="layers"><div class="ft-h"><span class="ft-ht">${esc(T("ftLayers"))}</span></div><div class="ft-list">`;
-    for (const r of layerRows(flow, foldedLayers)) {
+    const subTitle = new Map((parsed?.flows ?? []).map((f) => [f.id, f.title]));
+    for (const r of layerRows(flow, foldedLayers, { flowTitle: (id) => subTitle.get(id) ?? null, fallback: T("fgSubDefault") })) {
       h += layerHTML(r, { problems: problemsByRef?.get(r.ref) ?? [], sel: r.ref === sel, hover: r.ref === hover });
     }
     h += "</div></section>";
