@@ -124,3 +124,13 @@
 .ds-tip[popover]:not(:popover-open){opacity:0}
 @starting-style{.ds-tip:popover-open{opacity:0}}
 .ds-tip__text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+/* ───── Тост ───── */
+.ds-toasts{position:fixed;z-index:var(--ds-z-toast);inset:auto 0 var(--ds-g-7) 0;display:flex;justify-content:center;pointer-events:none}
+.ds-toast{--_h:40px;--_rise:8px;box-sizing:border-box;display:inline-flex;align-items:center;gap:var(--ds-g-2);min-height:var(--_h);
+  padding:0 var(--ds-g-3) 0 var(--ds-g-6);border-radius:var(--ds-r-full);background:var(--ds-bg-raised);
+  box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);pointer-events:auto;
+  transition:opacity var(--ds-d-3) var(--ds-ease-out),transform var(--ds-d-3) var(--ds-ease-out)}
+@starting-style{.ds-toast{opacity:0;transform:translateY(calc(var(--_rise)*var(--ds-move)))}}
+.ds-toast__text{margin-right:var(--ds-g-3);padding:var(--ds-g-3) 0}
