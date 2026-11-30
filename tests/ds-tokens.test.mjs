@@ -1,0 +1,157 @@
+/* Охоронці `app/tokens.css` (Visual v2, крок 0): простір імен, шкали, звʼязок із кольорами просторів, контраст
+   генератора на 6 просторах × 3 рівнях контрасту, гамут, шрифт, reduced motion. Обчислення — `tests/_ds-eval.mjs`. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { dsTheme, contrast, calcNumber, declarations, stripComments, stripMedia } from "./_ds-eval.mjs";
+
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
+const TOKENS = readFileSync(path.join(APP, "tokens.css"), "utf8");
+const STYLES = readFileSync(path.join(APP, "styles.css"), "utf8");
+const SPACES = [1, 2, 3, 4, 5, 6];
+const LEVELS = [0, 0.5, 1];
+
+test("обчислювач: calc рахує дужки, пріоритет і унарний мінус", () => {
+  assert.equal(calcNumber("calc(.162 - .02*.5)"), 0.152);
+  assert.equal(calcNumber("calc((1 + 2)*3)"), 9);
+  assert.equal(calcNumber("calc(.05*1.4 + .02)").toFixed(3), "0.090");
+  assert.equal(calcNumber("-calc(2/4)"), -0.5);
+  assert.equal(calcNumber("calc(1 * -2)"), -2);
+  assert.throws(() => calcNumber("calc(1 +)"));
+});
+
+test("обчислювач: бінарні + і − у calc() лише з пробілами з обох боків — як у CSS (інакше браузер відкине значення)", () => {
+  for (const bad of ["calc(.162-.02*.5)", "calc(.162 -.02*.5)", "calc(.162- .02*.5)", "calc(1+2)", "calc(1 -(2))"]) {
+    assert.throws(() => calcNumber(bad), undefined, bad);
+  }
+});
+
+test("простір імен: tokens.css оголошує лише `--ds-*` і нічого не фарбує сам — і всередині `@media` теж", () => {
+  const css = stripComments(TOKENS);
+  /* at-правила — рівно ці два: нове (`@import`, `@supports`, ще одне `@media`) обчислювач не бачить або бачить
+     криво (stripMedia знає лише один рівень вкладення), тож спершу навчіть його, потім додайте сюди */
+  const atRules = [...css.matchAll(/@[\w-]+[^{;]*/g)].map((m) => m[0].trim().replace(/\s+/g, " "));
+  assert.deepEqual(atRules, ["@font-face", "@media (prefers-reduced-motion:reduce)"]);
+  /* заголовок `@media` розгортаємо, а не вирізаємо блок: оголошення всередині теж мусять бути `--ds-*` */
+  const clean = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@media[^{]*\{/g, "");
+  const decls = [...clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) =>
+    m[2].split(";").map((d) => d.trim()).filter(Boolean).map((d) => d.split(":")[0].trim()));
+  assert.ok(decls.length > 80, `знайдено лише ${decls.length} оголошень — парсер сліпий`);
+  const foreign = decls.filter((p) => !p.startsWith("--ds-"));
+  assert.deepEqual(foreign, [], "у tokens.css лише власні властивості `--ds-*` (без color-scheme, font, background…)");
+});
+
+test("простір імен: styles.css не оголошує `--ds-*` (лише читає)", () => {
+  const own = [...stripComments(STYLES).matchAll(/(?<![\w-])(--ds-[\w-]+)\s*:/g)].map((m) => m[1]);
+  assert.deepEqual(own, []);
+});
+
+test("шкали — ті, що в спеці (зміна шкали — рішення, а не дрейф)", () => {
+  const root = declarations(stripMedia(stripComments(TOKENS)), [":root"]);
+  const want = {
+    "--ds-fs-1": "11px", "--ds-fs-2": "12px", "--ds-fs-3": "13px", "--ds-fs-4": "15px", "--ds-fs-5": "20px",
+    "--ds-fw-1": "400", "--ds-fw-2": "500", "--ds-fw-3": "600",
+    "--ds-r-1": "4px", "--ds-r-2": "6px", "--ds-r-3": "10px", "--ds-r-full": "999px",
+    "--ds-h-1": "24px", "--ds-h-2": "28px", "--ds-h-3": "32px", "--ds-h-4": "36px",
+    "--ds-h-tabs": "40px", "--ds-h-head": "52px", "--ds-ctl": "var(--ds-h-3)",
+    "--ds-d-1": "calc(100ms*var(--ds-motion))", "--ds-d-2": "calc(160ms*var(--ds-motion))",
+    "--ds-d-3": "calc(240ms*var(--ds-motion))", "--ds-d-4": "calc(320ms*var(--ds-motion))",
+    "--ds-ease-out": "cubic-bezier(.2,.8,.2,1)", "--ds-ease-in-out": "cubic-bezier(.6,0,.2,1)",
+    "--ds-ease-in": "cubic-bezier(.4,0,1,1)", "--ds-motion": "1", "--ds-move": "1",
+    "--ds-acc-h": "var(--ds-space-h)", "--ds-acc-c": "var(--ds-space-c)",
+  };
+  for (const [k, v] of Object.entries(want)) assert.equal(root.get(k), v, k);
+});
+
+test("простори: відтінок і хрома `data-space-color` дорівнюють `--space-N` зі styles.css", () => {
+  for (const n of SPACES) {
+    const m = STYLES.match(new RegExp(`--space-${n}:oklch\\(\\s*[\\d.]+\\s+([\\d.]+)\\s+([\\d.]+)\\s*\\)`));
+    assert.ok(m, `у styles.css немає --space-${n}:oklch(L C H)`);
+    const t = dsTheme(TOKENS, { space: n });
+    assert.equal(Number(t.value("--ds-space-c")), Number(m[1]), `хрома простору ${n}`);
+    assert.equal(Number(t.value("--ds-space-h")), Number(m[2]), `відтінок простору ${n}`);
+  }
+});
+
+test("генератор справді залежить від простору й контрасту (інакше охоронці нижче нічого не стережуть)", () => {
+  assert.notDeepEqual(dsTheme(TOKENS, { space: 1 }).rgb("--ds-accent"), dsTheme(TOKENS, { space: 2 }).rgb("--ds-accent"));
+  assert.notDeepEqual(dsTheme(TOKENS, { contrast: 0 }).rgb("--ds-fg-3"), dsTheme(TOKENS, { contrast: 1 }).rgb("--ds-fg-3"));
+  assert.notDeepEqual(dsTheme(TOKENS).rgb("--ds-stage"), dsTheme(TOKENS, { scene: "dark" }).rgb("--ds-stage"));
+});
+
+function pairs(t, fgs, bgs, min) {
+  const bad = [];
+  for (const fg of fgs) for (const bg of bgs) {
+    const r = contrast(t.rgb(fg), t.rgb(bg));
+    if (r < min) bad.push(`${fg} на ${bg}: ${r.toFixed(2)}`);
+  }
+  return bad;
+}
+
+test("текст ≥ 4,5:1 на кожній поверхні — 6 просторів × контраст 0 / 0,5 / 1", () => {
+  const bad = [];
+  for (const space of SPACES) for (const c of LEVELS) {
+    const t = dsTheme(TOKENS, { space, contrast: c });
+    bad.push(...pairs(t, ["--ds-fg-1", "--ds-fg-2", "--ds-fg-3"],
+      ["--ds-bg-base", "--ds-bg-panel", "--ds-bg-raised", "--ds-bg-overlay", "--ds-bg-sunken"], 4.5)
+      .map((s) => `простір ${space}, контраст ${c}: ${s}`));
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("акцент: текст на кнопці і текст акцентом ≥ 4,5:1; фокус і маркер ≥ 3:1", () => {
+  const bad = [];
+  for (const space of SPACES) for (const c of LEVELS) {
+    const t = dsTheme(TOKENS, { space, contrast: c });
+    const at = `простір ${space}, контраст ${c}: `;
+    bad.push(...pairs(t, ["--ds-on-accent"], ["--ds-accent", "--ds-accent-hover"], 4.5).map((s) => at + s));
+    bad.push(...pairs(t, ["--ds-accent-text"], ["--ds-bg-panel", "--ds-bg-raised"], 4.5).map((s) => at + s));
+    bad.push(...pairs(t, ["--ds-focus", "--ds-marker"], ["--ds-bg-base", "--ds-bg-panel"], 3).map((s) => at + s));
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("сцена: підписи ≥ 4,5:1 на сцені й на плашках сцени — світла (типово) і темна", () => {
+  const bad = [];
+  for (const scene of ["light", "dark"]) {
+    const t = dsTheme(TOKENS, { scene });
+    bad.push(...pairs(t, ["--ds-stage-fg-1", "--ds-stage-fg-2"], ["--ds-stage", "--ds-stage-raised"], 4.5)
+      .map((s) => `${scene}: ${s}`));
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("гамут: акцент, фокус і маркер кожного простору лишаються в sRGB (канал −1…256 до обрізання)", () => {
+  const out = [];
+  for (const space of SPACES) {
+    const t = dsTheme(TOKENS, { space, contrast: 1 });
+    for (const name of ["--ds-accent", "--ds-accent-hover", "--ds-accent-text", "--ds-on-accent", "--ds-focus", "--ds-marker"]) {
+      const raw = t.rgbRaw(name);
+      if (raw.some((v) => v < -1 || v > 256)) out.push(`простір ${space} ${name}: ${raw.map((v) => v.toFixed(0)).join(",")}`);
+    }
+  }
+  assert.deepEqual(out, []);
+});
+
+test("пін: `--ds-pin` дорівнює `LOCAL_PIN_COLOR` з app.js — спільний інваріант із коментатором (спека 4.5)", () => {
+  const m = readFileSync(path.join(APP, "app.js"), "utf8").match(/const LOCAL_PIN_COLOR\s*=\s*['"](#[0-9a-fA-F]{6})['"]/);
+  assert.ok(m, "у app.js немає const LOCAL_PIN_COLOR = '#rrggbb'");
+  const pin = declarations(stripMedia(stripComments(TOKENS)), [":root"]).get("--ds-pin");
+  assert.equal(pin?.toLowerCase(), m[1].toLowerCase());
+});
+
+test("шрифт: @font-face веде на локальний InterVariable.woff2 (woff2), поруч — ліцензія OFL", () => {
+  const url = TOKENS.match(/@font-face\s*\{[^}]*src:\s*url\("([^"]+)"\)\s*format\("woff2"\)/);
+  assert.ok(url, "немає @font-face з url(...) format(\"woff2\")");
+  const file = path.join(APP, url[1]);
+  assert.ok(existsSync(file), `немає файла ${url[1]}`);
+  assert.equal(readFileSync(file).subarray(0, 4).toString("latin1"), "wOF2", "файл не woff2");
+  const lic = readFileSync(path.join(path.dirname(file), "LICENSE-Inter.txt"), "utf8");
+  assert.match(lic, /SIL Open Font License/);
+});
+
+test("reduced motion: `--ds-move` стає 0 під prefers-reduced-motion", () => {
+  assert.match(stripComments(TOKENS), /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{\s*--ds-move:\s*0\s*\}\s*\}/);
+});

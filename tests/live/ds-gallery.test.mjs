@@ -1,0 +1,315 @@
+/**
+ * Вітрина дизайн-системи Visual v2 у браузері (спека компонентів, 6–7): сторінка `app/ds.html` піднімається будь-яким
+ * статичним сервером — тут `tests/live/_ds-static.mjs`, без `serve.py` і без `~/.deai`. Перевіряє: усі випадки намальовано, без
+ * помилок у консолі; Inter справді завантажено; сегмент — клавіші APG і бігунок переїжджає; простір міняє акцент;
+ * примус стану змінює вигляд; «менше руху» (системне і перемикач вітрини) обнуляє `--ds-move`. Партія 1b: меню, тултіп,
+ * тост, діалог і палітра — клавіатура, фокус, час (підроблений годинник `page.clock`), «менше руху».
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromium } from "playwright";
+import { freePort } from "./_port.mjs";
+import { serveApp } from "./_ds-static.mjs";
+import { CASES } from "../../app/ds-gallery.js";
+
+const PORT_BASE = 55100;
+
+let server, browser, base;
+test.before(async () => {
+  server = await serveApp(await freePort(PORT_BASE));
+  base = server.base;
+  browser = await chromium.launch();
+});
+test.after(async () => { await browser?.close(); await server?.close(); });
+
+async function open(opts = {}) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...opts });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto(`${base}/ds.html`);
+  await page.waitForFunction((n) => document.querySelectorAll("[data-case]").length === n, CASES.length);
+  return { page, errors };
+}
+
+test("усі випадки намальовано, у консолі чисто", async () => {
+  const { page, errors } = await open();
+  assert.equal(await page.locator("[data-case]").count(), CASES.length);
+  assert.equal(await page.locator("[data-case] .ds-btn").first().isVisible(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("шрифт: Inter завантажено з app/fonts, компоненти ним пишуть", async () => {
+  const { page } = await open();
+  assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('13px "Inter"'); }), true);
+  assert.match(await page.locator("[data-case] .ds-btn").first().evaluate((el) => getComputedStyle(el).fontFamily), /^"?Inter"?/);
+  await page.close();
+});
+
+test("сегмент: → обирає наступний, повз вимкнений; бігунок стрибає (клавіші — М3); фокус іде за вибором", async () => {
+  const { page } = await open();
+  const seg = page.locator('[data-case] .ds-seg[aria-label="Mode"]').first();
+  await seg.locator('[aria-checked="true"]').focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await seg.locator('[aria-checked="true"]').getAttribute("data-value"), "overview");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.value), "overview");
+  const [moving, transform, want] = await seg.evaluate((el) => {
+    const t = el.querySelector(".ds-seg__thumb");
+    return [t.getAnimations().length, t.style.transform, `translateX(${el.querySelector('[aria-checked="true"]').offsetLeft}px)`];
+  });
+  assert.equal(moving, 0, "від клавіші бігунок не анімується");
+  assert.equal(transform, want, "і одразу стоїть під обраним пунктом");
+  const why = page.locator('[data-case] .ds-seg:has(.ds-seg__why)').first();
+  await why.locator('[aria-checked="true"]').focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await why.locator('[aria-checked="true"]').getAttribute("data-value"), "flow", "вимкнений «overview» пропущено");
+  await page.close();
+});
+
+test("бігунок іде за розміром пунктів: пізній шрифт, інша мова", async () => {
+  const { page } = await open();
+  const seg = page.locator('[data-case] .ds-seg[aria-label="Mode"]').first();
+  await seg.evaluate((el) => {
+    el.querySelector('[data-value="flow"] span').textContent = "Потік даних сторінки";
+    el.querySelector('[aria-checked="true"] span').textContent = "Розкладка";
+  });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const [left, width, wantLeft, wantWidth] = await seg.evaluate((el) => {
+    const t = el.querySelector(".ds-seg__thumb");
+    const b = el.querySelector('[aria-checked="true"]');
+    return [t.style.transform, t.style.width, `translateX(${b.offsetLeft}px)`, `${b.offsetWidth}px`];
+  });
+  assert.deepEqual([left, width], [wantLeft, wantWidth]);
+  await page.close();
+});
+
+test("простір 4 міняє акцент основної кнопки", async () => {
+  const { page } = await open();
+  const primary = page.locator("[data-case] .ds-btn--primary").first();
+  const bg = () => primary.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const first = await bg();
+  await page.locator('#g-space [data-value="space-4"]').click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-4");
+  assert.notEqual(await bg(), first);
+  await page.close();
+});
+
+test("примус стану змінює вигляд (hover ≠ спокій)", async () => {
+  const { page } = await open();
+  const look = (i) => page.locator(`[data-case="${i}"] .ds-btn, [data-case="${i}"] > .ds-btn`).first()
+    .evaluate((el) => getComputedStyle(el).backgroundImage);
+  const rest = CASES.findIndex((c) => c.component === "button" && c.variant === "default" && c.state === "rest");
+  const hover = CASES.findIndex((c) => c.component === "button" && c.variant === "default" && c.state === "hover");
+  assert.notEqual(await look(hover), await look(rest));
+  await page.close();
+});
+
+const move = (page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ds-move").trim());
+const motion = (page, value) => page.locator(`#g-motion [data-value="${value}"]`).click();
+
+test("рух: «No movement» обнуляє `--ds-move`, «Normal» повертає токен", async () => {
+  const { page } = await open();
+  assert.equal(await move(page), "1");
+  await motion(page, "still");
+  assert.equal(await move(page), "0");
+  await motion(page, "normal");
+  assert.equal(await move(page), "1");
+  await page.close();
+});
+
+test("системне «менше руху»: `--ds-move` = 0, і перемикач вітрини його не перебиває", async () => {
+  const { page } = await open({ reducedMotion: "reduce" });
+  assert.equal(await move(page), "0");
+  await motion(page, "slow");
+  await motion(page, "normal");
+  assert.equal(await move(page), "0");
+  await page.close();
+});
+
+/* ───── Партія 1b: оверлеї ───── */
+
+/** Сторінка з підробленим годинником, зупиненим після завантаження: таймери йдуть лише від `page.clock.runFor`. */
+async function openPaused() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.clock.install();
+  await page.goto(`${base}/ds.html`);
+  await page.locator("#g-out").waitFor({ state: "attached" });
+  await page.locator("#g-menu-btn").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);   // справжня пауза: подія прокрутки ховає тултіп — нехай пройде до наведення
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+  return page;
+}
+const activeName = (page) => page.evaluate(() => {
+  const a = document.activeElement;
+  return a.querySelector?.(".ds-menu__label")?.firstChild?.textContent ?? a.id;
+});
+const isOpen = (page, id) => page.evaluate((x) => document.getElementById(x).matches(":popover-open, :modal"), id);
+
+test("меню: APG — ↓ відкриває на першому, по колу, End, літера, вимкнений не виконується, Enter, ↑ на останньому, Esc повертає фокус", async () => {
+  const { page, errors } = await open();
+  const btn = page.locator("#g-menu-btn");
+  const inMenu = () => page.waitForFunction(() => document.getElementById("g-menu").contains(document.activeElement));
+  await btn.focus();
+  await page.keyboard.press("ArrowDown");
+  await inMenu();
+  assert.equal(await btn.getAttribute("aria-expanded"), "true");
+  assert.equal(await activeName(page), "Rename");
+  const [m, t, vh] = await page.evaluate(() => [document.getElementById("g-menu").getBoundingClientRect().toJSON(),
+    document.getElementById("g-menu-btn").getBoundingClientRect().toJSON(), innerHeight]);
+  assert.ok(m.top >= 8 && m.bottom <= vh - 8, "меню в межах вікна");
+  assert.ok(m.bottom <= t.top || m.top >= t.bottom, "меню не накриває кнопку");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await activeName(page), "Duplicate");
+  await page.keyboard.press("End");
+  assert.equal(await activeName(page), "Delete");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await activeName(page), "Rename", "по колу");
+  await page.keyboard.press("p");
+  assert.equal(await activeName(page), "Publish", "перша літера");
+  await page.keyboard.press("Enter");
+  assert.equal(await isOpen(page, "g-menu"), true, "вимкнений пункт не виконується й меню не закриває");
+  await page.keyboard.press("s");
+  await page.keyboard.press("Enter");
+  assert.equal(await isOpen(page, "g-menu"), false);
+  assert.equal(await page.locator("#g-out").textContent(), "Menu: grid false");
+  assert.equal(await page.locator('#g-menu [data-value="grid"]').getAttribute("aria-checked"), "false");
+  assert.equal(await activeName(page), "g-menu-btn", "після вибору фокус — на кнопці");
+  assert.equal(await btn.getAttribute("aria-expanded"), "false");
+  await page.keyboard.press("ArrowUp");
+  await inMenu();
+  assert.equal(await activeName(page), "Delete", "↑ відкриває на останньому");
+  await page.keyboard.press("Escape");
+  assert.equal(await isOpen(page, "g-menu"), false);
+  assert.equal(await activeName(page), "g-menu-btn", "Esc повертає фокус на кнопку");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("тултіп: перший показ через 500 мс, сусідній — одразу, «тепла» група 300 мс, Esc ховає, обрізана назва — повністю", async () => {
+  const page = await openPaused();
+  const tip = () => page.evaluate(() => {
+    const el = document.querySelector(".ds-tip[popover]");
+    return el.matches(":popover-open") ? el.textContent : null;
+  });
+  await page.locator("#g-tip-btn").hover();
+  await page.clock.runFor(400);
+  assert.equal(await tip(), null, "ще рано");
+  await page.clock.runFor(150);
+  assert.equal(await tip(), "InspectI");
+  await page.locator("#g-trunc").hover();
+  assert.equal(await tip(), "Quarterly budget review — final numbers for the board", "сусід — одразу, обрізаний текст — повністю");
+  await page.mouse.move(5, 300);
+  assert.equal(await tip(), null);
+  await page.clock.runFor(200);
+  await page.locator("#g-tip-btn").hover();
+  assert.equal(await tip(), "InspectI", "через 200 мс група ще тепла");
+  await page.keyboard.press("Escape");
+  assert.equal(await tip(), null, "Esc ховає");
+  await page.mouse.move(5, 300);
+  await page.clock.runFor(400);
+  await page.locator("#g-tip-btn").hover();
+  assert.equal(await tip(), null, "через 400 мс група холодна — знову затримка");
+  await page.clock.runFor(550);
+  assert.equal(await tip(), "InspectI");
+  await page.close();
+});
+
+test("тост: жива область role=status; живе 4 с, пауза під курсором; дія виконується й ховає; новий замінює старий", async () => {
+  const page = await openPaused();
+  const host = page.locator("#g-toasts");
+  const toast = host.locator(".ds-toast");
+  assert.equal(await host.getAttribute("role"), "status");
+  await page.locator("#g-toast-btn").click();
+  assert.equal(await toast.count(), 1);
+  await page.clock.runFor(3500);
+  assert.equal(await toast.count(), 1, "ще живий");
+  await toast.hover();
+  await page.clock.runFor(5000);
+  await page.waitForTimeout(400);   // справжній час: якби тост зникав, його згасання (WAAPI) вже скінчилося б
+  assert.equal(await toast.count(), 1, "пауза, поки курсор над тостом");
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(600);
+  await toast.waitFor({ state: "detached" });
+  await page.locator("#g-toast-act").click();
+  await host.locator('[data-ds-toast="action"]').click();
+  await toast.waitFor({ state: "detached" });
+  assert.equal(await page.locator("#g-out").textContent(), "Toast: undo");
+  await page.locator("#g-toast-btn").click();
+  await page.locator("#g-toast-act").click();
+  assert.equal(await toast.count(), 1, "один на екрані");
+  assert.equal(await host.locator(".ds-toast__text").textContent(), "Page deleted");
+  await page.close();
+});
+
+test("діалог: модальний, фокус не тікає на сторінку, Esc → null і фокус назад; дія повертає своє значення", async () => {
+  const { page, errors } = await open();
+  const out = (text) => page.waitForFunction((x) => document.getElementById("g-out").textContent === x, text);
+  await page.locator("#g-dialog-btn").click();
+  await page.waitForFunction(() => document.getElementById("g-dialog").matches(":modal"));
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => {
+      const a = document.activeElement;
+      return a === document.body || document.getElementById("g-dialog").contains(a);
+    }), true, "фокус не потрапляє на сторінку під діалогом");
+  }
+  await page.keyboard.press("Escape");
+  await out("Dialog: null");
+  assert.equal(await activeName(page), "g-dialog-btn", "фокус — назад ініціатору");
+  await page.locator("#g-dialog-btn").click();
+  await page.locator('#g-dialog [data-ds-value="delete"]').click();
+  await out("Dialog: delete");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("палітра: ⌘K — фокус у полі; ↓ ↑ ведуть activedescendant і підсвітку по колу, стрибком; фільтр; Enter запускає; Esc — фокус назад", async () => {
+  const { page, errors } = await open();
+  const modal = () => page.waitForFunction(() => document.getElementById("g-pal-dialog").matches(":modal"));
+  const state = () => page.evaluate(() => {
+    const input = document.querySelector("#g-pal-dialog .ds-pal__input");
+    const o = document.getElementById(input.getAttribute("aria-activedescendant"));
+    const other = document.querySelector('#g-pal-dialog [role="option"][aria-selected="false"]');
+    return { label: o.querySelector(".ds-pal__label").textContent, selected: o.getAttribute("aria-selected"),
+      lit: getComputedStyle(o).backgroundColor !== getComputedStyle(other).backgroundColor,
+      moving: document.querySelector("#g-pal-dialog .ds-pal__list").getAnimations({ subtree: true }).length };
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await modal();
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains("ds-pal__input")), true);
+  let s = await state();
+  assert.deepEqual([s.label, s.selected, s.lit], ["Flow", "true", true]);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  s = await state();
+  assert.deepEqual([s.label, s.selected, s.lit, s.moving], ["Overview", "true", true, 0], "підсвічено обраний рядок, нічого не їде (М3)");
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowUp");
+  assert.equal((await state()).label, "Publish", "по колу вгору");
+  await page.keyboard.type("dup");
+  assert.equal(await page.locator("#g-pal-dialog [role=option]").count(), 1);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.getElementById("g-out").textContent === "Palette: duplicate");
+  assert.equal(await isOpen(page, "g-pal-dialog"), false);
+  await page.locator("#g-pal-btn").click();
+  await modal();
+  assert.equal(await page.locator("#g-pal-dialog .ds-pal__input").inputValue(), "", "знову відкривається з порожнім запитом");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("g-pal-dialog").open);
+  assert.equal(await activeName(page), "g-pal-btn", "Esc — фокус назад");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("менше руху: меню з'являється без зсуву (лише згасання); у звичайному режимі — з'їжджає на 4 px", async () => {
+  const shifts = async (opts) => {
+    const { page } = await open(opts);
+    await page.locator("#g-menu-btn").click();
+    const t = await page.evaluate(() => document.getElementById("g-menu").getAnimations()
+      .flatMap((a) => a.effect.getKeyframes()).map((k) => k.transform).filter((x) => x && x !== "none"));
+    await page.close();
+    return t;
+  };
+  assert.ok((await shifts()).some((x) => /-4px/.test(x)), "звичайний рух: є зсув");
+  assert.deepEqual((await shifts({ reducedMotion: "reduce" })).filter((x) => !/^translateY\(0px\)$/.test(x)), [], "менше руху: зсуву немає");
+});

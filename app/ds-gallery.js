@@ -1,0 +1,467 @@
+/**
+ * Вітрина дизайн-системи Visual v2 (спека компонентів, розділ 6): токени й кожен компонент у кожному стані, намальовані
+ * справжніми будівниками. `CASES` — опис випадків без побічних ефектів (його читають охоронці в node); сторінку малює
+ * `renderGallery(doc, env)`, яку викликає `app/ds.html`. Тексти — англійською: це інструмент розробки, не інтерфейс.
+ * Стани показуються примусом `data-ds-force` — він дозволений лише тут (охоронець `tests/ds-vocab.test.mjs`).
+ */
+import { SPRITE } from "./icons.js";
+import { buttonHTML, splitButtonHTML, BUTTON_KINDS } from "./ds-button.js";
+import { badgeHTML, kbdHTML, chipHTML, TONES } from "./ds-tag.js";
+import { fieldHTML } from "./ds-field.js";
+import { segmentHTML, attachSegment } from "./ds-segment.js";
+import { menuHTML, attachMenu } from "./ds-menu.js";
+import { tipHTML, mountTooltips } from "./ds-tooltip.js";
+import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
+import { dialogHTML, openDialog } from "./ds-dialog.js";
+import { paletteHTML, attachPalette } from "./ds-palette.js";
+import { DURATIONS } from "./motion.js";
+
+/** Вставити примус стану в перший тег фрагмента. */
+export const force = (html, state) => html.replace(/^<([a-z]+)/, `<$1 data-ds-force="${state}"`);
+
+const STATES = ["rest", "hover", "active", "focus"];
+const at = (html, state) => (state === "rest" ? html : force(html, state));
+
+const MODES = [
+  { value: "flow", label: "Flow", icon: "flow" },
+  { value: "layout", label: "Layout", icon: "layout" },
+  { value: "overview", label: "Overview", icon: "overview" },
+];
+const DEVICES = [
+  { value: "desktop", icon: "desktop", tip: "Desktop" },
+  { value: "tablet", icon: "tablet", tip: "Tablet" },
+  { value: "mobile", icon: "mobile", tip: "Mobile" },
+];
+
+function buttonCases() {
+  const out = [];
+  for (const kind of BUTTON_KINDS) {
+    const opts = { label: kind === "primary" ? "Publish" : "Button", icon: kind === "primary" ? "up" : null, kind };
+    const html = buttonHTML(opts);
+    for (const state of STATES) out.push({ component: "button", variant: kind, state, html: at(html, state) });
+    out.push({ component: "button", variant: kind, state: "disabled", html: buttonHTML({ ...opts, disabled: true }) });
+  }
+  out.push({ component: "button", variant: "sm", state: "rest", html: buttonHTML({ label: "Small", size: "sm" }) });
+  out.push({ component: "button", variant: "xs", state: "rest", html: buttonHTML({ label: "Tiny", size: "xs", kind: "ghost" }) });
+  out.push({ component: "button", variant: "icon", state: "rest", html: buttonHTML({ label: "Search", icon: "search", iconOnly: true, kind: "ghost", kbd: "⌘K" }) });
+  out.push({ component: "button", variant: "icon", state: "hover", html: force(buttonHTML({ label: "Search", icon: "search", iconOnly: true, kind: "ghost" }), "hover") });
+  out.push({ component: "button", variant: "kbd", state: "rest", html: buttonHTML({ label: "Comment", icon: "comment", kbd: "C", kind: "ghost" }) });
+  out.push({ component: "button", variant: "pressed", state: "rest", html: buttonHTML({ label: "Inspect", icon: "inspect", kind: "ghost", pressed: true }) });
+  out.push({ component: "button", variant: "expanded", state: "rest", html: buttonHTML({ label: "More", icon: "dots", iconOnly: true, kind: "ghost", expanded: true }) });
+  out.push({ component: "split", variant: "primary", state: "rest", html: splitButtonHTML({ main: { label: "Publish", icon: "up", kind: "primary" }, menuLabel: "Publish options" }) });
+  out.push({ component: "split", variant: "default", state: "rest", html: splitButtonHTML({ main: { label: "Export" }, menuLabel: "Export options" }) });
+  return out;
+}
+
+function tagCases() {
+  const out = [];
+  for (const tone of TONES) {
+    out.push({ component: "badge", variant: tone, state: "rest", html: badgeHTML({ text: tone === "neutral" ? "Edited" : tone, tone }) });
+    out.push({ component: "badge", variant: tone, state: "sm", html: badgeHTML({ text: "3", tone, size: "sm" }) });
+  }
+  out.push({ component: "kbd", variant: "single", state: "rest", html: kbdHTML("C") });
+  out.push({ component: "kbd", variant: "combo", state: "rest", html: kbdHTML("⌘K") });
+  const chip = chipHTML({ label: "Budgets", icon: "page" });
+  for (const state of ["rest", "hover", "focus"]) out.push({ component: "chip", variant: "page", state, html: at(chip, state) });
+  return out;
+}
+
+function fieldCases() {
+  const base = { label: "Filter pages", placeholder: "Filter pages", icon: "search" };
+  return [
+    { component: "field", variant: "empty", state: "rest", html: fieldHTML(base) },
+    { component: "field", variant: "empty", state: "hover", html: force(fieldHTML(base), "hover") },
+    { component: "field", variant: "empty", state: "focus", html: force(fieldHTML(base), "focus") },
+    { component: "field", variant: "filled", state: "rest", html: fieldHTML({ ...base, value: "Budgets" }) },
+    { component: "field", variant: "kbd", state: "rest", html: fieldHTML({ ...base, kbd: "⌘F" }) },
+    { component: "field", variant: "plain", state: "rest", html: fieldHTML({ label: "Width", value: "1280", type: "number" }) },
+    { component: "field", variant: "invalid", state: "rest", html: fieldHTML({ label: "Name", value: "?", invalid: true }) },
+    { component: "field", variant: "disabled", state: "rest", html: fieldHTML({ ...base, disabled: true }) },
+  ];
+}
+
+function segmentCases() {
+  return [
+    { component: "segment", variant: "text", state: "rest", html: segmentHTML({ label: "Mode", items: MODES, value: "layout" }) },
+    { component: "segment", variant: "text", state: "focus", html: segmentHTML({ label: "Mode", items: MODES, value: "layout" }).replace('aria-checked="true"', 'aria-checked="true" data-ds-force="focus"') },
+    { component: "segment", variant: "why", state: "rest", html: segmentHTML({ label: "Mode", items: [MODES[0], MODES[1], { ...MODES[2], disabled: true, why: "one page" }], value: "layout" }) },
+    { component: "segment", variant: "icons", state: "rest", html: segmentHTML({ label: "Device", items: DEVICES, value: "desktop" }) },
+    { component: "segment", variant: "sm", state: "rest", html: segmentHTML({ label: "Panel", size: "sm", items: [{ value: "c", label: "Comments" }, { value: "i", label: "Inspect" }], value: "c" }) },
+  ];
+}
+
+/* ───── Оверлеї (партія 1b) ───── */
+const MENU_ITEMS = [
+  { type: "header", label: "Page" },
+  { label: "Rename", icon: "pencil", kbd: "F2", attrs: 'data-value="rename"' },
+  { label: "Duplicate", icon: "copy", kbd: "⌘D", attrs: 'data-value="duplicate"' },
+  { type: "check", label: "Show grid", checked: true, attrs: 'data-value="grid"' },
+  { type: "sep" },
+  { label: "Publish", icon: "up", disabled: true, why: "Nothing changed since last publish" },
+  { label: "Delete", icon: "trash", danger: true, attrs: 'data-value="delete"' },
+];
+const PAL_GROUPS = [
+  { label: "Go to", items: [
+    { id: "flow", label: "Flow", icon: "flow", kbd: "⌥1" },
+    { id: "layout", label: "Layout", icon: "layout", kbd: "⌥2" },
+    { id: "overview", label: "Overview", icon: "overview", kbd: "⌥3" },
+  ] },
+  { label: "Page", items: [
+    { id: "rename", label: "Rename page", icon: "pencil" },
+    { id: "duplicate", label: "Duplicate page", icon: "copy" },
+    { id: "publish", label: "Publish", icon: "up", hint: "to Vercel" },
+  ] },
+];
+const PAL_EMPTY = "No commands found";
+/** Фільтр вітрини: підрядок без регістру (у застосунку — `filterActions` з `shell-palette.js`). */
+const palFilter = (query, groups) => {
+  const q = query.trim().toLowerCase();
+  return q ? groups.map((g) => ({ ...g, items: g.items.filter((it) => it.label.toLowerCase().includes(q)) })) : groups;
+};
+/** Статичний показ у потоці сторінки: меню без `popover` (інакше його не видно), діалог відкритий немодально. */
+const inline = (html) => html.replace(' popover="auto"', "");
+const opened = (html) => html.replace("<dialog ", "<dialog open ");
+
+function overlayCases() {
+  const menu = (n) => inline(menuHTML({ id: `g-case-menu-${n}`, label: "Page actions", items: MENU_ITEMS }));
+  const dialog = (n, opts) => opened(dialogHTML({ id: `g-case-dialog-${n}`, closeLabel: "Close", ...opts }));
+  const palette = (n, query, groups) => paletteHTML({ id: `g-case-pal-${n}`, label: "Commands", placeholder: "Type a command or search…",
+    query, groups, emptyText: PAL_EMPTY });
+  const toast = toastHTML({ text: "Page deleted", action: "Undo", closeLabel: "Dismiss" });
+  return [
+    { component: "menu", variant: "items", state: "rest", html: menu(1) },
+    { component: "menu", variant: "items", state: "hover", html: menu(2).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="hover"') },
+    { component: "menu", variant: "items", state: "focus", html: menu(3).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
+    { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
+    { component: "tooltip", variant: "kbd", state: "rest", html: tipHTML({ text: "Search", kbd: "⌘K" }) },
+    { component: "toast", variant: "plain", state: "rest", html: toastHTML({ text: "Page published", closeLabel: "Dismiss" }) },
+    { component: "toast", variant: "action", state: "rest", html: toast },
+    { component: "toast", variant: "in host", state: "rest", html: toastHostHTML().replace("></div>", `>${toast}</div>`) },
+    { component: "dialog", variant: "default", state: "rest", html: dialog(1, { title: "Rename page",
+      bodyHTML: fieldHTML({ label: "Page name", value: "Budgets" }),
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Rename", kind: "primary", value: "rename" }] }) },
+    { component: "dialog", variant: "danger", state: "rest", html: dialog(2, { title: "Delete page?",
+      bodyHTML: "<p>“Budgets” and its 3 iterations will be deleted. This can’t be undone.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Delete", kind: "danger", value: "delete" }] }) },
+    { component: "dialog", variant: "wide", state: "rest", html: dialog(3, { title: "Publish", width: 560,
+      bodyHTML: "<p>The page goes to Vercel with its current iteration. Comments stay private.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Publish", kind: "primary", value: "publish" }] }) },
+    { component: "palette", variant: "results", state: "rest", html: palette(1, "", PAL_GROUPS) },
+    { component: "palette", variant: "query", state: "rest", html: palette(2, "pa", palFilter("pa", PAL_GROUPS)) },
+    { component: "palette", variant: "empty", state: "rest", html: palette(3, "zebra", palFilter("zebra", PAL_GROUPS)) },
+  ];
+}
+
+export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases()]);
+
+/* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
+
+/**
+ * Мікровзаємодії партії 1 — по рядку таблиці 5.3 спеки. З цих записів вітрина малює картки розділу Motion, і їх же
+ * проходить живий `tests/live/ds-motion.test.mjs`. `enter` / `exit` — крок тривалості (`--ds-d-N`) і крива токена
+ * (`out`, `inOut`, `in`); `keyboard`: `jump` (М3), `same` (одиночна дія), `none`; `interrupt`: `retarget` (М4), `replace`,
+ * `none`; `reduced` — що лишається під «менше руху»: `fade`, `jump`, `none` (нічого не рухається).
+ */
+export const MOTION = Object.freeze([
+  { id: "button-hover", component: "button", name: "Hover", trigger: "Pointer over a button or a chip",
+    animates: [], enter: null, exit: null, keyboard: "none", interrupt: "none", reduced: "none",
+    note: "The background changes at once: a fading hover trails the pointer by one control (M1)." },
+  { id: "button-press", component: "button", name: "Press", trigger: ":active from the pointer, Space or Enter",
+    animates: ["transform"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "same", interrupt: "retarget", reduced: "none",
+    note: "Shrinks by 2% while held; a release turns it back from where it is." },
+  { id: "field-focus", component: "field", name: "Focus ring", trigger: "Focus",
+    animates: [], enter: null, exit: null, keyboard: "same", interrupt: "none", reduced: "none",
+    note: "The ring appears at once (M2)." },
+  { id: "segment-select", component: "segment", name: "Select", trigger: "Click; ← → Home End",
+    animates: ["transform", "width"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "jump", interrupt: "retarget", reduced: "jump",
+    note: "The thumb slides from where it is. Width is the named exception (M5): the thumb is absolute and rounded, so scaling would bend its radius, and it pushes nothing. Keys jump (M3)." },
+  { id: "menu-open", component: "menu", name: "Open and close", trigger: "Click; Enter, Space, ↓ ↑ on the button; Esc",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Drops 4px into place; closing only fades, a step faster (M6)." },
+  { id: "menu-highlight", component: "menu", name: "Item highlight", trigger: "Pointer; ↑ ↓ Home End, first letter",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "Focus and background move to the item at once (M1, M3)." },
+  { id: "tooltip-show", component: "tooltip", name: "Show and hide", trigger: "Hover or keyboard focus: 500 ms, warm group 300 ms",
+    animates: ["opacity"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Only fades, on the shortest step both ways. The wait is for the resting pointer only (M8)." },
+  { id: "toast", component: "toast", name: "Appear and leave", trigger: "showToast; after 4 s, the action, Dismiss",
+    animates: ["opacity", "transform"], enter: { d: 3, ease: "out" }, exit: { d: 2, ease: "in" }, keyboard: "same", interrupt: "replace", reduced: "fade",
+    note: "Rises 8px into place and leaves by fading. A new toast replaces the old one." },
+  { id: "dialog", component: "dialog", name: "Open and close", trigger: "openDialog; Esc or an action",
+    animates: ["opacity", "transform"], enter: { d: 3, ease: "out" }, exit: { d: 2, ease: "in" }, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "Grows from 98% and shrinks back on close; the backdrop only fades." },
+  { id: "palette-highlight", component: "palette", name: "Row highlight", trigger: "Pointer; ↑ ↓",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "The selected row's background changes at once (M1, M3)." },
+].map(Object.freeze));
+
+const M_MENU = [{ label: "Rename", kbd: "F2" }, { label: "Duplicate" }, { label: "Move to…" }, { type: "sep" }, { label: "Delete", danger: true }];
+const menuStage = (id) => buttonHTML({ label: "Page actions", icon: "dots", kind: "line", attrs: `id="m-${id}-btn"` })
+  + menuHTML({ id: `m-${id}-menu`, label: "Page actions", items: M_MENU });
+
+/** Живий екземпляр кожної картки; картку й екземпляр знаходять за `id="m-<id>"` (так і живий тест). */
+const STAGES = {
+  "button-hover": () => buttonHTML({ label: "Hover me" }) + chipHTML({ label: "Budgets", icon: "page" }),
+  "button-press": () => buttonHTML({ label: "Press me", kind: "primary" }),
+  "field-focus": () => fieldHTML({ label: "Search pages", placeholder: "Search pages…", icon: "search" }),
+  "segment-select": () => segmentHTML({ label: "Mode", items: MODES, value: "layout" }),
+  "menu-open": () => menuStage("menu-open"),
+  "menu-highlight": () => menuStage("menu-highlight"),
+  "tooltip-show": () => buttonHTML({ label: "Inspect", icon: "inspect", iconOnly: true, kind: "ghost", kbd: "I" }),
+  toast: () => buttonHTML({ label: "Show toast", kind: "line" }) + toastHostHTML(),
+  dialog: () => buttonHTML({ label: "Open dialog", kind: "line" })
+    + dialogHTML({ id: "m-dialog-dlg", title: "Rename page", closeLabel: "Close", bodyHTML: "<p>The page keeps its iterations and comments.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Rename", kind: "primary", value: "rename" }] }),
+  "palette-highlight": () => paletteHTML({ id: "m-pal", label: "Commands", placeholder: "Type a command…", groups: PAL_GROUPS, emptyText: PAL_EMPTY }),
+};
+
+const CURVE = { out: "ease-out", inOut: "ease-in-out", in: "ease-in" };
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const timing = (t) => (t ? `--ds-d-${t.d} · ${DURATIONS[t.d]} ms · ${CURVE[t.ease]}` : "—");
+const WORDS = {
+  keyboard: { jump: "Jumps, no animation (M3)", same: "Same as the pointer", none: "—" },
+  interrupt: { retarget: "Turns from where it is (M4)", replace: "The new one replaces the old", none: "—" },
+  reduced: { fade: "Fades only", jump: "Jumps", none: "Nothing moves" },
+};
+
+/** Розділ Motion: картка на кожен запис `MOTION` — живий екземпляр, «Replay», тригер, що рухається, час, клавіші. */
+export function motionHTML() {
+  return `<section id="motion"><h2>Motion</h2><p class="g-note">Every micro-interaction in the components (spec, section 5). `
+    + "Replay runs it on the instance in the card. Pause in the bar stops every animation on the page; the time slider then scrubs them frame by frame.</p>"
+    + `<div class="g-cards">${MOTION.map((m) => `<article class="g-card" data-motion="${m.id}"><div class="g-card__head"><h3>${cap(m.component)} · ${m.name}</h3>`
+      + buttonHTML({ label: "Replay", icon: "refresh", kind: "ghost", size: "sm", attrs: `data-replay="${m.id}"` }) + "</div>"
+      + `<div class="g-stage" id="m-${m.id}">${STAGES[m.id]()}</div><dl class="g-dl">`
+      + [["Trigger", m.trigger], ["Moves", m.animates.join(", ") || "Nothing: changes at once"], ["Enter", timing(m.enter)], ["Exit", timing(m.exit)],
+        ["Keys", WORDS.keyboard[m.keyboard]], ["Interrupted", WORDS.interrupt[m.interrupt]], ["Reduced motion", WORDS.reduced[m.reduced]]]
+        .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")
+      + `</dl><p class="g-note">${m.note}</p></article>`).join("")}</div></section>`;
+}
+
+/* ───── Токени ───── */
+const COLORS = {
+  Surfaces: ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "bg-sunken"],
+  Text: ["fg-1", "fg-2", "fg-3", "fg-4"],
+  "Lines & states": ["line-1", "line-2", "hover", "press", "selected", "focus"],
+  Accent: ["accent", "accent-hover", "on-accent", "accent-text", "marker"],
+  Fixed: ["ok", "warn", "danger", "pin", "pick"],
+  Stage: ["stage", "stage-dot", "stage-fg-1", "stage-fg-2", "stage-raised", "stage-line"],
+};
+const TEXT_ON_PANEL = ["fg-1", "fg-2", "fg-3", "fg-4", "accent-text"];
+
+function tokensHTML() {
+  const swatches = Object.entries(COLORS).map(([group, names]) => `<h3>${group}</h3><div class="g-swatches">${names.map((n) =>
+    `<div class="g-sw"><span class="g-chip" style="background:var(--ds-${n})" data-token="${n}"></span><code>--ds-${n}</code>`
+    + `${TEXT_ON_PANEL.includes(n) ? `<span class="g-ratio" data-ratio="${n}"></span>` : ""}</div>`).join("")}</div>`).join("");
+  const type = [1, 2, 3, 4, 5].map((i) => `<p style="font-size:var(--ds-fs-${i});line-height:var(--ds-lh-${i});letter-spacing:var(--ds-tr-${i});margin:0">`
+    + `<code>fs-${i}</code> Sphinx of black quartz, judge my vow 0123</p>`).join("");
+  const boxes = (prefix, names, style) => names.map((n) => `<div class="g-box"><span style="${style(`var(--ds-${prefix}${n})`)}"></span><code>${prefix}${n}</code></div>`).join("");
+  return `<section id="tokens"><h2>Tokens</h2>${swatches}<h3>Type</h3>${type}`
+    + `<h3>Radius</h3><div class="g-row">${boxes("r-", ["1", "2", "3", "full"], (v) => `display:block;width:48px;height:32px;border-radius:${v};background:var(--ds-bg-raised);box-shadow:inset 0 0 0 1px var(--ds-line-2)`)}</div>`
+    + `<h3>Spacing</h3><div class="g-row">${boxes("g-", ["1", "2", "3", "4", "5", "6", "7", "8"], (v) => `display:block;width:${v};height:16px;background:var(--ds-accent)`)}</div>`
+    + `<h3>Heights</h3><div class="g-row">${boxes("h-", ["1", "2", "3", "4", "tabs", "head"], (v) => `display:block;width:48px;height:${v};background:var(--ds-bg-raised);box-shadow:inset 0 0 0 1px var(--ds-line-2)`)}</div>`
+    + `<h3>Elevation</h3><div class="g-row">${boxes("e-", ["1", "2", "3"], (v) => `display:block;width:96px;height:56px;border-radius:var(--ds-r-3);background:var(--ds-bg-raised);box-shadow:${v}`)}</div>`
+    + `<h3>Motion</h3><div class="g-motion">${["out", "in-out", "in"].map((c) => `<div class="g-track"><span class="g-dot" style="transition:transform var(--ds-d-4) var(--ds-ease-${c})"></span><code>ease-${c}</code></div>`).join("")}`
+    + `${buttonHTML({ label: "Play", kind: "line", attrs: 'id="g-play"' })}</div></section>`;
+}
+
+function componentsHTML() {
+  const groups = [...new Set(CASES.map((c) => c.component))];
+  return groups.map((g) => {
+    const rows = [...new Set(CASES.filter((c) => c.component === g).map((c) => c.variant))];
+    return `<section id="c-${g}"><h2>${g}</h2><table class="g-grid"><tbody>${rows.map((v) => `<tr><th>${v}</th>${CASES
+      .map((c, i) => [c, i]).filter(([c]) => c.component === g && c.variant === v)
+      .map(([c, i]) => `<td><div class="g-cell" data-case="${i}">${c.html}</div><small>${c.state}</small></td>`).join("")}</tr>`).join("")}</tbody></table></section>`;
+  }).join("");
+}
+
+/** Живий розділ: меню, тултіпи, тости, діалог і палітра з настоящим фокусом і клавіатурою. */
+function liveHTML() {
+  return `<section id="live"><h2>Live</h2><p class="g-note">Real focus, keyboard and timing. Hover any icon button for a tooltip; ⌘K opens the palette.</p>`
+    + `<div class="g-row">`
+    + buttonHTML({ label: "Page actions", icon: "dots", kind: "line", attrs: 'id="g-menu-btn"' })
+    + menuHTML({ id: "g-menu", label: "Page actions", items: MENU_ITEMS })
+    + buttonHTML({ label: "Show toast", kind: "line", attrs: 'id="g-toast-btn"' })
+    + buttonHTML({ label: "Toast with action", kind: "line", attrs: 'id="g-toast-act"' })
+    + buttonHTML({ label: "Delete page…", kind: "danger", attrs: 'id="g-dialog-btn"' })
+    + buttonHTML({ label: "Command palette", icon: "search", kind: "line", kbd: "⌘K", attrs: 'id="g-pal-btn"' })
+    + buttonHTML({ label: "Inspect", icon: "inspect", iconOnly: true, kind: "ghost", kbd: "I", attrs: 'id="g-tip-btn"' })
+    + `<span class="g-trunc" id="g-trunc" data-tip-overflow>Quarterly budget review — final numbers for the board</span>`
+    + `</div><p class="g-out" id="g-out" aria-live="polite"></p>`
+    + dialogHTML({ id: "g-dialog", title: "Delete page?", closeLabel: "Close",
+      bodyHTML: "<p>“Budgets” and its 3 iterations will be deleted. This can’t be undone.</p>",
+      actions: [{ label: "Cancel", value: "cancel" }, { label: "Delete", kind: "danger", value: "delete" }] })
+    + dialogHTML({ id: "g-pal-dialog", label: "Command palette", width: 560,
+      bodyHTML: paletteHTML({ id: "g-pal", label: "Commands", placeholder: "Type a command or search…", groups: PAL_GROUPS, emptyText: PAL_EMPTY }) })
+    + toastHostHTML({ attrs: 'id="g-toasts"' })
+    + "</section>";
+}
+
+function toolbarHTML() {
+  return `<header class="g-bar"><strong>Deai DS</strong>`
+    + segmentHTML({ label: "Space", items: [1, 2, 3, 4, 5, 6].map((n) => ({ value: `space-${n}`, label: String(n) })), value: "space-1", size: "sm", attrs: 'id="g-space"' })
+    + segmentHTML({ label: "Scene", items: [{ value: "light", label: "Light scene" }, { value: "dark", label: "Dark scene" }], value: "light", size: "sm", attrs: 'id="g-scene"' })
+    + `<label class="g-range">Contrast <input type="range" id="g-contrast" min="0" max="1" step="0.1" value="0.5"></label>`
+    + segmentHTML({ label: "Motion", items: [{ value: "normal", label: "Normal" }, { value: "slow", label: "Slow ×4" }, { value: "still", label: "No movement" }], value: "normal", size: "sm", attrs: 'id="g-motion"' })
+    + buttonHTML({ label: "Pause", kind: "line", size: "sm", pressed: false, attrs: 'id="g-pause"' })
+    + `<label class="g-range">Time <input type="range" id="g-time" min="0" max="320" step="16" value="0" disabled></label>`
+    + `<output class="g-time" id="g-time-out" for="g-time">0 ms · frame 0</output>`
+    + `</header>`;
+}
+
+/** Контраст двох кольорів CSS через піксель полотна (браузер сам переводить oklch у sRGB). */
+function ratio(doc, fg, bg) {
+  const c = doc.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgb = (col) => { c.clearRect(0, 0, 1, 1); c.fillStyle = col; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const lum = ([r, g, b]) => [r, g, b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; })
+    .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [x, y] = [lum(rgb(fg)), lum(rgb(bg))].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/** Оживити оверлеї вітрини. Що сталося — пише в `#g-out` (його читає живий тест). */
+function attachLive(doc, env) {
+  const out = doc.getElementById("g-out");
+  const say = (text) => { out.textContent = text; };
+  attachMenu(doc.getElementById("g-menu-btn"), doc.getElementById("g-menu"), {
+    onSelect: ({ value, checked }) => say(`Menu: ${value}${checked == null ? "" : ` ${checked}`}`),
+  });
+  const host = doc.getElementById("g-toasts");
+  doc.getElementById("g-toast-btn").addEventListener("click", () => showToast(host, { text: "Page published", closeLabel: "Dismiss" }, env));
+  doc.getElementById("g-toast-act").addEventListener("click", () => showToast(host,
+    { text: "Page deleted", action: "Undo", closeLabel: "Dismiss", onAction: () => say("Toast: undo") }, env));
+  const dialog = doc.getElementById("g-dialog");
+  doc.getElementById("g-dialog-btn").addEventListener("click", async () => say(`Dialog: ${await openDialog(dialog)}`));
+  const palDialog = doc.getElementById("g-pal-dialog");
+  const pal = attachPalette(palDialog.querySelector(".ds-pal"),
+    { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY, onRun: (id) => palDialog.close(id) });
+  const openPal = async () => {
+    if (palDialog.open) return;
+    palDialog.querySelector(".ds-pal__input").value = "";
+    pal.refresh();
+    const id = await openDialog(palDialog);
+    if (id) say(`Palette: ${id}`);
+  };
+  doc.getElementById("g-pal-btn").addEventListener("click", openPal);
+  doc.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
+  });
+  for (const p of doc.querySelectorAll(".g-main [data-case] .ds-pal")) {
+    attachPalette(p, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY });
+  }
+  mountTooltips(doc, env);
+}
+
+/** «Replay» кожної картки Motion: запустити мікровзаємодію на її екземплярі. Паузи сценарію × `--ds-motion`: «×4» сповільнює й їх. */
+function attachMotion(doc, env) {
+  const stage = (id) => doc.getElementById(`m-${id}`);
+  const wait = (ms) => new Promise((r) => { setTimeout(r, ms * (env.scale ?? 1)); });
+  const flash = async (el, state, ms) => { el.setAttribute("data-ds-force", state); await wait(ms); el.removeAttribute("data-ds-force"); };
+  const seg = attachSegment(stage("segment-select").querySelector(".ds-seg"));
+  const menus = Object.fromEntries(["menu-open", "menu-highlight"].map((id) => [id, attachMenu(stage(id).querySelector(".ds-btn"), stage(id).querySelector(".ds-menu"))]));
+  const toastHost = stage("toast").querySelector(".ds-toasts");
+  stage("toast").querySelector(".ds-btn").addEventListener("click", () => showToast(toastHost, { text: "Page saved", closeLabel: "Dismiss" }, env));
+  const dialog = stage("dialog").querySelector("dialog");
+  stage("dialog").querySelector(".ds-btn").addEventListener("click", () => openDialog(dialog));
+  const pal = stage("palette-highlight").querySelector(".ds-pal");
+  attachPalette(pal, { groups: PAL_GROUPS, filter: palFilter, emptyText: PAL_EMPTY });
+  const tipBtn = stage("tooltip-show").querySelector(".ds-btn");
+  const REPLAY = {
+    "button-hover": () => { for (const el of stage("button-hover").children) flash(el, "hover", 600); },
+    "button-press": () => flash(stage("button-press").querySelector(".ds-btn"), "active", 300),
+    "field-focus": () => flash(stage("field-focus").querySelector(".ds-field"), "focus", 800),
+    "segment-select": () => {
+      const items = [...stage("segment-select").querySelectorAll(".ds-seg__item")];
+      const i = items.findIndex((b) => b.getAttribute("aria-checked") === "true");
+      seg.select(items[(i + 1) % items.length].dataset.value);
+    },
+    "menu-open": async () => { menus["menu-open"].open(0); await wait(900); menus["menu-open"].close(); },
+    /* Фокус зі сценарію після кліку миші — не `:focus-visible`, тож підсвітку показує примус вітрини, пункт за пунктом. */
+    "menu-highlight": async () => {
+      const m = menus["menu-highlight"];
+      m.open(0);
+      for (const el of stage("menu-highlight").querySelectorAll(".ds-menu__item")) {
+        el.setAttribute("data-ds-force", "hover");
+        await wait(250);
+        el.removeAttribute("data-ds-force");
+      }
+      m.close();
+    },
+    "tooltip-show": async () => {
+      tipBtn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      await wait(1400);
+      tipBtn.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    },
+    toast: () => stage("toast").querySelector(".ds-btn").click(),
+    dialog: async () => { const done = openDialog(dialog); await wait(900); dialog.close("replay"); await done; },
+    "palette-highlight": async () => {
+      const input = pal.querySelector(".ds-pal__input");
+      for (let i = 0; i < 3; i += 1) { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await wait(250); }
+    },
+  };
+  for (const b of doc.querySelectorAll("[data-replay]")) b.addEventListener("click", () => REPLAY[b.dataset.replay]());
+}
+
+/**
+ * Покадровий перегляд (спека, 5.6): «Pause» зупиняє всі анімації сторінки — і CSS-переходи, і WAAPI; повзунок ставить їм
+ * `currentTime` (крок 16 мс — стрілками). Поки на паузі, нові анімації (Replay) теж стають на час повзунка.
+ */
+function attachFrames(doc) {
+  const btn = doc.getElementById("g-pause");
+  const range = doc.getElementById("g-time");
+  const out = doc.getElementById("g-time-out");
+  const win = doc.defaultView;
+  const end = (a) => a.effect?.getComputedTiming().endTime ?? 0;
+  let paused = false, raf = 0;
+  const seek = () => {
+    const t = Number(range.value);
+    for (const a of doc.getAnimations()) { a.pause(); a.currentTime = Math.min(t, end(a)); }
+    out.textContent = `${t} ms · frame ${Math.round(t / 16)}`;
+  };
+  const hold = () => {
+    const all = doc.getAnimations();
+    const longest = Math.max(320, ...all.map(end).filter(Number.isFinite));
+    range.max = String(Math.ceil(longest / 16) * 16);
+    if (all.some((a) => a.playState === "running")) seek();
+    raf = win.requestAnimationFrame(hold);
+  };
+  btn.addEventListener("click", () => {
+    paused = !paused;
+    btn.setAttribute("aria-pressed", String(paused));
+    range.disabled = !paused;
+    if (paused) { range.value = "0"; seek(); hold(); return; }
+    win.cancelAnimationFrame(raf);
+    for (const a of doc.getAnimations()) a.play();
+  });
+  range.addEventListener("input", seek);
+}
+
+/** Намалювати вітрину в `doc` і оживити її. `env` — середовище `motion.js` (`browserEnv()`): множники руху воно читає з CSS
+    (М12), тож панель вітрини міняє лише CSS. */
+export function renderGallery(doc, env) {
+  const root = doc.getElementById("ds-gallery");
+  const html = doc.documentElement;
+  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
+  const ratios = () => {
+    const panel = doc.querySelector('[data-token="bg-panel"]');
+    for (const el of doc.querySelectorAll("[data-ratio]")) {
+      const fg = doc.querySelector(`[data-token="${el.dataset.ratio}"]`);
+      el.textContent = `${ratio(doc, getComputedStyle(fg).backgroundColor, getComputedStyle(panel).backgroundColor).toFixed(1)}:1 on panel`;
+    }
+  };
+  attachSegment(doc.getElementById("g-space"), { onChange: (v) => { html.dataset.spaceColor = v; ratios(); } });
+  attachSegment(doc.getElementById("g-scene"), { onChange: (v) => { if (v === "dark") html.dataset.scene = "dark"; else delete html.dataset.scene; } });
+  attachSegment(doc.getElementById("g-motion"), { onChange: (v) => {
+    /* Знімаємо, а не ставимо 1: інакше вбудований стиль перебив би системне «менше руху» з tokens.css. JS читає обидва
+       множники з CSS (М12), тож іншого перемикача не треба. */
+    if (v === "slow") html.style.setProperty("--ds-motion", "4"); else html.style.removeProperty("--ds-motion");
+    if (v === "still") html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
+  } });
+  doc.getElementById("g-contrast").addEventListener("input", (e) => { html.style.setProperty("--ds-contrast", e.target.value); ratios(); });
+  doc.getElementById("g-play").addEventListener("click", () => { for (const d of doc.querySelectorAll(".g-dot")) d.classList.toggle("g-dot--end"); });
+  for (const seg of root.querySelectorAll(".g-main [data-case] .ds-seg")) attachSegment(seg);
+  attachLive(doc, env);
+  attachMotion(doc, env);
+  attachFrames(doc);
+  ratios();
+  return { cases: root.querySelectorAll("[data-case]").length };
+}

@@ -1,0 +1,106 @@
+/* Повнота вітрини: кожен будівник `*HTML` з `app/ds-*.js` і кожен варіант зі спеки (3.1) є серед `CASES`. Новий будівник
+   без випадку у вітрині — червоний тест: компонент, якого не видно, ніхто не перевірить очима. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readdirSync } from "node:fs";
+import { CASES } from "../app/ds-gallery.js";
+import { BUTTON_KINDS } from "../app/ds-button.js";
+import { TONES } from "../app/ds-tag.js";
+
+const APP = new URL("../app/", import.meta.url);
+/** Будівник → компонент у `CASES`. Новий будівник додається сюди разом зі своїми випадками. */
+const BUILDER_OF = {
+  buttonHTML: "button", splitButtonHTML: "split", badgeHTML: "badge", kbdHTML: "kbd", chipHTML: "chip",
+  fieldHTML: "field", segmentHTML: "segment",
+  menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
+  paletteHTML: "palette", paletteListHTML: "palette",
+};
+const has = (component, variant, state) => CASES.some((c) => c.component === component
+  && (variant == null || c.variant === variant) && (state == null || c.state === state));
+
+test("кожен будівник з app/ds-*.js має компонент у вітрині", async () => {
+  const files = readdirSync(APP).filter((f) => /^ds-.+\.js$/.test(f) && f !== "ds-gallery.js");
+  const builders = [];
+  for (const f of files) builders.push(...Object.keys(await import(new URL(f, APP))).filter((k) => k.endsWith("HTML")));
+  assert.deepEqual(builders.filter((b) => !BUILDER_OF[b]).sort(), [], "будівник без запису в BUILDER_OF");
+  assert.deepEqual(builders.filter((b) => !has(BUILDER_OF[b])).sort(), [], "будівник без випадку у вітрині");
+});
+
+test("кнопка: кожен вид у кожному стані, розміри, лише іконка, клавіша, pressed, expanded", () => {
+  for (const kind of BUTTON_KINDS) for (const state of ["rest", "hover", "active", "focus", "disabled"]) {
+    assert.ok(has("button", kind, state), `button ${kind} ${state}`);
+  }
+  for (const v of ["sm", "xs", "icon", "kbd", "pressed", "expanded"]) assert.ok(has("button", v), `button ${v}`);
+  assert.ok(has("split", "primary"));
+});
+
+test("бейдж — кожен тон у двох розмірах; клавіша; чип у станах", () => {
+  for (const tone of TONES) { assert.ok(has("badge", tone, "rest")); assert.ok(has("badge", tone, "sm")); }
+  assert.ok(has("kbd"));
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("chip", null, s), `chip ${s}`);
+});
+
+test("поле і сегмент — усі стани зі спеки", () => {
+  for (const [v, s] of [["empty", "rest"], ["empty", "hover"], ["empty", "focus"], ["filled", "rest"], ["kbd", "rest"], ["invalid", "rest"], ["disabled", "rest"]]) {
+    assert.ok(has("field", v, s), `field ${v} ${s}`);
+  }
+  for (const v of ["text", "why", "icons", "sm"]) assert.ok(has("segment", v), `segment ${v}`);
+  assert.ok(has("segment", "text", "focus"));
+});
+
+test("оверлеї: меню в станах, тултіп, тост (з дією, у ведучому), діалог (звичайний, небезпечний, широкий), палітра", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("menu", "items", s), `menu ${s}`);
+  for (const v of ["plain", "kbd"]) assert.ok(has("tooltip", v), `tooltip ${v}`);
+  for (const v of ["plain", "action", "in host"]) assert.ok(has("toast", v), `toast ${v}`);
+  for (const v of ["default", "danger", "wide"]) assert.ok(has("dialog", v), `dialog ${v}`);
+  for (const v of ["results", "query", "empty"]) assert.ok(has("palette", v), `palette ${v}`);
+});
+
+test("жоден випадок не має `title` — тултіп і `title` разом дали б дві підказки", () => {
+  assert.deepEqual(CASES.filter((c) => /\stitle="/.test(c.html)).map((c) => `${c.component}/${c.variant}`), []);
+});
+
+test("id у вітрині унікальні — поповери, діалоги й палітри шукаються за id", () => {
+  const ids = CASES.flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});
+
+/* ───── 1c: мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
+import { MOTION, motionHTML } from "../app/ds-gallery.js";
+import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
+
+/** Рядки таблиці 5.3 спеки — по запису `MOTION` на кожен. Новий рядок спеки додається сюди й у `MOTION` разом. */
+const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
+  "tooltip-show", "toast", "dialog", "palette-highlight"];
+
+test("MOTION: по запису на кожен рядок таблиці 5.3 — без зайвих і без повторів", () => {
+  assert.deepEqual(MOTION.map((m) => m.id), ROWS_5_3);
+});
+
+test("MOTION: поля картки за 5.2 — кроки 1…4, криві токенів, словники keyboard / interrupt / reduced", () => {
+  for (const m of MOTION) {
+    for (const t of [m.enter, m.exit].filter(Boolean)) {
+      assert.ok(Number.isInteger(t.d) && t.d >= 1 && t.d <= 4, `${m.id}: крок ${t.d}`);
+      assert.ok(["out", "inOut", "in"].includes(t.ease), `${m.id}: крива ${t.ease}`);
+    }
+    assert.ok(["jump", "same", "none"].includes(m.keyboard), `${m.id}: keyboard ${m.keyboard}`);
+    assert.ok(["retarget", "replace", "none"].includes(m.interrupt), `${m.id}: interrupt ${m.interrupt}`);
+    assert.ok(["fade", "jump", "none"].includes(m.reduced), `${m.id}: reduced ${m.reduced}`);
+    assert.equal(m.animates.length === 0, m.enter == null, `${m.id}: нічого не рухається ⇔ немає часу появи`);
+    assert.ok(m.component && m.name && m.trigger && m.note, `${m.id}: тексти картки`);
+  }
+});
+
+test("MOTION називає лише те, що пропускає охоронець ds.css (М5)", () => {
+  const allowed = [...TRANSITION_PROPS, ...Object.values(TRANSITION_EXCEPTIONS).flat()];
+  assert.deepEqual(MOTION.flatMap((m) => m.animates.filter((p) => !allowed.includes(p)).map((p) => `${m.id}: ${p}`)), []);
+});
+
+test("розділ Motion: картка, живий екземпляр і «Replay» на кожен запис; id унікальні разом із випадками", () => {
+  const html = motionHTML();
+  for (const m of MOTION) {
+    for (const attr of [`data-motion="${m.id}"`, `id="m-${m.id}"`, `data-replay="${m.id}"`]) assert.ok(html.includes(attr), `${m.id}: ${attr}`);
+  }
+  const ids = [...CASES, { html }].flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((x) => x[1]));
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});

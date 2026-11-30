@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-space-color="space-1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deai DS</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="ds.css">
+<style>
+  /* Оболонка вітрини (не компоненти): класи `g-*`, лише токени. */
+  body{margin:0;background:var(--ds-bg-base);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
+  .g-bar{position:sticky;top:0;z-index:var(--ds-z-bar);display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-5);padding:var(--ds-g-4) var(--ds-g-6);
+    background:var(--ds-bg-base);box-shadow:inset 0 -1px 0 var(--ds-line-1)}
+  .g-range{display:inline-flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-2)}
+  .g-range input{accent-color:var(--ds-accent)}
+  .g-main{display:grid;gap:var(--ds-g-7);padding:var(--ds-g-7) var(--ds-g-6);max-width:1280px}
+  .g-main>section{padding:var(--ds-g-6);border-radius:var(--ds-r-3);background:var(--ds-bg-panel);box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+  .g-main>section>h2{margin:0 0 var(--ds-g-5);font-size:var(--ds-fs-5);line-height:var(--ds-lh-5);letter-spacing:var(--ds-tr-5);text-transform:capitalize}
+  .g-main>section>h3{margin:var(--ds-g-6) 0 var(--ds-g-4);font-size:var(--ds-fs-2);color:var(--ds-fg-3);font-weight:var(--ds-fw-2)}
+  code{font-family:var(--ds-mono);font-size:var(--ds-fs-1);color:var(--ds-fg-3)}
+  .g-swatches,.g-row{display:flex;flex-wrap:wrap;gap:var(--ds-g-5)}
+  .g-sw,.g-box{display:grid;gap:var(--ds-g-2);justify-items:start;min-width:120px}
+  .g-chip{display:block;width:120px;height:40px;border-radius:var(--ds-r-2);box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+  .g-ratio{font-size:var(--ds-fs-1);color:var(--ds-fg-2)}
+  .g-motion{display:grid;gap:var(--ds-g-4);justify-items:start}
+  .g-track{position:relative;width:360px;height:24px;border-radius:var(--ds-r-full);background:var(--ds-bg-sunken)}
+  .g-track code{position:absolute;left:calc(100% + 12px);top:4px;white-space:nowrap}
+  .g-dot{position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:var(--ds-accent)}
+  .g-dot--end{transform:translateX(calc(336px * var(--ds-move)))}
+  .g-grid{border-collapse:collapse}
+  .g-grid th{padding:var(--ds-g-4) var(--ds-g-5) var(--ds-g-4) 0;text-align:left;font-weight:var(--ds-fw-2);color:var(--ds-fg-3);white-space:nowrap}
+  .g-grid td{padding:var(--ds-g-4) var(--ds-g-5);vertical-align:top}
+  .g-grid small{display:block;margin-top:var(--ds-g-2);font-size:var(--ds-fs-1);color:var(--ds-fg-4)}
+  .g-cell{display:flex;align-items:center;min-height:var(--ds-h-4)}
+  .g-cell>.ds-field{width:220px}
+  .g-cell>.ds-dialog{position:static;width:var(--_w);margin:0}
+  .g-cell>.ds-toasts{position:static}
+  .g-cell>.ds-pal{width:480px;border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1)}
+  .g-note{margin:0 0 var(--ds-g-5);color:var(--ds-fg-3)}
+  .g-trunc{align-self:center;display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-2)}
+  .g-out{min-height:var(--ds-lh-3);margin:var(--ds-g-5) 0 0;color:var(--ds-fg-3)}
+  .g-range input[type="range"]{width:96px}
+  .g-time{min-width:112px;color:var(--ds-fg-2);font-variant-numeric:tabular-nums}
+  .g-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:var(--ds-g-5)}
+  .g-card{display:grid;align-content:start;gap:var(--ds-g-4);padding:var(--ds-g-5);border-radius:var(--ds-r-3);background:var(--ds-bg-base);box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+  .g-card__head{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-4)}
+  .g-card h3{margin:0;font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);font-weight:var(--ds-fw-2)}
+  .g-card .g-note{margin:0}
+  .g-stage{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-4);min-height:var(--ds-h-head);padding:var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-panel)}
+  .g-stage>.ds-field{width:220px}
+  .g-stage>.ds-toasts{position:static}
+  .g-stage>.ds-pal{width:100%;border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1)}
+  .g-dl{display:grid;grid-template-columns:max-content 1fr;gap:var(--ds-g-2) var(--ds-g-5);margin:0;font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+  .g-dl dt{color:var(--ds-fg-3)}
+  .g-dl dd{margin:0}
+</style>
+</head>
+<body>
+<div id="ds-gallery"></div>
+<script type="module">
+  import { renderGallery } from "./ds-gallery.js";
+  import { browserEnv } from "./motion.js";
+  renderGallery(document, browserEnv());
+</script>
+</body>
+</html>
