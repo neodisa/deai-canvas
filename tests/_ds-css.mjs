@@ -60,13 +60,18 @@ export function transitionProps(prop, value) {
   return splitSelectors(value).map((s) => s.trim().split(/\s+/)[0]);
 }
 
+/** Крок `@keyframes`: `from`, `to`, `40%` або їх перелік через кому. */
+const KEYFRAME_STEP = /^(?:from|to|\d+(?:\.\d+)?%)(?:\s*,\s*(?:from|to|\d+(?:\.\d+)?%))*$/;
+
 export function cssViolations(css) {
   const out = [];
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const k of clean.matchAll(/@keyframes\s+([\w-]+)/g)) if (!k[1].startsWith("ds-")) out.push(`keyframes: ${k[1]}`);
   for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const selector = m[1].trim().replace(/\s+/g, " ");
     if (selector.startsWith("@")) continue;
-    for (const part of splitSelectors(selector)) {
+    /* Крок `@keyframes` — не селектор: простір і примус до нього не стосуються, значення перевіряються так само. */
+    for (const part of KEYFRAME_STEP.test(selector) ? [] : splitSelectors(selector)) {
       if (!/\.ds-[a-z]/.test(part)) out.push(`scope: ${part}`);
       for (const [pseudo, force] of Object.entries(FORCE)) {
         const re = new RegExp(`:${pseudo}(?![\\w-])`);

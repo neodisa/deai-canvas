@@ -186,3 +186,68 @@ test("canMove: `move: 0` у середовищі вимикає рух; matchMed
   assert.equal(canMove({ move: 1 }), true);
   assert.equal(canMove({ move: 1, ...reduced(true) }), false);
 });
+
+/* ───── 2a: FLIP за ключем (спека компонентів, 5.5) ───── */
+import { flipKeyed } from "../app/motion.js";
+
+/** Підроблений контейнер: елементи з ключем `data-k`, рамки до і після `mutate`, записані виклики `animate`. */
+function fakeList(before, after) {
+  const make = (key, box) => {
+    const el = {
+      box, calls: [], anims: [],
+      getAttribute: (name) => (name === "data-k" ? key : null),
+      getBoundingClientRect: () => el.box,
+      getAnimations: () => el.anims,
+      animate(frames, opts) { const a = { frames, opts, id: opts.id, cancelled: false, cancel() { a.cancelled = true; } }; el.calls.push(a); return a; },
+    };
+    return el;
+  };
+  let els = Object.entries(before).map(([k, box]) => make(k, box));
+  const root = { querySelectorAll: (sel) => { assert.equal(sel, "[data-k]"); return els; } };
+  const mutate = () => {
+    els = Object.entries(after).map(([k, box]) => els.find((e) => e.getAttribute("data-k") === k) ?? make(k, box));
+    for (const e of els) e.box = after[e.getAttribute("data-k")];
+  };
+  return { root, mutate, get: (k) => els.find((e) => e.getAttribute("data-k") === k) };
+}
+
+test("flipKeyed: переміщені доїжджають зі старого місця, нові проявляються; крок і крива з опцій", () => {
+  const l = fakeList({ a: { left: 0, top: 0 }, b: { left: 100, top: 0 } }, { a: { left: 0, top: 0 }, b: { left: 140, top: 0 }, c: { left: 100, top: 0 } });
+  const out = flipKeyed(l.root, "data-k", l.mutate, { scale: 2 });
+  assert.equal(out.length, 2);
+  assert.equal(l.get("a").calls.length, 0, "на місці — без анімації");
+  assert.deepEqual(l.get("b").calls[0].frames, [{ transform: "translate(-40px,0px)" }, { transform: "none" }]);
+  assert.deepEqual(l.get("c").calls[0].frames, [{ opacity: 0 }, { opacity: 1 }]);
+  for (const k of ["b", "c"]) {
+    assert.equal(l.get(k).calls[0].opts.duration, 320, "крок 2 × scale 2");
+    assert.equal(l.get(k).calls[0].opts.easing, "cubic-bezier(0.2,0.8,0.2,1)");
+    assert.equal(l.get(k).calls[0].opts.id, "ds-flip");
+  }
+  const m = fakeList({ a: { left: 0, top: 0 } }, { a: { left: 0, top: 60 } });
+  flipKeyed(m.root, "data-k", m.mutate, {}, { step: 3, ease: "inOut" });
+  assert.equal(m.get("a").calls[0].opts.duration, 240);
+  assert.equal(m.get("a").calls[0].opts.easing, "cubic-bezier(0.6,0,0.2,1)");
+});
+
+test("flipKeyed: перерваний FLIP знято до зміни — новий веде з видимого місця (М4); чужі анімації не чіпає", () => {
+  const l = fakeList({ a: { left: 30, top: 0 } }, { a: { left: 0, top: 0 } });
+  const old = { id: "ds-flip", cancelled: false, cancel() { this.cancelled = true; } };
+  const other = { id: "x", cancelled: false, cancel() { this.cancelled = true; } };
+  l.get("a").anims.push(old, other);
+  flipKeyed(l.root, "data-k", l.mutate, {});
+  assert.equal(old.cancelled, true);
+  assert.equal(other.cancelled, false);
+  assert.deepEqual(l.get("a").calls[0].frames[0], { transform: "translate(30px,0px)" });
+});
+
+test("flipKeyed: менше руху (М10) — нові лише проявляються, переміщені стрибають; з fadeMoved — стрибок і згасання кроку 1", () => {
+  const still = { move: 0 };
+  const l = fakeList({ a: { left: 0, top: 0 } }, { a: { left: 50, top: 0 }, b: { left: 0, top: 0 } });
+  const out = flipKeyed(l.root, "data-k", l.mutate, still);
+  assert.equal(l.get("a").calls.length, 0);
+  assert.deepEqual(out.map((a) => a.frames), [[{ opacity: 0 }, { opacity: 1 }]]);
+  const f = fakeList({ a: { left: 0, top: 0 } }, { a: { left: 50, top: 0 } });
+  flipKeyed(f.root, "data-k", f.mutate, still, { fadeMoved: true });
+  assert.deepEqual(f.get("a").calls[0].frames, [{ opacity: 0 }, { opacity: 1 }]);
+  assert.equal(f.get("a").calls[0].opts.duration, 100);
+});

@@ -14,6 +14,8 @@ const BUILDER_OF = {
   fieldHTML: "field", segmentHTML: "segment",
   menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
   paletteHTML: "palette", paletteListHTML: "palette",
+  rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
+  tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -73,8 +75,12 @@ import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
 const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
   "tooltip-show", "toast", "dialog", "palette-highlight"];
 
-test("MOTION: по запису на кожен рядок таблиці 5.3 — без зайвих і без повторів", () => {
-  assert.deepEqual(MOTION.map((m) => m.id), ROWS_5_3);
+/** Рядки таблиці 5.4, що їх уже покрито (партія 2a); решту додають плани 2b разом зі своїми компонентами. */
+const ROWS_5_4 = ["row-select", "row-expand", "row-drag", "row-drag-cancel", "tabs-switch", "tabs-new", "tabs-close",
+  "tabs-working", "tabs-scroll", "panel-open", "panel-grip"];
+
+test("MOTION: по запису на кожен рядок таблиць 5.3 і 5.4 — без зайвих і без повторів", () => {
+  assert.deepEqual(MOTION.map((m) => m.id), [...ROWS_5_3, ...ROWS_5_4]);
 });
 
 test("MOTION: поля картки за 5.2 — кроки 1…4, криві токенів, словники keyboard / interrupt / reduced", () => {
@@ -86,13 +92,15 @@ test("MOTION: поля картки за 5.2 — кроки 1…4, криві т
     assert.ok(["jump", "same", "none"].includes(m.keyboard), `${m.id}: keyboard ${m.keyboard}`);
     assert.ok(["retarget", "replace", "none"].includes(m.interrupt), `${m.id}: interrupt ${m.interrupt}`);
     assert.ok(["fade", "jump", "none"].includes(m.reduced), `${m.id}: reduced ${m.reduced}`);
-    assert.equal(m.animates.length === 0, m.enter == null, `${m.id}: нічого не рухається ⇔ немає часу появи`);
+    assert.equal(m.animates.length === 0, m.enter == null && m.exit == null, `${m.id}: нічого не рухається ⇔ немає ні появи, ні зникнення`);
+    assert.ok(m.loop === undefined || (Number.isInteger(m.loop) && m.loop >= 2 && m.enter), `${m.id}: loop — ціле ≥ 2 разом із появою`);
     assert.ok(m.component && m.name && m.trigger && m.note, `${m.id}: тексти картки`);
   }
 });
 
 test("MOTION називає лише те, що пропускає охоронець ds.css (М5)", () => {
-  const allowed = [...TRANSITION_PROPS, ...Object.values(TRANSITION_EXCEPTIONS).flat()];
+  /* `scroll` — прокрутку веде твін на годиннику (вкладки), а не перехід CSS: охоронець ds.css її не бачить. */
+  const allowed = [...TRANSITION_PROPS, ...Object.values(TRANSITION_EXCEPTIONS).flat(), "scroll"];
   assert.deepEqual(MOTION.flatMap((m) => m.animates.filter((p) => !allowed.includes(p)).map((p) => `${m.id}: ${p}`)), []);
 });
 
@@ -103,4 +111,25 @@ test("розділ Motion: картка, живий екземпляр і «Repl
   }
   const ids = [...CASES, { html }].flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((x) => x[1]));
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});
+
+/* ───── 2a: складені — рядок дерева, вкладки, панель ───── */
+test("рядок дерева й дерево: стани зі спеки, тека, листок, бейджі, глибина, «всередину», перетягування", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("row", "page", s), `row page ${s}`);
+  for (const s of ["current", "multi"]) assert.ok(has("row", "selected", s), `row selected ${s}`);
+  for (const v of ["folder", "leaf", "badges", "deep", "drop"]) assert.ok(has("row", v), `row ${v}`);
+  assert.ok(has("tree", "pages"));
+  for (const s of ["line", "ghost", "gone"]) assert.ok(has("tree", "drag", s), `tree drag ${s}`);
+});
+
+test("вкладки: смуга з усіма станами агента, вкладка в станах, заблокований агент", () => {
+  const strip = CASES.find((c) => c.component === "tabs" && c.variant === "strip").html;
+  for (const s of ["working", "waiting", "done"]) assert.match(strip, new RegExp(`ds-tab__state--${s}`), `strip ${s}`);
+  assert.ok(has("tabs", "state", "blocked"));
+  for (const s of ["hover", "focus"]) assert.ok(has("tabs", "tab", s), `tab ${s}`);
+});
+
+test("панель з обох боків і ручка ширини в станах", () => {
+  for (const v of ["right", "left"]) assert.ok(has("panel", v), `panel ${v}`);
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("grip", "width", s), `grip ${s}`);
 });
