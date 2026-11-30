@@ -721,3 +721,10 @@ test("поправка 2: форма піна агента (pinAud === 'local') 
   assert.equal(DICT.uk.fgSendAgent, "Надіслати агенту");
   assert.equal(DICT.en.fgSendAgent, "Send to agent");
 });
+
+test("aria панелі історії: ставиться на старті й перевстановлюється при зміні мови (UI-06)", () => {
+  const call = "histEl.setAttribute('aria-label', t('iterHistoryPal'))";
+  assert.equal(src.split(call).length - 1, 2, "рівно два виклики: старт і switchLang");
+  assert.ok(src.indexOf(call) > src.indexOf("const histEl = document.getElementById('hist-panel')"), "стартовий виклик — після оголошення histEl");
+  assert.ok(fn("switchLang").includes(call), "switchLang не перекладає aria історії");
+});

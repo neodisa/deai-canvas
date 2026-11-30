@@ -167,6 +167,7 @@ const cmtEl = document.getElementById('cmt-panel');
    Оголошено ТУТ, нагорі: `paintIsland`/`paintBar` читають їх із першого ж рендера (TDZ). */
 const modEl = document.getElementById('mod-panel');
 const histEl = document.getElementById('hist-panel');
+histEl.setAttribute('aria-label', t('iterHistoryPal'));
 /* Панель «Агент» (flow-2b: Т-Б16) — п'ята права панель. Стан оголошено ТУТ, нагорі: `paintIsland`/`paintBar` читають його з першого ж рендера (TDZ).
    `editsRaw`/`editsRev`/`editsError` — журнал правок `flow-edits.json` обраної ітерації (читає `loadPages`, оновлюють контролер запису й опитування);
    «побитий ≠ порожній»: помилка читання лишається в `editsError`, а не стає порожнім списком. */
@@ -11215,6 +11216,7 @@ function switchLang(v) {
   toast(t('langDone'));
   paintBar(); paintClaude(); renderPanel(); paintInsp(); paintCanvasChrome();
   cmtEl.setAttribute('aria-label', t('cmtTitle')); paintComments();
+  histEl.setAttribute('aria-label', t('iterHistoryPal'));
   /* Екран «Задачі» — окремий вузол зі своєю розміткою: без цього він лишався б
      старою мовою, поки його щось не змусить перемалюватись. */
   if (homeOpen) paintHome();
