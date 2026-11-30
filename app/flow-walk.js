@@ -83,12 +83,26 @@ export function walkBarModel(flow, s, { t }) {
   const v = walkView(flow, s);
   const title = n.kind === "start" ? (n.label || t("flowStart")) : n.kind === "end" ? (n.label || t("flowEnd"))
     : (n.label || n.page || n.flow || n.id);
-  const choices = walkChoices(flow, s);
+  const raw = walkChoices(flow, s);
+  const side = s.trail.length > 0;
+  const last = !side && s.i === s.main.length - 1;
+  const decision = n.kind === "decision" && raw.length >= 2;
+  const kind = side ? "branch" : decision ? "decision" : last ? "last" : "main";
+  // P3: смуга прогресу — лише основний шлях; на гілці «пройдено» до розгалуження + окремий сегмент гілки одразу після нього
+  const seg = s.main.map((_, j) => (j < s.i ? "v" : j === s.i ? (side ? "v" : "c") : "a"));
+  if (side) seg.splice(s.i + 1, 0, "brc");
+  const subOf = (c) => { const l = nodeOf(flow, c.to)?.label; return l && l !== c.label ? l : ""; };
+  // головна гілка — першою (порядок `walkChoices` — порядок файла, його тести лишаються; `sort` стабільний)
+  const choices = decision
+    ? raw.map((c) => ({ to: c.to, label: c.label, main: c.main, sub: subOf(c) })).sort((a, b) => Number(b.main) - Number(a.main))
+    : [];
   return {
-    title,
-    counter: s.trail.length ? t("fwkBranch", s.via, s.trail.length) : t("fwkStep", s.i + 1, s.main.length),
+    title, kind, seg,
+    tag: side ? t("fgWalkOffPath") : "",
+    done: last ? t("fgWalkDone") : "",
+    counter: side ? t("fwkBranch", s.via, s.trail.length) : t("fwkStep", s.i + 1, s.main.length),
     canPrev: v.canPrev, canNext: v.canNext,
-    choices: n.kind === "decision" && choices.length >= 2 ? choices.map((c) => ({ to: c.to, label: c.label, main: c.main })) : [],
+    choices,
     openPage: n.page || null, openSub: n.kind === "sub" ? n.flow : null,
   };
 }

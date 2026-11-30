@@ -26,3 +26,6 @@ test("P9: мінікарта в спокої напівпрозора, на hove
   assert.match(block, /\.fv-mini:hover,\.fv-mini\.drag\{[^}]*opacity:1/);
   assert.match(block, /\.fv-mini-nodes>i\{[^}]*background:var\(--g500\)/);
 });
+test("P3: смуга проходу має сегменти пройдено/поточний/гілка", () => {
+  for (const c of [".v", ".c", ".brc"]) assert.ok(block.includes(`.fv-walk-seg${c}{`), c);
+});

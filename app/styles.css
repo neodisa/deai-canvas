@@ -2877,3 +2877,29 @@ body.fx-printing #fx-print{display:block}
 .cv-ctx.fg-flow kbd{font:inherit;font-size:12px;color:var(--dim)}
 .cv-ctx button:disabled{opacity:.4;cursor:default}
 .cv-ctx button:disabled:hover{background:none}
+
+/* P3: панелька проходу — прототип v8 (темна картка: ‹ [крок · назва · смуга · чипи] › | Макет · ✕) */
+.fv-walk{width:min(560px,calc(100% - 28px));max-width:none;padding:6px;gap:4px;border-radius:18px}
+.fv-walk-b{flex:none;width:32px;height:32px;padding:0;justify-content:center;border-radius:50%}
+.fv-walk-b.txt{width:auto;padding:0 12px;border-radius:16px;font-size:12.5px}
+.fv-walk-mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;padding:2px 4px}
+.fv-walk-now{min-width:0;max-width:none;justify-content:flex-start;align-items:baseline;gap:8px;padding:0}
+.fv-walk-cnt{font-size:11px;opacity:1;color:var(--dim);font-variant-numeric:tabular-nums}
+.fv-walk-ttl{font-size:14px}
+.fv-walk-tag{flex:none;display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:999px;font-size:10px;font-weight:600;color:var(--open);background:color-mix(in oklch,var(--open) 26%,transparent)}
+.fv-walk-tag[hidden]{display:none}
+.fv-walk-prog{display:flex;gap:3px;height:4px}
+.fv-walk-seg{flex:1;border-radius:2px;background:color-mix(in srgb,var(--hi) 20%,transparent)}
+.fv-walk-seg.v{background:var(--ok)}
+.fv-walk-seg.c{flex:1.7;background:var(--sel)}
+.fv-walk-seg.brc{flex:1.7;background:var(--open);box-shadow:0 0 0 1.5px color-mix(in oklch,var(--open) 40%,transparent)}
+.fv-walk-tools:empty,.fv-walk-side:empty{display:none}
+.fv-walk-ch{flex-wrap:wrap;gap:6px;padding:0}
+.fv-walk-chip{height:26px;padding:0 11px;border-radius:13px;font-size:12px;box-shadow:none;background:color-mix(in srgb,var(--hi) 12%,transparent)}
+.fv-walk-chip:hover{background:color-mix(in srgb,var(--hi) 20%,transparent)}
+.fv-walk-chip.main{background:var(--sel);color:var(--on-sel);font-weight:600}
+.fv-walk-chip small{font-size:10.5px;opacity:.7;font-weight:400}
+.fv-walk-done{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ok)}
+.fv-walk-sep{flex:none;width:1px;height:22px;margin:0 2px;background:color-mix(in srgb,var(--hi) 18%,transparent)}
+.fv-walk-sep[hidden]{display:none}
+.fv-walk-side{display:inline-flex;flex:none;gap:2px}

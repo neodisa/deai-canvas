@@ -14,7 +14,7 @@ import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
 import { createFlowView, flowKeyOf } from './flow-view.js';
 import { walkable, walkInit, walkNext, walkPrev, walkPick, walkRebase, walkView, walkBarModel, walkAt } from './flow-walk.js';   // flow-2c: П Т-В11
-import { createWalkBar } from './flow-walk-view.js';
+import { createWalkBar, walkAxisLeft } from './flow-walk-view.js';
 import { createFlowExport } from './flow-export.js';   // flow-2c: П Т-В12
 import { createFlowEdit } from './flow-edit.js';
 import { isTaken } from './flow-edits-model.js';
@@ -9881,6 +9881,7 @@ function walkStart() {
     onOpenSub: (id) => { walkStop(); openFlow(id); },
     onClose: () => walkStop(),
     bottomInset: () => islandInsetOver(flowRootEl.getBoundingClientRect()),
+    axis: () => walkAxisLeft(islandEl.getBoundingClientRect(), flowRootEl.getBoundingClientRect()),   // P2: центр панельки = центр острівця
   });
   walk = { s, bar, flowId, it: picked };
   walkGo();

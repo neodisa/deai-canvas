@@ -262,3 +262,34 @@ test("Markdown, рішення: гілка зі СТАНУ (fromState) у пер
   const md = flowMarkdown(parsed, "f", { t });
   assert.ok(md.includes("ТАК") && !md.includes("СТАН"), md);
 });
+
+// flow-2g Г1 Т-Г1.8 (P3): нові поля моделі панельки.
+const atDecision = (f) => walkNext(f, walkNext(f, walkInit(f)));
+test("P3 модель: основний крок — kind=main, смуга v/c/a за порядком шляху, без тегу й «Кінець шляху»", () => {
+  const f = mk(), m = walkBarModel(f, walkNext(f, walkInit(f)), { t });
+  assert.equal(m.kind, "main");
+  assert.deepEqual(m.seg, ["v", "c", "a", "a", "a"]);
+  assert.deepEqual([m.tag, m.done, m.choices.length], ["", "", 0]);
+});
+test("P3 модель: рішення — чипи, головна гілка першою (у файлі вона друга); порядок walkChoices не змінено", () => {
+  const f = mk(), m = walkBarModel(f, atDecision(f), { t });
+  assert.equal(m.kind, "decision");
+  assert.deepEqual(m.choices.map((c) => [c.to, c.main]), [["h", true], ["t", false]]);
+  assert.ok(m.choices.every((c) => "to" in c && "label" in c && "sub" in c));
+  assert.deepEqual(walkChoices(f, atDecision(f)).map((c) => c.to), ["t", "h"]);
+});
+test("P3 модель: гілка поза шляхом — kind=branch, тег, сегмент brc одразу після поточного основного", () => {
+  const f = mk(), m = walkBarModel(f, walkPick(f, atDecision(f), "t"), { t });
+  assert.equal(m.kind, "branch");
+  assert.equal(m.tag, t("fgWalkOffPath"));
+  assert.deepEqual(m.seg, ["v", "v", "v", "brc", "a", "a"]);
+  assert.equal(m.counter, t("fwkBranch", "Так", 1));
+});
+test("P3 модель: останній крок — kind=last, «Кінець шляху», смуга пройдена", () => {
+  const f = mk(); let s = walkInit(f);
+  for (let i = 0; i < 9; i++) s = walkNext(f, s);
+  const m = walkBarModel(f, s, { t });
+  assert.equal(m.kind, "last");
+  assert.equal(m.done, t("fgWalkDone"));
+  assert.deepEqual(m.seg, ["v", "v", "v", "v", "c"]);
+});
