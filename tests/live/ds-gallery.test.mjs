@@ -40,10 +40,12 @@ test("усі випадки намальовано, у консолі чисто
   await page.close();
 });
 
-test("шрифт: Inter завантажено з app/fonts, компоненти ним пишуть", async () => {
+test("шрифт: Inter під власною назвою «Deai Inter» завантажено з app/fonts, компоненти ним пишуть", async () => {
   const { page } = await open();
-  assert.equal(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('13px "Inter"'); }), true);
-  assert.match(await page.locator("[data-case] .ds-btn").first().evaluate((el) => getComputedStyle(el).fontFamily), /^"?Inter"?/);
+  /* `fonts.check` каже true і для назви, якої в наборі немає зовсім, — тож шукаємо саму гарнітуру та її стан. */
+  assert.deepEqual(await page.evaluate(async () => { await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Deai Inter").map((f) => f.status); }), ["loaded"]);
+  assert.match(await page.locator("[data-case] .ds-btn").first().evaluate((el) => getComputedStyle(el).fontFamily), /^"Deai Inter",/);
   await page.close();
 });
 

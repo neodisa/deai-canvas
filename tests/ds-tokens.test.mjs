@@ -152,6 +152,17 @@ test("шрифт: @font-face веде на локальний InterVariable.woff
   assert.match(lic, /SIL Open Font License/);
 });
 
+test("шрифт: назва гарнітури власна — шар коментарів, що живе в тому ж документі, її не просить і лишається на своєму", () => {
+  const faces = [...stripComments(TOKENS).matchAll(/@font-face\s*\{[^}]*font-family:\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(faces, ["Deai Inter"]);
+  assert.match(declarations(stripMedia(stripComments(TOKENS)), [":root"]).get("--ds-font"), /^"Deai Inter",/);
+  const layer = readFileSync(path.join(APP, "vendor", "comment-layer.min.js"), "utf8");
+  const asked = new Set([...layer.matchAll(/font-family:([^;}]+)/g)]
+    .flatMap((m) => m[1].split(",").map((f) => f.trim().replace(/^["']|["']$/g, ""))));
+  assert.ok(asked.size > 0, "не знайшов font-family у шарі коментарів — змінився формат бандла?");
+  assert.deepEqual(faces.filter((f) => asked.has(f)), [], "шар коментарів підхопив би нашу гарнітуру");
+});
+
 test("reduced motion: `--ds-move` стає 0 під prefers-reduced-motion", () => {
   assert.match(stripComments(TOKENS), /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{\s*--ds-move:\s*0\s*\}\s*\}/);
 });

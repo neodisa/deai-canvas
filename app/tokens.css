@@ -7,11 +7,13 @@
    візьме `var(--ds-*)`. Рішення власника 27.11.2026: колір простору — акцент; світла тема інтерфейсу — пізніше
    (крок 10); сцена за замовчуванням — світла; шрифт — Inter. */
 
-@font-face{font-family:"Inter";src:url("fonts/InterVariable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/* Гарнітура під власною назвою: шар коментарів (`vendor/comment-layer.min.js`) у тому ж документі просить "Inter" —
+   під чужою назвою він лишається на системному шрифті, як і в макетах (охоронець `tests/ds-tokens.test.mjs`). */
+@font-face{font-family:"Deai Inter";src:url("fonts/InterVariable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 
 /* ───── Шар 1 · примітиви ───── */
 :root{
-  --ds-font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --ds-font:"Deai Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
   --ds-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   /* тип: п'ять кеглів, три ваги; Inter з віссю `opsz` сам переходить у Display-накреслення на 20 px */
   --ds-fs-1:11px;--ds-lh-1:14px;--ds-tr-1:.01em;
