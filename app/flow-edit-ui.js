@@ -16,7 +16,9 @@ export function installTabBridge({ getPanel, isDead, canKeys, typing, offCanvas,
     const panel = getPanel();
     const act = tabAction(ev, { hasPanel: !!panel, typing: !!(typing(ev.target) || typing(doc.activeElement)), inPanel: !!panel && panel.el.contains(doc.activeElement) });
     if (act === "enter") { panel.el.querySelector("button")?.focus(); ev.preventDefault(); }
-    else if (act === "leave") { doc.activeElement?.blur?.(); ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); }
+    else if (act === "leave") {
+      if (panel.el.querySelector(".fv-act-menu")) return;   // відкрите меню «Анатомія»/«Ще» саме закривається на Esc (його слухач стоїть пізніше) — інакше ми б його заглушили
+      doc.activeElement?.blur?.(); ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); }
   };
   doc.addEventListener("keydown", fn, true);
   return () => doc.removeEventListener("keydown", fn, true);

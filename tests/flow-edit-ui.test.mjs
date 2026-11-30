@@ -38,7 +38,8 @@ function stubDoc() {
 }
 test("installTabBridge: слухач keydown у фазі захоплення; Tab фокусує першу кнопку; закриті запобіжники — нічого; зняття знімає той самий слухач", () => {
   const doc = stubDoc(), btn = { focused: false, focus() { this.focused = true; } };
-  const panel = { el: { contains: (n) => n === btn, querySelector: () => btn } };
+  let menu = null;                                                  // відкрите меню «Анатомія»/«Ще» — дитина панелі
+  const panel = { el: { contains: (n) => n === btn, querySelector: (sel) => (sel === ".fv-act-menu" ? menu : btn) } };
   let dead = false, keys = true, off = false;
   const unsub = installTabBridge({ getPanel: () => panel, isDead: () => dead, canKeys: () => keys, typing: () => false, offCanvas: () => off, doc });
   assert.equal(doc.listeners.length, 1);
@@ -50,6 +51,8 @@ test("installTabBridge: слухач keydown у фазі захоплення; T
   dead = false; off = true; fire(ev()); assert.ok(!btn.focused, "фокус поза полотном");
   off = false; doc.activeElement = btn; let blurred = false; btn.blur = () => { blurred = true; };
   const e3 = ev({ key: "Escape" }); fire(e3); assert.ok(blurred && e3.pd && e3.sp && e3.sip, "Esc із панелі: blur + глушимо далі");
+  menu = {}; btn.blur = () => { blurred = true; }; blurred = false; const e4 = ev({ key: "Escape" }); fire(e4);
+  assert.ok(!blurred && !e4.pd && !e4.sp && !e4.sip, "Esc при відкритому меню панелі — не наш: меню закриває себе само, виділення й фокус лишаються");
   unsub();
   assert.deepEqual(doc.removed, [["keydown", doc.listeners[0][1], true]], "зняття — той самий слухач і фаза");
 });
