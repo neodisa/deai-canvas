@@ -2356,7 +2356,7 @@ test("Б14: «Анатомія» вмикає прихований шар і в�
   await showAnat(page, [{ layer: "go", text: "Експорт", draft: true }]); await page.waitForTimeout(700);
   await page.evaluate(() => { window.fv.setOptions({ an: { inplace: false } }); window.fv.select({ type: "node", id: "a" }); window.events.length = 0; });
   await page.locator('.fv-act [data-act="anatomy"]').click();
-  const menu = await page.locator(".fv-act [data-layer]").allTextContents();
+  const menu = (await page.locator(".fv-act [data-layer]").allTextContents()).map((x) => x.trim());   // інлайн-іконка лишає пробіли навколо тексту
   assert.deepEqual(menu, ["Що показуємо 1", "Що вводять 0", "Куди ведуть кліки 2", "Що змінюється тут 0", "Як вийти 0"], "меню шарів із лічильниками");
   await page.locator('.fv-act [data-layer="inplace"]').click();
   assert.equal(await page.evaluate(() => window.fv.options().an.inplace), true);
