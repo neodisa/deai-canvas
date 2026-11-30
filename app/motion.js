@@ -1,6 +1,7 @@
 /**
- * Рух оболонки (Visual v2, крок 0): тривалості, криві й три помічники — `swap` (зміна DOM у View Transition),
- * `tween` (число від 0 до 1 кадрами rAF), `flip` (рамка переїжджає зі старого місця в нове).
+ * Рух оболонки (Visual v2, крок 0): тривалості, криві й чотири помічники — `swap` (зміна DOM у View Transition),
+ * `tween` (число від 0 до 1 кадрами rAF), `flip` (рамка переїжджає зі старого місця в нове), `flipKeyed` (FLIP списку за
+ * ключем: нові проявляються, решта доїжджає — вкладки, коментарі).
  *
  * Значення ті самі, що в `tokens.css` (`--ds-d-*`, `--ds-ease-*`) — охоронець `tests/motion.test.mjs` звіряє обидва
  * джерела. Середовище (документ, rAF, matchMedia, годинник, множник часу) передається явно — модуль без глобалів,
@@ -139,4 +140,38 @@ export function browserEnv(win = globalThis) {
     get scale() { return cssMotion(root).scale; },
     get move() { return cssMotion(root).move; },
   };
+}
+
+/** Позначка анімацій `flipKeyed`: наступний FLIP знімає саме їх (і нічиїх інших), щоб вести з поточного місця. */
+const FLIP_ID = "ds-flip";
+
+/**
+ * FLIP за ключем (спека компонентів, 5.5): замір кожного елемента з атрибутом `attr` у `root` → `mutate()` (зазвичай
+ * перемальовка `innerHTML`) → кожен, кого знайдено за тим самим значенням ключа, доїжджає `transform` зі свого старого
+ * місця; новий ключ проявляється (`opacity`). Перерване веде з того місця, де елемент зараз (М4): замір бере видиме
+ * положення разом із поточною анімацією FLIP, а саму її знято до зміни. Під «менше руху» переміщень нема (М10): нові
+ * лише проявляються, а з `fadeMoved` — і переміщені (стрибок + згасання кроку 1). `step` / `ease` — крок тривалості й
+ * крива токена (5.4: вкладки — 2 / `out`, картки коментарів — 3 / `out`). Повертає масив анімацій.
+ */
+export function flipKeyed(root, attr, mutate, env, { step = 2, ease = "out", fadeMoved = false } = {}) {
+  const keyed = () => [...root.querySelectorAll(`[${attr}]`)];
+  const before = new Map();
+  for (const el of keyed()) {
+    before.set(el.getAttribute(attr), el.getBoundingClientRect());
+    for (const a of el.getAnimations?.() ?? []) if (a.id === FLIP_ID) a.cancel();
+  }
+  mutate();
+  const move = canMove(env), scale = env.scale ?? 1, out = [];
+  const run = (el, frames, ms) => out.push(el.animate(frames, { duration: ms, easing: cssCurve(ease), id: FLIP_ID }));
+  for (const el of keyed()) {
+    if (typeof el.animate !== "function") continue;
+    const a = before.get(el.getAttribute(attr));
+    if (!a) { run(el, [{ opacity: 0 }, { opacity: 1 }], duration(step, scale)); continue; }
+    const b = el.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    if (move) run(el, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], duration(step, scale));
+    else if (fadeMoved) run(el, [{ opacity: 0 }, { opacity: 1 }], duration(1, scale));
+  }
+  return out;
 }
