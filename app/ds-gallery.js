@@ -15,6 +15,7 @@ import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
 import { dialogHTML, openDialog } from "./ds-dialog.js";
 import { paletteHTML, attachPalette } from "./ds-palette.js";
 import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
+import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -179,8 +180,27 @@ function rowCases() {
   ];
 }
 
+const TABS = [
+  { id: "t1", name: "Budgets", space: "space-1", active: true, closeLabel: "Close Budgets" },
+  { id: "t2", name: "Quarterly tax return", space: "space-4", state: "working", stateLabel: "Agent is working", closeLabel: "Close Quarterly tax return" },
+  { id: "t3", name: "Landing", space: "space-2", state: "waiting", stateLabel: "Agent is waiting for you", news: 3, newsLabel: "3 new comments", closeLabel: "Close Landing" },
+  { id: "t4", name: "Onboarding flow — second iteration with the new copy", space: "space-6", state: "done", stateLabel: "Agent is done", closeLabel: "Close Onboarding flow" },
+];
+const strip = (tabs, attrs = "") => tabsHTML({ label: "Tasks", addLabel: "Open task", tabs, attrs });
+
+function tabsCases() {
+  const one = strip([{ ...TABS[1] }]);
+  return [
+    { component: "tabs", variant: "strip", state: "rest", html: strip(TABS) },
+    { component: "tabs", variant: "tab", state: "hover", html: one.replace('<div class="ds-tab" ', '<div class="ds-tab" data-ds-force="hover" ') },
+    { component: "tabs", variant: "tab", state: "focus", html: one.replace('class="ds-tab__main"', 'class="ds-tab__main" data-ds-force="focus"') },
+    { component: "tabs", variant: "state", state: "blocked", html: strip([{ id: "b", name: "Payments", space: "space-3", state: "blocked",
+      stateLabel: "Agent is blocked", closeLabel: "Close Payments" }]) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases()]);
+  ...rowCases(), ...tabsCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

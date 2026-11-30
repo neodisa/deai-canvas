@@ -15,6 +15,7 @@ const BUILDER_OF = {
   menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
+  tabsHTML: "tabs", tabListHTML: "tabs",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -113,4 +114,11 @@ test("рядок дерева й дерево: стани зі спеки, те�
   for (const v of ["folder", "leaf", "badges", "deep", "drop"]) assert.ok(has("row", v), `row ${v}`);
   assert.ok(has("tree", "pages"));
   for (const s of ["line", "ghost", "gone"]) assert.ok(has("tree", "drag", s), `tree drag ${s}`);
+});
+
+test("вкладки: смуга з усіма станами агента, вкладка в станах, заблокований агент", () => {
+  const strip = CASES.find((c) => c.component === "tabs" && c.variant === "strip").html;
+  for (const s of ["working", "waiting", "done"]) assert.match(strip, new RegExp(`ds-tab__state--${s}`), `strip ${s}`);
+  assert.ok(has("tabs", "state", "blocked"));
+  for (const s of ["hover", "focus"]) assert.ok(has("tabs", "tab", s), `tab ${s}`);
 });
