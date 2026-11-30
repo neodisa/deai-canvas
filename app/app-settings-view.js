@@ -51,9 +51,9 @@ export function updateBodyHTML(u, checking = false) {
     `<div class="set-row-a">${check}${go}</div>`)}</div>`;
 }
 
-/** «Гарячі клавіші»: дві групи (як аркуш `?`), рядок = підпис + `kbd`. */
+/** «Гарячі клавіші»: три групи (як аркуш `?`), рядок = підпис + `kbd`. */
 export function keysBodyHTML() {
   const group = (id, titleKey) => `<h2 class="sub">${esc(t(titleKey))}</h2><div class="set-rows">`
     + KEYS.filter((k) => k.group === id).map((k) => row(t(k.labelKey), "", `<kbd>${esc(k.kbd)}</kbd>`)).join("") + "</div>";
-  return group("general", "keysGeneral") + group("layout", "keysLayout");
+  return group("general", "keysGeneral") + group("flow", "fgUKeysFlow") + group("layout", "keysLayout");
 }

@@ -64,7 +64,7 @@ test("Гарячі клавіші: розділ містить кожну kbd і
   const html = keysBodyHTML();
   for (const k of KEYS) assert.ok(html.includes(`<kbd>${k.kbd}</kbd>`), `немає ${k.kbd}`);
   assert.equal((html.match(/<kbd>/g) || []).length, KEYS.length);
-  assert.equal((html.match(/<h2 class="sub">/g) || []).length, 2);
+  assert.equal((html.match(/<h2 class="sub">/g) || []).length, 3);
   // той самий набір підписів і клавіш, що в аркуші
   const pairs = (h) => [...h.matchAll(/class="set-row-t">([^<]*)<\/span>.*?<kbd>([^<]*)<\/kbd>|<dt>([^<]*)<\/dt><dd><kbd>([^<]*)<\/kbd>/g)]
     .map((m) => [m[1] ?? m[3], m[2] ?? m[4]]);

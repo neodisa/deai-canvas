@@ -1,7 +1,7 @@
 /**
  * Живий тест пакета UI-правок Г1-ui (flow-2g, Т-Г1u.9): справжній сервер і Chromium (`_flow-fixture.mjs`), реальний DOM, не знімки пікселів.
  * Номери — як у плані: 1 UI-03 · 2 UI-04 · 3 UI-14 · 4 UI-10 · 5 UI-11 · 6 UI-16 · 7 UI-17/19 · 8 UI-21 · 9 UI-06 · 11 UI-13 · 12 UI-07c · 13/14 іконки · 15 UI-09/«+»/порт.
- * Тест 10 (аркуш клавіш) зарезервований за Т-Г1u.6 і тут свідомо відсутній.
+ * Тест 10 (аркуш клавіш) — Т-Г1u.6.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -265,6 +265,39 @@ test("9 (UI-06, aria): панель історії ітерації — aria-lab
   await page.waitForFunction(() => document.getElementById("hist-panel").getAttribute("aria-label") === "Iteration history");
   await langPalette(page, "uk");
   await page.waitForFunction(() => document.getElementById("hist-panel").getAttribute("aria-label") === "Історія ітерації");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("10 (UI-15): аркуш `?` має три розділи, середній — «Флоу» з усіма рядками KEYS; заголовки h3/h6 мають контраст ≥ 4,5 з фоном аркуша", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("?");
+  await page.waitForSelector(".keysheet");
+  const m = await page.evaluate(() => {
+    const sheet = document.querySelector(".keysheet");
+    // oklch/color-mix повертаються як `oklch(...)`/`color(...)`: канва нормалізує будь-який колір у sRGB-байти
+    const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgb = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = "#000"; cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const lum = (c) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const bg = getComputedStyle(sheet).backgroundColor;
+    const cols = [...sheet.querySelectorAll(".keysheet-grid > div")];
+    return {
+      heads: cols.map((c) => c.querySelector("h6").textContent.trim()),
+      rows: cols.map((c) => c.querySelectorAll("dt").length),
+      h3: ratio(getComputedStyle(sheet.querySelector("h3")).color, bg),
+      h6: cols.map((c) => ratio(getComputedStyle(c.querySelector("h6")).color, bg)),
+      flowKbd: [...cols[1].querySelectorAll("kbd")].map((k) => k.textContent),
+    };
+  });
+  assert.equal(m.heads.length, 3, `розділів: ${m.heads}`);
+  assert.equal(m.heads[1], "Флоу");
+  assert.ok(m.rows[1] >= 16, `рядків у «Флоу»: ${m.rows[1]}`);
+  for (const k of ["H", "␣", "Tab"]) assert.ok(m.flowKbd.includes(k), `у «Флоу» нема ${k}: ${m.flowKbd}`);
+  assert.ok(m.h3 >= 4.5, `контраст h3: ${m.h3.toFixed(2)}`);
+  assert.ok(m.h6.every((r) => r >= 4.5), `контраст h6: ${m.h6.map((r) => r.toFixed(2))}`);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

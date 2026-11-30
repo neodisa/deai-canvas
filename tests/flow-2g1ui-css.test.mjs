@@ -61,3 +61,12 @@ test("UI-07/09: «+» в пігулці без кільця, острівець 
   assert.match(block, /\.fv-port\{[^}]*border-width:0[^}]*box-shadow:inset 0 0 0 1\.7px var\(--sel-ink\)/);
   assert.match(block, /\.fv-port\.on\{[^}]*box-shadow:inset 0 0 0 1\.7px var\(--sel-ink\)/);   // старе `.fv-port.on` (2 класи) інакше перебило б кільце
 });
+
+test("UI-15: аркуш клавіш — світлий колір тексту, три розділи в сітці; контраст --mid на --s1 ≥ 4,5:1", () => {
+  assert.match(block, /\.keysheet\{[^}]*color:var\(--hi\)/);
+  assert.match(block, /\.keysheet-grid\{[^}]*repeat\(auto-fit/);
+  assert.match(block, /\.keysheet h3\{color:var\(--hi\)\}/);
+  assert.match(block, /\.keysheet h6\{color:var\(--mid\)\}/);
+  const bg = tokenRgb(src, "s1"), fg = tokenRgb(src, "mid");
+  if (bg && fg) assert.ok(ratio(fg, bg) >= 4.5, `контраст --mid на --s1 = ${ratio(fg, bg).toFixed(2)}`);
+});

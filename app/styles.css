@@ -2944,6 +2944,11 @@ body.fx-printing #fx-print{display:block}
 /* порт «+»: обвідка 1,7 px як у системі іконок — внутрішньою тінню (рамка округлюється до цілого px); решта тіней порту збережена */
 .fv-port{border-width:0;box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 1px 4px color-mix(in oklch,var(--g900) 18%,transparent)}
 .fv-port.on{box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 0 0 4px color-mix(in oklch,var(--sel-ink) 25%,transparent)}
+/* UI-15: аркуш клавіш — світлий текст на темній поверхні (`.keysheet` не задавав `color`, заголовок успадковував темний), три розділи в сітці */
+.keysheet{width:min(760px,92%);color:var(--hi)}
+.keysheet-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.keysheet h3{color:var(--hi)}
+.keysheet h6{color:var(--mid)}
 
 /* flow-2g: Г3 */
 /* Вказівник і рука (DГ6, прототип v8 P15): V — звичайна стрілка, H і затиснутий пробіл — долоня, на час пану — стиснута; перетягування вузла лишається «grabbing». */

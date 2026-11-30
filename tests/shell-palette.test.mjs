@@ -241,9 +241,17 @@ test("KEYS ↔ аркуш `?`: аркуш малює рівно рядки KEYS,
   assert.ok(KEYS.length >= 8, "KEYS порожній чи обрізаний");
   const html = keysHTML();
   const rows = [...html.matchAll(/<dt>([^<]*)<\/dt><dd><kbd>([^<]*)<\/kbd><\/dd>/g)].map((m) => [m[1], m[2]]);
-  const order = [...KEYS.filter((k) => k.group === "general"), ...KEYS.filter((k) => k.group === "layout")];
+  const order = ["general", "flow", "layout"].flatMap((g) => KEYS.filter((k) => k.group === g));
   assert.deepEqual(rows, order.map((k) => [t(k.labelKey), k.kbd]));
-  assert.ok(KEYS.every((k) => k.group === "general" || k.group === "layout"));
+  assert.ok(KEYS.every((k) => ["general", "flow", "layout"].includes(k.group)));
+  /* Склад розділу «Флоу» — за іменами, без жорстких чисел: рядки полотна + два рядки мосту Tab/Esc. */
+  const FLOW_KEYS = ["keyFlowFit", "keyFlowSel", "keyFlowReset", "keyFlowNext", "keyWalkNext", "keyWalkPrev", "keyWalkExit", "keyExport",
+    "keyFlowRename", "keyFlowDelete", "keyFlowToolSelect", "keyFlowToolScreen", "keyFlowToolDecision", "keyFlowToolTransition", "keyFlowUndo", "keyFlowRedo",
+    "fgKeyHand", "fgKeySpacePan", "fgKeyShiftClick", "fgUKeyTabPanel", "fgUKeyEscCanvas"];
+  assert.deepEqual(KEYS.filter((k) => k.group === "flow").map((k) => k.labelKey).sort(), [...FLOW_KEYS].sort());
+  assert.equal(html.match(/<h6>/g).length, 3);
+  assert.ok(KEYS.filter((k) => k.group === "general").every((k) => !/^(Флоу|Flow):/.test(t(k.labelKey))), "префікс «Флоу:» лишився в «Загальних»");
+  for (const lang of ["uk", "en"]) for (const k of FLOW_KEYS) assert.ok(!/^(Флоу|Flow):/.test(DICT[lang][k]), `${lang}.${k}: префікс у розділі «Флоу»`);
 });
 
 /* ── кожна підказка клавіші має обробник ─────────────────────────────────
@@ -1360,7 +1368,7 @@ test("flow-2c Т-В12: act `export` має обробник у BAR_ACTIONS, а `
 test("flow-2c Т-В15-fix2: довідка клавіш має V S D A і ⌘Z ⇧⌘Z в обох мовах; C і G лишились у layout", () => {
   const want = { keyFlowToolSelect: "V", keyFlowToolScreen: "S", keyFlowToolDecision: "D", keyFlowToolTransition: "A", keyFlowUndo: "⌘Z", keyFlowRedo: "⇧⌘Z" };
   for (const [key, kbd] of Object.entries(want)) {
-    assert.ok(KEYS.some((k) => k.group === "general" && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
+    assert.ok(KEYS.some((k) => (k.group === "general" || k.group === "flow") && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
     for (const lang of ["uk", "en"]) assert.ok(DICT[lang][key] !== undefined, `${lang}.${key}`);
   }
   assert.ok(KEYS.some((k) => k.group === "layout" && k.kbd === "C") && KEYS.some((k) => k.group === "layout" && k.kbd === "G"));
@@ -1370,7 +1378,7 @@ test("flow-2c Т-В15-fix2: довідка клавіш має V S D A і ⌘Z �
 test("flow-2g Г3: довідка `?` — V «Вказівник», H «Рука», ␣ пробіл+тягнення, ⇧ Shift+клік (general), в обох мовах; H коментарів (layout) лишилась", () => {
   const want = { keyFlowToolSelect: "V", fgKeyHand: "H", fgKeySpacePan: "␣", fgKeyShiftClick: "⇧" };
   for (const [key, kbd] of Object.entries(want)) {
-    assert.ok(KEYS.some((k) => k.group === "general" && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
+    assert.ok(KEYS.some((k) => (k.group === "general" || k.group === "flow") && k.labelKey === key && k.kbd === kbd), `у KEYS нема ${key} ${kbd}`);
     for (const lang of ["uk", "en"]) assert.ok(typeof DICT[lang][key] === "string" && DICT[lang][key] !== "", `${lang}.${key}`);
   }
   assert.ok(KEYS.some((k) => k.group === "layout" && k.labelKey === "cmtPins" && k.kbd === "H"));

@@ -581,7 +581,7 @@ export function paletteHTML(actions, query, cursor) {
 
 /**
  * Гарячі клавіші — ЄДИНЕ джерело для аркуша `?` (`keysHTML()`) і розділу «Гарячі клавіші» в Налаштуваннях
- * (`app-settings-view.js`): `[{group, labelKey, kbd}]`, `group` — `general` | `layout`. Інваріант «кожна `kbd` має обробника» див.
+ * (`app-settings-view.js`): `[{group, labelKey, kbd}]`, `group` — `general` | `flow` | `layout`. Інваріант «кожна `kbd` має обробника» див.
  * докстрінг `keysHTML()`; `tests/shell-palette.test.mjs` читає саме цей масив.
  */
 export const KEYS = [
@@ -593,29 +593,32 @@ export const KEYS = [
   { group: "general", labelKey: "kNavBack", kbd: "⌘[" },
   { group: "general", labelKey: "kNavFwd", kbd: "⌘]" },
   { group: "general", labelKey: "kEsc", kbd: "Esc" },
-  { group: "general", labelKey: "keyFlowFit", kbd: "⇧1" },
-  { group: "general", labelKey: "keyFlowSel", kbd: "⇧2" },
-  { group: "general", labelKey: "keyFlowReset", kbd: "⇧0" },
-  { group: "general", labelKey: "keyFlowNext", kbd: "N" },
+  { group: "flow", labelKey: "keyFlowFit", kbd: "⇧1" },
+  { group: "flow", labelKey: "keyFlowSel", kbd: "⇧2" },
+  { group: "flow", labelKey: "keyFlowReset", kbd: "⇧0" },
+  { group: "flow", labelKey: "keyFlowNext", kbd: "N" },
   /* flow-2c: П Т-В11 — клавіші проходу («▶ Пройти»); `N`/`⇧N` — ті самі, що в рядку вище (`flowKeyOf`) */
-  { group: "general", labelKey: "keyWalkNext", kbd: "→" },
-  { group: "general", labelKey: "keyWalkPrev", kbd: "←" },
-  { group: "general", labelKey: "keyWalkExit", kbd: "Esc" },
+  { group: "flow", labelKey: "keyWalkNext", kbd: "→" },
+  { group: "flow", labelKey: "keyWalkPrev", kbd: "←" },
+  { group: "flow", labelKey: "keyWalkExit", kbd: "Esc" },
   /* flow-2c: П Т-В12 — експорт флоу: ⇧⌘E відкриває меню (лише «Флоу» з полотном) */
-  { group: "general", labelKey: "keyExport", kbd: "⇧⌘E" },
-  { group: "general", labelKey: "keyFlowRename", kbd: "F2" },
-  { group: "general", labelKey: "keyFlowDelete", kbd: "⌫" },
+  { group: "flow", labelKey: "keyExport", kbd: "⇧⌘E" },
+  { group: "flow", labelKey: "keyFlowRename", kbd: "F2" },
+  { group: "flow", labelKey: "keyFlowDelete", kbd: "⌫" },
   /* flow-2c: П Т-В15-fix2 — стадія Б: інструменти створення (`flow-edit.js`, `onToolKey`) і скасування/повтор у «Флоу» (`app.js`, `undoKeyOf`) */
-  { group: "general", labelKey: "keyFlowToolSelect", kbd: "V" },
+  { group: "flow", labelKey: "keyFlowToolSelect", kbd: "V" },
   /* flow-2g Г3 (DГ6): «Рука» (`toolKey`), пробіл — тимчасова рука, Shift+клік — додати до вибору (`flow-select.js`: `spaceKey`, `addsToSel`) */
-  { group: "general", labelKey: "fgKeyHand", kbd: "H" },
-  { group: "general", labelKey: "fgKeySpacePan", kbd: "␣" },
-  { group: "general", labelKey: "fgKeyShiftClick", kbd: "⇧" },
-  { group: "general", labelKey: "keyFlowToolScreen", kbd: "S" },
-  { group: "general", labelKey: "keyFlowToolDecision", kbd: "D" },
-  { group: "general", labelKey: "keyFlowToolTransition", kbd: "A" },
-  { group: "general", labelKey: "keyFlowUndo", kbd: "⌘Z" },
-  { group: "general", labelKey: "keyFlowRedo", kbd: "⇧⌘Z" },
+  { group: "flow", labelKey: "fgKeyHand", kbd: "H" },
+  { group: "flow", labelKey: "fgKeySpacePan", kbd: "␣" },
+  { group: "flow", labelKey: "fgKeyShiftClick", kbd: "⇧" },
+  { group: "flow", labelKey: "keyFlowToolScreen", kbd: "S" },
+  { group: "flow", labelKey: "keyFlowToolDecision", kbd: "D" },
+  { group: "flow", labelKey: "keyFlowToolTransition", kbd: "A" },
+  { group: "flow", labelKey: "keyFlowUndo", kbd: "⌘Z" },
+  { group: "flow", labelKey: "keyFlowRedo", kbd: "⇧⌘Z" },
+  /* flow-2g Г1-ui: міст клавіатури «вузол ↔ панель дій» (`flow-edit-ui.js`, `installTabBridge`) */
+  { group: "flow", labelKey: "fgUKeyTabPanel", kbd: "Tab" },
+  { group: "flow", labelKey: "fgUKeyEscCanvas", kbd: "Esc" },
   { group: "layout", labelKey: "kFind", kbd: "⌘F" },
   { group: "layout", labelKey: "kFindNext", kbd: "⌘G" },
   { group: "layout", labelKey: "kFindPrev", kbd: "⇧⌘G" },
@@ -668,6 +671,7 @@ export function keysHTML() {
     <h3>${esc(t("keysTitle"))}</h3>
     <div class="keysheet-grid">
       ${col("general", "keysGeneral")}
+      ${col("flow", "fgUKeysFlow")}
       ${col("layout", "keysLayout")}
     </div>
   </div></div>`;
