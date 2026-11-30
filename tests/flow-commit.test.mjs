@@ -1343,3 +1343,25 @@ test("Г3: тимчасовий збій посеред групового ⌘Z 
   assert.deepEqual([f.st.edits, marks(f)], [[], [null, null]]);
   assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 1 }, "у redo — лише те, що скасував другий ⌘Z (запис edit, не група)");
 });
+test("Г3: група зі змішаними членами — видалення власної чернетки (delete-draft, Р9) + звичайне remove-edge: ОДИН запис стека; ⌘Z повертає чернетку з її записом і знімає «прибрати», ⇧⌘Z робить обоє знову", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commit(ADD_SCREEN);
+  const draftId = f.st.flow.flows[0].nodes.find((n) => n.draft).id;
+  const snapFlow = clone(f.st.flow), snapEdits = clone(f.st.edits);
+  assert.equal(snapEdits.length, 1, "у журналі лише запис створення чернетки");
+  const r = await ctl.commitMany([{ op: "remove-node", flow: "f", node: draftId }, RM_EDGE]);
+  assert.deepEqual([r.ok, r.count, r.of], [true, 2, 2]);
+  assert.deepEqual(ctl.stackSize(), { undo: 2, redo: 0 }, "ADD_SCREEN + одна група");
+  const after = () => [f.st.flow.flows[0].nodes.some((n) => n.id === draftId), f.st.edits.map((e) => e.kind), f.st.flow.flows[0].edges[0].removing ?? null];
+  assert.deepEqual(after(), [false, ["remove-edge"], true], "чернетку прибрано фізично разом із записом; ребро — «прибрати» + запис");
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.undid], [true, "batch"]);
+  assert.deepEqual(f.st.flow, snapFlow, "чернетка повернута, «прибрати» знято");
+  assert.deepEqual(f.st.edits, snapEdits, "запис створення чернетки повернуто, запису remove-edge нема");
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 1 });
+  const rd = await ctl.redo();
+  assert.deepEqual([rd.ok, rd.undid], [true, "batch"]);
+  assert.deepEqual(after(), [false, ["remove-edge"], true], "redo прибирає обоє знову");
+  assert.deepEqual(ctl.stackSize(), { undo: 2, redo: 0 });
+  assert.deepEqual(f.st.serverRefusals, [], "сервер не відмовив жодного разу");
+});

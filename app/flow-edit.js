@@ -76,7 +76,7 @@ export function createFlowEdit(view, deps = {}) {
     if (!active) dropPanel();
     if (!active && tool !== "select") setTool("select");     // readonly/edit:false/enable(false): інструмент створення не лишається
     syncPointer();                                          // Г3: режим лівої кнопки — за остаточним інструментом і дозволом правки (до раннього виходу нижче)
-    if (!active && gest) { endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано
+    if (!active && gest) { dropGroup(); endGesture(); return; }          // readonly/edit:false посеред жесту (show() оболонки): жест скасовано, слід прибрано; рамка й плашка групи — теж (`refreshGroup` нижче не дістанеться)
     if (gest?.started) paintGesture();                      // камера поїхала (колесо, пан, автопан): стрілка й цілі — за новою камерою
     refreshPorts(active);
     refreshEnds(active);
@@ -376,6 +376,7 @@ export function createFlowEdit(view, deps = {}) {
   /** F2 — «Назва», Delete/Backspace — «Прибрати» вибраного: лише де кнопка панелі дій є (Р12). Cmd+Z — не тут (оболонка). */
   function onKey(ev) {
     if (dead || !canEdit() || gest?.started || dragging || kit.nodeDragging()) return;
+    if (kit.marquee?.()) return;                            // посеред рамки вибір ще провізорний: Delete не має прибрати групу, яку людина ще не відпустила
     const act = keyAction(ev);
     if (!act || typing(ev.target) || typing(document.activeElement) || focusOffCanvas() || ied || pick) return;
     if (dep("keysEnabled")?.(ev) !== true) return;

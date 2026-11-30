@@ -326,3 +326,89 @@ test("8: EN — підказки інструментів острівця й п
   assert.deepEqual(en.__errors, []);
   await en.close();
 });
+
+const addEdge = (page, from, to) => page.evaluate(([f, t]) => window.__dcFvIntent({ op: "add-edge", flow: "f", from: { node: f, state: null }, to: { node: t, state: null }, fromSide: "R", toSide: "L" }), [from, to]);
+const rawEdges = () => readJson("it1", "flow.json").flows[0].edges.map((e) => `${e.from}>${e.to}`);
+
+test("9: вибране ребро переживає фізичне видалення власної чернетки-ребра перед ним — вибір іде за ідентичністю, а не за старим індексом", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  for (const [f, t] of [["s", "t"], ["s", "d"], ["a", "t"]]) await addEdge(page, f, t);       // A, B, C — чернетки в кінці списку ребер
+  await until(() => rawEdges().length === 8, "три чернетки-ребра у flow.json");
+  const iB = rawEdges().indexOf("s>d");
+  assert.equal(iB, 6);
+  await page.evaluate((i) => window.__dcFvSelect({ type: "edge", id: i }), iB);
+  await clickNode(page, "h", { shift: true });
+  assert.deepEqual((await selAll(page)).map((x) => `${x.type}:${x.id}`).sort(), ["edge:6", "node:h"]);
+  await page.evaluate(() => window.__dcFvIntent({ op: "remove-edge", flow: "f", edge: { from: "s", to: "t" } }));   // власна чернетка A — splice: B і C зсуваються на місце
+  await until(() => rawEdges().length === 7, "чернетку A фізично прибрано");
+  const iB2 = rawEdges().indexOf("s>d");
+  assert.equal(iB2, 5);
+  await page.waitForFunction(() => window.__dcFvSelectionAll().some((x) => x.type === "edge" && x.id === 5));
+  assert.deepEqual((await selAll(page)).map((x) => `${x.type}:${x.id}`).sort(), ["edge:5", "node:h"], "вибір — те саме ребро B на новому індексі; старого індексу 6 (тепер C) нема");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/** Рамка від порожньої точки біля `a` до центру `b`, але з «серединою»: `during` виконується, коли кнопка ще затиснута й рамка видима. */
+async function marqueeHeld(page, a, b, during) {
+  const R = await nodeRects(page);
+  const start = await emptyNear(page, R[a].x0 - 16, Math.min(R[a].y0, R[b].y0) - 16);
+  assert.ok(start, `порожня точка біля ${a}`);
+  await page.mouse.move(start.x, start.y); await page.mouse.down();
+  await page.mouse.move((R[b].x0 + R[b].x1) / 2, (R[b].y0 + R[b].y1) / 2, { steps: 8 });
+  await page.waitForSelector("#flow-root .fv-marq");
+  await during();
+  await page.mouse.up();
+}
+
+test("10: Backspace/Delete посеред рамки не прибирає тимчасову групу — жодного запису журналу; після відпускання вибір — результат рамки", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await page.evaluate(() => document.activeElement?.blur?.());
+  let seen = null;
+  await marqueeHeld(page, "a", "d", async () => {
+    seen = await nodeIds(page);
+    assert.ok(seen.length >= 2, `рамка вже накрила кілька вузлів: ${seen}`);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(250);
+  });
+  assert.deepEqual(edits(), [], "журнал порожній");
+  assert.deepEqual(removing(), [], "у flow.json нічого не прибрано");
+  assert.deepEqual(await nodeIds(page), seen, "вибір після відпускання — те, що накрила рамка");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("11: пробіл на кнопці всередині полотна (зум) лишається кнопці — «Рука» не озброюється, keydown не гаситься", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  const p = await freePoint(page);
+  await page.mouse.move(p.x, p.y);                                   // указівник над полотном
+  await page.evaluate(() => { window.__spc = []; window.addEventListener("keydown", (e) => { if (e.code === "Space") window.__spc.push(e.defaultPrevented); }); document.querySelector("#flow-root .fv-zoom-pct")?.focus(); });
+  const inside = await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches("button") && !!a.closest("#flow-root"); });
+  assert.ok(inside, "фокус на кнопці всередині полотна");
+  await page.keyboard.down("Space");
+  assert.deepEqual(await page.evaluate(() => window.__spc), [false], "keydown пробілу полотно не гасить");
+  assert.equal(await page.locator("#flow-root .fv-stage.fv-ptr-hand").count(), 0, "«Рука» не озброєна");
+  await page.keyboard.up("Space");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("12: Esc посеред рамки без Shift повертає вибір, що був до жесту", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await clickNode(page, "e");
+  assert.deepEqual(await nodeIds(page), ["e"]);
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await marqueeHeld(page, "a", "d", async () => {
+    assert.ok(!(await nodeIds(page)).includes("e"), "рамка без Shift замінила вибір");
+    await page.keyboard.press("Escape");
+  });
+  assert.deepEqual(await nodeIds(page), ["e"], "вибір до жесту повернено");
+  assert.equal(await page.locator("#flow-root .fv-marq").count(), 0, "рамки нема");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});

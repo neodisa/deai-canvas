@@ -1958,7 +1958,9 @@ export function createFlowView(root, deps) {
        дозволені (не в полі, без діалогу й «Коментарів»). Автоповтор теж споживаємо: сторінка не гортається. Інакше пробіл лишається клавіатурі (кнопки, прапорці). */
     if (spaceKey(e)) {
       if (space) { e.preventDefault(); return; }
-      const a = document.activeElement, focusOk = !a || a === document.body || a === document.documentElement || root.contains(a);
+      /* Фокус усередині полотна теж не завжди «наш»: на кнопці (зум, «Показати» легенди, кнопки панелі дій і плашки) пробіл — її клавіатурна активація, її не крадемо. */
+      const a = document.activeElement, focusOk = !a || a === document.body || a === document.documentElement
+        || (root.contains(a) && !a.closest("button, a, summary, input, textarea, select, [role=button], [contenteditable]"));
       if (!ptr && !e.repeat && overStage && focusOk && deps.keysEnabled?.(e) === true) { space = true; paintPointer(); e.preventDefault(); return; }
     }
     /* Г3: поки тягнуть рамку — Esc скасовує її (вибір — як до жесту), решта клавіш полотна мовчить. */
@@ -2140,7 +2142,28 @@ export function createFlowView(root, deps) {
       try { fullMap = readFull(storage.get(`${FULL_KEY}:${fk}`)); } catch { fullMap = new Map(); }   // сховище може кидати (приватний режим)
       extraH.clear(); longH.clear();
     }
+    /* Вибрані ребра — це ІНДЕКСИ в `flow.edges`, а список ребер зсувається: власну чернетку прибирають фізично (`splice`), відкат вставляє назад, агент
+       може переставити ребра. Той самий флоу (scope і flowId не змінились) — памʼятаємо ідентичність вибраних ребер (сирі from/to/el) і після нового
+       розкладу шукаємо їх за нею, інакше рамка групи обгортала б чужі ребра, а Delete прибрав би те, чого ніхто не вибирав. */
+    const edgeKey = (e) => (typeof e?.rawFrom === "string" && typeof e.rawTo === "string" ? `${e.rawFrom}\u0000${e.rawTo}\u0000${e.el ?? ""}` : null);
+    const oldIds = sc === scope && ctx && flowId === ctx.flow.id
+      ? sel.map((x) => (x.type === "edge" ? edgeKey(ctx.flow.edges[x.id]) : null)) : null;
     ctx = layout(parsed, flowId, width ?? 1280);
+    let selMoved = false;
+    if (oldIds && sel.some((x) => x.type === "edge")) {
+      const edges = ctx.flow.edges, used = new Set(), next = [];
+      sel.forEach((x, n) => {
+        if (x.type !== "edge") { next.push(x); return; }
+        const k = oldIds[n];
+        if (k === null || k === undefined) { if (x.id < edges.length) next.push(x); return; }   // похідне ребро без сирого запису: ідентичності нема — лишаємо індекс, поки він живий
+        let i = edgeKey(edges[x.id]) === k && !used.has(x.id) ? x.id : -1;   // той самий індекс, якщо там і далі воно
+        if (i < 0) i = edges.findIndex((e, j) => !used.has(j) && edgeKey(e) === k);   // дублі — перше невикористане збігання
+        if (i < 0) return;                                               // ребра вже нема — з вибору геть
+        used.add(i);
+        next.push(x.id === i ? x : { type: "edge", id: i });
+      });
+      if (next.length !== sel.length || next.some((x, n) => x !== sel[n])) { sel = next; selMoved = true; }
+    }
     curT = -1;                       // вузли ставляться наново під t поточної камери
     W = root.clientWidth; H = root.clientHeight;
     /* Той самий `scope` — камеру лишаємо: `render()` оболонки викликається на безліч подій і щоразу
@@ -2156,6 +2179,10 @@ export function createFlowView(root, deps) {
        політ заморозив би камеру на проміжному масштабі. */
     if (needFit && canFit()) cancelFly();
     buildNodes();                    // ПІСЛЯ скидання вибору іншого scope: reapply накладає те, що лишилось
+    if (selMoved) {                  // вибір змістився разом з індексами (`buildNodes` уже перемалював `.sel`): рамка групи й плашка (`flow-edit.js`) читають новий; оболонка лише підсвічує рядок панелі
+      emit("select", undefined);
+      deps.onSelect?.(selOne(sel));
+    }
     zoomBtn.title = tr("fvFit");          // мова могла змінитись
     paintLegend();
     paintBadge();
@@ -2545,6 +2572,8 @@ export function createFlowView(root, deps) {
     hoverRef: () => hovId,
     selection: () => selOne(sel),
     /** Г3: увесь вибір — копії `{type, id}` лише живих елементів флоу; одиночний — той самий, що `selection()`. */
+    /** Г3: тягнуть рамку (кнопка затиснута й рух був) — вибір тимчасовий; `flow-edit.js` не віддає тоді Delete/Backspace групі, якої ще нема. */
+    marquee: () => !!(ptr?.marq && ptr.moved),
     selectionAll: () => sel.filter((x) => (x.type === "edge" ? !!ctx && x.id < ctx.flow.edges.length : refLive(x.id))).map((x) => ({ ...x })),
     /** Г3: режим лівої кнопки від інструмента острівця (`flow-edit.js`): "select" (V), "hand" (H), інакше "pan". */
     setPointer,
