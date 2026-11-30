@@ -254,3 +254,8 @@ test("keepCentre: висота теж; масштаб не міняється; �
   assert.deepEqual(keepCentre({ x: 5, y: 5, s: 1 }, { w: 0, h: 0 }, { w: 800, h: 500 }), { x: 5, y: 5, s: 1 });
   assert.deepEqual(c, { x: 0, y: 0, s: 1 });
 });
+test("keepCentre: нульовий НОВИЙ розмір (полотно сховано при переході в інший режим) — камера без змін, інакше повернення зсуває її на пів вікна", () => {
+  assert.deepEqual(keepCentre({ x: 100, y: 50, s: 0.5 }, { w: 1154, h: 818 }, { w: 0, h: 0 }), { x: 100, y: 50, s: 0.5 });
+  assert.deepEqual(keepCentre({ x: 100, y: 50, s: 0.5 }, { w: 1154, h: 818 }, { w: 0, h: 818 }), { x: 100, y: 50, s: 0.5 });
+  assert.deepEqual(keepCentre({ x: 100, y: 50, s: 0.5 }, { w: 1154, h: 818 }, { w: 1154, h: 0 }), { x: 100, y: 50, s: 0.5 });
+});
