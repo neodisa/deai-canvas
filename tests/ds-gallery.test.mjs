@@ -14,6 +14,7 @@ const BUILDER_OF = {
   fieldHTML: "field", segmentHTML: "segment",
   menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
   paletteHTML: "palette", paletteListHTML: "palette",
+  rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -103,4 +104,13 @@ test("розділ Motion: картка, живий екземпляр і «Repl
   }
   const ids = [...CASES, { html }].flatMap((c) => [...c.html.matchAll(/\sid="([^"]+)"/g)].map((x) => x[1]));
   assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});
+
+/* ───── 2a: складені — рядок дерева, вкладки, панель ───── */
+test("рядок дерева й дерево: стани зі спеки, тека, листок, бейджі, глибина, «всередину», перетягування", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("row", "page", s), `row page ${s}`);
+  for (const s of ["current", "multi"]) assert.ok(has("row", "selected", s), `row selected ${s}`);
+  for (const v of ["folder", "leaf", "badges", "deep", "drop"]) assert.ok(has("row", v), `row ${v}`);
+  assert.ok(has("tree", "pages"));
+  for (const s of ["line", "ghost", "gone"]) assert.ok(has("tree", "drag", s), `tree drag ${s}`);
 });

@@ -14,6 +14,7 @@ import { tipHTML, mountTooltips } from "./ds-tooltip.js";
 import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
 import { dialogHTML, openDialog } from "./ds-dialog.js";
 import { paletteHTML, attachPalette } from "./ds-palette.js";
+import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -152,7 +153,34 @@ function overlayCases() {
   ];
 }
 
-export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases()]);
+/* ───── Складені (партія 2a): рядок дерева, вкладки, панель ───── */
+const ROW = { name: "Budgets", icon: "page", chevron: "closed", chevronLabel: "Expand", count: 3, actions: [{ label: "Page actions", icon: "dots" }] };
+const lineOn = (html) => html.replace('class="ds-row-line"', 'class="ds-row-line ds-row-line--on"');
+const ghostGone = (html) => html.replace('class="ds-row-ghost"', 'class="ds-row-ghost ds-row-ghost--gone"');
+const PAGE_ROWS = () => rowHTML({ name: "Overview", selected: true }) + rowHTML({ name: "Budgets" })
+  + rowHTML({ name: "Archive", icon: "folder", chevron: "closed", chevronLabel: "Expand" });
+
+function rowCases() {
+  const row = rowHTML(ROW);
+  return [
+    ...["rest", "hover", "focus"].map((state) => ({ component: "row", variant: "page", state, html: at(row, state) })),
+    { component: "row", variant: "selected", state: "current", html: rowHTML({ ...ROW, selected: true }) },
+    { component: "row", variant: "selected", state: "multi", html: rowHTML({ ...ROW, multi: true }) },
+    { component: "row", variant: "folder", state: "open", html: rowHTML({ name: "Reports", icon: "folder", chevron: "open", chevronLabel: "Collapse", count: 12 }) },
+    { component: "row", variant: "leaf", state: "rest", html: rowHTML({ name: "Quarterly budget review — final numbers for the board", depth: 1 }) },
+    { component: "row", variant: "badges", state: "rest", html: rowHTML({ name: "Taxes", depth: 2,
+      badges: [{ text: "2", tone: "warn", attrs: 'role="img" aria-label="2 new comments"' }, { text: "Edited" }] }) },
+    { component: "row", variant: "deep", state: "rest", html: rowHTML({ name: "Level nine", depth: 8 }) },
+    { component: "row", variant: "drop", state: "inside", html: rowHTML({ ...ROW, name: "Archive", icon: "folder", attrs: 'data-drop="inside"' }) },
+    { component: "tree", variant: "pages", state: "rest", html: treeHTML({ label: "Pages", rowsHTML: PAGE_ROWS() }) },
+    { component: "tree", variant: "drag", state: "line", html: treeHTML({ label: "Pages", rowsHTML: PAGE_ROWS() + lineOn(rowLineHTML({ attrs: 'style="top:32px"' })) }) },
+    { component: "tree", variant: "drag", state: "ghost", html: rowGhostHTML({ name: "Budgets", count: 2 }) },
+    { component: "tree", variant: "drag", state: "gone", html: ghostGone(rowGhostHTML({ name: "Budgets" })) },
+  ];
+}
+
+export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
+  ...rowCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
