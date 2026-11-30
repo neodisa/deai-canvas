@@ -1,0 +1,78 @@
+/* Правила `app/ds.css` (спека компонентів, 2.4–2.5) як чиста функція — щоб кожне правило мало свій зразок у тесті.
+   Повертає перелік порушень рядками «правило: селектор { властивість }». */
+
+export const ALLOWED_LITERALS = Object.freeze(["0", "1", "1px", "2px", "-1px", "50%", "100%"]);
+
+const EASE_WORD = /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)(?![\w-])/;
+const COLOR = /#[0-9a-fA-F]{3,8}(?![\w-])|(?<![\w-])(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/;
+const TIME = /(?<![\w.-])(?:\d+\.?\d*|\.\d+)m?s(?![\w-])/;
+const FORCE = { hover: "hover", "focus-visible": "focus", "focus-within": "focus", active: "active" };
+
+/** Прибирає `var(...)` з урахуванням вкладених дужок. */
+export function dropVars(value) {
+  let out = "", i = 0;
+  while (i < value.length) {
+    if (value.startsWith("var(", i)) {
+      let depth = 0, j = i;
+      for (; j < value.length; j++) {
+        if (value[j] === "(") depth++;
+        else if (value[j] === ")") { depth--; if (depth === 0) break; }
+      }
+      i = j + 1;
+      out += " ";
+    } else out += value[i++];
+  }
+  return out;
+}
+
+/** Розбити список селекторів за комами верхнього рівня (кома всередині `:is(...)` — не роздільник). */
+export function splitSelectors(selector) {
+  const out = [];
+  let depth = 0, cur = "";
+  for (const ch of selector) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) { out.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+/** Числові літерали значення поза `var()` (без чисел у назвах на кшталт `translateY`). */
+export function literals(value) {
+  return [...dropVars(value).matchAll(/(?<![\w#-])-?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)?/gi)].map((m) => m[0]);
+}
+
+export function cssViolations(css) {
+  const out = [];
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = m[1].trim().replace(/\s+/g, " ");
+    if (selector.startsWith("@")) continue;
+    for (const part of splitSelectors(selector)) {
+      if (!/\.ds-[a-z]/.test(part)) out.push(`scope: ${part}`);
+      for (const [pseudo, force] of Object.entries(FORCE)) {
+        const re = new RegExp(`:${pseudo}(?![\\w-])`);
+        if (re.test(part) && !new RegExp(`:is\\(:${pseudo},\\s*\\[data-ds-force~="${force}"\\]\\)`).test(part)) {
+          out.push(`force: ${part} (:${pseudo} без [data-ds-force~="${force}"])`);
+        }
+      }
+    }
+    for (const d of m[2].split(";").map((s) => s.trim()).filter(Boolean)) {
+      const k = d.indexOf(":");
+      const prop = d.slice(0, k).trim();
+      const value = d.slice(k + 1).trim();
+      const at = `${selector} { ${prop} }`;
+      if (prop.startsWith("--ds-")) { out.push(`token-def: ${at}`); continue; }
+      if (prop.startsWith("--_")) {
+        if (COLOR.test(value) || TIME.test(value) || EASE_WORD.test(value) || value.includes("cubic-bezier(")) out.push(`private-type: ${at}`);
+        continue;
+      }
+      if (COLOR.test(dropVars(value))) out.push(`color: ${at}`);
+      if (EASE_WORD.test(dropVars(value)) || dropVars(value).includes("cubic-bezier(")) out.push(`easing: ${at}`);
+      for (const lit of literals(value)) if (!ALLOWED_LITERALS.includes(lit)) out.push(`literal ${lit}: ${at}`);
+      if (/\b(?:translate[XYZ3d]*|scale[XYZ3d]*)\(/.test(value) && !value.includes("var(--ds-move)")) out.push(`move: ${at}`);
+    }
+  }
+  return out;
+}
