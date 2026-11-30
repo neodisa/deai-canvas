@@ -209,6 +209,42 @@ test("6 (UI-16): на ~10% панель дій компактна (лише ік
   await page.close();
 });
 
+test("16 (ревʼю M-2): Tab → панель → «Ще» → Tab у пункт меню → Esc: меню нема, фокус на кнопці «Ще», вибір цілий", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await select(page, { type: "node", id: "a" });
+  await page.waitForSelector('.fv-act [data-act="more"]');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => !!document.activeElement?.closest(".fv-act"));
+  await page.locator('.fv-act [data-act="more"]').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".fv-act-menu [data-more]");
+  for (let i = 0; i < 12 && !(await page.evaluate(() => !!document.activeElement?.closest(".fv-act-menu"))); i++) await page.keyboard.press("Tab");
+  assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".fv-act-menu")), "фокус потрапив у меню");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".fv-act-menu"));
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.act ?? null), "more", "фокус повернувся на кнопку «Ще»");
+  assert.equal(await page.locator("#flow-root .fv-node.sel").count(), 1, "Esc із меню не зняв виділення");
+  assert.equal(await page.locator(".fv-act").count(), 1, "панель лишилась");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("16b (ревʼю M-2): панель перебудована, поки фокус у ній, — фокус на кнопці з тим самим data-act у новій панелі", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await select(page, { type: "edge", id: 0 });
+  await page.waitForSelector('.fv-act [data-act="more"]');
+  await page.locator('.fv-act [data-act="more"]').focus();
+  // перебудова: вибір іншого ребра міняє ключ панелі (`sel.id`); «Ще» є в обох
+  await select(page, { type: "edge", id: 1 });
+  await page.waitForFunction(() => { const f = document.activeElement; return f?.dataset?.act === "more" && !!f.closest(".fv-act") && f.isConnected; });
+  assert.equal(await page.locator(".fv-act").count(), 1);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
 test("7 (UI-17/19): рамка видимої області мінікарти не прозора; крихти підфлоу мають контраст ≥ 4,5 на шапці", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);

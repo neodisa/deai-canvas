@@ -541,7 +541,14 @@ export function createFlowEdit(view, deps = {}) {
     }
     const e = st.sel.type === "edge" ? kit.flow()?.edges?.[st.sel.id] : null;
     const key = `${kit.flow()?.id}|${st.sel.type}|${st.sel.id}|${st.acts.join(",")}|${e?.route ?? ""}|${e?.kind ?? ""}`;
-    if (!panel || panel.key !== key) { dropPanel(); buildPanel(st, key); }
+    if (!panel || panel.key !== key) {
+      /* Панель перебудовується (інші дії для того самого вибору, зміна лінії тощо): якщо фокус був у ній чи в її меню — повертаємо його на кнопку з тим
+         самим `data-act` у новій панелі, якщо така є; інакше клавіатурний шлях губився б посеред дії. */
+      const f = document.activeElement, own = panel && f instanceof Element && panel.el.contains(f);
+      const keep = own ? f.closest("[data-act]")?.dataset.act ?? (menu && menu.el.contains(f) ? (menu.kind === "more" ? "more" : "anatomy") : null) : null;
+      dropPanel(); buildPanel(st, key);
+      if (keep) panel.el.querySelector(`:scope > [data-act="${keep}"]`)?.focus();
+    }
     panel.el.classList.toggle("compact", isCompact(own ? own.w : null));       // UI-16: вузол < 300 px на екрані — лише іконки (клас ДО виміру розміру)
     const at = placePanel({ size: { w: panel.el.offsetWidth, h: panel.el.offsetHeight }, anchor, bounds, avoid, own, gap });
     panel.el.style.left = `${at.left}px`; panel.el.style.top = `${at.top}px`;
@@ -613,7 +620,11 @@ export function createFlowEdit(view, deps = {}) {
     const m = menu; menu = null;
     document.removeEventListener("pointerdown", m.away, true);
     document.removeEventListener("keydown", m.key, true);
+    /* Фокус був усередині меню (Esc чи вибір пункту з клавіатури): без повернення він падає на `body` і клавіатурний шлях «вузол → панель» обривається.
+       Повертаємо на кнопку-тригер своєї панелі; якщо панель зараз знімається (`dropPanel`), це безпечний холостий хід. */
+    const hadFocus = m.el.contains(document.activeElement);
     m.el.remove();
+    if (hadFocus) panel?.el.querySelector(`:scope > [data-act="${m.kind === "more" ? "more" : "anatomy"}"]`)?.focus();
   }
   function openAnatomyMenu(id) {
     if (menu?.kind === "anatomy") { closeMenu(); return; }   // повторний клік по «Анатомія» закриває меню; чуже («Ще») — закриваємо й відкриваємо своє
