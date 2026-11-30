@@ -34,3 +34,16 @@ test("UI-17: рамка видимої області мінікарти вир�
   assert.match(block, /\.fv-mini-vp\{[^}]*border-color:var\(--g700\)/);
   assert.match(block, /\.fv-mini\{[^}]*opacity:\.7/);
 });
+
+test("UI-11: шари анатомії — сітка з двох колонок у розширеній легенді; «Назад» штрихом в легенді й на полотні", () => {
+  assert.match(block, /\.fv-legend\{[^}]*width:340px/);
+  assert.match(block, /\.fv-lg-an\{[^}]*display:grid[^}]*grid-template-columns:1fr 1fr/);
+  assert.match(block, /\.fv-lg-s \.e\.k-back\{[^}]*stroke-dasharray:/);
+  assert.match(block, /\.fv-edges \.e\.k-back\{[^}]*stroke-dasharray:/);
+});
+test("UI-16: панель дій і її меню непрозорі; compact ховає підписи ЛИШЕ прямих кнопок панелі (не меню)", () => {
+  assert.match(block, /\.fv-act,\.fv-act-menu\{[^}]*background:var\(--g900\)/);
+  assert.match(block, /\.fv-act\.compact>button>span\{[^}]*display:none/);
+  assert.match(block, /\.fv-act\.compact>button\{[^}]*width:30px/);
+  assert.ok(!/\.fv-act\.compact button/.test(block), "селектор без `>` зачепив би меню «Анатомія»/«Ще»");
+});

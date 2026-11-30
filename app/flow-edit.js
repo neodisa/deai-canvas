@@ -25,6 +25,7 @@ import { icoInline, KIND_ICON } from "./icons.js";
 import { LAYER_META } from "./flow-anatomy.js";
 import { openInline } from "./flow-inline.js";
 import { INLINE_MAX, OPP, SIDE_N, TOOLS, actionsFor, canRemove, canRename, connectIntent, dblAction, dropCellPlan, edgeRef, exitSideToward, keyAction, moreActs, moreItems, pickerIntent, pickerItems, placePanel, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath, toolClick, toolDrag, toolKey } from "./flow-edit-geom.js";
+import { isCompact } from "./flow-edit-ui.js";
 
 export function createFlowEdit(view, deps = {}) {
   const kit = view.kit();
@@ -516,6 +517,7 @@ export function createFlowEdit(view, deps = {}) {
     const e = st.sel.type === "edge" ? kit.flow()?.edges?.[st.sel.id] : null;
     const key = `${kit.flow()?.id}|${st.sel.type}|${st.sel.id}|${st.acts.join(",")}|${e?.route ?? ""}|${e?.kind ?? ""}`;
     if (!panel || panel.key !== key) { dropPanel(); buildPanel(st, key); }
+    panel.el.classList.toggle("compact", isCompact(own ? own.w : null));       // UI-16: вузол < 300 px на екрані — лише іконки (клас ДО виміру розміру)
     const at = placePanel({ size: { w: panel.el.offsetWidth, h: panel.el.offsetHeight }, anchor, bounds, avoid, own, gap });
     panel.el.style.left = `${at.left}px`; panel.el.style.top = `${at.top}px`;
   }

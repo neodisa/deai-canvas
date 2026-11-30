@@ -2923,3 +2923,13 @@ body.fx-printing #fx-print{display:block}
 /* UI-17: мінікарта в спокої — виразніша, рамка видимої області читається й напівпрозорою */
 .fv-mini{opacity:.7}
 .fv-mini-vp{border-color:var(--g700);background:color-mix(in oklch,var(--g700) 10%,transparent)}
+/* UI-11: «Показати» — легенда ширша (340), шари анатомії у два рівні стовпці; «Назад» — штрихом (і зразок, і справжня стрілка) */
+.fv-legend{width:340px}
+.fv-lg-an{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+.fv-lg-an label{min-width:0}
+.fv-lg-s .e.k-back{stroke-dasharray:5 4}
+.fv-edges .e.k-back{stroke-dasharray:6 5}
+/* UI-16: панель дій і її меню — непрозорі; при малому масштабі вузла в самій панелі лише іконки (меню «Анатомія»/«Ще» — діти панелі, тому `>`) */
+.fv-act,.fv-act-menu{background:var(--g900)}
+.fv-act.compact>button>span{display:none}
+.fv-act.compact>button{width:30px;padding:0;justify-content:center}
