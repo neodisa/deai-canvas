@@ -599,9 +599,9 @@ test("Б17a-6c. правка вимкнена (журнал нечитний), �
   try {
     await fvIntent(page, { op: "rename-flow", flow: "a", title: "Нова" });
     await until(() => intentFile().edits.length === 1);
-    await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="undo"]').disabled);
+    await page.waitForFunction(() => window.__dcFlowUndo()?.canUndo === true);
     put("it1", "flow-edits.json", "{ це не json");                      // журнал нечитний: `editsError` → `flowEditNow() === false`, той самий флоу й scope (стек живий)
-    await page.waitForFunction(() => window.__dcPollNow().then(() => !document.querySelector('#isl-tools [data-act="undo"]')));
+    await page.waitForFunction(() => window.__dcPollNow().then(() => window.__dcFlowUndo() === null));
     const writes = [];
     page.on("request", (r) => { if (r.method() === "POST" && /\/api\/(flow-save|flow-edits|flow-restore)/.test(r.url())) writes.push(r.url()); });
     const toast0 = await lastToast(page), bytes = readFileRaw("it1", "flow.json");
@@ -610,7 +610,7 @@ test("Б17a-6c. правка вимкнена (журнал нечитний), �
     assert.deepEqual(writes, [], "жодного запису");
     assert.equal(await lastToast(page), toast0, "тост не з'явився");
     assert.equal(readFileRaw("it1", "flow.json"), bytes);
-    assert.equal(await page.locator('#isl-tools [data-act="undo"], #isl-tools [data-act="redo"]').count(), 0, "↶ ↷ нема, коли правка вимкнена");
+    assert.equal(await page.evaluate(() => window.__dcFlowUndo()), null, "правка вимкнена: стану скасування нема");
   } finally { await page.close(); }
 });
 
@@ -785,24 +785,19 @@ test("Б17a-10d. «Не прибирати» (I-11): прибрали елеме
 });
 
 /* ═══ Острівець: інструменти V S D A і ↶/↷ ═══ */
-const islU = '#isl-tools [data-act="undo"]', islR = '#isl-tools [data-act="redo"]';
 const tool = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
 
-test("Б17a-11. острівець «Флоу»: порядок [агент] | V S D A | … | ↶ ↷; назви й підказки з i18n; ↶ ↷ — іконки undo/redo з title agUndo/agRedo", async () => {
+test("Б17a-11. острівець «Флоу»: порядок [агент] | V S D A | … | C G | баг; назви й підказки з i18n", async () => {
   const page = await openFlowMode(page0());
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#isl-tools [data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
-    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition", "undo", "redo"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("comments") + 1 && order.indexOf("askagent") < order.indexOf("undo"), `порядок DВ11: … V S D A | C G | ↶ ↷: ${order}`);
+    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("comments") + 1 && order.indexOf("askagent") < order.indexOf("feedback"), `порядок DВ11: … V S D A | C G | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
       assert.equal(await page.locator(tool(v)).getAttribute("title"), want);
     }
-    assert.equal(await page.locator(islU).getAttribute("title"), await page.evaluate(() => window.__dcT("agUndo")));
-    assert.equal(await page.locator(islR).getAttribute("title"), await page.evaluate(() => window.__dcT("agRedo")));
-    assert.equal(await page.locator(`${islU} use[href="#i-undo"]`).count(), 1);
-    assert.equal(await page.locator(`${islR} use[href="#i-redo"]`).count(), 1);
   } finally { await page.close(); }
 });
 
@@ -827,23 +822,23 @@ test("Б17a-12. кнопки інструментів викликають setTo
   } finally { await page.close(); }
 });
 
-test("Б17a-13. ↶/↷ острівця: `disabled` синхронізовано зі стеком; клік по ↶ скасовує, по ↷ повертає; ⇧⌘Z — теж повернення", async () => {
+test("Б17a-13. ↶/↷ → ⌘Z/⇧⌘Z: стан стеків і дії", async () => {
   const page = await openFlowMode(page0());
   try {
-    assert.deepEqual(await page.evaluate(() => [document.querySelector('#isl-tools [data-act="undo"]').disabled, document.querySelector('#isl-tools [data-act="redo"]').disabled]), [true, true], "порожній стек");
+    assert.deepEqual(await page.evaluate(() => { const u = window.__dcFlowUndo(); return [!u.canUndo, !u.canRedo]; }), [true, true], "порожній стек");
     await fvIntent(page, { op: "rename-flow", flow: "a", title: "Нова" });
     await until(() => readJson("it1", "flow.json").flows[0].title === "Нова");
-    await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="undo"]').disabled);
-    assert.equal(await page.locator(islR).isDisabled(), true, "повторювати нічого");
-    await page.locator(islU).click();
+    await page.waitForFunction(() => window.__dcFlowUndo().canUndo);
+    assert.equal(await page.evaluate(() => window.__dcFlowUndo().canRedo), false, "повторювати нічого");
+    await page.keyboard.press("ControlOrMeta+z");
     await until(() => intentFile().edits.length === 0);
-    await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="undo"]').disabled && !document.querySelector('#isl-tools [data-act="redo"]').disabled);
-    await page.locator(islR).click();
+    await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return !u.canUndo && u.canRedo; });
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await until(() => readJson("it1", "flow.json").flows[0].title === "Нова");
-    await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="undo"]').disabled && document.querySelector('#isl-tools [data-act="redo"]').disabled);
-    await page.locator(islU).click();
+    await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return u.canUndo && !u.canRedo; });
+    await page.keyboard.press("ControlOrMeta+z");
     await until(() => intentFile().edits.length === 0);
-    await page.keyboard.press("Meta+Shift+z");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await until(() => readJson("it1", "flow.json").flows[0].title === "Нова", 6000);
     assert.equal(intentFile().edits.length, 1, "⇧⌘Z повертає (redo), а не скасовує");
   } finally { await page.close(); }
@@ -1068,7 +1063,7 @@ test("Б17b-undo. ↶ картки: глибина 1 → ctl.undo (запис і
     await page.locator(`#agent-panel [data-undo="${second}"]`).click();
     await until(() => intentFile().edits.length === 1);
     assert.equal(intentFile().flow.flows[0].title, "Перша");
-    await page.waitForFunction((sel) => !document.querySelector(sel).disabled, islR);       // це був ctl.undo, а не dropEdit: скасоване можна повернути (↷)
+    await page.waitForFunction(() => window.__dcFlowUndo().canRedo);       // це був ctl.undo, а не dropEdit: скасоване можна повернути (↷)
     await page.reload();
     await page.waitForSelector("#flow-root .fv-node");
     await openPanel(page);
@@ -1761,8 +1756,6 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       assert.equal(order[0], "agent", "пігулка першою");
       assert.deepEqual(order.slice(1, 5).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool"], "V S D A");
       assert.equal(new Set(order.slice(1, 5)).size, 4);
-      assert.equal(order.indexOf("redo"), order.indexOf("undo") + 1, "↶ ↷ поруч");
-      assert.ok(order.indexOf("undo") > order.indexOf("fxtool:transition"), "↶ ↷ після інструментів");
       assert.equal(await page.locator(pill).getAttribute("aria-label"), await T("agTitle"));
       assert.equal(await page.locator(`${pill} [data-am-slot][data-am-size="22"]`).count(), 1, "марка на пігулці");
       /* шапка панелі: 44 px, марка 22, назва, лупа, × */

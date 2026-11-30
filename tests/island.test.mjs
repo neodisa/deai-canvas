@@ -252,14 +252,13 @@ test("пігулка «Агент»: aria-label і data-tip = назва пан�
 const FE = (o = {}) => ({ tool: "select", canUndo: false, canRedo: false, ...o });
 const btn = (h, act, val) => h.match(new RegExp(`<button[^>]*data-act="${act}"${val ? ` data-val="${val}"` : ""}[^>]*>[\\s\\S]*?</button>`))?.[0] ?? "";
 
-test("«Флоу» з редагуванням: порядок острівця — пігулка | V S D A | коментарі | ↶ ↷ | баг", () => {
+test("«Флоу» з редагуванням: порядок острівця — пігулка | V S D A | коментарі | баг (↶ ↷ — у контекстному меню полотна)", () => {
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() });
-  assert.deepEqual(acts(h), ["agent", "fxtool", "fxtool", "fxtool", "fxtool", "comments", "askagent", "undo", "redo", "feedback"]);
+  assert.deepEqual(acts(h), ["agent", "fxtool", "fxtool", "fxtool", "fxtool", "comments", "askagent", "feedback"]);
   assert.deepEqual([...h.matchAll(/data-act="fxtool" data-val="([a-z]+)"/g)].map((m) => m[1]), ["select", "screen", "decision", "transition"]);
   const sep = (s) => (s.match(/isl-sep/g) || []).length;
   assert.ok(sep(h.slice(h.indexOf('data-act="agent"'), h.indexOf('data-act="fxtool"'))) >= 1, "роздільник між пігулкою й інструментами");
-  assert.ok(sep(h.slice(h.indexOf('data-act="comments"'), h.indexOf('data-act="undo"'))) >= 1, "роздільник перед ↶ ↷");
-  assert.ok(sep(h.slice(h.indexOf('data-act="redo"'), h.indexOf('data-act="feedback"'))) >= 1, "роздільник перед багом");
+  assert.ok(sep(h.slice(h.indexOf('data-act="comments"'), h.indexOf('data-act="feedback"'))) >= 1, "роздільник перед багом");
 });
 
 test("«Флоу» без редагування (v1, нечитний файл, «Макет», «Огляд», «Задачі»): ні інструментів, ні ↶ ↷", () => {
@@ -286,29 +285,13 @@ test("інструменти: aria-pressed лише в активного; на�
   try { assert.match(btn(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() }), "fxtool", "screen"), /aria-label="Screen · S"/); } finally { setLang("uk"); }
 });
 
-test("↶/↷: іконки undo/redo, title й aria-label = agUndo/agRedo, `disabled` за canUndo/canRedo, незалежно одна від одної", () => {
-  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() });
-  assert.match(btn(off, "undo"), / disabled/);
-  assert.match(btn(off, "redo"), / disabled/);
-  const u = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true }) });
-  assert.doesNotMatch(btn(u, "undo"), / disabled/);
-  assert.match(btn(u, "redo"), / disabled/);
-  const r = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canRedo: true }) });
-  assert.match(btn(r, "undo"), / disabled/);
-  assert.doesNotMatch(btn(r, "redo"), / disabled/);
-  const um = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true }), mac: true });
-  assert.match(btn(um, "undo"), /aria-label="Скасувати · ⌘Z" title="Скасувати · ⌘Z"/);
-  assert.match(btn(um, "redo"), /aria-label="Повторити · ⇧⌘Z" title="Повторити · ⇧⌘Z"/);
-  assert.match(btn(u, "undo"), /#i-undo/);
-  assert.match(btn(u, "redo"), /#i-redo/);
-  assert.doesNotMatch(btn(u, "undo"), /aria-pressed/, "це дія, не перемикач");
-});
-
-test("↶/↷: на не-Mac підказка — Ctrl+Z / Ctrl+Shift+Z, ніде не лишається ⌘", () => {
-  const w = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }), mac: false });
-  assert.match(btn(w, "undo"), /aria-label="Скасувати · Ctrl\+Z" title="Скасувати · Ctrl\+Z"/);
-  assert.match(btn(w, "redo"), /aria-label="Повторити · Ctrl\+Shift\+Z" title="Повторити · Ctrl\+Shift\+Z"/);
-  assert.doesNotMatch(btn(w, "undo") + btn(w, "redo"), /⌘/);
+test("Г1/P1: ↶ ↷ з острівця прибрано за будь-якого стану стеків (⌘Z і контекстне меню полотна лишаються)", () => {
+  for (const fe of [FE(), FE({ canUndo: true }), FE({ canRedo: true }), FE({ canUndo: true, canRedo: true, locked: true })]) {
+    for (const mac of [true, false, undefined]) {
+      const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: fe, mac });
+      assert.doesNotMatch(h, /data-act="(undo|redo)"|#i-undo|#i-redo/, JSON.stringify([fe, mac]));
+    }
+  }
 });
 
 /* ---- flow-2c: П Т-В21 — C і G, інструменти піна ---- */
@@ -317,7 +300,7 @@ test("острівець: C і G стоять поруч після інстру
   const iC = h.indexOf('data-act="comments"'), iG = h.indexOf('data-act="askagent"');
   assert.ok(iC > 0 && iG > iC, "C передує G");
   assert.ok(iC > h.indexOf('data-act="fxtool"'), "C після інструментів створення");
-  assert.ok(iG < h.indexOf('data-act="undo"'), "G перед ↶ ↷");
+  assert.ok(iG < h.indexOf('data-act="feedback"'), "G перед багом");
   assert.equal(h.slice(iG, iG + 400).includes(ico("ask")), true, "G з іконкою ask");
   assert.match(h, /data-act="comments"[^>]*>[\s\S]*?<span class="isl-count" aria-hidden="true">3<\/span>/, "число відкритих командних");
   assert.match(h, /data-act="comments"[^>]*title="Коментар · C"/);
@@ -339,12 +322,9 @@ test("острівець: режими коментатора видно й пі
   assert.equal(modeActs(h).length, 4);
 });
 
-test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A і ↶/↷ (навіть коли стеки непорожні); без нього — як було", () => {
+test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A (навіть коли стеки непорожні); без нього — як було", () => {
   const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
   for (const id of ["select", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
-  assert.match(btn(on, "undo"), / disabled/);
-  assert.match(btn(on, "redo"), / disabled/);
   const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
   for (const id of ["select", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
-  assert.doesNotMatch(btn(off, "undo"), / disabled/);
 });

@@ -8,7 +8,6 @@ import { esc } from "./esc.js";
 import { ICONS, ico } from "./icons.js";
 import { t } from "./i18n.js";
 import { agentMarkSlot } from "./agent-mark.js";
-import { keyHint } from "./key-hint.js";
 
 /** Режим коментатора → іконка (форми ті самі, що в його власній смужці). Невідомий режим кнопки не отримує. */
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
@@ -66,13 +65,6 @@ function flowToolBtns(tool, locked = false) {
       + `${icon}</button>`;
   }).join("");
 }
-/** ↶ / ↷ (Т-Б17a): дії, не перемикачі; `disabled`, коли стек порожній. Те саме, що ⌘Z / ⇧⌘Z. */
-function flowUndoBtns({ canUndo = false, canRedo = false, locked = false } = {}, mac) {
-  const u = esc(keyHint(t("agUndo"), mac)), r = esc(keyHint(t("agRedo"), mac));
-  return `<button class="isl-btn" data-act="undo"${canUndo && !locked ? "" : " disabled"} aria-label="${u}" title="${u}">${ico("undo")}</button>`
-    + `<button class="isl-btn" data-act="redo"${canRedo && !locked ? "" : " disabled"} aria-label="${r}" title="${r}">${ico("redo")}</button>`;
-}
-
 /** «Сховати інтерфейс» — лише в превʼю (0.32.0): чистий перегляд макета, підказка з акордом. */
 function cleanBtn() {
   const tip = esc(t("islandCleanKey"));
@@ -86,7 +78,7 @@ export const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null, agent = {}, mac } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null, agent = {} } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -128,7 +120,6 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
       parts.push(inspectorBtn(inspectorOn));
       if (Array.isArray(modTools)) for (const x of modTools) parts.push(modToolBtn(x, !!x?.on));
     }
-    if (fe) parts.push('<span class="isl-sep" aria-hidden="true"></span>', flowUndoBtns(fe, mac));   // ⌘Z ⇧⌘Z — останніми перед багом
     parts.push('<span class="isl-sep" aria-hidden="true"></span>');
   }
   const fb = esc(t("fbIsland"));

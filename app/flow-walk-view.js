@@ -1,6 +1,12 @@
 // flow-2c: П Т-В8 — панелька проходу над острівцем: ‹ «Крок N з M · Назва» › · чипи гілок · «Макет» · «Відкрити підфлоу» · ✕.
 // Малює модель `walkBarModel` (flow-walk.js, Т-В2). Усі назви — лише `textContent`; кнопки — справжні <button> з `aria-label`. Без залежності від app.js.
 
+/** `left` панельки проходу в px усередині `#flow-root`: її центр = центр острівця (острівець стоїть по центру ВІКНА й не рухається від панелей,
+ *  а `#flow-root` стискають панелі — тож рівняємо панельку на острівець, а не навпаки). Ціле: півпікселі розмивають текст. */
+export function walkAxisLeft(islandRect, rootRect) {
+  return Math.round(islandRect.left + islandRect.width / 2 - rootRect.left);
+}
+
 /**
  * @param {HTMLElement} host  позиціонований предок (полотно «Флоу»)
  * @param {{t:Function, onPrev:Function, onNext:Function, onPick:(to:string)=>void, onOpenPage:(page:string)=>void,

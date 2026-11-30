@@ -1338,6 +1338,9 @@ function paintIsland() {
   if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
   if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
 }
+/* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
+   `null` — правка вимкнена. */
+window.__dcFlowUndo = () => { const fe = flowEditIsland(); return fe ? { canUndo: !!fe.canUndo, canRedo: !!fe.canRedo } : null; };
 /** Відкрита задача — вкладка; задачі поточного простору, яких вже нема, — геть (чистка лише в межах простору, що його
  *  віддав `/api/tasks`: чужий простір чи задачу без теки не викидаємо — збій мережі не мусить закривати вкладки). */
 function rememberTab(task, taskList) {

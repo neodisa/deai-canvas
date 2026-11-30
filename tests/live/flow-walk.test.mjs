@@ -92,23 +92,23 @@ test("кнопка лише при шляху ≥ 3; старт показує �
   await page.close();
 });
 
-test("під замком проходу: ручок вибору й портів нема, інструменти створення (V S D A) і ↶/↷ вимкнені; після виходу все вертається (Т-В22)", async () => {
+test("під замком проходу: ручок вибору й портів нема, інструменти створення (V S D A) вимкнені; після виходу все вертається (Т-В22)", async () => {
   const page = await openFlow(FLOW_DECISION);
   await settleFlow(page);
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).click();
   const handles = () => page.evaluate(() => [...document.querySelectorAll("#flow-root .fv-handle")].filter((h) => getComputedStyle(h).display !== "none").length);
-  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"],#hud [data-act="undo"],#hud [data-act="redo"]')].map((b) => b.disabled));
+  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });
   assert.equal(await handles(), 4, "до проходу вибраний вузол має чотири ручки");
   const before = await tools();
-  assert.equal(before.length, 6, "V S D A ↶ ↷ є на острівці");
+  assert.equal(before.length, 4, "V S D A є на острівці");
   assert.equal(before.slice(0, 4).every((d) => d === false), true, "до проходу інструменти створення живі");
   await start(page);
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });   // ручки в DOM лишаються (вибір не знято)…
   assert.equal(await handles(), 0, "під замком проходу видно ручки вибору");
   assert.equal(await page.locator(".fv-port").count(), 0, "під замком проходу портів нема");
-  assert.deepEqual(await tools(), [true, true, true, true, true, true], "під замком проходу інструменти створення й ↶/↷ мусять бути вимкнені");
+  assert.deepEqual(await tools(), [true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
   await page.keyboard.press("Escape");
   await walkGone(page);
   assert.equal(await handles(), 4, "після виходу ручки повернулись");
