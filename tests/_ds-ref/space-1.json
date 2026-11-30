@@ -8,7 +8,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -22,7 +22,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -36,7 +36,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -50,7 +50,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -64,7 +64,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -78,7 +78,7 @@
   "color": "oklch(0.17 0.02 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px",
   "outline": "oklch(0.17 0.02 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -92,7 +92,7 @@
   "color": "oklch(0.17 0.02 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px",
   "outline": "oklch(0.17 0.02 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -106,7 +106,7 @@
   "color": "oklch(0.17 0.02 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px",
   "outline": "oklch(0.17 0.02 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -120,7 +120,7 @@
   "color": "oklch(0.17 0.02 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -134,7 +134,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -148,7 +148,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -162,7 +162,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "none",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -176,7 +176,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -190,7 +190,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -204,7 +204,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "none",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -218,7 +218,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -232,7 +232,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -246,7 +246,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -260,7 +260,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -274,7 +274,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -288,7 +288,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "none",
   "outline": "oklch(0.7 0.15 25) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -302,7 +302,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "none",
   "outline": "oklch(0.7 0.15 25) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -316,7 +316,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "none",
   "outline": "oklch(0.7 0.15 25) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -330,7 +330,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "none",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -344,7 +344,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "none",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -358,7 +358,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.045) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.28) 0px 1px 2px 0px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -372,7 +372,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "12px",
   "font-weight": "500",
   "line-height": "18px"
@@ -386,7 +386,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -400,7 +400,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "none",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -414,7 +414,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -428,7 +428,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -442,7 +442,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "none",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -456,7 +456,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "none",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -470,7 +470,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "none",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -484,7 +484,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -498,7 +498,7 @@
   "color": "oklch(0.82 0.004 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.82 0.004 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -512,7 +512,7 @@
   "color": "oklch(0.84 0.0525 162)",
   "box-shadow": "oklch(0.82 0.05 162 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.84 0.0525 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -526,7 +526,7 @@
   "color": "oklch(0.84 0.0525 162)",
   "box-shadow": "oklch(0.82 0.05 162 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.84 0.0525 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -540,7 +540,7 @@
   "color": "oklch(0.78 0.13 155)",
   "box-shadow": "oklch(0.78 0.13 155 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.78 0.13 155) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -554,7 +554,7 @@
   "color": "oklch(0.78 0.13 155)",
   "box-shadow": "oklch(0.78 0.13 155 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.78 0.13 155) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -568,7 +568,7 @@
   "color": "oklch(0.82 0.12 78)",
   "box-shadow": "oklch(0.82 0.12 78 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.82 0.12 78) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -582,7 +582,7 @@
   "color": "oklch(0.82 0.12 78)",
   "box-shadow": "oklch(0.82 0.12 78 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.82 0.12 78) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -596,7 +596,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "oklch(0.7 0.15 25 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.7 0.15 25) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -610,7 +610,7 @@
   "color": "oklch(0.7 0.15 25)",
   "box-shadow": "oklch(0.7 0.15 25 / 0.4) 0px 0px 0px 1px inset",
   "outline": "oklch(0.7 0.15 25) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "500",
   "line-height": "14px"
@@ -624,7 +624,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px -1px 0px 0px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "400",
   "line-height": "14px"
@@ -638,7 +638,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px -1px 0px 0px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "11px",
   "font-weight": "400",
   "line-height": "14px"
@@ -652,7 +652,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -666,7 +666,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -680,7 +680,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.8 0.08 162) solid 2px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "500",
   "line-height": "18px"
@@ -694,7 +694,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -708,7 +708,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.17) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -722,7 +722,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.8 0.08 162) 0px 0px 0px 1px inset, oklch(0.8 0.08 162 / 0.3) 0px 0px 0px 2px",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -736,7 +736,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -750,7 +750,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -764,7 +764,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -778,7 +778,7 @@
   "color": "oklch(0.685 0.005 162)",
   "box-shadow": "oklch(0.7 0.15 25) 0px 0px 0px 1px inset",
   "outline": "oklch(0.685 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -792,7 +792,7 @@
   "color": "oklch(0.53 0.005 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.53 0.005 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -806,7 +806,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -820,7 +820,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -834,7 +834,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -848,7 +848,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -862,7 +862,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -876,7 +876,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -890,7 +890,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -904,7 +904,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -918,7 +918,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "12px",
   "font-weight": "400",
   "line-height": "16px"
@@ -932,7 +932,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "12px",
   "font-weight": "400",
   "line-height": "16px"
@@ -946,7 +946,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -960,7 +960,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -974,7 +974,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "none",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -988,7 +988,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.07) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.7) 0px 28px 70px -14px, oklch(0 0 0 / 0.4) 0px 4px 12px -4px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -1002,7 +1002,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.07) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.7) 0px 28px 70px -14px, oklch(0 0 0 / 0.4) 0px 4px 12px -4px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -1016,7 +1016,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.07) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.7) 0px 28px 70px -14px, oklch(0 0 0 / 0.4) 0px 4px 12px -4px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -1030,7 +1030,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -1044,7 +1044,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
@@ -1058,7 +1058,7 @@
   "color": "oklch(0.965 0.003 162)",
   "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0.003 162 / 0.1) 0px 0px 0px 1px inset",
   "outline": "oklch(0.965 0.003 162) none 3px",
-  "font-family": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
   "font-size": "13px",
   "font-weight": "400",
   "line-height": "18px"
