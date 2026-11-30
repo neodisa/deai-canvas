@@ -1347,12 +1347,14 @@ window.__dcFlowUndo = () => { const fe = flowEditIsland(); return fe ? { canUndo
    полотна (панель дій, поле, легенда, мінікарта, шар коментатора) — там рідне меню. Меню те саме `#cv-ctx`, що й меню сторінки: палітра команд його теж прибирає. */
 flowRootEl.addEventListener('contextmenu', (ev) => {
   const fe = flowEditIsland();
-  if (!fe || ev.target.closest?.('.fv-act, .fv-ied, .fv-pick, .fv-legend, .fv-walk, .fv-mini, .fv-zoom, .fv-show-btn, [data-comment-layer], input, textarea')) return;
+  if (!fe || fe.locked || ev.target.closest?.('.fv-act, .fv-ied, .fv-pick, .fv-legend, .fv-walk, .fv-mini, .fv-zoom, .fv-show-btn, [data-comment-layer], input, textarea')) return;
   ev.preventDefault();
   flowCtxMenu({ x: ev.clientX, y: ev.clientY }, fe);
 });
+let flowCtxClose = null;   // закривач відкритого меню полотна: друге ПКМ замінює меню, не лишаючи старих слухачів
 function flowCtxMenu(anchor, fe) {
-  document.getElementById('cv-ctx')?.remove();
+  flowCtxClose?.();
+  document.getElementById('cv-ctx')?.remove();           // меню сторінки (теж `#cv-ctx`) — інший власник; його знімаємо напряму
   const m = document.createElement('div');
   m.id = 'cv-ctx'; m.className = 'cv-ctx fg-flow';
   m.setAttribute('role', 'menu'); m.setAttribute('aria-label', t('viewFlow'));
@@ -1367,9 +1369,25 @@ function flowCtxMenu(anchor, fe) {
   }
   document.body.appendChild(m);
   positionCtxMenu(m, anchor);
-  const close = () => { m.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onKey); };
-  const onKey = (ev) => { if (ev.key === 'Escape') close(); };
-  setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onKey); }, 0);   // клік, що відкрив меню, не закриває його тієї ж миті
+  const close = () => {
+    m.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onKey, true);
+    if (flowCtxClose === close) flowCtxClose = null;
+  };
+  /* Capture + stopPropagation: Esc закриває ЛИШЕ меню і не доходить до полотна (інакше заодно скинув би виділення). ↑/↓ ходять по увімкнених пунктах;
+     Enter на сфокусованій кнопці спрацьовує рідним кліком. */
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); return; }
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    const items = [...m.querySelectorAll('button:not(:disabled)')];
+    if (!items.length) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const i = items.indexOf(document.activeElement);
+    items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  };
+  flowCtxClose = close;
+  document.addEventListener('keydown', onKey, true);        // синхронно: Esc одразу після відкриття не дійде до полотна
+  setTimeout(() => { if (flowCtxClose === close) document.addEventListener('click', close); }, 0);   // клік, що відкрив меню, не закриває його тієї ж миті
+  m.querySelector('button:not(:disabled)')?.focus();
 }
 /** Відкрита задача — вкладка; задачі поточного простору, яких вже нема, — геть (чистка лише в межах простору, що його
  *  віддав `/api/tasks`: чужий простір чи задачу без теки не викидаємо — збій мережі не мусить закривати вкладки). */
@@ -3962,9 +3980,7 @@ const BAR_ACTIONS = {
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
-  /* flow-2b: Т-Б17a — острівець «Флоу»: ↶ ↷ (ті самі ⌘Z / ⇧⌘Z) і інструменти V S D A (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
-  undo: () => { flowUndoRedo('undo'); },
-  redo: () => { flowUndoRedo('redo'); },
+  /* flow-2b: Т-Б17a — острівець «Флоу»: інструменти V S D A (↶ ↷ з острівця прибрано в Г1 — вони в меню полотна й на ⌘Z) (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
   fxtool: (val) => { if (mode3() === 'flow') flowEdit?.setTool(val); },
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
   cmtreopen: (id) => { cmtLayer()?.reopenComment(id); },

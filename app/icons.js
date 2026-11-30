@@ -286,21 +286,19 @@ export const SPRITE = `<svg width="0" height="0" style="position:absolute"
   aria-hidden="true"><defs>${Object.values(ICONS).join("")}</defs></svg>`;
 
 export function ico(name, size = 16, cls = "ico") {
-  if (!ICONS[name]) throw new Error(`icons: немає іконки «${name}»`);
+  if (!ICONS[name]) throw new Error(`icons: unknown icon "${name}"`);
   return `<svg class="${cls}" width="${size}" height="${size}" aria-hidden="true"`
     + `><use href="#i-${name}"/></svg>`;
 }
 
 /** Тип вузла → імʼя символу (один набір на «Шари», «Флоу», острівець і панелі дій). */
 export const KIND_ICON = { screen: "fxscreen", state: "state", decision: "fxdecision", sub: "ksub", start: "kstart", end: "kend", flow: "flow", loose: "kloose" };
-/** Шар анатомії → імʼя символу; «змінюється тут» — наявний `refresh`. */
-export const ANAT_ICON = { data: "andata", input: "aninput", go: "ango", inplace: "refresh", exit: "anexit" };
 
 /** Те саме, що `ico`, але вміст символу вставлений прямо: годиться там, де спрайта на сторінці нема (ліва панель у фікстурі, панель дій, панелька проходу).
  *  Кореневі атрибути символу (`fill`, `stroke…`) переносяться як є — у «⋯» (`dots`) заливка `currentColor`, і без цього він зник би. */
 export function icoInline(name, size = 16, cls = "ico") {
   const sym = ICONS[name];
-  if (!sym) throw new Error(`icons: немає іконки «${name}»`);
+  if (!sym) throw new Error(`icons: unknown icon "${name}"`);
   const m = /^\s*<symbol([^>]*)>([\s\S]*)<\/symbol>\s*$/.exec(sym);
   const attrs = m[1].replace(/\s+/g, " ").replace(/ id="[^"]*"/, "");
   const vb = /viewBox="([^"]*)"/.exec(attrs)?.[1] ?? "0 0 24 24";

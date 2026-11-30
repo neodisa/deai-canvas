@@ -1,7 +1,8 @@
 // flow-2g Г1 Т-Г1.1: один набір іконок типів вузлів і шарів анатомії.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ICONS, KIND_ICON, ANAT_ICON, ico, icoInline } from "../app/icons.js";
+import { LAYER_META, LAYERS } from "../app/flow-anatomy.js";
+import { ICONS, KIND_ICON, ico, icoInline } from "../app/icons.js";
 
 test("KIND_ICON покриває всі типи вузлів і кожне імʼя є в спрайті", () => {
   for (const k of ["screen", "state", "decision", "sub", "start", "end", "flow", "loose"]) {
@@ -9,8 +10,8 @@ test("KIND_ICON покриває всі типи вузлів і кожне ім
     assert.ok(ICONS[KIND_ICON[k]], `у спрайті немає ${KIND_ICON[k]}`);
   }
 });
-test("ANAT_ICON покриває п’ять шарів і імена є в спрайті", () => {
-  for (const l of ["data", "input", "go", "inplace", "exit"]) assert.ok(ICONS[ANAT_ICON[l]], l);
+test("LAYER_META (єдине джерело іконок шарів) покриває п’ять шарів і імена є в спрайті", () => {
+  for (const l of LAYERS) assert.ok(ICONS[LAYER_META[l].icon], l);
 });
 test("нові символи — сітка 24, stroke 1.7, round", () => {
   for (const n of ["kstart", "kend", "ksub", "kloose", "andata", "aninput", "ango", "anexit"]) {

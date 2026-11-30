@@ -79,7 +79,6 @@ test("1 (P1): острівець без ↶↷; ⌘Z/⇧⌘Z; ПКМ на пол
   assert.ok(at, "є вільна точка полотна");
   await page.mouse.click(at.x, at.y, { button: "right" });
   await page.waitForSelector("#cv-ctx.fg-flow");
-  await page.waitForTimeout(150);
   assert.equal(await page.locator('#cv-ctx.fg-flow [role="menuitem"]').count(), 2);
   assert.deepEqual(await page.locator("#cv-ctx.fg-flow [role=menuitem]").evaluateAll((els) => els.map((e) => e.disabled)), [true, true], "стеки порожні: обидва disabled, але присутні");
   await page.keyboard.press("Escape");
@@ -100,8 +99,48 @@ test("1 (P1): острівець без ↶↷; ⌘Z/⇧⌘Z; ПКМ на пол
   // Esc закриває меню
   await page.mouse.click(at.x, at.y, { button: "right" });
   await page.waitForSelector("#cv-ctx");
-  await page.waitForTimeout(150);                                          // слухачі меню вішаються через setTimeout(0): даємо їм зачепитись
+  await page.keyboard.press("Escape");                                     // одразу, без очікування: keydown вішається синхронно
+  await page.waitForFunction(() => !document.getElementById("cv-ctx"));
+  // Esc меню не доходить до полотна: виділення лишається
+  await select(page, { type: "node", id: "a" });
+  await page.waitForSelector(".fv-act");
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.waitForSelector("#cv-ctx");
+  await page.evaluate(() => document.activeElement?.blur());               // фокус із пункту прибрано: клавіші полотна інакше не вважали б це полем вводу
   await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("cv-ctx"));
+  assert.equal(await page.locator('.fv-node.sel[data-node="a"]').count(), 1, "Esc закрив меню, але виділення вузла лишилось");
+  // клік поза меню закриває його
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.waitForSelector("#cv-ctx");
+  await page.waitForTimeout(50);
+  await page.mouse.click(at.x - 300, at.y);
+  await page.waitForFunction(() => !document.getElementById("cv-ctx"));
+  // друге ПКМ замінює меню: у DOM рівно одне
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.waitForSelector("#cv-ctx");
+  await page.mouse.click(at.x - 300, at.y, { button: "right" });
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator("#cv-ctx").count(), 1, "рівно одне меню після другого ПКМ");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("cv-ctx"));
+  // клавіатура: фокус на першому увімкненому пункті, ↑/↓ ходять по увімкнених, Enter виконує сфокусований
+  await page.evaluate(() => window.__dcFvIntent({ op: "rename-flow", flow: "f", title: "Одна" }));
+  await page.evaluate(() => window.__dcFvIntent({ op: "rename-flow", flow: "f", title: "Двічі" }));
+  await page.waitForFunction(() => window.__dcFlowUndo().canUndo === true);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return u.canUndo && u.canRedo; });
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.waitForSelector("#cv-ctx");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.ctx), "undo", "фокус — на першому увімкненому пункті");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.ctx), "redo", "↓ — наступний увімкнений");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.ctx), "undo", "↓ з останнього — по колу");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.ctx), "redo", "↑ — назад");
+  await page.keyboard.press("Enter");                                      // Enter виконує сфокусований «Повторити»
+  await page.waitForFunction(() => { const u = window.__dcFlowUndo(); return u.canUndo && !u.canRedo; });
   await page.waitForFunction(() => !document.getElementById("cv-ctx"));
   // над панеллю дій меню не відкривається
   await select(page, { type: "node", id: "a" });
@@ -132,6 +171,12 @@ test("2 (P2): острівець по центру ВІКНА в «Флоу» (�
   // прохід: без правої панелі
   await startWalk(page);
   near(await centreX(page, ".fv-walk"), await island(), "прохід без правої панелі");
+  // під замком проходу власне меню полотна не відкривається
+  const lockedAt = await freePoint(page);
+  assert.ok(lockedAt, "є вільна точка полотна");
+  await page.mouse.click(lockedAt.x, lockedAt.y, { button: "right" });
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator("#cv-ctx").count(), 0, "під проходом ПКМ меню не відкриває");
   // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
   await page.click(BTN_COMMENTS);
   await page.waitForSelector("#cmt-panel:not([hidden])");
@@ -147,6 +192,21 @@ test("2 (P2): острівець по центру ВІКНА в «Флоу» (�
   assert.equal(await page.evaluate(() => { const e = document.querySelector("#agent-panel"); return !!e && !e.hidden; }), true, "«Агент» лишився відкритим під проходом");
   near(await centreX(page, ".fv-walk"), await island(), "прохід з «Агентом»");
   near(await island(), await win(), "острівець у проході з «Агентом»");
+  // вузьке вікно: «Агент» + ліва панель стискають #flow-root вужче за панельку — вона має лишитись цілою всередині кореня
+  await page.keyboard.press("Escape");
+  await walkGone(page);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await settleFlow(page);
+  await startWalk(page);
+  const inside = () => page.evaluate(() => {
+    const w = document.querySelector(".fv-walk").getBoundingClientRect(), r = document.querySelector("#flow-root").getBoundingClientRect();
+    return { l: w.left - r.left, r: r.right - w.right, rootW: r.width, barW: w.width };
+  });
+  const box = await inside();
+  assert.ok(box.l >= -0.5 && box.r >= -0.5, `панелька цілком у #flow-root (ліворуч ${box.l}, праворуч ${box.r}, корінь ${box.rootW}, панелька ${box.barW})`);
+  assert.ok(box.rootW < 560 + 28 || box.l >= 0, "сценарій і справді вузький або запас є");
+  await page.locator('.fv-walk [data-act="close"]').click();             // ✕ не обрізано й клікабельний
+  await walkGone(page);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -211,8 +271,10 @@ test("4 (P4): «+» в «Агенті» озброює G (aria-pressed), в «К
   const nw = '#cmt-panel [data-act="cmtnew"]';
   assert.equal(await page.locator(nw).count(), 1);
   assert.equal(await page.locator(nw).getAttribute("aria-pressed"), null, "стану натиснутості в кнопки «Коментарів» нема");
+  // C ⇔ відкрита панель «Коментарі» (шар не лишає панель без озброєного інструмента), тож «розброєного» стану для перевірки «+» немає: перевіряємо, що клік лишає C озброєним
   await page.locator(nw).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
+  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "«+» лишає C озброєним (адресат — команда)");
   assert.equal(await page.locator(nw).getAttribute("aria-pressed"), null, "і після кліку також");
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -320,6 +382,10 @@ test("9 (P14/P19): набори кнопок ребра й вузла, «Ще» 
   await page.locator('.fv-act [data-act="more"]').click();
   assert.deepEqual(await page.locator(".fv-act-menu--more [data-more]").evaluateAll((els) => els.map((e) => e.dataset.more)), ["extract"], "вузол-екран: єдиний пункт «У підфлоу»");
   assert.equal(await page.locator(".fv-act-menu--more").innerText().then((s) => s.includes("У підфлоу")), true);
+  await page.keyboard.press("Escape");
+  await page.locator('.fv-act [data-act="anatomy"]').click();             // «Анатомія» при відкритому «Ще»: закриває чуже меню й відкриває своє
+  await page.waitForSelector('.fv-act-menu [data-layer="data"]');
+  assert.equal(await page.locator(".fv-act-menu--more").count(), 0, "меню «Ще» закрилось");
   await page.keyboard.press("Escape");
   for (const id of ["d", "s", "e"]) assert.equal((await actsOf(page, { type: "node", id })).includes("more"), false, `${id}: кнопки «Ще» нема`);
   assert.deepEqual(page.__errors, []);

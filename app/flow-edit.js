@@ -386,9 +386,7 @@ export function createFlowEdit(view, deps = {}) {
   const ICON = {
     mk: '<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4"/>',
     open: '<path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/>',
-    st: '<circle cx="8" cy="8" r="5.2" stroke-dasharray="2.4 2"/><path d="M8 5.5v5M5.5 8h5"/>',
     anat: '<rect x="2.5" y="2.5" width="11" height="5" rx="1"/><path d="M2.5 10.5h11M2.5 13.5h7"/>',
-    sub: '<rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 3.5v9M12 3.5v9"/>',
     txt: '<path d="M3 4V3h10v1M8 3v10M6 13h4"/>',
     cmt: '<path d="M3 3h10v7H7.5L4.5 13v-3H3z"/>',
     comment: '<path d="M13.5 8.2a5.3 5.3 0 0 1-5.3 5.3 5.6 5.6 0 0 1-2.3-.5l-3 .9.9-3A5.3 5.3 0 0 1 8.2 2.7a5.3 5.3 0 0 1 5.3 5.5z"/>',
@@ -538,7 +536,8 @@ export function createFlowEdit(view, deps = {}) {
     m.el.remove();
   }
   function openAnatomyMenu(id) {
-    if (menu) { closeMenu(); return; }                      // повторний клік по «Анатомія» закриває меню
+    if (menu?.kind === "anatomy") { closeMenu(); return; }   // повторний клік по «Анатомія» закриває меню; чуже («Ще») — закриваємо й відкриваємо своє
+    if (menu) closeMenu();
     const counts = kit.anatomy?.(id);
     if (!counts || !panel) return;
     closePick(); closeIed(); kit.anatCancel?.();
@@ -569,7 +568,7 @@ export function createFlowEdit(view, deps = {}) {
     const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(); } };
     document.addEventListener("pointerdown", away, true);
     document.addEventListener("keydown", key, true);
-    menu = { el, away, key };
+    menu = { el, away, key, kind: "anatomy" };
   }
   /** «Ще» (P14/P19): форма лінії й «Нотатка агенту» для ребра, «У підфлоу» для екрана. */
   function openMoreMenu(st) {
