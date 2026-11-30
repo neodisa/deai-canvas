@@ -1,0 +1,33 @@
+// flow-2g Г1 Т-Г1.1: один набір іконок типів вузлів і шарів анатомії.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ICONS, KIND_ICON, ANAT_ICON, ico, icoInline } from "../app/icons.js";
+
+test("KIND_ICON покриває всі типи вузлів і кожне імʼя є в спрайті", () => {
+  for (const k of ["screen", "state", "decision", "sub", "start", "end", "flow", "loose"]) {
+    assert.ok(KIND_ICON[k], `немає іконки для ${k}`);
+    assert.ok(ICONS[KIND_ICON[k]], `у спрайті немає ${KIND_ICON[k]}`);
+  }
+});
+test("ANAT_ICON покриває п’ять шарів і імена є в спрайті", () => {
+  for (const l of ["data", "input", "go", "inplace", "exit"]) assert.ok(ICONS[ANAT_ICON[l]], l);
+});
+test("нові символи — сітка 24, stroke 1.7, round", () => {
+  for (const n of ["kstart", "kend", "ksub", "kloose", "andata", "aninput", "ango", "anexit"]) {
+    assert.match(ICONS[n], /viewBox="0 0 24 24"/, n);
+    assert.match(ICONS[n], /stroke-width="1.7"/, n);
+    assert.match(ICONS[n], /stroke-linecap="round"/, n);
+  }
+});
+test("icoInline вставляє вміст символу, без <use>, без <symbol> і без залежності від спрайта", () => {
+  const s = icoInline("ksub", 14);
+  assert.match(s, /^<svg [^>]*viewBox="0 0 24 24"/);
+  assert.ok(!s.includes("<use") && !s.includes("symbol") && !s.includes('id="'));
+  assert.match(s, /M6\.5 5\.5v13/);
+  assert.throws(() => icoInline("нема"), /icons/);
+});
+test("icoInline переносить кореневі атрибути символу (заливка «⋯» не губиться)", () => {
+  assert.match(icoInline("dots", 15), /<svg [^>]*fill="currentColor"[^>]*stroke="none"/);
+  assert.match(icoInline("ksub"), /fill="none"[^>]*stroke="currentColor"[^>]*stroke-width="1.7"/);
+});
+test("ico() лишається <use>", () => assert.match(ico("ksub"), /<use href="#i-ksub"\/>/));

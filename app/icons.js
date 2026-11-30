@@ -255,6 +255,31 @@ export const ICONS = {
   fxtransition: `<symbol id="i-fxtransition" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M4 19h6V6h9"/><path d="M16 3l3 3-3 3"/></symbol>`,
+  /* flow-2g: Г1 — типи вузлів і шари анатомії (сітка 24; форми з прототипу v8) */
+  kstart: `<symbol id="i-kstart" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/><circle cx="8" cy="12" r="2" fill="currentColor" stroke="none"/></symbol>`,
+  kend: `<symbol id="i-kend" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/><circle cx="16" cy="12" r="2.3"/></symbol>`,
+  ksub: `<symbol id="i-ksub" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6.5 5.5v13M17.5 5.5v13"/></symbol>`,
+  kloose: `<symbol id="i-kloose" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2.5" y="5.5" width="19" height="13" rx="2" stroke-dasharray="3 3"/></symbol>`,
+  andata: `<symbol id="i-andata" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/></symbol>`,
+  aninput: `<symbol id="i-aninput" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2.5" y="7" width="19" height="10" rx="2.5"/><path d="M7 10v4"/></symbol>`,
+  ango: `<symbol id="i-ango" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 12h14M13 6.5 18.5 12 13 17.5"/></symbol>`,
+  anexit: `<symbol id="i-anexit" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/></symbol>`,
 };
 
 export const SPRITE = `<svg width="0" height="0" style="position:absolute"
@@ -264,4 +289,21 @@ export function ico(name, size = 16, cls = "ico") {
   if (!ICONS[name]) throw new Error(`icons: немає іконки «${name}»`);
   return `<svg class="${cls}" width="${size}" height="${size}" aria-hidden="true"`
     + `><use href="#i-${name}"/></svg>`;
+}
+
+/** Тип вузла → імʼя символу (один набір на «Шари», «Флоу», острівець і панелі дій). */
+export const KIND_ICON = { screen: "fxscreen", state: "state", decision: "fxdecision", sub: "ksub", start: "kstart", end: "kend", flow: "flow", loose: "kloose" };
+/** Шар анатомії → імʼя символу; «змінюється тут» — наявний `refresh`. */
+export const ANAT_ICON = { data: "andata", input: "aninput", go: "ango", inplace: "refresh", exit: "anexit" };
+
+/** Те саме, що `ico`, але вміст символу вставлений прямо: годиться там, де спрайта на сторінці нема (ліва панель у фікстурі, панель дій, панелька проходу).
+ *  Кореневі атрибути символу (`fill`, `stroke…`) переносяться як є — у «⋯» (`dots`) заливка `currentColor`, і без цього він зник би. */
+export function icoInline(name, size = 16, cls = "ico") {
+  const sym = ICONS[name];
+  if (!sym) throw new Error(`icons: немає іконки «${name}»`);
+  const m = /^\s*<symbol([^>]*)>([\s\S]*)<\/symbol>\s*$/.exec(sym);
+  const attrs = m[1].replace(/\s+/g, " ").replace(/ id="[^"]*"/, "");
+  const vb = /viewBox="([^"]*)"/.exec(attrs)?.[1] ?? "0 0 24 24";
+  const rest = attrs.replace(/ viewBox="[^"]*"/, "");
+  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="${vb}"${rest} aria-hidden="true">${m[2]}</svg>`;
 }
