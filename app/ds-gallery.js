@@ -16,6 +16,7 @@ import { dialogHTML, openDialog } from "./ds-dialog.js";
 import { paletteHTML, attachPalette } from "./ds-palette.js";
 import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
+import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -199,8 +200,19 @@ function tabsCases() {
   ];
 }
 
+function panelCases() {
+  const grip = gripHTML({ label: "Panel width", now: 246, min: 200, max: 480 });
+  return [
+    { component: "panel", variant: "right", state: "open", html: panelHTML({ title: "Comments", closeLabel: "Close panel",
+      headHTML: buttonHTML({ label: "Filter", icon: "sliders", iconOnly: true, kind: "ghost", size: "sm" }),
+      bodyHTML: '<p class="g-note">Comments on this page appear here.</p>' }) },
+    { component: "panel", variant: "left", state: "open", html: panelHTML({ title: "Pages", side: "left", bodyHTML: treeHTML({ label: "Pages", rowsHTML: PAGE_ROWS() }) }) },
+    ...["rest", "hover", "focus"].map((state) => ({ component: "grip", variant: "width", state, html: at(grip, state) })),
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

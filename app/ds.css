@@ -237,3 +237,27 @@
 .ds-tab__close:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
 .ds-tab:is(:hover,[data-ds-force~="hover"])>.ds-tab__close,.ds-tab:has(>.ds-tab__main[aria-current="page"])>.ds-tab__close,
 .ds-tab__close:is(:focus-visible,[data-ds-force~="focus"]){opacity:1}
+
+/* ───── Панель ───── */
+.ds-panel{--_shift:8px;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--ds-bg-panel);
+  box-shadow:inset 1px 0 0 var(--ds-line-1);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);
+  letter-spacing:var(--ds-tr-3);transition:display var(--ds-d-1) allow-discrete}
+.ds-panel--left{--_shift:-8px;box-shadow:inset -1px 0 0 var(--ds-line-1)}
+.ds-panel[hidden]{display:none}
+.ds-panel__inner{display:flex;flex-direction:column;flex:1;min-height:0;
+  transition:opacity var(--ds-d-1) var(--ds-ease-in),transform var(--ds-d-1) var(--ds-ease-in)}
+.ds-panel[hidden]>.ds-panel__inner{opacity:0}
+.ds-panel:not([hidden])>.ds-panel__inner{transition-duration:var(--ds-d-2);transition-timing-function:var(--ds-ease-out)}
+@starting-style{.ds-panel[data-ds-enter]:not([hidden])>.ds-panel__inner{opacity:0;transform:translateX(calc(var(--_shift)*var(--ds-move)))}}
+.ds-panel__head{display:flex;align-items:center;gap:var(--ds-g-3);flex:none;height:var(--ds-h-head);padding:0 var(--ds-g-3) 0 var(--ds-g-6);
+  box-shadow:inset 0 -1px 0 var(--ds-line-1)}
+.ds-panel__title{flex:1;min-width:0;margin:0;overflow:hidden;font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);font-weight:var(--ds-fw-3);
+  text-overflow:ellipsis;white-space:nowrap}
+.ds-panel__body{flex:1;min-height:0;overflow:auto;padding:var(--ds-g-4)}
+
+/* ───── Ручка ширини ───── */
+.ds-grip{--_hit:8px;--_wait:.6;position:relative;width:var(--_hit);height:100%;outline:0;cursor:col-resize;touch-action:none}
+.ds-grip::after{content:"";position:absolute;top:0;bottom:0;left:calc(50% - 1px);width:2px;background:var(--ds-accent);opacity:0;
+  transition:opacity var(--ds-d-1) var(--ds-ease-out)}
+.ds-grip:is(:hover,[data-ds-force~="hover"])::after{opacity:1;transition-delay:calc(var(--ds-d-1)*var(--_wait))}
+.ds-grip:is(:focus-visible,[data-ds-force~="focus"])::after,.ds-grip:is(:active,[data-ds-force~="active"])::after{opacity:1}

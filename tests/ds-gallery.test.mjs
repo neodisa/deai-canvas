@@ -15,7 +15,7 @@ const BUILDER_OF = {
   menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
-  tabsHTML: "tabs", tabListHTML: "tabs",
+  tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -121,4 +121,9 @@ test("вкладки: смуга з усіма станами агента, вк
   for (const s of ["working", "waiting", "done"]) assert.match(strip, new RegExp(`ds-tab__state--${s}`), `strip ${s}`);
   assert.ok(has("tabs", "state", "blocked"));
   for (const s of ["hover", "focus"]) assert.ok(has("tabs", "tab", s), `tab ${s}`);
+});
+
+test("панель з обох боків і ручка ширини в станах", () => {
+  for (const v of ["right", "left"]) assert.ok(has("panel", v), `panel ${v}`);
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("grip", "width", s), `grip ${s}`);
 });
