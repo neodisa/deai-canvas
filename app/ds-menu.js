@@ -1,0 +1,160 @@
+/**
+ * Меню дизайн-системи Visual v2 (спека компонентів, 3.1 і 4): `popover="auto"` (верхній шар, легке закриття), патерн
+ * WAI-ARIA APG «menu button». Будівник `menuHTML` — чистий; клавіші — чисті `triggerKey` і `menuKey`; `attachMenu`
+ * зв'язує кнопку з меню. Вимкнений пункт отримує фокус (щоб прочитати причину `why`), але не виконується. Причина —
+ * властивість пункту, а не окремий рядок: так зчитувач читає її разом із пунктом.
+ */
+import { esc } from "./esc.js";
+import { ico } from "./icons.js";
+import { placeEl } from "./ds-place.js";
+
+export const MENU_TYPES = Object.freeze(["item", "check", "header", "sep"]);
+const ITEMS = '[role="menuitem"],[role="menuitemcheckbox"]';
+
+function itemHTML(it) {
+  const type = it.type ?? "item";
+  if (!MENU_TYPES.includes(type)) throw new RangeError(`menu item type: ${type}`);
+  if (type === "sep") return '<div class="ds-menu__sep" role="separator"></div>';
+  if (type === "header") return `<div class="ds-menu__head" role="presentation">${esc(it.label)}</div>`;
+  const check = type === "check";
+  return `<button type="button" role="${check ? "menuitemcheckbox" : "menuitem"}" class="ds-menu__item${it.danger ? " ds-menu__item--danger" : ""}" tabindex="-1"`
+    + (check ? ` aria-checked="${it.checked ? "true" : "false"}"` : "")
+    + (it.disabled ? ' aria-disabled="true"' : "")
+    + (it.attrs ? ` ${it.attrs}` : "") + ">"
+    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : it.icon ? ico(it.icon, 16) : "")
+    + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span>`
+    + (it.kbd ? `<kbd class="ds-menu__kbd">${esc(it.kbd)}</kbd>` : "")
+    + "</button>";
+}
+
+/** Меню. `id` потрібен для `aria-controls` кнопки; `label` стає `aria-label`. */
+export function menuHTML({ id = "", label = "", items = [], attrs = "" } = {}) {
+  if (!id) throw new Error("menu needs an id (aria-controls)");
+  if (!label) throw new Error("menu needs a label (aria-label)");
+  return `<div class="ds-menu" id="${esc(id)}" popover="auto" role="menu" aria-label="${esc(label)}"${attrs ? ` ${attrs}` : ""}>`
+    + items.map(itemHTML).join("") + "</div>";
+}
+
+/** Клавіша на кнопці меню: Enter / Space / ↓ — відкрити на першому пункті, ↑ — на останньому; інше — `null`. */
+export function triggerKey(key, count) {
+  if (!count) return null;
+  if (key === "Enter" || key === " " || key === "ArrowDown") return 0;
+  if (key === "ArrowUp") return count - 1;
+  return null;
+}
+
+/**
+ * Клавіша у відкритому меню. `labels` — підписи пунктів, по яких ходить фокус (вимкнені — теж), `disabled` — їхні
+ * прапорці, `index` — пункт у фокусі. Повертає `{ focus }`, `{ run }`, `{ close: "esc" | "tab" }` або `null`.
+ * ↑ ↓ — по колу; Home / End; літера — наступний пункт, що з неї починається.
+ */
+export function menuKey({ labels = [], disabled = [], index = 0 }, key) {
+  const n = labels.length;
+  if (key === "Escape") return { close: "esc" };
+  if (key === "Tab") return { close: "tab" };
+  if (!n) return null;
+  switch (key) {
+    case "ArrowDown": return { focus: (index + 1) % n };
+    case "ArrowUp": return { focus: (index - 1 + n) % n };
+    case "Home": return { focus: 0 };
+    case "End": return { focus: n - 1 };
+    case "Enter": case " ": return disabled[index] ? null : { run: index };
+    default: break;
+  }
+  if (key.length !== 1 || !key.trim()) return null;
+  const k = key.toLocaleLowerCase();
+  for (let s = 1; s <= n; s += 1) {
+    const i = (index + s) % n;
+    if (labels[i].toLocaleLowerCase().startsWith(k)) return { focus: i };
+  }
+  return null;
+}
+
+/**
+ * Оживити меню: `trigger` — `<button>`, `menu` — елемент із `menuHTML`. Кнопка стає invoker-ом поповера
+ * (`popovertarget`): клік і легке закриття веде браузер. `onSelect({ item, value, checked })` — після вибору пункту;
+ * `value` — `data-value` пункту. Повертає `{ open(index), close(), destroy() }`.
+ */
+export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
+  const items = () => [...menu.querySelectorAll(ITEMS)];
+  const isOpen = () => menu.matches(":popover-open");
+  const labelOf = (b) => b.querySelector(".ds-menu__label")?.firstChild?.textContent ?? "";
+  let pending = 0;
+  trigger.setAttribute("popovertarget", menu.id);
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-controls", menu.id);
+  trigger.setAttribute("aria-expanded", "false");
+  const open = (index = 0) => {
+    pending = index;
+    if (isOpen()) items()[index]?.focus();
+    else menu.showPopover();
+  };
+  const close = (refocus) => {
+    if (isOpen()) menu.hidePopover();
+    if (refocus) trigger.focus();
+  };
+  const run = (b) => {
+    if (b.getAttribute("aria-disabled") === "true") return;
+    let checked = null;
+    if (b.getAttribute("role") === "menuitemcheckbox") {
+      checked = b.getAttribute("aria-checked") !== "true";
+      b.setAttribute("aria-checked", String(checked));
+    }
+    close(true);
+    onSelect({ item: b, value: b.dataset.value ?? null, checked });
+  };
+  /* `beforetoggle` — синхронно, тож `aria-expanded` не відстає від стану ні на мить; `toggle` (асинхронний) — коли меню
+     вже видно і його можна поміряти. */
+  const onBefore = (e) => trigger.setAttribute("aria-expanded", String(e.newState === "open"));
+  const onToggle = (e) => {
+    if (e.newState !== "open") return;
+    placeEl(menu, trigger);
+    items()[pending]?.focus();
+    pending = 0;
+  };
+  const onTriggerKey = (e) => {
+    if (e.key === "Enter" || e.key === " ") return;   // клік кнопки — invoker поповера
+    const i = triggerKey(e.key, items().length);
+    if (i == null) return;
+    e.preventDefault();
+    open(i);
+  };
+  const onMenuKey = (e) => {
+    const list = items();
+    const r = menuKey({ labels: list.map(labelOf), disabled: list.map((b) => b.getAttribute("aria-disabled") === "true"),
+      index: list.indexOf(menu.ownerDocument.activeElement) }, e.key);
+    if (!r) return;
+    if (r.close === "tab") { close(false); return; }
+    e.preventDefault();
+    if ("focus" in r) list[r.focus].focus();
+    else if ("run" in r) run(list[r.run]);
+    else close(true);
+  };
+  const onClick = (e) => {
+    const b = e.target.closest?.(ITEMS);
+    if (b && menu.contains(b)) run(b);
+  };
+  const onMove = (e) => {
+    const b = e.target.closest?.(ITEMS);
+    if (b && menu.contains(b) && b !== menu.ownerDocument.activeElement) b.focus({ preventScroll: true });
+  };
+  menu.addEventListener("beforetoggle", onBefore);
+  menu.addEventListener("toggle", onToggle);
+  menu.addEventListener("keydown", onMenuKey);
+  menu.addEventListener("click", onClick);
+  menu.addEventListener("pointermove", onMove);
+  trigger.addEventListener("keydown", onTriggerKey);
+  return {
+    open,
+    close: () => close(false),
+    destroy() {
+      menu.removeEventListener("beforetoggle", onBefore);
+      menu.removeEventListener("toggle", onToggle);
+      menu.removeEventListener("keydown", onMenuKey);
+      menu.removeEventListener("click", onClick);
+      menu.removeEventListener("pointermove", onMove);
+      trigger.removeEventListener("keydown", onTriggerKey);
+      trigger.removeAttribute("popovertarget");
+    },
+  };
+}
