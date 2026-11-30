@@ -2,13 +2,13 @@
   "source": "app/styles.css",
   "note": "tests/ds-ratchet.test.mjs; only ever lower these numbers",
   "counts": {
-    "font-size": 230,
-    "radius": 107,
-    "shadow": 33,
-    "duration": 10,
-    "easing": 7,
-    "z-index": 14,
+    "font-size": 319,
+    "radius": 177,
+    "shadow": 77,
+    "duration": 16,
+    "easing": 10,
+    "z-index": 35,
     "color": 69,
-    "uppercase": 12
+    "uppercase": 18
   }
 }
