@@ -258,10 +258,10 @@ export const ICONS = {
   /* flow-2g: Г1 — типи вузлів і шари анатомії (сітка 24; форми з прототипу v8) */
   kstart: `<symbol id="i-kstart" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/><circle cx="8" cy="12" r="2" fill="currentColor" stroke="none"/></symbol>`,
+  <circle cx="12" cy="12" r="6.5" fill="currentColor"/></symbol>`,
   kend: `<symbol id="i-kend" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="7.5" width="19" height="9" rx="4.5"/><circle cx="16" cy="12" r="2.3"/></symbol>`,
+  <circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>`,
   ksub: `<symbol id="i-ksub" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6.5 5.5v13M17.5 5.5v13"/></symbol>`,
@@ -292,7 +292,7 @@ export function ico(name, size = 16, cls = "ico") {
 }
 
 /** Тип вузла → імʼя символу (один набір на «Шари», «Флоу», острівець і панелі дій). */
-export const KIND_ICON = { screen: "fxscreen", state: "state", decision: "fxdecision", sub: "ksub", start: "kstart", end: "kend", flow: "flow", loose: "kloose" };
+export const KIND_ICON = { screen: "fxscreen", state: "state", decision: "fxdecision", sub: "ksub", start: "kstart", end: "kend", flow: "ksub", loose: "kloose" };
 
 /** Те саме, що `ico`, але вміст символу вставлений прямо: годиться там, де спрайта на сторінці нема (ліва панель у фікстурі, панель дій, панелька проходу).
  *  Кореневі атрибути символу (`fill`, `stroke…`) переносяться як є — у «⋯» (`dots`) заливка `currentColor`, і без цього він зник би. */

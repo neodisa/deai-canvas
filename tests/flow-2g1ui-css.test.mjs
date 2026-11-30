@@ -47,3 +47,9 @@ test("UI-16: панель дій і її меню непрозорі; compact х
   assert.match(block, /\.fv-act\.compact>button\{[^}]*width:30px/);
   assert.ok(!/\.fv-act\.compact button/.test(block), "селектор без `>` зачепив би меню «Анатомія»/«Ще»");
 });
+
+test("іконки: «Поза флоу» — колір тексту сусідів (іконка лишається --dim); іконки «Показати» — 14 px", () => {
+  assert.match(block, /\.ft-loose\{[^}]*color:var\(--mid\)/);
+  assert.match(block, /\.fv-lg-ic svg\{[^}]*width:14px[^}]*height:14px/);
+  assert.ok(!/\.ft-ic\{[^}]*color:var\(--mid\)/.test(block), "іконка рядка лишається --dim");
+});

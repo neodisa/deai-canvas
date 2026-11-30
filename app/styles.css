@@ -2933,3 +2933,6 @@ body.fx-printing #fx-print{display:block}
 .fv-act,.fv-act-menu{background:var(--g900)}
 .fv-act.compact>button>span{display:none}
 .fv-act.compact>button{width:30px;padding:0;justify-content:center}
+/* іконки: текст «Поза флоу» — того ж кольору, що в сусідів (`.ft-row`), іконка лишається --dim; іконки шарів у «Показати» — 14 px (CSS перебиває `width`/`height` атрибутів) */
+.ft-loose{color:var(--mid)}
+.fv-lg-ic svg{width:14px;height:14px}

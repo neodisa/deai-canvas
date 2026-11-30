@@ -32,3 +32,16 @@ test("icoInline переносить кореневі атрибути симв�
   assert.match(icoInline("ksub"), /fill="none"[^>]*stroke="currentColor"[^>]*stroke-width="1.7"/);
 });
 test("ico() лишається <use>", () => assert.match(ico("ksub"), /<use href="#i-ksub"\/>/));
+
+test("UI-icons 1B: Старт — заливна крапка, Фініш — «бичаче око»; різні на 14 px", () => {
+  assert.match(ICONS.kstart, /<circle [^>]*r="6\.5"[^>]*fill="currentColor"/);
+  assert.ok(!/<rect/.test(ICONS.kstart), "Старт без капсули");
+  assert.equal((ICONS.kend.match(/<circle/g) || []).length, 2, "Фініш: кільце + крапка");
+  assert.match(ICONS.kend, /<circle [^>]*r="4"[^>]*fill="currentColor"/);
+  assert.ok(!/<rect/.test(ICONS.kend), "Фініш без капсули");
+  assert.notEqual(icoInline("kstart", 14), icoInline("kend", 14));
+});
+test("UI-08: одна іконка підфлоу — і в «Шарах», і в рядках флоу", () => {
+  assert.equal(KIND_ICON.flow, KIND_ICON.sub);
+  assert.equal(KIND_ICON.flow, "ksub");
+});
