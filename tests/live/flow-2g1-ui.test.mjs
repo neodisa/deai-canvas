@@ -276,6 +276,26 @@ test("17 (ревʼю M-4): вузька панель біля правого к�
   await page.close();
 });
 
+test("18 (ревʼю E): вибрано два вузли — Tab веде на «Прибрати» плашки групи, Esc повертає на полотно, вибір цілий", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await select(page, { type: "node", id: "a" });
+  await page.locator('.fv-node[data-node="d"]').click({ modifiers: ["Shift"], force: true });
+  await page.waitForSelector(".fv-selbar");
+  const all = () => page.evaluate(() => window.__dcFvSelectionAll().map((x) => `${x.type}:${x.id}`).sort());
+  assert.equal((await all()).length, 2, "вибрано два");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => !!document.activeElement?.closest(".fv-selbar"));
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.act), "remove", "фокус на «Прибрати» плашки");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement === document.body);
+  assert.equal((await all()).length, 2, "Esc із плашки не зняв вибір");
+  assert.equal(await page.locator(".fv-selbar").count(), 1, "плашка лишилась");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
 test("7 (UI-17/19): рамка видимої області мінікарти не прозора; крихти підфлоу мають контраст ≥ 4,5 на шапці", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);

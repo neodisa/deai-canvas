@@ -403,7 +403,7 @@ export function createFlowEdit(view, deps = {}) {
   /* Захоплення (capture), як і в клавіш інструментів: глобальна клавіша оболонки F2 («перейменувати задачу») стоїть на `document` у фазі спливання й раніше за нас
      забирала F2 у вибраного екрана. Ми діємо лише там, де є що перейменувати, і тоді `preventDefault` — оболонка бачить `defaultPrevented` і мовчить. */
   document.addEventListener("keydown", onKey, true);
-  const offTabBridge = installTabBridge({ getPanel: () => panel, isDead: () => dead, canKeys: (ev) => canEdit() && dep("keysEnabled")?.(ev) === true, typing, offCanvas: focusOffCanvas });
+  const offTabBridge = installTabBridge({ getPanel: () => panel ?? pill, isDead: () => dead, canKeys: (ev) => canEdit() && dep("keysEnabled")?.(ev) === true, typing, offCanvas: focusOffCanvas });
   const offDbl = kit.claimDbl?.(onDbl) ?? (() => {});
 
   /* ── панелі дій вузла й ребра (Т-Б12b) ──
