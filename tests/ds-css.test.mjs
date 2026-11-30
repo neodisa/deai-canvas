@@ -44,3 +44,23 @@ test("зразки: правила всередині @starting-style і @media 
   assert.deepEqual(kinds("@media (prefers-reduced-motion:reduce){.ds-a{color:#000}}"), ["color"]);
   assert.deepEqual(kinds("@starting-style{.ds-a:popover-open{opacity:0;transform:translateY(calc(var(--_lift)*var(--ds-move)))}}"), []);
 });
+
+/* ───── 1c: що можна переводити (спека компонентів, 5.1 М1, М2, М5) ───── */
+import { TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
+
+test("зразки: transition — лише transform, opacity, display, overlay; інше — лише названим винятком", () => {
+  assert.deepEqual(kinds(".ds-a{transition:background-color var(--ds-d-1) var(--ds-ease-out)}"), ["transition"], "плавне наведення (М1)");
+  assert.deepEqual(kinds(".ds-a{transition:opacity var(--ds-d-1) var(--ds-ease-out),box-shadow var(--ds-d-1) var(--ds-ease-out)}"), ["transition"], "плавне кільце (М2)");
+  assert.deepEqual(kinds(".ds-a{transition-property:color}"), ["transition"]);
+  assert.deepEqual(kinds(".ds-a{transition:all var(--ds-d-1) var(--ds-ease-out)}"), ["transition"]);
+  assert.deepEqual(kinds(".ds-a{transition:width var(--ds-d-2) var(--ds-ease-out)}"), ["transition"], "ширина — лише як названий виняток (М5)");
+  assert.deepEqual(kinds(".ds-a{transition:opacity var(--ds-d-1) var(--ds-ease-in),transform var(--ds-d-1) var(--ds-ease-in),"
+    + "display var(--ds-d-1) allow-discrete,overlay var(--ds-d-1) allow-discrete}"), []);
+  assert.deepEqual(kinds(".ds-a{transition:none}"), []);
+  assert.deepEqual(kinds(".ds-seg__thumb{transition:transform var(--ds-d-2) var(--ds-ease-out),width var(--ds-d-2) var(--ds-ease-out)}"), []);
+});
+
+test("винятки М5 названо поіменно й лише для класів компонентів", () => {
+  assert.deepEqual(Object.keys(TRANSITION_EXCEPTIONS), [".ds-seg__thumb"]);
+  assert.deepEqual(TRANSITION_EXCEPTIONS[".ds-seg__thumb"], ["width"]);
+});

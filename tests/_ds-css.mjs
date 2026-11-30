@@ -8,6 +8,16 @@ const COLOR = /#[0-9a-fA-F]{3,8}(?![\w-])|(?<![\w-])(?:rgba?|hsla?|oklch|oklab|l
 const TIME = /(?<![\w.-])(?:\d+\.?\d*|\.\d+)m?s(?![\w-])/;
 const FORCE = { hover: "hover", "focus-visible": "focus", "focus-within": "focus", active: "active" };
 
+/** Що можна переводити (спека компонентів, 5.1 М1, М2, М5): рух — `transform`, згасання — `opacity`, поява верхнього шару —
+    `display` і `overlay`. Колір, тло, кільце й розміри змінюються миттєво. */
+export const TRANSITION_PROPS = Object.freeze(["transform", "opacity", "display", "overlay"]);
+
+/** Винятки М5 — селектор правила → властивості; причину кожного називає картка `MOTION` у вітрині. */
+export const TRANSITION_EXCEPTIONS = Object.freeze({
+  /* бігунок сегмента: абсолютний і заокруглений (масштаб спотворив би радіус і тінь), сусідів не штовхає */
+  ".ds-seg__thumb": Object.freeze(["width"]),
+});
+
 /** Прибирає `var(...)` з урахуванням вкладених дужок. */
 export function dropVars(value) {
   let out = "", i = 0;
@@ -43,6 +53,13 @@ export function literals(value) {
   return [...dropVars(value).matchAll(/(?<![\w#-])-?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)?/gi)].map((m) => m[0]);
 }
 
+/** Властивості, які переводить оголошення: перше слово кожного пункту `transition`, або список `transition-property`. */
+export function transitionProps(prop, value) {
+  if (prop === "transition-property") return value.split(",").map((s) => s.trim());
+  if (prop !== "transition") return [];
+  return splitSelectors(value).map((s) => s.trim().split(/\s+/)[0]);
+}
+
 export function cssViolations(css) {
   const out = [];
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -72,6 +89,11 @@ export function cssViolations(css) {
       if (EASE_WORD.test(dropVars(value)) || dropVars(value).includes("cubic-bezier(")) out.push(`easing: ${at}`);
       for (const lit of literals(value)) if (!ALLOWED_LITERALS.includes(lit)) out.push(`literal ${lit}: ${at}`);
       if (/\b(?:translate[XYZ3d]*|scale[XYZ3d]*)\(/.test(value) && !value.includes("var(--ds-move)")) out.push(`move: ${at}`);
+      for (const name of transitionProps(prop, value)) {
+        if (name === "none" || TRANSITION_PROPS.includes(name)) continue;
+        if (splitSelectors(selector).every((sel) => (TRANSITION_EXCEPTIONS[sel] ?? []).includes(name))) continue;
+        out.push(`transition ${name}: ${at}`);
+      }
     }
   }
   return out;
