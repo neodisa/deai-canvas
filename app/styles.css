@@ -2872,3 +2872,8 @@ body.fx-printing #fx-print{display:block}
 .fv-mini-vp{border-color:var(--g500);background:transparent}
 .fv-mini:hover .fv-mini-vp,.fv-mini.drag .fv-mini-vp{border-color:var(--sel-ink);background:color-mix(in oklch,var(--sel-ink) 12%,transparent);box-shadow:0 0 0 1px var(--card)}
 @media (prefers-reduced-motion:reduce){.fv-mini{transition:none}}
+/* P1: контекстне меню полотна «Флоу» — пункт із клавішею; недоступний пункт приглушений */
+.cv-ctx.fg-flow button{display:flex;justify-content:space-between;align-items:center;gap:24px}
+.cv-ctx.fg-flow kbd{font:inherit;font-size:12px;color:var(--dim)}
+.cv-ctx button:disabled{opacity:.4;cursor:default}
+.cv-ctx button:disabled:hover{background:none}

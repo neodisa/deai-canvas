@@ -83,6 +83,7 @@ import { TABS_KEY, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTab
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { islandToolsHTML } from './island.js';
+import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
 import { audOf, repliesOf, teamOpenCount } from './comments-model.js';
@@ -1341,6 +1342,34 @@ function paintIsland() {
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
    `null` — правка вимкнена. */
 window.__dcFlowUndo = () => { const fe = flowEditIsland(); return fe ? { canUndo: !!fe.canUndo, canRedo: !!fe.canRedo } : null; };
+/* flow-2g Г1 (P1): ПКМ на полотні «Флоу» — «Скасувати / Повторити» (↶ ↷ з острівця прибрано; ⌘Z лишається). Лише в режимі правки й не над власними поверхнями
+   полотна (панель дій, поле, легенда, мінікарта, шар коментатора) — там рідне меню. Меню те саме `#cv-ctx`, що й меню сторінки: палітра команд його теж прибирає. */
+flowRootEl.addEventListener('contextmenu', (ev) => {
+  const fe = flowEditIsland();
+  if (!fe || ev.target.closest?.('.fv-act, .fv-ied, .fv-pick, .fv-legend, .fv-walk, .fv-mini, .fv-zoom, .fv-show-btn, [data-comment-layer], input, textarea')) return;
+  ev.preventDefault();
+  flowCtxMenu({ x: ev.clientX, y: ev.clientY }, fe);
+});
+function flowCtxMenu(anchor, fe) {
+  document.getElementById('cv-ctx')?.remove();
+  const m = document.createElement('div');
+  m.id = 'cv-ctx'; m.className = 'cv-ctx fg-flow';
+  m.setAttribute('role', 'menu'); m.setAttribute('aria-label', t('viewFlow'));
+  for (const it of flowCtxItems({ canUndo: fe.canUndo, canRedo: fe.canRedo, locked: fe.locked, mac: NAV_MAC, t })) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.ctx = it.id; b.disabled = it.disabled;
+    const l = document.createElement('span'); l.textContent = it.label;
+    const k = document.createElement('kbd'); k.textContent = it.kbd;
+    b.append(l, k);
+    b.onclick = () => { close(); flowUndoRedo(it.id); };
+    m.append(b);
+  }
+  document.body.appendChild(m);
+  positionCtxMenu(m, anchor);
+  const close = () => { m.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onKey); };
+  const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+  setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onKey); }, 0);   // клік, що відкрив меню, не закриває його тієї ж миті
+}
 /** Відкрита задача — вкладка; задачі поточного простору, яких вже нема, — геть (чистка лише в межах простору, що його
  *  віддав `/api/tasks`: чужий простір чи задачу без теки не викидаємо — збій мережі не мусить закривати вкладки). */
 function rememberTab(task, taskList) {
