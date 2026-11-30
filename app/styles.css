@@ -2903,3 +2903,6 @@ body.fx-printing #fx-print{display:block}
 .fv-walk-sep{flex:none;width:1px;height:22px;margin:0 2px;background:color-mix(in srgb,var(--hi) 18%,transparent)}
 .fv-walk-sep[hidden]{display:none}
 .fv-walk-side{display:inline-flex;flex:none;gap:2px}
+
+/* P4: «+» у шапці «Агента» — натиснутий, поки G озброєно */
+.ag-ib.on{background:var(--sel-tint-2);color:var(--hi)}

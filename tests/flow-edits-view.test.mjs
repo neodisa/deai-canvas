@@ -611,3 +611,16 @@ test("OWNER_AUTHOR: службове слово `owner` читається як 
     } finally { setLang("uk"); }
   }
 });
+
+/* flow-2g Г1 Т-Г1.9 (P4): «+» у шапці «Агента» — лише коли оболонка передала `ui.addOn` (булеве); натиснутий стан = G озброєно. */
+test("P4: «Агент» — «+» стоїть перед пошуком; без addOn кнопки нема (типова розмітка не змінилась)", () => {
+  const m = M([E("e1")]);
+  assert.ok(!HT(m).includes('data-ag="add"'));
+  const on = newUiState(); on.addOn = true;
+  assert.match(HT(m, on), /class="ag-ib on" type="button" data-ag="add" aria-pressed="true"/);
+  const idle = newUiState(); idle.addOn = false;
+  const hi = HT(m, idle);
+  assert.match(hi, /class="ag-ib" type="button" data-ag="add" aria-pressed="false"/);
+  assert.ok(hi.indexOf('data-ag="add"') < hi.indexOf('data-ag="search"'));
+  assert.ok(hi.includes(t("ptAskTip")));
+});

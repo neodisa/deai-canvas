@@ -242,7 +242,8 @@ function rowsPanelHTML(st) {
   const head = st.searching
     ? `<label class="ag-search"><input class="ag-q" id="cmt-q" value="${esc(st.query || "")}" placeholder="${esc(t("cmtSearch"))}" aria-label="${esc(t("cmtSearch"))}"></label>`
     : `<span class="ag-title">${esc(t("cmtTitle"))}</span>`;
-  const top = `<div class="ag-top cmt-top">${head}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
+  const add = st.add === true ? ib("cmtnew", t("ptCommentTip"), ico("plus", 16)) : "";
+  const top = `<div class="ag-top cmt-top">${head}${add}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
     + `${ib("cmtsearch", t("cmtSearch"), ico("search", 16))}${ib("comments", t("cmtClose"), ico("x", 16))}</div>`;
   const down = st.teamDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamDown", st.teamDown))}</p>`
     : (typeof st.repliesDown === "string" && st.repliesDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamRepliesDown", st.repliesDown))}</p>` : "");
