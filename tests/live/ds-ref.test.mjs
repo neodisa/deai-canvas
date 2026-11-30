@@ -43,7 +43,9 @@ async function gallery(space) {
     document.documentElement.dataset.spaceColor = s;
     document.querySelector(".g-bar").style.position = "static";   // липка панель не накриває знімок розділу
     await document.fonts.ready;
-    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    /* Нескінченні (дихання стану «працює») не скінчаться ніколи: стоп на першому кадрі — і знімок той самий щоразу. */
+    for (const a of document.getAnimations()) if (a.effect.getComputedTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+    await Promise.all(document.getAnimations().filter((a) => a.playState !== "paused").map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   }, space);
   return page;
