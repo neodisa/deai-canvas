@@ -37,7 +37,7 @@ function stubDoc() {
     addEventListener(t, f, c) { this.listeners.push([t, f, c]); }, removeEventListener(t, f, c) { this.removed.push([t, f, c]); } };
 }
 test("installTabBridge: слухач keydown у фазі захоплення; Tab фокусує першу кнопку; закриті запобіжники — нічого; зняття знімає той самий слухач", () => {
-  const doc = stubDoc(), btn = { focused: false, focus() { this.focused = true; } };
+  const doc = stubDoc(), btn = { focused: false, focus() { this.focused = true; doc.activeElement = this; } };
   let menu = null;                                                  // відкрите меню «Анатомія»/«Ще» — дитина панелі
   const panel = { el: { contains: (n) => n === btn, querySelector: (sel) => (sel === ".fv-act-menu" ? menu : btn) } };
   let dead = false, keys = true, off = false;
@@ -55,6 +55,18 @@ test("installTabBridge: слухач keydown у фазі захоплення; T
   assert.ok(!blurred && !e4.pd && !e4.sp && !e4.sip, "Esc при відкритому меню панелі — не наш: меню закриває себе само, виділення й фокус лишаються");
   unsub();
   assert.deepEqual(doc.removed, [["keydown", doc.listeners[0][1], true]], "зняття — той самий слухач і фаза");
+});
+test("installTabBridge: Tab без доступної кнопки не глушиться; перша кнопка disabled — фокус на другій", () => {
+  const mk = (buttons) => {
+    const doc = stubDoc();
+    const els = buttons.map((dis) => ({ dis, focus() { if (!this.dis) doc.activeElement = this; } }));
+    const panel = { el: { contains: () => false, querySelector: (sel) => (sel === "button:not([disabled])" ? els.find((b) => !b.dis) || null : els[0] || null) } };
+    installTabBridge({ getPanel: () => panel, isDead: () => false, canKeys: () => true, typing: () => false, offCanvas: () => false, doc });
+    return { doc, els, fire: (e) => doc.listeners[0][1](e) };
+  };
+  const a = mk([]); const e1 = ev(); a.fire(e1); assert.ok(!e1.pd, "панель без кнопок: Tab не глушимо");
+  const b = mk([true]); const e2 = ev(); b.fire(e2); assert.ok(!e2.pd, "лише disabled-кнопка: Tab не глушимо");
+  const c = mk([true, false]); const e3 = ev(); c.fire(e3); assert.ok(e3.pd && c.doc.activeElement === c.els[1], "перша disabled, друга активна → фокус на другій + preventDefault");
 });
 test("flow-edit.js викликає installTabBridge і знімає міст у destroy (вихідний гейт)", () => {
   const src = readFileSync(new URL("../app/flow-edit.js", import.meta.url), "utf8");
