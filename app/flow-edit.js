@@ -973,7 +973,7 @@ export function createFlowEdit(view, deps = {}) {
   window.addEventListener("pointercancel", onToolUp, true);
   document.addEventListener("keydown", onToolKey, true);
 
-  const offSel = view.on("select", () => { panelOff = false; pillOff = false; });   // новий вибір (і повторний `select()` оболонки) повертає панель і плашку
+  const offSel = view.on("select", (p) => { if (!p?.moved) { panelOff = false; pillOff = false; } });   // новий вибір (і повторний `select()` оболонки) повертає панель і плашку; `{moved:true}` — вибір лише зсунувся разом з даними (зникла власна чернетка): сховане після «Прибрати» не вертаємо
   const offs = [offSel, ...["hover", "select", "camera", "render", "lock", "pointer"].map((ev) => view.on(ev, refresh))];   // Г3: "pointer" — пробіл узяв/віддав «Руку»
   refresh();
   return {

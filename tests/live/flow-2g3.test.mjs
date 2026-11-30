@@ -412,3 +412,47 @@ test("12: Esc посеред рамки без Shift повертає вибір
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
+
+const rawNodes = () => readJson("it1", "flow.json").flows[0].nodes.map((n) => n.id);
+
+test("13: група з власною чернеткою-вузлом: її фізичне видалення прибирає вузол з вибору — лишається одиночний вибір з панеллю дій, а не «мертва» група без плашки й без панелі", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  const before = new Set(rawNodes());
+  await page.evaluate(() => window.__dcFvIntent({ op: "add-decision", flow: "f", from: { node: "a", state: null }, side: "B" }));
+  await until(() => rawNodes().length === before.size + 1, "чернетка-рішення у flow.json");
+  const draft = rawNodes().find((id) => !before.has(id));
+  await page.waitForSelector(`#flow-root .fv-node[data-node="${draft}"]`);
+  await page.evaluate((id) => window.__dcFvSelect({ type: "node", id }), draft);
+  await clickNode(page, "h", { shift: true });
+  assert.deepEqual(await nodeIds(page), [draft, "h"].sort());
+  await page.waitForSelector(".fv-act.fv-selbar");
+  await page.evaluate((id) => window.__dcFvIntent({ op: "remove-node", flow: "f", node: id }), draft);   // власна чернетка — фізичне видалення (Р9)
+  await until(() => !rawNodes().includes(draft), "чернетку фізично прибрано");
+  await page.waitForFunction(() => window.__dcFvSelectionAll().length === 1);
+  assert.deepEqual(await selAll(page), [{ type: "node", id: "h" }]);
+  assert.deepEqual(await page.locator("#flow-root .fv-node.sel").evaluateAll((els) => els.map((e) => e.dataset.node)), ["h"], "`.sel` у DOM збігається з вибором");
+  /* Одиночний вибір «h»: плашки групи нема, панель дій одна. До виправлення в `sel` лишався мертвий вузол — `selection()` давав null: ні плашки, ні панелі. */
+  await page.waitForFunction(() => !document.querySelector(".fv-selbar") && document.querySelectorAll(".fv-act:not(.fv-selbar)").length === 1);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("14: Delete над групою з власною чернеткою-ребром: після видалення плашка групи НЕ повертається (до наступного кліку)", async () => {
+  const page = await openFlowMode(page0({ flow: FLOW }));
+  await settleFlow(page);
+  await addEdge(page, "s", "t");
+  await until(() => rawEdges().length === 6, "чернетка-ребро у flow.json");
+  const i = rawEdges().indexOf("s>t");
+  await page.evaluate((x) => window.__dcFvSelect({ type: "edge", id: x }), i);
+  await clickNode(page, "t", { shift: true }); await clickNode(page, "h", { shift: true });
+  await page.waitForSelector(".fv-act.fv-selbar");
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("Delete");
+  await until(() => !rawEdges().includes("s>t"), "чернетку-ребро фізично прибрано");
+  await page.waitForFunction(() => window.__dcFvSelectionAll().every((x) => x.type === "node") && window.__dcFvSelectionAll().length === 2);   // вибір змістився (ребро зникло), вузли лишились
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".fv-selbar").count(), 0, "плашка не повертається: зсув вибору даними не є «новим вибором»");
+  assert.equal(await page.locator(".fv-act:not(.fv-selbar)").count(), 0);
+  await page.close();
+});

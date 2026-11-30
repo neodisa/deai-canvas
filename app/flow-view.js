@@ -2148,12 +2148,15 @@ export function createFlowView(root, deps) {
     const edgeKey = (e) => (typeof e?.rawFrom === "string" && typeof e.rawTo === "string" ? `${e.rawFrom}\u0000${e.rawTo}\u0000${e.el ?? ""}` : null);
     const oldIds = sc === scope && ctx && flowId === ctx.flow.id
       ? sel.map((x) => (x.type === "edge" ? edgeKey(ctx.flow.edges[x.id]) : null)) : null;
+    /* Вузли вибору, що були живі в СТАРОМУ розкладі: власну чернетку-вузол прибирають фізично (Р9), і мертвий елемент у `sel` ламав би групу (`selection()` не
+       одиночний, `selectionAll()` — одинак): ні плашки, ні панелі. Вузол, якого не було й раніше (оболонка вибрала щойно створений до перемальовки), лишаємо. */
+    const wasLive = oldIds ? sel.map((x) => x.type === "node" && refLive(x.id)) : null;
     ctx = layout(parsed, flowId, width ?? 1280);
     let selMoved = false;
-    if (oldIds && sel.some((x) => x.type === "edge")) {
+    if (oldIds && sel.length) {
       const edges = ctx.flow.edges, used = new Set(), next = [];
       sel.forEach((x, n) => {
-        if (x.type !== "edge") { next.push(x); return; }
+        if (x.type !== "edge") { if (!(wasLive[n] && !refLive(x.id))) next.push(x); return; }   // вузол, що був живий і зник, — геть
         const k = oldIds[n];
         if (k === null || k === undefined) { if (x.id < edges.length) next.push(x); return; }   // похідне ребро без сирого запису: ідентичності нема — лишаємо індекс, поки він живий
         let i = edgeKey(edges[x.id]) === k && !used.has(x.id) ? x.id : -1;   // той самий індекс, якщо там і далі воно
@@ -2180,7 +2183,7 @@ export function createFlowView(root, deps) {
     if (needFit && canFit()) cancelFly();
     buildNodes();                    // ПІСЛЯ скидання вибору іншого scope: reapply накладає те, що лишилось
     if (selMoved) {                  // вибір змістився разом з індексами (`buildNodes` уже перемалював `.sel`): рамка групи й плашка (`flow-edit.js`) читають новий; оболонка лише підсвічує рядок панелі
-      emit("select", undefined);
+      emit("select", { moved: true });   // `moved`: це не новий вибір людини, а зсув даними — `flow-edit.js` не повертає плашку/панель, сховані після «Прибрати»
       deps.onSelect?.(selOne(sel));
     }
     zoomBtn.title = tr("fvFit");          // мова могла змінитись
@@ -2571,9 +2574,9 @@ export function createFlowView(root, deps) {
     flow: () => ctx?.flow ?? null, parsed: () => ctx?.parsed ?? null, width: () => FW(),
     hoverRef: () => hovId,
     selection: () => selOne(sel),
-    /** Г3: увесь вибір — копії `{type, id}` лише живих елементів флоу; одиночний — той самий, що `selection()`. */
     /** Г3: тягнуть рамку (кнопка затиснута й рух був) — вибір тимчасовий; `flow-edit.js` не віддає тоді Delete/Backspace групі, якої ще нема. */
     marquee: () => !!(ptr?.marq && ptr.moved),
+    /** Г3: увесь вибір — копії `{type, id}` лише живих елементів флоу; одиночний — той самий, що `selection()`. */
     selectionAll: () => sel.filter((x) => (x.type === "edge" ? !!ctx && x.id < ctx.flow.edges.length : refLive(x.id))).map((x) => ({ ...x })),
     /** Г3: режим лівої кнопки від інструмента острівця (`flow-edit.js`): "select" (V), "hand" (H), інакше "pan". */
     setPointer,
