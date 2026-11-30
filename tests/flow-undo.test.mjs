@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createUndoStack, UNDO_MAX } from "../app/flow-undo.js";
+import { batchOf, createUndoStack, UNDO_MAX } from "../app/flow-undo.js";
 
 const E = (id) => ({ type: "edit", editId: id, intent: {}, ids: {} });
 
@@ -73,4 +73,31 @@ test("depthOf: 1-based від вершини, розкладка й видале
   s.moveToRedo();
   assert.equal(s.depthOf("e2"), 0, "скасована (у redo) — глибини в undo нема");
   assert.equal(s.depthOf("e1"), 3);
+});
+
+/* ── flow-2g Г3: група як ОДИН запис стека ── */
+test("Г3: batch — лише з ≥ 2 записів edit/delete-draft; batchOf з одного — сам запис; вкладена група й розкладка в групі — кидає", () => {
+  const s = createUndoStack(), D = { type: "delete-draft", intent: { op: "remove-node" }, record: { id: "fe_x", n: 1 }, removed: {} };
+  assert.throws(() => s.push({ type: "batch", entries: [E("a")] }), /batch/);
+  assert.throws(() => s.push({ type: "batch", entries: [E("a"), { type: "layout", intent: {}, inverse: {} }] }), /batch/);
+  assert.throws(() => s.push({ type: "batch", entries: [E("a"), { type: "batch", entries: [E("b"), E("c")] }] }), /batch/);
+  assert.throws(() => s.push({ type: "batch" }), /batch/);
+  assert.deepEqual(batchOf([E("a")]), E("a"));
+  s.push(batchOf([E("a"), D]));
+  assert.deepEqual(s.peekUndo(), { type: "batch", entries: [E("a"), D] });
+  assert.equal(s.size().undo, 1, "група — один запис");
+  assert.equal(s.depthOf("a"), 0, "член групи не вершина: ↶ картки знімає лише свій запис (dropEdit)");
+});
+test("Г3: moveToRedo(заміна) кладе в redo заміну; replaceUndo міняє вершину, не чіпаючи redo; відмовлена заміна не губить вершину", () => {
+  const s = createUndoStack();
+  s.push(E("a")); s.push(E("b"));
+  assert.deepEqual(s.moveToRedo(E("y")), E("y"));
+  assert.deepEqual([s.peekUndo().editId, s.peekRedo().editId], ["a", "y"]);
+  assert.deepEqual(s.replaceUndo(E("z")), E("z"));
+  assert.deepEqual([s.peekUndo().editId, s.peekRedo().editId], ["z", "y"], "redo не чіпано");
+  assert.throws(() => s.moveToRedo({ type: "teleport" }));
+  assert.throws(() => s.replaceUndo({ type: "teleport" }));
+  assert.equal(s.peekUndo().editId, "z");
+  assert.equal(s.moveToRedo().editId, "z", "без аргументу — як було");
+  assert.equal(s.replaceUndo(E("q")), null, "порожній undo — нічого");
 });

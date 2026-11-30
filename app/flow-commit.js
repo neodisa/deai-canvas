@@ -7,6 +7,8 @@
 //  • скасування правки (`dropEdit`) — навпаки: ЗМІСТ першим, потім запис журналу. Залишкова гонка (агент узяв запис між кроками): `{reason:"taken", contentReverted:true}` — оболонка мусить це показати;
 //  • Cmd+Z / ⇧Cmd+Z (Т-Б5c): контролер ВОЛОДІЄ стеком (`flow-undo.js`), `undo()`/`redo()` диспетчеризуються за типом вершини (edit / layout / delete-draft), результат несе `undid`;
 //    `restore(sha, {at?})` — повернення флоу до точки історії через `flowRestore`, один запис журналу (прибрати осиротілі `new` + `note` із `target.restore`), стек очищується;
+//  • група (Г3): `commitMany(intents)` — «прибрати вибране»: лише `remove-node`/`remove-edge`, по одному в тій самій черзі, кожен наступний — на СВІЖОМУ знімку обох файлів;
+//    відмова одного не зупиняє решту; у стек — ОДИН запис `batch` (`flow-undo.js`), тож ⌘Z/⇧⌘Z повертають і повторюють групу одним кроком;
 //  • таймаутів контролер НЕ має: `flowSend`/`editsSend`/`flowRestore` оболонки МУСЯТЬ перериватись самі (інакше висне вся черга).
 // Модуль не знає DOM, `fetch` і тостів: подає `reason`, текст вирішує оболонка. НІКОЛИ не кидає.
 //
@@ -18,7 +20,7 @@
 //   accept(st) — синхронно, у кінці кожної операції, ДО її resolve: оболонка приймає свіжий знімок обох файлів.
 // Кожен результат — {ok, reason?, message?, which?, code?, edit?, inverse?, deleted?, focus?, note?, rollbackFailed?, uncertain?, state}.
 import { newIds, applyIntent, revertEdit, reinstate, pruneOrphans, orphansOf } from "./flow-mutate.js";
-import { createUndoStack } from "./flow-undo.js";
+import { batchOf, createUndoStack } from "./flow-undo.js";
 import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed, cancelledBy, restoreNote, REPLIES_MAX } from "./flow-edits-model.js";
 import { saveWithRev } from "./flow-save.js";
 
@@ -283,7 +285,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     const o = isObj(opts) ? opts : {};
     /** Запис у стек — лише коли ключ області не змінився, поки операція була в черзі/польоті (`setScope` очистив стек: чужий запис у новому стеку був би хибним). */
     const pushed = (res, rec) => { entryOf.set(res, rec); if (!o.noStack && !o.fromRedo && scope === sc) { res.stack = Object.freeze({ ...rec }); stack.push(rec); } };
-    const st = startState();
+    const st = isObj(o.st) ? o.st : startState();             // Г3: група передає свіжий знімок — попередній намір уже змінив обидва файли
     const isLayout = isObj(intent) && (intent.op === "node-layout" || intent.op === "edge-layout");
     const blocked = gate(st, { layout: isLayout });
     if (blocked) return blocked;
@@ -368,6 +370,28 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     }
     const rolled = await rollbackJournal(E.id);
     return { ...failOf(r), ...(rolled ? {} : { rollbackFailed: true }) };
+  }
+
+  /* ═══ Група (Г3): «прибрати вибране» одним кроком ⌘Z ═══ */
+  const MANY_OPS = new Set(["remove-node", "remove-edge"]);
+  /** Наміри групи по одному, без записів у стек; потім ОДИН запис (`batchOf`: з одного — звичайний). Перший намір — на знімку оболонки, кожен наступний — на свіжому
+   *  (оболонка приймає знімок лише в кінці черги). → `{ok, count, of}` або перша відмова з `count`/`of`. */
+  async function commitManyOp(intents, sc) {
+    const list = arr(intents);
+    if (!list.length) return { ok: false, reason: "empty" };
+    if (!list.every((it) => isObj(it) && MANY_OPS.has(it.op))) return { ok: false, reason: "bad-intent" };
+    const recs = [];
+    let bad = null, st = null;
+    for (let i = 0; i < list.length; i++) {
+      const r = await commitOp(list[i], st ? { noStack: true, st } : { noStack: true }, sc);
+      const rec = r.ok ? entryOf.get(r) : undefined;
+      if (rec) recs.push(rec);
+      if (!r.ok && !bad) bad = r;
+      if (i < list.length - 1) st = await snapshot();
+    }
+    if (recs.length && scope === sc) stack.push(batchOf(recs));
+    const tail = { count: recs.length, of: list.length };
+    return bad ? { ...bad, ...tail } : { ok: true, edit: null, ...tail };
   }
 
   /* ═══ Журнальні операції ═══ */
@@ -477,6 +501,28 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     if (!top) return { ok: false, reason: "empty" };
     const live = () => scope === sc;                                          // область змінилась, поки скасування летіло: стек уже очищено, його не чіпаємо
     const type = top.type;
+    if (type === "batch") {                                                   // Г3: група — у зворотному порядку; член, якого вже нема в журналі (↶ картки), пропускаємо
+      const left = [...top.entries], done = [];
+      let fail = null, changed = false;
+      while (left.length) {
+        const e = left[left.length - 1];
+        const r = e.type === "delete-draft" ? await undeleteOp({ record: e.record, removed: e.removed }) : await revertRecord(e.editId, { history: true });
+        if (r.ok) { if (e.type === "edit" && r.note === "changed") changed = true; else done.unshift(e); left.pop(); continue; }   // «changed»: запис видалено, змісту не чіпали — повторювати нічого
+        if (e.type === "edit" && (r.reason === "gone" || r.reason === "bad-intent")) { left.pop(); continue; }
+        fail = r;
+        break;
+      }
+      if (!fail) {
+        if (changed) { if (live()) stack.clear(); return tagged({ ok: true, note: "changed", count: done.length }, type); }   // як у `edit`: значення змінив хтось інший — стек чистимо, тост «змінено»
+        if (live()) { if (done.length) stack.moveToRedo(batchOf(done)); else stack.dropUndo(); }
+        return tagged({ ok: true, count: done.length }, type);
+      }
+      if (live()) {
+        if (transient(fail)) { stack.replaceUndo(batchOf(left)); if (done.length) stack.clearRedo(); }   // тимчасовий збій: решту групи можна довершити наступним ⌘Z
+        else stack.clear();                                                   // «взято», «blocked» тощо — як у `edit`: єдиний шлях назад історія
+      }
+      return tagged(fail, type);
+    }
 
     if (type === "layout") {                                                  // ⌘Z розкладки: зворотний намір тією ж чергою, без журналу й `history`
       const r = await commitOp(top.inverse, { noStack: true }, sc);
@@ -511,6 +557,23 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     if (!top) return { ok: false, reason: "empty" };
     const live = () => scope === sc;
     const type = top.type;
+    if (type === "batch") {                                                   // Г3: група — у прямому порядку, ті самі `ids`; член, що певно не повторюється (вже прибрано), пропускаємо
+      const back = [];
+      let fail = null, st = null;
+      for (let i = 0; i < top.entries.length; i++) {
+        const e = top.entries[i];
+        const r = await commitOp(e.intent, { ...(e.type === "edit" ? { ids: e.ids } : {}), fromRedo: true, ...(st ? { st } : {}) }, sc);
+        if (r.ok) { const b = entryOf.get(r); if (b) back.push(b); }
+        else if (transient(r)) { fail = r; break; }
+        if (i < top.entries.length - 1) st = await snapshot();
+      }
+      if (!fail) {
+        if (live()) { if (back.length) stack.moveToUndo(batchOf(back)); else stack.clear(); }
+        return tagged({ ok: true, count: back.length }, type);
+      }
+      if (live() && back.length) { stack.moveToUndo(batchOf(back)); stack.clearRedo(); }   // частину повторено: її можна скасувати ⌘Z; решту групи повторити вже не можна
+      return tagged(fail, type);
+    }
     // edit: ті самі `ids` (id вузлів), новий `n` і `id` запису; layout/delete-draft: той самий намір
     const r = await commitOp(top.intent, type === "edit" ? { ids: top.ids, fromRedo: true } : { fromRedo: true }, sc);
     if (r.ok) {
@@ -563,6 +626,8 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
 
   return {
     commit: (intent, opts) => { const sc = scope; return run(() => commitOp(intent, opts, sc)); },          // область — на момент постановки в чергу (item 9)
+    /** Г3: «прибрати вибране» — кілька `remove-*` одним кроком ⌘Z (`commitManyOp`). */
+    commitMany: (intents) => { const sc = scope; return run(() => commitManyOp(intents, sc)); },
     dropEdit: (id) => run(async () => {
       const d = await revertRecord(id, { history: true });
       return d.ok ? { ok: true, edit: d.record, ...(d.note ? { note: d.note } : {}) } : d;

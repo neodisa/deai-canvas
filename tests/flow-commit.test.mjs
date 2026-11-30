@@ -1254,3 +1254,91 @@ test("add-screen без from (Т-Б21e, D8): commit → журнал+файл; �
   assert.deepEqual(f.st.flow.flows[0].nodes.find((n) => n.draft).id, node.id, "redo — ті самі id");
   assert.equal(f.st.edits.length, 1);
 });
+
+/* ── flow-2g Г3: група намірів одним кроком ⌘Z ── */
+const RM_EDGE = { op: "remove-edge", flow: "f", edge: { from: "start", to: "a" } };
+const RM_A = { op: "remove-node", flow: "f", node: "a" };
+const marks = (f) => [f.st.flow.flows[0].edges[0].removing ?? null, f.st.flow.flows[0].nodes[1].removing ?? null];
+
+test("Г3: commitMany — N намірів дають N записів журналу й ОДИН запис стека; ⌘Z повертає все, ⇧⌘Z прибирає знову, ⌘Z знову повертає", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const r = await ctl.commitMany([RM_EDGE, RM_A]);
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.count, r.of], [2, 2]);
+  assert.deepEqual(f.st.edits.map((e) => [e.kind, e.n]), [["remove-edge", 1], ["remove-node", 2]]);
+  assert.deepEqual(marks(f), [true, true]);
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 });
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.undid], [true, "batch"]);
+  assert.deepEqual(f.st.edits, []);
+  assert.deepEqual(marks(f), [null, null]);
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 1 });
+  const rd = await ctl.redo();
+  assert.deepEqual([rd.ok, rd.undid], [true, "batch"]);
+  assert.deepEqual(f.st.edits.map((e) => e.kind), ["remove-edge", "remove-node"]);
+  assert.deepEqual(marks(f), [true, true]);
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 });
+  assert.equal((await ctl.undo()).ok, true);
+  assert.deepEqual(f.st.edits, []);
+  assert.deepEqual(f.st.serverRefusals, [], "сервер не відмовив жодного разу");
+});
+test("Г3: commitMany приймає лише remove-node/remove-edge (інакше bad-intent, нічого не записано); порожній список — empty", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  assert.equal((await ctl.commitMany([RM_A, { op: "relabel", flow: "f", target: { node: "a" }, field: "label", value: "x" }])).reason, "bad-intent");
+  assert.equal((await ctl.commitMany([])).reason, "empty");
+  assert.deepEqual([f.st.log, f.st.edits], [[], []]);
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 0 });
+});
+test("Г3: відмова одного наміру не зупиняє решту; результат — перша відмова з count; у стек — лише вдалі (один — звичайним записом)", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  const r = await ctl.commitMany([{ op: "remove-node", flow: "f", node: "start" }, RM_A]);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "bad-intent", "Старт не прибирається");
+  assert.deepEqual([r.count, r.of], [1, 2]);
+  assert.deepEqual(f.st.edits.map((e) => e.kind), ["remove-node"]);
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 });
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.undid], [true, "edit"], "один вдалий — звичайний запис edit, не група");
+});
+test("Г3: член групи, знятий ↶ картки (dropEdit), груповий ⌘Z пропускає; redo повторює лише скасоване", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commitMany([RM_EDGE, RM_A]);
+  const edgeRec = f.st.edits.find((e) => e.kind === "remove-edge").id;
+  assert.equal((await ctl.dropEdit(edgeRec)).ok, true);
+  assert.deepEqual(marks(f), [null, true]);
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.undid], [true, "batch"]);
+  assert.deepEqual([f.st.edits, marks(f)], [[], [null, null]]);
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 1 });
+  assert.equal((await ctl.redo()).ok, true);
+  assert.deepEqual(f.st.edits.map((e) => e.kind), ["remove-node"], "повторено лише те, що скасував ⌘Z");
+  assert.deepEqual(marks(f), [null, true]);
+});
+test("Г3: групу взяв агент (запис working) → ⌘Z відмовляє taken, стек очищено, зміст не чіпано", async () => {
+  const f = fake(), { ctl } = mkCtl(f);
+  await ctl.commitMany([RM_EDGE, RM_A]);
+  f.st.edits = f.st.edits.map((e) => (e.kind === "remove-node" ? { ...e, status: "working" } : e));
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.reason, u.undid], [false, "taken", "batch"]);
+  assert.deepEqual(marks(f), [true, true]);
+  assert.equal(f.st.edits.length, 2);
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 0 });
+});
+test("Г3: тимчасовий збій посеред групового ⌘Z — вершина стає групою з решти, redo чиститься; наступний ⌘Z довершує", async () => {
+  /* `mkCtl` розгортає `f.api` при створенні контролера, тож обгортку ставимо ДО нього. `failAt` — номер наступного виклику flowSend, що відповість 503 busy
+     (певна, але тимчасова відмова: TRANSIENT). Груповий ⌘Z іде у зворотному порядку: виклик 1 — відкат `remove-node a`, виклик 2 — відкат `remove-edge`. */
+  const f = fake(), send0 = f.api.flowSend;
+  let failAt = 0;
+  f.api.flowSend = async (...a) => (failAt && --failAt === 0 ? { status: 503, body: { ok: false, code: "busy" } } : send0(...a));
+  const { ctl } = mkCtl(f);
+  await ctl.commitMany([RM_EDGE, RM_A]);
+  failAt = 2;
+  const u = await ctl.undo();
+  assert.deepEqual([u.ok, u.reason, u.undid], [false, "busy", "batch"]);
+  assert.deepEqual(marks(f), [true, null], "вузол повернуто, ребро ще ні");
+  assert.deepEqual(f.st.edits.map((e) => e.kind), ["remove-edge"]);
+  assert.deepEqual(ctl.stackSize(), { undo: 1, redo: 0 }, "вершина — решта групи (один запис); redo не тримає половини");
+  assert.deepEqual((await ctl.undo()).ok, true);
+  assert.deepEqual([f.st.edits, marks(f)], [[], [null, null]]);
+  assert.deepEqual(ctl.stackSize(), { undo: 0, redo: 1 }, "у redo — лише те, що скасував другий ⌘Z (запис edit, не група)");
+});
