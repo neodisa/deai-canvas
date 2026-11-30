@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CELL_MAX, INLINE_MAX, actionsFor, canRemove, canRename, clampCell, dblAction, TOOLS, exitSideToward, toolClick, toolDrag, toolKey, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, placePanel, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
+import { CELL_MAX, INLINE_MAX, MORE_ROUTE, actionsFor, moreActs, moreItems, canRemove, canRename, clampCell, dblAction, TOOLS, exitSideToward, toolClick, toolDrag, toolKey, edgeRef, keyAction, connectIntent, dropCellPlan, inZone, placePanel, pickerIntent, pickerItems, portPoints, portsOwner, redirectIntent, sidePoint, snapSide, targetOk, tmpPath } from "../app/flow-edit-geom.js";
 
 test("inZone: 44 px навколо — всередині, 45 — ні; кут рахується по обох осях", () => {
   const r = { x: 100, y: 100, w: 200, h: 100 };
@@ -232,7 +232,7 @@ test("keyAction: F2 — rename, Delete/Backspace — remove; модифікат�
 const nd = (kind, extra = {}) => ({ type: "node", kind, removing: false, raw: true, openable: false, ...extra });
 const ed = (extra = {}) => ({ type: "edge", edgeKind: "go", removing: false, raw: true, ...extra });
 test("actionsFor: набір кнопок за видом вузла", () => {
-  assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true })), ["layout", "state", "anatomy", "extract", "name", "remove"]);
+  assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true })), ["layout", "state", "anatomy", "name", "more", "remove"]);
   assert.deepEqual(actionsFor(nd("decision")), ["name", "remove"], "рішення: Назва (= label) і Прибрати");
   assert.deepEqual(actionsFor(nd("sub")), ["open", "name", "remove"]);
   assert.deepEqual(actionsFor(nd("start")), ["name"], "Старт: лише «Назва»");
@@ -242,16 +242,16 @@ test("actionsFor: набір кнопок за видом вузла", () => {
   assert.deepEqual(actionsFor({ type: "state", removing: false, raw: true, openable: false }), ["remove"], "стан-чернетка без сторінки");
 });
 test("actionsFor: чернетка екрана без сторінки не має Макета й Анатомії; без сирого запису — жодної змістової кнопки", () => {
-  assert.deepEqual(actionsFor(nd("screen", { openable: false, anat: false })), ["state", "extract", "name", "remove"]);
+  assert.deepEqual(actionsFor(nd("screen", { openable: false, anat: false })), ["state", "name", "more", "remove"]);
   assert.deepEqual(actionsFor(nd("screen", { openable: true, anat: true, raw: false })), ["layout"], "лише навігація: Макет не пише");
   assert.deepEqual(actionsFor(nd("sub", { raw: false })), ["open"]);
   assert.deepEqual(actionsFor(null), []);
   assert.deepEqual(actionsFor(undefined), []);
 });
 test("actionsFor: набір кнопок ребра; у branch нема виду Клік/Умова/Назад", () => {
-  assert.deepEqual(actionsFor(ed()), ["elbow", "curve", "straight", "go", "when", "back", "label", "note", "remove"]);
-  assert.deepEqual(actionsFor(ed({ edgeKind: "when" })), ["elbow", "curve", "straight", "go", "when", "back", "label", "note", "remove"]);
-  assert.deepEqual(actionsFor(ed({ edgeKind: "branch" })), ["elbow", "curve", "straight", "label", "note", "remove"]);
+  assert.deepEqual(actionsFor(ed()), ["label", "go", "when", "back", "more", "remove"]);
+  assert.deepEqual(actionsFor(ed({ edgeKind: "when" })), ["label", "go", "when", "back", "more", "remove"]);
+  assert.deepEqual(actionsFor(ed({ edgeKind: "branch" })), ["label", "more", "remove"]);
   assert.deepEqual(actionsFor(ed({ raw: false })), [], "ребро без сирого запису: ні розкладки, ні правки");
 });
 test("actionsFor: removing — лише навігація і «Не прибирати» (коли запис є); без запису й видимого — нічого", () => {
@@ -390,4 +390,25 @@ test("pickerIntent: план без from/side (інструмент «Екран
   assert.deepEqual(pickerIntent({ kind: "new", name: "Нова" }, plan), { op: "add-screen", flow: "f", pageId: null, name: "Нова", cell: { col: 2, row: 1 } });
   assert.deepEqual(pickerIntent({ kind: "decision", name: "" }, plan), { op: "add-decision", flow: "f", cell: { col: 2, row: 1 } });
   for (const it of [pickerIntent({ kind: "new", name: "x" }, plan), pickerIntent({ kind: "decision" }, plan)]) assert.equal("from" in it || "side" in it, false);
+});
+
+test("«Ще» ребра: форма лінії + нотатка агенту; гілка — теж; ребро без сирого запису — порожньо", () => {
+  const g = moreItems(ed());
+  assert.deepEqual(g.map((x) => x.group), ["route", "agent"]);
+  assert.deepEqual(g[0].acts, MORE_ROUTE);
+  assert.deepEqual(g[1].acts, ["note"]);
+  assert.deepEqual(moreActs(ed()), ["elbow", "curve", "straight", "note"]);
+  assert.deepEqual(moreActs(ed({ edgeKind: "branch" })), ["elbow", "curve", "straight", "note"]);
+  assert.deepEqual(moreActs(ed({ raw: false })), []);
+});
+test("«Ще» вузла-екрана: лише «У підфлоу» (extract); решта видів, прибране й без запису — порожньо", () => {
+  assert.deepEqual(moreActs(nd("screen")), ["extract"]);
+  for (const d of [nd("decision"), nd("sub"), nd("start"), nd("end"), nd("screen", { removing: true }), nd("screen", { raw: false }), { type: "state", removing: false, raw: true }, null, undefined]) {
+    assert.deepEqual(moreActs(d), [], JSON.stringify(d));
+  }
+});
+test("«Ще» стоїть перед «Прибрати» і лише коли в ньому є що показати", () => {
+  assert.equal(actionsFor(nd("decision")).includes("more"), false);
+  const a = actionsFor(nd("screen"));
+  assert.equal(a.indexOf("more") + 1, a.indexOf("remove"));
 });

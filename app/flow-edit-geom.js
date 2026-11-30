@@ -212,26 +212,36 @@ export function keyAction(ev) {
 
 /* ── Т-Б12b: панелі дій ── */
 const LAYOUT_KINDS = ["screen"];             // вузли, що показують сторінку; Старт, Фініш і рішення — ні (Старт/Фініш — лише «Назва», Т-Б21b)
+/** «Ще» (P14/P19): форма лінії й «Нотатка агенту» — для ребра, «У підфлоу» — для вузла-екрана. Порядок груп стабільний; порожній результат = кнопки «Ще» нема. */
+export const MORE_ROUTE = ["elbow", "curve", "straight"];
+export function moreItems(d) {
+  if (!d) return [];
+  if (d.type === "edge") return canRename(d) ? [{ group: "route", acts: [...MORE_ROUTE] }, { group: "agent", acts: ["note"] }] : [];
+  if (d.type === "node" && d.kind === "screen" && !d.removing && d.raw) return [{ group: "flow", acts: ["extract"] }];
+  return [];
+}
+export const moreActs = (d) => moreItems(d).flatMap((g) => g.acts);
+
 /** Упорядкований список `data-act` панелі дій для опису `d` (`describe` у `flow-edit.js`: `{type, kind?, edgeKind?, removing, raw, openable?, anat?}`).
  *  Єдине джерело: кнопки «Назва»/«Підпис» і «Прибрати» стоять тут рівно тоді, коли їх дозволяють `canRename`/`canRemove` (клавіші F2/Delete) — розійтися вони не можуть.
  *  `opts.unremove` — оболонка знає запис `remove-*` `new` без відповідей для цього елемента (I-11): лише тоді в `removing` є «Не прибирати».
- *  Те, що не пише (Макет, Відкрити), лишається й на «прибраному»; порожній список — панелі нема. */
+ *  Те, що не пише (Макет, Відкрити), лишається й на «прибраному»; порожній список — панелі нема. `more` — меню «Ще» (див. `moreItems`). */
 export function actionsFor(d, opts = {}) {
   if (!d) return [];
   const out = [];
   if (d.type === "edge") {
     if (canRename(d)) {
-      out.push("elbow", "curve", "straight");                              // розкладка: edge-layout, без правки
+      out.push("label");
       if (d.edgeKind !== "branch") out.push("go", "when", "back");        // гілка рішення має вид від джерела
-      out.push("label", "note");
     }
   } else {
     const kind = d.type === "state" ? "state" : d.kind;
     if (d.openable && (kind === "state" || LAYOUT_KINDS.includes(kind))) out.push("layout");
     if (kind === "sub") out.push("open");
-    if (d.type === "node" && kind === "screen" && !d.removing && d.raw) out.push("state", ...(d.anat ? ["anatomy"] : []), "extract");
+    if (d.type === "node" && kind === "screen" && !d.removing && d.raw) out.push("state", ...(d.anat ? ["anatomy"] : []));
     if (canRename(d) && d.type === "node") out.push("name");
   }
+  if (moreItems(d).length) out.push("more");                              // «Ще» — перед «Прибрати»
   if (canRemove(d)) out.push("remove");
   else if (d.removing && opts.unremove === true) out.push("unremove");
   return out;
