@@ -264,25 +264,26 @@ test("діалог: модальний, фокус не тікає на стор
   await page.close();
 });
 
-test("палітра: ⌘K — фокус у полі; ↓ ↑ ведуть activedescendant і підсвітку по колу; фільтр; Enter запускає; Esc — фокус назад", async () => {
+test("палітра: ⌘K — фокус у полі; ↓ ↑ ведуть activedescendant і підсвітку по колу, стрибком; фільтр; Enter запускає; Esc — фокус назад", async () => {
   const { page, errors } = await open();
   const modal = () => page.waitForFunction(() => document.getElementById("g-pal-dialog").matches(":modal"));
   const state = () => page.evaluate(() => {
     const input = document.querySelector("#g-pal-dialog .ds-pal__input");
     const o = document.getElementById(input.getAttribute("aria-activedescendant"));
-    const hl = document.querySelector("#g-pal-dialog .ds-pal__hl");
-    return { label: o.querySelector(".ds-pal__label").textContent, selected: o.getAttribute("aria-selected"), hl: hl.style.top, top: `${o.offsetTop}px` };
+    const other = document.querySelector('#g-pal-dialog [role="option"][aria-selected="false"]');
+    return { label: o.querySelector(".ds-pal__label").textContent, selected: o.getAttribute("aria-selected"),
+      lit: getComputedStyle(o).backgroundColor !== getComputedStyle(other).backgroundColor,
+      moving: document.querySelector("#g-pal-dialog .ds-pal__list").getAnimations({ subtree: true }).length };
   });
   await page.keyboard.press("ControlOrMeta+k");
   await modal();
-  await page.waitForFunction(() => document.querySelector("#g-pal-dialog .ds-pal__hl").offsetHeight > 0);
   assert.equal(await page.evaluate(() => document.activeElement.classList.contains("ds-pal__input")), true);
   let s = await state();
-  assert.deepEqual([s.label, s.selected, s.hl], ["Flow", "true", s.top]);
+  assert.deepEqual([s.label, s.selected, s.lit], ["Flow", "true", true]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   s = await state();
-  assert.deepEqual([s.label, s.selected, s.hl], ["Overview", "true", s.top], "підсвітка стоїть під обраним рядком");
+  assert.deepEqual([s.label, s.selected, s.lit, s.moving], ["Overview", "true", true, 0], "підсвічено обраний рядок, нічого не їде (М3)");
   for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowUp");
   assert.equal((await state()).label, "Publish", "по колу вгору");
   await page.keyboard.type("dup");

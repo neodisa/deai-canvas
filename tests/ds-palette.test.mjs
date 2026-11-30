@@ -19,9 +19,9 @@ test("палітра: combobox керує listbox, обраний — aria-activ
   assert.throws(() => paletteHTML({ id: "p" }));
 });
 
-test("список: групи з заголовками (порожні пропущено), рядки з наскрізними id, один обраний, підсвітка", () => {
+test("список: групи з заголовками (порожні пропущено), рядки з наскрізними id, один обраний; окремого шару підсвітки нема", () => {
   const html = paletteListHTML({ id: "p", groups: GROUPS, cursor: 1 });
-  assert.match(html, /^<span class="ds-pal__hl" aria-hidden="true"><\/span>/);
+  assert.match(html, /^<div class="ds-pal__group"/, "підсвітка — тло обраного рядка, без руху (спека 5.3)");
   assert.equal((html.match(/role="group"/g) || []).length, 2);
   assert.deepEqual([...html.matchAll(/id="(p-opt-\d)"/g)].map((m) => m[1]), ["p-opt-0", "p-opt-1", "p-opt-2"]);
   assert.equal((html.match(/aria-selected="true"/g) || []).length, 1);

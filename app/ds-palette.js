@@ -1,6 +1,7 @@
 /**
  * Палітра ⌘K дизайн-системи Visual v2 (спека компонентів, 3.1 і 4): поле — `role="combobox"`, список — `listbox`,
- * обраний рядок — `aria-activedescendant` (фокус лишається в полі). Підсвітка — окремий шар, що переїжджає `flip`-ом.
+ * обраний рядок — `aria-activedescendant` (фокус лишається в полі). Підсвітка — тло обраного рядка, без руху: за курсором
+ * і від стрілок вона стрибає (спека, 5.3: М1, М3).
  * Список малює окрема чиста `paletteListHTML`: на кожну літеру перемальовується лише він, поле (і курсор у ньому) —
  * ні. Дані й фільтр — у викликача (`shell-palette.js` лишає свої `filterActions`); тут лише розмітка й клавіші.
  * Esc палітра не перехоплює: її закриває діалог-хазяїн, і він же повертає фокус.
@@ -8,7 +9,6 @@
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { kbdHTML } from "./ds-tag.js";
-import { flip } from "./motion.js";
 
 const optId = (id, n) => `${id}-opt-${n}`;
 
@@ -26,7 +26,7 @@ export function paletteListHTML({ id = "", groups = [], cursor = 0, emptyText = 
         + (it.kbd ? kbdHTML(it.kbd) : "")
         + "</div>";
     }).join("") + "</div>").join("");
-  return n ? `<span class="ds-pal__hl" aria-hidden="true"></span>${body}` : `<div class="ds-pal__empty">${esc(emptyText)}</div>`;
+  return n ? body : `<div class="ds-pal__empty">${esc(emptyText)}</div>`;
 }
 
 /** Палітра цілком: рядок запиту 52 + список. `label` — доступна назва поля й списку. */
@@ -53,30 +53,17 @@ export function palMove(count, cursor, key) {
  * Оживити палітру. `groups` — усі дані; `filter(query, groups)` → групи для показу (за замовчуванням — усі);
  * `onRun(id)` — Enter або клік по рядку. Повертає `{ refresh, destroy }`.
  */
-export function attachPalette(root, { groups = [], filter = (q, gs) => gs, emptyText = "", onRun = () => {} } = {}, env = {}) {
+export function attachPalette(root, { groups = [], filter = (q, gs) => gs, emptyText = "", onRun = () => {} } = {}) {
   const input = root.querySelector(".ds-pal__input");
   const list = root.querySelector(".ds-pal__list");
   const id = list.id.replace(/-list$/, "");
   const opts = () => [...list.querySelectorAll('[role="option"]')];
   let cursor = Math.max(0, opts().findIndex((o) => o.getAttribute("aria-selected") === "true"));
-  const placeHl = () => {
-    const hl = list.querySelector(".ds-pal__hl");
-    const o = opts()[cursor];
-    if (!hl || !o) return;
-    hl.style.top = `${o.offsetTop}px`;
-    hl.style.height = `${o.offsetHeight}px`;
-  };
-  const setCursor = (i, animate) => {
+  const setCursor = (i) => {
     const all = opts();
-    const hl = list.querySelector(".ds-pal__hl");
     if (!all[i]) return;
-    const apply = () => {
-      all.forEach((o, k) => o.setAttribute("aria-selected", String(k === i)));
-      cursor = i;
-      placeHl();
-    };
-    if (animate && hl) flip(hl, apply, env);
-    else apply();
+    all.forEach((o, k) => o.setAttribute("aria-selected", String(k === i)));
+    cursor = i;
     input.setAttribute("aria-activedescendant", all[i].id);
     all[i].scrollIntoView?.({ block: "nearest" });
   };
@@ -86,7 +73,6 @@ export function attachPalette(root, { groups = [], filter = (q, gs) => gs, empty
     const first = opts()[0];
     if (first) input.setAttribute("aria-activedescendant", first.id);
     else input.removeAttribute("aria-activedescendant");
-    placeHl();
   };
   const run = () => {
     const o = opts()[cursor];
@@ -97,27 +83,22 @@ export function attachPalette(root, { groups = [], filter = (q, gs) => gs, empty
     const next = palMove(opts().length, cursor, e.key);
     if (next == null) return;
     e.preventDefault();
-    setCursor(next, true);
+    setCursor(next);
   };
   const onMove = (e) => {
     const i = opts().indexOf(e.target.closest?.('[role="option"]'));
-    if (i >= 0 && i !== cursor) setCursor(i, true);
+    if (i >= 0 && i !== cursor) setCursor(i);
   };
   const onClick = (e) => {
     const i = opts().indexOf(e.target.closest?.('[role="option"]'));
     if (i < 0) return;
-    setCursor(i, false);
+    setCursor(i);
     run();
   };
   input.addEventListener("input", refresh);
   input.addEventListener("keydown", onKey);
   list.addEventListener("pointermove", onMove);
   list.addEventListener("click", onClick);
-  /* Палітра часто малюється схованою (у закритому діалозі): поки її не видно, заміри — нулі. */
-  const RO = root.ownerDocument?.defaultView?.ResizeObserver;
-  const ro = RO ? new RO(() => placeHl()) : null;
-  ro?.observe(list);
-  placeHl();
   return {
     refresh,
     destroy() {
@@ -125,7 +106,6 @@ export function attachPalette(root, { groups = [], filter = (q, gs) => gs, empty
       input.removeEventListener("keydown", onKey);
       list.removeEventListener("pointermove", onMove);
       list.removeEventListener("click", onClick);
-      ro?.disconnect();
     },
   };
 }
