@@ -80,7 +80,7 @@
 .ds-seg--sm{--_h:var(--ds-h-2)}
 .ds-seg__thumb{position:absolute;z-index:0;top:var(--_pad);left:0;width:0;height:var(--_in);border-radius:var(--ds-r-2);
   background:var(--ds-bg-raised);box-shadow:var(--ds-e-1),inset 0 0 0 1px var(--ds-line-1);
-  transition:width var(--ds-d-2) var(--ds-ease-in-out)}
+  transition:transform calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out),width calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
 .ds-seg__item{position:relative;z-index:1;display:inline-flex;align-items:center;gap:var(--ds-g-3);height:var(--_in);padding:0 var(--ds-g-5);
   border:0;border-radius:var(--ds-r-2);background:transparent;color:var(--ds-fg-3);font:inherit;font-weight:var(--ds-fw-2);
   white-space:nowrap;cursor:pointer}

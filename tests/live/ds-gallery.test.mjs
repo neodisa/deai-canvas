@@ -47,16 +47,19 @@ test("шрифт: Inter завантажено з app/fonts, компонент�
   await page.close();
 });
 
-test("сегмент: → обирає наступний, повз вимкнений; бігунок переїжджає; фокус іде за вибором", async () => {
+test("сегмент: → обирає наступний, повз вимкнений; бігунок стрибає (клавіші — М3); фокус іде за вибором", async () => {
   const { page } = await open();
   const seg = page.locator('[data-case] .ds-seg[aria-label="Mode"]').first();
-  const thumbLeft = () => seg.locator(".ds-seg__thumb").evaluate((el) => el.style.left);
-  const before = await thumbLeft();
   await seg.locator('[aria-checked="true"]').focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await seg.locator('[aria-checked="true"]').getAttribute("data-value"), "overview");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.value), "overview");
-  assert.notEqual(await thumbLeft(), before);
+  const [moving, transform, want] = await seg.evaluate((el) => {
+    const t = el.querySelector(".ds-seg__thumb");
+    return [t.getAnimations().length, t.style.transform, `translateX(${el.querySelector('[aria-checked="true"]').offsetLeft}px)`];
+  });
+  assert.equal(moving, 0, "від клавіші бігунок не анімується");
+  assert.equal(transform, want, "і одразу стоїть під обраним пунктом");
   const why = page.locator('[data-case] .ds-seg:has(.ds-seg__why)').first();
   await why.locator('[aria-checked="true"]').focus();
   await page.keyboard.press("ArrowRight");
@@ -75,7 +78,7 @@ test("бігунок іде за розміром пунктів: пізній �
   const [left, width, wantLeft, wantWidth] = await seg.evaluate((el) => {
     const t = el.querySelector(".ds-seg__thumb");
     const b = el.querySelector('[aria-checked="true"]');
-    return [t.style.left, t.style.width, `${b.offsetLeft}px`, `${b.offsetWidth}px`];
+    return [t.style.transform, t.style.width, `translateX(${b.offsetLeft}px)`, `${b.offsetWidth}px`];
   });
   assert.deepEqual([left, width], [wantLeft, wantWidth]);
   await page.close();
