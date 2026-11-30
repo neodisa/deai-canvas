@@ -336,3 +336,9 @@ test("кнопка «Коментарі»: Deai передає клавішу C 
   assert.match(islandToolsHTML({ screen: "task", mode: "layout", team: true }), /data-act="comments" aria-pressed="false" aria-keyshortcuts="c" aria-label=/);
   assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
 });
+
+test("UI-07: пігулка «Агент» з «+» — розмітка не змінена (марка 22, «+» 16); зміна лише в CSS", () => {
+  const h = islandToolsHTML({ screen: "task", mode: "layout", team: true, gArmed: false });
+  assert.ok(h.includes(ASK_BTN(false)), "кнопка «+» байт у байт");
+  assert.ok(islandToolsHTML({ screen: "task", mode: "layout", team: true, gArmed: true }).includes(ASK_BTN(true)));
+});
