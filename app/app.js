@@ -1498,6 +1498,7 @@ function paintBar() {
  *  відкритий (`keepFrame: homeOpen`) — рамка там схована, а документ однаково перезавантажить `render()` при виході
  *  (`leaveHome`). Без оверлея `afterModulesChange` рамку перезавантажує, бо виходу вже не буде. */
 async function render({ keepFrame = false } = {}) {
+  const gl0 = glForgetN;   // ДО першого await: render, що почався до останнього `forgetGl`, не забирає прапорець нового (`takeGlAfterRender`)
   let task, taskList;
   const startedAt = performance.now();
   try {
@@ -1565,7 +1566,7 @@ async function render({ keepFrame = false } = {}) {
   if ((spaceNow()?.id ?? '') !== modExtKey) loadModExt();
   /* Задачу чи ітерацію змінено (`forgetGl`): статус синку питаємо ТУТ, коли смуга вже намальована, `picked` нормалізовано, а
      `curTask.space` свіжий, — і не чекаємо відповіді. Ранні виходи й збій вище прапорця не торкаються: наступний вдалий `render()` його забере. */
-  if (glAfterRender) { glAfterRender = false; refreshGitlabSoon(); }
+  if (takeGlAfterRender(gl0)) refreshGitlabSoon();
 }
 
 /* ===== Смуга (Task 3 Плану B): дії й одна делегація замість десятка
@@ -7209,10 +7210,16 @@ let glBusyTries = 0;
 
 /* Задачу чи ітерацію змінено, статус синку ще не питали: кінець наступного вдалого `render()` зробить це (`forgetGl`). */
 let glAfterRender = false;
+/* Скільки разів забували статус: `render()` знімає це число на вході, і лише render, що почався ПІСЛЯ останнього `forgetGl`, бере прапорець. */
+let glForgetN = 0;
 
 /** Забути статус синку попередньої задачі чи ітерації (сіра крапка, як на холодному старті; запізнілі відповіді відкидає `glSeq`) і
  *  попросити `render()` спитати новий ПІСЛЯ малювання: мережа (`git fetch`) не сміє тримати нову задачу. */
-function forgetGl() { glCache = null; dropGlState(); glAfterRender = true; }
+function forgetGl() { glCache = null; dropGlState(); glAfterRender = true; glForgetN += 1; }
+
+/** `true` — прапорець `glAfterRender` піднято й `gen` (знятий `render()` на вході) належить останньому `forgetGl`: тоді знімаємо його.
+ *  Старіший render (poll, it-stamp, подія агента, що ще в `loadPages()` під час кліку) прапорець лишає render нової задачі. */
+function takeGlAfterRender(gen) { if (!glAfterRender || gen !== glForgetN) return false; glAfterRender = false; return true; }
 
 /**
  * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу); смугу перемальовуємо, лише коли відповідь

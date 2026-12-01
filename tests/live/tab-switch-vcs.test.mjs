@@ -172,9 +172,14 @@ test("b: запізніла відповідь про A після перехо�
   const answered = page.waitForResponse((r) => r.url().includes("/api/vcs-status"));
   await aReq.route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ configured: true, label: "Git", behind: 2, unpushed: 0, dirty: false, web: null }) });
-  /* Відповідь A дійшла до сторінки; далі два кадри, щоб клієнт її обробив (`seq` застарів — змін бути не мусить). */
+  /* Відповідь A дійшла до сторінки. Далі — єдина негативна перевірка, що не чекає умови (умови «нічого не сталось» нема): коротке
+     вікно, у якому крапка B не стає «відстає» і не міняється. */
   await answered;
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+  for (let i = 0; i < 6; i += 1) {
+    assert.equal(await dotOf(page), dotB, "відповідь про A не змінила смугу B");
+    assert.notEqual(await dotOf(page), "behind");
+    await sleep(50);
+  }
   assert.equal(await dotOf(page), dotB, "відповідь про A не змінила смугу B");
   assert.notEqual(await dotOf(page), "behind");
   assert.deepEqual(s.errors, []);

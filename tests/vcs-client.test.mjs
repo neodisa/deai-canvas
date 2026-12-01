@@ -1085,7 +1085,7 @@ test("enterHome скасовує відкладений повтор, leaveHome 
  */
 const flow = (over) => {
   const env = mkEnv({
-    glCache: REAL_A, glKey: "plain|A|it1", curTask: { id: "A" }, picked: "it1", status: BUSY, glAfterRender: false,
+    glCache: REAL_A, glKey: "plain|A|it1", curTask: { id: "A" }, picked: "it1", status: BUSY, glAfterRender: false, glForgetN: 0,
     currentTaskId: "A", taskSwitchGen: 0, homeData: null, homeReady: () => false, spaceChanged,
     resetPerTaskState: async () => { env.picked = null; },
     resetSpaceState: async () => { throw new Error("простір не змінювався"); },
@@ -1170,10 +1170,42 @@ test("створення задачі (обидва шляхи) і «Нова і
 test("render(): наприкінці вдалого проходу споживає glAfterRender і кличе refreshGitlabSoon рівно один раз; ранні виходи — ні", () => {
   const body = fn("render");
   const tail = body.slice(body.lastIndexOf("loadModExt();"));
-  assert.match(tail, /if \(glAfterRender\) \{ glAfterRender = false; refreshGitlabSoon\(\); \}/);
+  assert.match(tail, /if \(takeGlAfterRender\(gl0\)\) refreshGitlabSoon\(\);/);
   assert.equal([...body.matchAll(/refreshGitlabSoon\(\)/g)].length, 1, "один виклик, наприкінці");
-  assert.ok(body.indexOf("paintBar();\n  applyMode") < body.indexOf("if (glAfterRender)"), "після малювання смуги");
-  assert.doesNotMatch(body.slice(0, body.indexOf("// picked = обрана")), /glAfterRender/, "ранні виходи й збій прапорця не торкаються");
+  assert.ok(body.indexOf("paintBar();\n  applyMode") < body.indexOf("if (takeGlAfterRender"), "після малювання смуги");
+  assert.doesNotMatch(body.slice(0, body.indexOf("// picked = обрана")), /takeGlAfterRender\(/, "ранні виходи й збій прапорця не торкаються");
+});
+
+test("takeGlAfterRender: render, що почався до останнього forgetGl, прапорець не забирає — він лишається наступному", () => {
+  const env = mkEnv({ glCache: REAL_A, glKey: "k", glAfterRender: false, glForgetN: 0 });
+  const f = load(env, { funcs: ["cancelGlRetry", "dropGlState", "forgetGl", "takeGlAfterRender"] });
+  const oldGen = env.glForgetN;                         // render, що вже летить (poll, it-stamp, подія агента)
+  f.forgetGl();                                         // людина клікнула вкладку
+  const newGen = env.glForgetN;
+  assert.notEqual(newGen, oldGen);
+  assert.equal(f.takeGlAfterRender(oldGen), false, "старий render не забирає");
+  assert.equal(env.glAfterRender, true, "прапорець лишився для render нової задачі");
+  assert.equal(f.takeGlAfterRender(newGen), true);
+  assert.equal(env.glAfterRender, false);
+  assert.equal(f.takeGlAfterRender(newGen), false, "вдруге — ні");
+});
+
+test("takeGlAfterRender: другий forgetGl під час render анулює його покоління", () => {
+  const env = mkEnv({ glCache: REAL_A, glKey: "k", glAfterRender: false, glForgetN: 0 });
+  const f = load(env, { funcs: ["cancelGlRetry", "dropGlState", "forgetGl", "takeGlAfterRender"] });
+  f.forgetGl();
+  const gen = env.glForgetN;                            // render почався після першого
+  f.forgetGl();                                         // і ще одне перемикання
+  assert.equal(f.takeGlAfterRender(gen), false);
+  assert.equal(env.glAfterRender, true);
+});
+
+test("render(): glForgetN читається ДО першого await, а в кінці — takeGlAfterRender(gl0)", () => {
+  const body = fn("render");
+  const first = body.indexOf("const gl0 = glForgetN;");
+  assert.ok(first >= 0, "покоління знімається в render()");
+  assert.ok(first < body.indexOf("await"), "до першого await");
+  assert.match(body.slice(body.lastIndexOf("loadModExt();")), /if \(takeGlAfterRender\(gl0\)\) refreshGitlabSoon\(\);/);
 });
 
 const goToBody = src.slice(src.indexOf("async function goTo("), src.indexOf("/**\n * Переключення поточної задачі"));
