@@ -25,6 +25,9 @@
 6. **Home screen («Задачі»):** keep the capsule hidden and its live region muted, as the old HUD was.
 7. **`appear` length:** do not hard-code a guess. Before Task 3, read the v4 `appear` track duration from `agent-mark.js` (`__tracks()` hook). If it differs from 2440, use the spec's 2440 for the island intro window and record the difference in the plan's notes for the DS owner. The live test D tolerance stays as written.
 
+8. **2440 confirmed by DS.** It is the computed end of the hybrid `appear` track: `__tracks().hybrid.appear.end === 2440` on aeb716b. Keep 2440 in `island-agent.js`, and add a unit test pinning it to `__tracks().hybrid.appear.end`, so a change in the mark's appear length goes red. DS will later export `ISLAND_INTRO_MS` from ds-island.js (island 2c); switch to that when it lands.
+9. **"Ask the agent" label without the key:** add a new i18n key (UK/EN) holding the label only, and pass `add: { label, kbd: "G" }`. The tooltip draws the key from `data-tip-kbd`. Leave `ptAskTip` for its existing users.
+
 Base: before Task 1, merge the then-current `feat/visual-v2-int` into this branch (merge, never rebase).
 
 ## Shell helpers (paste in each shell session; the commands below assume them)
