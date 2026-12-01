@@ -19,6 +19,7 @@ import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 import { islandHTML, setIslandAgent } from "./ds-island.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
+import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -255,8 +256,23 @@ function inspectCases() {
   ];
 }
 
+const CMT = { id: "g1", n: 3, author: "Anna", time: "12:04", text: "Make the header sticky on scroll." };
+const cmtActions = () => buttonHTML({ label: "Resolve", icon: "check", kind: "ghost", size: "xs" })
+  + buttonHTML({ label: "Reply", icon: "comment", kind: "ghost", size: "xs" });
+function commentCases() {
+  const card = commentHTML(CMT);
+  return [
+    ...["rest", "hover"].map((state) => ({ component: "comment", variant: "card", state, html: at(card, state) })),
+    { component: "comment", variant: "new", state: "rest", html: commentHTML({ ...CMT, id: "g2", n: 4, isNew: true, newLabel: "New" }) },
+    { component: "comment", variant: "resolved", state: "rest", html: commentHTML({ ...CMT, id: "g3", n: 1, resolved: true, resolvedLabel: "Resolved" }) },
+    { component: "comment", variant: "replies", state: "rest", html: commentHTML({ ...CMT, id: "g4", n: 5, actionsHTML: cmtActions(),
+      repliesHTML: replyHTML({ id: "r1", author: "Max", time: "12:20", text: "Only on desktop?" })
+        + replyHTML({ id: "r2", author: "AI", time: "12:31", text: "Done: sticky from 1024 px.", isNew: true, newLabel: "New" }) }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...commentCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

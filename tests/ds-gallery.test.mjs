@@ -16,7 +16,7 @@ const BUILDER_OF = {
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
-  islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token",
+  islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token", commentHTML: "comment", replyHTML: "comment",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -155,4 +155,9 @@ test("поля інспектора: число в станах, змінене,
   for (const v of ["changed", "plain"]) assert.ok(has("number", v), `number ${v}`);
   for (const s of ["token", "off"]) assert.ok(has("token", "colour", s), `token ${s}`);
   assert.ok(has("token", "spacing"));
+});
+
+test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями", () => {
+  for (const s of ["rest", "hover"]) assert.ok(has("comment", "card", s), `comment ${s}`);
+  for (const v of ["new", "resolved", "replies"]) assert.ok(has("comment", v), `comment ${v}`);
 });
