@@ -2,15 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Мета:** друга половина партії 2 (спека, 3.2) — острівець зі статусом агента й чипами змінених сторінок, поля інспектора (число зі скрабом, токен), картка коментаря з відповідями — одразу з мікровзаємодіями таблиці 5.4: сім карток `MOTION`, живі екземпляри й «Replay» у вітрині, живі перевірки кожної картки, еталон вигляду. Заодно — дві дрібниці демо 2a, які знайшла сесія кроку 0.
+**Мета:** друга половина партії 2 (спека, 3.2) — острівець v2 (стан агента лише в капсулі «Агент»: марка v4 і слово стану; чипи змінених сторінок у `done`), поля інспектора (число зі скрабом, токен), картка коментаря з відповідями — одразу з мікровзаємодіями таблиці 5.4: сім карток `MOTION`, живі екземпляри й «Replay» у вітрині, живі перевірки кожної картки, еталон вигляду. Заодно — дві дрібниці демо 2a, які знайшла сесія кроку 0.
 
-**Архітектура:** як у 1a–2a — чисті будівники `xxxHTML` (рядок HTML, без власного тексту) і контролери `attachX` / `setX`, стилі лише на токенах у `app/ds.css`, вітрина з `CASES` і `MOTION`. Рух — на токенах: два нові спільні помічники в `motion.js` (спека 5.5) — `swapText` (заміна тексту в одній клітинці грида: старий іде вниз, новий приходить згори) і `rise` (поява знизу: чипи острівця по черзі, нова відповідь); шар «нове» картки гасне переходом CSS; «вирішити» — `flipKeyed` з 2a. Скраб числа — делегація на контейнері з порогом і скасуванням (М9) і чиста функція значення.
+**Архітектура:** як у 1a–2a — чисті будівники `xxxHTML` (рядок HTML, без власного тексту) і контролери `attachX` / `setX`, стилі лише на токенах у `app/ds.css`, вітрина з `CASES` і `MOTION`. Рух — на токенах: два нові спільні помічники в `motion.js` (спека 5.5) — `swapText` (заміна тексту в одній клітинці грида: старий іде вниз, новий приходить згори) і `rise` (поява знизу: чипи острівця по черзі, нова відповідь); шар «нове» картки гасне переходом CSS; «вирішити» — `flipKeyed` з 2a. Скраб числа — делегація на контейнері з порогом і скасуванням (М9) і чиста функція значення. Марка агента — `app/agent-mark.js` v4 (уже на базі): острівець бере лише його API (`agentMarkSlot`, `mountMarks`), сам файл не правиться.
 
 **Стек:** ES-модулі без збирача, CSS на `--ds-*`, `node --test`, Playwright (chromium), Web Animations API.
 
-**Спека:** `docs/superpowers/specs/2026-11-30-visual-v2-components-design.md` (далі — «спека»): 3.2 (партія 2, частина 2b), 5.1 (М1–М12), 5.4 (рядки острівця, поля інспектора й картки коментаря), 5.5 (`swapText`, `rise`), 6, 7.
+**Спека:** `docs/superpowers/specs/2026-11-30-visual-v2-components-design.md` (далі — «спека»): 2.3 (`--ds-h-island`, `--ds-h-island-chips`), 3.2 (партія 2, частина 2b; острівець v2 і таблиця станів), 5.1 (М1–М12), 5.4 (рядки острівця, поля інспектора й картки коментаря), 5.5 (`swapText`, `rise`), 6, 7. Перехід застосунку на острівець (табличка `#claude-hud`, таблиця «фаза → стан», `intro`, слова в `i18n.js`) — спека 8.1, робота контролера Флоу, не цього плану.
 
-**Передумова:** план 2a виконано — останній коміт гілки кроку 0 `8d5cff5` («еталон нових розділів»). `node --test tests/ds-*.test.mjs` → `# pass 86`, `node --test tests/motion.test.mjs` → `# pass 17`; живі `ds-gallery` → 14, `ds-motion` → 25, `ds-ref` → 4.
+**Передумова:** база — інтеграційна гілка `feat/visual-v2-int` на `08896a2` (план 2a, Флоу й марка агента v4). Новіший коміт цієї гілки теж годиться, якщо `git diff --stat 08896a2 HEAD -- app/ds-* app/ds.css app/ds.html app/tokens.css app/motion.js app/agent-mark.js tests/ds-* tests/live/ds-* tests/_ds-ref tests/motion.test.mjs` порожній. `node --test tests/ds-*.test.mjs` → `# pass 88`, `node --test tests/motion.test.mjs` → `# pass 17`; живі `ds-gallery` → 14, `ds-motion` → 25, `ds-ref` → 4.
 
 ---
 
@@ -18,12 +18,12 @@
 
 Ті самі, що в 1a–2a, — коротко:
 
-- **Гілка** — гілка кроку 0 з `8d5cff5`. План 2b лежить на `docs/visual-v2-components`; підтягніть його злиттям (лише файли документів, конфліктів немає):
+- **Гілка** — нова гілка від `feat/visual-v2-int` (передумова вище). План 2b лежить на `docs/visual-v2-components`; підтягніть його злиттям (лише файли документів, конфліктів немає):
   ```bash
   git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com merge --no-edit docs/visual-v2-components
   ```
   Злиття в `main` — лише після злиття всього Флоу (рішення власника 29.11); у `feat/visual-v2-int` гілку вливає сесія-контролер Флоу.
-- **Правки лише файлів шару `ds-*`** з карти нижче і `app/motion.js`. Жодної правки `app/styles.css`, `app/app.js`, `app/index.html`, `app/island.js`, `app/insp-panel.js`, `app/comments-view.js`, `app/shell-palette.js`, i18n, `serve.py`, `app/tokens.css`.
+- **Правки лише файлів з карти нижче:** шар `ds-*`, `app/motion.js`, рядки `app/tokens.css` з токенами висоти острівця (`--ds-h-island`, `--ds-h-island-chips`) і тести з карти. `app/agent-mark.js` — лише через API, без правок. Жодної правки `app/styles.css`, `app/app.js`, `app/index.html`, `app/island.js`, `app/claude-status.js`, `app/insp-panel.js`, `app/comments-view.js`, `app/shell-palette.js`, `app/i18n.js`, `serve.py`.
 - **Правка наявного файлу** — блоком «Знайти / Замінити на»: текст «Знайти» трапляється у файлі рівно один раз, замініть його дослівно. Не знайшовся або знайшовся двічі — зупиніться й повідомте, не імпровізуйте. Кілька блоків поспіль для одного файлу застосовуйте по черзі, згори вниз. «Дописати в кінець» — додати порожній рядок і блок у кінець файлу. «Створити» — новий файл рівно з блоку.
 - **Коміт:** `git add <шляхи> && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "<повідомлення>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <шляхи>`. Ніколи `git add -A`, ніколи `git push`; після коміту `git status --short` порожній.
 - **Живий тест** — під спільним замком, по одному файлу, тимчасовий `HOME`, `--import ./tests/live/_env.mjs`:
@@ -40,26 +40,26 @@
 | Що | Будівники й контролери | Рух (5.4) |
 |---|---|---|
 | `motion.js` | `swapText(box, text, env, { px })`, `rise(el, env, { px, step, delay })` | заміна тексту: старий вниз і гасне (`d-1` `ease-in`), новий згори (`d-2` `ease-out`), зсув × `--ds-move`; перерване веде з видимого кадру (М4); «менше руху» — перехресне згасання (М10). Поява знизу: підйом на 4 px і проявлення, затримка — для черги |
-| Острівець | `islandHTML`, `setIslandStatus`, `ISLAND_STATES`, `CHIP_STAGGER` (`app/ds-island.js`) | статус — `swapText` в одній клітинці з прихованою шириною інших варіантів (М7); чипи змінених сторінок у `done` підіймаються по черзі (24 мс), виходячи з `done` — гаснуть разом; марка агента — анімація Флоу, острівець дає їй місце (`markHTML`) |
+| Острівець | `islandHTML`, `setIslandAgent`, `ISLAND_STATES`, `ISLAND_MARK`, `CHIP_STAGGER` (`app/ds-island.js`); токени `--ds-h-island`, `--ds-h-island-chips` | слово стану — `swapText` в одній клітинці з прихованим резервом усіх слів мови: ширина капсули стала (М7); марка — `agent-mark.js` v4, свій годинник, острівець лише міняє позу слота; чипи змінених сторінок у `done` — один рядок (зайві прокручуються вбік), підіймаються по черзі (24 мс), виходячи з `done` — гаснуть разом |
 | Поля інспектора | `numFieldHTML`, `tokenFieldHTML`, `attachScrub`, `scrubValue`, `SCRUB_PX`, `SCRUB_THRESHOLD` (`app/ds-inspect.js`) | скраб: значення за вказівником 1:1 після порогу 4 px, Shift × 10; Esc, `pointercancel`, втрата захоплення й `blur` повертають початкове й нічого не пишуть (М9); ↑ ↓ — крок стрибком (М3); «змінено» й токен — одразу |
 | Картка коментаря | `commentHTML`, `replyHTML`, `markCommentSeen`, `appendReply` (`app/ds-comment.js`) | шар «нове» гасне `d-4` `ease-out`, коли позначку знято (єдине повільне згасання); вирішити / відкрити — `flipKeyed` кроку 3 з `fadeMoved` у викликача; нова відповідь — `rise` |
-| `MOTION` | сім карток: `island-status`, `island-chips`, `number-scrub`, `number-changed`, `comment-new`, `comment-resolve`, `comment-reply` | марка агента — без картки (анімація живе у Флоу) |
+| `MOTION` | сім карток: `island-status`, `island-chips`, `number-scrub`, `number-changed`, `comment-new`, `comment-resolve`, `comment-reply` | марка агента — без картки (її годинник живе в `agent-mark.js`, М12) |
 | Демо 2a | «Replay» перетягування щоразу з початкового порядку й кидає Budgets під Taxes (раніше — всередину теки Reports, і порядок не вертався); у картці «Tabs · Close» три вкладки замість чотирьох (смуга не вилазить за картку) | живу перевірку `tabs-close` узгоджено: праворуч доїжджають щонайменше двоє (сусід і «+») |
-| Еталон `ds-ref` | нові розділи `island`, `number`, `token`, `comment` | 8 нових знімків; старі ключі й знімки — без змін |
+| Еталон `ds-ref` | нові розділи `island`, `number`, `token`, `comment`; марки перед знімком — у статичних позах; вітрина не ширша за вікно | 8 нових знімків; старі ключі й знімки — без змін |
 
-Знахідки живих перевірок під час складання плану (вже враховано в блоках): «Replay» скрабу сценарієм з `pointerId: 1` змішувався зі справжньою мишею (захоплення пересилало її рухи на літеру осі) — сценарій бере власний `pointerId`, а `attachScrub` переживає захоплення, якого браузер не дав; клітинка вітрини з фоном панелі перебивала hover картки коментаря.
+Знахідки живих перевірок під час складання плану (вже враховано в блоках): «Replay» скрабу сценарієм з `pointerId: 1` змішувався зі справжньою мишею (захоплення пересилало її рухи на літеру осі) — сценарій бере власний `pointerId`, а `attachScrub` переживає захоплення, якого браузер не дав; клітинка вітрини з фоном панелі перебивала hover картки коментаря; вісім острівців в одному ряду вітрини розтягували сторінку до 1999 px, і в еталоні «змінювався» кожен знімок — тепер ряди по чотири, а `ds-ref` перевіряє, що вітрина не ширша за вікно.
 
 ## Карта файлів
 
 | Файл | Що | Завдання |
 |---|---|---|
 | `app/motion.js`, `tests/motion.test.mjs` | `swapText`, `rise` | 1 |
-| `app/ds-island.js`, `tests/ds-island.test.mjs` (нові); `app/ds.css`, `app/ds-gallery.js`, `tests/ds-gallery.test.mjs` | острівець | 2 |
-| `app/ds-inspect.js`, `tests/ds-inspect.test.mjs` (нові); ті самі три і `app/ds.html` | поля інспектора | 3 |
+| `app/ds-island.js`, `tests/ds-island.test.mjs` (нові); `app/tokens.css`, `tests/ds-tokens.test.mjs`, `app/ds.css`, `app/ds-gallery.js`, `tests/ds-gallery.test.mjs` | острівець, токени висоти | 2 |
+| `app/ds-inspect.js`, `tests/ds-inspect.test.mjs` (нові); `app/ds.css`, `app/ds-gallery.js`, `tests/ds-gallery.test.mjs`, `app/ds.html` | поля інспектора | 3 |
 | `app/ds-comment.js`, `tests/ds-comment.test.mjs` (нові); ті самі чотири | картка коментаря | 4 |
 | `app/ds-gallery.js`, `app/ds.html`, `tests/ds-gallery.test.mjs` | 7 карток `MOTION`, живі екземпляри, демо, «Replay»; дві правки демо 2a | 5 |
 | `tests/live/ds-motion.test.mjs` | живі перевірки 7 карток і «менше руху» 2b; узгоджено `tabs-close` | 6 |
-| `tests/_ds-ref/*` | еталон нових розділів | 7 |
+| `tests/live/ds-ref.test.mjs`, `tests/_ds-ref/*` | марки в статичних позах, вітрина не ширша за вікно; еталон нових розділів | 7 |
 
 Порти — ті самі смуги: вітрина `55100`, еталон `55200`, рух `55300`; нових живих файлів немає.
 
@@ -70,7 +70,7 @@
 **Файли:**
 - Змінити: `tests/motion.test.mjs` (дописати), `app/motion.js`
 
-- [ ] **Крок 0: передумова.** `node --test tests/motion.test.mjs` → `# pass 17`; `node --test tests/ds-*.test.mjs` → `# pass 86`.
+- [ ] **Крок 0: передумова.** `node --test tests/motion.test.mjs` → `# pass 17`; `node --test tests/ds-*.test.mjs` → `# pass 88`.
 
 - [ ] **Крок 1: тест.** Дописати в кінець `tests/motion.test.mjs`:
 
@@ -256,57 +256,99 @@ export function rise(el, env, { px = 4, step = 2, delay = 0 } = {}) {
 
 ## Завдання 2: острівець
 
-Пігулка 36 на `raised` з тінню `e-2`: ліворуч статус агента (стани Флоу з `claude-status.js`), праворуч інструменти (`toolsHTML` — вміст лишається за `island.js`), у `done` під ними — чипи змінених сторінок окремим рядком із видимим підписом. Статус — жива область `role="status"`, тому кнопок у ній немає. Текст статусу й прихована ширина інших варіантів (`reserve`) стоять в одній клітинці грида — ширина не скаче (М7). Марка агента — місце `.ds-island__mark` (`markHTML`; у Флоу її малює `agent-mark.js`), без неї — крапка кольору стану; стан читається ще й текстом (М11). `setIslandStatus` міняє статус на місці: жива область не перестворюється, текст — `swapText`, чипи — `rise` по черзі або згасання разом.
+Пігулка `--ds-h-island` (36) на `raised` з тінню `e-2`. Ліворуч — капсула «Агент» (`role="group"`): дві сусідні кнопки — пігулка [марка 22 · слово стану · бейдж] і внутрішній «+» (у вітрині — «Ask the agent», клавіша G); кнопку в кнопку не вкладаємо. Праворуч — інструменти (`toolsHTML`, вміст лишається за `island.js`); у `done` під ними — чипи змінених сторінок окремим рядком із видимим підписом. Стан агента живе лише в капсулі (спека 3.2, острівець v2): марку рухає `agent-mark.js` v4 своїм годинником — острівець лише ставить позу слота (`agentMarkSlot`) і кличе `mountMarks`; поруч — слово стану. Таблиця `ISLAND_STATES` (стан → поза марки) — літерал таблиці спеки 3.2; `intro` — `appear`, крім `off`; невідомий стан (зокрема `hammer` і `blocked`) — помилка. Усі слова мови стоять у прихованому резерві в одній клітинці грида з видимим — ширина капсули однакова в кожному стані (М7). Повний текст стану — у прихованій живій області `role="status"` поза кнопками; доступна назва пігулки — «назва: слово» і текст червоної крапки (М11). `setIslandAgent` міняє все на місці: марка — нову позу тим самим ключем, слово — `swapText`, жива область — лише коли текст інший (одне оголошення), чипи — `rise` по черзі або згасання разом. Висота — договір із полотном (спека 2.3, 3.2): нові токени `--ds-h-island` (рядок, 36) і `--ds-h-island-chips` (рядок чипів, 40) у `tokens.css`; запас під рамкою прототипу полотно рахує статично з обох. Тому рядок чипів — завжди один рядок висотою токена: зайві чипи прокручуються вбік (смуга прихована, краї гаснуть у полях рядка), а ширини острівцю він не додає — інструменти не зсуваються, коли приходить `done` (М7).
 
 **Файли:**
 - Створити: `tests/ds-island.test.mjs`, `app/ds-island.js`
-- Змінити: `tests/ds-gallery.test.mjs`, `app/ds-gallery.js`, `app/ds.css` (дописати)
+- Змінити: `tests/ds-tokens.test.mjs`, `app/tokens.css`, `tests/ds-gallery.test.mjs`, `app/ds-gallery.js`, `app/ds.css` (дописати)
 
 - [ ] **Крок 1: тест.** Створити `tests/ds-island.test.mjs`:
 
 <!-- file: tests/ds-island.test.mjs -->
 ```js
-/* Острівець (спека компонентів, 3.2): статус — жива область без кнопок, текст в одній клітинці з прихованою шириною
-   інших варіантів (М7), місце для марки агента, стани Флоу; чипи змінених сторінок — лише в `done`, з видимим підписом. */
+/* Острівець (спека компонентів, 3.2): стан агента — лише в капсулі «Агент» (марка + слово), слова в одній клітинці
+   грида (М7), прихована жива область поза кнопками, чипи змінених сторінок — лише в `done`, з видимим підписом. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { islandHTML, ISLAND_STATES } from "../app/ds-island.js";
+import { islandHTML, ISLAND_STATES, ISLAND_MARK } from "../app/ds-island.js";
 import { textOf } from "./_ds-html.mjs";
 
-test("острівець без статусу: лише інструменти, статус схований, але жива область уже стоїть", () => {
-  const html = islandHTML({ toolsHTML: "<b>T</b>", attrs: 'id="hud"' });
-  assert.match(html, /^<div class="ds-island" id="hud"><div class="ds-island__row"><div class="ds-island__status" role="status" hidden>/);
-  assert.match(html, /<span class="ds-island__t"><\/span><\/span><\/div><div class="ds-island__tools"><b>T<\/b><\/div><\/div><\/div>$/);
-  assert.doesNotMatch(html, /ds-island__chips/);
+const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
+  editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const agent = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: `Agent: ${state}`, ...more });
+
+test("стани острівця й пози марки — таблиця спеки 3.2 (марка v4, без hammer)", () => {
+  assert.deepEqual({ ...ISLAND_STATES }, { idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search",
+    finishing: "write", editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off" });
+  assert.ok(Object.isFrozen(ISLAND_STATES));
+  assert.equal(ISLAND_MARK, 22);
 });
 
-test("статус: стан Флоу атрибутом, текст і прихована ширина інших варіантів в одній клітинці (М7), марка агента — на місці крапки", () => {
-  for (const state of ISLAND_STATES) {
-    assert.match(islandHTML({ status: { text: "x", state } }), new RegExp(`^<div class="ds-island" data-state="${state}">`));
+test("острівець без агента: лише інструменти, без капсули й живої області", () => {
+  assert.equal(islandHTML({ toolsHTML: "<b>T</b>", attrs: 'id="hud"' }),
+    '<div class="ds-island" id="hud"><div class="ds-island__row"><div class="ds-island__tools"><b>T</b></div></div></div>');
+});
+
+test("капсула: група з назвою, пігулка з маркою (слот із ключем), словом і назвою «назва: слово»; жива область поза кнопками", () => {
+  const html = islandHTML({ agent: agent("working", { key: "k1" }), toolsHTML: "<b>T</b>" });
+  assert.match(html, /^<div class="ds-island" data-state="working"><div class="ds-island__row"><div class="ds-island__agent" role="group" aria-label="Agent">/);
+  assert.match(html, /<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="false" aria-label="Agent: Working" data-tip="Agent">/);
+  assert.match(html, /<span class="ds-island__mark" aria-hidden="true"><span class="am-slot" data-am-slot data-am-state="work" data-am-size="22" data-am-key="k1"><\/span><\/span>/);
+  assert.match(html, /<\/div><div class="ds-island__tools"><b>T<\/b><\/div><\/div><div class="ds-island__live" role="status">Agent: working<\/div><\/div>$/);
+  const live = html.match(/<div class="ds-island__live"[\s\S]*?<\/div>/)[0];
+  assert.doesNotMatch(live, /<button/, "жива область не містить кнопок");
+  assert.match(islandHTML({ agent: agent("idle") }), /aria-label="Agent" data-tip="Agent">.*data-am-key="island"/, "у спокої — лише назва; ключ за замовчуванням");
+});
+
+test("кожен стан передає марці свою позу; intro — appear, крім off", () => {
+  for (const [state, mark] of Object.entries(ISLAND_STATES)) {
+    assert.match(islandHTML({ agent: agent(state) }), new RegExp(`data-am-state="${mark}"`), state);
   }
-  const html = islandHTML({ status: { text: "Working", state: "working", reserve: ["Working", "Waiting for you", "Done"] } });
-  assert.match(html, /<span class="ds-island__text"><span class="ds-island__t" data-reserve aria-hidden="true">Waiting for you<\/span><span class="ds-island__t" data-reserve aria-hidden="true">Done<\/span><span class="ds-island__t">Working<\/span><\/span>/);
-  assert.match(html, /<span class="ds-island__mark" aria-hidden="true"><span class="ds-island__dot"><\/span><\/span>/);
-  assert.match(islandHTML({ status: { text: "x", state: "working" }, markHTML: '<svg class="mark"></svg>' }),
-    /<span class="ds-island__mark" aria-hidden="true"><svg class="mark"><\/svg><\/span>/);
-  assert.throws(() => islandHTML({ status: { text: "x", state: "idle" } }), /state/);
-  assert.throws(() => islandHTML({ status: { state: "working" } }), /text/);
+  assert.match(islandHTML({ agent: agent("working", { intro: true }) }), /data-am-state="appear"/);
+  assert.match(islandHTML({ agent: agent("off", { intro: true }) }), /data-am-state="off"/);
 });
 
-test("чипи змінених сторінок — лише в done, окремим рядком поза живою областю, з видимим підписом", () => {
-  const html = islandHTML({ status: { text: "Done", state: "done" }, chipsLabel: "Changed 2 pages",
+test("слово: усі слова мови в резерві (і поточне), видиме — одне; ширина не залежить від стану (М7)", () => {
+  const word = (state) => islandHTML({ agent: agent(state) }).match(/<span class="ds-island__word" aria-hidden="true">([\s\S]*?)<\/span><span class="ds-island__count">/)[1];
+  const reserve = Object.values(WORDS).map((w) => `<span class="ds-island__w" data-reserve>${w}</span>`).join("");
+  assert.equal(word("idle"), `${reserve}<span class="ds-island__w">Agent</span>`);
+  assert.equal(word("finishing"), `${reserve}<span class="ds-island__w">Finishing</span>`);
+  const uk = { ...WORDS, working: "Працює", waiting: "Працює" };
+  assert.equal((islandHTML({ agent: agent("working", { words: uk }) }).match(/data-reserve>Працює</g) ?? []).length, 1, "повтори слова — один резерв");
+});
+
+test("бейдж, червона крапка (текст — у назві пігулки), «+» з клавішею й натиснутістю; пігулка натиснута, коли панель відкрита", () => {
+  const html = islandHTML({ agent: agent("waiting", { count: { text: 2, tone: "warn" }, alert: "2 checks pending", pressed: true,
+    add: { label: "Ask the agent", kbd: "G", pressed: true } }) });
+  assert.match(html, /aria-pressed="true" aria-label="Agent: Waiting, 2 checks pending"/);
+  assert.match(html, /<span class="ds-island__count"><span class="ds-badge ds-badge--warn ds-badge--sm">2<\/span><\/span><span class="ds-island__alert" aria-hidden="true"><\/span><\/button>/);
+  assert.match(html, /<\/button><button type="button" class="ds-btn ds-btn--ghost ds-btn--sm ds-btn--icon" aria-label="Ask the agent" data-tip="Ask the agent" data-tip-kbd="G" aria-pressed="true" data-island="add">/);
+  assert.doesNotMatch(islandHTML({ agent: agent("idle") }), /ds-island__alert|data-island="add"|ds-badge/);
+});
+
+test("чипи змінених сторінок — лише в done, окремим рядком перед живою областю, з видимим підписом", () => {
+  const html = islandHTML({ agent: agent("done"), chipsLabel: "Changed 2 pages",
     chips: [{ label: "Home" }, { label: "Budgets", icon: "folder", attrs: 'data-go="b"' }] });
   assert.match(html, /<\/div><\/div><div class="ds-island__chips"><span class="ds-island__chips-label">Changed 2 pages<\/span><button type="button" class="ds-chip">/);
   assert.match(html, /<button type="button" class="ds-chip" data-go="b"><svg[^>]*><use href="#i-folder"/);
-  const status = html.match(/<div class="ds-island__status"[\s\S]*?<\/div>/)[0];
-  assert.doesNotMatch(status, /<button/, "жива область не містить кнопок");
-  assert.throws(() => islandHTML({ status: { text: "x", state: "working" }, chips: [{ label: "A" }], chipsLabel: "C" }), /done/);
-  assert.throws(() => islandHTML({ status: { text: "x", state: "done" }, chips: [{ label: "A" }] }), /chipsLabel/);
+  assert.match(html, /<\/div><div class="ds-island__live" role="status">Agent: done<\/div><\/div>$/);
+  assert.throws(() => islandHTML({ agent: agent("working"), chips: [{ label: "A" }], chipsLabel: "C" }), /done/);
+  assert.throws(() => islandHTML({ agent: agent("done"), chips: [{ label: "A" }] }), /chipsLabel/);
+});
+
+test("перевірки входу: невідомий стан (зокрема hammer), нема слова, назви чи живого тексту — помилка", () => {
+  assert.throws(() => islandHTML({ agent: agent("hammer") }), /state/);
+  assert.throws(() => islandHTML({ agent: agent("blocked") }), /state/);
+  assert.throws(() => islandHTML({ agent: agent("working", { words: { idle: "Agent" } }) }), /word/);
+  assert.throws(() => islandHTML({ agent: agent("working", { name: "" }) }), /name/);
+  assert.throws(() => islandHTML({ agent: agent("working", { live: "" }) }), /live/);
 });
 
 test("острівець не має власного тексту: усе від викликача, екрановане", () => {
-  const html = islandHTML({ status: { text: "<b>", state: "done", reserve: ["<i>"] }, chips: [{ label: "<u>" }], chipsLabel: "<s>" });
-  assert.equal(textOf(html), "&lt;i&gt;&lt;b&gt;&lt;s&gt;&lt;u&gt;");
+  const words = Object.fromEntries(Object.keys(WORDS).map((k) => [k, k === "done" ? "<b>" : "<i>"]));
+  const html = islandHTML({ agent: { state: "done", words, name: "<n>", live: "<l>" }, chips: [{ label: "<u>" }], chipsLabel: "<s>" });
+  assert.doesNotMatch(html, /<(b|i|n|l|u|s)>/);
+  assert.equal(textOf(html), "&lt;i&gt;&lt;b&gt;&lt;b&gt;&lt;s&gt;&lt;u&gt;&lt;l&gt;");
 });
 ```
 
@@ -317,33 +359,54 @@ test("острівець не має власного тексту: усе ві�
 <!-- file: app/ds-island.js -->
 ```js
 /**
- * Острівець дизайн-системи Visual v2 (спека компонентів, 3.2; рух — 5.4): пігулка висотою 36 на `raised` з тінню `e-2`
- * внизу робочої зони. Ліворуч — статус агента (стани Флоу з `claude-status.js`: `working`, `waiting`, `blocked`,
- * `done`), праворуч — інструменти (`toolsHTML`, вміст лишається за `island.js`); у `done` під ними — чипи змінених
- * сторінок. Без статусу острівець — лише інструменти.
+ * Острівець дизайн-системи Visual v2 (спека компонентів, 3.2; рух — 5.4): пігулка висотою `--ds-h-island` на `raised`
+ * з тінню `e-2` внизу робочої зони. Ліворуч — капсула «Агент»: дві сусідні кнопки в одній групі (кнопку в кнопку не
+ * вкладаємо) — пігулка [марка агента · слово стану · бейдж] і внутрішній «+» («Запитати агента»). Праворуч —
+ * інструменти (`toolsHTML`, вміст лишається за `island.js`); у `done` під ними — чипи змінених сторінок. Без агента
+ * острівець — лише інструменти (превʼю).
  *
- * Статус — жива область `role="status"`, тож у ній немає кнопок (чипи — окремий рядок). Текст статусу й прихована
- * ширина інших варіантів (`reserve`) стоять в одній клітинці грида: ширина не скаче, коли текст міняється (М7). Місце
- * для марки агента (`markHTML`: у Флоу її малює й анімує `agent-mark.js`) — без неї крапка кольору стану; стан
- * читається ще й текстом (М11). Зміни — лише через `setIslandStatus`: текст міняє `swapText`, чипи проявляються по
- * черзі (`rise`, крок 24 мс) і йдуть разом.
+ * Стан агента живе лише в пігулці (рішення власника 30.11 і 01.12): марку рухає `agent-mark.js` (власний годинник,
+ * rAF; острівець лише каже їй стан), поруч — слово стану. Усі слова мови стоять в одній клітинці грида, видиме — одне:
+ * ширина капсули однакова в кожному стані (М7), стан читається словом, а не лише рухом (М11). Повний текст стану —
+ * у прихованій живій області `role="status"` поза кнопками; вона змінюється лише на справжню зміну стану (одне
+ * оголошення). Зміни — лише через `setIslandAgent`: слово міняє `swapText`, чипи проявляються по черзі (`rise`,
+ * крок 24 мс) і йдуть разом.
  */
 import { esc } from "./esc.js";
-import { chipHTML } from "./ds-tag.js";
+import { buttonHTML } from "./ds-button.js";
+import { badgeHTML, chipHTML } from "./ds-tag.js";
 import { swapText, rise, duration, cssCurve } from "./motion.js";
+import { agentMarkSlot, mountMarks } from "./agent-mark.js";
 
-/** Стани агента — ті самі, що в `claude-status.js` і на вкладках. */
-export const ISLAND_STATES = Object.freeze(["working", "waiting", "blocked", "done"]);
+/** Стани агента в острівці → поза марки (`agent-mark.js` v4). Слова й тексти — від викликача (i18n). */
+export const ISLAND_STATES = Object.freeze({
+  idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
+  editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off",
+});
 /** Крок черги чипів, мс (× `--ds-motion`). */
 export const CHIP_STAGGER = 24;
+/** Розмір марки в пігулці, px. */
+export const ISLAND_MARK = 22;
 
 const extra = (attrs) => (attrs ? ` ${attrs}` : "");
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-function checkStatus(status) {
-  if (!status) return;
-  if (!ISLAND_STATES.includes(status.state)) throw new RangeError(`island state: ${status.state}`);
-  if (!status.text) throw new Error("island status needs a text");
+function checkAgent(agent) {
+  if (!agent) return;
+  if (!has(ISLAND_STATES, agent.state)) throw new RangeError(`island state: ${agent.state}`);
+  if (!agent.words || !agent.words[agent.state]) throw new Error(`island agent needs a word for ${agent.state}`);
+  if (!agent.name) throw new Error("island agent needs a name");
+  if (!agent.live) throw new Error("island agent needs a live text");
 }
+
+/** Поза марки: `intro` — щойно почалась сесія (`appear` раз; викликач тримає його, доки марка вітається). */
+const markOf = (agent) => (agent.intro && agent.state !== "off" ? "appear" : ISLAND_STATES[agent.state]);
+/** Доступна назва пігулки: у спокої — назва панелі; інакше — назва й видиме слово (мітка в імені, WCAG 2.5.3); текст
+ *  червоної крапки — теж тут (колір не єдиний носій, М11). */
+const labelOf = (agent) => (agent.state === "idle" ? agent.name : `${agent.name}: ${agent.words[agent.state]}`)
+  + (agent.alert ? `, ${agent.alert}` : "");
+const countHTML = (count) => (count ? badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }) : "");
+const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
 
 function chipsHTML(chips, chipsLabel) {
   if (!chipsLabel) throw new Error("island chips need a chipsLabel");
@@ -351,50 +414,67 @@ function chipsHTML(chips, chipsLabel) {
     + chips.map((c) => chipHTML({ label: c.label, icon: c.icon ?? "page", attrs: c.attrs ?? "" })).join("") + "</div>";
 }
 
-/**
- * Острівець. `status` — `{ text, state, reserve }` або `null` (лише інструменти); `reserve` — тексти інших варіантів,
- * під які тримати ширину. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим підписом `chipsLabel`.
- */
-export function islandHTML({ status = null, markHTML = "", toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {
-  checkStatus(status);
-  if (chips.length && status?.state !== "done") throw new Error("island chips belong to the done state");
-  const reserve = (status?.reserve ?? []).filter((t) => t !== status.text)
-    .map((t) => `<span class="ds-island__t" data-reserve aria-hidden="true">${esc(t)}</span>`).join("");
-  const mark = markHTML || '<span class="ds-island__dot"></span>';
-  const st = `<div class="ds-island__status" role="status"${status ? "" : " hidden"}>`
-    + `<span class="ds-island__mark" aria-hidden="true">${mark}</span>`
-    + `<span class="ds-island__text">${reserve}<span class="ds-island__t">${esc(status?.text ?? "")}</span></span></div>`;
-  return `<div class="ds-island"${status ? ` data-state="${status.state}"` : ""}${extra(attrs)}><div class="ds-island__row">${st}`
-    + `<div class="ds-island__tools">${toolsHTML}</div></div>${chips.length ? chipsHTML(chips, chipsLabel) : ""}</div>`;
+function agentHTML(agent) {
+  const word = agent.words[agent.state];
+  const reserve = [...new Set(Object.values(agent.words))]
+    .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
+  const add = agent.add ? buttonHTML({ label: agent.add.label, icon: "plus", kind: "ghost", size: "sm", iconOnly: true,
+    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: 'data-island="add"' }) : "";
+  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}">`
+    + `<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
+    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
+    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>${add}</div>`;
 }
 
 /**
- * Змінити статус острівця на місці (жива область не перестворюється — інакше оголошувалась би щоразу). `status` — як
- * в `islandHTML` (`reserve` тут не потрібен: прихована ширина вже стоїть), разом із `chips` і `chipsLabel`, або `null`.
- * Текст — `swapText` (М4, М7); статус зʼявляється й ховається одразу. Чипи: прихід `done` — кожен підіймається по
- * черзі (`rise`, крок 2, затримка `CHIP_STAGGER` × номер); вихід із `done` — гаснуть разом (крок 1, `ease-in`) і
- * зникають; `done` → `done` — заміна одразу. Повертає масив анімацій.
+ * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add }` або `null` (лише
+ * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
+ * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
+ * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
+ * `{ label, kbd, pressed }` внутрішнього «+». `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
-export function setIslandStatus(island, status, env) {
-  checkStatus(status);
-  const chips = status?.chips ?? [];
-  if (chips.length && status.state !== "done") throw new Error("island chips belong to the done state");
-  if (chips.length && !status.chipsLabel) throw new Error("island chips need a chipsLabel");
-  const st = island.querySelector(".ds-island__status");
-  const box = st.querySelector(".ds-island__text");
+export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {
+  checkAgent(agent);
+  if (chips.length && agent?.state !== "done") throw new Error("island chips belong to the done state");
+  return `<div class="ds-island"${agent ? ` data-state="${agent.state}"` : ""}${extra(attrs)}><div class="ds-island__row">`
+    + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
+    + `${chips.length ? chipsHTML(chips, chipsLabel) : ""}${agent ? `<div class="ds-island__live" role="status">${esc(agent.live)}</div>` : ""}</div>`;
+}
+
+/**
+ * Змінити стан агента на місці (`agent` — як в `islandHTML`, разом із `chips` і `chipsLabel`; острівець має бути
+ * зібраний з агентом). Нічого не перестворюється: марка отримує нову позу тим самим ключем (годинник іде далі,
+ * `agent-mark.js` змішує з пози на екрані), слово — `swapText` (М4, М7), назва пігулки, бейдж, крапка й «+» — одразу.
+ * Жива область міняє текст лише тоді, коли він інший: повторна перемальовка того самого стану нічого не оголошує.
+ * Чипи: прихід `done` — кожен підіймається по черзі (`rise`, крок 2, затримка `CHIP_STAGGER` × номер); вихід із `done`
+ * — гаснуть разом (крок 1, `ease-in`) і зникають; `done` → `done` — заміна одразу. Повертає масив анімацій.
+ */
+export function setIslandAgent(island, agent, env) {
+  if (!agent) throw new Error("setIslandAgent needs an agent");
+  checkAgent(agent);
+  const chips = agent.chips ?? [];
+  if (chips.length && agent.state !== "done") throw new Error("island chips belong to the done state");
+  if (chips.length && !agent.chipsLabel) throw new Error("island chips need a chipsLabel");
   const out = [];
-  if (!status) {
-    st.hidden = true;
-    island.removeAttribute("data-state");
-    for (const el of box.querySelectorAll(":scope > :not([data-reserve])")) el.remove();
-    box.insertAdjacentHTML("beforeend", '<span class="ds-island__t"></span>');
-  } else {
-    st.hidden = false;
-    island.setAttribute("data-state", status.state);
-    out.push(...swapText(box, status.text, env));
-  }
+  island.setAttribute("data-state", agent.state);
+  const slot = island.querySelector(".ds-island__mark > [data-am-slot]");
+  const mark = markOf(agent);
+  if (slot.getAttribute("data-am-state") !== mark) { slot.setAttribute("data-am-state", mark); mountMarks(slot.parentElement); }
+  out.push(...swapText(island.querySelector(".ds-island__word"), agent.words[agent.state], env));
+  const pill = island.querySelector(".ds-island__pill");
+  pill.setAttribute("aria-label", labelOf(agent));
+  pill.setAttribute("aria-pressed", String(!!agent.pressed));
+  pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
+  pill.querySelector(".ds-island__alert")?.remove();
+  if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
+  const add = island.querySelector('[data-island="add"]');
+  if (add) add.setAttribute("aria-pressed", String(!!agent.add?.pressed));
+  const live = island.querySelector(".ds-island__live[role=status]");
+  if (live.textContent !== agent.live) live.textContent = agent.live;
   const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
-  if (old && chips.length) { old.outerHTML = chipsHTML(chips, status.chipsLabel); return out; }
+  if (old && chips.length) { old.outerHTML = chipsHTML(chips, agent.chipsLabel); return out; }
   if (old) {
     old.setAttribute("data-leaving", "");
     const fade = typeof old.animate === "function"
@@ -402,7 +482,7 @@ export function setIslandStatus(island, status, env) {
     if (fade) { fade.finished.then(() => old.remove(), () => {}); out.push(fade); } else old.remove();
   }
   if (chips.length) {
-    island.insertAdjacentHTML("beforeend", chipsHTML(chips, status.chipsLabel));
+    island.querySelector(":scope > .ds-island__row").insertAdjacentHTML("afterend", chipsHTML(chips, agent.chipsLabel));
     const row = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
     [...row.querySelectorAll(".ds-chip")].forEach((chip, i) => { const a = rise(chip, env, { delay: i * CHIP_STAGGER }); if (a) out.push(a); });
   }
@@ -410,9 +490,47 @@ export function setIslandStatus(island, status, env) {
 }
 ```
 
-- [ ] **Крок 4: зелений.** `node --test tests/ds-island.test.mjs` → `# pass 4`.
+- [ ] **Крок 4: зелений.** `node --test tests/ds-island.test.mjs` → `# pass 9`.
 
-- [ ] **Крок 5: вітрина в тесті.** У `tests/ds-gallery.test.mjs` — будівники:
+- [ ] **Крок 5: токени висоти в тесті шкал.** У `tests/ds-tokens.test.mjs`:
+
+<!-- replace: tests/ds-tokens.test.mjs -->
+Знайти:
+```js
+    "--ds-h-1": "24px", "--ds-h-2": "28px", "--ds-h-3": "32px", "--ds-h-4": "36px",
+    "--ds-h-tabs": "40px", "--ds-h-head": "52px", "--ds-ctl": "var(--ds-h-3)",
+    "--ds-d-1": "calc(100ms*var(--ds-motion))", "--ds-d-2": "calc(160ms*var(--ds-motion))",
+```
+Замінити на:
+```js
+    "--ds-h-1": "24px", "--ds-h-2": "28px", "--ds-h-3": "32px", "--ds-h-4": "36px",
+    "--ds-h-tabs": "40px", "--ds-h-head": "52px", "--ds-h-island": "var(--ds-h-4)",
+    "--ds-h-island-chips": "calc(var(--ds-h-2) + var(--ds-g-2) + var(--ds-g-4))", "--ds-ctl": "var(--ds-h-3)",
+    "--ds-d-1": "calc(100ms*var(--ds-motion))", "--ds-d-2": "calc(160ms*var(--ds-motion))",
+```
+
+- [ ] **Крок 6: червоний.** `node --test tests/ds-tokens.test.mjs` → `# pass 15`, `# fail 1`: `шкали — ті, що в спеці (зміна шкали — рішення, а не дрейф)` — `--ds-h-island`: `undefined` замість `'var(--ds-h-4)'`.
+
+- [ ] **Крок 7: токени.** У `app/tokens.css`:
+
+<!-- replace: app/tokens.css -->
+Знайти:
+```css
+  --ds-h-1:24px;--ds-h-2:28px;--ds-h-3:32px;--ds-h-4:36px;--ds-h-tabs:40px;--ds-h-head:52px;
+  --ds-ctl:var(--ds-h-3);
+```
+Замінити на:
+```css
+  --ds-h-1:24px;--ds-h-2:28px;--ds-h-3:32px;--ds-h-4:36px;--ds-h-tabs:40px;--ds-h-head:52px;
+  /* висота острівця: договір із полотном — запас під рамкою прототипу = рядок + рядок чипів (`done`) + відступи;
+     рядок чипів: чип 28, зверху 4 під кільце фокуса, знизу 8 — завжди в один рядок */
+  --ds-h-island:var(--ds-h-4);--ds-h-island-chips:calc(var(--ds-h-2) + var(--ds-g-2) + var(--ds-g-4));
+  --ds-ctl:var(--ds-h-3);
+```
+
+- [ ] **Крок 8: зелений.** `node --test tests/ds-tokens.test.mjs` → `# pass 16`, `# fail 0`.
+
+- [ ] **Крок 9: вітрина в тесті.** У `tests/ds-gallery.test.mjs` — будівники:
 
 <!-- replace: tests/ds-gallery.test.mjs -->
 Знайти:
@@ -432,16 +550,24 @@ export function setIslandStatus(island, status, env) {
 <!-- append: tests/ds-gallery.test.mjs -->
 ```js
 /* ───── 2b: острівець, поля інспектора, картка коментаря ───── */
-test("острівець: лише інструменти, кожен стан Флоу, done — з чипами змінених сторінок", () => {
+test("острівець: лише інструменти, агент у станах (зокрема з бейджем і крапкою, панель відкрита), done — з чипами змінених сторінок", () => {
   assert.ok(has("island", "tools", "rest"));
-  for (const s of ["working", "waiting", "blocked"]) assert.ok(has("island", "status", s), `island ${s}`);
+  for (const s of ["idle", "reading", "checking", "off"]) assert.ok(has("island", "agent", s), `island ${s}`);
+  for (const s of ["working", "waiting", "stopped"]) assert.ok(has("island", "signals", s), `island ${s}`);
+  assert.ok(has("island", "pressed", "open"));
+  const html = (s) => CASES.find((c) => c.component === "island" && c.state === s).html;
+  assert.match(html("working"), /ds-badge/);
+  assert.match(html("waiting"), /ds-island__alert/);
+  assert.match(html("open"), /aria-pressed="true" aria-label="Agent"/);
   assert.match(CASES.find((c) => c.component === "island" && c.variant === "done").html, /ds-island__chips/);
+  const keys = CASES.filter((c) => c.component === "island").map((c) => (c.html.match(/data-am-key="([^"]+)"/) ?? [])[1]).filter(Boolean);
+  assert.equal(new Set(keys).size, keys.length, "у кожного острівця свій годинник марки");
 });
 ```
 
-- [ ] **Крок 6: червоний.** `node --test tests/ds-gallery.test.mjs` → `# pass 13`, `# fail 2`: `кожен будівник з app/ds-*.js має компонент у вітрині` (будівник без випадку: `islandHTML`) і `острівець: лише інструменти…` (випадків острівця ще немає).
+- [ ] **Крок 10: червоний.** `node --test tests/ds-gallery.test.mjs` → `# pass 13`, `# fail 2`: `кожен будівник з app/ds-*.js має компонент у вітрині` (будівник без випадку: `islandHTML`) і `острівець: лише інструменти, агент у станах…` (випадків острівця ще немає).
 
-- [ ] **Крок 7: випадки вітрини.** У `app/ds-gallery.js` — імпорт:
+- [ ] **Крок 11: випадки вітрини.** У `app/ds-gallery.js` — імпорт:
 
 <!-- replace: app/ds-gallery.js -->
 Знайти:
@@ -451,7 +577,7 @@ import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 Замінити на:
 ```js
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
-import { islandHTML, setIslandStatus } from "./ds-island.js";
+import { islandHTML, setIslandAgent } from "./ds-island.js";
 ```
 
 і випадки:
@@ -465,19 +591,31 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
 Замінити на:
 ```js
 /* ───── Партія 2b: острівець, поля інспектора, картка коментаря ───── */
-const ISLAND_TEXT = { working: "Working", waiting: "Waiting for you", blocked: "Blocked", done: "Done" };
-const ISLAND_RESERVE = Object.values(ISLAND_TEXT);
+const ISLAND_WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking",
+  finishing: "Finishing", editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const ISLAND_LIVE = { idle: "Agent: idle", reading: "Agent: reading the task", thinking: "Agent: thinking over the design",
+  working: "Agent: working, writing code", checking: "Agent: checking, running the checks", finishing: "Agent: finishing, saving the result",
+  editing: "Agent: editing, 3 edits in progress", waiting: "Agent: waiting for your reply", done: "Agent: done",
+  stopped: "Agent: stopped, needs you", off: "Agent: off, not set up" };
+/** Інструменти — як у сьогоднішньому острівці в «Макеті»: коментарі, інспектор, баг. */
 const islandTools = () => buttonHTML({ label: "Comments", icon: "comment", iconOnly: true, kind: "ghost", size: "sm" })
-  + buttonHTML({ label: "Inspector", icon: "inspect", iconOnly: true, kind: "ghost", size: "sm" });
-const islandStatus = (state) => ({ text: ISLAND_TEXT[state], state, reserve: ISLAND_RESERVE });
+  + buttonHTML({ label: "Inspector", icon: "inspect", iconOnly: true, kind: "ghost", size: "sm" })
+  + buttonHTML({ label: "Report a bug", icon: "bug", iconOnly: true, kind: "ghost", size: "sm" });
+/** Агент острівця вітрини; `key` — власний годинник марки кожного екземпляра. */
+const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, name: "Agent", live: ISLAND_LIVE[state], key,
+  add: { label: "Ask the agent", kbd: "G" }, ...more });
 const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
 
 function islandCases() {
+  const isl = (key, state, more = {}, rest = {}) => islandHTML({ agent: islandAgent(state, `g-island-${key}`, more), toolsHTML: islandTools(), ...rest });
   return [
     { component: "island", variant: "tools", state: "rest", html: islandHTML({ toolsHTML: islandTools() }) },
-    ...["working", "waiting", "blocked"].map((state) => ({ component: "island", variant: "status", state,
-      html: islandHTML({ status: islandStatus(state), toolsHTML: islandTools() }) })),
-    { component: "island", variant: "done", state: "chips", html: islandHTML({ status: islandStatus("done"), toolsHTML: islandTools(), ...ISLAND_CHIPS }) },
+    ...["idle", "reading", "checking", "off"].map((state) => ({ component: "island", variant: "agent", state, html: isl(state, state) })),
+    { component: "island", variant: "signals", state: "working", html: isl("working", "working", { count: { text: 3 } }) },
+    { component: "island", variant: "signals", state: "waiting", html: isl("waiting", "waiting", { count: { text: 2, tone: "warn" }, alert: "1 canvas check pending" }) },
+    { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
+    { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
+    { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
   ];
 }
 
@@ -485,47 +623,63 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
   ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases()]);
 ```
 
-- [ ] **Крок 8: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 90`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-island`, `ds-island__chips`, `ds-island__chips-label`, `ds-island__dot`… ще без правил.
+- [ ] **Крок 12: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 97`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-island`, `ds-island__agent`, `ds-island__alert`, `ds-island__chips`… ще без правил.
 
-- [ ] **Крок 9: стилі.** Дописати в кінець `app/ds.css`:
+- [ ] **Крок 13: стилі.** Дописати в кінець `app/ds.css`:
 
 <!-- append: app/ds.css -->
 ```css
-/* ───── Острівець (5.4: текст статусу міняє swapText, чипи підіймає rise — обидва в motion.js) ───── */
-.ds-island{--_h:var(--ds-h-4);--_r:18px;box-sizing:border-box;display:inline-flex;flex-direction:column;max-width:100%;
+/* ───── Острівець (5.4: слово стану міняє swapText, чипи підіймає rise — обидва в motion.js; марку рухає agent-mark.js) ───── */
+.ds-island{--_h:var(--ds-h-island);--_r:18px;box-sizing:border-box;display:inline-flex;flex-direction:column;max-width:100%;
   border-radius:var(--_r);background:var(--ds-bg-raised);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);
   font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
 .ds-island__row{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0;height:var(--_h);padding:0 var(--ds-g-2)}
-.ds-island__status{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;height:var(--ds-h-2);padding:0 var(--ds-g-4) 0 var(--ds-g-3);
-  font-weight:var(--ds-fw-2)}
-.ds-island__status[hidden]{display:none}
-.ds-island__mark{--_m:16px;display:inline-grid;place-items:center;flex:none;width:var(--_m);height:var(--_m)}
-.ds-island__dot{--_d:8px;width:var(--_d);height:var(--_d);border-radius:var(--ds-r-full);background:var(--ds-fg-4)}
-.ds-island[data-state="working"] .ds-island__dot{background:var(--ds-ok)}
-.ds-island[data-state="waiting"] .ds-island__dot{background:var(--ds-warn)}
-.ds-island[data-state="blocked"] .ds-island__dot{background:var(--ds-danger)}
-.ds-island[data-state="done"] .ds-island__dot{background:var(--ds-accent)}
-.ds-island__text{display:grid;min-width:0}
-.ds-island__t{grid-area:1/1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ds-island__t[data-reserve]{visibility:hidden}
+/* капсула «Агент»: [пігулка] + внутрішній «+» — дві сусідні кнопки в одній групі */
+.ds-island__agent{display:inline-flex;align-items:center;flex:none;border-radius:var(--ds-r-full);background:var(--ds-hover)}
+.ds-island__agent .ds-btn{border-radius:var(--ds-r-full)}
+.ds-island__pill{--_h:var(--ds-h-3);position:relative;display:inline-flex;align-items:center;gap:var(--ds-g-3);height:var(--_h);
+  padding:0 var(--ds-g-5) 0 var(--ds-g-3);border:0;border-radius:var(--ds-r-full);background:transparent;color:var(--ds-fg-1);
+  font:inherit;font-weight:var(--ds-fw-3);cursor:pointer}
+.ds-island__pill:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
+.ds-island__pill[aria-pressed="true"]{background:var(--ds-selected)}
+.ds-island__pill:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
+.ds-island__mark{--_m:22px;display:inline-grid;place-items:center;flex:none;width:var(--_m);height:var(--_m)}
+.ds-island__mark>.am-slot{display:contents}
+.ds-island__mark .am{display:block;overflow:hidden}
+/* слово стану: усі слова мови в одній клітинці грида, видиме — одне; ширина капсули не скаче (М7) */
+.ds-island__word{display:grid;justify-items:start;white-space:nowrap}
+.ds-island__w{grid-area:1/1}
+.ds-island__w[data-reserve]{visibility:hidden}
+.ds-island__count{display:contents}
+.ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
+  border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
+/* жива область стану: прихована, але читається */
+.ds-island__live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}
-.ds-island__status:not([hidden])+.ds-island__tools{padding-left:var(--ds-g-2);box-shadow:inset 1px 0 0 var(--ds-line-1)}
-.ds-island__chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-5) var(--ds-g-4)}
-.ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+.ds-island__agent+.ds-island__tools{margin-left:var(--ds-g-2);padding-left:var(--ds-g-2);box-shadow:inset 1px 0 0 var(--ds-line-1)}
+/* Рядок чипів — завжди один рядок висотою `--ds-h-island-chips` (договір із полотном): зайві чипи прокручуються вбік
+   (смуга прихована, фокус чипа прокручує до нього; краї гаснуть у полях рядка — обрізаний чип видно як «далі ще»);
+   ширини острівцю не додає — інструменти не зсуваються (М7). */
+.ds-island__chips{box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);width:0;min-width:100%;
+  height:var(--ds-h-island-chips);padding:var(--ds-g-2) var(--ds-g-5) var(--ds-g-4);overflow:auto hidden;scrollbar-width:none;
+  scroll-padding-inline:var(--ds-g-5);
+  mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
+.ds-island__chips>*{flex:none}
+.ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap}
 ```
 
-- [ ] **Крок 10: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 91`; живий `ds-gallery` → `# pass 14`.
+- [ ] **Крок 14: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 98`; живий `ds-gallery` → `# pass 14`.
 
-- [ ] **Крок 11: коміт.**
+- [ ] **Крок 15: коміт.**
   ```bash
-  git add tests/ds-island.test.mjs app/ds-island.js tests/ds-gallery.test.mjs app/ds-gallery.js app/ds.css && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): острівець — статус агента живою областю з прихованою шириною варіантів, місце марки, інструменти, чипи змінених сторінок у done; setIslandStatus на місці; випадки вітрини" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/ds-island.test.mjs app/ds-island.js tests/ds-gallery.test.mjs app/ds-gallery.js app/ds.css
+  git add tests/ds-island.test.mjs app/ds-island.js tests/ds-tokens.test.mjs app/tokens.css tests/ds-gallery.test.mjs app/ds-gallery.js app/ds.css && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): острівець v2 — стан агента лише в капсулі «Агент» (марка v4 за таблицею станів спеки 3.2 і слово з резервом усіх слів мови), прихована жива область, чипи змінених сторінок у done; setIslandAgent на місці; токени висоти --ds-h-island і --ds-h-island-chips (рядок чипів — один, зайві прокручуються); випадки вітрини" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/ds-island.test.mjs app/ds-island.js tests/ds-tokens.test.mjs app/tokens.css tests/ds-gallery.test.mjs app/ds-gallery.js app/ds.css
   ```
 
-- [ ] **Крок 12: свідок** (прихована ширина варіантів читається вголос):
+- [ ] **Крок 16: свідок** (зламана таблиця станів):
   ```bash
-  perl -pi -e 's/ data-reserve aria-hidden="true">/ data-reserve>/' app/ds-island.js && node --test tests/ds-island.test.mjs; git checkout -- app/ds-island.js
+  perl -pi -e 's/checking: "search"/checking: "scan"/' app/ds-island.js && node --test tests/ds-island.test.mjs; git checkout -- app/ds-island.js
   ```
-  Очікувано: `not ok … статус: стан Флоу атрибутом, текст і прихована ширина інших варіантів в одній клітинці (М7)…`, `# fail 1`.
+  Очікувано: `not ok … стани острівця й пози марки — таблиця спеки 3.2 (марка v4, без hammer)`, `# fail 1`.
 
 ---
 
@@ -773,11 +927,11 @@ test("поля інспектора: число в станах, змінене,
 <!-- replace: app/ds-gallery.js -->
 Знайти:
 ```js
-import { islandHTML, setIslandStatus } from "./ds-island.js";
+import { islandHTML, setIslandAgent } from "./ds-island.js";
 ```
 Замінити на:
 ```js
-import { islandHTML, setIslandStatus } from "./ds-island.js";
+import { islandHTML, setIslandAgent } from "./ds-island.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 ```
 
@@ -808,7 +962,7 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
   ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases()]);
 ```
 
-- [ ] **Крок 8: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 95`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-num`, `ds-num--changed`, `ds-num__axis`, `ds-num__input`… ще без правил.
+- [ ] **Крок 8: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 102`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-num`, `ds-num--changed`, `ds-num__axis`, `ds-num__input`… ще без правил.
 
 - [ ] **Крок 9: стилі.** Дописати в кінець `app/ds.css`:
 
@@ -844,7 +998,7 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
   .g-cell>.ds-num,.g-cell>.ds-tokf{width:180px}
 ```
 
-- [ ] **Крок 10: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 96`; живий `ds-gallery` → `# pass 14`.
+- [ ] **Крок 10: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 103`; живий `ds-gallery` → `# pass 14`.
 
 - [ ] **Крок 11: коміт.**
   ```bash
@@ -1057,7 +1211,7 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
   ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...commentCases()]);
 ```
 
-- [ ] **Крок 8: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 100`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-cmt`, `ds-cmt--resolved`, `ds-cmt__acts`, `ds-cmt__done`… ще без правил.
+- [ ] **Крок 8: червоний.** `node --test tests/ds-*.test.mjs` → `# pass 107`, `# fail 1`: `кожен клас, який малюють будівники, має правило в ds.css` — `ds-cmt`, `ds-cmt--resolved`, `ds-cmt__acts`, `ds-cmt__done`… ще без правил.
 
 - [ ] **Крок 9: стилі.** Дописати в кінець `app/ds.css`:
 
@@ -1099,7 +1253,7 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
   .g-cell>.ds-cmt{width:300px}
 ```
 
-- [ ] **Крок 10: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 101`; живий `ds-gallery` → `# pass 14`.
+- [ ] **Крок 10: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 108`; живий `ds-gallery` → `# pass 14`.
 
 - [ ] **Крок 11: коміт.**
   ```bash
@@ -1116,7 +1270,7 @@ export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCas
 
 ## Завдання 5: картки `MOTION` партії 2b — живі екземпляри, демо, «Replay»; дві правки демо 2a
 
-Сім записів `MOTION` — решта рядків таблиці 5.4 (марка агента — анімація Флоу, тож без картки). Живі екземпляри: острівець у стані «працює» (обидві картки острівця), два числові поля зі скрабом (що записано, а що скасовано — атрибут `data-g-log` екземпляра, його читає живий тест), поле зі змінами й поле токена, нова картка (клік знімає позначку), список «Open / Resolved» із діями (FLIP за ключем), картка з відповіддю й кнопкою «Reply». «Replay» скрабу — ті самі події вказівника, що від миші, але з власним `pointerId`: справжня миша в жест не вплітається.
+Сім записів `MOTION` — решта рядків таблиці 5.4 (марка агента рухається своїм годинником `agent-mark.js`, тож без картки). Живі екземпляри: острівець із маркою (обидві картки острівця; «Replay» стану — Agent → Working з `appear` на початку сесії → Checking → Done), два числові поля зі скрабом (що записано, а що скасовано — атрибут `data-g-log` екземпляра, його читає живий тест), поле зі змінами й поле токена, нова картка (клік знімає позначку), список «Open / Resolved» із діями (FLIP за ключем), картка з відповіддю й кнопкою «Reply». «Replay» скрабу — ті самі події вказівника, що від миші, але з власним `pointerId`: справжня миша в жест не вплітається. Вітрина домальовує марки агента (`mountMarks` після кожного малювання), а «No movement» ставить ще й `html[data-am-still]` — марки переходять у статичні пози (їхній годинник `--ds-move` не читає, спека М12).
 
 Правки демо 2a (знахідки сесії кроку 0): «Replay» перетягування щоразу ставить рядки в початковий порядок і кидає Budgets під Taxes (раніше кидав усередину теки Reports, а порядок не вертався — наступний «Replay» тягнув уже Taxes); у картці «Tabs · Close» — три вкладки: чотири не влазили в картку, і остання обрізалась впритул до «+».
 
@@ -1151,12 +1305,17 @@ const ROWS_5_4 = ["row-select", "row-expand", "row-drag", "row-drag-cancel", "ta
 <!-- replace: app/ds-gallery.js -->
 Знайти:
 ```js
+import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
 import { DURATIONS } from "./motion.js";
 
 ```
 Замінити на:
 ```js
+import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { mountMarks } from "./agent-mark.js";
+import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
 import { DURATIONS, flipKeyed } from "./motion.js";
 
@@ -1171,11 +1330,11 @@ import { DURATIONS, flipKeyed } from "./motion.js";
 Замінити на:
 ```js
     note: "Appears after a 60 ms rest on the edge (M8). Dragging, Esc and double-click live in panel-resize.js; ← → step at once." },
-  /* Партія 2b — решта рядків таблиці 5.4. Марка агента — анімація Флоу (`agent-mark.js`): острівець лише дає їй місце,
-     тож картки тут нема. */
-  { id: "island-status", component: "island", name: "Status", trigger: "Agent state: idle → working → done",
+  /* Партія 2b — решта рядків таблиці 5.4. Марку агента рухає `agent-mark.js` (власний годинник, rAF): острівець лише каже
+     їй стан, тож своєї картки марка не має, а «Pause» і покадровий перегляд її не тримають. */
+  { id: "island-status", component: "island", name: "Agent state", trigger: "Agent state: Agent → Working → Checking → Done",
     animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "none", interrupt: "retarget", reduced: "fade",
-    note: "The old text drops 6px and fades; the new one comes from above. Every variant shares one grid cell, so the width holds (M7)." },
+    note: "The old word drops 6px and fades; the new one comes from above. Every word of the language shares one grid cell, so the capsule keeps its width (M7). The mark beside it runs on its own clock." },
   { id: "island-chips", component: "island", name: "Changed pages", trigger: "The agent is done",
     animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "none", interrupt: "replace", reduced: "fade",
     note: "Each chip rises 4px in turn, 24 ms apart; leaving done, they fade out together." },
@@ -1221,8 +1380,8 @@ import { DURATIONS, flipKeyed } from "./motion.js";
 Замінити на:
 ```js
     + `${gripHTML({ label: "Panel width", now: 200, min: 160, max: 320 })}</div>`,
-  "island-status": () => islandHTML({ status: islandStatus("working"), toolsHTML: islandTools() }),
-  "island-chips": () => islandHTML({ status: islandStatus("working"), toolsHTML: islandTools() }),
+  "island-status": () => islandHTML({ agent: islandAgent("idle", "m-island-status"), toolsHTML: islandTools() }),
+  "island-chips": () => islandHTML({ agent: islandAgent("working", "m-island-chips"), toolsHTML: islandTools() }),
   "number-scrub": () => numFieldHTML(NUM) + numFieldHTML({ axis: "H", value: "48", unit: "px", label: "Height", min: 0 }),
   "number-changed": () => numFieldHTML(NUM) + tokenFieldHTML({ swatch: "var(--ds-accent)", name: "--ds-accent" }),
   "comment-new": () => commentHTML({ ...CMT, id: "mn", isNew: true, newLabel: "New" }),
@@ -1338,7 +1497,6 @@ async function scrubPlay(field, wait) {
 /** Живі екземпляри й «Replay» карток партії 2b. */
 function motion2b(doc, env, { stage, wait }) {
   const isl = (id) => stage(id).querySelector(".ds-island");
-  const chips = { state: "done", text: ISLAND_TEXT.done, ...ISLAND_CHIPS };
   /* Що записано, а що скасовано — у `data-g-log` екземпляра (його читає живий тест: М9 — «нічого не пише»). */
   const scrubStage = stage("number-scrub");
   const log = (what) => (_, v) => { scrubStage.dataset.gLog = `${what}:${v}`; };
@@ -1363,17 +1521,19 @@ function motion2b(doc, env, { stage, wait }) {
   };
   replyStage.addEventListener("click", (e) => { if (e.target.closest('[data-g-act="reply"]')) reply(); });
   return {
+    /* Початок сесії: марка вітається (`intro`), далі — стани; слово міняється поруч. */
     "island-status": async () => {
-      setIslandStatus(isl("island-status"), null, env);
+      const set = (state, more) => setIslandAgent(isl("island-status"), islandAgent(state, "m-island-status", more), env);
+      set("idle");
       await wait(300);
-      setIslandStatus(isl("island-status"), { state: "working", text: ISLAND_TEXT.working }, env);
-      await wait(900);
-      setIslandStatus(isl("island-status"), { state: "done", text: ISLAND_TEXT.done }, env);
+      set("working", { intro: true });
+      await wait(1200);
+      for (const state of ["working", "checking", "done"]) { set(state); await wait(900); }
     },
     "island-chips": async () => {
-      setIslandStatus(isl("island-chips"), chips, env);
+      setIslandAgent(isl("island-chips"), islandAgent("done", "m-island-chips", ISLAND_CHIPS), env);
       await wait(1400);
-      setIslandStatus(isl("island-chips"), { state: "working", text: ISLAND_TEXT.working }, env);
+      setIslandAgent(isl("island-chips"), islandAgent("working", "m-island-chips"), env);
     },
     "number-scrub": () => scrubPlay(stage("number-scrub").querySelector(".ds-num"), wait),
     "number-changed": async () => {
@@ -1405,6 +1565,32 @@ function motion2b(doc, env, { stage, wait }) {
   };
 ```
 
+<!-- replace: app/ds-gallery.js -->
+Знайти:
+```js
+  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
+  const ratios = () => {
+```
+Замінити на:
+```js
+  root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
+  mountMarks(root);   // марки агента в острівцях: слоти → SVG (agent-mark.js)
+  const ratios = () => {
+```
+
+<!-- replace: app/ds-gallery.js -->
+Знайти:
+```js
+    if (v === "still") html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
+  } });
+```
+Замінити на:
+```js
+    if (v === "still") html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
+    html.toggleAttribute("data-am-still", v === "still");   // марка агента — у статичні пози, як під системним «менше руху»
+  } });
+```
+
 і в `app/ds.html`:
 
 <!-- replace: app/ds.html -->
@@ -1425,7 +1611,7 @@ function motion2b(doc, env, { stage, wait }) {
 </style>
 ```
 
-- [ ] **Крок 4: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 101`, `# fail 0`; живий `ds-gallery` → `# pass 14`.
+- [ ] **Крок 4: зелений.** `node --test tests/ds-*.test.mjs` → `# pass 108`, `# fail 0`; живий `ds-gallery` → `# pass 14`.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -1442,12 +1628,12 @@ function motion2b(doc, env, { stage, wait }) {
 
 ## Завдання 6: живі перевірки карток 2b
 
-`tests/live/ds-motion.test.mjs` проходить кожен запис `MOTION`. Нові перевірки міряють те, що обіцяє картка: властивості, тривалість і криву токена (× 4 — вітрина на «Slow»), незмінну ширину острівця (М7), перерване з видимого кадру (М4), чергу чипів, поріг, Shift, Esc і `pointercancel` скрабу без запису (М9), стрибок від клавіш (М3), позначки з підписами (М11), повільне згасання шару «нове», FLIP «вирішити» й підйом відповіді; плюс «менше руху» 2b. Статус острівця тест міняє тим самим контролером, що й застосунок (`setIslandStatus` через `import()` у сторінці). Перевірку `tabs-close` узгоджено з трьома вкладками завдання 5: праворуч доїжджають щонайменше двоє — сусід і «+».
+`tests/live/ds-motion.test.mjs` проходить кожен запис `MOTION`. Нові перевірки міряють те, що обіцяє картка: властивості, тривалість і криву токена (× 4 — вітрина на «Slow»), перерване з видимого кадру (М4), чергу чипів, поріг, Shift, Esc і `pointercancel` скрабу без запису (М9), стрибок від клавіш (М3), позначки з підписами (М11), повільне згасання шару «нове», FLIP «вирішити» й підйом відповіді; плюс «менше руху» 2b. Перевірка острівця — за правилом контролера Флоу (спека 7): рядок заввишки з `--ds-h-island`; кожен стан дає марці позу з таблиці спеки 3.2 (літерал у тесті, а не імпорт `ISLAND_STATES`: зламана таблиця модуля теж червона), `intro` — `appear`; та сама перемальовка нічого не оголошує, справжня зміна — рівно одне оголошення текстом стану; у кожному стані англійською й українською рухаються лише слово (`transform` / `opacity`) і марка (своїм годинником, не WAAPI), ширина капсули одна. Договір висоти з полотном (`island-chips`): рядок чипів заввишки з `--ds-h-island-chips` і в один рядок навіть із вісьмома чипами (зайві — прокруткою вбік), острівець у `done` тієї самої ширини, а заввишки — рядок + рядок чипів. Стан тест міняє тим самим контролером, що й застосунок (`setIslandAgent` через `import()` у сторінці). Перевірку `tabs-close` узгоджено з трьома вкладками завдання 5: праворуч доїжджають щонайменше двоє — сусід і «+».
 
 **Файли:**
 - Змінити: `tests/live/ds-motion.test.mjs`
 
-- [ ] **Крок 1: червоний.** Живий `ds-motion` → `# pass 23`, `# fail 9`: `кожен запис MOTION має перевірку тут, і навпаки`, сім нових карток (`island-status` … `comment-reply`: `CHECKS[m.id] is not a function` — перевірки ще немає) і `tabs-close` (`сусіди праворуч і «+» доїжджають`: після завдання 5 вкладок три, праворуч від закритої лише сусід і «+», а стара перевірка чекає трьох).
+- [ ] **Крок 1: червоний.** Живий `ds-motion` → `# pass 23`, `# fail 9`: `кожен запис MOTION має перевірку тут, і навпаки`, сім нових карток (`island-status` … `comment-reply`: `CHECKS[m.id] is not a function` — перевірки ще немає) і `tabs-close` (`сусіди праворуч і «+» доїжджають`: після завдання 5 вкладок три, праворуч від закритої лише сусід і «+», а стара перевірка чекає трьох). Перевірка 2a `tabs-scroll` під навантаженням зрідка червоніє на першому кадрі (`прокрутка йде кадрами, а не стрибком: 0,16,…`) — вона не з цього плану: перезапустіть прогін.
 
 - [ ] **Крок 2: перевірки.** У `tests/live/ds-motion.test.mjs`:
 
@@ -1476,44 +1662,103 @@ function motion2b(doc, env, { stage, wait }) {
 ```js
   },
   /* ───── Партія 2b ───── */
+  /* Острівець (3.2, правило контролера 3): марка отримує позу стану з таблиці спеки; жива область — одне оголошення на
+     справжню зміну, текстом стану; рухаються лише марка (свій годинник, rAF — не WAAPI) і слово; ширина капсули — та
+     сама в кожному стані англійською й українською; рядок заввишки з `--ds-h-island`. */
   async "island-status"(page, m) {
-    const isl = at("island-status", ".ds-island"), box = `${isl} .ds-island__text`;
-    const live = `${box} > .ds-island__t:not([data-reserve]):not([data-leaving])`, leaving = `${box} > [data-leaving]`;
-    const width = () => page.$eval(isl, (el) => el.getBoundingClientRect().width);
-    const w = await width();
-    await setIsland(page, isl, { state: "done", text: "Done" });
+    const stg = at("island-status"), isl = at("island-status", ".ds-island"), word = `${isl} .ds-island__word`;
+    const live = `${word} > .ds-island__w:not([data-reserve]):not([data-leaving])`, leaving = `${word} > [data-leaving]`;
+    assert.deepEqual(await page.$eval(isl, (el) => [el.getBoundingClientRect().height,
+      parseFloat(getComputedStyle(el).getPropertyValue("--ds-h-island"))]).then(([h, t]) => [Math.round(h), t]),
+    [36, 36], "рядок острівця заввишки з --ds-h-island (договір із полотном)");
+    /* Звʼязка: кожен стан → поза марки з таблиці спеки (не з модуля: зламана таблиця теж червона). */
+    for (const [state, mark] of Object.entries(MARK_OF)) {
+      await setIsland(page, isl, agentOf(state));
+      assert.deepEqual(await page.$eval(isl, (el) => [el.querySelector("[data-am-slot]").dataset.amState, el.querySelector("svg.am").dataset.amState]),
+        [mark, mark], `${state} → ${mark}`);
+    }
+    await setIsland(page, isl, agentOf("working", { intro: true }));
+    assert.equal(await page.$eval(isl, (el) => el.querySelector("svg.am").dataset.amState), "appear", "початок сесії — appear");
+    /* Оголошення: та сама перемальовка — нічого, справжня зміна — рівно одне, текстом стану. */
+    const said = await page.evaluate(async ([sel, a, b]) => {
+      const { setIslandAgent } = await import("./ds-island.js");
+      const { browserEnv } = await import("./motion.js");
+      const el = document.querySelector(sel), region = el.querySelector(".ds-island__live[role=status]");
+      let n = 0;
+      const mo = new MutationObserver((recs) => { n += recs.length; });
+      mo.observe(region, { childList: true, characterData: true, subtree: true });
+      const step = async (ag) => { setIslandAgent(el, ag, browserEnv()); await new Promise((r) => setTimeout(r, 0)); return n; };
+      const counts = [await step(a), await step(a), await step(b)];
+      mo.disconnect();
+      return { counts, text: region.textContent };
+    }, [isl, agentOf("finishing"), agentOf("checking")]);
+    assert.deepEqual(said, { counts: [1, 1, 2], text: LIVE.checking }, "одне оголошення на зміну, текст стану — не назва стану");
+    /* Лише марка й слово рухаються, ширина капсули стала — для обох мов. */
+    for (const [lang, words] of [["en", WORDS], ["uk", UK]]) {
+      await page.evaluate(async ([sel, ag]) => {
+        const { islandHTML } = await import("./ds-island.js");
+        const { mountMarks } = await import("./agent-mark.js");
+        const s = document.querySelector(sel);
+        s.innerHTML = islandHTML({ agent: ag, toolsHTML: "" });
+        mountMarks(s);
+      }, [stg, agentOf("idle", { words })]);
+      const widths = [];
+      for (const state of Object.keys(MARK_OF)) {
+        await setIsland(page, isl, agentOf(state, { words }));
+        const [w, stray] = await page.$eval(isl, (el) => [el.querySelector(".ds-island__agent").getBoundingClientRect().width,
+          el.getAnimations({ subtree: true }).filter((a) => !a.effect.target.closest(".ds-island__word")
+            || a.effect.getKeyframes().some((k) => Object.keys(k).some((p) => !["offset", "computedOffset", "easing", "composite", "opacity", "transform"].includes(p))))
+            .map((a) => `${a.effect.target.className}: ${a.transitionProperty ?? Object.keys(a.effect.getKeyframes()[0])}`)]);
+        assert.deepEqual(stray, [], `${lang} ${state}: рухається лише слово (і марка своїм годинником)`);
+        widths.push(w);
+      }
+      assert.equal(new Set(widths).size, 1, `${lang}: ширина капсули однакова в кожному стані (М7): ${widths}`);
+    }
+    /* Рух слова — як у картці; М4: перерване веде з того кадру, де слово зараз. */
+    await setIsland(page, isl, agentOf("done", { words: UK }));
     expectPhase(await anims(page, live), m, "enter");
     expectPhase(await anims(page, leaving), m, "exit");
-    assert.equal(await width(), w, "усі варіанти в одній клітинці — ширина не скаче (М7)");
     await settle(page, isl);
-    assert.equal(await page.locator(leaving).count(), 0, "старий текст прибрано");
-    assert.equal(await page.getAttribute(`${isl} .ds-island__status`, "role"), "status");
-    /* М4: перерваний веде з того кадру, де текст зараз. */
-    const [y1, y2] = await page.evaluate(async (sel) => {
-      const { setIslandStatus } = await import("./ds-island.js");
+    assert.equal(await page.locator(leaving).count(), 0, "старе слово прибрано");
+    const [y1, y2] = await page.evaluate(async ([sel, a, b]) => {
+      const { setIslandAgent } = await import("./ds-island.js");
       const { browserEnv } = await import("./motion.js");
       const el = document.querySelector(sel);
-      setIslandStatus(el, { state: "waiting", text: "Waiting for you" }, browserEnv());
+      setIslandAgent(el, a, browserEnv());
       for (let i = 0; i < 4; i += 1) await new Promise((r) => requestAnimationFrame(r));
-      const t = el.querySelector(".ds-island__t:not([data-reserve]):not([data-leaving])");
+      const t = el.querySelector(".ds-island__w:not([data-reserve]):not([data-leaving])");
       const y = t.getBoundingClientRect().top;
-      setIslandStatus(el, { state: "blocked", text: "Blocked" }, browserEnv());
+      setIslandAgent(el, b, browserEnv());
       return [y, t.getBoundingClientRect().top];
-    }, isl);
+    }, [isl, agentOf("waiting", { words: UK }), agentOf("stopped", { words: UK })]);
     assert.ok(Math.abs(y2 - y1) <= 1, `новий рух веде з поміряного місця: ${y1} → ${y2}`);
   },
   async "island-chips"(page, m) {
     const isl = at("island-chips", ".ds-island");
-    await setIsland(page, isl, { state: "done", text: "Done", chips: [{ label: "Home" }, { label: "Budgets" }, { label: "Taxes" }], chipsLabel: "Changed 3 pages" });
+    const chipsOf = (labels, chipsLabel) => agentOf("done", { chips: labels.map((label) => ({ label })), chipsLabel });
+    const box = () => page.$eval(isl, (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+    const [w0] = await box();
+    await setIsland(page, isl, chipsOf(["Home", "Budgets", "Taxes"], "Changed 3 pages"));
     const chips = await page.$$eval(`${isl} .ds-chip`, (els) => els.map((el) => el.getAnimations().map((a) => ({
       props: [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !["offset", "computedOffset", "easing", "composite"].includes(k)).sort(),
       duration: a.effect.getTiming().duration, delay: a.effect.getTiming().delay, easing: a.effect.getTiming().easing.replace(/\s/g, "") }))));
     assert.deepEqual(chips, [0, 1, 2].map((i) => [{ props: ["opacity", "transform"], duration: DURATIONS[m.enter.d] * SLOW,
       delay: i * 24 * SLOW, easing: cssCurve(m.enter.ease).replace(/\s/g, "") }]), "кожен чип підіймається по черзі, крок 24 мс");
     await settle(page, isl);
-    await setIsland(page, isl, { state: "done", text: "Done", chips: [{ label: "Home" }], chipsLabel: "Changed 1 page" });
+    /* Договір із полотном (запас під рамкою прототипу статичний): рядок чипів заввишки з --ds-h-island-chips і завжди в
+       один рядок — зайві прокручуються вбік; острівець у done — рядок + рядок чипів; чипи не розширюють острівець (М7). */
+    const many = ["Home", "Budgets", "Taxes", "Reports", "Settings", "Profile", "Billing", "Help"];
+    await setIsland(page, isl, chipsOf(many, "Changed 8 pages"));
+    const tok = (name) => page.evaluate((n) => { const d = document.createElement("div"); d.style.height = `var(${n})`;
+      document.body.append(d); const h = d.getBoundingClientRect().height; d.remove(); return h; }, name);
+    const [rowH, chipsH] = [await tok("--ds-h-island"), await tok("--ds-h-island-chips")];
+    assert.deepEqual(await page.$eval(`${isl} > .ds-island__chips`, (el) => [Math.round(el.getBoundingClientRect().height),
+      el.scrollHeight <= el.clientHeight, el.scrollWidth > el.clientWidth]), [chipsH, true, true],
+    "рядок чипів заввишки з --ds-h-island-chips, в один рядок; зайві — прокруткою вбік");
+    assert.deepEqual(await box(), [w0, rowH + chipsH], "острівець у done: та сама ширина, висота — рядок + рядок чипів");
+    await setIsland(page, isl, chipsOf(["Home"], "Changed 1 page"));
     assert.deepEqual(await anims(page, isl), [], "done → done: заміна одразу");
-    await setIsland(page, isl, { state: "working", text: "Working" });
+    await setIsland(page, isl, agentOf("working"));
     expectPhase(await anims(page, `${isl} > .ds-island__chips[data-leaving]`), m, "exit");
     await settle(page, isl);
     assert.equal(await page.locator(`${isl} .ds-island__chips`).count(), 0, "чипи пішли разом і зникли");
@@ -1607,12 +1852,22 @@ function motion2b(doc, env, { stage, wait }) {
   },
 };
 
-/** Змінити статус острівця в сторінці тим самим контролером, що й застосунок. */
-const setIsland = (page, sel, status) => page.evaluate(async ([s, st]) => {
-  const { setIslandStatus } = await import("./ds-island.js");
+/** Стани острівця → пози марки: таблиця спеки 3.2 (марка v4). */
+const MARK_OF = { idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
+  editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off" };
+const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
+  editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const UK = { idle: "Агент", reading: "Читає", thinking: "Думає", working: "Працює", checking: "Перевіряє", finishing: "Завершує",
+  editing: "Редагує", waiting: "Чекає", done: "Готово", stopped: "Зупинено", off: "Вимкнено" };
+const LIVE = Object.fromEntries(Object.keys(WORDS).map((k) => [k, `Agent: ${WORDS[k].toLowerCase()} (live)`]));
+const agentOf = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: LIVE[state], ...more });
+
+/** Змінити агента острівця в сторінці тим самим контролером, що й застосунок. */
+const setIsland = (page, sel, agent) => page.evaluate(async ([s, a]) => {
+  const { setIslandAgent } = await import("./ds-island.js");
   const { browserEnv } = await import("./motion.js");
-  setIslandStatus(document.querySelector(s), st, browserEnv());
-}, [sel, status]);
+  setIslandAgent(document.querySelector(s), a, browserEnv());
+}, [sel, agent]);
 
 ```
 
@@ -1621,11 +1876,11 @@ const setIsland = (page, sel, status) => page.evaluate(async ([s, st]) => {
 <!-- append: tests/live/ds-motion.test.mjs -->
 ```js
 /* ───── 2b: менше руху ───── */
-test("менше руху (М10), партія 2b: текст острівця й чипи, нова відповідь — лише згасання; вирішена картка стрибає й проявляється кроком 1", async () => {
+test("менше руху (М10), партія 2b: слово острівця й чипи, нова відповідь — лише згасання; вирішена картка стрибає й проявляється кроком 1", async () => {
   const { page, errors } = await open({ reduced: true });
   const flat = (list) => list.every((a) => a.still);
   const isl = at("island-status", ".ds-island");
-  await setIsland(page, isl, { state: "done", text: "Done", chips: [{ label: "Home" }], chipsLabel: "Changed 1 page" });
+  await setIsland(page, isl, agentOf("done", { chips: [{ label: "Home" }], chipsLabel: "Changed 1 page" }));
   const swap = await anims(page, isl);
   assert.ok(swap.length >= 3 && swap.every((a) => a.props.every((p) => p === "opacity")) && flat(swap), "острівець: перехресне згасання й чипи без підйому");
   await page.click(at("comment-reply", '[data-g-act="reply"]'));
@@ -1643,28 +1898,113 @@ test("менше руху (М10), партія 2b: текст острівця �
 
 - [ ] **Крок 4: коміт.**
   ```bash
-  git add tests/live/ds-motion.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): живі перевірки 7 карток руху 2b і «менше руху» — час і крива токенів, ширина острівця, перерване з видимого кадру, черга чипів, скраб без запису при скасуванні, FLIP «вирішити»; tabs-close з трьома вкладками" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/live/ds-motion.test.mjs
+  git add tests/live/ds-motion.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): живі перевірки 7 карток руху 2b і «менше руху» — час і крива токенів, острівець за правилом контролера (таблиця станів, одне оголошення, рухаються лише слово й марка, стала ширина й висота; рядок чипів — висота токена, один рядок, не розширює острівець), перерване з видимого кадру, черга чипів, скраб без запису при скасуванні, FLIP «вирішити»; tabs-close з трьома вкладками" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/live/ds-motion.test.mjs
   ```
 
-- [ ] **Крок 5: свідок** (старий текст острівця гасне на кривій появи, а скасований скраб записує — дві поломки, один прогін):
+- [ ] **Крок 5: свідок** (старе слово острівця гасне на кривій появи, а скасований скраб записує — дві поломки, один прогін):
   ```bash
   perl -0pi -e 's/\{ duration: duration\(1, scale\), easing: cssCurve\("in"\), fill: "forwards" \}/{ duration: duration(1, scale), easing: cssCurve("out"), fill: "forwards" }/' app/motion.js && perl -pi -e 's/onCancel\(t\.inp, t\.v0\);/onCommit(t.inp, t.v0);/' app/ds-inspect.js
   ```
-  Живий `ds-motion` → `# pass 31`, `# fail 2`: `island-status` (`island-status exit: transform,opacity` — крива `out` замість `in`) і `number-scrub` (`і нічого не пише (М9)` — `commit:120` замість `cancel:120`). Потім `git checkout -- app/motion.js app/ds-inspect.js`.
+  Живий `ds-motion` → `# pass 31`, `# fail 2`: `island-status` (`island-status exit: transform,opacity` — крива `cubic-bezier(0.2,0.8,0.2,1)` замість `cubic-bezier(0.4,0,1,1)`) і `number-scrub` (`і нічого не пише (М9)` — `commit:120` замість `cancel:120`). Потім `git checkout -- app/motion.js app/ds-inspect.js`.
+
+- [ ] **Крок 6: свідки острівця** — кожна умова контролера червоніє від своєї поломки. По одному: зламати, прогнати лише свою перевірку (`t` — її назва), повернути. Прогін:
+  ```bash
+  until mkdir /private/tmp/deai-live.lock 2>/dev/null; do sleep 10; done; HOME="$(mktemp -d)" node --import ./tests/live/_env.mjs --test --test-name-pattern "$t" tests/live/ds-motion.test.mjs; rc=$?; rmdir /private/tmp/deai-live.lock; echo "rc=$rc"
+  ```
+  1. Зламана таблиця станів:
+     ```bash
+     t=island-status; perl -pi -e 's/checking: "search"/checking: "scan"/' app/ds-island.js
+     ```
+     Очікувано: `not ok … island-status: Agent state — як у картці` — `checking → search` (марка отримала `scan`), `# fail 1`. Потім `git checkout -- app/ds-island.js`.
+  2. Подвійне оголошення:
+     ```bash
+     t=island-status; perl -pi -e 's/if \(live\.textContent !== agent\.live\) live\.textContent = agent\.live;/live.textContent = ""; live.textContent = agent.live;/' app/ds-island.js
+     ```
+     Очікувано: `одне оголошення на зміну, текст стану — не назва стану` — лічильники `2, 4, 6` замість `1, 1, 2`, `# fail 1`. Потім `git checkout -- app/ds-island.js`.
+  3. Анімована ширина капсули:
+     ```bash
+     t=island-status; perl -pi -e 's/^  island\.setAttribute\("data-state", agent\.state\);/  island.setAttribute("data-state", agent.state); island.querySelector(".ds-island__agent").animate([{ width: "100px" }, { width: "160px" }], 300);/' app/ds-island.js
+     ```
+     Очікувано: `en idle: рухається лише слово (і марка своїм годинником)` — зайва анімація `ds-island__agent` з `width`, `# fail 1`. Потім `git checkout -- app/ds-island.js`.
+  4. Без резерву слів:
+     ```bash
+     t=island-status; perl -pi -e 's/\.ds-island__w\[data-reserve\]\{visibility:hidden\}/.ds-island__w[data-reserve]{display:none}/' app/ds.css
+     ```
+     Очікувано: `en: ширина капсули однакова в кожному стані (М7): 83.64…,97.20…,100.79…` — чотири різні ширини замість однієї, `# fail 1`. Потім `git checkout -- app/ds.css`.
+  5. Інша висота рядка:
+     ```bash
+     t=island-status; perl -pi -e 's/\.ds-island\{--_h:var\(--ds-h-island\)/.ds-island{--_h:var(--ds-h-3)/' app/ds.css
+     ```
+     Очікувано: `рядок острівця заввишки з --ds-h-island (договір із полотном)` — `[32, 36]` замість `[36, 36]`, `# fail 1`. Потім `git checkout -- app/ds.css`.
+
+  6. Інша висота рядка чипів:
+     ```bash
+     t=island-chips; perl -pi -e 's/height:var\(--ds-h-island-chips\)/height:var(--ds-h-4)/' app/ds.css
+     ```
+     Очікувано: `рядок чипів заввишки з --ds-h-island-chips, в один рядок; зайві — прокруткою вбік` — `[36, false, true]` замість `[40, true, true]`, `# fail 1`. Потім `git checkout -- app/ds.css`.
+  7. Чипи переносяться:
+     ```bash
+     t=island-chips; perl -pi -e 's/\.ds-island__chips\{box-sizing:border-box;display:flex;/.ds-island__chips{box-sizing:border-box;display:flex;flex-wrap:wrap;/' app/ds.css
+     ```
+     Очікувано: те саме повідомлення — `[40, false, false]`: чипи перенеслись у другий рядок і вилізли за висоту, `# fail 1`. Потім `git checkout -- app/ds.css`.
+  8. Рядок чипів розширює острівець:
+     ```bash
+     t=island-chips; perl -pi -e 's/width:0;min-width:100%;/min-width:100%;/' app/ds.css
+     ```
+     Очікувано: `острівець у done: та сама ширина, висота — рядок + рядок чипів` — острівець розширився до 358 px, `# fail 1`. Потім `git checkout -- app/ds.css`.
+
+  Після восьмого `git status --short` порожній.
 
 ---
 
 ## Завдання 7: еталон вигляду — нові розділи
 
+Перед знімком марки агента стають у статичні пози (`html[data-am-still]`, як під «менше руху»): їхній годинник — rAF, а не WAAPI, тож зупинка нескінченних анімацій їх не бере, і знімок залежав би від кадру. Ще одна перевірка — вітрина не ширша за вікно: один задовгий ряд випадків розтягує всі розділи, і в еталоні «змінюється» кожен знімок (так і сталося під час складання плану, коли острівці стояли вісім в одному ряду).
+
 **Файли:**
-- Змінити: `tests/_ds-ref/space-1.json`, `tests/_ds-ref/space-4.json`
+- Змінити: `tests/live/ds-ref.test.mjs`, `tests/_ds-ref/space-1.json`, `tests/_ds-ref/space-4.json`
 - Створити: `tests/_ds-ref/space-{1,4}/{island,number,token,comment}.png`
 
-- [ ] **Крок 1: червоний.** Живий `ds-ref` без `UPDATE_DS_REF` → `# pass 2`, `# fail 2`: обидва еталони (`space-1`, `space-4`) — `стилі розійшлися з еталоном`, 18 нових випадків, у кожного розходяться всі властивості — в еталоні їх ще немає (острівець 5, число 5, токен 3, коментар 5); до знімків перевірка ще не доходить.
+- [ ] **Крок 1: тест еталона.** У `tests/live/ds-ref.test.mjs`:
 
-- [ ] **Крок 2: перезняти.** Живий `ds-ref` з `UPDATE_DS_REF=1` перед `node` → `# pass 4`.
+<!-- replace: tests/live/ds-ref.test.mjs -->
+Знайти:
+```js
+    await document.fonts.ready;
+    /* Нескінченні (дихання стану «працює») не скінчаться ніколи: стоп на першому кадрі — і знімок той самий щоразу. */
+    for (const a of document.getAnimations()) if (a.effect.getComputedTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+```
+Замінити на:
+```js
+    await document.fonts.ready;
+    /* Марки агента (agent-mark.js: свій годинник, rAF) — у статичні пози, як під «менше руху»: знімок не залежить від кадру.
+       Аніматор перечитує режим на кожному кадрі (без руху — раз на 250–400 мс), тож чекаємо з запасом. */
+    document.documentElement.setAttribute("data-am-still", "");
+    await new Promise((r) => setTimeout(r, 900));
+    /* Нескінченні WAAPI й CSS-анімації не скінчаться ніколи: стоп на першому кадрі — і знімок той самий щоразу. */
+    for (const a of document.getAnimations()) if (a.effect.getComputedTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+```
 
-- [ ] **Крок 3: змінилось лише нове.**
+<!-- replace: tests/live/ds-ref.test.mjs -->
+Знайти:
+```js
+    const page = await gallery(space);
+    const actual = await styles(page);
+```
+Замінити на:
+```js
+    const page = await gallery(space);
+    /* Вітрина не ширша за вікно: один задовгий ряд випадків розтягує всі розділи, і «змінюється» кожен знімок. */
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.equal(wide, 0, `вітрина ширша за вікно на ${wide} px — розбийте задовгий ряд випадків`);
+    const actual = await styles(page);
+```
+
+- [ ] **Крок 2: червоний.** Живий `ds-ref` без `UPDATE_DS_REF` → `# pass 2`, `# fail 2`: обидва еталони (`space-1`, `space-4`) — `стилі розійшлися з еталоном`, 23 нові випадки, у кожного розходяться всі властивості — в еталоні їх ще немає (острівець 10, число 5, токен 3, коментар 5); до знімків перевірка ще не доходить.
+
+- [ ] **Крок 3: перезняти.** Живий `ds-ref` з `UPDATE_DS_REF=1` перед `node` → `# pass 4`.
+
+- [ ] **Крок 4: змінилось лише нове.**
   ```bash
   git status --short tests/_ds-ref
   ```
@@ -1672,26 +2012,32 @@ test("менше руху (М10), партія 2b: текст острівця �
   ```bash
   node -e 'const {execSync}=require("node:child_process"),fs=require("node:fs");for(const s of ["space-1","space-4"]){const o=JSON.parse(execSync(`git show HEAD:tests/_ds-ref/${s}.json`)),n=JSON.parse(fs.readFileSync(`tests/_ds-ref/${s}.json`));console.log(s,"changed",Object.keys(o).filter(k=>JSON.stringify(o[k])!==JSON.stringify(n[k])).length,"added",Object.keys(n).filter(k=>!(k in o)).length)}'
   ```
-  Очікувано: `space-1 changed 0 added 18`, `space-4 changed 0 added 18`.
+  Очікувано: `space-1 changed 0 added 23`, `space-4 changed 0 added 23`.
 
-- [ ] **Крок 4: зелений.** Живий `ds-ref` без `UPDATE_DS_REF` → `# pass 4`.
+- [ ] **Крок 5: зелений.** Живий `ds-ref` без `UPDATE_DS_REF` → `# pass 4`.
 
-- [ ] **Крок 5: подивитися знімки.** `tests/_ds-ref/space-1/{island,number,token,comment}.png` і ті самі в `space-4` (акцент — найтепліший відтінок): острівець без статусу, у трьох станах (ширина пігулки однакова — під найдовший варіант) і в `done` з рядком чипів; число в станах, змінене (тло й мітка), без одиниці; токен зі зразком, «Not a token», без зразка; картка звичайна й під курсором (тло видно), нова (шар акценту й бейдж), вирішена (мітка, тьмяний номер), з відповідями й діями. Ширина кожного знімка — 1248 px.
+- [ ] **Крок 6: подивитися знімки.** `tests/_ds-ref/space-1/{island,number,token,comment}.png` і ті самі в `space-4` (акцент — найтепліший відтінок): острівець без агента (лише інструменти: коментарі, інспектор, баг); капсула «Агент» у станах Agent, Reading, Checking, Off — однакової ширини; Working із бейджем «3», Waiting із бурштиновим бейджем і червоною крапкою на марці, Stopped; панель відкрита (пігулка й «+» натиснуті); `done` з рядком чипів тієї самої ширини, що й острівець: «Changed 2 pages · Home», а «Budgets» обрізано краєм, що гасне (далі — прокрутка вбік); марки — у статичних позах своїх станів. Число в станах, змінене (тло й мітка), без одиниці; токен зі зразком, «Not a token», без зразка; картка звичайна й під курсором (тло видно), нова (шар акценту й бейдж), вирішена (мітка, тьмяний номер), з відповідями й діями. Ширина кожного знімка — 1248 px.
 
-- [ ] **Крок 6: коміт.**
+- [ ] **Крок 7: коміт.**
   ```bash
-  git add tests/_ds-ref/space-1.json tests/_ds-ref/space-4.json tests/_ds-ref/space-1/{island,number,token,comment}.png tests/_ds-ref/space-4/{island,number,token,comment}.png && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): еталон нових розділів — острівець, число, токен, картка коментаря" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/_ds-ref/space-1.json tests/_ds-ref/space-4.json tests/_ds-ref/space-1/{island,number,token,comment}.png tests/_ds-ref/space-4/{island,number,token,comment}.png
+  git add tests/live/ds-ref.test.mjs tests/_ds-ref/space-1.json tests/_ds-ref/space-4.json tests/_ds-ref/space-1/{island,number,token,comment}.png tests/_ds-ref/space-4/{island,number,token,comment}.png && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds): еталон нових розділів — острівець, число, токен, картка коментаря; марки агента перед знімком у статичних позах; вітрина не ширша за вікно" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/live/ds-ref.test.mjs tests/_ds-ref/space-1.json tests/_ds-ref/space-4.json tests/_ds-ref/space-1/{island,number,token,comment}.png tests/_ds-ref/space-4/{island,number,token,comment}.png
   ```
+
+- [ ] **Крок 8: свідок** (острівці знову в одному ряду вітрини):
+  ```bash
+  perl -pi -e 's/variant: "(signals|pressed)"/variant: "agent"/' app/ds-gallery.js
+  ```
+  Живий `ds-ref` без `UPDATE_DS_REF` → `# pass 2`, `# fail 2`: обидва еталони — `вітрина ширша за вікно на 975 px — розбийте задовгий ряд випадків`. Потім `git checkout -- app/ds-gallery.js`.
 
 ---
 
 ## Завдання 8: повна перевірка і звіт
 
-- [ ] **Крок 1: юніт.** `node --test tests/ds-*.test.mjs` → `# pass 101`; `node --test tests/motion.test.mjs` → `# pass 20`.
+- [ ] **Крок 1: юніт.** `node --test tests/ds-*.test.mjs` → `# pass 108`; `node --test tests/motion.test.mjs` → `# pass 20`.
 
 - [ ] **Крок 2: живі.** Під замком, по одному: `ds-gallery` → `# pass 14`, `ds-motion` → `# pass 33`, `ds-ref` → `# pass 4` (без `UPDATE_DS_REF`).
 
-- [ ] **Крок 3: увесь набір.** `npm test` (python-частина довга — у фоні) → без падінь. 01.12 на копії гілки кроку 0 з усіма блоками плану: node — 3032 / 3032 (3014 + 18 нових); python-охоронці, що читають `app/` (`test_css_tokens`, `test_no_integrations_flag`, `test_agent_guide_coverage`, `test_agents_md`, `test_claude_md`), — 255 / 255. Повний python-набір іноді падає на охоронці справжнього реєстру просторів, коли хтось пише в `~/.deai` посеред прогону: упалі модулі перезапустіть окремо — цей план python-файлів не чіпає.
+- [ ] **Крок 3: увесь набір.** `npm test` (python-частина довга, близько 20 хв — у фоні) → без падінь. Запуск — з тимчасовим `HOME` (`HOME="$(mktemp -d)" npm test`), щоб набір не торкався справжніх `~/.deai`. 01.12 на копії `08896a2` з усіма блоками плану: node — 4052 / 4052 (4029 + 23 нові), коментатор — 38 / 38, `inspector-core` — OK; python: `tests` — 6167 OK (3 пропущено, близько 21 хв), `bin` — 226 OK, `app` — 170 OK. Повний python-набір іноді падає на охоронці справжнього реєстру просторів, коли хтось пише в `~/.deai` посеред прогону: упалі модулі перезапустіть окремо — цей план python-файлів не чіпає.
 
 - [ ] **Крок 4: подивитися очима.**
   ```bash
@@ -1700,10 +2046,11 @@ test("менше руху (М10), партія 2b: текст острівця �
   `http://127.0.0.1:8790/ds.html` у вбудованому браузері, ширина 1280. Перевірте:
   - сторінка без горизонтальної прокрутки;
   - розділи Island, Number, Token, Comment — як у знімках еталону;
-  - Motion: двадцять вісім карток; «Replay» кожної нової показує своє: острівець — статус ховається, «Working» приходить згори, потім «Done»; чипи «Home», «Budgets» підіймаються по черзі й гаснуть разом; скраб — W біжить 120 → 130 і назад до 126; змінене поле й «Not a token» на мить; нова картка — шар гасне повільно; «вирішити» — картка їде в групу Resolved; «Reply» — відповідь підіймається (третя — і картка знову з однією);
+  - Island: капсула «Агент» однакової ширини в кожному стані, марки рухаються (кожна своїм станом), у Waiting — червона крапка на марці;
+  - Motion: двадцять вісім карток; «Replay» кожної нової показує своє: острівець — Agent, далі Working (марка спершу вітається `appear`), Checking, Done, слово міняється згори вниз, а «+» поруч не зсувається; чипи «Home», «Budgets» підіймаються по черзі в один рядок (острівець не ширшає) і гаснуть разом; скраб — W біжить 120 → 130 і назад до 126; змінене поле й «Not a token» на мить; нова картка — шар гасне повільно; «вирішити» — картка їде в групу Resolved; «Reply» — відповідь підіймається (третя — і картка знову з однією);
   - «Replay» перетягування (2a) — Budgets під Taxes, і щоразу з початкового порядку; «Tabs · Close» — смуга вміщується в картку;
   - Live у картках: тягнення літери W мишею менше ніж на 4 px — нічого, далі — значення за вказівником, Shift — × 10, Esc — назад до початкового; клік по літері без руху — фокус у полі; ↑ ↓ у полі — крок;
-  - «No movement» — текст острівця й чипи лише гаснуть, «вирішена» картка стрибає й проявляється, відповідь лише проявляється;
+  - «No movement» — слово острівця й чипи лише гаснуть, марки стоять у статичних позах, «вирішена» картка стрибає й проявляється, відповідь лише проявляється;
   - консоль чиста.
 
 - [ ] **Крок 5: дерево чисте.** `git status --short` → порожньо; сім комітів завдань 1–7 поверх злиття з `docs/visual-v2-components`.
@@ -1714,7 +2061,7 @@ test("менше руху (М10), партія 2b: текст острівця �
 
 ## Поза планом
 
-- **Перехід** після Флоу (спека, 8): `island.js` загортається в `islandHTML` / `setIslandStatus` (місце марки — для `agent-mark.js` Флоу), `insp-panel.js` бере `numFieldHTML` / `tokenFieldHTML`, а скраб у `app.js` — `attachScrub` (і разом із ним — свідома зміна: `pointercancel` більше не зберігає); `comments-view.js` — `commentHTML` / `replyHTML`, «вирішити» — `flipKeyed` з `fadeMoved`, позначка «нове» — `markCommentSeen`. Цей план чіпає лише шар `ds-*` і `motion.js`.
+- **Перехід** після Флоу (спека, 8): `island.js` загортається в `islandHTML` / `setIslandAgent`, табличка `#claude-hud` зникає, а стан острівця застосунок виводить таблицею «фаза → стан» з `intro` на 2440 мс і словами в `i18n.js` (спека 8.1 — робота контролера Флоу; там же — де живе острівець і запас полотна під рамкою прототипу); `insp-panel.js` бере `numFieldHTML` / `tokenFieldHTML`, а скраб у `app.js` — `attachScrub` (і разом із ним — свідома зміна: `pointercancel` більше не зберігає); `comments-view.js` — `commentHTML` / `replyHTML`, «вирішити» — `flipKeyed` з `fadeMoved`, позначка «нове» — `markCommentSeen`. Цей план чіпає лише шар `ds-*` і `motion.js`.
 - **Хвилі міграції** (зауваги ревʼюера контролера до шрифту): коли хвиля вперше застосує `var(--ds-font)` в обгортці превʼю — скопіювати `app/fonts/InterVariable.woff2` у `publish/shell/fonts/` з тестом замикання; за бажанням — явний `'.woff2': 'font/woff2'` у `Handler.extensions_map`.
 - **Повзунок покадрового перегляду під модальним діалогом** (знахідка 1c): інертний, поки діалог відкритий, — окремо, не в цьому плані.
 
@@ -1724,14 +2071,15 @@ test("менше руху (М10), партія 2b: текст острівця �
 
 | Спека | Де |
 |---|---|
-| 3.2 острівець (36, пігулка, статус — жива область без кнопок, стани Флоу, місце марки, чипи в `done`) | завдання 2 |
+| 2.3, 3.2 острівець v2 (`--ds-h-island`, `--ds-h-island-chips`, капсула «Агент»: марка v4 за таблицею станів, слово з резервом, жива область поза кнопками, бейдж і крапка, `pressed`, чипи в `done`) | завдання 2 |
 | 3.2 поля інспектора (32, літера осі, змінене, токен / не токен) і скраб | завдання 3 |
 | 3.2 картка коментаря (номер 20, текст 13; нова, звичайна, вирішена; відповіді, дії) | завдання 4 |
-| 5.4 острівець: статус, чипи; марка агента — місце без картки | завдання 1, 2, 5, 6 (`island-status`, `island-chips`) |
+| 5.4 острівець: стан агента (слово), чипи; марка — свій годинник, без картки | завдання 1, 2, 5, 6 (`island-status`, `island-chips`) |
+| 7 живі перевірки острівця за правилом контролера (таблиця, одне оголошення, рухаються лише слово й марка, стала ширина й висота) і договір висоти з полотном (рядок чипів: висота токена, один рядок, острівець не ширшає) зі свідками | завдання 6 |
 | 5.4 поле інспектора: скраб, «змінено» й токен | завдання 3, 5, 6 (`number-scrub`, `number-changed`) |
 | 5.4 картка коментаря: нова, вирішити / відкрити, нова відповідь | завдання 4, 5, 6 (`comment-new`, `comment-resolve`, `comment-reply`) |
 | 5.5 `swapText`, `rise` (`flipKeyed` — з 2a) | завдання 1 |
 | 6 вітрина: розділи й картки | завдання 2–5, 8 |
-| 7 охоронці: `ds-css`, `ds-vocab`, `ds-gallery`, `ds-motion`, `ds-ref` | завдання 2–7 |
+| 7 охоронці: `ds-tokens`, `ds-css`, `ds-vocab`, `ds-gallery`, `ds-motion`, `ds-ref` (статичні марки, вітрина не ширша за вікно) | завдання 2–7 |
 
-**Перевірка плану.** Кожен блок «Створити», «Дописати» і «Знайти / Замінити на» витягнуто з цього файлу скриптом на чисту копію гілки кроку 0 (`8d5cff5`): після завдання 7 дерево збіглося побайтно з перевіреною реалізацією, включно з еталоном (два JSON і вісім нових знімків; старі знімки — без жодного зміненого байта). На витягнутих станах прогнано всі «червоні» кроки (повідомлення й числа в плані — з цих прогонів), «зелені» кроки (юніт після кожного завдання; живий `ds-gallery` після завдань 2–5; `ds-motion` до й після завдання 6; `ds-ref` із `UPDATE_DS_REF` і без у завданні 7), шістьох свідків (п'ять юніт і один живий) і повний набір завдання 8.
+**Перевірка плану.** Кожен блок «Створити», «Дописати» і «Знайти / Замінити на» витягнуто з цього файлу скриптом на чисту копію `08896a2`: після завдання 7 дерево збіглося побайтно з перевіреною реалізацією, а еталон — попіксельно (два JSON і вісім нових знімків; старі знімки — без жодного зміненого байта). На витягнутих станах прогнано всі «червоні» кроки (повідомлення й числа в плані — з цих прогонів), «зелені» кроки (юніт після кожного завдання; живий `ds-gallery` після завдань 2–5; `ds-motion` до й після завдання 6; `ds-ref` із `UPDATE_DS_REF` і без у завданні 7), шістнадцять свідків (п'ять юніт і одинадцять живих) і повний набір завдання 8.
