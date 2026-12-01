@@ -127,6 +127,9 @@ class ServeTest(unittest.TestCase):
         # `user.name` перевірка авторства мовчки перевіряла б порожній рядок.
         os.environ['DC_IDENTITY_NAME'] = 'Lead'
         os.environ['DC_IDENTITY_EMAIL'] = 'lead@example.com'
+        # Тротлінг fetch у `status` вимкнено: сценарії (`test_9`, далі `c4`) чекають «відстає» одразу після пуша колеги, а за
+        # 30 с вікна статус узяв би свіжий штамп попереднього fetch і показав би `behind: 0`.
+        os.environ['DEAI_GIT_STATUS_FRESH_S'] = '0'
         with open(cls.tasks_file, 'w') as f:
             json.dump({'current': 'fixture', 'design_work_root': cls.dwroot,
                        'tasks': {'fixture': {
@@ -148,6 +151,7 @@ class ServeTest(unittest.TestCase):
         os.environ.pop('DC_NO_OVERVIEW', None)
         os.environ.pop('DC_IDENTITY_NAME', None)
         os.environ.pop('DC_IDENTITY_EMAIL', None)
+        os.environ.pop('DEAI_GIT_STATUS_FRESH_S', None)
         for d in (cls.tmp, cls.mirrors, cls.dwroot, cls.cfgdir,
                   os.path.dirname(cls.remote)):
             shutil.rmtree(d, ignore_errors=True)
