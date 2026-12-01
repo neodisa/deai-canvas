@@ -1604,8 +1604,9 @@ async function createIteration(from) {
       picked = r.iteration.id;
       openDd = 'iter';
       iterUi = { ...IT_NONE, ren: r.iteration.id };
-      await refreshGitlab(); await render();
+      await render();
     });
+    refreshGitlabSoon();   // після малювання: статус не тримає нову ітерацію
     focusItRen();
   } catch (e) { tellError(t('errTDupIter'), e.message); }
   finally { creatingIt = false; }
@@ -1978,8 +1979,8 @@ async function wizOpenTask(made) {
   else await resetPerTaskState();
   homeData = null;
   currentTaskId = made.id; taskSwitchGen += 1;
-  await refreshGitlab(made.id);
   await leaveHome();
+  refreshGitlabSoon();   // після малювання: `curTask`/`picked` уже свіжі, а мережа нічого не тримає
 }
 
 /** «Назва й колір…»: лише імʼя й колір поточного простору (`POST /api/space-update`); теку міняти не можна. */
@@ -2103,8 +2104,8 @@ async function createTask(vals, ctl, { sp, withRepo, taken, trashIds }, isLive =
     else await resetPerTaskState();
     homeData = null;
     currentTaskId = made.id; taskSwitchGen += 1;
-    await refreshGitlab(made.id);
     await navigating(() => leaveHome());   // «задачу відкрито» — один запис ПІСЛЯ запису «Задачі» (інакше `sync()` у `leaveHome` переписав би його)
+    refreshGitlabSoon();                   // статус синку — після малювання, його мережа нової задачі не тримає
   } catch (e) { toast(t('errFailed', e.message)); }
   return undefined;
 }
@@ -3802,9 +3803,10 @@ async function switchTask(val) {
        перемикання в межах простору не має чистити кеш GitLab і мигати смугою. */
     if (spaceChanged(spaceNow()?.id, sw?.space)) await resetSpaceState();
     else await resetPerTaskState();
-    /* Сервер уже перемкнено на `val`, а `curTask` ще старий і `picked` скинуто: статус питаємо про ЦІЛЬОВУ задачу, а не
-       про ту, що відкрита (`glKeyNow`, його докстрінг). */
-    await refreshGitlab(val);
+    /* Статус синку НЕ чекаємо: це мережа (`git fetch`), без VPN вона висіла 75 с, і нова задача не малювалась. Кеш попередньої
+       задачі не показуємо (та сама сіра крапка, що на холодному старті), запізнілі відповіді про неї відкидає `glSeq`; новий
+       статус питає викликач ПІСЛЯ малювання (`refreshGitlabSoon`). */
+    glCache = null; dropGlState();
     currentTaskId = val; taskSwitchGen += 1;
     if (homeReady()) homeData = { ...homeData, current: val };
     return true;
@@ -3845,7 +3847,7 @@ const BAR_ACTIONS = {
     if (val === currentTaskId) return;
     if (refuseMissingTask(val)) return;
     tabSwitch = val;
-    try { if (await switchTask(val)) await navigating(() => render()); }
+    try { if (await switchTask(val)) { await navigating(() => render()); refreshGitlabSoon(); } }
     finally { tabSwitch = null; }
     const q = tabQueued; tabQueued = null;
     if (q && q !== currentTaskId) await BAR_ACTIONS.tab(q);
@@ -5828,6 +5830,7 @@ async function homeOpenTask(id) {
     if (id !== currentTaskId && !(await switchTask(id))) return;
     await navigating(() => leaveHome());
     left = true;
+    refreshGitlabSoon();
   } finally {
     homeOpening = false;
     const q = homeQueued; homeQueued = null;
@@ -7202,6 +7205,13 @@ let glBusyTimer = null;
 let glBusyFor = null;
 let glBusyTries = 0;
 
+/**
+ * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу), а коли вона прийшла й користувач не на
+ * екрані «Задачі» — перемальовуємо смугу. Звичайний вхід для всього, що змінило задачу чи ітерацію: тоді `picked` і `curTask.space`
+ * уже свіжі. Дії, про які людина просила (`glpush`, `glpull`, повтор після `vcs-busy`), статус і далі чекають.
+ */
+function refreshGitlabSoon() { refreshGitlab().then(() => { if (!homeOpen) paintBar(); }); }
+
 /** Підпис репозиторію для текстів дій: той самий нормалізатор, що в смузі й палітрі (`vcsLabel`). */
 function glLabelNow() { return vcsLabel(glCache?.label, spaceNow()); }
 
@@ -7212,9 +7222,8 @@ function glFailText(r, lbl, plain) {
 }
 
 /**
- * Ключ стану синку: простір, задача й ітерація, про які питає сервер. `task` — задача, до якої сервер ВЖЕ перемкнено, коли
- * `curTask` ще старий (`switchTask`, `wizOpenTask`, створення задачі питають статус ДО `render()`, `picked` тоді `null`);
- * без неї — відкрита зараз.
+ * Ключ стану синку: простір, задача й ітерація, про які питає сервер. `task` — необовʼязкова явна задача; усі виклики нині
+ * питають статус ПІСЛЯ малювання (`refreshGitlabSoon`), коли відкрита вже нова, тож без неї — відкрита зараз.
  */
 function glKeyNow(task) { return `${spaceNow()?.id ?? ''}|${task ?? curTask?.id ?? ''}|${picked || ''}`; }
 
@@ -7226,8 +7235,8 @@ function dropGlState() { glKey = null; glSeq += 1; cancelGlRetry(); }
 
 /**
  * Відкладений повтор опиту після `vcs-busy`, не більше `VCS_BUSY_MAX_TRIES` разів на ключ. Повтор питає про те, що відкрито
- * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): у реальному потоці ключ запиту (`switchTask` питає ДО `render()`) інший, ніж
- * після нього, і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
+ * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): ключ запиту міг бути іншим (задачу змінили чи ітерацію нормалізував
+ * `render()`), і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
  * «Задачі» (`leaveHome` поверне його, якщо стан лишився «зайнято»).
  */
 function scheduleGlRetry(key) {
