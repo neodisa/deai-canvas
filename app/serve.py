@@ -1042,14 +1042,56 @@ def _mockup_files(src_dir):
     return sorted(out)
 
 
-def mockup_hash(src_dir):
-    """Отпечаток чистого макета — чтобы понять, есть ли что синхронизировать."""
-    import hashlib
+def _mockup_digest(src_dir, files):
+    """Сам відбиток (md5 імен і md5 вмісту): читає кожен файл. Формат не змінювати — `synced_hash` на диску лишаються чинними."""
     h = hashlib.md5()
-    for f in _mockup_files(src_dir):
+    for f in files:
         h.update(os.path.relpath(f, src_dir).encode())
         h.update((_file_hash(f) or '').encode())
     return h.hexdigest()
+
+
+def _mockup_sig(src_dir, files):
+    """Дешевий підпис теки: відсортований `(відносний шлях, розмір, mtime_ns)` кожного файла, без читання вмісту. `None` —
+    файл зник між переліком і `stat` (тоді кешу не довіряємо)."""
+    sig = []
+    for f in files:
+        try:
+            st = os.stat(f)
+        except OSError:
+            return None
+        # Прийнятий край: зміна вмісту, що зберегла і розмір, і mtime_ns, кешем не бачиться.
+        sig.append((os.path.relpath(f, src_dir), st.st_size, st.st_mtime_ns))
+    return tuple(sorted(sig))
+
+
+#: Відбитки теки в памʼяті процесу: `realpath` → `(підпис, відбиток)`. Не більше `_HASH_CACHE_MAX` записів (LRU); на диск не
+#: пишеться. `gitlab_status` на кожному опиті перераховував би md5 усіх ітерацій — це лінійно від розміру задачі.
+_HASH_CACHE_MAX = 64
+_hash_cache = collections.OrderedDict()
+_hash_cache_lock = threading.Lock()
+
+
+def mockup_hash(src_dir):
+    """Отпечаток чистого макета — чтобы понять, есть ли что синхронизировать. Не змінилась жодна пара
+    (шлях, розмір, mtime_ns) — віддаємо збережений відбиток, не читаючи файлів; результат той самий, що без кешу."""
+    files = _mockup_files(src_dir)
+    sig = _mockup_sig(src_dir, files)
+    if sig is None:
+        return _mockup_digest(src_dir, files)
+    key = os.path.realpath(src_dir)
+    with _hash_cache_lock:
+        hit = _hash_cache.get(key)
+        if hit is not None and hit[0] == sig:
+            _hash_cache.move_to_end(key)
+            return hit[1]
+    digest = _mockup_digest(src_dir, files)            # підпис знято ДО читання: пізніша зміна зсуне його й змусить перерахувати
+    with _hash_cache_lock:
+        _hash_cache[key] = (sig, digest)
+        _hash_cache.move_to_end(key)
+        while len(_hash_cache) > _HASH_CACHE_MAX:
+            _hash_cache.popitem(last=False)
+    return digest
 
 
 _identity_cache = None
