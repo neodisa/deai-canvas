@@ -261,3 +261,41 @@
   transition:opacity var(--ds-d-1) var(--ds-ease-out)}
 .ds-grip:is(:hover,[data-ds-force~="hover"])::after{opacity:1;transition-delay:calc(var(--ds-d-1)*var(--_wait))}
 .ds-grip:is(:focus-visible,[data-ds-force~="focus"])::after,.ds-grip:is(:active,[data-ds-force~="active"])::after{opacity:1}
+
+/* ───── Острівець (5.4: слово стану міняє swapText, чипи підіймає rise — обидва в motion.js; марку рухає agent-mark.js) ───── */
+.ds-island{--_h:var(--ds-h-island);--_r:18px;box-sizing:border-box;display:inline-flex;flex-direction:column;max-width:100%;
+  border-radius:var(--_r);background:var(--ds-bg-raised);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+.ds-island__row{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0;height:var(--_h);padding:0 var(--ds-g-2)}
+/* капсула «Агент»: [пігулка] + внутрішній «+» — дві сусідні кнопки в одній групі */
+.ds-island__agent{display:inline-flex;align-items:center;flex:none;border-radius:var(--ds-r-full);background:var(--ds-hover)}
+.ds-island__agent .ds-btn{border-radius:var(--ds-r-full)}
+.ds-island__pill{--_h:var(--ds-h-3);position:relative;display:inline-flex;align-items:center;gap:var(--ds-g-3);height:var(--_h);
+  padding:0 var(--ds-g-5) 0 var(--ds-g-3);border:0;border-radius:var(--ds-r-full);background:transparent;color:var(--ds-fg-1);
+  font:inherit;font-weight:var(--ds-fw-3);cursor:pointer}
+.ds-island__pill:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
+.ds-island__pill[aria-pressed="true"]{background:var(--ds-selected)}
+.ds-island__pill:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
+.ds-island__mark{--_m:22px;display:inline-grid;place-items:center;flex:none;width:var(--_m);height:var(--_m)}
+.ds-island__mark>.am-slot{display:contents}
+.ds-island__mark .am{display:block;overflow:hidden}
+/* слово стану: усі слова мови в одній клітинці грида, видиме — одне; ширина капсули не скаче (М7) */
+.ds-island__word{display:grid;justify-items:start;white-space:nowrap}
+.ds-island__w{grid-area:1/1}
+.ds-island__w[data-reserve]{visibility:hidden}
+.ds-island__count{display:contents}
+.ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
+  border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
+/* жива область стану: прихована, але читається */
+.ds-island__live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}
+.ds-island__agent+.ds-island__tools{margin-left:var(--ds-g-2);padding-left:var(--ds-g-2);box-shadow:inset 1px 0 0 var(--ds-line-1)}
+/* Рядок чипів — завжди один рядок висотою `--ds-h-island-chips` (договір із полотном): зайві чипи прокручуються вбік
+   (смуга прихована, фокус чипа прокручує до нього; краї гаснуть у полях рядка — обрізаний чип видно як «далі ще»);
+   ширини острівцю не додає — інструменти не зсуваються (М7). */
+.ds-island__chips{box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);width:0;min-width:100%;
+  height:var(--ds-h-island-chips);padding:var(--ds-g-2) var(--ds-g-5) var(--ds-g-4);overflow:auto hidden;scrollbar-width:none;
+  scroll-padding-inline:var(--ds-g-5);
+  mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
+.ds-island__chips>*{flex:none}
+.ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap}

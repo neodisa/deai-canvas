@@ -17,6 +17,7 @@ import { paletteHTML, attachPalette } from "./ds-palette.js";
 import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
+import { islandHTML, setIslandAgent } from "./ds-island.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -211,8 +212,37 @@ function panelCases() {
   ];
 }
 
+/* ───── Партія 2b: острівець, поля інспектора, картка коментаря ───── */
+const ISLAND_WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking",
+  finishing: "Finishing", editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const ISLAND_LIVE = { idle: "Agent: idle", reading: "Agent: reading the task", thinking: "Agent: thinking over the design",
+  working: "Agent: working, writing code", checking: "Agent: checking, running the checks", finishing: "Agent: finishing, saving the result",
+  editing: "Agent: editing, 3 edits in progress", waiting: "Agent: waiting for your reply", done: "Agent: done",
+  stopped: "Agent: stopped, needs you", off: "Agent: off, not set up" };
+/** Інструменти — як у сьогоднішньому острівці в «Макеті»: коментарі, інспектор, баг. */
+const islandTools = () => buttonHTML({ label: "Comments", icon: "comment", iconOnly: true, kind: "ghost", size: "sm" })
+  + buttonHTML({ label: "Inspector", icon: "inspect", iconOnly: true, kind: "ghost", size: "sm" })
+  + buttonHTML({ label: "Report a bug", icon: "bug", iconOnly: true, kind: "ghost", size: "sm" });
+/** Агент острівця вітрини; `key` — власний годинник марки кожного екземпляра. */
+const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, name: "Agent", live: ISLAND_LIVE[state], key,
+  add: { label: "Ask the agent", kbd: "G" }, ...more });
+const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
+
+function islandCases() {
+  const isl = (key, state, more = {}, rest = {}) => islandHTML({ agent: islandAgent(state, `g-island-${key}`, more), toolsHTML: islandTools(), ...rest });
+  return [
+    { component: "island", variant: "tools", state: "rest", html: islandHTML({ toolsHTML: islandTools() }) },
+    ...["idle", "reading", "checking", "off"].map((state) => ({ component: "island", variant: "agent", state, html: isl(state, state) })),
+    { component: "island", variant: "signals", state: "working", html: isl("working", "working", { count: { text: 3 } }) },
+    { component: "island", variant: "signals", state: "waiting", html: isl("waiting", "waiting", { count: { text: 2, tone: "warn" }, alert: "1 canvas check pending" }) },
+    { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
+    { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
+    { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

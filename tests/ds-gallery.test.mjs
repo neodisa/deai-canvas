@@ -16,6 +16,7 @@ const BUILDER_OF = {
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
+  islandHTML: "island",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -132,4 +133,19 @@ test("вкладки: смуга з усіма станами агента, вк
 test("панель з обох боків і ручка ширини в станах", () => {
   for (const v of ["right", "left"]) assert.ok(has("panel", v), `panel ${v}`);
   for (const s of ["rest", "hover", "focus"]) assert.ok(has("grip", "width", s), `grip ${s}`);
+});
+
+/* ───── 2b: острівець, поля інспектора, картка коментаря ───── */
+test("острівець: лише інструменти, агент у станах (зокрема з бейджем і крапкою, панель відкрита), done — з чипами змінених сторінок", () => {
+  assert.ok(has("island", "tools", "rest"));
+  for (const s of ["idle", "reading", "checking", "off"]) assert.ok(has("island", "agent", s), `island ${s}`);
+  for (const s of ["working", "waiting", "stopped"]) assert.ok(has("island", "signals", s), `island ${s}`);
+  assert.ok(has("island", "pressed", "open"));
+  const html = (s) => CASES.find((c) => c.component === "island" && c.state === s).html;
+  assert.match(html("working"), /ds-badge/);
+  assert.match(html("waiting"), /ds-island__alert/);
+  assert.match(html("open"), /aria-pressed="true" aria-label="Agent"/);
+  assert.match(CASES.find((c) => c.component === "island" && c.variant === "done").html, /ds-island__chips/);
+  const keys = CASES.filter((c) => c.component === "island").map((c) => (c.html.match(/data-am-key="([^"]+)"/) ?? [])[1]).filter(Boolean);
+  assert.equal(new Set(keys).size, keys.length, "у кожного острівця свій годинник марки");
 });
