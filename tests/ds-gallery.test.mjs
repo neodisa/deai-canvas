@@ -76,9 +76,10 @@ import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
 const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
   "tooltip-show", "toast", "dialog", "palette-highlight"];
 
-/** Рядки таблиці 5.4, що їх уже покрито (партія 2a); решту додають плани 2b разом зі своїми компонентами. */
+/** Рядки таблиці 5.4: партія 2a і партія 2b. Марка агента острівця — анімація Флоу (`agent-mark.js`), картки нема. */
 const ROWS_5_4 = ["row-select", "row-expand", "row-drag", "row-drag-cancel", "tabs-switch", "tabs-new", "tabs-close",
-  "tabs-working", "tabs-scroll", "panel-open", "panel-grip"];
+  "tabs-working", "tabs-scroll", "panel-open", "panel-grip",
+  "island-status", "island-chips", "number-scrub", "number-changed", "comment-new", "comment-resolve", "comment-reply"];
 
 test("MOTION: по запису на кожен рядок таблиць 5.3 і 5.4 — без зайвих і без повторів", () => {
   assert.deepEqual(MOTION.map((m) => m.id), [...ROWS_5_3, ...ROWS_5_4]);
