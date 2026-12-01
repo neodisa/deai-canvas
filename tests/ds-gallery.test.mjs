@@ -16,7 +16,7 @@ const BUILDER_OF = {
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
-  islandHTML: "island",
+  islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -148,4 +148,11 @@ test("острівець: лише інструменти, агент у ста�
   assert.match(CASES.find((c) => c.component === "island" && c.variant === "done").html, /ds-island__chips/);
   const keys = CASES.filter((c) => c.component === "island").map((c) => (c.html.match(/data-am-key="([^"]+)"/) ?? [])[1]).filter(Boolean);
   assert.equal(new Set(keys).size, keys.length, "у кожного острівця свій годинник марки");
+});
+
+test("поля інспектора: число в станах, змінене, без одиниці; токен і «не токен», без зразка", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("number", "axis", s), `number ${s}`);
+  for (const v of ["changed", "plain"]) assert.ok(has("number", v), `number ${v}`);
+  for (const s of ["token", "off"]) assert.ok(has("token", "colour", s), `token ${s}`);
+  assert.ok(has("token", "spacing"));
 });

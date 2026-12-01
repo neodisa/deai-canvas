@@ -299,3 +299,19 @@
   mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
 .ds-island__chips>*{flex:none}
 .ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap}
+
+/* ───── Поля інспектора (скраб і ↑ ↓ — attachScrub у ds-inspect.js) ───── */
+.ds-num,.ds-tokf{--_h:var(--ds-ctl);box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;height:var(--_h);
+  padding:0 var(--ds-g-3);border-radius:var(--ds-r-2);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);
+  line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+.ds-num{--_axis:14px;--_mix:14%;--_ring:30%;background:var(--ds-bg-sunken)}
+.ds-num:is(:hover,[data-ds-force~="hover"]){box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-num:is(:focus-within,[data-ds-force~="focus"]){box-shadow:inset 0 0 0 1px var(--ds-focus),0 0 0 2px color-mix(in oklch,var(--ds-focus) var(--_ring),transparent)}
+.ds-num--changed{background:color-mix(in oklch,var(--ds-pick) var(--_mix),var(--ds-bg-sunken))}
+.ds-num__axis{flex:none;width:var(--_axis);color:var(--ds-fg-3);font-size:var(--ds-fs-2);text-align:center;cursor:ew-resize;user-select:none;touch-action:none}
+.ds-num__input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:var(--ds-fg-1);font:inherit;font-variant-numeric:tabular-nums}
+.ds-num__unit{flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.ds-num__mark{--_d:6px;flex:none;width:var(--_d);height:var(--_d);border-radius:var(--ds-r-full);background:var(--ds-pick)}
+.ds-tokf__sw{--_s:16px;flex:none;width:var(--_s);height:var(--_s);border-radius:var(--ds-r-1);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-tokf__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+.ds-tokf>.ds-badge{flex:none}

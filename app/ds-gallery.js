@@ -18,6 +18,7 @@ import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { DURATIONS } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -241,8 +242,21 @@ function islandCases() {
   ];
 }
 
+const NUM = { axis: "W", value: "120", unit: "px", label: "Width", min: 0 };
+function inspectCases() {
+  const num = numFieldHTML(NUM);
+  return [
+    ...["rest", "hover", "focus"].map((state) => ({ component: "number", variant: "axis", state, html: at(num, state) })),
+    { component: "number", variant: "changed", state: "rest", html: numFieldHTML({ ...NUM, axis: "H", value: "48", label: "Height", changed: true, changedLabel: "Changed here" }) },
+    { component: "number", variant: "plain", state: "rest", html: numFieldHTML({ axis: "X", value: "-12.5", label: "X", step: 0.5 }) },
+    { component: "token", variant: "colour", state: "token", html: tokenFieldHTML({ swatch: "var(--ds-accent)", name: "--ds-accent" }) },
+    { component: "token", variant: "colour", state: "off", html: tokenFieldHTML({ swatch: "#7c6cf0", name: "#7c6cf0", badge: { text: "Not a token" } }) },
+    { component: "token", variant: "spacing", state: "token", html: tokenFieldHTML({ name: "--ds-g-4" }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
