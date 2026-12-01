@@ -1364,6 +1364,40 @@ class StatusSsh(Base):
         self.assertEqual(len(reads), 1, 'один `git config --get` на `_Git`')
         self.assertNotIn('GIT_SSH_COMMAND', reads[0][1] or {}, 'читаємо до того, як модуль ставить власну команду')
 
+    def test_a_repo_local_core_ssh_command_in_the_mirror_is_the_one_composed(self):
+        origin = self.bare()
+        tgt = {'repo': origin, 'path': 'p', 'branch': 'main', 'ssh_key': None, 'host_ip': None}
+        mirror = os.path.join(self.tmp, 'mirror')
+        sh(['git', 'clone', '-q', origin, mirror], self.tmp)
+        sh(['git', 'config', 'core.sshCommand', 'ssh -F /local/config'], mirror)
+        g = self.m._Git(self.ctx(), tgt, connect_timeout=5, compose_ssh=True)
+        g.repo_dir = mirror
+        self.assertEqual(g._ssh(None), 'ssh -F /local/config -o ConnectTimeout=5')
+        self.assertEqual(self.status_git()._ssh(None), 'ssh -o ConnectTimeout=5', 'без теки дзеркала — лише глобальне')
+
+    def test_core_ssh_command_is_reread_once_the_clone_appears(self):
+        origin = self.bare()
+        mirror = os.path.join(self.tmp, 'later')
+        g = self.m._Git(self.ctx(), {'repo': origin, 'path': 'p', 'branch': 'main', 'ssh_key': None, 'host_ip': None},
+                        connect_timeout=5, compose_ssh=True)
+        g.repo_dir = mirror
+        self.assertEqual(g._ssh(None), 'ssh -o ConnectTimeout=5', 'дзеркала ще нема')
+        sh(['git', 'clone', '-q', origin, mirror], self.tmp)
+        sh(['git', 'config', 'core.sshCommand', 'ssh -F /late'], mirror)
+        self.assertEqual(g._ssh(None), 'ssh -F /late -o ConnectTimeout=5', 'після клону читаємо в його контексті')
+
+    def test_a_wrapper_with_a_key_or_alias_gets_the_old_base_never_its_own_parts(self):
+        k = self.key_file()
+        with self.core_ssh('/opt/bin/corp-wrapper'):
+            got = self.status_git(ssh_key=k)._ssh(None)
+        self.assertNotIn('corp-wrapper', got)
+        self.assertTrue(got.startswith('ssh -o BatchMode=yes -i '), got)
+        os.environ['GIT_SSH_COMMAND'] = '/opt/bin/env-wrapper --x'
+        got = self.status_git(ssh_key=k)._ssh('h')
+        self.assertTrue(got.startswith('/opt/bin/env-wrapper --x -o BatchMode=yes -i '), got)
+        self.assertNotIn('ConnectTimeout', got, 'обгортці `-o ConnectTimeout` не додаємо')
+        self.assertEqual(got, self.m._Git(self.ctx(), self.target(ssh_key=k))._ssh('h'), 'так само, як push/pull')
+
     def test_a_wrapper_or_git_ssh_alone_is_left_untouched(self):
         os.environ['GIT_SSH_COMMAND'] = '/opt/bin/corp-ssh-wrapper --flag'
         g = self.status_git()
@@ -1523,6 +1557,34 @@ class StatusThrottle(Repo):
         with self.assertRaises(FakeModuleError):
             self.status(origin)                           # наступний виклик знову йде в мережу, а не бере «свіже»
         self.assertEqual(len(self.fetches), n + 1)
+
+    def test_a_stamp_from_the_future_is_not_fresh(self):
+        origin = self.bare()
+        self.status(origin)
+        fut = time.time() + 1000
+        os.utime(self.stamp(origin), (fut, fut))
+        self.status(origin)
+        self.assertEqual(len(self.fetches), 1, 'від’ємний вік (годинник назад) — не свіжа позначка')
+
+    def test_a_clone_stamps_the_mirror(self):
+        origin = self.bare()
+        self.status(origin)
+        self.assertTrue(os.path.isfile(self.stamp(origin)), 'клон ставить позначку')
+        with open(self.stamp(origin), encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'main')
+
+    def test_a_fetch_of_a_branch_missing_on_the_remote_still_stamps(self):
+        """`_no_branch`: origin відповів («такої гілки нема») — це не відмова, і наступний status у вікні не питає знову."""
+        origin = self.bare()
+        self.status(origin)
+        self.age(origin, 100)
+        sh(['git', 'update-ref', '-d', 'refs/heads/main'], origin)
+        before = os.stat(self.stamp(origin)).st_mtime
+        self.status(origin)
+        self.assertGreater(os.stat(self.stamp(origin)).st_mtime, before + 50)
+        n = len(self.fetches)
+        self.status(origin)
+        self.assertEqual(len(self.fetches), n)
 
     def test_a_stamp_for_another_branch_is_not_fresh(self):
         origin = self.bare()

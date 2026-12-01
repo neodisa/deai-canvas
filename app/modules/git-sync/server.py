@@ -291,19 +291,23 @@ class _Git:
         СКЛАДАЄТЬСЯ з людської (`_human_ssh`) і дістає `ConnectTimeout`, навіть коли ні ключа, ні IP-обходу нема; без нього
         (`push`, `pull`, `check`) `_ssh` і `_env` — як були."""
         self.ctx, self.t, self.connect_timeout, self.deadline = ctx, t, connect_timeout, deadline
-        self.compose_ssh, self._core_ssh = compose_ssh, None
+        self.compose_ssh, self._core_ssh = compose_ssh, {}
+        self.repo_dir = None         # тека дзеркала (`status`): `core.sshCommand` читаємо в її контексті, а не лише глобально
 
     def _core_ssh_command(self):
-        """`core.sshCommand` людини: `git config --get` в ЇЇ оточенні (до того, як модуль ставить власний `GIT_SSH_COMMAND`),
-        один раз на `_Git`. Нема значення чи збій читання — порожньо."""
-        if self._core_ssh is None:
+        """`core.sshCommand` людини: `git config --get` в ЇЇ оточенні (до того, як модуль ставить власний `GIT_SSH_COMMAND`) і в
+        контексті дзеркала (`repo_dir`, коли вже клоноване): так діють і локальний конфіг дзеркала, і `includeIf`
+        (`gitdir:`, `hasconfig:remote.*.url`). Кеш — на теку запуску: клон, що з'явився посеред `status`, перечитується. Нема
+        значення чи збій читання — порожньо."""
+        cwd = self.repo_dir if self.repo_dir and os.path.isdir(os.path.join(self.repo_dir, '.git')) else tempfile.gettempdir()
+        if cwd not in self._core_ssh:
             try:
-                r = subprocess.run(['git', 'config', '--get', 'core.sshCommand'], cwd=tempfile.gettempdir(),
+                r = subprocess.run(['git', 'config', '--get', 'core.sshCommand'], cwd=cwd,
                                    env=dict(os.environ), capture_output=True, encoding='utf-8', errors='replace', timeout=5)
-                self._core_ssh = (r.stdout or '').strip() if r.returncode == 0 else ''
+                self._core_ssh[cwd] = (r.stdout or '').strip() if r.returncode == 0 else ''
             except (OSError, ValueError, subprocess.TimeoutExpired):
-                self._core_ssh = ''
-        return self._core_ssh
+                self._core_ssh[cwd] = ''
+        return self._core_ssh[cwd]
 
     def _human_ssh(self):
         """`(команда, чи_можна_додати_ConnectTimeout)`: `GIT_SSH_COMMAND` людини, інакше її `core.sshCommand`, інакше `ssh`.
@@ -325,6 +329,9 @@ class _Git:
             base, timeout_ok = self._human_ssh()
             if not key and not alias:
                 return f'{base} -o ConnectTimeout={int(self.connect_timeout)}' if timeout_ok and self.connect_timeout else None
+            if not timeout_ok:
+                # Обгортка: `-o …` їй не додаємо; ключ чи IP-обхід складаються так само, як у push/pull (старий `base`).
+                base = os.environ.get('GIT_SSH_COMMAND') or 'ssh'
         else:
             base = os.environ.get('GIT_SSH_COMMAND') or 'ssh'
             if not key and not alias:
@@ -536,6 +543,7 @@ def _ensure(g, md, fresh_s=None, timeout=GIT_TIMEOUT):
         except OSError as e:
             raise _err(g.ctx, 'vcs-error', f'mirror: cannot make a folder for the clone: {e}') from None
         try:
+            # Клон усередині `status` лишається з повною стелею `CLONE_TIMEOUT`: тут межує лише ssh `ConnectTimeout` (прийнято).
             r = g.run(['clone', '--quiet', '--branch', b, '--', g.t['repo'], tmp], parent, CLONE_TIMEOUT)
             if r.returncode == 0:
                 # `--branch <тег>` теж вдається (detached HEAD), але гілки `<b>` у клоні нема: працювати так тихо не можна.
@@ -699,6 +707,7 @@ def status(ctx, target):
     різні новини: перше наздоганяється само, друге блокує push. Не чекає на зайняте дзеркало (`vcs-busy`)."""
     t = validate(ctx, target)
     g, md = _Git(ctx, t, connect_timeout=STATUS_CONNECT_TIMEOUT, compose_ssh=True), _mirror(ctx, t)
+    g.repo_dir = md
     with _Lock(ctx, md, wait=0):
         _ensure(g, md, fresh_s=_status_fresh_s(), timeout=STATUS_GIT_TIMEOUT)
         b = t['branch']
