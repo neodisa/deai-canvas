@@ -1060,7 +1060,8 @@ def _mockup_sig(src_dir, files):
             st = os.stat(f)
         except OSError:
             return None
-        # Прийнятий край: зміна вмісту, що зберегла і розмір, і mtime_ns, кешем не бачиться.
+        # Прийнятий край: зміна вмісту, що зберегла і розмір, і mtime_ns, кешем не бачиться (інструменти, що зберігають mtime —
+        # `cp -p`, `rsync -t` — і файлові системи з грубим mtime входять у той самий край).
         sig.append((os.path.relpath(f, src_dir), st.st_size, st.st_mtime_ns))
     return tuple(sorted(sig))
 
@@ -1072,11 +1073,11 @@ _hash_cache = collections.OrderedDict()
 _hash_cache_lock = threading.Lock()
 
 
-def mockup_hash(src_dir):
+def mockup_hash(src_dir, cache=True):
     """Отпечаток чистого макета — чтобы понять, есть ли что синхронизировать. Не змінилась жодна пара
     (шлях, розмір, mtime_ns) — віддаємо збережений відбиток, не читаючи файлів; результат той самий, що без кешу."""
     files = _mockup_files(src_dir)
-    sig = _mockup_sig(src_dir, files)
+    sig = _mockup_sig(src_dir, files) if cache else None      # `cache=False` — одноразова тека: ні читання, ні запису кешу
     if sig is None:
         return _mockup_digest(src_dir, files)
     key = os.path.realpath(src_dir)
@@ -1763,7 +1764,7 @@ def _pull_into_task(task, src, last_commit, src_name):
     # `state.py` писав «ПРОДОВЖУЄМО з Іт.N», autosync вибирає робочу ітерацію за
     # mtime — тобто зʼявлявся шанс відправити старий макет. Прибрати артефакт
     # користувач не міг: видалення ітерації справедливо блокує класифікатор.
-    remote_hash = mockup_hash(src)
+    remote_hash = mockup_hash(src, cache=False)   # `src` — одноразова тека pull: не витісняємо з кешу корисні записи
     for i in its:
         d = os.path.join(task['dir'], 'iterations', i['id'])
         if os.path.isdir(d) and mockup_hash(d) == remote_hash:

@@ -106,6 +106,23 @@ class MockupHashCache(Base):
             serve.mockup_hash(d)
         self.assertEqual(len(serve._hash_cache), 0)
 
+    def test_cache_false_neither_reads_nor_writes_the_cache(self):
+        d = self.make()
+        want = reference(d)
+        self.assertEqual(serve.mockup_hash(d, cache=False), want)
+        self.assertEqual(len(serve._hash_cache), 0, 'нічого не записано')
+        serve.mockup_hash(d)
+        n = len(self.reads)
+        self.assertEqual(serve.mockup_hash(d, cache=False), want)
+        self.assertGreater(len(self.reads), n, 'кеш не читається: файли прочитано знову')
+        write(os.path.join(d, 'index.html'), '<p>changed!!</p>')
+        self.assertEqual(serve.mockup_hash(d, cache=False), reference(d))
+
+    def test_the_pull_path_hashes_its_throwaway_folder_uncached(self):
+        with open(os.path.join(os.path.dirname(serve.__file__), 'serve.py'), encoding='utf-8') as f:
+            src = f.read()
+        self.assertIn("remote_hash = mockup_hash(src, cache=False)", src)
+
     def test_the_cache_is_lru_bounded_at_64(self):
         self.assertEqual(serve._HASH_CACHE_MAX, 64)
         dirs = [self.make(f'd{i}', {'f.txt': str(i)}) for i in range(serve._HASH_CACHE_MAX + 1)]
