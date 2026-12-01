@@ -11,7 +11,8 @@
  *   4 (перезавантаження)       — читання `localStorage[SEC_KEY]` на старті (`connSec`).
  *   5 (⌘K → mods)              — `setConnSec('mods')` у `BAR_ACTIONS.conn`.
  *   6 (вузько → рядок)         — медіазапит `max-width:759px` у `styles.css`.
- *   8 (колір простору)         — `paintSpaceColor` (`data-space-color` на `<html>`) і правила `:root[data-space-color]`; запис — `spaceSave`;
+ *   8 (колір простору)         — `paintSpaceColor` (`data-space-color` на `<html>`) і правила `:root[data-space-color]` (`--sp-k:0`,
+ *                                 `--sp-mark`); запис — `spaceSave`;
  *                                 стрілки радіогрупи — `keydown` у `wireHome`; назва — Enter/`focusout` (`commitSpaceName`).
  *   9 (Загальне)               — `case 'lang'` + `switchLang` у `wireHome`; рядок «Окреме вікно» — `generalBodyHTML` за `pwa.canInstall()`;
  *                                 перемальовка на `beforeinstallprompt` — слухач біля `initPwa`.
@@ -116,9 +117,11 @@ test("7: перемикач простору в фішці «Налаштува�
   assert.deepEqual(errors, []);
 });
 
-/** Відтінок OKLCH з обчисленого кольору (`oklch(...)` чи `rgb(...)`): сторінка віддає те, що вважає потрібним. */
+/** Відтінок OKLCH з обчисленого кольору (`oklch(...)` чи `rgb(...)`): сторінка віддає те, що вважає потрібним. `--змінна` — з `<html>`. */
 async function hueOf(page, selector) {
-  const css = await page.locator(selector).first().evaluate((n) => getComputedStyle(n).backgroundColor);
+  const css = selector.startsWith("--")
+    ? await page.evaluate((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(), selector)
+    : await page.locator(selector).first().evaluate((n) => getComputedStyle(n).backgroundColor);
   const ok = css.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
   if (ok) return Number(ok[3]);
   const [r, g, b] = css.match(/[\d.]+/g).slice(0, 3).map((v) => { const c = Number(v) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
@@ -129,9 +132,20 @@ async function hueOf(page, selector) {
   const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
   return ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
 }
+/** Фон таким, яким його малює браузер: обчислене значення в canvas 1×1 → `rgb(r, g, b)`. Рядок `oklch(… 0 300)` несе відтінок і
+ *  при нульовій хромі, тож порівнюємо пікселі, а не рядки. */
+const paintOf = (page, selector) => page.locator(selector).first().evaluate((n) => {
+  const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#ff00ff";
+  ctx.fillStyle = getComputedStyle(n).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgb(${r}, ${g}, ${b})`;
+});
+const grey = (rgb) => { const c = rgb.match(/\d+/g).map(Number); return Math.max(...c) - Math.min(...c) <= 1; };
 const sw = (page, name) => page.locator(".sw", { hasText: name });
 
-test("8: колір простору — «Фіолетовий» фарбує вікно (hue ≈ 300), «Зелений» вертає початковий; стрілки, фішка, назва", async (t) => {
+test("8: колір простору — лише маркер (рішення власника 01.12.2026): «Фіолетовий» фарбує маркер і фішку (hue ≈ 300), вікно лишається сірим; «Зелений» вертає; стрілки, назва", async (t) => {
   const { page, errors } = await boot(t, { color: "space-1" });
   await gear(page);
   await page.click('.set-nav [data-v="space"]');
@@ -139,18 +153,19 @@ test("8: колір простору — «Фіолетовий» фарбує �
   assert.equal(await h1(page), "Простір");
   assert.equal(await page.locator("#set-sp-name").inputValue(), "Studio");
   assert.equal(await page.locator(".sp-path span").count(), 1, "тека показана");
-  const initialBg = await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor);
+  const initialBg = await paintOf(page, "#bar");
   const initialMeta = await page.locator('meta[name="theme-color"]').getAttribute("content");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-1");
   assert.equal(await page.locator('.sw[aria-checked="true"]').count(), 1);
-  assert.ok(Math.abs((await hueOf(page, "#bar")) - 162) < 6, "початково — зелений відтінок");
+  assert.ok(grey(initialBg), `смуга сіра: ${initialBg}`);
+  assert.ok(Math.abs((await hueOf(page, "--sp-mark")) - 162) < 6, "початково — зелений маркер");
 
   await sw(page, "Фіолетовий").click();
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-5", null, { timeout: 15000 });
-  const hue = await hueOf(page, "#bar");
-  assert.ok(Math.abs(hue - 300) < 8, `смуга фіолетова: hue ${hue}`);
-  assert.notEqual(await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor), initialBg);
-  assert.notEqual(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta, "theme-color пішов за простором");
+  const hue = await hueOf(page, "--sp-mark");
+  assert.ok(Math.abs(hue - 300) < 8, `маркер фіолетовий: hue ${hue}`);
+  assert.equal(await paintOf(page, "#bar"), initialBg, "вікно за простором не йде");
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta, "theme-color лишився сірим");
   assert.match(await page.locator(".space-chip .space-dot, .space-chip [style]").first().getAttribute("style"), /--space-5/, "фішка простору — фіолетова");
   assert.equal(await sw(page, "Фіолетовий").getAttribute("aria-checked"), "true");
 
@@ -168,7 +183,7 @@ test("8: колір простору — «Фіолетовий» фарбує �
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-6", null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => document.activeElement?.dataset?.val), "space-6", "фокус пішов за вибором");
-  assert.ok(Math.abs((await hueOf(page, "#bar")) - 200) < 8, "бірюзовий");
+  assert.ok(Math.abs((await hueOf(page, "--sp-mark")) - 200) < 8, "бірюзовий маркер");
 
   /* Назва: Enter зберігає й дзеркалиться в навігації. */
   await page.fill("#set-sp-name", "Нова назва");
@@ -177,7 +192,7 @@ test("8: колір простору — «Фіолетовий» фарбує �
 
   await sw(page, "Зелений").click();
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-1", null, { timeout: 15000 });
-  assert.equal(await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor), initialBg, "«Зелений» повернув початковий фон");
+  assert.equal(await paintOf(page, "#bar"), initialBg, "фон той самий і з «Зеленим»");
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta);
   assert.deepEqual(errors, []);
 });
