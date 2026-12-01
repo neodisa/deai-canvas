@@ -121,9 +121,8 @@ for (const space of SPACES) {
   });
 }
 
-test("еталони просторів відрізняються акцентом — інакше перемикання простору нічого не перевіряє", async () => {
+test("еталони двох просторів однакові: акцент Mono від простору не залежить (рішення власника 01.12.2026; маркер стереже ds-tokens.test.mjs)", async () => {
   const [a, b] = await Promise.all(SPACES.map(async (s) => JSON.parse(await readFile(path.join(REF, `${s}.json`), "utf8"))));
-  const key = "button/primary/rest";
-  assert.ok(a[key] && b[key], `у еталоні немає ${key}`);
-  assert.notEqual(a[key]["background-color"], b[key]["background-color"]);
+  assert.ok(a["button/primary/rest"], "у еталоні немає button/primary/rest");
+  assert.deepEqual(b, a);
 });
