@@ -1,5 +1,5 @@
-/* Agent mark. Port of the flow-v6 prototype (agent-live.js): the logo frame, one eye, and the tab at the bottom as
- * a hand, moved by keyframe tracks.
+/* Agent mark. Port of the flow-v6 prototype agent-live.js, version 4: the logo frame, one eye, and the tab at the
+ * bottom as a hand, moved by keyframe tracks. In 'hybrid' the hand is a capsule on a rail round the outline.
  *
  * Differences from the prototype:
  *   - ES module with no work at import time (importable in node --test); the DOM is touched only inside functions.
@@ -14,8 +14,9 @@
  *                                       every innerHTML write: the slot string never changes, so re-renders are cheap.
  *   mountMarks(root), disposeAgentMarks(root)
  *
- * States: appear, idle, scan, note, work, hammer, write, ask, done, error, off. MARK_STATES lists the four the
- * panel uses; every state above is accepted.
+ * States: appear, idle, scan, note, work, think, write, search, fix, draw, ask, done, error, off. MARK_STATES lists
+ * the four the panel uses; every state above is accepted. work takes turns: think, write, search, fix, draw; each of
+ * the five also loops on its own. 'hammer' was removed: it is an alias of idle (the root says idle).
  *
  * Clock: a mark rendered again with the same key and state keeps its animation clock, so innerHTML re-renders do not
  * restart it. A new state on the same key blends from the pose on screen. Marks without a key restart on insertion.
@@ -53,20 +54,45 @@ var DOCK = { p0: [46, 236], s: [
   [118.868, 283, 125, 276.868, 125, 269.304], [125, 261.739, 131.132, 255.607, 138.696, 255.607],
   seg([138.696, 255.607], [138.696, 236]), seg([138.696, 236], [46, 236])
 ] };
-var K = 8.28;                      // 0.552 x the capsule radius 15
-var FREE = { p0: [55, 247], s: [
-  [55 - K, 247, 40, 262 - K, 40, 262], [40, 262 + K, 55 - K, 277, 55, 277],
-  seg([55, 277], [90, 277]), seg([90, 277], [125, 277]),
-  [125 + K, 277, 140, 262 + K, 140, 262], [140, 262 - K, 125 + K, 247, 125, 247],
-  seg([125, 247], [90, 247]), seg([90, 247], [55, 247])
+// 84 x 34, about the tab's own area, so the hand keeps its weight when it leaves the slot.
+var K = 9.39;                      // 0.552 x the capsule radius 17
+var FREE = { p0: [65, 245], s: [
+  [65 - K, 245, 48, 262 - K, 48, 262], [48, 262 + K, 65 - K, 279, 65, 279],
+  seg([65, 279], [90, 279]), seg([90, 279], [115, 279]),
+  [115 + K, 279, 132, 262 + K, 132, 262], [132, 262 - K, 115 + K, 245, 115, 245],
+  seg([115, 245], [90, 245]), seg([90, 245], [65, 245])
 ] };
+var CAP = 25;                      // half the distance between the capsule's cap centres
+// PALM: the lifted hand opens into a mitten at its far end (it waves with it, or strikes with it as a fist);
+// the same 8 segments, the back cap where the capsule has it, so the shoulder does not move.
+var PALM = { p0: [57, 228], s: [
+  [36.5, 228, 24, 240.9, 24, 262], [24, 283.1, 36.5, 296, 57, 296],
+  [80, 296, 88, 279, 98, 279], seg([98, 279], [115, 279]),
+  [124.39, 279, 132, 271.39, 132, 262], [132, 252.61, 124.39, 245, 115, 245],
+  seg([115, 245], [98, 245]), [88, 245, 80, 228, 57, 228]
+] };
+// THUMB: a short thick capsule out of the palm's top edge, leaning forward, grown from its base A (pose field ht).
+var THUMB = (function () {
+  var A = [78, 236], B = [66, 212], r = 12, k = .552 * r, len = Math.sqrt(144 + 576);
+  var d = [(B[0] - A[0]) / len, (B[1] - A[1]) / len], n = [-d[1], d[0]];
+  var P = function (c, a, b) { return [c[0] + n[0] * a + d[0] * b, c[1] + n[1] * a + d[1] * b]; };
+  var l = function (p, q, t) { return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
+  var p0 = P(A, r, 0), q1 = P(B, r, 0), q2 = P(B, -r, 0), p3 = P(A, -r, 0);
+  return { A: A, p0: p0, s: [[l(p0, q1, 1 / 3), l(p0, q1, 2 / 3), q1], [P(B, r, k), P(B, k, r), P(B, 0, r)],
+    [P(B, -k, r), P(B, -r, k), q2], [l(q2, p3, 1 / 3), l(q2, p3, 2 / 3), p3],
+    [P(A, -r, -k), P(A, -k, -r), P(A, 0, -r)], [P(A, k, -r), P(A, r, -k), p0]] };
+})();
+// The rail: the line the free hand's cap centres run on, round the outside of the frame at the depth the hand
+// has under its slot (6.4 out from the edge, so the capsule is always 7 units tucked into the body).
+// Bottom edge leftwards, bottom-left chamfer, left side up, top-left chamfer, top edge.
+var RAIL = [[140, 262], [34.927, 262], [-6.393, 220.68], [-6.393, 45.127], [45.127, -6.393], [240, -6.393]];
 var EC = [141.08, 128];            // eye centre = centre of the logo inset
 var BC = [141.5, 141.5];           // body centre for the 'frame' variant
 var HB = [141.5, 210];             // 'hybrid' body anchor: low, so squash sits on the base
 var BR = [283, 283];               // 'hybrid' leans away from the hand towards this corner (pose field bs)
 var LAG = 70;                      // ms the 'hybrid' body trails the eye
 var HC = [90, 262];                // hand pivot, middle of the tab
-var WRIST = [132, 262];            // the hand waves around this point (hand coordinates: the capsule's right end)
+var WRIST = [115, 262];            // the hand lifts and waves around its back cap (hand coordinates)
 // Eye boxes in logo units. 'gaze' and 'hybrid' use a larger soft eye; 'roll' and 'frame' keep the logo inset.
 var EYE = { hybrid: [64, 42], gaze: [64, 42], roll: [52.18, 43.72], frame: [52.18, 43.72] };
 var GAZE_EYE = '<rect class="aml-eye" x="109.08" y="107" width="64" height="42" rx="16"';
@@ -79,18 +105,22 @@ var STATES = {
   scan: { loop: true },
   note: { loop: true },
   work: { loop: true },
-  hammer: { loop: true },
+  think: { loop: true },
+  search: { loop: true },
+  fix: { loop: true },
+  draw: { loop: true },
   write: { loop: true },
   ask: { loop: false },   // holds, then re-nudges from its loop frame
   done: { loop: false },
   error: { loop: false },
   off: { loop: false }
 };
-var VARIANT_NAMES = ['hybrid', 'gaze', 'roll', 'frame'];
 
 // Pose: x, y (logo units), sx, sy, angle (deg), flex (frame bend), insertY (eye inside the frame), close (0..1 lid),
-// hand: hx, hy, ha, hs (offset, tilt, scale around HC), hw (wave around the wrist), hm (0 docked tab .. 1 capsule),
-// bs ('hybrid' body scale towards BR, to make room for the hand).
+// hand: hx, hy, ha, hs (offset, tilt, scale around HC), hw (lift/wave around the back cap), hm (0 docked tab .. 1 capsule),
+// hp (how far the free hand has slid along the rail, logo units), hd (how deep it is tucked in from the rail),
+// hf (0 capsule .. 1 open palm at the far end), ht (0 .. 1 thumb out; a palm without the thumb is a fist),
+// bs ('hybrid' body scale towards BR).
 // gaze/roll/hybrid move the eye; frame moves the body; hybrid's body follows the eye on its own.
 // Row: [ms, pose, arc, loopFromHere]; arc lifts the move into that pose, in logo units.
 var L = 1;
@@ -264,90 +294,105 @@ var TRACKS = {
 // ---- generated hand states ------------------------------------------------------------------------------
 var LOOK = {
   gaze: {
-    hand: { x: -18, y: 16, sx: 1.06, sy: .8 }, up: { x: 6, y: -17, sx: .92, sy: 1.14 }, follow: 2.4,
-    raise: { y: 7, sx: .96, sy: 1.1 }, hit: { y: 15, sx: 1.2, sy: .56 }, down: { y: 11, sx: 1.04, sy: .9 }
+    hand: { x: -18, y: 16, sx: 1.06, sy: .8 }, up: { x: 6, y: -17, sx: .92, sy: 1.14 }, follow: 2.4
   },
   roll: {
-    hand: { x: -14, y: 14, angle: -16 }, up: { x: 6, y: -14, angle: 12 }, follow: 2,
-    raise: { y: 6, angle: -14 }, hit: { y: 15, angle: 9, sx: 1.1, sy: .82 }, down: { y: 10, angle: -6 }
+    hand: { x: -14, y: 14, angle: -16 }, up: { x: 6, y: -14, angle: 12 }, follow: 2
   },
   frame: {
-    hand: { angle: -4, x: -3, insertY: 10 }, up: { angle: 3, y: -3, insertY: -14 }, follow: 0,
-    raise: { y: -4, sy: 1.04, flex: 3, insertY: 4 }, hit: { y: 6, sx: 1.05, sy: .92, flex: -6, insertY: 12 }, down: { insertY: 8 }
+    hand: { angle: -4, x: -3, insertY: 10 }, up: { angle: 3, y: -3, insertY: -14 }, follow: 0
   }
 };
 LOOK.hybrid = LOOK.gaze;
 
-// Stations of the hand on its walk round the outside of the frame (centre of the capsule, tilt), all with the
-// capsule shape (hm 1) at .9 size; bs leans the body away so the walk stays inside the box.
-function at(cx, cy, ha, bs) { return { hx: cx - HC[0], hy: cy - HC[1], ha: ha, hs: .9, hm: 1, bs: bs }; }
-var OUT = { hy: 7, hm: 1, hs: .95, bs: .98 };   // just out of the slot, already whole
-var CORNER = at(12, 252, 45, .96);               // along the bottom-left chamfer
-var LOW = at(-16, 212, 80, .94);                 // bottom of the left side
-var SIDE = at(-16, 150, 90, .92);                // halfway up the left side
-var RAISED = at(-14, 6, 96, .91);                 // up over the top-left corner, leaning in
-var COCK = at(-16, 96, 100, .92);                // hammer lifted along the side
-var WIND = at(-12, 66, 114, .92);                // hammer wound up
-var SLOT_HIT = { hy: 6, ha: 0, hm: 0 };          // back in the slot, a little past it: the blow
+// The free hand is a whole capsule that slides along the rail (hp) and is always tucked into the body; at a
+// station it lifts around its back cap (hw), like a limb from a shoulder. bs leans the body away a little so a
+// lifted hand stays in the box. The cap centres are 50 apart; hp 0 is the capsule right under its slot.
+// While it slides it sits 2 units further out than in the slot (hd -2): 9 units in the body, 25 out.
+var OUT = { hm: 1, bs: .985 };                    // out of the slot, already whole, still under it
+var TOP = { hp: 326, hd: -2, hm: 1, bs: .95 };    // back cap on the top-left chamfer, the hand along it
+var CROWN = { hp: 394, hd: -2, hm: 1, bs: .94 };   // lying on the top edge by the corner
+var BROW = { hp: 458, hd: -2, hm: 1, bs: .94 };    // lying on the top edge over the eye
+var SIDE_LO = { hp: 140, hd: -2, hm: 1, bs: .96 }, SIDE_HI = { hp: 300, hd: -2, hm: 1, bs: .95 };
+// TOP with the hand lifted: an open palm, a little smaller; the body leans back to make room for it.
+var TOPL = ext(TOP, { bs: .84, hf: 1, ht: 1 });
+var UP = -90;                                     // hw at TOP: the hand straight out of the chamfer, up and left
+// A lifted hand: turned round its back cap by hw, the shoulder tucked deeper into the body.
+function lift(st, hw, more) { return ext(ext(st, { hw: hw, hd: 9 }), more || {}); }
 
-// Walk from the slot up to RAISED, from t0. eyes: the eye at the corner, on the side and up top.
+// Slide from the slot to the top corner and lift the hand, from t0. eyes: at the slot, on the way, up top.
 function walkUp(t0, e1, e2, e3) {
-  return [[t0 + 80, ext(e1, OUT)], [t0 + 180, ext(e1, CORNER)], [t0 + 270, ext(e2, LOW)], [t0 + 370, ext(e2, SIDE)],
-    [t0 + 500, ext(e3, ext(RAISED, { hw: -8 }))]];
+  return [[t0 + 80, ext(e1, OUT)], [t0 + 400, ext(e2, TOP)], [t0 + 560, ext(e3, lift(TOPL, UP + 6))]];
 }
 function walkDown(t0, e) {
-  return [[t0 + 130, ext(e, SIDE)], [t0 + 230, ext(e, LOW)], [t0 + 320, ext(e, CORNER)], [t0 + 410, ext(e, OUT)], [t0 + 520, ext(e, {})]];
+  return [[t0 + 120, ext(e, TOP)], [t0 + 440, ext(e, OUT)], [t0 + 540, ext(e, {})]];
 }
 function waves(t0, e, list, step) {
-  return list.map(function (w, i) { return [t0 + i * step, ext(e, ext(RAISED, { hw: w }))]; });
+  return list.map(function (w, i) { return [t0 + i * step, ext(e, lift(TOPL, UP + w))]; });
 }
 var E_DOWN = { x: -16, y: 12, sx: 1.04, sy: .9 }, E_LEFT = { x: -26, y: -2 }, E_UPL = { x: -20, y: -16, sx: .92, sy: 1.14 };
 var E_YOU = { x: 6, y: -14, sx: .92, sy: 1.14 }, E_JOY = { x: 4, y: -6, sx: 1.22, sy: .58 };
 
-// hybrid ask: walks up, waves at you, keeps the hand raised and waves again now and then.
+// hybrid ask: the hand slides up, waves at you, stays raised and waves again now and then.
 function askWalk() {
-  return [[0, {}]].concat(walkUp(0, E_DOWN, E_LEFT, E_UPL), waves(650, E_YOU, [11, -10, 10, -4], 140),
-    [[1210, ext(E_YOU, RAISED), 0, L], [3000, ext(E_YOU, RAISED)]], waves(3140, E_YOU, [11, -10, 9, 0], 150));
+  return [[0, {}]].concat(walkUp(0, E_DOWN, E_LEFT, E_UPL), waves(660, E_YOU, [11, -10, 10, -4], 140),
+    [[1220, ext(E_YOU, lift(TOPL, UP)), 0, L], [3000, ext(E_YOU, lift(TOPL, UP))]], waves(3140, E_YOU, [11, -10, 9, 0], 150));
 }
 // hybrid appear: the pop-in, then a hello wave over the corner, then back to the slot.
 function appearWalk(base) {
-  return base.concat(walkUp(685, E_DOWN, E_LEFT, E_YOU), waves(1330, E_YOU, [11, -10, 10, 0], 140), walkDown(1890, E_YOU));
+  return base.concat(walkUp(685, E_DOWN, E_LEFT, E_YOU), waves(1340, E_YOU, [11, -10, 10, 0], 140), walkDown(1900, E_YOU));
 }
 // hybrid done: the hop, a happy wave with a squint, then the hand goes home and the squint stays.
 function doneWalk() {
   return [[0, {}], [110, { y: 14, sx: 1.15, sy: .68, hy: 2 }], [300, ext({ y: -30, sx: .94, sy: 1.22, angle: -8 }, OUT)],
-    [420, ext({ y: 3, sx: 1.29, sy: .5 }, CORNER)], [500, ext(E_JOY, LOW)], [590, ext(E_JOY, SIDE)], [700, ext(E_JOY, ext(RAISED, { hw: 11 }))]]
-    .concat(waves(840, E_JOY, [-10, 10, 0], 140), walkDown(1120, E_JOY));
+    [420, ext({ y: 3, sx: 1.29, sy: .5 }, OUT)], [700, ext(E_JOY, TOP)], [810, ext(E_JOY, lift(TOPL, UP + 11))]]
+    .concat(waves(930, E_JOY, [-10, 10, 0], 140), walkDown(1220, E_JOY));
 }
-// hybrid hammer: the hand walks out, lifts along the side, winds up and slams back into its slot; three blows.
-function hammerWalk() {
-  var rows = [[0, {}], [80, ext(E_DOWN, OUT)], [180, ext(E_LEFT, CORNER)], [270, ext(E_LEFT, LOW)]], t = 400;
-  for (var i = 0; i < 3; i++) {
-    var hard = i === 2 ? 1.25 : 1;
-    rows.push([t, ext({ x: -22, y: -10, sy: 1.08 }, COCK)]);
-    rows.push([t + 200, ext({ x: -20, y: -16, sx: .94, sy: 1.14 }, i === 2 ? at(-10, 54, 122, .92) : WIND)]);
-    rows.push([t + 250, ext({ x: -12, y: 4 }, LOW)]);
-    rows.push([t + 300, ext(amp({ x: -8, y: 16, sx: 1.22, sy: .52 }, hard), SLOT_HIT)]);
-    rows.push([t + 440, ext({ x: -8, y: 10, sy: .9 }, {})]);
-    if (i < 2) { rows.push([t + 540, ext(E_DOWN, OUT)]); rows.push([t + 620, ext(E_LEFT, CORNER)]); rows.push([t + 700, ext(E_LEFT, LOW)]); }
-    t += 800;
+// ---- work bouts (owner, 30.11: more kinds of work; the hammer is gone) ----
+var E_UP = { x: 16, y: -20, sx: .96, sy: 1.1 }, E_TOPL = { x: -12, y: -22, sx: .9, sy: 1.12 };
+// think: the hand goes up and scratches the top of the head, the eye looks up and away, blinks slowly.
+function thinkBout() {
+  var rows = [[0, {}], [80, ext(E_DOWN, OUT)], [560, ext(E_TOPL, CROWN)]], t = 640;
+  for (var i = 0; i < 8; i++, t += 85) {
+    rows.push([t, ext(ext(E_TOPL, { sy: i % 2 ? 1.02 : 1.12 }), ext(CROWN, { hp: CROWN.hp + (i % 2 ? 10 : -8), hd: i % 2 ? -1 : -3 }))]);
   }
-  rows.push([t - 200, {}]);
+  rows.push([t + 120, ext(E_UP, CROWN)], [t + 900, ext(E_UP, CROWN)], [t + 980, ext(E_UP, ext(CROWN, { close: .92 }))],
+    [t + 1100, ext(E_UP, CROWN)], [t + 1500, ext(E_UP, CROWN)], [t + 1980, ext(E_DOWN, OUT)], [t + 2080, {}]);
   return rows;
 }
-// In-slot hammer for gaze/roll/frame: the hand lifts and strikes three times, the last blow harder.
-function hammerSlot(v) {
-  var k = LOOK[v], rows = [[0, {}], [150, ext(k.down, { hy: -2 })]], t = 330;
-  for (var i = 0; i < 3; i++) {
-    var hard = i === 2 ? 1.25 : 1;
-    rows.push([t, ext(k.raise, { hy: -15 * hard, ha: -16 * hard })]);
-    rows.push([t + 85, ext(amp(k.hit, hard), { hy: 5, ha: 5 })]);
-    rows.push([t + 210, ext(k.down, {})]);
-    t += i === 1 ? 470 : 380;
+// search: the hand lies over the eye like a visor, the eye squints far to one side, then the other.
+function searchBout() {
+  var V = ext(BROW, { hw: 7 }), FAR_L = { x: -38, y: -4, sx: 1.04, sy: .74 }, FAR_R = { x: 38, y: -4, sx: 1.04, sy: .74 };
+  return [[0, {}], [80, ext(E_DOWN, OUT)], [640, ext(E_UP, BROW)], [780, ext({ y: -4, sy: .78 }, V)],
+    [1020, ext(FAR_L, V)], [1700, ext(FAR_L, V)], [1960, ext(FAR_R, V)], [2640, ext(FAR_R, V)],
+    [2860, ext({ y: -4, sy: .78 }, V)], [3000, ext({ y: -4 }, BROW)], [3560, ext(E_DOWN, OUT)], [3660, {}]];
+}
+// fix: the hand rubs fast back and forth under the frame like an eraser, the eye squints at it; a small hop when done.
+function fixBout() {
+  var LOOKD = { x: -6, y: 18, sx: 1.08, sy: .68 }, rows = [[0, {}], [80, ext(E_DOWN, OUT)], [200, ext(LOOKD, ext(OUT, { hp: 22, hd: -1 }))]], t = 280;
+  for (var i = 0; i < 10; i++, t += 70) {
+    rows.push([t, ext(ext(LOOKD, { x: i % 2 ? -2 : -10 }), ext(OUT, { hp: i % 2 ? 2 : 44, hd: -1, ha: i % 2 ? 3 : -3 }))]);
   }
-  rows.push([t + 70, {}]);
+  rows.push([t + 140, ext({ x: -4, y: 14, sx: 1.04, sy: .8 }, ext(OUT, { hp: 22 }))], [t + 620, ext({ x: 6, y: 12, sx: 1.04, sy: .8 }, ext(OUT, { hp: 22 }))],
+    [t + 780, ext({ y: -12, sx: .9, sy: 1.16 }, OUT)], [t + 940, { y: 4, sx: 1.1, sy: .8 }], [t + 1080, {}]);
   return rows;
 }
+// draw: the hand draws a long line up the left side and back down, the eye follows the stroke.
+function drawBout() {
+  return [[0, {}], [80, ext(E_DOWN, OUT)], [380, ext({ x: -28, y: 14 }, SIDE_LO)],
+    [1100, ext({ x: -28, y: -16 }, SIDE_HI)], [1250, ext({ x: -24, y: -14, sy: .9 }, SIDE_HI)],
+    [1950, ext({ x: -28, y: 12 }, SIDE_LO)], [2100, ext({ x: -24, y: 10, sy: .9 }, SIDE_LO)],
+    [2260, ext({ x: -12, y: 6 }, lift(SIDE_LO, -18))], [2560, ext(E_DOWN, OUT)], [2660, {}]];
+}
+// Variants other than hybrid keep the hand in its slot: same bout, walking fields dropped.
+function slotOnly(rows) {
+  return rows.map(function (r) {
+    var p = {}, k;
+    for (k in r[1]) if (!/^(hp|hd|hw|hm|hs|hf|ht|bs)$/.test(k)) p[k] = r[1][k];
+    return [r[0], p, r[2], r[3]];
+  });
+}
+
 // Write: the eye drops to the hand and follows it; each letter is a small up-down stroke, then a carriage return.
 function write(v, lines) {
   var k = LOOK[v], rows = [[0, {}], [180, ext(k.hand, {})]], t = 300;
@@ -379,25 +424,29 @@ function seq(bouts, gap, tail) {
   return out;
 }
 
-// hybrid: the gaze rows, with the walking hand for appear, ask, done and hammer.
+// hybrid: the gaze rows, with the walking hand for appear, ask and done.
 TRACKS.hybrid = JSON.parse(JSON.stringify(TRACKS.gaze));
 TRACKS.hybrid.appear = appearWalk(TRACKS.hybrid.appear);
 TRACKS.hybrid.ask = askWalk();
 TRACKS.hybrid.done = doneWalk();
 var WORK_GAP = 170, WORK_STILL = {};
 Object.keys(TRACKS).forEach(function (v) {
-  var T = TRACKS[v], h = v === 'hybrid' ? hammerWalk() : hammerSlot(v);
-  T.hammer = seq([h], 0, 380);
+  var T = TRACKS[v], own = v === 'hybrid' ? function (rows) { return rows; } : slotOnly, th = own(thinkBout());
   T.write = write(v, [7, 5]);
   T.note = note(v);
-  T.work = seq([h, write(v, [6]), T.press], WORK_GAP, 520);
-  WORK_STILL[v] = h[h.length - 1][0] + WORK_GAP + 630;   // the fourth letter of the write bout
+  T.think = seq([th], 0, 300);
+  T.search = seq([own(searchBout())], 0, 300);
+  T.fix = seq([own(fixBout())], 0, 300);
+  T.draw = seq([own(drawBout())], 0, 300);
+  // work takes turns: thinks, writes, searches, fixes, draws
+  T.work = seq([th, write(v, [6]), own(searchBout()), own(fixBout()), own(drawBout())], WORK_GAP, 520);
+  WORK_STILL[v] = th[th.length - 1][0] + WORK_GAP + 630;   // the fourth letter of the write bout
   delete T.press;
 });
 
-// Static pose per state (reduced motion): a time on the track, 'end', 'loop' (the hold of ask), or per variant.
+// Static pose per state (reduced motion): a time on the track, 'end', 'loop' (the hold of ask) or 'work'.
 var STILL = {
-  appear: 685, idle: 0, scan: 1130, note: 600, work: 'work', hammer: { hybrid: 600, other: 415 }, write: 630,
+  appear: 685, idle: 0, scan: 1130, note: 600, work: 'work', think: 1800, search: 1300, fix: 280, draw: 1100, write: 630,
   ask: 'loop', done: 'end', error: 'end', off: 0
 };
 // Fit per size class (<=16, <=20, larger): viewBox x, y, side, then the gain of body motion and of flex.
@@ -410,8 +459,7 @@ var FIT = {
   frame: [[-33, -31, 349, .5, 0], [-46, -44, 375, .66, .5], [-56, -54, 395, .8, .8]]
 };
 
-
-var NEUTRAL = { x: 0, y: 0, sx: 1, sy: 1, angle: 0, flex: 0, insertY: 0, close: 0, hx: 0, hy: 0, ha: 0, hs: 1, hw: 0, hm: 0, bs: 1 };
+var NEUTRAL = { x: 0, y: 0, sx: 1, sy: 1, angle: 0, flex: 0, insertY: 0, close: 0, hx: 0, hy: 0, ha: 0, hs: 1, hw: 0, hm: 0, hp: 0, hd: 0, hf: 0, ht: 0, bs: 1 };
 var KEYS = Object.keys(NEUTRAL);
 var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
 
@@ -451,7 +499,6 @@ function sample(tr, t, once) {
 }
 function stillPose(v, s) {
   var tr = TRACKS[v][s], at = STILL[s];
-  if (at && typeof at === 'object') at = has(at, v) ? at[v] : at.other;
   at = at === 'end' ? tr.end : at === 'loop' ? Math.max(0, tr.loop) : at === 'work' ? WORK_STILL[v] : at;
   return sample(tr, at, true);
 }
@@ -511,23 +558,51 @@ function bodyD(flex) {
   }
   return (bodies[q] = s);
 }
-function handD(hm, flex) {
-  var m = Math.round(Math.max(0, Math.min(1, hm)) * 20) / 20, q = Math.round(flex * 2) / 2, id = m + '|' + q;
+function handD(hm, flex, hf, ht) {
+  // the docked tab bends with the frame; the free capsule moves round it and stays straight
+  var r20 = function (v) { return Math.round(Math.max(0, Math.min(1, v || 0)) * 20) / 20; };
+  var m = r20(hm), f = r20(hf), tz = r20((hf || 0) * (ht || 0)), q = Math.round(flex * (1 - m) * 2) / 2;
+  var id = m + '|' + q + '|' + f + '|' + tz;
   if (hands[id]) return hands[id];
-  var pt = function (ax, ay, bx, by) {
-    var p = bendPt(ax + (bx - ax) * m, ay + (by - ay) * m, q);
+  var pt = function (a, b, c, j) {   // tab -> capsule by m, then -> palm by f
+    var x = a[j] + (b[j] - a[j]) * m, y = a[j + 1] + (b[j + 1] - a[j + 1]) * m;
+    var p = bendPt(x + (c[j] - x) * f, y + (c[j + 1] - y) * f, q);
     return p[0].toFixed(2) + ' ' + p[1].toFixed(2);
   };
-  var s = 'M' + pt(DOCK.p0[0], DOCK.p0[1], FREE.p0[0], FREE.p0[1]);
+  var s = 'M' + pt(DOCK.p0, FREE.p0, PALM.p0, 0);
   for (var i = 0; i < 8; i++) {
-    var a = DOCK.s[i], b = FREE.s[i];
-    s += 'C' + pt(a[0], a[1], b[0], b[1]) + ' ' + pt(a[2], a[3], b[2], b[3]) + ' ' + pt(a[4], a[5], b[4], b[5]);
+    var a = DOCK.s[i], b = FREE.s[i], c = PALM.s[i];
+    s += 'C' + pt(a, b, c, 0) + ' ' + pt(a, b, c, 2) + ' ' + pt(a, b, c, 4);
   }
-  return (hands[id] = s + 'Z');
+  s += 'Z';
+  if (tz) {
+    var A = THUMB.A, tp = function (p) { return (A[0] + (p[0] - A[0]) * tz).toFixed(2) + ' ' + (A[1] + (p[1] - A[1]) * tz).toFixed(2); };
+    s += 'M' + tp(THUMB.p0);
+    for (var k = 0; k < THUMB.s.length; k++) s += 'C' + tp(THUMB.s[k][0]) + ' ' + tp(THUMB.s[k][1]) + ' ' + tp(THUMB.s[k][2]);
+    s += 'Z';
+  }
+  return (hands[id] = s);
 }
-// The hand: offset, tilt and scale around HC, then a wave around the wrist.
+// A point s logo units along the rail (straight on past either end).
+function rail(s) {
+  for (var i = 1; i < RAIL.length; i++) {
+    var a = RAIL[i - 1], b = RAIL[i], len = Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+    if (s <= len || i === RAIL.length - 1) return [a[0] + (b[0] - a[0]) * s / len, a[1] + (b[1] - a[1]) * s / len];
+    s -= len;
+  }
+}
+// The hand: offset, tilt and scale around HC, then a lift/wave around its back cap (WRIST).
+// With hp the capsule sits on the rail: back cap and front cap both on it, so it hugs the edge round corners too.
 function handMat(p) {
-  var b = mat(HC[0], HC[1], p.hx, p.hy, p.ha, p.hs, p.hs);
+  var hx = p.hx, hy = p.hy, ha = p.ha;
+  if (p.hp || p.hd) {
+    var s = RAIL[0][0] - HC[0] - CAP * p.hs + p.hp, t = rail(s), f = rail(s + 2 * CAP * p.hs);
+    var th = Math.atan2(f[1] - t[1], f[0] - t[0]) * 180 / Math.PI;
+    if (th < 90) th += 360;
+    var r = th * Math.PI / 180, d = p.hd;   // hd: tuck the capsule that deep into the body (< 0: further out)
+    hx += (t[0] + f[0]) / 2 - HC[0] - Math.sin(r) * d; hy += (t[1] + f[1]) / 2 - HC[1] + Math.cos(r) * d; ha += th - 180;
+  }
+  var b = mat(HC[0], HC[1], hx, hy, ha, p.hs, p.hs);
   if (!p.hw) return b;
   return mul(mat(b[0] * WRIST[0] + b[2] * WRIST[1] + b[4], b[1] * WRIST[0] + b[3] * WRIST[1] + b[5], 0, 0, p.hw, 1, 1), b);
 }
@@ -545,7 +620,7 @@ function geom(v, p, fit, q) {
     return {
       body: p.bs === 1 ? follow : mul(follow, mat(BR[0], BR[1], 0, 0, 0, p.bs, p.bs)),
       eye: mat(EC[0], EC[1], p.x, p.y, p.angle, floor(p.sx, EYE.gaze[0], fit.upp), floor(p.sy * open, EYE.gaze[1], fit.upp)),
-      hand: hand, d: bodyD(flex), hd: handD(p.hm, flex)
+      hand: hand, d: bodyD(flex), hd: handD(p.hm, flex, p.hf, p.ht)
     };
   }
   if (v === 'frame') {
@@ -553,13 +628,13 @@ function geom(v, p, fit, q) {
     return {
       body: mat(BC[0], BC[1], p.x * g, p.y * g, p.angle * g, 1 + (p.sx - 1) * g, 1 + (p.sy - 1) * g),
       eye: mat(EC[0], EC[1], 0, p.insertY, 0, 1, floor(open, EYE.frame[1], fit.upp)),
-      hand: hand, d: bodyD(p.flex * fit.flex), hd: handD(p.hm, p.flex * fit.flex)
+      hand: hand, d: bodyD(p.flex * fit.flex), hd: handD(p.hm, p.flex * fit.flex, p.hf, p.ht)
     };
   }
   return {
     body: null,
     eye: mat(EC[0], EC[1], p.x, p.y, p.angle, floor(p.sx, EYE[v][0], fit.upp), floor(p.sy * open, EYE[v][1], fit.upp)),
-    hand: hand, d: BODY, hd: handD(p.hm, 0)
+    hand: hand, d: BODY, hd: handD(p.hm, 0, p.hf, p.ht)
   };
 }
 
@@ -589,8 +664,13 @@ function phaseFor(key, v, s) {
   for (var i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
   return (Math.abs(h) % 1000) / 1000 * TRACKS[v].idle.end;
 }
+// Removed states that old callers may still pass.
+var ALIAS = { hammer: 'idle' };
+function canon(s) { return has(ALIAS, s) ? ALIAS[s] : s; }
+
 function render(v, s, size, key) {
   v = has(TRACKS, v) ? v : MARK_VARIANT;
+  s = canon(s);
   if (!has(STATES, s)) throw new Error('agentMark: unknown state ' + s);
   size = Number(size) > 0 ? Number(size) : 20;
   var t = now(), pose, lag;
@@ -628,6 +708,7 @@ function render(v, s, size, key) {
 export function agentMark(state, size, key) { return render(MARK_VARIANT, state, size, key); }
 export function agentMarkConcept(variant, state, size, key) { return render(variant, state, size, key); }
 export function agentMarkSlot(state, size, key) {
+  state = canon(state);
   if (!has(STATES, state)) throw new Error('agentMark: unknown state ' + state);
   size = Number(size) > 0 ? Number(size) : 20;
   return '<span class="am-slot" data-am-slot data-am-state="' + esc(state) + '" data-am-size="' + size + '"' +
@@ -742,6 +823,7 @@ export function mountMarks(root) {
   var slots = root.querySelectorAll('[data-am-slot]');
   for (var i = 0; i < slots.length; i++) {
     var sl = slots[i], s = sl.getAttribute('data-am-state'), size = sl.getAttribute('data-am-size'), key = sl.getAttribute('data-am-key');
+    s = canon(s);
     if (!has(STATES, s)) s = 'idle';
     var sig = s + '|' + size + '|' + (key || '');
     if (sl.getAttribute('data-am-mounted') === sig) continue;
@@ -778,6 +860,17 @@ export function __setStill(v) { forcedStill = v == null ? null : !!v; }
 export function __clocks() {
   var o = {};
   for (var k in clocks) o[k] = { v: clocks[k].v, s: clocks[k].s, start: clocks[k].start, phase: clocks[k].phase };
+  return o;
+}
+/** Geometry of a track at time t (ms) at a size; s === null is the neutral pose. For bounds tests. */
+export function __geomAt(v, s, t, size) {
+  var fit = fitFor(v, size), p = s === null ? NEUTRAL : sample(TRACKS[v][s], t);
+  var q = s === null ? NEUTRAL : sample(TRACKS[v][s], t - LAG);
+  return { fit: fit, g: geom(v, p, fit, q), p: p, end: s === null ? 0 : TRACKS[v][s].end };
+}
+export function __tracks() {
+  var o = {};
+  for (var v in TRACKS) { o[v] = {}; for (var s in TRACKS[v]) o[v][s] = { end: TRACKS[v][s].end, loop: TRACKS[v][s].loop }; }
   return o;
 }
 export function __animState() {

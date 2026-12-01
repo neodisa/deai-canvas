@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../app/agent-mark.js';
 
-const ALL = ['appear', 'idle', 'scan', 'note', 'work', 'hammer', 'write', 'ask', 'done', 'error', 'off'];
+const ALL = ['appear', 'idle', 'scan', 'note', 'work', 'think', 'write', 'search', 'fix', 'draw', 'ask', 'done', 'error', 'off'];
 
 test('модуль імпортується в Node без DOM і нічого не підключає', () => {
   assert.deepEqual(M.MARK_STATES, ['idle', 'ask', 'work', 'done']);
@@ -92,6 +92,183 @@ test('статичний режим: поза не залежить від ча�
   const c = M.agentMark('work', 20, 'moving');
   M.__setNow(() => 1500);
   assert.notEqual(c, M.agentMark('work', 20, 'moving'));
+  M.__reset();
+});
+
+test('hammer прибрано: виклик малюється як idle (корінь каже idle), слот теж', () => {
+  M.__reset();
+  const h = M.agentMark('hammer', 22, 'hm');
+  assert.match(h, /data-am-state="idle"/);
+  assert.match(h, /class="am am-idle"/);
+  assert.doesNotMatch(h, /hammer/);
+  for (const v of ['hybrid', 'gaze', 'roll', 'frame']) assert.match(M.agentMarkConcept(v, 'hammer', 18, null), /data-am-state="idle"/);
+  const sl = M.agentMarkSlot('hammer', 16, 'x');
+  assert.match(sl, /data-am-state="idle"/);
+  assert.doesNotMatch(sl, /hammer/);
+  assert.equal(M.__tracks().hybrid.hammer, undefined);
+  M.__reset();
+});
+
+const attr = (html, cls, name) => (html.match(new RegExp(`class="${cls}"[^>]*? ${name}="([^"]*)"`)) || [])[1];
+const frameOf = (html) => [attr(html, 'aml-hand', 'transform'), attr(html, 'aml-eye', 'transform'), attr(html, 'aml-hand', 'd')].join('|');
+
+test('think, search, fix, draw: свій data-am-state і рух у часі', () => {
+  for (const [s, t] of [['think', 700], ['search', 700], ['fix', 300], ['draw', 600], ['ask', 300]]) {
+    M.__reset();
+    M.__setStill(false);
+    M.__setNow(() => 0);
+    const a = M.agentMark(s, 22, 'mv-' + s);
+    assert.match(a, new RegExp(`data-am-state="${s}"`));
+    assert.match(a, new RegExp(`class="am am-${s}"`));
+    M.__setNow(() => t);
+    const b = M.agentMark(s, 22, 'mv-' + s);
+    assert.notEqual(frameOf(a), frameOf(b), s + ' має рухатись');
+    assert.ok(M.__tracks().hybrid[s].end > t, s);
+  }
+  M.__reset();
+});
+
+test('кожен із п’яти епізодів — окремий цикл: loop від нуля', () => {
+  const T = M.__tracks().hybrid;
+  for (const s of ['think', 'write', 'search', 'fix', 'draw', 'work']) assert.equal(T[s].loop, 0, s);
+  for (const s of ['ask', 'done', 'error', 'off', 'appear']) assert.equal(T[s].loop < 0 || s === 'ask', true, s);
+});
+
+test('work проходить усі п’ять епізодів по черзі: think → write → search → fix → draw', () => {
+  const T = M.__tracks().hybrid, GAP = 170, WRITE6 = 1230, TAIL = 300;
+  const th = T.think.end - TAIL, se = T.search.end - TAIL, fx = T.fix.end - TAIL, dr = T.draw.end - TAIL;
+  const win = {
+    think: [0, th], write: [th + GAP, th + GAP + WRITE6],
+    search: [th + 2 * GAP + WRITE6, th + 2 * GAP + WRITE6 + se],
+    fix: [th + 3 * GAP + WRITE6 + se, th + 3 * GAP + WRITE6 + se + fx],
+    draw: [th + 4 * GAP + WRITE6 + se + fx, th + 4 * GAP + WRITE6 + se + fx + dr],
+  };
+  assert.equal(T.work.end, win.draw[1] + 520);
+  // seen: чи є в вікні епізоду хоч `dwell` кадрів із цією позою (проліт під час переходу не рахується)
+  const seen = (name, test, dwell = 1) => {
+    const [a, b] = win[name];
+    let n = 0;
+    for (let t = a; t <= b; t += 16) { const p = M.__geomAt('hybrid', 'work', t, 22).p; if (test(p) && ++n >= dwell) return true; }
+    return false;
+  };
+  assert.ok(seen('think', (p) => p.hp > 380 && p.hp < 410 && p.hm === 1, 40), 'think: рука довго лежить на тімені');
+  assert.ok(seen('write', (p) => p.hm === 0 && p.hx > 10), 'write: рука в слоті пише');
+  assert.ok(seen('search', (p) => p.hp > 440 && p.hw > 6), 'search: козирок над оком');
+  assert.ok(seen('fix', (p) => p.hd === -1 && p.hp > 0 && p.hp <= 46 && p.hm === 1), 'fix: стирає під рамкою');
+  assert.ok(seen('draw', (p) => p.hp > 298 && p.hp < 302), 'draw: лінія вгору лівим боком');
+  // між епізодами рука вдома: на початку й наприкінці work — нейтральна поза
+  const z = M.__geomAt('hybrid', 'work', 0, 22).p, e = M.__geomAt('hybrid', 'work', T.work.end, 22).p;
+  for (const p of [z, e]) assert.deepEqual([p.hp, p.hm, p.hw, p.hf], [0, 0, 0, 0]);
+});
+
+/* ---- межі: жодна ділянка жодного треку не виходить за viewBox ---- */
+function pathPts(d, steps = 8) {
+  const pts = [];
+  const re = /([MLCHVZ])([^MLCHVZ]*)/g;
+  let m, x = 0, y = 0;
+  while ((m = re.exec(d))) {
+    const v = m[2].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (m[1] === 'M' || m[1] === 'L') { x = v[0]; y = v[1]; pts.push([x, y]); }
+    else if (m[1] === 'H') { x = v[0]; pts.push([x, y]); }
+    else if (m[1] === 'V') { y = v[0]; pts.push([x, y]); }
+    else if (m[1] === 'C') {
+      for (let i = 0; i < v.length; i += 6) {
+        const p0 = [x, y], p1 = [v[i], v[i + 1]], p2 = [v[i + 2], v[i + 3]], p3 = [v[i + 4], v[i + 5]];
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps, u = 1 - t;
+          pts.push([u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+            u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]]);
+        }
+        x = p3[0]; y = p3[1];
+      }
+    }
+  }
+  return pts;
+}
+const mat = (str) => str.match(/matrix\(([^)]*)\)/)[1].split(' ').map(Number);
+const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+const ID = [1, 0, 0, 1, 0, 0];
+/** Зазор (в одиницях лого) між найдальшою точкою марки і краєм viewBox; < 0 — вихід за межу. */
+function margin(v, s, t, size) {
+  const { fit, g } = M.__geomAt(v, s, t, size);
+  const [vx, vy, vw] = fit.vb.split(' ').map(Number);
+  const body = g.body ? g.body : ID;
+  const all = [];
+  const put = (pts, m) => { for (const p of pts) all.push(apply(body, apply(m, p))); };
+  put(pathPts(g.d), ID);
+  put(pathPts(g.hd), g.hand);
+  const eye = [[109.08, 107], [173.08, 107], [173.08, 149], [109.08, 149]];
+  put(eye, g.eye);
+  let mn = Infinity;
+  for (const [x, y] of all) mn = Math.min(mn, x - vx, y - vy, vx + vw - x, vy + vw - y);
+  return mn;
+}
+
+test('межі: усі треки всіх варіантів у кроці 16 мс при 14 і 32 px — нічого за viewBox', () => {
+  const T = M.__tracks();
+  let n = 0, worst = Infinity;
+  for (const v of Object.keys(T)) for (const s of Object.keys(T[v])) for (const size of [14, 32]) {
+    for (let t = 0; t <= T[v][s].end; t += 16) {
+      const m = margin(v, s, t, size);
+      worst = Math.min(worst, m); n++;
+      assert.ok(m >= -0.001, `${v}/${s} @${t}ms ${size}px: за межею на ${(-m).toFixed(2)}`);
+    }
+  }
+  assert.ok(n > 5000, 'перевірено ' + n);
+  assert.ok(worst < Infinity);
+});
+
+test('межі: гібрид має viewBox -23 -17 318 318, інші варіанти не мають руки поза слотом', () => {
+  assert.match(M.agentMark('idle', 22, null), /viewBox="-23 -17 318 318"/);
+  const T = M.__tracks();
+  for (const v of ['gaze', 'roll', 'frame']) for (const s of Object.keys(T[v])) for (let t = 0; t <= T[v][s].end; t += 80) {
+    const p = M.__geomAt(v, s, t, 22).p;
+    assert.deepEqual([p.hp, p.hd, p.hm, p.hw, p.hf, p.ht, p.bs], [0, 0, 0, 0, 0, 0, 1], `${v}/${s}@${t}: рука лишається в слоті`);
+  }
+});
+
+test('рука гібрида завжди вкорінена в тіло: капсула на рейці перекриває рамку на кожному кроці', () => {
+  const T = M.__tracks().hybrid;
+  const bbox = (pts) => pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [1e9, 1e9, -1e9, -1e9]);
+  for (const s of Object.keys(T)) for (let t = 0; t <= T[s].end; t += 16) {
+    const { g, p } = M.__geomAt('hybrid', s, t, 22);
+    if (p.hm < 1) continue;
+    const h = bbox(pathPts(g.hd).map((q) => apply(g.hand, q))), f = bbox(pathPts(g.d));
+    const w = Math.min(h[2], f[2]) - Math.max(h[0], f[0]), hh = Math.min(h[3], f[3]) - Math.max(h[1], f[1]);
+    assert.ok(w > 5 && hh > 5, `${s}@${t}: рука відірвалась від тіла (${w.toFixed(1)}×${hh.toFixed(1)})`);
+  }
+});
+
+test('новий стан на тому ж key стартує з пози на екрані (рука і око без стрибка), далі пливе', () => {
+  M.__reset();
+  M.__setStill(false);
+  M.__setNow(() => 1000);
+  M.agentMark('think', 22, 'bl');
+  M.__setNow(() => 1700);
+  const before = M.agentMark('think', 22, 'bl');
+  const same = M.agentMark('search', 22, 'bl');            // перехід: той самий момент
+  assert.equal(frameOf(same), frameOf(before));
+  M.__setNow(() => 1770);
+  const mid = M.agentMark('search', 22, 'bl');
+  assert.notEqual(frameOf(mid), frameOf(before));
+  M.__setNow(() => 1700 + 1000);
+  assert.notEqual(frameOf(M.agentMark('search', 22, 'bl')), frameOf(mid));
+  M.__reset();
+});
+
+test('SVG з рендеру збігається з геометрією трека в той самий момент', () => {
+  M.__reset();
+  M.__setStill(false);
+  for (const s of ['think', 'search', 'fix', 'draw', 'ask']) {
+    M.__setNow(() => 0);
+    M.agentMark(s, 22, 'geo-' + s);
+    M.__setNow(() => 650);
+    const h = M.agentMark(s, 22, 'geo-' + s);
+    const { g } = M.__geomAt('hybrid', s, 650, 22);
+    const fmt = (m) => 'matrix(' + m.map((x, i) => Math.round(x * (i < 4 ? 10000 : 100)) / (i < 4 ? 10000 : 100)).join(' ') + ')';
+    assert.equal(attr(h, 'aml-hand', 'transform'), fmt(g.hand), s);
+    assert.equal(attr(h, 'aml-eye', 'transform'), fmt(g.eye), s);
+  }
   M.__reset();
 });
 
