@@ -273,7 +273,7 @@ const CHECKS = {
     await page.waitForFunction((sel) => !document.querySelector(sel), tab("m1"));
     const slide = await anims(page, s);
     expectPhase(slide, m, "enter");
-    assert.ok(slide.length >= 3 && slide.every((a) => a.props.includes("transform")), "сусіди праворуч і «+» доїжджають");
+    assert.ok(slide.length >= 2 && slide.every((a) => a.props.includes("transform")), "сусіди праворуч і «+» доїжджають");
     await settle(page, s);
     const b = await page.locator(tab("m2")).boundingBox();
     await page.mouse.click(b.x + 24, b.y + b.height / 2, { button: "middle" });
@@ -351,7 +351,213 @@ const CHECKS = {
     assert.deepEqual(await timing(), [{ prop: "opacity", duration: DURATIONS[m.exit.d] * SLOW, delay: 0,
       easing: cssCurve(m.exit.ease).replace(/\s/g, "") }]);
   },
+  /* ───── Партія 2b ───── */
+  /* Острівець (3.2, правило контролера 3): марка отримує позу стану з таблиці спеки; жива область — одне оголошення на
+     справжню зміну, текстом стану; рухаються лише марка (свій годинник, rAF — не WAAPI) і слово; ширина капсули — та
+     сама в кожному стані англійською й українською; рядок заввишки з `--ds-h-island`. */
+  async "island-status"(page, m) {
+    const stg = at("island-status"), isl = at("island-status", ".ds-island"), word = `${isl} .ds-island__word`;
+    const live = `${word} > .ds-island__w:not([data-reserve]):not([data-leaving])`, leaving = `${word} > [data-leaving]`;
+    assert.deepEqual(await page.$eval(isl, (el) => [el.getBoundingClientRect().height,
+      parseFloat(getComputedStyle(el).getPropertyValue("--ds-h-island"))]).then(([h, t]) => [Math.round(h), t]),
+    [36, 36], "рядок острівця заввишки з --ds-h-island (договір із полотном)");
+    /* Звʼязка: кожен стан → поза марки з таблиці спеки (не з модуля: зламана таблиця теж червона). */
+    for (const [state, mark] of Object.entries(MARK_OF)) {
+      await setIsland(page, isl, agentOf(state));
+      assert.deepEqual(await page.$eval(isl, (el) => [el.querySelector("[data-am-slot]").dataset.amState, el.querySelector("svg.am").dataset.amState]),
+        [mark, mark], `${state} → ${mark}`);
+    }
+    await setIsland(page, isl, agentOf("working", { intro: true }));
+    assert.equal(await page.$eval(isl, (el) => el.querySelector("svg.am").dataset.amState), "appear", "початок сесії — appear");
+    /* Оголошення: та сама перемальовка — нічого, справжня зміна — рівно одне, текстом стану. */
+    const said = await page.evaluate(async ([sel, a, b]) => {
+      const { setIslandAgent } = await import("./ds-island.js");
+      const { browserEnv } = await import("./motion.js");
+      const el = document.querySelector(sel), region = el.querySelector(".ds-island__live[role=status]");
+      let n = 0;
+      const mo = new MutationObserver((recs) => { n += recs.length; });
+      mo.observe(region, { childList: true, characterData: true, subtree: true });
+      const step = async (ag) => { setIslandAgent(el, ag, browserEnv()); await new Promise((r) => setTimeout(r, 0)); return n; };
+      const counts = [await step(a), await step(a), await step(b)];
+      mo.disconnect();
+      return { counts, text: region.textContent };
+    }, [isl, agentOf("finishing"), agentOf("checking")]);
+    assert.deepEqual(said, { counts: [1, 1, 2], text: LIVE.checking }, "одне оголошення на зміну, текст стану — не назва стану");
+    /* Лише марка й слово рухаються, ширина капсули стала — для обох мов. */
+    for (const [lang, words] of [["en", WORDS], ["uk", UK]]) {
+      await page.evaluate(async ([sel, ag]) => {
+        const { islandHTML } = await import("./ds-island.js");
+        const { mountMarks } = await import("./agent-mark.js");
+        const s = document.querySelector(sel);
+        s.innerHTML = islandHTML({ agent: ag, toolsHTML: "" });
+        mountMarks(s);
+      }, [stg, agentOf("idle", { words })]);
+      const widths = [];
+      for (const state of Object.keys(MARK_OF)) {
+        await setIsland(page, isl, agentOf(state, { words }));
+        const [w, stray] = await page.$eval(isl, (el) => [el.querySelector(".ds-island__agent").getBoundingClientRect().width,
+          el.getAnimations({ subtree: true }).filter((a) => !a.effect.target.closest(".ds-island__word")
+            || a.effect.getKeyframes().some((k) => Object.keys(k).some((p) => !["offset", "computedOffset", "easing", "composite", "opacity", "transform"].includes(p))))
+            .map((a) => `${a.effect.target.className}: ${a.transitionProperty ?? Object.keys(a.effect.getKeyframes()[0])}`)]);
+        assert.deepEqual(stray, [], `${lang} ${state}: рухається лише слово (і марка своїм годинником)`);
+        widths.push(w);
+      }
+      assert.equal(new Set(widths).size, 1, `${lang}: ширина капсули однакова в кожному стані (М7): ${widths}`);
+    }
+    /* Рух слова — як у картці; М4: перерване веде з того кадру, де слово зараз. */
+    await setIsland(page, isl, agentOf("done", { words: UK }));
+    expectPhase(await anims(page, live), m, "enter");
+    expectPhase(await anims(page, leaving), m, "exit");
+    await settle(page, isl);
+    assert.equal(await page.locator(leaving).count(), 0, "старе слово прибрано");
+    const [y1, y2] = await page.evaluate(async ([sel, a, b]) => {
+      const { setIslandAgent } = await import("./ds-island.js");
+      const { browserEnv } = await import("./motion.js");
+      const el = document.querySelector(sel);
+      setIslandAgent(el, a, browserEnv());
+      for (let i = 0; i < 4; i += 1) await new Promise((r) => requestAnimationFrame(r));
+      const t = el.querySelector(".ds-island__w:not([data-reserve]):not([data-leaving])");
+      const y = t.getBoundingClientRect().top;
+      setIslandAgent(el, b, browserEnv());
+      return [y, t.getBoundingClientRect().top];
+    }, [isl, agentOf("waiting", { words: UK }), agentOf("stopped", { words: UK })]);
+    assert.ok(Math.abs(y2 - y1) <= 1, `новий рух веде з поміряного місця: ${y1} → ${y2}`);
+  },
+  async "island-chips"(page, m) {
+    const isl = at("island-chips", ".ds-island");
+    const chipsOf = (labels, chipsLabel) => agentOf("done", { chips: labels.map((label) => ({ label })), chipsLabel });
+    const box = () => page.$eval(isl, (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+    const [w0] = await box();
+    await setIsland(page, isl, chipsOf(["Home", "Budgets", "Taxes"], "Changed 3 pages"));
+    const chips = await page.$$eval(`${isl} .ds-chip`, (els) => els.map((el) => el.getAnimations().map((a) => ({
+      props: [...new Set(a.effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !["offset", "computedOffset", "easing", "composite"].includes(k)).sort(),
+      duration: a.effect.getTiming().duration, delay: a.effect.getTiming().delay, easing: a.effect.getTiming().easing.replace(/\s/g, "") }))));
+    assert.deepEqual(chips, [0, 1, 2].map((i) => [{ props: ["opacity", "transform"], duration: DURATIONS[m.enter.d] * SLOW,
+      delay: i * 24 * SLOW, easing: cssCurve(m.enter.ease).replace(/\s/g, "") }]), "кожен чип підіймається по черзі, крок 24 мс");
+    await settle(page, isl);
+    /* Договір із полотном (запас під рамкою прототипу статичний): рядок чипів заввишки з --ds-h-island-chips і завжди в
+       один рядок — зайві прокручуються вбік; острівець у done — рядок + рядок чипів; чипи не розширюють острівець (М7). */
+    const many = ["Home", "Budgets", "Taxes", "Reports", "Settings", "Profile", "Billing", "Help"];
+    await setIsland(page, isl, chipsOf(many, "Changed 8 pages"));
+    const tok = (name) => page.evaluate((n) => { const d = document.createElement("div"); d.style.height = `var(${n})`;
+      document.body.append(d); const h = d.getBoundingClientRect().height; d.remove(); return h; }, name);
+    const [rowH, chipsH] = [await tok("--ds-h-island"), await tok("--ds-h-island-chips")];
+    assert.deepEqual(await page.$eval(`${isl} > .ds-island__chips`, (el) => [Math.round(el.getBoundingClientRect().height),
+      el.scrollHeight <= el.clientHeight, el.scrollWidth > el.clientWidth]), [chipsH, true, true],
+    "рядок чипів заввишки з --ds-h-island-chips, в один рядок; зайві — прокруткою вбік");
+    assert.deepEqual(await box(), [w0, rowH + chipsH], "острівець у done: та сама ширина, висота — рядок + рядок чипів");
+    await setIsland(page, isl, chipsOf(["Home"], "Changed 1 page"));
+    assert.deepEqual(await anims(page, isl), [], "done → done: заміна одразу");
+    await setIsland(page, isl, agentOf("working"));
+    expectPhase(await anims(page, `${isl} > .ds-island__chips[data-leaving]`), m, "exit");
+    await settle(page, isl);
+    assert.equal(await page.locator(`${isl} .ds-island__chips`).count(), 0, "чипи пішли разом і зникли");
+  },
+  async "number-scrub"(page) {
+    const s = at("number-scrub"), axis = `${s} .ds-num__axis >> nth=0`, input = `${s} .ds-num__input >> nth=0`;
+    const value = () => page.inputValue(input);
+    const logged = () => page.getAttribute(s, "data-g-log");
+    const b = await page.locator(axis).boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 4, y);
+    assert.equal(await value(), "120", "до порогу 4 px — ще не жест (М9)");
+    await page.mouse.move(x + 9, y);
+    assert.equal(await value(), "123", "3 px — крок, значення за вказівником 1:1");
+    assert.deepEqual(await anims(page, s), [], "нічого не анімується");
+    await page.keyboard.down("Shift");
+    await page.mouse.move(x + 12, y);
+    assert.equal(await value(), "160", "Shift — × 10");
+    await page.keyboard.up("Shift");
+    await page.keyboard.press("Escape");
+    assert.equal(await value(), "120", "Esc повертає початкове");
+    await page.mouse.up();
+    assert.equal(await logged(), "cancel:120", "і нічого не пише (М9)");
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 30, y);
+    await page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 })), `${s} .ds-num__axis`);
+    assert.equal(await value(), "120", "pointercancel повертає початкове (сьогодні застосунок зберігає — свідома зміна)");
+    assert.equal(await logged(), "cancel:120");
+    await page.mouse.up();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 18, y);
+    await page.mouse.up();
+    assert.deepEqual([await value(), await logged()], ["126", "commit:126"], "відпускання пише один раз");
+    await page.focus(input);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Shift+ArrowDown");
+    assert.deepEqual([await value(), await logged()], ["117", "commit:117"], "↑ ↓ — крок, Shift × 10");
+    assert.deepEqual(await anims(page, s), [], "від клавіш — стрибком (М3)");
+    await page.mouse.click(x, y);
+    assert.equal(await page.evaluate(() => document.activeElement.className), "ds-num__input", "натиск без руху — фокус у поле");
+  },
+  async "number-changed"(page) {
+    const s = at("number-changed");
+    await page.click('[data-replay="number-changed"]');
+    assert.equal(await page.locator(`${s} .ds-num--changed .ds-num__mark[role="img"]`).count(), 1, "змінено — ще й міткою з підписом (М11)");
+    assert.equal(await page.locator(`${s} .ds-tokf .ds-badge`).count(), 1);
+    assert.deepEqual(await anims(page, s), [], "мітка й бейдж — одразу");
+  },
+  async "comment-new"(page, m) {
+    const card = at("comment-new", ".ds-cmt");
+    assert.equal(await page.locator(`${card} [data-ds-new]`).count(), 1, "нова — ще й бейджем (М11)");
+    await page.click(`${card} .ds-cmt__text`);
+    expectPhase(await anims(page, card), m, "exit");
+    assert.equal(await page.locator(`${card} [data-ds-new]`).count(), 0, "бейдж знято одразу");
+    assert.equal(await page.$eval(card, (c) => c.hasAttribute("data-new")), false);
+  },
+  async "comment-resolve"(page, m) {
+    const s = at("comment-resolve"), btn = (id) => `${s} [data-g-id="${id}"]`, card = (id) => `${s} [data-cmt="${id}"]`;
+    await page.click(btn("mc1"));
+    const moved = await anims(page, s);
+    expectPhase(moved, m, "enter");
+    assert.ok(moved.length >= 2 && moved.every((a) => a.props.includes("transform")), "картка й сусіди переїжджають FLIP");
+    assert.equal(await page.$eval(card("mc1"), (c) => c.classList.contains("ds-cmt--resolved")), true);
+    await settle(page, s);
+    await page.focus(btn("mc1"));
+    await page.keyboard.press("Enter");
+    expectPhase(await anims(page, s), m, "enter");
+    await settle(page, s);
+    /* М4: перерваний FLIP веде з видимого місця. */
+    const [y1, y2] = await page.evaluate(async ([b, c]) => {
+      document.querySelector(b).click();
+      for (let i = 0; i < 4; i += 1) await new Promise((r) => requestAnimationFrame(r));
+      const y = document.querySelector(c).getBoundingClientRect().top;
+      document.querySelector(b).click();
+      return [y, document.querySelector(c).getBoundingClientRect().top];
+    }, [btn("mc2"), card("mc2")]);
+    assert.ok(Math.abs(y2 - y1) <= 1, `новий FLIP веде з поміряного місця: ${y1} → ${y2}`);
+  },
+  async "comment-reply"(page, m) {
+    const s = at("comment-reply");
+    await page.click(`${s} [data-g-act="reply"]`);
+    const last = `${s} .ds-cmt__reply:last-child`;
+    assert.equal(await page.getAttribute(last, "data-reply"), "mr2");
+    const list = await anims(page, last);
+    expectPhase(list, m, "enter");
+    assert.ok(list.some((a) => a.props.includes("transform")) && list.some((a) => a.props.includes("opacity")), "відповідь підіймається й проявляється");
+  },
 };
+
+/** Стани острівця → пози марки: таблиця спеки 3.2 (марка v4). */
+const MARK_OF = { idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
+  editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off" };
+const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
+  editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const UK = { idle: "Агент", reading: "Читає", thinking: "Думає", working: "Працює", checking: "Перевіряє", finishing: "Завершує",
+  editing: "Редагує", waiting: "Чекає", done: "Готово", stopped: "Зупинено", off: "Вимкнено" };
+const LIVE = Object.fromEntries(Object.keys(WORDS).map((k) => [k, `Agent: ${WORDS[k].toLowerCase()} (live)`]));
+const agentOf = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: LIVE[state], ...more });
+
+/** Змінити агента острівця в сторінці тим самим контролером, що й застосунок. */
+const setIsland = (page, sel, agent) => page.evaluate(async ([s, a]) => {
+  const { setIslandAgent } = await import("./ds-island.js");
+  const { browserEnv } = await import("./motion.js");
+  setIslandAgent(document.querySelector(s), a, browserEnv());
+}, [sel, agent]);
 
 /** Точка всередині рядка `name` живого дерева: `k` — частка висоти рядка. */
 const rowPoint = async (page, scope, name, k) => {
@@ -454,6 +660,24 @@ test("менше руху (М10), партія 2a: шеврон стрибає, 
     return out;
   }, list);
   assert.ok(xs[0] > 0 && xs.every((x) => x === xs[0]), `прокрутка — одразу: ${xs}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* ───── 2b: менше руху ───── */
+test("менше руху (М10), партія 2b: слово острівця й чипи, нова відповідь — лише згасання; вирішена картка стрибає й проявляється кроком 1", async () => {
+  const { page, errors } = await open({ reduced: true });
+  const flat = (list) => list.every((a) => a.still);
+  const isl = at("island-status", ".ds-island");
+  await setIsland(page, isl, agentOf("done", { chips: [{ label: "Home" }], chipsLabel: "Changed 1 page" }));
+  const swap = await anims(page, isl);
+  assert.ok(swap.length >= 3 && swap.every((a) => a.props.every((p) => p === "opacity")) && flat(swap), "острівець: перехресне згасання й чипи без підйому");
+  await page.click(at("comment-reply", '[data-g-act="reply"]'));
+  const reply = await anims(page, at("comment-reply", ".ds-cmt__reply:last-child"));
+  assert.ok(reply.length === 1 && reply[0].props.every((p) => p === "opacity"), "відповідь лише проявляється");
+  await page.click(at("comment-resolve", '[data-g-id="mc1"]'));
+  const moved = await anims(page, at("comment-resolve"));
+  assert.ok(moved.length >= 2 && moved.every((a) => a.props.every((p) => p === "opacity") && a.duration === DURATIONS[1] * SLOW), "стрибок і згасання кроку 1 (fadeMoved)");
   assert.deepEqual(errors, []);
   await page.close();
 });

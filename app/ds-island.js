@@ -1,0 +1,130 @@
+/**
+ * Острівець дизайн-системи Visual v2 (спека компонентів, 3.2; рух — 5.4): пігулка висотою `--ds-h-island` на `raised`
+ * з тінню `e-2` внизу робочої зони. Ліворуч — капсула «Агент»: дві сусідні кнопки в одній групі (кнопку в кнопку не
+ * вкладаємо) — пігулка [марка агента · слово стану · бейдж] і внутрішній «+» («Запитати агента»). Праворуч —
+ * інструменти (`toolsHTML`, вміст лишається за `island.js`); у `done` під ними — чипи змінених сторінок. Без агента
+ * острівець — лише інструменти (превʼю).
+ *
+ * Стан агента живе лише в пігулці (рішення власника 30.11 і 01.12): марку рухає `agent-mark.js` (власний годинник,
+ * rAF; острівець лише каже їй стан), поруч — слово стану. Усі слова мови стоять в одній клітинці грида, видиме — одне:
+ * ширина капсули однакова в кожному стані (М7), стан читається словом, а не лише рухом (М11). Повний текст стану —
+ * у прихованій живій області `role="status"` поза кнопками; вона змінюється лише на справжню зміну стану (одне
+ * оголошення). Зміни — лише через `setIslandAgent`: слово міняє `swapText`, чипи проявляються по черзі (`rise`,
+ * крок 24 мс) і йдуть разом.
+ */
+import { esc } from "./esc.js";
+import { buttonHTML } from "./ds-button.js";
+import { badgeHTML, chipHTML } from "./ds-tag.js";
+import { swapText, rise, duration, cssCurve } from "./motion.js";
+import { agentMarkSlot, mountMarks } from "./agent-mark.js";
+
+/** Стани агента в острівці → поза марки (`agent-mark.js` v4). Слова й тексти — від викликача (i18n). */
+export const ISLAND_STATES = Object.freeze({
+  idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
+  editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off",
+});
+/** Крок черги чипів, мс (× `--ds-motion`). */
+export const CHIP_STAGGER = 24;
+/** Розмір марки в пігулці, px. */
+export const ISLAND_MARK = 22;
+
+const extra = (attrs) => (attrs ? ` ${attrs}` : "");
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+function checkAgent(agent) {
+  if (!agent) return;
+  if (!has(ISLAND_STATES, agent.state)) throw new RangeError(`island state: ${agent.state}`);
+  if (!agent.words || !agent.words[agent.state]) throw new Error(`island agent needs a word for ${agent.state}`);
+  if (!agent.name) throw new Error("island agent needs a name");
+  if (!agent.live) throw new Error("island agent needs a live text");
+}
+
+/** Поза марки: `intro` — щойно почалась сесія (`appear` раз; викликач тримає його, доки марка вітається). */
+const markOf = (agent) => (agent.intro && agent.state !== "off" ? "appear" : ISLAND_STATES[agent.state]);
+/** Доступна назва пігулки: у спокої — назва панелі; інакше — назва й видиме слово (мітка в імені, WCAG 2.5.3); текст
+ *  червоної крапки — теж тут (колір не єдиний носій, М11). */
+const labelOf = (agent) => (agent.state === "idle" ? agent.name : `${agent.name}: ${agent.words[agent.state]}`)
+  + (agent.alert ? `, ${agent.alert}` : "");
+const countHTML = (count) => (count ? badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }) : "");
+const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
+
+function chipsHTML(chips, chipsLabel) {
+  if (!chipsLabel) throw new Error("island chips need a chipsLabel");
+  return `<div class="ds-island__chips"><span class="ds-island__chips-label">${esc(chipsLabel)}</span>`
+    + chips.map((c) => chipHTML({ label: c.label, icon: c.icon ?? "page", attrs: c.attrs ?? "" })).join("") + "</div>";
+}
+
+function agentHTML(agent) {
+  const word = agent.words[agent.state];
+  const reserve = [...new Set(Object.values(agent.words))]
+    .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
+  const add = agent.add ? buttonHTML({ label: agent.add.label, icon: "plus", kind: "ghost", size: "sm", iconOnly: true,
+    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: 'data-island="add"' }) : "";
+  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}">`
+    + `<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
+    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
+    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>${add}</div>`;
+}
+
+/**
+ * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add }` або `null` (лише
+ * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
+ * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
+ * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
+ * `{ label, kbd, pressed }` внутрішнього «+». `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
+ */
+export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {
+  checkAgent(agent);
+  if (chips.length && agent?.state !== "done") throw new Error("island chips belong to the done state");
+  return `<div class="ds-island"${agent ? ` data-state="${agent.state}"` : ""}${extra(attrs)}><div class="ds-island__row">`
+    + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
+    + `${chips.length ? chipsHTML(chips, chipsLabel) : ""}${agent ? `<div class="ds-island__live" role="status">${esc(agent.live)}</div>` : ""}</div>`;
+}
+
+/**
+ * Змінити стан агента на місці (`agent` — як в `islandHTML`, разом із `chips` і `chipsLabel`; острівець має бути
+ * зібраний з агентом). Нічого не перестворюється: марка отримує нову позу тим самим ключем (годинник іде далі,
+ * `agent-mark.js` змішує з пози на екрані), слово — `swapText` (М4, М7), назва пігулки, бейдж, крапка й «+» — одразу.
+ * Жива область міняє текст лише тоді, коли він інший: повторна перемальовка того самого стану нічого не оголошує.
+ * Чипи: прихід `done` — кожен підіймається по черзі (`rise`, крок 2, затримка `CHIP_STAGGER` × номер); вихід із `done`
+ * — гаснуть разом (крок 1, `ease-in`) і зникають; `done` → `done` — заміна одразу. Повертає масив анімацій.
+ */
+export function setIslandAgent(island, agent, env) {
+  if (!agent) throw new Error("setIslandAgent needs an agent");
+  checkAgent(agent);
+  const chips = agent.chips ?? [];
+  if (chips.length && agent.state !== "done") throw new Error("island chips belong to the done state");
+  if (chips.length && !agent.chipsLabel) throw new Error("island chips need a chipsLabel");
+  const out = [];
+  island.setAttribute("data-state", agent.state);
+  const slot = island.querySelector(".ds-island__mark > [data-am-slot]");
+  const mark = markOf(agent);
+  if (slot.getAttribute("data-am-state") !== mark) { slot.setAttribute("data-am-state", mark); mountMarks(slot.parentElement); }
+  out.push(...swapText(island.querySelector(".ds-island__word"), agent.words[agent.state], env));
+  const pill = island.querySelector(".ds-island__pill");
+  pill.setAttribute("aria-label", labelOf(agent));
+  pill.setAttribute("aria-pressed", String(!!agent.pressed));
+  pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
+  pill.querySelector(".ds-island__alert")?.remove();
+  if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
+  const add = island.querySelector('[data-island="add"]');
+  if (add) add.setAttribute("aria-pressed", String(!!agent.add?.pressed));
+  const live = island.querySelector(".ds-island__live[role=status]");
+  if (live.textContent !== agent.live) live.textContent = agent.live;
+  const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
+  if (old && chips.length) { old.outerHTML = chipsHTML(chips, agent.chipsLabel); return out; }
+  if (old) {
+    old.setAttribute("data-leaving", "");
+    const fade = typeof old.animate === "function"
+      ? old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration(1, env.scale ?? 1), easing: cssCurve("in"), fill: "forwards" }) : null;
+    if (fade) { fade.finished.then(() => old.remove(), () => {}); out.push(fade); } else old.remove();
+  }
+  if (chips.length) {
+    island.querySelector(":scope > .ds-island__row").insertAdjacentHTML("afterend", chipsHTML(chips, agent.chipsLabel));
+    const row = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
+    [...row.querySelectorAll(".ds-chip")].forEach((chip, i) => { const a = rise(chip, env, { delay: i * CHIP_STAGGER }); if (a) out.push(a); });
+  }
+  return out;
+}

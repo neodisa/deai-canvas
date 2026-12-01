@@ -16,6 +16,7 @@ const BUILDER_OF = {
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
+  islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token", commentHTML: "comment", replyHTML: "comment",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -75,9 +76,10 @@ import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
 const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
   "tooltip-show", "toast", "dialog", "palette-highlight"];
 
-/** Рядки таблиці 5.4, що їх уже покрито (партія 2a); решту додають плани 2b разом зі своїми компонентами. */
+/** Рядки таблиці 5.4: партія 2a і партія 2b. Марка агента острівця — анімація Флоу (`agent-mark.js`), картки нема. */
 const ROWS_5_4 = ["row-select", "row-expand", "row-drag", "row-drag-cancel", "tabs-switch", "tabs-new", "tabs-close",
-  "tabs-working", "tabs-scroll", "panel-open", "panel-grip"];
+  "tabs-working", "tabs-scroll", "panel-open", "panel-grip",
+  "island-status", "island-chips", "number-scrub", "number-changed", "comment-new", "comment-resolve", "comment-reply"];
 
 test("MOTION: по запису на кожен рядок таблиць 5.3 і 5.4 — без зайвих і без повторів", () => {
   assert.deepEqual(MOTION.map((m) => m.id), [...ROWS_5_3, ...ROWS_5_4]);
@@ -132,4 +134,31 @@ test("вкладки: смуга з усіма станами агента, вк
 test("панель з обох боків і ручка ширини в станах", () => {
   for (const v of ["right", "left"]) assert.ok(has("panel", v), `panel ${v}`);
   for (const s of ["rest", "hover", "focus"]) assert.ok(has("grip", "width", s), `grip ${s}`);
+});
+
+/* ───── 2b: острівець, поля інспектора, картка коментаря ───── */
+test("острівець: лише інструменти, агент у станах (зокрема з бейджем і крапкою, панель відкрита), done — з чипами змінених сторінок", () => {
+  assert.ok(has("island", "tools", "rest"));
+  for (const s of ["idle", "reading", "checking", "off"]) assert.ok(has("island", "agent", s), `island ${s}`);
+  for (const s of ["working", "waiting", "stopped"]) assert.ok(has("island", "signals", s), `island ${s}`);
+  assert.ok(has("island", "pressed", "open"));
+  const html = (s) => CASES.find((c) => c.component === "island" && c.state === s).html;
+  assert.match(html("working"), /ds-badge/);
+  assert.match(html("waiting"), /ds-island__alert/);
+  assert.match(html("open"), /aria-pressed="true" aria-label="Agent"/);
+  assert.match(CASES.find((c) => c.component === "island" && c.variant === "done").html, /ds-island__chips/);
+  const keys = CASES.filter((c) => c.component === "island").map((c) => (c.html.match(/data-am-key="([^"]+)"/) ?? [])[1]).filter(Boolean);
+  assert.equal(new Set(keys).size, keys.length, "у кожного острівця свій годинник марки");
+});
+
+test("поля інспектора: число в станах, змінене, без одиниці; токен і «не токен», без зразка", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("number", "axis", s), `number ${s}`);
+  for (const v of ["changed", "plain"]) assert.ok(has("number", v), `number ${v}`);
+  for (const s of ["token", "off"]) assert.ok(has("token", "colour", s), `token ${s}`);
+  assert.ok(has("token", "spacing"));
+});
+
+test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями", () => {
+  for (const s of ["rest", "hover"]) assert.ok(has("comment", "card", s), `comment ${s}`);
+  for (const v of ["new", "resolved", "replies"]) assert.ok(has("comment", v), `comment ${v}`);
 });

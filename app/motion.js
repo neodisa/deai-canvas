@@ -1,7 +1,8 @@
 /**
- * Рух оболонки (Visual v2, крок 0): тривалості, криві й чотири помічники — `swap` (зміна DOM у View Transition),
- * `tween` (число від 0 до 1 кадрами rAF), `flip` (рамка переїжджає зі старого місця в нове), `flipKeyed` (FLIP списку за
- * ключем: нові проявляються, решта доїжджає — вкладки, коментарі).
+ * Рух оболонки (Visual v2, крок 0): тривалості, криві й помічники — `swap` (зміна DOM у View Transition), `tween`
+ * (число від 0 до 1 кадрами rAF), `flip` (рамка переїжджає зі старого місця в нове), `flipKeyed` (FLIP списку за ключем:
+ * нові проявляються, решта доїжджає — вкладки, коментарі), `swapText` (заміна тексту в одній клітинці — острівець),
+ * `rise` (поява знизу — чипи острівця, нова відповідь).
  *
  * Значення ті самі, що в `tokens.css` (`--ds-d-*`, `--ds-ease-*`) — охоронець `tests/motion.test.mjs` звіряє обидва
  * джерела. Середовище (документ, rAF, matchMedia, годинник, множник часу) передається явно — модуль без глобалів,
@@ -174,4 +175,59 @@ export function flipKeyed(root, attr, mutate, env, { step = 2, ease = "out", fad
     else if (fadeMoved) run(el, [{ opacity: 0 }, { opacity: 1 }], duration(1, scale));
   }
   return out;
+}
+
+/** Кадр, з якого вести елемент далі: видимі зараз `opacity` і `transform` (разом із поточною анімацією). */
+const shown = (el) => {
+  const cs = el.ownerDocument?.defaultView?.getComputedStyle?.(el);
+  return { opacity: cs?.opacity ?? "1", transform: cs?.transform && cs.transform !== "none" ? cs.transform : "none" };
+};
+
+/**
+ * Заміна тексту (спека компонентів, 5.4–5.5; острівець): усі варіанти стоять в одній клітинці грида `box` (М7) — старий
+ * іде вниз і гасне (крок 1, `ease-in`), новий приходить згори (крок 2, `ease-out`), зсув `px` × `--ds-move`. Текст —
+ * лише `textContent`, ніколи розмітка. Перерване веде з видимого місця (М4): те, що ще приходило, іде геть із того
+ * кадру, на якому його застали. Діти з `data-reserve` (прихована ширина інших варіантів) і ті, що вже йдуть
+ * (`data-leaving`), не чіпаються. Під «менше руху» — перехресне згасання без зсуву (М10). Новий текст бере клас
+ * поточного. Повертає масив анімацій.
+ */
+export function swapText(box, text, env, { px = 6 } = {}) {
+  const live = [...box.children].filter((el) => !el.hasAttribute("data-reserve") && !el.hasAttribute("data-leaving"));
+  const cur = live[live.length - 1];
+  if (cur && cur.textContent === text) return [];
+  const shift = canMove(env) ? px * (env.move ?? 1) : 0;
+  const scale = env.scale ?? 1, out = [];
+  const at = (y) => (shift ? { transform: `translateY(${y}px)` } : {});
+  for (const old of live) {
+    const from = shown(old);
+    for (const a of old.getAnimations?.() ?? []) a.cancel();
+    old.setAttribute("data-leaving", "");
+    old.setAttribute("aria-hidden", "true");
+    if (typeof old.animate !== "function") { old.remove(); continue; }
+    const a = old.animate([{ opacity: from.opacity, ...(shift ? { transform: from.transform } : {}) }, { opacity: 0, ...at(shift) }],
+      { duration: duration(1, scale), easing: cssCurve("in"), fill: "forwards" });
+    a.finished.then(() => old.remove(), () => {});
+    out.push(a);
+  }
+  const el = box.ownerDocument.createElement("span");
+  if (cur?.className) el.className = cur.className;
+  el.textContent = text;
+  box.append(el);
+  if (typeof el.animate === "function") {
+    out.push(el.animate([{ opacity: 0, ...at(-shift) }, { opacity: 1, ...(shift ? { transform: "none" } : {}) }],
+      { duration: duration(2, scale), easing: cssCurve("out") }));
+  }
+  return out;
+}
+
+/**
+ * Поява знизу (5.4: чипи острівця, нова відповідь): `opacity` 0 → 1 і підйом на `px` × `--ds-move`, крок `step`,
+ * `ease-out`; `delay` — затримка в мс (черга чипів), до неї елемент невидимий. Під «менше руху» — лише згасання (М10).
+ */
+export function rise(el, env, { px = 4, step = 2, delay = 0 } = {}) {
+  if (typeof el.animate !== "function") return null;
+  const shift = canMove(env) ? px * (env.move ?? 1) : 0;
+  const scale = env.scale ?? 1;
+  return el.animate([{ opacity: 0, ...(shift ? { transform: `translateY(${shift}px)` } : {}) }, { opacity: 1, ...(shift ? { transform: "none" } : {}) }],
+    { duration: duration(step, scale), delay: delay * scale, easing: cssCurve("out"), fill: "backwards" });
 }
