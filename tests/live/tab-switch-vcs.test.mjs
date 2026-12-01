@@ -9,6 +9,12 @@
  * Сценарії: 0 — контроль (без утримання вкладка перемикається: селектори справжні); a — вкладка; b — запізніла відповідь про A
  * не чіпає смугу B; c — картка «Задач»; d — «Нова ітерація».
  *
+ * Інваріант тут — ПОРЯДОК, а не годинник: «нову задачу намальовано, поки її `/api/vcs-status` ще утримано». Тому стеля `HANG` лише
+ * ловить зависання (старий порядок не малює, поки статус утримано, тож будь-яка скінченна стеля лишає червоне червоним; 15 с
+ * терплять навантажену машину), а справжня перевірка — утримані запити лишились без відповіді. Раніше була абсолютна межа 3 с:
+ * під паралельними прогонами вона раз упала, а ще `load` рамки приходить ПІСЛЯ появи `h1` (підресурси) — його теж чекаємо умовою.
+ * Мс відгуку лише в `t.diagnostic`. Усі очікування — за умовою, без `sleep` в перевірках.
+ *
  * Мутація-свідок: повернути `await refreshGitlab(val)` у `switchTask` (і так само в двох створеннях задачі й `createIteration`) —
  * a, b, c і d червоні (задача не з'являється, поки утримано статус).
  */
@@ -24,7 +30,7 @@ import { startServer, taskFixture } from "./fixture.mjs";
 
 /* Своя смуга: не збігається з чужими й не ближча за 100 (`tests/live-ports.test.mjs`). */
 const PORT_BASE = 29300;
-const BOUND = 3000;                                    // скільки людина готова чекати нову задачу, мс
+const HANG = 15000;                                    // стеля лише проти зависання (мс), не вимога швидкості
 const GL = '#bar [data-dd="gl"]';
 const MOCKUP = (name) => (page) => `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Макет ${name} ${page}</h1></body></html>`;
 
@@ -76,7 +82,7 @@ async function boot(t, { hold = true } = {}) {
   /* Утримане: відповіді нема, доки тест сам не відпустить (ні `fulfill`, ні `continue`). */
   await context.route((u) => u.pathname === "/api/vcs-status", (route) => {
     if (!gate.on) { route.continue(); return; }
-    held.push({ route, it: new URL(route.request().url()).searchParams.get("it") });
+    held.push({ route, it: new URL(route.request().url()).searchParams.get("it"), released: false });
   });
   const page = await context.newPage();
   const errors = [];
@@ -87,10 +93,19 @@ async function boot(t, { hold = true } = {}) {
 }
 
 const tabSel = (id) => `#tabs [data-act="tab"][data-val="${id}"]`;
-/** Вкладка `id` — поточна, а рамка показує макет саме цієї задачі (текст `h1` із `name`) — усе в межах `BOUND`. */
+/** Вкладка `id` — поточна, а рамка показує макет саме цієї задачі (текст `h1` із `name`); стеля — лише `HANG`. */
 async function shown(page, id, name) {
-  await page.waitForSelector(`${tabSel(id)}[aria-current="page"]`, { timeout: BOUND });
-  await page.frameLocator("#frame").locator("h1", { hasText: `Макет ${name}` }).first().waitFor({ timeout: BOUND });
+  await page.waitForSelector(`${tabSel(id)}[aria-current="page"]`, { timeout: HANG });
+  await page.frameLocator("#frame").locator("h1", { hasText: `Макет ${name}` }).first().waitFor({ timeout: HANG });
+}
+/** `load` рамки стрілив після `watchLoads` (приходить пізніше за появу `h1`: чекаємо умовою). */
+const loaded = (page) => page.waitForFunction(() => window.__loads >= 1, null, { timeout: HANG });
+/** Запити, що прийшли до шлюзу після `before`, УЖЕ є й жоден не відпущений: нову задачу намальовано, поки статус утримано. */
+async function stillHeld(s, before) {
+  const end = Date.now() + HANG;
+  while (s.held.length <= before && Date.now() < end) await sleep(50);          // очікування появи запиту, не перевірка
+  assert.ok(s.held.length > before, "статус синку не питався (його питає render після малювання)");
+  assert.ok(s.held.every((h) => !h.released), "утримані запити не відпущено: задача намальована, поки статус «летить»");
 }
 /** Лічильник `load` рамки з моменту виклику: «рамка справді завантажилась», а не лишилась зі старого документу. */
 const watchLoads = (page) => page.evaluate(() => {
@@ -117,17 +132,18 @@ test("0: контроль — без утримання статусу вкла�
   assert.deepEqual(s.errors, []);
 });
 
-test("a: статус утримано — клік по вкладці робить задачу поточною, а її рамка вантажиться за 3 с", async (t) => {
+test("a: статус утримано — клік по вкладці робить задачу поточною, рамка вантажиться, а утримані запити ще без відповіді", async (t) => {
   const s = await boot(t, { hold: false });
   const { page } = s;
   await openBoth(page);                                // підготовка — без утримання; тепер відкриті обидві, поточна t1
   s.gate.on = true;
   await watchLoads(page);
+  const before = s.held.length, t0 = Date.now();
   await page.click(tabSel("t2"));
   await shown(page, "t2", "Два");
-  assert.ok(await loads(page) >= 1, "рамка не стріляла load");
-  for (let i = 0; i < 30 && !s.held.length; i += 1) await sleep(100);
-  assert.ok(s.held.length >= 1, "статус справді питається й утримано, а не пропущено");
+  await loaded(page);
+  t.diagnostic(`a: клік → задача й рамка: ${Date.now() - t0} мс`);
+  await stillHeld(s, before);
   assert.deepEqual(s.errors, []);
 });
 
@@ -136,56 +152,82 @@ test("b: запізніла відповідь про A після перехо�
   const { page } = s;
   await goTasks(page);
   await page.click('[data-th="open"][data-id="t1"]');
-  await page.waitForSelector(`${tabSel("t1")}[aria-current="page"]`, { timeout: BOUND });
-  await page.waitForSelector(GL, { timeout: BOUND });
-  /* Запит про A утримано. */
-  const aReq = await (async () => {
-    for (let i = 0; i < 50 && !s.held.length; i += 1) await sleep(100);
-    assert.ok(s.held.length, "запит статусу про A не надіслано");
-    return s.held[s.held.length - 1];
-  })();
+  await page.waitForSelector(`${tabSel("t1")}[aria-current="page"]`, { timeout: HANG });
+  await page.waitForSelector(GL, { timeout: HANG });
+  const end = Date.now() + HANG;
+  while (!s.held.length && Date.now() < end) await sleep(50);                  // очікування появи запиту
+  assert.ok(s.held.length, "запит статусу про A не надіслано");
+  const aReq = s.held[s.held.length - 1];
   const nBefore = s.held.length;
-  /* Друга задача: відкриваємо з «Задач», далі вкладками (її вкладка тепер є). */
+  /* Друга задача: з «Задач» (її вкладка тепер є). */
   await page.click('#tabs [data-act="home"]');
   await page.click('[data-th="open"][data-id="t2"]');
   await shown(page, "t2", "Два");
-  await page.waitForSelector(GL, { timeout: BOUND });
-  for (let i = 0; i < 50 && s.held.length === nBefore; i += 1) await sleep(100);
-  assert.ok(s.held.length > nBefore, "запит статусу про B не надіслано");
+  await page.waitForSelector(GL, { timeout: HANG });
+  await stillHeld(s, nBefore);                         // запит про B дійшов і висить; A теж
   const dotB = await dotOf(page);
   assert.notEqual(dotB, "behind", "до відповіді смуга B не має стану A");
   /* Відпускаємо запізнілу відповідь A: «відстає на 2». */
+  aReq.released = true;
+  const answered = page.waitForResponse((r) => r.url().includes("/api/vcs-status"));
   await aReq.route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ configured: true, label: "Git", behind: 2, unpushed: 0, dirty: false, web: null }) });
-  await sleep(600);
+  /* Відповідь A дійшла до сторінки; далі два кадри, щоб клієнт її обробив (`seq` застарів — змін бути не мусить). */
+  await answered;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
   assert.equal(await dotOf(page), dotB, "відповідь про A не змінила смугу B");
   assert.notEqual(await dotOf(page), "behind");
   assert.deepEqual(s.errors, []);
 });
 
-test("c: з картки «Задач» (homeOpenTask) нова задача з'являється за 3 с, поки статус утримано", async (t) => {
+test("c: з картки «Задач» (homeOpenTask) нова задача й рамка з'являються, поки статус утримано", async (t) => {
   const s = await boot(t);
   const { page } = s;
   await goTasks(page);
   await watchLoads(page);
+  const before = s.held.length, t0 = Date.now();
   await page.click('[data-th="open"][data-id="t2"]');
   await shown(page, "t2", "Два");
-  assert.ok(await loads(page) >= 1, "рамка не стріляла load");
+  await loaded(page);
+  t.diagnostic(`c: клік → задача й рамка: ${Date.now() - t0} мс`);
+  await stillHeld(s, before);
   assert.deepEqual(s.errors, []);
 });
 
-test("d: «Нова ітерація» — нова ітерація відкривається за 3 с, поки статус утримано", async (t) => {
+test("d: «Нова ітерація» — нова ітерація відкривається, поки статус утримано", async (t) => {
   const s = await boot(t);
   const { page } = s;
   await goTasks(page);
   await page.click('[data-th="open"][data-id="t1"]');
   await shown(page, "t1", "Один");
   await watchLoads(page);
+  const before = s.held.length, t0 = Date.now();
   await page.click('#bar [data-dd="iter"]');
   await page.click('#bar [data-act="newit"]');
-  await page.waitForSelector("#it-ren-in", { timeout: BOUND });
-  await page.waitForFunction(() => /it=it2/.test(document.getElementById("frame").getAttribute("src") || ""), null, { timeout: BOUND });
-  await page.waitForFunction(() => window.__loads >= 1, null, { timeout: BOUND });
-  assert.ok(await loads(page) >= 1, "рамка не стріляла load");
+  await page.waitForSelector("#it-ren-in", { timeout: HANG });
+  await page.waitForFunction(() => /it=it2/.test(document.getElementById("frame").getAttribute("src") || ""), null, { timeout: HANG });
+  await loaded(page);
+  t.diagnostic(`d: клік → ітерація й рамка: ${Date.now() - t0} мс`);
+  await stillHeld(s, before);
+  assert.deepEqual(s.errors, []);
+});
+
+test("e: «Назад» між задачами (goTo) — t1 поточна, рамка вантажиться, статус питається знову (новий запит у шлюзі), утримано", async (t) => {
+  const s = await boot(t, { hold: false });
+  const { page } = s;
+  await openBoth(page);                                // поточна t1; вкладка t2 відкрита
+  s.gate.on = true;
+  let before = s.held.length;
+  await page.click(tabSel("t2"));
+  await shown(page, "t2", "Два");
+  await stillHeld(s, before);                          // перемикання на t2 спитало статус
+  before = s.held.length;
+  await watchLoads(page);
+  const t0 = Date.now();
+  await page.click('#bar [data-act="navback"]');
+  await shown(page, "t1", "Один");
+  await loaded(page);
+  t.diagnostic(`e: «Назад» → задача й рамка: ${Date.now() - t0} мс`);
+  await stillHeld(s, before);                          // НОВИЙ запит після «Назад»: смуга не лишилась сірою
   assert.deepEqual(s.errors, []);
 });

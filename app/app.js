@@ -1563,6 +1563,9 @@ async function render({ keepFrame = false } = {}) {
   findGuard();
   /* Інструменти модулів — на вході в простір чи задачу (після змін модулів — `afterModulesChange`). Не чекаємо: збій тут нічого не ламає. */
   if ((spaceNow()?.id ?? '') !== modExtKey) loadModExt();
+  /* Задачу чи ітерацію змінено (`forgetGl`): статус синку питаємо ТУТ, коли смуга вже намальована, `picked` нормалізовано, а
+     `curTask.space` свіжий, — і не чекаємо відповіді. Ранні виходи й збій вище прапорця не торкаються: наступний вдалий `render()` його забере. */
+  if (glAfterRender) { glAfterRender = false; refreshGitlabSoon(); }
 }
 
 /* ===== Смуга (Task 3 Плану B): дії й одна делегація замість десятка
@@ -1604,9 +1607,9 @@ async function createIteration(from) {
       picked = r.iteration.id;
       openDd = 'iter';
       iterUi = { ...IT_NONE, ren: r.iteration.id };
+      forgetGl();   // статус старої ітерації не показуємо для нової; новий питає `render()` після малювання
       await render();
     });
-    refreshGitlabSoon();   // після малювання: статус не тримає нову ітерацію
     focusItRen();
   } catch (e) { tellError(t('errTDupIter'), e.message); }
   finally { creatingIt = false; }
@@ -1979,8 +1982,8 @@ async function wizOpenTask(made) {
   else await resetPerTaskState();
   homeData = null;
   currentTaskId = made.id; taskSwitchGen += 1;
+  forgetGl();            // кеш попередньої задачі не показуємо; статус питає `render()` усередині `leaveHome` після малювання
   await leaveHome();
-  refreshGitlabSoon();   // після малювання: `curTask`/`picked` уже свіжі, а мережа нічого не тримає
 }
 
 /** «Назва й колір…»: лише імʼя й колір поточного простору (`POST /api/space-update`); теку міняти не можна. */
@@ -2104,8 +2107,8 @@ async function createTask(vals, ctl, { sp, withRepo, taken, trashIds }, isLive =
     else await resetPerTaskState();
     homeData = null;
     currentTaskId = made.id; taskSwitchGen += 1;
+    forgetGl();                            // кеш попередньої задачі не показуємо; статус питає `render()` після малювання
     await navigating(() => leaveHome());   // «задачу відкрито» — один запис ПІСЛЯ запису «Задачі» (інакше `sync()` у `leaveHome` переписав би його)
-    refreshGitlabSoon();                   // статус синку — після малювання, його мережа нової задачі не тримає
   } catch (e) { toast(t('errFailed', e.message)); }
   return undefined;
 }
@@ -3805,8 +3808,8 @@ async function switchTask(val) {
     else await resetPerTaskState();
     /* Статус синку НЕ чекаємо: це мережа (`git fetch`), без VPN вона висіла 75 с, і нова задача не малювалась. Кеш попередньої
        задачі не показуємо (та сама сіра крапка, що на холодному старті), запізнілі відповіді про неї відкидає `glSeq`; новий
-       статус питає викликач ПІСЛЯ малювання (`refreshGitlabSoon`). */
-    glCache = null; dropGlState();
+       статус питає сам `render()` після малювання (`forgetGl` піднімає `glAfterRender`) — для кожного входу, і для `goTo`. */
+    forgetGl();
     currentTaskId = val; taskSwitchGen += 1;
     if (homeReady()) homeData = { ...homeData, current: val };
     return true;
@@ -3847,7 +3850,7 @@ const BAR_ACTIONS = {
     if (val === currentTaskId) return;
     if (refuseMissingTask(val)) return;
     tabSwitch = val;
-    try { if (await switchTask(val)) { await navigating(() => render()); refreshGitlabSoon(); } }
+    try { if (await switchTask(val)) await navigating(() => render()); }
     finally { tabSwitch = null; }
     const q = tabQueued; tabQueued = null;
     if (q && q !== currentTaskId) await BAR_ACTIONS.tab(q);
@@ -5830,7 +5833,6 @@ async function homeOpenTask(id) {
     if (id !== currentTaskId && !(await switchTask(id))) return;
     await navigating(() => leaveHome());
     left = true;
-    refreshGitlabSoon();
   } finally {
     homeOpening = false;
     const q = homeQueued; homeQueued = null;
@@ -7205,12 +7207,19 @@ let glBusyTimer = null;
 let glBusyFor = null;
 let glBusyTries = 0;
 
+/* Задачу чи ітерацію змінено, статус синку ще не питали: кінець наступного вдалого `render()` зробить це (`forgetGl`). */
+let glAfterRender = false;
+
+/** Забути статус синку попередньої задачі чи ітерації (сіра крапка, як на холодному старті; запізнілі відповіді відкидає `glSeq`) і
+ *  попросити `render()` спитати новий ПІСЛЯ малювання: мережа (`git fetch`) не сміє тримати нову задачу. */
+function forgetGl() { glCache = null; dropGlState(); glAfterRender = true; }
+
 /**
- * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу), а коли вона прийшла й користувач не на
- * екрані «Задачі» — перемальовуємо смугу. Звичайний вхід для всього, що змінило задачу чи ітерацію: тоді `picked` і `curTask.space`
- * уже свіжі. Дії, про які людина просила (`glpush`, `glpull`, повтор після `vcs-busy`), статус і далі чекають.
+ * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу); смугу перемальовуємо, лише коли відповідь
+ * застосовано (запізнілу `refreshGitlab` відкинула) і людина не на екрані «Задачі». Дії, про які людина просила (`glpush`,
+ * `glpull`, повтор після `vcs-busy`), статус і далі чекають.
  */
-function refreshGitlabSoon() { refreshGitlab().then(() => { if (!homeOpen) paintBar(); }); }
+function refreshGitlabSoon() { refreshGitlab().then((applied) => { if (applied && !homeOpen) paintBar(); }).catch(() => {}); }
 
 /** Підпис репозиторію для текстів дій: той самий нормалізатор, що в смузі й палітрі (`vcsLabel`). */
 function glLabelNow() { return vcsLabel(glCache?.label, spaceNow()); }
@@ -7221,11 +7230,8 @@ function glFailText(r, lbl, plain) {
   return k ? t(k, lbl) : plain;
 }
 
-/**
- * Ключ стану синку: простір, задача й ітерація, про які питає сервер. `task` — необовʼязкова явна задача; усі виклики нині
- * питають статус ПІСЛЯ малювання (`refreshGitlabSoon`), коли відкрита вже нова, тож без неї — відкрита зараз.
- */
-function glKeyNow(task) { return `${spaceNow()?.id ?? ''}|${task ?? curTask?.id ?? ''}|${picked || ''}`; }
+/** Ключ стану синку: простір, задача й ітерація, про які питає сервер, — ті, що відкриті ЗАРАЗ (статус питаємо після малювання). */
+function glKeyNow() { return `${spaceNow()?.id ?? ''}|${curTask?.id ?? ''}|${picked || ''}`; }
 
 /** Скасувати відкладений повтор опиту (вийшли на екран «Задачі», простір змінився, відповідь прийшла). */
 function cancelGlRetry() { clearTimeout(glBusyTimer); glBusyTimer = null; }
@@ -7258,17 +7264,18 @@ function scheduleGlRetry(key) {
    `render()`/`paintBar()`, тобто фарбувати його ОКРЕМО — дублювати роботу, яку
    й так робить перемальовка. Дії (`glpush`/`glpull`/`glsetup`/`glhistory`)
    тепер у `BAR_ACTIONS`. */
-async function refreshGitlab(task) {
+/** `true` — відповідь застосовано (і стан «зайнято» теж); `false` — відкинуто (простір без `vcs`, запізніла, збій). */
+async function refreshGitlab() {
   /* Простір без ролі `vcs` синку не має: статус там — «нема», а не запит, що
      повертає `configured:false` (і не мережа, і не рядок у журналі сервера). */
-  if (noVcs()) { glCache = null; dropGlState(); return; }
+  if (noVcs()) { glCache = null; dropGlState(); return false; }
   const seq = ++glSeq;
-  const key = glKeyNow(task);
+  const key = glKeyNow();
   try {
     const r = await api(`/api/vcs-status?it=${encodeURIComponent(picked || '')}`);
     /* Запізніла відповідь: за час запиту (`git fetch` через VPN — секунди) питали вдруге, перемкнули задачу чи вийшли з
        простору. Застосовується лише найновіший запит — інакше стан A малювався б для B, а «зайнято» старого ключа затирало б добрий стан. */
-    if (seq !== glSeq) return;
+    if (seq !== glSeq) return false;
     if (r.code === 'vcs-busy') {
       /* `vcs-busy` — не помилка, а «лок дзеркала тримає інша синхронізація (клон, відправка, отримання)». Власний стан
          ТОГО САМОГО ключа лишається (крапка не фарбується в помилку на кожен збіг у часі). Чужого стану — іншої задачі, ітерації
@@ -7281,7 +7288,8 @@ async function refreshGitlab(task) {
       glCache = r; glKey = key;
       cancelGlRetry(); glBusyFor = null; glBusyTries = 0;
     }
-  } catch { if (seq === glSeq) { glCache = null; glKey = null; } }
+    return true;
+  } catch { if (seq === glSeq) { glCache = null; glKey = null; } return false; }
 }
 
 // ===== Панель шарів (Task 4 Плану B) =====
