@@ -16,6 +16,10 @@ export const TRANSITION_PROPS = Object.freeze(["transform", "opacity", "display"
 export const TRANSITION_EXCEPTIONS = Object.freeze({
   /* бігунок сегмента: абсолютний і заокруглений (масштаб спотворив би радіус і тінь), сусідів не штовхає */
   ".ds-seg__thumb": Object.freeze(["width"]),
+  /* поле відповіді: одне поле відкривається до трьох рядків і розгортає рядок кнопок — висота штовхає лише вміст картки
+     (спека пінів 3.3) */
+  ".ds-reply__ta": Object.freeze(["min-height"]),
+  ".ds-reply__foot": Object.freeze(["grid-template-rows"]),
 });
 
 /** Прибирає `var(...)` з урахуванням вкладених дужок. */

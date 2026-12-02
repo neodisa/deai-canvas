@@ -544,6 +544,23 @@ const CHECKS = {
     expectPhase(list, m, "enter");
     assert.ok(list.some((a) => a.props.includes("transform")) && list.some((a) => a.props.includes("opacity")), "відповідь підіймається й проявляється");
   },
+  async "reply-open"(page, m) {
+    const field = at("reply-open", '[data-reply-for="team"]'), ta = `${field} .ds-reply__ta`;
+    const open = () => page.$eval(field, (f) => f.hasAttribute("data-open"));
+    const height = () => page.$eval(ta, (t) => t.getBoundingClientRect().height);
+    const h0 = await height();
+    await page.click(ta);
+    expectPhase(await anims(page, field), m, "enter");
+    assert.equal(await open(), true);
+    await settle(page, field);
+    assert.ok(await height() - h0 >= 30, `відкрите — три рядки: ${h0} → ${await height()}`);
+    await page.keyboard.press("Escape");
+    expectPhase(await anims(page, field), m, "exit");
+    assert.equal(await open(), false, "порожнє поле Esc закриває");
+    await settle(page, field);
+    await page.focus(ta);
+    expectPhase(await anims(page, field), m, "enter");
+  },
 };
 
 /** Стани острівця → пози марки: таблиця спеки 3.2 (марка v4). */
@@ -682,6 +699,18 @@ test("менше руху (М10), партія 2b: слово острівця �
   await page.click(at("comment-resolve", '[data-g-id="mc1"]'));
   const moved = await anims(page, at("comment-resolve"));
   assert.ok(moved.length >= 2 && moved.every((a) => a.props.every((p) => p === "opacity") && a.duration === DURATIONS[1] * SLOW), "стрибок і згасання кроку 1 (fadeMoved)");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("менше руху (М10), піни: поле відповіді відкривається й закривається стрибком", async () => {
+  const { page, errors } = await open({ reduced: true });
+  const field = at("reply-open", '[data-reply-for="team"]');
+  await page.click(`${field} .ds-reply__ta`);
+  assert.equal(await page.$eval(field, (f) => f.hasAttribute("data-open")), true);
+  assert.deepEqual(await anims(page, field), [], "відкриття — стрибок");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await anims(page, field), [], "закриття — стрибок");
   assert.deepEqual(errors, []);
   await page.close();
 });

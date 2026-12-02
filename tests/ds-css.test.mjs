@@ -58,11 +58,15 @@ test("зразки: transition — лише transform, opacity, display, overlay
     + "display var(--ds-d-1) allow-discrete,overlay var(--ds-d-1) allow-discrete}"), []);
   assert.deepEqual(kinds(".ds-a{transition:none}"), []);
   assert.deepEqual(kinds(".ds-seg__thumb{transition:transform var(--ds-d-2) var(--ds-ease-out),width var(--ds-d-2) var(--ds-ease-out)}"), []);
+  assert.deepEqual(kinds(".ds-reply__ta{transition:min-height calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}"), []);
+  assert.deepEqual(kinds(".ds-reply{transition:min-height var(--ds-d-2) var(--ds-ease-out)}"), ["transition"], "виняток — лише для свого селектора");
 });
 
 test("винятки М5 названо поіменно й лише для класів компонентів", () => {
-  assert.deepEqual(Object.keys(TRANSITION_EXCEPTIONS), [".ds-seg__thumb"]);
+  assert.deepEqual(Object.keys(TRANSITION_EXCEPTIONS), [".ds-seg__thumb", ".ds-reply__ta", ".ds-reply__foot"]);
   assert.deepEqual(TRANSITION_EXCEPTIONS[".ds-seg__thumb"], ["width"]);
+  assert.deepEqual(TRANSITION_EXCEPTIONS[".ds-reply__ta"], ["min-height"]);
+  assert.deepEqual(TRANSITION_EXCEPTIONS[".ds-reply__foot"], ["grid-template-rows"]);
 });
 
 /* ───── 2a: кроки @keyframes (дихання стану агента на вкладці) ───── */

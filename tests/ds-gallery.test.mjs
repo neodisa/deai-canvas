@@ -18,7 +18,7 @@ const BUILDER_OF = {
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
   islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token", commentHTML: "comment", replyHTML: "comment",
-  bubbleHTML: "bubble",
+  bubbleHTML: "bubble", replyFieldHTML: "reply",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -78,10 +78,11 @@ import { TRANSITION_PROPS, TRANSITION_EXCEPTIONS } from "./_ds-css.mjs";
 const ROWS_5_3 = ["button-hover", "button-press", "field-focus", "segment-select", "menu-open", "menu-highlight",
   "tooltip-show", "toast", "dialog", "palette-highlight"];
 
-/** Рядки таблиці 5.4: партія 2a і партія 2b. Марка агента острівця — анімація Флоу (`agent-mark.js`), картки нема. */
+/** Рядки таблиці 5.4: партія 2a, партія 2b і піни (поле відповіді). Марка агента острівця — анімація Флоу (`agent-mark.js`), картки нема. */
 const ROWS_5_4 = ["row-select", "row-expand", "row-drag", "row-drag-cancel", "tabs-switch", "tabs-new", "tabs-close",
   "tabs-working", "tabs-scroll", "panel-open", "panel-grip",
-  "island-status", "island-chips", "number-scrub", "number-changed", "comment-new", "comment-resolve", "comment-reply"];
+  "island-status", "island-chips", "number-scrub", "number-changed", "comment-new", "comment-resolve", "comment-reply",
+  "reply-open"];
 
 test("MOTION: по запису на кожен рядок таблиць 5.3 і 5.4 — без зайвих і без повторів", () => {
   assert.deepEqual(MOTION.map((m) => m.id), [...ROWS_5_3, ...ROWS_5_4]);
@@ -164,6 +165,11 @@ test("бульбашка (спека пінів 3.1): кожен тон, мар�
   for (const tone of BUBBLE_TONES) assert.ok(has("bubble", "tone", tone), `bubble ${tone}`);
   for (const s of ["ink", "ask"]) assert.ok(has("bubble", "mark", s), `bubble mark ${s}`);
   for (const v of ["mark-only", "wide"]) assert.ok(has("bubble", v), `bubble ${v}`);
+});
+
+test("поле відповіді (спека пінів 3.3): у станах, відкрите, з чернеткою, вісім рядків, Enter для агента", () => {
+  for (const s of ["rest", "hover", "focus"]) assert.ok(has("reply", "field", s), `reply ${s}`);
+  for (const v of ["draft", "long", "enter"]) assert.ok(has("reply", v), `reply ${v}`);
 });
 
 test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями, агентська й «агент чекає»", () => {

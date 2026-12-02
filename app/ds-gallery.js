@@ -22,6 +22,7 @@ import { agentMark, mountMarks } from "./agent-mark.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { bubbleHTML, BUBBLE_TONES } from "./ds-bubble.js";
 import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
+import { replyFieldHTML, attachReplyField, growReply, clearReply } from "./ds-reply.js";
 import { DURATIONS, flipKeyed } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
@@ -288,8 +289,23 @@ function commentCases() {
   ];
 }
 
+/** Поле відповіді: команді — ⌘↵, агентові — Enter (`enterSends` у контролері, `keys` — лише підказка). */
+const RF = { placeholder: "Reply…", sendLabel: "Send", cancelLabel: "Cancel", keys: "⌘↵", hint: "to send" };
+const RF_AGENT = { ...RF, placeholder: "Answer the agent…", keys: "↵" };
+const LONG = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: the answer goes on.`).join("\n");
+function replyCases() {
+  const rest = replyFieldHTML({ ...RF, id: "gr1" });
+  return [
+    ...["rest", "hover"].map((state) => ({ component: "reply", variant: "field", state, html: at(rest, state) })),
+    { component: "reply", variant: "field", state: "focus", html: force(replyFieldHTML({ ...RF, id: "gr2", open: true }), "focus") },
+    { component: "reply", variant: "draft", state: "rest", html: replyFieldHTML({ ...RF, id: "gr3", value: "Only on desktop, from 1024 px." }) },
+    { component: "reply", variant: "long", state: "rest", html: replyFieldHTML({ ...RF, id: "gr4", value: LONG }) },
+    { component: "reply", variant: "enter", state: "rest", html: replyFieldHTML({ ...RF_AGENT, id: "gr5", open: true }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...commentCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...commentCases(), ...replyCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
@@ -388,6 +404,9 @@ export const MOTION = Object.freeze([
   { id: "comment-reply", component: "comment", name: "New reply", trigger: "A reply is added",
     animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "none", interrupt: "none", reduced: "fade",
     note: "The reply rises 4px into place." },
+  { id: "reply-open", component: "reply", name: "Open and close", trigger: "Focus the field; Esc, Cancel or focus leaving an empty one",
+    animates: ["min-height", "grid-template-rows"], enter: { d: 2, ease: "out" }, exit: { d: 2, ease: "out" }, keyboard: "same", interrupt: "retarget", reduced: "jump",
+    note: "The field opens to three lines and the button row unfolds; closing folds both back. Height is the named exception (M5): one field, it pushes only the card's own content. Growing with the text is at once; a draft keeps the field open." },
 ].map(Object.freeze));
 
 const M_MENU = [{ label: "Rename", kbd: "F2" }, { label: "Duplicate" }, { label: "Move to…" }, { type: "sep" }, { label: "Delete", danger: true }];
@@ -430,6 +449,7 @@ const STAGES = {
   "comment-resolve": () => `<div class="g-cmts">${resolveListHTML(M_CMTS)}</div>`,
   "comment-reply": () => commentHTML({ ...CMT, id: "mr", repliesHTML: replyHTML(M_REPLIES[0]),
     actionsHTML: buttonHTML({ label: "Reply", icon: "comment", kind: "ghost", size: "xs", attrs: 'data-g-act="reply"' }) }),
+  "reply-open": () => `<div class="g-replies">${replyFieldHTML({ ...RF, id: "team" })}${replyFieldHTML({ ...RF_AGENT, id: "agent" })}</div>`,
 };
 
 /** Коментарі живого екземпляра «вирішити»: дві відкриті, одна вирішена; групи — заголовком. */
@@ -850,6 +870,26 @@ function motion2b(doc, env, { stage, wait }) {
   };
 }
 
+/** Живий екземпляр і «Replay» поля відповіді (спека пінів 3.3). Що надіслано чи скасовано — у `data-g-log` екземпляра
+    (його читає живий тест); надіслане приймається одразу — поле очищається. */
+function motionPins(doc, env, { stage, wait }) {
+  const s = stage("reply-open");
+  const opts = {
+    onSend: (id, text, field) => { s.dataset.gLog = `send:${id}:${text}`; clearReply(field); },
+    onCancel: (id) => { s.dataset.gLog = `cancel:${id}`; },
+  };
+  attachReplyField(s.querySelector('[data-reply-for="team"]'), opts);
+  attachReplyField(s.querySelector('[data-reply-for="agent"]'), { ...opts, enterSends: true });
+  return {
+    "reply-open": async () => {
+      const ta = s.querySelector('[data-reply-for="team"] .ds-reply__ta');
+      ta.focus();
+      await wait(1000);
+      ta.blur();
+    },
+  };
+}
+
 /** «Replay» кожної картки Motion: запустити мікровзаємодію на її екземплярі. Паузи сценарію × `--ds-motion`: «×4» сповільнює й їх. */
 function attachMotion(doc, env) {
   const stage = (id) => doc.getElementById(`m-${id}`);
@@ -898,6 +938,7 @@ function attachMotion(doc, env) {
     },
     ...motion2a(doc, env, { stage, wait, flash }),
     ...motion2b(doc, env, { stage, wait }),
+    ...motionPins(doc, env, { stage, wait }),
   };
   for (const b of doc.querySelectorAll("[data-replay]")) b.addEventListener("click", () => REPLAY[b.dataset.replay]());
 }
@@ -962,6 +1003,7 @@ export function renderGallery(doc, env) {
   doc.getElementById("g-contrast").addEventListener("input", (e) => { html.style.setProperty("--ds-contrast", e.target.value); ratios(); });
   doc.getElementById("g-play").addEventListener("click", () => { for (const d of doc.querySelectorAll(".g-dot")) d.classList.toggle("g-dot--end"); });
   for (const seg of root.querySelectorAll(".g-main [data-case] .ds-seg")) attachSegment(seg);
+  for (const ta of root.querySelectorAll(".g-main [data-case] .ds-reply__ta")) if (ta.value) growReply(ta);
   attachLive(doc, env);
   attachMotion(doc, env);
   attachFrames(doc);

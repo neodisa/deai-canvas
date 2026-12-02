@@ -350,3 +350,24 @@
 .ds-cmt__reply{display:grid;gap:var(--ds-g-1)}
 .ds-cmt__rhead{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
 .ds-cmt__acts{display:flex;gap:var(--ds-g-1);margin-top:var(--ds-g-2)}
+
+/* ───── Поле відповіді (спека пінів 3.3; 5.4: відкриття — висота поля й рядок кнопок, крок 2 × move, названий виняток М5) ───── */
+.ds-reply{--_pad-y:calc((var(--ds-ctl) - var(--ds-lh-3))/2);--_pad-x:10px;--_ring:30%;--_rest:calc(var(--ds-lh-3) + 2*var(--_pad-y));
+  --_open:calc(3*var(--ds-lh-3) + 2*var(--_pad-y));--_max:calc(8*var(--ds-lh-3) + 2*var(--_pad-y));
+  border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);box-shadow:inset 0 0 0 1px var(--ds-line-1);cursor:text}
+.ds-reply:is(:hover,[data-ds-force~="hover"]){box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-reply:is(:focus-within,[data-ds-force~="focus"]){box-shadow:inset 0 0 0 1px var(--ds-focus),0 0 0 2px color-mix(in oklch,var(--ds-focus) var(--_ring),transparent)}
+.ds-reply__ta{display:block;box-sizing:border-box;width:100%;height:var(--_rest);min-height:var(--_rest);max-height:var(--_max);
+  padding:var(--_pad-y) var(--_pad-x);border:0;outline:0;resize:none;overflow:hidden;background:none;color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3);
+  transition:min-height calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
+.ds-reply__ta::placeholder{color:var(--ds-fg-3)}
+.ds-reply[data-open] .ds-reply__ta{min-height:var(--_open)}
+.ds-reply__ta[data-scroll]{overflow-y:auto}
+.ds-reply__foot{--_rows:0fr;display:grid;grid-template-rows:var(--_rows);
+  transition:grid-template-rows calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
+.ds-reply[data-open] .ds-reply__foot{--_rows:1fr}
+.ds-reply__clip{min-height:0;overflow:hidden}
+.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+.ds-reply__hint{display:inline-flex;align-items:center;gap:var(--ds-g-2);margin-right:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);
+  line-height:var(--ds-lh-2);white-space:nowrap}
