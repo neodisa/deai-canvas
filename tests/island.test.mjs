@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
 import { islandToolsHTML, PREVIEW_TOOLS } from "../app/island.js";
-import { ICONS, ico } from "../app/icons.js";
+import { ICONS } from "../app/icons.js";
 
 setLang("uk");
 const acts = (h) => [...h.matchAll(/data-act="([a-z]+)"/g)].map((m) => m[1]);

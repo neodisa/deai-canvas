@@ -220,20 +220,7 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
    вкладок (`--z-bar`), тож випадаючі меню його накривають, а тост (400) і плашки (310) — тим паче. */
 .cv-hud{position:fixed;left:0;right:0;bottom:0;height:0;z-index:calc(var(--z-widget) + 1);pointer-events:none}
 .island{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:inline-flex;max-width:calc(100% - 28px);pointer-events:auto}
-.isl-claude{display:flex;min-width:0}
-.isl-claude:empty{display:none}
-.claude-island{display:inline-flex;align-items:center;gap:7px;min-width:0;padding:0 10px;font-size:12px;white-space:nowrap}
-.claude-island .lbl-claude{overflow:hidden;text-overflow:ellipsis}
-.claude-island .claude-age{color:rgba(255,255,255,.7);flex:none}
-.claude-dot{width:7px;height:7px;border-radius:50%;background:var(--lo);flex:none}
-.claude-island--working .claude-dot{background:#3fb950;animation:claude-pulse 1.6s ease-in-out infinite}
-.claude-island--waiting .claude-dot{background:#d29922}
-.claude-island--blocked .claude-dot{background:#f85149}
-.claude-island--done .claude-dot{background:var(--sel)}
-@keyframes claude-pulse{50%{opacity:.35}}
-@media (prefers-reduced-motion:reduce){.claude-island--working .claude-dot{animation:none}}
 .isl-tools{display:inline-flex;align-items:center;gap:2px}
-.isl-claude:not(:empty)+.isl-tools::before{content:"";width:1px;height:20px;margin:0 4px;background:rgba(255,255,255,.18)}
 .isl-btn{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:999px;background:none;color:inherit;cursor:pointer}
 .isl-btn:hover{background:rgba(255,255,255,.1)}
 .isl-btn--on{background:rgba(255,255,255,.18)}
@@ -263,10 +250,6 @@ html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{botto
    Режими коментатора живуть В острівці (0.27.0), тож піднімати його над смужкою коментатора нема потреби. */
 html:not(.cv-clean) .cv-toast{bottom:64px}
 html:not(.cv-clean) .cv-notice{bottom:106px}
-/* Екран «Задачі»/«Налаштування» (оверлей `#tasks-home`): острівець лишається з одним «Баг / ідея». */
-/* Стан Claude — про макет, якого на цих екранах нема: сегмент (і роздільник перед інструментами) ховаємо, лишається «Баг / ідея». */
-body.home-open .isl-claude{display:none}
-body.home-open .isl-tools::before{display:none}
 /* «Змінено щойно» в рядках панелі. */
 .row-recent-dot{width:6px;height:6px;border-radius:50%;background:var(--sel);flex:none;margin-left:4px}
 .cv-ctx{position:fixed;z-index:200;background:var(--s1);border:1px solid var(--line2);
@@ -2744,20 +2727,6 @@ body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{widt
 body.with-panel.panel-collapsed.with-agent .cv-stage,
 body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
 .insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
-/* Пігулка в острівці: марка 22 + назва + один бейдж; червона крапка — на марці. Кнопка ширшає за круглу `.isl-btn`. */
-.isl-btn.isl-agent{display:inline-flex;align-items:center;gap:7px;width:auto;padding:0 12px 0 7px}
-.isl-agent .am-slot{color:inherit}
-.isl-agent .ap-t{font-size:13px;font-weight:600;white-space:nowrap}
-.isl-agent .ap-q,.isl-agent .ap-n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;text-align:center;box-sizing:border-box;font-variant-numeric:tabular-nums}
-.isl-agent .ap-q{background:var(--open);color:var(--on-sel)}
-.isl-agent .ap-n{background:color-mix(in srgb,var(--hi) 16%,transparent);color:var(--hi)}
-.isl-agent .ap-w{position:absolute;left:25px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--bad);pointer-events:none}
-/* Капсула «Агент»: пігулка + внутрішній круглий «+» (G) — одна форма з двох сусідніх кнопок; «притиснуто» видно, поки G озброєно */
-.isl-agentgrp{display:inline-flex;align-items:center;gap:2px;padding-right:4px;border-radius:999px;background:color-mix(in srgb,currentColor 10%,transparent)}
-.isl-agentgrp.on,.isl-agentgrp.armed{background:color-mix(in srgb,currentColor 16%,transparent)}
-.isl-agentgrp .isl-btn.isl-agent{background:none}
-.isl-btn.isl-agent-add{width:28px;height:28px;border:1px solid color-mix(in srgb,currentColor 35%,transparent)}
-.isl-btn.isl-agent-add.isl-btn--on{background:color-mix(in srgb,currentColor 32%,transparent);border-color:currentColor}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}
 .fv-obadge{position:absolute;z-index:6;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px 0 4px;transform:translate(-30%,-55%);box-sizing:border-box;
@@ -2957,10 +2926,6 @@ body.fx-printing #fx-print{display:block}
 /* іконки: текст «Поза флоу» — того ж кольору, що в сусідів (`.ft-row`), іконка лишається --dim; іконки шарів у «Показати» — 14 px (CSS перебиває `width`/`height` атрибутів) */
 .ft-loose{color:var(--mid)}
 .fv-lg-ic svg{width:14px;height:14px}
-/* острівець: «+» усередині пігулки «Агент» — 36 px без кільця, як решта кнопок (3A); непрозорий фон. Марку агента не чіпаємо */
-.isl-btn.isl-agent-add{width:36px;height:36px;border:0;background:none}
-.isl-btn.isl-agent-add:not(.isl-btn--on):hover{background:color-mix(in srgb,currentColor 10%,transparent)}   /* озброєний стан (`.isl-btn--on`, старе правило) лишається видимим при наведенні */
-.isl-agentgrp{padding-right:0}
 /* порт «+»: обвідка 1,7 px як у системі іконок — внутрішньою тінню (рамка округлюється до цілого px); решта тіней порту збережена */
 .fv-port{border-width:0;box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 1px 4px color-mix(in oklch,var(--g900) 18%,transparent)}
 .fv-port.on{box-shadow:inset 0 0 0 1.7px var(--sel-ink),0 0 0 4px color-mix(in oklch,var(--sel-ink) 25%,transparent)}

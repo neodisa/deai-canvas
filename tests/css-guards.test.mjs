@@ -1083,13 +1083,9 @@ function agentBlockCss() {
   return css.slice(a);
 }
 
-test("Т-Б16: блок без кольорових літералів (лише токени); бурштин — `--open`, червона крапка — `--bad`", () => {
+test("Т-Б16: блок без кольорових літералів (лише токени)", () => {
   const block = stripComments(agentBlockCss());
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "літерал кольору в правилах Т-Б16 — лише токени");
-  assert.match(cssRule(block, ".isl-agent .ap-q"), /background:\s*var\(--open\)/);
-  assert.match(cssRule(block, ".isl-agent .ap-w"), /background:\s*var\(--bad\)/);
-  assert.match(cssRule(block, ".isl-agent .ap-w"), /width:\s*7px/);
-  assert.match(cssRule(block, ".isl-agent .ap-n"), /color-mix\(in srgb,\s*var\(--hi\)\s*16%/);
 });
 
 test("Т-Б16: `with-agent` зсуває сцену, полотно й #flow-root на --insp-w так само, як решта правих панелей; #find і чистий перегляд знають про панель", () => {
@@ -1102,9 +1098,8 @@ test("Т-Б16: `with-agent` зсуває сцену, полотно й #flow-roo
   assert.match(cssRule(css, ".insp.ag"), /border-radius:\s*0/, "стара рамка .ag (переглядач AGENTS.md) на панелі оболонки скинута");
 });
 
-test("Т-Б16: пігулка ширша за круглу кнопку; бейдж об'єкта — клікабельний шар поверх `pointer-events:none`", () => {
+test("Т-Б16: бейдж об'єкта — клікабельний шар поверх `pointer-events:none`", () => {
   const css = stripComments(agentBlockCss());
-  assert.match(cssRule(css, ".isl-btn.isl-agent"), /width:\s*auto/);
   assert.match(cssRule(css, ".fv-obadges"), /pointer-events:\s*none/);
   assert.match(cssRule(css, ".fv-obadge"), /pointer-events:\s*auto/);
   assert.match(cssRule(css, ".fv-obadge"), /translate\(-30%,\s*-55%\)/);
