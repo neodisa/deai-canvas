@@ -21,10 +21,26 @@ export function mountIsland(host, agent) {
   host.innerHTML = islandHTML({ agent, toolsHTML: TOOLS, chips: agent.chips, chipsLabel: agent.chipsLabel });
   mountMarks(host);
   bridge(host);
+  host.__islandKey = staticKey(agent);
+}
+
+/** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+»), тож зміна мови вимагає перебудови. */
+const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, Object.values(agent.words)]);
+
+/** Перебудувати острівець, якщо змінилась мова (статичні частини застаріли). Вузол інструментів лишається ТИМ САМИМ, лише
+ *  переїжджає в нову розмітку: на нього тримає посилання `app.js`. Повертає `true`, якщо перебудовано. */
+export function remountIfLangChanged(host, agent) {
+  const key = staticKey(agent);
+  if (host.__islandKey === undefined || host.__islandKey === key) { host.__islandKey = key; return false; }
+  const tools = host.querySelector("#isl-tools");
+  mountIsland(host, { ...agent, intro: false });
+  if (tools) host.querySelector("#isl-tools")?.replaceWith(tools);
+  return true;
 }
 
 /** Змінити стан на місці. Повертає масив анімацій `setIslandAgent`. */
 export function updateIsland(host, agent, env) {
+  if (remountIfLangChanged(host, agent)) return [];
   const anims = setIslandAgent(host.querySelector(".ds-island"), agent, env);
   bridge(host);
   return anims;

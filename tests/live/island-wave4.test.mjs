@@ -17,7 +17,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
-import { SPEC_POSE, SPEC_WORDS, SPEC_NAME, SPEC_CHANGED } from "../_island-words.mjs";
+import { SPEC_POSE, SPEC_WORDS, SPEC_NAME, SPEC_CHANGED, SPEC_ASK } from "../_island-words.mjs";
 
 const PORT_BASE = 41000;
 const SHOTS = process.env.DC_SHOT_DIR || null;
@@ -277,4 +277,35 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
       await page.close();
     }
   } finally { flowClean(); }
+});
+
+test("Мова: перемикання UK→EN через ⌘K перебудовує статичні частини капсули (резерв ширини, «+», підказки); ширина стала в станах EN", async () => {
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open({ lang: "uk" });
+  try {
+    await introOver(page);
+    const stat = () => page.evaluate(() => {
+      const isl = document.querySelector("#hud .ds-island"), add = isl.querySelector('[data-island="add"]'), pill = isl.querySelector(".ds-island__pill");
+      return { addLabel: add.getAttribute("aria-label"), addTip: add.getAttribute("data-tip"), group: isl.querySelector(".ds-island__agent").getAttribute("aria-label"),
+        tip: pill.getAttribute("data-tip"), reserve: [...isl.querySelectorAll("[data-reserve]")].map((e) => e.textContent).sort(),
+        tools: document.getElementById("isl-tools") === isl.querySelector(".ds-island__tools #isl-tools"), act: [add.dataset.act, pill.dataset.act] };
+    });
+    assert.equal((await stat()).addLabel, SPEC_ASK.uk);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("English");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((x) => document.querySelector('#hud [data-island="add"]')?.getAttribute("aria-label") === x, SPEC_ASK.en, { timeout: 8000 });
+    const s = await stat();
+    assert.equal(s.addTip, SPEC_ASK.en); assert.equal(s.group, SPEC_NAME.en); assert.equal(s.tip, SPEC_NAME.en);
+    assert.deepEqual(s.reserve, [...new Set(Object.values(SPEC_WORDS.en))].sort(), "резерв ширини лишився українським");
+    assert.equal(s.tools, true, "вузол інструментів мусить лишитись тим самим і стояти в капсулі");
+    assert.deepEqual(s.act, ["askagent", "agent"], "міст data-act втрачено");
+    const widths = new Set();
+    for (const [state, view] of SESSION) {
+      ctl.view = view; await poll(page); await stateIs(page, state); await page.waitForTimeout(450);
+      widths.add((await read(page)).capsule.w);
+    }
+    assert.equal(widths.size, 1, `ширина капсули скаче в EN: ${[...widths]}`);
+    assert.deepEqual(page.__errors, []);
+  } finally { await page.close(); }
 });
