@@ -56,25 +56,37 @@
   {
     "id": "vp-desktop",
     "group": "gView",
-    "labelKey": "vpDesktop",
+    "labelKey": "vpTplPal",
+    "labelArgs": [
+      "Десктоп",
+      "авто × авто"
+    ],
     "icon": "desktop",
-    "act": "vp",
+    "act": "tpl",
     "val": "desktop"
   },
   {
     "id": "vp-tablet",
     "group": "gView",
-    "labelKey": "vpTablet",
+    "labelKey": "vpTplPal",
+    "labelArgs": [
+      "Планшет",
+      "768 × 1024"
+    ],
     "icon": "tablet",
-    "act": "vp",
+    "act": "tpl",
     "val": "tablet"
   },
   {
     "id": "vp-mobile",
     "group": "gView",
-    "labelKey": "vpMobile",
+    "labelKey": "vpTplPal",
+    "labelArgs": [
+      "Мобайл",
+      "375 × 812"
+    ],
     "icon": "mobile",
-    "act": "vp",
+    "act": "tpl",
     "val": "mobile"
   },
   {
