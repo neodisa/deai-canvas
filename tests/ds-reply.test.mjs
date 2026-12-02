@@ -74,3 +74,12 @@ test("чернетка з провідним переводом рядка: па
   assert.match(replyFieldHTML({ ...F, value: "\r\nрядок" }), />\n\r\nрядок<\/textarea>/);
   assert.match(replyFieldHTML({ ...F, value: "x" }), />x<\/textarea>/);
 });
+
+test("не рядкове value не кидає: null — порожнє закрите, 5 — чернетка «5»", () => {
+  assert.doesNotThrow(() => replyFieldHTML({ ...F, value: null }));
+  assert.equal(replyFieldHTML({ ...F, value: null }), replyFieldHTML(F));
+  const five = replyFieldHTML({ ...F, value: 5 });
+  assert.match(five, /data-open>/);
+  assert.match(five, />5<\/textarea>/);
+  assert.doesNotMatch(five, / disabled/);
+});
