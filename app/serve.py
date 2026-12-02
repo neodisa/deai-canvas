@@ -10299,6 +10299,10 @@ class Handler(SimpleHTTPRequestHandler):
         Затем деплой модулем `vercel-publish` в режиме `cli` (`_publish_legacy_call`: тот же `npx vercel`, без AI); URL
         сохраняется в iterations.json.
 
+        `payload['it']` — ітерація, відкрита в клієнті. Коли жодної не позначено, `_mark_for_first_publish` позначає її (той самий
+        запис, що `_publish_toggle`) ДО перевірок — і на шляху ЛІГИ, і на шляху модуля. Без `it` (API агента) — та сама 400, що й
+        раніше.
+
         Хто публікує, вирішує `deai_modules.provider('publish')` — ПЕРШИМ рядком, до збірки `publish/` (вона
         `rmtree`-ить теку): шлях ЛІГИ (`deai_modules.publish_legacy_path`: вбудований `vercel-publish` із
         `compat == "design-canvas"`) — цей шлях; `None` — 409 `no-publish-module`;

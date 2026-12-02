@@ -176,7 +176,11 @@ test("1: простір без інтеграцій — «Опублікуват
   await waitFlag(X.dir, true);
   await page.locator('#bar [data-dd="pub"]').waitFor();
   assert.equal(await iterMarked(page), true, "галочка не стала позначеною після першої публікації");
+  await waitText(page, "#bar .lbl-pub", "Оновити");   // перша публікація сама перевернула підпис
   await page.keyboard.press("Escape");
+  /* Плашку першої публікації закриваємо, як людина («Закрити»): інакше плашка після другого кліку була б тією самою, що й після першого. */
+  await page.click('.cv-notice[data-notice="publish-local"] [data-act="dismiss"]');
+  await page.waitForSelector('.cv-notice[data-notice="publish-local"]', { state: "detached", timeout: 10000 });
 
   /* Публікація. Відповідь ловимо, щоб побачити, ДЕ лежить результат, а не лише що плашка зʼявилась. */
   const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/publish" && r.request().method() === "POST");
@@ -193,7 +197,7 @@ test("1: простір без інтеграцій — «Опублікуват
 
   await page.waitForSelector('.cv-notice[data-notice="publish-local"]', { timeout: 10000 });
   assert.equal(await text(page, '.cv-notice[data-notice="publish-local"] span'), "Опубліковано локально");
-  await waitText(page, "#bar .lbl-pub", "Оновити");
+  assert.equal(await pubLabel(page), "Оновити");
   assert.equal(await page.locator('.cv-ask').count(), 0, "діалог помилки на успішній публікації");
 
   /* Що лягло на диск: статична збірка БЕЗ коментатора (його Supabase ззовні не потрібен) і з маркером. */
