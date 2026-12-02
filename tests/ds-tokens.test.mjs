@@ -171,6 +171,17 @@ test("пін: `--ds-pin` дорівнює `LOCAL_PIN_COLOR` з app.js — спі
   assert.equal(pin?.toLowerCase(), m[1].toLowerCase());
 });
 
+test("папір і чорнило піна (спека пінів 2.2): сталі, ахроматичні; чорнило читається на папері й на бурштині «чекає відповіді»", () => {
+  const root = declarations(stripMedia(stripComments(TOKENS)), [":root"]);
+  assert.equal(root.get("--ds-pin-paper"), "oklch(.995 0 0)");
+  assert.equal(root.get("--ds-pin-ink"), "oklch(.21 0 0)");
+  for (const space of SPACES) {
+    const t = dsTheme(TOKENS, { space, contrast: 1 });
+    assert.deepEqual(pairs(t, ["--ds-pin-ink"], ["--ds-pin-paper"], 15), [], `простір ${space}`);
+    assert.deepEqual(pairs(t, ["--ds-pin-ink"], ["--ds-warn"], 7), [], `простір ${space}`);
+  }
+});
+
 test("шрифт: @font-face веде на локальний InterVariable.woff2 (woff2), поруч — ліцензія OFL", () => {
   const url = TOKENS.match(/@font-face\s*\{[^}]*src:\s*url\("([^"]+)"\)\s*format\("woff2"\)/);
   assert.ok(url, "немає @font-face з url(...) format(\"woff2\")");
