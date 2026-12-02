@@ -306,7 +306,7 @@ test("A: host + 2 аудиторії — чипи, натиснутий за def
   await page.close();
 });
 
-test("B: колір піна — з audiences[i].color, нешкідливий; без color інлайн-фону нема; data-aud", async () => {
+test("B (піни v2): колір піна — власна палітра, не audiences[i].color; адресат з mark — чорнило й марка, без mark — папір; data-aud", async () => {
   // Піни створюємо справжньою формою: DOM-пін без fp у сіді не має якоря й не малюється.
   const make = async (page, target, aud, text) => {
     await page.click(target);
@@ -315,7 +315,7 @@ test("B: колір піна — з audiences[i].color, нешкідливий; 
       ${SH}.querySelector('.compose textarea').value = '${text}'; ${SH}.querySelector('.compose .save').click(); })()`);
     await page.waitForFunction((t) => window.__mem.some((c) => c.text === t), text);
   };
-  const pins = (page) => page.evaluate(`[...${SH}.querySelectorAll('.pin')].map((p) => [p.dataset.aud, p.style.background])`);
+  const pins = (page) => page.evaluate(`[...${SH}.querySelectorAll('.pin')].map((p) => [p.dataset.aud, p.style.background, p.classList.contains('agent'), !!p.querySelector('svg')])`);
   const run = async (audiences) => {
     const page = await bootAud({ audiences });
     await page.evaluate(() => window.CommentLayer.setCommentMode(true));
@@ -326,17 +326,13 @@ test("B: колір піна — з audiences[i].color, нешкідливий; 
     await page.close();
     return got;
   };
-  const got = await run(AUDS);
-  assert.deepEqual(got.map((x) => x[0]), ["local", "project"]);
-  assert.match(got[0][1], /rgb\(124, 108, 240\)/);
-  assert.equal(got[1][1], "");
-  // Не-hex колір ігнорується. `red` браузер би прийняв як фон — це ловить відсутність регекспа; `red;x` сам би відкинув
-  // присвоєнням у style, тож його перевіряємо на самій функції.
-  const bad = await run([{ id: "local", label: "L", color: "red" }, { id: "project", label: "P" }]);
-  assert.deepEqual(bad.map((x) => x[1]), ["", ""]);
-  const inj = await bootAud({ audiences: [{ id: "local", label: "L", color: "red;x" }, { id: "project", label: "P" }] });
-  assert.equal(await inj.evaluate(() => window.CommentLayer._audColor({ _aud: "local" })), null);
-  await inj.close();
+  assert.deepEqual(await run(AUDS), [["local", "", false, false], ["project", "", false, false]], "color адресата пін більше не фарбує");
+  assert.deepEqual(await run([{ ...AUDS[0], mark: "agent" }, AUDS[1]]), [["local", "", true, true], ["project", "", false, false]],
+    "адресат з mark — клас agent (чорнило) і марка");
+  assert.deepEqual(await run([{ ...AUDS[0], mark: "nope" }, AUDS[1]]), [["local", "", false, false], ["project", "", false, false]], "невідома марка — ігнор");
+  const page = await bootAud();
+  assert.equal(await page.evaluate(() => typeof window.CommentLayer._audColor), "undefined", "фарбування за адресатом прибрано");
+  await page.close();
 });
 
 test("C: без host чипів нема навіть при двох аудиторіях (форма як була)", async () => {

@@ -950,12 +950,12 @@ test("Б17b-11. агент питає (inbox reply) → власник відп�
   } finally { await page.close(); }
 });
 
-test("Б17b-11b. відповідь мишею й клавіатурою: картка → textarea → Enter; і кнопка `.ag-send`; Shift+Enter не надсилає", async () => {
+test("Б17b-11b. відповідь мишею й клавіатурою: картка → поле ДС → Enter; і кнопка «Надіслати»; Shift+Enter не надсилає", async () => {
   const page = await openFlowMode(page0({ edits: [edit("fe_aaaaaa", 1, { why: "Причина" })] }));   // без `why` перший текст — це «чому» (fe-why), а не відповідь
   try {
     await openPanel(page);
     await openCard(page, "fe_aaaaaa");
-    const ta = page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep]');
+    const ta = page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep] .ds-reply__ta');
     await ta.fill("Перша");
     await page.keyboard.press("Shift+Enter");
     await page.waitForTimeout(250);
@@ -965,8 +965,8 @@ test("Б17b-11b. відповідь мишею й клавіатурою: кар
     await until(() => readJson("it1", "flow-edits.json").edits[0].replies.length === 1);
     assert.equal(readJson("it1", "flow-edits.json").edits[0].replies[0].text, "Перша");
     assert.equal(readJson("it1", "flow-edits.json").edits[0].status, "new");
-    await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep]').fill("Друга");
-    await page.locator('#agent-panel [data-it="fe_aaaaaa"] .ag-send').click();
+    await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep] .ds-reply__ta').fill("Друга");
+    await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-reply-act="send"]').click();
     await until(() => readJson("it1", "flow-edits.json").edits[0].replies.length === 2);
     assert.deepEqual(readJson("it1", "flow-edits.json").edits[0].replies.map((r) => r.text), ["Перша", "Друга"]);
   } finally { await page.close(); }
@@ -978,10 +978,10 @@ test("Б17b-11c. відповідь не вдалась (задовгий тек
     await openPanel(page);
     await openCard(page, "fe_aaaaaa");
     const long = "я".repeat(4001);
-    await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep]').fill(long);
+    await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep] .ds-reply__ta').fill(long);
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => window.__dcLastToast() === "agErrBadReply");
-    assert.equal(await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep]').inputValue(), long, "текст не пропав");
+    assert.equal(await page.locator('#agent-panel [data-it="fe_aaaaaa"] [data-rep] .ds-reply__ta').inputValue(), long, "текст не пропав");
     assert.equal(readJson("it1", "flow-edits.json").edits[0].replies.length, 0);
   } finally { await page.close(); }
 });
@@ -1726,7 +1726,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       assert.doesNotMatch(await card(L).innerText(), /#\d/);
       await openCard(page, L);
       assert.equal(await card(L).locator(".ag-thr .ag-r").count(), 1, "у гілці — питання агента");
-      await card(L).locator("[data-rep]").fill("Лишити «Далі»");
+      await card(L).locator("[data-rep] .ds-reply__ta").fill("Лишити «Далі»");
       await page.keyboard.press("Enter");
       await untilV(() => rec(L).replies.length === 2);
       assert.deepEqual(rec(L).replies.map((r) => [r.agent === true, r.text, r.author === "owner" ? "owner" : "?"]), [[true, "Підпис лишити «Далі» чи «Продовжити»?", "?"], [false, "Лишити «Далі»", "owner"]]);

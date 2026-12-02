@@ -90,11 +90,11 @@ test("2: відповідь з картки піна лягає в нитку П
   const card = page.locator(`#agent-panel .ag-it[data-key="pin:${id}"]`);
   await card.click();
   await page.waitForSelector(`#agent-panel .ag-it.on[data-key="pin:${id}"]`);
-  await card.locator("[data-rep]").fill("Чернетка відповіді");
+  await card.locator("[data-rep] .ds-reply__ta").fill("Чернетка відповіді");
   await page.evaluate(() => window.__dcPollNow());                         // перемальовка (опитування журналу) не губить поле
-  assert.equal(await card.locator("[data-rep]").inputValue(), "Чернетка відповіді", "чернетка пережила перемальовку");
+  assert.equal(await card.locator("[data-rep] .ds-reply__ta").inputValue(), "Чернетка відповіді", "чернетка пережила перемальовку");
   assert.equal(await page.locator(`#agent-panel .ag-it.on[data-key="pin:${id}"]`).count(), 1, "картка лишилась розгорнутою");
-  await card.locator(".ag-send").click();
+  await card.locator('[data-reply-act="send"]').click();
   await page.waitForFunction((cid) => { const k = window.__dcAgentItems(); return k.includes(`pin:${cid}`); }, id);
   const t0 = Date.now();
   for (;;) {

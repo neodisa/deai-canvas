@@ -38,7 +38,7 @@ const PORT_BASE = 27000;
 const MODULE = "memo-comments";
 const SPACE = "mod";
 const CDN = "cdn.jsdelivr.net";
-const LOCAL_RGB = "rgb(124, 108, 240)";
+const INK_RGB = "rgb(24, 24, 24)", PAPER_RGB = "rgb(253, 253, 253)";   // --ds-pin-ink / --ds-pin-paper (піни v2)
 const channelOf = (task) => `deai/${SPACE}/${task}`;
 
 const isLocal = (u) => {
@@ -235,7 +235,7 @@ test("1: інструмент C ставить адресата замість �
 
 /* ── 2: колір ─────────────────────────────────────────────────────────────────────────────────────── */
 
-test("2: локальний пін фіолетовий з data-aud=local, командний — іншого кольору", async (t) => {
+test("2 (піни v2): локальний пін агента — чорнило з data-aud=local, прочитаний командний — папір", async (t) => {
   const env = await boot(t);
   const local = await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний" });
   const team = await seedTeam(env, { id: "team-1", author: "Колега", text: "Командний", sel: "[data-testid=subscribe]", seq: 2 });
@@ -243,12 +243,12 @@ test("2: локальний пін фіолетовий з data-aud=local, ко�
   const pins = await until(async () => {
     const r = await frame.evaluate(() => [...document.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")]
       .map((p) => ({ aud: p.dataset.aud ?? null, bg: getComputedStyle(p).backgroundColor, text: p.textContent.trim() })));
-    return r.length >= 2 ? r : null;
+    return r.length >= 2 && r.every((p) => p.bg === INK_RGB || p.bg === PAPER_RGB) ? r : null;   // тон гасне за 320 мс
   }, "два піни в рамці");
   const byAud = Object.fromEntries(pins.map((p) => [p.aud, p]));
-  assert.equal(byAud.local?.bg, LOCAL_RGB, `локальний пін: ${JSON.stringify(pins)}`);
+  assert.equal(byAud.local?.bg, INK_RGB, `локальний пін: ${JSON.stringify(pins)}`);
   assert.ok(byAud.project, `командний пін без data-aud=project: ${JSON.stringify(pins)}`);
-  assert.notEqual(byAud.project.bg, LOCAL_RGB, "командний пін теж фіолетовий");
+  assert.equal(byAud.project.bg, PAPER_RGB, "прочитаний командний пін — не папір");
   assert.ok(local.id && team.id);
 });
 
@@ -336,7 +336,7 @@ test("5 (G): пін колеги → «нових» на острівці, пл�
   /* Т-В20b: вкладок нема — «Показати» відкриває «Коментарі» і виділяє рядок ЦЬОГО коментаря. */
   await page.waitForSelector('#cmt-panel:not([hidden]) .cmt-row.on[data-cid="team-new"]', { timeout: 8000 });
   assert.equal(await page.locator("#cmt-panel .cmt-row").count(), 1);
-  assert.equal(await page.locator("#cmt-panel .cmt-row .ag-dot").count(), 1, "свіжий рядок без крапки «нове»");
+  assert.equal(await page.locator("#cmt-panel .cmt-row .ds-bubble--ink").count(), 1, "свіжий рядок без чорнила «нове» в номері");
   assert.equal(await newCount(page), null, "бейдж острівця лишився «новим» при відкритій панелі");
   assert.equal(await page.locator('.cv-notice[data-notice="cmt-news"]').count(), 0, "плашка лишилась");
   assert.equal(await page.locator(".row-news").count(), 0, "число в дереві лишилось");
@@ -360,7 +360,7 @@ test("5б: пін колеги, що прийшов при ВІДКРИТІЙ п
 
   const fp = await fpOf(env, "poshuk", "#q");
   memo.store.set(channelOf("fixture"), [pinRow(env, { id: "team-open", author: "Колега", text: "Прийшов при відкритій панелі", pageId: "poshuk", seq: 1, fp })]);
-  await page.waitForSelector("#cmt-panel:not([hidden]) .cmt-row .ag-dot", { timeout: 8000 });   // свіжий рядок — з крапкою «нове»
+  await page.waitForSelector("#cmt-panel:not([hidden]) .cmt-row .ds-bubble--ink", { timeout: 8000 });   // свіжий рядок — номер чорнилом («нове»)
 
   /* Гілка відкритої панелі мусить сама зберегти маркер (`saveSeen`): інакше після перезавантаження пін знову «новий». */
   await page.reload();
@@ -561,8 +561,8 @@ test("11: відповідь на командний пін — запис у me
   await page.waitForSelector(`${card} [data-act="cmtreply"]`);
   assert.equal(await page.locator("#cmt-panel .cmt-teamdown").count(), 0, "смуга при живих відповідях");
   await page.click(`${card} [data-act="cmtreply"]`);
-  await page.fill(`${card} textarea.cmt-rta`, "Відповідь команді");
-  await page.click(`${card} [data-act="cmtreplysend"]`);
+  await page.fill(`${card} .ds-reply__ta`, "Відповідь команді");
+  await page.click(`${card} [data-reply-act="send"]`);
   const row = await until(() => { const r = memoRow(env, "team-1"); return r && (r.replies ?? []).some((x) => x.text === "Відповідь команді") ? r : null; }, "відповідь у memo");
   assert.equal(row.replies.length, 1);
   assert.equal("_pending" in row.replies[0], false, "службове _pending потрапило в командне сховище");
@@ -587,7 +587,7 @@ test("12: чужа відповідь у memo → «Нове» (крапка в 
   await page.click('.cv-notice[data-notice="cmt-news"] [data-act="cmtshownew"]');
   await page.waitForSelector('#cmt-panel:not([hidden]) .cmt-row.on[data-cid="team-1"]');
   const card = '#cmt-panel .cmt-row[data-cid="team-1"]';
-  assert.equal(await page.locator(`${card} .ag-dot`).count(), 1, "рядок з новою відповіддю без крапки «нове»");
+  assert.equal(await page.locator(`${card} .ds-bubble--ink`).count(), 1, "рядок з новою відповіддю без чорнила «нове» в номері");
   await page.waitForSelector(`${card} .cmt-reply--new`);
   /* права: чужу відповідь можна видалити, але не змінити */
   assert.equal(await page.locator(`${card} .cmt-reply [data-act="cmtrdel"]`).count(), 1);
@@ -664,7 +664,7 @@ test("14: модуль без підтримки відповідей → сму
   await page.click(`${team} .ag-t`);   // вибраний рядок розгортає гілку зі старою відповіддю
   await page.waitForSelector(`${team} .cmt-reply`);
   assert.match(await page.textContent(`${team} .cmt-rnote`), /Відповіді команди недоступні/);
-  for (const sel of ["textarea.cmt-rta", '[data-act="cmtreply"]', '[data-act="cmtredit"]', '[data-act="cmtrdel"]']) {
+  for (const sel of [".ds-reply", '[data-act="cmtreply"]', '[data-act="cmtredit"]', '[data-act="cmtrdel"]']) {
     assert.equal(await page.locator(`${team} ${sel}`).count(), 0, `у командному рядку без відповідей є ${sel}`);
   }
   assert.equal(await page.locator('#cmt-panel [data-cid="loc-1"]').count(), 0, "локальний пін у «Коментарях» (його відповіді — в «Агенті»)");
@@ -987,10 +987,10 @@ test("26: відповідь у вибраному рядку — запис у 
   const row = '#cmt-panel .cmt-row[data-cid="team-1"]';
   await page.click(`${row} .ag-t`);
   await page.click(`${row} [data-act="cmtreply"]`);
-  await page.waitForSelector("#cmt-panel textarea.cmt-rta");
-  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("cmt-rta")), true, "поле відповіді не отримало фокус");
-  await page.fill("#cmt-panel textarea.cmt-rta", "Перша відповідь");
-  await page.click(`${row} [data-act="cmtreplysend"]`);
+  await page.waitForSelector("#cmt-panel .ds-reply__ta");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ds-reply__ta")), true, "поле відповіді не отримало фокус");
+  await page.fill("#cmt-panel .ds-reply__ta", "Перша відповідь");
+  await page.click(`${row} [data-reply-act="send"]`);
   await until(async () => (await repTexts(page)).join() === "Перша відповідь", "відповідь у рядку");
   await until(() => (memoRow(env, "team-1")?.replies ?? []).some((r) => r.text === "Перша відповідь"), "відповідь у memo");
 
@@ -1013,7 +1013,7 @@ test("26: відповідь у вибраному рядку — запис у 
   assert.equal(await page.locator(`${row} .cmt-redited`).count(), 1, "нема позначки «змінено»");
 
   /* ⌘↵ у полі відповіді шле */
-  await page.click("#cmt-panel textarea.cmt-rta");
+  await page.click("#cmt-panel .ds-reply__ta");
   await page.keyboard.type("Друга відповідь");
   await page.keyboard.press("ControlOrMeta+Enter");
   await until(async () => (await repTexts(page)).join("|") === "Змінена відповідь|Друга відповідь");
@@ -1046,12 +1046,12 @@ test("27: закритий командний коментар — гілка б
   const row = '#cmt-panel .cmt-row[data-cid="team-1"]';
   await page.click(`${row} .ag-t`);
   await page.waitForSelector(`${row} .cmt-reply`);
-  for (const sel of ["textarea.cmt-rta", '[data-act="cmtreply"]', '[data-act="cmtredit"]', '[data-act="cmtrdel"]']) {
+  for (const sel of [".ds-reply", '[data-act="cmtreply"]', '[data-act="cmtredit"]', '[data-act="cmtrdel"]']) {
     assert.equal(await page.locator(`${row} ${sel}`).count(), 0, `у закритому є ${sel}`);
   }
 });
 
-test("28: поле відповіді — фокус відкриває «Надіслати»/«Скасувати», каретка від кліку переживає це; Esc згортає рядок кнопок і він лишається згорнутим", async (t) => {
+test("28 (піни v2): поле відповіді ДС — у спокої закрите; фокус відкриває, каретка від кліку переживає це; Esc із чернеткою лише знімає фокус, у порожньому — закриває; «Надіслати» шле", async (t) => {
   const env = await boot(t);
   const { page } = env;
   await seedTeam(env, { id: "team-1", author: "Колега", text: "Для відповідей", replies: [{ id: "old", author: "Колега Два", text: "Давня", ts: "19.11.2026 10:00" }] });
@@ -1059,24 +1059,27 @@ test("28: поле відповіді — фокус відкриває «Над
   await openPanel(page);
   const row = '#cmt-panel .cmt-row[data-cid="team-1"]';
   await page.click(`${row} .ag-t`);
-  await page.waitForSelector("#cmt-panel textarea.cmt-rta");
-  const send = '#cmt-panel [data-act="cmtreplysend"]';
-  assert.equal(await page.isVisible(send), false, "кнопка видна ще до фокуса");
-  await page.evaluate(() => { const ta = document.querySelector("#cmt-panel textarea.cmt-rta"); ta.value = "Дякую за"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-  const box = await page.locator("#cmt-panel textarea.cmt-rta").boundingBox();
-  await page.click("#cmt-panel textarea.cmt-rta", { position: { x: box.width - 3, y: box.height - 3 } });
-  await page.waitForSelector(send, { state: "visible" });
-  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("cmt-rta")), true, "фокус втрачено");
+  const field = `${row} .ds-reply`, ta = `${field} .ds-reply__ta`, send = `${field} [data-reply-act="send"]`;
+  await page.waitForSelector(ta);
+  assert.equal(await page.getAttribute(field, "data-open"), null, "поле відкрите ще до фокуса");
+  await page.evaluate((s) => { const el = document.querySelector(s); el.value = "Дякую за"; el.dispatchEvent(new Event("input", { bubbles: true })); }, ta);
+  const box = await page.locator(ta).boundingBox();
+  await page.click(ta, { position: { x: box.width - 3, y: box.height - 3 } });
+  assert.equal(await page.getAttribute(field, "data-open"), "", "фокус не відкрив поле");
+  assert.equal(await page.isDisabled(send), false, "з чернеткою «Надіслати» вимкнена");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ds-reply__ta")), true, "фокус втрачено");
   await page.keyboard.type(" все");
-  assert.equal(await page.inputValue("#cmt-panel textarea.cmt-rta"), "Дякую за все", "каретка від кліку не пережила відкриття рядка кнопок");
-  await page.fill("#cmt-panel textarea.cmt-rta", "Чернетка");
-  await page.press("#cmt-panel textarea.cmt-rta", "Escape");
-  assert.equal(await page.locator("#cmt-panel .cmt-rbox--on").count(), 0, "Esc не згорнув поле");
-  assert.equal(await page.isVisible(send), false);
-  assert.equal(await page.inputValue("#cmt-panel textarea.cmt-rta"), "", "Esc не скинув чернетку");
-  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("cmt-rta")), true, "фокус не лишився в полі");
+  assert.equal(await page.inputValue(ta), "Дякую за все", "каретка від кліку не пережила відкриття поля");
+  await page.press(ta, "Escape");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ds-reply__ta")), false, "Esc із чернеткою не зняв фокус");
+  assert.equal(await page.inputValue(ta), "Дякую за все", "Esc із чернеткою стер її");
+  assert.equal(await page.getAttribute(field, "data-open"), "", "чернетка тримає поле відкритим");
+  assert.equal(await page.locator("#cmt-panel:not([hidden])").count(), 1, "Esc у полі закрив панель");
+  await page.fill(ta, "");
+  await page.press(ta, "Escape");
+  assert.equal(await page.getAttribute(field, "data-open"), null, "Esc у порожньому не закрив поле");
+  await page.click(ta);
   await page.keyboard.type("Знову");
-  assert.equal(await page.isVisible(send), true, "набір після Esc не повернув «Надіслати»");
   await page.click(send);
   await until(() => (memoRow(env, "team-1")?.replies ?? []).some((x) => x.text === "Знову"), "відповідь у memo");
 });

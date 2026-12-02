@@ -5,29 +5,39 @@
       --s1:#15181D;--s2:#1B1F26;--s3:#232830;--line:#2A2F38;--line2:#39414C;
       --hi:#F4F6F9;--mid:#A2A9B2;--lo:#6E7681;--white:#fff;--onwhite:#14171C;
       --open:#FBBC55;--openbg:rgba(251,188,85,.13);--ok:#6AD09D;--okbg:rgba(106,208,157,.13);
-      --bad:#F37373;--badbg:rgba(243,115,115,.13);--r:12px;--rsm:8px;color:var(--hi)}
+      --bad:#F37373;--badbg:rgba(243,115,115,.13);--r:12px;--rsm:8px;color:var(--hi);
+      --pp:#FDFDFD;--pi:#181818;--pa:#EFBA64}
     .root svg{display:block}
-    .pin{position:fixed;transform:translate(-50%,-50%);min-width:26px;height:26px;padding:0 6px;border-radius:9px;
-      background:var(--onwhite);color:var(--white);font-weight:800;font-size:11.5px;font-variant-numeric:tabular-nums;
-      display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(244,246,249,.92);
-      pointer-events:auto;cursor:pointer;transition:transform .14s ease}
-    .pin:hover{transform:translate(-50%,-50%) scale(1.12)}
+    /* Пін (спека пінів, 2): бульбашка, гострий нижній лівий кут якої стоїть у точці коментаря. Тон — скільки пін просить
+       уваги: папір — прочитано; чорнило — нове для тебе (fresh) або агентський (agent, з маркою адресата); бурштин — агент
+       чекає відповіді (ask). --pp, --pi, --pa — копія токенів ДС --ds-pin-paper, --ds-pin-ink, --ds-warn у hex (принцип 6:
+       своя палітра; копію звіряє tests/commenter-pin-palette.test.mjs). Стан дає хост (setPinState); без нього — папір. */
+    .pin{--pt:var(--pi);position:fixed;transform:translate(0,-100%);transform-origin:0 100%;display:flex;align-items:center;
+      justify-content:center;gap:2px;min-width:24px;height:24px;padding:0 5px;border-radius:12px 12px 12px 2px;
+      background:var(--pp);color:var(--pi);font-weight:600;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;
+      box-shadow:0 0 0 1px rgba(0,0,0,.1),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3);
+      pointer-events:auto;cursor:pointer;transition:transform .16s ease-out,background-color .32s ease-out,color .32s ease-out}
+    .pin:hover{transform:translate(0,-100%) scale(1.08)}
+    .pin .ic{flex:none;width:14px;height:14px}
+    .pin.fresh,.pin.agent{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.ask{--pt:var(--pa);background:var(--pa);color:var(--pi);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.sel,.pin.sel:hover{transform:translate(0,-100%) scale(1.17);box-shadow:0 0 0 2px var(--pp),0 0 0 3.5px var(--pt),0 6px 16px -4px rgba(0,0,0,.3)}
+    @media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}
     /* Режим «полотно» (T-45): позицію несе обгортка .cp (transform на кожен кадр
        камери, без transition), ховер лишається за самим .pin. */
     .cp{position:fixed;left:0;top:0;pointer-events:none}
     .root.canvas .cp .pin{position:static;pointer-events:auto}
-    .root.canvas .pin.off{min-width:0;height:20px;padding:0 8px;border-radius:10px;font-size:11px;font-weight:700;
-      background:var(--s1);color:var(--hi);box-shadow:0 0 0 1px var(--line2);transform:translate(0,-130%);white-space:nowrap}
+    .root.canvas .pin.off{min-width:0;height:20px;padding:0 8px;border-radius:10px;font-size:11px;
+      box-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.18);transform:translate(0,-130%);transform-origin:50% 50%;white-space:nowrap}
     .root.canvas .pin.off:hover{transform:translate(0,-130%) scale(1.06)}
-    .root.canvas .pin.cluster{min-width:30px;height:26px;padding:0 9px;border-radius:13px;
-      background:var(--open);color:var(--onwhite);box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 2px rgba(20,23,28,.85)}
-    .clhov{position:fixed;left:0;top:0;display:none;pointer-events:none;border:2px solid #FBBC55;border-radius:3px;
-      box-shadow:0 0 0 3px rgba(251,188,85,.22);box-sizing:border-box}
+    /* Кластер — один пін: гліф коментаря й кількість; тон — найгучніший серед учасників. */
+    .root.canvas .pin.cluster .ic{width:12px;height:12px}
+    .clhov{position:fixed;left:0;top:0;display:none;pointer-events:none;border:2px solid #181818;border-radius:3px;
+      box-shadow:0 0 0 3px rgba(253,253,253,.55);box-sizing:border-box}
     .root.canvas .mode[data-mode="text"],.root.canvas .mode[data-mode="multi"],.root.canvas .mode[data-mode="area"],
     .root.canvas .mfreeze{display:none}
     .root.canvas .panel{top:var(--cl-top,0px);height:calc(100% - var(--cl-top,0px))}
     .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
-    .root.local .pin{min-width:18px;height:18px;padding:0;background:#7C6CF0;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(124,108,240,.55)}
     .root.local .seq{display:none}
     .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
       display:flex;gap:3px;align-items:center;background:var(--s1);border:1px solid var(--line2);border-radius:12px;padding:4px;
@@ -300,7 +310,7 @@
       .compose textarea{font-size:16px}
 
       .search{font-size:16px}
-      .pin{min-width:30px;height:30px}                  /* larger tap target */
+      .pin{min-width:30px;height:30px;border-radius:15px 15px 15px 2px}   /* larger tap target */
     }
     .root.hosted .handle,.root.hosted .panel,.root.hosted .sheetscrim,.root.hosted .sheetpeek,.root.hosted .modes{display:none !important}
   </style><div class="root arming">
