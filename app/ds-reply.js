@@ -35,8 +35,9 @@ export function replyFieldHTML({ id, value = "", placeholder = "", sendLabel = "
  * `enterSends` — і Enter без Shift та Alt (панель агента); поки IME складає символ — нічого.
  */
 export function replyKey(e, { enterSends = false } = {}) {
+  if (e.isComposing || e.keyCode === 229) return null;
   if (e.key === "Escape") return "esc";
-  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return null;
+  if (e.key !== "Enter") return null;
   if (e.metaKey || e.ctrlKey) return "send";
   return enterSends && !e.shiftKey && !e.altKey ? "send" : null;
 }

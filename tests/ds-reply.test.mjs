@@ -47,3 +47,9 @@ test("клавіші: ⌘↵ і Ctrl+↵ надсилають завжди; Ente
   assert.equal(replyKey({ key: "Escape" }), "esc");
   assert.equal(replyKey({ key: "a" }), null);
 });
+
+test("IME раніше за Esc: Escape під час складання символу — не esc", () => {
+  assert.equal(replyKey({ key: "Escape", isComposing: true }), null);
+  assert.equal(replyKey({ key: "Escape", keyCode: 229 }), null);
+  assert.equal(replyKey({ key: "Escape" }), "esc");
+});
