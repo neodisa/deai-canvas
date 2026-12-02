@@ -185,3 +185,48 @@ test("шаблони полотна: ширини, десктоп = 1280, дуб
   assert.equal(activeCanvasId(c, 390), "t2");
   assert.equal(activeCanvasId(c, 999), null);
 });
+
+import { FRAME_GUTTER, LABEL_H, frameGeometry, innerInset } from "../app/viewport.js";
+
+test("геометрія: десктоп авто×авто не «зафіксований»", () => {
+  assert.deepEqual(frameGeometry({ w: null, h: null, stageW: 1000, stageH: 800 }), { fixed: false });
+});
+
+test("геометрія: точний W×H, що влазить, — без масштабу й без зсуву (центрує CSS)", () => {
+  assert.deepEqual(frameGeometry({ w: 375, h: 812, stageW: 1000, stageH: 800 }),
+    { fixed: true, width: 375, height: 812, scale: 1, left: null, marginBottom: 0, pct: null });
+});
+
+test("геометрія: H = авто — вся висота сцени мінус підпис; W = авто — вся ширина", () => {
+  assert.equal(frameGeometry({ w: 375, h: null, stageW: 1000, stageH: 800 }).height, 800 - LABEL_H);
+  const full = frameGeometry({ w: null, h: 600, stageW: 1000, stageH: 800 });
+  assert.deepEqual([full.width, full.scale, full.left], [null, 1, null]);
+});
+
+test("геометрія: ширший за сцену — масштаб «вписати» з відступом по краях, розкладка стискається", () => {
+  const g = frameGeometry({ w: 2000, h: null, stageW: 1000, stageH: 800 });
+  assert.equal(g.scale, 0.488);                                   // (1000 − 2·12) / 2000
+  assert.ok(2000 * g.scale <= 1000 - 2 * FRAME_GUTTER, "візуальна ширина не виходить за відступи");
+  assert.equal(g.left, 12);
+  assert.equal(g.pct, 49);
+  assert.equal(g.height, Math.round((800 - LABEL_H) / 0.488), "авто-висота ділиться на масштаб, щоб заповнити сцену візуально");
+  assert.equal(g.marginBottom, Math.round(g.height * g.scale) - g.height, "негативне нижнє поле збирає розкладку");
+  assert.ok(Math.abs(g.height * g.scale - (800 - LABEL_H)) < 1);
+});
+
+test("геометрія: фіксована висота при масштабі; масштаб округлюється ВНИЗ (не вилазить за відступи); сцена прихована — масштабу нема", () => {
+  const g = frameGeometry({ w: 1500, h: 900, stageW: 1000, stageH: 700 });
+  assert.equal(g.height, 900);
+  assert.equal(g.scale, 0.650);
+  assert.ok(1500 * g.scale <= 976);
+  const hidden = frameGeometry({ w: 2000, h: 900, stageW: 0, stageH: 0 });
+  assert.deepEqual([hidden.scale, hidden.left, hidden.marginBottom, hidden.pct], [1, null, 0, null]);
+});
+
+test("відступ під острівець для коду всередині рамки ділиться на масштаб", () => {
+  assert.equal(innerInset(58, 1), 58);
+  assert.equal(innerInset(58, 0.5), 116);
+  assert.equal(innerInset(0, 0.5), 0);
+  assert.equal(innerInset(58, 0), 58, "нульовий/зламаний масштаб не ділить");
+  assert.equal(innerInset(58, 1.5), 58);
+});

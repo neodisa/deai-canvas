@@ -335,3 +335,46 @@ export const activeCanvasId = (list, w) => list.find((f) => f.w === w)?.id ?? nu
 
 /** Другий рядок пункту меню: «W × H» у «Макеті», лише ширина на полотні. */
 export const rowSize = (f, canvas, auto) => sizeText(f.w, f.h, auto, canvas);
+
+/* ── frames: геометрія кадру в сцені ─────────────────────────────────────────
+   Правило масштабу (рішення D-6): рамка ширша за сцену НЕ дає горизонтальної прокрутки, а стискається `transform: scale`.
+   Документ усередині iframe лишається у W CSS px — масштабується лише його образ. Той, хто міряє `#frame` ззовні і несе число
+   ВСЕРЕДИНУ iframe, мусить поділити на масштаб (`innerInset`). Код усередині iframe нічого не ділить: браузер сам переводить
+   вказівник крізь transform. */
+/** Відступ від краю сцени до кадру, px з кожного боку (так лягає масштаб «вписати»). */
+export const FRAME_GUTTER = 12;
+/** Висота підпису над кадром, px. Мусить дорівнювати `--ds-h-1` (`.cv-flabel` у styles.css; живий тест звіряє). */
+export const LABEL_H = 24;
+const MIN_SCALE = 0.1;
+
+/**
+ * Розкладка кадру `w × h` (null = «авто») у сцені `stageW × stageH` (clientWidth/Height).
+ * `height` — висота розкладки (до масштабу): для «авто» це висота, що ВІЗУАЛЬНО заповнює сцену під підписом.
+ * `left` — зсув зліва в px, коли кадр стиснуто (інакше `null`: центрує `margin:auto`); `marginBottom` ≤ 0 збирає розкладку.
+ */
+export function frameGeometry({ w, h, stageW, stageH }) {
+  if (w === null && h === null) return { fixed: false };
+  const sw = stageW > 0 ? stageW : 0;
+  let scale = 1;
+  if (w !== null && sw > 0) {
+    const s = (sw - 2 * FRAME_GUTTER) / w;
+    if (s < 1) scale = Math.max(MIN_SCALE, Math.floor(s * 1000) / 1000);
+  }
+  const fill = Math.max(0, (stageH > 0 ? stageH : 0) - LABEL_H);
+  const height = h === null ? Math.round(fill / scale) : h;
+  const shrunk = scale < 1;
+  return {
+    fixed: true,
+    width: w,
+    height,
+    scale,
+    left: shrunk ? Math.max(0, Math.round((sw - w * scale) / 2)) : null,
+    marginBottom: shrunk ? Math.round(height * scale) - height : 0,
+    pct: shrunk ? Math.round(scale * 100) : null,
+  };
+}
+
+/** Довжину, виміряну в px ОБОЛОНКИ, — у px документа рамки (там `window.innerHeight` рахується в CSS px без масштабу). */
+export function innerInset(px, scale) {
+  return scale > 0 && scale < 1 ? Math.round(px / scale) : px;
+}
