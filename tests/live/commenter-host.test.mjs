@@ -592,3 +592,37 @@ test("«Макет»: ⌘Enter надсилає коментар і закрив
   assert.equal(await page.locator("[data-comment-layer] .compose").count(), 0, "форма закрилась");
   await page.close();
 });
+
+/* ---- Піни, план B: setPinState / _tonePin на справжньому шарі ---- */
+test("setPinState: fresh/ask/sel на потрібних пінах; ask бʼє fresh; кластер з ask — ask; «поза кадром» — папір; невідомі id й сміття — без винятку; {} — чисто", async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.setContent(PAGE);
+  await page.addScriptTag({ content: BUNDLE });
+  await page.evaluate(() => {
+    const mk = (id, n) => ({ id, author: "Т", text: id, status: "open", fp: { tag: "p" }, meta: { seq: n, iteration: "2", version: "2" }, ts: "13.11.2026 10:00" });
+    const mem = ["a", "b", "c", "d", "e", "f"].map((id, i) => mk(id, i + 1));
+    const anchors = { place: () => [
+      { key: "a", ids: ["a"], x: 100, y: 100, vis: true }, { key: "b", ids: ["b"], x: 160, y: 100, vis: true },
+      { key: "c", ids: ["c"], x: 220, y: 100, vis: true },
+      { key: "k", ids: ["d", "e"], cluster: true, x: 280, y: 100, vis: true },
+      { key: "o", ids: ["f"], off: true, label: "1", x: 340, y: 100, vis: true },
+    ], subscribe: () => {}, active: () => true, armed: () => {} };
+    window.CommentLayer.init({ projectId: "t", storage: { load: () => mem.slice(), save: () => {} }, version: "2", user: { name: "Тест" }, anchors, host: {} });
+  });
+  await page.waitForFunction(`${SHOT}.querySelectorAll('.cp .pin').length === 5`);
+  const tones = () => page.evaluate(`[...${SHOT}.querySelectorAll('.cp .pin')].map((p) => ['fresh', 'ask', 'sel'].filter((k) => p.classList.contains(k)).join('+'))`);
+  assert.deepEqual(await tones(), ["", "", "", "", ""], "без стану від хоста — усе прочитане");
+  const set = (s) => page.evaluate((x) => window.CommentLayer.setPinState(x), s);
+  assert.equal(await set({ fresh: ["a", "b"], ask: ["b"], selected: "c" }), true);
+  assert.deepEqual(await tones(), ["fresh", "ask", "sel", "", ""], "ask + fresh на одному піні — лише ask");
+  await set({ ask: ["e"], fresh: ["f"], selected: "f" });
+  assert.deepEqual(await tones(), ["", "", "", "ask", ""], "кластер з ask-учасником — ask; «поза кадром» лишається папером навіть із fresh і sel");
+  await set({ fresh: ["d"], selected: "d" });
+  assert.deepEqual(await tones(), ["", "", "", "fresh+sel", ""], "учасник кластера світить увесь кластер");
+  await set({ fresh: ["nope"], ask: ["ghost"], selected: "zzz" });
+  assert.deepEqual(await tones(), ["", "", "", "", ""], "невідомі id ігноруються");
+  await set({ fresh: ["a"], ask: ["b"], selected: "c" });
+  await set({});
+  assert.deepEqual(await tones(), ["", "", "", "", ""], "{} знімає все");
+  await page.close();
+});
