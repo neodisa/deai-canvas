@@ -478,6 +478,46 @@ const templates = () => resolveTemplates(tplStore);
 const persistTemplates = () => { try { localStorage.setItem(FRAMES_KEY, serializeTemplates(tplStore)); } catch (e) { /* без сховища шаблони живуть до перезавантаження */ } };
 /** Редаговане: `{id, name, w, h, err}` — чернетка (сирі рядки) рядка меню або нового шаблону (`NEW_ID`); `null` — не редагуємо. */
 let tplEdit = null;
+/** Дії меню, що лишають його ВІДКРИТИМ (редагування на місці): обробляються до загального «закрити дропдаун». */
+const TPL_KEEP = new Set(['tpledit', 'tplnew', 'tpldel', 'tplreset']);
+const sizeStr = (v) => (v === null || v === undefined ? '' : String(v));
+const focusTplField = (f) => {
+  const el = bar.querySelector(`.tpl-ed [data-f="${f}"]`);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  try { el.select(); } catch (e) { /* без виділення */ }
+};
+const focusTplRow = (id) => bar.querySelector(`.tpl-row[data-tpl="${CSS.escape(id)}"] .dd-item`)?.focus({ preventScroll: true });
+function tplCancel() {
+  const id = tplEdit?.id;
+  tplEdit = null;
+  paintBar();
+  if (id) bar.querySelector(`.tpl-row[data-tpl="${CSS.escape(id)}"] [data-act="tpledit"]`)?.focus({ preventScroll: true });
+}
+/** Enter у редакторі: перевірка → збереження → застосування (лише якщо редагували активний чи створили новий). */
+function tplSave() {
+  const e = tplEdit;
+  if (!e) return;
+  const list = templates();
+  const cur = list.find((x) => x.id === e.id);
+  const r = validateDraft(e, { builtin: !!cur?.builtin });
+  if (!r.ok) {
+    e.err = r.errors;
+    paintBar();
+    focusTplField(['name', 'w', 'h'].find((k) => r.errors[k]));
+    return;
+  }
+  const wasActive = e.id !== NEW_ID && activeTemplateId(list, vpWidth, vpHeight) === e.id;
+  const { store, id } = saveTemplate(tplStore, e.id, r.value);
+  tplStore = store;
+  persistTemplates();
+  tplEdit = null;
+  openDd = 'vp';
+  if (r.clamped) toast(t('toastTplClamped', MIN_W, MAX_W, MIN_H, MAX_H));
+  if (wasActive || e.id === NEW_ID) setViewport(r.value.w, r.value.h);
+  else { paintBar(); applyViewport(); }   // підпис кадру міг змінити назву, якщо правка збіглась з поточним розміром
+  if (id) focusTplRow(id);
+}
 let { w: vpWidth, h: vpHeight } = (() => {
   try {
     const rawW = localStorage.getItem(VP_W_KEY);
@@ -1544,10 +1584,17 @@ function paintBar() {
     && document.activeElement === bar.querySelector('.space-chip');
   const spFresh = openDd === 'space' && !spaceDdWasOpen;
   spaceDdWasOpen = openDd === 'space';
+  const a0 = document.activeElement;
+  const tplFoc = a0 && a0.dataset && a0.dataset.f && bar.contains(a0) && a0.closest('.tpl-ed')
+    ? { f: a0.dataset.f, a: a0.selectionStart, b: a0.selectionEnd } : null;
   const st = barState();
   paintSpaceColor();
   barRepainting = true;   // знищення вузла з фокусом може кинути `focusout` — поле назви його НЕ має сприймати як «зберегти»
   try { bar.innerHTML = barHTML(barModel(st), st); } finally { barRepainting = false; }
+  if (tplFoc) {
+    const i = bar.querySelector(`.tpl-ed [data-f="${tplFoc.f}"]`);
+    if (i) { i.focus({ preventScroll: true }); try { i.setSelectionRange(tplFoc.a, tplFoc.b); } catch { /* поле без виділення */ } }
+  }
   if (renKeep) {
     const inp = bar.querySelector('#it-ren-in');
     if (inp && inp.dataset.val === renKeep.id) {
@@ -4071,6 +4118,32 @@ const BAR_ACTIONS = {
     const f = templates().find((x) => x.id === val);
     if (f) setViewport(f.w, f.h);
   },
+  tpledit: (val) => {
+    const f = templates().find((x) => x.id === val);
+    if (!f) return;
+    tplEdit = { id: f.id, name: f.name, w: sizeStr(f.w), h: sizeStr(f.h), err: {} };
+    openDd = 'vp'; paintBar(); focusTplField('name');
+  },
+  tplnew: () => {
+    tplEdit = { id: NEW_ID, name: '', w: sizeStr(vpWidth), h: sizeStr(vpHeight), err: {} };   // розмір — з поточного
+    openDd = 'vp'; paintBar(); focusTplField('name');
+  },
+  tpldel: (val) => {
+    tplStore = removeOwn(tplStore, val);
+    persistTemplates();
+    tplEdit = null; openDd = 'vp';
+    paintBar(); applyViewport();   // розмір кадру лишається; підпис більше не має назви
+    bar.querySelector('.dd--tpl .dd-item')?.focus({ preventScroll: true });
+  },
+  tplreset: (val) => {
+    const was = activeTemplateId(templates(), vpWidth, vpHeight) === val;
+    tplStore = resetBuiltin(tplStore, val);
+    persistTemplates();
+    tplEdit = null; openDd = 'vp';
+    const f = templates().find((x) => x.id === val);
+    if (was && f) setViewport(f.w, f.h); else { paintBar(); applyViewport(); }
+    focusTplRow(val);
+  },
 
   // Інспектор живе ВСЕРЕДИНІ iframe (він оверлей на макеті), а кнопка — тут, у
   // смузі: у макеті вона заважала й губилась серед його ж інтерфейсу. Керуємо
@@ -5054,6 +5127,7 @@ bar.addEventListener('click', (ev) => {
   if (act === 'itdup') { createIteration(el.dataset.val); return; }
   /* «Видалені»: розгорнути/згорнути, дропдаун лишається відкритим. */
   if (act === 'itgone') { iterGone = !iterGone; paintBar(); revealGone(); bar.querySelector('.it-gone-h')?.focus({ preventScroll: true }); return; }
+  if (TPL_KEEP.has(act)) { BAR_ACTIONS[act](el.dataset.val, el, ev); return; }
   const hadOpenDd = !!openDd;
   /* Рядок дропдауна просторів — фокус після закриття вернемо на фішку (див. нижче). */
   const fromSpaces = openDd === 'space' && !!el.closest('.dd--spaces');
@@ -5161,6 +5235,7 @@ document.addEventListener('keydown', (ev) => {
      передумала набирати, втрачала б ще й відкритий список. */
   if (ev.key === 'Escape' && openDd && !ev.isComposing) {
     const wasSpaces = openDd === 'space';
+    const wasVp = openDd === 'vp';
     openDd = null;
     /* Esc закрив дропдаун — він ЗАЙНЯТИЙ: бічна панель «Підключення» (слухач нижче по файлу) за той самий Esc не
        закривається (`defaultPrevented`). */
@@ -5169,7 +5244,22 @@ document.addEventListener('keydown', (ev) => {
     /* З дропдауна просторів фокус вертається на фішку, що його відкрила: рядок, на
        якому він стояв, зник разом з дропдауном, і клавіатура лишилась би на `body`. */
     if (wasSpaces) focusChip();
+    if (wasVp) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
   }
+});
+
+/* ── редактор шаблону: чернетка живе в `tplEdit` (а не в DOM), тож перемальовка смуги нічого не стирає ── */
+bar.addEventListener('input', (ev) => {
+  const el = ev.target.closest?.('.tpl-ed [data-f]');
+  if (!el || !tplEdit) return;
+  tplEdit[el.dataset.f] = el.value;
+  if (tplEdit.err?.[el.dataset.f]) { delete tplEdit.err[el.dataset.f]; el.removeAttribute('aria-invalid'); }
+  if (!Object.keys(tplEdit.err || {}).length) el.closest('.tpl-ed')?.querySelector('.tpl-err')?.remove();
+});
+bar.addEventListener('keydown', (ev) => {
+  if (ev.isComposing || !ev.target.closest?.('.tpl-ed')) return;
+  if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); tplSave(); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); tplCancel(); }   // лише редактор; меню лишається
 });
 
 /* Клавіатура дропдауна просторів — справжній roving focus по `.dd--spaces .dd-item`:
