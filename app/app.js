@@ -23,7 +23,7 @@ import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellE
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
 import {
   CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, PRESETS, activePreset, frameKey, parseWidth,
-  readStored, splitFrameKey, storeValue,
+  innerInset, readStored, splitFrameKey, storeValue,
 } from './viewport.js';
 import { LANG_KEY, getLang, readStoredLang, setLang, t } from './i18n.js';
 import { reloadStep, shouldPollStamp } from './live-reload.js';
@@ -1269,7 +1269,10 @@ function islandInsetOver(r) {
   return isl.height && r ? Math.max(0, Math.round(r.bottom - isl.top + 8)) : 0;
 }
 /* Рамка питає це через `HOST_ARG.bottomInset` (`serve.py`; пару приколює `test_comments_role`). */
-window.__dcIslandInset = () => islandInsetOver(frame.getBoundingClientRect());
+/* Рамка може бути стиснута `transform: scale` (шаблони кадру): відступ міряється в px оболонки, а коментатор рахує його в px
+   свого документа — ділимо на масштаб (правило D-6 плану frame-templates). Масштаб читаємо з єдиного джерела — змінної стилю. */
+const frameScaleNow = () => { const s = parseFloat(document.body.style.getPropertyValue('--cv-vps')); return s > 0 && s < 1 ? s : 1; };
+window.__dcIslandInset = () => innerInset(islandInsetOver(frame.getBoundingClientRect()), frameScaleNow());
 /* Вигляд і мова форми коментатора над макетом: рамка питає це через `HOST_ARG.theme` / `HOST_ARG.labels` (`serve.py`; пару
    приколює `test_comments_role`). Токени — з `<body>` оболонки (поточний колір простору), підписи — мовою оболонки. */
 window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
