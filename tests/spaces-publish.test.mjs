@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { DICT } from "../app/i18n.js";
+import { list as ringList, push as ringPush, reset as ringReset } from "../app/err-ring.js";
 import {
   cleanupWarning, commentsUnavailableCode, copyLinkRefused, copyUrl, hasPublish, isLegacyPublish, isPublished, isRemotePublish, isVercelPublish, localPublishUrl, previewTarget,
-  publishErr, publishReaction, pwUnreadable, pwView, remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, safeRemoteUrl,
+  publishErr, publishReaction, publishRingEvent, pwUnreadable, pwView, remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, safeRemoteUrl,
 } from "../app/spaces-model.js";
 
 /* Публікація за `capabilities.publish` (модулі 2а, Task 8) — чисті правила, які приймає `app.js`:
@@ -848,4 +849,27 @@ test("copyLinkRefused: ЗОВНІШНЄ ЛІГА-превʼю без відом�
 test("текст `pwUnreadable` є в обох мовах і співпадає з відмовою сервера за початком", () => {
   assert.match(DICT.uk.pwUnreadable, /^секрети простору не читаються/);
   assert.match(DICT.en.pwUnreadable, /^the space secrets cannot be read/);
+});
+
+/* ── слід відмови публікації в кільці помилок клієнта (fix/publish-first) ──────────────────────────────── */
+
+test("publishRingEvent: ключ діалогу і короткий безпечний код — без тексту сервера, адрес та ідентифікаторів", () => {
+  ringReset();
+  ringPush(publishRingEvent("publishErrVercelLogin", "vercel-login"));
+  ringPush(publishRingEvent("publishDeployFailed"));
+  ringPush(publishRingEvent("errFailed", undefined));
+  assert.deepEqual(ringList(), [
+    { msg: "publish: publishErrVercelLogin vercel-login", file: "app/app.js", line: 0 },
+    { msg: "publish: publishDeployFailed", file: "app/app.js", line: 0 },
+    { msg: "publish: errFailed", file: "app/app.js", line: 0 },
+  ]);
+  ringReset();
+});
+
+test("publishRingEvent: код, що не схожий на короткий код (адреса, id задачі, текст), у кільце не йде", () => {
+  for (const bad of ["https://x.vercel.app/a?t=1", "task-5b387bcb", "Не вдалося: щось", "a".repeat(40), "", 7, null, { x: 1 }]) {
+    const ev = publishRingEvent("publishErrModule", bad);
+    assert.equal(ev.message, "publish: publishErrModule", JSON.stringify(bad));
+  }
+  assert.equal(publishRingEvent("publishErrModule", "vercel-deploy").message, "publish: publishErrModule vercel-deploy");
 });

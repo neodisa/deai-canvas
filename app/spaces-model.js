@@ -927,6 +927,14 @@ export function publishErr(e) {
   return { key: "errFailed", args: [e?.message ?? ""] };
 }
 
+/* Слід відмови публікації для кільця помилок клієнта (`err-ring.js`): ключ діалогу й, коли є, ВІДОМИЙ код відмови
+   (`vercel-login`, `no-node`: той самий перелік, що дає людський текст). Ніколи — текст сервера, адреса чи id
+   задачі/ітерації/проєкту: кільце їде у відгук, а за формою «короткий код» від id не відрізниш — тож лише перелік. */
+export function publishRingEvent(key, code) {
+  const tail = typeof code === "string" && PUBLISH_ERR_KEYS.has(code) ? ` ${code}` : "";
+  return { type: "error", message: `publish: ${key}${tail}`, filename: "/app/app.js" };
+}
+
 /**
  * «В Figma» вимкнено в просторі (`space.json` → `tools.figma === false`, етап Е): кнопки в смузі й пункту ⌘K тоді нема.
  * Лише справжній `false` вимикає — невідомий простір, відповідь без `tools` (старий сервер) чи будь-яке інше значення = увімкнено.
