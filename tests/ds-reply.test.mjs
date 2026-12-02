@@ -3,7 +3,7 @@
    функція); решта контролера — наживо у вітрині: `tests/live/ds-gallery.test.mjs` і `ds-motion.test.mjs`. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { replyFieldHTML, replyKey, attachReplyField } from "../app/ds-reply.js";
+import { replyFieldHTML, replyKey, attachReplyField, growReply } from "../app/ds-reply.js";
 import { textOf } from "./_ds-html.mjs";
 
 const F = { id: "c1", placeholder: "Reply…", sendLabel: "Send", cancelLabel: "Cancel" };
@@ -82,4 +82,20 @@ test("не рядкове value не кидає: null — порожнє зак�
   assert.match(five, /data-open>/);
   assert.match(five, />5<\/textarea>/);
   assert.doesNotMatch(five, / disabled/);
+});
+
+test("growReply: max-height: none — без NaN у style.height, ріст без стелі", () => {
+  const mk = (maxHeight, scrollHeight) => {
+    const attrs = new Set();
+    return { style: {}, scrollHeight, attrs, toggleAttribute: (n, on) => (on ? attrs.add(n) : attrs.delete(n)),
+      ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight }) } } };
+  };
+  const none = mk("none", 400);
+  growReply(none);
+  assert.equal(none.style.height, "400px");
+  assert.equal(none.attrs.has("data-scroll"), false);
+  const capped = mk("158px", 400);
+  growReply(capped);
+  assert.equal(capped.style.height, "158px");
+  assert.equal(capped.attrs.has("data-scroll"), true);
 });

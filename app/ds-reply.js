@@ -14,7 +14,8 @@ import { buttonHTML } from "./ds-button.js";
 
 /**
  * `id` — адреса (коментар, правка): її отримують обробники; `value` — чернетка (поле з нею відкрите й після
- * перемальовки); `open` — відкрите й порожнє; `keys` і `hint` — підказка відправлення («⌘↵ to send»).
+ * перемальовки); `open` — відкрите й порожнє; `keys` і `hint` — підказка відправлення («⌘↵ to send»). Хто монтує готову чернетку —
+ * викликає `growReply(textarea)` поля після вставки в DOM.
  */
 export function replyFieldHTML({ id, value = "", placeholder = "", sendLabel = "", cancelLabel = "", keys = "", hint = "", open = false, attrs = "" } = {}) {
   if (!id) throw new Error("reply field needs an id");
@@ -50,8 +51,9 @@ const parts = (field) => ({ ta: field.querySelector(".ds-reply__ta"), foot: fiel
 export function growReply(ta) {
   ta.style.height = "auto";
   const max = parseFloat(ta.ownerDocument.defaultView.getComputedStyle(ta).maxHeight);
-  ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;
-  ta.toggleAttribute("data-scroll", ta.scrollHeight > max);
+  const cap = Number.isFinite(max) ? max : Infinity;
+  ta.style.height = `${Math.min(ta.scrollHeight, cap)}px`;
+  ta.toggleAttribute("data-scroll", ta.scrollHeight > cap);
 }
 
 function openReply(field) {
