@@ -1,7 +1,7 @@
 // Design Canvas v2 — менеджер итераций макета.
 // Открыл → текущий макет. «＋» фиксирует итерацию, зелёная точка = на превью.
 
-import { initErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
+import { initErrRing, push as pushErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
 import { rowsLayout, worldBox } from './layout.js';
 import { fitBox, focusBox, panBy, quantScale, step, wheelIntent, zoomAt } from './camera.js';
 import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
@@ -48,7 +48,7 @@ import { taskMenuHTML } from './task-menu.js';
 import { effectiveTab, homeGridHTML, homeHTML, pruneFilters, thumbBrokenHTML } from './tasks-home.js';
 import {
   FORM_POST_TIMEOUT_MS, TASK_VCS_POST_TIMEOUT_MS, checkPostTimeoutMs, VCS_BUSY_MAX_TRIES, VCS_BUSY_RETRY_MS, copyUrl, currentSpace, hasNotify, hasTeamComments, healTarget,
-  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, pwUnreadable, pwView, readErrKey,
+  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, publishRingEvent, pwUnreadable, pwView, readErrKey,
   remoteNoticeLines, remoteOpenUrl, remoteShareUrl, requestErrText, rovingIndex, safeLocalUrl, shouldRefreshHome, spaceChanged,
   canvasHex, colorStep, spaceColorToken, spaceErrField, spaceErrKey, taskCreateClones, taskErrField, taskErrKey, taskErrShowsReason, taskFormError, vcsBrand, vcsFailKey, vcsLabel, vcsWebUrl,
 } from './spaces-model.js';
@@ -4157,8 +4157,16 @@ const BAR_ACTIONS = {
     const sp0 = spaceNow();
     const label0 = curTask ? (curTask.jira || curTask.id || '') : '';
     const sameTask = () => currentTaskId === t0 && !spaceChanged(sp0?.id, spaceNow()?.id);
+    const sentIt = !!picked;
+    /* Сервер міг позначити відкриту ітерацію ще ДО відмови (`it`), а відмова `render()` не кличе: без цього крапка лишалась би
+       знятою до ручного оновлення. Не чекаємо й не показуємо другого діалогу, якщо перемальовка впала. */
+    const refreshAfterFail = () => {
+      if (!sentIt || !sameTask()) return;
+      try { Promise.resolve(render()).catch(() => {}); } catch (_) { /* перемальовка — допоміжна */ }
+    };
     try {
-      const r = await post('/api/publish', {});
+      /* Свіжа задача має єдину ітерацію НЕпозначеною: сервер позначає відкриту (`it`), лише коли нічого не позначено. */
+      const r = await post('/api/publish', picked ? { it: picked } : {});
       // Обгортку превʼю збирає САМ сервер у момент публікації, тому правка в
       // app/*.py доїжджає на зовнішній URL лише після перезапуску канваса й
       // ПОВТОРНОЇ публікації. Сервер порівнює mtime свого коду з часом старту —
@@ -4222,11 +4230,15 @@ const BAR_ACTIONS = {
           local ? [{ act: 'open', label: t('publishOpen'), run: () => window.open(local, '_blank', 'noopener') }] : []);
         return;
       }
+      pushErrRing(publishRingEvent('publishDeployFailed'));
       tell(t('publishDeployFailed', r.iterations, r.dir, r.deploy_error || '—'));
+      refreshAfterFail();
     } catch (e) {
       /* Коди відмов модульної публікації — людським текстом (`publishErr`), решта — як було. */
       const m = publishErr(e);
       tell(t(m.key, ...(m.reasonKey ? [t(m.reasonKey)] : m.args)));
+      pushErrRing(publishRingEvent(m.key, e?.code));   // слід для відгуку: ключ і код, без тексту сервера
+      refreshAfterFail();
     } finally {
       /* Кнопка оживає на ВСІХ шляхах — і після раннього `return` (тост, ЛІГА, плашка), і коли `render()` чи `notice()` кинули:
          інакше стара кнопка (її не замінила перемальовка, бо та не відбулась) лишалась би вимкненою з «Публікую…» назавжди.

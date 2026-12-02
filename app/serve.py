@@ -5309,6 +5309,24 @@ def _try_task_dir_lock(task_dir):
         lock.release()
 
 
+def _mark_for_first_publish(task, it):
+    """Перша публікація свіжої задачі: її єдина ітерація ще не позначена (`published: false`), тож без цього кнопка
+    відмовляла б 400. Коли `it` — імʼя існуючої ітерації, а НІЧОГО не позначено, позначаємо її (той самий запис, що
+    `_publish_toggle`). Інакше — нічого: решта перевірок `_publish` ідуть як були (виклик без `it` — агентський — не міняється).
+    Модульна функція, а не метод: зовнішні заглушки обробника мають лише чотири методи."""
+    if not isinstance(it, str) or not NAME_RE.match(it):
+        return
+    meta = load_meta(task)
+    its = meta.get('iterations', [])
+    if any(i.get('published') for i in its):
+        return
+    for i in its:
+        if i.get('id') == it:
+            i['published'] = True
+            save_meta(task, meta)
+            return
+
+
 def publish_with_module(h, prov, payload):
     """Гілка `Handler._publish` для простору, де публікує МОДУЛЬ `prov` (`Module` із роллю `publish`).
 
@@ -10297,6 +10315,7 @@ class Handler(SimpleHTTPRequestHandler):
         if prov is None:
             self._send_json(no_publish_module_body(), status=409)
             return
+        _mark_for_first_publish(self._current_task()[1], payload.get('it'))
         if not deai_modules.publish_legacy_path(prov):
             publish_with_module(self, prov, payload)
             return
