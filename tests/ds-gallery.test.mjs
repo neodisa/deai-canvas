@@ -6,6 +6,7 @@ import { readdirSync } from "node:fs";
 import { CASES } from "../app/ds-gallery.js";
 import { BUTTON_KINDS } from "../app/ds-button.js";
 import { TONES } from "../app/ds-tag.js";
+import { BUBBLE_TONES } from "../app/ds-bubble.js";
 
 const APP = new URL("../app/", import.meta.url);
 /** Будівник → компонент у `CASES`. Новий будівник додається сюди разом зі своїми випадками. */
@@ -17,6 +18,7 @@ const BUILDER_OF = {
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
   islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token", commentHTML: "comment", replyHTML: "comment",
+  bubbleHTML: "bubble",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));
@@ -156,6 +158,12 @@ test("поля інспектора: число в станах, змінене,
   for (const v of ["changed", "plain"]) assert.ok(has("number", v), `number ${v}`);
   for (const s of ["token", "off"]) assert.ok(has("token", "colour", s), `token ${s}`);
   assert.ok(has("token", "spacing"));
+});
+
+test("бульбашка (спека пінів 3.1): кожен тон, марка з номером і без, дві цифри", () => {
+  for (const tone of BUBBLE_TONES) assert.ok(has("bubble", "tone", tone), `bubble ${tone}`);
+  for (const s of ["ink", "ask"]) assert.ok(has("bubble", "mark", s), `bubble mark ${s}`);
+  for (const v of ["mark-only", "wide"]) assert.ok(has("bubble", v), `bubble ${v}`);
 });
 
 test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями", () => {

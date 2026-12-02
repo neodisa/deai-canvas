@@ -316,6 +316,22 @@
 .ds-tokf__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
 .ds-tokf>.ds-badge{flex:none}
 
+/* ───── Бульбашка: номер картки й іконка рядка — форма піна коментатора (спека пінів 3.1; чорнило гасне повільно) ───── */
+.ds-bubble{--_s:20px;--_pad:3px;--_halo:1.5px;--_edge:10%;position:relative;box-sizing:border-box;display:inline-flex;align-items:center;
+  justify-content:center;gap:var(--ds-g-1);flex:none;min-width:var(--_s);height:var(--_s);padding:0 var(--_pad);
+  border-radius:var(--ds-r-full) var(--ds-r-full) var(--ds-r-full) 2px;background:var(--ds-pin-paper);color:var(--ds-pin-ink);
+  box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-pin-ink) var(--_edge),transparent);
+  font-family:var(--ds-font);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-3);font-variant-numeric:tabular-nums}
+.ds-bubble::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-pin-ink);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper);
+  opacity:0;pointer-events:none;transition:opacity var(--ds-d-4) var(--ds-ease-out)}
+.ds-bubble__n{position:relative}
+.ds-bubble__mark{position:relative;display:inline-flex}
+.ds-bubble__mark .am{display:block}
+.ds-bubble--ink{color:var(--ds-pin-paper)}
+.ds-bubble--ink::before{opacity:1;transition:none}
+.ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}
+.ds-bubble--done{background:none;color:var(--ds-fg-3);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+
 /* ───── Картка коментаря (5.4: шар «нове» гасне повільно; вирішити — flipKeyed; відповідь — rise) ───── */
 .ds-cmt{--_n:20px;position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
   color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}

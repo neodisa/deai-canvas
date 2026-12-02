@@ -18,8 +18,9 @@ import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 import { islandHTML, setIslandAgent } from "./ds-island.js";
-import { mountMarks } from "./agent-mark.js";
+import { agentMark, mountMarks } from "./agent-mark.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
+import { bubbleHTML, BUBBLE_TONES } from "./ds-bubble.js";
 import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
 import { DURATIONS, flipKeyed } from "./motion.js";
 
@@ -257,6 +258,17 @@ function inspectCases() {
   ];
 }
 
+/** Марка агента в бульбашці — статична поза спокою: на сторінці пін агента не «працює» (спека пінів 1, п. 3). */
+const MARK = () => agentMark("idle", 14);
+function bubbleCases() {
+  return [
+    ...BUBBLE_TONES.map((tone) => ({ component: "bubble", variant: "tone", state: tone, html: bubbleHTML({ n: 3, tone }) })),
+    ...["ink", "ask"].map((tone) => ({ component: "bubble", variant: "mark", state: tone, html: bubbleHTML({ n: 4, tone, markHTML: MARK() }) })),
+    { component: "bubble", variant: "mark-only", state: "ink", html: bubbleHTML({ tone: "ink", markHTML: MARK() }) },
+    { component: "bubble", variant: "wide", state: "paper", html: bubbleHTML({ n: 12 }) },
+  ];
+}
+
 const CMT = { id: "g1", n: 3, author: "Anna", time: "12:04", text: "Make the header sticky on scroll." };
 const cmtActions = () => buttonHTML({ label: "Resolve", icon: "check", kind: "ghost", size: "xs" })
   + buttonHTML({ label: "Reply", icon: "comment", kind: "ghost", size: "xs" });
@@ -273,7 +285,7 @@ function commentCases() {
 }
 
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...commentCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...commentCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
