@@ -1367,7 +1367,13 @@ function ensureHookState() {
     if (hookSt.sid !== sid) return;
     hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
     paintIslandAgent();
-  }, () => {});
+  }, () => { if (hookSt.sid === sid) hookSt.sid = null; });   // збій — наступна перемальовка спробує ще раз
+}
+/** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
+function adoptHookState(sid, data) {
+  hookSt.sid = sid;
+  hookSt.state = data?.hook?.state ?? null;
+  paintIslandAgent();
 }
 /** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
 function paintIslandAgent() {
@@ -6282,7 +6288,7 @@ async function agentsRowCall(extra, okKey, failKey) {
   agentsSt.seq += 1;
   agentsSt.busy = false;
   if (!connOpen() || connState.spaceId !== sid) return;
-  if (data) { agentsSt.data = data; toast(t(okKey(data))); }
+  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(okKey(data))); }
   else { toast(t(failKey)); loadAgents(); }
   paintHome();
   if (connSec === 'agents') focusAgents();

@@ -48,7 +48,7 @@ const SESSION = [["idle", null], ["reading", sess("working", "understanding")], 
   ["working", sess("working", "dev")], ["checking", sess("working", "checks")], ["finishing", sess("working", "fixation")],
   ["waiting", sess("waiting")], ["stopped", sess("blocked")], ["done", sess("done")]];
 
-async function open({ lang = "uk", base = null, viewport = { width: 1440, height: 900 }, init = null } = {}) {
+async function open({ lang = "uk", base = null, viewport = { width: 1440, height: 900 }, init = null, realHook = false } = {}) {
   const page = await browser.newPage({ viewport, reducedMotion: SHOTS ? "reduce" : "no-preference" });
   page.__errors = [];
   page.on("pageerror", (e) => page.__errors.push(String(e)));
@@ -56,7 +56,7 @@ async function open({ lang = "uk", base = null, viewport = { width: 1440, height
   if (init) await page.addInitScript(init);
   const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/claude-status", (route) => json(route, ctl.view ?? { state: null }));
-  await page.route("**/api/agents-md*", (route) => json(route, { ok: true, claude: { state: "ok" }, hook: { state: ctl.hook } }));
+  if (!realHook) await page.route("**/api/agents-md*", (route) => json(route, { ok: true, claude: { state: "ok" }, hook: { state: ctl.hook } }));
   await page.route("**/api/it-stamp*", async (route) => { const r = await route.fetch(); const j = await r.json(); await route.fulfill({ response: r, json: { ...j, recent: ctl.recent } }); });
   await page.goto(`${base ?? url}/app/`);
   await page.waitForSelector("#pages-panel [data-page]", { timeout: 15000 });
@@ -308,4 +308,26 @@ test("Мова: перемикання UK→EN через ⌘K перебудо�
     assert.equal(widths.size, 1, `ширина капсули скаче в EN: ${[...widths]}`);
     assert.deepEqual(page.__errors, []);
   } finally { await page.close(); }
+});
+
+test("off: «Підключити» / «Відключити» на екрані «Підключення» одразу міняють острівець, без перезавантаження", async () => {
+  /* Справжній сервер і справжній хук: стан `off` береться з тієї ж відповіді `/api/agents-md`, що її міняють кнопки розділу. */
+  const fx = taskFixture({ html, pages: PAGES });
+  const srv = await startServer(null, { portBase: PORT_BASE + 300, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }] });
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open({ base: srv.url, realHook: true });
+  try {
+    await stateIs(page, "off");
+    await page.click('[data-act="settings"]');
+    await page.waitForSelector(".set-nav", { timeout: 15000 });
+    await page.click('.set-nav [data-v="agents"]');
+    await page.click('[data-claude] [data-v="claude"]');
+    await page.waitForSelector('[data-claude="ok"][data-hook="ok"]', { timeout: 15000 });
+    await stateIs(page, "idle");
+    await page.waitForFunction(() => !document.querySelector("#cv-toast.show"), null, { timeout: 15000 });
+    await page.click('[data-claude] [data-v="unhook"]');
+    await page.waitForSelector('[data-claude="ok"][data-hook="missing"]', { timeout: 15000 });
+    await stateIs(page, "off");
+    assert.deepEqual(page.__errors, []);
+  } finally { await page.close(); srv.child.kill(); }
 });
