@@ -21,13 +21,14 @@
  * Ярус, на якому щось ховається (підпис чи цілий контрол), теж НЕ рахує ця
  * функція: ховає контейнерний запит у `styles.css` (`@container
  * (max-width:…)`), а не JS-порівняння з `window.innerWidth`. Роль цього
- * модуля — пришити ПРАВИЛЬНИЙ клас (`lbl-mode`/`lbl-gl`/`view-extra`) до
+ * модуля — пришити ПРАВИЛЬНИЙ клас (`lbl-mode`/`lbl-gl`/`exp-extra`) до
  * правильного контролу, звіряючись із порогом `TIERS`, який називає модель, —
  * а яку саме ширину вважати вузькою, вирішує CSS. Тому далі немає жодного
  * порівняння з реальним px: немає його й у аргументах цієї функції.
  */
 
 import { TIERS } from "./bar-model.js";
+import { NAME_MAX, NEW_ID, frameDevice, rowSize } from "./viewport.js";
 import { t } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
@@ -306,21 +307,63 @@ function seg(model, id, extraCls = "") {
   return `<div class="seg${extraCls}" role="group" data-seg="${id}">${buttons}</div>`;
 }
 
-function vpSeg(model) {
-  const c = model.zone2.find((x) => x.id === "vp");
-  if (!c) return "";
-  const buttons = c.items.map((sub) => `<button data-act="vp" data-val="${sub.id}"
-    aria-pressed="${sub.id === c.value}"
-    title="${esc(t(sub.labelKey))}" aria-label="${esc(t(sub.labelKey))}">${ico(sub.id)}</button>`).join("");
-  const custom = c.showCustom ? `<span class="seg-div"></span>
-    <input class="vpw" type="number" min="240" max="3840" value="${esc(c.vpw)}"
-      placeholder="${esc(t("vpAuto"))}" data-act="vpw"
-      aria-label="${esc(t("vpCustom"))}" title="${esc(t("vpCustom"))}">` : "";
-  return `<div class="seg seg--icons view-extra" role="group" data-seg="vp">${buttons}${custom}</div>`;
+/* ── зона 2: шаблони розміру кадру ─────────────────────────────────────────
+   Один контрол `.ctl`: іконка пристрою за шириною й шеврон; підказка «назва · W × H» — `data-tip` (не `title`).
+   Меню — на сітці `.dd`: колонка іконки (16) + колонка тексту. Рядок — КОНТЕЙНЕР `.it-row` із СУСІДНІМИ кнопками (вибір,
+   ✎, ✕), вкладених кнопок нема. Редактор замінює рядок на місці (як поле назви ітерації). Підписів-підказок у меню нема
+   (правило власника): «Enter/Esc» — лише `aria-description` редактора, не видимий текст. */
+const TPL_ERR_KEY = { empty: "vpTplErrName", long: "vpTplErrLong", nan: "vpTplErrNan" };
+
+function tplField(f, value, label, err, extra = "") {
+  const cls = f === "name" ? "tpl-n" : f === "w" ? "tpl-w" : "tpl-h";
+  return `<input class="it-ren-in tpl-in ${cls}" data-f="${f}" type="text" ${extra} value="${esc(value)}"`
+    + ` placeholder="${esc(f === "name" ? t("vpTplName") : t("vpAuto"))}" aria-label="${esc(label)}"`
+    + `${err ? ' aria-invalid="true"' : ""} autocomplete="off" spellcheck="false">`;
 }
 
-/* «⋯ Вигляд» — не окремий набір контролів, а ті самі, що зникли з бару:
-   лише `vp` (ширини), тобто контроли з `tier === TIERS.view`. Порахувати
+function tplEditor(e, builtin, device) {
+  const errs = e.err || {};
+  const code = errs.name || errs.w || errs.h;
+  const reset = builtin
+    ? `<button class="tpl-btn" data-act="tplreset" data-val="${esc(e.id)}">${esc(t("vpTplReset"))}</button>` : "";
+  return `<div class="tpl-ed" data-id="${esc(e.id)}" role="group" aria-description="${esc(t("vpTplHint"))}">${ico(device)}<div class="tpl-ed-f">
+    ${tplField("name", e.name, t("vpTplName"), errs.name, `maxlength="${NAME_MAX}"`)}
+    <div class="tpl-sz">${tplField("w", e.w, t("vpTplW"), errs.w, 'inputmode="numeric" maxlength="7"')}<span class="tpl-x" aria-hidden="true">×</span>${tplField("h", e.h, t("vpTplH"), errs.h, 'inputmode="numeric" maxlength="7"')}<span class="tpl-sp"></span>${reset}</div>
+    ${code ? `<div class="tpl-err" role="alert">${esc(t(TPL_ERR_KEY[code], NAME_MAX))}</div>` : ""}</div></div>`;
+}
+
+function tplRow(x, c, canvas) {
+  const on = x.id === c.tplOn;
+  const acts = canvas ? "" : `<span class="tpl-acts">`
+    + `<button class="it-more" data-act="tpledit" data-val="${esc(x.id)}" data-tip="${esc(t("vpTplEdit", x.name))}" aria-label="${esc(t("vpTplEdit", x.name))}">${ico("pencil", 14)}</button>`
+    + (x.builtin ? "" : `<button class="it-more" data-act="tpldel" data-val="${esc(x.id)}" data-tip="${esc(t("vpTplDel", x.name))}" aria-label="${esc(t("vpTplDel", x.name))}">${ico("x", 14)}</button>`)
+    + `</span>`;
+  return `<div class="it-row tpl-row" data-tpl="${esc(x.id)}"><button class="dd-item${on ? " dd-item--on" : ""}" data-act="tpl" data-val="${esc(x.id)}"${on ? ' aria-current="true"' : ""}>`
+    + `${ico(frameDevice(x.w))}<span class="dd-body"><span class="dd-t">${esc(x.name)}</span><span class="dd-sub">${esc(rowSize(x, canvas, t("vpAuto")))}</span></span></button>${acts}</div>`;
+}
+
+function ddTemplates(c) {
+  const canvas = !c.editable;
+  const rows = c.tpls.map((x) => (!canvas && c.tplEdit?.id === x.id ? tplEditor(c.tplEdit, x.builtin, frameDevice(x.w)) : tplRow(x, c, canvas)));
+  const firstOwn = c.tpls.findIndex((x) => !x.builtin);
+  if (firstOwn > 0) rows.splice(firstOwn, 0, '<div class="dd-sep"></div>');
+  const foot = canvas
+    ? ""
+    : `<div class="dd-sep"></div>${c.tplEdit?.id === NEW_ID ? tplEditor(c.tplEdit, false, c.tplIcon) : ddItem({ act: "tplnew", icon: "plus", title: t("vpTplNew") })}`;
+  return `<div class="dd dd--tpl"><div class="dd-head">${esc(t("vpTpl"))}</div>${rows.join("")}${foot}</div>`;
+}
+
+function vpDd(model, openDd) {
+  const c = model.zone2.find((x) => x.id === "vp");
+  if (!c) return "";
+  const open = openDd === "vp";
+  return `<div class="ddhost vp-dd" data-seg="vp" data-on="${esc(c.tplOn)}">
+    <button class="ctl" data-dd="vp" aria-haspopup="true" aria-expanded="${open}" data-tip="${esc(c.tplTip)}" aria-label="${esc(c.tplTip)}">${ico(c.tplIcon)}${ico("chevdown", 14, "ico caret")}</button>
+    ${open ? ddTemplates(c) : ""}</div>`;
+}
+
+/* «⋯ Вигляд» — не окремий набір контролів, а ті самі, що зникли з бару: нині лише експорт «Флоу» (`vp` ярусу не має),
+   тобто контроли з `tier === TIERS.view`. Порахувати
    це з моделі, а не продублювати список руками, — щоб дропдаун не розійшовся
    зі складом бару, якщо колись зʼявиться третій контрол цього ярусу. */
 /* flow-2c: П Т-В12 — меню експорту: чотири пункти оркестратора (`createFlowExport.items()` мають ті самі види й підписи — ключі `fex*`). Пункт = `data-act="export"` + `data-val` = вид. */
@@ -367,12 +410,14 @@ function exportBtn(model, openDd) {
 }
 function zone2xHTML(model, state, openDd) {
   const moreOpen = openDd === "more" || openDd === "exportx";
-  const more = `<div class="ddhost view-more">
+  /* «⋯» малюємо, лише коли в ньому є що показати (експорт «Флоу»): порожнє меню «Вигляд» у «Макеті» — зайвий контрол. */
+  const hasMore = model.zone2.some((x) => x.tier === TIERS.view);
+  const more = hasMore ? `<div class="ddhost view-more">
     <button class="ctl ctl--icon" data-dd="more" aria-expanded="${moreOpen}"
       title="${esc(t("view"))}">${ico("dots")}</button>
     ${moreOpen ? ddMore(model, { ...state, openDd }) : ""}
-  </div>`;
-  return `<div class="zone-2x">${vpSeg(model)}${more}</div>`;
+  </div>` : "";
+  return `<div class="zone-2x">${vpDd(model, openDd)}${more}</div>`;
 }
 
 /* ── зона 3: GitLab і публікація ──────────────────────────────────────────── */

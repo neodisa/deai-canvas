@@ -148,31 +148,24 @@
  *   4 (перемикач режиму   — запобіжник: `tier: 0` для `id:"mode"` у
  *      видимий завжди)        `barModel()` (`bar-model.js`) РАЗОМ із тим, що
  *                            `seg()` (`shell-bar.js`) не додає жодного класу
- *                            типу `view-extra` контролам, крім `vp`/
+ *                            типу `view-extra` контролам, крім
  *                            `inspector`, — тобто сегмент режиму СТРУКТУРНО
  *                            не може потрапити під `@container
  *                            (max-width:1060px){.view-extra{display:none}}`.
  *                            Мутація: у `seg(model,"mode")` (виклик у
  *                            `zone2HTML`) додати той самий клас, що й у
- *                            `vp`/`inspector`, — `seg(model,"mode","
+ *                            `inspector`, — `seg(model,"mode","
  *                            view-extra")` — на 1024 сегмент ховається
  *                            ЦІЛКОМ (і в «⋯» не зʼявляється: `ddMore()`
  *                            бере лише контроли з `tier===TIERS.view`, а
  *                            `mode` лишився з `tier:0`) — ЧЕРВОНІЄ.
- *   5 (view-extra XOR     — запобіжник: ПОРЯДОК правил у `styles.css` —
- *      view-more)             типове `.view-more{display:none}` СТОЇТЬ ПЕРЕД
- *                            `@container(max-width:1060px){.view-extra{
- *                            display:none} .view-more{display:inline-flex}}`
- *                            (коментар над обома прямо називає баг Плану A:
- *                            зворотний порядок при рівній специфічності
- *                            ховає ОБИДВА на 1024). Мутація: переставити
- *                            `.view-more{display:none}` ПІСЛЯ блоку
- *                            `@container` — ЧЕРВОНІЄ РІВНО на ширині 1024
- *                            (єдина ширина матриці під порогом 1060) в ОБОХ
- *                            режимах: `extra===more===false` — «керування
- *                            виглядом зникло ЗОВСІМ», той самий баг, що вже
- *                            стереже друга перевірка `shell-bar.test.mjs` —
- *                            тут те саме на повній матриці мов/режимів.
+ *   5 (контрол шаблонів    — запобіжник: `vp`-запис моделі має `tier: 0`, а `.vp-dd` не
+ *      видимий завжди)        несе класу `view-extra` — тому контрол шаблонів СТРУКТУРНО не
+ *                            потрапляє під `@container(max-width:1060px){.view-extra{
+ *                            display:none}}` і «⋯» у «Макеті»/«Огляді» не існує (там
+ *                            нема чого переносити). Мутація: додати `view-extra` до
+ *                            `.vp-dd` у `shell-bar.js` — на 1024 контрол ховається
+ *                            ЦІЛКОМ — ЧЕРВОНІЄ (на всіх мовах і режимах цієї ширини).
  *   6 (жодна ціль          — запобіжник: токени `--h-sm:28px`/`--h-ctl:32px`
  *      < 28px)                (`:root`, `styles.css`) — ними, а не літералом,
  *                            заданий розмір КОЖНОГО контролу смуги й панелі
@@ -582,7 +575,7 @@ test("4. перемикач режиму видимий на всіх ширин
   assert.deepEqual(bad, [], `перемикач режиму зник: ${JSON.stringify(bad)}`);
 });
 
-test("5. керування виглядом: рівно один із двох (.view-extra / .view-more), ніколи ні той ні той і ніколи обидва", async (t) => {
+test("5. контрол шаблонів видимий на кожній комбінації мова × режим × ширина", async (t) => {
   const { dir, it1 } = longNoteFixture();
   const { child, url } = await startServer(dir, { portBase: PORT_BASE + 40 });
   t.after(() => child.kill());
@@ -592,18 +585,19 @@ test("5. керування виглядом: рівно один із двох 
 
   const bad = [];
   await forEachCombo(browser, url, async ({ page, lang, mode, width }) => {
-    const { extra, more } = await page.evaluate(() => ({
-      extra: [...document.querySelectorAll("#bar .view-extra")].some((e) => e.offsetParent !== null),
-      more: (() => {
-        const m = document.querySelector("#bar .view-more");
-        return !!m && m.offsetParent !== null;
-      })(),
-    }));
-    // extra===more ловить ОБИДВА хибні стани: (true,true) і (false,false).
-    if (extra === more) bad.push({ lang, mode, width, extra, more });
+    const seen = await page.evaluate(() => {
+      const c = document.querySelector("#bar .vp-dd > .ctl");
+      return {
+        vis: !!c && c.offsetParent !== null, w: c ? c.getBoundingClientRect().width : 0,
+        extra: document.querySelectorAll("#bar .view-extra").length,
+        more: document.querySelectorAll("#bar .view-more").length,
+      };
+    });
+    /* `.view-extra` не існує ніде; «⋯» у «Макеті»/«Огляді» теж (його ховав би лише переповнений експорт Флоу). */
+    if (!seen.vis || seen.w < 28 || seen.extra || seen.more) bad.push({ lang, mode, width, ...seen });
   });
 
-  assert.deepEqual(bad, [], `керування виглядом і в смузі, і в «⋯», або ніде: ${JSON.stringify(bad)}`);
+  assert.deepEqual(bad, [], `контрол шаблонів зник або з'явився «⋯»/view-extra: ${JSON.stringify(bad)}`);
 });
 
 test("6. жодна клікабельна ціль у смузі й панелі не менша за 28px по короткій стороні", async (t) => {

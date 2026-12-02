@@ -1388,3 +1388,32 @@ test("flow-2g Г3: довідка `?` — V «Вказівник», H «Рука
   const i = KEYS.findIndex((k) => k.labelKey === "keyFlowToolSelect");
   assert.deepEqual(KEYS.slice(i, i + 4).map((k) => k.labelKey), ["keyFlowToolSelect", "fgKeyHand", "fgKeySpacePan", "fgKeyShiftClick"]);
 });
+
+test("шаблони кадру: по записі на кожен, «Шаблон: назва · W × H», id вбудованих лишились vp-*, власні vp-tpl-*", () => {
+  setLang("uk");
+  const templates = [
+    { id: "desktop", name: "Десктоп", w: null, h: null, builtin: true },
+    { id: "mobile", name: "Мобайл", w: 375, h: 812, builtin: true },
+    { id: "t1", name: "Вузький <i>", w: 640, h: null, builtin: false },
+  ];
+  const acts = paletteActions(S({ mode: "layout", templates })).filter((a) => a.act === "tpl");
+  assert.deepEqual(acts.map((a) => [a.id, a.val, a.labelKey, a.labelArgs, a.icon]), [
+    ["vp-desktop", "desktop", "vpTplPal", ["Десктоп", "авто × авто"], "desktop"],
+    ["vp-mobile", "mobile", "vpTplPal", ["Мобайл", "375 × 812"], "mobile"],
+    ["vp-tpl-t1", "t1", "vpTplPal", ["Вузький <i>", "640 × авто"], "tablet"],
+  ]);
+  assert.equal(t(acts[1].labelKey, ...acts[1].labelArgs), "Шаблон: Мобайл · 375 × 812");
+  const canvas = paletteActions(S({ mode: "overview", templates: [{ id: "mobile", name: "Мобайл", w: 375, h: null, builtin: true }] })).filter((a) => a.act === "tpl");
+  assert.deepEqual(canvas[0].labelArgs, ["Мобайл", "375"], "на полотні лише ширина");
+  assert.equal(paletteActions(S({ mode: "layout" })).filter((a) => a.act === "tpl").length, 3, "без переліку — три вбудовані за замовчуванням");
+  assert.ok(!paletteActions(S({ mode: "layout" })).some((a) => a.act === "vp"), "старих записів act:vp нема");
+});
+
+test("шаблони в палітрі: назва, що ламає атрибут, екранується", () => {
+  setLang("uk");
+  const evil = '"><img src=x onerror=alert(1)>';
+  const acts = paletteActions(S({ mode: "layout", templates: [{ id: "t1", name: evil, w: 640, h: null, builtin: false }] }));
+  const html = paletteListHTML(acts, "", 0);
+  assert.doesNotMatch(html, /<img/, "назва з даних не стала тегом");
+  assert.ok(html.includes("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"), "текст екрановано");
+});

@@ -22,8 +22,10 @@ import { confirmHTML } from './inline-confirm.js';
 import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellError } from './ask.js';
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
 import {
-  CANVAS_PRESETS, CANVAS_W, MAX_W, MIN_W, PRESETS, activePreset, frameKey, parseWidth,
-  readStored, splitFrameKey, storeValue,
+  CANVAS_W, FRAMES_KEY, MAX_H, MAX_W, MIN_H, MIN_W, NEW_ID, VP_H_KEY, VP_W_KEY,
+  activeCanvasId, activeTemplateId, canvasFollow, canvasTemplates, canvasWidthOf, emptyStore, frameDevice, frameGeometry, frameKey, innerInset, labelText,
+  parseTemplates, readActiveSize, readStored, removeOwn, resetBuiltin, resolveTemplates, saveTemplate, serializeTemplates,
+  splitFrameKey, storeHeight, storeValue, validateDraft,
 } from './viewport.js';
 import { LANG_KEY, getLang, readStoredLang, setLang, t } from './i18n.js';
 import { reloadStep, shouldPollStamp } from './live-reload.js';
@@ -146,6 +148,12 @@ const num = (v) => (Number.isFinite(v) && v > 0 ? v : null);
 
 const bar = document.getElementById('bar');
 const stage = document.getElementById('stage');
+/* frames: клас-ворота для CSS шаблонів кадру (превʼю `ext-shell.js` його не ставить — його кадр лишається як був) і тихий підпис над кадром. */
+document.body.classList.add('dc-tpl');
+const frameLabelEl = document.createElement('div');
+frameLabelEl.className = 'cv-flabel';
+frameLabelEl.setAttribute('aria-hidden', 'true');
+stage.insertBefore(frameLabelEl, document.getElementById('frame'));
 const frame = document.getElementById('frame');
 const canvasEl = document.getElementById('canvas');
 /* «Флоу» (T13c-1): `#flow-root` — сусід `#canvas` (обробники колеса/указівника старої сітки висять на `#canvas` і сюди не доходять). */
@@ -459,11 +467,82 @@ const noTeamComments = () => needsWelcome(spacesResp) || !hasTeamComments(spaceN
 
 /* Ширина рамки макета в робочому вигляді: число пікселів або `null` — вільна
    ширина вікна («Десктоп»). ОДНА величина на весь стан: який сегмент підсвічений,
-   виводиться з неї (`activePreset`), а не тримається другим прапорцем — інакше
+   виводиться з неї (`activeTemplateId`), а не тримається другим прапорцем — інакше
    «вибрав планшет» і «набрав 768 руками» стали б двома станами, які колись
    розійдуться. Персист у браузері: вибрав мобайл — вертаєшся
    в мобайл, бо адаптив дивляться серіями, а не по одному разу. */
-let vpWidth = (() => { try { return readStored(localStorage.getItem('dc-viewport')); } catch (e) { return null; } })();
+/* Шаблони розміру кадру (`dc-frames`, на цій машині, на користувача) і активний розмір (`dc-viewport` = W, `dc-viewport-h` = H).
+   Активний шаблон не зберігається: він виводиться зі збігу розміру (`activeTemplateId`) — одна величина, а не два стани. */
+let tplStore = (() => { try { return parseTemplates(localStorage.getItem(FRAMES_KEY)); } catch (e) { return emptyStore(); } })();
+const templates = () => resolveTemplates(tplStore);
+const persistTemplates = () => { try { localStorage.setItem(FRAMES_KEY, serializeTemplates(tplStore)); } catch (e) { /* без сховища шаблони живуть до перезавантаження */ } };
+/** Редаговане: `{id, name, w, h, err}` — чернетка (сирі рядки) рядка меню або нового шаблону (`NEW_ID`); `null` — не редагуємо. */
+let tplEdit = null;
+/** Дії меню, що лишають його ВІДКРИТИМ (редагування на місці): обробляються до загального «закрити дропдаун». */
+const TPL_KEEP = new Set(['tpledit', 'tplnew', 'tpldel', 'tplreset']);
+const sizeStr = (v) => (v === null || v === undefined ? '' : String(v));
+const focusTplField = (f) => {
+  const el = bar.querySelector(`.tpl-ed [data-f="${f}"]`);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  try { el.select(); } catch (e) { /* без виділення */ }
+};
+const focusTplRow = (id) => bar.querySelector(`.tpl-row[data-tpl="${CSS.escape(id)}"] .dd-item`)?.focus({ preventScroll: true });
+function tplCancel() {
+  const id = tplEdit?.id;
+  tplEdit = null;
+  paintBar();
+  if (!id) return;
+  /* У нового шаблону рядка ще нема — фокус на пункті «＋», з якого його відкрили. */
+  const to = id === NEW_ID ? '[data-act="tplnew"]' : `.tpl-row[data-tpl="${CSS.escape(id)}"] [data-act="tpledit"]`;
+  bar.querySelector(to)?.focus({ preventScroll: true });
+}
+/** Правка/скидання шаблону, на чиїй ширині зараз «Огляд», веде «Огляд» за ним (той самий перелік, а не друге джерело): інакше
+    збережена ширина полотна осиротіла б і після перезавантаження тихо стала б 1280. Знімки нової ширини забере автозйомка при вході в «Огляд». */
+function followCanvasWidth(prev, next) {
+  if (!prev) return;
+  const to = canvasFollow(canvasWidthOf(prev), next ? canvasWidthOf(next) : null, canvasW, canvasTemplates(templates()));
+  if (to === null) return;
+  canvasW = to;
+  try { localStorage.setItem('dc-canvas-viewport', storeValue(canvasW)); } catch (e) { /* без сховища — до перезавантаження */ }
+  camWorld = null;
+}
+/** Enter у редакторі: перевірка → збереження → застосування (лише якщо редагували активний чи створили новий). */
+function tplSave() {
+  const e = tplEdit;
+  if (!e) return;
+  const list = templates();
+  const cur = list.find((x) => x.id === e.id);
+  const r = validateDraft(e, { builtin: !!cur?.builtin });
+  if (!r.ok) {
+    e.err = r.errors;
+    paintBar();
+    focusTplField(['name', 'w', 'h'].find((k) => r.errors[k]));
+    return;
+  }
+  const wasActive = e.id !== NEW_ID && activeTemplateId(list, vpWidth, vpHeight) === e.id;
+  const { store, id } = saveTemplate(tplStore, e.id, r.value);
+  tplStore = store;
+  persistTemplates();
+  followCanvasWidth(cur, templates().find((x) => x.id === id));
+  tplEdit = null;
+  openDd = 'vp';
+  if (r.clamped) toast(t('toastTplClamped', MIN_W, MAX_W, MIN_H, MAX_H));
+  if (wasActive || e.id === NEW_ID) setViewport(r.value.w, r.value.h);
+  else { paintBar(); applyViewport(); }   // підпис кадру міг змінити назву, якщо правка збіглась з поточним розміром
+  if (id) focusTplRow(id);
+}
+let { w: vpWidth, h: vpHeight } = (() => {
+  try {
+    const rawW = localStorage.getItem(VP_W_KEY);
+    const rawH = localStorage.getItem(VP_H_KEY);
+    const size = readActiveSize(rawW, rawH, templates());
+    /* Міграція разова: записуємо пару одразу, щоб пізніша правка вбудованого не змінила кадр після перезавантаження. */
+    if (rawH === null && rawW !== null) { localStorage.setItem(VP_W_KEY, storeValue(size.w)); localStorage.setItem(VP_H_KEY, storeHeight(size.h)); }
+    return size;
+  } catch (e) { return { w: null, h: null }; }
+})();
+const activeTemplate = () => templates().find((f) => f.id === activeTemplateId(templates(), vpWidth, vpHeight)) || null;
 
 /* Ширина, у якій зараз дивимось «Огляд». Окремий ключ від робочого виду
    (`dc-viewport`) свідомо: там «Десктоп» = вільна ширина вікна, тут = 1280, і
@@ -472,7 +551,7 @@ let vpWidth = (() => { try { return readStored(localStorage.getItem('dc-viewport
 let canvasW = (() => {
   try {
     const stored = readStored(localStorage.getItem('dc-canvas-viewport'));
-    return CANVAS_PRESETS.some((p) => p.w === stored) ? stored : CANVAS_W;
+    return canvasTemplates(templates()).some((f) => f.w === stored) ? stored : CANVAS_W;
   } catch (e) { return CANVAS_W; }
 })();
 
@@ -565,26 +644,34 @@ let panelComposing = false;
  * значення, що лежить без діла, — це друге джерело правди, яке одного дня
  * розійдеться з класом, і рамка поїде в ширину, якої ніхто не вибирав.
  */
+const FRAME_VARS = ['--cv-vpw', '--cv-vph', '--cv-vps', '--cv-vpl', '--cv-vpmb'];
 function applyViewport() {
-  document.body.classList.toggle('vp-fixed', vpWidth !== null);
-  if (vpWidth === null) document.body.style.removeProperty('--cv-vpw');
-  else document.body.style.setProperty('--cv-vpw', `${vpWidth}px`);
+  const b = document.body;
+  const g = frameGeometry({ w: vpWidth, h: vpHeight, stageW: stage.clientWidth, stageH: stage.clientHeight });
+  b.classList.toggle('vp-fixed', g.fixed);
+  if (!g.fixed) {
+    FRAME_VARS.forEach((k) => b.style.removeProperty(k));
+    frameLabelEl.textContent = '';
+    return;
+  }
+  b.style.setProperty('--cv-vpw', g.width === null ? '100%' : `${g.width}px`);
+  b.style.setProperty('--cv-vph', `${g.height}px`);
+  b.style.setProperty('--cv-vps', String(g.scale));
+  b.style.setProperty('--cv-vpl', g.left === null ? 'auto' : `${g.left}px`);
+  b.style.setProperty('--cv-vpmb', `${g.marginBottom}px`);
+  const f = activeTemplate();
+  frameLabelEl.textContent = labelText({ name: f ? f.name : '', w: vpWidth, h: vpHeight, auto: t('vpAuto'), pct: g.pct });
 }
-
-/** Підсвітка сегментів і число в полі — без перерендеру смуги (див. `setViewport`).
- *  Лише РОБОЧИЙ вигляд: `setCanvasViewport` (полотно) сам кличе повний
- *  `render()`, у ці елементи взагалі не заглядає. Патчимо `aria-pressed`, а не
- *  клас `.on` — нова смуга підсвічує пресет саме атрибутом
- *  (`.seg button[aria-pressed=true]` у styles.css). */
-function syncViewportBar() {
-  const cur = activePreset(vpWidth);
-  bar.querySelectorAll('[data-act="vp"]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.val === cur));
-  });
-  const inp = bar.querySelector('[data-act="vpw"]');
-  // поле не перезаписуємо, поки в ньому набирають: інакше кожен символ затирався б
-  if (inp && document.activeElement !== inp) inp.value = vpWidth === null ? '' : String(vpWidth);
-}
+/* Сцена міняє розмір (вікно, панелі) — масштаб і заповнення перераховуємо; а прихована сцена («Огляд», «Флоу») дає 0×0 —
+   на ній `applyViewport()` писав би `--cv-vph:0px` і `--cv-vps:1`, тож її пропускаємо (і не запамʼятовуємо розмір). */
+let stageSeen = '';
+new ResizeObserver(() => {
+  if (stage.clientWidth === 0) return;
+  const k = `${stage.clientWidth}x${stage.clientHeight}`;
+  if (k === stageSeen) return;
+  stageSeen = k;
+  if (vpWidth !== null || vpHeight !== null) applyViewport();
+}).observe(stage);
 
 /**
  * Обрати ширину. `w === null` — десктоп.
@@ -596,11 +683,12 @@ function syncViewportBar() {
  * подивитись на ТОЙ САМИЙ екран іншим пристроєм, отже перезавантаження знищує
  * рівно те, за чим прийшли. Тому стан кладеться у стиль, а смуга правиться на місці.
  */
-function setViewport(w) {
+function setViewport(w, h) {
   vpWidth = w;
-  try { localStorage.setItem('dc-viewport', storeValue(w)); } catch (e) {}
+  vpHeight = h;
+  try { localStorage.setItem(VP_W_KEY, storeValue(w)); localStorage.setItem(VP_H_KEY, storeHeight(h)); } catch (e) {}
   applyViewport();
-  syncViewportBar();
+  paintBar();   // кнопка шаблонів: іконка, підказка й відмітка активного рядка. НЕ `render()`: iframe не чіпаємо
 }
 
 /**
@@ -1085,14 +1173,12 @@ function barState() {
   const pubTarget = previewTarget(curTask, spaceNow());
   const pickedIt = its.find((it) => it.id === picked) || null;
   const canvas = mode === 'canvas';
-  // Пресет читаємо з РІЗНОЇ ширини залежно від виду — те саме розгалуження,
-  // що й у старому шаблоні смуги (`CANVAS_PRESETS` проти `PRESETS`,
-  // `canvasW` проти `vpWidth`): «Огляд» показує кадри полотна, а не рамку
-  // робочого вигляду, і плутати їх — це та сама помилка, що вже виправляли
-  // на ключі світу камери.
-  const vp = canvas
-    ? (CANVAS_PRESETS.find((p) => p.w === canvasW)?.id ?? null)
-    : activePreset(vpWidth);
+  /* Шаблони: у «Макеті» — повний список і активний за збігом W × H, у «Огляді»/«Флоу» — ті самі шаблони лише шириною
+     (`canvasTemplates`, ширина полотна `canvasW`, а не рамки `vpWidth`): плутати їх — та сама помилка, що вже була на ключі світу. */
+  const tplList = canvas ? canvasTemplates(templates()) : templates();
+  const sizeW = canvas ? canvasW : vpWidth;
+  const tplOn = (canvas ? activeCanvasId(tplList, canvasW) : activeTemplateId(tplList, vpWidth, vpHeight)) || '';
+  const tplCur = tplList.find((f) => f.id === tplOn) || null;
   const pickedPg = pickedPage
     ? (flattenPages(panelPages).find((f) => f.page.id === pickedPage)?.page ?? null)
     : null;
@@ -1114,7 +1200,9 @@ function barState() {
   return {
     mode: mode3(),
     nav: { back: nav.canBack(), fwd: nav.canFwd() },
-    vp, vpw: vpWidth === null ? '' : String(vpWidth),
+    tpls: tplList, tplOn, tplEdit: canvas ? null : tplEdit,
+    tplIcon: frameDevice(sizeW),
+    tplTip: labelText({ name: tplCur ? tplCur.name : '', w: sizeW, h: canvas ? null : vpHeight, auto: t('vpAuto'), widthOnly: canvas }),
     // Крошка — ІДЕНТИФІКАТОР, не довгий заголовок (спека прототипу): jira,
     // коли є, інакше id задачі.
     taskId: curTask ? (curTask.jira || curTask.id || '') : '',
@@ -1269,7 +1357,10 @@ function islandInsetOver(r) {
   return isl.height && r ? Math.max(0, Math.round(r.bottom - isl.top + 8)) : 0;
 }
 /* Рамка питає це через `HOST_ARG.bottomInset` (`serve.py`; пару приколює `test_comments_role`). */
-window.__dcIslandInset = () => islandInsetOver(frame.getBoundingClientRect());
+/* Рамка може бути стиснута `transform: scale` (шаблони кадру): відступ міряється в px оболонки, а коментатор рахує його в px
+   свого документа — ділимо на масштаб (правило D-6 плану frame-templates). Масштаб читаємо з єдиного джерела — змінної стилю. */
+const frameScaleNow = () => { const s = parseFloat(document.body.style.getPropertyValue('--cv-vps')); return s > 0 && s < 1 ? s : 1; };
+window.__dcIslandInset = () => innerInset(islandInsetOver(frame.getBoundingClientRect()), frameScaleNow());
 /* Вигляд і мова форми коментатора над макетом: рамка питає це через `HOST_ARG.theme` / `HOST_ARG.labels` (`serve.py`; пару
    приколює `test_comments_role`). Токени — з `<body>` оболонки (поточний колір простору), підписи — мовою оболонки. */
 window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
@@ -1493,6 +1584,7 @@ function paintBar() {
   barSeeded = true;
   if (openDd !== 'iter') iterUi = IT_NONE;   // меню рядка, поле назви й питання живуть лише у відкритому дропдауні ітерації
   if (openDd !== 'iter') iterGone = false;   // розділ «Видалені» — так само
+  if (openDd !== 'vp') tplEdit = null;   // редактор шаблону живе лише у відкритому меню
   /* Поле назви ітерації в фокусі: `innerHTML` знищує вузол, а з ним набраний текст і виділення. Фоновий `render()`
      (опит, подія агента) не повинен його стирати — запамʼятовуємо значення й виділення, після малювання вертаємо. */
   const renIn = bar.querySelector('#it-ren-in');
@@ -1508,10 +1600,17 @@ function paintBar() {
     && document.activeElement === bar.querySelector('.space-chip');
   const spFresh = openDd === 'space' && !spaceDdWasOpen;
   spaceDdWasOpen = openDd === 'space';
+  const a0 = document.activeElement;
+  const tplFoc = a0 && a0.dataset && a0.dataset.f && bar.contains(a0) && a0.closest('.tpl-ed')
+    ? { f: a0.dataset.f, a: a0.selectionStart, b: a0.selectionEnd } : null;
   const st = barState();
   paintSpaceColor();
   barRepainting = true;   // знищення вузла з фокусом може кинути `focusout` — поле назви його НЕ має сприймати як «зберегти»
   try { bar.innerHTML = barHTML(barModel(st), st); } finally { barRepainting = false; }
+  if (tplFoc) {
+    const i = bar.querySelector(`.tpl-ed [data-f="${tplFoc.f}"]`);
+    if (i) { i.focus({ preventScroll: true }); try { i.setSelectionRange(tplFoc.a, tplFoc.b); } catch { /* поле без виділення */ } }
+  }
   if (renKeep) {
     const inp = bar.querySelector('#it-ren-in');
     if (inp && inp.dataset.val === renKeep.id) {
@@ -4024,18 +4123,46 @@ const BAR_ACTIONS = {
     });
   },
 
-  /* Пресет — це просто ширина, тому окремої гілки «пресет проти свого числа»
-     немає. А от гілка ПО ВИДУ є, і вона несуща: у робочому виді ширина лягає у
-     стиль рамки й коштує нуль, у «Огляді» вона міняє ключі кадрів і може
-     запустити браузерний прогін. Один жест, дві різні ціни — дві точки входу.
-     Пресети теж різні: у полотні «Десктоп» — ЧИСЛО (`CANVAS_PRESETS`), бо вікна,
-     ширину якого можна взяти, там немає. */
-  vp: (val) => {
-    const canvas = mode === 'canvas';
-    const p = (canvas ? CANVAS_PRESETS : PRESETS).find((x) => x.id === val);
-    if (!p) return;
-    if (canvas) { setCanvasViewport(p.w); return; }
-    setViewport(p.w);
+  /* Шаблон — це розмір. Гілка ПО ВИДУ несуща: у робочому виді розмір лягає у стиль рамки й коштує нуль (без `render()`, iframe
+     не перезавантажується), у «Огляді»/«Флоу» ширина міняє ключі кадрів (`frameKey`) і може запустити зйомку. */
+  tpl: (val) => {
+    if (mode === 'canvas') {
+      const f = canvasTemplates(templates()).find((x) => x.id === val);
+      if (f) setCanvasViewport(f.w);
+      return;
+    }
+    const f = templates().find((x) => x.id === val);
+    if (f) setViewport(f.w, f.h);
+  },
+  tpledit: (val) => {
+    const f = templates().find((x) => x.id === val);
+    if (!f) return;
+    tplEdit = { id: f.id, name: f.name, w: sizeStr(f.w), h: sizeStr(f.h), err: {} };
+    openDd = 'vp'; paintBar(); focusTplField('name');
+  },
+  tplnew: () => {
+    tplEdit = { id: NEW_ID, name: '', w: sizeStr(vpWidth), h: sizeStr(vpHeight), err: {} };   // розмір — з поточного
+    openDd = 'vp'; paintBar(); focusTplField('name');
+  },
+  tpldel: (val) => {
+    const before = templates().find((x) => x.id === val);
+    tplStore = removeOwn(tplStore, val);
+    persistTemplates();
+    followCanvasWidth(before, null);
+    tplEdit = null; openDd = 'vp';
+    paintBar(); applyViewport();   // розмір кадру лишається; підпис більше не має назви
+    bar.querySelector('.dd--tpl .dd-item')?.focus({ preventScroll: true });
+  },
+  tplreset: (val) => {
+    const was = activeTemplateId(templates(), vpWidth, vpHeight) === val;
+    const before = templates().find((x) => x.id === val);
+    tplStore = resetBuiltin(tplStore, val);
+    persistTemplates();
+    followCanvasWidth(before, templates().find((x) => x.id === val));
+    tplEdit = null; openDd = 'vp';
+    const f = templates().find((x) => x.id === val);
+    if (was && f) setViewport(f.w, f.h); else { paintBar(); applyViewport(); }
+    focusTplRow(val);
   },
 
   // Інспектор живе ВСЕРЕДИНІ iframe (він оверлей на макеті), а кнопка — тут, у
@@ -5020,9 +5147,11 @@ bar.addEventListener('click', (ev) => {
   if (act === 'itdup') { createIteration(el.dataset.val); return; }
   /* «Видалені»: розгорнути/згорнути, дропдаун лишається відкритим. */
   if (act === 'itgone') { iterGone = !iterGone; paintBar(); revealGone(); bar.querySelector('.it-gone-h')?.focus({ preventScroll: true }); return; }
+  if (TPL_KEEP.has(act)) { BAR_ACTIONS[act](el.dataset.val, el, ev); return; }
   const hadOpenDd = !!openDd;
   /* Рядок дропдауна просторів — фокус після закриття вернемо на фішку (див. нижче). */
   const fromSpaces = openDd === 'space' && !!el.closest('.dd--spaces');
+  const fromTpl = act === 'tpl' && openDd === 'vp';
   openDd = null;
   /* `publish` малює власний тимчасовий стан («Публікую…», `disabled`)
      СИНХРОННО до першого `await` — негайна перемальовка тут стерла б його
@@ -5037,6 +5166,8 @@ bar.addEventListener('click', (ev) => {
      (`spacenew`/`spaceedit`) далі запамʼятає її як відкривача. */
   if (fromSpaces) focusChip();
   BAR_ACTIONS[act]?.(el.dataset.val, el, ev);
+  /* Те саме для рядка шаблону: меню закрилось разом із рядком, фокус вертаємо на кнопку шаблонів (як Esc). */
+  if (fromTpl) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
 });
 
 /* Перелік ітерацій (фаза И): клавіатура й контекстне меню рядка. Делеговано на `bar`, бо рядки перемальовуються цілком. */
@@ -5127,6 +5258,7 @@ document.addEventListener('keydown', (ev) => {
      передумала набирати, втрачала б ще й відкритий список. */
   if (ev.key === 'Escape' && openDd && !ev.isComposing) {
     const wasSpaces = openDd === 'space';
+    const wasVp = openDd === 'vp';
     openDd = null;
     /* Esc закрив дропдаун — він ЗАЙНЯТИЙ: бічна панель «Підключення» (слухач нижче по файлу) за той самий Esc не
        закривається (`defaultPrevented`). */
@@ -5135,7 +5267,22 @@ document.addEventListener('keydown', (ev) => {
     /* З дропдауна просторів фокус вертається на фішку, що його відкрила: рядок, на
        якому він стояв, зник разом з дропдауном, і клавіатура лишилась би на `body`. */
     if (wasSpaces) focusChip();
+    if (wasVp) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
   }
+});
+
+/* ── редактор шаблону: чернетка живе в `tplEdit` (а не в DOM), тож перемальовка смуги нічого не стирає ── */
+bar.addEventListener('input', (ev) => {
+  const el = ev.target.closest?.('.tpl-ed [data-f]');
+  if (!el || !tplEdit) return;
+  tplEdit[el.dataset.f] = el.value;
+  if (tplEdit.err?.[el.dataset.f]) { delete tplEdit.err[el.dataset.f]; el.removeAttribute('aria-invalid'); }
+  if (!Object.keys(tplEdit.err || {}).length) el.closest('.tpl-ed')?.querySelector('.tpl-err')?.remove();
+});
+bar.addEventListener('keydown', (ev) => {
+  if (ev.isComposing || !ev.target.closest?.('.tpl-ed')) return;
+  if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); tplSave(); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); tplCancel(); }   // лише редактор; меню лишається
 });
 
 /* Клавіатура дропдауна просторів — справжній roving focus по `.dd--spaces .dd-item`:
@@ -7238,48 +7385,6 @@ document.addEventListener('keydown', (ev) => {
   if (next) next.focus();
   else if (ev.key === 'ArrowUp') q?.focus();
 }, false);
-
-/* ── смуга: своя ширина макета (поле лишається, доки в ньому набирають) ── */
-bar.addEventListener('input', (ev) => {
-  const inp = ev.target.closest('[data-act="vpw"]');
-  if (!inp) return;
-  /* Живий перегляд, поки набирають: ширину міряють оком, а не арифметикою.
-     Саме поле при цьому НЕ переписуємо (це стереже `syncViewportBar`) — інакше
-     затиск на першій же цифрі не дав би набрати трицифрове число. */
-  const r = parseWidth(inp.value);
-  if (r.ok) setViewport(r.w);
-});
-function settleViewportInput(inp) {
-  const r = parseWidth(inp.value);
-  /* Порожнє поле НА КІНЕЦЬ вводу — це «авто» (так і підписано в плейсхолдері),
-     тобто десктоп. Порожнє поле ПОСЕРЕД набору (обробник `input` вище) — ще не
-     значення, там воно ігнорується, інакше рамка стрибала б на повну ширину на
-     кожному стертому символі. Одна й та сама відмова модуля, два різні читання —
-     рівно тому `parseWidth` і не вирішує це за викликача. */
-  if (!r.ok) {
-    if (r.reason === 'empty') { setViewport(null); return; }
-    inp.value = vpWidth === null ? '' : String(vpWidth);
-    toast(t('toastWidthNotNumber'));
-    return;
-  }
-  setViewport(r.w);
-  // поле мусить показувати те, що НА ЕКРАНІ: «20» при рамці 240 — це брехня поля
-  inp.value = String(r.w);
-  if (r.clamped) toast(t('toastWidthClamped', r.w, MIN_W, MAX_W));
-}
-/* `focusout`, а не `blur`: `blur` не спливає, а делегація на `bar` потребує
-   бульбашки, щоб не вішати окремий слухач на поле, яке перемальовка
-   пересотворює на кожному повному `render()`. */
-bar.addEventListener('focusout', (ev) => {
-  const inp = ev.target.closest('[data-act="vpw"]');
-  if (inp) settleViewportInput(inp);
-});
-bar.addEventListener('keydown', (ev) => {
-  const inp = ev.target.closest('[data-act="vpw"]');
-  /* Enter окремо: у `type=number` `change`/`focusout` не завжди зручно чекати
-     клавіатурою, а натиснути Enter і не побачити нормалізації дивно. */
-  if (inp && ev.key === 'Enter') settleViewportInput(inp);
-});
 
 // --- GitLab-синхронизация (T-18) ---
 // Статус кэшируем: смуга (Task 3) малює з кешу через `barState()`, мережу
@@ -11307,6 +11412,7 @@ function paletteState() {
     walkable: mode3() === 'flow' && walkOk(walkFlow()),   // flow-2c: П Т-В11
     flowExport: flowExportOk(),                            // flow-2c: П Т-В12
     modTools: paletteModTools(modExtNow()),
+    templates: st.tpls,
     modActs: actionItems(modExtNow(), 'palette'),
   };
 }
@@ -11332,6 +11438,7 @@ function switchLang(v) {
   try { localStorage.setItem(LANG_KEY, v); } catch (e) {}
   toast(t('langDone'));
   paintBar(); paintClaude(); renderPanel(); paintInsp(); paintCanvasChrome();
+  applyViewport();
   cmtEl.setAttribute('aria-label', t('cmtTitle')); paintComments();
   histEl.setAttribute('aria-label', t('iterHistoryPal'));
   /* Екран «Задачі» — окремий вузол зі своєю розміткою: без цього він лишався б
@@ -11367,7 +11474,7 @@ function ensureOverlayEl() {
   /* Живе фільтрування живить ЛИШЕ `.pal-list` (`repaintPaletteList`), не
      весь оверлей: пересотворення `<input>` на кожен символ скидало б фокус
      і позицію курсора в полі — той самий клас пастки, що вже стереже
-     `syncViewportBar()` для `vpw`. */
+     поля палітри `vpw`. */
   overlayEl.addEventListener('input', (ev) => {
     if (ev.target.id !== 'palq') return;
     palQuery = ev.target.value; palCursor = 0;

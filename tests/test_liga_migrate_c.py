@@ -1505,10 +1505,13 @@ _STAGE_A_MOVED = frozenset(('home', 'palette', 'space', 'task', 'update', 'feedb
 _STAGE_A_ADDED = frozenset(('title',))
 #: Флоу 2 (етап А) додав кнопку режиму «Флоу» в смугу для ВСІХ просторів (не міграцією): знімка 0.18.0 її не мав, тож id прибирається з обох боків.
 _FLOW_2_ADDED = frozenset(('flow',))
+#: Шаблони кадру свідомо замінили сегмент ширин (три кнопки «Десктоп/Планшет/Мобайл») ОДНИМ дропдауном для ВСІХ просторів
+#: (не міграцією): контрол `vp` лишається в смузі, а рядки шаблонів живуть у меню, що рендериться лише відкритим.
+_FRAMES_REPLACED = frozenset(('desktop', 'tablet', 'mobile'))
 
 
 def _stage_a_bar(js):
-    js['bar_item_ids'] = [i for i in js['bar_item_ids'] if i not in _STAGE_A_MOVED | _STAGE_A_ADDED | _FLOW_2_ADDED]
+    js['bar_item_ids'] = [i for i in js['bar_item_ids'] if i not in _STAGE_A_MOVED | _STAGE_A_ADDED | _FLOW_2_ADDED | _FRAMES_REPLACED]
 
 
 class AfterMigrationParity4d3c(unittest.TestCase):

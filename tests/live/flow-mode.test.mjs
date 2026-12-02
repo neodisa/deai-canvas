@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { runShoot } from "../../bin/shoot.mjs";
 
 import { startServer, taskFixture } from "./fixture.mjs";
+import { pickTemplate } from "./_vp.mjs";
 
 const PORT_BASE = 56500;
 const VIEW = { width: 1400, height: 900 };
@@ -1719,7 +1720,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   assert.equal(await page.locator(".fv-stage.schema").count(), 1, "1280: п'ять екранів у вписаному вигляді — схема");
   const srcs1280 = await page.$$eval("#flow-root img.fv-img", (is) => is.map((i) => i.getAttribute("src")));
   assert.ok(srcs1280.length && srcs1280.every((s) => !/%40375|@375/.test(s)), `знімки 1280: ${JSON.stringify(srcs1280)}`);
-  await page.locator('[data-act="vp"][data-val="mobile"]').click();
+  await pickTemplate(page, "mobile");
   await page.waitForFunction(() => localStorage.getItem("dc-canvas-viewport") === "375");
   await page.waitForSelector("#flow-root .fv-noshot", { state: "attached" });
   assert.equal(await page.locator("#flow-root img.fv-img").count(), 0, "знімків 375 ще нема — лише заглушки");
@@ -1735,7 +1736,7 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   await page.waitForFunction(() => [...document.querySelectorAll("#flow-root img.fv-img")].some((i) => /%40375|@375/.test(i.getAttribute("src") ?? "") && i.naturalWidth > 0), null, { timeout: 8000 });
   const w375 = await page.$$eval("#flow-root img.fv-img", (is) => is.filter((i) => i.naturalWidth > 0).map((i) => i.naturalWidth));
   assert.ok(w375.length && w375.every((w) => w === 375), `кадри 375 мають ширину 375: ${JSON.stringify(w375)}`);
-  await page.locator('[data-act="vp"][data-val="desktop"]').click();
+  await pickTemplate(page, "desktop");
   await page.waitForFunction(() => localStorage.getItem("dc-canvas-viewport") !== "375");
 
   /* п. 6: перетягування вузла в іншу клітинку — новий `pos` на диску й нова `rev`; файл дописано між читанням і записом — позиція лягла, дописане не загублено;

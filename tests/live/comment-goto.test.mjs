@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
 import { bootTeam, frameOf, openShell, fpOf, seedTeam, seenKey, until, sleep } from "./_team-env.mjs";
+import { pickTemplate } from "./_vp.mjs";
 
 const PORT_BASE = 49000;
 let browser;
@@ -58,7 +59,7 @@ test("1: клік по рядку піна з іншої сторінки тіє
 test("2: плашка нового коментаря з ранішої ітерації: «Показати» веде на її ітерацію й сторінку, зберігаючи ширину мобайла", async (t) => {
   const env = await shell(t, 100);
   const { page } = env;
-  await page.click('#bar [data-act="vp"][data-val="mobile"]');
+  await pickTemplate(page, "mobile");
   await until(async () => (await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width)) < 500, "мобайл");
   const w0 = await page.evaluate(() => document.getElementById("frame").getBoundingClientRect().width);
   await seedTeam(env, { id: "p2", text: "З першої ітерації", pageId: "poshuk", sel: "#q", it: "1", seq: 1 }, { replace: true });

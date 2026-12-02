@@ -508,6 +508,21 @@ html:not(.cv-clean) .cv-notice{bottom:106px}
    зливається, і незрозуміло, де закінчується сторінка, а де починається фон. */
 body.vp-fixed .cv-frame{width:var(--cv-vpw);
   box-shadow:0 0 0 1px var(--border),0 10px 34px rgba(27,27,27,.13)}
+/* ── frames: злітна смуга й шаблони кадру. УСЕ під `body.dc-tpl` (клас ставить app.js): превʼю (`ext-shell.js`) цього шару не має. ── */
+/* Смуга під острівцем: рядок острівця + рядок чипів «готово» + 2 проміжки. СТАТИЧНА: чипи зʼявляються в уже зарезервованому місці,
+   нічого не стрибає. Токени висот прийдуть із партії 2b — запасні значення лишаємо. */
+:root{--island-runway:calc(var(--ds-h-island,36px) + var(--ds-h-island-chips,40px) + 2*var(--ds-g-5,12px))}
+body.dc-tpl .cv-stage{box-sizing:border-box;padding-bottom:var(--island-runway);overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
+body.dc-tpl .cv-frame{height:calc(100% + var(--island-runway))}
+/* Кадр заданого розміру: ширина/висота/масштаб/зсув приходять змінними з `applyViewport`. Масштаб не міняє розкладку, тож лівий зсув
+   і від'ємне нижнє поле компенсують його (формули — `frameGeometry`, app/viewport.js). */
+body.dc-tpl.vp-fixed .cv-frame{width:var(--cv-vpw);height:var(--cv-vph);margin:0 auto 0 var(--cv-vpl,auto);margin-bottom:var(--cv-vpmb,0px);
+  transform:scale(var(--cv-vps,1));transform-origin:0 0}
+/* Тихий підпис над кадром: висота = LABEL_H (24 = --ds-h-1), не перехоплює вказівник, не вилазить за сцену. */
+.cv-flabel{display:none;box-sizing:border-box;height:var(--ds-h-1);padding:0 var(--ds-g-5);line-height:var(--ds-h-1);text-align:center;
+  font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  pointer-events:none;user-select:none}
+body.dc-tpl.vp-fixed .cv-flabel{display:block}
 /* --- режим «Огляд»: bird-view холст (T-23) --- */
 /* `user-select:none` на все полотно — від скарги «кадри синіють, коли тягнеш».
    Синій — це ВИДІЛЕННЯ браузера, а не наш стиль: протяг по полотну тягне справжній
@@ -918,12 +933,6 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 .seg button:disabled:hover{color:var(--mid)}
 .seg--icons button{width:var(--h-ctl);padding:0;justify-content:center}
 .seg-div{width:1px;align-self:stretch;background:var(--line);margin:2px 2px}
-.vpw{width:56px;height:var(--h-sm);border:0;background:none;color:var(--hi);
-  text-align:center;font-size:13px;font-variant-numeric:tabular-nums;
-  appearance:textfield}
-.vpw::-webkit-outer-spin-button,.vpw::-webkit-inner-spin-button{appearance:none;margin:0}
-.vpw::placeholder{color:var(--dim)}
-.vpw:focus{outline:none;color:var(--hi)}
 /* split-кнопка публікації — головна дія, яка не зникає ніколи */
 .split{display:inline-flex;flex:none;border-radius:var(--r);overflow:hidden;
   background:var(--sel);color:var(--on-sel)}
@@ -1156,7 +1165,6 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 /* Телефон: ширину кадру глядач не вибирає (екран один), тож перемикач ширин у зовнішній смузі — перший, що поступається місцем. */
 @container (max-width:640px){ .seg--ext-vp{display:none} }
 @container (max-width:1060px){
-  .view-extra{display:none}
   .view-more{display:inline-flex}
 }
 /* ── панель шарів (Task 4 Плану B) ─────────────────────────────────────────
@@ -2956,3 +2964,25 @@ body.fx-printing #fx-print{display:block}
 .fv-act.fv-selbar button:disabled{opacity:.45;cursor:default}
 .fv-stage.marquee .fv-gbox,.fv-stage.moving .fv-gbox{display:none}
 .fv-lock-walk .fv-gbox{display:none}
+
+/* ── frames: меню «Шаблони». Сітка `.dd`: іконка 16 + проміжок 9 + текст (як у `.dd-item`); поля — наявний `.it-ren-in`. ── */
+.dd--tpl{width:288px;max-width:288px}
+.tpl-row>.dd-item{padding-right:calc(2*var(--h-sm) + 14px)}
+.tpl-acts{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:2px}
+.tpl-acts .it-more{position:static;transform:none}
+.tpl-row:hover .it-more,.tpl-row:focus-within .it-more{opacity:1}
+.tpl-ed{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:9px;align-items:start;padding:6px 10px;border-radius:var(--r-sm);background:var(--s3)}
+.tpl-ed>.ico{margin-top:6px;color:var(--mid)}
+.tpl-ed-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tpl-sz{display:flex;align-items:center;gap:6px}
+.tpl-in{flex:none}
+.tpl-n{width:100%}
+.tpl-w,.tpl-h{flex:none;width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.tpl-x{flex:none;color:var(--dim)}
+.tpl-sp{flex:1}
+.tpl-in[aria-invalid=true]{border-color:var(--bad)}
+.tpl-btn{flex:none;height:var(--h-xs);padding:0 8px;border:0;border-radius:var(--ds-r-2);background:none;color:var(--mid);
+  font:inherit;font-size:var(--ds-fs-2);cursor:pointer;display:inline-flex;align-items:center}
+.tpl-btn:hover{color:var(--hi);background:var(--s4)}
+.tpl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+.tpl-err{font-size:var(--ds-fs-2);color:var(--bad);white-space:normal;overflow-wrap:anywhere}

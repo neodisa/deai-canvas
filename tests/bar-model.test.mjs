@@ -47,11 +47,12 @@ test("сегмент mode — три пункти flow, layout, overview у ць
     assert.equal(seg.labelTier, TIERS.mode, mode);
     assert.equal(seg.value, mode);
     assert.equal(m.zone2.some((x) => x.id === "view"), false, `${mode}: перемикача виду бути не мало`);
-    assert.ok(m.zone2.some((x) => x.id === "vp"), `${mode}: вьюпорт є в усіх трьох режимах`);
+    assert.ok(m.zone2.some((x) => x.id === "vp"), `${mode}: контрол шаблонів є в усіх трьох режимах`);
   }
-  assert.equal(barModel({ ...base, mode: "layout" }).zone2.find((x) => x.id === "vp").showCustom, true);
-  assert.equal(barModel({ ...base, mode: "flow" }).zone2.find((x) => x.id === "vp").showCustom, false);
-  assert.equal(barModel({ ...base, mode: "overview" }).zone2.find((x) => x.id === "vp").showCustom, false);
+  const vpOf = (mode) => barModel({ ...base, mode }).zone2.find((x) => x.id === "vp");
+  assert.equal(vpOf("layout").editable, true, "шаблони редагуються лише в «Макеті»");
+  assert.equal(vpOf("flow").editable, false);
+  assert.equal(vpOf("overview").editable, false);
 });
 
 test("figmaWhyKey: «Флоу» й «Огляд» — whyFigmaOverview, «Макет» — порожньо", () => {
@@ -128,26 +129,14 @@ test("порядок пріоритету причин посилання", () =
   assert.equal(linkWhyKey({ published: true, iterPub: true, pagePub: true }), "");
 });
 
-/* ДІРА, знайдена мутацією на Task 8: набір ширин вище — [1024, 1120, 1280,
-   1440] — обходить усі три пороги ярусів (1060 / 1180 / 1300), тому підміна
-   `w <= item.tier` на `w < item.tier` лишала всі тести зеленими. А розбіжність
-   саме на межі — найгірша: контейнерний запит `max-width:1060px` матчиться НА
-   1060, і модель, яка на цій ширині вважає контрол видимим, дала б смугу, де
-   вона й «⋯» розходяться на одному конкретному пікселі. Ловиться лише
-   перевіркою РІВНО на порозі. */
-test("рівно на порозі ярусу контрол уже в «⋯», а не ще в смузі", () => {
+/* Контрол шаблонів — першокласний: без ярусу (`tier: 0`), на жодній ширині не ховається й не переїжджає в «⋯». */
+test("контрол шаблонів не має ярусу: на жодній ширині не переїжджає в «⋯»", () => {
   for (const mode of ["flow", "layout", "overview"]) {
     const m = barModel({ ...base, mode });
-    const atTier = TIERS.view;
-    const vis = visibleAt(m.zone2, atTier).map((x) => x.id);
-    const more = overflowAt(m.zone2, atTier).map((x) => x.id);
-    assert.ok(more.includes("vp"),
-      `${mode}: на ширині рівно ${atTier} «vp» мусить бути в «⋯», а він у смузі`);
-    assert.ok(!vis.includes("vp"), `${mode}: «vp» і в смузі, і на порозі`);
-    /* На піксель ШИРШЕ — уже в смузі: інакше перевірка була б зеленою і для
-       моделі, що ховає контрол назавжди. */
-    assert.ok(visibleAt(m.zone2, atTier + 1).map((x) => x.id).includes("vp"),
-      `${mode}: на ${atTier + 1} «vp» мусить вернутись у смугу`);
+    for (const w of [0, 640, 1060, 1061, 1180, 1300, 2400]) {
+      assert.ok(visibleAt(m.zone2, w).map((x) => x.id).includes("vp"), `${mode}@${w}: контрол шаблонів зник зі смуги`);
+      assert.ok(!overflowAt(m.zone2, w).map((x) => x.id).includes("vp"), `${mode}@${w}: контрол шаблонів у «⋯»`);
+    }
   }
 });
 
@@ -210,12 +199,12 @@ test("задача без ітерацій: крошки ітерації нем
   assert.ok(!m.zone1.some((x) => x.id === "iter"), "крошки ітерації без ітерації бути не може");
 });
 
-/* Друге незахищене поле фікстури: довільна ширина полотна (`vpw`) — вона має
-   сенс лише в «Макеті», в «Огляді» кадри вже зняті під фіксовані пресети. */
-test("довільна ширина полотна доступна лише в «Макеті»", () => {
-  const vp = (s) => barModel(s).zone2.find((x) => x.id === "vp");
-  assert.equal(vp(base).showCustom, true);
-  assert.equal(vp({ ...base, mode: "overview" }).showCustom, false);
+test("модель віддає шаблони, активний, редактор, іконку й підказку як є", () => {
+  const tpls = [{ id: "mobile", name: "Мобайл", w: 375, h: 812, builtin: true }];
+  const c = barModel({ ...base, tpls, tplOn: "mobile", tplEdit: { id: "mobile" }, tplIcon: "mobile", tplTip: "Мобайл · 375 × 812" }).zone2.find((x) => x.id === "vp");
+  assert.deepEqual([c.tpls, c.tplOn, c.tplEdit, c.tplIcon, c.tplTip], [tpls, "mobile", { id: "mobile" }, "mobile", "Мобайл · 375 × 812"]);
+  const bare = barModel(base).zone2.find((x) => x.id === "vp");
+  assert.deepEqual([bare.tpls, bare.tplOn, bare.tplEdit, bare.tplIcon, bare.tplTip], [[], "", null, "desktop", ""]);
 });
 
 /* Ревʼю Task 8 (п.6): стан «tasks.json не читається» був не описаний узагалі

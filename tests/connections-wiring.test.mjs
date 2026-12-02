@@ -368,7 +368,7 @@ test("картка зайнята записом панелі ('save') від в
 });
 
 test("Esc, що закрив дропдаун смуги, не закриває ще й панель: дропдаун гасить подію, слухач панелі її поважає (і стоїть ПІЗНІШЕ)", () => {
-  assert.match(src, /if \(ev\.key === 'Escape' && openDd && !ev\.isComposing\) \{\s*const wasSpaces = openDd === 'space';\s*openDd = null;\s*(?:\/\*[\s\S]*?\*\/\s*)?ev\.preventDefault\(\);\s*paintBar\(\);/);
+  assert.match(src, /if \(ev\.key === 'Escape' && openDd && !ev\.isComposing\) \{\s*const wasSpaces = openDd === 'space';\s*(?:const wasVp = openDd === 'vp';\s*)?openDd = null;\s*(?:\/\*[\s\S]*?\*\/\s*)?ev\.preventDefault\(\);\s*paintBar\(\);/);
   assert.ok(src.indexOf("ev.key === 'Escape' && openDd && !ev.isComposing") < src.indexOf("ev.key === 'Escape' && !ev.isComposing && !ev.defaultPrevented && cnDrawer"),
     "слухач дропдауна реєструється РАНІШЕ: інакше `defaultPrevented` ще не виставлено");
 });

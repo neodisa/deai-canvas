@@ -30,6 +30,7 @@ import { chromium } from "playwright";
 
 import { CAPTURE_SRC } from "../../app/figma-capture.js";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { pickTemplate } from "./_vp.mjs";
 
 const PORT_BASE = 11490;
 const VIEW = { width: 1400, height: 900 };
@@ -133,7 +134,7 @@ test("клік «В Figma» кладе в буфер макет — і жодн�
 
 test("мобайл копіюється в мобільній ширині", { skip: WHY_SKIP || false }, async (t) => {
   const page = await open(t, { port: PORT_BASE + 10 });
-  await page.click('#bar [data-act="vp"][data-val="mobile"]');
+  await pickTemplate(page, "mobile");
   await page.waitForFunction(() => document.getElementById("frame").clientWidth === 375);
   await page.click('#bar [data-act="figma"]');
   const doc = await readPayload(page);
