@@ -23,7 +23,7 @@ export function replyFieldHTML({ id, value = "", placeholder = "", sendLabel = "
   const shown = open || draft;
   const hintHTML = keys || hint ? `<span class="ds-reply__hint">${keys ? kbdHTML(keys) : ""}${hint ? `<span>${esc(hint)}</span>` : ""}</span>` : "";
   return `<div class="ds-reply" data-reply-for="${esc(id)}"${shown ? " data-open" : ""}${attrs ? ` ${attrs}` : ""}>`
-    + `<textarea class="ds-reply__ta" rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(value)}</textarea>`
+    + `<textarea class="ds-reply__ta" rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${/^[\r\n]/.test(value) ? "\n" : ""}${esc(value)}</textarea>`
     + `<div class="ds-reply__foot"${shown ? "" : " inert"}><div class="ds-reply__clip"><div class="ds-reply__bar">${hintHTML}`
     + buttonHTML({ label: cancelLabel, kind: "ghost", size: "sm", attrs: 'data-reply-act="cancel"' })
     + buttonHTML({ label: sendLabel, kind: "primary", size: "sm", disabled: !draft, attrs: 'data-reply-act="send"' })

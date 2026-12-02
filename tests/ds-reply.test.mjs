@@ -68,3 +68,9 @@ test("mousedown на кнопках підвалу гасить втрату ф�
   assert.equal(map.has("mousedown"), false);
   assert.equal(map.size, 0);
 });
+
+test("чернетка з провідним переводом рядка: парсер з'їдає один LF, тож додаємо його лише тоді", () => {
+  assert.match(replyFieldHTML({ ...F, value: "\nрядок" }), />\n\nрядок<\/textarea>/);
+  assert.match(replyFieldHTML({ ...F, value: "\r\nрядок" }), />\n\r\nрядок<\/textarea>/);
+  assert.match(replyFieldHTML({ ...F, value: "x" }), />x<\/textarea>/);
+});
