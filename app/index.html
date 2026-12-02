@@ -5,8 +5,9 @@
      Оболонка опублікованих превʼю (`serve.py`, `preview_index_html`) його НЕ має —
      це інший продукт, для рецензентів. -->
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#29332E">
+<meta name="theme-color" content="#303030">
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="ds.css">
 <link rel="stylesheet" href="styles.css">
 </head><body>
 <div id="sprite"></div>
@@ -18,12 +19,10 @@
   <div id="canvas-hint" class="cv-canvas-hint"></div>
 </div>
 <div id="flow-root" class="fv-root" hidden><div id="flow-head" class="flow-head"></div></div>
-<!-- Острівець унизу робочої області (12.10.2026; інтерактивний — 0.25.0): сегмент стану Клода + інструменти.
-     `role="status"` — лише на ПОСТІЙНОМУ вузлі сегмента Клода (`app.js` paintClaude оновлює його на місці);
-     кнопки інструментів (`#isl-tools`) у живу область не входять. -->
-<div id="hud" class="cv-hud"><div class="island" role="group" aria-label="Інструменти">
-  <div id="claude-hud" class="isl-claude" role="status"></div><div id="isl-tools" class="isl-tools"></div>
-</div></div>
+<!-- Острівець унизу робочої області (12.10.2026; інтерактивний — 0.25.0; Visual v2, хвиля 4): `.island` — лише розміщення,
+     вміст (`.ds-island`: капсула «Агент» зі станом, інструменти в `#isl-tools`, рядок чипів у `done`, прихована жива область
+     `role="status"`) будує `island-host.js`. Кнопки в живу область не входять. -->
+<div id="hud" class="cv-hud"><div class="island" role="group" aria-label="Інструменти"></div></div>
 <div id="insp-panel" class="insp" hidden></div>
 <div id="cmt-panel" class="insp cmt" hidden aria-label="Коментарі"></div>
 <div id="mod-panel" class="insp mod" hidden></div>

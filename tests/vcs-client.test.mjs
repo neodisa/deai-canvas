@@ -1076,67 +1076,162 @@ test("enterHome скасовує відкладений повтор, leaveHome 
   assert.match(fn("resetSpaceState"), /glCache = null; teamsMute = null;\n {2}dropGlState\(\);/);
 });
 
-/* ── реальний потік: refresh викликається ДО render ───────────────────────── */
+/* ── реальний потік: статус питається ПІСЛЯ малювання (P1) ───────────────── */
 
 /**
- * `switchTask`, `wizOpenTask` і створення задачі питають статус, коли сервер уже перемкнено, а `curTask` ще старий і
- * `picked = null` (його скинув `resetPerTaskState`); `render()` перемикає `curTask` і нормалізує `picked` лише ПІСЛЯ.
- * Тест відтворює саме цей порядок.
+ * Усі входи, що міняють задачу чи ітерацію, статус НЕ чекають: мережа (`git fetch`) без VPN висіла 75 с, і нова задача не
+ * малювалась. Вони лише `forgetGl()` (сіра крапка, запізнілі відповіді відкинуто, `glAfterRender`), а статус питає кінець
+ * наступного вдалого `render()` — один механізм для вкладки, картки, створення, «Нової ітерації», `goTo` і `openDemo`.
  */
 const flow = (over) => {
   const env = mkEnv({
-    glCache: REAL_A, glKey: "plain|A|it1", curTask: { id: "A" }, picked: "it1", status: BUSY,
+    glCache: REAL_A, glKey: "plain|A|it1", curTask: { id: "A" }, picked: "it1", status: BUSY, glAfterRender: false, glForgetN: 0,
     currentTaskId: "A", taskSwitchGen: 0, homeData: null, homeReady: () => false, spaceChanged,
     resetPerTaskState: async () => { env.picked = null; },
     resetSpaceState: async () => { throw new Error("простір не змінювався"); },
-    leaveHome: async () => { env.curTask = { id: "B" }; env.picked = "it1"; },
+    leaveHome: async () => { env.curTask = { id: "B" }; env.picked = "it1"; env.log.order.push("leave"); },
+    refreshGitlabSoon: () => { env.log.order.push("soon"); },
     post: async () => ({ space: "plain" }),
     ...over,
   });
-  const f = load(env, { funcs: ["glKeyNow", "cancelGlRetry", "dropGlState", "scheduleGlRetry", "refreshGitlab", "switchTask", "wizOpenTask"] });
+  env.log.order = [];
+  const f = load(env, { funcs: ["glKeyNow", "cancelGlRetry", "dropGlState", "forgetGl", "scheduleGlRetry", "refreshGitlab", "switchTask", "wizOpenTask"] });
   return { env, ...f };
 };
-const render = (env) => { env.curTask = { id: "B" }; env.picked = "it1"; };
 
-test("потік switchTask (refresh до render): ключ — цільова задача, повтор після render стріляє й знімає «зайнято»", async () => {
-  const { env, switchTask } = flow();
+test("switchTask не чекає статусу: мережі нема, кеш попередньої задачі скинуто (сіра крапка), прапорець для render піднято", async () => {
+  const { env, switchTask } = flow({ glBusyTimer: 9 });
   assert.equal(await switchTask("B"), true);
-  assert.equal(env.glKey, "plain|B|", "ключ запиту — задача B, до якої сервер уже перемкнено, а не curTask A");
-  assert.equal(env.glCache.busy, true, "стан A не тримається для B");
-  assert.equal(env.log.timers.length, 1);
-  render(env);                                          // BAR_ACTIONS.tab / leaveHome
-  env.status = REAL_B;
-  await env.log.timers[0].fn();
-  assert.equal(env.log.api.length, 2, "повтор опитав B");
-  assert.equal(env.glCache, REAL_B, "«зайнято» зникло саме");
-  assert.equal(env.glKey, "plain|B|it1");
-  assert.equal(env.log.paint, 1);
+  assert.equal(env.log.api.length, 0, "статус синку switchTask не питає");
+  assert.equal(env.glCache, null, "стан A не показується для B");
+  assert.equal(env.glKey, null);
+  assert.ok(env.log.clearedIds.includes(9), "відкладений повтор A скасовано");
+  assert.equal(env.glAfterRender, true, "render() після малювання спитає статус");
+  assert.equal(env.currentTaskId, "B");
 });
 
-test("потік switchTask: два переходи до render першого — стан першої цілі не тримається для другої", async () => {
-  const { env, switchTask } = flow({ status: REAL_B });
+test("switchTask: відповідь про A, що летіла під час переходу, не малюється для B (glSeq), а refreshGitlab каже «відкинуто»", async () => {
+  const { env, switchTask, refreshGitlab } = flow({ glCache: null, glKey: null });
+  const q = deferredApi(env);
+  const r1 = refreshGitlab();                           // питали про A (VPN, секунди)
   await switchTask("B");
-  assert.equal(env.glCache, REAL_B);
-  env.status = BUSY;
-  await switchTask("C");                                // curTask досі A
-  assert.equal(env.glKey, "plain|C|");
-  assert.equal(env.glCache.busy, true, "REAL_B належить B, а питали про C");
+  q[0].res(REAL_A);
+  assert.equal(await r1, false, "запізніла відповідь відкинута: false");
+  assert.equal(env.glCache, null);
+  assert.equal(env.glKey, null);
 });
 
-test("потік wizOpenTask (refresh до leaveHome): ключ — нова задача, повтор після render знімає «зайнято»", async () => {
-  const { env, wizOpenTask } = flow();
-  await wizOpenTask({ id: "B", space: "plain" });
-  assert.equal(env.glKey, "plain|B|", "ключ — made.id, а не curTask");
+test("refreshGitlab: true лише коли відповідь застосовано (і «зайнято» теж), false — коли нема vcs чи збій запиту", async () => {
+  let r = refresh({ status: REAL_A, glCache: null });
+  assert.equal(await r.refreshGitlab(), true);
+  r = refresh({ status: BUSY, glCache: null });
+  assert.equal(await r.refreshGitlab(), true);
+  r = refresh({ status: REAL_A, glCache: REAL_A, noVcs: () => true });
+  assert.equal(await r.refreshGitlab(), false);
+  r = refresh({ glCache: null });
+  r.env.api = async () => { throw new Error("offline"); };
+  assert.equal(await r.refreshGitlab(), false);
+});
+
+test("потік після малювання: refreshGitlab питає про відкриту задачу, повтор знімає «зайнято»", async () => {
+  const { env, switchTask, refreshGitlab } = flow();
+  await switchTask("B");
+  env.curTask = { id: "B" }; env.picked = "it1";        // render()
+  await refreshGitlab();
+  assert.equal(env.glKey, "plain|B|it1");
   assert.equal(env.glCache.busy, true);
+  assert.equal(env.log.timers.length, 1);
   env.status = REAL_B;
   await env.log.timers[0].fn();
-  assert.equal(env.glCache, REAL_B);
+  assert.equal(env.glCache, REAL_B, "«зайнято» зникло саме");
 });
 
-test("створення задачі: refreshGitlab питає про made.id (всі три потоки передають цільову задачу)", () => {
-  assert.match(fn("createTask"), /currentTaskId = made\.id; taskSwitchGen \+= 1;\s*await refreshGitlab\(made\.id\);\s*await navigating\(\(\) => leaveHome\(\)\);/);
-  assert.match(fn("wizOpenTask"), /currentTaskId = made\.id; taskSwitchGen \+= 1;\s*await refreshGitlab\(made\.id\);\s*await leaveHome\(\);/);
-  assert.match(fn("switchTask"), /await refreshGitlab\(val\);\s*currentTaskId = val;/);
+test("wizOpenTask: кеш забуто ДО leaveHome, статус сам не питається (його питає render усередині)", async () => {
+  const { env, wizOpenTask } = flow();
+  env.leaveHome = async () => { env.log.order.push(`leave:${env.glAfterRender}:${env.glCache}`); };
+  await wizOpenTask({ id: "B", space: "plain" });
+  assert.deepEqual(env.log.order, ["leave:true:null"]);
+  assert.equal(env.log.api.length, 0);
+});
+
+/** Обидва шляхи створення, «Нова ітерація»: `forgetGl()` до малювання, прямих викликів статусу нема. */
+test("створення задачі (обидва шляхи) і «Нова ітерація»: forgetGl() до малювання; жодного прямого refreshGitlab[Soon]", () => {
+  assert.match(fn("createTask"), /currentTaskId = made\.id; taskSwitchGen \+= 1;\s*forgetGl\(\);[^]*?await navigating\(\(\) => leaveHome\(\)\);/);
+  assert.match(fn("wizOpenTask"), /currentTaskId = made\.id; taskSwitchGen \+= 1;\s*forgetGl\(\);[^]*?await leaveHome\(\);/);
+  assert.match(fn("createIteration"), /forgetGl\(\);[^]*?await render\(\);/);
+  assert.match(fn("switchTask"), /forgetGl\(\);/);
+  for (const name of ["createTask", "wizOpenTask", "createIteration", "switchTask", "homeOpenTask", "openDemo"]) {
+    assert.doesNotMatch(fn(name), /refreshGitlab\w*\(/, `${name}: статус питає render(), а не вхід`);
+  }
+  assert.doesNotMatch(goToBody, /refreshGitlab\w*\(/);
+  assert.doesNotMatch(src, /await navigating\(\(\) => render\(\)\)[^\n]*refreshGitlabSoon/, "вкладка теж без власного виклику");
+});
+
+test("render(): наприкінці вдалого проходу споживає glAfterRender і кличе refreshGitlabSoon рівно один раз; ранні виходи — ні", () => {
+  const body = fn("render");
+  const tail = body.slice(body.lastIndexOf("loadModExt();"));
+  assert.match(tail, /if \(takeGlAfterRender\(gl0\)\) refreshGitlabSoon\(\);/);
+  assert.equal([...body.matchAll(/refreshGitlabSoon\(\)/g)].length, 1, "один виклик, наприкінці");
+  assert.ok(body.indexOf("paintBar();\n  applyMode") < body.indexOf("if (takeGlAfterRender"), "після малювання смуги");
+  assert.doesNotMatch(body.slice(0, body.indexOf("// picked = обрана")), /takeGlAfterRender\(/, "ранні виходи й збій прапорця не торкаються");
+});
+
+test("takeGlAfterRender: render, що почався до останнього forgetGl, прапорець не забирає — він лишається наступному", () => {
+  const env = mkEnv({ glCache: REAL_A, glKey: "k", glAfterRender: false, glForgetN: 0 });
+  const f = load(env, { funcs: ["cancelGlRetry", "dropGlState", "forgetGl", "takeGlAfterRender"] });
+  const oldGen = env.glForgetN;                         // render, що вже летить (poll, it-stamp, подія агента)
+  f.forgetGl();                                         // людина клікнула вкладку
+  const newGen = env.glForgetN;
+  assert.notEqual(newGen, oldGen);
+  assert.equal(f.takeGlAfterRender(oldGen), false, "старий render не забирає");
+  assert.equal(env.glAfterRender, true, "прапорець лишився для render нової задачі");
+  assert.equal(f.takeGlAfterRender(newGen), true);
+  assert.equal(env.glAfterRender, false);
+  assert.equal(f.takeGlAfterRender(newGen), false, "вдруге — ні");
+});
+
+test("takeGlAfterRender: другий forgetGl під час render анулює його покоління", () => {
+  const env = mkEnv({ glCache: REAL_A, glKey: "k", glAfterRender: false, glForgetN: 0 });
+  const f = load(env, { funcs: ["cancelGlRetry", "dropGlState", "forgetGl", "takeGlAfterRender"] });
+  f.forgetGl();
+  const gen = env.glForgetN;                            // render почався після першого
+  f.forgetGl();                                         // і ще одне перемикання
+  assert.equal(f.takeGlAfterRender(gen), false);
+  assert.equal(env.glAfterRender, true);
+});
+
+test("render(): glForgetN читається ДО першого await, а в кінці — takeGlAfterRender(gl0)", () => {
+  const body = fn("render");
+  const first = body.indexOf("const gl0 = glForgetN;");
+  assert.ok(first >= 0, "покоління знімається в render()");
+  assert.ok(first < body.indexOf("await"), "до першого await");
+  assert.match(body.slice(body.lastIndexOf("loadModExt();")), /if \(takeGlAfterRender\(gl0\)\) refreshGitlabSoon\(\);/);
+});
+
+const goToBody = src.slice(src.indexOf("async function goTo("), src.indexOf("/**\n * Переключення поточної задачі"));
+test("goTo і openDemo (r.existed) ідуть через switchTask → forgetGl → render(): статус питається, смуга не лишається сірою", () => {
+  assert.ok(goToBody.length > 500);
+  assert.match(goToBody, /switchTask\(id\)[^]*?(?:await leaveHome\(\); else await render\(\)|await render\(\))/);
+  assert.match(fn("openDemo"), /switchTask\(r\.id\)[^]*?homeOpen \? leaveHome\(\) : render\(\)/);
+  assert.match(fn("leaveHome"), /await render\(\);/);
+});
+
+test("refreshGitlabSoon: смугу малює лише коли відповідь застосовано й екран не «Задачі»; відкинуту — ні; відмова не стає unhandled", async () => {
+  const run = async ({ applied, homeOpen }) => {
+    const env = mkEnv({ homeOpen, refreshGitlab: async () => applied });
+    const f = load(env, { funcs: ["refreshGitlabSoon"] });
+    f.refreshGitlabSoon();
+    await new Promise((r) => setTimeout(r, 0));
+    return env.log.paint;
+  };
+  assert.equal(await run({ applied: true, homeOpen: false }), 1);
+  assert.equal(await run({ applied: false, homeOpen: false }), 0, "відкинута відповідь не перемальовує");
+  assert.equal(await run({ applied: true, homeOpen: true }), 0, "під екраном «Задачі» смугу не малюємо");
+  const env = mkEnv({ refreshGitlab: async () => { throw new Error("boom"); } });
+  const f = load(env, { funcs: ["refreshGitlabSoon"] });
+  f.refreshGitlabSoon();
+  await new Promise((r) => setTimeout(r, 0));          // `.catch` ковтає: без нього тут було б unhandledRejection
+  assert.equal(env.log.paint, 0);
 });
 
 test("glhistory у стані «зайнято»: web ще невідомий — кажемо про зайнятість, а не мовчимо", () => {
@@ -1267,7 +1362,7 @@ function mkTaskEnv(over = {}) {
     resetSpaceState: async () => { log.reset.push("space"); },
     resetPerTaskState: async () => { log.reset.push("task"); },
     homeData: { old: 1 }, currentTaskId: "A", taskSwitchGen: 0, newFormEl: null,
-    refreshGitlab: async (id) => { log.refresh.push(id); },
+    forgetGl: () => { log.refresh.push(env.currentTaskId); },
     leaveHome: async () => { log.leave += 1; }, navigating: (fn) => fn(),
     toast: (m) => log.toast.push(m),
     ...over,
@@ -1426,7 +1521,7 @@ test("запит у просторі без синку: звичайний postF
   assert.deepEqual(r.env.log.taskPost, []);
 });
 
-test("перевірка id/назви йде ДО запиту; успіх — задача поточна, refreshGitlab(made.id), вихід з екрана", async () => {
+test("перевірка id/назви йде ДО запиту; успіх — задача поточна, статус після виходу з екрана", async () => {
   let r = await taskDialog();
   const msg = await r.submit({ title: "   " });
   assert.equal(msg, t("titleRequired"));
@@ -1672,7 +1767,8 @@ test("glsetup: у ЛІГА — повідомлення про tasks.json й Б�
 test("enterConnections(role): запамʼятовує роль і вимагає фокус; без ролі — чистить стару (фокус на першу картку, як було)", () => {
   const run = (role, pre = {}) => {
     const env = {
-      currentSpace: () => ({ id: "plain" }), spacesResp: {}, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale", ...pre,
+      currentSpace: () => ({ id: "plain" }), spacesResp: {}, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale",
+      homeOpen: false, homePage: "tasks", settingsFrom: "stale", connOpen: () => false, ...pre,
       enterHome: (o) => { env.entered = o; },
     };
     new Function("env", `with (env) { ${declSource("enterConnections")}\nreturn enterConnections; }`)(env)(...(role === undefined ? [] : [role]));
@@ -1682,6 +1778,9 @@ test("enterConnections(role): запамʼятовує роль і вимага�
   assert.equal(env.connFocusRole, "vcs");
   assert.equal(env.connFocusPending, true, "навіть коли сторінка вже відкрита (enterHome не «свіжий») — фокус потрібен");
   assert.deepEqual(env.entered, { page: "conn" });
+  assert.equal(env.settingsFrom, "task", "вхід із полотна задачі: шестерня потім вернає в задачу");
+  assert.equal(run("vcs", { homeOpen: true, homePage: "tasks" }).settingsFrom, "tasks", "вхід із «Задач»");
+  assert.equal(run("vcs", { homeOpen: true, homePage: "conn", connOpen: () => true }).settingsFrom, "stale", "уже відкриті — походження не міняємо");
   env = run(undefined);
   assert.equal(env.connFocusRole, "", "звичайний вхід не успадковує стару роль");
   assert.equal(env.connFocusPending, false, "а фокус на першу картку ставить enterHome (fresh) сам");
@@ -1704,6 +1803,7 @@ function defer() {
 function mkConn(initial, over = {}) {
   const env = {
     currentSpace, t, spacesResp: initial, spacesSeq: 0, taskSwitchGen: 0, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale",
+    homeOpen: false, homePage: "tasks", settingsFrom: "task", connOpen: () => false,
     entered: [], told: [], order: [], calls: [], waits: [], registry: { current: "plain", spaces: [PLAIN] },
     /* Кожен запит — своя відкладена відповідь (`waits[i]`): тест сам вирішує, коли й у якому порядку їх розв'язати. */
     api: (path) => { env.calls.push(path); env.order.push("api"); const d = defer(); env.waits.push(d); return d.promise; },

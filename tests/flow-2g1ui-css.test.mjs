@@ -54,10 +54,8 @@ test("іконки: «Поза флоу» — колір тексту сусід
   assert.ok(!/\.ft-ic\{[^}]*color:var\(--mid\)/.test(block), "іконка рядка лишається --dim");
 });
 
-test("UI-07/09: «+» в пігулці без кільця, острівець непрозорий; порт — 1,7 px", () => {
-  assert.match(block, /\.isl-btn\.isl-agent-add\{[^}]*width:36px[^}]*height:36px[^}]*border:0/);
-  assert.match(block, /\.isl-btn\.isl-agent-add:not\(\.isl-btn--on\):hover\{/, "озброєний стан не перебивається наведенням");
-  assert.match(block, /\.island\{[^}]*background:var\(--s1\)/);
+test("UI-09: `.island` — лише розміщення (непрозорий фон дає .ds-island); порт — 1,7 px", () => {
+  assert.doesNotMatch(block, /\.island\{[^}]*background/);
   assert.match(block, /\.fv-port\{[^}]*border-width:0[^}]*box-shadow:inset 0 0 0 1\.7px var\(--sel-ink\)/);
   assert.match(block, /\.fv-port\.on\{[^}]*box-shadow:inset 0 0 0 1\.7px var\(--sel-ink\)/);   // старе `.fv-port.on` (2 класи) інакше перебило б кільце
 });

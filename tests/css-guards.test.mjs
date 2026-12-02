@@ -928,10 +928,11 @@ test("Д: правило `.cv-ctx button` покриває й `.cv-ctx a` (пу�
 });
 
 /* ===================================================================
-   Е. Колір простору фарбує вікно (0.31.0)
+   Е. Колір простору фарбував вікно (0.31.0); з 01.12.2026 — нейтраль
    -------------------------------------------------------------------
-   Поверхні й тексти оболонки — `oklch(L C var(--sp-h))`. Для `space-1` (зелений, типовий) результат має збігатися зі
-   старими hex у межах ±2 на канал; кожен `space-N` має правило з відтінком, рівним відтінку свого `--space-N`.
+   Поверхні й тексти оболонки — `oklch(L C*var(--sp-k) var(--sp-h))`. Рішення власника 01.12.2026 («Neutral» + «Mono»):
+   множник `--sp-k` = 0 у кожному просторі — сірі без тону, світлота та сама, що в колишніх hex; кожен `space-N` має
+   правило з відтінком, рівним відтінку свого `--space-N`, і маркер `--sp-mark` — колір простору лише в мініатюрі.
    =================================================================== */
 
 const OLD_SURFACES = {
@@ -939,7 +940,7 @@ const OLD_SURFACES = {
   hi: "#F3F8F5", mid: "#CBD3CF", dim: "#A6AFAA", lo: "#6E7772", sel: "#E2EAE6",
 };
 
-test("Е: поверхні оболонки визначені через `var(--sp-h)` (колір простору їх справді міняє)", () => {
+test("Е: поверхні оболонки визначені через `var(--sp-h)` і `var(--sp-k)` (тон вмикається одним множником)", () => {
   const css = stripComments(readCss());
   for (const name of [...Object.keys(OLD_SURFACES), "sel-hover", "sel-text"]) {
     const v = tokenText(css, name);
@@ -948,14 +949,27 @@ test("Е: поверхні оболонки визначені через `var(-
   assert.equal(tokenText(css, "line"), "var(--s3)");
 });
 
-test("Е: для space-1 перерахунок oklch→sRGB дає колишні hex у межах ±2 на канал", () => {
+test("Е: нейтраль (01.12.2026) — у кожному space-N сірі оболонки без тону (канали рівні ±1), яскравість та сама, що в колишніх hex (±6 %); маркер мініатюри — колір простору", () => {
   const css = stripComments(readCss());
-  for (const [name, hex] of Object.entries(OLD_SURFACES)) {
-    const got = tokenRgb(css, name);
-    const want = hexToRgb(hex);
-    assert.ok(got, `--${name}: не вдалося порахувати`);
-    got.forEach((c, i) => assert.ok(Math.abs(c - want[i]) <= 2, `--${name} ${toHex(got)} ≠ ${hex} (канал ${i}: ${c} проти ${want[i]})`));
+  const lin = (c) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const bad = [];
+  for (let n = 1; n <= 6; n++) {
+    const i = css.indexOf(`:root[data-space-color="space-${n}"]`);
+    assert.ok(i >= 0, `нема правила space-${n}`);
+    const body = css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
+    const sp = { h: Number(body.match(/--sp-h:\s*([\d.]+)/)?.[1]), k: Number(body.match(/--sp-k:\s*([\d.]+)/)?.[1]) };
+    assert.match(body, new RegExp(`--sp-mark:var\\(--space-${n}\\)`), `space-${n}: маркер мініатюри не колір простору`);
+    for (const [name, hex] of Object.entries(OLD_SURFACES)) {
+      const got = tokenRgb(css, name, sp);
+      assert.ok(got, `--${name}: не вдалося порахувати`);
+      if (Math.max(...got) - Math.min(...got) > 1) bad.push(`space-${n} --${name} ${toHex(got)}: є тон`);
+      const d = lum(got) / lum(hexToRgb(hex)) - 1;
+      if (Math.abs(d) > 0.06) bad.push(`space-${n} --${name} ${toHex(got)}: яскравість відійшла від ${hex} на ${(d * 100).toFixed(1)} %`);
+    }
   }
+  assert.deepEqual(bad, []);
+  assert.match(css, /\.sw-bar::after\{[^}]*background:var\(--sp-mark\)/, "крапка мініатюри — маркер простору");
 });
 
 test("Е: кожен space-N має правило відтінку, рівного відтінку його --space-N, і в `:root`, і для мініатюри `.sw`", () => {
@@ -1069,13 +1083,9 @@ function agentBlockCss() {
   return css.slice(a);
 }
 
-test("Т-Б16: блок без кольорових літералів (лише токени); бурштин — `--open`, червона крапка — `--bad`", () => {
+test("Т-Б16: блок без кольорових літералів (лише токени)", () => {
   const block = stripComments(agentBlockCss());
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "літерал кольору в правилах Т-Б16 — лише токени");
-  assert.match(cssRule(block, ".isl-agent .ap-q"), /background:\s*var\(--open\)/);
-  assert.match(cssRule(block, ".isl-agent .ap-w"), /background:\s*var\(--bad\)/);
-  assert.match(cssRule(block, ".isl-agent .ap-w"), /width:\s*7px/);
-  assert.match(cssRule(block, ".isl-agent .ap-n"), /color-mix\(in srgb,\s*var\(--hi\)\s*16%/);
 });
 
 test("Т-Б16: `with-agent` зсуває сцену, полотно й #flow-root на --insp-w так само, як решта правих панелей; #find і чистий перегляд знають про панель", () => {
@@ -1088,9 +1098,8 @@ test("Т-Б16: `with-agent` зсуває сцену, полотно й #flow-roo
   assert.match(cssRule(css, ".insp.ag"), /border-radius:\s*0/, "стара рамка .ag (переглядач AGENTS.md) на панелі оболонки скинута");
 });
 
-test("Т-Б16: пігулка ширша за круглу кнопку; бейдж об'єкта — клікабельний шар поверх `pointer-events:none`", () => {
+test("Т-Б16: бейдж об'єкта — клікабельний шар поверх `pointer-events:none`", () => {
   const css = stripComments(agentBlockCss());
-  assert.match(cssRule(css, ".isl-btn.isl-agent"), /width:\s*auto/);
   assert.match(cssRule(css, ".fv-obadges"), /pointer-events:\s*none/);
   assert.match(cssRule(css, ".fv-obadge"), /pointer-events:\s*auto/);
   assert.match(cssRule(css, ".fv-obadge"), /translate\(-30%,\s*-55%\)/);

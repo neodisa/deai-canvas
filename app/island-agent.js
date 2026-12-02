@@ -1,0 +1,89 @@
+// app/island-agent.js
+/**
+ * Капсула «Агент» застосунку (спека компонентів 8.1, хвиля 4). Чисті функції: стан острівця за таблицею «перемагає перший рядок,
+ * що збігся», слова й тексти з i18n, чипи змінених сторінок. Ні DOM, ні мережі, ні глобалів — `t` приходить параметром.
+ * Кириличних рядкових літералів тут нема (`tests/i18n-literals.test.mjs`). Віку стану (`.claude-age`) нема: власник 01.12.2026.
+ */
+import { esc } from "./esc.js";
+
+/** Довжина `appear` марки: `intro` на початку сесії, мс (спека 8.1). */
+export const INTRO_MS = 2440;
+
+/** Фаза конвеєра сервера (`CLAUDE_PHASES` у serve.py) → стан острівця. */
+export const PHASE_STATE = Object.freeze({
+  understanding: "reading", design: "thinking", dev: "working", checks: "checking", fixation: "finishing",
+});
+const SESSION = ["working", "waiting", "blocked", "done"];
+
+/**
+ * Стан острівця. `view` — `/api/claude-status` (`{state, phase}`); `flowAwaiting` / `flowWorking` — правки агента чекають
+ * відповіді / в роботі (`summaryOfSources`); `setupMissing` — агента не налаштовано. Невідомий стан сесії — як «працює»
+ * (так само, як бейдж Dock: `badgeFor`). Порядок рядків — таблиця 8.1.
+ */
+export function islandStateOf({ view = null, flowAwaiting = false, flowWorking = false, setupMissing = false } = {}) {
+  const s = view && view.state ? (SESSION.includes(view.state) ? view.state : "working") : null;
+  if (setupMissing) return "off";
+  if (s === "blocked") return "stopped";
+  if (s === "waiting") return "waiting";
+  if (flowAwaiting) return "waiting";
+  if (s === "working") return Object.hasOwn(PHASE_STATE, view.phase) ? PHASE_STATE[view.phase] : "working";
+  if (flowWorking) return "editing";
+  if (s === "done") return "done";
+  return "idle";
+}
+
+/** Слово кожного стану поточної мови (усі йдуть у резерв ширини капсули). */
+export function islandWords(t) {
+  return {
+    idle: t("agTitle"), reading: t("islWordReading"), thinking: t("islWordThinking"), working: t("islWordWorking"),
+    checking: t("islWordChecking"), finishing: t("islWordFinishing"), editing: t("islWordEditing"), waiting: t("islWordWaiting"),
+    done: t("islWordDone"), stopped: t("islWordStopped"), off: t("islWordOff"),
+  };
+}
+
+/** Чипи «Змінені сторінки»: сторінки з `recent` (Set id) у порядку дерева; дія — та сама, що в рядка панелі. */
+export function changedChips(recent, flat) {
+  return flat.filter((f) => recent.has(f.page.id)).map((f) => ({
+    label: String(f.page.name), icon: "page", attrs: `data-act="page" data-val="${esc(f.page.id)}"`,
+  }));
+}
+
+/**
+ * Знімок змінених сторінок на ВЕСЬ стан `done`: при вході в `done` береться копія `recent`, поки стан `done` — той самий знімок,
+ * при виході — `null`. Так чипи не зникають, коли вікно «нещодавніх» спливає, і не повертаються до наступного `done`.
+ */
+export function doneSnapshot(prevState, state, recent, prevSnapshot = null) {
+  if (state !== "done") return null;
+  if (prevState === "done" && prevSnapshot) return prevSnapshot;
+  return new Set(recent);
+}
+
+/** Вікно «нещодавніх» сторінок: те саме, що `RECENT_PAGE_S` сервера (120 с) — на стільки опит `it-stamp` лишається правдою. */
+export const RECENT_FRESH_MS = 120_000;
+
+/**
+ * Набір змінених сторінок для знімка `done`: лише якщо опит (`at`, мс) свіжий; давній (вкладка в канвасі, домівка, сховане вікно —
+ * опит `it-stamp` тоді не йде) дав би «змінені» сторінки десятихвилинної давності. Інакше порожній набір: знімок добере наступний свіжий опит.
+ */
+export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
+  return at > 0 && now - at < windowMs ? recent : new Set();
+}
+
+/**
+ * Модель `agent` для `islandHTML` / `setIslandAgent`. Бейдж: бурштиновий — чекають відповіді, інакше нейтральний — відкриті.
+ * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. «+»: підпис без клавіші, клавіша «G» — окремо (підказка бере її з `data-tip-kbd`).
+ * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
+ */
+export function islandAgentModel({ state, t, intro = false, pressed = false, awaiting = 0, open = 0, alert = false, addPressed = false, chips = [] }) {
+  const words = islandWords(t);
+  const name = t("agTitle");
+  return {
+    state, words, name,
+    live: state === "idle" ? name : `${name}: ${words[state]}`,
+    key: "island", intro: !!intro, pressed: !!pressed,
+    count: awaiting > 0 ? { text: awaiting, tone: "warn" } : open > 0 ? { text: open, tone: "neutral" } : null,
+    alert: alert ? t("agNoticed") : null,
+    add: { label: t("islAskAgent"), kbd: "G", pressed: !!addPressed },
+    chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
+  };
+}

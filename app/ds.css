@@ -261,3 +261,79 @@
   transition:opacity var(--ds-d-1) var(--ds-ease-out)}
 .ds-grip:is(:hover,[data-ds-force~="hover"])::after{opacity:1;transition-delay:calc(var(--ds-d-1)*var(--_wait))}
 .ds-grip:is(:focus-visible,[data-ds-force~="focus"])::after,.ds-grip:is(:active,[data-ds-force~="active"])::after{opacity:1}
+
+/* ───── Острівець (5.4: слово стану міняє swapText, чипи підіймає rise — обидва в motion.js; марку рухає agent-mark.js) ───── */
+.ds-island{--_h:var(--ds-h-island);--_r:18px;box-sizing:border-box;display:inline-flex;flex-direction:column;max-width:100%;
+  border-radius:var(--_r);background:var(--ds-bg-raised);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+.ds-island__row{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0;height:var(--_h);padding:0 var(--ds-g-2)}
+/* капсула «Агент»: [пігулка] + внутрішній «+» — дві сусідні кнопки в одній групі */
+.ds-island__agent{display:inline-flex;align-items:center;flex:none;border-radius:var(--ds-r-full);background:var(--ds-hover)}
+.ds-island__agent .ds-btn{border-radius:var(--ds-r-full)}
+.ds-island__pill{--_h:var(--ds-h-3);position:relative;display:inline-flex;align-items:center;gap:var(--ds-g-3);height:var(--_h);
+  padding:0 var(--ds-g-5) 0 var(--ds-g-3);border:0;border-radius:var(--ds-r-full);background:transparent;color:var(--ds-fg-1);
+  font:inherit;font-weight:var(--ds-fw-3);cursor:pointer}
+.ds-island__pill:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
+.ds-island__pill[aria-pressed="true"]{background:var(--ds-selected)}
+.ds-island__pill:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
+.ds-island__mark{--_m:22px;display:inline-grid;place-items:center;flex:none;width:var(--_m);height:var(--_m)}
+.ds-island__mark>.am-slot{display:contents}
+.ds-island__mark .am{display:block;overflow:hidden}
+/* слово стану: усі слова мови в одній клітинці грида, видиме — одне; ширина капсули не скаче (М7) */
+.ds-island__word{display:grid;justify-items:start;white-space:nowrap}
+.ds-island__w{grid-area:1/1}
+.ds-island__w[data-reserve]{visibility:hidden}
+.ds-island__count{display:contents}
+.ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
+  border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
+/* жива область стану: прихована, але читається */
+.ds-island__live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}
+.ds-island__agent+.ds-island__tools{margin-left:var(--ds-g-2);padding-left:var(--ds-g-2);box-shadow:inset 1px 0 0 var(--ds-line-1)}
+/* Рядок чипів — завжди один рядок висотою `--ds-h-island-chips` (договір із полотном): зайві чипи прокручуються вбік
+   (смуга прихована, фокус чипа прокручує до нього; краї гаснуть у полях рядка — обрізаний чип видно як «далі ще»);
+   ширини острівцю не додає — інструменти не зсуваються (М7). */
+.ds-island__chips{box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);width:0;min-width:100%;
+  height:var(--ds-h-island-chips);padding:var(--ds-g-2) var(--ds-g-5) var(--ds-g-4);overflow:auto hidden;scrollbar-width:none;
+  scroll-padding-inline:var(--ds-g-5);
+  mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
+.ds-island__chips>*{flex:none}
+.ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap}
+
+/* ───── Поля інспектора (скраб і ↑ ↓ — attachScrub у ds-inspect.js) ───── */
+.ds-num,.ds-tokf{--_h:var(--ds-ctl);box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;height:var(--_h);
+  padding:0 var(--ds-g-3);border-radius:var(--ds-r-2);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);
+  line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+.ds-num{--_axis:14px;--_mix:14%;--_ring:30%;background:var(--ds-bg-sunken)}
+.ds-num:is(:hover,[data-ds-force~="hover"]){box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-num:is(:focus-within,[data-ds-force~="focus"]){box-shadow:inset 0 0 0 1px var(--ds-focus),0 0 0 2px color-mix(in oklch,var(--ds-focus) var(--_ring),transparent)}
+.ds-num--changed{background:color-mix(in oklch,var(--ds-pick) var(--_mix),var(--ds-bg-sunken))}
+.ds-num__axis{flex:none;width:var(--_axis);color:var(--ds-fg-3);font-size:var(--ds-fs-2);text-align:center;cursor:ew-resize;user-select:none;touch-action:none}
+.ds-num__input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:var(--ds-fg-1);font:inherit;font-variant-numeric:tabular-nums}
+.ds-num__unit{flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.ds-num__mark{--_d:6px;flex:none;width:var(--_d);height:var(--_d);border-radius:var(--ds-r-full);background:var(--ds-pick)}
+.ds-tokf__sw{--_s:16px;flex:none;width:var(--_s);height:var(--_s);border-radius:var(--ds-r-1);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-tokf__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+.ds-tokf>.ds-badge{flex:none}
+
+/* ───── Картка коментаря (5.4: шар «нове» гасне повільно; вирішити — flipKeyed; відповідь — rise) ───── */
+.ds-cmt{--_n:20px;position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
+  color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
+.ds-cmt::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-selected);opacity:0;pointer-events:none;
+  transition:opacity var(--ds-d-4) var(--ds-ease-out)}
+.ds-cmt[data-new]::before{opacity:1;transition:none}
+.ds-cmt:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
+.ds-cmt>*{position:relative}
+.ds-cmt__head{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0}
+.ds-cmt__n{display:inline-grid;place-items:center;flex:none;width:var(--_n);height:var(--_n);border-radius:var(--ds-r-full);background:var(--ds-pin);
+  color:var(--ds-on-accent);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-3);font-variant-numeric:tabular-nums}
+.ds-cmt__who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--ds-fw-2)}
+.ds-cmt__done{display:inline-flex;align-items:center;gap:var(--ds-g-1);flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.ds-cmt__when{flex:none;margin-left:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
+.ds-cmt__text{margin:0;overflow-wrap:anywhere}
+.ds-cmt--resolved .ds-cmt__n{background:var(--ds-fg-4)}
+.ds-cmt--resolved .ds-cmt__text{color:var(--ds-fg-3)}
+.ds-cmt__replies{display:grid;gap:var(--ds-g-3);margin:var(--ds-g-2) 0 0;padding:0 0 0 var(--ds-g-5);list-style:none;box-shadow:inset 1px 0 0 var(--ds-line-1)}
+.ds-cmt__reply{display:grid;gap:var(--ds-g-1)}
+.ds-cmt__rhead{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+.ds-cmt__acts{display:flex;gap:var(--ds-g-1);margin-top:var(--ds-g-2)}

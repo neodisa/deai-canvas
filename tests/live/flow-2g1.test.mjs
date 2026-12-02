@@ -32,7 +32,7 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const ICON = '#bar button[data-dd="export"]';
 const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
 const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
-const PILL = '#isl-tools [data-act="agent"]';
+const PILL = '#hud [data-act="agent"]';
 const WALK = ".fv-walk:not([hidden])";
 const WALKBTN = "#flow-head #walkbtn";
 const CYR = /[Ѐ-ӿ]/;
@@ -256,10 +256,10 @@ test("3 (P3): панелька проходу — один aria-live, смуга
 test("4 (P4, поправка 2): «+» усередині пігулки «Агент» озброює G (aria-pressed, панель «Агент» відкрита); повторний клік і Esc знімають; окремого askagent і «+» у шапках нема; форма піна агента — з маркою й «Надіслати агенту», форма C — без них", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const PLUS = '#isl-tools .isl-agentgrp [data-act="askagent"]';
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').count(), 1, "рівно один askagent");
+  const PLUS = '#hud .ds-island__agent [data-act="askagent"]';
+  assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 1, "рівно один askagent");
   assert.equal(await page.locator(PLUS).count(), 1, "askagent — усередині групи пігулки «Агент»");
-  assert.equal(await page.locator(`#isl-tools [data-act="askagent"]:not(.isl-agentgrp [data-act="askagent"])`).count(), 0, "окремої кнопки G поруч із C нема");
+  assert.equal(await page.locator(`#hud [data-act="askagent"]:not(.ds-island__agent [data-act="askagent"])`).count(), 0, "окремої кнопки G поруч із C нема");
   assert.equal(await page.locator(`${PLUS} .ico use[href="#i-plus"]`).count(), 1, "«+» з іконкою plus");
   assert.equal(await page.locator("#isl-tools button button").count(), 0, "кнопка в кнопці не вкладена");
   assert.equal(await page.locator(PLUS).getAttribute("aria-pressed"), "false");
@@ -318,12 +318,12 @@ test("4 (P4, поправка 2): «+» усередині пігулки «Аг
   await solo.close();
 });
 
-test("5 (P6): експорт у правій зоні #bar .zone-3 ПЕРЕД «В Figma»; відкриває меню; у .zone-2x його нема", async () => {
+test("5 (P6): експорт у правій зоні #bar .zone-3, відкриває меню; у .zone-2x його нема; пункту «В Figma» у «Флоу» нема", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);
   const order = await page.evaluate(() => [...document.querySelectorAll("#bar .zone-3 > *")].map((e) => (e.querySelector('[data-dd="export"]') ? "export" : e.dataset.act ?? e.className)));
-  const ix = order.indexOf("export"), fg = order.indexOf("figma");
-  assert.ok(ix >= 0 && fg >= 0 && ix < fg, `експорт перед «В Figma»: ${order}`);
+  assert.ok(order.includes("export"), `експорт у правій зоні: ${order}`);
+  assert.ok(!order.includes("figma"), `«В Figma» у смузі «Флоу» нема: ${order}`);
   assert.equal(await page.locator('#bar .zone-2x [data-dd="export"]').count(), 0, "у .zone-2x експорту нема");
   await page.locator(ICON).click();
   assert.equal(await page.locator(ITEM("md")).count(), 1, "меню експорту відкрилось");

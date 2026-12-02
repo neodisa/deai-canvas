@@ -43,7 +43,11 @@ async function gallery(space) {
     document.documentElement.dataset.spaceColor = s;
     document.querySelector(".g-bar").style.position = "static";   // липка панель не накриває знімок розділу
     await document.fonts.ready;
-    /* Нескінченні (дихання стану «працює») не скінчаться ніколи: стоп на першому кадрі — і знімок той самий щоразу. */
+    /* Марки агента (agent-mark.js: свій годинник, rAF) — у статичні пози, як під «менше руху»: знімок не залежить від кадру.
+       Аніматор перечитує режим на кожному кадрі (без руху — раз на 250–400 мс), тож чекаємо з запасом. */
+    document.documentElement.setAttribute("data-am-still", "");
+    await new Promise((r) => setTimeout(r, 900));
+    /* Нескінченні WAAPI й CSS-анімації не скінчаться ніколи: стоп на першому кадрі — і знімок той самий щоразу. */
     for (const a of document.getAnimations()) if (a.effect.getComputedTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
     await Promise.all(document.getAnimations().filter((a) => a.playState !== "paused").map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -89,6 +93,9 @@ test("ключі випадків унікальні (інакше еталон 
 for (const space of SPACES) {
   test(`еталон ${space}: обчислені стилі кожного випадку і знімок кожного розділу`, async () => {
     const page = await gallery(space);
+    /* Вітрина не ширша за вікно: один задовгий ряд випадків розтягує всі розділи, і «змінюється» кожен знімок. */
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.equal(wide, 0, `вітрина ширша за вікно на ${wide} px — розбийте задовгий ряд випадків`);
     const actual = await styles(page);
     const file = path.join(REF, `${space}.json`);
     const groups = [...new Set(CASES.map((c) => c.component))];
@@ -114,9 +121,8 @@ for (const space of SPACES) {
   });
 }
 
-test("еталони просторів відрізняються акцентом — інакше перемикання простору нічого не перевіряє", async () => {
+test("еталони двох просторів однакові: акцент Mono від простору не залежить (рішення власника 01.12.2026; маркер стереже ds-tokens.test.mjs)", async () => {
   const [a, b] = await Promise.all(SPACES.map(async (s) => JSON.parse(await readFile(path.join(REF, `${s}.json`), "utf8"))));
-  const key = "button/primary/rest";
-  assert.ok(a[key] && b[key], `у еталоні немає ${key}`);
-  assert.notEqual(a[key]["background-color"], b[key]["background-color"]);
+  assert.ok(a["button/primary/rest"], "у еталоні немає button/primary/rest");
+  assert.deepEqual(b, a);
 });

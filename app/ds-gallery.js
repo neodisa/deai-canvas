@@ -17,7 +17,11 @@ import { paletteHTML, attachPalette } from "./ds-palette.js";
 import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
-import { DURATIONS } from "./motion.js";
+import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { mountMarks } from "./agent-mark.js";
+import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
+import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
+import { DURATIONS, flipKeyed } from "./motion.js";
 
 /** Вставити примус стану в перший тег фрагмента. */
 export const force = (html, state) => html.replace(/^<([a-z]+)/, `<$1 data-ds-force="${state}"`);
@@ -211,8 +215,65 @@ function panelCases() {
   ];
 }
 
+/* ───── Партія 2b: острівець, поля інспектора, картка коментаря ───── */
+const ISLAND_WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking",
+  finishing: "Finishing", editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const ISLAND_LIVE = { idle: "Agent: idle", reading: "Agent: reading the task", thinking: "Agent: thinking over the design",
+  working: "Agent: working, writing code", checking: "Agent: checking, running the checks", finishing: "Agent: finishing, saving the result",
+  editing: "Agent: editing, 3 edits in progress", waiting: "Agent: waiting for your reply", done: "Agent: done",
+  stopped: "Agent: stopped, needs you", off: "Agent: off, not set up" };
+/** Інструменти — як у сьогоднішньому острівці в «Макеті»: коментарі, інспектор, баг. */
+const islandTools = () => buttonHTML({ label: "Comments", icon: "comment", iconOnly: true, kind: "ghost", size: "sm" })
+  + buttonHTML({ label: "Inspector", icon: "inspect", iconOnly: true, kind: "ghost", size: "sm" })
+  + buttonHTML({ label: "Report a bug", icon: "bug", iconOnly: true, kind: "ghost", size: "sm" });
+/** Агент острівця вітрини; `key` — власний годинник марки кожного екземпляра. */
+const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, name: "Agent", live: ISLAND_LIVE[state], key,
+  add: { label: "Ask the agent", kbd: "G" }, ...more });
+const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
+
+function islandCases() {
+  const isl = (key, state, more = {}, rest = {}) => islandHTML({ agent: islandAgent(state, `g-island-${key}`, more), toolsHTML: islandTools(), ...rest });
+  return [
+    { component: "island", variant: "tools", state: "rest", html: islandHTML({ toolsHTML: islandTools() }) },
+    ...["idle", "reading", "checking", "off"].map((state) => ({ component: "island", variant: "agent", state, html: isl(state, state) })),
+    { component: "island", variant: "signals", state: "working", html: isl("working", "working", { count: { text: 3 } }) },
+    { component: "island", variant: "signals", state: "waiting", html: isl("waiting", "waiting", { count: { text: 2, tone: "warn" }, alert: "1 canvas check pending" }) },
+    { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
+    { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
+    { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
+  ];
+}
+
+const NUM = { axis: "W", value: "120", unit: "px", label: "Width", min: 0 };
+function inspectCases() {
+  const num = numFieldHTML(NUM);
+  return [
+    ...["rest", "hover", "focus"].map((state) => ({ component: "number", variant: "axis", state, html: at(num, state) })),
+    { component: "number", variant: "changed", state: "rest", html: numFieldHTML({ ...NUM, axis: "H", value: "48", label: "Height", changed: true, changedLabel: "Changed here" }) },
+    { component: "number", variant: "plain", state: "rest", html: numFieldHTML({ axis: "X", value: "-12.5", label: "X", step: 0.5 }) },
+    { component: "token", variant: "colour", state: "token", html: tokenFieldHTML({ swatch: "var(--ds-accent)", name: "--ds-accent" }) },
+    { component: "token", variant: "colour", state: "off", html: tokenFieldHTML({ swatch: "#7c6cf0", name: "#7c6cf0", badge: { text: "Not a token" } }) },
+    { component: "token", variant: "spacing", state: "token", html: tokenFieldHTML({ name: "--ds-g-4" }) },
+  ];
+}
+
+const CMT = { id: "g1", n: 3, author: "Anna", time: "12:04", text: "Make the header sticky on scroll." };
+const cmtActions = () => buttonHTML({ label: "Resolve", icon: "check", kind: "ghost", size: "xs" })
+  + buttonHTML({ label: "Reply", icon: "comment", kind: "ghost", size: "xs" });
+function commentCases() {
+  const card = commentHTML(CMT);
+  return [
+    ...["rest", "hover"].map((state) => ({ component: "comment", variant: "card", state, html: at(card, state) })),
+    { component: "comment", variant: "new", state: "rest", html: commentHTML({ ...CMT, id: "g2", n: 4, isNew: true, newLabel: "New" }) },
+    { component: "comment", variant: "resolved", state: "rest", html: commentHTML({ ...CMT, id: "g3", n: 1, resolved: true, resolvedLabel: "Resolved" }) },
+    { component: "comment", variant: "replies", state: "rest", html: commentHTML({ ...CMT, id: "g4", n: 5, actionsHTML: cmtActions(),
+      repliesHTML: replyHTML({ id: "r1", author: "Max", time: "12:20", text: "Only on desktop?" })
+        + replyHTML({ id: "r2", author: "AI", time: "12:31", text: "Done: sticky from 1024 px.", isNew: true, newLabel: "New" }) }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...commentCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
@@ -288,6 +349,29 @@ export const MOTION = Object.freeze([
   { id: "panel-grip", component: "panel", name: "Width handle", trigger: "Pointer resting on the edge for 60 ms; press",
     animates: ["opacity"], enter: { d: 1, ease: "out" }, exit: { d: 1, ease: "out" }, keyboard: "jump", interrupt: "retarget", reduced: "fade",
     note: "Appears after a 60 ms rest on the edge (M8). Dragging, Esc and double-click live in panel-resize.js; ← → step at once." },
+  /* Партія 2b — решта рядків таблиці 5.4. Марку агента рухає `agent-mark.js` (власний годинник, rAF): острівець лише каже
+     їй стан, тож своєї картки марка не має, а «Pause» і покадровий перегляд її не тримають. */
+  { id: "island-status", component: "island", name: "Agent state", trigger: "Agent state: Agent → Working → Checking → Done",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "none", interrupt: "retarget", reduced: "fade",
+    note: "The old word drops 6px and fades; the new one comes from above. Every word of the language shares one grid cell, so the capsule keeps its width (M7). The mark beside it runs on its own clock." },
+  { id: "island-chips", component: "island", name: "Changed pages", trigger: "The agent is done",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: { d: 1, ease: "in" }, keyboard: "none", interrupt: "replace", reduced: "fade",
+    note: "Each chip rises 4px in turn, 24 ms apart; leaving done, they fade out together." },
+  { id: "number-scrub", component: "number", name: "Scrub", trigger: "Press the axis letter and move more than 4 px",
+    animates: [], enter: null, exit: null, keyboard: "jump", interrupt: "none", reduced: "none",
+    note: "The value follows the pointer 1:1: a step per 3px, Shift ×10. Esc and pointercancel put the old value back and write nothing (M9). ↑ ↓ step at once." },
+  { id: "number-changed", component: "number", name: "Changed, token", trigger: "A value changes",
+    animates: [], enter: null, exit: null, keyboard: "none", interrupt: "none", reduced: "none",
+    note: "The changed mark and the token badge switch at once." },
+  { id: "comment-new", component: "comment", name: "New", trigger: "A new comment is seen (here: click it)",
+    animates: ["opacity"], enter: null, exit: { d: 4, ease: "out" }, keyboard: "none", interrupt: "retarget", reduced: "fade",
+    note: "The accent layer fades to the plain card once the new mark goes: the only slow fade, because it tells you something." },
+  { id: "comment-resolve", component: "comment", name: "Resolve and reopen", trigger: "Resolve or Reopen on the card",
+    animates: ["transform", "opacity"], enter: { d: 3, ease: "out" }, exit: null, keyboard: "same", interrupt: "retarget", reduced: "fade",
+    note: "The card travels to its group by FLIP. With reduced motion it jumps and fades in over 100 ms." },
+  { id: "comment-reply", component: "comment", name: "New reply", trigger: "A reply is added",
+    animates: ["opacity", "transform"], enter: { d: 2, ease: "out" }, exit: null, keyboard: "none", interrupt: "none", reduced: "fade",
+    note: "The reply rises 4px into place." },
 ].map(Object.freeze));
 
 const M_MENU = [{ label: "Rename", kbd: "F2" }, { label: "Duplicate" }, { label: "Move to…" }, { type: "sep" }, { label: "Delete", danger: true }];
@@ -315,14 +399,41 @@ const STAGES = {
   "row-drag-cancel": () => dragStage(),
   "tabs-switch": () => strip(M_TABS.slice(0, 3)),
   "tabs-new": () => strip(M_TABS.slice(0, 2)),
-  "tabs-close": () => strip(M_TABS.slice(0, 4)),
+  "tabs-close": () => strip(M_TABS.slice(0, 3)),
   "tabs-working": () => strip([{ ...TABS[1], active: true }]),
   "tabs-scroll": () => strip(M_TABS),
   "panel-open": () => buttonHTML({ label: "Toggle panel", kind: "line" }) + `<div class="g-split">${panelHTML({ title: "Comments",
     closeLabel: "Close panel", bodyHTML: '<p class="g-note">Two comments on this page.</p>' })}</div>`,
   "panel-grip": () => `<div class="g-split">${panelHTML({ title: "Pages", side: "left", bodyHTML: '<p class="g-note">Rest the pointer on the edge.</p>' })}`
     + `${gripHTML({ label: "Panel width", now: 200, min: 160, max: 320 })}</div>`,
+  "island-status": () => islandHTML({ agent: islandAgent("idle", "m-island-status"), toolsHTML: islandTools() }),
+  "island-chips": () => islandHTML({ agent: islandAgent("working", "m-island-chips"), toolsHTML: islandTools() }),
+  "number-scrub": () => numFieldHTML(NUM) + numFieldHTML({ axis: "H", value: "48", unit: "px", label: "Height", min: 0 }),
+  "number-changed": () => numFieldHTML(NUM) + tokenFieldHTML({ swatch: "var(--ds-accent)", name: "--ds-accent" }),
+  "comment-new": () => commentHTML({ ...CMT, id: "mn", isNew: true, newLabel: "New" }),
+  "comment-resolve": () => `<div class="g-cmts">${resolveListHTML(M_CMTS)}</div>`,
+  "comment-reply": () => commentHTML({ ...CMT, id: "mr", repliesHTML: replyHTML(M_REPLIES[0]),
+    actionsHTML: buttonHTML({ label: "Reply", icon: "comment", kind: "ghost", size: "xs", attrs: 'data-g-act="reply"' }) }),
 };
+
+/** Коментарі живого екземпляра «вирішити»: дві відкриті, одна вирішена; групи — заголовком. */
+const M_CMTS = [
+  { id: "mc1", n: 1, author: "Anna", time: "12:04", text: "Make the header sticky.", resolved: false },
+  { id: "mc2", n: 2, author: "Max", time: "12:10", text: "The logo is blurry on retina.", resolved: false },
+  { id: "mc3", n: 3, author: "Anna", time: "11:52", text: "Use the new copy in the hero.", resolved: true },
+];
+function resolveListHTML(list) {
+  const card = (c) => commentHTML({ ...c, resolvedLabel: "Resolved",
+    actionsHTML: buttonHTML({ label: c.resolved ? "Reopen" : "Resolve", icon: c.resolved ? "refresh" : "check", kind: "ghost", size: "xs",
+      attrs: `data-g-act="toggle" data-g-id="${c.id}"` }) });
+  return `<h4 class="g-group">Open</h4>${list.filter((c) => !c.resolved).map(card).join("")}`
+    + `<h4 class="g-group">Resolved</h4>${list.filter((c) => c.resolved).map(card).join("")}`;
+}
+const M_REPLIES = [
+  { id: "mr1", author: "Max", time: "12:20", text: "Only on desktop?" },
+  { id: "mr2", author: "AI", time: "12:31", text: "Done: sticky from 1024 px." },
+  { id: "mr3", author: "Anna", time: "12:40", text: "Thanks, looks right." },
+];
 
 /** Вкладки живих екземплярів: короткі назви, кожна — свій простір; перша активна. */
 const M_TABS = ["Budgets", "Taxes", "Landing", "Onboarding", "Payments", "Reports", "Pricing", "Support"]
@@ -523,6 +634,7 @@ function dragDemo(stage) {
   const ghost = stage.querySelector(".ds-row-ghost");
   const doc = stage.ownerDocument;
   const rows = () => [...tree.querySelectorAll(".ds-row")];
+  const initial = rows();
   let press = null, drag = null;
   const move = (x, y) => {
     if (!drag) {
@@ -575,12 +687,14 @@ function dragDemo(stage) {
   doc.addEventListener("keydown", (e) => { if (e.key === "Escape" && drag) { e.preventDefault(); end(false); } });
   doc.defaultView.addEventListener("blur", () => end(false));
   return {
+    /* Щоразу з початкового порядку: Budgets — під Taxes (повз «всередину» теки Reports). */
     async play(wait, { cancel = false } = {}) {
+      for (const r of initial) { r.style.removeProperty("--_d"); line.before(r); }
       const r = rows();
       const at = (el, k) => { const b = el.getBoundingClientRect(); return [b.left + 40, b.top + b.height * k]; };
       const [x, y] = at(r[1], 0.5);
       press = { row: r[1], x, y };
-      for (const [el, k] of [[r[1], 0.7], [r[2], 0.3], [r[2], 0.8], [r[3], 0.5]]) { move(...at(el, k)); await wait(260); }
+      for (const [el, k] of [[r[1], 0.7], [r[3], 0.5], [r[2], 0.3], [r[2], 0.8]]) { move(...at(el, k)); await wait(260); }
       end(!cancel);
     },
   };
@@ -616,7 +730,7 @@ function motion2a(doc, env, { stage, wait, flash }) {
   const drags = Object.fromEntries(["row-drag", "row-drag-cancel"].map((id) => [id, dragDemo(stage(id))]));
   const tabs = Object.fromEntries(["tabs-switch", "tabs-new", "tabs-close", "tabs-working", "tabs-scroll"].map((id) =>
     [id, tabsDemo(stage(id).querySelector(".ds-tabs"), env, id === "tabs-working" ? [{ ...TABS[1], active: true }]
-      : M_TABS.slice(0, { "tabs-switch": 3, "tabs-new": 2, "tabs-close": 4, "tabs-scroll": 8 }[id]))]));
+      : M_TABS.slice(0, { "tabs-switch": 3, "tabs-new": 2, "tabs-close": 3, "tabs-scroll": 8 }[id]))]));
   const panel = stage("panel-open").querySelector(".ds-panel");
   stage("panel-open").querySelector(":scope > .ds-btn").addEventListener("click", () => setPanelOpen(panel, panel.hidden));
   panel.querySelector('[data-ds-panel="close"]').addEventListener("click", () => setPanelOpen(panel, false));
@@ -645,6 +759,78 @@ function motion2a(doc, env, { stage, wait, flash }) {
     },
     "panel-open": async () => { setPanelOpen(panel, panel.hidden); await wait(900); setPanelOpen(panel, panel.hidden); },
     "panel-grip": () => flash(stage("panel-grip").querySelector(".ds-grip"), "hover", 900),
+  };
+}
+
+/** Скраб сценарієм для «Replay»: натиск на літеру осі, рух праворуч і назад, відпускання — ті самі події, що від миші.
+    Власний `pointerId`: справжня миша (id 1) не вплітається в жест, а захоплення такого вказівника браузер не дає. */
+async function scrubPlay(field, wait) {
+  const axis = field.querySelector(".ds-num__axis");
+  const input = field.querySelector(".ds-num__input");
+  input.value = input.defaultValue;
+  const b = axis.getBoundingClientRect();
+  const x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const fire = (type, dx) => axis.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 99, isPrimary: true, button: 0, clientX: x + dx, clientY: y }));
+  fire("pointerdown", 0);
+  for (const dx of [6, 12, 18, 24, 30, 24, 18]) { fire("pointermove", dx); await wait(90); }
+  fire("pointerup", 18);
+}
+
+/** Живі екземпляри й «Replay» карток партії 2b. */
+function motion2b(doc, env, { stage, wait }) {
+  const isl = (id) => stage(id).querySelector(".ds-island");
+  /* Що записано, а що скасовано — у `data-g-log` екземпляра (його читає живий тест: М9 — «нічого не пише»). */
+  const scrubStage = stage("number-scrub");
+  const log = (what) => (_, v) => { scrubStage.dataset.gLog = `${what}:${v}`; };
+  attachScrub(scrubStage, { onCommit: log("commit"), onCancel: log("cancel") });
+  const changed = stage("number-changed");
+  const cmtNew = stage("comment-new");
+  cmtNew.addEventListener("click", (e) => { const c = e.target.closest(".ds-cmt"); if (c) markCommentSeen(c); });
+  let cmts = M_CMTS.map((c) => ({ ...c }));
+  const list = stage("comment-resolve").querySelector(".g-cmts");
+  const toggle = (id) => {
+    cmts = cmts.map((c) => (c.id === id ? { ...c, resolved: !c.resolved } : c));
+    flipKeyed(list, "data-flip", () => { list.innerHTML = resolveListHTML(cmts); }, env, { step: 3, ease: "out", fadeMoved: true });
+  };
+  list.addEventListener("click", (e) => { const b = e.target.closest('[data-g-act="toggle"]'); if (b) toggle(b.dataset.gId); });
+  /* Відповіді по колу: третя — і картка знову з однією. */
+  const replyStage = stage("comment-reply");
+  let replies = 1;
+  const reply = () => {
+    if (replies >= M_REPLIES.length) { replyStage.innerHTML = STAGES["comment-reply"](); replies = 1; return; }
+    appendReply(replyStage.querySelector(".ds-cmt"), replyHTML(M_REPLIES[replies]), env);
+    replies += 1;
+  };
+  replyStage.addEventListener("click", (e) => { if (e.target.closest('[data-g-act="reply"]')) reply(); });
+  return {
+    /* Початок сесії: марка вітається (`intro`), далі — стани; слово міняється поруч. */
+    "island-status": async () => {
+      const set = (state, more) => setIslandAgent(isl("island-status"), islandAgent(state, "m-island-status", more), env);
+      set("idle");
+      await wait(300);
+      set("working", { intro: true });
+      await wait(1200);
+      for (const state of ["working", "checking", "done"]) { set(state); await wait(900); }
+    },
+    "island-chips": async () => {
+      setIslandAgent(isl("island-chips"), islandAgent("done", "m-island-chips", ISLAND_CHIPS), env);
+      await wait(1400);
+      setIslandAgent(isl("island-chips"), islandAgent("working", "m-island-chips"), env);
+    },
+    "number-scrub": () => scrubPlay(stage("number-scrub").querySelector(".ds-num"), wait),
+    "number-changed": async () => {
+      changed.innerHTML = numFieldHTML({ ...NUM, value: "128", changed: true, changedLabel: "Changed here" })
+        + tokenFieldHTML({ swatch: "#7c6cf0", name: "#7c6cf0", badge: { text: "Not a token" } });
+      await wait(1200);
+      changed.innerHTML = STAGES["number-changed"]();
+    },
+    "comment-new": async () => {
+      cmtNew.innerHTML = STAGES["comment-new"]();
+      await wait(600);
+      markCommentSeen(cmtNew.querySelector(".ds-cmt"));
+    },
+    "comment-resolve": () => toggle(cmts.find((c) => !c.resolved)?.id ?? cmts[0].id),
+    "comment-reply": reply,
   };
 }
 
@@ -695,6 +881,7 @@ function attachMotion(doc, env) {
       for (let i = 0; i < 3; i += 1) { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await wait(250); }
     },
     ...motion2a(doc, env, { stage, wait, flash }),
+    ...motion2b(doc, env, { stage, wait }),
   };
   for (const b of doc.querySelectorAll("[data-replay]")) b.addEventListener("click", () => REPLAY[b.dataset.replay]());
 }
@@ -739,6 +926,7 @@ export function renderGallery(doc, env) {
   const root = doc.getElementById("ds-gallery");
   const html = doc.documentElement;
   root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
+  mountMarks(root);   // марки агента в острівцях: слоти → SVG (agent-mark.js)
   const ratios = () => {
     const panel = doc.querySelector('[data-token="bg-panel"]');
     for (const el of doc.querySelectorAll("[data-ratio]")) {
@@ -753,6 +941,7 @@ export function renderGallery(doc, env) {
        множники з CSS (М12), тож іншого перемикача не треба. */
     if (v === "slow") html.style.setProperty("--ds-motion", "4"); else html.style.removeProperty("--ds-motion");
     if (v === "still") html.style.setProperty("--ds-move", "0"); else html.style.removeProperty("--ds-move");
+    html.toggleAttribute("data-am-still", v === "still");   // марка агента — у статичні пози, як під системним «менше руху»
   } });
   doc.getElementById("g-contrast").addEventListener("input", (e) => { html.style.setProperty("--ds-contrast", e.target.value); ratios(); });
   doc.getElementById("g-play").addEventListener("click", () => { for (const d of doc.querySelectorAll(".g-dot")) d.classList.toggle("g-dot--end"); });

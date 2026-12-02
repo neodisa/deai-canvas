@@ -44,7 +44,7 @@ import spaces_guard  # noqa: E402
 
 _ENV = ('HOME', 'DEAI_HOME', 'DC_TASKS_FILE', 'DC_MIRRORS_DIR', 'DC_IDENTITY_NAME', 'DC_IDENTITY_EMAIL', 'DC_NO_OVERVIEW',
         'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL',
-        'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL')
+        'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'DEAI_GIT_STATUS_FRESH_S')
 _REAL = None
 
 
@@ -89,6 +89,7 @@ class Core(unittest.TestCase):
         os.environ['GIT_CONFIG_GLOBAL'] = os.devnull
         os.environ['GIT_CONFIG_NOSYSTEM'] = '1'
         os.environ['GIT_SSH_COMMAND'] = 'false'                       # жодної мережі: ssh-адреса впаде одразу
+        os.environ['DEAI_GIT_STATUS_FRESH_S'] = '0'                   # тротлінг fetch у `status` вимкнено: кожен виклик питає origin
         for k, v in (('NAME', 'T'), ('EMAIL', 't@t')):
             os.environ['GIT_AUTHOR_' + k] = os.environ['GIT_COMMITTER_' + k] = v
         os.environ['DC_NO_OVERVIEW'] = '1'

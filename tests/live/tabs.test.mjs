@@ -41,7 +41,7 @@ const homeShown = (page) => page.evaluate(() => {
   return !!h && !h.hidden && getComputedStyle(h).display !== "none";
 });
 const barTitle = (page) => page.textContent("#bar .crumb--title");
-const islandActs = (page) => page.$$eval("#hud .isl-btn", (els) => els.map((e) => e.dataset.act));
+const islandActs = (page) => page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => e.dataset.act));
 
 /** Опитує умову з боку node (Playwright не чекає проміс у waitForFunction). */
 async function until(fn, ms = 15000) {
@@ -172,7 +172,7 @@ test("7: острівець за екранами (DВ11) — «Макет»: а
   assert.deepEqual(await islandActs(page), ["agent", "askagent", "comments", "inspector", "feedback"], "«Макет»");
 
   await page.click('#bar [data-act="mode"][data-val="overview"]');
-  await page.waitForFunction(() => document.querySelectorAll("#hud .isl-btn").length === 4);
+  await page.waitForFunction(() => [...document.querySelectorAll("#hud button[data-act]")].filter((e) => e.offsetParent !== null).length === 4);
   assert.deepEqual(await islandActs(page), ["agent", "askagent", "comments", "feedback"], "«Огляд»");
 
   await page.click('#tabs [data-act="home"]');

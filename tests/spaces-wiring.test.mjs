@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  publishErr, publishReaction, remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, spaceChanged,
+  cleanupWarning, commentsUnavailableCode, publishErr, publishReaction, publishRingEvent, remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, spaceChanged,
 } from "../app/spaces-model.js";
 
 const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
@@ -57,7 +57,7 @@ test("`space`: не перемикає на той самий простір, п
 
 test("refreshGitlab і loadTeamsMute: першим рядком — вихід без запиту, коли інтеграцій нема", () => {
   // GitLab (синк із git) — на `noVcs` (роль `vcs`, 4a); коментар між гейтом і запитом дозволений.
-  assert.match(fn("refreshGitlab"), /^\{[^]*?\n  if \(noVcs\(\)\) \{ glCache = null; dropGlState\(\); return; \}\n  const seq = \+\+glSeq;\n  const key = glKeyNow\(task\);\n  try \{\n    const r = await api\(`\/api\/vcs-status/);
+  assert.match(fn("refreshGitlab"), /^\{[^]*?\n  if \(noVcs\(\)\) \{ glCache = null; dropGlState\(\); return false; \}\n  const seq = \+\+glSeq;\n  const key = glKeyNow\(\);\n  try \{\n    const r = await api\(`\/api\/vcs-status/);
   assert.match(fn("loadTeamsMute"), /^\{[^]*?\n  if \(noNotify\(\)\) \{ teamsMute = null; return; \}\n  try \{ teamsMute = await api\('\/api\/teams-mute'\)/);
   assert.match(src, /const noNotify = \(\) => needsWelcome\(spacesResp\) \|\| !hasNotify\(spaceNow\(\)\);/,
     "4c-3: Teams-тиша — на ролі `notify`; просторів нема зовсім — теж без опитувань");
@@ -416,6 +416,16 @@ test("публікація: відповідь модуля (`local`) — пла
   assert.doesNotMatch(body, /catch \(e\) \{ tell\(t\('errFailed', e\.message\)\); \}/, "стара загальна відмова лишилась");
 });
 
+test("публікація: запит несе відкриту ітерацію (`it`), а відмова лишає в кільці помилок один безідентифікаторний слід", () => {
+  const body = barAct("publish");
+  assert.match(body, /await post\('\/api\/publish', picked \? \{ it: picked \} : \{\}\);/, "перша публікація: сервер не знає, яку ітерацію позначити");
+  assert.match(src, /import \{[^}]*\bpush as pushErrRing\b[^}]*\} from '\.\/err-ring\.js';/);
+  assert.match(src, /import \{[^}]*\bpublishRingEvent\b[^}]*\} from '\.\/spaces-model\.js';/);
+  assert.match(body, /pushErrRing\(publishRingEvent\('publishDeployFailed'\)\);/, "відповідь без url: слід у кільці");
+  assert.match(body, /pushErrRing\(publishRingEvent\(m\.key, e\?\.code\)\);/, "catch: слід у кільці (ключ і код, не текст сервера)");
+  assert.equal(body.split("pushErrRing(").length - 1, 2, "рівно два входи в кільце: деплой без адреси й catch");
+});
+
 test("публікація: `comments_unavailable` з відповіді — рядок у вікні попереджень (код — через модель, текст — зі словника)", () => {
   const body = barAct("publish");
   const warn = /const warn = \[([^\]]*)\]\.filter\(Boolean\);/.exec(body);
@@ -536,8 +546,9 @@ function publishAction(env) {
   const deps = {
     t: (key) => key, tell: () => {}, toast: () => {}, notice: () => {}, copyLinkText: () => {}, post: async () => ({}),
     render: async () => {}, window: { open: () => {} }, location: { origin: "http://localhost:8765" },
-    currentTaskId: "t1", curTask: { id: "t1" }, spaceNow: () => ({ id: "v", capabilities: { publish: "vercel-publish" } }),
-    publishErr, publishReaction, remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, spaceChanged, ...env,
+    currentTaskId: "t1", picked: "it1", curTask: { id: "t1" }, spaceNow: () => ({ id: "v", capabilities: { publish: "vercel-publish" } }),
+    publishErr, publishReaction, publishRingEvent, pushErrRing: () => {}, cleanupWarning, commentsUnavailableCode,
+    remoteNoticeLines, remoteOpenUrl, remoteShareUrl, safeLocalUrl, spaceChanged, ...env,
   };
   const names = Object.keys(deps);
   return new Function(...names, `return (${expr});`)(...names.map((n) => deps[n]));
@@ -569,6 +580,54 @@ test("публікація: кнопка оживає на ВСІХ шляхах
     try { await act("", el); } catch (e) { assert.fail(`${name}: дія не мусить кидати назовні — ${e.message}`); }
     assert.equal(el.disabled, false, `${name}: кнопка лишилась вимкненою`);
     assert.equal(lbl.textContent, "Опублікувати", `${name}: підпис лишився «публікую…»`);
+  }
+});
+
+test("публікація: відмова лишає в кільці рівно один слід — ключ і код, без тексту сервера, адрес та id; запит несе `it`", async () => {
+  const ring = [];
+  const sent = [];
+  const err = Object.assign(new Error("Deploy https://x.vercel.app/a?t=1 for task 5b387bcb failed"), { code: "vercel-login" });
+  const { el } = publishButton();
+  await publishAction({ pushErrRing: (ev) => ring.push(ev), post: async (path, body) => { sent.push([path, body]); throw err; } })("", el);
+  assert.deepEqual(ring, [{ type: "error", message: "publish: publishErrVercelLogin vercel-login", filename: "/app/app.js" }]);
+  assert.ok(!/https?:|5b387bcb/.test(JSON.stringify(ring)));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], ["/api/publish", { it: "it1" }]);
+  /* успіх Vercel — без сліду */
+  ring.length = 0;
+  await publishAction({ pushErrRing: (ev) => ring.push(ev), post: async () => ({ ok: true, url: "https://pv-1.vercel.app" }) })("", publishButton().el);
+  assert.deepEqual(ring, []);
+  /* ЛІГА без `url` — «деплой не вдався»: слід із ключем */
+  await publishAction({ pushErrRing: (ev) => ring.push(ev), post: async () => ({ ok: true, iterations: 1, dir: "/x" }),
+    spaceNow: () => ({ id: "liga", capabilities: { publish: "vercel-publish" }, compat: { publish: "design-canvas" } }) })("", publishButton().el);
+  assert.deepEqual(ring, [{ type: "error", message: "publish: publishDeployFailed", filename: "/app/app.js" }]);
+});
+
+test("публікація: обидві відмови (деплой без адреси й `catch`) оновлюють смугу, коли `it` надіслано і людина на тій самій задачі — інакше ні", async () => {
+  const LIGA = { id: "liga", capabilities: { publish: "vercel-publish" }, compat: { publish: "design-canvas" } };
+  /* простір «той самий» перші `n` викликів `spaceNow()`, далі інший: `sp0`, `publishReaction(sameTask())` і т. д. */
+  const sameFor = (n) => { let c = 0; return () => (++c <= n ? LIGA : { ...LIGA, id: "other" }); };
+  const noUrl = async () => ({ ok: true, iterations: 1, dir: "/x" });
+  const boom = async () => { throw Object.assign(new Error("boom"), { code: "no-node" }); };
+  const paths = { "деплой без адреси": [noUrl, 2], "catch": [boom, 1] };
+  for (const [name, [post, keep]] of Object.entries(paths)) {
+    for (const [what, env, want] of [
+      ["it надіслано, та сама задача", { spaceNow: sameFor(99) }, 1],
+      ["it надіслано, людина перейшла", { spaceNow: sameFor(keep) }, 0],
+      ["it не надіслано (picked порожній)", { spaceNow: sameFor(99), picked: null }, 0],
+    ]) {
+      let renders = 0;
+      const dialogs = [];
+      await publishAction({ post, render: async () => { renders += 1; }, tell: (m) => dialogs.push(m), ...env })("", publishButton().el);
+      assert.equal(dialogs.length, 1, `${name} / ${what}: діалог відмови`);
+      assert.equal(renders, want, `${name} / ${what}: render() кликано ${renders} разів`);
+    }
+    /* збій перемальовки — не другий діалог і не виняток назовні (синхронний теж) */
+    for (const render of [async () => { throw new Error("r"); }, () => { throw new Error("r"); }]) {
+      const dialogs = [];
+      await publishAction({ post, render, tell: (m) => dialogs.push(m), spaceNow: sameFor(99) })("", publishButton().el);
+      assert.equal(dialogs.length, 1, `${name}: збій render() дав другий діалог`);
+    }
   }
 });
 

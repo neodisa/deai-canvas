@@ -273,7 +273,7 @@ test("D: клік по піну агента відкриває «Агент» �
 test("D2 (Т-В21-fix): картка піна в «Агенті» — «Показати» (fe-show) на «Огляді» летить камерою до піна", async () => {
   const page = await overview();
   const target = "t45-poshuk-0";                                    // пін ІНШОЇ сторінки («Пошук»): переліт через пів полотна
-  await page.click('#isl-tools [data-act="agent"]');
+  await page.click('#hud [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
   await page.waitForFunction((k) => window.__dcAgentItems().includes(k), `pin:${target}`);
   await page.waitForTimeout(450);                                    // панель виїхала, полотно стиснуто — переліт міряє вже справжній габарит

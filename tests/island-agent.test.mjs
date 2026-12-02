@@ -1,0 +1,123 @@
+// tests/island-agent.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DICT } from "../app/i18n.js";
+import { ISLAND_STATES, islandHTML } from "../app/ds-island.js";
+import { __tracks } from "../app/agent-mark.js";
+import { INTRO_MS, PHASE_STATE, RECENT_FRESH_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf, islandWords } from "../app/island-agent.js";
+import { SPEC_WORDS, SPEC_NAME, SPEC_CHANGED, SPEC_ASK } from "./_island-words.mjs";
+
+const tr = (lang) => (key, ...a) => { const v = DICT[lang][key]; if (v === undefined) throw new Error(key); return typeof v === "function" ? v(...a) : v; };
+const W = (state, phase) => ({ state: "working", phase, note: "", age_s: 4 });
+
+/* таблиця 8.1 спеки — рядок за рядком; перемагає перший, що збігся */
+const TABLE = [
+  ["агента не налаштовано", { setupMissing: true, view: W("working", "dev") }, "off"],
+  ["сесія blocked", { view: { state: "blocked" } }, "stopped"],
+  ["сесія blocked сильніша за правки, що чекають", { view: { state: "blocked" }, flowAwaiting: true }, "stopped"],
+  ["сесія waiting", { view: { state: "waiting" } }, "waiting"],
+  ["правки Флоу чекають відповіді", { flowAwaiting: true }, "waiting"],
+  ["правки, що чекають, сильніші за working", { flowAwaiting: true, view: W("working", "design") }, "waiting"],
+  ["working / understanding", { view: W("working", "understanding") }, "reading"],
+  ["working / design", { view: W("working", "design") }, "thinking"],
+  ["working / dev", { view: W("working", "dev") }, "working"],
+  ["working / checks", { view: W("working", "checks") }, "checking"],
+  ["working / fixation", { view: W("working", "fixation") }, "finishing"],
+  ["working без фази", { view: { state: "working" } }, "working"],
+  ["working з невідомою фазою", { view: W("working", "zzz") }, "working"],
+  ["невідомий стан сервера — як «працює»", { view: { state: "щось-нове" } }, "working"],
+  ["сесія working сильніша за правки в роботі", { view: W("working", "checks"), flowWorking: true }, "checking"],
+  ["правки Флоу в роботі", { flowWorking: true }, "editing"],
+  ["правки в роботі сильніші за done", { flowWorking: true, view: { state: "done" } }, "editing"],
+  ["done", { view: { state: "done" } }, "done"],
+  ["інакше", {}, "idle"],
+  ["порожній вид", { view: { state: null } }, "idle"],
+];
+for (const [name, input, want] of TABLE) test(`стан острівця: ${name} → ${want}`, () => assert.equal(islandStateOf(input), want));
+
+test("кожна фаза сервера має стан, і кожен стан — відомий острівцю DS", () => {
+  assert.deepEqual({ ...PHASE_STATE }, { understanding: "reading", design: "thinking", dev: "working", checks: "checking", fixation: "finishing" });
+  for (const [, input] of TABLE) assert.ok(Object.hasOwn(ISLAND_STATES, islandStateOf(input)));
+});
+
+for (const lang of ["uk", "en"]) {
+  test(`слова (${lang}): усі 11 станів, рівно за таблицею 3.2`, () => assert.deepEqual(islandWords(tr(lang)), SPEC_WORDS[lang]));
+
+  test(`модель (${lang}): назва, слово, жива область, бейдж, крапка, «+»`, () => {
+    const m = islandAgentModel({ state: "waiting", t: tr(lang), awaiting: 2, open: 5, alert: true, pressed: true, addPressed: true });
+    assert.equal(m.name, SPEC_NAME[lang]);
+    assert.equal(m.live, `${SPEC_NAME[lang]}: ${SPEC_WORDS[lang].waiting}`);
+    assert.deepEqual(m.count, { text: 2, tone: "warn" });
+    assert.equal(m.alert, DICT[lang].agNoticed);
+    assert.deepEqual(m.add, { label: SPEC_ASK[lang], kbd: "G", pressed: true });
+    assert.equal(m.pressed, true);
+    assert.equal(m.key, "island");
+    assert.equal(islandAgentModel({ state: "idle", t: tr(lang) }).live, SPEC_NAME[lang], "у спокої жива область — лише назва");
+  });
+}
+
+test("бейдж: бурштиновий = чекають; без них нейтральний = відкриті; нуль — нічого", () => {
+  const t = tr("uk");
+  assert.deepEqual(islandAgentModel({ state: "idle", t, awaiting: 1, open: 3 }).count, { text: 1, tone: "warn" });
+  assert.deepEqual(islandAgentModel({ state: "idle", t, awaiting: 0, open: 3 }).count, { text: 3, tone: "neutral" });
+  assert.equal(islandAgentModel({ state: "idle", t }).count, null);
+  assert.equal(islandAgentModel({ state: "idle", t }).alert, null);
+});
+
+test("чипи — лише в done, з підписом; вік стану (`.claude-age`) у моделі нема", () => {
+  const t = tr("en"), chips = [{ label: "Home", icon: "page", attrs: "" }];
+  assert.deepEqual(islandAgentModel({ state: "working", t, chips }).chips, []);
+  const done = islandAgentModel({ state: "done", t, chips });
+  assert.deepEqual(done.chips, chips);
+  assert.equal(done.chipsLabel, SPEC_CHANGED.en);
+  assert.ok(!("age" in done));
+});
+
+test("intro: 2440 мс (спека 8.1); модель віддає прапор як є", () => {
+  assert.equal(INTRO_MS, 2440);
+  assert.equal(islandAgentModel({ state: "idle", t: tr("uk"), intro: true }).intro, true);
+  assert.equal(islandAgentModel({ state: "idle", t: tr("uk") }).intro, false);
+});
+
+test("INTRO_MS дорівнює обчисленій довжині треку appear марки (зміна марки червоніє)", () => {
+  assert.equal(INTRO_MS, __tracks().hybrid.appear.end);
+});
+
+test("знімок змінених сторінок: береться при вході в done, живе весь done, зникає при виході", () => {
+  const recent = new Set(["a", "b"]);
+  const snap = doneSnapshot("working", "done", recent);
+  assert.deepEqual([...snap], ["a", "b"]);
+  recent.clear(); // вікно «нещодавніх» спливло
+  assert.equal(doneSnapshot("done", "done", recent, snap), snap, "у done знімок той самий");
+  assert.deepEqual([...doneSnapshot("done", "done", recent, snap)], ["a", "b"]);
+  assert.equal(doneSnapshot("done", "idle", recent, snap), null, "вихід зі done очищає");
+  assert.equal(doneSnapshot("working", "working", new Set(["x"])), null, "поза done знімка нема");
+  assert.deepEqual([...doneSnapshot("idle", "done", new Set(["z"]), snap)], ["z"], "новий done — новий знімок");
+});
+
+test("модель проходить islandHTML для кожного стану й обох мов (контракт з компонентом)", () => {
+  for (const lang of ["uk", "en"]) for (const state of Object.keys(ISLAND_STATES)) {
+    const m = islandAgentModel({ state, t: tr(lang), chips: state === "done" ? [{ label: "A", icon: "page", attrs: "" }] : [] });
+    assert.match(islandHTML({ agent: m, toolsHTML: "", chips: m.chips, chipsLabel: m.chipsLabel }), new RegExp(`data-state="${state}"`));
+  }
+});
+
+test("changedChips: порядок дерева, лише змінені, id екрановано, дія — відкрити сторінку", () => {
+  const flat = [{ page: { id: "a", name: "A" } }, { page: { id: 'b"x', name: "B" } }, { page: { id: "c", name: "C" } }];
+  assert.deepEqual(changedChips(new Set(['b"x', "a"]), flat), [
+    { label: "A", icon: "page", attrs: 'data-act="page" data-val="a"' },
+    { label: "B", icon: "page", attrs: 'data-act="page" data-val="b&quot;x"' }]);
+  assert.deepEqual(changedChips(new Set(), flat), []);
+});
+
+test("freshRecent: набір сторінок із давнього опиту не потрапляє у знімок done; свіжий — потрапляє", () => {
+  const set = new Set(["a", "b"]);
+  assert.equal(RECENT_FRESH_MS, 120_000, "вікно = RECENT_PAGE_S сервера (120 с)");
+  assert.equal(freshRecent(set, 1000, 1000 + 119_999), set, "свіжий — той самий набір");
+  assert.deepEqual([...freshRecent(set, 1000, 1000 + 120_000)], [], "рівно на межі вікна — застарів");
+  assert.deepEqual([...freshRecent(set, 1000, 1000 + 600_000)], [], "10 хв тому — порожній набір");
+  assert.deepEqual([...freshRecent(set, 0, 5000)], [], "опиту ще не було (at=0) — порожній набір");
+  const stale = doneSnapshot("working", "done", freshRecent(set, 0, 700_000));
+  assert.equal(stale.size, 0);
+  assert.equal(doneSnapshot("done", "done", freshRecent(set, 650_000, 700_000), null).size, 2, "порожній знімок добирає наступний свіжий опит");
+});

@@ -65,14 +65,14 @@ test("G озброює пін агента: панель «Агент» відк
   await waitAud(page, "local");
   assert.equal(await agentShown(page), true);
   assert.equal(await cmtShown(page), false, "озброєння G не відкриває «Коментарі» (гілка 'mode')");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "true", "кнопка G притиснута");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "true", "кнопка G притиснута");
   assert.equal(await page.locator('#isl-tools [data-act="comments"]').getAttribute("aria-pressed"), "false", "C не притиснуто");
   assert.equal(await frameLayer(page), true, "режим коментатора увімкнено");
   await page.keyboard.press("g");
   await waitAud(page, null);
   assert.equal(await agentShown(page), true, "панель «Агент» лишається");
   assert.equal(await frameLayer(page), false, "режим коментатора вимкнено");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "false");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -255,7 +255,7 @@ test("пін під G в «Огляді»: форма без чипів, пле�
 test("без команди: кнопки C нема, G є; клавіша C діє як G; дія вузла «Коментар» озброює G і відкриває форму на кадрі", async () => {
   resetComments();
   const page = await openFlowSolo(FLOW);
-  const acts = await page.locator("#isl-tools [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
+  const acts = await page.locator("#hud [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act));
   assert.equal(acts.includes("comments"), false, `кнопки C нема: ${acts}`);
   assert.equal(acts.includes("askagent"), true);
   await page.keyboard.press("c");
@@ -293,7 +293,7 @@ test("C з командою: «Коментарі», адресат project, ф�
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await agentShown(page), false);
   assert.equal(await page.locator('#isl-tools [data-act="comments"]').getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "false");
   /* Замок comment під C: вузол без кадру — тост. */
   await page.waitForSelector(LOCK);
   await page.locator('#flow-root .fv-node[data-kind="start"] .fv-term').click();
@@ -313,7 +313,7 @@ test("C з командою: «Коментарі», адресат project, ф�
   await page.locator(`#cmt-panel [data-act="cmtassign"][data-val="${c.id}"]`).first().click();
   await page.waitForFunction(() => window.__dcAgentSources().team === 1, null, { timeout: 8000 });
   assert.equal(await page.locator(`#cmt-panel .cmt-row[data-cid="${c.id}"]`).count(), 1, "лишається й у «Коментарях»");
-  await page.click('#isl-tools [data-act="agent"]');
+  await page.click('#hud [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal(await cmtShown(page), false);
   const card = page.locator('#agent-panel .ag-it[data-src="team"]');
@@ -338,7 +338,7 @@ test("C і G взаємовиключні: G при відкритих «Ком�
   await waitAud(page, "project");
   assert.equal(await agentShown(page), false, "C закрила «Агент» (разом із G)");
   assert.equal(await cmtShown(page), true);
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "false");
   await page.keyboard.press("c");                                   // знято: панель закрита
   await waitAud(page, null);
   assert.equal(await cmtShown(page), false);
@@ -410,7 +410,7 @@ test("відповідь агента на пін НЕ рахується на C
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
   await page.click('#isl-tools [data-act="comments"]');              // закрити C
   await waitAud(page, null);
-  await page.click('#isl-tools [data-act="agent"]');
+  await page.click('#hud [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента» без розгортання картки позначило відповідь «баченою»");
   await page.locator('#agent-panel .ag-it[data-src="pin"]').first().click();   // розгортання картки
@@ -444,7 +444,7 @@ test("G переживає зміну задачі: кнопка G натисн�
   const docNow = () => page.evaluate(() => { const d = document.getElementById("frame").contentDocument; return (d.__tag ??= Math.random()); });
   for (let a = await docNow(), i = 0; i < 8; i++) { await page.waitForTimeout(500); const b = await docNow(); if (b === a) break; a = b; }   // рамка осіла: ще одну перезавантажку не чекаємо
   await waitAud(page, "local");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "true", "кнопка G відпустилась після зміни задачі");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "true", "кнопка G відпустилась після зміни задачі");
   assert.equal(await frameLayer(page), true, "режим коментатора нової задачі не ввімкнено");
   assert.equal(await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer._pinAudNow()), "local", "шар нової задачі не озброєно як local (`applyPinAud` на `ready`)");
   await clickOnFrame(page, 120, 120);
@@ -474,7 +474,7 @@ test("М-1: простір без команди — режим коментат
   await page.waitForTimeout(700);
   assert.equal(await cmtShown(page), false, "«Коментарі» лишились відкритими без команди: кнопки нема, × нічого не закриває");
   assert.equal(await aud(page), null, "без команди ніхто не озброєний");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "false");
   assert.equal(await frameLayer(page), false, "режим коментування лишився увімкненим");
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -500,7 +500,7 @@ test("М-1 (охорона paintIsland): панель «Коментарі» в�
   await page.waitForFunction(() => !document.getElementById("cmt-panel") || document.getElementById("cmt-panel").hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none", null, { timeout: 8000 });
   assert.equal(await cmtShown(page), false, "панель «Коментарі» закрилась: кнопки нема, × нічого б не закрив");
   assert.equal(await aud(page), null, "G не озброєно, C знято");
-  assert.equal(await page.locator('#isl-tools [data-act="askagent"]').getAttribute("aria-pressed"), "false", "кнопка G не натиснута: × не став озброєнням G");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').getAttribute("aria-pressed"), "false", "кнопка G не натиснута: × не став озброєнням G");
   assert.equal(await agentShown(page), false, "панель «Агент» не відкрилась замість «Коментарів»");
   assert.deepEqual(page.__errors, []);
   await page.unroute("**/api/task");
@@ -514,7 +514,7 @@ test("«Макет» (команда є): G при відкритих «Коме
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
   await page.click('#isl-tools [data-act="comments"]');
   await waitAud(page, "project");
-  await page.click('#isl-tools [data-act="askagent"]');
+  await page.click('#hud [data-act="askagent"]');
   await waitAud(page, "local");
   await page.waitForTimeout(1000);                                   // повідомлення рамки (`postMessage`) долітають асинхронно: чекаємо, поки вони відпрацюють
   assert.equal(await aud(page), "local");

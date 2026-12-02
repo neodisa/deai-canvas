@@ -29,6 +29,9 @@
   /* висоти: контрол завбільшки з поле вводу — `--ds-ctl` (32, як у Figma UI3); 24/28 — лише вкладене в інший
      контрол; 36 — острівець і рядки ⌘K; смуга вкладок 40; заголовок контентної панелі 52 */
   --ds-h-1:24px;--ds-h-2:28px;--ds-h-3:32px;--ds-h-4:36px;--ds-h-tabs:40px;--ds-h-head:52px;
+  /* висота острівця: договір із полотном — запас під рамкою прототипу = рядок + рядок чипів (`done`) + відступи;
+     рядок чипів: чип 28, зверху 4 під кільце фокуса, знизу 8 — завжди в один рядок */
+  --ds-h-island:var(--ds-h-4);--ds-h-island-chips:calc(var(--ds-h-2) + var(--ds-g-2) + var(--ds-g-4));
   --ds-ctl:var(--ds-h-3);
   /* рух: чотири тривалості × множник часу; три криві; множник відстані (0 при reduced motion) */
   --ds-motion:1;--ds-move:1;
@@ -37,12 +40,13 @@
   --ds-ease-out:cubic-bezier(.2,.8,.2,1);--ds-ease-in-out:cubic-bezier(.6,0,.2,1);--ds-ease-in:cubic-bezier(.4,0,1,1);
   /* z: імена, а не числа */
   --ds-z-canvas:1;--ds-z-panel:20;--ds-z-island:60;--ds-z-bar:100;--ds-z-pop:200;--ds-z-overlay:300;--ds-z-toast:400;--ds-z-tip:500;
-  /* входи генератора: нейтраль із шепотом шавлії логотипа; контраст 0…1 (1 — висококонтрастна, налаштування пізніше) */
-  --ds-base-h:162;--ds-base-c:.005;
+  /* входи генератора: сірі без хроми (рішення власника 01.12.2026, «Neutral»; тон лишається входом — тонування
+     повертається одним числом `--ds-base-c`); контраст 0…1 (1 — висококонтрастна, налаштування пізніше) */
+  --ds-base-h:162;--ds-base-c:0;
   --ds-contrast:.5;
-  /* колір простору — лише відтінок і хрома; світлоту дає генератор. Акцент = колір простору (рішення 27.11.2026) */
+  /* колір простору — лише відтінок і хрома; світлоту дає генератор. Фарбує тільки маркер: акцент — Mono, від простору
+     не залежить (рішення власника 01.12.2026; з 27.11 до того акцентом був колір простору) */
   --ds-space-h:162;--ds-space-c:.05;
-  --ds-acc-h:var(--ds-space-h);--ds-acc-c:var(--ds-space-c);
 }
 /* `data-space-color` на <html> ставить app.js (той самий атрибут, що веде `--sp-h`/`--sp-k` у styles.css);
    відтінок і хрома дорівнюють `--space-N` зі styles.css — охоронець звіряє. */
@@ -71,13 +75,15 @@
   --ds-line-2:color-mix(in oklch,var(--ds-fg-1) calc(13% + 8%*var(--ds-contrast)),transparent);
   --ds-hover:color-mix(in oklch,var(--ds-fg-1) 6%,transparent);
   --ds-press:color-mix(in oklch,var(--ds-fg-1) 10%,transparent);
-  /* акцент: основна дія, виділення, фокус — і більше нічого */
-  --ds-accent:oklch(.82 var(--ds-acc-c) var(--ds-acc-h));
-  --ds-accent-hover:oklch(.865 calc(var(--ds-acc-c)*.9) var(--ds-acc-h));
-  --ds-on-accent:oklch(.17 calc(var(--ds-acc-c)*.4) var(--ds-acc-h));
-  --ds-accent-text:oklch(.84 calc(var(--ds-acc-c)*1.05) var(--ds-acc-h));
-  --ds-selected:color-mix(in oklch,var(--ds-accent) 15%,transparent);
-  --ds-focus:oklch(.80 calc(var(--ds-acc-c)*1.2 + .02) var(--ds-acc-h));
+  /* акцент Mono: основна дія — світло-сіра з темним текстом, виділення — сіре чорнило, фокус — світло-сірий. Колір
+     на екрані завжди щось означає: фіолетовий — коментарі, синій — виділення на полотні, зелений, бурштин і червоний —
+     статус, колір простору — де ти (маркер) */
+  --ds-accent:oklch(.93 calc(var(--ds-base-c)*.6) var(--ds-base-h));
+  --ds-accent-hover:oklch(.985 calc(var(--ds-base-c)*.4) var(--ds-base-h));
+  --ds-on-accent:oklch(.17 calc(var(--ds-base-c)*.6) var(--ds-base-h));
+  --ds-accent-text:var(--ds-fg-1);
+  --ds-selected:color-mix(in oklch,var(--ds-fg-1) 11%,transparent);
+  --ds-focus:oklch(.80 calc(var(--ds-base-c)*.8) var(--ds-base-h));
   /* маркер простору: чип простору, внутрішній квадрат логотипа, крапка вкладки */
   --ds-marker:oklch(.76 calc(var(--ds-space-c)*1.25) var(--ds-space-h));
   /* сталі значення — не залежать від простору */
@@ -88,15 +94,16 @@
   --ds-e-1:inset 0 1px 0 0 oklch(1 0 0/.045),0 1px 2px oklch(0 0 0/.28);
   --ds-e-2:inset 0 1px 0 0 oklch(1 0 0/.06),0 10px 28px -6px oklch(0 0 0/.55),0 2px 6px -2px oklch(0 0 0/.35);
   --ds-e-3:inset 0 1px 0 0 oklch(1 0 0/.07),0 28px 70px -14px oklch(0 0 0/.7),0 4px 12px -4px oklch(0 0 0/.4);
-  /* сцена під макетами: світла за замовчуванням (рішення 27.11.2026), темна — `data-scene="dark"` */
-  --ds-stage:oklch(.955 .003 var(--ds-base-h));--ds-stage-dot:oklch(.86 .004 var(--ds-base-h));
-  --ds-stage-fg-1:oklch(.27 .006 var(--ds-base-h));--ds-stage-fg-2:oklch(.47 .006 var(--ds-base-h));
+  /* сцена під макетами: світла за замовчуванням (рішення 27.11.2026), темна — `data-scene="dark"`; хрома — частка
+     `--ds-base-c`, як у сірих оболонки (з Neutral — нуль) */
+  --ds-stage:oklch(.955 calc(var(--ds-base-c)*.6) var(--ds-base-h));--ds-stage-dot:oklch(.86 calc(var(--ds-base-c)*.8) var(--ds-base-h));
+  --ds-stage-fg-1:oklch(.27 calc(var(--ds-base-c)*1.2) var(--ds-base-h));--ds-stage-fg-2:oklch(.47 calc(var(--ds-base-c)*1.2) var(--ds-base-h));
   --ds-stage-raised:oklch(1 0 0);--ds-stage-line:oklch(0 0 0/.13);
 }
 :root[data-scene="dark"]{
-  --ds-stage:oklch(.172 .002 var(--ds-base-h));--ds-stage-dot:color-mix(in oklch,var(--ds-fg-1) 9%,transparent);
-  --ds-stage-fg-1:oklch(.93 .003 var(--ds-base-h));--ds-stage-fg-2:oklch(.70 .004 var(--ds-base-h));
-  --ds-stage-raised:oklch(.27 .004 var(--ds-base-h));--ds-stage-line:oklch(1 0 0/.14);
+  --ds-stage:oklch(.172 calc(var(--ds-base-c)*.4) var(--ds-base-h));--ds-stage-dot:color-mix(in oklch,var(--ds-fg-1) 9%,transparent);
+  --ds-stage-fg-1:oklch(.93 calc(var(--ds-base-c)*.6) var(--ds-base-h));--ds-stage-fg-2:oklch(.70 calc(var(--ds-base-c)*.8) var(--ds-base-h));
+  --ds-stage-raised:oklch(.27 calc(var(--ds-base-c)*.8) var(--ds-base-h));--ds-stage-line:oklch(1 0 0/.14);
 }
 
 /* Маркер простору на окремому елементі — крапка вкладки задачі з іншого простору (компоненти, партія 2): атрибут

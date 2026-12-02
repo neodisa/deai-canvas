@@ -353,7 +353,7 @@ describe("зовнішня оболонка на зібраному publish/", (
     await page.locator('#bar .ext-tools [data-act="inspector"]').waitFor();      // зʼявляється, коли в рамці піднявся оверлей
     const acts = await page.evaluate(() => [...document.querySelectorAll("#bar .zone-3 [data-act]")].map((b) => b.dataset.act));
     assert.deepEqual(acts, ["inspector", "clean", "copylink"]);       // коментарів у цій збірці нема (manifest.comments)
-    assert.equal(await page.locator('[data-act="feedback"], #claude-hud, .isl-claude').count(), 0);
+    assert.equal(await page.locator('[data-act="feedback"], #claude-hud, .isl-claude, .ds-island, .ds-island__agent').count(), 0);
     const b = await page.evaluate(() => {
       const r = (q) => document.querySelector(q).getBoundingClientRect();
       const bar = r("#bar .bar"), tools = r("#bar .ext-tools"), copy = r('#bar [data-act="copylink"]');
@@ -376,7 +376,7 @@ describe("зовнішня оболонка на зібраному publish/", (
     await page.goto(`${base}/${IT1}`);
     await unlock(page);
     await page.locator('#bar .ext-tools [data-act="clean"]').waitFor();
-    assert.equal(await page.locator("#hud, .island, .isl-tools").count(), 0, "острівець є в DOM превʼю");
+    assert.equal(await page.locator("#hud, .island, .isl-tools, .ds-island, .ds-island__agent").count(), 0, "острівець є в DOM превʼю");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll(".island, .isl-btn")]
       .filter((e) => e.getClientRects().length > 0).length), 0, "острівець видно");
     const hit = await page.evaluate(() => {

@@ -331,13 +331,13 @@ test("7 (UI-17/19): рамка видимої області мінікарти 
 test("8 (UI-21): підказка пігулки «Агент» стоїть по центру пігулки (±2 px)", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const pill = page.locator("#isl-tools .isl-agent");
+  const pill = page.locator("#hud .ds-island__pill");
   const box = await pill.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForSelector("#dc-tip.on");
   await page.waitForTimeout(100);
   const c = await page.evaluate(() => {
-    const t = document.getElementById("dc-tip").getBoundingClientRect(), p = document.querySelector("#isl-tools .isl-agent").getBoundingClientRect();
+    const t = document.getElementById("dc-tip").getBoundingClientRect(), p = document.querySelector("#hud .ds-island__pill").getBoundingClientRect();
     return { tip: t.left + t.width / 2, pill: p.left + p.width / 2 };
   });
   assert.ok(Math.abs(c.tip - c.pill) <= 2, `підказка не по центру пігулки: ${JSON.stringify(c)}`);
@@ -451,13 +451,13 @@ test("14 (іконки): рядок «Поза флоу» — колір тек�
   await page.close();
 });
 
-test("15 (UI-09/«+»/порт): острівець непрозорий, «+» 36×36 без рамки, обвідка порту 1,7 px", async () => {
+test("15 (UI-09/«+»/порт): острівець непрозорий, «+» 28×28 без рамки, обвідка порту 1,7 px", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const bg = await page.locator(".island").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  const bg = await page.locator(".ds-island").first().evaluate((e) => getComputedStyle(e).backgroundColor);
   assert.ok(bg !== "transparent" && !/rgba\([^)]*,\s*0(\.\d+)?\)/.test(bg) && !/\/\s*[\d.%]+\s*\)/.test(bg), `фон острівця прозорий або з альфою: ${bg}`);
-  const add = await page.locator(".isl-agent-add").evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
-  assert.deepEqual([add.w, add.h, add.bt], [36, 36, "0px"], `«+»: ${JSON.stringify(add)}`);
+  const add = await page.locator('#hud [data-island="add"]').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
+  assert.deepEqual([add.w, add.h, add.bt], [28, 28, "0px"], `«+»: ${JSON.stringify(add)}`);
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).hover();
   await page.waitForSelector(".fv-port");

@@ -1,13 +1,12 @@
 /**
  * Інструменти острівця внизу робочої зони (0.25.0 / 0.26.0): коментарі (обидва види) | інспектор (лише «Макет» —
- * він працює по живому DOM, у «Огляді» кадри — знімки) | баг/ідея останнім. Сегмент стану Claude — окремий вузол `#claude-hud` (`role="status"`,
- * його веде `paintClaude` в `app.js`), бо жива область не сміє містити кнопок.
+ * він працює по живому DOM, у «Огляді» кадри — знімки) | баг/ідея останнім. Капсула «Агент» і стан Claude живуть в `ds-island`
+ * (`island-host.js`); тут — лише інструменти.
  * Дії — ті самі `BAR_ACTIONS` (`comments`, `inspector`, `feedback`): делегація з `#hud` в `app.js`.
  */
 import { esc } from "./esc.js";
 import { ICONS, ico } from "./icons.js";
 import { t } from "./i18n.js";
-import { agentMarkSlot } from "./agent-mark.js";
 
 /** Режим коментатора → іконка (форми ті самі, що в його власній смужці). Невідомий режим кнопки не отримує. */
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
@@ -24,13 +23,6 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
     + ` aria-label="${esc(label)}" title="${esc(t(tipKey))}">${ico("comment")}${n}</button>`;
 }
 
-/** Внутрішній «+» пігулки «Агент» («Запитати агента · G», поправка 2): інструмент піна агента. `aria-pressed` + `.isl-btn--on`, поки G озброєно. */
-function askBtn(gArmed) {
-  const tip = esc(t("ptAskTip"));
-  return `<button class="isl-btn isl-agent-add${gArmed ? " isl-btn--on" : ""}" data-act="askagent" aria-pressed="${!!gArmed}"`
-    + ` aria-label="${tip}" title="${tip}">${ico("plus", 16)}</button>`;
-}
-
 function inspectorBtn(inspectorOn) {
   return `<button class="isl-btn${inspectorOn ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${inspectorOn}"`
     + ` aria-label="${esc(t("inspector"))}" title="${esc(t("inspectorKey"))}">${ico("inspect")}</button>`;
@@ -43,18 +35,6 @@ function modToolBtn(x, on) {
   const icon = typeof x?.icon === "string" && Object.hasOwn(ICONS, x.icon) ? x.icon : "puzzle";
   return `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="modtool" data-val="${esc(x?.key)}" aria-pressed="${on}"`
     + ` aria-label="${esc(label)}" title="${tip}">${ico(icon)}</button>`;
-}
-
-/**
- * Пігулка «Агент» (flow-2b: Т-Б16): марка 22 (слот із ключем `island` — годинник анімації переживає перемальовку рядка), назва панелі й один бейдж:
- * бурштиновий `.ap-q` = очікують відповіді; немає таких — нейтральний `.ap-n` = відкриті (нові + в роботі + очікують); 0 — бейджа нема. Червона крапка
- * `.ap-w` — у поточному флоу є недоручені перевірки полотна. Числа — з `summaryOf` (`flow-edits-view.js`), сюди приходять готовими.
- */
-function agentBtn({ on = false, open = 0, awaiting = 0, markState = "idle", red = false } = {}) {
-  const tip = esc(t("agTitle"));
-  const badge = awaiting > 0 ? `<span class="ap-q">${awaiting}</span>` : open > 0 ? `<span class="ap-n">${open}</span>` : "";
-  return `<button class="isl-btn isl-agent${on ? " on isl-btn--on" : ""}" data-act="agent" aria-pressed="${!!on}" aria-label="${tip}" data-tip="${tip}">`
-    + `${agentMarkSlot(markState, 22, "island")}<span class="ap-t">${tip}</span>${badge}${red ? '<span class="ap-w"></span>' : ""}</button>`;
 }
 
 /** Інструменти полотна «Флоу» (Т-Б21e, D8; Г3, DГ6): «Вказівник» V · «Рука» H | «Екран» S · «Рішення» D · «Перехід» A. `null` — роздільник між навігацією
@@ -82,7 +62,7 @@ export const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null, agent = {} } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -92,9 +72,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
   }
   const parts = [];
   if (screen === "task") {
-    /* Одна капсула з ДВОХ сусідніх кнопок (кнопку в кнопці не вкладаємо): [марка · «Агент» · лічильник] і внутрішній «+» (G) */
-    parts.push(`<div class="isl-agentgrp${agent?.on ? " on" : ""}${gArmed ? " armed" : ""}" role="group" aria-label="${esc(t("agTitle"))}">${agentBtn(agent)}${askBtn(gArmed)}</div>`, '<span class="isl-sep" aria-hidden="true"></span>');   // пігулка агента — першою, у всіх видах (Т-Б16)
-    /* «Флоу» з редагуванням (Т-Б17a): інструменти V H | S D A одразу після пігулки; `flowEdit` дає лише полотно, де правка дозволена. */
+    /* «Флоу» з редагуванням (Т-Б17a): інструменти V H | S D A — першими (капсулу «Агент» і роздільник після неї дає ds-island); `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
     /* C — лише з командним каналом (DВ4); G тепер усередині пігулки «Агент». Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */

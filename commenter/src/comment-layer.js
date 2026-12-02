@@ -23,6 +23,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   'use strict';
 
   // Алгоритм якоря — у ./anchor.js (T-45): один на віджет, затвор і «Огляд».
+  // ⌘/Ctrl+Enter — «надіслати» у формах коментаря (не під IME): так само, як відповіді й правки на панелі хоста.
+  const isCmdEnter = (e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing;
   /* ===========================================================================
    * 2. Storage adapters. Default = localStorage (zero-config). Pass your own
    *    (e.g. the Supabase adapter) via init({ storage: adapter }).
@@ -1243,6 +1245,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       box.style.top = top + 'px';
       const ta = box.querySelector('textarea'); ta.focus();
       ta.addEventListener('keydown', (e) => {
+        if (isCmdEnter(e)) { e.preventDefault(); box.querySelector('.save').click(); return; }
         if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || !this._enterSends()) return;
         e.preventDefault(); box.querySelector('.save').click();
       });
@@ -1327,6 +1330,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const top = composeTop(r, box.offsetHeight || 170, window.innerHeight, this._composeFloor());
       box.style.top = top + 'px';
       const ta = box.querySelector('textarea'); ta.focus();
+      ta.addEventListener('keydown', (e) => { if (isCmdEnter(e)) { e.preventDefault(); box.querySelector('.save').click(); } });
       box.querySelector('.cancel').onclick = () => box.remove();
       box.querySelector('.save').onclick = () => {
         const text = ta.value.trim(); if (!text) return;

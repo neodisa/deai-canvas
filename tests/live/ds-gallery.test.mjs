@@ -1,7 +1,7 @@
 /**
  * Вітрина дизайн-системи Visual v2 у браузері (спека компонентів, 6–7): сторінка `app/ds.html` піднімається будь-яким
  * статичним сервером — тут `tests/live/_ds-static.mjs`, без `serve.py` і без `~/.deai`. Перевіряє: усі випадки намальовано, без
- * помилок у консолі; Inter справді завантажено; сегмент — клавіші APG і бігунок переїжджає; простір міняє акцент;
+ * помилок у консолі; Inter справді завантажено; сегмент — клавіші APG і бігунок переїжджає; простір міняє лише маркер;
  * примус стану змінює вигляд; «менше руху» (системне і перемикач вітрини) обнуляє `--ds-move`. Партія 1b: меню, тултіп,
  * тост, діалог і палітра — клавіатура, фокус, час (підроблений годинник `page.clock`), «менше руху».
  */
@@ -86,14 +86,15 @@ test("бігунок іде за розміром пунктів: пізній �
   await page.close();
 });
 
-test("простір 4 міняє акцент основної кнопки", async () => {
+test("простір 4 міняє маркер вікна, а основну кнопку — ні (акцент Mono, рішення власника 01.12.2026)", async () => {
   const { page } = await open();
-  const primary = page.locator("[data-case] .ds-btn--primary").first();
-  const bg = () => primary.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const first = await bg();
+  const primary = () => page.locator("[data-case] .ds-btn--primary").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const marker = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ds-marker").trim());
+  const [p1, m1] = [await primary(), await marker()];
   await page.locator('#g-space [data-value="space-4"]').click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-4");
-  assert.notEqual(await bg(), first);
+  assert.equal(await primary(), p1, "акцент від простору не залежить");
+  assert.notEqual(await marker(), m1, "маркер — колір простору");
   await page.close();
 });
 

@@ -135,7 +135,8 @@ async function boot(t, { enable = "repo", legacy = false, open = true } = {}) {
     : [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: A.dir, title: "Задача" } } }];
   server = await startServer(null, {
     portBase: PORT_BASE, spaces,
-    env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: "false",
+    /* `DEAI_GIT_STATUS_FRESH_S=0`: тротлінг fetch у `status` вимкнено — сценарії чекають «відстає» одразу після пуша колеги. */
+    env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: "false", DEAI_GIT_STATUS_FRESH_S: "0",
       DC_IDENTITY_NAME: ME.name, DC_IDENTITY_EMAIL: ME.email },
   });
   const sp = server.spaces[0];

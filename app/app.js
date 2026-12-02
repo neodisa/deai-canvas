@@ -1,7 +1,7 @@
 // Design Canvas v2 — менеджер итераций макета.
 // Открыл → текущий макет. «＋» фиксирует итерацию, зелёная точка = на превью.
 
-import { initErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
+import { initErrRing, push as pushErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
 import { rowsLayout, worldBox } from './layout.js';
 import { fitBox, focusBox, panBy, quantScale, step, wheelIntent, zoomAt } from './camera.js';
 import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
@@ -33,7 +33,7 @@ import { overviewComments } from './overview-comments.js';
 import { esc } from './esc.js';
 import { apiProblem } from './api-guard.js';
 import { barModel } from './bar-model.js';
-import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status.js';
+import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
@@ -48,7 +48,7 @@ import { taskMenuHTML } from './task-menu.js';
 import { effectiveTab, homeGridHTML, homeHTML, pruneFilters, thumbBrokenHTML } from './tasks-home.js';
 import {
   FORM_POST_TIMEOUT_MS, TASK_VCS_POST_TIMEOUT_MS, checkPostTimeoutMs, VCS_BUSY_MAX_TRIES, VCS_BUSY_RETRY_MS, copyUrl, currentSpace, hasNotify, hasTeamComments, healTarget,
-  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, pwUnreadable, pwView, readErrKey,
+  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, publishRingEvent, pwUnreadable, pwView, readErrKey,
   remoteNoticeLines, remoteOpenUrl, remoteShareUrl, requestErrText, rovingIndex, safeLocalUrl, shouldRefreshHome, spaceChanged,
   canvasHex, colorStep, spaceColorToken, spaceErrField, spaceErrKey, taskCreateClones, taskErrField, taskErrKey, taskErrShowsReason, taskFormError, vcsBrand, vcsFailKey, vcsLabel, vcsWebUrl,
 } from './spaces-model.js';
@@ -83,6 +83,9 @@ import { TABS_KEY, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTab
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { islandToolsHTML } from './island.js';
+import { browserEnv } from './motion.js';
+import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
+import { mountIsland, updateIsland } from './island-host.js';
 import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
@@ -498,6 +501,8 @@ let treeLost = null;
    би ReferenceError (TDZ) — та сама пастка, що описана біля `figmaBusy`. */
 /** Сторінки, змінені щойно (з `/api/it-stamp`). */
 let recentPages = new Set();
+let recentAt = 0;      // коли набір `recentPages` отримано з сервера (мс); 0 — опиту ще не було
+let recentCtx = '';    // задача/ітерація, якій належить набір
 /** Статус Клода з `/api/claude-status` або null (серцебиття згасло). */
 let claudeView = null;
 /** Чистий перегляд макета: оболонка й піни сховані (fb-01102026-7f7b6d). */
@@ -1251,8 +1256,13 @@ let claudeAll = null;
 let tabNews = {};
 const tabsEl = document.getElementById('tabs');
 const hudEl = document.getElementById('hud');
-const islTools = document.getElementById('isl-tools');
 const islandEl = hudEl.querySelector('.island');
+/* Початок сесії: від нього рахується `intro` марки (спека 8.1). Острівець будуємо РАЗ, у спокої; далі — лише `updateIsland`
+   (`paintIslandAgent`). Стан тут не читаємо: змінні нижче ще в TDZ. */
+const islandBoot = performance.now();
+const islandEnv = browserEnv();
+mountIsland(islandEl, islandAgentModel({ state: 'idle', t, intro: true }));
+const islTools = document.getElementById('isl-tools');
 /** Скільки px знизу перекриває острівець над прямокутником `r` (рамка чи полотно) — для `host.bottomInset` коментатора. */
 function islandInsetOver(r) {
   const isl = islandEl.getBoundingClientRect();
@@ -1293,6 +1303,10 @@ let tabSwitch = null;
 let tabQueued = null;
 let tabsHtmlLast = null;
 let islHtmlLast = null;
+let islandReady = false;
+let islandAgentKey = '';
+let islandPrevState = 'idle';
+let islandSnap = null;   // знімок змінених сторінок на весь `done` (`doneSnapshot`)
 let tabsActiveSeen = null;
 /** Рядок вкладок: логотип, вкладки, «+», пігулка оновлення, шестерня. */
 function paintTabs() {
@@ -1326,21 +1340,69 @@ function paintTabs() {
   }
   tabsActiveSeen = onId;
 }
-/** Інструменти острівця (інспектор лише в «Макеті», баг/ідея скрізь); сегмент Claude веде `paintClaude`. */
+/** Інструменти острівця (інспектор лише в «Макеті», баг/ідея скрізь); сегмент Claude веде `paintIslandAgent`. */
 function paintIsland() {
   if (cmtOpen && noTeamComments()) { setCommentsOpen(false); return; }   // flow-2c: Т-В21-fix (M-1) — простір без команди: C сховано, а відкрита панель лишилась би без натиснутої кнопки; `setCommentsOpen` сам перемальовує острівець
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
-  const sum = agentSummary();
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), gArmed: gArmed(),
     commentTool: cmtTool,
-    agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
-  if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
+  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
+  islandReady = true;
+  paintIslandAgent();
   if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
 }
+/* ===== Капсула «Агент» в острівці (спека 8.1) ===== */
+/* «Агент не налаштовано» (рядок 1 таблиці): хук Claude Code цього простору не підключено І свіжого серцебиття нема (серцебиття
+   доводить, що звʼязок є, і перемагає). Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»), але не
+   через `agentsSt`: той перемальовує сторінку «Підключення». Збій чи невідомий стан — не `off`. */
+const hookSt = { sid: null, state: null, retrySid: null, retryAt: 0 };
+const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
+const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
+function ensureHookState() {
+  const sid = spaceNow()?.id ?? null;
+  if (!sid || hookSt.sid === sid) return;
+  if (hookSt.retrySid === sid && Date.now() < hookSt.retryAt) return;
+  hookSt.sid = sid; hookSt.state = null;
+  api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
+    if (hookSt.sid !== sid) return;
+    hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
+    paintIslandAgent();
+  }, () => { if (hookSt.sid === sid) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
+}
+/** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
+function adoptHookState(sid, data) {
+  hookSt.sid = sid;
+  hookSt.state = data?.hook?.state ?? null;
+  paintIslandAgent();
+}
+/** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
+function paintIslandAgent() {
+  if (!islandReady) return;
+  ensureHookState();
+  const sum = agentSummary();
+  const state = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
+  /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
+  const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
+  if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
+    recentCtx = ctx;
+    if (recentPages.size) { recentPages = new Set(); paintRecentDots(); }
+    recentAt = 0;
+  }
+  islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
+  islandPrevState = state;
+  const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, pressed: agentOpen,
+    awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, addPressed: gArmed(), chips });
+  const key = JSON.stringify(agent);
+  if (key === islandAgentKey) return;
+  islandAgentKey = key;
+  updateIsland(islandEl, agent, islandEnv);
+}
+setTimeout(paintIslandAgent, INTRO_MS + 50);   // intro скінчився: марка переходить у позу стану
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
    `null` — правка вимкнена. */
 window.__dcFlowUndo = () => { const fe = flowEditIsland(); return fe ? { canUndo: !!fe.canUndo, canRedo: !!fe.canRedo } : null; };
@@ -1498,6 +1560,7 @@ function paintBar() {
  *  відкритий (`keepFrame: homeOpen`) — рамка там схована, а документ однаково перезавантажить `render()` при виході
  *  (`leaveHome`). Без оверлея `afterModulesChange` рамку перезавантажує, бо виходу вже не буде. */
 async function render({ keepFrame = false } = {}) {
+  const gl0 = glForgetN;   // ДО першого await: render, що почався до останнього `forgetGl`, не забирає прапорець нового (`takeGlAfterRender`)
   let task, taskList;
   const startedAt = performance.now();
   try {
@@ -1563,6 +1626,9 @@ async function render({ keepFrame = false } = {}) {
   findGuard();
   /* Інструменти модулів — на вході в простір чи задачу (після змін модулів — `afterModulesChange`). Не чекаємо: збій тут нічого не ламає. */
   if ((spaceNow()?.id ?? '') !== modExtKey) loadModExt();
+  /* Задачу чи ітерацію змінено (`forgetGl`): статус синку питаємо ТУТ, коли смуга вже намальована, `picked` нормалізовано, а
+     `curTask.space` свіжий, — і не чекаємо відповіді. Ранні виходи й збій вище прапорця не торкаються: наступний вдалий `render()` його забере. */
+  if (takeGlAfterRender(gl0)) refreshGitlabSoon();
 }
 
 /* ===== Смуга (Task 3 Плану B): дії й одна делегація замість десятка
@@ -1604,7 +1670,8 @@ async function createIteration(from) {
       picked = r.iteration.id;
       openDd = 'iter';
       iterUi = { ...IT_NONE, ren: r.iteration.id };
-      await refreshGitlab(); await render();
+      forgetGl();   // статус старої ітерації не показуємо для нової; новий питає `render()` після малювання
+      await render();
     });
     focusItRen();
   } catch (e) { tellError(t('errTDupIter'), e.message); }
@@ -1935,6 +2002,8 @@ const wiz = createWizard({
 /* Звідки майстер відкрили: `null` — полотно задачі (оверлей був закритий), інакше сторінка оверлею. Потрібно лише
    «Скасувати» до створення: простору нема, і людина вертається туди, де була. */
 let wizFrom = null;
+/* Звідки відкрили «Налаштування»: `'tasks'` — із «Задач», `'task'` — із полотна задачі (пише `enterConnections`, читає шестерня). */
+let settingsFrom = 'task';
 /* Кнопка привітання, якою відкрили майстер (`spacenew` чи `spaceopen`): «Скасувати» вертає фокус саме на неї. */
 let wizOpener = 'spacenew';
 
@@ -1978,7 +2047,7 @@ async function wizOpenTask(made) {
   else await resetPerTaskState();
   homeData = null;
   currentTaskId = made.id; taskSwitchGen += 1;
-  await refreshGitlab(made.id);
+  forgetGl();            // кеш попередньої задачі не показуємо; статус питає `render()` усередині `leaveHome` після малювання
   await leaveHome();
 }
 
@@ -2103,7 +2172,7 @@ async function createTask(vals, ctl, { sp, withRepo, taken, trashIds }, isLive =
     else await resetPerTaskState();
     homeData = null;
     currentTaskId = made.id; taskSwitchGen += 1;
-    await refreshGitlab(made.id);
+    forgetGl();                            // кеш попередньої задачі не показуємо; статус питає `render()` після малювання
     await navigating(() => leaveHome());   // «задачу відкрито» — один запис ПІСЛЯ запису «Задачі» (інакше `sync()` у `leaveHome` переписав би його)
   } catch (e) { toast(t('errFailed', e.message)); }
   return undefined;
@@ -3181,7 +3250,7 @@ function closeAgent() {
   paintIsland();
 }
 function toggleAgent() {
-  if (agentOpen) { closeAgent(); islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true }); }
+  if (agentOpen) { closeAgent(); islandEl.querySelector('[data-act="agent"]')?.focus({ preventScroll: true }); }
   else openAgent();
 }
 /** Клік по бейджу вузла: панель відкривається зі скоупом на нього (чіп «назва ×»). */
@@ -3284,7 +3353,7 @@ const agentCtx = {
 async function onAgentEvent(ev) {
   if (ev?.type === 'fe-close') {
     closeAgent();
-    islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
+    islandEl.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
     return null;
   }
   if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
@@ -3802,9 +3871,10 @@ async function switchTask(val) {
        перемикання в межах простору не має чистити кеш GitLab і мигати смугою. */
     if (spaceChanged(spaceNow()?.id, sw?.space)) await resetSpaceState();
     else await resetPerTaskState();
-    /* Сервер уже перемкнено на `val`, а `curTask` ще старий і `picked` скинуто: статус питаємо про ЦІЛЬОВУ задачу, а не
-       про ту, що відкрита (`glKeyNow`, його докстрінг). */
-    await refreshGitlab(val);
+    /* Статус синку НЕ чекаємо: це мережа (`git fetch`), без VPN вона висіла 75 с, і нова задача не малювалась. Кеш попередньої
+       задачі не показуємо (та сама сіра крапка, що на холодному старті), запізнілі відповіді про неї відкидає `glSeq`; новий
+       статус питає сам `render()` після малювання (`forgetGl` піднімає `glAfterRender`) — для кожного входу, і для `goTo`. */
+    forgetGl();
     currentTaskId = val; taskSwitchGen += 1;
     if (homeReady()) homeData = { ...homeData, current: val };
     return true;
@@ -3882,6 +3952,12 @@ const BAR_ACTIONS = {
   settings: async () => {
     if (homeOpen && homePage === 'wiz') { await wiz.requestExit(); return; }
     if (cnDrawer && !(await dismissCnDrawer())) return;
+    /* Шестерня на сторінці «Налаштування» вже «натиснута» — повторний клік закриває її: назад у задачу чи в «Задачі», звідки відкрили. */
+    if (connOpen()) {
+      if (settingsFrom === 'tasks' || !currentTaskId) await navigating(() => enterHome({ page: 'tasks' }));
+      else await navigating(() => leaveHome());
+      return;
+    }
     await navigating(() => enterConnections());
   },
   clean: () => toggleClean(),
@@ -3981,6 +4057,8 @@ const BAR_ACTIONS = {
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
+  /* Хвиля 4: чип «Змінені сторінки» в острівці (`data-act="page"`) — та сама дія, що в рядка панелі (`PANEL_ACTIONS.page`; делегація `#hud` знає лише `BAR_ACTIONS`). */
+  page: (val, el, ev) => { PANEL_ACTIONS.page(val, el, ev); },
   /* flow-2b: Т-Б17a — острівець «Флоу»: інструменти V S D A (↶ ↷ з острівця прибрано в Г1 — вони в меню полотна й на ⌘Z) (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
   fxtool: (val) => { if (mode3() === 'flow') flowEdit?.setTool(val); },
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
@@ -4142,8 +4220,16 @@ const BAR_ACTIONS = {
     const sp0 = spaceNow();
     const label0 = curTask ? (curTask.jira || curTask.id || '') : '';
     const sameTask = () => currentTaskId === t0 && !spaceChanged(sp0?.id, spaceNow()?.id);
+    const sentIt = !!picked;
+    /* Сервер міг позначити відкриту ітерацію ще ДО відмови (`it`), а відмова `render()` не кличе: без цього крапка лишалась би
+       знятою до ручного оновлення. Не чекаємо й не показуємо другого діалогу, якщо перемальовка впала. */
+    const refreshAfterFail = () => {
+      if (!sentIt || !sameTask()) return;
+      try { Promise.resolve(render()).catch(() => {}); } catch (_) { /* перемальовка — допоміжна */ }
+    };
     try {
-      const r = await post('/api/publish', {});
+      /* Свіжа задача має єдину ітерацію НЕпозначеною: сервер позначає відкриту (`it`), лише коли нічого не позначено. */
+      const r = await post('/api/publish', picked ? { it: picked } : {});
       // Обгортку превʼю збирає САМ сервер у момент публікації, тому правка в
       // app/*.py доїжджає на зовнішній URL лише після перезапуску канваса й
       // ПОВТОРНОЇ публікації. Сервер порівнює mtime свого коду з часом старту —
@@ -4207,11 +4293,15 @@ const BAR_ACTIONS = {
           local ? [{ act: 'open', label: t('publishOpen'), run: () => window.open(local, '_blank', 'noopener') }] : []);
         return;
       }
+      pushErrRing(publishRingEvent('publishDeployFailed'));
       tell(t('publishDeployFailed', r.iterations, r.dir, r.deploy_error || '—'));
+      refreshAfterFail();
     } catch (e) {
       /* Коди відмов модульної публікації — людським текстом (`publishErr`), решта — як було. */
       const m = publishErr(e);
       tell(t(m.key, ...(m.reasonKey ? [t(m.reasonKey)] : m.args)));
+      pushErrRing(publishRingEvent(m.key, e?.code));   // слід для відгуку: ключ і код, без тексту сервера
+      refreshAfterFail();
     } finally {
       /* Кнопка оживає на ВСІХ шляхах — і після раннього `return` (тост, ЛІГА, плашка), і коли `render()` чи `notice()` кинули:
          інакше стара кнопка (її не замінила перемальовка, бо та не відбулась) лишалась би вимкненою з «Публікую…» назавжди.
@@ -6072,6 +6162,9 @@ async function enterConnections(role = '', { pw = false } = {}) {
     if (spacesResp === null) { if (spacesSeq === mine) tell(t('tasksErrSpaces')); return; }
   }
   if (!currentSpace(spacesResp)) return;
+  /* Звідки зайшли — запамʼятовує КОЖЕН вхід (шестерня, ⌘K, фішка, `goTo`), а не лише шестерня: її повторний клік вертає туди. Лише
+     коли «Налаштування» ще не відкриті (повторний вхід походження не міняє). Зі сторінки, що не «Задачі» (майстер), шестерня вертає в задачу. */
+  if (!connOpen()) settingsFrom = homeOpen ? homePage : 'task';
   connFocusRole = role;
   connPwPending = pw;                       // намір «Пароль превʼю» живе лише для цього входу: кожен інший вхід його скидає
   if (role) connFocusPending = true;
@@ -6205,7 +6298,7 @@ async function agentsRowCall(extra, okKey, failKey) {
   agentsSt.seq += 1;
   agentsSt.busy = false;
   if (!connOpen() || connState.spaceId !== sid) return;
-  if (data) { agentsSt.data = data; toast(t(okKey(data))); }
+  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(okKey(data))); }
   else { toast(t(failKey)); loadAgents(); }
   paintHome();
   if (connSec === 'agents') focusAgents();
@@ -7202,6 +7295,26 @@ let glBusyTimer = null;
 let glBusyFor = null;
 let glBusyTries = 0;
 
+/* Задачу чи ітерацію змінено, статус синку ще не питали: кінець наступного вдалого `render()` зробить це (`forgetGl`). */
+let glAfterRender = false;
+/* Скільки разів забували статус: `render()` знімає це число на вході, і лише render, що почався ПІСЛЯ останнього `forgetGl`, бере прапорець. */
+let glForgetN = 0;
+
+/** Забути статус синку попередньої задачі чи ітерації (сіра крапка, як на холодному старті; запізнілі відповіді відкидає `glSeq`) і
+ *  попросити `render()` спитати новий ПІСЛЯ малювання: мережа (`git fetch`) не сміє тримати нову задачу. */
+function forgetGl() { glCache = null; dropGlState(); glAfterRender = true; glForgetN += 1; }
+
+/** `true` — прапорець `glAfterRender` піднято й `gen` (знятий `render()` на вході) належить останньому `forgetGl`: тоді знімаємо його.
+ *  Старіший render (poll, it-stamp, подія агента, що ще в `loadPages()` під час кліку) прапорець лишає render нової задачі. */
+function takeGlAfterRender(gen) { if (!glAfterRender || gen !== glForgetN) return false; glAfterRender = false; return true; }
+
+/**
+ * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу); смугу перемальовуємо, лише коли відповідь
+ * застосовано (запізнілу `refreshGitlab` відкинула) і людина не на екрані «Задачі». Дії, про які людина просила (`glpush`,
+ * `glpull`, повтор після `vcs-busy`), статус і далі чекають.
+ */
+function refreshGitlabSoon() { refreshGitlab().then((applied) => { if (applied && !homeOpen) paintBar(); }).catch(() => {}); }
+
 /** Підпис репозиторію для текстів дій: той самий нормалізатор, що в смузі й палітрі (`vcsLabel`). */
 function glLabelNow() { return vcsLabel(glCache?.label, spaceNow()); }
 
@@ -7211,12 +7324,8 @@ function glFailText(r, lbl, plain) {
   return k ? t(k, lbl) : plain;
 }
 
-/**
- * Ключ стану синку: простір, задача й ітерація, про які питає сервер. `task` — задача, до якої сервер ВЖЕ перемкнено, коли
- * `curTask` ще старий (`switchTask`, `wizOpenTask`, створення задачі питають статус ДО `render()`, `picked` тоді `null`);
- * без неї — відкрита зараз.
- */
-function glKeyNow(task) { return `${spaceNow()?.id ?? ''}|${task ?? curTask?.id ?? ''}|${picked || ''}`; }
+/** Ключ стану синку: простір, задача й ітерація, про які питає сервер, — ті, що відкриті ЗАРАЗ (статус питаємо після малювання). */
+function glKeyNow() { return `${spaceNow()?.id ?? ''}|${curTask?.id ?? ''}|${picked || ''}`; }
 
 /** Скасувати відкладений повтор опиту (вийшли на екран «Задачі», простір змінився, відповідь прийшла). */
 function cancelGlRetry() { clearTimeout(glBusyTimer); glBusyTimer = null; }
@@ -7226,8 +7335,8 @@ function dropGlState() { glKey = null; glSeq += 1; cancelGlRetry(); }
 
 /**
  * Відкладений повтор опиту після `vcs-busy`, не більше `VCS_BUSY_MAX_TRIES` разів на ключ. Повтор питає про те, що відкрито
- * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): у реальному потоці ключ запиту (`switchTask` питає ДО `render()`) інший, ніж
- * після нього, і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
+ * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): ключ запиту міг бути іншим (задачу змінили чи ітерацію нормалізував
+ * `render()`), і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
  * «Задачі» (`leaveHome` поверне його, якщо стан лишився «зайнято»).
  */
 function scheduleGlRetry(key) {
@@ -7249,17 +7358,18 @@ function scheduleGlRetry(key) {
    `render()`/`paintBar()`, тобто фарбувати його ОКРЕМО — дублювати роботу, яку
    й так робить перемальовка. Дії (`glpush`/`glpull`/`glsetup`/`glhistory`)
    тепер у `BAR_ACTIONS`. */
-async function refreshGitlab(task) {
+/** `true` — відповідь застосовано (і стан «зайнято» теж); `false` — відкинуто (простір без `vcs`, запізніла, збій). */
+async function refreshGitlab() {
   /* Простір без ролі `vcs` синку не має: статус там — «нема», а не запит, що
      повертає `configured:false` (і не мережа, і не рядок у журналі сервера). */
-  if (noVcs()) { glCache = null; dropGlState(); return; }
+  if (noVcs()) { glCache = null; dropGlState(); return false; }
   const seq = ++glSeq;
-  const key = glKeyNow(task);
+  const key = glKeyNow();
   try {
     const r = await api(`/api/vcs-status?it=${encodeURIComponent(picked || '')}`);
     /* Запізніла відповідь: за час запиту (`git fetch` через VPN — секунди) питали вдруге, перемкнули задачу чи вийшли з
        простору. Застосовується лише найновіший запит — інакше стан A малювався б для B, а «зайнято» старого ключа затирало б добрий стан. */
-    if (seq !== glSeq) return;
+    if (seq !== glSeq) return false;
     if (r.code === 'vcs-busy') {
       /* `vcs-busy` — не помилка, а «лок дзеркала тримає інша синхронізація (клон, відправка, отримання)». Власний стан
          ТОГО САМОГО ключа лишається (крапка не фарбується в помилку на кожен збіг у часі). Чужого стану — іншої задачі, ітерації
@@ -7272,7 +7382,8 @@ async function refreshGitlab(task) {
       glCache = r; glKey = key;
       cancelGlRetry(); glBusyFor = null; glBusyTries = 0;
     }
-  } catch { if (seq === glSeq) { glCache = null; glKey = null; } }
+    return true;
+  } catch { if (seq === glSeq) { glCache = null; glKey = null; } return false; }
 }
 
 // ===== Панель шарів (Task 4 Плану B) =====
@@ -8717,32 +8828,21 @@ document.addEventListener('visibilitychange', () => {
 const STAMP_EVERY_MS = 2000;
 let reloadState = null;
 
-/* ===== Статус Клода (ідея 02.09.2026; острівець і бейдж — 12.10.2026) =====
+/* ===== Статус Клода (ідея 02.09.2026; острівець і бейдж — 12.10.2026; Visual v2 — стан у капсулі «Агент») =====
    Сервер віддає статус лише поки серцебиття від мода pipeline-band свіже (TTL у
    `serve.claude_view`), тож тут ми нічого не «знімаємо» — просто питаємо. Острівець
-   оновлюється НА МІСЦІ: жива область — постійний `#claude-hud`, і підпис стану
-   переписуємо лише тоді, коли він справді змінився (вік — `aria-hidden`).
+   оновлюється НА МІСЦІ (`paintIslandAgent`): жива область постійна, і текст стану
+   переписується лише тоді, коли він справді змінився.
    ⛔ Опит іде і в ПРИХОВАНОМУ вікні: бейдж на іконці дивляться саме тоді, коли вікно
    канваса перекрите вікном Claude. Пропуск прихованих (як було до 1.54) заморожував
    би бейдж у старому стані — «працює» після того, як Клод зупинився. Запит легкий
    (удари — у памʼяті сервера; `tasks.json` читається, але він малий); у фоні Chrome
    сам рідшає таймери (до ~1 хв). */
 const CLAUDE_EVERY_MS = 5000;
-const claudeHud = document.getElementById('claude-hud');  // сегмент Claude в острівці (`#hud`)
 /** Останній застосований вид бейджа (`badgeFor`): API не смикаємо кожні 5 с. */
 let claudeBadge = null;
 function paintClaude(force = false) {
-  const p = islandParts(claudeView);
-  if (!p) claudeHud.replaceChildren();
-  else {
-    if (!claudeHud.firstElementChild) claudeHud.innerHTML = ISLAND_SHELL;
-    const el = claudeHud.firstElementChild;
-    el.className = `claude-island claude-island--${p.state}`;
-    const lbl = el.querySelector('.lbl-claude');
-    if (lbl.textContent !== p.label) lbl.textContent = p.label;
-    /* Без пробілу попереду: відступ уже дає `gap` острівця, інакше перед «·» дві щілини. */
-    el.querySelector('.claude-age').textContent = p.age ? `· ${p.age}` : '';
-  }
+  paintIslandAgent();
   const kind = badgeFor(claudeView);
   if (force || kind !== claudeBadge) { claudeBadge = kind; applyBadge(navigator, kind); }
 }
@@ -8892,9 +8992,11 @@ setInterval(async () => {
   if (picked !== it || (pickedPage || '') !== pg || mode === 'canvas') return;
   /* «Де саме міняє»: сторінки, чиї файли змінились за 2 хв (сервер рахує з диска). */
   const rec = new Set(Array.isArray(r?.recent) ? r.recent : []);
+  recentAt = Date.now();
   if (rec.size !== recentPages.size || [...rec].some((id) => !recentPages.has(id))) {
     recentPages = rec;
     paintRecentDots();
+    paintIslandAgent();
   }
   const step = reloadStep(reloadState, { it, page: pg, stamp: r?.stamp, now: Date.now(), held: frameHeld() });
   reloadState = step.state;

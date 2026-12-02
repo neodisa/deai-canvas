@@ -5,8 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from "../app/claude-status.js";
-import { t } from "../app/i18n.js";
+import { applyBadge, badgeFor } from "../app/claude-status.js";
 
 test("badgeFor: працює — крапка; чекає чи заблоковано — «1»; готово й тиша — нічого", () => {
   assert.equal(badgeFor({ state: "working" }), "dot");
@@ -53,42 +52,4 @@ test("applyBadge: немає API (вкладка, Firefox, Linux) чи API вп�
     clearAppBadge: () => Promise.reject(new Error("NotAllowed")) };
   for (const k of ["dot", "one", "none"]) applyBadge(rejecting, k);
   await new Promise((r) => setTimeout(r, 20));
-});
-
-test("islandParts: серцебиття згасло чи ще не було — острівця немає", () => {
-  assert.equal(islandParts(null), null);
-  assert.equal(islandParts({ state: null }), null);
-  assert.equal(islandParts(undefined), null);
-});
-
-test("islandParts: підписи станів; вік — лише в «працює»", () => {
-  const w = islandParts({ state: "working", age_s: 20, note: "", phase: "design" });
-  assert.equal(w.state, "working");
-  assert.equal(w.label, t("claudeWorking"));
-  assert.equal(w.age, "", "до хвилини секунд не показуємо");
-  assert.equal(islandParts({ state: "working", age_s: 125 }).age, t("ageMin", 2));
-  assert.equal(islandParts({ state: "working", age_s: 59 }).age, "", "межа хвилини");
-  assert.equal(islandParts({ state: "working", age_s: 60 }).age, t("ageMin", 1), "межа хвилини");
-  assert.equal(islandParts({ state: "working", age_s: -5 }).age, "", "годинник сервера назад");
-  assert.equal(islandParts({ state: "working", age_s: Infinity }).age, "");
-  const wt = islandParts({ state: "waiting", age_s: 400 });
-  assert.equal(wt.label, t("claude_waiting"));
-  assert.equal(wt.age, "");
-  assert.equal(islandParts({ state: "blocked" }).label, t("claude_blocked"));
-  assert.equal(islandParts({ state: "done" }).label, t("claude_done"));
-  assert.equal(islandParts({ state: "щось-нове" }).state, "working");
-});
-
-test("islandParts: нотатка сервера не потрапляє в острівець — він клікопрозорий, підказка не показалась би", () => {
-  const p = islandParts({ state: "working", age_s: 5, note: "Іт.2" });
-  assert.deepEqual(Object.keys(p).sort(), ["age", "label", "state"], "зайве поле в частинах острівця");
-  assert.ok(!p.label.includes("Іт.2") && !p.age.includes("Іт.2"));
-});
-
-test("ISLAND_SHELL: вік прихований від читача екрана, жива область — не тут", () => {
-  assert.match(ISLAND_SHELL, /<span class="claude-age" aria-hidden="true"><\/span>/);
-  assert.match(ISLAND_SHELL, /<span class="lbl-claude"><\/span>/);
-  assert.match(ISLAND_SHELL, /<span class="claude-dot"><\/span>/);
-  assert.ok(!/role=/.test(ISLAND_SHELL),
-    "жива область — постійний #claude-hud; вузол, що перестворюється, оголошувався б щоразу");
 });

@@ -251,3 +251,86 @@ test("flipKeyed: менше руху (М10) — нові лише проявля
   assert.deepEqual(f.get("a").calls[0].frames, [{ opacity: 0 }, { opacity: 1 }]);
   assert.equal(f.get("a").calls[0].opts.duration, 100);
 });
+
+/* ───── 2b: заміна тексту й поява знизу (спека компонентів, 5.4–5.5) ───── */
+import { swapText, rise } from "../app/motion.js";
+
+/** Підроблена клітинка: діти-`span` з атрибутами, записаними `animate`, і видимим кадром, який віддає `getComputedStyle`. */
+function fakeBox(texts, { reserve = [] } = {}) {
+  const box = { children: [] };
+  const doc = {
+    defaultView: { getComputedStyle: (el) => el.seen },
+    createElement: () => make(""),
+  };
+  box.ownerDocument = doc;
+  box.append = (el) => { box.children.push(el); };
+  function make(text, attrs = {}) {
+    const el = {
+      textContent: text, className: "", attrs: { ...attrs }, calls: [], anims: [], ownerDocument: doc,
+      seen: { opacity: "1", transform: "none" }, removed: false,
+      hasAttribute: (k) => k in el.attrs, setAttribute: (k, v) => { el.attrs[k] = v; },
+      getAnimations: () => el.anims,
+      remove() { el.removed = true; box.children = box.children.filter((x) => x !== el); },
+      animate(frames, opts) {
+        let done;
+        const a = { frames, opts, finished: new Promise((r) => { done = r; }), cancelled: false, cancel() { a.cancelled = true; } };
+        a.finish = () => done(a);
+        el.calls.push(a);
+        el.anims.push(a);
+        return a;
+      },
+    };
+    return el;
+  }
+  for (const t of reserve) box.children.push(Object.assign(make(t, { "data-reserve": "" }), { className: "t" }));
+  for (const t of texts) box.children.push(Object.assign(make(t), { className: "t" }));
+  return { box, live: () => box.children.filter((el) => !("data-reserve" in el.attrs) && !("data-leaving" in el.attrs)) };
+}
+
+test("swapText: старий іде вниз кроком 1 ease-in і зникає, новий приходить згори кроком 2 ease-out; клас поточного; reserve не чіпає", async () => {
+  const { box, live } = fakeBox(["Working"], { reserve: ["Waiting for you"] });
+  const [old] = live();
+  const out = swapText(box, "Done", { scale: 2 });
+  assert.equal(out.length, 2);
+  assert.deepEqual(old.calls[0].frames, [{ opacity: "1", transform: "none" }, { opacity: 0, transform: "translateY(6px)" }]);
+  assert.deepEqual([old.calls[0].opts.duration, old.calls[0].opts.easing, old.calls[0].opts.fill], [200, "cubic-bezier(0.4,0,1,1)", "forwards"]);
+  assert.deepEqual([old.attrs["data-leaving"], old.attrs["aria-hidden"]], ["", "true"], "той, що йде, — поза доступом");
+  const [neu] = live();
+  assert.deepEqual([neu.textContent, neu.className], ["Done", "t"]);
+  assert.deepEqual(neu.calls[0].frames, [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }]);
+  assert.deepEqual([neu.calls[0].opts.duration, neu.calls[0].opts.easing], [320, "cubic-bezier(0.2,0.8,0.2,1)"]);
+  assert.equal(box.children[0].calls.length, 0, "прихована ширина варіанту лишається");
+  old.calls[0].finish();
+  await old.calls[0].finished;
+  await Promise.resolve();
+  assert.equal(old.removed, true, "той, що пішов, прибрано");
+  assert.deepEqual(swapText(box, "Done", {}), [], "той самий текст — нічого");
+});
+
+test("swapText: перерване веде з видимого кадру (М4); менше руху — перехресне згасання без зсуву (М10)", () => {
+  const { box, live } = fakeBox(["Working"]);
+  swapText(box, "Waiting", {});
+  const [mid] = live();
+  mid.seen = { opacity: "0.4", transform: "matrix(1, 0, 0, 1, 0, -3)" };
+  swapText(box, "Done", {});
+  assert.equal(mid.calls[0].cancelled, true, "поява знята");
+  assert.deepEqual(mid.calls[1].frames[0], { opacity: "0.4", transform: "matrix(1, 0, 0, 1, 0, -3)" });
+  assert.equal(box.children.filter((el) => "data-leaving" in el.attrs).length, 2, "уже пішлий не чіпається вдруге");
+  const still = fakeBox(["Working"]);
+  const [o] = still.live();
+  swapText(still.box, "Done", { move: 0 });
+  const [n] = still.live();
+  assert.deepEqual(o.calls[0].frames, [{ opacity: "1" }, { opacity: 0 }]);
+  assert.deepEqual(n.calls[0].frames, [{ opacity: 0 }, { opacity: 1 }]);
+});
+
+test("rise: підйом на px × move і згасання, крок і затримка × scale, до затримки невидимий; менше руху — лише згасання", () => {
+  const { box } = fakeBox(["x"]);
+  const el = box.children[0];
+  rise(el, { scale: 2, move: 1 }, { delay: 24 });
+  assert.deepEqual(el.calls[0].frames, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }]);
+  assert.deepEqual([el.calls[0].opts.duration, el.calls[0].opts.delay, el.calls[0].opts.fill], [320, 48, "backwards"]);
+  rise(el, { move: 0 }, { step: 1 });
+  assert.deepEqual([el.calls[1].frames, el.calls[1].opts.duration], [[{ opacity: 0 }, { opacity: 1 }], 100]);
+  assert.equal(rise({}, {}), null, "без animate — нічого");
+});
