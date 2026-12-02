@@ -578,3 +578,21 @@ test("T11-4: host.bottomInset — форма піна і форма «Кільк
   assert.ok(fb > 800 - 200, `контроль: без inset форма мала б бути нижче 600, bottom=${fb}`);
   await free.close();
 });
+
+/* ⌘Enter надсилає композер «Макета»; звичайний Enter — новий рядок, нічого не збережено (`isCmdEnter` у `_openCompose`). */
+test("«Макет»: ⌘Enter надсилає коментар і закриває форму; Enter — новий рядок без збереження", async () => {
+  const page = await boot({ withHost: true });
+  await page.evaluate(() => window.CommentLayer.setCommentMode(true));
+  await page.click("#p");
+  const ta = page.locator("[data-comment-layer] .compose textarea");
+  await ta.waitFor();
+  await ta.fill("Рядок 1");
+  await ta.press("Enter");
+  assert.equal(await ta.inputValue(), "Рядок 1\n", "Enter — новий рядок");
+  assert.equal(await page.evaluate(() => window.__mem.length), 0, "Enter нічого не зберіг");
+  await ta.press("Meta+Enter");
+  await page.waitForFunction(() => window.__mem.length === 1);
+  assert.equal(await page.evaluate(() => window.__mem[0].text), "Рядок 1", "текст обрізано по краях");
+  assert.equal(await page.locator("[data-comment-layer] .compose").count(), 0, "форма закрилась");
+  await page.close();
+});

@@ -74,18 +74,31 @@ test("Shift+Enter — новий рядок, нічого не надіслан�
   await page.close();
 });
 
-test("Alt/Ctrl/Meta+Enter не надсилають (enterSends)", async () => {
+test("Alt+Enter не надсилає (enterSends); ⌘/Ctrl+Enter — надсилають", async () => {
   const page = await boot({ enterSends: true });
   await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
   await ta(page).fill("текст");
-  for (const mod of ["Alt", "Control", "Meta"]) {
-    await ta(page).evaluate((el, m) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: m === "Alt", ctrlKey: m === "Control", metaKey: m === "Meta", bubbles: true, cancelable: true })), mod);
-    assert.equal(await page.evaluate(() => window.__mem.length), 0, `${mod}+Enter не надсилає`);
-  }
+  await ta(page).evaluate((el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true, cancelable: true })));
+  assert.equal(await page.evaluate(() => window.__mem.length), 0, "Alt+Enter не надсилає");
   assert.equal(await page.locator("[data-comment-layer] .compose").count(), 1, "форма лишилась");
   await ta(page).press("Enter");
   await page.waitForFunction(() => window.__mem.length === 1);
   await page.close();
+});
+
+test("⌘/Ctrl+Enter надсилає з форми полотна й без host.enterSends; під IME — ні", async () => {
+  for (const key of ["Meta+Enter", "Control+Enter"]) {
+    const page = await boot();
+    await page.evaluate((t) => window.__cl.openCompose(t), TARGET);
+    await ta(page).fill("текст");
+    await ta(page).evaluate((el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, isComposing: true, bubbles: true, cancelable: true })));
+    assert.equal(await page.evaluate(() => window.__mem.length), 0, "IME + ⌘Enter не надсилає");
+    await ta(page).press(key);
+    await page.waitForFunction(() => window.__mem.length === 1);
+    assert.equal(await page.evaluate(() => window.__mem[0].text), "текст", key);
+    assert.equal(await page.locator("[data-comment-layer] .compose").count(), 0, `${key}: форма закрилась`);
+    await page.close();
+  }
 });
 
 test("без host.enterSends (Огляд і превʼю) Enter — новий рядок, нічого не надіслано", async () => {
