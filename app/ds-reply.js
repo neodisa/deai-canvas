@@ -132,7 +132,8 @@ export function attachReplyField(root, { onSend = () => {}, onCancel = () => {},
     const field = fieldOf(e.target);
     if (field && !field.contains(e.relatedTarget)) closeReply(field);
   };
-  const on = [["click", click], ["keydown", key], ["input", input], ["focusin", focusin], ["focusout", focusout]];
+  const mousedown = (e) => { if (e.target.closest?.(".ds-reply__foot button")) e.preventDefault(); };
+  const on = [["mousedown", mousedown], ["click", click], ["keydown", key], ["input", input], ["focusin", focusin], ["focusout", focusout]];
   for (const [type, fn] of on) root.addEventListener(type, fn);
   return { destroy() { for (const [type, fn] of on) root.removeEventListener(type, fn); } };
 }

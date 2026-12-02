@@ -3,7 +3,7 @@
    функція); решта контролера — наживо у вітрині: `tests/live/ds-gallery.test.mjs` і `ds-motion.test.mjs`. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { replyFieldHTML, replyKey } from "../app/ds-reply.js";
+import { replyFieldHTML, replyKey, attachReplyField } from "../app/ds-reply.js";
 import { textOf } from "./_ds-html.mjs";
 
 const F = { id: "c1", placeholder: "Reply…", sendLabel: "Send", cancelLabel: "Cancel" };
@@ -52,4 +52,19 @@ test("IME раніше за Esc: Escape під час складання сим�
   assert.equal(replyKey({ key: "Escape", isComposing: true }), null);
   assert.equal(replyKey({ key: "Escape", keyCode: 229 }), null);
   assert.equal(replyKey({ key: "Escape" }), "esc");
+});
+
+test("mousedown на кнопках підвалу гасить втрату фокусу (Safari/Firefox-mac); лише на root, destroy знімає", () => {
+  const map = new Map();
+  const root = { addEventListener: (t, f) => map.set(t, f), removeEventListener: (t, f) => { if (map.get(t) === f) map.delete(t); }, contains: () => false };
+  const h = attachReplyField(root);
+  const ev = (hit) => { const e = { target: { closest: (s) => (hit && s === ".ds-reply__foot button" ? {} : null) }, prevented: 0, preventDefault() { this.prevented++; } }; return e; };
+  const onButton = ev(true), elsewhere = ev(false);
+  map.get("mousedown")(onButton);
+  map.get("mousedown")(elsewhere);
+  assert.equal(onButton.prevented, 1);
+  assert.equal(elsewhere.prevented, 0);
+  h.destroy();
+  assert.equal(map.has("mousedown"), false);
+  assert.equal(map.size, 0);
 });
