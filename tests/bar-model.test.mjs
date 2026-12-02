@@ -431,8 +431,16 @@ test("figmaWhyKey: «Огляд» важливіший за решту прич�
 test("«В Figma» в «Огляді» — лише іконка, у «Макеті» — з підписом", () => {
   const f = (o) => barModel({ ...base, ...o }).zone3.find((x) => x.id === "figma");
   assert.equal(f({ mode: "overview" }).iconOnly, true);
-  assert.equal(f({ mode: "flow" }).iconOnly, true);
   assert.equal(f({}).iconOnly, false);
+});
+
+/* У «Флоу» кнопки «В Figma» нема взагалі (там вона лише висіла б вимкненою): без неї зона 3 лишається як є, GitLab і публікація
+   притиснуті вправо; «Огляд» і «Макет» не змінились. */
+test("«Флоу»: у зоні 3 нема «В Figma»; «Огляд» (вимкнена, іконка) і «Макет» — як були", () => {
+  const ids = (o) => barModel({ ...base, ...o }).zone3.map((x) => x.id);
+  assert.deepEqual(ids({ mode: "flow" }), ["gl", "publish"]);
+  assert.deepEqual(ids({ mode: "overview" }), ["figma", "gl", "publish"]);
+  assert.deepEqual(ids({ mode: "layout" }), ["figma", "gl", "publish"]);
 });
 
 /* ── простори (Deai 1.0, етап 1) ──────────────────────────────────────────────

@@ -61,7 +61,7 @@ test("шкали — ті, що в спеці (зміна шкали — ріш�
     "--ds-d-3": "calc(240ms*var(--ds-motion))", "--ds-d-4": "calc(320ms*var(--ds-motion))",
     "--ds-ease-out": "cubic-bezier(.2,.8,.2,1)", "--ds-ease-in-out": "cubic-bezier(.6,0,.2,1)",
     "--ds-ease-in": "cubic-bezier(.4,0,1,1)", "--ds-motion": "1", "--ds-move": "1",
-    "--ds-acc-h": "var(--ds-space-h)", "--ds-acc-c": "var(--ds-space-c)",
+    "--ds-base-c": "0",
   };
   for (const [k, v] of Object.entries(want)) assert.equal(root.get(k), v, k);
 });
@@ -77,9 +77,37 @@ test("простори: відтінок і хрома `data-space-color` дор
 });
 
 test("генератор справді залежить від простору й контрасту (інакше охоронці нижче нічого не стережуть)", () => {
-  assert.notDeepEqual(dsTheme(TOKENS, { space: 1 }).rgb("--ds-accent"), dsTheme(TOKENS, { space: 2 }).rgb("--ds-accent"));
+  assert.notDeepEqual(dsTheme(TOKENS, { space: 1 }).rgb("--ds-marker"), dsTheme(TOKENS, { space: 2 }).rgb("--ds-marker"));
   assert.notDeepEqual(dsTheme(TOKENS, { contrast: 0 }).rgb("--ds-fg-3"), dsTheme(TOKENS, { contrast: 1 }).rgb("--ds-fg-3"));
   assert.notDeepEqual(dsTheme(TOKENS).rgb("--ds-stage"), dsTheme(TOKENS, { scene: "dark" }).rgb("--ds-stage"));
+});
+
+test("Neutral + Mono (рішення власника 01.12.2026): сірі, акцент, фокус і сцена без хроми й однакові в кожному просторі; колір простору — лише маркер", () => {
+  const GREY = ["--ds-bg-base", "--ds-bg-panel", "--ds-bg-raised", "--ds-bg-overlay", "--ds-bg-sunken",
+    "--ds-fg-1", "--ds-fg-2", "--ds-fg-3", "--ds-fg-4",
+    "--ds-accent", "--ds-accent-hover", "--ds-on-accent", "--ds-accent-text", "--ds-focus"];
+  const STAGE = ["--ds-stage", "--ds-stage-fg-1", "--ds-stage-fg-2", "--ds-stage-raised"];
+  const one = dsTheme(TOKENS, { space: 1 });
+  const bad = [];
+  for (const space of SPACES) for (const c of LEVELS) {
+    const t = dsTheme(TOKENS, { space, contrast: c });
+    for (const name of GREY) {
+      const lch = t.lch(name);
+      if (!lch || lch[1] !== 0) bad.push(`простір ${space}, контраст ${c}: ${name} = ${t.value(name)}`);
+    }
+    if (c === 0.5) for (const name of GREY) {
+      if (String(t.rgb(name)) !== String(one.rgb(name))) bad.push(`простір ${space}: ${name} залежить від простору`);
+    }
+    const marker = t.lch("--ds-marker");
+    if (!(marker[1] > 0.05)) bad.push(`простір ${space}: маркер без кольору (хрома ${marker[1]})`);
+  }
+  for (const scene of ["light", "dark"]) for (const name of STAGE) {
+    const lch = dsTheme(TOKENS, { scene }).lch(name);
+    if (!lch || lch[1] !== 0) bad.push(`сцена ${scene}: ${name} має хрому`);
+  }
+  assert.deepEqual(bad, []);
+  const root = declarations(stripMedia(stripComments(TOKENS)), [":root"]);
+  assert.equal(root.get("--ds-selected"), "color-mix(in oklch,var(--ds-fg-1) 11%,transparent)", "виділення — сіре чорнило, а не колір простору");
 });
 
 function pairs(t, fgs, bgs, min) {

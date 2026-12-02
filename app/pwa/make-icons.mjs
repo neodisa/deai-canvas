@@ -1,4 +1,4 @@
-// Значки PWA «Deai Canvas»: логотип з `app/logo.js` на темно-шавлієвому тлі →
+// Значки PWA «Deai Canvas»: логотип з `app/logo.js` на темно-сірому тлі (нейтраль, 01.12.2026) →
 // `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` поруч із цим файлом.
 //
 //   node app/pwa/make-icons.mjs

@@ -315,7 +315,8 @@ export function barModel(s) {
        «Сітка/Флоу» — з підписом зона 3 не влазила на 1360 (живий
        `shell.test.mjs`, рішення власника 28.09.2026). GitLab і публікація при
        цьому не зсуваються: зона 3 притиснута вправо. */
-    ...(figmaOff(s.space) ? [] : [{
+    /* У «Флоу» кнопки нема взагалі (там вона лише висіла б вимкненою). */
+    ...(figmaOff(s.space) || s.mode === "flow" ? [] : [{
       id: "figma", tier: 0, labelTier: TIERS.gl, labelKey: "toFigma",
       iconOnly: s.mode !== "layout",
       busy: !!s.figmaBusy, disabled: !!figmaWhy, whyKey: figmaWhy,

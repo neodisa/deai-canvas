@@ -1042,14 +1042,57 @@ def _mockup_files(src_dir):
     return sorted(out)
 
 
-def mockup_hash(src_dir):
-    """Отпечаток чистого макета — чтобы понять, есть ли что синхронизировать."""
-    import hashlib
+def _mockup_digest(src_dir, files):
+    """Сам відбиток (md5 імен і md5 вмісту): читає кожен файл. Формат не змінювати — `synced_hash` на диску лишаються чинними."""
     h = hashlib.md5()
-    for f in _mockup_files(src_dir):
+    for f in files:
         h.update(os.path.relpath(f, src_dir).encode())
         h.update((_file_hash(f) or '').encode())
     return h.hexdigest()
+
+
+def _mockup_sig(src_dir, files):
+    """Дешевий підпис теки: відсортований `(відносний шлях, розмір, mtime_ns)` кожного файла, без читання вмісту. `None` —
+    файл зник між переліком і `stat` (тоді кешу не довіряємо)."""
+    sig = []
+    for f in files:
+        try:
+            st = os.stat(f)
+        except OSError:
+            return None
+        # Прийнятий край: зміна вмісту, що зберегла і розмір, і mtime_ns, кешем не бачиться (інструменти, що зберігають mtime —
+        # `cp -p`, `rsync -t` — і файлові системи з грубим mtime входять у той самий край).
+        sig.append((os.path.relpath(f, src_dir), st.st_size, st.st_mtime_ns))
+    return tuple(sorted(sig))
+
+
+#: Відбитки теки в памʼяті процесу: `realpath` → `(підпис, відбиток)`. Не більше `_HASH_CACHE_MAX` записів (LRU); на диск не
+#: пишеться. `gitlab_status` на кожному опиті перераховував би md5 усіх ітерацій — це лінійно від розміру задачі.
+_HASH_CACHE_MAX = 64
+_hash_cache = collections.OrderedDict()
+_hash_cache_lock = threading.Lock()
+
+
+def mockup_hash(src_dir, cache=True):
+    """Отпечаток чистого макета — чтобы понять, есть ли что синхронизировать. Не змінилась жодна пара
+    (шлях, розмір, mtime_ns) — віддаємо збережений відбиток, не читаючи файлів; результат той самий, що без кешу."""
+    files = _mockup_files(src_dir)
+    sig = _mockup_sig(src_dir, files) if cache else None      # `cache=False` — одноразова тека: ні читання, ні запису кешу
+    if sig is None:
+        return _mockup_digest(src_dir, files)
+    key = os.path.realpath(src_dir)
+    with _hash_cache_lock:
+        hit = _hash_cache.get(key)
+        if hit is not None and hit[0] == sig:
+            _hash_cache.move_to_end(key)
+            return hit[1]
+    digest = _mockup_digest(src_dir, files)            # підпис знято ДО читання: пізніша зміна зсуне його й змусить перерахувати
+    with _hash_cache_lock:
+        _hash_cache[key] = (sig, digest)
+        _hash_cache.move_to_end(key)
+        while len(_hash_cache) > _HASH_CACHE_MAX:
+            _hash_cache.popitem(last=False)
+    return digest
 
 
 _identity_cache = None
@@ -1721,7 +1764,7 @@ def _pull_into_task(task, src, last_commit, src_name):
     # `state.py` писав «ПРОДОВЖУЄМО з Іт.N», autosync вибирає робочу ітерацію за
     # mtime — тобто зʼявлявся шанс відправити старий макет. Прибрати артефакт
     # користувач не міг: видалення ітерації справедливо блокує класифікатор.
-    remote_hash = mockup_hash(src)
+    remote_hash = mockup_hash(src, cache=False)   # `src` — одноразова тека pull: не витісняємо з кешу корисні записи
     for i in its:
         d = os.path.join(task['dir'], 'iterations', i['id'])
         if os.path.isdir(d) and mockup_hash(d) == remote_hash:
@@ -5264,6 +5307,24 @@ def _try_task_dir_lock(task_dir):
         yield True
     finally:
         lock.release()
+
+
+def _mark_for_first_publish(task, it):
+    """Перша публікація свіжої задачі: її єдина ітерація ще не позначена (`published: false`), тож без цього кнопка
+    відмовляла б 400. Коли `it` — імʼя існуючої ітерації, а НІЧОГО не позначено, позначаємо її (той самий запис, що
+    `_publish_toggle`). Інакше — нічого: решта перевірок `_publish` ідуть як були (виклик без `it` — агентський — не міняється).
+    Модульна функція, а не метод: зовнішні заглушки обробника мають лише чотири методи."""
+    if not isinstance(it, str) or not NAME_RE.match(it):
+        return
+    meta = load_meta(task)
+    its = meta.get('iterations', [])
+    if any(i.get('published') for i in its):
+        return
+    for i in its:
+        if i.get('id') == it:
+            i['published'] = True
+            save_meta(task, meta)
+            return
 
 
 def publish_with_module(h, prov, payload):
@@ -10238,6 +10299,10 @@ class Handler(SimpleHTTPRequestHandler):
         Затем деплой модулем `vercel-publish` в режиме `cli` (`_publish_legacy_call`: тот же `npx vercel`, без AI); URL
         сохраняется в iterations.json.
 
+        `payload['it']` — ітерація, відкрита в клієнті. Коли жодної не позначено, `_mark_for_first_publish` позначає її (той самий
+        запис, що `_publish_toggle`) ДО перевірок — і на шляху ЛІГИ, і на шляху модуля. Без `it` (API агента) — та сама 400, що й
+        раніше.
+
         Хто публікує, вирішує `deai_modules.provider('publish')` — ПЕРШИМ рядком, до збірки `publish/` (вона
         `rmtree`-ить теку): шлях ЛІГИ (`deai_modules.publish_legacy_path`: вбудований `vercel-publish` із
         `compat == "design-canvas"`) — цей шлях; `None` — 409 `no-publish-module`;
@@ -10254,6 +10319,7 @@ class Handler(SimpleHTTPRequestHandler):
         if prov is None:
             self._send_json(no_publish_module_body(), status=409)
             return
+        _mark_for_first_publish(self._current_task()[1], payload.get('it'))
         if not deai_modules.publish_legacy_path(prov):
             publish_with_module(self, prov, payload)
             return

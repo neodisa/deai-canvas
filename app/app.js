@@ -1,7 +1,7 @@
 // Design Canvas v2 — менеджер итераций макета.
 // Открыл → текущий макет. «＋» фиксирует итерацию, зелёная точка = на превью.
 
-import { initErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
+import { initErrRing, push as pushErrRing } from './err-ring.js';  // ПЕРШИЙ імпорт: кільце помилок ловить і збої завантаження наступних модулів
 import { rowsLayout, worldBox } from './layout.js';
 import { fitBox, focusBox, panBy, quantScale, step, wheelIntent, zoomAt } from './camera.js';
 import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
@@ -48,7 +48,7 @@ import { taskMenuHTML } from './task-menu.js';
 import { effectiveTab, homeGridHTML, homeHTML, pruneFilters, thumbBrokenHTML } from './tasks-home.js';
 import {
   FORM_POST_TIMEOUT_MS, TASK_VCS_POST_TIMEOUT_MS, checkPostTimeoutMs, VCS_BUSY_MAX_TRIES, VCS_BUSY_RETRY_MS, copyUrl, currentSpace, hasNotify, hasTeamComments, healTarget,
-  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, pwUnreadable, pwView, readErrKey,
+  cleanupWarning, commentsUnavailableCode, copyLinkRefused, hasVcs, isLegacyVcs, isPublished, isReadErrKey, needsWelcome, previewTarget, publishErr, publishReaction, publishRingEvent, pwUnreadable, pwView, readErrKey,
   remoteNoticeLines, remoteOpenUrl, remoteShareUrl, requestErrText, rovingIndex, safeLocalUrl, shouldRefreshHome, spaceChanged,
   canvasHex, colorStep, spaceColorToken, spaceErrField, spaceErrKey, taskCreateClones, taskErrField, taskErrKey, taskErrShowsReason, taskFormError, vcsBrand, vcsFailKey, vcsLabel, vcsWebUrl,
 } from './spaces-model.js';
@@ -1498,6 +1498,7 @@ function paintBar() {
  *  відкритий (`keepFrame: homeOpen`) — рамка там схована, а документ однаково перезавантажить `render()` при виході
  *  (`leaveHome`). Без оверлея `afterModulesChange` рамку перезавантажує, бо виходу вже не буде. */
 async function render({ keepFrame = false } = {}) {
+  const gl0 = glForgetN;   // ДО першого await: render, що почався до останнього `forgetGl`, не забирає прапорець нового (`takeGlAfterRender`)
   let task, taskList;
   const startedAt = performance.now();
   try {
@@ -1563,6 +1564,9 @@ async function render({ keepFrame = false } = {}) {
   findGuard();
   /* Інструменти модулів — на вході в простір чи задачу (після змін модулів — `afterModulesChange`). Не чекаємо: збій тут нічого не ламає. */
   if ((spaceNow()?.id ?? '') !== modExtKey) loadModExt();
+  /* Задачу чи ітерацію змінено (`forgetGl`): статус синку питаємо ТУТ, коли смуга вже намальована, `picked` нормалізовано, а
+     `curTask.space` свіжий, — і не чекаємо відповіді. Ранні виходи й збій вище прапорця не торкаються: наступний вдалий `render()` його забере. */
+  if (takeGlAfterRender(gl0)) refreshGitlabSoon();
 }
 
 /* ===== Смуга (Task 3 Плану B): дії й одна делегація замість десятка
@@ -1604,7 +1608,8 @@ async function createIteration(from) {
       picked = r.iteration.id;
       openDd = 'iter';
       iterUi = { ...IT_NONE, ren: r.iteration.id };
-      await refreshGitlab(); await render();
+      forgetGl();   // статус старої ітерації не показуємо для нової; новий питає `render()` після малювання
+      await render();
     });
     focusItRen();
   } catch (e) { tellError(t('errTDupIter'), e.message); }
@@ -1935,6 +1940,8 @@ const wiz = createWizard({
 /* Звідки майстер відкрили: `null` — полотно задачі (оверлей був закритий), інакше сторінка оверлею. Потрібно лише
    «Скасувати» до створення: простору нема, і людина вертається туди, де була. */
 let wizFrom = null;
+/* Звідки відкрили «Налаштування»: `'tasks'` — із «Задач», `'task'` — із полотна задачі (пише `enterConnections`, читає шестерня). */
+let settingsFrom = 'task';
 /* Кнопка привітання, якою відкрили майстер (`spacenew` чи `spaceopen`): «Скасувати» вертає фокус саме на неї. */
 let wizOpener = 'spacenew';
 
@@ -1978,7 +1985,7 @@ async function wizOpenTask(made) {
   else await resetPerTaskState();
   homeData = null;
   currentTaskId = made.id; taskSwitchGen += 1;
-  await refreshGitlab(made.id);
+  forgetGl();            // кеш попередньої задачі не показуємо; статус питає `render()` усередині `leaveHome` після малювання
   await leaveHome();
 }
 
@@ -2103,7 +2110,7 @@ async function createTask(vals, ctl, { sp, withRepo, taken, trashIds }, isLive =
     else await resetPerTaskState();
     homeData = null;
     currentTaskId = made.id; taskSwitchGen += 1;
-    await refreshGitlab(made.id);
+    forgetGl();                            // кеш попередньої задачі не показуємо; статус питає `render()` після малювання
     await navigating(() => leaveHome());   // «задачу відкрито» — один запис ПІСЛЯ запису «Задачі» (інакше `sync()` у `leaveHome` переписав би його)
   } catch (e) { toast(t('errFailed', e.message)); }
   return undefined;
@@ -3802,9 +3809,10 @@ async function switchTask(val) {
        перемикання в межах простору не має чистити кеш GitLab і мигати смугою. */
     if (spaceChanged(spaceNow()?.id, sw?.space)) await resetSpaceState();
     else await resetPerTaskState();
-    /* Сервер уже перемкнено на `val`, а `curTask` ще старий і `picked` скинуто: статус питаємо про ЦІЛЬОВУ задачу, а не
-       про ту, що відкрита (`glKeyNow`, його докстрінг). */
-    await refreshGitlab(val);
+    /* Статус синку НЕ чекаємо: це мережа (`git fetch`), без VPN вона висіла 75 с, і нова задача не малювалась. Кеш попередньої
+       задачі не показуємо (та сама сіра крапка, що на холодному старті), запізнілі відповіді про неї відкидає `glSeq`; новий
+       статус питає сам `render()` після малювання (`forgetGl` піднімає `glAfterRender`) — для кожного входу, і для `goTo`. */
+    forgetGl();
     currentTaskId = val; taskSwitchGen += 1;
     if (homeReady()) homeData = { ...homeData, current: val };
     return true;
@@ -3882,6 +3890,12 @@ const BAR_ACTIONS = {
   settings: async () => {
     if (homeOpen && homePage === 'wiz') { await wiz.requestExit(); return; }
     if (cnDrawer && !(await dismissCnDrawer())) return;
+    /* Шестерня на сторінці «Налаштування» вже «натиснута» — повторний клік закриває її: назад у задачу чи в «Задачі», звідки відкрили. */
+    if (connOpen()) {
+      if (settingsFrom === 'tasks' || !currentTaskId) await navigating(() => enterHome({ page: 'tasks' }));
+      else await navigating(() => leaveHome());
+      return;
+    }
     await navigating(() => enterConnections());
   },
   clean: () => toggleClean(),
@@ -4142,8 +4156,16 @@ const BAR_ACTIONS = {
     const sp0 = spaceNow();
     const label0 = curTask ? (curTask.jira || curTask.id || '') : '';
     const sameTask = () => currentTaskId === t0 && !spaceChanged(sp0?.id, spaceNow()?.id);
+    const sentIt = !!picked;
+    /* Сервер міг позначити відкриту ітерацію ще ДО відмови (`it`), а відмова `render()` не кличе: без цього крапка лишалась би
+       знятою до ручного оновлення. Не чекаємо й не показуємо другого діалогу, якщо перемальовка впала. */
+    const refreshAfterFail = () => {
+      if (!sentIt || !sameTask()) return;
+      try { Promise.resolve(render()).catch(() => {}); } catch (_) { /* перемальовка — допоміжна */ }
+    };
     try {
-      const r = await post('/api/publish', {});
+      /* Свіжа задача має єдину ітерацію НЕпозначеною: сервер позначає відкриту (`it`), лише коли нічого не позначено. */
+      const r = await post('/api/publish', picked ? { it: picked } : {});
       // Обгортку превʼю збирає САМ сервер у момент публікації, тому правка в
       // app/*.py доїжджає на зовнішній URL лише після перезапуску канваса й
       // ПОВТОРНОЇ публікації. Сервер порівнює mtime свого коду з часом старту —
@@ -4207,11 +4229,15 @@ const BAR_ACTIONS = {
           local ? [{ act: 'open', label: t('publishOpen'), run: () => window.open(local, '_blank', 'noopener') }] : []);
         return;
       }
+      pushErrRing(publishRingEvent('publishDeployFailed'));
       tell(t('publishDeployFailed', r.iterations, r.dir, r.deploy_error || '—'));
+      refreshAfterFail();
     } catch (e) {
       /* Коди відмов модульної публікації — людським текстом (`publishErr`), решта — як було. */
       const m = publishErr(e);
       tell(t(m.key, ...(m.reasonKey ? [t(m.reasonKey)] : m.args)));
+      pushErrRing(publishRingEvent(m.key, e?.code));   // слід для відгуку: ключ і код, без тексту сервера
+      refreshAfterFail();
     } finally {
       /* Кнопка оживає на ВСІХ шляхах — і після раннього `return` (тост, ЛІГА, плашка), і коли `render()` чи `notice()` кинули:
          інакше стара кнопка (її не замінила перемальовка, бо та не відбулась) лишалась би вимкненою з «Публікую…» назавжди.
@@ -6072,6 +6098,9 @@ async function enterConnections(role = '', { pw = false } = {}) {
     if (spacesResp === null) { if (spacesSeq === mine) tell(t('tasksErrSpaces')); return; }
   }
   if (!currentSpace(spacesResp)) return;
+  /* Звідки зайшли — запамʼятовує КОЖЕН вхід (шестерня, ⌘K, фішка, `goTo`), а не лише шестерня: її повторний клік вертає туди. Лише
+     коли «Налаштування» ще не відкриті (повторний вхід походження не міняє). Зі сторінки, що не «Задачі» (майстер), шестерня вертає в задачу. */
+  if (!connOpen()) settingsFrom = homeOpen ? homePage : 'task';
   connFocusRole = role;
   connPwPending = pw;                       // намір «Пароль превʼю» живе лише для цього входу: кожен інший вхід його скидає
   if (role) connFocusPending = true;
@@ -7202,6 +7231,26 @@ let glBusyTimer = null;
 let glBusyFor = null;
 let glBusyTries = 0;
 
+/* Задачу чи ітерацію змінено, статус синку ще не питали: кінець наступного вдалого `render()` зробить це (`forgetGl`). */
+let glAfterRender = false;
+/* Скільки разів забували статус: `render()` знімає це число на вході, і лише render, що почався ПІСЛЯ останнього `forgetGl`, бере прапорець. */
+let glForgetN = 0;
+
+/** Забути статус синку попередньої задачі чи ітерації (сіра крапка, як на холодному старті; запізнілі відповіді відкидає `glSeq`) і
+ *  попросити `render()` спитати новий ПІСЛЯ малювання: мережа (`git fetch`) не сміє тримати нову задачу. */
+function forgetGl() { glCache = null; dropGlState(); glAfterRender = true; glForgetN += 1; }
+
+/** `true` — прапорець `glAfterRender` піднято й `gen` (знятий `render()` на вході) належить останньому `forgetGl`: тоді знімаємо його.
+ *  Старіший render (poll, it-stamp, подія агента, що ще в `loadPages()` під час кліку) прапорець лишає render нової задачі. */
+function takeGlAfterRender(gen) { if (!glAfterRender || gen !== glForgetN) return false; glAfterRender = false; return true; }
+
+/**
+ * Статус синку ПІСЛЯ малювання: не чекаємо відповіді (`refreshGitlab` ходить у мережу); смугу перемальовуємо, лише коли відповідь
+ * застосовано (запізнілу `refreshGitlab` відкинула) і людина не на екрані «Задачі». Дії, про які людина просила (`glpush`,
+ * `glpull`, повтор після `vcs-busy`), статус і далі чекають.
+ */
+function refreshGitlabSoon() { refreshGitlab().then((applied) => { if (applied && !homeOpen) paintBar(); }).catch(() => {}); }
+
 /** Підпис репозиторію для текстів дій: той самий нормалізатор, що в смузі й палітрі (`vcsLabel`). */
 function glLabelNow() { return vcsLabel(glCache?.label, spaceNow()); }
 
@@ -7211,12 +7260,8 @@ function glFailText(r, lbl, plain) {
   return k ? t(k, lbl) : plain;
 }
 
-/**
- * Ключ стану синку: простір, задача й ітерація, про які питає сервер. `task` — задача, до якої сервер ВЖЕ перемкнено, коли
- * `curTask` ще старий (`switchTask`, `wizOpenTask`, створення задачі питають статус ДО `render()`, `picked` тоді `null`);
- * без неї — відкрита зараз.
- */
-function glKeyNow(task) { return `${spaceNow()?.id ?? ''}|${task ?? curTask?.id ?? ''}|${picked || ''}`; }
+/** Ключ стану синку: простір, задача й ітерація, про які питає сервер, — ті, що відкриті ЗАРАЗ (статус питаємо після малювання). */
+function glKeyNow() { return `${spaceNow()?.id ?? ''}|${curTask?.id ?? ''}|${picked || ''}`; }
 
 /** Скасувати відкладений повтор опиту (вийшли на екран «Задачі», простір змінився, відповідь прийшла). */
 function cancelGlRetry() { clearTimeout(glBusyTimer); glBusyTimer = null; }
@@ -7226,8 +7271,8 @@ function dropGlState() { glKey = null; glSeq += 1; cancelGlRetry(); }
 
 /**
  * Відкладений повтор опиту після `vcs-busy`, не більше `VCS_BUSY_MAX_TRIES` разів на ключ. Повтор питає про те, що відкрито
- * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): у реальному потоці ключ запиту (`switchTask` питає ДО `render()`) інший, ніж
- * після нього, і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
+ * ЗАРАЗ (`refreshGitlab` сам бере поточну задачу): ключ запиту міг бути іншим (задачу змінили чи ітерацію нормалізував
+ * `render()`), і звіряти ключі в таймері значило б, що повтор не спрацює ніколи. Не стріляє без ролі `vcs` і під екраном
  * «Задачі» (`leaveHome` поверне його, якщо стан лишився «зайнято»).
  */
 function scheduleGlRetry(key) {
@@ -7249,17 +7294,18 @@ function scheduleGlRetry(key) {
    `render()`/`paintBar()`, тобто фарбувати його ОКРЕМО — дублювати роботу, яку
    й так робить перемальовка. Дії (`glpush`/`glpull`/`glsetup`/`glhistory`)
    тепер у `BAR_ACTIONS`. */
-async function refreshGitlab(task) {
+/** `true` — відповідь застосовано (і стан «зайнято» теж); `false` — відкинуто (простір без `vcs`, запізніла, збій). */
+async function refreshGitlab() {
   /* Простір без ролі `vcs` синку не має: статус там — «нема», а не запит, що
      повертає `configured:false` (і не мережа, і не рядок у журналі сервера). */
-  if (noVcs()) { glCache = null; dropGlState(); return; }
+  if (noVcs()) { glCache = null; dropGlState(); return false; }
   const seq = ++glSeq;
-  const key = glKeyNow(task);
+  const key = glKeyNow();
   try {
     const r = await api(`/api/vcs-status?it=${encodeURIComponent(picked || '')}`);
     /* Запізніла відповідь: за час запиту (`git fetch` через VPN — секунди) питали вдруге, перемкнули задачу чи вийшли з
        простору. Застосовується лише найновіший запит — інакше стан A малювався б для B, а «зайнято» старого ключа затирало б добрий стан. */
-    if (seq !== glSeq) return;
+    if (seq !== glSeq) return false;
     if (r.code === 'vcs-busy') {
       /* `vcs-busy` — не помилка, а «лок дзеркала тримає інша синхронізація (клон, відправка, отримання)». Власний стан
          ТОГО САМОГО ключа лишається (крапка не фарбується в помилку на кожен збіг у часі). Чужого стану — іншої задачі, ітерації
@@ -7272,7 +7318,8 @@ async function refreshGitlab(task) {
       glCache = r; glKey = key;
       cancelGlRetry(); glBusyFor = null; glBusyTries = 0;
     }
-  } catch { if (seq === glSeq) { glCache = null; glKey = null; } }
+    return true;
+  } catch { if (seq === glSeq) { glCache = null; glKey = null; } return false; }
 }
 
 // ===== Панель шарів (Task 4 Плану B) =====

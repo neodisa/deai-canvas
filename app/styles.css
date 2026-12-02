@@ -4,20 +4,22 @@
      прототипі, див. docs/superpowers/specs/2026-10-09-tasks-navigation-design.md,
      розділ «Палітра». Оболонка має СВОЮ палітру; comment-layer лишається
      з власною (окремий продукт, принцип 6) і сюди не підв'язаний. */
-  --g50:#F3F8F5;--g100:#E8EFEB;--g200:#D4DBD7;--g300:#B7C0BB;--g400:#969F9A;
-  --g450:#89928D;--g500:#7E8782;--g600:#5D6661;--g700:#3D4641;--g750:#2F3833;
-  --g800:#252E29;--g850:#1D2521;--g900:#151D19;--g950:#0D1511;
+  /* Нейтраль (рішення власника 01.12.2026, «Neutral» + «Mono»): ті самі сходинки світлоти OKLab, що в шавлієвій шкалі,
+     але хрома 0. Шавлієвим лишається лише сам логотип (`--logo` нижче). */
+  --g50:#F6F6F6;--g100:#EDEDED;--g200:#D9D9D9;--g300:#BDBDBD;--g400:#9C9C9C;
+  --g450:#8F8F8F;--g500:#848484;--g600:#636363;--g700:#434343;--g750:#353535;
+  --g800:#2B2B2B;--g850:#232323;--g900:#1B1B1B;--g950:#131313;
   /* Світлий контент (сцена, картки «Огляду», діалоги) — на сходинках шкали. */
   --bg:var(--g100);--card:#fff;--border:var(--g200);--text:var(--g900);
   --muted:var(--g600);--accent:var(--sel-ink);
   --ok:#6AD09D;--open:#FBBC55;--onwhite:var(--g900);
   /* Логотип у смузі. Токени, а не літерали в SVG. */
-  --logo:var(--g400);--logo-in:#fff;
+  --logo:#969F9A;--logo-in:#fff;
   /* Поверхні, тексти й акцент оболонки (`--s0…--s4`, `--hi…--lo`, `--sel*`) — нижче, окремим блоком: вони залежать від кольору простору. */
   /* Виділення, намальоване ПОВЕРХ СВІТЛОГО контенту (сцена, кадри й картки
      «Огляду» на --bg): світла шавлія там не видна, потрібна глибока. Той самий
      токен — `--accent` (діалоги на білому). */
-  --sel-ink:#2F6B52;
+  --sel-ink:#2B2B2B;
   --bad:#F37373;
   /* Синій «змінено / вибрано» панелі властивостей і оверлея; моно-шрифт імен елементів. */
   --pick:#3D8BFF;
@@ -60,10 +62,10 @@
 :root,.sw-pv{
   /* «Приподнята» глибина: поверхні оболонки на середньо-темних ступенях, де
      тон логотипа читається (на найтемніших смуга була б колишньою синьо-сірою). */
-  /* Колір простору фарбує вікно (етап Е): поверхні й тексти оболонки — `oklch` від відтінку `--sp-h` і множника хроми
-     `--sp-k`, які задає `:root[data-space-color]` (нижче). Типовий (зелений) дає колишні hex з допуском ±2 на канал
-     (охоронець у `css-guards.test.mjs`). Той самий блок стоїть і на `.sw-pv`: мініатюра в «Налаштуваннях» перераховує
-     його у відтінку СВОГО кольору. `--ok/--bad/--open`, `--sel-ink` і світлий контент від простору не залежать. */
+  /* Поверхні й тексти оболонки — `oklch` від відтінку `--sp-h` і множника хроми `--sp-k`, які задає
+     `:root[data-space-color]` (нижче). З 01.12.2026 множник 0 — вікно нейтральне (до того колір простору фарбував вікно,
+     етап Е); охоронець у `css-guards.test.mjs`. Той самий блок стоїть і на `.sw-pv` (мініатюра в «Налаштуваннях»).
+     `--ok/--bad/--open`, `--sel-ink` і світлий контент від простору не залежать. */
   --s0:oklch(.2455 calc(.016*var(--sp-k)) var(--sp-h));--s1:oklch(.3099 calc(.0163*var(--sp-k)) var(--sp-h));
   --s2:oklch(.3449 calc(.0169*var(--sp-k)) var(--sp-h));--s3:oklch(.386 calc(.0175*var(--sp-k)) var(--sp-h));
   --s4:oklch(.439 calc(.015*var(--sp-k)) var(--sp-h));--line:var(--s3);--line2:oklch(.4713 calc(.0157*var(--sp-k)) var(--sp-h));
@@ -81,16 +83,18 @@
   --sel-tint:color-mix(in oklch,var(--sel) 12%,transparent);--sel-tint-2:color-mix(in oklch,var(--sel) 26%,transparent);
   --sel-text:oklch(.9 calc(.0184*var(--sp-k)) var(--sp-h));
 }
-/* Відтінок і множник хроми простору. Типовий (зелений) — в `:root`; `data-space-color` ставить `app.js` на `<html>` при кожній
-   зміні простору. Селектор `.sw[data-val]` — той самий відтінок для мініатюри кольору в «Налаштуваннях». Відтінки — як у
-   `--space-1…6` (охоронець звіряє). */
-:root{--sp-h:162;--sp-k:1}
-:root[data-space-color="space-1"],.sw[data-val="space-1"]{--sp-h:162;--sp-k:1}
-:root[data-space-color="space-2"],.sw[data-val="space-2"]{--sp-h:240;--sp-k:1.35}
-:root[data-space-color="space-3"],.sw[data-val="space-3"]{--sp-h:80;--sp-k:1.35}
-:root[data-space-color="space-4"],.sw[data-val="space-4"]{--sp-h:30;--sp-k:1.3}
-:root[data-space-color="space-5"],.sw[data-val="space-5"]{--sp-h:300;--sp-k:1.35}
-:root[data-space-color="space-6"],.sw[data-val="space-6"]{--sp-h:200;--sp-k:1.35}
+/* Відтінок і множник хроми простору; `data-space-color` ставить `app.js` на `<html>` при кожній зміні простору, селектор
+   `.sw[data-val]` — те саме для мініатюри кольору в «Налаштуваннях». Відтінки — як у `--space-1…6` (охоронець звіряє).
+   Нейтраль (рішення власника 01.12.2026): множник `--sp-k` = 0 у кожному просторі — сірі без тону, світлота та сама;
+   тон повертається одним числом. Колір простору — лише маркер: `--sp-mark` (крапка мініатюри `.sw-bar::after`), а крапка
+   вкладки й чип простору беруть `var(--space-N)` інлайн, як і раніше. */
+:root{--sp-h:162;--sp-k:0;--sp-mark:var(--space-1)}
+:root[data-space-color="space-1"],.sw[data-val="space-1"]{--sp-h:162;--sp-k:0;--sp-mark:var(--space-1)}
+:root[data-space-color="space-2"],.sw[data-val="space-2"]{--sp-h:240;--sp-k:0;--sp-mark:var(--space-2)}
+:root[data-space-color="space-3"],.sw[data-val="space-3"]{--sp-h:80;--sp-k:0;--sp-mark:var(--space-3)}
+:root[data-space-color="space-4"],.sw[data-val="space-4"]{--sp-h:30;--sp-k:0;--sp-mark:var(--space-4)}
+:root[data-space-color="space-5"],.sw[data-val="space-5"]{--sp-h:300;--sp-k:0;--sp-mark:var(--space-5)}
+:root[data-space-color="space-6"],.sw[data-val="space-6"]{--sp-h:200;--sp-k:0;--sp-mark:var(--space-6)}
 /* Публічне превʼю (`PAGES_PREVIEW_PAGE`) рядка вкладок не має — смуга й усе під нею піднімаються на його висоту
    (з 0.25.0 до 0.28.2 зверху лишалась порожня смуга 36 px). `--h-top` перевизначаємо теж: на `:root` він уже
    порахований з 36 px, і спадкоємці отримують готове число, а не формулу. */
@@ -216,7 +220,7 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
    вкладок (`--z-bar`), тож випадаючі меню його накривають, а тост (400) і плашки (310) — тим паче. */
 .cv-hud{position:fixed;left:0;right:0;bottom:0;height:0;z-index:calc(var(--z-widget) + 1);pointer-events:none}
 .island{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:4px;
-  max-width:calc(100% - 28px);padding:4px;border-radius:999px;background:rgba(26,35,30,.92);color:#fff;
+  max-width:calc(100% - 28px);padding:4px;border-radius:999px;background:rgba(32,32,32,.92);color:#fff;
   pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:bottom .2s ease}
 .isl-claude{display:flex;min-width:0}
 .isl-claude:empty{display:none}
@@ -281,7 +285,7 @@ body.home-open .isl-tools::before{display:none}
    `app/ask.js`): наші питання, на відміну від `prompt()`, сторінку не спиняють.
    `overflow:auto` — бо в повідомлення їде перелік незнятих кадрів, а він буває
    довшим за екран. */
-.cv-ask-scrim{position:fixed;inset:0;z-index:250;background:rgba(13,21,17,.55);
+.cv-ask-scrim{position:fixed;inset:0;z-index:250;background:rgba(19,19,19,.55);
   display:flex;justify-content:center;align-items:flex-start;
   padding:18vh 16px 24px;overflow:auto}
 .cv-ask{display:flex;flex-direction:column;gap:10px;width:520px;max-width:100%;
@@ -438,7 +442,7 @@ body.home-open .isl-tools::before{display:none}
         `shell-bar.js`). Мутаційно доведено: перша чернетка копіювала
         прототип буквально й падала на «--lo ніколи не є кольором тексту». */
 .scrim{position:fixed;inset:0;z-index:var(--z-overlay);
-  background:rgba(13,21,17,.62);display:flex;justify-content:center;
+  background:rgba(19,19,19,.62);display:flex;justify-content:center;
   align-items:flex-start;padding-top:88px}
 .pal{width:min(560px,84%);background:var(--s1);border:1px solid var(--line2);
   border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden;
@@ -506,7 +510,7 @@ body.home-open .isl-tools::before{display:none}
    макет, — звідси контур і тінь: без них білий макет на світлій підкладці
    зливається, і незрозуміло, де закінчується сторінка, а де починається фон. */
 body.vp-fixed .cv-frame{width:var(--cv-vpw);
-  box-shadow:0 0 0 1px var(--border),0 10px 34px rgba(21,29,25,.13)}
+  box-shadow:0 0 0 1px var(--border),0 10px 34px rgba(27,27,27,.13)}
 /* --- режим «Огляд»: bird-view холст (T-23) --- */
 /* `user-select:none` на все полотно — від скарги «кадри синіють, коли тягнеш».
    Синій — це ВИДІЛЕННЯ браузера, а не наш стиль: протяг по полотну тягне справжній
@@ -656,7 +660,7 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
      закрити панель нічим — без стелі граф із десятками скарг зникає під нею
      цілком. `28px` — це `top:14px` і такий самий відступ від низу полотна. */
   max-height:calc(100% - 28px);overflow-y:auto;
-  background:rgba(26,35,30,.9);color:#fff;font-size:12px;padding:10px 14px;border-radius:10px}
+  background:rgba(32,32,32,.9);color:#fff;font-size:12px;padding:10px 14px;border-radius:10px}
 .cv-flow-problems ul{margin:6px 0 0;padding-left:18px}
 /* Індикатор масштабу — у канвасі, тобто в екранних координатах: він мусить стояти
    на місці й читатись на будь-якому зумі. Ліворуч унизу, бо центр низу зайняла
@@ -664,12 +668,12 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
 /* Від 0.25.0 це кнопка «Вмістити все»: клік вписує все полотно. Висота ≥ 28px, видиме кільце фокуса; лежить у канвасі, тому
    ні острівець (по центру), ні панель сторінок (поза канвасом) її не перекривають. */
 .cv-zoom{position:absolute;left:14px;bottom:14px;min-width:52px;min-height:28px;text-align:center;
-  background:rgba(26,35,30,.82);color:#fff;font:inherit;font-size:12px;font-variant-numeric:tabular-nums;
+  background:rgba(32,32,32,.82);color:#fff;font:inherit;font-size:12px;font-variant-numeric:tabular-nums;
   padding:6px 10px;border:0;border-radius:20px;cursor:pointer}
-.cv-zoom:hover{background:rgba(26,35,30,.95)}
+.cv-zoom:hover{background:rgba(32,32,32,.95)}
 .cv-zoom:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .cv-canvas-hint{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);
-  background:rgba(26,35,30,.82);color:#fff;font-size:12px;padding:6px 14px;
+  background:rgba(32,32,32,.82);color:#fff;font-size:12px;padding:6px 14px;
   border-radius:20px;pointer-events:none;white-space:nowrap}
 /* --- панель шарів (ітерація + сторінки) --- */
 .pages-panel{position:fixed;top:var(--h-top);left:0;bottom:0;width:220px;z-index:90;
@@ -2080,7 +2084,7 @@ body:not(.home-open) .cn-drawer{display:none}
 .sw:disabled{cursor:default;opacity:.5}
 .sw-pv{height:64px;border-radius:6px;overflow:hidden;display:grid;grid-template-rows:12px 1fr;background:var(--s1)}
 .sw-bar{display:block;position:relative;background:var(--s0)}
-.sw-bar::after{content:"";position:absolute;left:6px;top:4px;width:5px;height:5px;border-radius:1.5px;background:var(--sel)}
+.sw-bar::after{content:"";position:absolute;left:6px;top:4px;width:5px;height:5px;border-radius:1.5px;background:var(--sp-mark)}
 .sw-body{display:grid;grid-template-columns:28% 1fr;gap:5px;padding:5px}
 .sw-body::before,.sw-body::after{content:"";border-radius:3px;background:var(--s3)}
 .sw-n{display:flex;align-items:center;gap:6px;padding:0 3px;font-size:12px;color:var(--mid)}
@@ -2452,7 +2456,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
    «агент прибирає» (штрих, колір сильніший за ховер). Ціль указівника — широкий невидимий штрих `.fv-hit` (сам `.fv-edges`
    указівника не ловить, а `.fv-node` теж). */
 /* flow-2b: Т-Б21c */
-:root{--acc-hi:#1c8a58;--edge:#4f7363;--edge-line:#a3aea8;--chip-border:#cfd6d2}
+:root{--acc-hi:#2b2b2b;--edge:#6a6a6a;--edge-line:#ababab;--chip-border:#d4d4d4}
 .fv-stage{--fv-main:var(--edge);--fv-hi:var(--acc-hi);--fv-edge:var(--edge-line);--fv-chip-border:var(--chip-border);--fv-amber:color-mix(in oklch,var(--open) 80%,var(--g950));--fv-draft:var(--local-pin)}
 .fv-edges path{fill:none}
 .fv-edges .e{stroke-width:1.4;stroke-linejoin:round;stroke:var(--fv-edge)}

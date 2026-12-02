@@ -45,6 +45,12 @@ except ImportError:                          # Windows
 GIT_TIMEOUT = 120
 CLONE_TIMEOUT = 180
 CHECK_GIT_TIMEOUT = 4
+#: `status` ходить у мережу на кожен клік по задачі: ssh-`ConnectTimeout` (без нього — TCP-тайм-аут ОС, на macOS 75 с), стеля
+#: всього git-процесу (→ `vcs-offline`) і вікно, у якому свіжий fetch не повторюється. Вікно можна змінити змінною
+#: `DEAI_GIT_STATUS_FRESH_S` (`0` — завжди питати origin: живі тести, що чекають «відстає» одразу після пуша колеги).
+STATUS_CONNECT_TIMEOUT = 5
+STATUS_GIT_TIMEOUT = 15
+STATUS_FETCH_FRESH_S = 30
 #: Скільки `push`/`pull` чекають на зайняте дзеркало; `status` не чекає (`vcs-busy`).
 LOCK_WAIT = 60
 LOCK_POLL = 0.2
@@ -279,17 +285,59 @@ def mirror_dir(ctx, target):
 class _Git:
     """git для однієї цілі: оточення, ssh, ОДИН повтор через `host_ip` на збої резолвера, тайм-аут → `vcs-offline`."""
 
-    def __init__(self, ctx, t, connect_timeout=None, deadline=None):
+    def __init__(self, ctx, t, connect_timeout=None, deadline=None, compose_ssh=False):
         """`deadline` — абсолютний `time.monotonic()`, до якого мають вкластись ВСІ спроби (`check`): повтор через IP
-        отримає лише залишок. Без нього кожна спроба — з повним тайм-аутом."""
+        отримає лише залишок. Без нього кожна спроба — з повним тайм-аутом. `compose_ssh` (лише `status`): ssh-команда
+        СКЛАДАЄТЬСЯ з людської (`_human_ssh`) і дістає `ConnectTimeout`, навіть коли ні ключа, ні IP-обходу нема; без нього
+        (`push`, `pull`, `check`) `_ssh` і `_env` — як були."""
         self.ctx, self.t, self.connect_timeout, self.deadline = ctx, t, connect_timeout, deadline
+        self.compose_ssh, self._core_ssh = compose_ssh, {}
+        self.repo_dir = None         # тека дзеркала (`status`): `core.sshCommand` читаємо в її контексті, а не лише глобально
+
+    def _core_ssh_command(self):
+        """`core.sshCommand` людини: `git config --get` в ЇЇ оточенні (до того, як модуль ставить власний `GIT_SSH_COMMAND`) і в
+        контексті дзеркала (`repo_dir`, коли вже клоноване): так діють і локальний конфіг дзеркала, і `includeIf`
+        (`gitdir:`, `hasconfig:remote.*.url`). Кеш — на теку запуску: клон, що з'явився посеред `status`, перечитується. Нема
+        значення чи збій читання — порожньо."""
+        cwd = self.repo_dir if self.repo_dir and os.path.isdir(os.path.join(self.repo_dir, '.git')) else tempfile.gettempdir()
+        if cwd not in self._core_ssh:
+            try:
+                r = subprocess.run(['git', 'config', '--get', 'core.sshCommand'], cwd=cwd,
+                                   env=dict(os.environ), capture_output=True, encoding='utf-8', errors='replace', timeout=5)
+                self._core_ssh[cwd] = (r.stdout or '').strip() if r.returncode == 0 else ''
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                self._core_ssh[cwd] = ''
+        return self._core_ssh[cwd]
+
+    def _human_ssh(self):
+        """`(команда, чи_можна_додати_ConnectTimeout)`: `GIT_SSH_COMMAND` людини, інакше її `core.sshCommand`, інакше `ssh`.
+        Обгортка (програма не `ssh`) чи лише `GIT_SSH` — команду не доповнюємо: `-o` обгортка може не зрозуміти, а стеля
+        `STATUS_GIT_TIMEOUT` усе одно тримає."""
+        cmd = os.environ.get('GIT_SSH_COMMAND') or self._core_ssh_command()
+        if cmd:
+            try:
+                prog = shlex.split(cmd)[0]
+            except (ValueError, IndexError):
+                return cmd, False
+            return cmd, os.path.basename(prog).lower() in ('ssh', 'ssh.exe')
+        return 'ssh', not os.environ.get('GIT_SSH')
 
     def _ssh(self, alias):
         key = self.t.get('ssh_key')
-        if not key and not alias:
-            return None
-        parts = [os.environ.get('GIT_SSH_COMMAND') or 'ssh', '-o BatchMode=yes']
-        if self.connect_timeout:
+        timeout_ok = True
+        if self.compose_ssh:
+            base, timeout_ok = self._human_ssh()
+            if not key and not alias:
+                return f'{base} -o ConnectTimeout={int(self.connect_timeout)}' if timeout_ok and self.connect_timeout else None
+            if not timeout_ok:
+                # Обгортка: `-o …` їй не додаємо; ключ чи IP-обхід складаються так само, як у push/pull (старий `base`).
+                base = os.environ.get('GIT_SSH_COMMAND') or 'ssh'
+        else:
+            base = os.environ.get('GIT_SSH_COMMAND') or 'ssh'
+            if not key and not alias:
+                return None
+        parts = [base, '-o BatchMode=yes']
+        if self.connect_timeout and timeout_ok:
             parts.append(f'-o ConnectTimeout={int(self.connect_timeout)}')
         if key:
             parts += [f'-i {shlex.quote(key)}', '-o IdentitiesOnly=yes', '-o StrictHostKeyChecking=accept-new']
@@ -440,10 +488,50 @@ def _has_ref(g, cwd, ref):
     return g.run(['rev-parse', '--verify', '--quiet', ref], cwd).returncode == 0
 
 
-def _ensure(g, md):
+def _stamp_path(md):
+    return os.path.join(md, '.git', 'deai-fetched')
+
+
+def _stamp(md, b):
+    """Позначка «origin щойно відповів» (вміст — гілка). Окремий файл, а не `.git/FETCH_HEAD`: git торкає його й на ВІДМОВНОМУ
+    fetch (перевірено), тож за його mtime провальний fetch виглядав би свіжим. Пишемо лише після успішного fetch/клону."""
+    try:
+        with open(_stamp_path(md), 'w', encoding='utf-8') as f:
+            f.write(b)
+    except OSError:
+        pass                                   # без позначки наступний status просто спитає origin
+
+
+def _fresh(md, b, fresh_s):
+    """Успішний fetch цієї гілки був менш ніж `fresh_s` с тому (спільно між процесами: `bin/state.py` питає статус у своєму)."""
+    try:
+        st = os.stat(_stamp_path(md))
+        with open(_stamp_path(md), encoding='utf-8') as f:
+            same = f.read() == b
+    except OSError:
+        return False
+    age = time.time() - st.st_mtime
+    return same and 0 <= age < fresh_s
+
+
+def _status_fresh_s():
+    """Вікно тротлінгу fetch у `status`: `DEAI_GIT_STATUS_FRESH_S` (число секунд, `0` — вимкнено), інакше типове."""
+    raw = os.environ.get('DEAI_GIT_STATUS_FRESH_S')
+    if raw is None or not raw.strip():
+        return STATUS_FETCH_FRESH_S
+    try:
+        v = float(raw)
+    except ValueError:
+        return STATUS_FETCH_FRESH_S
+    return v if v >= 0 else STATUS_FETCH_FRESH_S
+
+
+def _ensure(g, md, fresh_s=None, timeout=GIT_TIMEOUT):
     """Дзеркало цілі: клон за потреби (у тимчасову теку поруч + `rename`: перерваний клон не лишає напівдзеркала),
     `origin` = адреса цілі, свіжий fetch. ⛔ Відмову fetch не ковтаємо: без свіжого origin «відстає» бреше нулем.
-    Гілки на origin ще нема — не відмова: перший push її створить (лише на порожньому репо, див. `_checkout`)."""
+    Гілки на origin ще нема — не відмова: перший push її створить (лише на порожньому репо, див. `_checkout`).
+    `fresh_s` (лише `status`): дзеркало є, а успішний fetch був менш ніж `fresh_s` с тому — fetch пропускаємо. `push` і `pull`
+    `fresh_s` не передають і тягнуть завжди. `timeout` — стеля fetch."""
     b = g.t['branch']
     if not os.path.isdir(os.path.join(md, '.git')):
         if os.path.lexists(md):
@@ -455,6 +543,7 @@ def _ensure(g, md):
         except OSError as e:
             raise _err(g.ctx, 'vcs-error', f'mirror: cannot make a folder for the clone: {e}') from None
         try:
+            # Клон усередині `status` лишається з повною стелею `CLONE_TIMEOUT`: тут межує лише ssh `ConnectTimeout` (прийнято).
             r = g.run(['clone', '--quiet', '--branch', b, '--', g.t['repo'], tmp], parent, CLONE_TIMEOUT)
             if r.returncode == 0:
                 # `--branch <тег>` теж вдається (detached HEAD), але гілки `<b>` у клоні нема: працювати так тихо не можна.
@@ -475,14 +564,18 @@ def _ensure(g, md):
                 os.rename(tmp, md)
             except OSError as e:
                 raise _err(g.ctx, 'vcs-error', f'mirror: cannot put the clone in place: {e}') from None
+            _stamp(md, b)
         finally:
             if os.path.isdir(tmp):
                 shutil.rmtree(tmp, ignore_errors=True)
         return
     _align_remote(g, md)
-    r = g.run(['fetch', '--quiet', 'origin', b], md)
+    if fresh_s and _fresh(md, b, fresh_s):
+        return
+    r = g.run(['fetch', '--quiet', 'origin', b], md, timeout)
     if r.returncode != 0 and not _no_branch(r):
         raise g.fail('fetch', r)
+    _stamp(md, b)
 
 
 def _align_remote(g, md):
@@ -613,9 +706,10 @@ def status(ctx, target):
     """Стан дзеркала цілі після свіжого fetch. «Відстає» по ВСЬОМУ репо (`behind`) і по теці задачі (`behind_path`) —
     різні новини: перше наздоганяється само, друге блокує push. Не чекає на зайняте дзеркало (`vcs-busy`)."""
     t = validate(ctx, target)
-    g, md = _Git(ctx, t), _mirror(ctx, t)
+    g, md = _Git(ctx, t, connect_timeout=STATUS_CONNECT_TIMEOUT, compose_ssh=True), _mirror(ctx, t)
+    g.repo_dir = md
     with _Lock(ctx, md, wait=0):
-        _ensure(g, md)
+        _ensure(g, md, fresh_s=_status_fresh_s(), timeout=STATUS_GIT_TIMEOUT)
         b = t['branch']
         return {'behind': _count(g, md, f'{b}..origin/{b}'),
                 'behind_path': _count(g, md, f'{b}..origin/{b}', t['path']),

@@ -18,7 +18,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -138,4 +138,76 @@ test("публікація ЛІГИ: клік → модуль → фальши�
   /* Жодної мережі: свідок, що запити були (інакше «жодного» зеленіло б на порожнечі), і жодного не-localhost. */
   assert.ok(requests.length > 5, `свідок: замало запитів (${requests.length})`);
   assert.deepEqual(outside, [], `сторінка вийшла за межі машини: ${outside.join(", ")}`);
+});
+
+/* Свіжа задача: її єдина ітерація НЕ позначена (`published: false`). Перший клік «Опублікувати» не мусить відмовляти «жодної ітерації
+   не позначено»: клієнт шле відкриту ітерацію (`it`), сервер позначає її, коли нічого не позначено. Мережі нема (той самий фальшивий
+   `npx`, що й вище); публікація закінчується тим самим текстом ЛІГИ «URL не знайдено», а слід цього діалогу лишається в кільці
+   помилок клієнта — без жодного id. Мутація: клієнт знову шле `{}` → вікно «Жодної ітерації не позначено» і нема виклику `deploy`. */
+test("перший клік на свіжій задачі (ітерація не позначена) публікує: позначає ітерацію, доходить до деплою, слід у кільці", async (t) => {
+  const fakeDir = mkdtempSync(path.join(tmpdir(), "dc-live-npx-"));
+  t.after(() => rmSync(fakeDir, { recursive: true, force: true }));
+  const made = spawnSync("python3", ["-B", "-c",
+    "import sys; sys.path.insert(0, sys.argv[1]); import fake_npx; "
+    + "fake_npx.make(sys.argv[2], {'deploy': {'code': 0, 'stdout': 'Done, no address here'}, 'link': {'code': 0}})",
+    TESTS, fakeDir], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+
+  const A = taskFixture({
+    html: (id) => `<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>${id}</title></head><body><h1>${id}</h1></body></html>`,
+  });
+  t.after(() => rmSync(A.dir, { recursive: true, force: true }));
+  const itersFile = path.join(A.dir, "iterations.json");
+  const marked = () => JSON.parse(readFileSync(itersFile, "utf8")).iterations.map((i) => !!i.published);
+  writeFileSync(itersFile, JSON.stringify({ iterations: [{ id: "it1", date: "24.08.2026 12:00", note: "фікстура", published: false }] }));
+  assert.deepEqual(marked(), [false], "свідок: ітерація не позначена до кліку");
+
+  const server = await startServer(null, {
+    portBase: PORT_BASE,
+    env: { PATH: `${fakeDir}:${process.env.PATH}` },
+    spaces: [{ name: "Liga", id: "liga", color: "space-2", legacy: true, roles: ["vcs", "publish"], tasks: { a: { dir: A.dir, title: "Задача A" } } }],
+  });
+  t.after(() => stop(server.child));
+  t.after(() => rmSync(server.home, { recursive: true, force: true }));
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: VIEW });
+  t.after(() => context.close());
+  await context.route((u) => !isLocal(u.href), (route) => route.abort("blockedbyclient"));
+  const page = await context.newPage();
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/publish") sent.push(r.postData()); });
+
+  await page.goto(`${server.url}/app/`);
+  await page.waitForSelector('#bar [data-act="publish"]', { timeout: 15000 });
+  const respP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/publish" && r.request().method() === "POST");
+  await page.click('[data-act="publish"]');
+  const res = await respP;
+  assert.equal(res.status(), 200, `перший клік на свіжій задачі: ${res.status()} ${await res.text().catch(() => "")}`);
+
+  /* Вікно — текст «URL не знайдено» (деплой дійшов до кінця), а не «Жодної ітерації не позначено…». */
+  const box = page.locator(".cv-ask");
+  await box.waitFor({ timeout: 30000 });
+  const shown = await box.textContent();
+  assert.ok(!/Жодної ітерації не позначено/.test(shown), `перший клік дав відмову «нічого не позначено»: ${shown}`);
+  assert.ok(shown.includes(legacyNoUrl()), `у вікні нема тексту ЛІГИ «URL не знайдено»; є: ${shown}`);
+
+  /* Клієнт надіслав відкриту ітерацію; сервер її позначив; фальшивий npx бачив і link, і deploy. */
+  assert.equal(sent.length, 1, "клік не дійшов до справжнього /api/publish рівно раз");
+  assert.deepEqual(JSON.parse(sent[0]), { it: "it1" });
+  assert.deepEqual(marked(), [true], "iterations.json: ітерацію не позначено");
+  const subs = npxCalls(fakeDir).map((c) => c.argv[2]);
+  assert.ok(subs.includes("link") && subs.includes("deploy"), `запит не дійшов до деплою: ${subs.join(",")}`);
+
+  /* Кільце помилок клієнта: один слід, без id. Той самий екземпляр модуля, що й у застосунку (`/app/err-ring.js`). */
+  const ring = await page.evaluate(async () => (await import("/app/err-ring.js")).list());
+  const trail = ring.filter((e) => e.msg.startsWith("publish:"));
+  assert.deepEqual(trail, [{ msg: "publish: publishDeployFailed", file: "app/app.js", line: 0 }]);
+  assert.ok(!/it1|\ba\b|pv-\d/.test(trail[0].msg), "у сліді є ідентифікатор");
+  /* Крапка в списку ітерацій горить БЕЗ перезавантаження: відмова оновлює смугу, бо сервер уже позначив ітерацію. Чекаємо за умовою. */
+  await page.click('.cv-ask [data-a="ok"]');
+  await page.waitForSelector(".cv-ask", { state: "detached" });
+  await page.click('#bar [data-dd="pub"]');
+  await page.waitForSelector('#bar .dd--right [data-act="togglepub"] .chk--on', { timeout: 10000 });
 });

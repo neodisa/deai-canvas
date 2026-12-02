@@ -416,7 +416,7 @@ export function paletteActions(state) {
      ⌘K теж доходить до рамки: Enter у палітрі — такий самий жест, як клік. */
   const figmaWhy = figmaWhyKey(s);
   /* Вимкнено в просторі (`tools.figma === false`, «Налаштування → Модулі») — пункту нема, як і кнопки в смузі. */
-  if (!figmaOff(s.space)) {
+  if (!figmaOff(s.space) && s.mode !== "flow") {   // у «Флоу» пункту нема, як і кнопки в смузі
     out.push({
       id: "figma", group: "gPub", labelKey: "toFigma", icon: "figma", act: "figma",
       disabled: !!figmaWhy, whyKey: figmaWhy,

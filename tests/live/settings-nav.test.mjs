@@ -11,7 +11,8 @@
  *   4 (перезавантаження)       — читання `localStorage[SEC_KEY]` на старті (`connSec`).
  *   5 (⌘K → mods)              — `setConnSec('mods')` у `BAR_ACTIONS.conn`.
  *   6 (вузько → рядок)         — медіазапит `max-width:759px` у `styles.css`.
- *   8 (колір простору)         — `paintSpaceColor` (`data-space-color` на `<html>`) і правила `:root[data-space-color]`; запис — `spaceSave`;
+ *   8 (колір простору)         — `paintSpaceColor` (`data-space-color` на `<html>`) і правила `:root[data-space-color]` (`--sp-k:0`,
+ *                                 `--sp-mark`); запис — `spaceSave`;
  *                                 стрілки радіогрупи — `keydown` у `wireHome`; назва — Enter/`focusout` (`commitSpaceName`).
  *   9 (Загальне)               — `case 'lang'` + `switchLang` у `wireHome`; рядок «Окреме вікно» — `generalBodyHTML` за `pwa.canInstall()`;
  *                                 перемальовка на `beforeinstallprompt` — слухач біля `initPwa`.
@@ -39,7 +40,9 @@ async function boot(t, { color = "space-2", second = false } = {}) {
   const X = taskFixture({ html: MOCKUP });
   const spaces = [{ name: "Studio", id: "studio", color, tasks: { t1: { dir: X.dir, title: "Задача" } } }];
   if (second) { const Y = taskFixture({ html: MOCKUP }); spaces.push({ name: "Other", id: "other", color, tasks: { t2: { dir: Y.dir, title: "Інша" } } }); }
-  const server = await startServer(null, { portBase: PORT_BASE, spaces });
+  /* Для всіх тестів файлу: сервер не мусить залежати від `origin` чекауту (локальний шлях давав би в «Оновленні» `state: ok`, а тест 10
+     чекає «вимкнено» при `DEAI_NO_UPDATE_CHECK=1`). Адресу не відкривають: вимкнена перевірка не доходить до `ls-remote`. */
+  const server = await startServer(null, { portBase: PORT_BASE, spaces, env: { DEAI_UPDATE_REMOTE: "https://example.invalid/deai.git" } });
   t.after(() => stop(server.child));
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
@@ -81,7 +84,8 @@ test("1–6: шестерня → «Модулі»; клік по розділу
 
   await page.reload();
   await waitBarReady(page, 15000);
-  await gear(page);
+  /* Шестерня — перемикач: адреса після перезавантаження вже веде на «Налаштування», і клік по ній їх закрив би. */
+  await page.waitForSelector(".set-nav", { timeout: 15000 });
   assert.deepEqual(await cur(page), ["keys"], "після перезавантаження — той самий");
 
   await leave(page);
@@ -116,9 +120,73 @@ test("7: перемикач простору в фішці «Налаштува�
   assert.deepEqual(errors, []);
 });
 
-/** Відтінок OKLCH з обчисленого кольору (`oklch(...)` чи `rgb(...)`): сторінка віддає те, що вважає потрібним. */
+/* Шестерня — перемикач: на сторінці «Налаштування» вона вже «натиснута» (`ctl--on`), тож повторний клік закриває сторінку
+   і вертає туди, звідки її відкрили (запобіжник — `settingsFrom` у `BAR_ACTIONS.settings`). */
+test("7b: повторний клік по шестерні закриває «Налаштування» — назад у задачу чи в «Задачі»", async (t) => {
+  const { page, errors } = await boot(t);
+  const homeHidden = () => page.evaluate(() => document.getElementById("tasks-home")?.hidden !== false);
+  const setGone = () => page.waitForSelector(".set-nav", { state: "hidden", timeout: 15000 });
+  /* З відкритої задачі: на старті вкладка задачі вже відкрита, оверлей схований. */
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false && document.querySelector("#tabs .tab--on"), null, { timeout: 15000 });
+  const tabBefore = await page.locator("#tabs .tab--on").first().textContent();
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), true, "з задачі — шестерня повертає на задачу (оверлей схований)");
+  assert.equal(await page.locator("#tabs .tab--on").first().textContent(), tabBefore, "та сама вкладка задачі");
+  /* З «Задач»: назад у «Задачі». */
+  await goTasks(page);
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), false, "із «Задач» — шестерня повертає в «Задачі»");
+  await page.waitForSelector("#bar .space-chip", { timeout: 15000 });
+  assert.deepEqual(errors, []);
+});
+
+/* Куди вертає шестерня, визначає той вхід у «Налаштування», що був ОСТАННІМ, а не останній клік по шестерні: інші входи
+   (фішка простору, ⌘K) теж записують, звідки зайшли (`enterConnections`). */
+test("7c: шестерня вертає туди, звідки «Налаштування» відкрив ОСТАННІЙ вхід, а не шестерня з минулого разу", async (t) => {
+  const { page, errors } = await boot(t);
+  const homeHidden = () => page.evaluate(() => document.getElementById("tasks-home")?.hidden !== false);
+  const setGone = () => page.waitForSelector(".set-nav", { state: "hidden", timeout: 15000 });
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false && document.querySelector("#tabs .tab--on"), null, { timeout: 15000 });
+  /* (а) із задачі: шестерня туди й назад (запамʼятала «задача»); потім «Задачі» → фішка → «Налаштування» → шестерня → «Задачі». */
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  await page.click('#tabs [data-act="home"]');
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden === false, null, { timeout: 15000 });
+  await page.click('#bar [data-dd="space"]');
+  await page.waitForSelector('.dd--spaces [data-act="conn"]', { timeout: 15000 });
+  await page.click('.dd--spaces [data-act="conn"]');
+  await page.waitForSelector(".set-nav", { state: "visible", timeout: 15000 });
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), false, "(а) відкрито з «Задач» не шестернею — шестерня вертає в «Задачі»");
+  /* (б) дзеркало: із «Задач» шестерня туди й назад (запамʼятала «Задачі»); у задачі ⌘K → «Налаштування» → шестерня → задача. */
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  await page.click('#tabs [data-act="tab"]');
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false, null, { timeout: 15000 });
+  await page.keyboard.press("Control+k");
+  await page.locator("#palq").waitFor({ state: "visible" });
+  await page.fill("#palq", "Налаштування простору");
+  await page.waitForFunction(() => document.querySelectorAll(".pal-it").length >= 1, null, { timeout: 5000 });
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".set-nav", { state: "visible", timeout: 15000 });
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), true, "(б) відкрито із задачі не шестернею — шестерня вертає в задачу");
+  assert.deepEqual(errors, []);
+});
+
+/** Відтінок OKLCH з обчисленого кольору (`oklch(...)` чи `rgb(...)`): сторінка віддає те, що вважає потрібним. `--змінна` — з `<html>`. */
 async function hueOf(page, selector) {
-  const css = await page.locator(selector).first().evaluate((n) => getComputedStyle(n).backgroundColor);
+  const css = selector.startsWith("--")
+    ? await page.evaluate((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(), selector)
+    : await page.locator(selector).first().evaluate((n) => getComputedStyle(n).backgroundColor);
   const ok = css.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
   if (ok) return Number(ok[3]);
   const [r, g, b] = css.match(/[\d.]+/g).slice(0, 3).map((v) => { const c = Number(v) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
@@ -129,9 +197,20 @@ async function hueOf(page, selector) {
   const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
   return ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
 }
+/** Фон таким, яким його малює браузер: обчислене значення в canvas 1×1 → `rgb(r, g, b)`. Рядок `oklch(… 0 300)` несе відтінок і
+ *  при нульовій хромі, тож порівнюємо пікселі, а не рядки. */
+const paintOf = (page, selector) => page.locator(selector).first().evaluate((n) => {
+  const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#ff00ff";
+  ctx.fillStyle = getComputedStyle(n).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgb(${r}, ${g}, ${b})`;
+});
+const grey = (rgb) => { const c = rgb.match(/\d+/g).map(Number); return Math.max(...c) - Math.min(...c) <= 1; };
 const sw = (page, name) => page.locator(".sw", { hasText: name });
 
-test("8: колір простору — «Фіолетовий» фарбує вікно (hue ≈ 300), «Зелений» вертає початковий; стрілки, фішка, назва", async (t) => {
+test("8: колір простору — лише маркер (рішення власника 01.12.2026): «Фіолетовий» фарбує маркер і фішку (hue ≈ 300), вікно лишається сірим; «Зелений» вертає; стрілки, назва", async (t) => {
   const { page, errors } = await boot(t, { color: "space-1" });
   await gear(page);
   await page.click('.set-nav [data-v="space"]');
@@ -139,18 +218,19 @@ test("8: колір простору — «Фіолетовий» фарбує �
   assert.equal(await h1(page), "Простір");
   assert.equal(await page.locator("#set-sp-name").inputValue(), "Studio");
   assert.equal(await page.locator(".sp-path span").count(), 1, "тека показана");
-  const initialBg = await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor);
+  const initialBg = await paintOf(page, "#bar");
   const initialMeta = await page.locator('meta[name="theme-color"]').getAttribute("content");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-1");
   assert.equal(await page.locator('.sw[aria-checked="true"]').count(), 1);
-  assert.ok(Math.abs((await hueOf(page, "#bar")) - 162) < 6, "початково — зелений відтінок");
+  assert.ok(grey(initialBg), `смуга сіра: ${initialBg}`);
+  assert.ok(Math.abs((await hueOf(page, "--sp-mark")) - 162) < 6, "початково — зелений маркер");
 
   await sw(page, "Фіолетовий").click();
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-5", null, { timeout: 15000 });
-  const hue = await hueOf(page, "#bar");
-  assert.ok(Math.abs(hue - 300) < 8, `смуга фіолетова: hue ${hue}`);
-  assert.notEqual(await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor), initialBg);
-  assert.notEqual(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta, "theme-color пішов за простором");
+  const hue = await hueOf(page, "--sp-mark");
+  assert.ok(Math.abs(hue - 300) < 8, `маркер фіолетовий: hue ${hue}`);
+  assert.equal(await paintOf(page, "#bar"), initialBg, "вікно за простором не йде");
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta, "theme-color лишився сірим");
   assert.match(await page.locator(".space-chip .space-dot, .space-chip [style]").first().getAttribute("style"), /--space-5/, "фішка простору — фіолетова");
   assert.equal(await sw(page, "Фіолетовий").getAttribute("aria-checked"), "true");
 
@@ -160,7 +240,7 @@ test("8: колір простору — «Фіолетовий» фарбує �
   assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-5", "колір пережив перезавантаження");
 
   /* Клавіатура: радіогрупа — стрілки ходять по колу й одразу вибирають; у Tab-порядку одна плитка. */
-  await gear(page);
+  await page.waitForSelector(".set-nav", { timeout: 15000 });   // адреса після перезавантаження вже веде на «Налаштування»; шестерня їх закрила б
   await page.click('.set-nav [data-v="space"]');
   await page.waitForSelector(".sw-grid");
   assert.equal(await page.locator('.sw[tabindex="0"]').count(), 1);
@@ -168,7 +248,7 @@ test("8: колір простору — «Фіолетовий» фарбує �
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-6", null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => document.activeElement?.dataset?.val), "space-6", "фокус пішов за вибором");
-  assert.ok(Math.abs((await hueOf(page, "#bar")) - 200) < 8, "бірюзовий");
+  assert.ok(Math.abs((await hueOf(page, "--sp-mark")) - 200) < 8, "бірюзовий маркер");
 
   /* Назва: Enter зберігає й дзеркалиться в навігації. */
   await page.fill("#set-sp-name", "Нова назва");
@@ -177,7 +257,7 @@ test("8: колір простору — «Фіолетовий» фарбує �
 
   await sw(page, "Зелений").click();
   await page.waitForFunction(() => document.documentElement.dataset.spaceColor === "space-1", null, { timeout: 15000 });
-  assert.equal(await page.locator("#bar").evaluate((n) => getComputedStyle(n).backgroundColor), initialBg, "«Зелений» повернув початковий фон");
+  assert.equal(await paintOf(page, "#bar"), initialBg, "фон той самий і з «Зеленим»");
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), initialMeta);
   assert.deepEqual(errors, []);
 });

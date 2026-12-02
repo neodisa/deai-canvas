@@ -92,11 +92,15 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         env = {'HOME': self.tmp, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
                'GIT_AUTHOR_NAME': 'T', 'GIT_AUTHOR_EMAIL': 't@t',
-               'GIT_COMMITTER_NAME': 'T', 'GIT_COMMITTER_EMAIL': 't@t'}
+               'GIT_COMMITTER_NAME': 'T', 'GIT_COMMITTER_EMAIL': 't@t',
+               # Тротлінг fetch у `status` (T3) вимкнено: тести нижче чекають свіжого origin на кожен виклик. Власні тести
+               # тротлінгу (`StatusThrottle`) знімають змінну самі.
+               'DEAI_GIT_STATUS_FRESH_S': '0'}
         p = mock.patch.dict(os.environ, env)
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop('GIT_SSH_COMMAND', None)
+        os.environ.pop('GIT_SSH', None)
         self.m = load()
         self.cache = os.path.join(self.tmp, 'cache')
 
@@ -564,7 +568,7 @@ class Transport(Base):
         rec = Recorder((0, ''))
         self.go(rec, t)
         self.assertEqual(rec.env(0)['GIT_SSH_COMMAND'],
-                         f"ssh -o BatchMode=yes -i '{k}' -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new")
+                         f"ssh -o BatchMode=yes -i {shlex.quote(k)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new")
 
     @unittest.skipIf(os.name == 'nt', 'sh -c — лише POSIX')
     def test_the_key_is_one_shell_word_whatever_its_name(self):
@@ -1307,6 +1311,322 @@ class Status(Repo):
             self.refused(lambda: self.m.push(self.ctx(), t, src, self.META), 'vcs-bad-target')
             self.refused(lambda: self.m.pull(self.ctx(), t, dst), 'vcs-bad-target')
         self.assertEqual(boom.calls, [])
+
+
+class StatusSsh(Base):
+    """`status` складає ssh-команду з людської (`GIT_SSH_COMMAND` → `core.sshCommand` → `ssh`) і додає `ConnectTimeout`; без
+    `compose_ssh` (push, pull, check) `_ssh` і `_env` лишаються як були."""
+
+    def target(self, **kw):
+        t = {'repo': 'git@h:A/b.git', 'path': 'mockup/t1', 'branch': 'main', 'ssh_key': None, 'host_ip': None}
+        t.update(kw)
+        return t
+
+    def status_git(self, **kw):
+        return self.m._Git(self.ctx(), self.target(**kw), connect_timeout=5, compose_ssh=True)
+
+    def core_ssh(self, value):
+        cfg = os.path.join(self.tmp, 'gitconfig')
+        sh(['git', 'config', '--file', cfg, 'core.sshCommand', value], self.tmp)
+        return mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': cfg})
+
+    def test_neither_the_env_nor_the_config_means_plain_ssh_with_the_connect_timeout(self):
+        self.assertEqual(self.status_git()._ssh(None), 'ssh -o ConnectTimeout=5')
+        self.assertEqual(self.status_git()._env()['GIT_SSH_COMMAND'], 'ssh -o ConnectTimeout=5')
+
+    def test_the_humans_git_ssh_command_is_kept_and_the_timeout_appended(self):
+        os.environ['GIT_SSH_COMMAND'] = 'ssh -o HostKeyAlias=x'
+        self.assertEqual(self.status_git()._ssh(None), 'ssh -o HostKeyAlias=x -o ConnectTimeout=5')
+
+    def test_core_ssh_command_is_kept_and_the_timeout_appended(self):
+        with self.core_ssh('ssh -F /my/config'):
+            self.assertEqual(self.status_git()._ssh(None), 'ssh -F /my/config -o ConnectTimeout=5')
+
+    def test_git_ssh_command_outranks_core_ssh_command(self):
+        os.environ['GIT_SSH_COMMAND'] = 'ssh -o A=1'
+        with self.core_ssh('ssh -F /my/config'):
+            self.assertEqual(self.status_git()._ssh(None), 'ssh -o A=1 -o ConnectTimeout=5')
+
+    def test_core_ssh_command_is_read_once_per_git_and_before_the_modules_own_command(self):
+        calls = []
+        real = subprocess.run
+
+        def run(argv, **kw):
+            calls.append((argv, kw.get('env')))
+            return real(argv, **kw)
+        k = self.key_file()
+        with self.core_ssh('ssh -F /my/config'), mock.patch.object(self.m.subprocess, 'run', run):
+            g = self.status_git(ssh_key=k)
+            first, second = g._env()['GIT_SSH_COMMAND'], g._env()['GIT_SSH_COMMAND']
+        self.assertEqual(first, second)
+        self.assertTrue(first.startswith('ssh -F /my/config -o BatchMode=yes -o ConnectTimeout=5 -i '), first)
+        reads = [c for c in calls if c[0][:3] == ['git', 'config', '--get']]
+        self.assertEqual(len(reads), 1, 'один `git config --get` на `_Git`')
+        self.assertNotIn('GIT_SSH_COMMAND', reads[0][1] or {}, 'читаємо до того, як модуль ставить власну команду')
+
+    def test_a_repo_local_core_ssh_command_in_the_mirror_is_the_one_composed(self):
+        origin = self.bare()
+        tgt = {'repo': origin, 'path': 'p', 'branch': 'main', 'ssh_key': None, 'host_ip': None}
+        mirror = os.path.join(self.tmp, 'mirror')
+        sh(['git', 'clone', '-q', origin, mirror], self.tmp)
+        sh(['git', 'config', 'core.sshCommand', 'ssh -F /local/config'], mirror)
+        g = self.m._Git(self.ctx(), tgt, connect_timeout=5, compose_ssh=True)
+        g.repo_dir = mirror
+        self.assertEqual(g._ssh(None), 'ssh -F /local/config -o ConnectTimeout=5')
+        self.assertEqual(self.status_git()._ssh(None), 'ssh -o ConnectTimeout=5', 'без теки дзеркала — лише глобальне')
+
+    def test_core_ssh_command_is_reread_once_the_clone_appears(self):
+        origin = self.bare()
+        mirror = os.path.join(self.tmp, 'later')
+        g = self.m._Git(self.ctx(), {'repo': origin, 'path': 'p', 'branch': 'main', 'ssh_key': None, 'host_ip': None},
+                        connect_timeout=5, compose_ssh=True)
+        g.repo_dir = mirror
+        self.assertEqual(g._ssh(None), 'ssh -o ConnectTimeout=5', 'дзеркала ще нема')
+        sh(['git', 'clone', '-q', origin, mirror], self.tmp)
+        sh(['git', 'config', 'core.sshCommand', 'ssh -F /late'], mirror)
+        self.assertEqual(g._ssh(None), 'ssh -F /late -o ConnectTimeout=5', 'після клону читаємо в його контексті')
+
+    def test_a_wrapper_with_a_key_or_alias_gets_the_old_base_never_its_own_parts(self):
+        k = self.key_file()
+        with self.core_ssh('/opt/bin/corp-wrapper'):
+            got = self.status_git(ssh_key=k)._ssh(None)
+        self.assertNotIn('corp-wrapper', got)
+        self.assertTrue(got.startswith('ssh -o BatchMode=yes -i '), got)
+        os.environ['GIT_SSH_COMMAND'] = '/opt/bin/env-wrapper --x'
+        got = self.status_git(ssh_key=k)._ssh('h')
+        self.assertTrue(got.startswith('/opt/bin/env-wrapper --x -o BatchMode=yes -i '), got)
+        self.assertNotIn('ConnectTimeout', got, 'обгортці `-o ConnectTimeout` не додаємо')
+        self.assertEqual(got, self.m._Git(self.ctx(), self.target(ssh_key=k))._ssh('h'), 'так само, як push/pull')
+
+    def test_a_wrapper_or_git_ssh_alone_is_left_untouched(self):
+        os.environ['GIT_SSH_COMMAND'] = '/opt/bin/corp-ssh-wrapper --flag'
+        g = self.status_git()
+        self.assertIsNone(g._ssh(None))
+        self.assertEqual(g._env()['GIT_SSH_COMMAND'], '/opt/bin/corp-ssh-wrapper --flag', 'людську команду не чіпаємо')
+        del os.environ['GIT_SSH_COMMAND']
+        os.environ['GIT_SSH'] = '/opt/bin/corp-ssh'
+        self.assertIsNone(self.status_git()._ssh(None))
+        self.assertNotIn('GIT_SSH_COMMAND', self.status_git()._env())
+        with self.core_ssh('/opt/bin/other-wrapper'):
+            self.assertIsNone(self.status_git()._ssh(None), 'обгортка з core.sshCommand — теж без доповнення')
+
+    def test_key_and_alias_parts_are_still_added_on_top(self):
+        k = self.key_file()
+        os.environ['GIT_SSH_COMMAND'] = 'ssh -o HostKeyAlias=x'
+        got = self.status_git(ssh_key=k)._ssh('h')
+        self.assertEqual(got, f"ssh -o HostKeyAlias=x -o BatchMode=yes -o ConnectTimeout=5 -i {shlex.quote(k)} -o IdentitiesOnly=yes "
+                              f"-o StrictHostKeyChecking=accept-new -o HostKeyAlias=h")
+
+    def test_without_the_flag_ssh_and_env_are_as_they_were(self):
+        """push, pull, check: ні читання `core.sshCommand`, ні `ConnectTimeout` без ключа чи IP; ключ — як завжди."""
+        reads = []
+        real = subprocess.run
+
+        def run(argv, **kw):
+            reads.append(argv)
+            return real(argv, **kw)
+        plain = self.m._Git(self.ctx(), self.target())
+        with self.core_ssh('ssh -F /my/config'), mock.patch.object(self.m.subprocess, 'run', run):
+            self.assertIsNone(plain._ssh(None))
+            self.assertNotIn('GIT_SSH_COMMAND', plain._env())
+            self.assertIsNone(self.m._Git(self.ctx(), self.target(), connect_timeout=3)._ssh(None), 'check: без ключа — нічого')
+        self.assertEqual(reads, [], 'без compose_ssh `git config` не читається')
+        os.environ['GIT_SSH_COMMAND'] = 'ssh -F /h'
+        self.assertEqual(plain._env()['GIT_SSH_COMMAND'], 'ssh -F /h')
+        k = self.key_file()
+        self.assertEqual(self.m._Git(self.ctx(), self.target(ssh_key=k), connect_timeout=3)._ssh(None),
+                         f"ssh -F /h -o BatchMode=yes -o ConnectTimeout=3 -i {shlex.quote(k)} -o IdentitiesOnly=yes "
+                         f"-o StrictHostKeyChecking=accept-new")
+        self.assertEqual(self.m._Git(self.ctx(), self.target(ssh_key=k))._ssh('h'),
+                         f"ssh -F /h -o BatchMode=yes -i {shlex.quote(k)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "
+                         f"-o HostKeyAlias=h")
+
+    def test_status_uses_the_composed_command_and_push_does_not(self):
+        origin = self.bare()
+        seen = []
+        real = subprocess.run
+
+        def run(argv, **kw):
+            seen.append((argv, kw))
+            return real(argv, **kw)
+        tgt = {'repo': origin, 'path': 'mockup/t1', 'branch': 'main'}
+        with mock.patch.object(self.m.subprocess, 'run', run):
+            self.m.status(self.ctx(), tgt)
+            self.m.status(self.ctx(), tgt)
+            mark = len(seen)
+            src = os.path.join(self.tmp, 'src')
+            os.makedirs(src)
+            with open(os.path.join(src, 'index.html'), 'w') as f:
+                f.write('x\n')
+            self.m.push(self.ctx(), tgt, src, {'message': 'm', 'author': {'name': 'A', 'email': 'a@x'}})
+        fetches = [kw for argv, kw in seen[:mark] if 'fetch' in argv]
+        self.assertTrue(fetches)
+        self.assertEqual(fetches[0]['env']['GIT_SSH_COMMAND'], 'ssh -o ConnectTimeout=5')
+        self.assertEqual(fetches[0]['timeout'], self.m.STATUS_GIT_TIMEOUT)
+        for argv, kw in seen[mark:]:
+            self.assertFalse(argv[:2] == ['git', 'config'] and 'core.sshCommand' in argv, 'push читає core.sshCommand')
+            if kw.get('env') is not None:
+                self.assertNotIn('GIT_SSH_COMMAND', kw['env'], f'push: {argv}')
+        push_fetch = [kw for argv, kw in seen[mark:] if 'fetch' in argv]
+        self.assertTrue(push_fetch)
+        self.assertEqual(push_fetch[0]['timeout'], self.m.GIT_TIMEOUT)
+
+
+class StatusThrottle(Repo):
+    """Свіжий fetch не повторюється `STATUS_FETCH_FRESH_S` с; `push`/`pull` тягнуть завжди; провальний fetch свіжим не стає."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop('DEAI_GIT_STATUS_FRESH_S', None)
+        self.fetches = []
+        real = subprocess.run
+
+        def run(argv, **kw):
+            if 'fetch' in argv:
+                self.fetches.append(kw.get('timeout'))
+            return real(argv, **kw)
+        p = mock.patch.object(self.m.subprocess, 'run', run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def status(self, origin):
+        return self.m.status(self.ctx(), self.target(origin))
+
+    def stamp(self, origin):
+        return os.path.join(self.mirror(origin), '.git', 'deai-fetched')
+
+    def age(self, origin, secs):
+        old = time.time() - secs
+        os.utime(self.stamp(origin), (old, old))
+
+    def test_a_fresh_mirror_is_not_fetched_again_and_a_stale_one_is(self):
+        origin = self.bare()
+        self.status(origin)                              # клон — fetch не потрібен, позначку ставить клон
+        self.assertEqual(self.fetches, [])
+        self.status(origin)
+        self.assertEqual(self.fetches, [], 'у вікні 30 с — без fetch')
+        self.age(origin, self.m.STATUS_FETCH_FRESH_S + 5)
+        self.status(origin)
+        self.assertEqual(self.fetches, [self.m.STATUS_GIT_TIMEOUT], 'застаріла позначка — один fetch зі стелею статусу')
+        self.status(origin)
+        self.assertEqual(len(self.fetches), 1, 'після успішного fetch вікно знову свіже')
+
+    def test_a_throttled_status_does_not_see_a_new_peer_commit_until_the_window_ends(self):
+        origin = self.bare()
+        self.assertEqual(self.status(origin)['behind'], 0)
+        self.peer_commit({'a.txt': '1\n'})
+        self.assertEqual(self.status(origin)['behind'], 0)
+        self.age(origin, 100)
+        self.assertEqual(self.status(origin)['behind'], 1)
+
+    def test_the_window_is_overridable_and_zero_always_fetches(self):
+        origin = self.bare()
+        self.status(origin)
+        with mock.patch.dict(os.environ, {'DEAI_GIT_STATUS_FRESH_S': '0'}):
+            self.status(origin)
+            self.status(origin)
+        self.assertEqual(len(self.fetches), 2)
+        with mock.patch.dict(os.environ, {'DEAI_GIT_STATUS_FRESH_S': '1000'}):
+            self.age(origin, 500)
+            self.status(origin)
+        self.assertEqual(len(self.fetches), 2, 'вікно 1000 с: позначці 500 с — ще свіжа')
+        with mock.patch.dict(os.environ, {'DEAI_GIT_STATUS_FRESH_S': '100'}):
+            self.age(origin, 500)
+            self.status(origin)
+        self.assertEqual(len(self.fetches), 3)
+        for junk in ('abc', '-5', ''):
+            with mock.patch.dict(os.environ, {'DEAI_GIT_STATUS_FRESH_S': junk}):
+                self.assertEqual(self.m._status_fresh_s(), self.m.STATUS_FETCH_FRESH_S, junk)
+
+    def test_a_failed_fetch_does_not_refresh_the_stamp(self):
+        """Свідок вибору: git торкає `.git/FETCH_HEAD` і на ВІДМОВНОМУ fetch, тож за ним провал виглядав би свіжим."""
+        origin = self.bare()
+        self.status(origin)
+        self.age(origin, 100)
+        stamp_before = os.stat(self.stamp(origin)).st_mtime
+        fh = os.path.join(self.mirror(origin), '.git', 'FETCH_HEAD')
+        self.git(self.mirror(origin), 'fetch', '-q', 'origin', 'main')
+        os.utime(fh, (stamp_before, stamp_before))
+        moved = origin + '.moved'
+        os.rename(origin, moved)
+        with self.assertRaises(FakeModuleError):
+            self.status(origin)
+        self.assertEqual(os.stat(self.stamp(origin)).st_mtime, stamp_before, 'провальний fetch не оновлює позначку')
+        self.assertGreater(os.stat(fh).st_mtime, stamp_before + 1, 'а FETCH_HEAD git торкнув — на ньому тротлінг не будують')
+        n = len(self.fetches)
+        with self.assertRaises(FakeModuleError):
+            self.status(origin)                           # наступний виклик знову йде в мережу, а не бере «свіже»
+        self.assertEqual(len(self.fetches), n + 1)
+
+    def test_a_stamp_from_the_future_is_not_fresh(self):
+        origin = self.bare()
+        self.status(origin)
+        fut = time.time() + 1000
+        os.utime(self.stamp(origin), (fut, fut))
+        self.status(origin)
+        self.assertEqual(len(self.fetches), 1, 'від’ємний вік (годинник назад) — не свіжа позначка')
+
+    def test_a_clone_stamps_the_mirror(self):
+        origin = self.bare()
+        self.status(origin)
+        self.assertTrue(os.path.isfile(self.stamp(origin)), 'клон ставить позначку')
+        with open(self.stamp(origin), encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'main')
+
+    def test_a_fetch_of_a_branch_missing_on_the_remote_still_stamps(self):
+        """`_no_branch`: origin відповів («такої гілки нема») — це не відмова, і наступний status у вікні не питає знову."""
+        origin = self.bare()
+        self.status(origin)
+        self.age(origin, 100)
+        sh(['git', 'update-ref', '-d', 'refs/heads/main'], origin)
+        before = os.stat(self.stamp(origin)).st_mtime
+        self.status(origin)
+        self.assertGreater(os.stat(self.stamp(origin)).st_mtime, before + 50)
+        n = len(self.fetches)
+        self.status(origin)
+        self.assertEqual(len(self.fetches), n)
+
+    def test_a_stamp_for_another_branch_is_not_fresh(self):
+        origin = self.bare()
+        self.status(origin)
+        with open(self.stamp(origin), 'w') as f:
+            f.write('other')
+        self.status(origin)
+        self.assertEqual(len(self.fetches), 1)
+
+    def test_push_and_pull_fetch_even_with_a_fresh_stamp(self):
+        origin = self.bare()
+        self.status(origin)
+        src = os.path.join(self.tmp, 'src')
+        os.makedirs(src)
+        with open(os.path.join(src, 'index.html'), 'w') as f:
+            f.write('x\n')
+        self.m.push(self.ctx(), self.target(origin), src, {'message': 'm', 'author': {'name': 'A', 'email': 'a@x'}})
+        self.assertEqual(self.fetches[:1], [self.m.GIT_TIMEOUT], 'push тягне з повною стелею, хоч позначка свіжа')
+        n = len(self.fetches)
+        dst = os.path.join(self.tmp, 'dst')
+        os.makedirs(dst)
+        self.m.pull(self.ctx(), self.target(origin), dst)
+        self.assertGreater(len(self.fetches), n, 'pull теж')
+
+    @unittest.skipIf(os.name == 'nt', 'фальшивий git — shell-скрипт')
+    def test_a_fetch_that_never_answers_is_offline_within_the_status_ceiling(self):
+        origin = self.bare()
+        self.status(origin)
+        self.age(origin, 100)
+        real_git = shutil.which('git')
+        fake = os.path.join(self.tmp, 'fakebin')
+        os.makedirs(fake)
+        with open(os.path.join(fake, 'git'), 'w') as f:
+            f.write(f'#!/bin/sh\nfor a in "$@"; do [ "$a" = fetch ] && exec sleep 8; done\nexec {shlex.quote(real_git)} "$@"\n')
+        os.chmod(os.path.join(fake, 'git'), 0o755)
+        self.m.STATUS_GIT_TIMEOUT = 1
+        t0 = time.monotonic()
+        with mock.patch.dict(os.environ, {'PATH': fake + os.pathsep + os.environ['PATH']}):
+            with self.assertRaises(FakeModuleError) as cm:
+                self.status(origin)
+        self.assertEqual(cm.exception.code, 'vcs-offline')
+        self.assertLess(time.monotonic() - t0, 5, 'не чекали 8 с фальшивого fetch')
 
 
 class Push(Repo):

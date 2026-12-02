@@ -160,27 +160,27 @@ test("1: простір без інтеграцій — «Опублікуват
     "у смузі простору без інтеграцій немає «Опублікувати»: неявний static-publish не публікує"));
   assert.equal(await pubLabel(page), "Опублікувати", "свідок: ще нічого не опубліковано");
 
-  /* Позначити ітерацію. Фікстура віддає її вже позначеною — знімаємо й ставимо назад ЧЕРЕЗ ІНТЕРФЕЙС, а
-     не покладаємось на стартовий стан; між двома кліками — відмова «нічого не позначено»: публікація без
-     позначених ітерацій не мовчить, а каже, що робити. */
+  /* Позначити ітерацію. Фікстура віддає її вже позначеною — знімаємо ЧЕРЕЗ ІНТЕРФЕЙС, а не покладаємось на стартовий
+     стан. Далі — рівно те, що робить дизайнер зі свіжою задачею (її єдина ітерація не позначена): перший клік
+     «Опублікувати» сам позначає відкриту ітерацію й публікує — без відмови «нічого не позначено» (fix/publish-first). */
   assert.equal(await iterMarked(page), true, "свідок: фікстурна ітерація позначена для публікації");
   await page.click('#bar .dd--right [data-act="togglepub"]');
   await waitFlag(X.dir, false);
   await page.keyboard.press("Escape");
+  const first = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/publish" && r.request().method() === "POST");
   await page.click('#bar [data-act="publish"]');
-  await page.waitForSelector(".cv-ask", { timeout: 10000 });
-  assert.match(await page.locator(".cv-ask").innerText(), /Жодної ітерації не позначено/,
-    "публікація без позначених ітерацій не назвала причини");
-  await page.click('.cv-ask [data-a="ok"]');
-  await page.waitForSelector(".cv-ask", { state: "detached" });
-  assert.equal(await pubLabel(page), "Опублікувати", "кнопка лишилась «Публікую…» після відмови");
-  assert.equal(await page.locator('.cv-notice[data-notice="publish-local"]').count(), 0, "плашка успіху на відмові");
-
-  await page.locator('#bar [data-dd="pub"]').waitFor();
-  assert.equal(await iterMarked(page), false, "галочка не знялась");
-  await page.click('#bar .dd--right [data-act="togglepub"]');
+  const firstRes = await first;
+  assert.equal(firstRes.status(), 200, `перший клік на непозначеній ітерації: ${firstRes.status()} ${await firstRes.text()}`);
+  await page.waitForSelector('.cv-notice[data-notice="publish-local"]', { timeout: 10000 });
+  assert.equal(await page.locator(".cv-ask").count(), 0, "перша публікація показала діалог відмови");
   await waitFlag(X.dir, true);
+  await page.locator('#bar [data-dd="pub"]').waitFor();
+  assert.equal(await iterMarked(page), true, "галочка не стала позначеною після першої публікації");
+  await waitText(page, "#bar .lbl-pub", "Оновити");   // перша публікація сама перевернула підпис
   await page.keyboard.press("Escape");
+  /* Плашку першої публікації закриваємо, як людина («Закрити»): інакше плашка після другого кліку була б тією самою, що й після першого. */
+  await page.click('.cv-notice[data-notice="publish-local"] [data-act="dismiss"]');
+  await page.waitForSelector('.cv-notice[data-notice="publish-local"]', { state: "detached", timeout: 10000 });
 
   /* Публікація. Відповідь ловимо, щоб побачити, ДЕ лежить результат, а не лише що плашка зʼявилась. */
   const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/publish" && r.request().method() === "POST");
@@ -197,7 +197,7 @@ test("1: простір без інтеграцій — «Опублікуват
 
   await page.waitForSelector('.cv-notice[data-notice="publish-local"]', { timeout: 10000 });
   assert.equal(await text(page, '.cv-notice[data-notice="publish-local"] span'), "Опубліковано локально");
-  await waitText(page, "#bar .lbl-pub", "Оновити");
+  assert.equal(await pubLabel(page), "Оновити");
   assert.equal(await page.locator('.cv-ask').count(), 0, "діалог помилки на успішній публікації");
 
   /* Що лягло на диск: статична збірка БЕЗ коментатора (його Supabase ззовні не потрібен) і з маркером. */
@@ -255,9 +255,8 @@ test("1: простір без інтеграцій — «Опублікуват
   assert.deepEqual(logs.popups, [], `консоль превʼю не порожня (CORS?):\n${logs.popups.join("\n")}`);
   assert.deepEqual(logs.failed, [], `запити, що впали:\n${logs.failed.join("\n")}`);
   assert.deepEqual(logs.errors, [], `помилки сторінок:\n${logs.errors.join("\n")}`);
-  /* Консоль канваса: єдине, що там МАЄ бути, — відмова 400 з кроку «нічого не позначено» вище. */
-  const canvasNoise = logs.canvas.filter((m) => !/status of 400 \(no iterations marked for publish/.test(m));
-  assert.deepEqual(canvasNoise, [], `консоль канваса не порожня:\n${canvasNoise.join("\n")}`);
+  /* Консоль канваса порожня: відмови 400 «нічого не позначено» більше нема — перший клік публікує. */
+  assert.deepEqual(logs.canvas, [], `консоль канваса не порожня:\n${logs.canvas.join("\n")}`);
 
   /* POST зі сторінки превʼю (її origin — `null`) відхиляється, і НІЧОГО не публікується. Збірку `publish/`
      задачі стираємо ПЕРЕД спробою: справжня публікація відтворила б її, відмова — ні.
