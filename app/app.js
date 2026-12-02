@@ -5151,6 +5151,7 @@ bar.addEventListener('click', (ev) => {
   const hadOpenDd = !!openDd;
   /* Рядок дропдауна просторів — фокус після закриття вернемо на фішку (див. нижче). */
   const fromSpaces = openDd === 'space' && !!el.closest('.dd--spaces');
+  const fromTpl = act === 'tpl' && openDd === 'vp';
   openDd = null;
   /* `publish` малює власний тимчасовий стан («Публікую…», `disabled`)
      СИНХРОННО до першого `await` — негайна перемальовка тут стерла б його
@@ -5165,6 +5166,8 @@ bar.addEventListener('click', (ev) => {
      (`spacenew`/`spaceedit`) далі запамʼятає її як відкривача. */
   if (fromSpaces) focusChip();
   BAR_ACTIONS[act]?.(el.dataset.val, el, ev);
+  /* Те саме для рядка шаблону: меню закрилось разом із рядком, фокус вертаємо на кнопку шаблонів (як Esc). */
+  if (fromTpl) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
 });
 
 /* Перелік ітерацій (фаза И): клавіатура й контекстне меню рядка. Делеговано на `bar`, бо рядки перемальовуються цілком. */

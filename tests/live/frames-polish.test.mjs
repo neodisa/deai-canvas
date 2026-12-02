@@ -17,7 +17,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 import { startServer, taskFixture } from "./fixture.mjs";
-import { createTemplate, openVpMenu, pickTemplate, vpBtn } from "./_vp.mjs";
+import { activeTpl, createTemplate, openVpMenu, pickTemplate, vpBtn } from "./_vp.mjs";
 
 const PORT_BASE = 64700;
 const VIEWS = [{ width: 1440, height: 900 }, { width: 1100, height: 800 }];
@@ -241,6 +241,27 @@ test("шаблони кадру: полірування", async (t) => {
       await page.keyboard.press("Escape");
       await page.locator("#bar .dd--tpl").waitFor({ state: "detached" });
       assert.equal(await focusKey(page), "vp");
+      // вибір шаблону з клавіатури (Enter, потім Пробіл): рядок зникає разом із меню — фокус вертається на кнопку
+      for (const [key, id] of [["Enter", "tablet"], ["Space", "mobile"]]) {
+        await vpBtn(page).focus();
+        await page.keyboard.press("Enter");
+        await page.locator("#bar .dd--tpl").waitFor();
+        for (let i = 0; i < 12 && (await focusKey(page)) !== `tpl:${id}`; i++) await page.keyboard.press("Tab");
+        assert.equal(await focusKey(page), `tpl:${id}`, "Tab дійшов до рядка шаблону");
+        await page.keyboard.press(key);
+        await page.locator("#bar .dd--tpl").waitFor({ state: "detached" });
+        assert.equal(await activeTpl(page), id, `${key}: шаблон застосовано`);
+        assert.equal(await focusKey(page), "vp", `${key}: фокус на кнопці шаблонів, а не на body`);
+      }
+      // Esc у редакторі НОВОГО шаблону: рядка «new» нема — фокус на пункті «＋»
+      await openVpMenu(page);
+      await page.locator('#bar .dd--tpl [data-act="tplnew"]').click();
+      await page.locator("#bar .tpl-ed").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#bar .tpl-ed").waitFor({ state: "detached" });
+      assert.equal(await focusKey(page), "tplnew", "Esc у новому шаблоні веде на «＋»");
+      await page.keyboard.press("Escape");
+      await page.locator("#bar .dd--tpl").waitFor({ state: "detached" });
       // редактор власного: name → w → h
       await openVpMenu(page);
       await page.locator('#bar .tpl-row[data-tpl="t1"] [data-act="tpledit"]').click();
