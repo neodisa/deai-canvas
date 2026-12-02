@@ -321,11 +321,10 @@ test("«В Figma»: кнопка data-act=figma, вимкнена — з disable
   assert.match(on, /<button[^>]*data-act="figma"[^>]*>/);
   assert.match(on, /#i-figma/);
   assert.doesNotMatch(on.match(/<button[^>]*data-act="figma"[^>]*>/)[0], /disabled/);
-  for (const mode of ["overview", "flow"]) {
-    const off = html({ mode }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
-    assert.match(off, / disabled/, mode);
-    assert.match(off, /title="[^"]*Огляд/, mode);
-  }
+  const off = html({ mode: "overview" }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
+  assert.match(off, / disabled/);
+  assert.match(off, /title="[^"]*Огляд/);
+  assert.doesNotMatch(html({ mode: "flow" }), /data-act="figma"/, "у «Флоу» кнопки «В Figma» нема");
   const busy = html({ figmaBusy: true }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
   assert.match(busy, /aria-busy="true"/);
 });
@@ -333,11 +332,9 @@ test("«В Figma»: кнопка data-act=figma, вимкнена — з disable
 test("«В Figma» в «Огляді» без підпису, але з aria-label", () => {
   const btn = (o) => html(o).match(/<button[^>]*data-act="figma"[\s\S]*?<\/button>/)[0];
   assert.match(btn({}), /<span class="lbl-gl">В Figma<\/span>/);
-  for (const mode of ["overview", "flow"]) {
-    const ov = btn({ mode });
-    assert.doesNotMatch(ov, /<span/, mode);
-    assert.match(ov, /aria-label="В Figma"/, mode);
-  }
+  const ov = btn({ mode: "overview" });
+  assert.doesNotMatch(ov, /<span/);
+  assert.match(ov, /aria-label="В Figma"/);
 });
 
 /* Статус Клода з 12.10.2026 живе в острівці внизу робочої області (`claude-status.js`,
@@ -1068,10 +1065,10 @@ test("flow-2c Т-В12: кнопка експорту — data-act/aria-haspopup/
   assert.match(m[0], /title="Експорт · ⇧⌘E"/);
   assert.match(m[0], /data-dd="export"/, "кнопка відкриває меню, а не запускає експорт");
   assert.match(h, /class="ddhost exp-extra"/, "клас ярусу, яким ховає її контейнерний запит");
-  const zx = h.indexOf('class="zone-2x"'), mo = h.indexOf('class="ddhost view-more"'), ex = h.indexOf('data-act="export"'), fg = h.indexOf('data-act="figma"');
+  const zx = h.indexOf('class="zone-2x"'), mo = h.indexOf('class="ddhost view-more"'), ex = h.indexOf('data-act="export"');
   assert.ok(zx >= 0 && mo > zx && ex > mo, "P6: експорт — після «⋯», тобто поза зоною 2x, у правій частині смуги");
   assert.ok(h.indexOf('class="zone zone-3"') < ex, "експорт лежить усередині зони 3");
-  assert.ok(fg > ex, "P6: «В Figma» є й стоїть правіше за експорт");
+  assert.ok(!h.includes('data-act="figma"'), "у «Флоу» «В Figma» нема");
   for (const o of [{ mode: "flow" }, { mode: "layout", flowExport: true }, { mode: "overview", flowExport: true }]) {
     assert.doesNotMatch(html(o), /data-act="export"|exp-extra/, JSON.stringify(o));
   }

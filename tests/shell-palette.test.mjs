@@ -693,9 +693,12 @@ test("«В Figma» є в палітрі, у групі публікації, і 
   assert.equal(f().act, "figma");
   assert.equal(f().group, "gPub");
   assert.equal(f().disabled, false);
-  for (const mode of ["overview", "flow"]) {
-    assert.deepEqual([f({ mode }).disabled, f({ mode }).whyKey], [true, "whyFigmaOverview"], mode);
-  }
+  assert.deepEqual([f({ mode: "overview" }).disabled, f({ mode: "overview" }).whyKey], [true, "whyFigmaOverview"]);
+});
+
+/* У «Флоу» дії «В Figma» нема взагалі — як і кнопки в смузі (`bar-model.js`). */
+test("«Флоу»: у палітрі нема «В Figma»", () => {
+  assert.equal(paletteActions(S({ mode: "flow" })).some((a) => a.id === "figma"), false);
 });
 
 /* ── B4: дерево — команди групи gPage ────────────────────────────────────── */
