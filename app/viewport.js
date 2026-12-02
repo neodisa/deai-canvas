@@ -58,8 +58,8 @@ function parseDim(raw, min, max) {
   /* Затискаємо, а не відкидаємо: «20» — не описка, а намір «якнайвужче», і
      відмова лишила б у полі число, якого немає на екрані. `clamped` існує, щоб
      інтерфейс сказав уголос, що число підмінили. */
-  if (n > max) return { ok: true, n: min, clamped: true };
-  if (n < min) return { ok: true, n: max, clamped: true };
+  if (n < min) return { ok: true, n: min, clamped: true };
+  if (n > max) return { ok: true, n: max, clamped: true };
   return { ok: true, n, clamped: false };
 }
 
