@@ -2975,6 +2975,7 @@ body.fx-printing #fx-print{display:block}
 .tpl-ed>.ico{margin-top:6px;color:var(--mid)}
 .tpl-ed-f{display:flex;flex-direction:column;gap:6px;min-width:0}
 .tpl-sz{display:flex;align-items:center;gap:6px}
+.tpl-in{flex:none}
 .tpl-n{width:100%}
 .tpl-w,.tpl-h{flex:none;width:64px;text-align:center;font-variant-numeric:tabular-nums}
 .tpl-x{flex:none;color:var(--dim)}
@@ -2984,4 +2985,4 @@ body.fx-printing #fx-print{display:block}
   font:inherit;font-size:var(--ds-fs-2);cursor:pointer;display:inline-flex;align-items:center}
 .tpl-btn:hover{color:var(--hi);background:var(--s4)}
 .tpl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
-.tpl-err{font-size:var(--ds-fs-2);color:var(--bad)}
+.tpl-err{font-size:var(--ds-fs-2);color:var(--bad);white-space:normal;overflow-wrap:anywhere}
