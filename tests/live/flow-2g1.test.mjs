@@ -318,12 +318,12 @@ test("4 (P4, поправка 2): «+» усередині пігулки «Аг
   await solo.close();
 });
 
-test("5 (P6): експорт у правій зоні #bar .zone-3 ПЕРЕД «В Figma»; відкриває меню; у .zone-2x його нема", async () => {
+test("5 (P6): експорт у правій зоні #bar .zone-3, відкриває меню; у .zone-2x його нема; пункту «В Figma» у «Флоу» нема", async () => {
   const page = await openFlowMode(page0({ flow: FLOW }));
   await settleFlow(page);
   const order = await page.evaluate(() => [...document.querySelectorAll("#bar .zone-3 > *")].map((e) => (e.querySelector('[data-dd="export"]') ? "export" : e.dataset.act ?? e.className)));
-  const ix = order.indexOf("export"), fg = order.indexOf("figma");
-  assert.ok(ix >= 0 && fg >= 0 && ix < fg, `експорт перед «В Figma»: ${order}`);
+  assert.ok(order.includes("export"), `експорт у правій зоні: ${order}`);
+  assert.ok(!order.includes("figma"), `«В Figma» у смузі «Флоу» нема: ${order}`);
   assert.equal(await page.locator('#bar .zone-2x [data-dd="export"]').count(), 0, "у .zone-2x експорту нема");
   await page.locator(ICON).click();
   assert.equal(await page.locator(ITEM("md")).count(), 1, "меню експорту відкрилось");
