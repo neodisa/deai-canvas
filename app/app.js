@@ -2623,6 +2623,19 @@ const cmtTeamNews = (list, all) => {
   const aud = new Map(all.map((c) => [c && c.id, audOf(c)]));
   return list.filter((c) => !c.parent || aud.get(c.parent) === 'project');
 };
+/** `pinNews` зі списку нових: без позначених «баченими» при відкритій панелі (їх тримає `cmtFresh`), відповідь — за піном-батьком. */
+function cmtPinNewsOf(fresh, all) {
+  const marked = new Set(cmtOpen ? cmtTeamNews(fresh, all).map((c) => c.id) : []);
+  return new Set(fresh.filter((c) => !marked.has(c.id)).map((c) => c.parent || c.id));
+}
+/** Той самий `pinNews` зі знімка «зараз»: після відкриття/закриття панелі (маркер «бачив» посунувся, `cmtOpen` змінився). */
+function cmtPinNewsRefresh() {
+  const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
+  if (!all || !currentTaskId) return new Set();
+  const news = newsItems(all);
+  const seen = cmtSeenSet(news);
+  return cmtPinNewsOf(news.filter((c) => isNew(c, seen, myName())), all);
+}
 function cmtNewsUpdate() {
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
@@ -2633,8 +2646,7 @@ function cmtNewsUpdate() {
   const came = arrived(cmtPrevIds, fresh);
   cmtPrevIds = snapIds(all);
   const freshTeam = cmtTeamNews(fresh, all);
-  const marked = new Set(cmtOpen ? freshTeam.map((c) => c.id) : []);
-  pinNews = new Set(fresh.filter((c) => !marked.has(c.id)).map((c) => c.parent || c.id));
+  pinNews = cmtPinNewsOf(fresh, all);
   if (cmtOpen) {
     for (const c of freshTeam) cmtFresh.add(c.id);
     if (freshTeam.length) cmtMarkSeen(freshTeam.map((c) => c.id));   // відповіді на піни агента «Коментарі» не бачили — їх гасить картка в «Агенті»
@@ -2856,6 +2868,7 @@ function setCommentsOpen(on) {
     dropNotice('cmt-news');
     cmtRefreshLocal();
   }
+  pinNews = cmtPinNewsRefresh();   // маркер «бачив» і `cmtOpen` змінились — старий `pinNews` світив би пін тим, що вже прочитано; `paintComments` нижче малює стан пінів
   const L = cmtLayer();
   const want = on || gArmed();   // закриття «Коментарів» не гасить режим, коли його тримає G
   if (L && !!L.commentMode !== want) L.setCommentMode(want);

@@ -1,6 +1,6 @@
 /**
  * Піни коментарів, план B (спека пінів 2.5): `app.js` передає шару ПОВНИЙ стан пінів — нові, «агент чекає», вибраний — тим самим
- * `setPinState`, що його покриває `commenter/test`. `app.js` не імпортується в Node, тож функцію беремо з тексту й ганяємо на
+ * `setPinState`, що його покриває живий тест `tests/live/commenter-host.test.mjs`. `app.js` не імпортується в Node, тож функцію беремо з тексту й ганяємо на
  * заглушках, як `comments-wiring.test.mjs`. Вигляд пінів наживо — `tests/live/commenter-host.test.mjs`.
  */
 import assert from "node:assert/strict";
@@ -70,11 +70,45 @@ test("paintPinStates: зламаний знімок (null у списку, comme
   assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null }]);
 });
 
-test("pinNews: cmtNewsUpdate бере нові без позначених «баченими» при відкритій панелі, відповідь — за батьком; без задачі — порожньо", () => {
+/** `cmtPinNewsRefresh` на заглушках; `S` — змінний стан (`cmtOpen`, `cmtSnap`, `seen`): `with` дає тілам читати його наживо. */
+function pinNewsHarness(S) {
+  // eslint-disable-next-line no-new-func
+  return new Function("S", `with (S) {
+    const newsItems = (all) => all; const isNew = (c, seen) => !seen.has(c.id); const myName = () => "я";
+    const cmtSeenSet = () => seen; const cmtTeamNews = (list) => list.filter((c) => !c.parent);
+    const cmtPinNewsOf = function (fresh, all) ${fn("cmtPinNewsOf")};
+    return function cmtPinNewsRefresh() ${fn("cmtPinNewsRefresh")};
+  }`)(S);
+}
+
+test("pinNews: відкриття панелі (маркер «бачив» посунувся) знімає прочитане з pinNews; закрита панель — лишає; без задачі/знімка — порожньо", () => {
+  const team = { id: "t1", author: "Хтось", text: "x", status: "open" };
+  const S = { cmtOpen: false, currentTaskId: "T", cmtSnap: { comments: [team, { id: "r1", parent: "t1" }] }, seen: new Set() };
+  const refresh = pinNewsHarness(S);
+  assert.deepEqual([...refresh()].sort(), ["t1"], "закрита панель: нове світить пін (відповідь — за батьком)");
+  S.cmtOpen = true; S.seen.add("t1"); S.seen.add("r1");   // setCommentsOpen(true): cmtMarkSeen(freshTeam)
+  assert.deepEqual([...refresh()], [], "після відкриття прочитане більше не «нове»: його тримає cmtFresh");
+  S.cmtOpen = false;
+  assert.deepEqual([...refresh()], [], "закриття не повертає прочитане");
+  S.seen.clear(); S.currentTaskId = null;
+  assert.deepEqual([...refresh()], [], "без задачі — порожньо");
+  S.currentTaskId = "T"; S.cmtSnap = null;
+  assert.deepEqual([...refresh()], [], "без знімка — порожньо");
+});
+
+test("setCommentsOpen перераховує pinNews після обох гілок (до малювання)", () => {
+  const b = fn("setCommentsOpen");
+  const at = b.indexOf("pinNews = cmtPinNewsRefresh();");
+  assert.ok(at > b.indexOf("cmtRefreshLocal();") && at > b.indexOf("if (!on) { cmtSel = null"), "після ОБОХ гілок on/off");
+  assert.ok(at < b.indexOf("paintComments();"), "до paintComments (воно кличе paintPinStates)");
+});
+
+test("pinNews: cmtNewsUpdate бере нові через cmtPinNewsOf (без позначених «баченими» при відкритій панелі, відповідь — за батьком); без задачі — порожньо", () => {
   const body = fn("cmtNewsUpdate");
   assert.match(body, /if \(!all \|\| !currentTaskId\) \{ pinNews = new Set\(\); /);
-  assert.match(body, /const marked = new Set\(cmtOpen \? freshTeam\.map\(\(c\) => c\.id\) : \[\]\);\n\s+pinNews = new Set\(fresh\.filter\(\(c\) => !marked\.has\(c\.id\)\)\.map\(\(c\) => c\.parent \|\| c\.id\)\);/);
-  assert.ok(body.indexOf("pinNews = new Set(fresh") < body.indexOf("if (cmtOpen) {"), "до гілки відкритої панелі, яка виходить раніше");
+  assert.match(body, /pinNews = cmtPinNewsOf\(fresh, all\);/);
+  assert.ok(body.indexOf("pinNews = cmtPinNewsOf(") < body.indexOf("if (cmtOpen) {"), "до гілки відкритої панелі, яка виходить раніше");
+  assert.match(fn("cmtPinNewsOf"), /const marked = new Set\(cmtOpen \? cmtTeamNews\(fresh, all\)\.map\(\(c\) => c\.id\) : \[\]\);\n\s+return new Set\(fresh\.filter\(\(c\) => !marked\.has\(c\.id\)\)\.map\(\(c\) => c\.parent \|\| c\.id\)\);/);
 });
 
 test("виклики: paintComments малює піни перед agentRefresh; вибір із шару (select) — одразу", () => {
