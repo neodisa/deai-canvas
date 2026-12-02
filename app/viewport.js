@@ -192,7 +192,7 @@ export function parseTemplates(raw) {
     }
   }
   if (Array.isArray(a.own)) {
-    const seen = new Set(BUILTIN_IDS);
+    const seen = new Set([...BUILTIN_IDS, NEW_ID]);
     for (const f of a.own) {
       if (!f || typeof f.id !== 'string' || !f.id || seen.has(f.id)) continue;
       if (!nameOk(f.name) || !dimOk(f.w, MIN_W, MAX_W) || !dimOk(f.h, MIN_H, MAX_H)) continue;
