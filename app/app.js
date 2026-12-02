@@ -1940,7 +1940,7 @@ const wiz = createWizard({
 /* Звідки майстер відкрили: `null` — полотно задачі (оверлей був закритий), інакше сторінка оверлею. Потрібно лише
    «Скасувати» до створення: простору нема, і людина вертається туди, де була. */
 let wizFrom = null;
-/* Звідки шестерня відкрила «Налаштування»: `'tasks'` — із «Задач», `'task'` — із полотна задачі (`BAR_ACTIONS.settings`). */
+/* Звідки відкрили «Налаштування»: `'tasks'` — із «Задач», `'task'` — із полотна задачі (пише `enterConnections`, читає шестерня). */
 let settingsFrom = 'task';
 /* Кнопка привітання, якою відкрили майстер (`spacenew` чи `spaceopen`): «Скасувати» вертає фокус саме на неї. */
 let wizOpener = 'spacenew';
@@ -3896,7 +3896,6 @@ const BAR_ACTIONS = {
       else await navigating(() => leaveHome());
       return;
     }
-    settingsFrom = homeOpen ? homePage : 'task';
     await navigating(() => enterConnections());
   },
   clean: () => toggleClean(),
@@ -6099,6 +6098,9 @@ async function enterConnections(role = '', { pw = false } = {}) {
     if (spacesResp === null) { if (spacesSeq === mine) tell(t('tasksErrSpaces')); return; }
   }
   if (!currentSpace(spacesResp)) return;
+  /* Звідки зайшли — запамʼятовує КОЖЕН вхід (шестерня, ⌘K, фішка, `goTo`), а не лише шестерня: її повторний клік вертає туди. Лише
+     коли «Налаштування» ще не відкриті (повторний вхід походження не міняє). Зі сторінки, що не «Задачі» (майстер), шестерня вертає в задачу. */
+  if (!connOpen()) settingsFrom = homeOpen ? homePage : 'task';
   connFocusRole = role;
   connPwPending = pw;                       // намір «Пароль превʼю» живе лише для цього входу: кожен інший вхід його скидає
   if (role) connFocusPending = true;

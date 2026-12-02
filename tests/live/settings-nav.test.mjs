@@ -40,8 +40,8 @@ async function boot(t, { color = "space-2", second = false } = {}) {
   const X = taskFixture({ html: MOCKUP });
   const spaces = [{ name: "Studio", id: "studio", color, tasks: { t1: { dir: X.dir, title: "Задача" } } }];
   if (second) { const Y = taskFixture({ html: MOCKUP }); spaces.push({ name: "Other", id: "other", color, tasks: { t2: { dir: Y.dir, title: "Інша" } } }); }
-  /* Тест 10 звіряє стан «вимкнено» (`DEAI_NO_UPDATE_CHECK=1`); без закріпленого віддаленого репозиторію він залежав би від `origin` чекауту
-     (локальний шлях дає `state: ok`). Адресу не відкривають: вимкнена перевірка не доходить до `ls-remote`. */
+  /* Для всіх тестів файлу: сервер не мусить залежати від `origin` чекауту (локальний шлях давав би в «Оновленні» `state: ok`, а тест 10
+     чекає «вимкнено» при `DEAI_NO_UPDATE_CHECK=1`). Адресу не відкривають: вимкнена перевірка не доходить до `ls-remote`. */
   const server = await startServer(null, { portBase: PORT_BASE, spaces, env: { DEAI_UPDATE_REMOTE: "https://example.invalid/deai.git" } });
   t.after(() => stop(server.child));
   const context = await browser.newContext({ viewport: VIEW });
@@ -141,6 +141,44 @@ test("7b: повторний клік по шестерні закриває «�
   await setGone();
   assert.equal(await homeHidden(), false, "із «Задач» — шестерня повертає в «Задачі»");
   await page.waitForSelector("#bar .space-chip", { timeout: 15000 });
+  assert.deepEqual(errors, []);
+});
+
+/* Куди вертає шестерня, визначає той вхід у «Налаштування», що був ОСТАННІМ, а не останній клік по шестерні: інші входи
+   (фішка простору, ⌘K) теж записують, звідки зайшли (`enterConnections`). */
+test("7c: шестерня вертає туди, звідки «Налаштування» відкрив ОСТАННІЙ вхід, а не шестерня з минулого разу", async (t) => {
+  const { page, errors } = await boot(t);
+  const homeHidden = () => page.evaluate(() => document.getElementById("tasks-home")?.hidden !== false);
+  const setGone = () => page.waitForSelector(".set-nav", { state: "hidden", timeout: 15000 });
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false && document.querySelector("#tabs .tab--on"), null, { timeout: 15000 });
+  /* (а) із задачі: шестерня туди й назад (запамʼятала «задача»); потім «Задачі» → фішка → «Налаштування» → шестерня → «Задачі». */
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  await page.click('#tabs [data-act="home"]');
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden === false, null, { timeout: 15000 });
+  await page.click('#bar [data-dd="space"]');
+  await page.waitForSelector('.dd--spaces [data-act="conn"]', { timeout: 15000 });
+  await page.click('.dd--spaces [data-act="conn"]');
+  await page.waitForSelector(".set-nav", { state: "visible", timeout: 15000 });
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), false, "(а) відкрито з «Задач» не шестернею — шестерня вертає в «Задачі»");
+  /* (б) дзеркало: із «Задач» шестерня туди й назад (запамʼятала «Задачі»); у задачі ⌘K → «Налаштування» → шестерня → задача. */
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  await page.click('#tabs [data-act="tab"]');
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false, null, { timeout: 15000 });
+  await page.keyboard.press("Control+k");
+  await page.locator("#palq").waitFor({ state: "visible" });
+  await page.fill("#palq", "Налаштування простору");
+  await page.waitForFunction(() => document.querySelectorAll(".pal-it").length >= 1, null, { timeout: 5000 });
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".set-nav", { state: "visible", timeout: 15000 });
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), true, "(б) відкрито із задачі не шестернею — шестерня вертає в задачу");
   assert.deepEqual(errors, []);
 });
 

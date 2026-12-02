@@ -1767,7 +1767,8 @@ test("glsetup: у ЛІГА — повідомлення про tasks.json й Б�
 test("enterConnections(role): запамʼятовує роль і вимагає фокус; без ролі — чистить стару (фокус на першу картку, як було)", () => {
   const run = (role, pre = {}) => {
     const env = {
-      currentSpace: () => ({ id: "plain" }), spacesResp: {}, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale", ...pre,
+      currentSpace: () => ({ id: "plain" }), spacesResp: {}, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale",
+      homeOpen: false, homePage: "tasks", settingsFrom: "stale", connOpen: () => false, ...pre,
       enterHome: (o) => { env.entered = o; },
     };
     new Function("env", `with (env) { ${declSource("enterConnections")}\nreturn enterConnections; }`)(env)(...(role === undefined ? [] : [role]));
@@ -1777,6 +1778,9 @@ test("enterConnections(role): запамʼятовує роль і вимага�
   assert.equal(env.connFocusRole, "vcs");
   assert.equal(env.connFocusPending, true, "навіть коли сторінка вже відкрита (enterHome не «свіжий») — фокус потрібен");
   assert.deepEqual(env.entered, { page: "conn" });
+  assert.equal(env.settingsFrom, "task", "вхід із полотна задачі: шестерня потім вернає в задачу");
+  assert.equal(run("vcs", { homeOpen: true, homePage: "tasks" }).settingsFrom, "tasks", "вхід із «Задач»");
+  assert.equal(run("vcs", { homeOpen: true, homePage: "conn", connOpen: () => true }).settingsFrom, "stale", "уже відкриті — походження не міняємо");
   env = run(undefined);
   assert.equal(env.connFocusRole, "", "звичайний вхід не успадковує стару роль");
   assert.equal(env.connFocusPending, false, "а фокус на першу картку ставить enterHome (fresh) сам");
@@ -1799,6 +1803,7 @@ function defer() {
 function mkConn(initial, over = {}) {
   const env = {
     currentSpace, t, spacesResp: initial, spacesSeq: 0, taskSwitchGen: 0, connEntrySeq: 0, connFocusPending: false, connFocusRole: "stale",
+    homeOpen: false, homePage: "tasks", settingsFrom: "task", connOpen: () => false,
     entered: [], told: [], order: [], calls: [], waits: [], registry: { current: "plain", spaces: [PLAIN] },
     /* Кожен запит — своя відкладена відповідь (`waits[i]`): тест сам вирішує, коли й у якому порядку їх розв'язати. */
     api: (path) => { env.calls.push(path); env.order.push("api"); const d = defer(); env.waits.push(d); return d.promise; },
