@@ -4,11 +4,14 @@
 
 **Мета:** продуктова частина рішення власника 01.12.2026 про піни (спека `docs/superpowers/specs/2026-12-01-comment-pins-design.md`, розділи 2 і 4): пін коментатора стає бульбашкою з гострим кутом у точці коментаря — папір, чорнило, бурштин лише «агент чекає твоєї відповіді»; застосунок передає шару стан пінів; номер рядка в панелях «Коментарі» й «Агент» — бульбашка ДС того ж тону; обидва поля відповіді — поле ДС.
 
-**Архітектура:** коментатор (`commenter/src/comment-layer.js`, тіньовий DOM) малює пін сам, своєю копією паперу, чорнила й бурштину (принцип 6 — без `tokens.css`; тест звіряє копію з токенами ДС), і отримує новий метод `setPinState({ fresh, ask, selected })` — повний стан, який шар лише застосовує класами. Застосунок рахує цей стан в одній функції `paintPinStates()` (`app/app.js`). `comments-view.js` їде в превʼю й ДС не імпортує: бульбашку й поле йому подає викликач хуками `pinHTML` і `replyFieldHTML` (так само, як сьогодні `markHTML`); без хуків розмітка байт у байт та сама, тож превʼю не змінюється. Панель «Агент» (`flow-edits-view.js`, лише застосунок) бере `bubbleHTML` і `attachReplyField` напряму.
+**Архітектура:** коментатор (`commenter/src/comment-layer.js`, тіньовий DOM) малює пін сам, своєю копією паперу, чорнила й бурштину (принцип 6 — без `tokens.css`; тест звіряє копію з токенами ДС), і отримує новий метод `setPinState({ fresh, ask, selected })` — повний стан, який шар лише застосовує класами. Застосунок рахує цей стан в одній функції `paintPinStates()` (`app/app.js`). `comments-view.js` їде в превʼю й ДС не імпортує: бульбашку й поле йому подає викликач хуками `pinHTML` і `replyFieldHTML` (так само, як сьогодні `markHTML`); без хуків розмітка байт у байт та сама. Превʼю хуків не передає: нові піни воно отримує спільним бандлом коментатора, а рядки й поле його панелі лишаються старими — відомий розрив (див. «Поза планом»). Панель «Агент» (`flow-edits-view.js`, лише застосунок) бере `bubbleHTML` і `attachReplyField` напряму.
 
 **Стек:** ES-модулі без збирача, `esbuild` 0.25.12 (бандл коментатора), CSS, `node --test`, Playwright (chromium).
 
-**Передумова:** план A виконано й влито (`ds-bubble.js`, `ds-reply.js`, `--ds-pin-paper`, `--ds-pin-ink`). Блоки цього плану зібрано над станом «`20fadca` + палітра + план A»; перед виконанням сесія Visual v2 перезбирає їх на справжній базі (після острівця й кадрів) і оновлює числа — **виконувати лише версію плану, яку контролер переслав разом зі слотом**. Перевірка бази: `node --test tests/*.test.mjs commenter/test/*.test.mjs` → `# fail 0`.
+**Передумови:**
+- **База** — `feat/visual-v2-int` після хвилі 4 (острівець), кадрів і плану A (`ds-bubble.js`, `ds-reply.js`, `--ds-pin-paper`, `--ds-pin-ink`). Блоки цієї версії зібрано над станом «`20fadca` + палітра + план A + посилання на `ds.css` із хвилі 4»; коли настане черга пінів B, сесія Visual v2 перезбирає збірку на справжній базі, генерує й наново звіряє кожен блок «Знайти» та оновлює числа — **виконувати лише версію плану, яку контролер переслав разом зі слотом**.
+- **`ds.css` уже в застосунку** — його ставить хвиля 4 (завдання 4: `app/index.html`, тест `ds-wiring` «інструмент: index.html вантажить ds.css після tokens.css і перед styles.css (острівець хвилі 4)»). Цей план посилання не додає й `app/index.html` не править; перевірка — крок 1.0.
+- **Бандл коментатора** — лише з джерел цього дерева, на поточній базі (крок 1.4). Готового бандла план не везе. Якщо до слоту влито `fix/shell-small` (⌘Enter у композиторі макета, `commenter/src/comment-layer.js`), блоки «Знайти» завдання 1 зібрано вже поверх його правки, а бандл містить обидві.
 
 ---
 
@@ -18,7 +21,7 @@
   ```bash
   git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com merge --no-edit docs/visual-v2-components
   ```
-- **Чиї файли.** Це файли контролера Флоу. Правити лише файли з карти нижче і лише ті правки, що є в таблиці погодження з позначкою «погоджено». Жодної правки `app/i18n.js`, `app/island.js`, `app/shell-palette.js`, `app/serve.py`, `app/ext-comments.js`, `app/agent-mark.js` (лише його API), файлів ДС (`app/ds*.js`, `app/ds.css`, `app/tokens.css`).
+- **Чиї файли.** Це файли контролера Флоу. Правити лише файли з карти нижче і лише ті правки, що є в таблиці погодження з позначкою «погоджено». Жодної правки `app/i18n.js`, `app/island.js`, `app/shell-palette.js`, `app/index.html` (посилання на `ds.css` — хвиля 4), `app/serve.py`, `app/ext-comments.js`, `app/agent-mark.js` (лише його API), файлів ДС (`app/ds*.js`, `app/ds.css`, `app/tokens.css`), готового бандла з іншої гілки.
 - **Правка наявного файлу** — блоком «Знайти / Замінити на»: текст «Знайти» трапляється у файлі рівно один раз, замініть його дослівно. Не знайшовся або знайшовся двічі — зупиніться й повідомте, не імпровізуйте. Кілька блоків поспіль для одного файлу — по черзі, згори вниз. «Створити» — новий файл рівно з блоку.
 - **Коміт:** `git add <шляхи> && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "<повідомлення>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <шляхи>`. Ніколи `git add -A`, ніколи `git push`; після коміту `git status --short` порожній.
 - **Юніт-прогін** у кожному кроці «червоний» / «зелений» — увесь набір node (сім секунд):
@@ -35,22 +38,22 @@
 
 ## Погодження контролера
 
-Запит контролера: «Plan B (product): the pin look and states in `commenter/src/comment-layer.js`, `ICON_OF.pin` in `app/flow-edits-view.js`, wiring the reply field into the app panel, if needed». Погоджено наперед лише рядки 1–2; решту контролер погоджує поіменно перед виконанням.
+Запит контролера: «Plan B (product): the pin look and states in `commenter/src/comment-layer.js`, `ICON_OF.pin` in `app/flow-edits-view.js`, wiring the reply field into the app panel, if needed». Рядки 1–2 погоджено наперед; рядки 3, 4, 6–11 контролер погодив 02.12.2026 з умовами, що вже внесені в цю версію: посилання на `ds.css` ставить хвиля 4 (рядок 5 знято, лишилась перевірка передумови); бандл коментатора — з джерел на поточній базі, поверх `fix/shell-small`; поле «Коментарів» тримає рівно ⌘↵ — надіслати, Esc — вийти, а форма «Агента» — звичайний Enter (`enterSends`); `.ag-rep` / `.ag-send` прибираються, лише якщо `grep` не знаходить інших користувачів (крок 5.4); розрив превʼю записано з наступним кроком («Поза планом»).
 
 | # | Файл | Правка | Завдання | Погодження |
 |---|---|---|---|---|
-| 1 | `commenter/src/comment-layer.js`, бандл `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | вигляд і стани піна: бульбашка з гострим кутом у точці, власна палітра `--pp` / `--pi` / `--pa`, марка адресата (`mark`), `setPinState`; кластер — один пін із гліфом; прибрано `_audColor` (інлайн-фон за `audiences[i].color`) і фіолетовий `.root.local .pin` | 1 | погоджено (запит) |
+| 1 | `commenter/src/comment-layer.js`, бандл `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | вигляд і стани піна: бульбашка з гострим кутом у точці, власна палітра `--pp` / `--pi` / `--pa`, марка адресата (`mark`), `setPinState`; кластер — один пін із гліфом; прибрано `_audColor` (інлайн-фон за `audiences[i].color`) і фіолетовий `.root.local .pin`; бандл — лише збірка з джерел | 1 | погоджено (запит) |
 | 2 | `app/flow-edits-view.js` | `ICON_OF.pin` → міні-пін: `pinIcon`, `PIN_TONE`, імпорт `ds-bubble.js` | 3 | погоджено (запит) |
-| 3 | `app/app.js` | `pinNews` у `cmtNewsUpdate`, функція `paintPinStates()`, виклик у кінці `paintComments()` і в гілці `select` `onCommentsEvent` | 2 | ☐ |
-| 4 | `app/app.js` | `cmtRowPin` + опція `pinHTML` у `paintComments`, імпорт `ds-bubble.js` | 3 | ☐ |
-| 5 | `app/index.html` | `<link rel="stylesheet" href="ds.css">` між `tokens.css` і `styles.css` (усі правила `ds.css` — у просторі `.ds-*`, оболонку не чіпають) | 3 | ☐ |
-| 6 | `app/styles.css` | `.ag-ic--bubble{background:none}` | 3 | ☐ |
-| 7 | `app/comments-view.js` | хуки `pinHTML(c, fresh)` (іконка рядка) і `replyFieldHTML(c, open)` (поле); без хуків розмітка та сама — превʼю не змінюється | 3, 4 | ☐ |
-| 8 | `app/app.js` | поле відповіді «Коментарів»: `cmtReplyField`, опція `replyFieldHTML`, `attachReplyField(cmtEl, …)`, `armReply`, слухач `focusout`; прибрано `armReplyBox` і обробники `.cmt-rta` (превʼю тримає свої в `ext-comments.js`) | 4 | ☐ |
-| 9 | `app/styles.css` | `.cmt-thread>.ds-reply{margin-top:6px}` | 4 | ☐ |
-| 10 | `app/flow-edits-view.js` | поле відповіді «Агента» — поле ДС з `enterSends`; `bindAgentPanel` через `attachReplyField`; прибрано `autosize` і `.ag-send` | 5 | ☐ |
-| 11 | `app/styles.css`, `tests/_ds-ratchet.json` | прибрати `.ag-rep*`, `.ag-send*` (6 правил) і `.ag-rep textarea::placeholder`; додати `.ag-m>.ds-reply{margin-top:9px}`; храповик `font-size` опускається | 5 | ☐ |
-| — | `app/serve.py` (`SHELL_MODULES`, `PAGES_PREVIEW_PAGE`) | **нічого**: модуль виду ДС не імпортує, превʼю лишається на старому вигляді | — | — |
+| 3 | `app/app.js` | `pinNews` у `cmtNewsUpdate`, функція `paintPinStates()`, виклик у кінці `paintComments()` і в гілці `select` `onCommentsEvent` | 2 | погоджено 02.12 |
+| 4 | `app/app.js` | `cmtRowPin` + опція `pinHTML` у `paintComments`, імпорт `ds-bubble.js` | 3 | погоджено 02.12 |
+| 5 | `app/index.html` | ~~посилання на `ds.css`~~ — **знято**: його ставить хвиля 4; тут лише перевірка передумови (крок 1.0) | — | знято 02.12 |
+| 6 | `app/styles.css` | `.ag-ic--bubble{background:none}` | 3 | погоджено 02.12 |
+| 7 | `app/comments-view.js` | хуки `pinHTML(c, fresh)` (іконка рядка) і `replyFieldHTML(c, open)` (поле); без хуків розмітка та сама (панель превʼю хуків не передає); юніт-страж: модуль не імпортує жодного `ds-*.js` | 3, 4 | погоджено 02.12 |
+| 8 | `app/app.js` | поле відповіді «Коментарів»: `cmtReplyField`, опція `replyFieldHTML`, `attachReplyField(cmtEl, …)` без `enterSends` — рівно ⌘↵ / Ctrl+↵ надсилає, Esc виходить, Enter — новий рядок; `armReply`, слухач `focusout`; прибрано `armReplyBox` і обробники `.cmt-rta` (превʼю тримає свої в `ext-comments.js`) | 4 | погоджено 02.12 |
+| 9 | `app/styles.css` | `.cmt-thread>.ds-reply{margin-top:6px}` | 4 | погоджено 02.12 |
+| 10 | `app/flow-edits-view.js` | поле відповіді «Агента» (форма Флоу) — поле ДС з `enterSends`: звичайний Enter надсилає, Shift+Enter — рядок; `bindAgentPanel` через `attachReplyField`; прибрано `autosize` і `.ag-send` | 5 | погоджено 02.12 |
+| 11 | `app/styles.css`, `tests/_ds-ratchet.json` | прибрати `.ag-rep*`, `.ag-send*` (6 правил) і `.ag-rep textarea::placeholder` — **лише якщо** `git grep` у кроці 5.4 не знаходить інших користувачів; додати `.ag-m>.ds-reply{margin-top:9px}`; храповик `font-size` опускається | 5 | погоджено 02.12 (з умовою `grep`) |
+| — | `app/serve.py` (`SHELL_MODULES`, `PAGES_PREVIEW_PAGE`), `app/ext-comments.js` | **нічого**. Піни превʼю міняються разом зі спільним бандлом коментатора; рядки й поле панелі превʼю лишаються старими — відомий розрив («Поза планом») | — | — |
 
 ## Що міняється
 
@@ -66,7 +69,7 @@
 - `paintPinStates()` — нові: `pinNews` (з `cmtNewsUpdate`: нові без позначених «баченими» при відкритій панелі; відповідь — за батьком) і `cmtFresh` (рядки «Нове» відкритої панелі); «агент чекає» — відкриті, остання відповідь яких від агента; вибраний — `cmtSel`. Повний стан щоразу.
 - Рядок «Коментарів»: `cmtRowPin(c, fresh)` — номер бульбашкою (`done` вирішений, `ask` агент чекає, `ink` нове чи «AI», інакше `paper`; «AI» — з маркою); номера нема — плитка з літерою, як було. Крапки `ag-dot` у рядку більше нема: «нове» каже чорнило й розділ «Нове» (М11).
 - Рядок «Агента» для піна — міні-пін із маркою (`ask` / `ink` / `done`); командні рядки — як були (значок і крапка).
-- Поля відповіді — `replyFieldHTML` + `attachReplyField`: «Коментарі» — ⌘↵ / Ctrl+↵, як було, дії `cmtreplysend` / `cmtreplycancel` ті самі; «Агент» — Enter (`enterSends`), події `fe-reply` / `fe-why` ті самі. Поведінка поля — спека 3.3: Esc із чернеткою лише знімає фокус, у порожньому — закриває.
+- Поля відповіді — `replyFieldHTML` + `attachReplyField`. «Коментарі» тримають рівно те, що було: ⌘↵ / Ctrl+↵ надсилає, Esc виходить із поля, Enter — новий рядок (без `enterSends`; тест `comment-pins-wiring` звіряє опції дослівно); дії `cmtreplysend` / `cmtreplycancel` ті самі. «Агент» (форма Флоу) — звичайний Enter надсилає (`enterSends`), Shift+Enter — рядок; події `fe-reply` / `fe-why` ті самі. Вихід за Esc — спека 3.3: із чернеткою лише знімає фокус (чернетка лишається), у порожньому — закриває.
 
 ## Карта файлів
 
@@ -78,9 +81,8 @@
 | `tests/comment-pins-wiring.test.mjs` (новий) | 2, 3, 4 |
 | `app/comments-view.js` | 3, 4 |
 | `app/flow-edits-view.js` | 3, 5 |
-| `app/index.html` | 3 |
 | `app/styles.css` | 3, 4, 5 |
-| `tests/comments-view-rows.test.mjs`, `tests/ds-wiring.test.mjs` | 3 |
+| `tests/comments-view-rows.test.mjs` | 3 |
 | `tests/flow-edits-view.test.mjs` | 3, 5 |
 | `tests/comments-view-replies.test.mjs`, `tests/comments-wiring.test.mjs` | 4 |
 | `tests/_ds-ratchet.json` | 5 |
@@ -96,7 +98,11 @@
 - Змінити: `commenter/test/host-wiring.test.mjs`, `commenter/src/comment-layer.js`
 - Перезібрати: `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json`
 
-- [ ] **Крок 0: передумова.** Юніт-прогін → `# pass 4110`, `# fail 0` (на базі збірки плану; на іншій — інше число, але `# fail 0`)..
+- [ ] **Крок 0: передумови.** `ds.css` уже підключено — хвилею 4, у такому порядку:
+  ```bash
+  grep -n 'rel="stylesheet"' app/index.html
+  ```
+  → три рядки поспіль: `tokens.css`, `ds.css`, `styles.css` (на базі збірки — рядки 9–11). Інакше — зупиніться й повідомте контролера: посилання цей план не додає. Юніт-прогін → `# pass 4112`, `# fail 0` (на базі збірки плану; на іншій — інше число, але `# fail 0`); серед зелених — тест хвилі 4 «інструмент: index.html вантажить ds.css після tokens.css і перед styles.css (острівець хвилі 4)».
 
 - [ ] **Крок 1: тести.** Створити `tests/commenter-pin-palette.test.mjs`:
 
@@ -148,7 +154,7 @@ assert.match(src, /p\.classList\.toggle\('ask', ask\);/, "тон піна — к
 
 - [ ] **Крок 2: червоний.** Юніт-прогін → `# fail 3`: `commenter/test/host-wiring.test.mjs` (пін ще фарбується інлайн, класу `ask` нема) і два тести `commenter-pin-palette` — «копія кольорів піна в .root коментатора дорівнює токенам ДС…», «пін стоїть гострим кутом у точці; колір адресата пін більше не фарбує…».
 
-- [ ] **Крок 3: пін.** У `commenter/src/comment-layer.js`:
+- [ ] **Крок 3: пін.** У `commenter/src/comment-layer.js` (блоки зібрано на базі слоту — поверх `fix/shell-small`, якщо його влито; блок не знайшовся — зупиніться, не підганяйте):
 
 <!-- replace: commenter/src/comment-layer.js -->
 Знайти:
@@ -311,13 +317,13 @@ assert.match(src, /p\.classList\.toggle\('ask', ask\);/, "тон піна — к
       return true;
 ```
 
-- [ ] **Крок 4: бандл.** Юніт-прогін → `# fail 1`: «штамп збірки відповідає поточному commenter/src» — бандл ще старий. Перезібрати (`commenter/node_modules` нема — спершу `npm ci` у `commenter/`; це завантаження — спитайте контролера):
+- [ ] **Крок 4: бандл.** Юніт-прогін → `# fail 1`: «штамп збірки відповідає поточному commenter/src» — бандл ще старий. Перезібрати з джерел цього дерева — завжди, на поточній базі; не копіювати бандл з іншої гілки чи коміту (`commenter/node_modules` нема — спершу `npm ci` у `commenter/`; це завантаження — спитайте контролера):
   ```bash
   (cd commenter && npm run build)
   ```
   `git status --short` → рівно ` M app/vendor/comment-layer.min.js`, ` M commenter/build-stamp.json`, ` M commenter/src/comment-layer.js`, ` M commenter/test/host-wiring.test.mjs`, `?? tests/commenter-pin-palette.test.mjs`. На базі збірки цього плану `shasum -a 256 app/vendor/comment-layer.min.js` → `07d3683b86e45c85…` (на іншій базі — інший; звіряє тест `commenter-stamp`).
 
-- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4112`, `# fail 0`.
+- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4114`, `# fail 0`.
 
 - [ ] **Крок 6: коміт.**
   ```bash
@@ -525,7 +531,7 @@ function paintPinStates() {
     /* DВ9 (усі поверхні — «Макет», «Огляд», «Флоу», і при відкритих «Коментарях»): пін агента відкриває панель «Агент» з розгорнутою карткою
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4118`, `# fail 0`.
+- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4120`, `# fail 0`.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -540,10 +546,12 @@ function paintPinStates() {
 
 ---
 
-## Завдання 3: номер рядка — бульбашка; `ds.css` у застосунку
+## Завдання 3: номер рядка — бульбашка
 
 **Файли:**
-- Змінити: `tests/comments-view-rows.test.mjs`, `tests/flow-edits-view.test.mjs`, `tests/comment-pins-wiring.test.mjs`, `tests/ds-wiring.test.mjs`, `app/comments-view.js`, `app/flow-edits-view.js`, `app/app.js`, `app/index.html`, `app/styles.css`
+- Змінити: `tests/comments-view-rows.test.mjs`, `tests/flow-edits-view.test.mjs`, `tests/comment-pins-wiring.test.mjs`, `app/comments-view.js`, `app/flow-edits-view.js`, `app/app.js`, `app/styles.css`
+
+Бульбашка в рядках бере правила `ds.css`, який уже підключено хвилею 4 (крок 1.0).
 
 - [ ] **Крок 1: тести.** У `tests/comments-view-rows.test.mjs`:
 
@@ -649,26 +657,7 @@ test("cmtRowPin: номер рядка — тон як у піна: виріше
 });
 ```
 
-У `tests/ds-wiring.test.mjs`:
-
-<!-- replace: tests/ds-wiring.test.mjs -->
-Знайти:
-```js
-
-test("превʼю: tokens.css їде в publish/shell/ і обгортка вантажить його перед styles.css", () => {
-```
-Замінити на:
-```js
-
-test("інструмент (піни B): index.html вантажить ds.css після tokens.css і перед styles.css — бульбашка в рядках панелей", () => {
-  before(read("index.html"), '<link rel="stylesheet" href="tokens.css">', '<link rel="stylesheet" href="ds.css">', "app/index.html");
-  before(read("index.html"), '<link rel="stylesheet" href="ds.css">', '<link rel="stylesheet" href="styles.css">', "app/index.html");
-});
-
-test("превʼю: tokens.css їде в publish/shell/ і обгортка вантажить його перед styles.css", () => {
-```
-
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# fail 5`: «cmtRowPin: …» (`comment-pins-wiring`), «піни (спека пінів 4): pinHTML(c, fresh) …» (`comments-view-rows`), «інструмент (піни B): index.html вантажить ds.css …» (`ds-wiring`), «render: тип-іконки pin/team/tuner …» і «render: міні-пін — тон за станом …» (`flow-edits-view`).
+- [ ] **Крок 2: червоний.** Юніт-прогін → `# fail 4`: «cmtRowPin: …» (`comment-pins-wiring`), «піни (спека пінів 4): pinHTML(c, fresh) …» (`comments-view-rows`), «render: тип-іконки pin/team/tuner …» і «render: міні-пін — тон за станом …» (`flow-edits-view`).
 
 - [ ] **Крок 3: вид рядків.** У `app/comments-view.js` (рядок табл. погодження 7):
 
@@ -786,21 +775,6 @@ function cmtRowPin(c, fresh) {
 }
 ```
 
-У `app/index.html` (рядок 5):
-
-<!-- replace: app/index.html -->
-Знайти:
-```html
-<link rel="stylesheet" href="tokens.css">
-<link rel="stylesheet" href="styles.css">
-```
-Замінити на:
-```html
-<link rel="stylesheet" href="tokens.css">
-<link rel="stylesheet" href="ds.css">
-<link rel="stylesheet" href="styles.css">
-```
-
 У `app/styles.css` (рядок 6):
 
 <!-- replace: app/styles.css -->
@@ -816,11 +790,11 @@ function cmtRowPin(c, fresh) {
 .ag-dot{position:absolute;right:-3px;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--open);box-shadow:0 0 0 2px var(--s2)}
 ```
 
-- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4122`, `# fail 0`.
+- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4123`, `# fail 0`.
 
 - [ ] **Крок 6: коміт.**
   ```bash
-  git add app/comments-view.js app/flow-edits-view.js app/app.js app/index.html app/styles.css tests/comments-view-rows.test.mjs tests/flow-edits-view.test.mjs tests/comment-pins-wiring.test.mjs tests/ds-wiring.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(comments, agent): номер рядка — бульбашка ДС того ж тону, що пін (хук pinHTML: модуль виду їде в превʼю й ДС не імпортує); рядок піна в «Агенті» — міні-пін із маркою; ds.css у застосунку (спека пінів 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/comments-view.js app/flow-edits-view.js app/app.js app/index.html app/styles.css tests/comments-view-rows.test.mjs tests/flow-edits-view.test.mjs tests/comment-pins-wiring.test.mjs tests/ds-wiring.test.mjs
+  git add app/comments-view.js app/flow-edits-view.js app/app.js app/styles.css tests/comments-view-rows.test.mjs tests/flow-edits-view.test.mjs tests/comment-pins-wiring.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(comments, agent): номер рядка — бульбашка ДС того ж тону, що пін (хук pinHTML: модуль виду їде в превʼю й ДС не імпортує); рядок піна в «Агенті» — міні-пін із маркою (спека пінів 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/comments-view.js app/flow-edits-view.js app/app.js app/styles.css tests/comments-view-rows.test.mjs tests/flow-edits-view.test.mjs tests/comment-pins-wiring.test.mjs
   ```
 
 - [ ] **Крок 7: свідок.** «AI» перестає бути чорнилом у рядку:
@@ -1156,11 +1130,11 @@ attachReplyField(cmtEl, {
 .cmt-rta{width:100%;box-sizing:border-box;height:30px;background:var(--s1);color:var(--hi);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font:inherit;font-size:12px;resize:none;display:block}
 ```
 
-- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4125`, `# fail 0`.
+- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4126`, `# fail 0`.
 
 - [ ] **Крок 6: коміт.**
   ```bash
-  git add app/comments-view.js app/app.js app/styles.css tests/comments-view-replies.test.mjs tests/comment-pins-wiring.test.mjs tests/comments-wiring.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(comments): поле відповіді — поле ДС (хук replyFieldHTML, attachReplyField на панелі): 32 px, на фокусі три рядки, кнопки в полі; ⌘↵ і дії cmtreplysend/cmtreplycancel — як були; превʼю — без змін (спека пінів 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/comments-view.js app/app.js app/styles.css tests/comments-view-replies.test.mjs tests/comment-pins-wiring.test.mjs tests/comments-wiring.test.mjs
+  git add app/comments-view.js app/app.js app/styles.css tests/comments-view-replies.test.mjs tests/comment-pins-wiring.test.mjs tests/comments-wiring.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(comments): поле відповіді — поле ДС (хук replyFieldHTML, attachReplyField на панелі): 32 px, на фокусі три рядки, кнопки в полі; ⌘↵ надсилає, Esc виходить, дії cmtreplysend/cmtreplycancel — як були; панель превʼю — стара, відомий розрив (спека пінів 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/comments-view.js app/app.js app/styles.css tests/comments-view-replies.test.mjs tests/comment-pins-wiring.test.mjs tests/comments-wiring.test.mjs
   ```
 
 - [ ] **Крок 7: свідок.** Вид забуває поле викликача:
@@ -1404,7 +1378,11 @@ const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(
   };
 ```
 
-- [ ] **Крок 4: стилі.** У `app/styles.css` (рядок 11):
+- [ ] **Крок 4: стилі — спершу `grep`.** Після кроку 3 класів `.ag-rep` / `.ag-send` у коді більше ніхто не малює:
+  ```bash
+  git grep -n -E 'ag-rep|ag-send' -- app commenter/src ':!app/styles.css'; echo "rc=$?"
+  ```
+  → лише `rc=1` (нічого не знайдено). Згадки в `tests/` — не користувачі: юніт `flow-edits-view` перевіряє, що класів нема, а живі тести переписує завдання 6. Знайшовся хоч один рядок — **не прибирайте** правила, зупиніться й надішліть контролерові вивід. Порожньо — у `app/styles.css` (рядок 11):
 
 <!-- replace: app/styles.css -->
 Знайти:
@@ -1437,7 +1415,7 @@ const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(
   ```
   → `-    "font-size": 319,` / `+    "font-size": 317,` (на іншій базі числа інші, різниця — 2).
 
-- [ ] **Крок 6: зелений.** Юніт-прогін → `# pass 4127`, `# fail 0`.
+- [ ] **Крок 6: зелений.** Юніт-прогін → `# pass 4128`, `# fail 0`.
 
 - [ ] **Крок 7: коміт.**
   ```bash
@@ -1458,7 +1436,7 @@ const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(
 - Змінити: `tests/live/fixtures/agent-panel.html`, `tests/live/agent-sources.test.mjs`, `tests/live/commenter-host.test.mjs`, `tests/live/comments-panel.test.mjs`, `tests/live/comments-team.test.mjs`, `tests/live/flow-edits-view.test.mjs`, `tests/live/flow-edits.test.mjs`, `tests/live/overview-comments.test.mjs`
 - Перезняти: `tests/fixtures/commenter-golden/*.html`
 
-Живі тести, що звіряли старий вигляд: фіолетовий пін (`rgb(124, 108, 240)`), інлайн-фон за `audiences[i].color`, крапку `ag-dot` у рядку «Коментарів», поля `textarea.cmt-rta` / `[data-rep]` і кнопку `.ag-send`. `preview-comments` не змінюється: превʼю тримає старе поле. Фікстура панелі «Агент» вантажить тепер `tokens.css` і `ds.css` — без них поле ДС не має розмірів.
+Живі тести, що звіряли старий вигляд: фіолетовий пін (`rgb(124, 108, 240)`), інлайн-фон за `audiences[i].color`, крапку `ag-dot` у рядку «Коментарів», поля `textarea.cmt-rta` / `[data-rep]` і кнопку `.ag-send`. `preview-comments` не змінюється: панель превʼю тримає старе поле `textarea.cmt-rta`, а кольорів піна цей тест не звіряє (піни превʼю нові — спільний бандл). Фікстура панелі «Агент» вантажить тепер `tokens.css` і `ds.css` — без них поле ДС не має розмірів.
 
 - [ ] **Крок 1: фікстура.** У `tests/live/fixtures/agent-panel.html`:
 
@@ -1966,7 +1944,7 @@ test("28 (піни v2): поле відповіді ДС — у спокої з�
 
 ## Завдання 7: повна перевірка і звіт
 
-- [ ] **Крок 1: юніт.** Юніт-прогін → `# fail 0` (на базі збірки плану — `# pass 4127`).
+- [ ] **Крок 1: юніт.** Юніт-прогін → `# fail 0` (на базі збірки плану — `# pass 4128`).
 
 - [ ] **Крок 2: Python.**
   ```bash
@@ -1986,7 +1964,7 @@ test("28 (піни v2): поле відповіді ДС — у спокої з�
 
 ## Поза планом
 
-- **Превʼю.** Зовнішня оболонка превʼю тримає старий вигляд номера й поля (`ext-comments.js`, `.cmt-*` у `styles.css` лишаються). Перевести її — окремим рішенням разом із доставкою `ds.css` і `ds-*.js` у `publish/shell/`.
+- **Превʼю — відомий розрив.** Піни превʼю міняються разом зі спільним бандлом коментатора (`app/vendor/comment-layer.min.js` їде в publish), а панель превʼю тримає старий вигляд номера рядка й поля відповіді (`ext-comments.js`, `.cmt-*` у `styles.css` лишаються): на сторінці — нові піни, у панелі — старі рядки. Наступний крок: **панель превʼю переходить на ДС, коли `SHELL_MODULES` повезе будівники ДС** (`ds.css`, `ds-bubble.js`, `ds-reply.js` у `publish/shell/`) — окремим рішенням контролера.
 - **Фіолетовий у даних адресатів** (`LOCAL_PIN_COLOR`, `color` у `DUAL_AUDIENCES_JS`, `--ds-pin`, `--local-pin`) лишається: пін його більше не бере. Прибрати — окремим рішенням.
 - **Підпис піна зі станом** (`aria-label` «нове» / «чекає відповіді», `aria-pressed` вибраного) — не в цьому плані: стан читається в панелях бейджами й виділеним рядком.
 
@@ -2004,8 +1982,12 @@ test("28 (піни v2): поле відповіді ДС — у спокої з�
 | номер рядка «Коментарів» — бульбашка (4) | завдання 3 |
 | іконка рядка піна «Агента» — міні-пін (1.7, 4) | завдання 3 |
 | поле відповіді «Коментарів» і «Агента» — поле ДС (4) | завдання 4, 5 |
-| прибрати замінене в `styles.css` (5) | завдання 5 (`.cmt-*` лишаються — превʼю) |
-| превʼю й `serve.py` (5) | не потрібно — хуки (табл. погодження) |
+| «Коментарі»: рівно ⌘↵ надсилає, Esc виходить; «Агент»: Enter (умова 5 контролера) | завдання 4 (`comment-pins-wiring` звіряє опції без `enterSends`), 5 (свідок `enterSends`); живі `comments-team`, `flow-edits` |
+| прибрати замінене в `styles.css` (5) | завдання 5, лише після `grep` кроку 5.4 (`.cmt-*` лишаються — превʼю) |
+| `ds.css` у застосунку (умова 1) | передумова — хвиля 4; перевірка — крок 1.0 |
+| база після хвилі 4, кадрів і плану A; блоки звірено наново (умова 2) | «Передумови»; перезбирання сесією Visual v2 перед слотом |
+| бандл з джерел на поточній базі, поверх `fix/shell-small` (умова 3) | крок 1.3–1.4 |
+| превʼю й `serve.py` (5; умова 4) | `serve.py` не чіпаємо; піни — спільним бандлом; панель — відомий розрив із наступним кроком («Поза планом») |
 | еталон коментатора (7) | завдання 6 |
 
-**Перевірка плану.** Блоки зібрано генератором з комітів перевіреної збірки (стан «`20fadca` + палітра + план A»); витяг усього плану (94 блоки) на свіжу копію цього стану дає всі 26 файлів побайтно однаковими з перевіреною збіркою, бандл коментатора — той самий `sha256` (`07d3683b…`). Юніт-кроки завдань 1–5 — червоні, зелені, храповик і свідки — пройдено по черзі на тій копії; числа вище — з того прогону. Весь набір node після завдань 1–5 — `# pass 4127`, `# fail 0`. **Ще не запускались:** живі кроки 6.5–6.7 і 7.3, перезняття еталона коментатора, Python 7.2 і огляд очима 7.4 — живий слот у черзі помилок, далі острівець, кадри, піни A; живі правки завдання 6 написано за кодом і перевірено лише на синтаксис (`node --check`). Сесія Visual v2 прожене їх на своїй збірці, щойно черга дійде до пінів B, і до виконавця; що розійдеться — правкою цього плану. **Перезбирання на справжній базі.** Острівець (хвиля 4) і кадри змінять `app/app.js`, `app/styles.css`, `app/index.html` — блоки «Знайти» можуть розійтися, числа тестів зміняться. Перед слотом пінів B сесія Visual v2 перезбирає збірку на справжній базі, генерує блоки наново, повторює цей прогін і надсилає контролеру новий SHA плану.
+**Перевірка плану.** Блоки зібрано генератором з комітів перевіреної збірки над станом «`20fadca` + палітра + план A + посилання на `ds.css` і тести `ds-wiring` із завдання 4 хвилі 4» (хвиля 4 ще не виконана — її посилання й тести взято дослівно з її плану, гілка `feat/island-wave4`). Витяг усього плану (92 блоки) на свіжу копію цього стану дає всі 23 змінені файли побайтно однаковими з перевіреною збіркою; бандл коментатора зібрано з джерел на тій копії — той самий `sha256` (`07d3683b…`). Юніт-кроки завдань 1–5 — передумова `ds.css`, червоні, зелені, `grep` кроку 5.4 (`rc=1`), храповик і свідки — пройдено по черзі на тій копії; числа вище — з того прогону. Весь набір node після завдань 1–5 — `# pass 4128`, `# fail 0`. `fix/shell-small` на 02.12 (`93493fb`) `commenter/src/comment-layer.js` не чіпає. **Ще не запускались:** живі кроки 6.5–6.7 і 7.3, перезняття еталона коментатора, Python 7.2 і огляд очима 7.4 — живий слот у черзі (черга помилок, хвиля 4, кадри, піни A); живі правки завдання 6 написано за кодом і перевірено лише на синтаксис (`node --check`). **Перезбирання на справжній базі.** Хвиля 4, кадри, план A й `fix/shell-small` змінять `app/app.js`, `app/styles.css`, а може й `commenter/src/comment-layer.js` — блоки «Знайти» можуть розійтися, числа тестів зміняться. Коли настане черга пінів B, сесія Visual v2 перезбирає збірку на справжній базі, генерує й наново звіряє кожен блок, повторює цей прогін разом із живими кроками й надсилає контролеру SHA версії для виконання.
