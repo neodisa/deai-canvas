@@ -332,8 +332,8 @@
 .ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}
 .ds-bubble--done{background:none;color:var(--ds-fg-3);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
 
-/* ───── Картка коментаря (5.4: шар «нове» гасне повільно; вирішити — flipKeyed; відповідь — rise) ───── */
-.ds-cmt{--_n:20px;position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
+/* ───── Картка коментаря (5.4: шар «нове» й чорнило номера гаснуть повільно; вирішити — flipKeyed; відповідь — rise) ───── */
+.ds-cmt{position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
   color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
 .ds-cmt::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-selected);opacity:0;pointer-events:none;
   transition:opacity var(--ds-d-4) var(--ds-ease-out)}
@@ -341,13 +341,10 @@
 .ds-cmt:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
 .ds-cmt>*{position:relative}
 .ds-cmt__head{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0}
-.ds-cmt__n{display:inline-grid;place-items:center;flex:none;width:var(--_n);height:var(--_n);border-radius:var(--ds-r-full);background:var(--ds-pin);
-  color:var(--ds-on-accent);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-3);font-variant-numeric:tabular-nums}
 .ds-cmt__who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--ds-fw-2)}
 .ds-cmt__done{display:inline-flex;align-items:center;gap:var(--ds-g-1);flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .ds-cmt__when{flex:none;margin-left:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
 .ds-cmt__text{margin:0;overflow-wrap:anywhere}
-.ds-cmt--resolved .ds-cmt__n{background:var(--ds-fg-4)}
 .ds-cmt--resolved .ds-cmt__text{color:var(--ds-fg-3)}
 .ds-cmt__replies{display:grid;gap:var(--ds-g-3);margin:var(--ds-g-2) 0 0;padding:0 0 0 var(--ds-g-5);list-style:none;box-shadow:inset 1px 0 0 var(--ds-line-1)}
 .ds-cmt__reply{display:grid;gap:var(--ds-g-1)}

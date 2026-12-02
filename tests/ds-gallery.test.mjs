@@ -166,7 +166,8 @@ test("бульбашка (спека пінів 3.1): кожен тон, мар�
   for (const v of ["mark-only", "wide"]) assert.ok(has("bubble", v), `bubble ${v}`);
 });
 
-test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями", () => {
+test("картка коментаря: звичайна в станах, нова, вирішена, з відповідями й діями, агентська й «агент чекає»", () => {
   for (const s of ["rest", "hover"]) assert.ok(has("comment", "card", s), `comment ${s}`);
   for (const v of ["new", "resolved", "replies"]) assert.ok(has("comment", v), `comment ${v}`);
+  for (const s of ["open", "ask"]) assert.ok(has("comment", "agent", s), `comment agent ${s}`);
 });

@@ -281,6 +281,10 @@ function commentCases() {
     { component: "comment", variant: "replies", state: "rest", html: commentHTML({ ...CMT, id: "g4", n: 5, actionsHTML: cmtActions(),
       repliesHTML: replyHTML({ id: "r1", author: "Max", time: "12:20", text: "Only on desktop?" })
         + replyHTML({ id: "r2", author: "AI", time: "12:31", text: "Done: sticky from 1024 px.", isNew: true, newLabel: "New" }) }) },
+    { component: "comment", variant: "agent", state: "open", html: commentHTML({ ...CMT, id: "g5", n: 6, author: "AI", markHTML: MARK(),
+      text: "Add a skip link before the header?" }) },
+    { component: "comment", variant: "agent", state: "ask", html: commentHTML({ ...CMT, id: "g6", n: 7, author: "AI", markHTML: MARK(),
+      text: "Which breakpoint: 1024 or 1280?", ask: true, askLabel: "Needs your answer" }) },
   ];
 }
 
@@ -377,7 +381,7 @@ export const MOTION = Object.freeze([
     note: "The changed mark and the token badge switch at once." },
   { id: "comment-new", component: "comment", name: "New", trigger: "A new comment is seen (here: click it)",
     animates: ["opacity"], enter: null, exit: { d: 4, ease: "out" }, keyboard: "none", interrupt: "retarget", reduced: "fade",
-    note: "The accent layer fades to the plain card once the new mark goes: the only slow fade, because it tells you something." },
+    note: "The accent layer and the ink of the number fade to the plain card once the new mark goes: the only slow fade, because it tells you something." },
   { id: "comment-resolve", component: "comment", name: "Resolve and reopen", trigger: "Resolve or Reopen on the card",
     animates: ["transform", "opacity"], enter: { d: 3, ease: "out" }, exit: null, keyboard: "same", interrupt: "retarget", reduced: "fade",
     note: "The card travels to its group by FLIP. With reduced motion it jumps and fades in over 100 ms." },

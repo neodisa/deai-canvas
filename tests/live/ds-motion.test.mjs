@@ -502,10 +502,14 @@ const CHECKS = {
     assert.deepEqual(await anims(page, s), [], "мітка й бейдж — одразу");
   },
   async "comment-new"(page, m) {
-    const card = at("comment-new", ".ds-cmt");
+    const card = at("comment-new", ".ds-cmt"), ink = () => page.$eval(`${card} .ds-bubble`, (b) => b.classList.contains("ds-bubble--ink"));
     assert.equal(await page.locator(`${card} [data-ds-new]`).count(), 1, "нова — ще й бейджем (М11)");
+    assert.equal(await ink(), true, "номер нової — чорнилом");
     await page.click(`${card} .ds-cmt__text`);
-    expectPhase(await anims(page, card), m, "exit");
+    const list = await anims(page, card);
+    expectPhase(list, m, "exit");
+    assert.equal(list.length, 2, "гаснуть двоє: шар «нове» і чорнило номера");
+    assert.equal(await ink(), false, "номер переходить у папір");
     assert.equal(await page.locator(`${card} [data-ds-new]`).count(), 0, "бейдж знято одразу");
     assert.equal(await page.$eval(card, (c) => c.hasAttribute("data-new")), false);
   },
