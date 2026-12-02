@@ -331,6 +331,15 @@ export function canvasTemplates(list) {
   }
   return out;
 }
+/**
+ * Куди йти «Огляду» після правки/скидання/видалення шаблону. `prevW` — ширина шаблону до, `nextW` — після (`null` — видалено),
+ * `canvasW` — ширина «Огляду» зараз, `list` — НОВИЙ перелік (`canvasTemplates`). Іти лише коли «Огляд» стояв на ширині цього
+ * шаблону і жоден інший шаблон її не тримає; видалений — до типової `CANVAS_W`. Нічого міняти не треба — `null`.
+ */
+export function canvasFollow(prevW, nextW, canvasW, list) {
+  if (prevW !== canvasW || list.some((f) => f.w === canvasW)) return null;
+  return nextW ?? CANVAS_W;
+}
 export const activeCanvasId = (list, w) => list.find((f) => f.w === w)?.id ?? null;
 
 /** Другий рядок пункту меню: «W × H» у «Макеті», лише ширина на полотні. */

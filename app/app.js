@@ -23,7 +23,7 @@ import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellE
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
 import {
   CANVAS_W, FRAMES_KEY, MAX_H, MAX_W, MIN_H, MIN_W, NEW_ID, VP_H_KEY, VP_W_KEY,
-  activeCanvasId, activeTemplateId, canvasTemplates, canvasWidthOf, emptyStore, frameDevice, frameGeometry, frameKey, innerInset, labelText,
+  activeCanvasId, activeTemplateId, canvasFollow, canvasTemplates, canvasWidthOf, emptyStore, frameDevice, frameGeometry, frameKey, innerInset, labelText,
   parseTemplates, readActiveSize, readStored, removeOwn, resetBuiltin, resolveTemplates, saveTemplate, serializeTemplates,
   splitFrameKey, storeHeight, storeValue, validateDraft,
 } from './viewport.js';
@@ -497,8 +497,10 @@ function tplCancel() {
 /** Правка/скидання шаблону, на чиїй ширині зараз «Огляд», веде «Огляд» за ним (той самий перелік, а не друге джерело): інакше
     збережена ширина полотна осиротіла б і після перезавантаження тихо стала б 1280. Знімки нової ширини забере автозйомка при вході в «Огляд». */
 function followCanvasWidth(prev, next) {
-  if (!prev || !next || canvasWidthOf(prev) !== canvasW || canvasWidthOf(next) === canvasW) return;
-  canvasW = canvasWidthOf(next);
+  if (!prev) return;
+  const to = canvasFollow(canvasWidthOf(prev), next ? canvasWidthOf(next) : null, canvasW, canvasTemplates(templates()));
+  if (to === null) return;
+  canvasW = to;
   try { localStorage.setItem('dc-canvas-viewport', storeValue(canvasW)); } catch (e) { /* без сховища — до перезавантаження */ }
   camWorld = null;
 }
@@ -4138,8 +4140,10 @@ const BAR_ACTIONS = {
     openDd = 'vp'; paintBar(); focusTplField('name');
   },
   tpldel: (val) => {
+    const before = templates().find((x) => x.id === val);
     tplStore = removeOwn(tplStore, val);
     persistTemplates();
+    followCanvasWidth(before, null);
     tplEdit = null; openDd = 'vp';
     paintBar(); applyViewport();   // розмір кадру лишається; підпис більше не має назви
     bar.querySelector('.dd--tpl .dd-item')?.focus({ preventScroll: true });

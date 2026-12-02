@@ -261,4 +261,27 @@ test("шаблони кадру: меню", async (t) => {
     assert.deepEqual([...new Set(await cardWidths(page))], [400]);
     await page.close();
   });
+
+  await t.test("M13. «Огляд» не тікає, коли ширину тримає інший шаблон; видалення єдиного — повертає до 1280", async () => {
+    const page = await open(browser, url);
+    await createTemplate(page, { name: "Двійник", w: 768, h: 700 });
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "768"));
+    await page.reload();
+    await vpBtn(page).waitFor();
+    await openVpMenu(page);
+    await page.locator('#bar .tpl-row[data-tpl="t1"] [data-act="tpledit"]').click();
+    await page.locator('#bar .tpl-ed [data-f="w"]').fill("900");
+    await page.locator('#bar .tpl-ed [data-f="w"]').press("Enter");
+    await page.locator('#bar .tpl-row[data-tpl="t1"]').waitFor();
+    assert.equal(await store(page, "dc-canvas-viewport"), "768", "планшет ще тримає 768 — «Огляд» лишився");
+    // t1 тепер 900: ставимо «Огляд» на 900 і видаляємо t1 — ширини 900 більше нема ні в кого
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "900"));
+    await page.reload();
+    await vpBtn(page).waitFor();
+    await openVpMenu(page);
+    await page.locator('#bar .tpl-row[data-tpl="t1"] [data-act="tpldel"]').click();
+    await page.locator('#bar .tpl-row[data-tpl="t1"]').waitFor({ state: "detached" });
+    assert.equal(await store(page, "dc-canvas-viewport"), "1280");
+    await page.close();
+  });
 });

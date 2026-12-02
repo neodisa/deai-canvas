@@ -149,7 +149,7 @@ test("скинути вбудований, видалити власний, но
   assert.equal(newTemplateId(emptyStore()), "t1");
 });
 
-import { CANVAS_W, activeCanvasId, canvasTemplates, readActiveSize, storeHeight } from "../app/viewport.js";
+import { CANVAS_W, activeCanvasId, canvasFollow, canvasTemplates, readActiveSize, storeHeight } from "../app/viewport.js";
 
 const L0 = resolveTemplates(emptyStore());
 
@@ -238,4 +238,21 @@ test("збережена ширина полотна приймається, я�
   assert.equal(accepts(390), true);
   assert.equal(accepts(375), true);
   assert.equal(accepts(391), false, "випадкове число не стає шириною полотна");
+});
+
+test("«Огляд» іде за правкою ширини: лише коли її більше не має жоден шаблон; видалення — до типової 1280", () => {
+  const cl = (list) => canvasTemplates(resolveTemplates({ b: {}, own: list }));
+  // спільна ширина: власний t1 768 + «Планшет» 768, Огляд на 768, t1 → 900: Огляд лишається
+  const shared = cl([{ id: "t1", name: "А", w: 900, h: null }]);
+  assert.equal(canvasFollow(768, 900, 768, shared), null);
+  // звичайна: єдиний 768 (планшет) змінено на 900 — іде за ним
+  const only = canvasTemplates(resolveTemplates({ b: { tablet: { w: 900 } }, own: [] }));
+  assert.equal(canvasFollow(768, 900, 768, only), 900);
+  // правка шаблону, на ширині якого Огляд не стоїть — нічого
+  assert.equal(canvasFollow(375, 400, 768, only), null);
+  // видалення єдиного шаблону на цій ширині (nextW = null) — типова ширина
+  const gone = cl([]);
+  assert.equal(canvasFollow(640, null, 640, gone), CANVAS_W);
+  // видалення, коли ширину ще має інший — лишаємось
+  assert.equal(canvasFollow(768, null, 768, canvasTemplates(resolveTemplates({ b: {}, own: [] }))), null);
 });
