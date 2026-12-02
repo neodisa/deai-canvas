@@ -1192,3 +1192,15 @@ test("flow-2c Т-В12: EN — підпис і підказка англійсь�
     assert.ok(h.includes("PDF · this flow"));
   } finally { setLang("uk"); }
 });
+
+test("шаблони: назва, що ламає атрибут, не стає розміткою ні в рядку, ні в підказці, ні в полі редактора", () => {
+  setLang("uk");
+  const evil = '"><img src=x onerror=alert(1)>';
+  const esc = "&quot;&gt;&lt;img src=x onerror=alert(1)&gt;";
+  const tpls = [...TPLS, { id: "t2", name: evil, w: 500, h: null, builtin: false }];
+  const h = html({ mode: "layout", openDd: "vp", ...tplState({ tpls, tplTip: `${evil} · 500 × авто`, tplEdit: { id: "t2", name: evil, w: "500", h: "", err: {} } }) });
+  assert.doesNotMatch(h, /<img/, "назва з даних не стала тегом");
+  assert.ok(h.includes(`data-tip="${esc} · 500 × авто"`), "data-tip екрановано");
+  assert.match(h, new RegExp(`aria-label="[^"]*${esc.replace(/[()]/g, "\\$&")}`), "aria-label екрановано");
+  assert.ok(h.includes(`value="${esc}"`), "значення поля назви екрановано");
+});

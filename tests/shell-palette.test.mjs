@@ -1408,3 +1408,12 @@ test("шаблони кадру: по записі на кожен, «Шабло
   assert.equal(paletteActions(S({ mode: "layout" })).filter((a) => a.act === "tpl").length, 3, "без переліку — три вбудовані за замовчуванням");
   assert.ok(!paletteActions(S({ mode: "layout" })).some((a) => a.act === "vp"), "старих записів act:vp нема");
 });
+
+test("шаблони в палітрі: назва, що ламає атрибут, екранується", () => {
+  setLang("uk");
+  const evil = '"><img src=x onerror=alert(1)>';
+  const acts = paletteActions(S({ mode: "layout", templates: [{ id: "t1", name: evil, w: 640, h: null, builtin: false }] }));
+  const html = paletteListHTML(acts, "", 0);
+  assert.doesNotMatch(html, /<img/, "назва з даних не стала тегом");
+  assert.ok(html.includes("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"), "текст екрановано");
+});
