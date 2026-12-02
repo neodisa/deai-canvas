@@ -77,7 +77,7 @@ test("нейтраль (01.12.2026): оболонка на просторі 1 �
     "смуга (#bar .bar)": ["#bar .bar"],
     "межа під смугою": ["#bar .bar", "border-bottom-color"],
     "обрана кнопка «Макет»": ['#bar [data-act="mode"][aria-pressed="true"]'],
-    "острівець (.island)": [".island"],
+    "острівець (.ds-island)": [".ds-island"],
     "маркер простору (--sp-mark)": ["--sp-mark"],
   });
   assert.deepEqual(verdict(got, ["маркер простору (--sp-mark)"]), []);
