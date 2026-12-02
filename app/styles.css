@@ -2775,6 +2775,13 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .cmt-row .ag-act{align-items:center}
 .cmt-row.on{padding-right:10px}
 .cmt-row.on .ag-act{position:static;flex:none;align-self:flex-start;margin-top:-2px;background:none}
+.cmt-row.on{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:start}   /* вибраний рядок: гілка й поле відповіді — на всю ширину під плиткою й заголовком, дії лишаються на рядку заголовка */
+.cmt-row.on>.ag-m{display:contents}
+.cmt-row.on>.ag-ic{grid-column:1;grid-row:1}
+.cmt-row.on .ag-hd{grid-column:2;grid-row:1;min-width:0}
+.cmt-row.on>.ag-act{grid-column:3;grid-row:1}
+.cmt-row.on .cmt-rx{grid-column:2/-1;grid-row:2;min-width:0}
+.cmt-row.on .ds-reply__bar{flex-wrap:wrap;row-gap:4px}   /* підказка + «Скасувати» + «Надіслати» не вміщаються в ряд на вузькій панелі: підказка — окремим рядком, а не за лівий край */
 .cmt-row .ag-act .cmt-act{white-space:nowrap}
 .cmt-row .ag-act .ag-ib .ico{width:14px;height:14px}
 

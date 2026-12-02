@@ -1311,4 +1311,39 @@ test("35: дії рядка при наведенні — заголовок н�
   }
 });
 
+test("36 (піни B): вибраний рядок — гілка й поле відповіді на всю ширину рядка під плиткою й заголовком; кнопки поля не обрізані; дії лишаються на рядку заголовка", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  await seedTeam(env, { id: "team-w", author: "Колега", text: "Широка гілка", replies: [{ id: "old", author: "Колега Два", text: "Давня відповідь", ts: "19.11.2026 10:00" }] });
+  await openShell(env);
+  await openPanel(page);
+  const row = '#cmt-panel .cmt-row[data-cid="team-w"]';
+  await page.click(`${row} .ag-t`);
+  const ta = `${row} .ds-reply .ds-reply__ta`;
+  await page.waitForSelector(ta);
+  await page.click(ta);
+  await sleep(300);
+  const g = await page.evaluate((r) => {
+    const q = (s) => document.querySelector(`${r} ${s}`), rect = (e) => e.getBoundingClientRect();
+    const row = document.querySelector(r), cs = getComputedStyle(row), rr = rect(row);
+    const inner = rr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const field = rect(q(".ds-reply")), hd = rect(q(".ag-hd")), act = rect(q(".ag-act"));
+    const btns = [...document.querySelectorAll(`${r} .ds-reply__foot button`)].map((b) => ({ r: rect(b), clip: b.scrollWidth > b.clientWidth }));
+    const bar = q(".ds-reply__bar"), hint = q(".ds-reply__hint");
+    return { barOver: bar.scrollWidth - bar.clientWidth, hintL: hint ? rect(hint).left : null, barL: rect(bar).left, inner, fieldW: field.width, fieldL: field.left, fieldR: field.right, rowR: rr.right - parseFloat(cs.paddingRight),
+      btns, hdTop: hd.top, hdBottom: hd.bottom, actTop: act.top, actBottom: act.bottom, tileL: rect(q(".ag-ic")).left, hdL: hd.left };
+  }, row);
+  assert.ok(g.fieldW >= g.inner * 0.85, `поле відповіді ${Math.round(g.fieldW)}px — вужче за 85% ширини рядка (${Math.round(g.inner)}px): гілку стискають дії`);
+  assert.ok(g.fieldR <= g.rowR + 1, "поле виходить за правий край рядка");
+  assert.ok(g.btns.length >= 2, "у полі нема кнопок «Скасувати» / «Надіслати»");
+  for (const b of g.btns) {
+    assert.ok(b.r.left >= g.fieldL - 1 && b.r.right <= g.fieldR + 1, "кнопка поля вилізла за рамку поля");
+    assert.equal(b.clip, false, "підпис кнопки поля обрізано");
+  }
+  assert.ok(g.barOver <= 0, `низ поля відповіді не вміщається по ширині на ${Math.round(g.barOver)}px — підказка/кнопки обрізані`);
+  if (g.hintL !== null) assert.ok(g.hintL >= g.barL - 1, "підказка низу поля вилізла за лівий край поля");
+  assert.ok(g.actTop >= g.hdTop - 4 && g.actTop < g.hdBottom, "дії зійшли з рядка заголовка");
+  assert.ok(g.hdL > g.tileL, "заголовок не правіше за плитку");
+});
+
 guardRealDeai("g: справжній ~/.deai не зʼявився і не змінився (ізоляція живих тестів)");
