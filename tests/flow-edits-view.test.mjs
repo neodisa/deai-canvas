@@ -512,7 +512,8 @@ const MP = (items) => panelModel({ sources: [{ source: "pin", items }], checks: 
 test("render: тип-іконки pin/team/tuner; дії за прапорцями; ↶ і годинника нема", () => {
   const html = HT(MP([PIN(), PIN({ key: "team:b", source: "team", id: "b", type: "team", canTakeBack: true }), TUNER()]));
   const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
-  assert.ok(card("pin:p1").includes(ico("pin", 14)));
+  assert.match(card("pin:p1"), /<div class="ag-ic ag-ic--bubble"><span class="ds-bubble ds-bubble--ink"><span class="ds-bubble__mark" aria-hidden="true">/, "пін — міні-пін із маркою (спека пінів 4)");
+  assert.ok(!card("pin:p1").includes(ico("pin", 14)), "значка «маркер на мапі» більше нема");
   assert.ok(card("team:b").includes(ico("comment", 14)));
   assert.ok(card("tuner:pkg").includes(ico("sliders", 14)));
   assert.match(card("pin:p1"), /data-close="p1"/);
@@ -522,6 +523,18 @@ test("render: тип-іконки pin/team/tuner; дії за прапорцям
   assert.doesNotMatch(card("tuner:pkg"), /data-close/);
   assert.doesNotMatch(html, /data-undo|data-hist/);
   assert.match(card("pin:p1"), /data-src="pin"/);
+});
+
+test("render: міні-пін — тон за станом, як пін на сторінці: чекає — ask без крапки, нове — ink, готово — done; командний рядок — значок і крапка", () => {
+  const ui = Object.assign(newUiState(), { doneOpen: true });
+  const tone = (state) => /class="ds-bubble(?: ds-bubble--(\w+))?"/.exec(HT(MP([PIN({ state })]), ui))?.[1];
+  assert.deepEqual(["awaiting", "new", "done"].map(tone), ["ask", "ink", "done"]);
+  const html = HT(MP([PIN({ state: "awaiting" }), PIN({ key: "team:b", source: "team", id: "b", type: "team", state: "awaiting" })]));
+  const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
+  assert.doesNotMatch(card("pin:p1"), /ag-dot/, "бурштин каже «чекає» сам; текстом — розділ «Чекає вашої відповіді»");
+  assert.match(card("pin:p1"), /data-am-state="idle" data-am-size="14" data-am-key="mp:pin:p1"/, "марка статична: пін агента на сторінці не «працює»");
+  assert.match(card("team:b"), new RegExp(`${ico("comment", 14).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<i class="ag-dot"`), "командний — як був");
+  assert.doesNotMatch(card("team:b"), /ds-bubble/);
 });
 
 test("render: flow-картка без data-src і без нових дій", () => {
@@ -621,4 +634,48 @@ test("поправка 2: шапка «Агента» без «+» (data-ag=add)
     assert.ok(!h.includes(t("ptAskTip")));
     assert.ok(h.includes('data-ag="search"') && h.includes('data-ag="close"'));
   }
+});
+
+/* Піни, план B (спека пінів 4): поле відповіді панелі «Агент» — поле ДС; Enter надсилає (`enterSends`). */
+test("render: поле відповіді — поле ДС за ключем картки, data-rep лишається; чернетка відкриває; старих .ag-rep/.ag-send нема", () => {
+  const ui = newUiState(); ui.drafts["pin:p1"] = "Майже <b>";
+  const html = HT(MP([PIN({ state: "awaiting" }), PIN({ key: "pin:p2", id: "p2", state: "awaiting" })]), ui);
+  assert.match(html, /<div class="ds-reply" data-reply-for="pin:p1" data-open data-rep="p1"><textarea class="ds-reply__ta" rows="1" placeholder="Відповісти" aria-label="Відповісти">Майже &lt;b&gt;<\/textarea>/);
+  assert.match(html, /<div class="ds-reply" data-reply-for="pin:p2" data-rep="p2"><textarea/, "без чернетки — поле в спокої (32 px)");
+  assert.match(html, /data-reply-act="cancel"><span class="ds-btn__label">Скасувати<\/span>[\s\S]*?data-reply-act="send"><span class="ds-btn__label">Надіслати</);
+  assert.doesNotMatch(html, /ag-rep|ag-send/);
+});
+
+test("bind: Enter у полі — fe-reply/fe-why з обрізаним текстом, чернетка порожніє, поле очищене; набір веде ui.drafts; клік у полі не згортає картку", () => {
+  const on = {};
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true };
+  const ui = newUiState();
+  ui.model = MP([PIN({ state: "awaiting" })]);
+  const events = [];
+  let renders = 0;
+  const dispose = bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender: () => { renders += 1; } });
+  const send = { disabled: false }, foot = { inert: false };
+  const field = { dataset: { replyFor: "pin:p1" }, removeAttribute() {}, setAttribute() {}, contains: () => false, ownerDocument: { activeElement: null },
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-reply__foot" ? foot : send) };
+  const ta = { value: "", style: {}, scrollHeight: 18, ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight: "158px" }) } },
+    removeAttribute() {}, toggleAttribute() {}, focus() { this.focused = true; }, matches: (s) => s === ".ds-reply__ta",
+    closest: (s) => (s === ".ds-reply" || s === ".ds-reply__ta" ? (s === ".ds-reply" ? field : ta) : null), blur() {} };
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  ta.value = "  Так, роби  ";
+  fire("input", { target: ta });
+  assert.equal(ui.drafts["pin:p1"], "  Так, роби  ");
+  let stopped = false;
+  const key = { key: "Enter", target: ta, preventDefault() {}, stopPropagation() { stopped = true; } };
+  fire("keydown", key);
+  assert.deepEqual(events.map((e) => [e.type, e.text, e.awaiting]), [["fe-reply", "Так, роби", true]]);
+  assert.equal(ui.drafts["pin:p1"], "");
+  assert.equal(ta.value, "", "прийняте — поле очищене");
+  assert.ok(stopped, "набір у полі не доходить до клавіш оболонки");
+  ta.value = "рядок";
+  fire("keydown", { key: "Enter", shiftKey: true, target: ta, preventDefault() { throw new Error("Shift+Enter — новий рядок"); }, stopPropagation() {} });
+  assert.equal(events.length, 1);
+  fire("click", { target: { closest: (s) => (s === ".ds-reply" ? field : null) } });
+  assert.equal(renders, 0, "клік у полі не відкриває й не згортає картку");
+  assert.equal(ta.focused, true, "клік повз текст поля — фокус у поле (ДС)");
+  assert.equal(typeof dispose, "function");
 });

@@ -664,7 +664,7 @@ test("27: відповідь на пін агента — не з «Комент
   await until(() => modesShown(frame));
   await addComment(frame, "Для відповідей");
   await until(async () => (await pinKeys(page)).length === 1);
-  assert.equal(await page.locator('#cmt-panel [data-act="cmtreply"], #cmt-panel textarea.cmt-rta').count(), 0, "у «Коментарях» є поле відповіді на пін агента");
+  assert.equal(await page.locator('#cmt-panel [data-act="cmtreply"], #cmt-panel .ds-reply').count(), 0, "у «Коментарях» є поле відповіді на пін агента");
 });
 
 test("28: закритий пін агента — гілка не в «Коментарях» (закриті командні з гілкою — `comments-team` 27)", async (t) => {
@@ -701,7 +701,7 @@ test("30: перше відкриття панелі зі старою відп�
   assert.equal(await newBadge(page), null);
   await page.click('#hud [data-act="comments"]');
   await waitSnap(page);
-  assert.equal(await page.locator("#cmt-panel .ag-dot").count(), 0, "стара відповідь із позначкою «нова»");
+  assert.equal(await page.locator("#cmt-panel .ag-dot, #cmt-panel .ds-bubble--ink").count(), 0, "стара відповідь із позначкою «нова»");
   assert.equal(await rowsN(page), 0);
 });
 

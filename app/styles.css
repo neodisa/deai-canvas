@@ -2014,6 +2014,7 @@ body:not(.home-open) .cn-drawer{display:none}
 .cmt-reply .cfm{margin-top:6px}
 .cmt-redit{width:100%;box-sizing:border-box;min-height:48px;background:var(--s1);color:var(--hi);border:1px solid var(--sel);border-radius:var(--r-sm);padding:6px 8px;font:inherit;font-size:12px;resize:vertical}
 .cmt-rbox{margin-top:6px}
+.cmt-thread>.ds-reply{margin-top:6px}   /* поле відповіді ДС (спека пінів 4) — той самий відступ, що в старого */
 .cmt-rta{width:100%;box-sizing:border-box;height:30px;background:var(--s1);color:var(--hi);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font:inherit;font-size:12px;resize:none;display:block}
 .cmt-rta::placeholder{color:var(--dim)}
 .cmt-rbox--on .cmt-rta{height:64px;border-color:var(--sel)}
@@ -2671,7 +2672,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-title{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-search{flex:1;min-width:0;display:flex;align-items:center;height:28px;padding:0 9px;border-radius:var(--r-sm);background:var(--s1);border:1px solid var(--line2)}
 .ag-q{flex:1;min-width:0;border:0;background:none;color:var(--hi);outline:none;font:inherit;font-size:12.5px}
-.ag-q::placeholder,.ag-rep textarea::placeholder{color:var(--dim)}
+.ag-q::placeholder{color:var(--dim)}
 .ag-ib{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer}
 .ag-ib:hover,.ag-ib:focus-visible{background:var(--s3);color:var(--hi)}
 .ag-ib .am-slot{color:var(--hi)}
@@ -2687,6 +2688,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-it.on{background:var(--s1);cursor:default}
 .ag-ic{position:relative;flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--s3);color:var(--mid)}
 .ag-ic.work{background:none;color:var(--hi)}
+.ag-ic--bubble{background:none}   /* піни: бульбашка ДС (ds.css) сама собі тло */
 .ag-dot{position:absolute;right:-3px;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--open);box-shadow:0 0 0 2px var(--s2)}
 .ag-it.on .ag-dot{box-shadow:0 0 0 2px var(--s1)}
 .ag-m{flex:1;min-width:0}
@@ -2709,12 +2711,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-thr{display:grid;gap:7px;margin-top:8px}
 .ag-r{font-size:12.5px;line-height:1.45;color:var(--mid);white-space:pre-wrap;overflow-wrap:anywhere}
 .ag-r b{display:block;margin-bottom:1px;font-size:11.5px;font-weight:500;color:var(--dim)}
-.ag-rep{display:flex;align-items:flex-end;gap:6px;margin-top:9px}
-.ag-rep textarea{flex:1;min-width:0;height:32px;min-height:32px;max-height:120px;padding:7px 9px;resize:none;border:1px solid var(--line2);border-radius:var(--r-sm);background:var(--s0);color:var(--hi);font:inherit;font-size:12.5px;line-height:1.35;outline:none}
-.ag-rep textarea:focus{border-color:var(--pick)}
-.ag-send{flex:none;height:32px;padding:0 12px;border:0;border-radius:var(--r-sm);background:var(--hi);color:var(--s0);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
-.ag-send:hover{opacity:.9}
-.ag-send[hidden]{display:none}
+.ag-m>.ds-reply{margin-top:9px}   /* поле відповіді ДС (спека пінів 4) — той самий відступ, що в старого .ag-rep */
 .ag-fold{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 16px 12px 14px;border:0;border-top:1px solid var(--line);background:none;color:var(--dim);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
 .ag-fold:hover{color:var(--hi)}
 .ag-fold b{display:inline-flex;align-items:center;gap:8px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -2778,6 +2775,14 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .cmt-row .ag-act{align-items:center}
 .cmt-row.on{padding-right:10px}
 .cmt-row.on .ag-act{position:static;flex:none;align-self:flex-start;margin-top:-2px;background:none}
+.cmt-row.on{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:start}   /* вибраний рядок: гілка й поле відповіді — на всю ширину під плиткою й заголовком, дії лишаються на рядку заголовка */
+.cmt-row.on>.ag-m{display:contents}
+.cmt-row.on>.ag-ic{grid-column:1;grid-row:1}
+.cmt-row.on .ag-hd{grid-column:2;grid-row:1;min-width:0}
+.cmt-row.on>.ag-act{grid-column:3;grid-row:1}
+.cmt-row.on .cmt-rx{grid-column:2/-1;grid-row:2;min-width:0}
+.cmt-row.on .ds-reply__bar{flex-wrap:wrap;row-gap:4px}   /* підказка + «Скасувати» + «Надіслати» не вміщаються в ряд на вузькій панелі: підказка — окремим рядком, а не за лівий край */
+.cmt-row.on .ds-reply__hint{flex:1 0 100%}   /* підказка — цілим рядком, обидві кнопки разом під нею праворуч (а не «Скасувати» з підказкою й «Надіслати» окремо) */
 .cmt-row .ag-act .cmt-act{white-space:nowrap}
 .cmt-row .ag-act .ag-ib .ico{width:14px;height:14px}
 

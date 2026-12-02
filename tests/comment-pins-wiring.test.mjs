@@ -1,0 +1,180 @@
+/**
+ * Піни коментарів, план B (спека пінів 2.5): `app.js` передає шару ПОВНИЙ стан пінів — нові, «агент чекає», вибраний — тим самим
+ * `setPinState`, що його покриває живий тест `tests/live/commenter-host.test.mjs`. `app.js` не імпортується в Node, тож функцію беремо з тексту й ганяємо на
+ * заглушках, як `comments-wiring.test.mjs`. Вигляд пінів наживо — `tests/live/commenter-host.test.mjs`.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { repliesOf } from "../app/comments-model.js";
+
+const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+
+function fn(name) {
+  const m = new RegExp(`(?:async )?function ${name}\\(`).exec(src);
+  assert.ok(m, `у app.js нема функції ${name}`);
+  const open = src.indexOf("{", src.indexOf(")", m.index));
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}") { depth -= 1; if (depth === 0) return src.slice(open, i + 1); }
+  }
+  throw new Error(`не збалансовані дужки ${name}`);
+}
+
+/** `paintPinStates` на заглушках: шар, знімок, `pinNews`, `cmtFresh`, `cmtSel`. Повертає всі виклики `setPinState`. */
+function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null } = {}) {
+  const calls = [];
+  const L = layer === "ok" ? { setPinState: (s) => calls.push(s) }
+    : layer === "throws" ? { setPinState: () => { throw new Error("рамка зникла"); } }
+      : layer === "old" ? {} : null;
+  // eslint-disable-next-line no-new-func
+  const paint = new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf",
+    `return function paintPinStates() ${fn("paintPinStates")};`)(
+    () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf);
+  paint();
+  return calls;
+}
+
+const agentAsks = { id: "c1", status: "open", replies: [{ id: "r1", agent: false }, { id: "r2", agent: true }] };
+const humanLast = { id: "c2", status: "open", replies: [{ id: "r3", agent: true }, { id: "r4", agent: false }] };
+const resolved = { id: "c3", status: "resolved", replies: [{ id: "r5", agent: true }] };
+const bare = { id: "c4", status: "open" };
+
+test("paintPinStates: «агент чекає» — відкриті, остання відповідь яких від агента; вирішені й людські — ні", () => {
+  const [s] = run({ comments: [agentAsks, humanLast, resolved, bare] });
+  assert.deepEqual(s.ask, ["c1"]);
+  assert.deepEqual(s.fresh, []);
+  assert.equal(s.selected, null);
+});
+
+test("paintPinStates: нові — pinNews і cmtFresh; відповідь із cmtFresh світить пін свого коментаря; чужі id — ні", () => {
+  const [s] = run({ comments: [agentAsks, humanLast, bare], pinNews: ["c4"], fresh: ["r4", "c-gone", "r-gone"], sel: "c2" });
+  assert.deepEqual(s.fresh.sort(), ["c2", "c4"]);
+  assert.equal(s.selected, "c2");
+});
+
+test("paintPinStates: шару нема, старий бандл без setPinState чи шар кидає — тиша, без винятку", () => {
+  assert.deepEqual(run({ layer: null }), []);
+  assert.deepEqual(run({ layer: "old" }), []);
+  assert.doesNotThrow(() => run({ layer: "throws", comments: [agentAsks] }));
+});
+
+test("paintPinStates: зламаний знімок (null у списку, comments не масив) — порожній стан, без винятку", () => {
+  const [s] = run({ comments: [null, bare] });
+  assert.deepEqual(s, { fresh: [], ask: [], selected: null });
+  const calls = [];
+  // eslint-disable-next-line no-new-func
+  new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", `return function p() ${fn("paintPinStates")};`)(
+    () => ({ setPinState: (x) => calls.push(x) }), { comments: "nope" }, new Set(), new Set(), null, repliesOf)();
+  assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null }]);
+});
+
+/** `cmtPinNewsRefresh` на заглушках; `S` — змінний стан (`cmtOpen`, `cmtSnap`, `seen`): `with` дає тілам читати його наживо. */
+function pinNewsHarness(S) {
+  // eslint-disable-next-line no-new-func
+  return new Function("S", `with (S) {
+    const newsItems = (all) => all; const isNew = (c, seen) => !seen.has(c.id); const myName = () => "я";
+    const cmtSeenSet = () => seen; const cmtTeamNews = (list) => list.filter((c) => !c.parent);
+    const cmtPinNewsOf = function (fresh, all) ${fn("cmtPinNewsOf")};
+    return function cmtPinNewsRefresh() ${fn("cmtPinNewsRefresh")};
+  }`)(S);
+}
+
+test("pinNews: відкриття панелі (маркер «бачив» посунувся) знімає прочитане з pinNews; закрита панель — лишає; без задачі/знімка — порожньо", () => {
+  const team = { id: "t1", author: "Хтось", text: "x", status: "open" };
+  const S = { cmtOpen: false, currentTaskId: "T", cmtSnap: { comments: [team, { id: "r1", parent: "t1" }] }, seen: new Set() };
+  const refresh = pinNewsHarness(S);
+  assert.deepEqual([...refresh()].sort(), ["t1"], "закрита панель: нове світить пін (відповідь — за батьком)");
+  S.cmtOpen = true; S.seen.add("t1"); S.seen.add("r1");   // setCommentsOpen(true): cmtMarkSeen(freshTeam)
+  assert.deepEqual([...refresh()], [], "після відкриття прочитане більше не «нове»: його тримає cmtFresh");
+  S.cmtOpen = false;
+  assert.deepEqual([...refresh()], [], "закриття не повертає прочитане");
+  S.seen.clear(); S.currentTaskId = null;
+  assert.deepEqual([...refresh()], [], "без задачі — порожньо");
+  S.currentTaskId = "T"; S.cmtSnap = null;
+  assert.deepEqual([...refresh()], [], "без знімка — порожньо");
+});
+
+test("setCommentsOpen перераховує pinNews після обох гілок (до малювання); перемикач виду й скидання рамки скидають pinNews", () => {
+  const b = fn("setCommentsOpen");
+  const at = b.indexOf("pinNews = cmtPinNewsRefresh();");
+  assert.ok(at > b.indexOf("cmtRefreshLocal();") && at > b.indexOf("if (!on) { cmtSel = null"), "після ОБОХ гілок on/off");
+  assert.ok(at < b.indexOf("paintComments();"), "до paintComments (воно кличе paintPinStates)");
+  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; pinNews = new Set\(\);/);
+  assert.match(fn("dropFrameCmt"), /if \(sel\) \{[^}]*pinNews = new Set\(\);/);
+});
+
+test("paintPinStates: pinNews перетинається з id наявних коментарів — чужий вид і видалені не світять (як cmtFresh)", () => {
+  const [s] = run({ comments: [bare], pinNews: ["c4", "ghost", "other-view"] });
+  assert.deepEqual(s.fresh, ["c4"]);
+});
+
+test("paintComments: після запису innerHTML підганяє висоту відкритих полів відповіді (довга чернетка в нефокусованому полі)", () => {
+  assert.match(src, /import \{ attachReplyField, growReply, replyFieldHTML \} from '\.\/ds-reply\.js';/);
+  const b = fn("paintComments");
+  const loop = b.indexOf("cmtEl.querySelectorAll('.ds-reply[data-open] .ds-reply__ta')");
+  assert.ok(loop > b.indexOf("cmtEl.innerHTML = html;"), "після innerHTML");
+  assert.match(b.slice(loop, loop + 120), /growReply\(ta\)/);
+});
+
+test("pinNews: cmtNewsUpdate бере нові через cmtPinNewsOf (без позначених «баченими» при відкритій панелі, відповідь — за батьком); без задачі — порожньо", () => {
+  const body = fn("cmtNewsUpdate");
+  assert.match(body, /if \(!all \|\| !currentTaskId\) \{ pinNews = new Set\(\); /);
+  assert.match(body, /pinNews = cmtPinNewsOf\(fresh, all\);/);
+  assert.ok(body.indexOf("pinNews = cmtPinNewsOf(") < body.indexOf("if (cmtOpen) {"), "до гілки відкритої панелі, яка виходить раніше");
+  assert.match(fn("cmtPinNewsOf"), /const marked = new Set\(cmtOpen \? cmtTeamNews\(fresh, all\)\.map\(\(c\) => c\.id\) : \[\]\);\n\s+return new Set\(fresh\.filter\(\(c\) => !marked\.has\(c\.id\)\)\.map\(\(c\) => c\.parent \|\| c\.id\)\);/);
+});
+
+test("виклики: paintComments малює піни перед agentRefresh; вибір із шару (select) — одразу", () => {
+  assert.match(fn("paintComments"), /paintPinStates\(\);[^\n]*\n\s+agentRefresh\(\);[^\n]*\n\}$/, "наприкінці — і при закритій панелі (тоді html порожній, а піни лишаються)");
+  const ev = fn("onCommentsEvent");
+  assert.match(ev, /cmtSel = typeof m\.id === 'string' \? m\.id : null;\n\s+paintPinStates\(\);/);
+});
+
+test("cmtRowPin: номер рядка — тон як у піна: вирішений done, агент чекає ask, нове чи «AI» ink, інакше paper; «AI» — з маркою; без номера — ''", async () => {
+  const { bubbleHTML } = await import("../app/ds-bubble.js");
+  const { audOf } = await import("../app/comments-model.js");
+  // eslint-disable-next-line no-new-func
+  const pin = new Function("bubbleHTML", "audOf", "repliesOf", "agentMarkSlot", `return function cmtRowPin(c, fresh) ${fn("cmtRowPin")};`)(
+    bubbleHTML, audOf, repliesOf, (s, z, k) => `<i data-k="${k}"></i>`);
+  const tone = (html) => /class="ds-bubble(?: ds-bubble--(\w+))?"/.exec(html)?.[1] ?? "paper";
+  const team = (o) => ({ id: "c", n: 5, status: "open", _aud: "project", replies: [], ...o });
+  assert.equal(tone(pin(team({}), false)), "paper");
+  assert.equal(tone(pin(team({}), true)), "ink");
+  assert.equal(tone(pin(team({ replies: [{ id: "r", agent: true }] }), true)), "ask", "бурштин гучніший за «нове»");
+  assert.equal(tone(pin(team({ status: "resolved", replies: [{ id: "r", agent: true }] }), false)), "done");
+  const ai = pin(team({ _aud: undefined }), false);
+  assert.equal(tone(ai), "ink");
+  assert.match(ai, /<i data-k="cmp:c"><\/i><\/span><span class="ds-bubble__n">5</);
+  for (const n of [undefined, 0, "5", 1.5]) assert.equal(pin(team({ n }), false), "", String(n));
+});
+
+test("поле відповіді «Коментарів» — поле ДС: чернетка з cmtReplyDraft, відкрите за open, тексти старого поля (поведінка cmtReplyField)", async () => {
+  const { replyFieldHTML } = await import("../app/ds-reply.js");
+  const { t, setLang } = await import("../app/i18n.js");
+  const { keyHint } = await import("../app/nav.js");
+  setLang("uk");
+  const drafts = new Map([["c1", "Чернетка <b>"]]);
+  // eslint-disable-next-line no-new-func
+  const field = new Function("replyFieldHTML", "cmtReplyDraft", "t", "keyHint", "isMacPlatform", `return function cmtReplyField(c, open) ${fn("cmtReplyField")};`)(
+    replyFieldHTML, drafts, t, keyHint, () => false);
+  const withDraft = field({ id: "c1" }, false);
+  assert.match(withDraft, /^<div class="ds-reply" data-reply-for="c1" data-open>/, "чернетка тримає поле відкритим і після перемальовки");
+  assert.match(withDraft, /<textarea class="ds-reply__ta" rows="1" placeholder="Відповісти…" aria-label="Відповісти…">Чернетка &lt;b&gt;<\/textarea>/);
+  assert.match(withDraft, /<span>Ctrl\+↵ — надіслати<\/span>/, "підказка — cmtReplyHint, на не-Mac через keyHint");
+  assert.match(withDraft, /Скасувати[\s\S]*Надіслати/);
+  assert.match(field({ id: "c2" }, false), /^<div class="ds-reply" data-reply-for="c2"><textarea/, "порожнє й не «відповідаю» — закрите");
+  assert.match(field({ id: "c2" }, true), /^<div class="ds-reply" data-reply-for="c2" data-open>/);
+});
+
+test("проводка поля відповіді: attachReplyField на cmtEl кличе ті самі дії; текст — з чернетки; старих .cmt-rta-обробників нема", () => {
+  assert.match(src, /attachReplyField\(cmtEl, \{\n\s+onSend: \(id\) => BAR_ACTIONS\.cmtreplysend\(id\),\n\s+onCancel: \(id\) => BAR_ACTIONS\.cmtreplycancel\(id\),\n\s+onDraft: \(id, text\) => \{ cmtReplyDraft\.set\(id, text\); armReply\(id\); \},\n\}\);/);
+  assert.match(fn("paintComments"), /pinHTML: cmtRowPin,[^\n]*\n\s+replyFieldHTML: cmtReplyField,/);
+  assert.match(src, /cmtreplysend: \(id\) => \{\n[^\n]*\n\s+const text = String\(cmtReplyDraft\.get\(id\) \?\? ''\)\.trim\(\);/);
+  assert.match(src, /cmtreply: \(id\) => \{[\s\S]*?\.ds-reply\[data-reply-for="\$\{CSS\.escape\(id\)\}"\] \.ds-reply__ta`\)\?\.focus\(\);/);
+  assert.match(fn("paintComments"), /act\.classList\.contains\('ds-reply__ta'\) \? `\.ds-reply\[data-reply-for=/, "фокус і каретка поля переживають перемальовку");
+  const fo = /\/\* Порожнє поле відповіді втратило фокус[\s\S]*?\n\}\);/.exec(src)?.[0] ?? "";
+  assert.match(fo, /cmtPainting \? null/, "перемальовка — не втрата фокусу");
+  assert.match(fo, /if \(!String\(cmtReplyDraft\.get\(cmtReplying\) \?\? ''\)\.trim\(\)\) cmtReplying = null;/);
+});

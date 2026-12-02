@@ -132,8 +132,8 @@ test("ревʼю T9: маркер «бачив» не пишеться, поки
 
 test("ревʼю T9: тост «нових» не переживає зміну задачі, виду чи рамки", () => {
   assert.match(fn("cmtNewsUpdate"), /cmtNewsTask = currentTaskId; cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
-  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
-  assert.match(fn("dropFrameCmt"), /cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
+  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; (?:pinNews = new Set\(\); )?dropNotice\('cmt-news'\);/);
+  assert.match(fn("dropFrameCmt"), /cmtFresh\.clear\(\); cmtPrevIds = null; (?:pinNews = new Set\(\); )?dropNotice\('cmt-news'\);/);
 });
 
 test("ревʼю T9: оновлення на focus працює й без команди — refreshLocal, інакше refresh (поведінка)", () => {
@@ -415,15 +415,14 @@ test("новини з відповідями: cmtNewsUpdate і setCommentsOpen �
   assert.match(fn("replyNewsToast"), /cmtThreads\.add\(r\.parent\)/);
   assert.match(fn("replyNewsToast"), /cmtQuery = '';/, "пошук міг сховати батька (live 31)");
   assert.match(fn("replyNewsToast"), /par && par\.scope === 'earlier'\) cmtExpanded\.earlier = true;/, "батько в «З попередніх ітерацій» (у «Нове» картка видима й так — це запас)");
-  const arm = /function armReplyBox\(ta\) \{[\s\S]*?\n\}/.exec(src)[0];
-  assert.match(arm, /classList\.add\('cmt-rbox--on'\);/, "armReplyBox ставить клас без перемальовки");
-  assert.doesNotMatch(arm, /paintComments/, "перемальовка в armReplyBox губить каретку");
+  /* Поле відповіді — поле ДС (спека пінів 4); його проводку тримає `tests/comment-pins-wiring.test.mjs`. Тут — що лишилось від 0.35. */
+  const arm = fn("armReply");
+  assert.doesNotMatch(arm, /paintComments/, "перемальовка в armReply губить каретку");
   const fi = /cmtEl\.addEventListener\('focusin'[\s\S]*?\n\}\);/.exec(src)[0];
-  assert.match(fi, /armReplyBox\(ta\)/);
-  assert.match(src, /cmtReplyDraft\.set\(ev\.target\.dataset\.val, ev\.target\.value\); armReplyBox\(ev\.target\);/, "набір після Esc знову розгортає поле (N1)");
+  assert.match(fi, /armReply\(f\.dataset\.replyFor\)/);
   assert.match(fi, /if \(cmtRestoringFocus\) return;/, "фокус, повернутий перемальовкою, не мусить знову розгортати поле (Esc)");
   assert.match(src, /cmtRestoringFocus = true;[^\n]*\n\s*try \{ el\?\.focus\(\); \} finally \{ cmtRestoringFocus = false; \}/, "прапор довкола focus() у paintComments");
-  assert.match(arm, /for \(const b of cmtEl\.querySelectorAll\('\.cmt-rbox--on'\)\) if \(b !== box\) b\.classList\.remove\('cmt-rbox--on'\);/, "розгорнутий рядок — один");
+  assert.doesNotMatch(src, /cmt-rta|cmt-rbox|armReplyBox/, "старе поле відповіді лишилось лише в превʼю (ext-comments.js)");
 });
 
 test("«не підтримує відповідей» — невідомо, поки store.ready не виконано: ні смуги, ні прихованого поля (поведінка справжніх storeIsReady/readSupportsReplies)", async () => {

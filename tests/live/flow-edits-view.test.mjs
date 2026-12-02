@@ -53,7 +53,7 @@ test("клік по картці → fe-show і розгортання; друг
 test("відповідь: Enter надсилає fe-reply; Shift+Enter — новий рядок без події; перша відповідь нової правки — fe-why", async () => {
   const page = await open();
   try {
-    const ta = page.locator(`${card("e1")} [data-rep]`);
+    const ta = page.locator(`${card("e1")} [data-rep] .ds-reply__ta`);
     await ta.click();
     await page.keyboard.type("Так");
     await page.keyboard.press("Shift+Enter");
@@ -64,23 +64,25 @@ test("відповідь: Enter надсилає fe-reply; Shift+Enter — но�
     assert.deepEqual(await events(page), [{ type: "fe-reply", id: "e1", text: "Так\nдалі" }]);
     assert.equal(await ta.inputValue(), "");
     await page.click(`${card("e3")} .ag-t`);
-    await page.locator(`${card("e3")} [data-rep]`).click();
+    await page.locator(`${card("e3")} [data-rep] .ds-reply__ta`).click();
     await page.keyboard.type("Бо так");
     await page.keyboard.press("Enter");
     assert.deepEqual((await events(page)).at(-1), { type: "fe-why", id: "e3", text: "Бо так" });
   } finally { await page.close(); }
 });
 
-test("«Надіслати» невидима до введення; видима при непорожньому тексті; клік надсилає", async () => {
+test("поле ДС (спека пінів 4): у спокої закрите; фокус відкриває; «Надіслати» вимкнена до тексту (пробіли — теж); клік надсилає", async () => {
   const page = await open();
   try {
-    const btn = page.locator(`${card("e1")} .ag-send`);
-    assert.equal(await btn.isVisible(), false);
-    await page.locator(`${card("e1")} [data-rep]`).click();
+    const field = page.locator(`${card("e1")} .ds-reply`);
+    const btn = page.locator(`${card("e1")} [data-reply-act="send"]`);
+    assert.equal(await field.getAttribute("data-open"), null, "у спокої — рядок 32 px без підвалу");
+    await page.locator(`${card("e1")} [data-rep] .ds-reply__ta`).click();
+    assert.equal(await field.getAttribute("data-open"), "", "фокус відкриває поле");
     await page.keyboard.type("  ");
-    assert.equal(await btn.isVisible(), false, "пробіли не відкривають кнопку");
+    assert.equal(await btn.isDisabled(), true, "пробіли не вмикають кнопку");
     await page.keyboard.type("ок");
-    assert.equal(await btn.isVisible(), true);
+    assert.equal(await btn.isDisabled(), false);
     await btn.click();
     assert.deepEqual((await events(page)).at(-1), { type: "fe-reply", id: "e1", text: "ок" });
   } finally { await page.close(); }
@@ -89,17 +91,17 @@ test("«Надіслати» невидима до введення; видим�
 test("чернетка переживає перемальовування (текст, фокус, каретка)", async () => {
   const page = await open();
   try {
-    const ta = page.locator(`${card("e1")} [data-rep]`);
+    const ta = page.locator(`${card("e1")} [data-rep] .ds-reply__ta`);
     await ta.click();
     await page.keyboard.type("абвгд");
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await page.evaluate(() => window.render());
     await page.evaluate(() => window.render());
-    const r = await page.evaluate(() => { const t = document.querySelector('.ag-it[data-it="e1"] [data-rep]'); return { v: t.value, focus: document.activeElement === t, s: t.selectionStart, e: t.selectionEnd }; });
+    const r = await page.evaluate(() => { const t = document.querySelector('.ag-it[data-it="e1"] [data-rep] .ds-reply__ta'); return { v: t.value, focus: document.activeElement === t, s: t.selectionStart, e: t.selectionEnd }; });
     assert.deepEqual(r, { v: "абвгд", focus: true, s: 3, e: 3 });
     await page.keyboard.type("Ж");
-    assert.equal(await page.locator(`${card("e1")} [data-rep]`).inputValue(), "абвЖгд");
+    assert.equal(await page.locator(`${card("e1")} [data-rep] .ds-reply__ta`).inputValue(), "абвЖгд");
   } finally { await page.close(); }
 });
 
@@ -213,11 +215,11 @@ test("pin: клік по картці → fe-show з item.source; Enter у [data
   try {
     await page.click(`${card("p1")} .ag-t`);
     assert.deepEqual((await evs(page))[0], { type: "fe-show", source: undefined, id: "p1", text: undefined, item: "pin" });
-    const ta = page.locator(`${card("p1")} [data-rep]`);
+    const ta = page.locator(`${card("p1")} [data-rep] .ds-reply__ta`);
     await ta.click();
     await page.keyboard.type("так");
     await page.evaluate(() => window.render());
-    assert.equal(await page.locator(`${card("p1")} [data-rep]`).inputValue(), "так");
+    assert.equal(await page.locator(`${card("p1")} [data-rep] .ds-reply__ta`).inputValue(), "так");
     await page.keyboard.press("Enter");
     assert.deepEqual((await evs(page)).at(-1), { type: "fe-reply", source: "pin", id: "p1", text: "так", item: undefined });
   } finally { await page.close(); }

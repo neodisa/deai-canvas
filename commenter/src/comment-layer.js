@@ -225,29 +225,39 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       --s1:#15181D;--s2:#1B1F26;--s3:#232830;--line:#2A2F38;--line2:#39414C;
       --hi:#F4F6F9;--mid:#A2A9B2;--lo:#6E7681;--white:#fff;--onwhite:#14171C;
       --open:#FBBC55;--openbg:rgba(251,188,85,.13);--ok:#6AD09D;--okbg:rgba(106,208,157,.13);
-      --bad:#F37373;--badbg:rgba(243,115,115,.13);--r:12px;--rsm:8px;color:var(--hi)}
+      --bad:#F37373;--badbg:rgba(243,115,115,.13);--r:12px;--rsm:8px;color:var(--hi);
+      --pp:#FDFDFD;--pi:#181818;--pa:#EFBA64}
     .root svg{display:block}
-    .pin{position:fixed;transform:translate(-50%,-50%);min-width:26px;height:26px;padding:0 6px;border-radius:9px;
-      background:var(--onwhite);color:var(--white);font-weight:800;font-size:11.5px;font-variant-numeric:tabular-nums;
-      display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(244,246,249,.92);
-      pointer-events:auto;cursor:pointer;transition:transform .14s ease}
-    .pin:hover{transform:translate(-50%,-50%) scale(1.12)}
+    /* Пін (спека пінів, 2): бульбашка, гострий нижній лівий кут якої стоїть у точці коментаря. Тон — скільки пін просить
+       уваги: папір — прочитано; чорнило — нове для тебе (fresh) або агентський (agent, з маркою адресата); бурштин — агент
+       чекає відповіді (ask). --pp, --pi, --pa — копія токенів ДС --ds-pin-paper, --ds-pin-ink, --ds-warn у hex (принцип 6:
+       своя палітра; копію звіряє tests/commenter-pin-palette.test.mjs). Стан дає хост (setPinState); без нього — папір. */
+    .pin{--pt:var(--pi);position:fixed;transform:translate(0,-100%);transform-origin:0 100%;display:flex;align-items:center;
+      justify-content:center;gap:2px;min-width:24px;height:24px;padding:0 5px;border-radius:12px 12px 12px 2px;
+      background:var(--pp);color:var(--pi);font-weight:600;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;
+      box-shadow:0 0 0 1px rgba(0,0,0,.1),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3);
+      pointer-events:auto;cursor:pointer;transition:transform .16s ease-out,background-color .32s ease-out,color .32s ease-out}
+    .pin:hover{transform:translate(0,-100%) scale(1.08)}
+    .pin .ic{flex:none;width:14px;height:14px}
+    .pin.fresh,.pin.agent{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.ask{--pt:var(--pa);background:var(--pa);color:var(--pi);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.sel,.pin.sel:hover{transform:translate(0,-100%) scale(1.17);box-shadow:0 0 0 2px var(--pp),0 0 0 3.5px var(--pt),0 6px 16px -4px rgba(0,0,0,.3)}
+    @media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}
     /* Режим «полотно» (T-45): позицію несе обгортка .cp (transform на кожен кадр
        камери, без transition), ховер лишається за самим .pin. */
     .cp{position:fixed;left:0;top:0;pointer-events:none}
     .root.canvas .cp .pin{position:static;pointer-events:auto}
-    .root.canvas .pin.off{min-width:0;height:20px;padding:0 8px;border-radius:10px;font-size:11px;font-weight:700;
-      background:var(--s1);color:var(--hi);box-shadow:0 0 0 1px var(--line2);transform:translate(0,-130%);white-space:nowrap}
+    .root.canvas .pin.off{min-width:0;height:20px;padding:0 8px;border-radius:10px;font-size:11px;
+      box-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.18);transform:translate(0,-130%);transform-origin:50% 50%;white-space:nowrap}
     .root.canvas .pin.off:hover{transform:translate(0,-130%) scale(1.06)}
-    .root.canvas .pin.cluster{min-width:30px;height:26px;padding:0 9px;border-radius:13px;
-      background:var(--open);color:var(--onwhite);box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 2px rgba(20,23,28,.85)}
-    .clhov{position:fixed;left:0;top:0;display:none;pointer-events:none;border:2px solid #FBBC55;border-radius:3px;
-      box-shadow:0 0 0 3px rgba(251,188,85,.22);box-sizing:border-box}
+    /* Кластер — один пін: гліф коментаря й кількість; тон — найгучніший серед учасників. */
+    .root.canvas .pin.cluster .ic{width:12px;height:12px}
+    .clhov{position:fixed;left:0;top:0;display:none;pointer-events:none;border:2px solid #181818;border-radius:3px;
+      box-shadow:0 0 0 3px rgba(253,253,253,.55);box-sizing:border-box}
     .root.canvas .mode[data-mode="text"],.root.canvas .mode[data-mode="multi"],.root.canvas .mode[data-mode="area"],
     .root.canvas .mfreeze{display:none}
     .root.canvas .panel{top:var(--cl-top,0px);height:calc(100% - var(--cl-top,0px))}
     .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
-    .root.local .pin{min-width:18px;height:18px;padding:0;background:#7C6CF0;box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 0 2px rgba(124,108,240,.55)}
     .root.local .seq{display:none}
     .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
       display:flex;gap:3px;align-items:center;background:var(--s1);border:1px solid var(--line2);border-radius:12px;padding:4px;
@@ -520,7 +530,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       .compose textarea{font-size:16px}
 
       .search{font-size:16px}
-      .pin{min-width:30px;height:30px}                  /* larger tap target */
+      .pin{min-width:30px;height:30px;border-radius:15px 15px 15px 2px}   /* larger tap target */
     }
     .root.hosted .handle,.root.hosted .panel,.root.hosted .sheetscrim,.root.hosted .sheetpeek,.root.hosted .modes{display:none !important}
   `;
@@ -1574,10 +1584,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           p.onmouseleave = () => this._hidePinPop();
           els.set(c.id, p); this._pins.appendChild(p);
         }
-        const label = this.appLocal ? '' : String(this._seqOf(c));
-        if (p.textContent !== label) p.textContent = label;
-        const col = this._audColor(c);
-        if (col) p.style.background = col; else if (p.style.background) p.style.background = '';
+        this._paintPin(p, { label: this.appLocal ? '' : String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
         if (c._aud) p.dataset.aud = c._aud; else delete p.dataset.aud;
         p.style.left = (r.left + 10) + 'px'; p.style.top = (r.top + 10) + 'px';
       }
@@ -1629,9 +1636,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         // Підпис лічильника «поза кадром» — від хоста (мова його інтерфейсу).
         const label = it.off ? String(it.label || it.ids.length)
           : it.cluster ? String(it.ids.length) : (this.appLocal || !c ? '' : String(this._seqOf(c)));
-        if (w.firstChild.textContent !== label) w.firstChild.textContent = label;
-        const col = c ? this._audColor(c) : null;
-        if (col) w.firstChild.style.background = col; else if (w.firstChild.style.background) w.firstChild.style.background = '';
+        /* Кластер — гліф коментаря й кількість; тон — найгучніший серед учасників (агентські — як «нові»). */
+        const agents = it.cluster ? it.ids.filter((id) => this._markOf(byId.get(id))) : [];
+        this._paintPin(w.firstChild, { label, mark: c ? this._markOf(c) : null, glyph: !!it.cluster, ids: it.ids, off: !!it.off, inkIds: agents });
         if (c && c._aud) w.firstChild.dataset.aud = c._aud; else delete w.firstChild.dataset.aud;
         w.firstChild.classList.toggle('cluster', !!it.cluster);
         w.firstChild.classList.toggle('off', !!it.off);
@@ -2177,11 +2184,49 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const on = box && box.querySelector('.caud-b[aria-pressed="true"]');
       return on ? on.getAttribute('data-pick') : null;
     },
-    /** Колір піна за адресатом: `audiences[i].color` лише `#rgb`…`#rrggbbaa`, інакше `null` (колір за замовчуванням). */
-    _audColor(c) {
-      const list = c && c._aud && this.opts && Array.isArray(this.opts.audiences) ? this.opts.audiences : null;
+    /** Марка піна (спека пінів 2.4): канал без команди (`local`) — `agent`; інакше — поле `mark` аудиторії адресата (імʼя значка
+     *  з ICONS), або `null`. Колір адресата (`audiences[i].color`) пін більше не бере: тон дає стан, агента видно з марки. */
+    _markOf(c) {
+      if (!c) return null;
+      if (this.appLocal) return 'agent';
+      const list = c._aud && this.opts && Array.isArray(this.opts.audiences) ? this.opts.audiences : null;
       const a = list && list.find((x) => x && x.id === c._aud);
-      return a && typeof a.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(a.color) ? a.color : null;
+      return a && typeof a.mark === 'string' && Object.prototype.hasOwnProperty.call(ICONS, a.mark) ? a.mark : null;
+    },
+    /** Вміст піна (марка або гліф кластера, номер) — перемальовується лише коли змінився; далі тон за станом хоста. */
+    _paintPin(p, { label, mark = null, glyph = false, ids, off = false, inkIds = [] }) {
+      const key = (glyph ? '#' : '') + (mark || '') + '|' + label;
+      if (p._key !== key) {
+        p._key = key;
+        p.textContent = '';
+        if (glyph || mark) p.insertAdjacentHTML('beforeend', icon(glyph ? 'comment' : mark, glyph ? 12 : 14));
+        if (label) { const s = document.createElement('span'); s.textContent = label; p.appendChild(s); }
+      }
+      p._ids = ids; p._off = off; p._agent = !!mark; p._ink = inkIds;
+      this._tonePin(p);
+    },
+    /** Тон піна за станом хоста: бурштин (агент чекає) > чорнило (нове для тебе; агентський) > папір. Плашка «поза кадром» — завжди папір. */
+    _tonePin(p) {
+      const st = this._pinState, ids = p._ids || [];
+      const has = (set) => !!st && ids.some((id) => set.has(id));
+      const ask = !p._off && has(st ? st.ask : null);
+      const fresh = !p._off && !ask && (has(st ? st.fresh : null) || p._ink.length > 0);
+      p.classList.toggle('agent', !p._off && !ask && p._agent);
+      p.classList.toggle('fresh', fresh);
+      p.classList.toggle('ask', ask);
+      p.classList.toggle('sel', !p._off && !!st && st.selected != null && ids.includes(st.selected));
+    },
+    /**
+     * Стан пінів від хоста (спека пінів 2.4): ПОВНИЙ, не різниця — id коментарів, нових для тебе (`fresh`), id тих, де агент
+     * чекає відповіді (`ask`), id вибраного або `null`. Невідомі id ігноруються; без виклику всі піни прочитані й нічого не
+     * вибрано. Міняє лише класи наявних пінів — не перебудовує їх і не ховає підказку під курсором.
+     */
+    setPinState({ fresh = [], ask = [], selected = null } = {}) {
+      if (!this._inited) return false;
+      this._pinState = { fresh: new Set(Array.isArray(fresh) ? fresh : []), ask: new Set(Array.isArray(ask) ? ask : []), selected: selected == null ? null : selected };
+      for (const p of (this._domPins || new Map()).values()) this._tonePin(p);
+      for (const w of (this._pinEls || new Map()).values()) this._tonePin(w.firstChild);
+      return true;
     },
     /** `private` аудиторії = фідбек лишається на цій машині, тож заголовок розділу можна писати в контекст піна.
      *  Лише строге `true`; без прапора заголовка нема (безпечне типове, TD-36). Коментатор не знає id каналів хоста. */
@@ -2598,6 +2643,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     if (this._host) this._host.remove();
     this._pinEls = null;
     this._domPins = null;
+    this._pinState = null;
     this._inited = false;
   };
 

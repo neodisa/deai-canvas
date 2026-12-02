@@ -43,6 +43,8 @@ import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPa
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
+import { bubbleHTML } from './ds-bubble.js';
+import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
@@ -2463,6 +2465,8 @@ function paintComments() {
     rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
     agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
+    pinHTML: cmtRowPin,   // спека пінів 4: номер рядка — бульбашка ДС (модуль виду їде в превʼю й ДС не імпортує)
+    replyFieldHTML: cmtReplyField,
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
   cmtTool = (cmtOpen || gArmed()) && !homeOpen ? readTool(cmtLayer()) : null;   // flow-2c: Т-В21 — режими коментатора й під G
@@ -2471,10 +2475,12 @@ function paintComments() {
   const cfmSel = act && cmtEl.contains(act) && act.closest('.cmt-acts--cfm')
     ? `.cmt-acts--cfm .${act.classList.contains('cfm-yes') ? 'cfm-yes' : 'cfm-no'}`
     : (act && cmtEl.contains(act) && act.closest('.cmt-reply .cfm') ? `.cmt-reply .cfm .${act.classList.contains('cfm-yes') ? 'cfm-yes' : 'cfm-no'}` : null);   // фокус на кнопці питання «Видалити назавжди?» / «Видалити відповідь?»
-  /* Поле відповіді / правки відповіді: їх кілька на панелі — шукаємо за `data-val` (id коментаря чи `cid|rid`). */
-  const rKind = act && cmtEl.contains(act) ? ['cmt-rta', 'cmt-redit'].find((k) => act.classList.contains(k)) : null;
-  const keep = act && cmtEl.contains(act) && (act.id === 'cmt-q' || act.classList.contains('cmt-edit') || rKind)
-    ? { sel: rKind ? `.${rKind}[data-val="${CSS.escape(act.dataset.val || '')}"]` : (act.id === 'cmt-q' ? '#cmt-q' : '.cmt-edit'), range: [act.selectionStart, act.selectionEnd] }
+  /* Поле відповіді (ДС, за `data-reply-for`) / правки відповіді (за `data-val` = `cid|rid`): їх кілька на панелі. */
+  const rSel = !act || !cmtEl.contains(act) ? null
+    : act.classList.contains('ds-reply__ta') ? `.ds-reply[data-reply-for="${CSS.escape(act.closest('.ds-reply')?.dataset.replyFor || '')}"] .ds-reply__ta`
+      : act.classList.contains('cmt-redit') ? `.cmt-redit[data-val="${CSS.escape(act.dataset.val || '')}"]` : null;
+  const keep = act && cmtEl.contains(act) && (act.id === 'cmt-q' || act.classList.contains('cmt-edit') || rSel)
+    ? { sel: rSel || (act.id === 'cmt-q' ? '#cmt-q' : '.cmt-edit'), range: [act.selectionStart, act.selectionEnd] }
     : (cfmSel ? { sel: cfmSel, range: [0, 0] }
       : (act && cmtEl.contains(act) && act.classList.contains('cmt-row') ? { sel: `.cmt-row[data-cid="${CSS.escape(act.dataset.cid || '')}"]`, range: [0, 0] } : null));   // Т-В20b: фокус на самому рядку (Enter/↑/↓) переживає перемальовку
   const top = cmtEl.querySelector('.cmt-body')?.scrollTop || 0;
@@ -2488,13 +2494,13 @@ function paintComments() {
   cmtPainting = true;
   try { cmtEl.innerHTML = html; } finally { cmtPainting = false; }
   if (html) mountMarks(cmtEl); else disposeAgentMarks(cmtEl);   // Т-В20b: марка агента в рядках — слот, оживає після кожного запису
+  for (const ta of cmtEl.querySelectorAll('.ds-reply[data-open] .ds-reply__ta')) growReply(ta);   // довга чернетка в нефокусованому полі: після перемальовки висота скидається — підганяємо знову
   const body = cmtEl.querySelector('.cmt-body');
   if (body && top) body.scrollTop = top;
   /* Чернетка редагування: шаблон малює textarea зі ЗБЕРЕЖЕНИМ текстом, а знімок коментатора приходить і сам (збереження
      піна, збагачення) — без цього набране мовчки поверталось би до старого. Тримаємо в `cmtDraft` (оновлює `input`). */
   if (cmtEditing && cmtDraft != null) { const ed = cmtEl.querySelector('.cmt-edit'); if (ed) ed.value = cmtDraft; }
-  /* Те саме для відповідей: набране в полі відповіді (по коментарю) і в правці відповіді переживає перемальовування. */
-  for (const ta of cmtEl.querySelectorAll('.cmt-rta')) { const d = cmtReplyDraft.get(ta.dataset.val); if (d != null) ta.value = d; }
+  /* Те саме для правки відповіді (чернетку поля відповіді малює сам `cmtReplyField`). */
   if (cmtReplyEdit && cmtReplyEditDraft != null) { const ed = cmtEl.querySelector('.cmt-redit'); if (ed) ed.value = cmtReplyEditDraft; }
   if (keep) {
     const el = cmtEl.querySelector(keep.sel);
@@ -2503,7 +2509,24 @@ function paintComments() {
     try { el?.setSelectionRange(...keep.range); } catch (e) {}
   }
   if (cmtSel) cmtEl.querySelector(`[data-cid="${CSS.escape(cmtSel)}"]`)?.scrollIntoView({ block: 'nearest' });
+  paintPinStates();   // піни сторінки — той самий стан, що панель: нові, «агент чекає», вибраний
   agentRefresh();   // Т-В20 (правило 5): знімок коментарів змінився — пігулка, панель «Агент» і бейджі беруть свіже (мемоїзація за `cmtSnap`)
+}
+/**
+ * Іконка рядка «Коментарів» — номер піна бульбашкою ДС (спека пінів 4), тон як у піна на сторінці: вирішений — `done`, агент чекає
+ * відповіді — `ask`, новий (розділ «Нове») чи «AI» — `ink`, інакше `paper`; «AI» — ще й марка. Номера нема — плитка з літерою, як було.
+ */
+function cmtRowPin(c, fresh) {
+  if (!c || !Number.isInteger(c.n) || c.n < 1) return '';
+  const agent = audOf(c) === 'local';
+  const tone = c.status === 'resolved' ? 'done' : c.status === 'open' && repliesOf(c).at(-1)?.agent === true ? 'ask' : fresh || agent ? 'ink' : 'paper';
+  return bubbleHTML({ n: c.n, tone, markHTML: agent ? agentMarkSlot('idle', 14, `cmp:${c.id}`) : '' });
+}
+/** Поле відповіді «Коментарів» — поле ДС (спека пінів 4): чернетка з `cmtReplyDraft`, відкрите, поки `cmtReplying`; клавіші й кнопки —
+ *  `attachReplyField` на `cmtEl` (⌘↵ / Ctrl+↵, як було). Підказка — та сама, що в старому полі. */
+function cmtReplyField(c, open) {
+  return replyFieldHTML({ id: c.id, value: cmtReplyDraft.get(c.id) || '', open, placeholder: t('cmtReplyPh'), sendLabel: t('cmtReplySend'),
+    cancelLabel: t('cmtCancel'), hint: keyHint(t('cmtReplyHint'), isMacPlatform()) });
 }
 /** Імʼя автора цього вікна — те, що пише коментатор (той самий origin); нема — «мого» нема (поправка 15). */
 const myName = () => { try { return localStorage.getItem('comment-layer:user') || ''; } catch (e) { return ''; } };
@@ -2593,21 +2616,38 @@ const cmtRefreshLocal = () => { if (homeOpen) return; try { const st = cmtLayer(
 /** Знімок коментатора поточного виду змінився: маркер, свіжі, число острівця, дерево, тост. */
 let cmtNewsTask = null;
 let cmtNewsPagesKey = '{}';
+/** Піни (спека пінів 2.5): «нові» для тону піна з останнього `cmtNewsUpdate` — коментарі, які самі чи відповідь на які нові для тебе.
+ *  Позначене «баченим» при відкритій панелі сюди не йде — воно лишається новим через `cmtFresh`, поки панель відкрита (рядки «Нове»). */
+let pinNews = new Set();
 /** flow-2c: Т-В21-fix (I-2) — «нове» для бейджа C і маркера «Коментарів»: командні коментарі й відповіді на КОМАНДНІ. Відповіді на піни агента — справа пігулки «Агент» (гасить їх розгортання картки). */
 const cmtTeamNews = (list, all) => {
   const aud = new Map(all.map((c) => [c && c.id, audOf(c)]));
   return list.filter((c) => !c.parent || aud.get(c.parent) === 'project');
 };
+/** `pinNews` зі списку нових: без позначених «баченими» при відкритій панелі (їх тримає `cmtFresh`), відповідь — за піном-батьком. */
+function cmtPinNewsOf(fresh, all) {
+  const marked = new Set(cmtOpen ? cmtTeamNews(fresh, all).map((c) => c.id) : []);
+  return new Set(fresh.filter((c) => !marked.has(c.id)).map((c) => c.parent || c.id));
+}
+/** Той самий `pinNews` зі знімка «зараз»: після відкриття/закриття панелі (маркер «бачив» посунувся, `cmtOpen` змінився). */
+function cmtPinNewsRefresh() {
+  const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
+  if (!all || !currentTaskId) return new Set();
+  const news = newsItems(all);
+  const seen = cmtSeenSet(news);
+  return cmtPinNewsOf(news.filter((c) => isNew(c, seen, myName())), all);
+}
 function cmtNewsUpdate() {
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
-  if (!all || !currentTaskId) { cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
+  if (!all || !currentTaskId) { pinNews = new Set(); cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
   const news = newsItems(all);   // командні коментарі + відповіді на відкриті коментарі будь-якого каналу
   const seen = cmtSeenSet(news);
   const fresh = news.filter((c) => isNew(c, seen, myName()));
   const came = arrived(cmtPrevIds, fresh);
   cmtPrevIds = snapIds(all);
   const freshTeam = cmtTeamNews(fresh, all);
+  pinNews = cmtPinNewsOf(fresh, all);
   if (cmtOpen) {
     for (const c of freshTeam) cmtFresh.add(c.id);
     if (freshTeam.length) cmtMarkSeen(freshTeam.map((c) => c.id));   // відповіді на піни агента «Коментарі» не бачили — їх гасить картка в «Агенті»
@@ -2619,6 +2659,22 @@ function cmtNewsUpdate() {
   cmtNewsPages = newsByPage(fresh);
   cmtNewsTree();
   if (came.length) newsToast(came);
+}
+/**
+ * Стан пінів шару поточного виду (спека пінів 2.5): нові — `pinNews` і `cmtFresh` (рядки «Нове» відкритої панелі; відповідь — за
+ * її піном), агент чекає — відкриті, остання відповідь яких від агента, вибраний — `cmtSel`. Щоразу ПОВНИЙ стан: шар сам міняє лише
+ * класи наявних пінів. Шар без `setPinState` (старий бандл) — тиша.
+ */
+function paintPinStates() {
+  const L = cmtLayer();
+  if (!L || typeof L.setPinState !== 'function') return;
+  const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments.filter(Boolean) : [];
+  const pinOf = new Map();
+  for (const c of all) { pinOf.set(c.id, c.id); for (const r of repliesOf(c)) if (typeof r.id === 'string') pinOf.set(r.id, c.id); }
+  const fresh = new Set([...pinNews].filter((id) => pinOf.has(id)));   // як `cmtFresh`: id чужого виду чи видаленого коментаря не світить нічого
+  for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
+  const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
+  try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 }
 /** Число «нових» у дереві сторінок — перемальовуємо дерево лише коли воно справді змінилось. */
 function cmtNewsTree() {
@@ -2813,6 +2869,7 @@ function setCommentsOpen(on) {
     dropNotice('cmt-news');
     cmtRefreshLocal();
   }
+  pinNews = cmtPinNewsRefresh();   // маркер «бачив» і `cmtOpen` змінились — старий `pinNews` світив би пін тим, що вже прочитано; `paintComments` нижче малює стан пінів
   const L = cmtLayer();
   const want = on || gArmed();   // закриття «Коментарів» не гасить режим, коли його тримає G
   if (L && !!L.commentMode !== want) L.setCommentMode(want);
@@ -3620,7 +3677,7 @@ function cmtViewSwitch() {
   const was = cmtView;
   cmtView = surface;
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
-  cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news');
+  cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news');
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
@@ -3649,7 +3706,7 @@ function cmtViewSwitch() {
 function dropFrameCmt({ sel = false } = {}) {
   frameCmtReady = false;
   if (cmtSurface() === 'frame') { cmtSnap = null; cmtTeamDown = null; }
-  if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); }
+  if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news'); }
   paintComments();
 }
 /** Відкритий модальний шар оболонки (палітра/довідка, будь-який діалог `askForm`): клавіші C/H тоді не наші. */
@@ -3675,6 +3732,7 @@ function onCommentsEvent(src, m) {
     if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
+    paintPinStates();   // пін агента відкриває «Агента», не панель — вибір на піні ставимо тут
     /* DВ9 (усі поверхні — «Макет», «Огляд», «Флоу», і при відкритих «Коментарях»): пін агента відкриває панель «Агент» з розгорнутою карткою
        `pin:<id>` (відкриття «Агента» саме закриває «Коментарі», DВ5); командний — «Коментарі» з виділеним рядком. */
     const selPin = cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
@@ -4207,11 +4265,11 @@ const BAR_ACTIONS = {
   cmtreply: (id) => {
     const c = cmtSnap?.comments?.find((x) => x && x.id === id);
     if (!c || c.status !== 'open' || repliesOff(c) != null) return;
-    cmtReplying = id; paintComments(); cmtEl.querySelector(`.cmt-rta[data-val="${CSS.escape(id)}"]`)?.focus();
+    cmtReplying = id; paintComments(); cmtEl.querySelector(`.ds-reply[data-reply-for="${CSS.escape(id)}"] .ds-reply__ta`)?.focus();
   },
   cmtreplysend: (id) => {
     const c = cmtSnap?.comments?.find((x) => x && x.id === id);
-    const text = String(cmtEl.querySelector(`.cmt-rta[data-val="${CSS.escape(id)}"]`)?.value ?? cmtReplyDraft.get(id) ?? '').trim();
+    const text = String(cmtReplyDraft.get(id) ?? '').trim();   // чернетку веде onDraft поля на кожен набір
     if (!c || c.status !== 'open' || !text || repliesOff(c) != null) return;
     try { if (cmtLayer()?.reply(id, text)) { cmtReplyDraft.delete(id); if (cmtReplying === id) cmtReplying = null; cmtThreads.add(id); } } catch (e) {}
     paintComments();
@@ -9658,23 +9716,17 @@ cmtEl.addEventListener('click', (ev) => {
 });
 cmtEl.addEventListener('input', (ev) => {
   if (ev.target.classList?.contains('cmt-edit')) { cmtDraft = ev.target.value; return; }
-  if (ev.target.classList?.contains('cmt-rta')) { cmtReplyDraft.set(ev.target.dataset.val, ev.target.value); armReplyBox(ev.target); return; }   // після Esc фокус у полі лишається, а focusin вдруге не спрацює
   if (ev.target.classList?.contains('cmt-redit')) { cmtReplyEditDraft = ev.target.value; return; }
   if (ev.target.id !== 'cmt-q') return;
   cmtQuery = ev.target.value;
   paintComments();
 });
-/* Фокус у полі відповіді відкриває рядок «Надіслати / Скасувати» (у розгорнутій гілці з відповідями поле стоїть без нього): `replying` = цей
-   коментар, `cmt-rbox--on` ставимо прямо, БЕЗ перемальовки — вона замінила б textarea посеред mousedown і згубила б каретку та виділення.
-   Наступна звичайна перемальовка дає той самий стан із `cmtReplying`. */
-function armReplyBox(ta) {
-  const id = ta.dataset.val;
+/* Фокус або набір у полі відповіді — `replying` = цей коментар БЕЗ перемальовки (вона замінила б textarea посеред mousedown і згубила б
+   каретку); поле ДС розгортається саме. Наступна звичайна перемальовка дає той самий стан із `cmtReplying`. */
+function armReply(id) {
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
-  if (!c || c.status !== 'open' || repliesOff(c) != null || cmtReplying === id) return;
+  if (!c || c.status !== 'open' || repliesOff(c) != null) return;
   cmtReplying = id;
-  const box = ta.closest('.cmt-rbox');
-  for (const b of cmtEl.querySelectorAll('.cmt-rbox--on')) if (b !== box) b.classList.remove('cmt-rbox--on');   // розгорнутий рядок — один
-  box?.classList.add('cmt-rbox--on');
 }
 /* Т-В20b: поле пошуку без запиту, з якого пішов фокус, закривається; непорожній запит тримає його відкритим. Заміну вузла перемальовкою й клік по лупі (її `cmtsearch` сам перемикає) не рахуємо. */
 let cmtPtrDown = false;
@@ -9699,8 +9751,14 @@ cmtEl.addEventListener('focusout', (ev) => {
 });
 cmtEl.addEventListener('focusin', (ev) => {
   if (cmtRestoringFocus) return;
-  const ta = ev.target.closest?.('.cmt-rta');
-  if (ta) armReplyBox(ta);
+  const f = ev.target.closest?.('.ds-reply');
+  if (f) armReply(f.dataset.replyFor);
+});
+/* Порожнє поле відповіді втратило фокус — закривається (ДС), і `replying` знімаємо, щоб перемальовка не розгорнула його знову. */
+cmtEl.addEventListener('focusout', (ev) => {
+  const f = cmtPainting ? null : ev.target.closest?.('.ds-reply');
+  if (!f || f.contains(ev.relatedTarget) || cmtReplying !== f.dataset.replyFor) return;
+  if (!String(cmtReplyDraft.get(cmtReplying) ?? '').trim()) cmtReplying = null;
 });
 /* ⌘/Ctrl+Enter зберігає редагування, Esc скасовує; `stopPropagation`, щоб глобальний Esc не закрив панель. */
 cmtEl.addEventListener('keydown', (ev) => {
@@ -9716,12 +9774,18 @@ cmtEl.addEventListener('keydown', (ev) => {
     }
   }
   if (ev.target.id === 'cmt-q' && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cmtSearching = false; cmtQuery = ''; paintComments(); return; }   // Esc закриває й очищає пошук, панель лишається
-  const ta = ev.target.closest?.('.cmt-edit, .cmt-rta, .cmt-redit');
+  const ta = ev.target.closest?.('.cmt-edit, .cmt-redit');   // поле відповіді — своя проводка (`attachReplyField` нижче)
   if (!ta) return;
-  const [save, cancel] = ta.classList.contains('cmt-rta') ? ['cmtreplysend', 'cmtreplycancel']
-    : ta.classList.contains('cmt-redit') ? ['cmtreditsave', 'cmtreditcancel'] : ['cmteditsave', 'cmteditcancel'];
+  const [save, cancel] = ta.classList.contains('cmt-redit') ? ['cmtreditsave', 'cmtreditcancel'] : ['cmteditsave', 'cmteditcancel'];
   if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); BAR_ACTIONS[save](ta.dataset.val); }
   else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS[cancel](ta.dataset.val); }
+});
+/* Поле відповіді ДС (спека пінів 4): ⌘↵ / Ctrl+↵ — `cmtreplysend`; «Скасувати» й Esc у порожньому — `cmtreplycancel`; Esc із чернеткою лише
+   знімає фокус. Esc поле забирає собі — глобальний Esc панель не закриває. Кнопки поля — `data-reply-act`, не `data-act`: делегація вище їх оминає. */
+attachReplyField(cmtEl, {
+  onSend: (id) => BAR_ACTIONS.cmtreplysend(id),
+  onCancel: (id) => BAR_ACTIONS.cmtreplycancel(id),
+  onDraft: (id, text) => { cmtReplyDraft.set(id, text); armReply(id); },
 });
 cmtEl.setAttribute('aria-label', t('cmtTitle'));
 
