@@ -3,10 +3,10 @@ import test from "node:test";
 
 import { barModel } from "../app/bar-model.js";
 import { barHTML, initials, trashLeft } from "../app/shell-bar.js";
-import { setLang, t } from "../app/i18n.js";
+import { DICT, setLang, t } from "../app/i18n.js";
 
 const S = (o = {}) => ({
-  mode: "layout", vp: "desktop", vpw: "",
+  mode: "layout",
   taskId: "LIGA-7003", iterLabel: "Іт.3", iterNote: "Правки",
   hasIteration: true, iterPub: true, iterOnGl: false,
   pagesError: "",
@@ -122,14 +122,98 @@ test("сегмент режиму — три кнопки data-act=mode flow|lay
   }
 });
 
-/* Ярус зашивається класом, бо ховає його CSS, не JS: клас — контракт між
-   моделлю і контейнерним запитом. Розбіжність тут дала б контрол, який модель
-   вважає схованим, а CSS показує. */
-test("яруси зашиваються класами lbl-mode / lbl-gl / view-extra / view-more", () => {
-  const h = html();
-  for (const cls of ["lbl-mode", "lbl-gl", "view-extra", "view-more"]) {
-    assert.match(h, new RegExp(cls), `немає класу ${cls}`);
+const TPLS = [
+  { id: "desktop", name: "Десктоп", w: null, h: null, builtin: true },
+  { id: "tablet", name: "Планшет", w: 768, h: 1024, builtin: true },
+  { id: "mobile", name: "Мобайл", w: 375, h: 812, builtin: true },
+  { id: "t1", name: "Мій <b>", w: 640, h: null, builtin: false },
+];
+const tplState = (o = {}) => ({ tpls: TPLS, tplOn: "mobile", tplIcon: "mobile", tplTip: "Мобайл · 375 × 812", ...o });
+
+test("шаблони: один контрол — іконка пристрою й шеврон; підказка data-tip; без поля ширини, без view-extra, без «⋯»", () => {
+  setLang("uk");
+  for (const mode of ["flow", "layout", "overview"]) {
+    const h = html({ mode, ...tplState() });
+    assert.match(h, /<div class="ddhost vp-dd" data-seg="vp" data-on="mobile">/, mode);
+    assert.match(h, /<button class="ctl" data-dd="vp" aria-haspopup="true" aria-expanded="false" data-tip="Мобайл · 375 × 812" aria-label="Мобайл · 375 × 812">/, mode);
+    assert.doesNotMatch(h, /class="vpw"|data-act="vpw"|view-extra|view-more|data-act="vp"/, mode);
+    assert.doesNotMatch(h, /title="Мобайл/, "підказка лише data-tip");
+    assert.doesNotMatch(h, /W × H|class="dd dd--tpl"/, "закритий");
   }
+});
+
+test("меню «Шаблони» (Макет): вбудовані, роздільник, власні з ✎ і ✕, активний відмічено, ＋ останнім", () => {
+  setLang("uk");
+  const h = html({ mode: "layout", openDd: "vp", ...tplState() });
+  assert.match(h, /<div class="dd-head">Шаблони<\/div>/);
+  const ids = [...h.matchAll(/class="it-row tpl-row" data-tpl="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids, ["desktop", "tablet", "mobile", "t1"]);
+  assert.match(h, /data-act="tpl" data-val="mobile" aria-current="true"/);
+  assert.equal((h.match(/aria-current="true"/g) || []).length, 1);
+  assert.match(h, /<span class="dd-sub">авто × авто<\/span>/);
+  assert.match(h, /<span class="dd-sub">768 × 1024<\/span>/);
+  assert.match(h, /<span class="dd-sub">640 × авто<\/span>/);
+  assert.equal((h.match(/data-act="tpledit"/g) || []).length, 4, "✎ у кожного рядка");
+  assert.deepEqual([...h.matchAll(/data-act="tpldel" data-val="([^"]+)"/g)].map((m) => m[1]), ["t1"], "✕ лише у власного");
+  assert.ok(h.indexOf('class="dd-sep"') < h.indexOf('data-tpl="t1"'), "роздільник перед власними");
+  assert.ok(h.lastIndexOf('data-act="tplnew"') > h.indexOf('data-tpl="t1"'), "«＋ Новий шаблон» останнім");
+  assert.match(h, /Мій &lt;b&gt;/, "назва — дані користувача, екранується");
+});
+
+test("меню: рядок — контейнер із сусідніми кнопками, вкладених кнопок нема", () => {
+  setLang("uk");
+  const h = html({ mode: "layout", openDd: "vp", ...tplState({ tplEdit: { id: "tablet", name: "Планшет", w: "768", h: "1024", err: {} } }) });
+  const doc = h.replace(/<button[^>]*>[\s\S]*?<\/button>/g, "<b/>");
+  assert.doesNotMatch(doc, /<button/, "кнопка всередині кнопки");
+  for (const m of h.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)) assert.doesNotMatch(m[1], /<button/);
+});
+
+test("редактор у рядку: назва, W, H на сітці .dd, «Скинути» лише у вбудованого, помилка видима; підказка — лише aria-description", () => {
+  setLang("uk");
+  const e = { id: "tablet", name: "Планшет", w: "768", h: "1024", err: {} };
+  const h = html({ mode: "layout", openDd: "vp", ...tplState({ tplEdit: e }) });
+  assert.match(h, /<div class="tpl-ed" data-id="tablet" role="group" aria-description="Enter — зберегти · Esc — скасувати">/);
+  assert.match(h, /class="it-ren-in tpl-in tpl-n" data-f="name"[^>]*maxlength="24"[^>]*value="Планшет"/);
+  assert.match(h, /data-f="w"[^>]*value="768"/);
+  assert.match(h, /data-f="h"[^>]*value="1024"/);
+  assert.match(h, /data-act="tplreset" data-val="tablet">Скинути</);
+  assert.doesNotMatch(h, /data-tpl="tablet"/, "рядок замінено редактором");
+  /* Правило власника: підказка не показується текстом і не йде в title (двоє підказок одразу) — лише aria-description. */
+  assert.doesNotMatch(h, />[^<]*Enter — зберегти[^<]*</, "підказка не видима");
+  assert.doesNotMatch(h, /title="Enter|tpl-hint/, "підказки нема ні в title, ні окремим рядком");
+  const own = html({ mode: "layout", openDd: "vp", ...tplState({ tplEdit: { id: "t1", name: "Мій", w: "640", h: "", err: { w: "nan" } } }) });
+  assert.doesNotMatch(own, /data-act="tplreset"/);
+  assert.match(own, /data-f="w"[^>]*aria-invalid="true"/);
+  assert.match(own, /<div class="tpl-err" role="alert">Розмір — це число пікселів/);
+  const fresh = html({ mode: "layout", openDd: "vp", ...tplState({ tplEdit: { id: "new", name: "", w: "375", h: "812", err: {} } }) });
+  assert.match(fresh, /<div class="tpl-ed" data-id="new"/);
+  assert.doesNotMatch(fresh, /data-act="tplnew"/, "поки набирають, пункт «＋» замінений редактором");
+});
+
+test("полотно (Огляд, Флоу): лише ширини, без ✎ ✕ ＋, без редактора й без жодної примітки (правило власника)", () => {
+  setLang("uk");
+  const tpls = [{ id: "desktop", name: "Десктоп", w: 1280, h: null, builtin: true }, { id: "mobile", name: "Мобайл", w: 375, h: null, builtin: true }];
+  for (const mode of ["overview", "flow"]) {
+    const h = html({ mode, openDd: "vp", ...tplState({ tpls, tplOn: "desktop", tplIcon: "desktop", tplEdit: { id: "mobile" } }) });
+    assert.match(h, /<span class="dd-sub">1280<\/span>/);
+    assert.match(h, /<span class="dd-sub">375<\/span>/);
+    assert.doesNotMatch(h, /data-act="tpledit"|data-act="tpldel"|data-act="tplnew"|tpl-ed/, mode);
+    assert.doesNotMatch(h, /dd-note|окремий набір знімків/, `${mode}: приміток у меню полотна нема`);
+  }
+  assert.ok(!("vpCanvasNote" in DICT.uk) && !("vpCanvasNote" in DICT.en), "ключа vpCanvasNote нема");
+});
+
+test("«⋯» є лише коли є що в нього класти (експорт Флоу); у «Макеті» порожнього меню нема", () => {
+  assert.doesNotMatch(html({ mode: "layout", ...tplState() }), /view-more/);
+  assert.match(html({ mode: "flow", flowExport: true, ...tplState() }), /view-more/);
+  assert.match(html({ mode: "flow", flowExport: true, ...tplState() }), /exp-extra/);
+  assert.doesNotMatch(html({ mode: "flow", ...tplState() }), /view-more/, "у Флоу без експорту — нічого класти");
+});
+
+test("яруси зашиваються класами lbl-mode / lbl-gl / exp-extra / view-more (view-extra більше не існує)", () => {
+  const h = html({ mode: "flow", flowExport: true, ...tplState() });
+  for (const cls of ["lbl-mode", "lbl-gl", "exp-extra", "view-more"]) assert.match(h, new RegExp(cls), `немає класу ${cls}`);
+  assert.doesNotMatch(h, /view-extra/);
 });
 
 /* На 1024 підпис публікації ховався, а іконки в опублікованому стані не було —

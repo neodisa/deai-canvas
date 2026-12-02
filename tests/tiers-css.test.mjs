@@ -13,7 +13,7 @@ const widthOf = (sel) => {
   return found;
 };
 
-for (const [tier, sel] of [["gl", ".lbl-gl{"], ["mode", ".lbl-mode,"], ["view", ".view-extra{"], ["view", ".exp-extra{"]]) {
+for (const [tier, sel] of [["gl", ".lbl-gl{"], ["mode", ".lbl-mode,"], ["view", ".exp-extra{"]]) {
   test(`TIERS.${tier} = ${TIERS[tier]} збігається з контейнерним запитом для «${sel}»`, () => {
     assert.deepEqual(widthOf(sel), [TIERS[tier]]);
   });

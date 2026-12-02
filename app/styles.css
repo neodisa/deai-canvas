@@ -933,12 +933,6 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 .seg button:disabled:hover{color:var(--mid)}
 .seg--icons button{width:var(--h-ctl);padding:0;justify-content:center}
 .seg-div{width:1px;align-self:stretch;background:var(--line);margin:2px 2px}
-.vpw{width:56px;height:var(--h-sm);border:0;background:none;color:var(--hi);
-  text-align:center;font-size:13px;font-variant-numeric:tabular-nums;
-  appearance:textfield}
-.vpw::-webkit-outer-spin-button,.vpw::-webkit-inner-spin-button{appearance:none;margin:0}
-.vpw::placeholder{color:var(--dim)}
-.vpw:focus{outline:none;color:var(--hi)}
 /* split-кнопка публікації — головна дія, яка не зникає ніколи */
 .split{display:inline-flex;flex:none;border-radius:var(--r);overflow:hidden;
   background:var(--sel);color:var(--on-sel)}
@@ -1171,7 +1165,6 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 /* Телефон: ширину кадру глядач не вибирає (екран один), тож перемикач ширин у зовнішній смузі — перший, що поступається місцем. */
 @container (max-width:640px){ .seg--ext-vp{display:none} }
 @container (max-width:1060px){
-  .view-extra{display:none}
   .view-more{display:inline-flex}
 }
 /* ── панель шарів (Task 4 Плану B) ─────────────────────────────────────────
@@ -2971,3 +2964,24 @@ body.fx-printing #fx-print{display:block}
 .fv-act.fv-selbar button:disabled{opacity:.45;cursor:default}
 .fv-stage.marquee .fv-gbox,.fv-stage.moving .fv-gbox{display:none}
 .fv-lock-walk .fv-gbox{display:none}
+
+/* ── frames: меню «Шаблони». Сітка `.dd`: іконка 16 + проміжок 9 + текст (як у `.dd-item`); поля — наявний `.it-ren-in`. ── */
+.dd--tpl{width:288px;max-width:288px}
+.tpl-row>.dd-item{padding-right:calc(2*var(--h-sm) + 14px)}
+.tpl-acts{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:2px}
+.tpl-acts .it-more{position:static;transform:none}
+.tpl-row:hover .it-more,.tpl-row:focus-within .it-more{opacity:1}
+.tpl-ed{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:9px;align-items:start;padding:6px 10px;border-radius:var(--r-sm);background:var(--s3)}
+.tpl-ed>.ico{margin-top:6px;color:var(--mid)}
+.tpl-ed-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tpl-sz{display:flex;align-items:center;gap:6px}
+.tpl-n{width:100%}
+.tpl-w,.tpl-h{flex:none;width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.tpl-x{flex:none;color:var(--dim)}
+.tpl-sp{flex:1}
+.tpl-in[aria-invalid=true]{border-color:var(--bad)}
+.tpl-btn{flex:none;height:var(--h-xs);padding:0 8px;border:0;border-radius:var(--ds-r-2);background:none;color:var(--mid);
+  font:inherit;font-size:var(--ds-fs-2);cursor:pointer;display:inline-flex;align-items:center}
+.tpl-btn:hover{color:var(--hi);background:var(--s4)}
+.tpl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+.tpl-err{font-size:var(--ds-fs-2);color:var(--bad)}
