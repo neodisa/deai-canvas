@@ -2782,6 +2782,7 @@ body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-coll
 .cmt-row.on>.ag-act{grid-column:3;grid-row:1}
 .cmt-row.on .cmt-rx{grid-column:2/-1;grid-row:2;min-width:0}
 .cmt-row.on .ds-reply__bar{flex-wrap:wrap;row-gap:4px}   /* підказка + «Скасувати» + «Надіслати» не вміщаються в ряд на вузькій панелі: підказка — окремим рядком, а не за лівий край */
+.cmt-row.on .ds-reply__hint{flex:1 0 100%}   /* підказка — цілим рядком, обидві кнопки разом під нею праворуч (а не «Скасувати» з підказкою й «Надіслати» окремо) */
 .cmt-row .ag-act .cmt-act{white-space:nowrap}
 .cmt-row .ag-act .ag-ib .ico{width:14px;height:14px}
 
