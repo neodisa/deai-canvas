@@ -2503,6 +2503,7 @@ function paintComments() {
     try { el?.setSelectionRange(...keep.range); } catch (e) {}
   }
   if (cmtSel) cmtEl.querySelector(`[data-cid="${CSS.escape(cmtSel)}"]`)?.scrollIntoView({ block: 'nearest' });
+  paintPinStates();   // піни сторінки — той самий стан, що панель: нові, «агент чекає», вибраний
   agentRefresh();   // Т-В20 (правило 5): знімок коментарів змінився — пігулка, панель «Агент» і бейджі беруть свіже (мемоїзація за `cmtSnap`)
 }
 /** Імʼя автора цього вікна — те, що пише коментатор (той самий origin); нема — «мого» нема (поправка 15). */
@@ -2593,6 +2594,9 @@ const cmtRefreshLocal = () => { if (homeOpen) return; try { const st = cmtLayer(
 /** Знімок коментатора поточного виду змінився: маркер, свіжі, число острівця, дерево, тост. */
 let cmtNewsTask = null;
 let cmtNewsPagesKey = '{}';
+/** Піни (спека пінів 2.5): «нові» для тону піна з останнього `cmtNewsUpdate` — коментарі, які самі чи відповідь на які нові для тебе.
+ *  Позначене «баченим» при відкритій панелі сюди не йде — воно лишається новим через `cmtFresh`, поки панель відкрита (рядки «Нове»). */
+let pinNews = new Set();
 /** flow-2c: Т-В21-fix (I-2) — «нове» для бейджа C і маркера «Коментарів»: командні коментарі й відповіді на КОМАНДНІ. Відповіді на піни агента — справа пігулки «Агент» (гасить їх розгортання картки). */
 const cmtTeamNews = (list, all) => {
   const aud = new Map(all.map((c) => [c && c.id, audOf(c)]));
@@ -2601,13 +2605,15 @@ const cmtTeamNews = (list, all) => {
 function cmtNewsUpdate() {
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
-  if (!all || !currentTaskId) { cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
+  if (!all || !currentTaskId) { pinNews = new Set(); cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
   const news = newsItems(all);   // командні коментарі + відповіді на відкриті коментарі будь-якого каналу
   const seen = cmtSeenSet(news);
   const fresh = news.filter((c) => isNew(c, seen, myName()));
   const came = arrived(cmtPrevIds, fresh);
   cmtPrevIds = snapIds(all);
   const freshTeam = cmtTeamNews(fresh, all);
+  const marked = new Set(cmtOpen ? freshTeam.map((c) => c.id) : []);
+  pinNews = new Set(fresh.filter((c) => !marked.has(c.id)).map((c) => c.parent || c.id));
   if (cmtOpen) {
     for (const c of freshTeam) cmtFresh.add(c.id);
     if (freshTeam.length) cmtMarkSeen(freshTeam.map((c) => c.id));   // відповіді на піни агента «Коментарі» не бачили — їх гасить картка в «Агенті»
@@ -2619,6 +2625,22 @@ function cmtNewsUpdate() {
   cmtNewsPages = newsByPage(fresh);
   cmtNewsTree();
   if (came.length) newsToast(came);
+}
+/**
+ * Стан пінів шару поточного виду (спека пінів 2.5): нові — `pinNews` і `cmtFresh` (рядки «Нове» відкритої панелі; відповідь — за
+ * її піном), агент чекає — відкриті, остання відповідь яких від агента, вибраний — `cmtSel`. Щоразу ПОВНИЙ стан: шар сам міняє лише
+ * класи наявних пінів. Шар без `setPinState` (старий бандл) — тиша.
+ */
+function paintPinStates() {
+  const L = cmtLayer();
+  if (!L || typeof L.setPinState !== 'function') return;
+  const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments.filter(Boolean) : [];
+  const pinOf = new Map();
+  for (const c of all) { pinOf.set(c.id, c.id); for (const r of repliesOf(c)) if (typeof r.id === 'string') pinOf.set(r.id, c.id); }
+  const fresh = new Set(pinNews);
+  for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
+  const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
+  try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 }
 /** Число «нових» у дереві сторінок — перемальовуємо дерево лише коли воно справді змінилось. */
 function cmtNewsTree() {
@@ -3675,6 +3697,7 @@ function onCommentsEvent(src, m) {
     if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
+    paintPinStates();   // пін агента відкриває «Агента», не панель — вибір на піні ставимо тут
     /* DВ9 (усі поверхні — «Макет», «Огляд», «Флоу», і при відкритих «Коментарях»): пін агента відкриває панель «Агент» з розгорнутою карткою
        `pin:<id>` (відкриття «Агента» саме закриває «Коментарі», DВ5); командний — «Коментарі» з виділеним рядком. */
     const selPin = cmtSel ? cmtSnap?.comments?.find((x) => x && x.id === cmtSel) : null;
