@@ -40,7 +40,9 @@ async function boot(t, { color = "space-2", second = false } = {}) {
   const X = taskFixture({ html: MOCKUP });
   const spaces = [{ name: "Studio", id: "studio", color, tasks: { t1: { dir: X.dir, title: "Задача" } } }];
   if (second) { const Y = taskFixture({ html: MOCKUP }); spaces.push({ name: "Other", id: "other", color, tasks: { t2: { dir: Y.dir, title: "Інша" } } }); }
-  const server = await startServer(null, { portBase: PORT_BASE, spaces });
+  /* Тест 10 звіряє стан «вимкнено» (`DEAI_NO_UPDATE_CHECK=1`); без закріпленого віддаленого репозиторію він залежав би від `origin` чекауту
+     (локальний шлях дає `state: ok`). Адресу не відкривають: вимкнена перевірка не доходить до `ls-remote`. */
+  const server = await startServer(null, { portBase: PORT_BASE, spaces, env: { DEAI_UPDATE_REMOTE: "https://example.invalid/deai.git" } });
   t.after(() => stop(server.child));
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
