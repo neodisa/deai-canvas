@@ -492,7 +492,10 @@ function tplCancel() {
   const id = tplEdit?.id;
   tplEdit = null;
   paintBar();
-  if (id) bar.querySelector(`.tpl-row[data-tpl="${CSS.escape(id)}"] [data-act="tpledit"]`)?.focus({ preventScroll: true });
+  if (!id) return;
+  /* У нового шаблону рядка ще нема — фокус на пункті «＋», з якого його відкрили. */
+  const to = id === NEW_ID ? '[data-act="tplnew"]' : `.tpl-row[data-tpl="${CSS.escape(id)}"] [data-act="tpledit"]`;
+  bar.querySelector(to)?.focus({ preventScroll: true });
 }
 /** Правка/скидання шаблону, на чиїй ширині зараз «Огляд», веде «Огляд» за ним (той самий перелік, а не друге джерело): інакше
     збережена ширина полотна осиротіла б і після перезавантаження тихо стала б 1280. Знімки нової ширини забере автозйомка при вході в «Огляд». */
