@@ -44,7 +44,7 @@ import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { bubbleHTML } from './ds-bubble.js';
-import { attachReplyField, replyFieldHTML } from './ds-reply.js';
+import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
@@ -2494,6 +2494,7 @@ function paintComments() {
   cmtPainting = true;
   try { cmtEl.innerHTML = html; } finally { cmtPainting = false; }
   if (html) mountMarks(cmtEl); else disposeAgentMarks(cmtEl);   // Т-В20b: марка агента в рядках — слот, оживає після кожного запису
+  for (const ta of cmtEl.querySelectorAll('.ds-reply[data-open] .ds-reply__ta')) growReply(ta);   // довга чернетка в нефокусованому полі: після перемальовки висота скидається — підганяємо знову
   const body = cmtEl.querySelector('.cmt-body');
   if (body && top) body.scrollTop = top;
   /* Чернетка редагування: шаблон малює textarea зі ЗБЕРЕЖЕНИМ текстом, а знімок коментатора приходить і сам (збереження

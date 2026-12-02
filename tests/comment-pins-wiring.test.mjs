@@ -110,6 +110,14 @@ test("paintPinStates: pinNews перетинається з id наявних к
   assert.deepEqual(s.fresh, ["c4"]);
 });
 
+test("paintComments: після запису innerHTML підганяє висоту відкритих полів відповіді (довга чернетка в нефокусованому полі)", () => {
+  assert.match(src, /import \{ attachReplyField, growReply, replyFieldHTML \} from '\.\/ds-reply\.js';/);
+  const b = fn("paintComments");
+  const loop = b.indexOf("cmtEl.querySelectorAll('.ds-reply[data-open] .ds-reply__ta')");
+  assert.ok(loop > b.indexOf("cmtEl.innerHTML = html;"), "після innerHTML");
+  assert.match(b.slice(loop, loop + 120), /growReply\(ta\)/);
+});
+
 test("pinNews: cmtNewsUpdate бере нові через cmtPinNewsOf (без позначених «баченими» при відкритій панелі, відповідь — за батьком); без задачі — порожньо", () => {
   const body = fn("cmtNewsUpdate");
   assert.match(body, /if \(!all \|\| !currentTaskId\) \{ pinNews = new Set\(\); /);
