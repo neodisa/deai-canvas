@@ -1,0 +1,280 @@
+/**
+ * Острівець v2 у справжньому застосунку (спека компонентів 8.1, хвиля 4). Стан агента — лише в капсулі «Агент»:
+ *   A таблиця станів: кожен стан дає марці позу, пігулці — слово (UK/EN) і назву, живій області — текст; ширина капсули стала;
+ *   B одна оголошення на справжню зміну, жодного на перемальовку того самого стану; вузли не перестворюються;
+ *   D intro: `appear` 2440 мс на початку сесії, не в `off`;
+ *   E договір із полотном: рядок = --ds-h-island, рядок чипів = --ds-h-island-chips, один рядок, ширину не міняє;
+ *     запас `--island-runway` = рядок + чипи + 2×12; тост піднято над чипами;
+ *   F чипи = змінені сторінки, клік відкриває сторінку;
+ *   G інструменти поруч із капсулою на місці й клікабельні; пігулка відкриває панель агента;
+ *   H рядки «правки Флоу» таблиці 8.1: waiting, editing; пріоритет перед сесією;
+ *   O `off`: хук не підключено й серцебиття нема; серцебиття сильніше.
+ * Знімки (EN/UK, кожен стан): `DC_SHOT_DIR=<тека> live tests/live/island-wave4.test.mjs`.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+import { startServer, taskFixture } from "./fixture.mjs";
+import { SPEC_POSE, SPEC_WORDS, SPEC_NAME, SPEC_CHANGED } from "../_island-words.mjs";
+
+const PORT_BASE = 41000;
+const SHOTS = process.env.DC_SHOT_DIR || null;
+const PAGES = ["welcome", "home", "signup", "p4", "p5", "p6", "p7", "p8"];
+const html = (id) => `<!doctype html><meta charset="utf-8"><title>${id}</title><body>${id}</body>`;
+const FLOW = { version: 3, flows: [{ id: "a", title: "A", nodes: [
+  { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "n1", page: "welcome", pos: { col: 1, row: 0 } }, { id: "n2", page: "home", pos: { col: 2, row: 0 } },
+  { id: "n3", page: "signup", pos: { col: 3, row: 0 } }, { id: "e", kind: "end", pos: { col: 4, row: 0 } }],
+  edges: [{ from: "s", to: "n1" }, { from: "n1", to: "n2", el: "go", label: "Go" }, { from: "n2", to: "n3" }, { from: "n3", to: "e" }], path: ["s", "n1", "n2", "n3", "e"] }] };
+const edit = (id, n, patch = {}) => ({ id, n, kind: "relabel", flow: "a", target: { node: "n1", field: "label", next: "Привіт" }, text: `Правка ${n}`, why: "", status: "new",
+  replies: [], by: "owner", at: "2026-11-28T10:00:00Z", prev: { value: "welcome" }, ...patch });
+const QUESTION = [{ id: "fr_1", author: "AI", text: "Питання?", ts: "t", agent: true }];
+
+let server, url, browser, it1;
+test.before(async () => {
+  const fx = taskFixture({ html, pages: PAGES });
+  it1 = fx.it1;
+  ({ child: server, url } = await startServer(fx.dir, { portBase: PORT_BASE }));
+  browser = await chromium.launch();
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+});
+test.after(async () => { await browser?.close(); server?.kill(); });
+
+/** Що «каже» сервер: серцебиття, стан хука Claude Code, змінені сторінки. */
+const ctl = { view: null, hook: "ok", recent: [] };
+const sess = (state, phase) => ({ state, phase, note: "", age_s: 4 });
+const SESSION = [["idle", null], ["reading", sess("working", "understanding")], ["thinking", sess("working", "design")],
+  ["working", sess("working", "dev")], ["checking", sess("working", "checks")], ["finishing", sess("working", "fixation")],
+  ["waiting", sess("waiting")], ["stopped", sess("blocked")], ["done", sess("done")]];
+
+async function open({ lang = "uk", base = null, viewport = { width: 1440, height: 900 }, init = null } = {}) {
+  const page = await browser.newPage({ viewport, reducedMotion: SHOTS ? "reduce" : "no-preference" });
+  page.__errors = [];
+  page.on("pageerror", (e) => page.__errors.push(String(e)));
+  await page.addInitScript((l) => { try { localStorage.setItem("dc-lang", l); } catch { /* sandbox */ } }, lang);
+  if (init) await page.addInitScript(init);
+  const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/claude-status", (route) => json(route, ctl.view ?? { state: null }));
+  await page.route("**/api/agents-md*", (route) => json(route, { ok: true, claude: { state: "ok" }, hook: { state: ctl.hook } }));
+  await page.route("**/api/it-stamp*", async (route) => { const r = await route.fetch(); const j = await r.json(); await route.fulfill({ response: r, json: { ...j, recent: ctl.recent } }); });
+  await page.goto(`${base ?? url}/app/`);
+  await page.waitForSelector("#pages-panel [data-page]", { timeout: 15000 });
+  await page.waitForSelector("#hud .ds-island__pill");
+  return page;
+}
+const poll = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+const stateIs = (page, s) => page.waitForFunction((x) => document.querySelector("#hud .ds-island")?.dataset.state === x, s, { timeout: 9000 });
+const introOver = (page) => page.waitForFunction(() => document.querySelector("#hud .ds-island__mark [data-am-slot]")?.dataset.amState !== "appear", null, { timeout: 8000 });
+const read = (page) => page.evaluate(() => {
+  const isl = document.querySelector("#hud .ds-island"), pill = isl.querySelector(".ds-island__pill");
+  const box = (el) => { const r = el.getBoundingClientRect(); return { w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100, x: r.x }; };
+  return { state: isl.dataset.state, pose: pill.querySelector("[data-am-slot]").dataset.amState, label: pill.getAttribute("aria-label"),
+    words: [...pill.querySelectorAll(".ds-island__w:not([data-reserve]):not([data-leaving])")].map((e) => e.textContent),
+    live: isl.querySelector(".ds-island__live").textContent, capsule: box(isl.querySelector(".ds-island__agent")),
+    row: box(isl.querySelector(".ds-island__row")), isl: box(isl) };
+});
+const token = (page, name) => page.evaluate((n) => { const d = document.createElement("div"); d.style.cssText = `position:absolute;visibility:hidden;height:var(${n})`;
+  document.body.append(d); const h = d.getBoundingClientRect().height; d.remove(); return h; }, name);
+const shoot = async (page, lang, name) => {
+  if (!SHOTS) return;
+  await page.waitForTimeout(500);
+  const v = page.viewportSize();
+  await page.screenshot({ path: path.join(SHOTS, `island-${lang}-${name}.png`), clip: { x: v.width / 2 - 380, y: v.height - 150, width: 760, height: 150 } });
+};
+const acts = (page) => page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => e.dataset.act));
+const flowFiles = (edits) => { writeFileSync(path.join(it1, "flow.json"), JSON.stringify(FLOW)); if (edits) writeFileSync(path.join(it1, "flow-edits.json"), JSON.stringify({ version: 1, edits })); };
+const flowClean = () => { for (const n of ["flow.json", "flow-edits.json", "flow-edits.json.bak", ".flow-edits.lock"]) rmSync(path.join(it1, n), { force: true }); };
+const openFlow = async (page) => { await page.click('#bar [data-act="mode"][data-val="flow"]'); await page.waitForSelector("#flow-root .fv-node"); };
+
+for (const lang of ["uk", "en"]) {
+  test(`A (${lang}): кожен стан — поза з таблиці 3.2, слово мови, назва «назва: слово», жива область; ширина капсули стала`, async () => {
+    Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+    const page = await open({ lang });
+    try {
+      await introOver(page);
+      const widths = new Set(), heights = new Set();
+      for (const [state, view] of SESSION) {
+        ctl.view = view; await poll(page); await stateIs(page, state); await page.waitForTimeout(450);
+        const s = await read(page), word = SPEC_WORDS[lang][state], full = state === "idle" ? SPEC_NAME[lang] : `${SPEC_NAME[lang]}: ${word}`;
+        assert.equal(s.pose, SPEC_POSE[state], `${state}: поза марки`);
+        assert.deepEqual(s.words, [word], `${state}: видиме слово`);
+        assert.equal(s.label, full, `${state}: назва пігулки`);
+        assert.equal(s.live, full, `${state}: жива область`);
+        widths.add(s.capsule.w); heights.add(s.row.h);
+        await shoot(page, lang, state);
+      }
+      assert.equal(widths.size, 1, `ширина капсули скаче: ${[...widths]}`);
+      assert.equal([...heights][0], await token(page, "--ds-h-island"), "рядок острівця = --ds-h-island");
+      assert.deepEqual(page.__errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+test("O: `off` — хук не підключено й серцебиття нема; свіже серцебиття доводить звʼязок і сильніше", async () => {
+  /* Простір потрібен, щоб знати, чий хук питати: без шару просторів (фікстура вище) `off` недосяжний за визначенням. */
+  const fx = taskFixture({ html, pages: PAGES });
+  const srv = await startServer(null, { portBase: PORT_BASE + 200, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }] });
+  try {
+    for (const lang of ["uk", "en"]) {
+      Object.assign(ctl, { view: null, hook: "missing", recent: [] });
+      const page = await open({ lang, base: srv.url });
+      try {
+        await stateIs(page, "off"); await introOver(page);
+        const s = await read(page);
+        assert.equal(s.pose, "off"); assert.deepEqual(s.words, [SPEC_WORDS[lang].off]);
+        await shoot(page, lang, "off");
+        ctl.view = sess("working", "dev"); await poll(page); await stateIs(page, "working");
+      } finally { await page.close(); }
+    }
+  } finally { srv.child.kill(); }
+});
+
+test("B: одне оголошення на справжню зміну; жодного на перемальовку того самого стану; вузли не перестворюються", async () => {
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open();
+  try {
+    await introOver(page);
+    await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CanvasInspector, null, { timeout: 15000 });
+    await page.evaluate(() => {
+      const isl = document.querySelector("#hud .ds-island");
+      window.__n = [isl, isl.querySelector(".ds-island__pill"), isl.querySelector(".ds-island__live"), isl.querySelector(".ds-island__word")];
+      window.__live = 0;
+      new MutationObserver((rs) => { window.__live += rs.length; }).observe(isl.querySelector(".ds-island__live"), { childList: true, characterData: true, subtree: true });
+    });
+    const n = () => page.evaluate(() => window.__live);
+    ctl.view = sess("working", "dev"); await poll(page); await stateIs(page, "working"); await page.waitForTimeout(300);
+    assert.equal(await n(), 1, "перша зміна — одне оголошення");
+    for (let i = 0; i < 3; i++) await poll(page);
+    ctl.view = { ...sess("working", "dev"), note: "інша нотатка", age_s: 99 }; await poll(page);
+    await page.click('#hud [data-act="inspector"]'); await page.click('#hud [data-act="inspector"]');   // перемальовка інструментів
+    await page.waitForTimeout(400);
+    assert.equal(await n(), 1, "той самий стан, інші поля й перемальовка — нічого не оголошують");
+    ctl.view = sess("waiting"); await poll(page); await stateIs(page, "waiting"); await page.waitForTimeout(300);
+    assert.equal(await n(), 2, "справжня зміна — друге оголошення");
+    assert.equal(await page.evaluate(() => {
+      const isl = document.querySelector("#hud .ds-island");
+      return [isl, isl.querySelector(".ds-island__pill"), isl.querySelector(".ds-island__live"), isl.querySelector(".ds-island__word")].every((el, i) => el === window.__n[i] && el.isConnected);
+    }), true, "острівець перестворено");
+  } finally { await page.close(); }
+});
+
+test("D: intro — `appear` 2440 мс на початку сесії, далі поза стану", async () => {
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open({ init: () => {
+    window.__poses = [];
+    new MutationObserver(() => {
+      const p = document.querySelector("#hud .ds-island__mark [data-am-slot]")?.dataset.amState, last = window.__poses.at(-1);
+      if (p && (!last || last.p !== p)) window.__poses.push({ p, t: performance.now() });
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-am-state"] });
+  } });
+  try {
+    await introOver(page);
+    const [a, b] = await page.evaluate(() => window.__poses);
+    assert.equal(a.p, "appear"); assert.equal(b.p, "idle");
+    assert.ok(b.t - a.t >= 2440 && b.t - a.t <= 2800, `intro ${Math.round(b.t - a.t)} мс, чекали ≈2440`);
+  } finally { await page.close(); }
+});
+
+test("E: договір із полотном — рядок = --ds-h-island, чипи = --ds-h-island-chips, один рядок, ширина й інструменти не рухаються; тост над чипами", async () => {
+  Object.assign(ctl, { view: sess("working", "dev"), hook: "ok", recent: [] });
+  const page = await open();
+  try {
+    await stateIs(page, "working"); await introOver(page);
+    const [rowH, chipsH] = [await token(page, "--ds-h-island"), await token(page, "--ds-h-island-chips")];
+    assert.deepEqual([rowH, chipsH], [36, 40], "токени змінились — договір із полотном перегляньте з контролером");
+    const geo = () => page.evaluate(() => {
+      const r = (el) => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height, x: b.x }; };
+      const c = document.querySelector("#hud .ds-island__chips");
+      return { isl: r(document.querySelector("#hud .ds-island")), row: r(document.querySelector("#hud .ds-island__row")), tools: r(document.getElementById("isl-tools")),
+        chips: c ? { ...r(c), scroll: c.scrollWidth > c.clientWidth, tops: [...c.querySelectorAll(".ds-chip")].map((e) => Math.round(e.getBoundingClientRect().top)), n: c.querySelectorAll(".ds-chip").length } : null };
+    });
+    const lifts = () => page.evaluate(() => { const mk = (cls) => { const d = document.createElement("div"); d.className = cls; document.body.appendChild(d); return d; };
+      const toast = mk("cv-toast show"), notice = mk("cv-notice"); const out = { toast: getComputedStyle(toast).bottom, notice: getComputedStyle(notice).bottom }; toast.remove(); notice.remove(); return out; });
+    const before = await geo();
+    assert.equal(before.row.h, rowH, "рядок у спокої"); assert.equal(before.isl.h, rowH); assert.equal(before.chips, null);
+    assert.deepEqual(await lifts(), { toast: "64px", notice: "106px" });
+    ctl.view = sess("done"); ctl.recent = PAGES; await poll(page);
+    await page.waitForFunction(() => document.querySelectorAll("#hud .ds-island__chips .ds-chip").length === 8, null, { timeout: 9000 });
+    await page.waitForTimeout(600);
+    const after = await geo();
+    assert.equal(after.row.h, rowH, "рядок у done");
+    assert.equal(after.chips.h, chipsH, "рядок чипів = --ds-h-island-chips");
+    assert.equal(after.isl.h, rowH + chipsH, "острівець у done = рядок + чипи");
+    assert.equal(after.isl.h + 2 * 12, rowH + chipsH + 24, "запас --island-runway = рядок + чипи + 2×12");
+    assert.equal(new Set(after.chips.tops).size, 1, `чипи не в один рядок: ${after.chips.tops}`);
+    assert.equal(after.chips.scroll, true, "вісім чипів мусять прокручуватись, а не розпирати острівець");
+    assert.equal(after.isl.w, before.isl.w, "чипи розширили острівець");
+    assert.equal(after.tools.x, before.tools.x, "інструменти зсунулись, коли прийшов done");
+    assert.deepEqual(await lifts(), { toast: `${64 + chipsH}px`, notice: `${106 + chipsH}px` }, "тост не піднято над чипами");
+    ctl.view = null; ctl.recent = []; await poll(page); await stateIs(page, "idle");
+    await page.waitForFunction(() => !document.querySelector("#hud .ds-island__chips:not([data-leaving])"));
+    await page.waitForTimeout(400);
+    assert.deepEqual(await lifts(), { toast: "64px", notice: "106px" }, "тост лишився піднятим без чипів");
+  } finally { await page.close(); }
+});
+
+for (const lang of ["uk", "en"]) {
+  test(`F (${lang}): чипи — змінені сторінки з підписом; клік відкриває сторінку`, async () => {
+    Object.assign(ctl, { view: sess("done"), hook: "ok", recent: ["home", "p5"] });
+    const page = await open({ lang });
+    try {
+      await page.waitForFunction(() => document.querySelectorAll("#hud .ds-island__chips .ds-chip").length === 2, null, { timeout: 9000 });
+      const names = await page.$$eval('#pages-panel [data-page="home"] .row-name, #pages-panel [data-page="p5"] .row-name', (els) => els.map((e) => e.textContent.trim()));
+      assert.deepEqual(await page.$$eval("#hud .ds-island__chips .ds-chip", (els) => els.map((e) => e.textContent.trim())), names);
+      assert.equal((await page.locator("#hud .ds-island__chips-label").textContent()).trim(), SPEC_CHANGED[lang]);
+      await shoot(page, lang, "done-chips");
+      await page.click('#hud .ds-island__chips .ds-chip[data-val="p5"]');
+      await page.waitForSelector('#pages-panel [data-page="p5"][aria-selected="true"]', { timeout: 8000 });
+    } finally { await page.close(); }
+  });
+}
+
+test("G: інструменти поруч із капсулою на місці й клікабельні; пігулка відкриває панель агента; «+» озброює G", async () => {
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open();
+  try {
+    await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CanvasInspector, null, { timeout: 15000 });
+    assert.deepEqual(await acts(page), ["agent", "askagent", "comments", "inspector", "feedback"]);
+    const small = await page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.act, Math.min(r.width, r.height)]; }).filter(([, m]) => m < 28));
+    assert.deepEqual(small, [], "ціль кліку менша за 28");
+    const pill = page.locator('#hud [data-act="agent"]');
+    await pill.click(); await page.waitForSelector("#agent-panel:not([hidden])");
+    assert.equal(await pill.getAttribute("aria-pressed"), "true");
+    await pill.click(); await page.waitForSelector("#agent-panel", { state: "hidden" });
+    assert.equal(await pill.getAttribute("aria-pressed"), "false");
+    const add = page.locator('#hud [data-act="askagent"]');
+    await add.click(); await page.waitForFunction(() => document.querySelector('#hud [data-act="askagent"]').getAttribute("aria-pressed") === "true");
+    await add.click(); await page.waitForFunction(() => document.querySelector('#hud [data-act="askagent"]').getAttribute("aria-pressed") === "false");
+    assert.deepEqual(page.__errors, []);
+  } finally { await page.close(); }
+});
+
+test("H: правки Флоу — рядки таблиці 8.1: чекають → waiting (сильніше за сесію), в роботі → editing (слабше за сесію)", async () => {
+  try {
+    for (const lang of ["uk", "en"]) {
+      Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+      flowFiles([edit("fe_aaaaaa", 1, { status: "working", replies: QUESTION })]);
+      let page = await open({ lang }); await openFlow(page);
+      await stateIs(page, "waiting");
+      assert.equal((await page.locator("#hud .ds-island__count .ds-badge--warn").textContent()).trim(), "1");
+      await introOver(page);
+      assert.equal((await read(page)).pose, "ask");
+      await shoot(page, lang, "waiting-flow-edits");
+      ctl.view = sess("working", "dev"); await poll(page); await page.waitForTimeout(600);
+      assert.equal((await read(page)).state, "waiting", "правки, що чекають, сильніші за working");
+      await page.close();
+
+      ctl.view = null;
+      flowFiles([edit("fe_bbbbbb", 1, { status: "working" })]);
+      page = await open({ lang }); await openFlow(page);
+      await stateIs(page, "editing");
+      await introOver(page);
+      const s = await read(page);
+      assert.equal(s.pose, SPEC_POSE.editing); assert.deepEqual(s.words, [SPEC_WORDS[lang].editing]);
+      await shoot(page, lang, "editing");
+      ctl.view = sess("working", "checks"); await poll(page); await stateIs(page, "checking");
+      await page.close();
+    }
+  } finally { flowClean(); }
+});

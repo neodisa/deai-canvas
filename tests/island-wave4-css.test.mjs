@@ -43,3 +43,10 @@ test("база .isl-btn лишилась недоторканою — її вж�
   assert.match(rule(".isl-btn:hover").body, /background:rgba\(255,255,255,\.1\)/);
   assert.match(rule(".isl-sep").body, /width:1px/);
 });
+
+test("`.island` — лише розміщення: вигляд дає .ds-island; фону, тіні, радіуса, відступів, переходу нема ніде", () => {
+  const b = rule(".island").body;
+  assert.match(b, /position:absolute/); assert.match(b, /pointer-events:auto/);
+  assert.doesNotMatch(b, /background|box-shadow|border-radius|padding|transition|color:/);
+  assert.ok(!rules.some((r) => r.sel === ".island" && r !== rule(".island")), "друге правило `.island`");
+});

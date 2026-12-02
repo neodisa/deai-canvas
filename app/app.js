@@ -33,7 +33,7 @@ import { overviewComments } from './overview-comments.js';
 import { esc } from './esc.js';
 import { apiProblem } from './api-guard.js';
 import { barModel } from './bar-model.js';
-import { ISLAND_SHELL, applyBadge, badgeFor, islandParts } from './claude-status.js';
+import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
@@ -83,6 +83,9 @@ import { TABS_KEY, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTab
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { islandToolsHTML } from './island.js';
+import { browserEnv } from './motion.js';
+import { INTRO_MS, changedChips, doneSnapshot, islandAgentModel, islandStateOf } from './island-agent.js';
+import { mountIsland, updateIsland } from './island-host.js';
 import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
@@ -1251,8 +1254,13 @@ let claudeAll = null;
 let tabNews = {};
 const tabsEl = document.getElementById('tabs');
 const hudEl = document.getElementById('hud');
-const islTools = document.getElementById('isl-tools');
 const islandEl = hudEl.querySelector('.island');
+/* Початок сесії: від нього рахується `intro` марки (спека 8.1). Острівець будуємо РАЗ, у спокої; далі — лише `updateIsland`
+   (`paintIslandAgent`). Стан тут не читаємо: змінні нижче ще в TDZ. */
+const islandBoot = performance.now();
+const islandEnv = browserEnv();
+mountIsland(islandEl, islandAgentModel({ state: 'idle', t, intro: true }));
+const islTools = document.getElementById('isl-tools');
 /** Скільки px знизу перекриває острівець над прямокутником `r` (рамка чи полотно) — для `host.bottomInset` коментатора. */
 function islandInsetOver(r) {
   const isl = islandEl.getBoundingClientRect();
@@ -1293,6 +1301,10 @@ let tabSwitch = null;
 let tabQueued = null;
 let tabsHtmlLast = null;
 let islHtmlLast = null;
+let islandReady = false;
+let islandAgentKey = '';
+let islandPrevState = 'idle';
+let islandSnap = null;   // знімок змінених сторінок на весь `done` (`doneSnapshot`)
 let tabsActiveSeen = null;
 /** Рядок вкладок: логотип, вкладки, «+», пігулка оновлення, шестерня. */
 function paintTabs() {
@@ -1326,21 +1338,55 @@ function paintTabs() {
   }
   tabsActiveSeen = onId;
 }
-/** Інструменти острівця (інспектор лише в «Макеті», баг/ідея скрізь); сегмент Claude веде `paintClaude`. */
+/** Інструменти острівця (інспектор лише в «Макеті», баг/ідея скрізь); сегмент Claude веде `paintIslandAgent`. */
 function paintIsland() {
   if (cmtOpen && noTeamComments()) { setCommentsOpen(false); return; }   // flow-2c: Т-В21-fix (M-1) — простір без команди: C сховано, а відкрита панель лишилась би без натиснутої кнопки; `setCommentsOpen` сам перемальовує острівець
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
-  const sum = agentSummary();
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), gArmed: gArmed(),
     commentTool: cmtTool,
-    agent: { on: agentOpen, open: sum.open, awaiting: sum.awaiting, markState: sum.markState, red: sum.redDot },
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
-  if (writeKeepFocus(islTools, html, islHtmlLast)) { islHtmlLast = html; mountMarks(islTools); }
+  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
+  islandReady = true;
+  paintIslandAgent();
   if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
 }
+/* ===== Капсула «Агент» в острівці (спека 8.1) ===== */
+/* «Агент не налаштовано» (рядок 1 таблиці): хук Claude Code цього простору не підключено І свіжого серцебиття нема (серцебиття
+   доводить, що звʼязок є, і перемагає). Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»), але не
+   через `agentsSt`: той перемальовує сторінку «Підключення». Збій чи невідомий стан — не `off`. */
+const hookSt = { sid: null, state: null };
+const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
+function ensureHookState() {
+  const sid = spaceNow()?.id ?? null;
+  if (!sid || hookSt.sid === sid) return;
+  hookSt.sid = sid; hookSt.state = null;
+  api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
+    if (hookSt.sid !== sid) return;
+    hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
+    paintIslandAgent();
+  }, () => {});
+}
+/** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
+function paintIslandAgent() {
+  if (!islandReady) return;
+  ensureHookState();
+  const sum = agentSummary();
+  const state = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
+  /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
+  islandSnap = doneSnapshot(islandPrevState, state, recentPages, islandSnap?.size ? islandSnap : null);
+  islandPrevState = state;
+  const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, pressed: agentOpen,
+    awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, addPressed: gArmed(), chips });
+  const key = JSON.stringify(agent);
+  if (key === islandAgentKey) return;
+  islandAgentKey = key;
+  updateIsland(islandEl, agent, islandEnv);
+}
+setTimeout(paintIslandAgent, INTRO_MS + 50);   // intro скінчився: марка переходить у позу стану
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
    `null` — правка вимкнена. */
 window.__dcFlowUndo = () => { const fe = flowEditIsland(); return fe ? { canUndo: !!fe.canUndo, canRedo: !!fe.canRedo } : null; };
@@ -3188,7 +3234,7 @@ function closeAgent() {
   paintIsland();
 }
 function toggleAgent() {
-  if (agentOpen) { closeAgent(); islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true }); }
+  if (agentOpen) { closeAgent(); islandEl.querySelector('[data-act="agent"]')?.focus({ preventScroll: true }); }
   else openAgent();
 }
 /** Клік по бейджу вузла: панель відкривається зі скоупом на нього (чіп «назва ×»). */
@@ -3291,7 +3337,7 @@ const agentCtx = {
 async function onAgentEvent(ev) {
   if (ev?.type === 'fe-close') {
     closeAgent();
-    islTools.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
+    islandEl.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
     return null;
   }
   if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
@@ -3995,6 +4041,8 @@ const BAR_ACTIONS = {
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   agent: () => { toggleAgent(); },
+  /* Хвиля 4: чип «Змінені сторінки» в острівці (`data-act="page"`) — та сама дія, що в рядка панелі (`PANEL_ACTIONS.page`; делегація `#hud` знає лише `BAR_ACTIONS`). */
+  page: (val, el, ev) => { PANEL_ACTIONS.page(val, el, ev); },
   /* flow-2b: Т-Б17a — острівець «Флоу»: інструменти V S D A (↶ ↷ з острівця прибрано в Г1 — вони в меню полотна й на ⌘Z) (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
   fxtool: (val) => { if (mode3() === 'flow') flowEdit?.setTool(val); },
   cmtres: (id) => { cmtLayer()?.resolveComment(id); },
@@ -8764,32 +8812,21 @@ document.addEventListener('visibilitychange', () => {
 const STAMP_EVERY_MS = 2000;
 let reloadState = null;
 
-/* ===== Статус Клода (ідея 02.09.2026; острівець і бейдж — 12.10.2026) =====
+/* ===== Статус Клода (ідея 02.09.2026; острівець і бейдж — 12.10.2026; Visual v2 — стан у капсулі «Агент») =====
    Сервер віддає статус лише поки серцебиття від мода pipeline-band свіже (TTL у
    `serve.claude_view`), тож тут ми нічого не «знімаємо» — просто питаємо. Острівець
-   оновлюється НА МІСЦІ: жива область — постійний `#claude-hud`, і підпис стану
-   переписуємо лише тоді, коли він справді змінився (вік — `aria-hidden`).
+   оновлюється НА МІСЦІ (`paintIslandAgent`): жива область постійна, і текст стану
+   переписується лише тоді, коли він справді змінився.
    ⛔ Опит іде і в ПРИХОВАНОМУ вікні: бейдж на іконці дивляться саме тоді, коли вікно
    канваса перекрите вікном Claude. Пропуск прихованих (як було до 1.54) заморожував
    би бейдж у старому стані — «працює» після того, як Клод зупинився. Запит легкий
    (удари — у памʼяті сервера; `tasks.json` читається, але він малий); у фоні Chrome
    сам рідшає таймери (до ~1 хв). */
 const CLAUDE_EVERY_MS = 5000;
-const claudeHud = document.getElementById('claude-hud');  // сегмент Claude в острівці (`#hud`)
 /** Останній застосований вид бейджа (`badgeFor`): API не смикаємо кожні 5 с. */
 let claudeBadge = null;
 function paintClaude(force = false) {
-  const p = islandParts(claudeView);
-  if (!p) claudeHud.replaceChildren();
-  else {
-    if (!claudeHud.firstElementChild) claudeHud.innerHTML = ISLAND_SHELL;
-    const el = claudeHud.firstElementChild;
-    el.className = `claude-island claude-island--${p.state}`;
-    const lbl = el.querySelector('.lbl-claude');
-    if (lbl.textContent !== p.label) lbl.textContent = p.label;
-    /* Без пробілу попереду: відступ уже дає `gap` острівця, інакше перед «·» дві щілини. */
-    el.querySelector('.claude-age').textContent = p.age ? `· ${p.age}` : '';
-  }
+  paintIslandAgent();
   const kind = badgeFor(claudeView);
   if (force || kind !== claudeBadge) { claudeBadge = kind; applyBadge(navigator, kind); }
 }
@@ -8942,6 +8979,7 @@ setInterval(async () => {
   if (rec.size !== recentPages.size || [...rec].some((id) => !recentPages.has(id))) {
     recentPages = rec;
     paintRecentDots();
+    paintIslandAgent();
   }
   const step = reloadStep(reloadState, { it, page: pg, stamp: r?.stamp, now: Date.now(), held: frameHeld() });
   reloadState = step.state;

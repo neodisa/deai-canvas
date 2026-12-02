@@ -219,9 +219,7 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
    на вузькому вікні, ≤ ~900px, накривав би острівець посередині — виміряно на 760px), нижче за смугу й рядок
    вкладок (`--z-bar`), тож випадаючі меню його накривають, а тост (400) і плашки (310) — тим паче. */
 .cv-hud{position:fixed;left:0;right:0;bottom:0;height:0;z-index:calc(var(--z-widget) + 1);pointer-events:none}
-.island{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:4px;
-  max-width:calc(100% - 28px);padding:4px;border-radius:999px;background:rgba(32,32,32,.92);color:#fff;
-  pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:bottom .2s ease}
+.island{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:inline-flex;max-width:calc(100% - 28px);pointer-events:auto}
 .isl-claude{display:flex;min-width:0}
 .isl-claude:empty{display:none}
 .claude-island{display:inline-flex;align-items:center;gap:7px;min-width:0;padding:0 10px;font-size:12px;white-space:nowrap}
@@ -233,7 +231,7 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
 .claude-island--blocked .claude-dot{background:#f85149}
 .claude-island--done .claude-dot{background:var(--sel)}
 @keyframes claude-pulse{50%{opacity:.35}}
-@media (prefers-reduced-motion:reduce){.island{transition:none}.claude-island--working .claude-dot{animation:none}}
+@media (prefers-reduced-motion:reduce){.claude-island--working .claude-dot{animation:none}}
 .isl-tools{display:inline-flex;align-items:center;gap:2px}
 .isl-claude:not(:empty)+.isl-tools::before{content:"";width:1px;height:20px;margin:0 4px;background:rgba(255,255,255,.18)}
 .isl-btn{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:999px;background:none;color:inherit;cursor:pointer}
@@ -2960,7 +2958,6 @@ body.fx-printing #fx-print{display:block}
 .ft-loose{color:var(--mid)}
 .fv-lg-ic svg{width:14px;height:14px}
 /* острівець: «+» усередині пігулки «Агент» — 36 px без кільця, як решта кнопок (3A); непрозорий фон. Марку агента не чіпаємо */
-.island{background:var(--s1)}
 .isl-btn.isl-agent-add{width:36px;height:36px;border:0;background:none}
 .isl-btn.isl-agent-add:not(.isl-btn--on):hover{background:color-mix(in srgb,currentColor 10%,transparent)}   /* озброєний стан (`.isl-btn--on`, старе правило) лишається видимим при наведенні */
 .isl-agentgrp{padding-right:0}
