@@ -205,3 +205,18 @@ test("shotMiss: нема, коли є зображення (shot або shotUrl)
   const html = view([C({ id: "a", n: 1, meta: { shotMiss: "render" } })]);
   assert.ok(html.indexOf("cmt-shotmiss") < html.indexOf('class="cmt-acts"'));
 });
+
+test("піни (спека пінів 4): replyFieldHTML(c, open) — поле викликача замість .cmt-rbox там само, де було б старе; порожньо — старе", () => {
+  const calls = [];
+  const replyFieldHTML = (c, open) => { calls.push([c.id, open]); return c.id === "b" ? "" : `<div class="F" data-for="${c.id}" data-open="${open}"></div>`; };
+  const a = C({ id: "a", n: 1, replies: REPLIES }), b = C({ id: "b", n: 2, replies: REPLIES }), d = C({ id: "d", n: 4 });
+  const html = view([a, b, d], th(["a", "b"], { replyFieldHTML }));
+  assert.match(html, /<\/ol><div class="F" data-for="a" data-open="false"><\/div><\/div>/, "розгорнута гілка — поле під списком, закрите");
+  assert.match(html, /<textarea class="cmt-rta" data-val="b"/, "порожній рядок від викликача — старе поле");
+  assert.equal(html.includes('data-for="d"'), false, "без відповідей і без «відповідаю» поля нема — лише «Відповісти»");
+  assert.deepEqual(calls.sort(), [["a", false], ["b", false]], "кличеться лише там, де поле стоїть");
+  const on = view([d], th([], { replying: "d", replyFieldHTML }));
+  assert.match(on, /<div class="F" data-for="d" data-open="true">/);
+  assert.equal(on.includes("cmt-rbox"), false);
+  assert.equal(view([C({ id: "x", n: 5, status: "resolved", replies: REPLIES })], th(["x"], { replyFieldHTML })).includes('class="F"'), false, "закритий — без поля");
+});

@@ -2014,6 +2014,7 @@ body:not(.home-open) .cn-drawer{display:none}
 .cmt-reply .cfm{margin-top:6px}
 .cmt-redit{width:100%;box-sizing:border-box;min-height:48px;background:var(--s1);color:var(--hi);border:1px solid var(--sel);border-radius:var(--r-sm);padding:6px 8px;font:inherit;font-size:12px;resize:vertical}
 .cmt-rbox{margin-top:6px}
+.cmt-thread>.ds-reply{margin-top:6px}   /* поле відповіді ДС (спека пінів 4) — той самий відступ, що в старого */
 .cmt-rta{width:100%;box-sizing:border-box;height:30px;background:var(--s1);color:var(--hi);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font:inherit;font-size:12px;resize:none;display:block}
 .cmt-rta::placeholder{color:var(--dim)}
 .cmt-rbox--on .cmt-rta{height:64px;border-color:var(--sel)}

@@ -100,3 +100,32 @@ test("cmtRowPin: номер рядка — тон як у піна: виріше
   assert.match(ai, /<i data-k="cmp:c"><\/i><\/span><span class="ds-bubble__n">5</);
   for (const n of [undefined, 0, "5", 1.5]) assert.equal(pin(team({ n }), false), "", String(n));
 });
+
+test("поле відповіді «Коментарів» — поле ДС: чернетка з cmtReplyDraft, відкрите за open, тексти старого поля (поведінка cmtReplyField)", async () => {
+  const { replyFieldHTML } = await import("../app/ds-reply.js");
+  const { t, setLang } = await import("../app/i18n.js");
+  const { keyHint } = await import("../app/nav.js");
+  setLang("uk");
+  const drafts = new Map([["c1", "Чернетка <b>"]]);
+  // eslint-disable-next-line no-new-func
+  const field = new Function("replyFieldHTML", "cmtReplyDraft", "t", "keyHint", "isMacPlatform", `return function cmtReplyField(c, open) ${fn("cmtReplyField")};`)(
+    replyFieldHTML, drafts, t, keyHint, () => false);
+  const withDraft = field({ id: "c1" }, false);
+  assert.match(withDraft, /^<div class="ds-reply" data-reply-for="c1" data-open>/, "чернетка тримає поле відкритим і після перемальовки");
+  assert.match(withDraft, /<textarea class="ds-reply__ta" rows="1" placeholder="Відповісти…" aria-label="Відповісти…">Чернетка &lt;b&gt;<\/textarea>/);
+  assert.match(withDraft, /<span>Ctrl\+↵ — надіслати<\/span>/, "підказка — cmtReplyHint, на не-Mac через keyHint");
+  assert.match(withDraft, /Скасувати[\s\S]*Надіслати/);
+  assert.match(field({ id: "c2" }, false), /^<div class="ds-reply" data-reply-for="c2"><textarea/, "порожнє й не «відповідаю» — закрите");
+  assert.match(field({ id: "c2" }, true), /^<div class="ds-reply" data-reply-for="c2" data-open>/);
+});
+
+test("проводка поля відповіді: attachReplyField на cmtEl кличе ті самі дії; текст — з чернетки; старих .cmt-rta-обробників нема", () => {
+  assert.match(src, /attachReplyField\(cmtEl, \{\n\s+onSend: \(id\) => BAR_ACTIONS\.cmtreplysend\(id\),\n\s+onCancel: \(id\) => BAR_ACTIONS\.cmtreplycancel\(id\),\n\s+onDraft: \(id, text\) => \{ cmtReplyDraft\.set\(id, text\); armReply\(id\); \},\n\}\);/);
+  assert.match(fn("paintComments"), /pinHTML: cmtRowPin,[^\n]*\n\s+replyFieldHTML: cmtReplyField,/);
+  assert.match(src, /cmtreplysend: \(id\) => \{\n[^\n]*\n\s+const text = String\(cmtReplyDraft\.get\(id\) \?\? ''\)\.trim\(\);/);
+  assert.match(src, /cmtreply: \(id\) => \{[\s\S]*?\.ds-reply\[data-reply-for="\$\{CSS\.escape\(id\)\}"\] \.ds-reply__ta`\)\?\.focus\(\);/);
+  assert.match(fn("paintComments"), /act\.classList\.contains\('ds-reply__ta'\) \? `\.ds-reply\[data-reply-for=/, "фокус і каретка поля переживають перемальовку");
+  const fo = /\/\* Порожнє поле відповіді втратило фокус[\s\S]*?\n\}\);/.exec(src)?.[0] ?? "";
+  assert.match(fo, /cmtPainting \? null/, "перемальовка — не втрата фокусу");
+  assert.match(fo, /if \(!String\(cmtReplyDraft\.get\(cmtReplying\) \?\? ''\)\.trim\(\)\) cmtReplying = null;/);
+});
