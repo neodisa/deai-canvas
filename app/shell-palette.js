@@ -80,6 +80,7 @@ import { figmaOff, hasPublish, hasVcs } from "./spaces-model.js";
 import { pillModel } from "./update-model.js";
 import { shotsBlock } from "./setup-model.js";
 import { t } from "./i18n.js";
+import { defaultTemplates, frameDevice, rowSize } from "./viewport.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 
@@ -273,9 +274,16 @@ export function paletteActions(state) {
   out.push({ id: "mode-flow", group: "gView", labelKey: "viewFlow", icon: "flow", act: "mode", val: "flow" });
   out.push({ id: "mode-layout", group: "gView", labelKey: "modeLayout", icon: "layout", act: "mode", val: "layout" });
   out.push({ id: "mode-overview", group: "gView", labelKey: "modeOverview", icon: "overview", act: "mode", val: "overview" });
-  out.push({ id: "vp-desktop", group: "gView", labelKey: "vpDesktop", icon: "desktop", act: "vp", val: "desktop" });
-  out.push({ id: "vp-tablet", group: "gView", labelKey: "vpTablet", icon: "tablet", act: "vp", val: "tablet" });
-  out.push({ id: "vp-mobile", group: "gView", labelKey: "vpMobile", icon: "mobile", act: "vp", val: "mobile" });
+  /* Шаблони розміру кадру: по записі на кожен (вбудовані зберігають id `vp-*`, власні — `vp-tpl-<id>`). Перелік дає `app.js`
+     (у «Макеті» — повний, на полотні — лише ширини, `canvasTemplates`); без нього — три вбудовані типові. Назва — дані користувача,
+     тож підпис — `labelKey` + `labelArgs`, а не склеєний рядок. */
+  for (const f of s.templates ?? defaultTemplates()) {
+    out.push({
+      id: f.builtin ? `vp-${f.id}` : `vp-tpl-${f.id}`, group: "gView", labelKey: "vpTplPal",
+      labelArgs: [f.name, rowSize(f, s.mode !== "layout", t("vpAuto"))],
+      icon: frameDevice(f.w), act: "tpl", val: f.id,
+    });
+  }
   /* flow-2b: Т-Б16 — «Панель агента»: перемикач правої панелі в усіх видах (пігулка острівця веде туди ж). */
   out.push({ id: "agent", group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" });
   // Коментарі — «Макет» (коментатор у рамці), «Огляд» і «Флоу» (коментатор полотна). 0.26.0; «Флоу» — flow-2c Т-В10b.
