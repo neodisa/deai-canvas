@@ -72,12 +72,8 @@
  *     підозрюваний у бага (його тіло й так живе під live-набором Task 3) —
  *     причина пропуску суто в ціні: клікати його в кожному прогоні означало
  *     б деплоїти фікстуру щоразу.
- *   vpw (поле своєї ширини) — це `<input>`, не кнопка. `BAR_ACTIONS` про
- *     `"vpw"` не знає ЗОВСІМ: контрол живе на `focusout`/Enter-`keydown`
- *     окремою делегацією (`app.js`, біля `settleViewportInput`), а клік по
- *     інпуту — це просто фокус, подія, на яку ніхто не підписаний. Тестувати
- *     його як кнопку означало б завжди падати НЕ через бага. Його дротову
- *     справність стереже `tests/live/viewport.test.mjs`.
+ *   дропдаун шаблонів (`data-dd="vp"`) — тут ТИСНЕТЬСЯ як звичайний дропдаун (відкривається);
+ *     клік по рядку шаблона робиться окремо перед циклом, бо в закритому меню рядків нема.
  *
  * `acts.length >= 6` — незалежний свідок: без нього перевірка була б зелена
  * і на порожній смузі (цикл просто не мав би по чому йти).
@@ -85,7 +81,7 @@
  * Порядок циклу НАВМИСНО не збігається з порядком DOM. У природному порядку
  * розмітки `mode[overview]` стоїть ОДРАЗУ після `mode`, тобто РАНІШЕ за
  * `vp`/`inspector`/`more` — а клік по ньому перемальовує смугу під «Огляд»,
- * де `inspector` (макет-лише) і `vpw` (з тієї ж причини) зникають із DOM
+ * де `inspector` (макет-лише) зникає з DOM
  * ЗОВСІМ. Перевірка впала б на них НЕ через бага, а тому, що самі елементи
  * вже поїхали з дерева — тому `mode` відкладено на кінець циклу, коли решта
  * вже перевірена. `home` — ще ПІСЛЯ нього: клік по логотипу перемальовує
@@ -96,6 +92,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { chromium } from "playwright";
+
+import { activeTpl, pickTemplate } from "./_vp.mjs";
 
 import { runShoot } from "../../bin/shoot.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -200,6 +198,11 @@ test("кожен контрол смуги щось робить на клік",
   assert.ok(controls.some((c) => c.root === "#hud" && c.act === "feedback"), "у острівці немає «Відгук»");
   assert.ok(controls.some((c) => c.root === "#hud" && c.act === "inspector"), "у острівці немає інспектора");
 
+  /* Рядок шаблона меню: клік реально застосовує розмір кадру. ДО циклу: цикл закінчується кліком по «Огляду»,
+     де меню лишається, але вже про ширини знімків. */
+  await pickTemplate(page, "mobile");
+  assert.equal(await activeTpl(page), "mobile", "клік по рядку шаблона не застосував його");
+
   // `mode` — останнім у циклі, і саме тому окремим проходом: див. шапку файлу.
   const ordered = [
     ...controls.filter((c) => c.act !== "mode"),
@@ -209,7 +212,6 @@ test("кожен контрол смуги щось робить на клік",
   for (const c of ordered) {
     const key = c.act || c.dd;
     if (DANGEROUS.has(key) || NAV_KEYS.has(key)) continue;
-    if (c.tag === "INPUT") continue;      // vpw — інша делегація, див. шапку
     if (c.pressed === "true") continue;   // уже активний сегмент — свідомий ноп
 
     const sel = c.val
@@ -254,18 +256,13 @@ test("кожен контрол смуги щось робить на клік",
     "після кліку по вкладці логотип лишився активним");
 });
 
-/* Другий бік тієї самої обіцянки. Перший тест тисне те, що видно на широкій
-   смузі; цей перевіряє, що на вузькій керування виглядом НЕ зникає, а
-   переїжджає. Саме тут ловиться баг, з якого почалась уся робота: у прототипі
-   `.view-more{display:none}` стояло ПІСЛЯ контейнерного запиту з рівною
-   специфічністю і перебивало його — `view-extra` ховався, «⋯» не зʼявлявся, і
-   ширина з інспектором ставали недосяжні ЗОВСІМ.
+/* Контрол шаблонів — першокласний: без `view-extra`, `tier: 0`, тож ні на 1440, ні на 1024 він не ховається і не переїжджає в «⋯».
+   Колись тут стерегли протилежне (переїзд у «⋯» на вузькій смузі — баг Плану A з порядком правил `.view-more`/`@container`);
+   тепер охорона інша: контрол не мусить залежати від того порогу взагалі.
 
-   Запобіжник: порядок правил у `app/styles.css` (типова умова ПЕРЕД
-   `@container`). Мутація: переставити `.view-more{display:none}` після блоку
-   `@container (max-width:1060px)` — обидві половини цієї перевірки червоніють
-   (виміряно). Жоден юніт цього не бачить: це геометрія, не модель. */
-test("керування виглядом переїжджає у «⋯», а не зникає", async (t) => {
+   Запобіжник: `tier: 0` у записі `vp` моделі й відсутність `view-extra` у `.vp-dd`. Мутація: додати `view-extra` до `.vp-dd` у
+   `shell-bar.js` — на 1024 контрол зникає, червоніє. Жоден юніт цього не бачить: це геометрія, не модель. */
+test("контрол шаблонів видимий і живий на 1440 і на 1024, «⋯» нема", async (t) => {
   const { dir } = taskFixture({ html: PAGE });
   const { child, url } = await startServer(dir, { portBase: PORT_BASE + 40 });
   t.after(() => child.kill());
@@ -278,22 +275,20 @@ test("керування виглядом переїжджає у «⋯», а н
   /* `evaluate`, а не `$$eval`: див. перший тест — перемальовка смуги між вибіркою вузлів і підрахунком давала б 0 відчеплених. */
   const vis = (sel) => page.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.offsetParent !== null).length, sel);
 
-  assert.ok(await vis("#bar .view-extra") > 0, "1440: керування виглядом не в смузі");
-  assert.equal(await vis("#bar .view-more"), 0, "1440: «⋯» показаний, хоч усе вміщається");
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForFunction(() => document.querySelector("#bar .vp-dd > .ctl")?.offsetParent !== null, null, { timeout: 5000 });
+    assert.equal(await vis("#bar .vp-dd > .ctl"), 1, `${width}: контрол шаблонів не в смузі`);
+    assert.equal(await page.locator("#bar .view-more").count(), 0, `${width}: у «Макеті» «⋯» не існує`);
+    assert.equal(await page.locator("#bar .view-extra").count(), 0, `${width}: view-extra не існує`);
 
-  await page.setViewportSize({ width: 1024, height: 900 });
-  await page.waitForFunction(
-    () => [...document.querySelectorAll("#bar .view-more")].some((e) => e.offsetParent !== null),
-    null, { timeout: 5000 });
-
-  assert.equal(await vis("#bar .view-extra"), 0, "1024: керування виглядом лишилось у смузі");
-  assert.ok(await vis("#bar .view-more") > 0, "1024: «⋯» не зʼявився — керування недосяжне");
-
-  /* І воно справді ПРАЦЮЄ, а не просто видиме. */
-  await page.click("#bar [data-dd=\"more\"]");
-  await page.locator(".dd").waitFor({ timeout: 3000 });
-  assert.ok(await page.$$eval(".dd [data-act]", (e) => e.length) > 0,
-    "«⋯» відкрився порожнім");
+    /* І воно справді ПРАЦЮЄ, а не просто видиме. */
+    await page.locator("#bar .vp-dd > .ctl").click();
+    await page.locator(".dd--tpl").waitFor({ timeout: 3000 });
+    assert.ok(await page.locator('.dd--tpl [data-act="tpl"]').count() >= 3, `${width}: меню шаблонів порожнє`);
+    await page.keyboard.press("Escape");
+    await page.locator(".dd--tpl").waitFor({ state: "detached" });
+  }
 });
 
 /**

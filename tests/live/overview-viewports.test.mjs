@@ -60,6 +60,7 @@ import { chromium } from "playwright";
 import { readManifest } from "../../bin/shots-manifest.mjs";
 import { CANVAS_W } from "../../app/viewport.js";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { pickTemplate } from "./_vp.mjs";
 
 const PORT_BASE = 9290;
 const VIEW = { width: 1400, height: 900 };
@@ -98,8 +99,8 @@ const runEnded = (page, timeout = 180000) => page.waitForFunction(
   SHOOT_BTN, { timeout });
 
 /* Смуга (Task 3): перемикач «як дивлюсь» — сегмент із двох окремих кнопок
-   (`[data-act="mode"]`), не перемикач `#view-toggle`; пресети ширини — не
-   `[data-vp="…"]`, а `[data-act="vp"][data-val="…"]`. */
+   (`[data-act="mode"]`), не перемикач `#view-toggle`; ширину обирає дропдаун
+   «Шаблони» (`pickTemplate`). */
 const toOverview = (page) => page.locator('[data-act="mode"][data-val="overview"]');
 
 async function openApp(browser, url) {
@@ -118,7 +119,7 @@ async function overview(page) {
 }
 
 /**
- * Перемкнути ширину полотна сегментом і дочекатись кінця прогону.
+ * Перемкнути ширину полотна дропдауном і дочекатись кінця прогону.
  *
  * `expectRun` не для краси: `runEnded` — це «кнопка НЕ каже Стоп», тобто одразу
  * після кліку воно істинне, поки прогін ще не встиг початись. Без очікування
@@ -127,7 +128,7 @@ async function overview(page) {
  * ширину), чекати старту не можна — його не буде за визначенням.
  */
 async function switchTo(page, preset, { expectRun = false } = {}) {
-  await page.locator(`[data-act="vp"][data-val="${preset}"]`).click();
+  await pickTemplate(page, preset);
   if (expectRun) await running(page, 20000);
   await runEnded(page);
 }
@@ -186,7 +187,7 @@ test("вьюпорти в «Огляді»", async (t) => {
        підтверджений прямим `page.evaluate()` за секунду до перевірки, встигав
        зникнути до того, як `waitForFunction` встигав його побачити. Файл на
        диску такої гонки не має: він або є, або ні. */
-    await page.locator('[data-act="vp"][data-val="mobile"]').click();
+    await pickTemplate(page, "mobile");
     await waitForShot(it1, "holovna@375");
     await runEnded(page);
 
@@ -226,10 +227,10 @@ test("вьюпорти в «Огляді»", async (t) => {
 
     /* Чекаємо КАДРИ, а не кнопку: підтести ділять теку, тож мобільні могли вже
        зняти вище — прогону тоді не буде, і очікування «Стоп» висіло б дарма. */
-    await page.locator('[data-act="vp"][data-val="mobile"]').click();
+    await pickTemplate(page, "mobile");
     await waitForShot(it1, "holovna@375");
     await runEnded(page);
-    await page.locator('[data-act="vp"][data-val="tablet"]').click();
+    await pickTemplate(page, "tablet");
     await waitForShot(it1, "holovna@768");
     await runEnded(page);
 

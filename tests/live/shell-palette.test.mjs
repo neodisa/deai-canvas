@@ -83,6 +83,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 import { startServer, taskFixture } from "./fixture.mjs";
+import { activeTpl } from "./_vp.mjs";
 
 /* Свій `portBase`: сусідні живі набори — shell-bar=9390, shell-panel=9490,
    shell-inspect=9590, viewport=9090, overview-viewports=9290. */
@@ -167,10 +168,7 @@ test("B. Enter виконує САМУ дію (перемикає вьюпорт
   t.after(() => browser.close());
   const page = await openCanvas(browser, url);
 
-  assert.equal(
-    await page.locator('#bar [data-act="vp"][data-val="tablet"]').getAttribute("aria-pressed"),
-    "false", "перевірка недійсна: планшет уже активний до будь-якої дії",
-  );
+  assert.notEqual(await activeTpl(page), "tablet", "перевірка недійсна: планшет уже активний до будь-якої дії");
 
   await page.keyboard.press("Control+k");
   await page.locator("#palq").waitFor({ state: "visible" });
@@ -181,17 +179,15 @@ test("B. Enter виконує САМУ дію (перемикає вьюпорт
   );
   await page.keyboard.press("Enter");
 
-  /* БЕЗ waitFor/таймауту: `execPaletteAction → BAR_ACTIONS.vp → setViewport
+  /* БЕЗ waitFor/таймауту: `execPaletteAction → BAR_ACTIONS.tpl → setViewport
      → syncViewportBar` — увесь ланцюжок синхронний (жодного `await` на
      цьому шляху), тож до моменту, коли `keyboard.press` повертає керування,
      обидва наслідки мусять уже статись. Мутація «лиши тільки закриття
      оверлея» проходить першу перевірку (палітра й справді зникає) і падає
      на другій. */
   assert.equal(await page.locator(".pal").count(), 0, "Enter мусив закрити палітру одразу");
-  assert.equal(
-    await page.locator('#bar [data-act="vp"][data-val="tablet"]').getAttribute("aria-pressed"),
-    "true", "Enter мусив виконати САМУ дію (vp→tablet) — палітра лише закрилась, дію не виконано",
-  );
+  assert.equal(await activeTpl(page), "tablet",
+    "Enter мусив виконати САМУ дію (шаблон «планшет») — палітра лише закрилась, дію не виконано");
 });
 
 test("C. Esc закриває палітру драбинкою, не чіпаючи іншого стану екрана", async (t) => {

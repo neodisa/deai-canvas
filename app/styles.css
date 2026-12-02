@@ -512,7 +512,7 @@ body.vp-fixed .cv-frame{width:var(--cv-vpw);
 /* Смуга під острівцем: рядок острівця + рядок чипів «готово» + 2 проміжки. СТАТИЧНА: чипи зʼявляються в уже зарезервованому місці,
    нічого не стрибає. Токени висот прийдуть із партії 2b — запасні значення лишаємо. */
 :root{--island-runway:calc(var(--ds-h-island,36px) + var(--ds-h-island-chips,40px) + 2*var(--ds-g-5,12px))}
-body.dc-tpl .cv-stage{box-sizing:border-box;padding-bottom:var(--island-runway);overflow-y:auto;scrollbar-gutter:stable}
+body.dc-tpl .cv-stage{box-sizing:border-box;padding-bottom:var(--island-runway);overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
 body.dc-tpl .cv-frame{height:calc(100% + var(--island-runway))}
 /* Кадр заданого розміру: ширина/висота/масштаб/зсув приходять змінними з `applyViewport`. Масштаб не міняє розкладку, тож лівий зсув
    і від'ємне нижнє поле компенсують його (формули — `frameGeometry`, app/viewport.js). */
