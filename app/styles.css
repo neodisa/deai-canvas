@@ -508,6 +508,21 @@ html:not(.cv-clean) .cv-notice{bottom:106px}
    зливається, і незрозуміло, де закінчується сторінка, а де починається фон. */
 body.vp-fixed .cv-frame{width:var(--cv-vpw);
   box-shadow:0 0 0 1px var(--border),0 10px 34px rgba(27,27,27,.13)}
+/* ── frames: злітна смуга й шаблони кадру. УСЕ під `body.dc-tpl` (клас ставить app.js): превʼю (`ext-shell.js`) цього шару не має. ── */
+/* Смуга під острівцем: рядок острівця + рядок чипів «готово» + 2 проміжки. СТАТИЧНА: чипи зʼявляються в уже зарезервованому місці,
+   нічого не стрибає. Токени висот прийдуть із партії 2b — запасні значення лишаємо. */
+:root{--island-runway:calc(var(--ds-h-island,36px) + var(--ds-h-island-chips,40px) + 2*var(--ds-g-5,12px))}
+body.dc-tpl .cv-stage{box-sizing:border-box;padding-bottom:var(--island-runway);overflow-y:auto;scrollbar-gutter:stable}
+body.dc-tpl .cv-frame{height:calc(100% + var(--island-runway))}
+/* Кадр заданого розміру: ширина/висота/масштаб/зсув приходять змінними з `applyViewport`. Масштаб не міняє розкладку, тож лівий зсув
+   і від'ємне нижнє поле компенсують його (формули — `frameGeometry`, app/viewport.js). */
+body.dc-tpl.vp-fixed .cv-frame{width:var(--cv-vpw);height:var(--cv-vph);margin:0 auto 0 var(--cv-vpl,auto);margin-bottom:var(--cv-vpmb,0px);
+  transform:scale(var(--cv-vps,1));transform-origin:0 0}
+/* Тихий підпис над кадром: висота = LABEL_H (24 = --ds-h-1), не перехоплює вказівник, не вилазить за сцену. */
+.cv-flabel{display:none;box-sizing:border-box;height:var(--ds-h-1);padding:0 var(--ds-g-5);line-height:var(--ds-h-1);text-align:center;
+  font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  pointer-events:none;user-select:none}
+body.dc-tpl.vp-fixed .cv-flabel{display:block}
 /* --- режим «Огляд»: bird-view холст (T-23) --- */
 /* `user-select:none` на все полотно — від скарги «кадри синіють, коли тягнеш».
    Синій — це ВИДІЛЕННЯ браузера, а не наш стиль: протяг по полотну тягне справжній
