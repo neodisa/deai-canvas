@@ -335,3 +335,22 @@ test("off: «Підключити» / «Відключити» на екрані
     assert.deepEqual(page.__errors, []);
   } finally { await page.close(); srv.child.kill(); }
 });
+
+test("Задачі (домівка): жива область приглушена; зміна стану на домівці нічого не кладе в доступну область", async () => {
+  Object.assign(ctl, { view: null, hook: "ok", recent: [] });
+  const page = await open();
+  try {
+    await introOver(page);
+    await page.click('#tabs [data-act="home"]');
+    await page.waitForFunction(() => document.body.classList.contains("home-open"));
+    const muted = () => page.evaluate(() => { const l = document.querySelector("#hud .ds-island__live");
+      return { display: getComputedStyle(l).display, hidden: l.offsetParent === null }; });
+    assert.deepEqual(await muted(), { display: "none", hidden: true }, "на домівці жива область мусить бути приглушена");
+    ctl.view = sess("waiting"); await poll(page); await stateIs(page, "waiting");
+    assert.deepEqual(await muted(), { display: "none", hidden: true }, "зміна стану не відкриває область");
+    assert.equal(await page.evaluate(() => document.querySelector("#hud .ds-island__agent") .offsetParent), null, "капсула на домівці прихована");
+    await page.click('#tabs [data-act="tab"]');
+    await page.waitForFunction(() => !document.body.classList.contains("home-open"));
+    assert.notEqual((await muted()).display, "none", "поза домівкою область знову в доступному дереві (екранний читач)");
+  } finally { await page.close(); }
+});
