@@ -132,8 +132,8 @@ test("ревʼю T9: маркер «бачив» не пишеться, поки
 
 test("ревʼю T9: тост «нових» не переживає зміну задачі, виду чи рамки", () => {
   assert.match(fn("cmtNewsUpdate"), /cmtNewsTask = currentTaskId; cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
-  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
-  assert.match(fn("dropFrameCmt"), /cmtFresh\.clear\(\); cmtPrevIds = null; dropNotice\('cmt-news'\);/);
+  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; (?:pinNews = new Set\(\); )?dropNotice\('cmt-news'\);/);
+  assert.match(fn("dropFrameCmt"), /cmtFresh\.clear\(\); cmtPrevIds = null; (?:pinNews = new Set\(\); )?dropNotice\('cmt-news'\);/);
 });
 
 test("ревʼю T9: оновлення на focus працює й без команди — refreshLocal, інакше refresh (поведінка)", () => {
