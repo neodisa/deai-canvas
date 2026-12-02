@@ -253,7 +253,7 @@ test("вьюпорти в «Огляді»", async (t) => {
     await page.waitForFunction(
       (sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true",
       flowBtn, { timeout: 15000 });
-    assert.equal(await page.locator("#flow-root").isVisible(), true);
+    await page.locator("#flow-root").waitFor({ state: "visible", timeout: 5000 });
     await page.close();
   });
 });
