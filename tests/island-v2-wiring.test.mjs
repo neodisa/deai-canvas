@@ -43,3 +43,10 @@ test("app.js: знімок done бере лише свіжий набір сто
   assert.match(src, /recentAt = Date\.now\(\);/, "опит it-stamp відмічає час");
   assert.match(src, /ctx !== recentCtx\) \{[^}]*recentPages = new Set\(\)/, "набір скидається зі зміною контексту");
 });
+
+test("app.js: збій читання хука — повтор для того самого простору не частіше, ніж раз на HOOK_RETRY_MS (без шквалу запитів на кожну перемальовку)", () => {
+  const src = read("app.js");
+  assert.match(src, /const HOOK_RETRY_MS = 30000;/);
+  assert.match(src, /if \(hookSt\.retrySid === sid && Date\.now\(\) < hookSt\.retryAt\) return;/, "пауза перед повтором не перевіряється");
+  assert.match(src, /hookSt\.retrySid = sid; hookSt\.retryAt = Date\.now\(\) \+ HOOK_RETRY_MS;/, "збій не ставить паузу");
+});

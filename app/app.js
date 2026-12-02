@@ -1359,17 +1359,19 @@ function paintIsland() {
 /* «Агент не налаштовано» (рядок 1 таблиці): хук Claude Code цього простору не підключено І свіжого серцебиття нема (серцебиття
    доводить, що звʼязок є, і перемагає). Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»), але не
    через `agentsSt`: той перемальовує сторінку «Підключення». Збій чи невідомий стан — не `off`. */
-const hookSt = { sid: null, state: null };
+const hookSt = { sid: null, state: null, retrySid: null, retryAt: 0 };
+const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
 function ensureHookState() {
   const sid = spaceNow()?.id ?? null;
   if (!sid || hookSt.sid === sid) return;
+  if (hookSt.retrySid === sid && Date.now() < hookSt.retryAt) return;
   hookSt.sid = sid; hookSt.state = null;
   api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
     if (hookSt.sid !== sid) return;
     hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
     paintIslandAgent();
-  }, () => { if (hookSt.sid === sid) hookSt.sid = null; });   // збій — наступна перемальовка спробує ще раз
+  }, () => { if (hookSt.sid === sid) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
 }
 /** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
 function adoptHookState(sid, data) {
