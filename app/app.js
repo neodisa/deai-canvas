@@ -84,7 +84,7 @@ import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { islandToolsHTML } from './island.js';
 import { browserEnv } from './motion.js';
-import { INTRO_MS, changedChips, doneSnapshot, islandAgentModel, islandStateOf } from './island-agent.js';
+import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland } from './island-host.js';
 import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
@@ -501,6 +501,8 @@ let treeLost = null;
    би ReferenceError (TDZ) — та сама пастка, що описана біля `figmaBusy`. */
 /** Сторінки, змінені щойно (з `/api/it-stamp`). */
 let recentPages = new Set();
+let recentAt = 0;      // коли набір `recentPages` отримано з сервера (мс); 0 — опиту ще не було
+let recentCtx = '';    // задача/ітерація, якій належить набір
 /** Статус Клода з `/api/claude-status` або null (серцебиття згасло). */
 let claudeView = null;
 /** Чистий перегляд макета: оболонка й піни сховані (fb-01102026-7f7b6d). */
@@ -1382,7 +1384,13 @@ function paintIslandAgent() {
   const sum = agentSummary();
   const state = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
-  islandSnap = doneSnapshot(islandPrevState, state, recentPages, islandSnap?.size ? islandSnap : null);
+  const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
+  if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
+    recentCtx = ctx;
+    if (recentPages.size) { recentPages = new Set(); paintRecentDots(); }
+    recentAt = 0;
+  }
+  islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, pressed: agentOpen,
@@ -8982,6 +8990,7 @@ setInterval(async () => {
   if (picked !== it || (pickedPage || '') !== pg || mode === 'canvas') return;
   /* «Де саме міняє»: сторінки, чиї файли змінились за 2 хв (сервер рахує з диска). */
   const rec = new Set(Array.isArray(r?.recent) ? r.recent : []);
+  recentAt = Date.now();
   if (rec.size !== recentPages.size || [...rec].some((id) => !recentPages.has(id))) {
     recentPages = rec;
     paintRecentDots();

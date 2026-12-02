@@ -4,7 +4,7 @@ import test from "node:test";
 import { DICT } from "../app/i18n.js";
 import { ISLAND_STATES, islandHTML } from "../app/ds-island.js";
 import { __tracks } from "../app/agent-mark.js";
-import { INTRO_MS, PHASE_STATE, changedChips, doneSnapshot, islandAgentModel, islandStateOf, islandWords } from "../app/island-agent.js";
+import { INTRO_MS, PHASE_STATE, RECENT_FRESH_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf, islandWords } from "../app/island-agent.js";
 import { SPEC_WORDS, SPEC_NAME, SPEC_CHANGED, SPEC_ASK } from "./_island-words.mjs";
 
 const tr = (lang) => (key, ...a) => { const v = DICT[lang][key]; if (v === undefined) throw new Error(key); return typeof v === "function" ? v(...a) : v; };
@@ -108,4 +108,16 @@ test("changedChips: порядок дерева, лише змінені, id е�
     { label: "A", icon: "page", attrs: 'data-act="page" data-val="a"' },
     { label: "B", icon: "page", attrs: 'data-act="page" data-val="b&quot;x"' }]);
   assert.deepEqual(changedChips(new Set(), flat), []);
+});
+
+test("freshRecent: набір сторінок із давнього опиту не потрапляє у знімок done; свіжий — потрапляє", () => {
+  const set = new Set(["a", "b"]);
+  assert.equal(RECENT_FRESH_MS, 120_000, "вікно = RECENT_PAGE_S сервера (120 с)");
+  assert.equal(freshRecent(set, 1000, 1000 + 119_999), set, "свіжий — той самий набір");
+  assert.deepEqual([...freshRecent(set, 1000, 1000 + 120_000)], [], "рівно на межі вікна — застарів");
+  assert.deepEqual([...freshRecent(set, 1000, 1000 + 600_000)], [], "10 хв тому — порожній набір");
+  assert.deepEqual([...freshRecent(set, 0, 5000)], [], "опиту ще не було (at=0) — порожній набір");
+  const stale = doneSnapshot("working", "done", freshRecent(set, 0, 700_000));
+  assert.equal(stale.size, 0);
+  assert.equal(doneSnapshot("done", "done", freshRecent(set, 650_000, 700_000), null).size, 2, "порожній знімок добирає наступний свіжий опит");
 });

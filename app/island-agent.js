@@ -58,6 +58,17 @@ export function doneSnapshot(prevState, state, recent, prevSnapshot = null) {
   return new Set(recent);
 }
 
+/** Вікно «нещодавніх» сторінок: те саме, що `RECENT_PAGE_S` сервера (120 с) — на стільки опит `it-stamp` лишається правдою. */
+export const RECENT_FRESH_MS = 120_000;
+
+/**
+ * Набір змінених сторінок для знімка `done`: лише якщо опит (`at`, мс) свіжий; давній (вкладка в канвасі, домівка, сховане вікно —
+ * опит `it-stamp` тоді не йде) дав би «змінені» сторінки десятихвилинної давності. Інакше порожній набір: знімок добере наступний свіжий опит.
+ */
+export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
+  return at > 0 && now - at < windowMs ? recent : new Set();
+}
+
 /**
  * Модель `agent` для `islandHTML` / `setIslandAgent`. Бейдж: бурштиновий — чекають відповіді, інакше нейтральний — відкриті.
  * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. «+»: підпис без клавіші, клавіша «G» — окремо (підказка бере її з `data-tip-kbd`).
