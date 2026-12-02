@@ -4148,6 +4148,13 @@ const BAR_ACTIONS = {
     const sp0 = spaceNow();
     const label0 = curTask ? (curTask.jira || curTask.id || '') : '';
     const sameTask = () => currentTaskId === t0 && !spaceChanged(sp0?.id, spaceNow()?.id);
+    const sentIt = !!picked;
+    /* Сервер міг позначити відкриту ітерацію ще ДО відмови (`it`), а відмова `render()` не кличе: без цього крапка лишалась би
+       знятою до ручного оновлення. Не чекаємо й не показуємо другого діалогу, якщо перемальовка впала. */
+    const refreshAfterFail = () => {
+      if (!sentIt || !sameTask()) return;
+      try { Promise.resolve(render()).catch(() => {}); } catch (_) { /* перемальовка — допоміжна */ }
+    };
     try {
       /* Свіжа задача має єдину ітерацію НЕпозначеною: сервер позначає відкриту (`it`), лише коли нічого не позначено. */
       const r = await post('/api/publish', picked ? { it: picked } : {});
@@ -4216,11 +4223,13 @@ const BAR_ACTIONS = {
       }
       pushErrRing(publishRingEvent('publishDeployFailed'));
       tell(t('publishDeployFailed', r.iterations, r.dir, r.deploy_error || '—'));
+      refreshAfterFail();
     } catch (e) {
       /* Коди відмов модульної публікації — людським текстом (`publishErr`), решта — як було. */
       const m = publishErr(e);
       tell(t(m.key, ...(m.reasonKey ? [t(m.reasonKey)] : m.args)));
       pushErrRing(publishRingEvent(m.key, e?.code));   // слід для відгуку: ключ і код, без тексту сервера
+      refreshAfterFail();
     } finally {
       /* Кнопка оживає на ВСІХ шляхах — і після раннього `return` (тост, ЛІГА, плашка), і коли `render()` чи `notice()` кинули:
          інакше стара кнопка (її не замінила перемальовка, бо та не відбулась) лишалась би вимкненою з «Публікую…» назавжди.

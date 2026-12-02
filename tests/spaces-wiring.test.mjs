@@ -603,6 +603,34 @@ test("публікація: відмова лишає в кільці рівно
   assert.deepEqual(ring, [{ type: "error", message: "publish: publishDeployFailed", filename: "/app/app.js" }]);
 });
 
+test("публікація: обидві відмови (деплой без адреси й `catch`) оновлюють смугу, коли `it` надіслано і людина на тій самій задачі — інакше ні", async () => {
+  const LIGA = { id: "liga", capabilities: { publish: "vercel-publish" }, compat: { publish: "design-canvas" } };
+  /* простір «той самий» перші `n` викликів `spaceNow()`, далі інший: `sp0`, `publishReaction(sameTask())` і т. д. */
+  const sameFor = (n) => { let c = 0; return () => (++c <= n ? LIGA : { ...LIGA, id: "other" }); };
+  const noUrl = async () => ({ ok: true, iterations: 1, dir: "/x" });
+  const boom = async () => { throw Object.assign(new Error("boom"), { code: "no-node" }); };
+  const paths = { "деплой без адреси": [noUrl, 2], "catch": [boom, 1] };
+  for (const [name, [post, keep]] of Object.entries(paths)) {
+    for (const [what, env, want] of [
+      ["it надіслано, та сама задача", { spaceNow: sameFor(99) }, 1],
+      ["it надіслано, людина перейшла", { spaceNow: sameFor(keep) }, 0],
+      ["it не надіслано (picked порожній)", { spaceNow: sameFor(99), picked: null }, 0],
+    ]) {
+      let renders = 0;
+      const dialogs = [];
+      await publishAction({ post, render: async () => { renders += 1; }, tell: (m) => dialogs.push(m), ...env })("", publishButton().el);
+      assert.equal(dialogs.length, 1, `${name} / ${what}: діалог відмови`);
+      assert.equal(renders, want, `${name} / ${what}: render() кликано ${renders} разів`);
+    }
+    /* збій перемальовки — не другий діалог і не виняток назовні (синхронний теж) */
+    for (const render of [async () => { throw new Error("r"); }, () => { throw new Error("r"); }]) {
+      const dialogs = [];
+      await publishAction({ post, render, tell: (m) => dialogs.push(m), spaceNow: sameFor(99) })("", publishButton().el);
+      assert.equal(dialogs.length, 1, `${name}: збій render() дав другий діалог`);
+    }
+  }
+});
+
 test("публікація: поки запит іде, кнопка вимкнена й підписана «publishBusy» (контроль — без нього «оживає» ні про що)", async () => {
   const { el, lbl } = publishButton();
   let seen = null;

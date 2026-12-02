@@ -205,12 +205,9 @@ test("перший клік на свіжій задачі (ітерація н�
   const trail = ring.filter((e) => e.msg.startsWith("publish:"));
   assert.deepEqual(trail, [{ msg: "publish: publishDeployFailed", file: "app/app.js", line: 0 }]);
   assert.ok(!/it1|\ba\b|pv-\d/.test(trail[0].msg), "у сліді є ідентифікатор");
-  /* Крапка в списку ітерацій горить. Відповідь про невдалий деплой `render()` не викликає (лише вікно), тож смуга оновлюється
-     перезавантаженням — після того, як слід у кільці вже прочитано (кільце живе в памʼяті сторінки). */
+  /* Крапка в списку ітерацій горить БЕЗ перезавантаження: відмова оновлює смугу, бо сервер уже позначив ітерацію. Чекаємо за умовою. */
   await page.click('.cv-ask [data-a="ok"]');
   await page.waitForSelector(".cv-ask", { state: "detached" });
-  await page.reload();
-  await page.waitForSelector('#bar [data-dd="pub"]', { timeout: 15000 });
   await page.click('#bar [data-dd="pub"]');
   await page.waitForSelector('#bar .dd--right [data-act="togglepub"] .chk--on', { timeout: 10000 });
 });
