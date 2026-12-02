@@ -4,7 +4,7 @@
  *   B одна оголошення на справжню зміну, жодного на перемальовку того самого стану; вузли не перестворюються;
  *   D intro: `appear` 2440 мс на початку сесії, не в `off`;
  *   E договір із полотном: рядок = --ds-h-island, рядок чипів = --ds-h-island-chips, один рядок, ширину не міняє;
- *     запас `--island-runway` = рядок + чипи + 2×12; тост піднято над чипами;
+ *     відступ полотна (`__dcIslandInset`, його питає коментатор) росте рівно на рядок чипів, тож острівець у done його не перекриває; тост над чипами;
  *   F чипи = змінені сторінки, клік відкриває сторінку;
  *   G інструменти поруч із капсулою на місці й клікабельні; пігулка відкриває панель агента;
  *   H рядки «правки Флоу» таблиці 8.1: waiting, editing; пріоритет перед сесією;
@@ -176,7 +176,7 @@ test("D: intro — `appear` 2440 мс на початку сесії, далі �
   } finally { await page.close(); }
 });
 
-test("E: договір із полотном — рядок = --ds-h-island, чипи = --ds-h-island-chips, один рядок, ширина й інструменти не рухаються; тост над чипами", async () => {
+test("E: договір із полотном — рядок = --ds-h-island, чипи = --ds-h-island-chips, один рядок, ширина й інструменти не рухаються; відступ полотна росте на чипи; тост над чипами", async () => {
   Object.assign(ctl, { view: sess("working", "dev"), hook: "ok", recent: [] });
   const page = await open();
   try {
@@ -187,21 +187,25 @@ test("E: договір із полотном — рядок = --ds-h-island, ч
       const r = (el) => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height, x: b.x }; };
       const c = document.querySelector("#hud .ds-island__chips");
       return { isl: r(document.querySelector("#hud .ds-island")), row: r(document.querySelector("#hud .ds-island__row")), tools: r(document.getElementById("isl-tools")),
-        chips: c ? { ...r(c), scroll: c.scrollWidth > c.clientWidth, tops: [...c.querySelectorAll(".ds-chip")].map((e) => Math.round(e.getBoundingClientRect().top)), n: c.querySelectorAll(".ds-chip").length } : null };
+        chips: c ? { ...r(c), top: c.getBoundingClientRect().top, scroll: c.scrollWidth > c.clientWidth, tops: [...c.querySelectorAll(".ds-chip")].map((e) => Math.round(e.getBoundingClientRect().top)), n: c.querySelectorAll(".ds-chip").length } : null };
     });
     const lifts = () => page.evaluate(() => { const mk = (cls) => { const d = document.createElement("div"); d.className = cls; document.body.appendChild(d); return d; };
       const toast = mk("cv-toast show"), notice = mk("cv-notice"); const out = { toast: getComputedStyle(toast).bottom, notice: getComputedStyle(notice).bottom }; toast.remove(); notice.remove(); return out; });
-    const before = await geo();
+    const inset = () => page.evaluate(() => window.__dcIslandInset());
+    const before = await geo(), insetBefore = await inset();
     assert.equal(before.row.h, rowH, "рядок у спокої"); assert.equal(before.isl.h, rowH); assert.equal(before.chips, null);
     assert.deepEqual(await lifts(), { toast: "64px", notice: "106px" });
     ctl.view = sess("done"); ctl.recent = PAGES; await poll(page);
     await page.waitForFunction(() => document.querySelectorAll("#hud .ds-island__chips .ds-chip").length === 8, null, { timeout: 9000 });
     await page.waitForTimeout(600);
-    const after = await geo();
+    const after = await geo(), insetAfter = await inset();
+    const toastBottom = await page.evaluate(() => { const d = document.createElement("div"); d.className = "cv-toast show"; document.body.appendChild(d);
+      const b = d.getBoundingClientRect().bottom; d.remove(); return b; });
     assert.equal(after.row.h, rowH, "рядок у done");
     assert.equal(after.chips.h, chipsH, "рядок чипів = --ds-h-island-chips");
     assert.equal(after.isl.h, rowH + chipsH, "острівець у done = рядок + чипи");
-    assert.equal(after.isl.h + 2 * 12, rowH + chipsH + 24, "запас --island-runway = рядок + чипи + 2×12");
+    assert.equal(insetAfter - insetBefore, chipsH, "відступ полотна (islandInsetOver) мусить рости рівно на рядок чипів: острівець у done не перекриває полотно");
+    assert.ok(toastBottom <= after.chips.top, `тост (${toastBottom}) нижче верху рядка чипів (${after.chips.top})`);
     assert.equal(new Set(after.chips.tops).size, 1, `чипи не в один рядок: ${after.chips.tops}`);
     assert.equal(after.chips.scroll, true, "вісім чипів мусять прокручуватись, а не розпирати острівець");
     assert.equal(after.isl.w, before.isl.w, "чипи розширили острівець");
