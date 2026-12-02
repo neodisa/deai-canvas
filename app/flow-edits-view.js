@@ -12,6 +12,7 @@ import { ico } from "./icons.js";
 import { keyHint } from "./key-hint.js";
 import { agentMarkSlot, mountMarks, disposeAgentMarks } from "./agent-mark.js";
 import { bubbleHTML } from "./ds-bubble.js";
+import { attachReplyField, clearReply, growReply, replyFieldHTML } from "./ds-reply.js";
 import { awaiting, isTaken, isV3, visibleChecks } from "./flow-edits-model.js";
 import { orphansOf, isOverridden } from "./flow-revert.js";
 
@@ -281,7 +282,8 @@ function cardHTML(it, t, ui) {
   const note = open && it.note ? `<div class="ag-note">${esc(it.note)}</div>` : "";
   const say = !open && it.last !== "" ? `<div class="ag-say">${esc(it.last)}</div>` : "";
   const field = live && it.source !== "tuner" && (open || it.state === "awaiting")
-    ? `<div class="ag-rep"><textarea data-rep="${esc(it.id)}" rows="1" placeholder="${esc(t("agReply"))}" aria-label="${esc(t("agReply"))}">${esc(draft)}</textarea><button class="ag-send" type="button"${draft.trim() === "" ? " hidden" : ""}>${esc(t("agSend"))}</button></div>` : "";
+    ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
+    : "";
   return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""} tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
     + `<div class="ag-w">${esc(it.where)}</div></div>${say}${diff}${tun}${note}${thread}${field}</div><div class="ag-act">${acts}</div></div>`;
 }
@@ -324,14 +326,12 @@ export function panelHTML(model, t, ui) {
   return `${top}${scope}<div class="ag-body">${parts.join("")}</div>`;
 }
 
-const autosize = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; };
-
 /** Перемальовує панель в `el`. Чернетки, фокус із кареткою, прокрутка й годинники марок переживають перемальовування. */
 export function renderAgentPanel(el, model, t, ui) {
   ui.model = model;
   const doc = el.ownerDocument, act = doc.activeElement && el.contains(doc.activeElement) ? doc.activeElement : null;
   const keep = act ? {
-    q: act.classList.contains("ag-q"), rep: act.matches("[data-rep]") ? act.closest(".ag-it")?.dataset.key : null,
+    q: act.classList.contains("ag-q"), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
     card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
   } : null;
   const scroll = el.querySelector(".ag-body")?.scrollTop ?? 0;
@@ -341,16 +341,16 @@ export function renderAgentPanel(el, model, t, ui) {
     mountMarks(el);
     const body = el.querySelector(".ag-body");
     if (body) body.scrollTop = scroll;
-    for (const ta of el.querySelectorAll("[data-rep]")) autosize(ta);
+    for (const ta of el.querySelectorAll(".ds-reply[data-open] .ds-reply__ta")) growReply(ta);   // чернетка довша за три рядки — висота під неї
     const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.rep ? "rep:" + keep.rep : keep.card ? "card:" + keep.card : null) : null);
     ui.wantFocus = null;
     let target = null;
     if (want === "q") target = el.querySelector(".ag-q");
-    else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector("[data-rep]") ?? null;
+    else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector(".ds-reply__ta") ?? null;
     else if (want?.startsWith("card:")) target = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5)) ?? null;
     if (target) {
       target.focus({ preventScroll: true });
-      if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches("[data-rep]") || target.matches(".ag-q"))) {
+      if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches(".ds-reply__ta") || target.matches(".ag-q"))) {
         try { target.setSelectionRange(keep.start, keep.end ?? keep.start); } catch { /* тип поля без виділення */ }
       }
     }
@@ -373,17 +373,20 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const emit = (ev) => onEvent(ev);
   const find = (key) => allItems(ui).find((i) => i.key === key) ?? null;
   const closeSearch = () => { ui.query = ""; ui.searching = false; rerender(); emit({ type: "fe-search", query: "" }); };
-  const send = (card) => {
-    const ta = card?.querySelector("[data-rep]");
-    if (!ta) return;
-    const text = ta.value.trim(), item = find(card.dataset.key);
-    if (text === "" || !item) { ta.focus(); return; }
-    ui.drafts[item.key] = "";
-    emit(replyEventFor(item, text));
-    ta.value = "";
-    autosize(ta);
-    const b = card.querySelector(".ag-send"); if (b) b.hidden = true;
-  };
+  /* Поле відповіді — поле ДС (спека пінів 4): Enter надсилає (Shift+Enter — рядок), «Скасувати» й Esc у порожньому — очищають, Esc із
+     чернеткою — лише знімає фокус. Чернетка — `ui.drafts[key]` на кожен набір. */
+  const reply = attachReplyField(el, {
+    enterSends: true,
+    onSend: (key, text, field) => {
+      const item = find(key);
+      if (!item) return;
+      ui.drafts[key] = "";
+      emit(replyEventFor(item, text));
+      clearReply(field);
+    },
+    onCancel: (key) => { ui.drafts[key] = ""; },
+    onDraft: (key, text) => { ui.drafts[key] = text; },
+  });
   const onClick = (e) => {
     const tg = e.target;
     if (!tg?.closest) return;
@@ -409,9 +412,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (undo) { emit({ type: "fe-undo", id: undo.dataset.undo }); return; }
     if (hist) { emit({ type: "fe-history", id: hist.dataset.hist }); return; }
     if (del) { const row = ui.model?.sections.checks.find((r) => r.key === del.dataset.delegate); if (row) emit({ type: "fe-delegate", check: row.check }); return; }
-    if (tg.closest("[data-rep]")) return;
-    const sendBtn = tg.closest(".ag-send");
-    if (sendBtn) { send(sendBtn.closest(".ag-it")); return; }
+    if (tg.closest(".ds-reply")) return;   // поле й його кнопки — своя проводка; рядок не згортається
     const ck = tg.closest(".ag-ck");
     if (ck) { const row = ui.model?.sections.checks.find((r) => r.key === ck.dataset.ck); if (row) emit({ type: "fe-show", id: row.key, key: row.key, item: row }); return; }
     const card = tg.closest(".ag-it[data-key]");
@@ -425,12 +426,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   };
   const onInput = (e) => {
     const tg = e.target;
-    if (tg.matches?.("[data-rep]")) {
-      const card = tg.closest(".ag-it"), b = card.querySelector(".ag-send");
-      ui.drafts[card.dataset.key] = tg.value;
-      if (b) b.hidden = tg.value.trim() === "";
-      autosize(tg);
-    } else if (tg.matches?.(".ag-q")) {
+    if (tg.matches?.(".ag-q")) {
       ui.query = tg.value;
       rerender();
       emit({ type: "fe-search", query: ui.query });
@@ -438,12 +434,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   };
   const onKey = (e) => {
     const tg = e.target;
-    if (tg.matches?.("[data-rep]")) {
-      e.stopPropagation();
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(tg.closest(".ag-it")); }
-      else if (e.key === "Escape") tg.blur();
-      return;
-    }
+    if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле
     if (tg.matches?.(".ag-q")) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(); } return; }
     if (!tg.matches?.(".ag-it[data-key]")) return;
     if (e.key === "Enter") {
@@ -470,6 +461,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   return () => {
     el.removeEventListener("click", onClick); el.removeEventListener("input", onInput);
     el.removeEventListener("keydown", onKey); el.removeEventListener("focusout", onFocusOut);
+    reply.destroy();
   };
 }
 

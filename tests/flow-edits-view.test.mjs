@@ -635,3 +635,47 @@ test("поправка 2: шапка «Агента» без «+» (data-ag=add)
     assert.ok(h.includes('data-ag="search"') && h.includes('data-ag="close"'));
   }
 });
+
+/* Піни, план B (спека пінів 4): поле відповіді панелі «Агент» — поле ДС; Enter надсилає (`enterSends`). */
+test("render: поле відповіді — поле ДС за ключем картки, data-rep лишається; чернетка відкриває; старих .ag-rep/.ag-send нема", () => {
+  const ui = newUiState(); ui.drafts["pin:p1"] = "Майже <b>";
+  const html = HT(MP([PIN({ state: "awaiting" }), PIN({ key: "pin:p2", id: "p2", state: "awaiting" })]), ui);
+  assert.match(html, /<div class="ds-reply" data-reply-for="pin:p1" data-open data-rep="p1"><textarea class="ds-reply__ta" rows="1" placeholder="Відповісти" aria-label="Відповісти">Майже &lt;b&gt;<\/textarea>/);
+  assert.match(html, /<div class="ds-reply" data-reply-for="pin:p2" data-rep="p2"><textarea/, "без чернетки — поле в спокої (32 px)");
+  assert.match(html, /data-reply-act="cancel"><span class="ds-btn__label">Скасувати<\/span>[\s\S]*?data-reply-act="send"><span class="ds-btn__label">Надіслати</);
+  assert.doesNotMatch(html, /ag-rep|ag-send/);
+});
+
+test("bind: Enter у полі — fe-reply/fe-why з обрізаним текстом, чернетка порожніє, поле очищене; набір веде ui.drafts; клік у полі не згортає картку", () => {
+  const on = {};
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true };
+  const ui = newUiState();
+  ui.model = MP([PIN({ state: "awaiting" })]);
+  const events = [];
+  let renders = 0;
+  const dispose = bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender: () => { renders += 1; } });
+  const send = { disabled: false }, foot = { inert: false };
+  const field = { dataset: { replyFor: "pin:p1" }, removeAttribute() {}, setAttribute() {}, contains: () => false, ownerDocument: { activeElement: null },
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-reply__foot" ? foot : send) };
+  const ta = { value: "", style: {}, scrollHeight: 18, ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight: "158px" }) } },
+    removeAttribute() {}, toggleAttribute() {}, focus() { this.focused = true; }, matches: (s) => s === ".ds-reply__ta",
+    closest: (s) => (s === ".ds-reply" || s === ".ds-reply__ta" ? (s === ".ds-reply" ? field : ta) : null), blur() {} };
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  ta.value = "  Так, роби  ";
+  fire("input", { target: ta });
+  assert.equal(ui.drafts["pin:p1"], "  Так, роби  ");
+  let stopped = false;
+  const key = { key: "Enter", target: ta, preventDefault() {}, stopPropagation() { stopped = true; } };
+  fire("keydown", key);
+  assert.deepEqual(events.map((e) => [e.type, e.text, e.awaiting]), [["fe-reply", "Так, роби", true]]);
+  assert.equal(ui.drafts["pin:p1"], "");
+  assert.equal(ta.value, "", "прийняте — поле очищене");
+  assert.ok(stopped, "набір у полі не доходить до клавіш оболонки");
+  ta.value = "рядок";
+  fire("keydown", { key: "Enter", shiftKey: true, target: ta, preventDefault() { throw new Error("Shift+Enter — новий рядок"); }, stopPropagation() {} });
+  assert.equal(events.length, 1);
+  fire("click", { target: { closest: (s) => (s === ".ds-reply" ? field : null) } });
+  assert.equal(renders, 0, "клік у полі не відкриває й не згортає картку");
+  assert.equal(ta.focused, true, "клік повз текст поля — фокус у поле (ДС)");
+  assert.equal(typeof dispose, "function");
+});
