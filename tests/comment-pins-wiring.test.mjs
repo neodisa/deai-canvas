@@ -96,11 +96,18 @@ test("pinNews: відкриття панелі (маркер «бачив» по
   assert.deepEqual([...refresh()], [], "без знімка — порожньо");
 });
 
-test("setCommentsOpen перераховує pinNews після обох гілок (до малювання)", () => {
+test("setCommentsOpen перераховує pinNews після обох гілок (до малювання); перемикач виду й скидання рамки скидають pinNews", () => {
   const b = fn("setCommentsOpen");
   const at = b.indexOf("pinNews = cmtPinNewsRefresh();");
   assert.ok(at > b.indexOf("cmtRefreshLocal();") && at > b.indexOf("if (!on) { cmtSel = null"), "після ОБОХ гілок on/off");
   assert.ok(at < b.indexOf("paintComments();"), "до paintComments (воно кличе paintPinStates)");
+  assert.match(fn("cmtViewSwitch"), /cmtFresh\.clear\(\); cmtPrevIds = null; pinNews = new Set\(\);/);
+  assert.match(fn("dropFrameCmt"), /if \(sel\) \{[^}]*pinNews = new Set\(\);/);
+});
+
+test("paintPinStates: pinNews перетинається з id наявних коментарів — чужий вид і видалені не світять (як cmtFresh)", () => {
+  const [s] = run({ comments: [bare], pinNews: ["c4", "ghost", "other-view"] });
+  assert.deepEqual(s.fresh, ["c4"]);
 });
 
 test("pinNews: cmtNewsUpdate бере нові через cmtPinNewsOf (без позначених «баченими» при відкритій панелі, відповідь — за батьком); без задачі — порожньо", () => {

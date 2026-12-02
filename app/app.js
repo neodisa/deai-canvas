@@ -2670,7 +2670,7 @@ function paintPinStates() {
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments.filter(Boolean) : [];
   const pinOf = new Map();
   for (const c of all) { pinOf.set(c.id, c.id); for (const r of repliesOf(c)) if (typeof r.id === 'string') pinOf.set(r.id, c.id); }
-  const fresh = new Set(pinNews);
+  const fresh = new Set([...pinNews].filter((id) => pinOf.has(id)));   // як `cmtFresh`: id чужого виду чи видаленого коментаря не світить нічого
   for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
   const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
@@ -3676,7 +3676,7 @@ function cmtViewSwitch() {
   const was = cmtView;
   cmtView = surface;
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
-  cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news');
+  cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news');
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
@@ -3705,7 +3705,7 @@ function cmtViewSwitch() {
 function dropFrameCmt({ sel = false } = {}) {
   frameCmtReady = false;
   if (cmtSurface() === 'frame') { cmtSnap = null; cmtTeamDown = null; }
-  if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); }
+  if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news'); }
   paintComments();
 }
 /** Відкритий модальний шар оболонки (палітра/довідка, будь-який діалог `askForm`): клавіші C/H тоді не наші. */
