@@ -29,3 +29,18 @@ test("превʼю: tokens.css їде в publish/shell/ і обгортка ва
   assert.ok(page, "у serve.py немає PAGES_PREVIEW_PAGE");
   before(page[1], '<link rel="stylesheet" href="shell/tokens.css">', '<link rel="stylesheet" href="shell/styles.css">', "PAGES_PREVIEW_PAGE");
 });
+
+test("інструмент: index.html вантажить ds.css після tokens.css і перед styles.css (острівець хвилі 4)", () => {
+  const src = read("index.html");
+  before(src, '<link rel="stylesheet" href="tokens.css">', '<link rel="stylesheet" href="ds.css">', "app/index.html");
+  before(src, '<link rel="stylesheet" href="ds.css">', '<link rel="stylesheet" href="styles.css">', "app/index.html");
+});
+
+test("превʼю: ds.css і ds-*.js не їдуть у publish/shell/, обгортка превʼю не має острівця (інструменти — у смузі)", () => {
+  const src = read("serve.py");
+  const m = src.match(/SHELL_MODULES\s*=\s*\(([\s\S]*?)\)/);
+  assert.ok(m);
+  assert.doesNotMatch(m[1], /'ds[-.]/);
+  const page = src.match(/PAGES_PREVIEW_PAGE = """([\s\S]*?)"""/)[1];
+  assert.doesNotMatch(page, /ds\.css|id="hud"|class="island"/);
+});

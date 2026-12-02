@@ -245,6 +245,22 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
 .isl-sep{width:1px;height:20px;margin:0 4px;background:rgba(255,255,255,.18)}
 .isl-modes{display:inline-flex;align-items:center;gap:2px}
 .isl-freeze--on{color:var(--open)}
+/* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
+   База `.isl-btn` вище лишається: її вживає смуга превʼю. Наведення миттєве (М1). */
+.island:empty{display:none}
+.ds-island .isl-tools{display:flex;align-items:center;gap:var(--ds-g-1)}
+.ds-island .isl-btn{width:var(--ds-h-3);height:var(--ds-h-3);color:var(--ds-fg-1)}
+.ds-island .isl-btn:hover{background:var(--ds-hover)}
+.ds-island .isl-btn--on{background:var(--ds-selected)}
+.ds-island .isl-btn--on:hover{background:var(--ds-selected)}
+.ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
+.ds-island .isl-sep{background:var(--ds-line-2)}
+/* «Задачі»: стан агента — про макет, якого там нема */
+body.home-open .ds-island__agent,body.home-open .ds-island__chips,body.home-open .ds-island__live{display:none}
+body.home-open .ds-island__agent+.ds-island__tools{margin-left:0;padding-left:0;box-shadow:none}
+/* рядок чипів (`done`) підіймає тост і плашку над собою */
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:calc(106px + var(--ds-h-island-chips))}
 /* Тост і стійкі плашки піднімаються над острівцем завжди — він видно на кожному екрані, крім чистого перегляду.
    Режими коментатора живуть В острівці (0.27.0), тож піднімати його над смужкою коментатора нема потреби. */
 html:not(.cv-clean) .cv-toast{bottom:64px}
