@@ -230,3 +230,11 @@ test("відступ під острівець для коду всередин�
   assert.equal(innerInset(58, 0), 58, "нульовий/зламаний масштаб не ділить");
   assert.equal(innerInset(58, 1.5), 58);
 });
+
+test("збережена ширина полотна приймається, якщо збігається з шириною будь-якого шаблону (власні теж)", () => {
+  const list = canvasTemplates(resolveTemplates({ b: {}, own: [{ id: "t1", name: "iPhone", w: 390, h: 844 }] }));
+  const accepts = (stored) => list.some((f) => f.w === stored);
+  assert.equal(accepts(390), true);
+  assert.equal(accepts(375), true);
+  assert.equal(accepts(391), false, "випадкове число не стає шириною полотна");
+});

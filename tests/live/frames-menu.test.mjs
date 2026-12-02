@@ -223,4 +223,42 @@ test("шаблони кадру: меню", async (t) => {
     await page.waitForFunction(() => [...document.querySelectorAll("#world .cv-card")].every((c) => Math.round(parseFloat(c.style.width)) === 640));
     await page.close();
   });
+
+  const cardWidths = (page) => page.evaluate(() => [...document.querySelectorAll("#world .cv-card")].map((c) => Math.round(parseFloat(c.style.width))));
+  const toOverview = async (page) => {
+    await page.locator('[data-act="mode"][data-val="overview"]').click();
+    await page.waitForFunction(() => !document.getElementById("canvas").hidden, null, { timeout: 15000 });
+  };
+
+  await t.test("M11. збережена ширина полотна: власний шаблон переживає перезавантаження, випадкове число — ні", async () => {
+    const page = await open(browser, url);
+    await createTemplate(page, { name: "Вузький", w: 640, h: 900 });
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "640"));
+    await page.reload();
+    await vpBtn(page).waitFor();
+    await toOverview(page);
+    assert.deepEqual([...new Set(await cardWidths(page))], [640]);
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "391"));
+    await page.reload();
+    await vpBtn(page).waitFor();
+    await toOverview(page);
+    assert.deepEqual([...new Set(await cardWidths(page))], [1280], "випадкова ширина не стає шириною полотна");
+    await page.close();
+  });
+
+  await t.test("M12. правка ширини вбудованого, на якій стоїть «Огляд», веде «Огляд» за нею", async () => {
+    const page = await open(browser, url);
+    await page.evaluate(() => localStorage.setItem("dc-canvas-viewport", "375"));
+    await page.reload();
+    await vpBtn(page).waitFor();
+    await openVpMenu(page);
+    await page.locator('#bar .tpl-row[data-tpl="mobile"] [data-act="tpledit"]').click();
+    await page.locator('#bar .tpl-ed [data-f="w"]').fill("400");
+    await page.locator('#bar .tpl-ed [data-f="w"]').press("Enter");
+    await page.locator('#bar .tpl-row[data-tpl="mobile"]').waitFor();
+    assert.equal(await store(page, "dc-canvas-viewport"), "400");
+    await toOverview(page);
+    assert.deepEqual([...new Set(await cardWidths(page))], [400]);
+    await page.close();
+  });
 });

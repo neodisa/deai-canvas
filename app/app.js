@@ -23,7 +23,7 @@ import { ask, askChoice, askForm, askYesNo, formValues, makeFormCtl, tell, tellE
 import { composeDeleteNote, deleteDialogModel, resolveDrop, shouldCommitDrop, shouldRefreshPanel, vanishedFolders, zoneOfHit, groupTargetIds, pageMenuItems, runSequential, treeBusyGate, treeTarget as pickTreeTarget } from './tree-actions.js';
 import {
   CANVAS_W, FRAMES_KEY, MAX_H, MAX_W, MIN_H, MIN_W, NEW_ID, VP_H_KEY, VP_W_KEY,
-  activeCanvasId, activeTemplateId, canvasTemplates, emptyStore, frameDevice, frameGeometry, frameKey, innerInset, labelText,
+  activeCanvasId, activeTemplateId, canvasTemplates, canvasWidthOf, emptyStore, frameDevice, frameGeometry, frameKey, innerInset, labelText,
   parseTemplates, readActiveSize, readStored, removeOwn, resetBuiltin, resolveTemplates, saveTemplate, serializeTemplates,
   splitFrameKey, storeHeight, storeValue, validateDraft,
 } from './viewport.js';
@@ -494,6 +494,14 @@ function tplCancel() {
   paintBar();
   if (id) bar.querySelector(`.tpl-row[data-tpl="${CSS.escape(id)}"] [data-act="tpledit"]`)?.focus({ preventScroll: true });
 }
+/** Правка/скидання шаблону, на чиїй ширині зараз «Огляд», веде «Огляд» за ним (той самий перелік, а не друге джерело): інакше
+    збережена ширина полотна осиротіла б і після перезавантаження тихо стала б 1280. Знімки нової ширини забере автозйомка при вході в «Огляд». */
+function followCanvasWidth(prev, next) {
+  if (!prev || !next || canvasWidthOf(prev) !== canvasW || canvasWidthOf(next) === canvasW) return;
+  canvasW = canvasWidthOf(next);
+  try { localStorage.setItem('dc-canvas-viewport', storeValue(canvasW)); } catch (e) { /* без сховища — до перезавантаження */ }
+  camWorld = null;
+}
 /** Enter у редакторі: перевірка → збереження → застосування (лише якщо редагували активний чи створили новий). */
 function tplSave() {
   const e = tplEdit;
@@ -511,6 +519,7 @@ function tplSave() {
   const { store, id } = saveTemplate(tplStore, e.id, r.value);
   tplStore = store;
   persistTemplates();
+  followCanvasWidth(cur, templates().find((x) => x.id === id));
   tplEdit = null;
   openDd = 'vp';
   if (r.clamped) toast(t('toastTplClamped', MIN_W, MAX_W, MIN_H, MAX_H));
@@ -4137,8 +4146,10 @@ const BAR_ACTIONS = {
   },
   tplreset: (val) => {
     const was = activeTemplateId(templates(), vpWidth, vpHeight) === val;
+    const before = templates().find((x) => x.id === val);
     tplStore = resetBuiltin(tplStore, val);
     persistTemplates();
+    followCanvasWidth(before, templates().find((x) => x.id === val));
     tplEdit = null; openDd = 'vp';
     const f = templates().find((x) => x.id === val);
     if (was && f) setViewport(f.w, f.h); else { paintBar(); applyViewport(); }
