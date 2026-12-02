@@ -147,3 +147,41 @@ test("скинути вбудований, видалити власний, но
   assert.equal(newTemplateId(s), "t6");
   assert.equal(newTemplateId(emptyStore()), "t1");
 });
+
+import { CANVAS_W, activeCanvasId, canvasTemplates, readActiveSize, storeHeight } from "../app/viewport.js";
+
+const L0 = resolveTemplates(emptyStore());
+
+test("міграція dc-viewport: ширина вбудованого бере його висоту, своя ширина лишає авто, ‘desktop’ — авто×авто", () => {
+  assert.deepEqual(readActiveSize("375", null, L0), { w: 375, h: 812 });
+  assert.deepEqual(readActiveSize("768", null, L0), { w: 768, h: 1024 });
+  assert.deepEqual(readActiveSize("desktop", null, L0), { w: null, h: null });
+  assert.deepEqual(readActiveSize(null, null, L0), { w: null, h: null });
+  assert.deepEqual(readActiveSize("640", null, L0), { w: 640, h: null });
+  assert.deepEqual(readActiveSize("сміття", null, L0), { w: null, h: null });
+});
+
+test("міграція бачить ВІДРЕДАГОВАНИЙ вбудований, а наявна висота (навіть порожня) мігрувати не дає", () => {
+  const edited = resolveTemplates({ b: { mobile: { w: 390, h: 844 } }, own: [] });
+  assert.deepEqual(readActiveSize("390", null, edited), { w: 390, h: 844 });
+  assert.deepEqual(readActiveSize("375", "", L0), { w: 375, h: null }, "порожній рядок — явне «авто»");
+  assert.deepEqual(readActiveSize("375", "900", L0), { w: 375, h: 900 });
+  assert.deepEqual(readActiveSize("375", "50", L0), { w: 375, h: 240 }, "висота проходить той самий затиск");
+  assert.deepEqual(readActiveSize("375", "x", L0), { w: 375, h: null });
+  assert.equal(storeHeight(null), "");
+  assert.equal(storeHeight(812), "812");
+});
+
+test("шаблони полотна: ширини, десктоп = 1280, дублі ширин зливаються (перший виграє), висоти нема", () => {
+  const list = resolveTemplates({ b: {}, own: [
+    { id: "t1", name: "Двійник мобайла", w: 375, h: 700 },
+    { id: "t2", name: "iPhone", w: 390, h: 844 },
+    { id: "t3", name: "Ширший за десктоп", w: 1280, h: null },
+  ] });
+  const c = canvasTemplates(list);
+  assert.deepEqual(c.map((f) => [f.id, f.w, f.h]), [["desktop", CANVAS_W, null], ["tablet", 768, null], ["mobile", 375, null], ["t2", 390, null]]);
+  assert.equal(canvasTemplates(resolveTemplates({ b: { desktop: { w: 1440 } }, own: [] }))[0].w, 1440);
+  assert.equal(activeCanvasId(c, 1280), "desktop");
+  assert.equal(activeCanvasId(c, 390), "t2");
+  assert.equal(activeCanvasId(c, 999), null);
+});

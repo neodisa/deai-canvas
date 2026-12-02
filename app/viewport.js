@@ -294,3 +294,44 @@ export function resetBuiltin(store, id) {
 }
 /** ✕ власний. */
 export const removeOwn = (store, id) => ({ b: store.b, own: store.own.filter((f) => f.id !== id) });
+
+/** Висота в сховище: «авто» — порожній рядок (явне значення, на відміну від відсутнього ключа). */
+export const storeHeight = (h) => (h === null ? '' : String(h));
+
+/**
+ * Активний розмір зі сховища. `rawH === null` — міграція зі старого формату (був лише `dc-viewport`): ширина вбудованого
+ * шаблону бере його висоту, своя ширина лишає «авто». Вже записана висота (навіть порожня) мігрувати не дає.
+ * @returns {{w:number|null,h:number|null}}
+ */
+export function readActiveSize(rawW, rawH, list) {
+  const w = readStored(rawW);
+  if (rawH === null || rawH === undefined) {
+    const hit = list.find((f) => f.builtin && f.w === w);
+    return { w, h: hit ? hit.h : null };
+  }
+  const r = parseHeight(rawH);
+  return { w, h: r.ok ? r.h : null };
+}
+
+/** Ширина шаблону на полотні: «авто» — типова ширина зʼємки. */
+export const canvasWidthOf = (f) => f.w ?? CANVAS_W;
+
+/**
+ * Той самий перелік для «Огляду» й «Флоу»: лише ширини (кадр знімається у фіксованій ширині, висоти нема), «авто» = `CANVAS_W`,
+ * однакові ширини зливаються — перший виграє (вбудовані ідуть першими). Кожна нова ширина — окремий набір знімків.
+ */
+export function canvasTemplates(list) {
+  const seen = new Set();
+  const out = [];
+  for (const f of list) {
+    const w = canvasWidthOf(f);
+    if (seen.has(w)) continue;
+    seen.add(w);
+    out.push({ id: f.id, name: f.name, builtin: f.builtin, edited: f.edited, w, h: null });
+  }
+  return out;
+}
+export const activeCanvasId = (list, w) => list.find((f) => f.w === w)?.id ?? null;
+
+/** Другий рядок пункту меню: «W × H» у «Макеті», лише ширина на полотні. */
+export const rowSize = (f, canvas, auto) => sizeText(f.w, f.h, auto, canvas);
