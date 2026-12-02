@@ -659,9 +659,11 @@ function applyViewport() {
   const f = activeTemplate();
   frameLabelEl.textContent = labelText({ name: f ? f.name : '', w: vpWidth, h: vpHeight, auto: t('vpAuto'), pct: g.pct });
 }
-/* Сцена міняє розмір (вікно, панелі) — масштаб і заповнення перераховуємо; а прихована сцена («Огляд») дає 0×0 і не псує стан. */
+/* Сцена міняє розмір (вікно, панелі) — масштаб і заповнення перераховуємо; а прихована сцена («Огляд», «Флоу») дає 0×0 —
+   на ній `applyViewport()` писав би `--cv-vph:0px` і `--cv-vps:1`, тож її пропускаємо (і не запамʼятовуємо розмір). */
 let stageSeen = '';
 new ResizeObserver(() => {
+  if (stage.clientWidth === 0) return;
   const k = `${stage.clientWidth}x${stage.clientHeight}`;
   if (k === stageSeen) return;
   stageSeen = k;

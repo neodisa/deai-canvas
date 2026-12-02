@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { setLang } from "../app/i18n.js";
@@ -255,4 +256,15 @@ test("«Огляд» іде за правкою ширини: лише коли 
   assert.equal(canvasFollow(640, null, 640, gone), CANVAS_W);
   // видалення, коли ширину ще має інший — лишаємось
   assert.equal(canvasFollow(768, null, 768, canvasTemplates(resolveTemplates({ b: {}, own: [] }))), null);
+});
+
+/* Прихована сцена («Огляд», «Флоу») дає 0×0; `applyViewport()` на ній писав би `--cv-vph:0px` / `--cv-vps:1`. Перевірка — за текстом
+   спостерігача (живий варіант потребував би зміни розміру сцени, що прихована саме тоді, коли її не видно). */
+test("спостерігач розміру сцени не викликає applyViewport на прихованій сцені (0×0)", () => {
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  const m = src.match(/new ResizeObserver\(\(\) => \{([\s\S]*?)\}\)\.observe\(stage\);/);
+  assert.ok(m, "спостерігач сцени знайдено");
+  const body = m[1];
+  assert.match(body, /stage\.clientWidth\s*===\s*0/, "є вихід на нульовій ширині");
+  assert.ok(body.indexOf("clientWidth === 0") < body.indexOf("applyViewport()"), "вихід раніше за applyViewport");
 });
