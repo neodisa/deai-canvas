@@ -710,6 +710,54 @@ class BuildPreview(TaskFixture):
         self.assertEqual(ctx.exception.code, 400)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'publish')))
 
+    # ---- перша публікація: `{it}` позначає відкриту ітерацію, коли жодної не позначено (fix/publish-first) ----
+
+    def _unmark_all(self, marked=()):
+        with open(os.path.join(self.tmp, 'iterations.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'iterations': [
+                {'id': 'it1', 'date': 'x', 'note': 'а', 'published': 'it1' in marked},
+                {'id': 'it2', 'date': 'y', 'note': 'б', 'published': 'it2' in marked}]}, fh)
+
+    def _flags(self):
+        return {i['id']: bool(i.get('published')) for i in json.loads(_read(os.path.join(self.tmp, 'iterations.json')))['iterations']}
+
+    def test_league_first_publish_with_it_marks_that_iteration_when_nothing_is_marked(self):
+        self._unmark_all()
+        base = self._server()
+        body = json.load(_post(base + '/api/publish', {'it': 'it1', 'build_only': True}))
+        self.assertTrue(body['ok'], body)
+        self.assertEqual(body['iterations'], 1)
+        self.assertEqual(self._flags(), {'it1': True, 'it2': False})
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, 'publish', 'it1', 'alpha', 'index.html')))
+
+    def test_league_without_it_nothing_is_marked_and_nothing_is_written(self):
+        self._unmark_all()
+        before = _read(os.path.join(self.tmp, 'iterations.json'))
+        base = self._server()
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            _post(base + '/api/publish', {'build_only': True})
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertIn('no iterations marked for publish', ctx.exception.read().decode('utf-8'))
+        self.assertEqual(_read(os.path.join(self.tmp, 'iterations.json')), before)
+
+    def test_league_a_bad_it_is_ignored_and_the_400_stays(self):
+        self._unmark_all()
+        base = self._server()
+        for bad in ('it9', '../x', '', 7, None, ['it1']):
+            with self.subTest(it=bad):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    _post(base + '/api/publish', {'it': bad, 'build_only': True})
+                self.assertEqual(ctx.exception.code, 400)
+                self.assertEqual(self._flags(), {'it1': False, 'it2': False})
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, 'publish')))
+
+    def test_league_it_does_not_widen_an_existing_mark(self):
+        self._unmark_all(marked=('it1',))
+        base = self._server()
+        body = json.load(_post(base + '/api/publish', {'it': 'it2', 'build_only': True}))
+        self.assertEqual(body['iterations'], 1)
+        self.assertEqual(self._flags(), {'it1': True, 'it2': False})
+
 
 
 # ======================================================================= 4b-1: ЛІГА публікує через `vercel-publish`
@@ -1511,6 +1559,17 @@ class Dispatch(DispatchWorld):
         self.assert_nothing_built()
         self.assertFalse(os.path.exists(os.path.join(self.home, 'deai-published')))
         self.assert_quiet()
+
+    def test_first_publish_with_it_marks_that_iteration_and_passes_step_one(self):
+        meta = self.meta()
+        for it in meta['iterations']:
+            it['published'] = False
+        _write_json(os.path.join(self.tx_dir, 'iterations.json'), meta)
+        st, body = self.post('/api/publish', {'it': meta['iterations'][0]['id']})
+        self.assertEqual(st, 200, body)
+        flags = {i['id']: bool(i.get('published')) for i in self.meta()['iterations']}
+        self.assertEqual(flags[meta['iterations'][0]['id']], True)
+        self.assertEqual(sum(flags.values()), 1, flags)
 
     def test_a_custom_folder_setting_is_honoured(self):
         custom = os.path.join(self.home, 'pubs', 'custom')
