@@ -45,3 +45,105 @@ test("підпис кадру: «назва · W × H», відсоток лиш
   assert.equal(labelText({ ...o, name: "" }), "375 × 812");
   assert.equal(labelText({ ...o, widthOnly: true }), "Мобайл · 375");
 });
+
+import {
+  NAME_MAX, NEW_ID, activeTemplateId, defaultTemplates, emptyStore, newTemplateId, parseTemplates,
+  removeOwn, resetBuiltin, resolveTemplates, saveTemplate, serializeTemplates, validateDraft,
+} from "../app/viewport.js";
+
+test("порожнє, зіпсоване й чуже сховище — порожній набір (зерна нема)", () => {
+  for (const raw of [null, "", "не json", "null", "[]", "42", '{"b":1,"own":"x"}']) {
+    assert.deepEqual(parseTemplates(raw), emptyStore(), String(raw));
+  }
+});
+
+test("розбір відкидає непридатне: чужі id, межі, порожня назва, дублі, відсутні w/h", () => {
+  const raw = JSON.stringify({
+    b: { tablet: { w: 800, bogus: 1 }, foo: { w: 400 }, mobile: { w: 99999, name: "" } },
+    own: [
+      { id: "t1", name: "Вузький", w: 320, h: null },
+      { id: "t1", name: "Дубль", w: 500, h: 500 },
+      { id: "tablet", name: "Чужий id", w: 500, h: 500 },
+      { id: "t2", name: "", w: 500, h: 500 },
+      { id: "t3", name: "Без h", w: 500 },
+      { id: "t4", name: "Завеликий", w: 5000, h: null },
+      { id: "t5", name: "x".repeat(25), w: 500, h: 500 },
+    ],
+  });
+  assert.deepEqual(parseTemplates(raw), {
+    b: { tablet: { w: 800 } },
+    own: [{ id: "t1", name: "Вузький", w: 320, h: null }],
+  });
+});
+
+test("збереження: круг без втрат, у `b` лише відмінне від типового", () => {
+  const store = { b: { tablet: { name: "iPad", w: 820 } }, own: [{ id: "t1", name: "Мій", w: 640, h: null }] };
+  assert.equal(serializeTemplates(store), '{"b":{"tablet":{"name":"iPad","w":820}},"own":[{"id":"t1","name":"Мій","w":640,"h":null}]}');
+  assert.deepEqual(parseTemplates(serializeTemplates(store)), store);
+  // значення, що збігаються з типовими, у файл не потрапляють
+  const noise = { b: { tablet: { name: "Планшет", w: 768, h: 1024 } }, own: [] };
+  assert.equal(serializeTemplates(noise), '{"b":{},"own":[]}');
+});
+
+test("повний перелік: вбудовані з правками, потім власні; edited — відмінність від типового", () => {
+  const list = resolveTemplates({ b: { tablet: { name: "iPad", w: 820 } }, own: [{ id: "t1", name: "Мій", w: 640, h: null }] });
+  assert.deepEqual(list.map((f) => [f.id, f.name, f.w, f.h, f.builtin, f.edited]), [
+    ["desktop", "Десктоп", null, null, true, false],
+    ["tablet", "iPad", 820, 1024, true, true],
+    ["mobile", "Мобайл", 375, 812, true, false],
+    ["t1", "Мій", 640, null, false, false],
+  ]);
+  assert.deepEqual(defaultTemplates().map((f) => f.id), ["desktop", "tablet", "mobile"]);
+});
+
+test("активний шаблон — перший зі збігом розміру; власний двійник вбудованого його не краде", () => {
+  const list = resolveTemplates({ b: {}, own: [{ id: "t1", name: "Двійник", w: 768, h: 1024 }] });
+  assert.equal(activeTemplateId(list, 768, 1024), "tablet");
+  assert.equal(activeTemplateId(list, 768, null), null);
+  assert.equal(activeTemplateId(list, null, null), "desktop");
+});
+
+test("перевірка чернетки: межі, затиск, порожнє = авто, не число = помилка поля", () => {
+  const ok = validateDraft({ name: "  Планшет Pro ", w: "820", h: "1180" });
+  assert.deepEqual(ok, { ok: true, value: { name: "Планшет Pro", w: 820, h: 1180 }, clamped: false });
+  assert.deepEqual(validateDraft({ name: "A", w: "", h: "  " }).value, { name: "A", w: null, h: null });
+  const c = validateDraft({ name: "A", w: "10", h: "9999" });
+  assert.deepEqual([c.value.w, c.value.h, c.clamped], [240, 4000, true]);
+  assert.deepEqual(validateDraft({ name: "A", w: "abc", h: "100" }), { ok: false, errors: { w: "nan" } });
+  assert.deepEqual(validateDraft({ name: "A", w: 375, h: 812 }).value, { name: "A", w: 375, h: 812 }, "числа з префілу теж проходять");
+});
+
+test("назва: порожня — помилка для власного, для вбудованого — «типова»; до 24 символів", () => {
+  assert.deepEqual(validateDraft({ name: " ", w: "", h: "" }), { ok: false, errors: { name: "empty" } });
+  assert.equal(validateDraft({ name: "", w: "", h: "" }, { builtin: true }).ok, true);
+  assert.equal(NAME_MAX, 24);
+  assert.equal(validateDraft({ name: "a".repeat(24), w: "", h: "" }).ok, true);
+  assert.deepEqual(validateDraft({ name: "a".repeat(25), w: "", h: "" }), { ok: false, errors: { name: "long" } });
+  assert.equal(validateDraft({ name: "😀".repeat(24), w: "", h: "" }).ok, true, "межа — у символах, не в UTF-16");
+});
+
+test("збереження шаблону: новий, вбудований (лише відмінне), власний; вхід не мутує", () => {
+  const e = emptyStore();
+  const a = saveTemplate(e, NEW_ID, { name: "Мій", w: 640, h: null });
+  assert.equal(a.id, "t1");
+  assert.deepEqual(a.store.own, [{ id: "t1", name: "Мій", w: 640, h: null }]);
+  assert.deepEqual(e, emptyStore());
+  const b = saveTemplate(a.store, "tablet", { name: "Планшет", w: 800, h: 1024 });
+  assert.deepEqual(b.store.b, { tablet: { w: 800 } }, "назва й висота збігаються з типовими — не зберігаємо");
+  const c = saveTemplate(b.store, "tablet", { name: "Планшет", w: 768, h: 1024 });
+  assert.deepEqual(c.store.b, {}, "повернув типове — запис зник");
+  const d = saveTemplate(c.store, "tablet", { name: "iPad", w: 768, h: 1024 });
+  assert.deepEqual(d.store.b, { tablet: { name: "iPad" } });
+  assert.deepEqual(saveTemplate(d.store, "tablet", { name: "", w: 768, h: 1024 }).store.b, {}, "порожня назва вбудованого = типова");
+  const f = saveTemplate(a.store, "t1", { name: "Новий", w: 700, h: 900 });
+  assert.deepEqual(f.store.own, [{ id: "t1", name: "Новий", w: 700, h: 900 }]);
+  assert.equal(saveTemplate(a.store, "нема", { name: "x", w: 1, h: 1 }).id, null);
+});
+
+test("скинути вбудований, видалити власний, нові id не повторюють наявні", () => {
+  const s = { b: { tablet: { w: 800 }, mobile: { name: "M" } }, own: [{ id: "t1", name: "a", w: null, h: null }, { id: "t5", name: "b", w: null, h: null }, { id: "custom", name: "c", w: null, h: null }] };
+  assert.deepEqual(resetBuiltin(s, "tablet").b, { mobile: { name: "M" } });
+  assert.deepEqual(removeOwn(s, "t1").own.map((f) => f.id), ["t5", "custom"]);
+  assert.equal(newTemplateId(s), "t6");
+  assert.equal(newTemplateId(emptyStore()), "t1");
+});

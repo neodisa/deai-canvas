@@ -157,3 +157,140 @@ export function labelText({ name = '', w, h, auto, widthOnly = false, pct = null
   const size = sizeText(w, h, auto, widthOnly);
   return `${name ? `${name} · ` : ''}${size}${pct !== null && pct < 100 ? ` · ${pct}%` : ''}`;
 }
+
+/* ── frames: шаблони розміру (вбудовані, що редагуються, + власні) ─────────────
+   Сховище `{b:{id:{name?,w?,h?}}, own:[{id,name,w,h}]}`. У `b` лише ВІДМІННЕ від типового (ключ є = перекрито),
+   `null` — «авто». Усі операції чисті й повертають НОВИЙ стан: DOM-шар лише кладе його у змінну й сховище. */
+export const NAME_MAX = 24;
+export const NEW_ID = 'new';
+export const FRAMES_KEY = 'dc-frames';
+export const VP_W_KEY = 'dc-viewport';
+export const VP_H_KEY = 'dc-viewport-h';
+
+const BUILTIN_IDS = PRESETS.map((p) => p.id);
+const cleanName = (s) => (typeof s === 'string' ? s.trim() : '');
+const nameOk = (s) => { const n = cleanName(s); return n.length > 0 && [...n].length <= NAME_MAX; };
+const dimOk = (v, min, max) => v === null || (Number.isInteger(v) && v >= min && v <= max);
+
+export const emptyStore = () => ({ b: {}, own: [] });
+
+/** Сховище з рядка. Усе незрозуміле — порожній набір: інструмент не падає через рядок, який хтось правив руками. */
+export function parseTemplates(raw) {
+  const store = emptyStore();
+  let a;
+  try { a = JSON.parse(raw); } catch (e) { return store; }
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return store;
+  if (a.b && typeof a.b === 'object' && !Array.isArray(a.b)) {
+    for (const id of BUILTIN_IDS) {
+      const o = a.b[id];
+      if (!o || typeof o !== 'object') continue;
+      const e = {};
+      if (nameOk(o.name)) e.name = cleanName(o.name);
+      if ('w' in o && dimOk(o.w, MIN_W, MAX_W)) e.w = o.w;
+      if ('h' in o && dimOk(o.h, MIN_H, MAX_H)) e.h = o.h;
+      if (Object.keys(e).length) store.b[id] = e;
+    }
+  }
+  if (Array.isArray(a.own)) {
+    const seen = new Set(BUILTIN_IDS);
+    for (const f of a.own) {
+      if (!f || typeof f.id !== 'string' || !f.id || seen.has(f.id)) continue;
+      if (!nameOk(f.name) || !dimOk(f.w, MIN_W, MAX_W) || !dimOk(f.h, MIN_H, MAX_H)) continue;
+      seen.add(f.id);
+      store.own.push({ id: f.id, name: cleanName(f.name), w: f.w, h: f.h });
+    }
+  }
+  return store;
+}
+
+/** Що покласти в сховище: лише відмінне від типового. */
+export function serializeTemplates(store) {
+  const b = {};
+  for (const p of PRESETS) {
+    const o = store.b[p.id];
+    if (!o) continue;
+    const e = {};
+    if (o.name !== undefined && o.name !== p.label) e.name = o.name;
+    if ('w' in o && o.w !== p.w) e.w = o.w;
+    if ('h' in o && o.h !== p.h) e.h = o.h;
+    if (Object.keys(e).length) b[p.id] = e;
+  }
+  return JSON.stringify({ b, own: store.own.map(({ id, name, w, h }) => ({ id, name, w, h })) });
+}
+
+/** Повний перелік: вбудовані (з правками) + власні. `edited` — вбудований відрізняється від типового. */
+export function resolveTemplates(store) {
+  const built = PRESETS.map((p) => {
+    const o = store.b[p.id] || {};
+    const name = o.name ?? p.label;
+    const w = 'w' in o ? o.w : p.w;
+    const h = 'h' in o ? o.h : p.h;
+    return { id: p.id, builtin: true, name, w, h, edited: name !== p.label || w !== p.w || h !== p.h };
+  });
+  return [...built, ...store.own.map((f) => ({ ...f, builtin: false, edited: false }))];
+}
+export const defaultTemplates = () => resolveTemplates(emptyStore());
+
+/** Шаблон, чий розмір збігається з поточним; перший зі збігом (вбудовані йдуть першими). */
+export const activeTemplateId = (list, w, h) => list.find((f) => f.w === w && f.h === h)?.id ?? null;
+
+/**
+ * Перевірка чернетки редактора `{name, w, h}` (w/h — сирі рядки або числа).
+ * Порожнє w/h = «авто»; число поза межами затискається (`clamped`); нечисло — помилка ПОЛЯ (редактор лишається відкритим).
+ * Назва: порожня — помилка для власного, для вбудованого це «типова назва».
+ */
+export function validateDraft(draft, { builtin = false } = {}) {
+  const errors = {};
+  const name = cleanName(draft.name);
+  if (!name) { if (!builtin) errors.name = 'empty'; } else if ([...name].length > NAME_MAX) errors.name = 'long';
+  let clamped = false;
+  const dim = (key, raw, parse) => {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+    const r = parse(raw);
+    if (!r.ok) { errors[key] = r.reason; return null; }
+    if (r.clamped) clamped = true;
+    return key === 'w' ? r.w : r.h;
+  };
+  const w = dim('w', draft.w, parseWidth);
+  const h = dim('h', draft.h, parseHeight);
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { name, w, h }, clamped };
+}
+
+/** Наступний вільний `t<N>` (максимум + 1: id видаленого не повторюється, поки живі старші). */
+export function newTemplateId(store) {
+  const nums = store.own.map((f) => /^t(\d+)$/.exec(f.id)).filter(Boolean).map((m) => Number(m[1]));
+  return `t${Math.max(0, ...nums) + 1}`;
+}
+
+/** Зберегти шаблон `id` (`NEW_ID` — створити). → `{store, id}`; невідомий id → `{store, id:null}`. */
+export function saveTemplate(store, id, { name, w, h }) {
+  const next = { b: { ...store.b }, own: store.own.map((f) => ({ ...f })) };
+  if (id === NEW_ID) {
+    const nid = newTemplateId(store);
+    next.own.push({ id: nid, name, w, h });
+    return { store: next, id: nid };
+  }
+  const p = PRESETS.find((x) => x.id === id);
+  if (p) {
+    const e = {};
+    if (name && name !== p.label) e.name = name;
+    if (w !== p.w) e.w = w;
+    if (h !== p.h) e.h = h;
+    if (Object.keys(e).length) next.b[id] = e; else delete next.b[id];
+    return { store: next, id };
+  }
+  const o = next.own.find((f) => f.id === id);
+  if (!o) return { store, id: null };
+  o.name = name; o.w = w; o.h = h;
+  return { store: next, id };
+}
+
+/** «Скинути» вбудований до типового. */
+export function resetBuiltin(store, id) {
+  const b = { ...store.b };
+  delete b[id];
+  return { b, own: store.own };
+}
+/** ✕ власний. */
+export const removeOwn = (store, id) => ({ b: store.b, own: store.own.filter((f) => f.id !== id) });
