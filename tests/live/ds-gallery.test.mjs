@@ -316,3 +316,62 @@ test("менше руху: меню з'являється без зсуву (л�
   assert.ok((await shifts()).some((x) => /-4px/.test(x)), "звичайний рух: є зсув");
   assert.deepEqual((await shifts({ reducedMotion: "reduce" })).filter((x) => !/^translateY\(0px\)$/.test(x)), [], "менше руху: зсуву немає");
 });
+
+test("поле відповіді (спека пінів 3.3): Ctrl+↵ надсилає й очищає; Esc із чернеткою лише знімає фокус, порожнє закриває; «Скасувати»; росте до 8 рядків; агентові — Enter", async () => {
+  const { page, errors } = await open();
+  const team = '#m-reply-open [data-reply-for="team"]', agent = '#m-reply-open [data-reply-for="agent"]';
+  const ta = (f) => `${f} .ds-reply__ta`, sendBtn = (f) => `${f} [data-reply-act="send"]`;
+  const log = () => page.getAttribute("#m-reply-open", "data-g-log");
+  const forget = () => page.$eval("#m-reply-open", (s) => { delete s.dataset.gLog; });
+  const isOpen = (f) => page.$eval(f, (x) => x.hasAttribute("data-open"));
+  const focused = () => page.evaluate(() => document.activeElement.classList.contains("ds-reply__ta"));
+  const height = (f) => page.$eval(ta(f), (t) => t.getBoundingClientRect().height);
+
+  await page.click(ta(team));
+  assert.equal(await isOpen(team), true, "фокус відкриває");
+  assert.equal(await page.isDisabled(sendBtn(team)), true, "порожнє — «Надіслати» вимкнена");
+  await page.keyboard.type("Sticky only on desktop");
+  assert.equal(await page.isDisabled(sendBtn(team)), false);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue(ta(team)), "Sticky only on desktop\n", "Enter у полі команди — новий рядок");
+  await page.keyboard.press("Control+Enter");
+  assert.equal(await log(), "send:team:Sticky only on desktop", "надіслано обрізаний текст");
+  assert.equal(await page.inputValue(ta(team)), "");
+  assert.equal(await isOpen(team), false, "прийняте — поле очищене й закрите");
+
+  await page.click(ta(team));
+  await page.keyboard.type("Draft");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue(ta(team)), "Draft", "Esc із текстом — чернетка лишається");
+  assert.equal(await isOpen(team), true, "чернетка тримає поле відкритим");
+  assert.equal(await focused(), false, "фокус знято");
+  await forget();
+  await page.click(`${team} [data-reply-act="cancel"]`);
+  assert.equal(await log(), "cancel:team");
+  assert.equal(await page.inputValue(ta(team)), "");
+  assert.equal(await isOpen(team), false, "«Скасувати» очищає й закриває");
+  await forget();
+  await page.click(ta(team));
+  await page.keyboard.press("Escape");
+  assert.equal(await log(), "cancel:team", "Esc у порожньому — як «Скасувати»");
+  assert.equal(await isOpen(team), false);
+
+  await page.click(ta(team));
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("Enter");
+  assert.ok(Math.abs(await height(team) - (6 * 18 + 14)) <= 1, `шість рядків: ${await height(team)}`);
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("Enter");
+  assert.ok(Math.abs(await height(team) - (8 * 18 + 14)) <= 1, `не вище восьми: ${await height(team)}`);
+  assert.equal(await page.$eval(ta(team), (t) => t.hasAttribute("data-scroll")), true, "далі — прокрутка");
+  assert.equal(await page.isDisabled(sendBtn(team)), true, "самі переноси — не текст");
+  await page.keyboard.press("Escape");
+  assert.equal(await isOpen(team), false);
+
+  await page.click(ta(agent));
+  await page.keyboard.type("1024");
+  await page.keyboard.press("Shift+Enter");
+  assert.equal(await page.inputValue(ta(agent)), "1024\n", "Shift+Enter — новий рядок");
+  await page.keyboard.press("Enter");
+  assert.equal(await log(), "send:agent:1024", "агентові — Enter");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

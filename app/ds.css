@@ -316,8 +316,24 @@
 .ds-tokf__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
 .ds-tokf>.ds-badge{flex:none}
 
-/* ───── Картка коментаря (5.4: шар «нове» гасне повільно; вирішити — flipKeyed; відповідь — rise) ───── */
-.ds-cmt{--_n:20px;position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
+/* ───── Бульбашка: номер картки й іконка рядка — форма піна коментатора (спека пінів 3.1; чорнило гасне повільно) ───── */
+.ds-bubble{--_s:20px;--_pad:3px;--_halo:1.5px;--_edge:10%;position:relative;box-sizing:border-box;display:inline-flex;align-items:center;
+  justify-content:center;gap:var(--ds-g-1);flex:none;min-width:var(--_s);height:var(--_s);padding:0 var(--_pad);
+  border-radius:var(--ds-r-full) var(--ds-r-full) var(--ds-r-full) 2px;background:var(--ds-pin-paper);color:var(--ds-pin-ink);
+  box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--ds-pin-ink) var(--_edge),transparent);
+  font-family:var(--ds-font);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-3);font-variant-numeric:tabular-nums}
+.ds-bubble::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-pin-ink);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper);
+  opacity:0;pointer-events:none;transition:opacity var(--ds-d-4) var(--ds-ease-out)}
+.ds-bubble__n{position:relative}
+.ds-bubble__mark{position:relative;display:inline-flex}
+.ds-bubble__mark .am{display:block}
+.ds-bubble--ink{color:var(--ds-pin-paper)}
+.ds-bubble--ink::before{opacity:1;transition:none}
+.ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}
+.ds-bubble--done{background:none;color:var(--ds-fg-3);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+
+/* ───── Картка коментаря (5.4: шар «нове» й чорнило номера гаснуть повільно; вирішити — flipKeyed; відповідь — rise) ───── */
+.ds-cmt{position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
   color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
 .ds-cmt::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-selected);opacity:0;pointer-events:none;
   transition:opacity var(--ds-d-4) var(--ds-ease-out)}
@@ -325,15 +341,33 @@
 .ds-cmt:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
 .ds-cmt>*{position:relative}
 .ds-cmt__head{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0}
-.ds-cmt__n{display:inline-grid;place-items:center;flex:none;width:var(--_n);height:var(--_n);border-radius:var(--ds-r-full);background:var(--ds-pin);
-  color:var(--ds-on-accent);font-size:var(--ds-fs-1);line-height:var(--ds-lh-1);font-weight:var(--ds-fw-3);font-variant-numeric:tabular-nums}
 .ds-cmt__who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--ds-fw-2)}
 .ds-cmt__done{display:inline-flex;align-items:center;gap:var(--ds-g-1);flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .ds-cmt__when{flex:none;margin-left:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
 .ds-cmt__text{margin:0;overflow-wrap:anywhere}
-.ds-cmt--resolved .ds-cmt__n{background:var(--ds-fg-4)}
 .ds-cmt--resolved .ds-cmt__text{color:var(--ds-fg-3)}
 .ds-cmt__replies{display:grid;gap:var(--ds-g-3);margin:var(--ds-g-2) 0 0;padding:0 0 0 var(--ds-g-5);list-style:none;box-shadow:inset 1px 0 0 var(--ds-line-1)}
 .ds-cmt__reply{display:grid;gap:var(--ds-g-1)}
 .ds-cmt__rhead{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0;font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
 .ds-cmt__acts{display:flex;gap:var(--ds-g-1);margin-top:var(--ds-g-2)}
+
+/* ───── Поле відповіді (спека пінів 3.3; 5.4: відкриття — висота поля й рядок кнопок, крок 2 × move, названий виняток М5) ───── */
+.ds-reply{--_pad-y:calc((var(--ds-ctl) - var(--ds-lh-3))/2);--_pad-x:10px;--_ring:30%;--_rest:calc(var(--ds-lh-3) + 2*var(--_pad-y));
+  --_open:calc(3*var(--ds-lh-3) + 2*var(--_pad-y));--_max:calc(8*var(--ds-lh-3) + 2*var(--_pad-y));
+  border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);box-shadow:inset 0 0 0 1px var(--ds-line-1);cursor:text}
+.ds-reply:is(:hover,[data-ds-force~="hover"]){box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+.ds-reply:is(:focus-within,[data-ds-force~="focus"]){box-shadow:inset 0 0 0 1px var(--ds-focus),0 0 0 2px color-mix(in oklch,var(--ds-focus) var(--_ring),transparent)}
+.ds-reply__ta{display:block;box-sizing:border-box;width:100%;height:var(--_rest);min-height:var(--_rest);max-height:var(--_max);
+  padding:var(--_pad-y) var(--_pad-x);border:0;outline:0;resize:none;overflow:hidden;background:none;color:var(--ds-fg-1);
+  font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3);
+  transition:min-height calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
+.ds-reply__ta::placeholder{color:var(--ds-fg-3)}
+.ds-reply[data-open] .ds-reply__ta{min-height:var(--_open)}
+.ds-reply__ta[data-scroll]{overflow-y:auto}
+.ds-reply__foot{--_rows:0fr;display:grid;grid-template-rows:var(--_rows);
+  transition:grid-template-rows calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
+.ds-reply[data-open] .ds-reply__foot{--_rows:1fr}
+.ds-reply__clip{min-height:0;overflow:hidden}
+.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+.ds-reply__hint{display:inline-flex;align-items:center;gap:var(--ds-g-2);margin-right:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);
+  line-height:var(--ds-lh-2);white-space:nowrap}
