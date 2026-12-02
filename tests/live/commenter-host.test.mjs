@@ -626,3 +626,23 @@ test("setPinState: fresh/ask/sel на потрібних пінах; ask бʼє 
   assert.deepEqual(await tones(), ["", "", "", "", ""], "{} знімає все");
   await page.close();
 });
+
+test("setPinState: не-списки у fresh/ask не кидають із публічного API; стан порожній", async () => {
+  const page = await bootAud({ withHost: true, seed: [{ id: "a1", author: "Т", text: "x", status: "open", meta: { seq: 1, iteration: "2", version: "2" }, ts: "13.11.2026 10:00" }] });
+  const r = await page.evaluate(() => {
+    const L = window.CommentLayer;
+    try { return [L.setPinState({ fresh: 5, ask: { a1: 1 }, selected: null }), L.setPinState({ fresh: "a1", ask: null })]; } catch (e) { return ["throws", String(e)]; }
+  });
+  assert.deepEqual(r, [true, true]);
+  assert.deepEqual(await page.evaluate(() => [[...window.CommentLayer._pinState.fresh], [...window.CommentLayer._pinState.ask]]), [[], []]);
+  await page.close();
+});
+
+test("destroy скидає стан пінів: після нього _pinState = null", async () => {
+  const page = await bootAud({ withHost: true });
+  await page.evaluate(() => window.CommentLayer.setPinState({ fresh: ["a"] }));
+  assert.equal(await page.evaluate(() => window.CommentLayer._pinState !== null), true);
+  await page.evaluate(() => window.CommentLayer.destroy());
+  assert.equal(await page.evaluate(() => window.CommentLayer._pinState), null);
+  await page.close();
+});

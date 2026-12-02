@@ -2223,7 +2223,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
      */
     setPinState({ fresh = [], ask = [], selected = null } = {}) {
       if (!this._inited) return false;
-      this._pinState = { fresh: new Set(fresh), ask: new Set(ask), selected: selected == null ? null : selected };
+      this._pinState = { fresh: new Set(Array.isArray(fresh) ? fresh : []), ask: new Set(Array.isArray(ask) ? ask : []), selected: selected == null ? null : selected };
       for (const p of (this._domPins || new Map()).values()) this._tonePin(p);
       for (const w of (this._pinEls || new Map()).values()) this._tonePin(w.firstChild);
       return true;
@@ -2643,6 +2643,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     if (this._host) this._host.remove();
     this._pinEls = null;
     this._domPins = null;
+    this._pinState = null;
     this._inited = false;
   };
 
