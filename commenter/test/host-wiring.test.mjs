@@ -14,10 +14,9 @@ const src = readFileSync(SRC, "utf8");
 assert.match(src, /root\.querySelectorAll\('\.auds \[data-aud\]'\)/, "проводка аудиторій має вужчий селектор — `.auds [data-aud]`");
 assert.doesNotMatch(src, /root\.querySelectorAll\('\[data-aud\]'\)/, "голий `[data-aud]` зачепить і піни");
 
-// Пін полотна без кольору не отримує запису фону (без хоста — жодних змін DOM).
-assert.doesNotMatch(src, /style\.background = col \|\| ''/, "фон піна полотна пишеться безумовно");
-assert.match(src, /if \(col\) w\.firstChild\.style\.background = col; else if \(w\.firstChild\.style\.background\) w\.firstChild\.style\.background = '';/,
-  "фон піна полотна: пишемо лише коли є колір або є що скинути");
+// Пін не отримує інлайн-фону (спека пінів 2.2): тон — класами стану (`fresh`, `agent`, `ask`, `sel`), колір адресата пін не бере.
+assert.doesNotMatch(src, /\.style\.background\s*=/, "пін фарбується інлайн");
+assert.match(src, /p\.classList\.toggle\('ask', ask\);/, "тон піна — класом");
 
 // setMeta не ітерує небезпечні ключі.
 assert.match(src, /k === '__proto__' \|\| k === 'constructor' \|\| k === 'prototype'/, "setMeta не відсікає небезпечні ключі");
