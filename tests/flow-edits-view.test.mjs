@@ -512,7 +512,8 @@ const MP = (items) => panelModel({ sources: [{ source: "pin", items }], checks: 
 test("render: тип-іконки pin/team/tuner; дії за прапорцями; ↶ і годинника нема", () => {
   const html = HT(MP([PIN(), PIN({ key: "team:b", source: "team", id: "b", type: "team", canTakeBack: true }), TUNER()]));
   const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
-  assert.ok(card("pin:p1").includes(ico("pin", 14)));
+  assert.match(card("pin:p1"), /<div class="ag-ic ag-ic--bubble"><span class="ds-bubble ds-bubble--ink"><span class="ds-bubble__mark" aria-hidden="true">/, "пін — міні-пін із маркою (спека пінів 4)");
+  assert.ok(!card("pin:p1").includes(ico("pin", 14)), "значка «маркер на мапі» більше нема");
   assert.ok(card("team:b").includes(ico("comment", 14)));
   assert.ok(card("tuner:pkg").includes(ico("sliders", 14)));
   assert.match(card("pin:p1"), /data-close="p1"/);
@@ -522,6 +523,18 @@ test("render: тип-іконки pin/team/tuner; дії за прапорцям
   assert.doesNotMatch(card("tuner:pkg"), /data-close/);
   assert.doesNotMatch(html, /data-undo|data-hist/);
   assert.match(card("pin:p1"), /data-src="pin"/);
+});
+
+test("render: міні-пін — тон за станом, як пін на сторінці: чекає — ask без крапки, нове — ink, готово — done; командний рядок — значок і крапка", () => {
+  const ui = Object.assign(newUiState(), { doneOpen: true });
+  const tone = (state) => /class="ds-bubble(?: ds-bubble--(\w+))?"/.exec(HT(MP([PIN({ state })]), ui))?.[1];
+  assert.deepEqual(["awaiting", "new", "done"].map(tone), ["ask", "ink", "done"]);
+  const html = HT(MP([PIN({ state: "awaiting" }), PIN({ key: "team:b", source: "team", id: "b", type: "team", state: "awaiting" })]));
+  const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
+  assert.doesNotMatch(card("pin:p1"), /ag-dot/, "бурштин каже «чекає» сам; текстом — розділ «Чекає вашої відповіді»");
+  assert.match(card("pin:p1"), /data-am-state="idle" data-am-size="14" data-am-key="mp:pin:p1"/, "марка статична: пін агента на сторінці не «працює»");
+  assert.match(card("team:b"), new RegExp(`${ico("comment", 14).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<i class="ag-dot"`), "командний — як був");
+  assert.doesNotMatch(card("team:b"), /ds-bubble/);
 });
 
 test("render: flow-картка без data-src і без нових дій", () => {

@@ -175,7 +175,8 @@ function foldHTML(key, title, items, st, kind) {
 
 /* ── flow-2c: Т-В19 — рядковий вигляд v6 (`st.rows === true`; Deai). Без цієї опції `commentsPanelHTML` не змінюється ні на байт
  *  (`tests/comments-view-default.test.mjs`). Додаткові необовʼязкові опції: `searching` (замість назви — поле `#cmt-q`), `pageTitle(c)` → рядок,
- *  `markHTML(state, size, key)` → рядок (марку агента ПОДАЄ викликач: цей модуль їде в превʼю й модуль марки не імпортує), `agentState(c)`.
+ *  `markHTML(state, size, key)` → рядок (марку агента ПОДАЄ викликач: цей модуль їде в превʼю й модуль марки не імпортує), `agentState(c)`,
+ *  `pinHTML(c, fresh)` → рядок: іконка рядка — номер піна (спека пінів 4; бульбашку ДС подає викликач з тієї ж причини); порожньо — плитка з літерою.
  *  Дії — ті самі `data-act` (`BAR_ACTIONS`); `cmtrow` (клік по рядку) обробляє оболонка; вміст, у якому людина пише чи клацає (нитка, поле,
  *  мініатюра), загорнуто в `cmtkeep` — найближчий `[data-act]`, що не вибирає й не згортає рядок. */
 const rowBtn = (act, val, label, inner) => `<button type="button" class="ag-ib" data-act="${act}" data-val="${esc(val)}"`
@@ -191,7 +192,9 @@ function rowHTML(c, st, kind, fresh) {
   const who = [String(c.author || ""), page].filter((x) => x !== "").join(" · ");
   const chip = handed ? `<span class="ag-with">${mark(typeof st.agentState === "function" ? st.agentState(c) : "idle", 14, `cmw:${c.id}`)}<span>${esc(t("cmxWith"))}</span></span>` : "";
   const letter = [...String(c.author || "").trim()][0];
-  const tile = `<div class="ag-ic av">${esc(letter ? letter.toUpperCase() : "•")}${fresh ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
+  const pin = typeof st.pinHTML === "function" ? String(st.pinHTML(c, fresh) || "") : "";
+  const tile = pin ? `<div class="ag-ic ag-ic--bubble">${pin}</div>`   // тон піна каже «нове» сам; текстом — заголовок розділу «Нове» (М11)
+    : `<div class="ag-ic av">${esc(letter ? letter.toUpperCase() : "•")}${fresh ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const n = repliesOf(c).length;
   const head = editing ? "" : `<div class="ag-hd"><div class="ag-t">${esc(c.text || "")}</div><div class="ag-w">${esc(who)}${chip}</div>`
     + `${!on && n ? `<div class="ag-w cmt-rc">${esc(t("cmtReplies", n))}</div>` : ""}</div>`;

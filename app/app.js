@@ -43,6 +43,7 @@ import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPa
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
+import { bubbleHTML } from './ds-bubble.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
@@ -2463,6 +2464,7 @@ function paintComments() {
     rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
     agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
+    pinHTML: cmtRowPin,   // спека пінів 4: номер рядка — бульбашка ДС (модуль виду їде в превʼю й ДС не імпортує)
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
   cmtTool = (cmtOpen || gArmed()) && !homeOpen ? readTool(cmtLayer()) : null;   // flow-2c: Т-В21 — режими коментатора й під G
@@ -2505,6 +2507,16 @@ function paintComments() {
   if (cmtSel) cmtEl.querySelector(`[data-cid="${CSS.escape(cmtSel)}"]`)?.scrollIntoView({ block: 'nearest' });
   paintPinStates();   // піни сторінки — той самий стан, що панель: нові, «агент чекає», вибраний
   agentRefresh();   // Т-В20 (правило 5): знімок коментарів змінився — пігулка, панель «Агент» і бейджі беруть свіже (мемоїзація за `cmtSnap`)
+}
+/**
+ * Іконка рядка «Коментарів» — номер піна бульбашкою ДС (спека пінів 4), тон як у піна на сторінці: вирішений — `done`, агент чекає
+ * відповіді — `ask`, новий (розділ «Нове») чи «AI» — `ink`, інакше `paper`; «AI» — ще й марка. Номера нема — плитка з літерою, як було.
+ */
+function cmtRowPin(c, fresh) {
+  if (!c || !Number.isInteger(c.n) || c.n < 1) return '';
+  const agent = audOf(c) === 'local';
+  const tone = c.status === 'resolved' ? 'done' : c.status === 'open' && repliesOf(c).at(-1)?.agent === true ? 'ask' : fresh || agent ? 'ink' : 'paper';
+  return bubbleHTML({ n: c.n, tone, markHTML: agent ? agentMarkSlot('idle', 14, `cmp:${c.id}`) : '' });
 }
 /** Імʼя автора цього вікна — те, що пише коментатор (той самий origin); нема — «мого» нема (поправка 15). */
 const myName = () => { try { return localStorage.getItem('comment-layer:user') || ''; } catch (e) { return ''; } };

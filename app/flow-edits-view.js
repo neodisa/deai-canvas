@@ -11,6 +11,7 @@ import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { keyHint } from "./key-hint.js";
 import { agentMarkSlot, mountMarks, disposeAgentMarks } from "./agent-mark.js";
+import { bubbleHTML } from "./ds-bubble.js";
 import { awaiting, isTaken, isV3, visibleChecks } from "./flow-edits-model.js";
 import { orphansOf, isOverridden } from "./flow-revert.js";
 
@@ -248,14 +249,20 @@ export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: fals
 
 /* ═══ Розмітка ═══ */
 
-const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn", pin: "pin", team: "comment", tuner: "sliders" };
+const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn", team: "comment", tuner: "sliders" };
+/** Іконка рядка піна агента (спека пінів 1.7, 4) — міні-пін із маркою того ж тону, що пін на сторінці: «чекає» — бурштин (крапка
+ *  `ag-dot` зайва), у роботі — чорнило й марка рухається, нове — чорнило, готово — пласка. */
+const PIN_TONE = { awaiting: "ask", working: "ink", new: "ink", done: "done", withdrawn: "done" };
+const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ tone: PIN_TONE[it.state] ?? "ink",
+  markHTML: agentMarkSlot(it.state === "working" ? "work" : "idle", 14, "mp:" + it.key) })}</div>`;
 
 function cardHTML(it, t, ui) {
   const open = ui.open === it.key;
   const live = it.state === "new" || it.state === "awaiting";
   const draft = str(ui.drafts[it.key]);
   const cls = ["ag-it", open ? "on" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
-  const icon = it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
+  const icon = it.type === "pin" ? pinIcon(it)
+    : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);
   const ib = (attr, tip, inner) => `<button class="ag-ib" type="button" ${attr}="${esc(it.id)}" title="${esc(t(tip))}" aria-label="${esc(t(tip))}">${inner}</button>`;

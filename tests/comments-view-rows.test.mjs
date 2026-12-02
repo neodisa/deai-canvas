@@ -172,7 +172,7 @@ test("rows: без markHTML рядок і дії не падають (марки
 
 test("типова розмітка без rows не має ag-it; comments-view не імпортує agent-mark/agent-sources (їде в превʼю)", () => {
   for (const r of [undefined, false, "yes", 1]) assert.doesNotMatch(commentsPanelHTML({ ...st(), rows: r }), /class="ag-it/);
-  assert.doesNotMatch(readFileSync(new URL("../app/comments-view.js", import.meta.url), "utf8"), /agent-mark|agent-sources/);
+  assert.doesNotMatch(readFileSync(new URL("../app/comments-view.js", import.meta.url), "utf8"), /agent-mark|agent-sources|ds-[a-z]+\.js/);
 });
 
 // flow-2c: ревʼю Т-В19 — екранування плитки й data-cid, aria-pressed, порожній стан при пошуку
@@ -206,4 +206,15 @@ test("поправка 2: rows — шапка без «+» (cmtnew), навіт�
   assert.ok(!commentsPanelHTML(st()).includes('data-act="cmtnew"'));
   assert.ok(!commentsPanelHTML(st({ add: true })).includes('data-act="cmtnew"'));
   assert.match(commentsPanelHTML(st()), /data-act="cmtpins"/);
+});
+
+test("піни (спека пінів 4): pinHTML(c, fresh) — іконка рядка замість плитки, без крапки; порожньо чи без хука — плитка з літерою", () => {
+  const calls = [];
+  const pinHTML = (c, fresh) => { calls.push([c.id, fresh]); return c.id === "tm" ? "" : `<b class="pn">${c.n}</b>`; };
+  const h = commentsPanelHTML(st({ fresh: new Set(["hand"]), pinHTML }));
+  assert.match(row(h, "hand"), /^[^>]*>\s*<div class="ag-ic ag-ic--bubble"><b class="pn">4<\/b><\/div>/, "номер замість літери; «нове» каже тон і розділ «Нове» (М11)");
+  assert.doesNotMatch(row(h, "hand"), /ag-dot|ag-ic av/);
+  assert.match(row(h, "tm"), /<div class="ag-ic av">А<\/div>/, "порожній рядок від хука — плитка як була");
+  assert.deepEqual(calls.filter(([id]) => id === "hand" || id === "tm"), [["hand", true], ["tm", false]], "fresh — чи рядок у розділі «Нове»");
+  assert.match(row(commentsPanelHTML(st({ fresh: new Set(["hand"]) })), "hand"), /<div class="ag-ic av">А<i class="ag-dot"/, "без хука — як було");
 });

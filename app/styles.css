@@ -2687,6 +2687,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-it.on{background:var(--s1);cursor:default}
 .ag-ic{position:relative;flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--s3);color:var(--mid)}
 .ag-ic.work{background:none;color:var(--hi)}
+.ag-ic--bubble{background:none}   /* піни: бульбашка ДС (ds.css) сама собі тло */
 .ag-dot{position:absolute;right:-3px;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--open);box-shadow:0 0 0 2px var(--s2)}
 .ag-it.on .ag-dot{box-shadow:0 0 0 2px var(--s1)}
 .ag-m{flex:1;min-width:0}
