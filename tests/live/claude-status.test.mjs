@@ -2,20 +2,20 @@
  * Статус Клода на канвасі (ідея 02.09.2026, fb-01102026-309e3b п.3; острівець і
  * бейдж — 12.10.2026).
  *
- *   A справжній удар (POST /api/claude-status) поточної задачі → унизу робочої
- *     області, по центру видимої частини, острівець «AI працює»; у смузі — нічого;
- *   B сервер сказав «згасло» (state: null) → острівець ЗНИКАЄ, а не висить старим —
- *     несуча вимога власника: не брехати «працює», коли нічого не відбувається;
+ *   A справжній удар (POST /api/claude-status) поточної задачі → капсула «Агент»
+ *     в острівці внизу по центру показує стан («Думає»); у смузі — нічого;
+ *   B сервер сказав «згасло» (state: null) → капсула повертається до «Агент»: не
+ *     брехати «працює», коли нічого не відбувається (острівець сам не зникає);
  *   C файли сторінки змінились щойно → у рядку панелі точка «Змінено щойно»;
  *   D бейдж на іконці застосунку: крапка — працює, «1» — чекає, знято — згасло й на pagehide;
  *   E приховане вікно (перекрите вікном Claude) далі оновлює бейдж;
  *   J на старті бейдж знімається (міг лишитись від упалого вікна), хай сервер і каже «нічого»;
- *   F острівець є в «Огляді» (підказка схована), немає на «Задачах» і в чистому перегляді;
+ *   F капсула є в «Огляді» (підказка схована), схована на «Задачах» і в чистому перегляді;
  *     тост і плашка піднімаються над ним лише поки його видно;
  *   G смужка режимів коментатора відкрита → острівець над нею (у «Макеті» й в «Огляді»),
  *     закрита → знову внизу;
  *   H острівець по центру робочої області за згорнутої панелі й відкритого інспектора;
- *   I опит не пересотворює острівець: вузол і текст підпису ті самі, міняється лише вік;
+ *   I опит не пересотворює острівець: вузли ті самі, жива область мовчить, поки стан той самий;
  *   K два вікна канваса: одне закрили (`pagehide`) і зняло спільний бейдж — інше ставить його знову;
  *   L повернення до видимого вікна опитує одразу (годинник завмерлий: таймер опиту не спрацює сам);
  *   M сторінку повернули з bfcache — теж опит одразу, не лише повторне застосування бейджа.
@@ -51,8 +51,8 @@ async function boot(t, off) {
   return { page, url, it1 };
 }
 
-const island = (page) => page.evaluate(() =>
-  document.querySelector("#claude-hud .claude-island")?.textContent.trim() ?? null);
+const island = (page) => page.evaluate(() => document.querySelector("#hud .ds-island__live")?.textContent.trim() ?? null);
+const islandActs = (page) => page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => e.dataset.act));
 
 /* Бейдж у Dock: справжнього встановленого застосунку в headless немає, тож API
    підмінюємо ДО скриптів сторінки й записуємо виклики. Видимість теж підмінна —
@@ -78,35 +78,30 @@ const stubWorking = (page, extra = {}) => page.route("**/api/claude-status", (ro
   status: 200, contentType: "application/json",
   body: JSON.stringify({ state: "working", phase: "design", note: "", age_s: 4, ...extra }) }));
 
-test("A+B: удар → острівець «AI працює» внизу по центру; сервер сказав «згасло» → острівця немає", async (t) => {
+test("A+B: удар → капсула «Агент» показує стан; сервер сказав «згасло» → повертається «Агент» (острівець не зникає)", async (t) => {
   const { page, url } = await boot(t, 0);
   let stub = null;
   await page.route("**/api/claude-status", (route) => (stub
-    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stub) })
-    : route.continue()));
+    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stub) }) : route.continue()));
   await page.goto(`${url}/app/`);
-  await page.waitForSelector(".panel [data-page]", { timeout: 15000 });
-  assert.equal(await island(page), null, "острівець до першого удару");
-
+  await page.waitForSelector("#pages-panel [data-page]", { timeout: 15000 });
+  assert.equal(await page.locator("#hud .ds-island").getAttribute("data-state"), "idle");
   const r = await fetch(`${url}/api/claude-status`, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ task: "fixture", phase: "design", status: "in_progress", note: "Іт.1", session: "live" }) });
   assert.ok(r.ok);
-  await page.waitForFunction(() =>
-    /AI працює/.test(document.querySelector("#claude-hud .claude-island")?.textContent || ""), null, { timeout: 12000 });
-  assert.equal(await page.locator("#bar .claude-chip, #bar .claude-island").count(), 0, "статус лишився в смузі");
-  assert.equal(await page.locator("#claude-hud .claude-island").count(), 1, "сегмент Claude відсутній у острівці");
-  /* Унизу й по центру ВІКНА (не області): панель шарів відкрита, а острівець не рухається. */
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island")?.dataset.state === "thinking", null, { timeout: 12000 });
+  assert.equal(await island(page), "Агент: Думає");
+  assert.equal(await page.locator("#bar .claude-chip, #bar .claude-island, #claude-hud").count(), 0, "старий статус лишився");
+  /* унизу й по центру ВІКНА — блок geo з `#hud .island` лишається як був */
   const geo = await page.evaluate(() => {
     const i = document.querySelector("#hud .island").getBoundingClientRect();
     return { gap: innerHeight - i.bottom, delta: Math.abs((i.left + i.right) / 2 - innerWidth / 2) };
   });
   assert.ok(geo.gap >= 8 && geo.gap <= 24, `острівець не внизу: відступ ${geo.gap}px`);
   assert.ok(geo.delta <= 2, `острівець не по центру вікна: зсув ${geo.delta}px`);
-
   stub = { state: null };
-  await page.waitForFunction(() => !document.querySelector("#claude-hud .claude-island"), null, { timeout: 12000 });
-  assert.equal(await page.evaluate(() => document.getElementById("claude-hud").children.length), 0,
-    "сегмент Claude пережив згаслий статус — острівець висів би над порожнечею");
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island")?.dataset.state === "idle", null, { timeout: 12000 });
+  assert.equal(await island(page), "Агент");
 });
 
 test("C: сторінка, змінена щойно, має точку в панелі", async (t) => {
@@ -284,9 +279,9 @@ test("F: сегмент Claude є в «Огляді» (підказка види
   const { page, url } = await boot(t, 400);
   await stubWorking(page);
   await page.goto(`${url}/app/`);
-  await page.waitForSelector("#claude-hud .claude-island", { timeout: 12000 });
+  await page.waitForSelector("#hud .ds-island__agent", { timeout: 12000 });
   const shown = () => page.evaluate(() => {
-    const el = document.querySelector("#claude-hud .claude-island");
+    const el = document.querySelector("#hud .ds-island__agent");
     return !!el && el.getClientRects().length > 0;
   });
   /* Тост і плашка піднімаються над острівцем ЛИШЕ поки його видно. Вузли-зонди, а
@@ -328,7 +323,7 @@ test("F: сегмент Claude є в «Огляді» (підказка види
   await page.waitForFunction(() => document.body.classList.contains("home-open"));
   assert.equal(await shown(), false, "сегмент Claude на екрані «Задачі» — статус про макет, якого тут немає");
   assert.equal(await page.locator("#hud .island").count(), 1, "острівець (інструменти) мав лишитись на «Задачах»");
-  assert.deepEqual(await page.$$eval("#hud .isl-btn", (els) => els.map((e) => e.dataset.act)), ["feedback"]);
+  assert.deepEqual(await islandActs(page), ["feedback"]);
 });
 
 /* Режими коментатора живуть в острівці (0.27.0, поправка 19): його власної смужки з host нема, острівець не піднімається. */
@@ -336,7 +331,7 @@ test("G: з увімкненим коментуванням острівець �
   const { page, url } = await boot(t, 500);
   await stubWorking(page);
   await page.goto(`${url}/app/`);
-  await page.waitForSelector("#claude-hud .claude-island", { timeout: 12000 });
+  await page.waitForSelector("#hud .ds-island__agent", { timeout: 12000 });
   await page.waitForFunction(() => document.getElementById("frame").contentDocument
     ?.querySelector("[data-comment-layer]")?.shadowRoot?.querySelector(".handle"), null, { timeout: 15000 });
   const gap = () => page.evaluate(() => innerHeight - document.querySelector("#hud .island").getBoundingClientRect().bottom);
@@ -363,7 +358,7 @@ test("H: острівець по центру ВІКНА за згорнутої
   const { page, url } = await boot(t, 600);
   await stubWorking(page);
   await page.goto(`${url}/app/`);
-  await page.waitForSelector("#claude-hud .claude-island", { timeout: 12000 });
+  await page.waitForSelector("#hud .ds-island__agent", { timeout: 12000 });
   await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CanvasInspector, null, { timeout: 15000 });
   const check = async (what) => {
     await page.waitForTimeout(300);
@@ -388,32 +383,20 @@ test("H: острівець по центру ВІКНА за згорнутої
   await check("панель відкрита, інспектор відкритий");
 });
 
-test("I: опит не пересотворює острівець — вузол і текст підпису ті самі, міняється лише вік", async (t) => {
+test("I: опит не пересотворює острівець — вузли ті самі, жива область мовчить, поки стан той самий (вік росте)", async (t) => {
   const { page, url } = await boot(t, 700);
-  /* Вік росте на кожен опит (кроком 40 с: до хвилини вік порожній, тож треба перейти межу): кожен опит міняє стан, тож перемальовка йде щоразу —
-     саме той випадок, коли пересотворений вузол змусив би читач екрана читати знову. */
   let n = 1;
   await page.route("**/api/claude-status", (route) => route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ state: "working", phase: "design", note: "", age_s: n++ * 40 }) }));
   await page.goto(`${url}/app/`);
-  await page.waitForSelector("#claude-hud .claude-island", { timeout: 12000 });
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island")?.dataset.state === "thinking", null, { timeout: 12000 });
   await page.evaluate(() => {
-    const hud = document.getElementById("claude-hud");
-    window.__isl = hud.firstElementChild;
-    window.__lblText = hud.querySelector(".lbl-claude").firstChild;
-    window.__ages = new Set();
+    const isl = document.querySelector("#hud .ds-island"), live = isl.querySelector(".ds-island__live");
+    window.__isl = isl; window.__live = live; window.__muts = 0;
+    new MutationObserver((r) => { window.__muts += r.length; }).observe(live, { childList: true, characterData: true, subtree: true });
   });
-  /* Вік мусить змінитись щонайменше двічі: три різні тексти (перший + дві зміни). */
-  await page.waitForFunction(() => {
-    window.__ages.add(document.querySelector("#claude-hud .claude-age")?.textContent);
-    return window.__ages.size >= 3;
-  }, null, { timeout: 25000, polling: 250 });
-  const kept = await page.evaluate(() => {
-    const hud = document.getElementById("claude-hud");
-    return { island: hud.firstElementChild === window.__isl, label: hud.querySelector(".lbl-claude").firstChild === window.__lblText,
-      hudKids: hud.children.length };
-  });
-  assert.equal(kept.island, true, "острівець пересотворено на місці — жива область оголошувала б його щоразу");
-  assert.equal(kept.label, true, "підпис переписано без потреби — читач екрана читав би його щоразу");
-  assert.equal(kept.hudKids, 1);
+  await page.waitForTimeout(13000);   // щонайменше два опити (5 с) з іншим віком
+  const kept = await page.evaluate(() => ({ isl: document.querySelector("#hud .ds-island") === window.__isl,
+    live: document.querySelector("#hud .ds-island__live") === window.__live, muts: window.__muts }));
+  assert.deepEqual(kept, { isl: true, live: true, muts: 0 }, "острівець пересотворено або жива область оголошувала без зміни стану");
 });

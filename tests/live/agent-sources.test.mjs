@@ -25,7 +25,7 @@ const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "b", page: "poshuk", pos: { col: 2, row: 0 } }, { id: "e", kind: "end", pos: { col: 3, row: 0 } }],
   edges: [{ from: "s", to: "a" }, { from: "a", to: "b", label: "Пошук" }, { from: "b", to: "e" }], path: ["s", "a", "b", "e"] }] };
 
-const PILL = '#isl-tools [data-act="agent"]';
+const PILL = '#hud [data-act="agent"]';
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const SEED = (text = "Підписка") => ({ page: "holovna", target: "[data-testid=subscribe]", text });
@@ -61,7 +61,7 @@ test("1: пін, поставлений у «Макеті», — картка pi
   const c = await waitComment(page, /Кнопка мала/);
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
-  assert.equal((await page.locator(`${PILL} .ap-n`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
+  assert.equal((await page.locator(`${PILL} .ds-island__count .ds-badge:not(.ds-badge--warn)`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
   const card = page.locator('#agent-panel .ag-it[data-src="pin"]');          // панель уже відкрита G
   assert.equal(await card.count(), 1);
   assert.match(await card.first().innerText(), /Кнопка мала/);
@@ -116,8 +116,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await writeLocal(rows);
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
-  await page.waitForSelector(`${PILL} .ap-q`);
-  assert.equal((await page.locator(`${PILL} .ap-q`).textContent()).trim(), "1");
+  await page.waitForSelector(`${PILL} .ds-island__count .ds-badge--warn`);
+  assert.equal((await page.locator(`${PILL} .ds-island__count .ds-badge--warn`).textContent()).trim(), "1");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
@@ -239,7 +239,7 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
   assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ap-n, ${PILL} .ap-q`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  assert.equal(Number((await page.locator(`${PILL} .ds-island__count .ds-badge:not(.ds-badge--warn), ${PILL} .ds-island__count .ds-badge--warn`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });
