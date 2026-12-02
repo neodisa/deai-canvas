@@ -82,7 +82,8 @@ test("1–6: шестерня → «Модулі»; клік по розділу
 
   await page.reload();
   await waitBarReady(page, 15000);
-  await gear(page);
+  /* Шестерня — перемикач: адреса після перезавантаження вже веде на «Налаштування», і клік по ній їх закрив би. */
+  await page.waitForSelector(".set-nav", { timeout: 15000 });
   assert.deepEqual(await cur(page), ["keys"], "після перезавантаження — той самий");
 
   await leave(page);
@@ -114,6 +115,30 @@ test("7: перемикач простору в фішці «Налаштува�
   await page.click('.dd--spaces [data-act="conn"]');
   await page.waitForSelector(".set-nav", { timeout: 15000 });
   assert.deepEqual(await cur(page), ["mods"]);
+  assert.deepEqual(errors, []);
+});
+
+/* Шестерня — перемикач: на сторінці «Налаштування» вона вже «натиснута» (`ctl--on`), тож повторний клік закриває сторінку
+   і вертає туди, звідки її відкрили (запобіжник — `settingsFrom` у `BAR_ACTIONS.settings`). */
+test("7b: повторний клік по шестерні закриває «Налаштування» — назад у задачу чи в «Задачі»", async (t) => {
+  const { page, errors } = await boot(t);
+  const homeHidden = () => page.evaluate(() => document.getElementById("tasks-home")?.hidden !== false);
+  const setGone = () => page.waitForSelector(".set-nav", { state: "hidden", timeout: 15000 });
+  /* З відкритої задачі: на старті вкладка задачі вже відкрита, оверлей схований. */
+  await page.waitForFunction(() => document.getElementById("tasks-home")?.hidden !== false && document.querySelector("#tabs .tab--on"), null, { timeout: 15000 });
+  const tabBefore = await page.locator("#tabs .tab--on").first().textContent();
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), true, "з задачі — шестерня повертає на задачу (оверлей схований)");
+  assert.equal(await page.locator("#tabs .tab--on").first().textContent(), tabBefore, "та сама вкладка задачі");
+  /* З «Задач»: назад у «Задачі». */
+  await goTasks(page);
+  await gear(page);
+  await page.click('[data-act="settings"]');
+  await setGone();
+  assert.equal(await homeHidden(), false, "із «Задач» — шестерня повертає в «Задачі»");
+  await page.waitForSelector("#bar .space-chip", { timeout: 15000 });
   assert.deepEqual(errors, []);
 });
 
@@ -175,7 +200,7 @@ test("8: колір простору — лише маркер (рішення �
   assert.equal(await page.evaluate(() => document.documentElement.dataset.spaceColor), "space-5", "колір пережив перезавантаження");
 
   /* Клавіатура: радіогрупа — стрілки ходять по колу й одразу вибирають; у Tab-порядку одна плитка. */
-  await gear(page);
+  await page.waitForSelector(".set-nav", { timeout: 15000 });   // адреса після перезавантаження вже веде на «Налаштування»; шестерня їх закрила б
   await page.click('.set-nav [data-v="space"]');
   await page.waitForSelector(".sw-grid");
   assert.equal(await page.locator('.sw[tabindex="0"]').count(), 1);

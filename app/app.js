@@ -1940,6 +1940,8 @@ const wiz = createWizard({
 /* Звідки майстер відкрили: `null` — полотно задачі (оверлей був закритий), інакше сторінка оверлею. Потрібно лише
    «Скасувати» до створення: простору нема, і людина вертається туди, де була. */
 let wizFrom = null;
+/* Звідки шестерня відкрила «Налаштування»: `'tasks'` — із «Задач», `'task'` — із полотна задачі (`BAR_ACTIONS.settings`). */
+let settingsFrom = 'task';
 /* Кнопка привітання, якою відкрили майстер (`spacenew` чи `spaceopen`): «Скасувати» вертає фокус саме на неї. */
 let wizOpener = 'spacenew';
 
@@ -3888,6 +3890,13 @@ const BAR_ACTIONS = {
   settings: async () => {
     if (homeOpen && homePage === 'wiz') { await wiz.requestExit(); return; }
     if (cnDrawer && !(await dismissCnDrawer())) return;
+    /* Шестерня на сторінці «Налаштування» вже «натиснута» — повторний клік закриває її: назад у задачу чи в «Задачі», звідки відкрили. */
+    if (connOpen()) {
+      if (settingsFrom === 'tasks' || !currentTaskId) await navigating(() => enterHome({ page: 'tasks' }));
+      else await navigating(() => leaveHome());
+      return;
+    }
+    settingsFrom = homeOpen ? homePage : 'task';
     await navigating(() => enterConnections());
   },
   clean: () => toggleClean(),
