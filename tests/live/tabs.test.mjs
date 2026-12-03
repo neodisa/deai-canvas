@@ -12,7 +12,7 @@ import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
 
 const PORT_BASE = 19000;
-const HTML = () => "<!doctype html><h1>Фікстура</h1>";
+const HTML = () => '<!doctype html><h1>Фікстура</h1><div id="low" style="position:absolute;left:30px;top:calc(100vh - 20px);height:10px"></div>';
 
 /** Сервер із задачею `fixture` (поточна), пʼятьма додатковими `t0…t4` і `long` з довгою назвою (усі з текою). */
 async function boot(t, portBase, { viewport = { width: 1440, height: 900 } } = {}) {
@@ -272,4 +272,27 @@ test("12: смуга задачі віддає назві й ітерації в
   /* Назва довша за зону — обрізатись їй можна, але лише тоді, коли місце в зоні 1 скінчилось. */
   if (w.shown < w.full - 1) assert.ok(w.free < 16, `назва обрізана, а в зоні 1 лишилось ${Math.round(w.free)}px вільного`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "смуга розперла сторінку");
+});
+
+/* T6: дві задачі з однаковими `it1` і `holovna` дають ту саму адресу рамки. Прокрутка сцени мусить скинутись і на іншій
+   задачі, а не лише на іншій адресі. */
+test("13: інша задача з тією самою адресою рамки — сцена відкривається згори", async (t) => {
+  const { page, url } = await boot(t, PORT_BASE + 1300);
+  const frameReady = () => page.waitForFunction(() => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return w.location.pathname === "/commented" && w.document.readyState === "complete" && !!w.document.getElementById("low") && !w.__t6; } catch { return false; }
+  }, null, { timeout: 20000 });
+  await openFromHome(page, url, "t0");
+  await frameReady();
+  const src = () => page.$eval("#frame", (f) => f.getAttribute("src"));
+  const srcA = await src();
+  await (await (await page.$("#frame")).contentFrame()).evaluate(() => { window.__t6 = 1; document.getElementById("low").scrollIntoView(); });
+  await page.waitForFunction(() => document.getElementById("stage").scrollTop > 0, null, { timeout: 5000 })
+    .catch(() => assert.fail("передумова: scrollIntoView у рамці не прокрутив #stage"));
+  await page.click('#tabs [data-act="tab"][data-val="fixture"]');
+  await until(async () => (await cur(url)) === "fixture");
+  await page.waitForFunction(() => { try { return !document.getElementById("frame").contentWindow.__t6; } catch { return false; } }, null, { timeout: 20000 });
+  await frameReady();
+  assert.equal(await src(), srcA, "передумова: адреса рамки в обох задачах однакова");
+  assert.equal(await page.$eval("#stage", (e) => e.scrollTop), 0, "інша задача відкрилась згори");
 });

@@ -208,6 +208,7 @@ let modOpen = null, modFrame = null, modSel = null;
 let pageAgent = null;   // помічник макета (М2): живе лише поки відкритий інструмент із дозволами `page`
 let modCtxSent = '', modThemeSent = '';
 let lastFrameSrc = null;   // адреса рамки на момент попереднього `applyMode`: змінилась — вибір/редагування панелі коментарів старого документа скидаються
+let lastStageKey = null;   // адреса рамки БЕЗ хвоста `#…` на момент попереднього `applyMode`: змінилась — сцена скидає прокрутку
 let cmtTool = null;   // `CommentLayer.tool()` поточного виду для острівця (режими коментування, поправка 19)
 let cmtDelAsk = null;   // id картки, де показано питання «Видалити назавжди?» (етап В)
 /* flow-2c: П Т-В21 (DВ5) — адресат озброєного інструмента піна: `null` | 'project' («Коментар · C», ⇔ панель «Коментарі» відкрита) | 'local' («Запитати агента · G», ⇒ відкрита панель «Агент»).
@@ -10785,6 +10786,13 @@ function applyMode(task, { keepFrame = false } = {}) {
       const srcNow = frame.getAttribute('src');
       dropFrameCmt({ sel: srcNow !== lastFrameSrc });
       lastFrameSrc = srcNow;
+      /* Інша сторінка, стан, ітерація чи задача (інший стан тієї ж сторінки — теж нова адреса) — сцена починає згори.
+         Злітна смуга (`body.dc-tpl .cv-stage`) робить сцену прокрутною, а `scrollIntoView` у макеті прокручує й її; без скидання
+         наступна сторінка відкривалась із схованими верхніми ~100 px. Хвіст `#…` не рахується: та сама сторінка з якорем — не нова.
+         Простір і задача — у ключі: `it1` і id сторінок повторюються між задачами, адреса там може збігатись. */
+      const stageKey = `${spaceNow()?.id ?? ''}|${currentTaskId ?? ''}|${(srcNow || '').split('#')[0]}`;
+      if (stageKey !== lastStageKey) stage.scrollTop = 0;
+      lastStageKey = stageKey;
       cmtPendingArm();
     }
     cmtViewSwitch();

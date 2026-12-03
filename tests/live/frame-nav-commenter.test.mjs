@@ -31,7 +31,7 @@ const HTML = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><b
 <a id="to-extra" href="../extra/index.html">до сирої сторінки поза деревом</a>
 <button id="js-gamma" data-cb-href="../gamma/index.html"><span id="js-inner">js до gamma</span></button>
 <button id="js-alpha" data-cb-href="../alpha/index.html">js до alpha</button>
-</main>${NAV}</body></html>`;
+</main><div id="low" style="position:absolute;left:30px;top:calc(100vh - 20px);height:10px"></div>${NAV}</body></html>`;
 
 /* Справжній цикл: `loop-a` і `loop-b` на кожному завантаженні шлють `location.href` на сусіда, поки лічильник у `sessionStorage`
    нижчий за LOOP_N, — цикл сам добігає кінця. Сторінка скрипту-переходу не користується подіями людини. */
@@ -380,4 +380,32 @@ test("(n) сира сторінка поза деревом із власним 
   }, null, { timeout: 8000 })
     .catch(() => assert.fail("панель лишила картки попередньої сторінки (підказки «cmtLoading» нема)"));
   assert.equal(await page.locator("#cmt-panel .cmt-row").count(), 0, "карток піна на сирій сторінці немає");
+});
+
+/* T6: сцена (`#stage`) прокрутна на висоту злітної смуги, а `scrollIntoView` у макеті прокручує й її. Інша сторінка мусить
+   відкриватись згори; та сама сторінка (перерендер з тією ж адресою) прокрутку не чіпає. */
+test("(o) прокрутка сцени скидається на іншій сторінці й лишається на тій самій", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  const scrollStage = async () => {
+    await (await env.frame()).evaluate(() => document.getElementById("low").scrollIntoView());
+    await page.waitForFunction(() => document.getElementById("stage").scrollTop > 0, null, { timeout: 5000 })
+      .catch(() => assert.fail("передумова: scrollIntoView у рамці не прокрутив #stage"));
+  };
+  const top = () => page.$eval("#stage", (e) => e.scrollTop);
+  await scrollStage();
+  assert.ok((await top()) > 0, "передумова: сцена прокручена");
+  await page.click('[data-act="page"][data-val="beta"]');
+  await at(env, "beta");
+  assert.equal(await top(), 0, "інша сторінка відкрилась згори");
+  await scrollStage();
+  const before = await top();
+  /* Той самий рядок: `render()` присвоює ту саму адресу, документ рамки перезавантажується. Мітка у вікні рамки зникає лише
+     з новим документом, — без цього `at` пройшов би ще до перерендеру, і перевірка нічого б не доводила. */
+  await (await env.frame()).evaluate(() => { window.__t6 = 1; });
+  await page.click('[data-act="page"][data-val="beta"]');
+  await page.waitForFunction(() => { try { return !document.getElementById("frame").contentWindow.__t6; } catch { return false; } }, null, { timeout: 10000 })
+    .catch(() => assert.fail("той самий рядок не перезавантажив рамку"));
+  await at(env, "beta");
+  assert.equal(await top(), before, "та сама сторінка — прокрутка збережена");
 });
