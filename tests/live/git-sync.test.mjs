@@ -76,7 +76,22 @@ function rmOwn(dir) {
   let real;
   try { real = realpathSync(dir); } catch { return; }                              // вже нема — нічого прибирати
   if (path.dirname(real) !== TMP_ROOT || !path.basename(real).startsWith("dc-live-")) return;
-  rmSync(real, { recursive: true, force: true });
+  rmSync(real, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+/** Перший шлях до теки `.clone-*` (фоновий `git clone` дзеркала) під `root`, або `null`. Обмежена глибина: обхід не має зависнути. */
+function findClone(root, depth = 0) {
+  if (depth > 8) return null;
+  let entries;
+  try { entries = readdirSync(root, { withFileTypes: true }); } catch { return null; }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    const p = path.join(root, e.name);
+    if (e.name.startsWith(".clone-")) return p;
+    const hit = findClone(p, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** Оточення git тесту: жодного `GIT_*` від батька, без глобального конфігу людини, без підказок і без мережі. */
@@ -121,11 +136,30 @@ async function boot(t, { enable = "repo", legacy = false, open = true } = {}) {
   const B = legacy ? taskFixture({ html: MOCKUP }) : null;
   /* Прибирання СВОЇХ тек: теки тесту, фікстури задач і (коли сервер піднявся) домівка й тека `tasks.json` сервера — їх дає
      `startServer` (`home`, `dirname(legacyFile)`), `fixture.mjs` лишається як є. Спершу зупиняємо сервер (зупинка ідемпотентна): під
-     ним тека не зникає. Один хук, зареєстрований ДО підняття сервера, щоб і збій `startServer` не лишив теки. */
+     ним тека не зникає. Один хук, зареєстрований ДО підняття сервера: збій `startServer` не лишає теки тесту й фікстур (`tmp`,
+     `A.dir`, `B.dir`); власні `dc-live-home-`/`dc-live-cfg-` сервера в такому разі хуку невідомі (так було й раніше). */
   let server = null;
+  let context = null;
   t.after(async () => {
+    /* 1) Закриваємо контекст (ідемпотентно: окремого `t.after` на нього більше нема) — нових запитів статусу не буде.
+       2) Чекаємо фоновий `git clone` дзеркала: `stop` вбиває лише Python, а git-сирота дописує в `.clone-*` і ламає прибирання
+          (ENOTEMPTY). «Чисто» — лише після 3 підряд чистих опитувань по 100 мс: запит статусу міг уже дійти до сервера, але ще не
+          до `mkdtemp`. Стеля 30 с; лишилась тека — після прибирання решти падаємо, а домівку лишаємо як свідчення (git-сирота
+          може й далі писати в неї, доки не завершиться; це нормально, шлях названо в повідомленні).
+       3) `stop`, 4) прибирання з повторами. */
+    try { await context?.close(); } catch { /* вже закрито */ }
+    let leftover = null;
+    if (server?.home) {
+      const end = Date.now() + 30000;
+      for (let clean = 0; clean < 3 && Date.now() < end; await sleep(100)) {
+        leftover = findClone(server.home);
+        clean = leftover ? 0 : clean + 1;
+      }
+    }
     if (server) await stop(server.child);
-    for (const dir of [tmp, A.dir, B?.dir, server?.home, server?.legacyFile && path.dirname(server.legacyFile)]) rmOwn(dir);
+    const dirs = [tmp, A.dir, B?.dir, !leftover && server?.home, server?.legacyFile && path.dirname(server.legacyFile)];
+    for (const dir of dirs) rmOwn(dir);
+    if (leftover) throw new Error(`фоновий клон дзеркала не завершився за 30 с: ${leftover}`);
   });
   const spaces = legacy
     ? [{ name: "Liga", id: "liga", color: "space-2", legacy: true,
@@ -152,8 +186,7 @@ async function boot(t, { enable = "repo", legacy = false, open = true } = {}) {
     assert.equal(res.status, 200, `git-sync не ввімкнувся: ${await res.text()}`);
   }
   const host = new URL(server.url).host;
-  const context = await browser.newContext({ viewport: VIEW });
-  t.after(() => context.close());
+  context = await browser.newContext({ viewport: VIEW });
   const outside = [];
   const requests = [];
   context.on("request", (r) => {
