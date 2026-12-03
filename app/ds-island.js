@@ -172,7 +172,7 @@ export function setIslandAgent(island, agent, env) {
   const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
   if (old && chips.length) {
     const html = chipsHTML(chips, agent.chipsLabel);
-    if (sameChips(old, html)) return out;   // ті самі чипи й підпис — рядок лишається, з прокруткою й згасанням
+    if (sameChips(old, html)) { watchChips(old); return out; }   // ті самі чипи й підпис — рядок лишається (прокрутка, фокус, згасання) і під наглядом
     unwatchChips(old); old.outerHTML = html; attachIsland(island); return out;
   }
   if (old) {
