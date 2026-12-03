@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { assetsPageOf } from "../app/frame-nav.js";
@@ -73,15 +74,13 @@ test("hashFor: хвіст лише для тієї самої ітерації �
 
 /* Слід замка (T2): один запис у кільці помилок рівно на межі «замок вимкнено → ввімкнено». `fd` рахується лише коли замок для цього
    ключа ще НЕ ввімкнений, тож гілка `!fd.follow` — і є ця межа; нове місце виклику (поза нею) множило б записи на кожному завантаженні. */
-import { readFileSync } from "node:fs";
-
 test("слід замка: pushErrRing викликається один раз і лише в гілці `!fd.follow`", () => {
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
-  const calls = src.match(/pushErrRing\(\{[^)]*redirect-loop guard on[^)]*\}\)/g) || [];
-  assert.equal(calls.length, 1, "рівно один виклик зі слідом замка");
+  const SHAPE = "pushErrRing({ message: 'frame-nav: redirect-loop guard on' })";   // простий літерал: без конкатенації з id
+  assert.equal(src.split(SHAPE).length - 1, 1, "рівно один виклик точної форми " + SHAPE);
   assert.equal(src.split("redirect-loop guard on").length - 1, 1, "текст сліду зустрічається один раз");
   const edge = src.match(/if \(fd\) \{[^\n]*\}[^\n]*\n/);
-  assert.ok(edge, "рядок з рішенням запобіжника на місці");
-  assert.match(edge[0], /if \(!fd\.follow\) \{[^}]*followLatchKey = latchKey;[^}]*pushErrRing\(/, "слід — у гілці `!fd.follow`, поряд із ввімкненням замка");
+  assert.ok(edge, "рядок із `if (fd) {…}` не знайдено: його переформатували — онови цей охоронець (навмисна сигналізація)");
+  assert.match(edge[0], /if \(!fd\.follow\) \{[^}]*followLatchKey = latchKey;[^}]*pushErrRing\(/, "слід мусить бути в гілці `!fd.follow` поряд із `followLatchKey = latchKey`; якщо рядок замка переформатовано — онови охоронець");
   assert.doesNotMatch(edge[0], /(id|task|picked|iteration|latchKey)[^;]*redirect-loop/i, "у повідомленні нема ідентифікаторів");
 });

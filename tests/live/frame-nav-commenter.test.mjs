@@ -33,8 +33,8 @@ const HTML = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><b
 /* Справжній цикл: `loop-a` і `loop-b` на кожному завантаженні шлють `location.href` на сусіда, поки лічильник у `sessionStorage`
    нижчий за LOOP_N, — цикл сам добігає кінця. Сторінка скрипту-переходу не користується подіями людини. */
 const LOOP_N = 12;
-const LOOP_JS = (other) => `<script>window.addEventListener('load',function(){var n=+(sessionStorage.getItem('cbLoop')||0);`
-  + `if(n<${LOOP_N}){sessionStorage.setItem('cbLoop',n+1);setTimeout(function(){location.href='../${other}/index.html'},30)}})</script>`;
+const LOOP_JS = (other) => `<script>window.addEventListener('load',function(){var n=+(sessionStorage.getItem('cbLoop')||0)+1;sessionStorage.setItem('cbLoop',n);`
+  + `if(n<${LOOP_N}){setTimeout(function(){location.href='../${other}/index.html'},30)}})</script>`;   // сторінка, що дійшла до N, далі НЕ йде
 const loopHtml = (id) => HTML(id).replace("</body>", `${LOOP_JS(id === "loop-a" ? "loop-b" : "loop-a")}</body>`);
 
 async function boot(t, { loop = false } = {}) {
@@ -163,6 +163,13 @@ test("(f) справжній цикл вмикає замок; синтетич�
     const w = document.getElementById("frame").contentWindow;
     try { return w.location.pathname.startsWith("/it-assets/") && !w.CommentLayer; } catch { return false; }
   });
+  /* Негативна перевірка без фіксованої паузи: рамка лишається сирою на КОЖНОМУ опитуванні протягом ~2 с (перше `false` — провал). */
+  const staysRaw = async (why) => {
+    for (let i = 0; i < 20; i++) {
+      assert.equal(await raw(), true, `${why} (опитування ${i})`);
+      await page.waitForTimeout(100);
+    }
+  };
   /* Лічильник дійшов до кінця (остання сторінка циклу не шле далі), документ рамки готовий. */
   const settled = () => page.waitForFunction((n) => {
     const w = document.getElementById("frame").contentWindow;
@@ -171,21 +178,19 @@ test("(f) справжній цикл вмикає замок; синтетич�
   /* Заходимо в цикл ЛІНКОМ з `alpha`, а не рядком панелі: клік по рядку лишає його в `panelSel`, і `aria-selected` далі показує
      цей рядок, а не відкриту сторінку (поведінка поза межами замка), — `at(…, "beta")` наприкінці мусить бачити сторінку. */
   await (await env.frame()).click("#to-loop");
-  await settled();
-  await page.waitForTimeout(600);   // негативна перевірка: даємо оболонці шанс (хибно) повернути рамку на коментатора
-  assert.equal(await raw(), true, "цикл: замок тримає рамку на сирому файлі без коментатора");
+  await settled();   // остання сторінка циклу вже не йде далі
+  await staysRaw("цикл: замок тримає рамку на сирому файлі без коментатора");
   assert.deepEqual(await trace(), [{ msg: "frame-nav: redirect-loop guard on", file: "", line: 0 }], "замок лишив один слід у кільці помилок");
 
   const f = await env.frame();
   await f.evaluate((n) => {   // синтетичні події не від людини: замок скидати не вони
     window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
-    sessionStorage.setItem("cbLoop", String(n - 1));
+    sessionStorage.setItem("cbLoop", String(n - 2));   // два завантаження: хід, потім кінець
     location.href = "../loop-b/index.html";   // ще один автоматичний хід (скриптом, не людиною)
   }, LOOP_N);
-  await settled();
-  await page.waitForTimeout(600);
-  assert.equal(await raw(), true, "синтетичні pointerdown/keydown не скидають замок: рамка лишилась на сирому файлі");
+  await settled();   // сирий документ після додаткового автоматичного ходу готовий
+  await staysRaw("синтетичні pointerdown/keydown не скидають замок: рамка лишилась на сирому файлі");
   assert.equal((await trace()).length, 1, "замок уже ввімкнений: нові автоматичні ходи не множать слід");
 
   await (await env.frame()).click("#to-beta");   // довірений клік людини: замок скинуто, хід іде через оболонку
