@@ -227,6 +227,7 @@ function overlay(text, kind, { value = '', readOnly = false, danger = false, yes
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('class', 'ico'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16');
         svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('fill', 'none');   // набір B: symbol не несе fill — без цього тіло трикутника заллється чорним
         const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
         use.setAttribute('href', '#i-warn');
         svg.appendChild(use);
