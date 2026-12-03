@@ -110,4 +110,7 @@ test("краї рядка чипів: гасне лише той, за яким 
   assert.equal(at(5, 40), "end", "зсув у межах поля — початок не гасне");
   assert.equal(typeof attachIsland, "function");
   assert.doesNotThrow(() => attachIsland({ querySelector: () => null }), "без рядка чипів — нічого");
+  assert.doesNotThrow(() => attachIsland(null), "без острівця — нічого");
+  assert.doesNotThrow(() => attachIsland({ querySelector: () => ({ ownerDocument: { defaultView: null } }) }),
+    "рядок в інертному документі (DOMParser, <template>) — нічого");
 });

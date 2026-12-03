@@ -62,8 +62,8 @@ export function chipsEdges({ scrollLeft, scrollWidth, clientWidth, start, end })
 
 const WATCHED = new WeakMap();
 function watchChips(row) {
-  if (!row || WATCHED.has(row)) return;
-  const win = row.ownerDocument.defaultView;
+  const win = row?.ownerDocument?.defaultView;
+  if (!win || WATCHED.has(row)) return;   // нема рядка або інертний документ (DOMParser, <template>) — нічого
   const sync = () => {
     const cs = win.getComputedStyle(row);
     const v = chipsEdges({ scrollLeft: row.scrollLeft, scrollWidth: row.scrollWidth, clientWidth: row.clientWidth,
@@ -73,16 +73,22 @@ function watchChips(row) {
   row.addEventListener("scroll", sync, { passive: true });
   const ro = typeof win.ResizeObserver === "function" ? new win.ResizeObserver(sync) : null;
   if (ro) { ro.observe(row); for (const chip of row.children) ro.observe(chip); }
-  WATCHED.set(row, ro);
+  WATCHED.set(row, { ro, sync });
   sync();
 }
-const unwatchChips = (row) => { if (row) { WATCHED.get(row)?.disconnect(); WATCHED.delete(row); } };
+function unwatchChips(row) {
+  const w = row && WATCHED.get(row);
+  if (!w) return;
+  w.ro?.disconnect();
+  row.removeEventListener("scroll", w.sync);
+  WATCHED.delete(row);
+}
 
 /** Після вставки `islandHTML` у документ: рядок чипів стежить за прокруткою й розміром і гасить лише ті краї, за якими
- *  сховано чип (`chipsEdges`). Повторний виклик нічого не дублює; без рядка чипів — нічого. Нові рядки `setIslandAgent`
- *  підключає сам. */
+ *  сховано чип (`chipsEdges`). Повторний виклик нічого не дублює; без острівця, без рядка чипів чи в інертному документі —
+ *  нічого. Нові рядки `setIslandAgent` підключає сам. */
 export function attachIsland(island) {
-  watchChips(island.querySelector(":scope > .ds-island__chips:not([data-leaving])"));
+  watchChips(island?.querySelector(":scope > .ds-island__chips:not([data-leaving])"));
 }
 
 function chipsHTML(chips, chipsLabel) {

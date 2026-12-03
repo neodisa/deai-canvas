@@ -9,9 +9,10 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 test("styles.css: галочка .chk бере колір квадратика — правило пізніше за кожне, що фарбує іконку пункту", () => {
-  const at = (s) => { const i = css.indexOf(s); assert.ok(i >= 0, `нема «${s}»`); return i; };
+  /* Суперник — ОСТАННЯ копія правила (`lastIndexOf`): пізніша, скажімо в блоці теми, перебила б галочку. */
+  const at = (s, last = false) => { const i = last ? css.lastIndexOf(s) : css.indexOf(s); assert.ok(i >= 0, `нема «${s}»`); return i; };
   const own = at(".chk>.ico,.dd-item .chk>.ico{color:inherit}");
   for (const s of [".dd-item .ico{", ".dd-item:hover .ico{", ".dd-item[aria-checked=true] .ico{", ".chk{", ".chk--on{"]) {
-    assert.ok(at(s) < own, `«${s}» стоїть після правила галочки й перебиває його`);
+    assert.ok(at(s, true) < own, `«${s}» стоїть після правила галочки й перебиває його`);
   }
 });
