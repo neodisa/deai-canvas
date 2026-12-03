@@ -328,3 +328,17 @@ test("крапка «у превʼю» в рядку: лише позначає 
   assert.ok(!calls.includes("/api/publish"), "виклик /api/publish");
   await shot(page, "10-it-pub.png");
 });
+
+test("крапка «у превʼю»: подвійний клік — одне перемикання (поки запит летить, другий клік не шле ще один)", async (t) => {
+  const { page, url } = await boot(t, { count: 2 });
+  const toggles = [];
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/publish-toggle") toggles.push(r.postData()); });
+  const pubs = async () => Object.fromEntries((await (await fetch(`${url}/api/task`)).json()).iterations.map((x) => [x.id, !!x.published]));
+  const before = await pubs();
+  await openList(page);
+  await page.locator('#bar .it-row[data-it="it1"] .it-pub').dblclick();
+  await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it1"] .it-pub')?.classList.contains("on") === on, !before.it1);
+  await page.waitForTimeout(400);                                  // запас: другий запит, якби він був, уже б вилетів і ліг
+  assert.equal(toggles.length, 1, `запитів перемикання: ${toggles.length}`);
+  assert.equal((await pubs()).it1, !before.it1, "Іт.1 мала перемкнутись рівно один раз");
+});

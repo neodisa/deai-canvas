@@ -5245,10 +5245,18 @@ bar.addEventListener('click', (ev) => {
 });
 
 /** Крапка «у превʼю» рядка: `/api/publish-toggle` для ЦІЄЇ ітерації; без деплою (зміна їде в превʼю з наступним «Оновити»). */
+/* Поки летить ЗАПИТ, другий клік (подвійний клік) не шле ще одне перемикання: два одночасні запити сервер не впорядковує, і крапка
+   поверталась би назад. Клік уже після відповіді — нове, законне перемикання, тож замок знімаємо до перемальовки, а не після. */
+let itPubBusy = false;
 async function toggleItPub(id) {
+  if (itPubBusy) return;
+  itPubBusy = true;
   iterUi = IT_NONE;
-  try { await post('/api/publish-toggle', { id }); await render(); }
-  catch (e) { tellError(t('errTPublish'), e.message); paintBar(); }
+  let ok = true;
+  try { await post('/api/publish-toggle', { id }); }
+  catch (e) { ok = false; tellError(t('errTPublish'), e.message); }
+  finally { itPubBusy = false; }
+  if (ok) await render(); else paintBar();
   bar.querySelector(`.it-row[data-it="${CSS.escape(id)}"] .it-pub`)?.focus({ preventScroll: true });
 }
 
