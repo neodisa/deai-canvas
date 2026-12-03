@@ -510,7 +510,9 @@ test("Б17a-1. новий флоу: «+» → назва → полотно зі
     const { flow, edits } = await until(() => { const f = intentFile(); return f.flow.flows.length === 2 && f; });
     assert.deepEqual([flow.version, flow.flows.at(-1).draft, flow.flows.at(-1).title], [3, true, "Реєстрація"]);
     assert.deepEqual([edits.at(-1).kind, edits.at(-1).status], ["add-flow", "new"]);
-    const h = await hist();
+    /* Запис в історію ітерації лягає трохи ПІСЛЯ файла намірів — опитуємо до 6 с, а не читаємо раз (флейк: h[0] ще був 'create'). */
+    let h = await hist();
+    for (const t0 = Date.now(); h[0]?.kind !== "flow" && Date.now() - t0 < 6000; h = await hist()) await new Promise((r) => setTimeout(r, 100));
     assert.equal(h[0].kind, "flow");
     assert.equal(h[0].touchesFlow, true);
     await page.waitForSelector("#flow-root .fv-node");
