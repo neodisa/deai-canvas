@@ -118,3 +118,12 @@ test("where коментаря без n не друкує #undefined (ні в wh
   assert.ok(!/undefined/.test(p.where + p.haystack));
   assert.ok(p.where.includes("Екран welcome"));
 });
+
+test("canEdit: пін агента new/awaiting — так; закритий — ні; командний і тюнер — ні", () => {
+  const A = { id: "r1", author: "Агент", text: "Питання?", ts: "28.11.2026 10:05", agent: true };
+  const r = run(C({ id: "n" }), C({ id: "q", replies: [A] }), C({ id: "d", status: "resolved" }), C({ id: "b", _aud: "project", meta: { version: "1/welcome", assignee: "claude" } }));
+  assert.deepEqual(Object.fromEntries(r.pin.map((x) => [x.id, x.canEdit])), { n: true, q: true, d: false });
+  assert.deepEqual(r.team.map((x) => x.canEdit), [false]);
+  const [tn] = tunerItems({ status: "ready", editCount: 1, elements: [{ selector: "a", edits: [{ prop: "p", from: 1, to: 2 }] }] }, { t, lookup: LOOK });
+  assert.equal(tn.canEdit, false);
+});

@@ -5,7 +5,8 @@
 //
 // Джерела: `sources = [{source:'flow', edits, raw, ctl?}]` — етап Б дає одне; етап В додасть 'pin' | 'team' | 'tuner' без зміни підпису моделі.
 // Нормалізований елемент: { key:'flow:e12', source, id, n, type:'edit'|'revert'|'check', state:'awaiting'|'working'|'new'|'done'|'withdrawn',
-//   title, where, flow, nodes, edge, diff:{was,now}|null, thread:[{who,name,text}], last, askFirst, canUndo, canHistory, haystack, edit }.
+//   title, where, flow, nodes, edge, diff:{was,now}|null, thread:[{who,name,text}], last, askFirst, canUndo, canHistory, canEdit, haystack, edit }.
+//   `canEdit` — ✎: власна проста нотатка (не взята, не знята) і пін агента, поки не закритий; правки-описи, службові нотатки, командні й тюнер — ні.
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
@@ -136,6 +137,7 @@ function itemsOf(src, ctx) {
       askFirst: own && e.status === "new" && rs.length === 0 && str(e.why) === "",
       canUndo: own && !isTaken(e) && state === "new" && !ov && type !== "revert",
       canHistory: isTaken(e) && type === "edit" && e.kind !== "note" && state !== "withdrawn",
+      canEdit: own && type === "edit" && e.kind === "note" && !isTaken(e) && state !== "withdrawn",
       overridden: ov, edit: e,
     };
     const labels = nodes.map((n) => (typeof lookup?.nodeLabel === "function" ? str(lookup.nodeLabel(e.flow, n)) : ""));
@@ -245,8 +247,8 @@ export function replyEventFor(item, text) {
 
 /* ═══ Стан інтерфейсу панелі ═══ */
 
-/** Живе в оболонці, переживає перемальовування: розгорнута картка, складені секції, пошук, скоуп, чернетки. */
-export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: false, searching: false, query: "", scope: null, drafts: {}, wantFocus: null, model: null, rendering: false });
+/** Живе в оболонці, переживає перемальовування: розгорнута картка, складені секції, пошук, скоуп, чернетки; `editing` — ключ картки з відкритим полем правки тексту (✎), `editDraft` — його чернетка. */
+export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: false, searching: false, query: "", scope: null, drafts: {}, editing: null, editDraft: "", wantFocus: null, model: null, rendering: false });
 
 /* ═══ Розмітка ═══ */
 
@@ -261,17 +263,21 @@ function cardHTML(it, t, ui) {
   const open = ui.open === it.key;
   const live = it.state === "new" || it.state === "awaiting";
   const draft = str(ui.drafts[it.key]);
-  const cls = ["ag-it", open ? "on" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
+  const editing = ui.editing === it.key;                       // поле правки живе, поки його не закрили, — навіть якщо картка вже не редагована (агент узяв): відмова збереже чернетку
+  const cls = ["ag-it", open || editing ? "on" : "", editing ? "ag-editing" : "", it.canEdit && !editing ? "ag-two" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
   const icon = it.type === "pin" ? pinIcon(it)
     : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);
   const ib = (attr, tip, inner) => `<button class="ag-ib" type="button" ${attr}="${esc(it.id)}" title="${esc(t(tip))}" aria-label="${esc(t(tip))}">${inner}</button>`;
+  const pen = it.canEdit ? `<button class="ag-ib" type="button" data-edit="${esc(it.key)}" title="${esc(t("cmtEdit"))}" aria-label="${esc(t("cmtEdit"))}">${ico("pencil", 14)}</button>` : "";
   const acts = [
     other && it.canClose ? ib("data-close", "cmtResolve", ico("check", 14)) : "",
+    other ? pen : "",                                            // на піні — після ✓
     other && it.canTakeBack ? ib("data-takeback", "agxTakeBack", agentMarkSlot("idle", 16, "tb:" + it.key)) : "",
     other && it.canReopen ? ib("data-reopen", "agxReopen", ico("refresh", 14)) : "",
     other && it.canReset ? ib("data-treset", "agxTunerReset", ico("x", 14)) : "",
+    other ? "" : pen,                                            // на нотатці — перед ↶
     it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(keyHint(t("agUndo"), ui.mac))}" aria-label="${esc(keyHint(t("agUndo"), ui.mac))}">${ico("undo", 14)}</button>` : "",
     it.canHistory ? `<button class="ag-ib" type="button" data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
   ].join("");
@@ -284,6 +290,12 @@ function cardHTML(it, t, ui) {
   const field = live && it.source !== "tuner" && (open || it.state === "awaiting")
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
+  if (editing) {
+    const btn = (attr, label) => `<button type="button" class="cmt-act" ${attr} aria-label="${esc(label)}" title="${esc(label)}">${esc(label)}</button>`;
+    return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""} tabindex="0">${icon}<div class="ag-m">`
+      + `<textarea class="cmt-edit ag-edit" data-edit-ta="${esc(it.key)}" aria-label="${esc(t("cmtEdit"))}">${/^[\r\n]/.test(ui.editDraft) ? "\n" : ""}${esc(str(ui.editDraft))}</textarea>`
+      + `<div class="cmt-acts">${btn("data-edit-save", t("cmtSave"))}${btn("data-edit-cancel", t("cmtCancel"))}</div></div></div>`;
+  }
   return `<div class="${cls}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""} tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
     + `<div class="ag-w">${esc(it.where)}</div></div>${say}${diff}${tun}${note}${thread}${field}</div><div class="ag-act">${acts}</div></div>`;
 }
@@ -326,12 +338,16 @@ export function panelHTML(model, t, ui) {
   return `${top}${scope}<div class="ag-body">${parts.join("")}</div>`;
 }
 
+/** Поле правки росте з текстом: від 64 до 180 px, далі — прокрутка. */
+const growEdit = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(180, Math.max(64, ta.scrollHeight + 2)) + "px"; };
+
 /** Перемальовує панель в `el`. Чернетки, фокус із кареткою, прокрутка й годинники марок переживають перемальовування. */
 export function renderAgentPanel(el, model, t, ui) {
   ui.model = model;
   const doc = el.ownerDocument, act = doc.activeElement && el.contains(doc.activeElement) ? doc.activeElement : null;
   const keep = act ? {
     q: act.classList.contains("ag-q"), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
+    edit: act.matches(".ag-edit") ? act.closest(".ag-it")?.dataset.key : null,
     card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
   } : null;
   const scroll = el.querySelector(".ag-body")?.scrollTop ?? 0;
@@ -342,16 +358,21 @@ export function renderAgentPanel(el, model, t, ui) {
     const body = el.querySelector(".ag-body");
     if (body) body.scrollTop = scroll;
     for (const ta of el.querySelectorAll(".ds-reply[data-open] .ds-reply__ta")) growReply(ta);   // чернетка довша за три рядки — висота під неї
-    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.rep ? "rep:" + keep.rep : keep.card ? "card:" + keep.card : null) : null);
+    for (const ta of el.querySelectorAll(".ag-edit")) growEdit(ta);
+    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.rep ? "rep:" + keep.rep : keep.edit ? "edit:" + keep.edit : keep.card ? "card:" + keep.card : null) : null);
     ui.wantFocus = null;
     let target = null;
     if (want === "q") target = el.querySelector(".ag-q");
     else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector(".ds-reply__ta") ?? null;
+    else if (want?.startsWith("edit:")) target = el.querySelector(".ag-edit");
     else if (want?.startsWith("card:")) target = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5)) ?? null;
     if (target) {
       target.focus({ preventScroll: true });
-      if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches(".ds-reply__ta") || target.matches(".ag-q"))) {
+      if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches(".ds-reply__ta") || target.matches(".ag-q") || (keep.edit && target.matches(".ag-edit")))) {
         try { target.setSelectionRange(keep.start, keep.end ?? keep.start); } catch { /* тип поля без виділення */ }
+      } else if (want?.startsWith("edit:") && typeof target.setSelectionRange === "function") {
+        const n = target.value.length;
+        try { target.setSelectionRange(n, n); } catch { /* тип поля без виділення */ }   // каретка в кінець тексту
       }
     }
   } finally { ui.rendering = false; }
@@ -366,6 +387,7 @@ const allItems = (ui) => { const s = ui.model?.sections; return s ? [...s.awaiti
 
 /**
  * Делегування подій на `el`. `onEvent(ev)`: `fe-show {id,key,item}`, `fe-undo {id}`, `fe-history {id}`, `fe-reply {id,key,text,awaiting}`, `fe-why {id,key,text}`,
+ * `fe-text {id,key,text,source?}` (новий текст власного завдання: ✎, подвійний клік на тексті, F2 на картці),
  * `fe-delegate {check}`, `fe-orphans-clear`, `fe-search {query}`, `fe-unscope`, `fe-close`. `rerender()` — оболонка перебудовує модель і кличе `renderAgentPanel`.
  * Повертає функцію зняття слухачів.
  */
@@ -387,6 +409,25 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     onCancel: (key) => { ui.drafts[key] = ""; },
     onDraft: (key, text) => { ui.drafts[key] = text; },
   });
+  /* Правка тексту власного завдання (✎ / подвійний клік / F2): поле з чернеткою `ui.editDraft`; збереження — подія `fe-text`, відмова повертає поле (routePanelEvent). */
+  const editTa = () => el.querySelector(".ag-edit");
+  const startEdit = (key) => {
+    const item = find(key);
+    if (!item?.canEdit) return;
+    ui.editing = key; ui.editDraft = item.title; ui.open = key; ui.wantFocus = "edit:" + key;
+    rerender();
+  };
+  const closeEdit = (key, save) => {
+    const draft = str(ui.editDraft).trim();
+    if (save && draft === "") { editTa()?.focus({ preventScroll: true }); return; }   // порожній текст не зберігаємо: поле лишається
+    const item = find(key);
+    ui.editing = null; ui.editDraft = ""; ui.wantFocus = "card:" + key;
+    rerender();
+    if (!save || (item && draft === item.title)) return;                              // без змін — просто закрили
+    const cut = key.indexOf(":"), source = item ? item.source : key.slice(0, cut);
+    emit({ type: "fe-text", id: item ? item.id : key.slice(cut + 1), key, text: draft, ...(isOther(source) ? { source } : {}) });
+  };
+  let lastTitleClick = { key: null, at: 0 };
   const onClick = (e) => {
     const tg = e.target;
     if (!tg?.closest) return;
@@ -401,6 +442,13 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
         case "fold-done": ui.doneOpen = !ui.doneOpen; rerender(); break;
         default: break;
       }
+      return;
+    }
+    const pen = tg.closest("[data-edit]");
+    if (pen && el.contains(pen)) { startEdit(pen.dataset.edit); return; }
+    const sv = tg.closest("[data-edit-save]"), cn = tg.closest("[data-edit-cancel]"), ed = tg.closest(".ag-editing");
+    if (ed && el.contains(ed)) {                                                       // клік у картці з полем правки не згортає її й не відкриває іншу
+      if (sv) closeEdit(ed.dataset.key, true); else if (cn) closeEdit(ed.dataset.key, false);
       return;
     }
     const srcOf = (b) => b.closest(".ag-it")?.dataset.src;
@@ -419,6 +467,11 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (!card) return;
     const key = card.dataset.key, item = find(key);
     if (!item) return;
+    if (item.canEdit && tg.closest(".ag-t")) {                                          // подвійний клік: два кліки по тексту тієї самої картки за 400 мс; рідний `dblclick` не годиться — перший клік замінює вузол
+      const now = typeof e.timeStamp === "number" ? e.timeStamp : performance.now();
+      if (lastTitleClick.key === key && now - lastTitleClick.at < 400) { lastTitleClick = { key: null, at: 0 }; startEdit(key); return; }
+      lastTitleClick = { key, at: now };
+    }
     if (ui.open === key) { if (tg.closest(".ag-hd,.ag-ic")) { ui.open = null; rerender(); } return; }
     ui.open = key;
     rerender();
@@ -426,6 +479,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   };
   const onInput = (e) => {
     const tg = e.target;
+    if (tg.matches?.(".ag-edit")) { ui.editDraft = tg.value; growEdit(tg); return; }
     if (tg.matches?.(".ag-q")) {
       ui.query = tg.value;
       rerender();
@@ -434,9 +488,21 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   };
   const onKey = (e) => {
     const tg = e.target;
+    if (tg.matches?.(".ag-edit")) {                                                    // набір не доходить до гарячих клавіш оболонки; ⌘/Ctrl+Enter зберігає, Esc скасовує
+      e.stopPropagation();
+      const key = tg.closest(".ag-it")?.dataset.key ?? ui.editing;
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); closeEdit(key, true); }
+      else if (e.key === "Escape") { e.preventDefault(); closeEdit(key, false); }
+      return;
+    }
     if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле
     if (tg.matches?.(".ag-q")) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(); } return; }
     if (!tg.matches?.(".ag-it[data-key]")) return;
+    if (e.key === "F2") {
+      const item = find(tg.dataset.key);
+      if (item?.canEdit) { e.preventDefault(); e.stopPropagation(); startEdit(item.key); }
+      return;
+    }
     if (e.key === "Enter") {
       const item = find(tg.dataset.key);
       if (item) { e.preventDefault(); ui.open = item.key; rerender(); emit({ type: "fe-show", id: item.id, key: item.key, item }); }
@@ -470,7 +536,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
 /** Код відмови контролера/сервера → ключ i18n тосту. Невідомий → `agErrGeneric`. */
 const TOAST_BY_REASON = {
   unreadable: "agErrUnreadable", busy: "agErrBusy", stale: "agErrStale", "changed-meanwhile": "agErrChanged", taken: "agErrTaken", gone: "agErrGone", unknown: "agErrUnknown",
-  "too-many-replies": "agErrTooMany", "bad-reply": "agErrBadReply", "bad-why": "agErrBadReply", empty: "agErrEmpty", "scope-changed": "agErrScope", "bad-sha": "agErrBadSha",
+  "too-many-replies": "agErrTooMany", "bad-reply": "agErrBadReply", "bad-why": "agErrBadReply", "bad-text": "agErrBadReply", empty: "agErrEmpty", "scope-changed": "agErrScope", "bad-sha": "agErrBadSha",
   "bad-intent": "agErrBadIntent", "dup-screen": "agErrDupScreen", "sha-not-found": "agErrNoFlowAtPoint",
   /* Т-Б17a: причини наміру з полотна/дерева й скасування. Ціль зникла (`no-*`) = «вже немає»; решта — власні ключі. */
   "no-node": "agErrGone", "no-edge": "agErrGone", "no-state": "agErrGone", "no-flow": "agErrGone", changed: "agErrChanged",
@@ -497,7 +563,16 @@ export function toastKeyFor(ev, res) {
 }
 
 /** Т-В18: тип події не-flow елемента → метод обробника джерела в `ctx.handlers[source]`. */
-const OTHER_METHOD = { "fe-reply": "reply", "fe-resolve": "resolve", "fe-reopen": "reopen", "fe-takeback": "takeback", "fe-tuner-reset": "reset" };
+const OTHER_METHOD = { "fe-reply": "reply", "fe-resolve": "resolve", "fe-reopen": "reopen", "fe-takeback": "takeback", "fe-tuner-reset": "reset", "fe-text": "edit" };
+
+/** Відмова збереження тексту (`fe-text`): поле правки відкривається знову з тим, що набрав власник, — чернетка не губиться. Перемальовка — окремо, якщо ще не було. */
+function reopenEdit(ev, ctx) {
+  if (ev?.type !== "fe-text" || !ev.key || !ctx?.ui) return;
+  ctx.ui.editing = ev.key;
+  ctx.ui.editDraft = ev.text;
+  ctx.ui.wantFocus = "edit:" + ev.key;
+  if (typeof ctx.rerender === "function") ctx.rerender();
+}
 
 /**
  * Подія панелі → дія контролера. `ctx`: `{me, show(item), openHistory(id), toast(key, ...args), ui?, rerender?}`. Повертає результат контролера (або `null`).
@@ -517,6 +592,7 @@ export async function routePanelEvent(ev, ctl, ctx) {
       ctx.ui.drafts[ev.key] = ev.text;
       if (typeof ctx.rerender === "function") ctx.rerender();
     }
+    if (isObj(res) && res.ok === false) reopenEdit(ev, ctx);
     return res;
   }
   switch (ev?.type) {
@@ -530,6 +606,7 @@ export async function routePanelEvent(ev, ctl, ctx) {
     }
     case "fe-reply": res = await ctl.reply(ev.id, ev.text, ctx?.me); break;
     case "fe-why": res = await ctl.setWhy(ev.id, ev.text); break;
+    case "fe-text": res = await ctl.setText(ev.id, ev.text); break;
     case "fe-delegate": res = await ctl.delegate(ev.check); break;
     case "fe-orphans-clear": res = await ctl.removeOrphans(); break;
     default: return null;                                     // fe-search / fe-close / fe-unscope — справа оболонки й `ui`
@@ -540,5 +617,6 @@ export async function routePanelEvent(ev, ctl, ctx) {
     ctx.ui.drafts[ev.key] = ev.text;
     if (typeof ctx.rerender === "function") ctx.rerender();
   }
+  if (isObj(res) && res.ok === false) reopenEdit(ev, ctx);
   return res;
 }

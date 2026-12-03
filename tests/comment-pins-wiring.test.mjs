@@ -178,3 +178,29 @@ test("проводка поля відповіді: attachReplyField на cmtEl 
   assert.match(fo, /cmtPainting \? null/, "перемальовка — не втрата фокусу");
   assert.match(fo, /if \(!String\(cmtReplyDraft\.get\(cmtReplying\) \?\? ''\)\.trim\(\)\) cmtReplying = null;/);
 });
+
+/* ✎ піна агента в панелі «Агент»: `pinEdit` з app.js на заглушках. */
+function pinEditRun({ status = "open", layer = true, known = true, edited = true } = {}) {
+  const calls = [];
+  const cmtSnap = { comments: known ? [{ id: "p1", status }] : [] };
+  const cmtLayer = () => (layer ? { editComment: (id, text) => { calls.push([id, text]); return edited; } } : null);
+  const cmtAct = (id, f) => {
+    const L = cmtLayer();
+    if (!L) return { ok: false, code: "unavailable" };
+    if (!cmtSnap.comments.some((x) => x && x.id === id)) return { ok: false, code: "gone" };
+    try { return f(L) ? { ok: true } : { ok: false, code: "unavailable" }; } catch { return { ok: false, code: "unavailable" }; }
+  };
+  const pinEdit = new Function("cmtSnap", "cmtAct", `return function pinEdit(id, text) ${fn("pinEdit")};`)(cmtSnap, cmtAct);
+  return { res: pinEdit("p1", "нове"), calls };
+}
+
+test("pinEdit: відкритий пін — editComment; закритий (взятий) — taken без виклику; невідомий — gone; відмова шару — unavailable", () => {
+  assert.deepEqual(pinEditRun(), { res: { ok: true }, calls: [["p1", "нове"]] });
+  assert.deepEqual(pinEditRun({ status: "resolved" }), { res: { ok: false, code: "taken" }, calls: [] });
+  assert.deepEqual(pinEditRun({ known: false }).res, { ok: false, code: "gone" });
+  assert.deepEqual(pinEditRun({ edited: false }).res, { ok: false, code: "unavailable" });
+});
+
+test("cmtHandlers: edit лише в обробнику піна, командний його не має", () => {
+  assert.match(src, /\.\.\.\(take \? \{ takeback:[^\n]*\} : \{ edit: pinEdit \}\)/);
+});

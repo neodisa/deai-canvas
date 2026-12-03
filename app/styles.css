@@ -2843,10 +2843,15 @@ body.fx-printing #fx-print{display:block}
 
 /* flow-2c: pass2 — спільні дрібниці проходу 2 (рядки Т-В18/Т-В19, острівець Т-В21 — у своїх маркерах вище, тут їх не дублюємо). Лише токени. */
 /* Дії рядка «Коментарів» — оверлей без перекладу заголовка: під ними текст не обривається, а плавно гасне (ліва кромка — градієнт у колір фону рядка). Вибраний рядок тримає дії в потоці (`.cmt-row.on`) — там нічого не гасне. */
-.cmt-row:not(.on) .ag-act{top:0;bottom:0;align-items:flex-start;padding:8px 10px 0 24px;right:0;pointer-events:none;background:linear-gradient(90deg,transparent,var(--cmt-fade,var(--s2)) 24px)}
-.cmt-row:hover{--cmt-fade:color-mix(in srgb,var(--hi) 3%,var(--s2))}
-.cmt-row:not(.on) .ag-act>*{pointer-events:auto}
+.cmt-row:not(.on) .ag-act,.ag-it.ag-two:not(.on) .ag-act{top:0;bottom:0;align-items:flex-start;padding:8px 10px 0 24px;right:0;pointer-events:none;background:linear-gradient(90deg,transparent,var(--cmt-fade,var(--s2)) 24px)}
+.cmt-row:hover,.ag-it.ag-two:hover{--cmt-fade:color-mix(in srgb,var(--hi) 3%,var(--s2))}
+.cmt-row:not(.on) .ag-act>*,.ag-it.ag-two:not(.on) .ag-act>*{pointer-events:auto}
 .cmt-row .ag-act .cmt-act{max-width:12em;overflow:hidden;text-overflow:ellipsis}
+.ag-it.ag-two.on .ag-act{background:var(--s1)}   /* ✎ на картці агента: дві кнопки на закритій картці — той самий оверлей, що в рядках «Коментарів» (заголовок гасне під кнопками) */
+/* Правка тексту власного завдання в панелі «Агент»: тіло картки — поле «Коментарів» (`.cmt-edit`) із «Зберегти / Скасувати». */
+.ag-it.ag-editing{padding-right:14px;cursor:default}
+.ag-edit{display:block;font-size:var(--ds-fs-3);line-height:1.35;resize:none}
+.ag-editing .cmt-acts{margin-top:8px}
 /* Під замком проходу полотно лише читається: ручки вибору й «+»-порти не малюємо (контур `.cur` лишається). */
 .fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
 .isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
