@@ -5216,6 +5216,9 @@ bar.addEventListener('click', (ev) => {
     bar.querySelector('.dd--itmenu .dd-item')?.focus({ preventScroll: true });
     return;
   }
+  /* Крапка «у превʼю» рядка: лише позначає ЦЮ ітерацію (не поточну), як «Показувати в превью»; перелік лишається відкритим,
+     поточна ітерація не змінюється, фокус вертається на ту саму крапку. */
+  if (act === 'itpub') { toggleItPub(el.dataset.val); return; }
   if (act === 'itren') { startItRen(el.dataset.val); return; }
   if (act === 'itdel') { iterUi = { ...IT_NONE, del: el.dataset.val }; paintBar(); bar.querySelector('.it-cfm .cfm-no')?.focus({ preventScroll: true }); return; }
   if (act === 'itdelno') { iterUi = IT_NONE; paintBar(); bar.querySelector('.it-row .dd-item--on')?.focus({ preventScroll: true }); return; }
@@ -5246,6 +5249,22 @@ bar.addEventListener('click', (ev) => {
   /* Те саме для рядка шаблону: меню закрилось разом із рядком, фокус вертаємо на кнопку шаблонів (як Esc). */
   if (fromTpl) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
 });
+
+/** Крапка «у превʼю» рядка: `/api/publish-toggle` для ЦІЄЇ ітерації; без деплою (зміна їде в превʼю з наступним «Оновити»). */
+/* Поки летить ЗАПИТ, другий клік (подвійний клік) не шле ще одне перемикання: два одночасні запити сервер не впорядковує, і крапка
+   поверталась би назад. Клік уже після відповіді — нове, законне перемикання, тож замок знімаємо до перемальовки, а не після. */
+let itPubBusy = false;
+async function toggleItPub(id) {
+  if (itPubBusy) return;
+  itPubBusy = true;
+  iterUi = IT_NONE;
+  let ok = true;
+  try { await post('/api/publish-toggle', { id }); }
+  catch (e) { ok = false; tellError(t('errTPublish'), e.message); }
+  finally { itPubBusy = false; }
+  if (ok) await render(); else paintBar();
+  bar.querySelector(`.it-row[data-it="${CSS.escape(id)}"] .it-pub`)?.focus({ preventScroll: true });
+}
 
 /* Перелік ітерацій (фаза И): клавіатура й контекстне меню рядка. Делеговано на `bar`, бо рядки перемальовуються цілком. */
 function openItMenu(id) {

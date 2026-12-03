@@ -1204,3 +1204,44 @@ test("шаблони: назва, що ламає атрибут, не стає 
   assert.match(h, new RegExp(`aria-label="[^"]*${esc.replace(/[()]/g, "\\$&")}`), "aria-label екрановано");
   assert.ok(h.includes(`value="${esc}"`), "значення поля назви екрановано");
 });
+
+/* Крапка «у превʼю» у рядку переліку ітерацій (варіант A): окрема кнопка-сестра перед «⋯», стан — `aria-pressed`. */
+const rowOf = (h, id) => h.match(new RegExp(`<div class="it-row[^"]*" data-it="${id}">[\\s\\S]*?</div>`))[0];
+
+test("крапка в рядку: опублікована — .it-pub.on з aria-pressed=true, без .dot--ok у .dd-marks; хмара й ініціали лишаються", () => {
+  setLang("uk");
+  const h = itHtml();
+  const r2 = rowOf(h, "it2");
+  assert.match(r2, /<button type="button" class="it-pub on" data-act="itpub" data-val="it2" aria-pressed="true"[^>]*><span class="it-pub-dot"><\/span><\/button>/);
+  assert.doesNotMatch(r2, /dot--ok/, "стан показує кнопка, а не позначка в .dd-marks");
+  assert.match(r2, /class="it-row it-row--pub"/);
+  assert.match(r2, /<span class="dd-marks"><svg/, "хмара лишилась, першою в .dd-marks");
+  assert.match(r2, /class="it-who"/, "ініціали лишились");
+  assert.ok(r2.indexOf('class="it-pub on"') < r2.indexOf('class="it-more"'), "крапка — перед «⋯»");
+  assert.ok(r2.indexOf('class="it-pub on"') > r2.indexOf("</button>"), "крапка — сестра вибору, не вкладена в нього");
+});
+
+test("крапка в рядку: неопублікована — .it-pub без on, aria-pressed=false; підпис — із власною назвою рядка", () => {
+  setLang("uk");
+  const r1 = rowOf(itHtml(), "it1");
+  assert.match(r1, /class="it-pub" data-act="itpub" data-val="it1" aria-pressed="false"/);
+  assert.ok(r1.includes(`aria-label="${t("showInPreview")}: Іт.1"`), r1);
+  assert.ok(r1.includes(`data-tip="${t("showInPreview")}"`));
+  assert.doesNotMatch(r1, /<button[^>]*it-pub[^>]*title=/, "data-tip і title разом не ставимо");
+});
+
+test("крапка в рядку: без публікації в просторі — рядок такий, як був (.dot--ok у .dd-marks, без .it-pub)", () => {
+  const nopub = { id: "p", name: "P", color: "space-2", capabilities: { publish: null, tokens: null } };
+  const h = itHtml({ space: nopub });
+  assert.doesNotMatch(h, /it-pub|it-row--pub|itpub/);
+  assert.match(rowOf(h, "it2"), /<span class="dot dot--ok" title="[^"]*"><\/span>/);
+  assert.match(h, /class="it-row" data-it="it1"/);
+});
+
+test("крапка в рядку: рядок із полем назви й питання про видалення — без .it-pub", () => {
+  for (const iterUi of [{ menu: null, ren: "it1", del: null }, { menu: null, ren: null, del: "it1" }]) {
+    const h = itHtml({ iterUi });
+    assert.doesNotMatch(h, /data-act="itpub" data-val="it1"/, "у рядку правки крапки нема");
+    assert.equal((h.match(/class="it-pub[ "]/g) || []).length, 2, "решта двох рядків — з крапкою");
+  }
+});
