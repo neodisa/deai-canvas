@@ -91,6 +91,16 @@ export function attachIsland(island) {
   watchChips(island?.querySelector(":scope > .ds-island__chips:not([data-leaving])"));
 }
 
+/** Чи рядок `row` уже показує `html` (`chipsHTML`): порівняння вузлів, а не тексту, без стану спостерігача (`data-ds-more`).
+ *  Так само для рядка, який вставив `setIslandAgent`, і для того, що намалював `islandHTML`. */
+function sameChips(row, html) {
+  const tpl = row.ownerDocument.createElement("template");
+  tpl.innerHTML = html;
+  const cur = row.cloneNode(true);
+  cur.removeAttribute("data-ds-more");
+  return cur.isEqualNode(tpl.content.firstElementChild);
+}
+
 function chipsHTML(chips, chipsLabel) {
   if (!chipsLabel) throw new Error("island chips need a chipsLabel");
   return `<div class="ds-island__chips"><span class="ds-island__chips-label">${esc(chipsLabel)}</span>`
@@ -133,7 +143,9 @@ export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabe
  * `agent-mark.js` змішує з пози на екрані), слово — `swapText` (М4, М7), назва пігулки, бейдж, крапка й «+» — одразу.
  * Жива область міняє текст лише тоді, коли він інший: повторна перемальовка того самого стану нічого не оголошує.
  * Чипи: прихід `done` — кожен підіймається по черзі (`rise`, крок 2, затримка `CHIP_STAGGER` × номер); вихід із `done`
- * — гаснуть разом (крок 1, `ease-in`) і зникають; `done` → `done` — заміна одразу. Повертає масив анімацій.
+ * — гаснуть разом (крок 1, `ease-in`) і зникають; `done` → `done` з іншими чипами чи підписом — заміна одразу, а з тими
+ * самими рядок лишається як є (прокрутка й згасання теж): застосунок перемальовує острівець на будь-яку зміну моделі.
+ * Повертає масив анімацій.
  */
 export function setIslandAgent(island, agent, env) {
   if (!agent) throw new Error("setIslandAgent needs an agent");
@@ -158,7 +170,11 @@ export function setIslandAgent(island, agent, env) {
   const live = island.querySelector(".ds-island__live[role=status]");
   if (live.textContent !== agent.live) live.textContent = agent.live;
   const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
-  if (old && chips.length) { unwatchChips(old); old.outerHTML = chipsHTML(chips, agent.chipsLabel); attachIsland(island); return out; }
+  if (old && chips.length) {
+    const html = chipsHTML(chips, agent.chipsLabel);
+    if (sameChips(old, html)) return out;   // ті самі чипи й підпис — рядок лишається, з прокруткою й згасанням
+    unwatchChips(old); old.outerHTML = html; attachIsland(island); return out;
+  }
   if (old) {
     unwatchChips(old);
     old.setAttribute("data-leaving", "");

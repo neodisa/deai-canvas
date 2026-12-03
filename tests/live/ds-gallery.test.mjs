@@ -495,3 +495,60 @@ test("острівець 2c: setIslandAgent вставляє й замінює �
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* Пункт 11 черги острівця: `setIslandAgent` ідемпотентний щодо чипів. Застосунок перемальовує острівець на будь-яку зміну
+   моделі (бейдж, натиснута пігулка, крапка, «+»); у `done` той самий набір чипів і підпис не перестворюють рядок —
+   прокрутка й `data-ds-more` лишаються. Інші чипи чи інший підпис — новий рядок з початку. */
+test("острівець: ті самі чипи й підпис — рядок лишається з прокруткою; інші — новий рядок з початку", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { islandHTML, attachIsland, setIslandAgent } = await import("./ds-island.js");
+    const { browserEnv } = await import("./motion.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0";
+    document.body.append(host);
+    const words = { idle: "Agent", working: "Working", done: "Done" };
+    const pages = (p) => Array.from({ length: 8 }, (_, i) => ({ label: `${p} ${i + 1}`, icon: "page" }));
+    const agent = (state, chips = [], more = {}) => ({ state, words, name: "Agent", live: `Agent: ${words[state]}`, chips, chipsLabel: "Changed pages", ...more });
+    const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const row = () => host.querySelector(".ds-island__chips:not([data-leaving])");
+    const look = (was) => ({ same: row() === was, scroll: row().scrollLeft, more: row().getAttribute("data-ds-more") });
+    const scrolled = async () => { const el = row(); el.scrollLeft = 40; await frame(); return el; };
+    const tools = '<span style="display:inline-block;width:100px"></span>';
+    const out = {};
+    /* а) рядок вставив setIslandAgent (застосунок монтує острівець у спокої) */
+    host.innerHTML = islandHTML({ agent: agent("working"), toolsHTML: tools });
+    const island = host.firstElementChild;
+    attachIsland(island);
+    setIslandAgent(island, agent("done", pages("Page")), browserEnv());
+    await frame();
+    let was = await scrolled();
+    setIslandAgent(island, agent("done", pages("Page"), { count: { text: 2, tone: "warn" }, pressed: true, alert: "Noticed" }), browserEnv());
+    await frame();
+    out.kept = look(was);
+    setIslandAgent(island, agent("done", pages("Screen")), browserEnv());
+    await frame();
+    out.changed = look(was);
+    was = await scrolled();
+    setIslandAgent(island, agent("done", pages("Screen"), { chipsLabel: "Changed 8 pages" }), browserEnv());
+    await frame();
+    out.relabeled = look(was);
+    /* б) рядок намалював islandHTML (острівець зібрано одразу в done) */
+    host.innerHTML = islandHTML({ agent: agent("done"), toolsHTML: tools, chips: pages("Page"), chipsLabel: "Changed pages" });
+    const island2 = host.firstElementChild;
+    attachIsland(island2);
+    await frame();
+    was = await scrolled();
+    setIslandAgent(island2, agent("done", pages("Page"), { pressed: true }), browserEnv());
+    await frame();
+    out.first = look(was);
+    host.remove();
+    return out;
+  });
+  assert.deepEqual(r.kept, { same: true, scroll: 40, more: "start end" }, "бейдж, пігулка й крапка змінились — рядок той самий, прокрутка й згасання лишились");
+  assert.deepEqual(r.changed, { same: false, scroll: 0, more: "end" }, "інші чипи — новий рядок з початку");
+  assert.deepEqual(r.relabeled, { same: false, scroll: 0, more: "end" }, "інший підпис — теж новий рядок");
+  assert.deepEqual(r.first, { same: true, scroll: 40, more: "start end" }, "рядок, який намалював islandHTML, теж лишається");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
