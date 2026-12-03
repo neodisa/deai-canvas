@@ -10,6 +10,9 @@
 
 /* ───── Спільне ───── */
 .ds-btn,.ds-field,.ds-seg,.ds-seg__item,.ds-badge,.ds-kbd,.ds-chip{box-sizing:border-box}
+/* Вибраний стан іконки (ICONS.md): тіло тоне на --_tint кольору лінії; лінії й суцільні крапки — як були. Symbol набору
+   не несе fill, а «без заливки» на зовнішньому <svg> — атрибут, тож це правило його перекриває. */
+.ds-row[aria-current="page"]>.ico,.ds-seg__item[aria-checked="true"]>.ico,.ds-btn[aria-pressed="true"]>.ico{--_tint:22%;fill:color-mix(in oklch,currentColor var(--_tint),transparent)}
 .ds-btn,.ds-field,.ds-seg,.ds-chip{font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
 
 /* ───── Бейдж, клавіша, чип ───── */

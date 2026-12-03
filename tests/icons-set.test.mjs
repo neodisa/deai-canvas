@@ -77,3 +77,11 @@ test("коментатор: commenter/src/icons.js — рівно те, що м�
   assert.ok(marks, "блок MARKS");
   assert.deepEqual([...marks[1].matchAll(/^ {4}(\w+): '/gm)].map((m) => m[1]), ["agent"], "свій малюнок — лише марка агента");
 });
+
+test("ds.css: вибраний стан фарбує тіло іконки — рядок поточної сторінки, вибраний сегмент, натиснута кнопка", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8");
+  const rule = /^\.ds-row\[aria-current="page"\]>\.ico,\.ds-seg__item\[aria-checked="true"\]>\.ico,\.ds-btn\[aria-pressed="true"\]>\.ico\{(.*)\}$/m.exec(css);
+  assert.ok(rule, "немає правила вибраного стану іконки");
+  assert.equal(rule[1], "--_tint:22%;fill:color-mix(in oklch,currentColor var(--_tint),transparent)");
+});
