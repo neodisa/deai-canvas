@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { panelHTML } from "../app/insp-panel.js";
+import { ico } from "../app/icons.js";
 import { COLOR, F, FULL_MODEL, MIN_MODEL } from "./_insp-fixtures.mjs";
 
 const secs = (h) => [...h.matchAll(/data-sec="([a-z]+)"/g)].map((m) => m[1]);
@@ -211,4 +212,12 @@ test("data-delta на полі розміру — лише коли delta не �
   assert.match(fieldOf(W({ delta: 50 })), /<input[^>]*data-delta="50"/);
   assert.doesNotMatch(fieldOf(W({})), /data-delta/);
   assert.doesNotMatch(fieldOf(W({ delta: 0 })), /data-delta/);
+});
+
+test("підписи-іконки полів — набір ядра (ico, 13 px), без власних SVG на сітці 24", () => {
+  const h = panelHTML(FULL_MODEL());
+  for (const n of ["padx", "pady", "marx", "mary", "radius", "strokew", "lineh", "letters", "sides", "ango", "down"]) {
+    assert.ok(h.includes(ico(n, 13)), `немає ${n}`);
+  }
+  assert.doesNotMatch(h, /viewBox="0 0 24 24"/);
 });
