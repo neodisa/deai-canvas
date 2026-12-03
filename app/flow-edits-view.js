@@ -414,6 +414,10 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const startEdit = (key) => {
     const item = find(key);
     if (!item?.canEdit) return;
+    if (ui.editing && str(ui.editDraft).trim() !== str(find(ui.editing)?.title).trim()) {   // відкрите поле зі зміненою чернеткою не перебиваємо — вона б пропала
+      editTa()?.focus({ preventScroll: true });
+      return;
+    }
     ui.editing = key; ui.editDraft = item.title; ui.open = key; ui.wantFocus = "edit:" + key;
     rerender();
   };
@@ -423,7 +427,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     const item = find(key);
     ui.editing = null; ui.editDraft = ""; ui.wantFocus = "card:" + key;
     rerender();
-    if (!save || (item && draft === item.title)) return;                              // без змін — просто закрили
+    if (!save || (item && draft === str(item.title).trim())) return;                  // без змін — просто закрили
     const cut = key.indexOf(":"), source = item ? item.source : key.slice(0, cut);
     emit({ type: "fe-text", id: item ? item.id : key.slice(cut + 1), key, text: draft, ...(isOther(source) ? { source } : {}) });
   };
@@ -492,7 +496,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       e.stopPropagation();
       const key = tg.closest(".ag-it")?.dataset.key ?? ui.editing;
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); closeEdit(key, true); }
-      else if (e.key === "Escape") { e.preventDefault(); closeEdit(key, false); }
+      else if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); closeEdit(key, false); }   // Esc під час IME скасовує композицію, не правку
       return;
     }
     if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле

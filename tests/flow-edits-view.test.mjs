@@ -850,6 +850,25 @@ test("bind: у полі — набір веде чернетку й росте; 
   assert.deepEqual([esc.stopped, esc.prevented, r.ui.editing, r.events.length, r.ui.wantFocus], [true, true, null, 1, "card:pin:p1"]);
 });
 
+test("bind: ✎ / F2 на іншій картці не губить ЗМІНЕНУ чернетку відкритого поля (фокус лишається в ньому); незмінену — перемикає", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: true, title: "Друга" })]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "Кнопка мала, але ширша";
+  r.click({ "[data-edit]": { dataset: { edit: "pin:p2" } } });
+  assert.deepEqual([r.ui.editing, r.ui.editDraft, r.ta.focused, r.renders()], ["pin:p1", "Кнопка мала, але ширша", true, 0]);
+  const f2 = KEYEV({ dataset: { key: "pin:p2" }, matches: (s) => s === ".ag-it[data-key]" }, "F2"); r.fire("keydown", f2);
+  assert.deepEqual([r.ui.editing, r.ui.editDraft], ["pin:p1", "Кнопка мала, але ширша"], "F2 теж не перебиває");
+  r.ui.editDraft = " Кнопка мала ";                                   // без змін (з точністю до пробілів)
+  r.click({ "[data-edit]": { dataset: { edit: "pin:p2" } } });
+  assert.deepEqual([r.ui.editing, r.ui.editDraft], ["pin:p2", "Друга"]);
+});
+
+test("bind: Esc під час IME-композиції не скасовує правку (скасовує композицію), але й не виходить з поля", () => {
+  const r = editRig([PIN({ canEdit: true })]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "щось";
+  const ime = KEYEV(r.ta, "Escape", { isComposing: true }); r.fire("keydown", ime);
+  assert.deepEqual([ime.stopped, ime.prevented, r.ui.editing, r.ui.editDraft], [true, false, "pin:p1", "щось"]);
+});
+
 test("bind: Зберегти — порожнє лишає поле; без змін лише закриває; зміна шле fe-text (flow — без source); Скасувати закриває; клік у полі не згортає й не відкриває", () => {
   const r = editRig([PIN({ canEdit: true }), PIN({ key: "flow:e1", source: "flow", id: "e1", type: "edit", canEdit: true, title: "Нотатка" })]);
   const ed = { dataset: { key: "pin:p1" } };
