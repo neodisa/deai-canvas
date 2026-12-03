@@ -375,3 +375,46 @@ test("поле відповіді (спека пінів 3.3): Ctrl+↵ надс
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* Острівець 2c: край рядка чипів гасне лише тоді, коли за ним сховано чип. Ширину острівця задає розпірка в слоті
+   інструментів: спершу міряємо переповнення, потім ставимо рівно 5 px (менше за поле рядка, 12 px). */
+test("острівець 2c: майже вміщений рядок чипів — без згасань; довгий — гасне лише там, де сховано чип", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { islandHTML, attachIsland } = await import("./ds-island.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0";
+    document.body.append(host);
+    const chips = Array.from({ length: 8 }, (_, i) => ({ label: `Page ${i + 1}` }));
+    const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const make = async (w, n) => {
+      host.innerHTML = islandHTML({ agent: { state: "done", words: { idle: "Agent", done: "Done" }, name: "Agent", live: "Agent: Done" },
+        toolsHTML: `<span style="display:inline-block;width:${w}px"></span>`, chips: chips.slice(0, n), chipsLabel: "Changed pages" });
+      attachIsland(host.firstElementChild);
+      await frame();
+      return host.querySelector(".ds-island__chips");
+    };
+    const state = (row) => ({ more: row.getAttribute("data-ds-more"), mask: getComputedStyle(row).maskImage });
+    const scroll = async (row, x) => { row.scrollLeft = x; await frame(); return state(row); };
+    let row = await make(100, 2);
+    const w = 100 + (row.scrollWidth - row.clientWidth) - 5;
+    row = await make(w, 2);
+    const near = { over: row.scrollWidth - row.clientWidth, ...state(row) };
+    const nearEnd = await scroll(row, 1e6);
+    row = await make(100, 8);
+    const rest = state(row);
+    const mid = await scroll(row, 40);
+    const end = await scroll(row, 1e6);
+    host.remove();
+    return { near, nearEnd, rest, mid, end };
+  });
+  assert.equal(r.near.over, 5, "калібрування: рядок переповнений рівно на 5 px");
+  assert.deepEqual([r.near.more, r.near.mask], [null, "none"], "майже вміщений рядок у спокої — без згасань, рамка останнього чипа ціла");
+  assert.deepEqual([r.nearEnd.more, r.nearEnd.mask], [null, "none"], "і прокручений до кінця — теж без згасань");
+  assert.equal(r.rest.more, "end", "довгий рядок у спокої — гасне кінець");
+  assert.equal(r.mid.more, "start end", "посередині — обидва краї");
+  assert.equal(r.end.more, "start", "у кінці — гасне початок");
+  for (const s of [r.rest, r.mid, r.end]) assert.match(s.mask, /linear-gradient/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

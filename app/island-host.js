@@ -4,7 +4,7 @@
  * живуть у `#isl-tools` усередині `.ds-island__tools`. Дії делегації `#hud` (`data-act="agent"` / `"askagent"`) ставить сама
  * ДС з моделі (`agent.attrs`, `agent.add.attrs`, острівець 2c).
  */
-import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { attachIsland, islandHTML, setIslandAgent } from "./ds-island.js";
 import { mountMarks } from "./agent-mark.js";
 
 const TOOLS = '<div id="isl-tools" class="isl-tools"></div>';
@@ -13,6 +13,7 @@ const TOOLS = '<div id="isl-tools" class="isl-tools"></div>';
 export function mountIsland(host, agent) {
   host.innerHTML = islandHTML({ agent, toolsHTML: TOOLS, chips: agent.chips, chipsLabel: agent.chipsLabel });
   mountMarks(host);
+  attachIsland(host.querySelector(".ds-island"));
   host.__islandKey = staticKey(agent);
 }
 

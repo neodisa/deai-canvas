@@ -10,7 +10,7 @@
  * ширина капсули однакова в кожному стані (М7), стан читається словом, а не лише рухом (М11). Повний текст стану —
  * у прихованій живій області `role="status"` поза кнопками; вона змінюється лише на справжню зміну стану (одне
  * оголошення). Зміни — лише через `setIslandAgent`: слово міняє `swapText`, чипи проявляються по черзі (`rise`,
- * крок 24 мс) і йдуть разом.
+ * крок 24 мс) і йдуть разом. Край рядка чипів гасне лише тоді, коли за ним сховано чип (`data-ds-more`, `attachIsland`).
  */
 import { esc } from "./esc.js";
 import { buttonHTML } from "./ds-button.js";
@@ -50,6 +50,40 @@ const labelOf = (agent) => (agent.state === "idle" ? agent.name : `${agent.name}
   + (agent.alert ? `, ${agent.alert}` : "");
 const countHTML = (count) => (count ? badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }) : "");
 const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
+
+/**
+ * Які краї рядка чипів гаснуть: `start` / `end` / обидва — лише той, за яким сховано більше за поле рядка (`start`, `end` —
+ * поля, px), тобто чип, а не порожнє поле. Майже вміщений рядок не гасне зовсім: згасання не каже «далі ще», коли далі нічого.
+ */
+export function chipsEdges({ scrollLeft, scrollWidth, clientWidth, start, end }) {
+  const tail = scrollWidth - clientWidth - scrollLeft;
+  return [scrollLeft > start + 0.5 ? "start" : "", tail > end + 0.5 ? "end" : ""].filter(Boolean).join(" ");
+}
+
+const WATCHED = new WeakMap();
+function watchChips(row) {
+  if (!row || WATCHED.has(row)) return;
+  const win = row.ownerDocument.defaultView;
+  const sync = () => {
+    const cs = win.getComputedStyle(row);
+    const v = chipsEdges({ scrollLeft: row.scrollLeft, scrollWidth: row.scrollWidth, clientWidth: row.clientWidth,
+      start: parseFloat(cs.paddingLeft) || 0, end: parseFloat(cs.paddingRight) || 0 });
+    if (v) row.setAttribute("data-ds-more", v); else row.removeAttribute("data-ds-more");
+  };
+  row.addEventListener("scroll", sync, { passive: true });
+  const ro = typeof win.ResizeObserver === "function" ? new win.ResizeObserver(sync) : null;
+  if (ro) { ro.observe(row); for (const chip of row.children) ro.observe(chip); }
+  WATCHED.set(row, ro);
+  sync();
+}
+const unwatchChips = (row) => { if (row) { WATCHED.get(row)?.disconnect(); WATCHED.delete(row); } };
+
+/** Після вставки `islandHTML` у документ: рядок чипів стежить за прокруткою й розміром і гасить лише ті краї, за якими
+ *  сховано чип (`chipsEdges`). Повторний виклик нічого не дублює; без рядка чипів — нічого. Нові рядки `setIslandAgent`
+ *  підключає сам. */
+export function attachIsland(island) {
+  watchChips(island.querySelector(":scope > .ds-island__chips:not([data-leaving])"));
+}
 
 function chipsHTML(chips, chipsLabel) {
   if (!chipsLabel) throw new Error("island chips need a chipsLabel");
@@ -118,8 +152,9 @@ export function setIslandAgent(island, agent, env) {
   const live = island.querySelector(".ds-island__live[role=status]");
   if (live.textContent !== agent.live) live.textContent = agent.live;
   const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
-  if (old && chips.length) { old.outerHTML = chipsHTML(chips, agent.chipsLabel); return out; }
+  if (old && chips.length) { unwatchChips(old); old.outerHTML = chipsHTML(chips, agent.chipsLabel); attachIsland(island); return out; }
   if (old) {
+    unwatchChips(old);
     old.setAttribute("data-leaving", "");
     const fade = typeof old.animate === "function"
       ? old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration(1, env.scale ?? 1), easing: cssCurve("in"), fill: "forwards" }) : null;
@@ -128,6 +163,7 @@ export function setIslandAgent(island, agent, env) {
   if (chips.length) {
     island.querySelector(":scope > .ds-island__row").insertAdjacentHTML("afterend", chipsHTML(chips, agent.chipsLabel));
     const row = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
+    watchChips(row);
     [...row.querySelectorAll(".ds-chip")].forEach((chip, i) => { const a = rise(chip, env, { delay: i * CHIP_STAGGER }); if (a) out.push(a); });
   }
   return out;

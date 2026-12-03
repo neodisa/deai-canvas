@@ -2,7 +2,7 @@
    грида (М7), прихована жива область поза кнопками, чипи змінених сторінок — лише в `done`, з видимим підписом. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { islandHTML, ISLAND_STATES, ISLAND_MARK, ISLAND_INTRO_MS } from "../app/ds-island.js";
+import { islandHTML, ISLAND_STATES, ISLAND_MARK, ISLAND_INTRO_MS, chipsEdges, attachIsland } from "../app/ds-island.js";
 import { __tracks } from "../app/agent-mark.js";
 import { textOf } from "./_ds-html.mjs";
 
@@ -97,4 +97,17 @@ test("атрибути викликача: agent.attrs — на пігулці, 
   assert.match(html, / aria-pressed="false" data-island="add" data-act="askagent">/);
   assert.equal(html.replace(' data-act="agent"', "").replace(' data-act="askagent"', ""), plain);
   assert.equal((html.match(/data-act=/g) || []).length, 2, "кожен атрибут — рівно раз");
+});
+
+test("краї рядка чипів: гасне лише той, за яким сховано чип, а не саме поле рядка (inset)", () => {
+  const at = (scrollLeft, over) => chipsEdges({ scrollLeft, scrollWidth: 300 + over, clientWidth: 300, start: 12, end: 12 });
+  assert.equal(at(0, 0), "", "усе вміщається — без згасань");
+  assert.equal(at(0, 5), "", "майже вміщається: сховано лише частину поля — згасання нема, рамка чипа ціла");
+  assert.equal(at(0, 12), "", "сховано рівно поле — ще не чип");
+  assert.equal(at(0, 40), "end", "у спокої — гасне кінець");
+  assert.equal(at(20, 40), "start end", "посередині — обидва краї");
+  assert.equal(at(40, 40), "start", "у кінці — гасне початок");
+  assert.equal(at(5, 40), "end", "зсув у межах поля — початок не гасне");
+  assert.equal(typeof attachIsland, "function");
+  assert.doesNotThrow(() => attachIsland({ querySelector: () => null }), "без рядка чипів — нічого");
 });
