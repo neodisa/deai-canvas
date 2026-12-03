@@ -8,7 +8,7 @@ import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
 import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
-import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
+import { assetsPageOf, followDecision, hashFor, isCommentedBase } from './frame-nav.js';
 import { readFlows, framesOf, shotKey, shotVersion, stateQuery, stateToHash, stateFromHash, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
@@ -3860,9 +3860,14 @@ frame.addEventListener('load', () => {
   const userStep = (ev) => { if (ev.isTrusted) { followStamps = []; followLatchKey = null; } };
   w.addEventListener('pointerdown', userStep, true);
   w.addEventListener('keydown', userStep, true);
+  /* Чи це коментований документ Deai — один раз, і для маршруту нижче, і для скидання карток. Чужий документ кидає — тоді «ні».
+     Запізніле завантаження ІНШОЇ ітерації (поки рамка вантажилась, `picked` змінився) має іншу базу: теж «ні» — навмисно:
+     картки скидаються, а наступний `render()` підніме потрібну сторінку. */
+  let commented = false;
+  try { commented = isDeaiCommented(w); } catch (e) { /* чужий документ */ }
   /* Посилання всередині макета повело рамку на сирий файл сторінки (без коментатора): проводимо її
      через оболонку, як клік по рядку панелі — вона підніме `/commented` із коментатором. */
-  if (!w.CommentLayer && mode === 'single' && picked && panelPagesIt === picked) {
+  if (!commented && mode === 'single' && picked && panelPagesIt === picked) {
     let id = null;
     try { id = assetsPageOf(w.location.pathname, picked, panelPages); } catch (e) { /* чужий документ */ }
     const latchKey = `${currentTaskId}|${picked}`;
@@ -3880,7 +3885,7 @@ frame.addEventListener('load', () => {
     }
   }
   // Той самий origin, але сторінка без коментатора (перейшли на статичний файл): те саме.
-  if (!w.CommentLayer) dropFrameCmt();
+  if (!commented) dropFrameCmt();
   /* Поправка 15: коментатор у `_focusElement` переходить на `meta.url` піна, а в пінів до 0.26.0 там нема `host=1` —
      рамка піднялась би без колбеків і з власною ручкою. Дописуємо `host=1` без запису в історію. */
   try {
@@ -5117,12 +5122,17 @@ function liveTuneCount() {
   return Math.max(0, (packageJSON(tuneState, page).editCount || 0) - tuneMissing.length);
 }
 
+/** Єдине визначення «це коментована сторінка Deai»: коментатор + `<base>` від `_commented` під `/it-assets/<picked>/`. Адреса
+ *  рамки не міродайна: відносний `history.pushState` у макеті виводить її з `/commented`, хоча документ той самий. Один лише
+ *  `CommentLayer` не маркер: прототип може везти власний шар коментарів. Чужий документ кидає — викликач ловить. */
+const isDeaiCommented = (w) => !!w?.CommentLayer && isCommentedBase(w.document?.querySelector('base')?.href, picked);
+
 /** Вікно рамки, у якому зараз живий макет, або null. */
 function mockupWindow() {
   if (mode === 'canvas' || !picked) return null;
   try {
     const w = frame.contentWindow;
-    return w && w.document && w.location.pathname === '/commented' ? w : null;
+    return isDeaiCommented(w) ? w : null;
   } catch (e) { return null; }
 }
 
