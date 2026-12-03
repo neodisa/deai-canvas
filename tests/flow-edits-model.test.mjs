@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { KINDS, STATUSES, AGENT_MOVES, newEdit, nextN, newEditId, addReply, setWhy, isTaken, awaiting, awaitingCount, dropEdit, landed, partitionLanded,
+import { KINDS, STATUSES, AGENT_MOVES, newEdit, nextN, newEditId, addReply, setWhy, setText, isTaken, awaiting, awaitingCount, dropEdit, landed, partitionLanded,
   groupEdits, delegateCheck, visibleChecks, restoreNote, cancelledBy, sameTarget, matches, newReplyId, kindLabel, KIND_KEYS,
   isV3, REPLIES_MAX, TEXT_MAX, REPLY_MAX, WHY_MAX, JSON_MAX, PREV_MAX, AUTHOR_MAX } from "../app/flow-edits-model.js";
 import { DICT } from "../app/i18n.js";
@@ -160,6 +160,26 @@ test("addReply: вхід (заморожений) не мутується; ду�
   assert.equal(r[0].replies[0].agent, undefined, "відповідь власника не несе agent");
   const r2 = addReply(r, "fe_aaaaaa", { author: "Я", text: "б", now: NOW, rid: "fr_dddddd" });
   assert.deepEqual(r2[0].replies.map((x) => x.text), ["а", "б"], "додається знизу");
+});
+
+test("setText: нотатка без відповіді агента — текст обрізаний; взята, не нотатка, порожній, задовгий — кидає; вхід не мутується", () => {
+  const n = mk({ kind: "note", target: { flow: "f" } });
+  const es = deepFreeze([n, mk({ id: "fe_bbbbbb", n: 2, kind: "note", target: { flow: "f" } }), { ...mk({ id: "fe_cccccc", n: 3, kind: "note", target: { flow: "f" } }), status: "working" },
+    { ...mk({ id: "fe_dddddd", n: 4, kind: "note", target: { flow: "f" } }), replies: [agent("питання")] }, mk({ id: "fe_eeeeee", n: 5 })]);
+  const r = setText(es, "fe_aaaaaa", "  уточнене  ");
+  assert.equal(r[0].text, "уточнене");
+  assert.deepEqual(r[1], es[1]);
+  assert.equal(es[0].text, "Новий перехід");
+  const msg = (f) => { try { f(); } catch (e) { return e.message; } return null; };
+  assert.equal(msg(() => setText(es, "fe_nope", "x")), "edit: fe_nope");
+  assert.equal(msg(() => setText(es, "fe_cccccc", "x")), "taken");
+  assert.equal(msg(() => setText(es, "fe_dddddd", "x")), "taken");
+  assert.equal(msg(() => setText(es, "fe_eeeeee", "x")), "kind");
+  assert.equal(msg(() => setText(es, "fe_aaaaaa", "   ")), "text");
+  assert.equal(msg(() => setText(es, "fe_aaaaaa", 5)), "text");
+  assert.equal(msg(() => setText(es, "fe_aaaaaa", "x".repeat(TEXT_MAX + 1))), "text");
+  assert.equal(msg(() => setText(es, "fe_aaaaaa", "a\uD800b")), "text");
+  assert.equal(setText(es, "fe_aaaaaa", "x".repeat(TEXT_MAX))[0].text.length, TEXT_MAX);
 });
 
 test("setWhy / dropEdit: невідомий id; межа довжини; вхід не мутується", () => {
