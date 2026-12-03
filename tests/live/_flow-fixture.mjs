@@ -12,7 +12,7 @@
  *
  * Допоміжні Б — власні копії форм зі `flow-edits.test.mjs` (там вони не експортуються; файл Б не чіпається): `put`, `readFileRaw`, `readJson`,
  * `post`, `revOf`, `page0`, `openFlowMode`, `openOverviewMode`, `commitRawFlow`, `FLOW_V3` (останнє вимагає `pages: ["welcome","home","signup"]`).
- * Допоміжні В: `openFlow`, `putFlow`, `withTitle`, `withoutNode`, `elementPoint`, `pinCenter`, `readComments`, `waitComment`, `createPinInFlow`, `zoomTo`, `sOf`.
+ * Допоміжні В: `openFlow`, `putFlow`, `withTitle`, `withoutNode`, `elementPoint`, `pinCenter`, `pinPoint`, `readComments`, `waitComment`, `createPinInFlow`, `zoomTo`, `sOf`.
  * Проходу 2: `openFlowWithTeam`, `openFlowSolo`, `armTool`, `openMockupMode`, `clickOnFrame`.
  * ⚠️ ЗАГЛУШКИ до Т-В9: `openPaintFixture`, `mountPrint` (потрібні `app/flow-export-png.js` і `app/flow-export.js`); клавіші C і G у «Флоу» є з Т-В10b і Т-В21.
  */
@@ -363,6 +363,14 @@ export async function pinCenter(page) {
   const box = await page.locator("[data-comment-layer] .pin:not(.cluster):not(.off)").first().boundingBox();
   if (!box) throw new Error("pinCenter: піна на екрані нема");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Точка коментаря першого піна (піни v2: гострий нижній лівий кут бульбашки, як `px/py` в overview-comments), `{x, y}` у координатах вікна.
+ *  Порівнювати з точкою кліку — її; `pinCenter` — щоб клікнути по самому піну. */
+export async function pinPoint(page) {
+  const box = await page.locator("[data-comment-layer] .pin:not(.cluster):not(.off)").first().boundingBox();
+  if (!box) throw new Error("pinPoint: піна на екрані нема");
+  return { x: box.x, y: box.y + box.height };
 }
 
 /** Локальні коментарі задачі сторінки (`.dc-local-comments.json`) і, окремо, рядки командного сховища `memo` (лише командна фікстура). */

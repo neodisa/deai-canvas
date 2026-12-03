@@ -21,7 +21,7 @@ import test from "node:test";
 
 import { until } from "./_team-env.mjs";
 import {
-  armTool, clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowWithTeam, openMockupMode, pinCenter, post, putFlow, readJson, readLocalComments, readTeamComments,
+  armTool, clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowWithTeam, openMockupMode, pinCenter, pinPoint, post, putFlow, readJson, readLocalComments, readTeamComments,
   resetComments, resetTeamComments, setupFlowFixture, settleFlow, teardownFlowFixture, waitComment, withoutNode, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -159,7 +159,7 @@ test("2: пін на вузлі, перетягування вузла (обмі
   await settleFlow(page);
   const FACE = ":is(.fv-frame,.fv-dec,.fv-term,.fv-sub-card)";
   const mid = async (id) => { const b = await page.locator(`#flow-root .fv-node[data-node="${id}"] ${FACE}`).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
-  const before = await pinCenter(page);
+  const before = await pinPoint(page);
   const colOf = () => readJson("it1", "flow.json").flows[0].nodes.find((n) => n.id === "a").pos.col;
   assert.equal(colOf(), 1);
   const a = await mid("a"), b = await mid("b");
@@ -169,7 +169,7 @@ test("2: пін на вузлі, перетягування вузла (обмі
   const t0 = Date.now();
   while (colOf() !== 2) { if (Date.now() - t0 > 8000) assert.fail("позиція вузла a не лягла у flow.json"); await page.waitForTimeout(100); }
   await settleFlow(page);
-  const after = await pinCenter(page);
+  const after = await pinPoint(page);   // піни v2: точка коментаря — гострий кут, не центр бульбашки
   const at = await elementPoint(page, "a", SUBSCRIBE);
   assert.ok(Math.abs(after.x - before.x) > 40, `пін не зрушив разом із кадром: ${JSON.stringify([before, after])}`);
   assert.ok(Math.abs(after.x - at.x) <= 6 && Math.abs(after.y - at.y) <= 6, `пін не на кнопці після перетягування: ${JSON.stringify([after, at])}`);
