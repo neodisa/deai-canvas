@@ -235,7 +235,7 @@ test("a: публікація з паролем — плашка «Опублі�
   await page.click('#bar [data-act="publish"]');
   await page.waitForSelector(PLASH, { timeout: 10000 });
   assert.equal(fake.posts.length, 1, `запитів /api/publish: ${fake.posts.length}`);
-  assert.deepEqual(JSON.parse(fake.posts[0].body), {}, "тіло запиту публікації");
+  assert.deepEqual(JSON.parse(fake.posts[0].body), { it: "it1" }, "тіло запиту публікації: відкрита ітерація (69de3ed — сервер позначає її, коли нічого не позначено)");
   assert.equal(await text(page, `${PLASH} span`), "Опубліковано на Vercel");
   assert.equal(await page.locator(".cv-ask").count(), 0, "діалог помилки на успішній публікації");
   assert.equal(await page.locator('.cv-notice[data-notice="publish-local"]').count(), 0, "плашка локальної публікації");
