@@ -136,19 +136,25 @@ async function boot(t, { enable = "repo", legacy = false, open = true } = {}) {
   const B = legacy ? taskFixture({ html: MOCKUP }) : null;
   /* Прибирання СВОЇХ тек: теки тесту, фікстури задач і (коли сервер піднявся) домівка й тека `tasks.json` сервера — їх дає
      `startServer` (`home`, `dirname(legacyFile)`), `fixture.mjs` лишається як є. Спершу зупиняємо сервер (зупинка ідемпотентна): під
-     ним тека не зникає. Один хук, зареєстрований ДО підняття сервера, щоб і збій `startServer` не лишив теки. */
+     ним тека не зникає. Один хук, зареєстрований ДО підняття сервера: збій `startServer` не лишає теки тесту й фікстур (`tmp`,
+     `A.dir`, `B.dir`); власні `dc-live-home-`/`dc-live-cfg-` сервера в такому разі хуку невідомі (так було й раніше). */
   let server = null;
   let context = null;
   t.after(async () => {
     /* 1) Закриваємо контекст (ідемпотентно: окремого `t.after` на нього більше нема) — нових запитів статусу не буде.
        2) Чекаємо фоновий `git clone` дзеркала: `stop` вбиває лише Python, а git-сирота дописує в `.clone-*` і ламає прибирання
-          (ENOTEMPTY). Стеля 30 с; лишилась тека — після прибирання решти падаємо, а домівку лишаємо як свідчення.
+          (ENOTEMPTY). «Чисто» — лише після 3 підряд чистих опитувань по 100 мс: запит статусу міг уже дійти до сервера, але ще не
+          до `mkdtemp`. Стеля 30 с; лишилась тека — після прибирання решти падаємо, а домівку лишаємо як свідчення (git-сирота
+          може й далі писати в неї, доки не завершиться; це нормально, шлях названо в повідомленні).
        3) `stop`, 4) прибирання з повторами. */
     try { await context?.close(); } catch { /* вже закрито */ }
     let leftover = null;
     if (server?.home) {
       const end = Date.now() + 30000;
-      while ((leftover = findClone(server.home)) && Date.now() < end) await sleep(100);
+      for (let clean = 0; clean < 3 && Date.now() < end; await sleep(100)) {
+        leftover = findClone(server.home);
+        clean = leftover ? 0 : clean + 1;
+      }
     }
     if (server) await stop(server.child);
     const dirs = [tmp, A.dir, B?.dir, !leftover && server?.home, server?.legacyFile && path.dirname(server.legacyFile)];
