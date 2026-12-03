@@ -404,7 +404,7 @@ test("(o) прокрутка сцени скидається на іншій с�
      з новим документом, — без цього `at` пройшов би ще до перерендеру, і перевірка нічого б не доводила. */
   await (await env.frame()).evaluate(() => { window.__t6 = 1; });
   await page.click('[data-act="page"][data-val="beta"]');
-  await page.waitForFunction(() => { try { return !document.getElementById("frame").contentWindow.__t6; } catch { return true; } }, null, { timeout: 10000 })
+  await page.waitForFunction(() => { try { return !document.getElementById("frame").contentWindow.__t6; } catch { return false; } }, null, { timeout: 10000 })
     .catch(() => assert.fail("той самий рядок не перезавантажив рамку"));
   await at(env, "beta");
   assert.equal(await top(), before, "та сама сторінка — прокрутка збережена");

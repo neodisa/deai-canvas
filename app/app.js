@@ -10786,10 +10786,11 @@ function applyMode(task, { keepFrame = false } = {}) {
       const srcNow = frame.getAttribute('src');
       dropFrameCmt({ sel: srcNow !== lastFrameSrc });
       lastFrameSrc = srcNow;
-      /* Інша сторінка, стан чи ітерація (інший стан тієї ж сторінки — теж нова адреса, сцена згори) — сцена починає згори.
+      /* Інша сторінка, стан, ітерація чи задача (інший стан тієї ж сторінки — теж нова адреса) — сцена починає згори.
          Злітна смуга (`body.dc-tpl .cv-stage`) робить сцену прокрутною, а `scrollIntoView` у макеті прокручує й її; без скидання
-         наступна сторінка відкривалась із схованими верхніми ~100 px. Хвіст `#…` не рахується: та сама сторінка з якорем — не нова. */
-      const stageKey = (srcNow || '').split('#')[0];
+         наступна сторінка відкривалась із схованими верхніми ~100 px. Хвіст `#…` не рахується: та сама сторінка з якорем — не нова.
+         Простір і задача — у ключі: `it1` і id сторінок повторюються між задачами, адреса там може збігатись. */
+      const stageKey = `${spaceNow()?.id ?? ''}|${currentTaskId ?? ''}|${(srcNow || '').split('#')[0]}`;
       if (stageKey !== lastStageKey) stage.scrollTop = 0;
       lastStageKey = stageKey;
       cmtPendingArm();
