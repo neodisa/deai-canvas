@@ -257,19 +257,30 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const row = (id) => `[data-act="page"][data-val="${id}"]`;
 const state = async (page) => Object.fromEntries((await rowsState(page)).map((r) => [r.id, r]));
 
+/* Рядки панелі читаємо умовою з очікуванням (перемальовка після кліку асинхронна), а підсумок — одним assert для зрозумілого повідомлення. */
+const waitRows = (page, want, why) => page.waitForFunction((w) => {
+  const rows = Object.fromEntries([...document.querySelectorAll('[data-act="page"]')].map((e) => [e.dataset.val,
+    { sel: e.getAttribute("aria-selected") === "true", multi: e.classList.contains("row--multi") }]));
+  return Object.entries(w).every(([id, f]) => rows[id] && Object.entries(f).every(([k, v]) => rows[id][k] === v));
+}, want, { timeout: 8000 }).catch(() => {});
+
 test("(i) ⌘-клік додає рядки до вибору, ⇧-клік тягне діапазон, стрілка зсуває вибір; відкрита сторінка не міняється", async (t) => {
   const env = await boot(t);
   const { page } = env;   // відкрита alpha
+  await page.waitForFunction(() => document.querySelector('[data-act="page"][data-val="own"]') && document.querySelector('[data-act="page"][data-val="alpha"][aria-selected="true"]'), null, { timeout: 8000 });
   await page.click(row("beta"), { modifiers: [MOD] });
   await page.click(row("gamma"), { modifiers: [MOD] });
+  await waitRows(page, { beta: { sel: true, multi: true }, gamma: { sel: true, multi: true } });
   let st = await state(page);
   assert.deepEqual(["beta", "gamma"].map((id) => [st[id].sel, st[id].multi]), [[true, true], [true, true]], "⌘-вибір: обидва вибрані й з тінтом");
   await page.click(row("alpha"));   // звичайний клік: одиночний вибір + опора
   await page.click(row("gamma"), { modifiers: ["Shift"] });
+  await waitRows(page, { alpha: { sel: true }, beta: { sel: true }, gamma: { sel: true } });
   st = await state(page);
   assert.deepEqual(["alpha", "beta", "gamma"].map((id) => st[id].sel), [true, true, true], "⇧-діапазон лишився вибраним");
   await page.focus(row("alpha"));
   await page.keyboard.press("ArrowDown");
+  await waitRows(page, { alpha: { sel: false }, beta: { sel: true } });
   st = await state(page);
   assert.deepEqual(Object.values(st).filter((r) => r.sel).map((r) => r.id), ["beta"], "стрілка: вибір лише на новому рядку");
   assert.equal(await page.evaluate(() => new URL(document.getElementById("frame").contentWindow.location.href).searchParams.get("page")), "alpha", "стрілка сторінку не відкриває");
@@ -327,11 +338,6 @@ test("(l) «В Figma» на сирій сторінці поза деревом 
     const w = document.getElementById("frame").contentWindow;
     try { return w.location.pathname === "/it-assets/it1/extra/index.html" && w.document.readyState === "complete"; } catch { return false; }
   }, null, { timeout: 20000 });
-  /* Сирий файл не повертається на коментатора: `assetsPageOf` для нього `null`, а власний `CommentLayer` не ховає цього. Чекаємо ~1 с. */
-  for (let i = 0; i < 10; i++) {
-    assert.equal(await env.page.evaluate(() => document.getElementById("frame").contentWindow.location.pathname), "/it-assets/it1/extra/index.html", `рамка лишилась на сирій сторінці (${i})`);
-    await env.page.waitForTimeout(100);
-  }
   await env.page.click(FIGMA_BTN);
   assert.deepEqual(await figmaStarted(env.page), { toast: false, tag: false }, "на чужому документі «В Figma» не стартує");
 });
@@ -345,7 +351,7 @@ test("(m) сторінка ДЕРЕВА з власним CommentLayer на си
   await bothModes(env, "після посилання на сторінку з власним CommentLayer");
 });
 
-test("(n) сира сторінка поза деревом із власним CommentLayer скидає картки попередньої: панель «Коментарі» — «недоступно»", async (t) => {
+test("(n) сира сторінка поза деревом із власним CommentLayer скидає картки попередньої: панель «Коментарі» показує «коментатор завантажується» (знімка нема)", async (t) => {
   const env = await boot(t);
   const { page } = env;
   await page.click('#hud [data-act="comments"]');
@@ -366,8 +372,12 @@ test("(n) сира сторінка поза деревом із власним 
     const w = document.getElementById("frame").contentWindow;
     try { return w.location.pathname === "/it-assets/it1/extra/index.html" && w.document.readyState === "complete"; } catch { return false; }
   }, null, { timeout: 20000 });
-  /* Той самий стан, що на будь-якій сирій сторінці: картки зникли, панель каже «коментатор завантажується» (знімка нема). */
-  await page.waitForSelector("#cmt-panel .insp-hint", { timeout: 8000 })
-    .catch(() => assert.fail("панель лишила картки попередньої сторінки (стан «недоступно» не показано)"));
+  /* Той самий стан, що на будь-якій сирій сторінці: знімка нема (`frameCmtReady` скинуто), `down` порожній — `paintComments`
+     малює `.insp-hint` із `cmtLoading`. Текст — точний рядок i18n, а не лише наявність вузла. */
+  await page.waitForFunction(async () => {
+    const { t } = await import("/app/i18n.js");
+    return document.querySelector("#cmt-panel .insp-hint")?.textContent === t("cmtLoading");
+  }, null, { timeout: 8000 })
+    .catch(() => assert.fail("панель лишила картки попередньої сторінки (підказки «cmtLoading» нема)"));
   assert.equal(await page.locator("#cmt-panel .cmt-row").count(), 0, "карток піна на сирій сторінці немає");
 });

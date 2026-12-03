@@ -100,3 +100,11 @@ test("isCommentedBase: чужа ітерація, префікс-збіг, не 
   assert.equal(isCommentedBase("не url", "it1"), false);
   assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/", ""), false);
 });
+
+test("isCommentedBase: юнікодний id ітерації у %-кодованій базі; без завершального слеша — false", () => {
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/%D1%96%D1%82%D0%B5%D1%801/alpha/", "ітер1"), true);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/%D1%96%D1%82%D0%B5%D1%801/alpha/", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it10/alpha/", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/%E0%A4%A/", "it1"), false, "зламане %-кодування");
+});

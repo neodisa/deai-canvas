@@ -30,7 +30,11 @@ export function assetsPageOf(pathname, it, pages) {
  *  сирої сторінки з власним шаром коментарів. Відсутній, зламаний чи чужий href — `false`; `it1` не збігається з `it10`. */
 export function isCommentedBase(baseHref, it) {
   if (typeof baseHref !== "string" || !it) return false;
-  try { return new URL(baseHref).pathname.startsWith(`/it-assets/${it}/`); } catch { return false; }
+  try {
+    /* Як у `assetsPageOf`: сегменти розкодовано, бо `pathname` має %-кодування, а id ітерації може бути юнікодним. */
+    const segs = new URL(baseHref).pathname.split("/").map(decodeURIComponent);
+    return segs[0] === "" && segs[1] === "it-assets" && segs[2] === it && segs.length > 3;
+  } catch { return false; }
 }
 
 /** Запобіжник від циклу редиректів: не більше `max` переходів за `windowMs`. Чиста — час і мітки приходять ззовні. */
