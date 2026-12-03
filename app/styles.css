@@ -1088,6 +1088,9 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 .chk{width:16px;height:16px;flex:none;border:1px solid var(--line2);
   border-radius:4px;display:grid;place-items:center;color:transparent}
 .chk--on{background:var(--sel);border-color:var(--sel);color:var(--on-sel)}
+/* Галочка бере колір квадратика: прозора, поки не позначено, і --on-sel, коли позначено. `.dd-item .ico`, :hover і
+   [aria-checked] фарбують саму іконку — тож це правило пізніше за них і не слабше (острівець 2c; tests/dd-chk.test.mjs). */
+.chk>.ico,.dd-item .chk>.ico{color:inherit}
 /* ── кнопка-іконка (ліва панель) ──────────────────────────────────────── */
 .icob{display:inline-grid;place-items:center;width:var(--h-sm);height:var(--h-sm);
   flex:none;border:0;background:none;border-radius:var(--r-sm);

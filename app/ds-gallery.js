@@ -17,7 +17,7 @@ import { paletteHTML, attachPalette } from "./ds-palette.js";
 import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-row.js";
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
-import { islandHTML, setIslandAgent } from "./ds-island.js";
+import { islandHTML, setIslandAgent, attachIsland } from "./ds-island.js";
 import { agentMark, mountMarks } from "./agent-mark.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { bubbleHTML, BUBBLE_TONES } from "./ds-bubble.js";
@@ -984,6 +984,7 @@ export function renderGallery(doc, env) {
   const html = doc.documentElement;
   root.innerHTML = SPRITE + toolbarHTML() + `<main class="g-main">${tokensHTML()}${componentsHTML()}${motionHTML()}${liveHTML()}</main>`;
   mountMarks(root);   // марки агента в острівцях: слоти → SVG (agent-mark.js)
+  for (const isl of root.querySelectorAll(".ds-island")) attachIsland(isl);   // краї рядка чипів (острівець 2c)
   const ratios = () => {
     const panel = doc.querySelector('[data-token="bg-panel"]');
     for (const el of doc.querySelectorAll("[data-ratio]")) {

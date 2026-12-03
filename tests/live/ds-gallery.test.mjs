@@ -375,3 +375,123 @@ test("поле відповіді (спека пінів 3.3): Ctrl+↵ надс
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* Острівець 2c: край рядка чипів гасне лише тоді, коли за ним сховано чип. Ширину острівця задає розпірка в слоті
+   інструментів: спершу міряємо переповнення, потім ставимо рівно 5 px (менше за поле рядка, 12 px). */
+test("острівець 2c: майже вміщений рядок чипів — без згасань; довгий — гасне лише там, де сховано чип", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { islandHTML, attachIsland } = await import("./ds-island.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0";
+    document.body.append(host);
+    const chips = Array.from({ length: 8 }, (_, i) => ({ label: `Page ${i + 1}` }));
+    const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const make = async (w, n) => {
+      host.innerHTML = islandHTML({ agent: { state: "done", words: { idle: "Agent", done: "Done" }, name: "Agent", live: "Agent: Done" },
+        toolsHTML: `<span style="display:inline-block;width:${w}px"></span>`, chips: chips.slice(0, n), chipsLabel: "Changed pages" });
+      attachIsland(host.firstElementChild);
+      await frame();
+      return host.querySelector(".ds-island__chips");
+    };
+    const state = (row) => ({ more: row.getAttribute("data-ds-more"), mask: getComputedStyle(row).maskImage });
+    const scroll = async (row, x) => { row.scrollLeft = x; await frame(); return state(row); };
+    let row = await make(100, 2);
+    const w = 100 + (row.scrollWidth - row.clientWidth) - 5;
+    row = await make(w, 2);
+    const near = { over: row.scrollWidth - row.clientWidth, ...state(row) };
+    const nearEnd = await scroll(row, 1e6);
+    row = await make(100, 8);
+    const rest = state(row);
+    const mid = await scroll(row, 40);
+    const end = await scroll(row, 1e6);
+    host.remove();
+    return { near, nearEnd, rest, mid, end };
+  });
+  assert.equal(r.near.over, 5, "калібрування: рядок переповнений рівно на 5 px");
+  assert.deepEqual([r.near.more, r.near.mask], [null, "none"], "майже вміщений рядок у спокої — без згасань, рамка останнього чипа ціла");
+  assert.deepEqual([r.nearEnd.more, r.nearEnd.mask], [null, "none"], "і прокручений до кінця — теж без згасань");
+  assert.equal(r.rest.more, "end", "довгий рядок у спокої — гасне кінець");
+  assert.equal(r.mid.more, "start end", "посередині — обидва краї");
+  assert.equal(r.end.more, "start", "у кінці — гасне початок");
+  /* Котрий край гасне — за прозорою зупинкою маски: на початку градієнта — початок, у кінці — кінець. */
+  const T = "rgba(0, 0, 0, 0)";
+  const edges = (m) => [m.startsWith(`linear-gradient(to right, ${T},`), m.endsWith(`, ${T})`)];
+  assert.deepEqual(edges(r.rest.mask), [false, true], "у спокої маска гасить лише кінець");
+  assert.deepEqual(edges(r.mid.mask), [true, true], "посередині — обидва краї");
+  assert.deepEqual(edges(r.end.mask), [true, false], "у кінці — лише початок");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* Острівець 2c: тон вибраного стану (ICONS.md, ds.css `--_tint`) — лише власна іконка елемента: рядок поточної сторінки,
+   вибраний сегмент, натиснута кнопка. Шеврон рядка й іконки його кнопок дій (вкладені глибше) не тоне. */
+test("тон вибраного стану: власна іконка рядка, сегмента й кнопки тоне; шеврон і дії рядка — ні", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { rowHTML } = await import("./ds-row.js");
+    const { buttonHTML } = await import("./ds-button.js");
+    const { segmentHTML } = await import("./ds-segment.js");
+    const host = document.createElement("div");
+    host.innerHTML = rowHTML({ name: "Budgets", icon: "page", chevron: "closed", chevronLabel: "Expand", selected: true,
+      actions: [{ label: "Page actions", icon: "dots" }] })
+      + buttonHTML({ label: "Freeze", icon: "freeze", iconOnly: true, pressed: true })
+      + buttonHTML({ label: "Comments", icon: "comment", iconOnly: true })
+      + segmentHTML({ label: "View", items: [{ value: "a", label: "Desktop", icon: "desktop" }, { value: "b", label: "Mobile", icon: "mobile" }], value: "a" });
+    document.body.append(host);
+    const fill = (sel) => getComputedStyle(host.querySelector(sel)).fill;
+    const out = {
+      row: fill('.ds-row[aria-current="page"]>.ico'), chev: fill(".ds-row__chev .ico"), act: fill(".ds-row__acts .ico"),
+      pressed: fill('.ds-btn[aria-pressed="true"]>.ico'), plain: fill('.ds-btn:not([aria-pressed]):not(.ds-row__acts .ds-btn)>.ico'),
+      seg: fill('.ds-seg__item[aria-checked="true"]>.ico'), segOff: fill('.ds-seg__item[aria-checked="false"]>.ico'),
+    };
+    host.remove();
+    return out;
+  });
+  for (const k of ["row", "pressed", "seg"]) assert.notEqual(r[k], "none", `${k}: тіло іконки має тонути`);
+  for (const k of ["chev", "act", "plain", "segOff"]) assert.equal(r[k], "none", `${k}: тон лише для власної іконки вибраного елемента`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* Острівець 2c після ревʼю: шлях застосунку. Острівець монтується без чипів (`app.js` — у спокої), `done` вставляє рядок
+   через `setIslandAgent`, а `done` → `done` його замінює. Обидва рядки стежать і за розміром (ResizeObserver), а не лише
+   за прокруткою: острівець поширшав — згасання зникає без жодного scroll. */
+test("острівець 2c: setIslandAgent вставляє й замінює рядок чипів, що стежить за розміром (ResizeObserver)", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { islandHTML, attachIsland, setIslandAgent } = await import("./ds-island.js");
+    const { browserEnv } = await import("./motion.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0";
+    document.body.append(host);
+    const words = { idle: "Agent", working: "Working", done: "Done" };
+    const agent = (state, chips = []) => ({ state, words, name: "Agent", live: `Agent: ${words[state]}`, chips, chipsLabel: "Changed pages" });
+    const pages = (p) => Array.from({ length: 8 }, (_, i) => ({ label: `${p} ${i + 1}` }));
+    const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    host.innerHTML = islandHTML({ agent: agent("working"), toolsHTML: '<span data-spacer style="display:inline-block;width:100px"></span>' });
+    const island = host.firstElementChild;
+    const spacer = host.querySelector("[data-spacer]");
+    attachIsland(island);
+    const more = () => island.querySelector(":scope > .ds-island__chips:not([data-leaving])").getAttribute("data-ds-more");
+    const width = async (w) => { spacer.style.width = `${w}px`; await frame(); return more(); };
+    setIslandAgent(island, agent("done", pages("Page")), browserEnv());
+    await frame();
+    const inserted = more();
+    const wide = await width(2000);
+    const narrow = await width(100);
+    setIslandAgent(island, agent("done", pages("Screen")), browserEnv());
+    await frame();
+    const replaced = more();
+    const replacedWide = await width(2000);
+    host.remove();
+    return { inserted, wide, narrow, replaced, replacedWide };
+  });
+  assert.equal(r.inserted, "end", "вставлений рядок (прихід done) стежить: гасне кінець");
+  assert.equal(r.wide, null, "острівець поширшав без прокрутки — ResizeObserver зняв згасання");
+  assert.equal(r.narrow, "end", "звузився — згасання повернулось");
+  assert.equal(r.replaced, "end", "замінений рядок (done → done) теж стежить");
+  assert.equal(r.replacedWide, null, "і за розміром теж");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

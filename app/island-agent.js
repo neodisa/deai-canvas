@@ -5,9 +5,10 @@
  * Кириличних рядкових літералів тут нема (`tests/i18n-literals.test.mjs`). Віку стану (`.claude-age`) нема: власник 01.12.2026.
  */
 import { esc } from "./esc.js";
+import { ISLAND_INTRO_MS } from "./ds-island.js";
 
-/** Довжина `appear` марки: `intro` на початку сесії, мс (спека 8.1). */
-export const INTRO_MS = 2440;
+/** Довжина `appear` марки: `intro` на початку сесії, мс (спека 8.1) — стала острівця ДС. */
+export const INTRO_MS = ISLAND_INTRO_MS;
 
 /** Фаза конвеєра сервера (`CLAUDE_PHASES` у serve.py) → стан острівця. */
 export const PHASE_STATE = Object.freeze({
@@ -72,6 +73,7 @@ export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
 /**
  * Модель `agent` для `islandHTML` / `setIslandAgent`. Бейдж: бурштиновий — чекають відповіді, інакше нейтральний — відкриті.
  * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. «+»: підпис без клавіші, клавіша «G» — окремо (підказка бере її з `data-tip-kbd`).
+ * `attrs` пігулки й «+» — дії делегації `#hud` (`agent`, `askagent`): їх ставить ДС, мосту в `island-host.js` нема.
  * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
  */
 export function islandAgentModel({ state, t, intro = false, pressed = false, awaiting = 0, open = 0, alert = false, addPressed = false, chips = [] }) {
@@ -80,10 +82,10 @@ export function islandAgentModel({ state, t, intro = false, pressed = false, awa
   return {
     state, words, name,
     live: state === "idle" ? name : `${name}: ${words[state]}`,
-    key: "island", intro: !!intro, pressed: !!pressed,
+    key: "island", intro: !!intro, pressed: !!pressed, attrs: 'data-act="agent"',
     count: awaiting > 0 ? { text: awaiting, tone: "warn" } : open > 0 ? { text: open, tone: "neutral" } : null,
     alert: alert ? t("agNoticed") : null,
-    add: { label: t("islAskAgent"), kbd: "G", pressed: !!addPressed },
+    add: { label: t("islAskAgent"), kbd: "G", pressed: !!addPressed, attrs: 'data-act="askagent"' },
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
 }

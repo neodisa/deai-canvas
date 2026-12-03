@@ -294,12 +294,15 @@
 .ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}
 .ds-island__agent+.ds-island__tools{margin-left:var(--ds-g-2);padding-left:var(--ds-g-2);box-shadow:inset 1px 0 0 var(--ds-line-1)}
 /* Рядок чипів — завжди один рядок висотою `--ds-h-island-chips` (договір із полотном): зайві чипи прокручуються вбік
-   (смуга прихована, фокус чипа прокручує до нього; краї гаснуть у полях рядка — обрізаний чип видно як «далі ще»);
-   ширини острівцю не додає — інструменти не зсуваються (М7). */
+   (смуга прихована, фокус чипа прокручує до нього); ширини острівцю не додає — інструменти не зсуваються (М7). Край гасне
+   в полі рядка лише тоді, коли за ним сховано чип: `data-ds-more` ставить `attachIsland` (ds-island.js); без нього — без
+   згасань. */
 .ds-island__chips{box-sizing:border-box;display:flex;align-items:center;gap:var(--ds-g-3);width:0;min-width:100%;
   height:var(--ds-h-island-chips);padding:var(--ds-g-2) var(--ds-g-5) var(--ds-g-4);overflow:auto hidden;scrollbar-width:none;
-  scroll-padding-inline:var(--ds-g-5);
-  mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
+  scroll-padding-inline:var(--ds-g-5)}
+.ds-island__chips[data-ds-more="start"]{mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5))}
+.ds-island__chips[data-ds-more="end"]{mask-image:linear-gradient(to right,var(--ds-bg-raised) calc(100% - var(--ds-g-5)),transparent)}
+.ds-island__chips[data-ds-more="start end"]{mask-image:linear-gradient(to right,transparent,var(--ds-bg-raised) var(--ds-g-5) calc(100% - var(--ds-g-5)),transparent)}
 .ds-island__chips>*{flex:none}
 .ds-island__chips-label{margin-right:var(--ds-g-2);color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);white-space:nowrap}
 

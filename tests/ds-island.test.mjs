@@ -2,7 +2,8 @@
    грида (М7), прихована жива область поза кнопками, чипи змінених сторінок — лише в `done`, з видимим підписом. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { islandHTML, ISLAND_STATES, ISLAND_MARK } from "../app/ds-island.js";
+import { islandHTML, ISLAND_STATES, ISLAND_MARK, ISLAND_INTRO_MS, chipsEdges, attachIsland } from "../app/ds-island.js";
+import { __tracks } from "../app/agent-mark.js";
 import { textOf } from "./_ds-html.mjs";
 
 const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
@@ -81,4 +82,35 @@ test("острівець не має власного тексту: усе ві�
   const html = islandHTML({ agent: { state: "done", words, name: "<n>", live: "<l>" }, chips: [{ label: "<u>" }], chipsLabel: "<s>" });
   assert.doesNotMatch(html, /<(b|i|n|l|u|s)>/);
   assert.equal(textOf(html), "&lt;i&gt;&lt;b&gt;&lt;b&gt;&lt;s&gt;&lt;u&gt;&lt;l&gt;");
+});
+
+/* Острівець 2c: те, що застосунок досі домальовував сам (міст `island-host.js`, власна стала `INTRO_MS`). */
+test("ISLAND_INTRO_MS — обчислений кінець треку appear марки (2440 мс): зміна марки червоніє тут, а не в застосунку", () => {
+  assert.equal(ISLAND_INTRO_MS, 2440);
+  assert.equal(ISLAND_INTRO_MS, __tracks().hybrid.appear.end);
+});
+
+test("атрибути викликача: agent.attrs — на пігулці, agent.add.attrs — на «+»; без них розмітка та сама", () => {
+  const plain = islandHTML({ agent: agent("idle", { add: { label: "Ask the agent", kbd: "G" } }) });
+  const html = islandHTML({ agent: agent("idle", { attrs: 'data-act="agent"', add: { label: "Ask the agent", kbd: "G", attrs: 'data-act="askagent"' } }) });
+  assert.match(html, /<button type="button" class="ds-island__pill" data-island="agent" data-act="agent" aria-pressed="false"/);
+  assert.match(html, / aria-pressed="false" data-island="add" data-act="askagent">/);
+  assert.equal(html.replace(' data-act="agent"', "").replace(' data-act="askagent"', ""), plain);
+  assert.equal((html.match(/data-act=/g) || []).length, 2, "кожен атрибут — рівно раз");
+});
+
+test("краї рядка чипів: гасне лише той, за яким сховано чип, а не саме поле рядка (inset)", () => {
+  const at = (scrollLeft, over) => chipsEdges({ scrollLeft, scrollWidth: 300 + over, clientWidth: 300, start: 12, end: 12 });
+  assert.equal(at(0, 0), "", "усе вміщається — без згасань");
+  assert.equal(at(0, 5), "", "майже вміщається: сховано лише частину поля — згасання нема, рамка чипа ціла");
+  assert.equal(at(0, 12), "", "сховано рівно поле — ще не чип");
+  assert.equal(at(0, 40), "end", "у спокої — гасне кінець");
+  assert.equal(at(20, 40), "start end", "посередині — обидва краї");
+  assert.equal(at(40, 40), "start", "у кінці — гасне початок");
+  assert.equal(at(5, 40), "end", "зсув у межах поля — початок не гасне");
+  assert.equal(typeof attachIsland, "function");
+  assert.doesNotThrow(() => attachIsland({ querySelector: () => null }), "без рядка чипів — нічого");
+  assert.doesNotThrow(() => attachIsland(null), "без острівця — нічого");
+  assert.doesNotThrow(() => attachIsland({ querySelector: () => ({ ownerDocument: { defaultView: null } }) }),
+    "рядок в інертному документі (DOMParser, <template>) — нічого");
 });

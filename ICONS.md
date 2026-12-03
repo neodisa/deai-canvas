@@ -81,6 +81,8 @@ Changed with the set: the flow tree's chevron went from its own 10 px drawing to
 - **Symbols carry no `fill`.** "No fill" is an attribute on the outer `<svg>` that `ico()` and `icoInline()` write.
   - Why: a `fill` on the symbol would stop the selected-state CSS from reaching the body. A presentation attribute on the outer `<svg>` gives way to that CSS.
   - Why not one CSS rule: it would miss pages without `ds.css`, such as the preview shell and SVG exports of flows.
+  - Code that builds its own `<svg>` around `<use href="#i-…">` sets `fill="none"` on that `<svg>` or calls `ico()`; otherwise the body fills solid. `tests/icons-hand-use.test.mjs` checks every script in `app/` except `vendor/` and `icons.js` itself. Modules never do this: a manifest names the icon and the core draws it with `ico()`.
+- **The tint reaches the element's own icon only** (a direct child: `.ds-row[aria-current="page"]>.ico` and the same for the checked segment and the pressed button). A current row also holds its chevron and its action buttons, and they stay as they are. The DS builders put the state icon as a direct child; a live gallery test checks both sides.
 - **The tint uses `color-mix`, not `fill-opacity`.** `fill-opacity` is inherited, so it would fade the solid dots too (ask, agent, bot, warn, help, keyboard, end, dot, stroke-width).
 - **Fixes after the first full sheet.**
   - Gear has 6 teeth (8 turned to mush at 1×).
