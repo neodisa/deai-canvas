@@ -30,12 +30,21 @@ const HTML = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><b
 <button id="js-alpha" data-cb-href="../alpha/index.html">js до alpha</button>
 </main>${NAV}</body></html>`;
 
-async function boot(t) {
-  const { dir, it1 } = taskFixture({ pages: ["alpha", "beta", "gamma", "gamma-empty"], html: HTML });
+/* Справжній цикл: `loop-a` і `loop-b` на кожному завантаженні шлють `location.href` на сусіда, поки лічильник у `sessionStorage`
+   нижчий за LOOP_N, — цикл сам добігає кінця. Сторінка скрипту-переходу не користується подіями людини. */
+const LOOP_N = 12;
+const LOOP_JS = (other) => `<script>window.addEventListener('load',function(){var n=+(sessionStorage.getItem('cbLoop')||0);`
+  + `if(n<${LOOP_N}){sessionStorage.setItem('cbLoop',n+1);setTimeout(function(){location.href='../${other}/index.html'},30)}})</script>`;
+const loopHtml = (id) => HTML(id).replace("</body>", `${LOOP_JS(id === "loop-a" ? "loop-b" : "loop-a")}</body>`);
+
+async function boot(t, { loop = false } = {}) {
+  const ids = ["alpha", "beta", "gamma", "gamma-empty", ...(loop ? ["loop-a", "loop-b"] : [])];
+  const { dir, it1 } = taskFixture({ pages: ids, html: (id) => (id.startsWith("loop-") ? loopHtml(id) : id === "alpha" && loop ? HTML(id).replace("</main>", '<a id="to-loop" href="../loop-a/index.html">до циклу</a></main>') : HTML(id)) });
   writeFileSync(path.join(it1, "pages.json"), JSON.stringify({ pages: [
     { id: "alpha", name: "Alpha", published: true },
     { id: "beta", name: "Beta", published: true },
     { id: "gamma", name: "Gamma", published: true, children: [{ id: "gamma-empty", name: "Empty", kind: "state", published: true }] },
+    ...(loop ? [{ id: "loop-a", name: "Loop A", published: true }, { id: "loop-b", name: "Loop B", published: true }] : []),
   ] }));
   const { child, url } = await startServer(dir, { portBase: PORT_BASE, supabase: true });   // командний канал → є і C, і G
   t.after(() => child.kill());
@@ -78,9 +87,15 @@ async function works(env, kind, why) {
   await f.click("#p");
   assert.equal(await f.evaluate(() => !!document.querySelector("[data-comment-layer]")?.shadowRoot?.querySelector("textarea")),
     true, `${why}: клік відкриває форму (${kind})`);
-  await f.evaluate(() => window.CommentLayer.setCommentMode(false));   // вимкнули режим: наступна перевірка стартує з нуля
-  await page.waitForFunction(() => !document.getElementById("frame").contentWindow.CommentLayer.commentMode);
-  await page.waitForTimeout(150);
+  /* Закриваємо форму (Escape у ній) і вимикаємо режим: наступна перевірка стартує з нуля. Форма лишається в DOM, але схована, —
+     чекаємо умову, а не фіксовану паузу. */
+  await page.keyboard.press("Escape");
+  await f.evaluate(() => window.CommentLayer.setCommentMode(false));
+  await page.waitForFunction(() => {
+    const w = document.getElementById("frame").contentWindow;
+    const tas = [...(w.document.querySelector("[data-comment-layer]")?.shadowRoot?.querySelectorAll("textarea") || [])];
+    return !w.CommentLayer.commentMode && tas.every((x) => x.getClientRects().length === 0);
+  }, null, { timeout: 8000 }).catch(() => assert.fail(`${why}: режим не вимкнувся або форма лишилась (${kind})`));
 }
 const bothModes = async (env, why) => { await works(env, "C", why); await works(env, "G", why); };
 
@@ -112,12 +127,63 @@ test("(c) посилання на стан: рядок стану поточни
    за ~1 с; після кожного рамка мусить повернутись на коментатора. До виправлення четвертий хід вмикав замок, і далі нічого не працювало. */
 test("(d) швидка ходьба кліками (7 ходів за кілька секунд) не вимикає коментатора", async (t) => {
   const env = await boot(t);
-  const started = Date.now();
+  const stamps = [];
   const route = [["#to-beta", "beta"], ["#to-alpha", "alpha"], ["#js-gamma", "gamma"], ["#js-alpha", "alpha"], ["#to-beta", "beta"], ["#to-alpha", "alpha"], ["#to-beta", "beta"]];
   for (const [sel, id] of route) {
+    stamps.push(Date.now());
     await (await env.frame()).click(sel);
     await at(env, id);
   }
-  assert.ok(Date.now() - started < 3000 * 2, "ходи швидкі (інакше перевірка порожня)");
+  /* Перевірка не порожня, лише коли запобіжник МІГ спрацювати: чотири ходи поспіль вклалися в його вікно 3 с. */
+  const fast = stamps.some((_, i) => i + 3 < stamps.length && stamps[i + 3] - stamps[i] < 3000);
+  assert.ok(fast, `є чотири ходи поспіль у межах 3 с (інакше перевірка порожня): ${stamps.map((x) => x - stamps[0]).join(", ")}`);
   await bothModes(env, "після семи швидких ходів");
+});
+
+/* Те саме клавіатурою: Enter на посиланні чи кнопці — теж довірена подія людини (`keydown`), і замок скидається нею. */
+test("(e) швидка ходьба клавіатурою (7 ходів, Enter на посиланні чи кнопці) не вимикає коментатора", async (t) => {
+  const env = await boot(t);
+  const route = [["#to-beta", "beta"], ["#to-alpha", "alpha"], ["#js-gamma", "gamma"], ["#js-alpha", "alpha"], ["#to-beta", "beta"], ["#to-alpha", "alpha"], ["#to-beta", "beta"]];
+  for (const [sel, id] of route) {
+    await (await env.frame()).focus(sel);
+    await env.page.keyboard.press("Enter");
+    await at(env, id);
+  }
+  await bothModes(env, "після семи ходів клавіатурою");
+});
+
+/* Справжній цикл вмикає замок; синтетичні події (`isTrusted === false`) його не скидають, людський крок — скидає. */
+test("(f) справжній цикл вмикає замок; синтетичні pointerdown/keydown не скидають, довірений клік — скидає", async (t) => {
+  const env = await boot(t, { loop: true });
+  const { page } = env;
+  const raw = () => page.evaluate(() => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return w.location.pathname.startsWith("/it-assets/") && !w.CommentLayer; } catch { return false; }
+  });
+  /* Лічильник дійшов до кінця (остання сторінка циклу не шле далі), документ рамки готовий. */
+  const settled = () => page.waitForFunction((n) => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return +w.sessionStorage.getItem("cbLoop") === n && w.document.readyState === "complete"; } catch { return false; }
+  }, LOOP_N, { timeout: 20000 });
+  /* Заходимо в цикл ЛІНКОМ з `alpha`, а не рядком панелі: клік по рядку лишає його в `panelSel`, і `aria-selected` далі показує
+     цей рядок, а не відкриту сторінку (поведінка поза межами замка), — `at(…, "beta")` наприкінці мусить бачити сторінку. */
+  await (await env.frame()).click("#to-loop");
+  await settled();
+  await page.waitForTimeout(600);   // негативна перевірка: даємо оболонці шанс (хибно) повернути рамку на коментатора
+  assert.equal(await raw(), true, "цикл: замок тримає рамку на сирому файлі без коментатора");
+
+  const f = await env.frame();
+  await f.evaluate((n) => {   // синтетичні події не від людини: замок скидати не вони
+    window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    sessionStorage.setItem("cbLoop", String(n - 1));
+    location.href = "../loop-b/index.html";   // ще один автоматичний хід (скриптом, не людиною)
+  }, LOOP_N);
+  await settled();
+  await page.waitForTimeout(600);
+  assert.equal(await raw(), true, "синтетичні pointerdown/keydown не скидають замок: рамка лишилась на сирому файлі");
+
+  await (await env.frame()).click("#to-beta");   // довірений клік людини: замок скинуто, хід іде через оболонку
+  await at(env, "beta");
+  await bothModes(env, "після людського кроку з замка");
 });
