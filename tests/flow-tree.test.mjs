@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { readFlows, LOOSE_ID } from "../app/flow-model.js";
 import { t, setLang } from "../app/i18n.js";
 import {
@@ -393,7 +394,7 @@ test("P21: підфлоу в «Шарах» — власний підпис, і�
 test("P8: роздільник крихт — іконка-шеврон, а не «/»; поточна — <b>; попередні — кнопки", () => {
   const h = crumbsHTML([{ id: "r", title: "Корінь" }, { id: "c", title: "Дитина" }]);
   assert.ok(!h.includes(">/<"));
-  assert.match(h, /<span class="ft-sep" aria-hidden="true"><svg [^>]*viewBox="0 0 24 24"/);
+  assert.match(h, /<span class="ft-sep" aria-hidden="true"><svg [^>]*viewBox="0 0 16 16"/);
   assert.match(h, /<b>Дитина<\/b>/);
   assert.match(h, /<button[^>]*data-flow="r"/);
 });
@@ -404,4 +405,13 @@ test("P20: рядки «Шарів» і «Флоу» малюють іконки
     assert.ok(!h.includes("<use"), `${kind}: без <use>`);
   }
   assert.ok(rowHTML({ id: "a", title: "A", depth: 0, hasKids: false, open: true, steps: 1 }, { sel: false, hover: false }).includes(icoInline(KIND_ICON.flow, 14)));
+});
+
+test("шеврон, «⋯» і «+» дерева — набір ядра (icoInline): шеврон 14, як у рядку ДС; «⋯» 14; «+» 12", () => {
+  const h = rowHTML({ id: "a", title: "A", depth: 0, hasKids: true, open: true, steps: 1 }, { sel: false, hover: false, more: true });
+  assert.ok(h.includes(icoInline("chevright", 14)), "шеврон");
+  assert.ok(h.includes(icoInline("dots", 14)), "«⋯»");
+  const src = readFileSync(new URL("../app/flow-tree.js", import.meta.url), "utf8");
+  assert.match(src, /^const PLUS = icoInline\("plus", 12\);$/m, "«+» нового флоу");
+  assert.doesNotMatch(src, /viewBox="0 0 1[024] 1[024]"/, "власних SVG у дереві не лишилось");
 });

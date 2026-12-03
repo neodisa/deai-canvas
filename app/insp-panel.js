@@ -22,24 +22,12 @@ import { ico } from "./icons.js";
 import { t } from "./i18n.js";
 
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
-const SVG = (d) => `<svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"`
-  + ` stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-/* Підписи полів-іконок (з затвердженого прототипу). */
+/* Підписи полів-іконки — набір ядра (`icons.js`, ICONS.md), 13 px. */
 const GLYPH = {
-  padX: SVG('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7.5 8.5v7M16.5 8.5v7"/>'),
-  padY: SVG('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8.5 8h7M8.5 16h7"/>'),
-  marX: SVG('<rect x="7.5" y="6" width="9" height="12" rx="1.5"/><path d="M3 4v16M21 4v16"/>'),
-  marY: SVG('<rect x="6" y="7.5" width="12" height="9" rx="1.5"/><path d="M4 3h16M4 21h16"/>'),
-  radius: SVG('<path d="M5 20V11a6 6 0 0 1 6-6h8"/>'),
-  strokeW: SVG('<path d="M4 7h16"/><path d="M4 15h16" stroke-width="3.5"/>'),
-  lh: SVG('<path d="M4 4h16M4 20h16M12 8v8M9.5 10.5 12 8l2.5 2.5M9.5 13.5 12 16l2.5-2.5"/>'),
-  ls: SVG('<path d="M5 5v14M19 5v14M8 12h8M10.5 9.5 8 12l2.5 2.5M13.5 9.5 16 12l-2.5 2.5"/>'),
-  sides: SVG('<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/>'),
+  padX: ico("padx", 13), padY: ico("pady", 13), marX: ico("marx", 13), marY: ico("mary", 13), radius: ico("radius", 13),
+  strokeW: ico("strokew", 13), lh: ico("lineh", 13), ls: ico("letters", 13), sides: ico("sides", 13),
 };
-const ARROW = {
-  row: SVG('<path d="M4 12h15M13 6l6 6-6 6"/>'),
-  column: SVG('<path d="M12 4v15M6 13l6 6 6-6"/>'),
-};
+const ARROW = { row: ico("ango", 13), column: ico("down", 13) };
 
 /** Підпис поля: іконка або літера. Тягнеться вліво-вправо («скраб») — `data-scrub` = властивості. */
 function labelHTML(f, ro) {

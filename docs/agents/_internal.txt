@@ -22,6 +22,8 @@ bin/shots-manifest.mjs — helper of bin/shoot.mjs
 bin/shots-progress.mjs — helper of bin/shoot.mjs
 bin/shots-shutter.mjs — helper of bin/shoot.mjs
 bin/shots-stamp.mjs — helper of bin/shoot.mjs
+bin/icons-set.mjs — geometry of the icon set, read only by bin/icons.mjs
+bin/icons.mjs — regenerates the icon blocks of app/icons.js and the commenter copy, run by a maintainer
 bin/migrate_liga.py — one-off migration of a legacy space, run by a person
 bin/registry.py — legacy task registry of one team, run by a person
 bin/roots.py — legacy work roots of one team, run by a person

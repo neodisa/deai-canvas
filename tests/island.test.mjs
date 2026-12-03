@@ -112,16 +112,16 @@ test("порядок: коментарі, режими, заморозка, ін
 
 /* ---- 0.32.0 Task 2: острівець превʼю (набір кнопок) ---- */
 const SEP = '<span class="isl-sep" aria-hidden="true"></span>';
-const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}"${title === "Коментар · C" ? ' aria-keyshortcuts="c"' : ""} aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
-const INSP_BTN = (on) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
-const BUG_BTN = '<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" title="Баг / ідея"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-bug"/></svg></button>';
-const CLEAN_BTN = '<button class="isl-btn" data-act="clean" aria-label="Сховати інтерфейс" title="Сховати інтерфейс (⇧⌘\\)"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-clean"/></svg></button>';
+const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}"${title === "Коментар · C" ? ' aria-keyshortcuts="c"' : ""} aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
+const INSP_BTN = (on) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
+const BUG_BTN = '<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" title="Баг / ідея"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-bug"/></svg></button>';
+const CLEAN_BTN = '<button class="isl-btn" data-act="clean" aria-label="Сховати інтерфейс" title="Сховати інтерфейс (⇧⌘\\)"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-clean"/></svg></button>';
 
 test("Deai без опції `tools` — розмітка байт у байт (flow-2c: П Т-В21 — C із title ptCommentTip, після нього G)", () => {
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsOn: true, commentsCount: 3 }),
     CMT_BTN(true, 3, "Коментар · C") + INSP_BTN(true) + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", commentsNew: 2 }),
-    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-keyshortcuts="c" aria-label="Коментарі: нових від команди — 2" title="Коментар · C"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
+    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-keyshortcuts="c" aria-label="Коментарі: нових від команди — 2" title="Коментар · C"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
   assert.equal(islandToolsHTML({ screen: "home" }), BUG_BTN);
 });
 

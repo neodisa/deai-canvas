@@ -36,15 +36,15 @@ const PANEL = { full: FULL_MODEL(), min: MIN_MODEL(), grid: grid(), sides: sides
 const S = (o = {}) => ({ shellMode: "layout", on: true, model: FULL_MODEL(), tune: null, tuneOther: 0, tuneMissing: [], ...o });
 
 const GOLDEN = {
-  "panel:full": "5adabbea13470ea2c9dfe966bfcee9cc401db0899395353a9b97b0ba2dfd22eb",
-  "panel:min": "8bfffd587b6e93482d319651138b76699610486807e6e27d1fcbae2d550d8a8b",
-  "panel:grid": "9549821faa560af7bcdde31fbb94b180fab79a0a38bca6e5f1a8b1eddf3336cb",
-  "panel:sides": "f55871367eed1289b123a6ddfde5564ad55e0d534d12cb9c96d52b2b8d3c2f4f",
-  "panel:nofill": "77ab0e3ebc654b13e199e374305249ef594bdcb15dd99dfa997f44c570e4f8e5",
-  "panel:mixed": "4cebb1ba4b84e3308a153bb7f0b37a3a6da21ad6935e8a9e04903e4693e56375",
+  "panel:full": "39bc5242ec805d1a6caf6cea25741acf81f33a5e25a2c4a9df1dd8db092ab6b2",
+  "panel:min": "9c2cf82840513db7208e84001dd77f5d0a1c7769a07822fe3297000f3087b594",
+  "panel:grid": "386e0678fbcee672fd56ce713af987b27bbc587593f69e536ee038bd3ceda702",
+  "panel:sides": "151f458ba318012ed7734d6240d2bbfee58f7d0b66e35f1a8f0a7934c68fd5f7",
+  "panel:nofill": "3f378b1e4b7b28482f3e781a78fe3ec1d0a616e4a38d9e2636d3a2965f5f4177",
+  "panel:mixed": "8d760b2aa0bc5234a8071ce40f69aae91eeb68e15c3ba390f4f96efcc0210c04",
   "panel:null": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "inspect:full": "f2e99419709205bb93e2133154d7b3dae2f6ba9fe6fb8f977958711c4bb88590",
-  "inspect:nomodel": "66410e0a0640e42f48b58df6dfaf58552273c8a51d80d727c30e65dd324f7281",
+  "inspect:full": "d9bfd6669419038362050b21eaf8183d90608c387baa5bc561db3b034a022b85",
+  "inspect:nomodel": "5a1efc55f005f8fcd5adc7d990e617616b3783d5508708a68017470d88860d6c",
 };
 
 for (const [name, m] of Object.entries(PANEL)) {

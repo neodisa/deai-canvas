@@ -14,6 +14,7 @@
  * No build step, no framework assumptions.
  */
 import { buildContextBundle, iterationOf } from './context-bundle.js';
+import { ICONS as SET_ICONS, ICON_ATTRS } from './icons.js';
 import { audiencesHTML, notifyAudience } from './audiences.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
@@ -77,35 +78,16 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
    * 4. The widget (Shadow DOM). Pins overlay the host page; a side panel lists
    *    open comments and history.
    * ========================================================================= */
-  // Thin-line inline SVG icons (no external font/CDN). icon(name, size) → markup string.
-  const ICONS = {
-    search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
-    x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
-    eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.15A10.8 10.8 0 0112 6c6.4 0 10 6 10 6a17.6 17.6 0 01-3.4 3.95M6.5 6.55A17.4 17.4 0 002 12s3.6 6.5 10 6.5a10.7 10.7 0 004.2-.85"/>',
-    sort: '<path d="M7 4v14M4 15l3 3 3-3M17 20V6M14 9l3-3 3 3"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
-    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 5l4 4"/>',
-    check: '<path d="M4 12.5l5 5L20 6"/>',
-    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
-    reopen: '<path d="M4 12a8 8 0 108-8 8 8 0 00-6.6 3.5M4 4v3.5h3.5"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>',
-    comment: '<path d="M21 12a8 8 0 01-11.5 7.2L4 20l1.2-4.3A8 8 0 1121 12z"/>',
-    element: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/>',
-    text: '<path d="M5 6h14M12 6v12M9 19h6"/>',
-    multi: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
-    area: '<path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>',
-    arrow: '<path d="M7 17L17 7M17 7H9M17 7v8"/>',
-    freeze: '<path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/><path d="M12 6.5l2.5-2M12 6.5L9.5 4.5M12 17.5l2.5 2M12 17.5l-2.5 2"/>',
-    // For audience rows. Generic on purpose — a host picks one of these by
-    // NAME; this widget must not learn what its channels mean.
-    bot: '<path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
+  // Іконки — набір Deai: копія, згенерована з набору ядра (`./icons.js`, ICONS.md; сітка 16, лінія 1.25). Хост обирає
+  // значок аудиторії (bot, team…) за ІМЕНЕМ — віджет не знає, що означають його канали. icon(name, size) → розмітка.
+  // Марка агента — не іконка набору: свій малюнок на сітці 24 (MARK_ATTRS).
+  const MARKS = {
     // Марка агента (рамка, око, «рука» під рамкою) — лише в шапці форми піна, коли хост задав адресата `local`.
     agent: '<rect x="3.5" y="3.5" width="17" height="13" rx="3.5"/><rect x="9" y="8" width="6" height="3.5" rx="1.75" fill="currentColor" stroke="none"/><path d="M6.5 20.5h5"/>'
       + '<path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>',
-    team: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>'
-      + '<path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>',
   };
+  const ICONS = { ...SET_ICONS, ...MARKS };
+  const MARK_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"';
   /**
    * Підпис ширини, на якій поставлено пін.
    *
@@ -207,8 +189,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   }
 
   function icon(n, s) {
-    return '<svg class="ic" width="' + (s || 16) + '" height="' + (s || 16) + '" viewBox="0 0 24 24" fill="none" ' +
-      'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[n] || '') + '</svg>';
+    const attrs = Object.prototype.hasOwnProperty.call(MARKS, n) ? MARK_ATTRS : ICON_ATTRS;
+    return '<svg class="ic" width="' + (s || 16) + '" height="' + (s || 16) + '" ' + attrs + '>' + (ICONS[n] || '') + '</svg>';
   }
 
   /* Шапка форми піна. Марка в ній — лише коли адресата ЗАДАВ хост (`setAudience`), а його аудиторія просить марку полем `mark` (імʼя

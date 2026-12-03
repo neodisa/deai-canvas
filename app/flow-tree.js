@@ -107,9 +107,9 @@ export function flowChecks(checks, flowId) {
   return { flowLevel, byRef };
 }
 
-const CHEV = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 2l3 3-3 3"/></svg>';
-const DOTS = '<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/><circle cx="11" cy="7" r="1.2"/></svg>';
-const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2v8M2 6h8"/></svg>';
+const CHEV = icoInline("chevright", 14);   // як у рядку ДС (ds-row)
+const DOTS = icoInline("dots", 14);
+const PLUS = icoInline("plus", 12);
 // Іконки — єдиний набір `icons.js` (інлайн: фікстура й експорт не мають спрайта); тип з даних береться лише ключем таблиці, у розмітку не йде.
 const iconOf = (kind) => icoInline(Object.hasOwn(KIND_ICON, kind) ? KIND_ICON[kind] : KIND_ICON.screen, 14);
 const depthOf = (d) => Math.max(0, Number(d) || 0);
