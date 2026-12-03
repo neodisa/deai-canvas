@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { assetsPageOf } from "../app/frame-nav.js";
+import { assetsPageOf, isCommentedBase } from "../app/frame-nav.js";
 
 const PAGES = [
   { id: "main", name: "Головна" },
@@ -83,4 +83,20 @@ test("слід замка: pushErrRing викликається один раз 
   assert.ok(edge, "рядок із `if (fd) {…}` не знайдено: його переформатували — онови цей охоронець (навмисна сигналізація)");
   assert.match(edge[0], /if \(!fd\.follow\) \{[^}]*followLatchKey = latchKey;[^}]*pushErrRing\(/, "слід мусить бути в гілці `!fd.follow` поряд із `followLatchKey = latchKey`; якщо рядок замка переформатовано — онови охоронець");
   assert.doesNotMatch(edge[0], /(id|task|picked|iteration|latchKey)[^;]*redirect-loop/i, "у повідомленні нема ідентифікаторів");
+});
+
+test("isCommentedBase: база макета цієї ітерації, у т.ч. вкладена сторінка", () => {
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/", "it1"), true);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/sub/", "it1"), true);
+});
+
+test("isCommentedBase: чужа ітерація, префікс-збіг, не it-assets, порожнє й сміття — false", () => {
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it2/alpha/", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it10/alpha/", "it1"), false, "it1 не збігається з it10");
+  assert.equal(isCommentedBase("http://127.0.0.1:1/commented", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/other/it-assets/it1/", "it1"), false);
+  assert.equal(isCommentedBase(undefined, "it1"), false);
+  assert.equal(isCommentedBase("", "it1"), false);
+  assert.equal(isCommentedBase("не url", "it1"), false);
+  assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/", ""), false);
 });

@@ -8,7 +8,7 @@ import { GAP, HEAD, ROW_TITLE_TOP } from './canvas-geom.js';
 import { buildRows } from './rows-model.js';
 import { flatten as flattenTree, pathOf, topIds, visibleIds, visibleRows, statsOf, stepRow, firstChildRow, rowRange, errKey } from './tree-model.js';
 import { canMove } from './page-order.js';
-import { assetsPageOf, followDecision, hashFor } from './frame-nav.js';
+import { assetsPageOf, followDecision, hashFor, isCommentedBase } from './frame-nav.js';
 import { readFlows, framesOf, shotKey, shotVersion, stateQuery, stateToHash, stateFromHash, draftFlow, looseFlow, flowStateOf, LOOSE_ID, DRAFT_ID } from './flow-model.js';
 import { checkFlows } from './flow-check.js';
 import { flowTree, flowCrumbs, flowChecks, crumbsHTML, renderFlowPanel, setPanelHighlight, foldKey, foldLayersKey } from './flow-tree.js';
@@ -5117,12 +5117,13 @@ function liveTuneCount() {
   return Math.max(0, (packageJSON(tuneState, page).editCount || 0) - tuneMissing.length);
 }
 
-/** Вікно рамки, у якому зараз живий макет, або null. */
+/** Вікно рамки, у якому зараз живий макет, або null. Адреса рамки тут не міродайна: відносний `history.pushState` у макеті
+ *  виводить її з `/commented`, хоча документ той самий. Маркер — коментатор + `<base>` від `_commented` під `/it-assets/<it>/`. */
 function mockupWindow() {
   if (mode === 'canvas' || !picked) return null;
   try {
     const w = frame.contentWindow;
-    return w && w.document && w.location.pathname === '/commented' ? w : null;
+    return w && w.document && w.CommentLayer && isCommentedBase(w.document.querySelector('base')?.href, picked) ? w : null;
   } catch (e) { return null; }
 }
 

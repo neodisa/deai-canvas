@@ -11,10 +11,11 @@
  * Перевірка «працює» — те, що бачить дизайнер: режим вмикається, елемент під курсором має обвідку `cl-hl`, клік відкриває форму.
  */
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { CAPTURE_SRC } from "../../app/figma-capture.js";
 import { hermeticLiga } from "./_liga-supabase.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 
@@ -26,6 +27,7 @@ const HTML = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><b
 <a id="to-beta" href="../beta/index.html">до beta</a>
 <a id="to-alpha" href="../alpha/index.html">до alpha</a>
 <a id="to-state" href="../gamma-empty/index.html">до стану</a>
+<a id="to-extra" href="../extra/index.html">до сирої сторінки поза деревом</a>
 <button id="js-gamma" data-cb-href="../gamma/index.html"><span id="js-inner">js до gamma</span></button>
 <button id="js-alpha" data-cb-href="../alpha/index.html">js до alpha</button>
 </main>${NAV}</body></html>`;
@@ -46,6 +48,10 @@ async function boot(t, { loop = false } = {}) {
     { id: "gamma", name: "Gamma", published: true, children: [{ id: "gamma-empty", name: "Empty", kind: "state", published: true }] },
     ...(loop ? [{ id: "loop-a", name: "Loop A", published: true }, { id: "loop-b", name: "Loop B", published: true }] : []),
   ] }));
+  /* Сира сторінка ПОЗА деревом (немає в `pages.json`) із власним `window.CommentLayer`: прототип може везти свій шар коментарів. */
+  mkdirSync(path.join(it1, "extra"), { recursive: true });
+  writeFileSync(path.join(it1, "extra", "index.html"),
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><script>window.CommentLayer={_inited:true}</script></head><body><h1>extra</h1></body></html>`);
   const { child, url } = await startServer(dir, { portBase: PORT_BASE, supabase: true });   // командний канал → є і C, і G
   t.after(() => child.kill());
   const browser = await chromium.launch();
@@ -279,4 +285,48 @@ test("(j) посилання рамки на ТУ САМУ сторінку не
   }, null, { timeout: 20000 });
   const st = await state(page);
   assert.deepEqual(["alpha", "gamma"].map((id) => [st[id].sel, st[id].multi]), [[true, true], [true, true]], "⌘-вибір пережив посилання на ту саму сторінку");
+});
+
+/* «В Figma» після `history.pushState` у макеті. Відносний `pushState` резолвиться проти `<base>`, який `_commented` вставляє
+   в макет, тож адреса рамки йде з `/commented`, а документ (і коментатор) лишається тим самим. Раніше `mockupWindow()` дивився
+   на `pathname === '/commented'`, повертав `null`, і кнопка мовчки нічого не робила. Маркер тепер — `w.CommentLayer` + `<base>`
+   під `/it-assets/<ітерація>/`. Скрипт захоплення підміняємо (мережі нема): `figma.captureForDesign` висить, тож «Копіюю…» видно.
+   «Почалось» читаємо СИНХРОННО після кліку: тост «Копіюю макет…» (ставить `copyToFigma`) і тег скрипта захоплення в документі рамки. */
+const FIGMA_STUB = "window.figma={captureForDesign:function(){return new Promise(function(){})}}";
+const FIGMA_BTN = '#bar [data-act="figma"]';
+async function stubCapture(page) {
+  await page.route(CAPTURE_SRC, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: FIGMA_STUB }));
+}
+const figmaStarted = (page) => page.evaluate(async () => {
+  const { t } = await import("/app/i18n.js");
+  const w = document.getElementById("frame").contentWindow;
+  return { toast: document.getElementById("cv-toast")?.textContent === t("toastFigmaStart"), tag: !!w.document.querySelector("script[data-dc-figma]") };
+});
+
+test("(k) «В Figma» після pushState у макеті: захоплення стартує (адреса рамки поза /commented, документ той самий)", async (t) => {
+  const env = await boot(t);
+  await stubCapture(env.page);
+  const f = await env.frame();
+  await f.evaluate(() => { history.pushState(null, "", "?tab=2"); });
+  assert.match(await f.evaluate(() => location.pathname), /^\/it-assets\/it1\/alpha\//, "адреса рамки пішла з /commented (інакше перевірка порожня)");
+  assert.equal(await f.evaluate(() => !!window.CommentLayer), true, "документ той самий: коментатор живий");
+  await env.page.click(FIGMA_BTN);
+  assert.deepEqual(await figmaStarted(env.page), { toast: true, tag: true }, "після pushState «В Figma» стартує");
+});
+
+test("(l) «В Figma» на сирій сторінці поза деревом із власним CommentLayer: мовчить (не маркер коментованого документа)", async (t) => {
+  const env = await boot(t);
+  await stubCapture(env.page);
+  await (await env.frame()).click("#to-extra");
+  await env.page.waitForFunction(() => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return w.location.pathname === "/it-assets/it1/extra/index.html" && w.document.readyState === "complete"; } catch { return false; }
+  }, null, { timeout: 20000 });
+  /* Сирий файл не повертається на коментатора: `assetsPageOf` для нього `null`, а власний `CommentLayer` не ховає цього. Чекаємо ~1 с. */
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await env.page.evaluate(() => document.getElementById("frame").contentWindow.location.pathname), "/it-assets/it1/extra/index.html", `рамка лишилась на сирій сторінці (${i})`);
+    await env.page.waitForTimeout(100);
+  }
+  await env.page.click(FIGMA_BTN);
+  assert.deepEqual(await figmaStarted(env.page), { toast: false, tag: false }, "на чужому документі «В Figma» не стартує");
 });

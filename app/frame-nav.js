@@ -25,6 +25,14 @@ export function assetsPageOf(pathname, it, pages) {
   return f && f.kind !== "folder" ? id : null;
 }
 
+/** Чи `<base href>` документа — це база, яку вставляє `_commented` у макет ітерації `it`: `/it-assets/<it>/…`.
+ *  Лише `_commented` пише такий `<base>`, тож пара «є `CommentLayer` + така база» відрізняє коментований документ від
+ *  сирої сторінки з власним шаром коментарів. Відсутній, зламаний чи чужий href — `false`; `it1` не збігається з `it10`. */
+export function isCommentedBase(baseHref, it) {
+  if (typeof baseHref !== "string" || !it) return false;
+  try { return new URL(baseHref).pathname.startsWith(`/it-assets/${it}/`); } catch { return false; }
+}
+
 /** Запобіжник від циклу редиректів: не більше `max` переходів за `windowMs`. Чиста — час і мітки приходять ззовні. */
 export function followDecision(stamps, now, max = 3, windowMs = 3000) {
   const live = (stamps || []).filter((t) => now - t < windowMs);
