@@ -36,12 +36,12 @@ const CASES = {
 };
 
 const GOLDEN = {
-  "dual:false, усе розгорнуто": "1d1a6f7eb1386d7c2cc40cae575359ec29a1ac281fafddc7e04f1aebc47d131a",
-  "dual:true, усе розгорнуто": "54f871f257b7db2922511431121f5002d8c81630f722f4c7de57f2ddd8b44232",
-  "dual:true, фільтр project": "14188b21ecd5a9c50c952f42d90d03d2e109f4db2281825c2387295c4f4f7487",
-  "питання «Видалити» на відкритому": "87a72f7a77df8056e54759626b37f2a42ddce0fe5e3fb02f45428b41418eed36",
-  "редагування відкритого": "8c31efedac5f2b5027d9424300a381ae73583e0caa1754257f0e26f3ab4701b8",
-  "згорнуті розділи": "d53d7bf1f0953f5c0b8ede34fcadabe1f9173ef24f6cc6be8ab7eba5e260e4a6",
+  "dual:false, усе розгорнуто": "4443ed66b5243595d50477977c36c022a73eef4116f5609e120da8c0f836af93",
+  "dual:true, усе розгорнуто": "364703fba32e1cbc0b9dbd1ce03907d37e6116c08cabc8cb0945a04487a38ce6",
+  "dual:true, фільтр project": "ba48cd5c75830b77a20781d2a64a16948fa1d3b2bb2d092838d54c80810c402f",
+  "питання «Видалити» на відкритому": "7fe73cdc45040abc66c643414a9579d5d29c53269498217a767d7a684a9c8c36",
+  "редагування відкритого": "4f58890c03ecd25eae9a4fcf2b889404dce0a247103831811339e2fff065bbf1",
+  "згорнуті розділи": "94dd71341ce4aa88113b13eab8379b73b0c8e911786306aa040e01fd20327d50",
 };
 
 for (const [name, st] of Object.entries(CASES)) {

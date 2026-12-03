@@ -37,14 +37,14 @@ const S = (o = {}) => ({ shellMode: "layout", on: true, model: FULL_MODEL(), tun
 
 const GOLDEN = {
   "panel:full": "5adabbea13470ea2c9dfe966bfcee9cc401db0899395353a9b97b0ba2dfd22eb",
-  "panel:min": "8bfffd587b6e93482d319651138b76699610486807e6e27d1fcbae2d550d8a8b",
+  "panel:min": "1eb998600ab9081c9eeabc91704c71959b3fb5b6f5cb8b1ec8fb79ae53d26474",
   "panel:grid": "9549821faa560af7bcdde31fbb94b180fab79a0a38bca6e5f1a8b1eddf3336cb",
   "panel:sides": "f55871367eed1289b123a6ddfde5564ad55e0d534d12cb9c96d52b2b8d3c2f4f",
-  "panel:nofill": "77ab0e3ebc654b13e199e374305249ef594bdcb15dd99dfa997f44c570e4f8e5",
-  "panel:mixed": "4cebb1ba4b84e3308a153bb7f0b37a3a6da21ad6935e8a9e04903e4693e56375",
+  "panel:nofill": "f08bc5397f694525322cb5d882e5657df9c73929a06528ba70b1acfe2f6b3661",
+  "panel:mixed": "0755d06e5ff027e7fa24eec38a2c1b934c548c78dc9d8a4ee74f69b702857557",
   "panel:null": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "inspect:full": "f2e99419709205bb93e2133154d7b3dae2f6ba9fe6fb8f977958711c4bb88590",
-  "inspect:nomodel": "66410e0a0640e42f48b58df6dfaf58552273c8a51d80d727c30e65dd324f7281",
+  "inspect:full": "ae9b07a3de5c33a6586a8faad01e5398e9e2ecb6608a7de2b049b9d0a3eb20ae",
+  "inspect:nomodel": "5a1efc55f005f8fcd5adc7d990e617616b3783d5508708a68017470d88860d6c",
 };
 
 for (const [name, m] of Object.entries(PANEL)) {

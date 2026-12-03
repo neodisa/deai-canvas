@@ -393,7 +393,7 @@ test("P21: підфлоу в «Шарах» — власний підпис, і�
 test("P8: роздільник крихт — іконка-шеврон, а не «/»; поточна — <b>; попередні — кнопки", () => {
   const h = crumbsHTML([{ id: "r", title: "Корінь" }, { id: "c", title: "Дитина" }]);
   assert.ok(!h.includes(">/<"));
-  assert.match(h, /<span class="ft-sep" aria-hidden="true"><svg [^>]*viewBox="0 0 24 24"/);
+  assert.match(h, /<span class="ft-sep" aria-hidden="true"><svg [^>]*viewBox="0 0 16 16"/);
   assert.match(h, /<b>Дитина<\/b>/);
   assert.match(h, /<button[^>]*data-flow="r"/);
 });

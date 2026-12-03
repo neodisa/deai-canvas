@@ -57,3 +57,10 @@ test("блок ICONS: рядок на імʼя, сітка 16, лінія наб
     assert.ok(m[2].includes(`id="i-${m[1]}"`), m[1]);
   }
 });
+
+test("app/icons.js: блок ICONS — рівно те, що малює генератор (node bin/icons.mjs)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { spliceApp } = await import("../bin/icons-set.mjs");
+  const text = readFileSync(new URL("../app/icons.js", import.meta.url), "utf8");
+  assert.equal(spliceApp(text), text, "розійшовся з набором — node bin/icons.mjs");
+});

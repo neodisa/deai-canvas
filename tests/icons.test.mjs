@@ -64,6 +64,11 @@ test("ico() віддає <svg> з <use> на потрібний symbol і зад
   assert.match(html, /aria-hidden="true"/);
 });
 
+test("ico(): «без заливки» — атрибутом на зовнішньому <svg>, symbol заливки не несе", () => {
+  assert.match(ico("page"), /^<svg [^>]*fill="none"/);
+  assert.ok(!/<symbol[^>]* fill=/.test(ICONS.page), "fill на symbol не дасть CSS-заливці вибраного стану дійти до тіла");
+});
+
 test("ico() з невідомим імʼям кидає, а не малює порожнечу", () => {
   assert.throws(() => ico("немаТакої"), /немаТакої/);
 });

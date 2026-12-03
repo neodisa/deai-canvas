@@ -1,15 +1,16 @@
 /**
- * Один SVG-набір іконок замість того, що досі жило в смузі інструмента:
- * `＋ ⊞ ▢ ◎ ⇢ ▦ ⋯ 🔗 📄 📁 ☁ ● ↑ ⚠ ‹ ›` — емодзі, геометричні гліфи,
- * типографські стрілки й юнікод-каретки впереміш. Кожен новий контрол
- * приносив свій знак, бо однаковий вибір ніхто не фіксував — тепер це
- * фіксовано тут: 16px, stroke-width 1.7, currentColor, круглі закінчення.
- * Форми не намальовані наново — витягнуті скриптом (Task 6 Step 3) із
- * затвердженого прототипу `docs/proto/shell.html`, секція «ОДИН НАБІР ІКОН».
+ * Один SVG-набір іконок оболонки — стиль B · Fine: сітка 16, лінія 1.25, круглі закінчення, currentColor (правила й
+ * рішення — `ICONS.md` у корені). Блок `ICONS` нижче ЗГЕНЕРОВАНО з геометрії `bin/icons-set.mjs` командою
+ * `node bin/icons.mjs` — руками не правити: `tests/icons-set.test.mjs` звіряє файл із генератором. Нова іконка —
+ * обʼєкт у `bin/icons-set.mjs` і імʼя в `APP_NAMES`, далі генератор.
  *
  * `ICONS` — мапа імʼя → розмітка `<symbol>`, зібрані разом у рядок `SPRITE`
- * (один `<svg><defs>` на всю сторінку, Task 7 вставляє його в `index.html`).
- * `ico(name)` малює `<use>` на потрібний symbol.
+ * (один `<svg><defs>` на всю сторінку; `app.js` вставляє його в `#sprite`).
+ * `ico(name)` малює `<use>` на потрібний symbol. Імена — API: їх кличуть код і маніфести модулів
+ * (`docs/modules/authoring.md`), тому імена до набору B лишились — `APP_NAMES` веде кожне до обʼєкта набору.
+ *
+ * Symbol не несе `fill`: «без заливки» стоїть атрибутом на зовнішньому `<svg>` (`ico`, `icoInline`), а атрибут
+ * поступається CSS — правило вибраного стану в `ds.css` фарбує тіло іконки, лінії й суцільні крапки лишаються як є.
  *
  * Чому невідоме імʼя кидає, а не малює порожнечу: одрук на кшталт
  * `ico('inspekt')` замість `ico('inspect')` в іншому підході мовчки лишив би
@@ -20,270 +21,98 @@
  * `tests/i18n-keys.test.mjs` для `t('…')`.
  */
 export const ICONS = {
-  task: `<symbol id="i-task" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="7" width="19" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M2.5 12.5h19"/></symbol>`,
-  iter: `<symbol id="i-iter" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 3.5 21 8l-9 4.5L3 8z"/><path d="M3 12.5l9 4.5 9-4.5"/><path d="M3 17l9 4.5 9-4.5"/></symbol>`,
-  page: `<symbol id="i-page" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>`,
-  folder: `<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3 7.5A2 2 0 0 1 5 5.5h3.6a2 2 0 0 1 1.7 1l.7 1.2H19a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>`,
-  folderplus: `<symbol id="i-folderplus" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3 7.5A2 2 0 0 1 5 5.5h3.6a2 2 0 0 1 1.7 1l.7 1.2H19a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5"/><path d="M9.5 13.5h5"/></symbol>`,
-  state: `<symbol id="i-state" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3.4 3"/><path d="M9.5 12h5"/></symbol>`,
-  layout: `<symbol id="i-layout" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18"/></symbol>`,
-  overview: `<symbol id="i-overview" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/>
-  <rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>`,
-  grid: `<symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.5h17M3.5 15.5h17M9.5 3.5v17M15.5 3.5v17"/></symbol>`,
-  flow: `<symbol id="i-flow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="6" r="2.5"/><circle cx="18.5" cy="18" r="2.5"/>
-  <path d="M8 11 16 7M8 13l8 4"/></symbol>`,
-  desktop: `<symbol id="i-desktop" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></symbol>`,
-  tablet: `<symbol id="i-tablet" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>`,
-  mobile: `<symbol id="i-mobile" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.6h2"/></symbol>`,
-  inspect: `<symbol id="i-inspect" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></symbol>`,
-  /* «Сховати інтерфейс» (0.32.0, превʼю): чотири кути рамки — макет без оболонки. */
-  clean: `<symbol id="i-clean" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9"/><path d="M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9"/><path d="M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15"/><path d="M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15"/></symbol>`,
-  ruler: `<symbol id="i-ruler" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2" y="8" width="20" height="8" rx="2" transform="rotate(-45 12 12)"/>
-  <path d="M9 9.5l1.5 1.5M12 6.5l1.5 1.5M15 3.5 16.5 5"/></symbol>`,
-  /* Вкладка «Тюнер» (Task 15). Дві повзунки з ручками на РІЗНИХ позиціях —
-     саме це відрізняє «крутилку» від «налаштувань»: однакові позиції читались
-     би як два перемикачі. Родич `ruler` за вагою штриха, бо стоять вони в
-     одному сегменті й мусять важити однаково. */
-  sliders: `<symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 8h5M13 8h7M4 16h11M19 16h1"/>
-  <circle cx="11" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></symbol>`,
-  /* flow-2c: Т-В18 — піни агента й «Запитати агента»; без літералів кольору */
-  pin: `<symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>`,
-  ask: `<symbol id="i-ask" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M20.5 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.2-.65L4.5 21l1.3-4.3A7.5 7.5 0 0 1 13 4.5a7.5 7.5 0 0 1 7.5 8z"/>
-  <circle cx="13" cy="12.2" r="2.4" fill="currentColor" fill-opacity=".9" stroke="none"/></symbol>`,
-  comment: `<symbol id="i-comment" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M20.5 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.2-.65L4.5 21l1.3-4.3A7.5 7.5 0 0 1 13 4.5a7.5 7.5 0 0 1 7.5 8z"/></symbol>`,
-  cloud: `<symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M17.5 18.5H7a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.2a4.15 4.15 0 0 1-.5 8.3z"/></symbol>`,
-  up: `<symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 20V4M12 4l-6 6M12 4l6 6"/></symbol>`,
-  down: `<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 4v16M12 20l-6-6M12 20l6-6"/></symbol>`,
-  /* «Встановити як застосунок» (PWA): стрілка в лоток. Не `down` — той уже
-     означає «підтягнути з GitLab» (`glpull`), і два різні дії під одним
-     знаком у ⌘K читались би як одна. */
-  download: `<symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 4v10M8 10.5l4 4 4-4"/><path d="M4.5 15.5v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2.5"/></symbol>`,
-  ext: `<symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.5"/></symbol>`,
-  link: `<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9.5 14.5a4 4 0 0 1 0-5.66l2.83-2.83a4 4 0 0 1 5.66 5.66l-1.42 1.41"/>
-  <path d="M14.5 9.5a4 4 0 0 1 0 5.66l-2.83 2.83a4 4 0 0 1-5.66-5.66l1.42-1.41"/></symbol>`,
-  plus: `<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 5v14M5 12h14"/></symbol>`,
-  dots: `<symbol id="i-dots" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-  <circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></symbol>`,
-  chevdown: `<symbol id="i-chevdown" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M6 9.5l6 6 6-6"/></symbol>`,
-  chevright: `<symbol id="i-chevright" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9.5 6l6 6-6 6"/></symbol>`,
-  chevleft: `<symbol id="i-chevleft" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M14.5 6l-6 6 6 6"/></symbol>`,
-  camera: `<symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3 8.5A2 2 0 0 1 5 6.5h1.8l1-1.7a1.5 1.5 0 0 1 1.3-.8h5.8a1.5 1.5 0 0 1 1.3.8l1 1.7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-  <circle cx="12" cy="12.5" r="3.2"/></symbol>`,
-  refresh: `<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V10h-5.4"/></symbol>`,
-  stop: `<symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="6" y="6" width="12" height="12" rx="2"/></symbol>`,
-  lock: `<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>`,
-  warn: `<symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 4.2 21 19.5H3z"/><path d="M12 9.5v4.2M12 16.6v.1"/></symbol>`,
-  check: `<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4.5 12.5l5 5L19.5 7"/></symbol>`,
-  x: `<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M6 6l12 12M18 6 6 18"/></symbol>`,
-  bug: `<symbol id="i-bug" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="7" y="7" width="10" height="13" rx="5"/><path d="M9.5 7V5.5a2.5 2.5 0 0 1 5 0V7"/><path d="M12 11v9"/><path d="M7 12H3.5M20.5 12H17M7.5 8.5 5 6M16.5 8.5 19 6M7 16.5l-3 2M17 16.5l3 2"/></symbol>`,
-  gear: `<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>`,
-  search: `<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>`,
-  help: `<symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.32c-.6.25-1 .84-1 1.5v.28"/><path d="M12 16.8v.1"/></symbol>`,
-  panel: `<symbol id="i-panel" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></symbol>`,
-  pencil: `<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17z"/><path d="M14.5 5.5 18.5 9.5"/></symbol>`,
-  copy: `<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="8.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M15.5 8.5V5.7a2.2 2.2 0 0 0-2.2-2.2H5.7A2.2 2.2 0 0 0 3.5 5.7v7.6a2.2 2.2 0 0 0 2.2 2.2H8.5"/></symbol>`,
-  trash: `<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4.5 7h15M9.5 7V4.8A1.3 1.3 0 0 1 10.8 3.5h2.4A1.3 1.3 0 0 1 14.5 4.8V7"/>
-  <path d="M6.5 7l.8 12.2A1.8 1.8 0 0 0 9.1 21h5.8a1.8 1.8 0 0 0 1.8-1.8L17.5 7"/></symbol>`,
-  eye: `<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>`,
-  dot: `<symbol id="i-dot" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-  <circle cx="12" cy="12" r="4.5"/></symbol>`,
-  globe: `<symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5S14.4 18.2 12 20.5c-2.4-2.3-3.6-5.1-3.6-8.5S9.6 5.8 12 3.5z"/></symbol>`,
-  /* Гліф Figma (T-41, кнопка «В Figma») — п'ять фігур знака, намальованих тим
-     самим штрихом, що й решта спрайта, а не кольоровий логотип: у смузі
-     іконки однотонні й беруть колір з `currentColor`. */
+  task: `<symbol id="i-task" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.625A2 2 0 0 1 4.625 5.625L11.375 5.625A2 2 0 0 1 13.375 7.625L13.375 11.375A2 2 0 0 1 11.375 13.375L4.625 13.375A2 2 0 0 1 2.625 11.375Z"/><path d="M6.625 5.625L6.625 4.375A0.75 0.75 0 0 1 7.375 3.625L8.625 3.625A0.75 0.75 0 0 1 9.375 4.375L9.375 5.625" fill="none"/><path d="M2.625 9.625L13.375 9.625" fill="none"/></symbol>`,
+  iter: `<symbol id="i-iter" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 9.625A2 2 0 0 1 4.625 7.625L11.375 7.625A2 2 0 0 1 13.375 9.625L13.375 11.375A2 2 0 0 1 11.375 13.375L4.625 13.375A2 2 0 0 1 2.625 11.375Z"/><path d="M4 5.125L12 5.125" fill="none"/><path d="M6 2.625L10 2.625" fill="none"/></symbol>`,
+  page: `<symbol id="i-page" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.625 13.375A2 2 0 0 1 3.625 11.375L3.625 4.625A2 2 0 0 1 5.625 2.625L8.564 2.625A0.75 0.75 0 0 1 9.095 2.845L12.155 5.905A0.75 0.75 0 0 1 12.375 6.436L12.375 11.375A2 2 0 0 1 10.375 13.375Z"/><path d="M8.875 2.625L8.875 5.375A0.75 0.75 0 0 0 9.625 6.125L12.375 6.125" fill="none"/></symbol>`,
+  folder: `<symbol id="i-folder" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.625 12.375A2 2 0 0 1 2.625 10.375L2.625 5.438A1.812 1.812 0 0 1 4.438 3.625L5.875 3.625A0.75 0.75 0 0 1 6.475 3.925L7.525 5.325A0.75 0.75 0 0 0 8.125 5.625L11.375 5.625A2 2 0 0 1 13.375 7.625L13.375 10.375A2 2 0 0 1 11.375 12.375Z"/></symbol>`,
+  folderplus: `<symbol id="i-folderplus" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.625 12.375L4.269 12.343L3.924 12.248L3.602 12.094L3.313 11.884L3.065 11.626L2.867 11.329L2.725 11.001L2.639 10.613L2.625 10.375L2.625 5.438L2.641 5.201L2.677 5.007L2.748 4.781L2.93 4.431L3.184 4.128L3.366 3.976L3.531 3.868L3.892 3.709L4.28 3.632L5.875 3.625L6.028 3.641L6.245 3.722L6.426 3.866L7.549 5.355L7.69 5.486L7.86 5.577L8.125 5.625L11.455 5.627L11.731 5.657L12.038 5.738L12.258 5.831L12.499 5.97L12.717 6.142L12.91 6.343L13.052 6.535L13.187 6.778L13.287 7.037L13.35 7.308" fill="none"/><path d="M6.702 12.375L4.625 12.375" fill="none"/><path d="M11.625 9.125L11.625 14.125" fill="none"/><path d="M9.125 11.625L14.125 11.625" fill="none"/></symbol>`,
+  state: `<symbol id="i-state" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625L2.65 5.308L2.725 4.999L2.831 4.742L2.993 4.469L3.169 4.254L3.405 4.04L3.671 3.867L3.962 3.738L4.269 3.657L4.585 3.625L8.14 3.625" fill="none"/><path d="M13.375 7.661L13.375 10.415L13.318 10.848L13.187 11.222L12.96 11.595L12.657 11.91L12.294 12.152L11.886 12.309L11.652 12.356L11.415 12.375L4.625 12.375L4.269 12.343L3.999 12.275L3.742 12.169L3.501 12.03L3.254 11.831L3.065 11.626L2.906 11.398L2.766 11.113L2.682 10.848L2.625 10.415L2.625 5.625" fill="none"/><path d="M14 4A2 2 0 0 1 10 4A2 2 0 0 1 14 4Z" fill="currentColor" stroke="none"/></symbol>`,
+  layout: `<symbol id="i-layout" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625A2 2 0 0 1 4.625 3.625L11.375 3.625A2 2 0 0 1 13.375 5.625L13.375 10.375A2 2 0 0 1 11.375 12.375L4.625 12.375A2 2 0 0 1 2.625 10.375Z"/><path d="M2.625 6.625L13.375 6.625" fill="none"/></symbol>`,
+  overview: `<symbol id="i-overview" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 3.625A1 1 0 0 1 3.625 2.625L5.375 2.625A1 1 0 0 1 6.375 3.625L6.375 5.375A1 1 0 0 1 5.375 6.375L3.625 6.375A1 1 0 0 1 2.625 5.375Z"/><path d="M9.625 3.625A1 1 0 0 1 10.625 2.625L12.375 2.625A1 1 0 0 1 13.375 3.625L13.375 5.375A1 1 0 0 1 12.375 6.375L10.625 6.375A1 1 0 0 1 9.625 5.375Z"/><path d="M2.625 10.625A1 1 0 0 1 3.625 9.625L5.375 9.625A1 1 0 0 1 6.375 10.625L6.375 12.375A1 1 0 0 1 5.375 13.375L3.625 13.375A1 1 0 0 1 2.625 12.375Z"/><path d="M9.625 10.625A1 1 0 0 1 10.625 9.625L12.375 9.625A1 1 0 0 1 13.375 10.625L13.375 12.375A1 1 0 0 1 12.375 13.375L10.625 13.375A1 1 0 0 1 9.625 12.375Z"/></symbol>`,
+  grid: `<symbol id="i-grid" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 4.625A2 2 0 0 1 4.625 2.625L11.375 2.625A2 2 0 0 1 13.375 4.625L13.375 11.375A2 2 0 0 1 11.375 13.375L4.625 13.375A2 2 0 0 1 2.625 11.375Z"/><path d="M8 2.625L8 13.375" fill="none"/><path d="M2.625 8L13.375 8" fill="none"/></symbol>`,
+  flow: `<symbol id="i-flow" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.875 8A1.625 1.625 0 0 1 2.625 8A1.625 1.625 0 0 1 5.875 8Z"/><path d="M13.375 4A1.625 1.625 0 0 1 10.125 4A1.625 1.625 0 0 1 13.375 4Z"/><path d="M13.375 12A1.625 1.625 0 0 1 10.125 12A1.625 1.625 0 0 1 13.375 12Z"/><path d="M5.684 7.235L10.316 4.765" fill="none"/><path d="M5.684 8.765L10.316 11.235" fill="none"/></symbol>`,
+  desktop: `<symbol id="i-desktop" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 4.625A2 2 0 0 1 4.625 2.625L11.375 2.625A2 2 0 0 1 13.375 4.625L13.375 8.375A2 2 0 0 1 11.375 10.375L4.625 10.375A2 2 0 0 1 2.625 8.375Z"/><path d="M7.625 10.375L7.625 13.375" fill="none"/><path d="M5.125 13.375L10.125 13.375" fill="none"/></symbol>`,
+  tablet: `<symbol id="i-tablet" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.625 4.625A2 2 0 0 1 5.625 2.625L10.375 2.625A2 2 0 0 1 12.375 4.625L12.375 11.375A2 2 0 0 1 10.375 13.375L5.625 13.375A2 2 0 0 1 3.625 11.375Z"/><path d="M7.25 10.625L8.75 10.625" fill="none"/></symbol>`,
+  mobile: `<symbol id="i-mobile" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.625 5.125A2.5 2.5 0 0 1 7.125 2.625L8.875 2.625A2.5 2.5 0 0 1 11.375 5.125L11.375 10.875A2.5 2.5 0 0 1 8.875 13.375L7.125 13.375A2.5 2.5 0 0 1 4.625 10.875Z"/><path d="M7.5 10.625L8.5 10.625" fill="none"/></symbol>`,
+  inspect: `<symbol id="i-inspect" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 8A2.5 2.5 0 0 1 5.5 8A2.5 2.5 0 0 1 10.5 8Z"/><path d="M8 1.625L8 3" fill="none"/><path d="M8 13L8 14.375" fill="none"/><path d="M1.625 8L3 8" fill="none"/><path d="M13 8L14.375 8" fill="none"/></symbol>`,
+  clean: `<symbol id="i-clean" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 6.375L2.625 4.5A1.875 1.875 0 0 1 4.5 2.625L6.375 2.625" fill="none"/><path d="M9.625 2.625L11.5 2.625A1.875 1.875 0 0 1 13.375 4.5L13.375 6.375" fill="none"/><path d="M13.375 9.625L13.375 11.5A1.875 1.875 0 0 1 11.5 13.375L9.625 13.375" fill="none"/><path d="M6.375 13.375L4.5 13.375A1.875 1.875 0 0 1 2.625 11.5L2.625 9.625" fill="none"/></symbol>`,
+  ruler: `<symbol id="i-ruler" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M1.625 6.625A2 2 0 0 1 3.625 4.625L12.375 4.625A2 2 0 0 1 14.375 6.625L14.375 9.375A2 2 0 0 1 12.375 11.375L3.625 11.375A2 2 0 0 1 1.625 9.375Z"/><path d="M4.5 4.625L4.5 6.75" fill="none"/><path d="M8 4.625L8 8.25" fill="none"/><path d="M11.5 4.625L11.5 6.75" fill="none"/></symbol>`,
+  sliders: `<symbol id="i-sliders" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 4.5A1.5 1.5 0 0 1 8.5 4.5A1.5 1.5 0 0 1 11.5 4.5Z"/><path d="M7.5 11.5A1.5 1.5 0 0 1 4.5 11.5A1.5 1.5 0 0 1 7.5 11.5Z"/><path d="M2.625 4.5L8.5 4.5" fill="none"/><path d="M11.5 4.5L13.375 4.5" fill="none"/><path d="M2.625 11.5L4.5 11.5" fill="none"/><path d="M7.5 11.5L13.375 11.5" fill="none"/></symbol>`,
+  pin: `<symbol id="i-pin" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.625A5 5 0 0 1 7.625 2.625L8.375 2.625A5 5 0 0 1 13.375 7.625L13.375 8.375A5 5 0 0 1 8.375 13.375L3.375 13.375A0.75 0.75 0 0 1 2.625 12.625Z"/></symbol>`,
+  ask: `<symbol id="i-ask" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.625A5 5 0 0 1 7.625 2.625L8.375 2.625A5 5 0 0 1 13.375 7.625L13.375 8.375A5 5 0 0 1 8.375 13.375L3.375 13.375A0.75 0.75 0 0 1 2.625 12.625Z"/><path d="M9.75 8A1.75 1.75 0 0 1 6.25 8A1.75 1.75 0 0 1 9.75 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  comment: `<symbol id="i-comment" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.625A5 5 0 0 1 7.625 2.625L8.375 2.625A5 5 0 0 1 13.375 7.625L13.375 8.375A5 5 0 0 1 8.375 13.375L3.375 13.375A0.75 0.75 0 0 1 2.625 12.625Z"/></symbol>`,
+  cloud: `<symbol id="i-cloud" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.75 12.375C3.1 12.375 1.875 11.1 1.875 9.6C1.875 8.1 3 6.95 4.45 6.85C5 4.8 6.7 3.5 8.7 3.5C11.1 3.5 13 5.3 13.15 7.6C13.95 8.1 14.125 8.9 14.125 9.75C14.125 11.2 13 12.375 11.5 12.375Z"/></symbol>`,
+  up: `<symbol id="i-up" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.625 12.625L7.625 1.875" fill="none"/><path d="M4.62 4.88L7.625 1.875L10.63 4.88" fill="none"/></symbol>`,
+  down: `<symbol id="i-down" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.625 2.625L7.625 13.375" fill="none"/><path d="M10.63 10.37L7.625 13.375L4.62 10.37" fill="none"/></symbol>`,
+  download: `<symbol id="i-download" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.625 2.625L7.625 10" fill="none"/><path d="M9.923 7.702L7.625 10L5.327 7.702" fill="none"/><path d="M2.625 10.5L2.625 11.938A1.437 1.437 0 0 0 4.063 13.375L11.938 13.375A1.437 1.437 0 0 0 13.375 11.938L13.375 10.5" fill="none"/></symbol>`,
+  ext: `<symbol id="i-ext" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4.625L4.563 4.625A1.937 1.937 0 0 0 2.625 6.563L2.625 11.375A2 2 0 0 0 4.625 13.375L9.438 13.375A1.937 1.937 0 0 0 11.375 11.438L11.375 9.5" fill="none"/><path d="M7.25 8.75L13.375 2.625" fill="none"/><path d="M9 2.625L13.375 2.625L13.375 7" fill="none"/></symbol>`,
+  link: `<symbol id="i-link" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.75 4.75L5 4.75A3.25 3.25 0 0 0 5 11.25L6.75 11.25" fill="none"/><path d="M9.25 4.75L11 4.75A3.25 3.25 0 0 1 11 11.25L9.25 11.25" fill="none"/><path d="M5.75 8L10.25 8" fill="none"/></symbol>`,
+  plus: `<symbol id="i-plus" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.625 3.125L7.625 12.125" fill="none"/><path d="M3.125 7.625L12.125 7.625" fill="none"/></symbol>`,
+  dots: `<symbol id="i-dots" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.75 8A1.25 1.25 0 0 1 2.25 8A1.25 1.25 0 0 1 4.75 8Z" fill="currentColor" stroke="none"/><path d="M9.25 8A1.25 1.25 0 0 1 6.75 8A1.25 1.25 0 0 1 9.25 8Z" fill="currentColor" stroke="none"/><path d="M13.75 8A1.25 1.25 0 0 1 11.25 8A1.25 1.25 0 0 1 13.75 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  chevdown: `<symbol id="i-chevdown" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.25L8 10.25L4 6.25" fill="none"/></symbol>`,
+  chevright: `<symbol id="i-chevright" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.25 4L10.25 8L6.25 12" fill="none"/></symbol>`,
+  chevleft: `<symbol id="i-chevleft" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9.75 12L5.75 8L9.75 4" fill="none"/></symbol>`,
+  camera: `<symbol id="i-camera" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.625 13.625A2 2 0 0 1 2.625 11.625L2.625 5.563A1.187 1.187 0 0 1 3.813 4.375L4.565 4.375A0.75 0.75 0 0 0 5.216 3.997L5.784 3.003A0.75 0.75 0 0 1 6.435 2.625L9.565 2.625A0.75 0.75 0 0 1 10.216 3.003L10.784 3.997A0.75 0.75 0 0 0 11.435 4.375L12.188 4.375A1.187 1.187 0 0 1 13.375 5.563L13.375 11.625A2 2 0 0 1 11.375 13.625Z"/><path d="M9.875 8.875A1.875 1.875 0 0 1 6.125 8.875A1.875 1.875 0 0 1 9.875 8.875Z" fill="none"/></symbol>`,
+  refresh: `<symbol id="i-refresh" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M11.426 3.858A5.375 5.375 0 1 1 7.663 2.636" fill="none"/><path d="M5.6 0.817L7.663 2.636L5.844 4.698" fill="none"/></symbol>`,
+  stop: `<symbol id="i-stop" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5L9.5 5A1.5 1.5 0 0 1 11 6.5L11 9.5A1.5 1.5 0 0 1 9.5 11L6.5 11A1.5 1.5 0 0 1 5 9.5Z" fill="currentColor" stroke="none"/></symbol>`,
+  lock: `<symbol id="i-lock" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.625 9.625A2 2 0 0 1 5.625 7.625L10.375 7.625A2 2 0 0 1 12.375 9.625L12.375 11.375A2 2 0 0 1 10.375 13.375L5.625 13.375A2 2 0 0 1 3.625 11.375Z"/><path d="M5.375 7.625L5.375 5.25A2.625 2.625 0 0 1 10.625 5.25L10.625 7.625" fill="none"/></symbol>`,
+  warn: `<symbol id="i-warn" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.904 4.244A1.25 1.25 0 0 1 9.096 4.244L13.232 11.773A1.25 1.25 0 0 1 12.137 13.625L3.863 13.625A1.25 1.25 0 0 1 2.768 11.773Z"/><path d="M8 6.5L8 9.25" fill="none"/><path d="M8.8 11.4A0.8 0.8 0 0 1 7.2 11.4A0.8 0.8 0 0 1 8.8 11.4Z" fill="currentColor" stroke="none"/></symbol>`,
+  check: `<symbol id="i-check" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 8.5L6.25 12L13.25 4.5" fill="none"/></symbol>`,
+  x: `<symbol id="i-x" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.25 4.25L11.75 11.75" fill="none"/><path d="M11.75 4.25L4.25 11.75" fill="none"/></symbol>`,
+  bug: `<symbol id="i-bug" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.625 9A3.375 3.375 0 0 1 8 5.625L8 5.625A3.375 3.375 0 0 1 11.375 9L11.375 10A3.375 3.375 0 0 1 8 13.375L8 13.375A3.375 3.375 0 0 1 4.625 10Z"/><path d="M5.75 5.625A2.25 2.25 0 0 1 10.25 5.625" fill="none"/><path d="M8 8.25L8 13.375" fill="none"/><path d="M4.625 9L2.625 9" fill="none"/><path d="M11.375 9L13.375 9" fill="none"/><path d="M4.35 12L2.625 13.25" fill="none"/><path d="M11.65 12L13.375 13.25" fill="none"/></symbol>`,
+  gear: `<symbol id="i-gear" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.477 4.232A0.75 0.75 0 0 0 6.837 3.732L7.03 2.786A0.75 0.75 0 0 1 7.765 2.186L8.235 2.186A0.75 0.75 0 0 1 8.97 2.786L9.163 3.732A0.75 0.75 0 0 0 9.523 4.232L10.502 4.797A0.75 0.75 0 0 0 11.114 4.859L12.031 4.553A0.75 0.75 0 0 1 12.917 4.89L13.152 5.297A0.75 0.75 0 0 1 13 6.233L12.277 6.874A0.75 0.75 0 0 0 12.025 7.435L12.025 8.565A0.75 0.75 0 0 0 12.277 9.126L13 9.767A0.75 0.75 0 0 1 13.152 10.703L12.917 11.11A0.75 0.75 0 0 1 12.031 11.447L11.114 11.141A0.75 0.75 0 0 0 10.502 11.203L9.523 11.768A0.75 0.75 0 0 0 9.163 12.268L8.97 13.214A0.75 0.75 0 0 1 8.235 13.814L7.765 13.814A0.75 0.75 0 0 1 7.03 13.214L6.837 12.268A0.75 0.75 0 0 0 6.477 11.768L5.498 11.203A0.75 0.75 0 0 0 4.886 11.141L3.969 11.447A0.75 0.75 0 0 1 3.083 11.11L2.848 10.703A0.75 0.75 0 0 1 3 9.767L3.723 9.126A0.75 0.75 0 0 0 3.975 8.565L3.975 7.435A0.75 0.75 0 0 0 3.723 6.874L3 6.233A0.75 0.75 0 0 1 2.848 5.297L3.083 4.89A0.75 0.75 0 0 1 3.969 4.553L4.886 4.859A0.75 0.75 0 0 0 5.498 4.797ZM10 8A2 2 0 0 1 6 8A2 2 0 0 1 10 8Z" fill-rule="evenodd"/></symbol>`,
+  search: `<symbol id="i-search" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M11.375 7A4.375 4.375 0 0 1 2.625 7A4.375 4.375 0 0 1 11.375 7Z"/><path d="M10.094 10.094L13.558 13.558" fill="none"/></symbol>`,
+  help: `<symbol id="i-help" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.875 8A5.875 5.875 0 0 1 2.125 8A5.875 5.875 0 0 1 13.875 8Z"/><path d="M6.1 6.4C6.1 4.1 9.9 4.1 9.9 6.4C9.9 7.7 8 7.75 8 9.1" fill="none"/><path d="M8.8 11.1A0.8 0.8 0 0 1 7.2 11.1A0.8 0.8 0 0 1 8.8 11.1Z" fill="currentColor" stroke="none"/></symbol>`,
+  panel: `<symbol id="i-panel" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625A2 2 0 0 1 4.625 3.625L11.375 3.625A2 2 0 0 1 13.375 5.625L13.375 10.375A2 2 0 0 1 11.375 12.375L4.625 12.375A2 2 0 0 1 2.625 10.375Z"/><path d="M6.625 3.625L6.625 12.375" fill="none"/></symbol>`,
+  pencil: `<symbol id="i-pencil" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.014 12.291A0.25 0.25 0 0 1 3.709 11.986L4.432 9.237A0.75 0.75 0 0 1 4.627 8.898L10.459 3.066A0.75 0.75 0 0 1 11.52 3.066L12.934 4.48A0.75 0.75 0 0 1 12.934 5.541L7.102 11.373A0.75 0.75 0 0 1 6.763 11.568Z"/><path d="M9.009 4.516L11.484 6.991" fill="none"/></symbol>`,
+  copy: `<symbol id="i-copy" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.625 7.625A2 2 0 0 1 7.625 5.625L11.375 5.625A2 2 0 0 1 13.375 7.625L13.375 11.375A2 2 0 0 1 11.375 13.375L7.625 13.375A2 2 0 0 1 5.625 11.375Z"/><path d="M10.375 5.625L10.375 4.125A1.5 1.5 0 0 0 8.875 2.625L4.625 2.625A2 2 0 0 0 2.625 4.625L2.625 8.875A1.5 1.5 0 0 0 4.125 10.375L5.625 10.375" fill="none"/></symbol>`,
+  trash: `<symbol id="i-trash" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.625L4.691 12.689A0.75 0.75 0 0 0 5.438 13.375L10.562 13.375A0.75 0.75 0 0 0 11.309 12.689L12 4.625Z"/><path d="M2.625 4.625L13.375 4.625" fill="none"/><path d="M6 4.625L6 3.375A0.75 0.75 0 0 1 6.75 2.625L9.25 2.625A0.75 0.75 0 0 1 10 3.375L10 4.625" fill="none"/></symbol>`,
+  eye: `<symbol id="i-eye" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M1.625 8Q8 1.25 14.375 8Q8 14.75 1.625 8Z"/><path d="M9.875 8A1.875 1.875 0 0 1 6.125 8A1.875 1.875 0 0 1 9.875 8Z" fill="none"/></symbol>`,
+  dot: `<symbol id="i-dot" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M11 8A3 3 0 0 1 5 8A3 3 0 0 1 11 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  globe: `<symbol id="i-globe" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.875 8A5.875 5.875 0 0 1 2.125 8A5.875 5.875 0 0 1 13.875 8Z"/><path d="M8 2.125C4.6 4.6 4.6 11.4 8 13.875" fill="none"/><path d="M8 2.125C11.4 4.6 11.4 11.4 8 13.875" fill="none"/><path d="M2.125 8L13.875 8" fill="none"/></symbol>`,
   figma: `<symbol id="i-figma" viewBox="0 0 24 24" fill="none" stroke="currentColor"
   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M12 3H9a3 3 0 0 0 0 6h3zM12 3h3a3 3 0 0 1 0 6h-3zM12 9H9a3 3 0 0 0 0 6h3z"/>
   <circle cx="15" cy="12" r="3"/><path d="M12 15H9a3 3 0 1 0 3 3z"/></symbol>`,
-  element: `<symbol id="i-element" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/></symbol>`,
-  text: `<symbol id="i-text" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5 6h14M12 6v12M9 19h6"/></symbol>`,
-  layers: `<symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>`,
-  area: `<symbol id="i-area" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></symbol>`,
-  freeze: `<symbol id="i-freeze" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/><path d="M12 6.5l2.5-2M12 6.5L9.5 4.5M12 17.5l2.5 2M12 17.5l-2.5 2"/></symbol>`,
-  lang: `<symbol id="i-lang" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3.5 5.5h8M7.5 5.5v-2M9.8 5.5c0 4-2.6 7.2-6.3 8.5"/><path d="M4.5 9.8c1.3 2.5 3.4 4 6 4.7"/>
-  <path d="M12.5 20.5l4-11 4 11M14 17h5"/></symbol>`,
-  palette: `<symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.1a4.2 4.2 0 0 0 4.2-4.2C21 5.9 17 3.5 12 3.5z"/><circle cx="7.6" cy="11" r="1.2"/><circle cx="10.2" cy="7.4" r="1.2"/><circle cx="14.6" cy="7.6" r="1.2"/></symbol>`,
-  keyboard: `<symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="6" width="19" height="12" rx="2.2"/><path d="M6 9.5h.01M9.3 9.5h.01M12.6 9.5h.01M15.9 9.5h.01M18.2 9.5h.01M6 12.5h.01M9.3 12.5h.01M12.6 12.5h.01M15.9 12.5h.01M18.2 12.5h.01M8 15.3h8"/></symbol>`,
-  puzzle: `<symbol id="i-puzzle" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9.5 4.5a2 2 0 1 1 4 0V6H17a1 1 0 0 1 1 1v3.5h-1.5a2 2 0 1 0 0 4H18V18a1 1 0 0 1-1 1h-3.5v-1.5a2 2 0 1 0-4 0V19H6a1 1 0 0 1-1-1v-3.5h1.5a2 2 0 1 0 0-4H5V7a1 1 0 0 1 1-1h3.5z"/></symbol>`,
-  code: `<symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/></symbol>`,
-  doc: `<symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12.5h7M8.5 16h5"/></symbol>`,
-  /* flow-2b: Т-Б15 — панель «Агент». Імена малими літерами (охоронець `ico('…')` читає лише `[a-z0-9-]`). */
-  agent: `<symbol id="i-agent" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></symbol>`,
-  undo: `<symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>`,
-  redo: `<symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>`,
-  clock: `<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>`,
-  flowedit: `<symbol id="i-flowedit" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="4" width="8" height="6" rx="1.5"/><rect x="13" y="14" width="8" height="6" rx="1.5"/><path d="M7 10v3a2 2 0 0 0 2 2h4"/></symbol>`,
-  revert: `<symbol id="i-revert" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.5H8"/></symbol>`,
-  /* flow-2b: Т-Б17a — інструменти полотна «Флоу» (геометрія з прототипу v6, сітка 24). */
-  fxselect: `<symbol id="i-fxselect" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor"
-  stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5.4 3l12.6 8.2-5.3 1.4 3.1 6-2.4 1.2-3.1-6-3.7 4z"/></symbol>`,
-  fxscreen: `<symbol id="i-fxscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18"/></symbol>`,
-  fxdecision: `<symbol id="i-fxdecision" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 3l9 9-9 9-9-9z"/></symbol>`,
-  fxtransition: `<symbol id="i-fxtransition" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 19h6V6h9"/><path d="M16 3l3 3-3 3"/></symbol>`,
-  /* flow-2g: Г3 — «Рука» острівця (сітка 24; форма з прототипу v8) */
-  hand: `<symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>`,
-  /* flow-2g: Г1 — типи вузлів і шари анатомії (сітка 24; форми з прототипу v8) */
-  kstart: `<symbol id="i-kstart" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="6.5" fill="currentColor"/></symbol>`,
-  kend: `<symbol id="i-kend" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>`,
-  ksub: `<symbol id="i-ksub" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6.5 5.5v13M17.5 5.5v13"/></symbol>`,
-  kloose: `<symbol id="i-kloose" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="5.5" width="19" height="13" rx="2" stroke-dasharray="3 3"/></symbol>`,
-  andata: `<symbol id="i-andata" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/></symbol>`,
-  aninput: `<symbol id="i-aninput" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2.5" y="7" width="19" height="10" rx="2.5"/><path d="M7 10v4"/></symbol>`,
-  ango: `<symbol id="i-ango" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 12h14M13 6.5 18.5 12 13 17.5"/></symbol>`,
-  anexit: `<symbol id="i-anexit" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/></symbol>`,
+  element: `<symbol id="i-element" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.125A2.5 2.5 0 0 1 5.125 2.625L10.875 2.625A2.5 2.5 0 0 1 13.375 5.125L13.375 10.875A2.5 2.5 0 0 1 10.875 13.375L5.125 13.375A2.5 2.5 0 0 1 2.625 10.875Z"/></symbol>`,
+  text: `<symbol id="i-text" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.25 3.625L12 3.625" fill="none"/><path d="M7.625 3.625L7.625 12.375" fill="none"/><path d="M5.625 12.375L9.625 12.375" fill="none"/></symbol>`,
+  layers: `<symbol id="i-layers" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.634 3.204A0.75 0.75 0 0 1 8.366 3.204L12.202 5.345A0.75 0.75 0 0 1 12.202 6.655L8.366 8.796A0.75 0.75 0 0 1 7.634 8.796L3.798 6.655A0.75 0.75 0 0 1 3.798 5.345Z"/><path d="M2.625 9.25L7.634 12.046A0.75 0.75 0 0 0 8.366 12.046L13.375 9.25" fill="none"/></symbol>`,
+  area: `<symbol id="i-area" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 6.125L2.625 2.625L6.125 2.625" fill="none"/><path d="M9.875 2.625L13.375 2.625L13.375 6.125" fill="none"/><path d="M13.375 9.875L13.375 13.375L9.875 13.375" fill="none"/><path d="M6.125 13.375L2.625 13.375L2.625 9.875" fill="none"/></symbol>`,
+  freeze: `<symbol id="i-freeze" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6.25L8 2.625" fill="none"/><path d="M8 9.75L8 13.375" fill="none"/><path d="M9.065 4.471L8 3.725L6.935 4.471" fill="none"/><path d="M6.935 11.529L8 12.275L9.065 11.529" fill="none"/><path d="M9.516 7.125L12.655 5.313" fill="none"/><path d="M6.484 8.875L3.345 10.688" fill="none"/><path d="M11.589 7.158L11.702 5.863L10.524 5.313" fill="none"/><path d="M4.411 8.842L4.298 10.138L5.476 10.687" fill="none"/><path d="M9.516 8.875L12.655 10.688" fill="none"/><path d="M6.484 7.125L3.345 5.313" fill="none"/><path d="M10.524 10.687L11.702 10.138L11.589 8.842" fill="none"/><path d="M5.476 5.313L4.298 5.863L4.411 7.158" fill="none"/></symbol>`,
+  lang: `<symbol id="i-lang" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.875 8A5.875 5.875 0 0 1 2.125 8A5.875 5.875 0 0 1 13.875 8Z"/><path d="M8 2.125C4.6 4.6 4.6 11.4 8 13.875" fill="none"/><path d="M8 2.125C11.4 4.6 11.4 11.4 8 13.875" fill="none"/><path d="M2.125 8L13.875 8" fill="none"/></symbol>`,
+  palette: `<symbol id="i-palette" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.875C4.6 1.875 1.875 4.6 1.875 8C1.875 11.4 4.6 14.125 8 14.125C8.9 14.125 9.5 13.5 9.5 12.7C9.5 11.9 8.9 11.6 8.9 10.9C8.9 10.1 9.6 9.5 10.4 9.5L11.6 9.5C13 9.5 14.125 8.4 14.125 7C14.125 4.1 11.4 1.875 8 1.875Z"/><path d="M5.9 8.25A0.9 0.9 0 0 1 4.1 8.25A0.9 0.9 0 0 1 5.9 8.25Z" fill="currentColor" stroke="none"/><path d="M7.15 5.25A0.9 0.9 0 0 1 5.35 5.25A0.9 0.9 0 0 1 7.15 5.25Z" fill="currentColor" stroke="none"/><path d="M10.4 4.75A0.9 0.9 0 0 1 8.6 4.75A0.9 0.9 0 0 1 10.4 4.75Z" fill="currentColor" stroke="none"/></symbol>`,
+  keyboard: `<symbol id="i-keyboard" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 6.625A2 2 0 0 1 4.625 4.625L11.375 4.625A2 2 0 0 1 13.375 6.625L13.375 9.375A2 2 0 0 1 11.375 11.375L4.625 11.375A2 2 0 0 1 2.625 9.375Z"/><path d="M5.5 9.4L10.5 9.4" fill="none"/><path d="M5.45 6.75A0.7 0.7 0 0 1 4.05 6.75A0.7 0.7 0 0 1 5.45 6.75Z" fill="currentColor" stroke="none"/><path d="M7.62 6.75A0.7 0.7 0 0 1 6.22 6.75A0.7 0.7 0 0 1 7.62 6.75Z" fill="currentColor" stroke="none"/><path d="M9.78 6.75A0.7 0.7 0 0 1 8.38 6.75A0.7 0.7 0 0 1 9.78 6.75Z" fill="currentColor" stroke="none"/><path d="M11.95 6.75A0.7 0.7 0 0 1 10.55 6.75A0.7 0.7 0 0 1 11.95 6.75Z" fill="currentColor" stroke="none"/></symbol>`,
+  puzzle: `<symbol id="i-puzzle" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 11.375L2.625 6.625A2 2 0 0 1 4.625 4.625L5.5 4.625A1.5 1.5 0 0 1 8.5 4.625L9.375 4.625A2 2 0 0 1 11.375 6.625L11.375 7.5A1.5 1.5 0 0 1 11.375 10.5L11.375 11.375A2 2 0 0 1 9.375 13.375L4.625 13.375A2 2 0 0 1 2.625 11.375Z"/></symbol>`,
+  code: `<symbol id="i-code" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.25 4.5L2.625 8L5.25 11.5" fill="none"/><path d="M10.75 4.5L13.375 8L10.75 11.5" fill="none"/><path d="M9.25 3.25L6.75 12.75" fill="none"/></symbol>`,
+  doc: `<symbol id="i-doc" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.625 13.375A2 2 0 0 1 3.625 11.375L3.625 4.625A2 2 0 0 1 5.625 2.625L8.564 2.625A0.75 0.75 0 0 1 9.095 2.845L12.155 5.905A0.75 0.75 0 0 1 12.375 6.436L12.375 11.375A2 2 0 0 1 10.375 13.375Z"/><path d="M8.875 2.625L8.875 5.375A0.75 0.75 0 0 0 9.625 6.125L12.375 6.125" fill="none"/><path d="M5.875 8.625L10.125 8.625" fill="none"/><path d="M5.875 11.125L8.875 11.125" fill="none"/></symbol>`,
+  agent: `<symbol id="i-agent" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.125A4.5 4.5 0 0 1 7.125 2.625L8.875 2.625A4.5 4.5 0 0 1 13.375 7.125L13.375 8.875A4.5 4.5 0 0 1 8.875 13.375L7.125 13.375A4.5 4.5 0 0 1 2.625 8.875Z"/><path d="M9.6 8A1.6 1.6 0 0 1 6.4 8A1.6 1.6 0 0 1 9.6 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  undo: `<symbol id="i-undo" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.25 5.625L10 5.625A3.625 3.625 0 0 1 10 12.875L7 12.875" fill="none"/><path d="M5.195 7.57L3.25 5.625L5.195 3.68" fill="none"/></symbol>`,
+  redo: `<symbol id="i-redo" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12.75 5.625L6 5.625A3.625 3.625 0 0 0 6 12.875L9 12.875" fill="none"/><path d="M10.805 7.57L12.75 5.625L10.805 3.68" fill="none"/></symbol>`,
+  clock: `<symbol id="i-clock" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.875 8A5.875 5.875 0 0 1 2.125 8A5.875 5.875 0 0 1 13.875 8Z"/><path d="M8 4.5L8 8L10.5 9.5" fill="none"/></symbol>`,
+  flowedit: `<symbol id="i-flowedit" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 3.625A1 1 0 0 1 3.625 2.625L6.375 2.625A1 1 0 0 1 7.375 3.625L7.375 4.375A1 1 0 0 1 6.375 5.375L3.625 5.375A1 1 0 0 1 2.625 4.375Z"/><path d="M8.625 11.625A1 1 0 0 1 9.625 10.625L12.375 10.625A1 1 0 0 1 13.375 11.625L13.375 12.375A1 1 0 0 1 12.375 13.375L9.625 13.375A1 1 0 0 1 8.625 12.375Z"/><path d="M5 5.375L5 10.188A1.812 1.812 0 0 0 6.813 12L8.625 12" fill="none"/></symbol>`,
+  revert: `<symbol id="i-revert" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.574 3.858A5.375 5.375 0 1 0 8.337 2.636" fill="none"/><path d="M10.4 0.817L8.337 2.636L10.156 4.698" fill="none"/></symbol>`,
+  fxselect: `<symbol id="i-fxselect" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.558 3.476A0.6 0.6 0 0 1 4.503 2.958L11.084 7.601A0.75 0.75 0 0 1 10.802 8.948L9.635 9.188A0.75 0.75 0 0 0 9.142 10.307L10.5 12.58A0.75 0.75 0 0 1 10.215 13.623L9.893 13.799A0.75 0.75 0 0 1 8.884 13.516L7.459 11.045A0.75 0.75 0 0 0 6.312 10.857L5.172 11.864A0.75 0.75 0 0 1 3.927 11.337Z"/></symbol>`,
+  fxscreen: `<symbol id="i-fxscreen" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625A2 2 0 0 1 4.625 3.625L11.375 3.625A2 2 0 0 1 13.375 5.625L13.375 10.375A2 2 0 0 1 11.375 12.375L4.625 12.375A2 2 0 0 1 2.625 10.375Z"/><path d="M2.625 6.625L13.375 6.625" fill="none"/><path d="M5 9.5L9 9.5" fill="none"/></symbol>`,
+  fxdecision: `<symbol id="i-fxdecision" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.116 2.634A1.25 1.25 0 0 1 8.884 2.634L13.366 7.116A1.25 1.25 0 0 1 13.366 8.884L8.884 13.366A1.25 1.25 0 0 1 7.116 13.366L2.634 8.884A1.25 1.25 0 0 1 2.634 7.116Z"/></symbol>`,
+  fxtransition: `<symbol id="i-fxtransition" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 12.625L5.875 12.625A0.75 0.75 0 0 0 6.625 11.875L6.625 5.375A0.75 0.75 0 0 1 7.375 4.625L12.375 4.625" fill="none"/><path d="M10.43 2.68L12.375 4.625L10.43 6.57" fill="none"/></symbol>`,
+  hand: `<symbol id="i-hand" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.625 3.25L6.625 8.5" fill="none"/><path d="M9.625 2.625L9.625 8.5" fill="none"/><path d="M12.625 3.75L12.625 8.5" fill="none"/><path d="M12.625 8.5L12.625 10.5A2.875 2.875 0 0 1 9.75 13.375L8.25 13.375A2.5 2.5 0 0 1 6.482 12.643L2.875 9" fill="none"/></symbol>`,
+  kstart: `<symbol id="i-kstart" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12.25 8A4.25 4.25 0 0 1 3.75 8A4.25 4.25 0 0 1 12.25 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  kend: `<symbol id="i-kend" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.625 8A5.625 5.625 0 0 1 2.375 8A5.625 5.625 0 0 1 13.625 8Z"/><path d="M10.5 8A2.5 2.5 0 0 1 5.5 8A2.5 2.5 0 0 1 10.5 8Z" fill="currentColor" stroke="none"/></symbol>`,
+  ksub: `<symbol id="i-ksub" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M1.625 6.625A2 2 0 0 1 3.625 4.625L12.375 4.625A2 2 0 0 1 14.375 6.625L14.375 9.375A2 2 0 0 1 12.375 11.375L3.625 11.375A2 2 0 0 1 1.625 9.375Z"/><path d="M4.5 4.625L4.5 11.375" fill="none"/><path d="M11.5 4.625L11.5 11.375" fill="none"/></symbol>`,
+  kloose: `<symbol id="i-kloose" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M1.625 6.625L1.65 6.308L1.738 5.962L1.867 5.671L2.065 5.374L2.283 5.142L2.568 4.927L2.887 4.766L3.23 4.664L3.625 4.625L11.616 4.625" fill="none"/><path d="M14.375 7.382L14.373 9.455L14.343 9.731L14.275 10.001L14.094 10.398L13.831 10.746L13.499 11.03L13.294 11.152L13.076 11.248L12.77 11.336L12.415 11.375L3.506 11.371L3.23 11.336L2.962 11.262L2.706 11.152L2.437 10.984L2.225 10.803L2.04 10.595L1.886 10.363L1.766 10.113L1.664 9.77L1.627 9.455L1.625 6.625" fill="none"/></symbol>`,
+  andata: `<symbol id="i-andata" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.375 3.75C13.375 1.09 2.625 1.09 2.625 3.75C2.625 6.41 13.375 6.41 13.375 3.75Z"/><path d="M2.625 3.75L2.625 12.25C2.625 14.91 13.375 14.91 13.375 12.25L13.375 3.75" fill="none"/><path d="M2.625 8C2.625 10.66 13.375 10.66 13.375 8" fill="none"/></symbol>`,
+  aninput: `<symbol id="i-aninput" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M1.625 7.125A2 2 0 0 1 3.625 5.125L12.375 5.125A2 2 0 0 1 14.375 7.125L14.375 8.875A2 2 0 0 1 12.375 10.875L3.625 10.875A2 2 0 0 1 1.625 8.875Z"/><path d="M4.5 6.75L4.5 9.25" fill="none"/></symbol>`,
+  ango: `<symbol id="i-ango" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 7.625L13.375 7.625" fill="none"/><path d="M10.37 4.62L13.375 7.625L10.37 10.63" fill="none"/></symbol>`,
+  anexit: `<symbol id="i-anexit" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2.625L4.563 2.625A1.937 1.937 0 0 0 2.625 4.563L2.625 11.438A1.937 1.937 0 0 0 4.563 13.375L6.5 13.375" fill="none"/><path d="M6.5 7.625L13.375 7.625" fill="none"/><path d="M11.43 5.68L13.375 7.625L11.43 9.57" fill="none"/></symbol>`,
+  padx: `<symbol id="i-padx" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625A2 2 0 0 1 4.625 3.625L11.375 3.625A2 2 0 0 1 13.375 5.625L13.375 10.375A2 2 0 0 1 11.375 12.375L4.625 12.375A2 2 0 0 1 2.625 10.375Z"/><path d="M5.25 6L5.25 10" fill="none"/><path d="M10.75 6L10.75 10" fill="none"/></symbol>`,
+  pady: `<symbol id="i-pady" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M10.375 2.625A2 2 0 0 1 12.375 4.625L12.375 11.375A2 2 0 0 1 10.375 13.375L5.625 13.375A2 2 0 0 1 3.625 11.375L3.625 4.625A2 2 0 0 1 5.625 2.625Z"/><path d="M10 5.25L6 5.25" fill="none"/><path d="M10 10.75L6 10.75" fill="none"/></symbol>`,
+  marx: `<symbol id="i-marx" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5.625 5.625A1 1 0 0 1 6.625 4.625L9.375 4.625A1 1 0 0 1 10.375 5.625L10.375 10.375A1 1 0 0 1 9.375 11.375L6.625 11.375A1 1 0 0 1 5.625 10.375Z"/><path d="M2.625 2.625L2.625 13.375" fill="none"/><path d="M13.375 2.625L13.375 13.375" fill="none"/></symbol>`,
+  mary: `<symbol id="i-mary" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M10.375 5.625A1 1 0 0 1 11.375 6.625L11.375 9.375A1 1 0 0 1 10.375 10.375L5.625 10.375A1 1 0 0 1 4.625 9.375L4.625 6.625A1 1 0 0 1 5.625 5.625Z"/><path d="M13.375 2.625L2.625 2.625" fill="none"/><path d="M13.375 13.375L2.625 13.375" fill="none"/></symbol>`,
+  radius: `<symbol id="i-radius" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3.625 13.375L3.625 9A5.375 5.375 0 0 1 9 3.625L13.375 3.625" fill="none"/></symbol>`,
+  strokew: `<symbol id="i-strokew" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 4.5L13.375 4.5" fill="none"/><path d="M2 10.5A1.75 1.75 0 0 1 3.75 8.75L12.25 8.75A1.75 1.75 0 0 1 14 10.5L14 10.5A1.75 1.75 0 0 1 12.25 12.25L3.75 12.25A1.75 1.75 0 0 1 2 10.5Z" fill="currentColor" stroke="none"/></symbol>`,
+  lineh: `<symbol id="i-lineh" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 2.625L13.375 2.625" fill="none"/><path d="M2.625 13.375L13.375 13.375" fill="none"/><path d="M7.625 5.25L7.625 10.75" fill="none"/><path d="M6.211 6.664L7.625 5.25L9.039 6.664" fill="none"/><path d="M9.039 9.336L7.625 10.75L6.211 9.336" fill="none"/></symbol>`,
+  letters: `<symbol id="i-letters" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 2.625L2.625 13.375" fill="none"/><path d="M13.375 2.625L13.375 13.375" fill="none"/><path d="M5.25 7.625L10.75 7.625" fill="none"/><path d="M6.664 9.039L5.25 7.625L6.664 6.211" fill="none"/><path d="M9.336 6.211L10.75 7.625L9.336 9.039" fill="none"/></symbol>`,
+  sides: `<symbol id="i-sides" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.625L11.5 2.625" fill="none"/><path d="M13.375 4.5L13.375 11.5" fill="none"/><path d="M11.5 13.375L4.5 13.375" fill="none"/><path d="M2.625 11.5L2.625 4.5" fill="none"/></symbol>`,
 };
 
 export const SPRITE = `<svg width="0" height="0" style="position:absolute"
@@ -291,7 +120,7 @@ export const SPRITE = `<svg width="0" height="0" style="position:absolute"
 
 export function ico(name, size = 16, cls = "ico") {
   if (!ICONS[name]) throw new Error(`icons: unknown icon "${name}"`);
-  return `<svg class="${cls}" width="${size}" height="${size}" aria-hidden="true"`
+  return `<svg class="${cls}" width="${size}" height="${size}" fill="none" aria-hidden="true"`
     + `><use href="#i-${name}"/></svg>`;
 }
 
@@ -299,7 +128,7 @@ export function ico(name, size = 16, cls = "ico") {
 export const KIND_ICON = { screen: "fxscreen", state: "state", decision: "fxdecision", sub: "ksub", start: "kstart", end: "kend", flow: "ksub", loose: "kloose" };
 
 /** Те саме, що `ico`, але вміст символу вставлений прямо: годиться там, де спрайта на сторінці нема (ліва панель у фікстурі, панель дій, панелька проходу).
- *  Кореневі атрибути символу (`fill`, `stroke…`) переносяться як є — у «⋯» (`dots`) заливка `currentColor`, і без цього він зник би. */
+ *  Кореневі атрибути символу (`stroke…`) переносяться як є; «без заливки» додається, якщо symbol не несе свого `fill` (несе лише марка). */
 export function icoInline(name, size = 16, cls = "ico") {
   const sym = ICONS[name];
   if (!sym) throw new Error(`icons: unknown icon "${name}"`);
@@ -307,5 +136,6 @@ export function icoInline(name, size = 16, cls = "ico") {
   const attrs = m[1].replace(/\s+/g, " ").replace(/ id="[^"]*"/, "");
   const vb = /viewBox="([^"]*)"/.exec(attrs)?.[1] ?? "0 0 24 24";
   const rest = attrs.replace(/ viewBox="[^"]*"/, "");
-  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="${vb}"${rest} aria-hidden="true">${m[2]}</svg>`;
+  const fill = / fill="/.test(rest) ? "" : ' fill="none"';
+  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="${vb}"${rest}${fill} aria-hidden="true">${m[2]}</svg>`;
 }

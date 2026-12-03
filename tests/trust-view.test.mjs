@@ -251,11 +251,11 @@ import { createHash } from "node:crypto";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("без tools/actions розмітка побайтово та сама, що до M1 (золоті відбитки)", () => {
-  assert.equal(sha(trustDialogHTML(base())), "0e2daee73bb94252449c3430f194b391a6a32bd617e5791ad20c4b030a83480b");
-  assert.equal(sha(trustDialogHTML(base({ state: "changed", record: true }))), "f68f403e42d6cdb133a0df8c40afab098b5255bd35a05987b9c3a56a67bd1a5b");
-  assert.equal(sha(trustDialogHTML(base({ state: "refused", refused: { code: "x", detail: "d" } }))), "fcc9a5c9996bee509bdd9d181327f983772edaf22460a637e8f3fde92ce6d81d");
+  assert.equal(sha(trustDialogHTML(base())), "4f45177a96d8797f554bb6175a7fb3c57bd7102398608eb67ff0815f068cd328");
+  assert.equal(sha(trustDialogHTML(base({ state: "changed", record: true }))), "49f46dd3d1ceabb1d24caf5b40c652c53429145ff755a409d05ca5859c143491");
+  assert.equal(sha(trustDialogHTML(base({ state: "refused", refused: { code: "x", detail: "d" } }))), "cf5a4d628a0bdb22f0eb703f8df5cfbcc47ffd8331796121fea6ae322756080b");
   const empty = trustDialogHTML(base({ tools: [], actions: [] }));
-  assert.equal(sha(empty), "0e2daee73bb94252449c3430f194b391a6a32bd617e5791ad20c4b030a83480b");
+  assert.equal(sha(empty), "4f45177a96d8797f554bb6175a7fb3c57bd7102398608eb67ff0815f068cd328");
   assert.equal(trustDialogHTML(base({ tools: "x", actions: null })), empty, "не-масиви — як порожні");
 });
 
