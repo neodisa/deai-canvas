@@ -418,3 +418,33 @@ test("острівець 2c: майже вміщений рядок чипів �
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* Острівець 2c: тон вибраного стану (ICONS.md, ds.css `--_tint`) — лише власна іконка елемента: рядок поточної сторінки,
+   вибраний сегмент, натиснута кнопка. Шеврон рядка й іконки його кнопок дій (вкладені глибше) не тоне. */
+test("тон вибраного стану: власна іконка рядка, сегмента й кнопки тоне; шеврон і дії рядка — ні", async () => {
+  const { page, errors } = await open();
+  const r = await page.evaluate(async () => {
+    const { rowHTML } = await import("./ds-row.js");
+    const { buttonHTML } = await import("./ds-button.js");
+    const { segmentHTML } = await import("./ds-segment.js");
+    const host = document.createElement("div");
+    host.innerHTML = rowHTML({ name: "Budgets", icon: "page", chevron: "closed", chevronLabel: "Expand", selected: true,
+      actions: [{ label: "Page actions", icon: "dots" }] })
+      + buttonHTML({ label: "Freeze", icon: "freeze", iconOnly: true, pressed: true })
+      + buttonHTML({ label: "Comments", icon: "comment", iconOnly: true })
+      + segmentHTML({ label: "View", items: [{ value: "a", label: "Desktop", icon: "desktop" }, { value: "b", label: "Mobile", icon: "mobile" }], value: "a" });
+    document.body.append(host);
+    const fill = (sel) => getComputedStyle(host.querySelector(sel)).fill;
+    const out = {
+      row: fill('.ds-row[aria-current="page"]>.ico'), chev: fill(".ds-row__chev .ico"), act: fill(".ds-row__acts .ico"),
+      pressed: fill('.ds-btn[aria-pressed="true"]>.ico'), plain: fill('.ds-btn:not([aria-pressed]):not(.ds-row__acts .ds-btn)>.ico'),
+      seg: fill('.ds-seg__item[aria-checked="true"]>.ico'), segOff: fill('.ds-seg__item[aria-checked="false"]>.ico'),
+    };
+    host.remove();
+    return out;
+  });
+  for (const k of ["row", "pressed", "seg"]) assert.notEqual(r[k], "none", `${k}: тіло іконки має тонути`);
+  for (const k of ["chev", "act", "plain", "segOff"]) assert.equal(r[k], "none", `${k}: тон лише для власної іконки вибраного елемента`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
