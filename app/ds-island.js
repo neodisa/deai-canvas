@@ -27,6 +27,9 @@ export const ISLAND_STATES = Object.freeze({
 export const CHIP_STAGGER = 24;
 /** Розмір марки в пігулці, px. */
 export const ISLAND_MARK = 22;
+/** Вітання марки на початку сесії (`intro` → поза `appear`), мс: обчислений кінець треку `appear` у `agent-mark.js` v4
+ *  (`__tracks().hybrid.appear.end`; тест звіряє). Викликач тримає `intro`, доки воно не мине. */
+export const ISLAND_INTRO_MS = 2440;
 
 const extra = (attrs) => (attrs ? ` ${attrs}` : "");
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -59,20 +62,21 @@ function agentHTML(agent) {
   const reserve = [...new Set(Object.values(agent.words))]
     .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
   const add = agent.add ? buttonHTML({ label: agent.add.label, icon: "plus", kind: "ghost", size: "sm", iconOnly: true,
-    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: 'data-island="add"' }) : "";
+    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
   return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}">`
-    + `<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
+    + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
     + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
     + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>${add}</div>`;
 }
 
 /**
- * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add }` або `null` (лише
+ * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add, attrs }` або `null` (лише
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
  * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed }` внутрішнього «+». `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`) і «+»
+ * (`agent.add.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
  * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
 export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {

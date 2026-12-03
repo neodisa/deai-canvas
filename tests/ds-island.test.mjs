@@ -2,7 +2,8 @@
    грида (М7), прихована жива область поза кнопками, чипи змінених сторінок — лише в `done`, з видимим підписом. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { islandHTML, ISLAND_STATES, ISLAND_MARK } from "../app/ds-island.js";
+import { islandHTML, ISLAND_STATES, ISLAND_MARK, ISLAND_INTRO_MS } from "../app/ds-island.js";
+import { __tracks } from "../app/agent-mark.js";
 import { textOf } from "./_ds-html.mjs";
 
 const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
@@ -81,4 +82,19 @@ test("острівець не має власного тексту: усе ві�
   const html = islandHTML({ agent: { state: "done", words, name: "<n>", live: "<l>" }, chips: [{ label: "<u>" }], chipsLabel: "<s>" });
   assert.doesNotMatch(html, /<(b|i|n|l|u|s)>/);
   assert.equal(textOf(html), "&lt;i&gt;&lt;b&gt;&lt;b&gt;&lt;s&gt;&lt;u&gt;&lt;l&gt;");
+});
+
+/* Острівець 2c: те, що застосунок досі домальовував сам (міст `island-host.js`, власна стала `INTRO_MS`). */
+test("ISLAND_INTRO_MS — обчислений кінець треку appear марки (2440 мс): зміна марки червоніє тут, а не в застосунку", () => {
+  assert.equal(ISLAND_INTRO_MS, 2440);
+  assert.equal(ISLAND_INTRO_MS, __tracks().hybrid.appear.end);
+});
+
+test("атрибути викликача: agent.attrs — на пігулці, agent.add.attrs — на «+»; без них розмітка та сама", () => {
+  const plain = islandHTML({ agent: agent("idle", { add: { label: "Ask the agent", kbd: "G" } }) });
+  const html = islandHTML({ agent: agent("idle", { attrs: 'data-act="agent"', add: { label: "Ask the agent", kbd: "G", attrs: 'data-act="askagent"' } }) });
+  assert.match(html, /<button type="button" class="ds-island__pill" data-island="agent" data-act="agent" aria-pressed="false"/);
+  assert.match(html, / aria-pressed="false" data-island="add" data-act="askagent">/);
+  assert.equal(html.replace(' data-act="agent"', "").replace(' data-act="askagent"', ""), plain);
+  assert.equal((html.match(/data-act=/g) || []).length, 2, "кожен атрибут — рівно раз");
 });
