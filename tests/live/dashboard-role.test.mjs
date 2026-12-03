@@ -19,11 +19,12 @@
  *   3 («Підключення») — `ROLE_ORDER`/`ROLE_KEYS` у `connections-model.js`: секція «Командний дашборд» і картки.
  *   4 (ЛІГА: `DC_TEAM_FAKE`) і 5 (ЛІГА без шва — ізольований прогін) — гейти ЛІГИ в `_team_fetch`.
  *   6 (синк звичайного простору) — `_overview_sync` (постачальник ролі) + `dashboard.sync` (`merge`, без
- *     `insert`: реєстр — крок ЛІГИ); 7 — бар'єр фікстур `_drop_fixtures`; 8 — гейт `DC_NO_OVERVIEW` для будь-якого постачальника;
+ *     `insert`: реєстр — крок ЛІГИ; з чекаута в тимчасовій теці 6 пропускається — `fixtureReasonForRepoCopy`); 7 — бар'єр фікстур `_drop_fixtures`; 8 — гейт `DC_NO_OVERVIEW` для будь-якого постачальника;
  *     9 — ЛІГА під `DC_TASKS_FILE` мовчить.
  */
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -105,6 +106,25 @@ function outsideTemp(t, from) {
   cpSync(from, dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/**
+ * Чи відкине продукт копію `outsideTemp` як фікстуру. Так буває, коли САМ чекаут лежить у тимчасовій теці (скретч-чекаут у
+ * `/private/tmp`): тоді й `.live-dash-*` там, і тест 6 червонів би від оточення, а не від регресії. Питаємо сам
+ * `registry.fixture_path_reason` (одне джерело правди — жодного дубля списку коренів у тесті) з таким самим HOME, як у сервера
+ * (`fixture.mjs`: свіжа `dc-live-home-*` у `tmpdir()`). Повертає причину продукту або "".
+ */
+function fixtureReasonForRepoCopy() {
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "dc-live-home-")));
+  try {
+    const r = spawnSync("python3", ["-B", "-c",
+      "import sys; sys.path.insert(0, sys.argv[1]); import registry; print(registry.fixture_path_reason({'dir': sys.argv[2]}) or '')",
+      path.join(ROOT, "bin"), path.join(ROOT, ".live-dash-probe")], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    assert.equal(r.status, 0, `registry.fixture_path_reason: ${r.stderr}`);
+    return r.stdout.trim();
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -299,6 +319,11 @@ test("5: ЛІГА без шва — ізольований прогін: вкл�
 });
 
 test("6: синк звичайного простору йде через модуль: vcs-push → дитина overview_push.py sync --space → open_comments, push merge (без insert)", async (t) => {
+  const why = fixtureReasonForRepoCopy();
+  if (why) {
+    t.skip(`чекаут у тимчасовій теці: синк дашборда за задумом відкидає такі шляхи (fixture_path_reason) — ${why}`);
+    return;
+  }
   const w = workDir();
   const { url, deaiHome } = await bootPlain(t, { portOffset: 500, env: { DC_NO_OVERVIEW: "" }, inRepo: true });
   await enable(url, "fake-dashboard", { rows_file: w.rowsFile, log_file: w.logFile });
