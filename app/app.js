@@ -3867,7 +3867,9 @@ frame.addEventListener('load', () => {
     try { id = assetsPageOf(w.location.pathname, picked, panelPages); } catch (e) { /* чужий документ */ }
     const latchKey = `${currentTaskId}|${picked}`;
     const fd = id && followLatchKey !== latchKey ? followDecision(followStamps, Date.now()) : null;
-    if (fd) { followStamps = fd.stamps; if (!fd.follow) followLatchKey = latchKey; }   // зупинка тримається до свідомого кроку користувача
+    /* Зупинка тримається до свідомого кроку користувача. `fd` рахується лише поки замок для цього ключа не ввімкнений, тож `!fd.follow` —
+       межа «вимкнено → ввімкнено»: слід у кільці помилок (без жодних імен, у відгук піде як `client_errors`) лягає рівно один раз. */
+    if (fd) { followStamps = fd.stamps; if (!fd.follow) { followLatchKey = latchKey; pushErrRing({ message: 'frame-nav: redirect-loop guard on' }); } }
     if (fd && fd.follow) {   // понад 3 переходи за 3 с — цикл редиректів: лишаємо стару поведінку
       let h = '';
       try { h = w.location.hash || ''; } catch (e) { /* чужий документ */ }

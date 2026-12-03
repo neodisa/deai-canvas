@@ -156,6 +156,9 @@ test("(e) швидка ходьба клавіатурою (7 ходів, Enter 
 test("(f) справжній цикл вмикає замок; синтетичні pointerdown/keydown не скидають, довірений клік — скидає", async (t) => {
   const env = await boot(t, { loop: true });
   const { page } = env;
+  /* Кільце помилок оболонки — той самий екземпляр модуля, що в `app.js` (`/app/err-ring.js`, без query): замок лишає в ньому
+     РІВНО один слід без імен задачі, ітерації й сторінки. */
+  const trace = () => page.evaluate(async () => (await import("/app/err-ring.js")).list().filter((e) => e.msg.startsWith("frame-nav")));
   const raw = () => page.evaluate(() => {
     const w = document.getElementById("frame").contentWindow;
     try { return w.location.pathname.startsWith("/it-assets/") && !w.CommentLayer; } catch { return false; }
@@ -171,6 +174,7 @@ test("(f) справжній цикл вмикає замок; синтетич�
   await settled();
   await page.waitForTimeout(600);   // негативна перевірка: даємо оболонці шанс (хибно) повернути рамку на коментатора
   assert.equal(await raw(), true, "цикл: замок тримає рамку на сирому файлі без коментатора");
+  assert.deepEqual(await trace(), [{ msg: "frame-nav: redirect-loop guard on", file: "", line: 0 }], "замок лишив один слід у кільці помилок");
 
   const f = await env.frame();
   await f.evaluate((n) => {   // синтетичні події не від людини: замок скидати не вони
@@ -182,6 +186,7 @@ test("(f) справжній цикл вмикає замок; синтетич�
   await settled();
   await page.waitForTimeout(600);
   assert.equal(await raw(), true, "синтетичні pointerdown/keydown не скидають замок: рамка лишилась на сирому файлі");
+  assert.equal((await trace()).length, 1, "замок уже ввімкнений: нові автоматичні ходи не множать слід");
 
   await (await env.frame()).click("#to-beta");   // довірений клік людини: замок скинуто, хід іде через оболонку
   await at(env, "beta");

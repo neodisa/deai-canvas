@@ -70,3 +70,18 @@ test("hashFor: хвіст лише для тієї самої ітерації �
   assert.equal(hashFor(p, "it2", "poshuk"), "");
   assert.equal(hashFor(null, "it1", "poshuk"), "");
 });
+
+/* Слід замка (T2): один запис у кільці помилок рівно на межі «замок вимкнено → ввімкнено». `fd` рахується лише коли замок для цього
+   ключа ще НЕ ввімкнений, тож гілка `!fd.follow` — і є ця межа; нове місце виклику (поза нею) множило б записи на кожному завантаженні. */
+import { readFileSync } from "node:fs";
+
+test("слід замка: pushErrRing викликається один раз і лише в гілці `!fd.follow`", () => {
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  const calls = src.match(/pushErrRing\(\{[^)]*redirect-loop guard on[^)]*\}\)/g) || [];
+  assert.equal(calls.length, 1, "рівно один виклик зі слідом замка");
+  assert.equal(src.split("redirect-loop guard on").length - 1, 1, "текст сліду зустрічається один раз");
+  const edge = src.match(/if \(fd\) \{[^\n]*\}[^\n]*\n/);
+  assert.ok(edge, "рядок з рішенням запобіжника на місці");
+  assert.match(edge[0], /if \(!fd\.follow\) \{[^}]*followLatchKey = latchKey;[^}]*pushErrRing\(/, "слід — у гілці `!fd.follow`, поряд із ввімкненням замка");
+  assert.doesNotMatch(edge[0], /(id|task|picked|iteration|latchKey)[^;]*redirect-loop/i, "у повідомленні нема ідентифікаторів");
+});
