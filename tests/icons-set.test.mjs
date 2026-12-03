@@ -64,3 +64,16 @@ test("app/icons.js: блок ICONS — рівно те, що малює гене
   const text = readFileSync(new URL("../app/icons.js", import.meta.url), "utf8");
   assert.equal(spliceApp(text), text, "розійшовся з набором — node bin/icons.mjs");
 });
+
+test("коментатор: commenter/src/icons.js — рівно те, що малює генератор; свій малюнок у comment-layer — лише марка агента", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { commenterModule } = await import("../bin/icons-set.mjs");
+  const read = (f) => readFileSync(new URL(`../commenter/src/${f}`, import.meta.url), "utf8");
+  assert.equal(read("icons.js"), commenterModule(), "розійшовся з набором — node bin/icons.mjs");
+  const src = read("comment-layer.js");
+  assert.match(src, /^import \{ ICONS as SET_ICONS, ICON_ATTRS \} from '\.\/icons\.js';$/m);
+  assert.match(src, /^ {2}const ICONS = \{ \.\.\.SET_ICONS, \.\.\.MARKS \};$/m);
+  const marks = /^ {2}const MARKS = \{\n([\s\S]*?)\n {2}\};$/m.exec(src);
+  assert.ok(marks, "блок MARKS");
+  assert.deepEqual([...marks[1].matchAll(/^ {4}(\w+): '/gm)].map((m) => m[1]), ["agent"], "свій малюнок — лише марка агента");
+});
