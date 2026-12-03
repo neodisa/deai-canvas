@@ -82,7 +82,7 @@ test("заголовки помилок дій — є в обох мовах і 
 test("кожен живий tell(t('errFailed', …)) у app.js замінено на tellError; мертвий pillMenu прибрано (фаза И)", () => {
   const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.equal((app.match(/tell\(t\('errFailed'/g) || []).length, 0);
-  assert.equal((app.match(/tellError\(t\('errT/g) || []).length, 13);
+  assert.equal((app.match(/tellError\(t\('errT/g) || []).length, 14);
   assert.doesNotMatch(app, /function pillMenu\(/);
 });
 

@@ -168,6 +168,9 @@ export function barModel(s) {
     zone1.push({
       id: "iter", tier: 0, label: s.iterLabel, note: s.iterNote,
       pub: !!s.iterPub, onGl: !!s.iterOnGl,
+      /* Рядки переліку мають крапку-перемикач «у превʼю» — рівно тоді, коли «Опублікувати ▾» пропонує `togglepub`
+         (зона `publish` є тоді й лише тоді, коли в просторі є хтось, хто публікує): одна умова, не друга копія. */
+      rowPub: hasPublish(s.space),
       author: s.iterAuthor || "", mine: s.iterMine !== false,
       origin: s.iterOrigin || null,
       /* найновіша зверху: `iterList` лишається від старої до новішої, перевертається лише перелік дропдауна */

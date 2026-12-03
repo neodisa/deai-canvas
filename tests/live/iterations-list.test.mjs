@@ -279,3 +279,52 @@ test("екран «Задачі»: картки без ідентифікато�
   assert.match(await page.textContent("#tasks-home .th-card"), new RegExp(TITLE));
   await shot(page, "09-home.png");
 });
+
+test("крапка «у превʼю» в рядку: лише позначає ЦЮ ітерацію, перелік відкритий, фокус на крапці, деплою нема; «Опублікувати ▾» згоден", async (t) => {
+  const { page, url } = await boot(t, { count: 2 });
+  const calls = [];
+  page.on("request", (r) => { if (r.method() === "POST") calls.push(new URL(r.url()).pathname); });
+  const pubs = async () => Object.fromEntries((await (await fetch(`${url}/api/task`)).json()).iterations.map((x) => [x.id, !!x.published]));
+  const before = await pubs();
+  await openList(page);
+  assert.equal(await page.evaluate(() => document.querySelector('#bar .it-row[data-it="it2"] .dd-item--on') !== null), true, "поточна — Іт.2");
+  const dot = (id) => page.locator(`#bar .it-row[data-it="${id}"] .it-pub`);
+  assert.equal(await page.locator("#bar .it-row .dd-marks .dot--ok").count(), 0, "позначка в .dd-marks замінена кнопкою");
+  const want1 = !before.it1;
+  await dot("it1").click();
+  await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it1"] .it-pub')?.classList.contains("on") === on, want1);
+  const after = await pubs();
+  assert.equal(after.it1, want1, "Іт.1 не змінилась на сервері");
+  assert.equal(after.it2, before.it2, "Іт.2 чіпати не можна");
+  assert.equal(await page.locator("#bar .dd--iters").count(), 1, "перелік має лишитись відкритим");
+  assert.equal(await page.evaluate(() => document.querySelector('#bar .it-row[data-it="it2"] .dd-item--on') !== null), true, "поточна ітерація має лишитись Іт.2");
+  assert.equal(await page.evaluate(() => document.activeElement?.closest?.(".it-row")?.dataset.it + ":" + document.activeElement?.className), "it1:it-pub" + (want1 ? " on" : ""), "фокус не на тій самій крапці");
+  assert.equal(await dot("it1").getAttribute("aria-pressed"), String(want1));
+  // те саме ще раз — назад
+  await dot("it1").click();
+  await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it1"] .it-pub')?.classList.contains("on") === on, !want1);
+  assert.equal((await pubs()).it1, !want1, "повторний клік не повернув");
+  // поточний рядок і «Опублікувати ▾» говорять одне й те саме після будь-якого перемикання
+  const agree = async () => {
+    const cur = await dot("it2").evaluate((e) => e.classList.contains("on"));
+    await page.click('#bar [data-dd="iter"]');
+    await page.click('#bar [data-dd="pub"]');
+    await page.waitForSelector('#bar .dd--right [data-act="togglepub"]');
+    const menu = await page.locator('#bar .dd--right [data-act="togglepub"] .chk--on').count() === 1;
+    assert.equal(menu, cur, "рядок і «Показувати в превью» розійшлись");
+    return cur;
+  };
+  const c0 = await agree();
+  await page.click('#bar .dd--right [data-act="togglepub"]');
+  await openList(page);
+  assert.equal(await dot("it2").evaluate((e) => e.classList.contains("on")), !c0, "крапка поточного рядка не пішла за меню");
+  assert.equal((await pubs()).it2, !c0);
+  await dot("it2").click();
+  await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it2"] .it-pub')?.classList.contains("on") === on, c0);
+  assert.equal(await agree(), c0, "після кліку по крапці меню не збігається");
+  assert.deepEqual([...new Set(calls)].filter((p) => p !== "/api/publish-toggle" && /publish|deploy|vercel/i.test(p)), [],
+    "крапка не повинна запускати деплой: " + calls.join(","));
+  assert.ok(calls.includes("/api/publish-toggle"));
+  assert.ok(!calls.includes("/api/publish"), "виклик /api/publish");
+  await shot(page, "10-it-pub.png");
+});

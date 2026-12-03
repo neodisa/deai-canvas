@@ -5210,6 +5210,9 @@ bar.addEventListener('click', (ev) => {
     bar.querySelector('.dd--itmenu .dd-item')?.focus({ preventScroll: true });
     return;
   }
+  /* Крапка «у превʼю» рядка: лише позначає ЦЮ ітерацію (не поточну), як «Показувати в превью»; перелік лишається відкритим,
+     поточна ітерація не змінюється, фокус вертається на ту саму крапку. */
+  if (act === 'itpub') { toggleItPub(el.dataset.val); return; }
   if (act === 'itren') { startItRen(el.dataset.val); return; }
   if (act === 'itdel') { iterUi = { ...IT_NONE, del: el.dataset.val }; paintBar(); bar.querySelector('.it-cfm .cfm-no')?.focus({ preventScroll: true }); return; }
   if (act === 'itdelno') { iterUi = IT_NONE; paintBar(); bar.querySelector('.it-row .dd-item--on')?.focus({ preventScroll: true }); return; }
@@ -5240,6 +5243,14 @@ bar.addEventListener('click', (ev) => {
   /* Те саме для рядка шаблону: меню закрилось разом із рядком, фокус вертаємо на кнопку шаблонів (як Esc). */
   if (fromTpl) bar.querySelector('.vp-dd > .ctl')?.focus({ preventScroll: true });
 });
+
+/** Крапка «у превʼю» рядка: `/api/publish-toggle` для ЦІЄЇ ітерації; без деплою (зміна їде в превʼю з наступним «Оновити»). */
+async function toggleItPub(id) {
+  iterUi = IT_NONE;
+  try { await post('/api/publish-toggle', { id }); await render(); }
+  catch (e) { tellError(t('errTPublish'), e.message); paintBar(); }
+  bar.querySelector(`.it-row[data-it="${CSS.escape(id)}"] .it-pub`)?.focus({ preventScroll: true });
+}
 
 /* Перелік ітерацій (фаза И): клавіатура й контекстне меню рядка. Делеговано на `bar`, бо рядки перемальовуються цілком. */
 function openItMenu(id) {

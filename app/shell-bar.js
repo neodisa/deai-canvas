@@ -171,7 +171,7 @@ export function initials(name) {
 
 /* Фаза И (Р3–Р6). `ui` — `{menu, ren, del}` (id ітерації або null) зі стану смуги; `null` — нічого не розкрито. Рядок — або
    звичайний (вибір + «⋯»), або поле назви, або питання про видалення: на місці рядка, не поверх. */
-function iterRow(x, ui) {
+function iterRow(x, ui, rowPub = false) {
   const title = x.note ? `${x.label} · ${x.note}` : x.label;
   if (ui?.ren === x.id) {
     return `<div class="it-ren">${ico("iter")}<b>${esc(x.label)} ·</b>`
@@ -188,10 +188,17 @@ function iterRow(x, ui) {
     .filter(Boolean).join(" — ");
   const who = x.mine ? "" : `<span class="it-who" title="${esc(tip)}">${esc(initials(x.author))}</span>`;
   /* Позначки ті самі, що на крошці: крапка «у превʼю», хмара «збігається з GitLab». */
-  const marks = `${x.pub ? `<span class="dot dot--ok" title="${esc(t("markPreview"))}"></span>` : ""}${x.onGl ? ico("cloud", 13, "ico") : ""}`;
-  return `<div class="it-row" data-it="${esc(x.id)}">`
+  const marks = `${x.pub && !rowPub ? `<span class="dot dot--ok" title="${esc(t("markPreview"))}"></span>` : ""}${x.onGl ? ico("cloud", 13, "ico") : ""}`;
+  /* Крапка-перемикач «у превʼю» (лише коли простір публікує): окрема кнопка-сестра вибору, бо кнопка в кнопці не буває; клік
+     лише позначає ітерацію, як «Показувати в превью» в «Опублікувати ▾». Стан — `aria-pressed`, зелена — наявний токен `--ok`. */
+  const pubBtn = rowPub
+    ? `<button type="button" class="it-pub${x.pub ? " on" : ""}" data-act="itpub" data-val="${esc(x.id)}" aria-pressed="${!!x.pub}"`
+      + ` aria-label="${esc(`${t("showInPreview")}: ${x.label}`)}" data-tip="${esc(t("showInPreview"))}"><span class="it-pub-dot"></span></button>`
+    : "";
+  return `<div class="it-row${rowPub ? " it-row--pub" : ""}" data-it="${esc(x.id)}">`
     + `<button class="dd-item${x.on ? " dd-item--on" : ""}${x.mine ? "" : " dd-item--foreign"}" data-act="iter" data-val="${esc(x.id)}">`
     + `${ico("iter")}<span class="dd-body"><span class="dd-t">${esc(title)}</span></span><span class="dd-marks">${marks}${who}</span></button>`
+    + pubBtn
     + `<button class="it-more" data-act="itmenu" data-val="${esc(x.id)}" aria-haspopup="menu" aria-expanded="${ui?.menu === x.id}"`
     + ` aria-label="${esc(t("iterMenuAria", title))}" title="${esc(t("iterMenuTitle"))}">${ico("dots")}</button></div>`;
 }
@@ -264,7 +271,7 @@ function crumbIter(model, openDd, ui = null, modActs = [], layout = true, gone =
      лише внизу). Дії над ітерацією — у меню рядка, а не тут. */
   const menuFor = ui?.menu ? items.find((x) => x.id === ui.menu) : null;
   const dd = open ? `<div class="dd dd--iters">
-    ${items.map((x) => iterRow(x, ui)).join("")}${items.length ? '<div class="dd-sep"></div>' : ""}
+    ${items.map((x) => iterRow(x, ui, !!it.rowPub)).join("")}${items.length ? '<div class="dd-sep"></div>' : ""}
     ${ddItem({ act: "newit", icon: "plus", title: t("newIteration") })}${goneSection(it.trash || [], gone, nowMs)}
   </div>${menuFor ? iterMenu(menuFor, items.length, modActs, layout) : ""}` : "";
   /* Імені автора в крошці нема (власник: лише ітерація та її назва); чужа ітерація — видимий клас `crumb--foreign`

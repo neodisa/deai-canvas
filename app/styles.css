@@ -988,6 +988,19 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
 .it-row:hover .it-more,.it-row:focus-within .it-more,.it-row:has(.dd-item--on) .it-more,.it-more[aria-expanded=true]{opacity:1}
 .it-more:hover,.it-more[aria-expanded=true]{background:var(--s4);color:var(--hi)}
 .it-more:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
+/* Крапка «у превʼю» у рядку (лише коли простір публікує): колонка крапок ліворуч від «⋯». Зелена — той самий токен, що й `.dot--ok`;
+   непозначена — порожнє кільце лише на наведенні чи фокусі, тож перелік без вказівника виглядає як раніше. */
+.it-row--pub>.dd-item{padding-right:64px}
+.it-pub{position:absolute;right:33px;top:50%;transform:translateY(-50%);width:var(--h-sm);height:var(--h-sm);display:grid;
+  place-items:center;padding:0;border:0;border-radius:var(--r-sm);background:none;cursor:pointer}
+.it-pub-dot{width:7px;height:7px;border-radius:var(--ds-r-full);box-sizing:border-box;border:1.5px solid var(--dim);opacity:0;
+  transition:transform var(--dur) var(--ease)}
+.it-row:hover .it-pub-dot,.it-pub:focus-visible .it-pub-dot{opacity:1}
+.it-pub.on .it-pub-dot{border:0;background:var(--ok);opacity:1}
+.it-pub:hover{background:var(--s4)}
+.it-pub:hover .it-pub-dot{transform:scale(1.3)}
+.it-pub:not(.on):hover .it-pub-dot{border-color:var(--hi)}
+.it-pub:focus-visible{outline:2px solid var(--sel);outline-offset:-2px}
 .it-who{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;
   font-size:10px;font-weight:600;background:var(--s4);color:var(--hi)}
 .it-ren{display:flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;min-height:var(--h-ctl);

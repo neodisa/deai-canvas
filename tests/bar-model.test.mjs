@@ -748,3 +748,22 @@ test("flow-2c Т-В12: на ярусі нижче TIERS.view експорт — 
   const ids = [...barModel(s).zone1, ...z, ...barModel(s).zone3].map((x) => x.id);
   assert.equal(new Set(ids).size, ids.length, "id унікальні");
 });
+
+/* Крапка «у превʼю» у рядку переліку ітерацій: прапор `rowPub` на зоні `iter` — рівно тоді, коли «Опублікувати ▾» пропонує
+   `togglepub` (одна умова, без копії логіки). */
+test("зона iter: rowPub збігається з наявністю togglepub у дропдауні публікації", () => {
+  const spaces = [
+    ["без простору (стара форма)", undefined],
+    ["простір з модулем публікації", CAPS("static-publish")],
+    ["простір ЛІГА (compat)", LIGAISH()],
+    ["простір без публікації", CAPS(null)],
+  ];
+  for (const [name, space] of spaces) {
+    const m = barModel({ ...base, space, iterList: [{ id: "it1", label: "Іт.1", note: "" }] });
+    const pub = m.zone3.find((x) => x.id === "publish");
+    const hasToggle = !!pub && pub.items.some((i) => i.id === "togglepub");
+    assert.equal(m.zone1.find((x) => x.id === "iter").rowPub, hasToggle, name);
+  }
+  assert.equal(barModel({ ...base, space: CAPS(null) }).zone1.find((x) => x.id === "iter").rowPub, false);
+  assert.equal(barModel({ ...base, space: CAPS("static-publish") }).zone1.find((x) => x.id === "iter").rowPub, true);
+});
