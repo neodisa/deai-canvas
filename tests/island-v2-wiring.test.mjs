@@ -32,6 +32,10 @@ test("app.js: острівець будується раз і міняється
   assert.doesNotMatch(src, /islTools\.querySelector\('\[data-act="agent"\]'\)/, "пігулка не в #isl-tools");
 });
 
+test("island-host.js: атрибути делегації дає ДС (agent.attrs, add.attrs) — мосту, що домальовує data-act, нема", () => {
+  assert.doesNotMatch(read("island-host.js"), /function bridge|bridge\(|setAttribute\("data-act"/);
+});
+
 test("превʼю не отримує острівця: ds.css, ds-*.js і island-host.js не їдуть у publish/shell/", () => {
   const m = read("serve.py").match(/SHELL_MODULES\s*=\s*\(([\s\S]*?)\)/)[1];
   assert.doesNotMatch(m, /'ds[-.]|island-host|island-agent/);

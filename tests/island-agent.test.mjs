@@ -1,8 +1,9 @@
 // tests/island-agent.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { DICT } from "../app/i18n.js";
-import { ISLAND_STATES, islandHTML } from "../app/ds-island.js";
+import { ISLAND_INTRO_MS, ISLAND_STATES, islandHTML } from "../app/ds-island.js";
 import { __tracks } from "../app/agent-mark.js";
 import { INTRO_MS, PHASE_STATE, RECENT_FRESH_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf, islandWords } from "../app/island-agent.js";
 import { SPEC_WORDS, SPEC_NAME, SPEC_CHANGED, SPEC_ASK } from "./_island-words.mjs";
@@ -49,7 +50,8 @@ for (const lang of ["uk", "en"]) {
     assert.equal(m.live, `${SPEC_NAME[lang]}: ${SPEC_WORDS[lang].waiting}`);
     assert.deepEqual(m.count, { text: 2, tone: "warn" });
     assert.equal(m.alert, DICT[lang].agNoticed);
-    assert.deepEqual(m.add, { label: SPEC_ASK[lang], kbd: "G", pressed: true });
+    assert.deepEqual(m.add, { label: SPEC_ASK[lang], kbd: "G", pressed: true, attrs: 'data-act="askagent"' });
+    assert.equal(m.attrs, 'data-act="agent"', "делегація #hud: пігулка — дія agent");
     assert.equal(m.pressed, true);
     assert.equal(m.key, "island");
     assert.equal(islandAgentModel({ state: "idle", t: tr(lang) }).live, SPEC_NAME[lang], "у спокої жива область — лише назва");
@@ -81,6 +83,11 @@ test("intro: 2440 мс (спека 8.1); модель віддає прапор 
 
 test("INTRO_MS дорівнює обчисленій довжині треку appear марки (зміна марки червоніє)", () => {
   assert.equal(INTRO_MS, __tracks().hybrid.appear.end);
+});
+
+test("INTRO_MS — стала острівця ДС (ISLAND_INTRO_MS), не своя копія", () => {
+  assert.equal(INTRO_MS, ISLAND_INTRO_MS);
+  assert.doesNotMatch(readFileSync(new URL("../app/island-agent.js", import.meta.url), "utf8"), /\b2440\b/);
 });
 
 test("знімок змінених сторінок: береться при вході в done, живе весь done, зникає при виході", () => {
