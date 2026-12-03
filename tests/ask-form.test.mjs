@@ -225,6 +225,15 @@ test("askForm: відкривач запамʼятовується ПІСЛЯ с
   assert.match(src, /askForm = \(build, \{ onMount, onSubmit, focusBack, anchor = null, place = 'below' \} = \{\}\) =>\s*overlay\('', 'form', \{ form: \{ build, onMount, onSubmit, focusBack, anchor, place \} \}\)/);
 });
 
+test("askForm: поповер стежить за розміром картки (ResizeObserver) і відпускає його в done", () => {
+  const anchored = overlayBody.slice(overlayBody.indexOf("if (anchorEl) {"), overlayBody.indexOf("const done = (result) =>"));
+  assert.match(anchored, /ro = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => place\(\)\) : null;/);
+  assert.match(anchored, /ro\?\.observe\(boxEl\);/);
+  assert.ok(anchored.indexOf("place();") < anchored.indexOf("ro?.observe(boxEl)"), "спершу перше place(), потім стеження");
+  const done = arrowBody(overlayBody, "const done = (result) =>");
+  assert.match(done, /if \(ro\) \{ ro\.disconnect\(\); ro = null; \}/);
+});
+
 test("askForm: ctl.focus(імʼя) ставить aria-invalid на поле, ctl.error('') знімає з усіх; непорожня помилка не знімає", () => {
   /* Код ctl живе у `makeFormCtl` (етап Д), а не в тілі `overlay`. */
   assert.match(src, /focus\(name\) \{\s*const f = formEl\.elements\.namedItem\(name\);\s*if \(!f\) return;\s*f\.setAttribute\?\.\('aria-invalid', 'true'\);\s*f\.focus\?\.\(\);/);

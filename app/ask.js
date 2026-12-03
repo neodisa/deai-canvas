@@ -323,7 +323,7 @@ function overlay(text, kind, { value = '', readOnly = false, danger = false, yes
     let formEl = null;
     let busy = false;
     let ctl = null;
-    let place = null; let onOutside = null; let onBlur = null;   // поповер (етап В), знімаються в `done`
+    let place = null; let ro = null; let onOutside = null; let onBlur = null;   // поповер (етап В), знімаються в `done`
     if (isForm) {
       boxEl.innerHTML = form.build();
       formEl = boxEl.querySelector('form');
@@ -369,6 +369,10 @@ function overlay(text, kind, { value = '', readOnly = false, danger = false, yes
       };
       place();
       addEventListener('resize', place);
+      /* Картка росте сама (знімок, «Що буде надіслано», розтягнуте поле) — без цього `top` лишається
+         за старою висотою і низ форми виїжджає за вікно. `place()` лише двигає картку, розміру не міняє. */
+      ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null;
+      ro?.observe(boxEl);
       /* Клік повз картку — відповідь «скасовано», як Esc. Клік по самому якорю теж закриває, і той самий клік
          НЕ мусить відкрити форму знову: гасимо його одноразовим слухачем у capture на якорі (знімаємо за 600 мс,
          якщо pointerdown так і не став кліком — перетягування). Під час відправки (`busy` / `aria-busy`) — нічого. */
@@ -406,6 +410,7 @@ function overlay(text, kind, { value = '', readOnly = false, danger = false, yes
       if (onOutside) document.removeEventListener('pointerdown', onOutside, true);
       if (onBlur) removeEventListener('blur', onBlur);
       if (place) removeEventListener('resize', place);
+      if (ro) { ro.disconnect(); ro = null; }
       focusBackTarget(lost, [opener, form?.focusBack?.()])?.focus({ preventScroll: true });
       resolve(result);
     };
