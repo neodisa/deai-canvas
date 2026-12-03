@@ -27,6 +27,7 @@ const HTML = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><b
 <a id="to-beta" href="../beta/index.html">до beta</a>
 <a id="to-alpha" href="../alpha/index.html">до alpha</a>
 <a id="to-state" href="../gamma-empty/index.html">до стану</a>
+<a id="to-own" href="../own/index.html">до сторінки з власним CommentLayer</a>
 <a id="to-extra" href="../extra/index.html">до сирої сторінки поза деревом</a>
 <button id="js-gamma" data-cb-href="../gamma/index.html"><span id="js-inner">js до gamma</span></button>
 <button id="js-alpha" data-cb-href="../alpha/index.html">js до alpha</button>
@@ -40,12 +41,16 @@ const LOOP_JS = (other) => `<script>window.addEventListener('load',function(){va
 const loopHtml = (id) => HTML(id).replace("</body>", `${LOOP_JS(id === "loop-a" ? "loop-b" : "loop-a")}</body>`);
 
 async function boot(t, { loop = false } = {}) {
-  const ids = ["alpha", "beta", "gamma", "gamma-empty", ...(loop ? ["loop-a", "loop-b"] : [])];
-  const { dir, it1 } = taskFixture({ pages: ids, html: (id) => (id.startsWith("loop-") ? loopHtml(id) : id === "alpha" && loop ? HTML(id).replace("</main>", '<a id="to-loop" href="../loop-a/index.html">до циклу</a></main>') : HTML(id)) });
+  const ids = ["alpha", "beta", "gamma", "gamma-empty", "own", ...(loop ? ["loop-a", "loop-b"] : [])];
+  /* `own` — сторінка ДЕРЕВА, що на СИРОМУ документі (шлях `/it-assets/…`) сама ставить `window.CommentLayer`; на `/commented`
+     скрипт мовчить, щоб піднявся справжній коментатор. */
+  const OWN = (id) => HTML(id).replace("</head>", `<script>if(location.pathname.startsWith('/it-assets/'))window.CommentLayer={}</script></head>`);
+  const { dir, it1 } = taskFixture({ pages: ids, html: (id) => (id === "own" ? OWN(id) : id.startsWith("loop-") ? loopHtml(id) : id === "alpha" && loop ? HTML(id).replace("</main>", '<a id="to-loop" href="../loop-a/index.html">до циклу</a></main>') : HTML(id)) });
   writeFileSync(path.join(it1, "pages.json"), JSON.stringify({ pages: [
     { id: "alpha", name: "Alpha", published: true },
     { id: "beta", name: "Beta", published: true },
     { id: "gamma", name: "Gamma", published: true, children: [{ id: "gamma-empty", name: "Empty", kind: "state", published: true }] },
+    { id: "own", name: "Own", published: true },
     ...(loop ? [{ id: "loop-a", name: "Loop A", published: true }, { id: "loop-b", name: "Loop B", published: true }] : []),
   ] }));
   /* Сира сторінка ПОЗА деревом (немає в `pages.json`) із власним `window.CommentLayer`: прототип може везти свій шар коментарів. */
@@ -329,4 +334,40 @@ test("(l) «В Figma» на сирій сторінці поза деревом 
   }
   await env.page.click(FIGMA_BTN);
   assert.deepEqual(await figmaStarted(env.page), { toast: false, tag: false }, "на чужому документі «В Figma» не стартує");
+});
+
+/* T5: «коментована сторінка Deai» в обробнику `load` — це `CommentLayer` + `<base>` від `_commented`, а не сам `CommentLayer`:
+   прототип може везти власний шар коментарів. */
+test("(m) сторінка ДЕРЕВА з власним CommentLayer на сирому файлі: посилання з макета все одно веде назад на /commented", async (t) => {
+  const env = await boot(t);
+  await (await env.frame()).click("#to-own");
+  await at(env, "own");
+  await bothModes(env, "після посилання на сторінку з власним CommentLayer");
+});
+
+test("(n) сира сторінка поза деревом із власним CommentLayer скидає картки попередньої: панель «Коментарі» — «недоступно»", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  await page.click('#hud [data-act="comments"]');
+  /* Командний канал фікстури (`supabase: true`): коментар, залишений у рамці, лягає карткою в панель «Коментарі». */
+  const f0 = await env.frame();
+  await f0.waitForFunction(() => window.CommentLayer.commentMode === true, null, { timeout: 8000 });
+  await f0.click("#p");
+  await f0.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
+  await f0.evaluate(() => {
+    const sh = document.querySelector("[data-comment-layer]").shadowRoot, ta = sh.querySelector(".compose textarea");
+    ta.value = "Пін для перевірки"; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    sh.querySelector(".compose .save").click();
+  });
+  await page.waitForSelector("#cmt-panel .cmt-row", { timeout: 15000 });   // картка коментаря alpha видна
+  /* Режим коментування перехоплює клік по посиланню, а його вимкнення закрило б панель, — переходимо як скрипт прототипу. */
+  await f0.evaluate(() => { location.href = "../extra/index.html"; });
+  await page.waitForFunction(() => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return w.location.pathname === "/it-assets/it1/extra/index.html" && w.document.readyState === "complete"; } catch { return false; }
+  }, null, { timeout: 20000 });
+  /* Той самий стан, що на будь-якій сирій сторінці: картки зникли, панель каже «коментатор завантажується» (знімка нема). */
+  await page.waitForSelector("#cmt-panel .insp-hint", { timeout: 8000 })
+    .catch(() => assert.fail("панель лишила картки попередньої сторінки (стан «недоступно» не показано)"));
+  assert.equal(await page.locator("#cmt-panel .cmt-row").count(), 0, "карток піна на сирій сторінці немає");
 });
