@@ -428,10 +428,12 @@ test("13 (іконки): іконки шарів у «Показати» 14 px; 
   await page.locator(".fv-lg-an").waitFor({ state: "visible" });
   assert.equal(await page.locator(".fv-lg-ic svg").first().evaluate((e) => getComputedStyle(e).width), "14px");
   const [start, end] = await Promise.all(["s", "e"].map((id) => page.locator(`[data-layer-ref="${id}"] .ft-ic svg`).first().innerHTML()));
-  const cnt = (h, re) => (h.match(re) || []).length;
   assert.ok(start.length > 0 && end.length > 0 && start !== end, "іконки Старт і Фініш збігаються");
-  assert.equal(cnt(start, /<circle/g), 1, "Старт: одна заливна крапка");
-  assert.equal(cnt(end, /<circle/g), 2, "Фініш: кільце + крапка");
+  /* Набір іконок B малює кола контурами `<path>`, тож рахуємо фігури й заливку, а не теги `<circle>`. */
+  const shapes = (h) => h.match(/<(?:path|circle|ellipse)\b[^>]*>/g) || [];
+  const filled = (h) => shapes(h).filter((x) => /fill="currentColor"/.test(x)).length;
+  assert.deepEqual([shapes(start).length, filled(start)], [1, 1], "Старт: одна заливна крапка");
+  assert.deepEqual([shapes(end).length, filled(end)], [2, 1], "Фініш: кільце + крапка");
   assert.ok(!/<rect/.test(start) && !/<rect/.test(end), "Старт і Фініш без капсули (rect)");
   assert.deepEqual(page.__errors, []);
   await page.close();
