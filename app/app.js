@@ -3452,13 +3452,19 @@ const cmtAct = (id, fn) => {
   if (!cmtSnap?.comments?.some((x) => x && x.id === id)) return { ok: false, code: 'gone' };
   try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
 };
+/** ✎ піна агента: закритий пін уже «взятий» (`taken`, чернетка лишається в полі); інакше той самий `editComment`, що й ✎ у «Коментарях». */
+function pinEdit(id, text) {
+  const c = cmtSnap?.comments?.find((x) => x && x.id === id);
+  if (c && c.status === 'resolved') return { ok: false, code: 'taken' };
+  return cmtAct(id, (L) => L.editComment(id, text));
+}
 /** Дії карток `pin`/`team` (Т-В20, правило 3): методи коментатора — `reply`, `resolveComment`/`reopenComment`, `setMeta`. Нитка одна: командний коментар, доручений агенту,
- *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7). */
+ *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7); ✎ піна — `pinEdit`. */
 const cmtHandlers = (take) => ({
   reply: (id, text) => cmtAct(id, (L) => L.reply(id, text)),
   resolve: (id) => cmtAct(id, (L) => { L.resolveComment(id); return true; }),
   reopen: (id) => cmtAct(id, (L) => { L.reopenComment(id); return true; }),
-  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : {}),
+  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
 });
 /** «Показати» картки тюнера: «Макет» на сторінці першої правки (`<ітерація>/<сторінка>`); інспектор НЕ відкривається — він взаємовиключний з «Агентом» (DВ8). */
 async function tunerShow(item) {

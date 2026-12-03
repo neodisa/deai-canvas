@@ -21,7 +21,7 @@
 // Кожен результат — {ok, reason?, message?, which?, code?, edit?, inverse?, deleted?, focus?, note?, rollbackFailed?, uncertain?, state}.
 import { newIds, applyIntent, revertEdit, reinstate, pruneOrphans, orphansOf } from "./flow-mutate.js";
 import { batchOf, createUndoStack } from "./flow-undo.js";
-import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, delegateCheck, isTaken, landed, cancelledBy, restoreNote, REPLIES_MAX } from "./flow-edits-model.js";
+import { newEdit, nextN, newEditId, newReplyId, addReply, setWhy as setWhyEdits, setText as setTextEdits, delegateCheck, isTaken, landed, cancelledBy, restoreNote, REPLIES_MAX } from "./flow-edits-model.js";
 import { saveWithRev } from "./flow-save.js";
 
 const isObj = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -423,6 +423,17 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     });
     return w.ok ? { ok: true, edit: w.edits.find((e) => e?.id === id) } : failJ(w);
   }
+  async function setTextOp(id, text) {
+    const st = startState();
+    const g = journalGate(st); if (g) return g;
+    const w = await writeJournal(st.edits, st.editsRev, (list) => {
+      const rec = list.find((e) => e?.id === id);
+      if (!rec) return { fail: { reason: "gone" } };
+      if (isTaken(rec)) return { fail: { reason: "taken" } };
+      try { return { list: setTextEdits(list, id, text) }; } catch (e) { return { fail: { reason: "bad-text", message: msgOf(e) } }; }
+    });
+    return w.ok ? { ok: true, edit: w.edits.find((e) => e?.id === id) } : failJ(w);
+  }
   async function delegateOp(check) {
     const st = startState();
     const g = journalGate(st); if (g) return g;
@@ -635,6 +646,7 @@ export function createEditController({ flowSend, flowRead, editsSend, editsRead,
     undelete: (entry) => run(() => undeleteOp(entry)),
     reply: (id, text, author) => run(() => replyOp(id, text, author)),
     setWhy: (id, why) => run(() => setWhyOp(id, why)),
+    setText: (id, text) => run(() => setTextOp(id, text)),
     delegate: (check) => run(() => delegateOp(check)),
     removeOrphans: () => run(removeOrphansOp),
     busy: () => pending > 0,

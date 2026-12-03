@@ -11,7 +11,7 @@ const flowFile = () => ({ version: 3, flows: [{ id: "f", title: "F", nodes: [{ i
 const agentEdit = (n, o = {}) => ({ id: `fe_ag${n}xxx`.slice(0, 9), n, kind: "note", flow: "f", target: { flow: "f" }, text: "чужа", why: "", status: "working", replies: [], by: "owner", at: "2026-11-27T09:00:00Z", prev: null, ...o });
 
 /** Правила сервера для запису власника (дзеркало `validate_owner_write`, Т-Б6a): взятий запис не видаляється; новий запис — `n` більший за найбільший у журналі, статус new, гілка порожня;
- *  наявний — незмінні `n/kind/flow/target/text/by/at/prev/status`, відповіді лише додаються (≤200), `why` — лише на не взятому. → код відмови або `null`. */
+ *  наявний — незмінні `n/kind/flow/target/by/at/prev/status` (і `text`, окрім не взятої нотатки), відповіді лише додаються (≤200), `why` — лише на не взятому. → код відмови або `null`. */
 const takenRec = (e) => e.status !== "new" || (e.replies || []).some((r) => r && r.agent === true);
 function serverRules(old, nw) {
   const olds = new Map(old.map((e) => [e.id, e]));
@@ -22,7 +22,10 @@ function serverRules(old, nw) {
     const o = olds.get(e.id);
     if (!o) { if (e.status !== "new" || (e.replies || []).length || e.by !== "owner") return "forbidden:new"; if (!(e.n > maxOld)) return "forbidden:n-must-grow"; continue; }
     if (isDeepStrictEqual(o, e)) continue;
-    for (const k of ["n", "kind", "flow", "target", "text", "by", "at", "prev", "status"]) if (!isDeepStrictEqual(o[k], e[k])) return "forbidden:immutable-" + k;
+    for (const k of ["n", "kind", "flow", "target", "text", "by", "at", "prev", "status"]) {
+      if (k === "text" && o.kind === "note" && !takenRec(o)) continue;                        // текст нотатки — лише поки її не взяли
+      if (!isDeepStrictEqual(o[k], e[k])) return "forbidden:immutable-" + k;
+    }
     if (!isDeepStrictEqual(o.why, e.why) && takenRec(o)) return "forbidden:why";
     const [or, nr] = [o.replies || [], e.replies || []];
     if (nr.length < or.length || !isDeepStrictEqual(nr.slice(0, or.length), or) || nr.length > 200) return "forbidden:replies";
@@ -277,6 +280,22 @@ test("setWhy, delegate, removeOrphans: журнал-операції; setWhy в�
   f.st.editsRev = "q99";
   const o = await mkCtl(f).ctl.removeOrphans();
   assert.deepEqual([o.ok, f.st.edits.some((e) => e.id === "fe_orph01"), f.st.edits.length], [true, false, 2]);
+});
+
+test("setText: журнал-операція; текст не взятої нотатки лягає; взята → taken (агент забрав між читанням і записом); не нотатка → bad-text", async () => {
+  const f = fake();
+  f.st.edits.push(agentEdit(1, { status: "new", id: "fe_note01" }), agentEdit(2, { status: "new", id: "fe_edge01", kind: "add-edge", target: { edge: { from: "a", to: "b" } } })); f.st.editsRev = "q9";
+  const { ctl } = mkCtl(f);
+  const r = await ctl.setText("fe_note01", "  нове завдання  ");
+  assert.deepEqual([r.ok, f.st.edits[0].text, f.st.log.at(-1)], [true, "нове завдання", "edits"]);
+  assert.equal((await ctl.setText("fe_note01", "   ")).reason, "bad-text");
+  assert.equal((await ctl.setText("fe_nope", "x")).reason, "gone");
+  assert.equal((await ctl.setText("fe_edge01", "x")).reason, "bad-text");
+  f.st.edits[0].status = "working"; f.st.editsRev = "q11";                                   // агент узяв, а оболонка цього ще не бачила
+  const t = await ctl.setText("fe_note01", "пізно");
+  assert.deepEqual([t.ok, t.reason, f.st.edits[0].text], [false, "taken", "нове завдання"]);
+  f.st.edits[0].status = "new"; f.st.edits[0].replies.push({ id: "fr_ag9xxxx", author: "AI", text: "?", ts: "t", agent: true }); f.st.editsRev = "q12";
+  assert.equal((await ctl.setText("fe_note01", "пізно")).reason, "taken");
 });
 
 test("інваріант версії: після КОЖНОГО змістового наміру на диску version === 3; контролер не кидає навіть коли state() кидає", async () => {

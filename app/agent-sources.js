@@ -1,7 +1,8 @@
 // Т-В17: чисті джерела панелі «Агент» (Флоу 2, етап В): піни агента, командні коментарі, доручені агенту, і пакет тюнера.
 // Модуль чистий: ні DOM, ні мережі; усі рядки — через `t`. Оболонка лише передає знімок коментарів / пакет і `lookup`.
 // Елементи мають контракт `panelModel` (flow-edits-view.js): { key, source, id, n, at, type, state, title, where, flow, nodes, edge, diff,
-//   thread, last, askFirst, canUndo, canHistory, canClose, canReopen, canTakeBack, canReset, overridden, edit, page, details?, note?, haystack }.
+//   thread, last, askFirst, canUndo, canHistory, canEdit, canClose, canReopen, canTakeBack, canReset, overridden, edit, page, details?, note?, haystack }.
+//   `canEdit` — власник може правити текст завдання (✎): лише пін агента, поки не закритий; командні й тюнер — ні.
 import { assignedToClaude, audOf, repliesOf } from "./comments-model.js";
 import { pinTarget } from "./overview-pins.js";
 
@@ -37,7 +38,7 @@ function itemOf(c, source, { t, lookup, me }) {
     key: `${source}:${c.id}`, source, id: c.id, n: c.n, at: stampMs(c.ts), type: source, state, title: str(c.text), where,
     flow: str(place?.flow), nodes: arr(place?.nodes), edge: null, diff: null, thread,
     last: state === "awaiting" && lastR ? str(lastR.text) : "",
-    askFirst: false, canUndo: false, canHistory: false,
+    askFirst: false, canUndo: false, canHistory: false, canEdit: source === "pin" && state !== "done",
     canClose: state !== "done", canReopen: state === "done", canTakeBack: source === "team" && state !== "done",
     canReset: false, overridden: false, edit: null, page: tg?.page ?? "",
     haystack: [c.n == null ? "" : `#${c.n}`, str(c.text), where, page, str(c.author), ...thread.map((x) => x.text), ...thread.map((x) => x.name)].join(" ").toLowerCase(),
@@ -67,7 +68,7 @@ export function tunerItems(pkg, { t, lookup }) {
   const title = t("agxTunerTitle", pkg.editCount);
   return [{
     key: "tuner:pkg", source: "tuner", id: "pkg", n: 0, at: 0, type: "tuner", state: "new", title, where, flow: "", nodes: [],
-    edge: null, diff: null, thread: [], last: "", askFirst: false, canUndo: false, canHistory: false,
+    edge: null, diff: null, thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canEdit: false,
     canClose: false, canReopen: false, canTakeBack: false, canReset: true, overridden: false, edit: null,
     details, note: str(pkg.note), page: pages[0] ?? "",
     haystack: [title, where, str(pkg.note), ...details.map((d) => `${d.el} ${d.prop} ${d.from} ${d.to}`)].join(" ").toLowerCase(),

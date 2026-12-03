@@ -346,7 +346,10 @@ def validate_owner_write(old, new):
             continue
         if not _same(o.get('status'), e['status']):
             _bad('the owner cannot change the status', 'bad-transition')
+        text_open = o.get('kind') == 'note' and not is_taken(o)    # текст власної нотатки можна уточнити, поки агент її не взяв
         for k in ('n', 'kind', 'flow', 'target', 'text', 'by', 'at', 'prev'):
+            if k == 'text' and text_open:
+                continue
             if not _same(o.get(k), e[k]):
                 _bad('field %s is immutable' % k, 'forbidden')
         if not _same(o.get('why'), e['why']) and is_taken(o):

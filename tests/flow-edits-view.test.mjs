@@ -679,3 +679,213 @@ test("bind: Enter у полі — fe-reply/fe-why з обрізаним текс
   assert.equal(ta.focused, true, "клік повз текст поля — фокус у поле (ДС)");
   assert.equal(typeof dispose, "function");
 });
+
+/* ═══ Правка власних завдань агента (✎, подвійний клік, F2) ═══ */
+const NOTE = (id, patch = {}) => E(id, { kind: "note", flow: "f1", target: { flow: "f1" }, prev: null, ...patch });
+const cardOf = (html, key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`)) ?? "";
+const hasPen = (html, key) => cardOf(html, key).includes(`data-edit="${key}"`);
+const WITHDRAWER = (id, cancels) => E(id, { kind: "note", flow: "", target: { restore: { sha: "abcdef12", at: "2026-11-28T09:05:00Z", cancels } }, text: "Повернено" });
+
+test("canEdit (flow): лише власна проста нотатка, не взята й не знята; правки-описи й службові нотатки — ні", () => {
+  const edits = [NOTE("e1"), NOTE("e2", { status: "working" }), NOTE("e3", { replies: [AGENT()] }), NOTE("e4", { status: "done" }), E("e5"), NOTE("e6", { target: { check: { code: "dead-end", ref: "n1" } } }),
+    NOTE("e7", { by: "agent" }), NOTE("e8"), WITHDRAWER("e9", ["e8"]), NOTE("e10", { replies: [ME("уточнення")] })];
+  const m = M(edits);
+  const all = [...m.sections.awaiting, ...m.sections.queue, ...m.sections.done];
+  const can = Object.fromEntries(all.map((i) => [i.id, i.canEdit]));
+  assert.deepEqual(can, { e1: true, e2: false, e3: false, e4: false, e5: false, e6: false, e7: false, e8: false, e9: false, e10: true });
+  assert.equal(all.find((i) => i.id === "e8").state, "withdrawn");
+  assert.equal(all.find((i) => i.id === "e9").type, "revert");
+  assert.equal(all.find((i) => i.id === "e6").type, "check");
+});
+
+test("panelHTML: ✎ рівно на картках «так» — нотатка власника, пін new/awaiting; на решті (взята, check, revert, relabel, done, команда, тюнер) його нема", () => {
+  const edits = [NOTE("e1"), NOTE("e2", { status: "working" }), NOTE("e3", { replies: [AGENT()] }), E("e5"), NOTE("e6", { target: { check: { code: "dead-end", ref: "n1" } } }), WITHDRAWER("e9", ["e8"]), NOTE("e8")];
+  const items = [PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", state: "awaiting", canEdit: true }), PIN({ key: "pin:p3", id: "p3", state: "done", canClose: false, canReopen: true, canEdit: false }),
+    PIN({ key: "team:b", source: "team", id: "b", type: "team", canTakeBack: true, canEdit: false }), TUNER()];
+  const ui = newUiState(); ui.doneOpen = true;
+  const html = HT(panelModel({ sources: [{ source: "flow", edits, raw: RAW() }, { source: "pin", items: items.slice(0, 3) }, { source: "team", items: [items[3]] }, { source: "tuner", items: [items[4]] }], checks: [], flowId: "f1", lookup: L, me: "Я", t }), ui);
+  const yes = ["flow:e1", "pin:p1", "pin:p2"], no = ["flow:e2", "flow:e3", "flow:e5", "flow:e6", "flow:e9", "flow:e8", "pin:p3", "team:b", "tuner:pkg"];
+  for (const k of yes) assert.ok(hasPen(html, k), k);
+  for (const k of no) { assert.ok(cardOf(html, k) !== "", "картка є: " + k); assert.ok(!hasPen(html, k), k); }
+  assert.equal((html.match(/data-edit="/g) ?? []).length, yes.length);
+  const pen = ico("pencil", 14), label = t("cmtEdit");
+  assert.ok(cardOf(html, "pin:p1").includes(`<button class="ag-ib" type="button" data-edit="pin:p1" title="${label}" aria-label="${label}">${pen}</button>`));
+});
+
+test("panelHTML: порядок кнопок — на піні ✎ після ✓; на нотатці ✎ перед ↶", () => {
+  const html = HT(MS([NOTE("e1")], [PIN({ canEdit: true })]));
+  const pin = cardOf(html, "pin:p1"), note = cardOf(html, "flow:e1");
+  assert.ok(pin.indexOf("data-close") > 0 && pin.indexOf("data-close") < pin.indexOf("data-edit="));
+  assert.ok(note.indexOf("data-edit=") > 0 && note.indexOf("data-edit=") < note.indexOf("data-undo"));
+});
+
+test("panelHTML: редагування — картка on+ag-editing, у .ag-m лише поле з чернеткою й Зберегти/Скасувати; без .ag-act і поля відповіді; чернетка екранована", () => {
+  const ui = newUiState(); ui.editing = "pin:p1"; ui.editDraft = "Нове <b>завдання</b>";
+  const html = HT(MP([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: true })]), ui);
+  const c = cardOf(html, "pin:p1");
+  assert.match(c.split('"')[0], /\bon\b.*\bag-editing\b/);
+  assert.match(c, /<textarea class="cmt-edit ag-edit" data-edit-ta="pin:p1" aria-label="Редагувати">Нове &lt;b&gt;завдання&lt;\/b&gt;<\/textarea>/);
+  assert.match(c, /<div class="cmt-acts"><button type="button" class="cmt-act" data-edit-save[^>]*>Зберегти<\/button><button type="button" class="cmt-act" data-edit-cancel[^>]*>Скасувати<\/button><\/div>/);
+  assert.ok(!c.includes('class="ag-act"') && !c.includes("ds-reply") && !c.includes("ag-hd") && !c.includes("data-edit="), "лише поле");
+  assert.ok(cardOf(html, "pin:p2").includes('data-edit="pin:p2"') && !cardOf(html, "pin:p2").includes("ag-editing"), "інша картка — звичайна");
+});
+
+test("panelHTML: поле лишається, поки редагуєш, навіть коли картка вже не редагована (агент узяв)", () => {
+  const ui = newUiState(); ui.editing = "pin:p1"; ui.editDraft = "мій текст";
+  const html = HT(MP([PIN({ canEdit: false, state: "awaiting" })]), ui);
+  assert.ok(cardOf(html, "pin:p1").includes('data-edit-ta="pin:p1"'));
+});
+
+test("newUiState: editing і editDraft", () => {
+  const u = newUiState();
+  assert.deepEqual([u.editing, u.editDraft], [null, ""]);
+});
+
+test("fe-text (flow): ctl.setText(id, text); успіх — тихо, чернетки не чіпаємо", async () => {
+  const c = fakeCtl(); c.setText = async (id, text) => { c.calls.push(["setText", id, text]); return { ok: true }; };
+  const x = fakeCtx(); x.ui.editing = null;
+  const res = await routePanelEvent({ type: "fe-text", id: "e1", key: "flow:e1", text: "нове" }, c, x);
+  assert.deepEqual(calls(c), [["setText", "e1", "нове"]]);
+  assert.deepEqual([res.ok, x.log, x.ui.editing], [true, [], null]);
+});
+
+test("fe-text (pin): handlers.pin.edit(id, text), ctl не чіпаємо; команда без edit → unknown", async () => {
+  const x = fakeCtx(), got = [];
+  x.handlers = { pin: { edit: (id, text) => { got.push([id, text]); return { ok: true }; } }, team: {} };
+  const res = await routePanelEvent({ type: "fe-text", source: "pin", id: "p1", key: "pin:p1", text: "нове" }, null, x);
+  assert.deepEqual([got, res.ok, x.log], [[["p1", "нове"]], true, []]);
+  const r2 = await routePanelEvent({ type: "fe-text", source: "team", id: "b", key: "team:b", text: "x" }, null, x);
+  assert.equal(r2.ok, false);
+});
+
+test("fe-text: відмова (обидві гілки) — тост, поле й чернетка повертаються, перемальовка", async () => {
+  const c = fakeCtl(); c.setText = async () => ({ ok: false, reason: "taken" });
+  let x = fakeCtx();
+  await routePanelEvent({ type: "fe-text", id: "e1", key: "flow:e1", text: "моя правка" }, c, x);
+  assert.deepEqual(x.log, [["toast", "agErrTaken"], ["rerender"]]);
+  assert.deepEqual([x.ui.editing, x.ui.editDraft], ["flow:e1", "моя правка"]);
+  x = fakeCtx(); x.handlers = { pin: { edit: () => ({ ok: false, code: "taken" }) } };
+  await routePanelEvent({ type: "fe-text", source: "pin", id: "p1", key: "pin:p1", text: "ще правка" }, null, x);
+  assert.deepEqual(x.log, [["toast", "agErrTaken"], ["rerender"]]);
+  assert.deepEqual([x.ui.editing, x.ui.editDraft], ["pin:p1", "ще правка"]);
+  c.setText = async () => ({ ok: false, reason: "bad-text" }); x = fakeCtx();
+  await routePanelEvent({ type: "fe-text", id: "e1", key: "flow:e1", text: "x" }, c, x);
+  assert.deepEqual(x.log[0], ["toast", "agErrBadReply"]);
+  assert.equal(toastKeyFor({ type: "fe-text" }, { ok: false, reason: "bad-text" }), "agErrBadReply");
+});
+
+/* bind: правка тексту — фальшивий DOM (живий рендер, фокус і гарячі клавіші — у tests/live/agent-task-edit.test.mjs) */
+function editRig(items) {
+  const on = {};
+  const ed = { querySelector: () => ta };
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true, querySelector: () => ta };
+  const ui = newUiState();
+  ui.model = MP(items);
+  const events = [];
+  let renders = 0;
+  bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender: () => { renders += 1; } });
+  const ta = { value: "", style: {}, scrollHeight: 20, focus() { this.focused = true; }, matches: (s) => s === ".ag-edit", closest: (s) => (s === ".ag-it" ? card(ui.editing) : null), dataset: {} };
+  const card = (key) => ({ dataset: { key } });
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  /** Ціль кліку: карта селектор → вузол; `closest` шукає за точним селектором. */
+  const tgt = (map) => ({ closest: (s) => map[s] ?? null });
+  const click = (map, timeStamp) => fire("click", { target: tgt(map), timeStamp });
+  return { ui, events, fire, click, ta, card, renders: () => renders, tgt };
+}
+const KEYEV = (target, key, extra = {}) => { const k = { key, target, stopped: false, prevented: false, stopPropagation() { k.stopped = true; }, preventDefault() { k.prevented = true; }, ...extra }; return k; };
+
+test("bind: ✎ відкриває поле (чернетка = текст, картка відкрита, фокус у поле); неправлена картка не відкривається", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: false })]);
+  r.click({ "[data-edit]": { dataset: { edit: "pin:p1" } } });
+  assert.deepEqual([r.ui.editing, r.ui.editDraft, r.ui.open, r.ui.wantFocus, r.renders()], ["pin:p1", "Кнопка мала", "pin:p1", "edit:pin:p1", 1]);
+  const r2 = editRig([PIN({ key: "pin:p2", id: "p2", canEdit: false })]);
+  r2.click({ "[data-edit]": { dataset: { edit: "pin:p2" } } });
+  assert.deepEqual([r2.ui.editing, r2.renders()], [null, 0]);
+});
+
+test("bind: подвійний клік — два кліки по тексту тієї самої картки за 400 мс; повільний, чужа картка чи неправлена — звичайний клік", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: true }), PIN({ key: "pin:p3", id: "p3", canEdit: false })]);
+  const title = (key) => ({ ".ag-t": {}, ".ag-it[data-key]": { dataset: { key } } });
+  r.click(title("pin:p1"), 1000);
+  assert.equal(r.ui.editing, null);
+  assert.deepEqual(r.events.map((e) => e.type), ["fe-show"], "перший клік відкриває картку");
+  r.click(title("pin:p1"), 1500);                                   // повільно
+  assert.equal(r.ui.editing, null);
+  r.click(title("pin:p2"), 1600);                                   // інша картка
+  assert.equal(r.ui.editing, null);
+  r.click(title("pin:p2"), 1900);
+  assert.deepEqual([r.ui.editing, r.ui.editDraft], ["pin:p2", "Кнопка мала"]);
+  const n = r.events.length;
+  r.click(title("pin:p3"), 3000); r.click(title("pin:p3"), 3100);
+  assert.equal(r.ui.editing, "pin:p2", "неправлена картка подвійним кліком не відкривається");
+  assert.equal(r.events.length, n + 1, "перший клік відкриває, другий по відкритій картці нічого не робить");
+});
+
+test("bind: F2 на картці з canEdit відкриває поле й не доходить до оболонки; без canEdit — нічого", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: false })]);
+  const card = (key) => ({ dataset: { key }, matches: (s) => s === ".ag-it[data-key]" });
+  const e1 = KEYEV(card("pin:p2"), "F2"); r.fire("keydown", e1);
+  assert.deepEqual([r.ui.editing, e1.stopped, e1.prevented], [null, false, false]);
+  const e2 = KEYEV(card("pin:p1"), "F2"); r.fire("keydown", e2);
+  assert.deepEqual([r.ui.editing, e2.stopped, e2.prevented], ["pin:p1", true, true]);
+});
+
+test("bind: у полі — набір веде чернетку й росте; усі клавіші не виходять; ⌘/Ctrl+Enter зберігає, Esc скасовує, IME-Enter ні", () => {
+  const r = editRig([PIN({ canEdit: true })]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "Кнопка мала";
+  r.ta.value = "  Кнопка велика  ";
+  r.fire("input", { target: r.ta });
+  assert.equal(r.ui.editDraft, "  Кнопка велика  ");
+  assert.equal(r.ta.style.height, "64px", "росте від 64");
+  const plain = KEYEV(r.ta, "c"); r.fire("keydown", plain);
+  assert.deepEqual([plain.stopped, plain.prevented], [true, false], "літера не доходить до гарячих клавіш");
+  const bare = KEYEV(r.ta, "Enter"); r.fire("keydown", bare);
+  const ime = KEYEV(r.ta, "Enter", { metaKey: true, isComposing: true }); r.fire("keydown", ime);
+  assert.deepEqual([bare.stopped, ime.stopped, r.events.length, r.ui.editing], [true, true, 0, "pin:p1"]);
+  const save = KEYEV(r.ta, "Enter", { ctrlKey: true }); r.fire("keydown", save);
+  assert.deepEqual(r.events, [{ type: "fe-text", id: "p1", key: "pin:p1", text: "Кнопка велика", source: "pin" }]);
+  assert.deepEqual([r.ui.editing, r.ui.editDraft, r.ui.wantFocus, save.prevented], [null, "", "card:pin:p1", true]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "щось";
+  const esc = KEYEV(r.ta, "Escape"); r.fire("keydown", esc);
+  assert.deepEqual([esc.stopped, esc.prevented, r.ui.editing, r.events.length, r.ui.wantFocus], [true, true, null, 1, "card:pin:p1"]);
+});
+
+test("bind: ✎ / F2 на іншій картці не губить ЗМІНЕНУ чернетку відкритого поля (фокус лишається в ньому); незмінену — перемикає", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "pin:p2", id: "p2", canEdit: true, title: "Друга" })]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "Кнопка мала, але ширша";
+  r.click({ "[data-edit]": { dataset: { edit: "pin:p2" } } });
+  assert.deepEqual([r.ui.editing, r.ui.editDraft, r.ta.focused, r.renders()], ["pin:p1", "Кнопка мала, але ширша", true, 0]);
+  const f2 = KEYEV({ dataset: { key: "pin:p2" }, matches: (s) => s === ".ag-it[data-key]" }, "F2"); r.fire("keydown", f2);
+  assert.deepEqual([r.ui.editing, r.ui.editDraft], ["pin:p1", "Кнопка мала, але ширша"], "F2 теж не перебиває");
+  r.ui.editDraft = " Кнопка мала ";                                   // без змін (з точністю до пробілів)
+  r.click({ "[data-edit]": { dataset: { edit: "pin:p2" } } });
+  assert.deepEqual([r.ui.editing, r.ui.editDraft], ["pin:p2", "Друга"]);
+});
+
+test("bind: Esc під час IME-композиції не скасовує правку (скасовує композицію), але й не виходить з поля", () => {
+  const r = editRig([PIN({ canEdit: true })]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "щось";
+  const ime = KEYEV(r.ta, "Escape", { isComposing: true }); r.fire("keydown", ime);
+  assert.deepEqual([ime.stopped, ime.prevented, r.ui.editing, r.ui.editDraft], [true, false, "pin:p1", "щось"]);
+});
+
+test("bind: Зберегти — порожнє лишає поле; без змін лише закриває; зміна шле fe-text (flow — без source); Скасувати закриває; клік у полі не згортає й не відкриває", () => {
+  const r = editRig([PIN({ canEdit: true }), PIN({ key: "flow:e1", source: "flow", id: "e1", type: "edit", canEdit: true, title: "Нотатка" })]);
+  const ed = { dataset: { key: "pin:p1" } };
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "   ";
+  r.click({ "[data-edit-save]": {}, ".ag-editing": ed });
+  assert.deepEqual([r.ui.editing, r.events.length, r.ta.focused], ["pin:p1", 0, true]);
+  r.ui.editDraft = " Кнопка мала ";
+  r.click({ "[data-edit-save]": {}, ".ag-editing": ed });
+  assert.deepEqual([r.ui.editing, r.events.length], [null, 0]);
+  r.ui.editing = "flow:e1"; r.ui.editDraft = "Нотатка 2";
+  r.click({ "[data-edit-save]": {}, ".ag-editing": { dataset: { key: "flow:e1" } } });
+  assert.deepEqual(r.events, [{ type: "fe-text", id: "e1", key: "flow:e1", text: "Нотатка 2" }]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "відкинути";
+  r.click({ "[data-edit-cancel]": {}, ".ag-editing": ed });
+  assert.deepEqual([r.ui.editing, r.events.length], [null, 1]);
+  r.ui.editing = "pin:p1"; r.ui.editDraft = "x";
+  const n = r.renders();
+  r.click({ ".ag-editing": ed, ".ag-hd": {}, ".ag-it[data-key]": { dataset: { key: "pin:p1" } } });
+  assert.deepEqual([r.ui.editing, r.ui.open, r.renders(), r.events.length], ["pin:p1", null, n, 1]);
+});

@@ -82,6 +82,17 @@ class OwnerWrite(unittest.TestCase):
         fe.validate_owner_write([mine], [])
         fe.validate_owner_write([mine], [{**mine, 'why': 'ще можна'}])
 
+    def test_text_changes_only_on_an_untaken_note(self):
+        note = edit(1, kind='note', target={'flow': 'f'})
+        fe.validate_owner_write([note], [{**note, 'text': 'уточнене завдання'}])
+        mine = edit(1, kind='note', target={'flow': 'f'}, replies=[own_reply()])
+        fe.validate_owner_write([mine], [{**mine, 'text': 'ще можна'}])
+        for taken in (edit(1, 'working', kind='note', target={'flow': 'f'}), edit(1, 'done', kind='note', target={'flow': 'f'}),
+                      edit(1, kind='note', target={'flow': 'f'}, replies=[agent_reply()])):
+            self.assertEqual(code_of(fe.validate_owner_write, [taken], [{**taken, 'text': 'пізно'}]).code, 'forbidden', str(taken))
+        plain = edit(1)                                           # add-edge: текст пише застосунок, власник його не міняє
+        self.assertEqual(code_of(fe.validate_owner_write, [plain], [{**plain, 'text': 'інше'}]).code, 'forbidden')
+
     def test_replies_are_append_only_and_owners_own(self):
         q = edit(1, replies=[agent_reply()])
         fe.validate_owner_write([q], [{**q, 'replies': [agent_reply(), own_reply()]}])

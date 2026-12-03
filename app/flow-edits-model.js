@@ -151,6 +151,19 @@ export function setWhy(edits, id, why) {
   return out;
 }
 
+/** Текст власної нотатки — лише для не-взятої (сервер те саме: `validate_owner_write`). Зберігається обрізаний; порожній чи задовгий — кидає `text`. */
+export function setText(edits, id, text) {
+  const i = indexOf(edits, id);
+  if (i < 0) throw new Error("edit: " + id);
+  if (isTaken(edits[i])) throw new Error("taken");
+  if (edits[i].kind !== "note") throw new Error("kind");
+  const body = typeof text === "string" ? text.trim() : "";
+  if (body === "" || body.length > TEXT_MAX || hasLoneSurrogate(body)) throw new Error("text");
+  const out = edits.slice();
+  out[i] = { ...edits[i], text: body };
+  return out;
+}
+
 /** Видалення запису власником: лише не-взятого. Повертає `{edit, edits}` (запис потрібен для відкату змісту) або `null`. */
 export function dropEdit(edits, id) {
   const i = indexOf(edits, id);
