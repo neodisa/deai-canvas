@@ -3874,7 +3874,7 @@ frame.addEventListener('load', () => {
       let h = '';
       try { h = w.location.hash || ''; } catch (e) { /* чужий документ */ }
       frameHash = { it: picked, page: id, hash: h };
-      pickedPage = id; pickedState = null;
+      selFollowsPage(id); pickedPage = id; pickedState = null;
       navigating(() => render());
       return;
     }
@@ -3996,7 +3996,7 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
   if (wantCanvas) { canvasView = loc.m === 'f' ? 'flow' : 'grid'; lastCanvas = loc.m === 'f' ? 'flow' : 'overview'; }
   if (loc.it && loc.it !== picked) { picked = loc.it; pickedPage = null; pickedState = null; }   // видалена ітерація: `render()` нормалізує до останньої
   if (wantCanvas && canvasIt && canvasIt !== picked) { picked = canvasIt; pickedPage = null; pickedState = null; }
-  if (loc.p) { pickedPage = loc.p; pickedState = stateFromHash(loc.st); }
+  if (loc.p) { selFollowsPage(loc.p); pickedPage = loc.p; pickedState = stateFromHash(loc.st); }
   if (loc.m === 'f') { flowId = loc.fl || null; flowIdIt = picked; flowIdTask = null; }   // перевірка існування — у `buildFlow` (T13c-2)
   openDd = null;
   if (wantCanvas) maybeAutoShoot();   // як кнопка режиму: `freshen` → автозйомка → ОДИН `render`
@@ -8249,6 +8249,14 @@ async function movePage(pageId, how) {
   try { await post('/api/page-move', { it, page: pageId, ...how }); await loadPages(); render(); }
   catch (e) { tellError(t('errTMovePage'), e.message); }
 }
+/* Сторінку відкрили НЕ з панелі (посилання в макеті, Назад/Вперед/«Показати», кадр полотна, «Макет» із флоу чи проходу).
+   Вибір панелі стосувався попередньої сторінки: він згортається до відкритої, як після старту. Інакше старий рядок лишався
+   «вибраним», і команди дерева (`treeTarget`, `groupTargetIds`) діяли на нього, а не на відкриту сторінку. */
+function selFollowsPage(id) {
+  if (!id || id === pickedPage) return;   // та сама сторінка: вибір (зокрема ⌘-вибір кількох рядків) не чіпаємо
+  panelSel = new Set();
+  panelAnchor = id;
+}
 /** Вузол, на якому діє меню/палітра: єдиний вибраний, інакше відкрита сторінка. */
 function treeTarget() {
   return pickTreeTarget(panelSel, pickedPage);
@@ -10175,7 +10183,7 @@ function walkStart() {
     onOpenPage: (page) => {   // «Макет» із панельки: прохід зупиняється, сторінка відкривається
       const n = walkFlow()?.nodes.find((x) => x.id === walkAt(walk?.s ?? s));
       walkStop();
-      pickedPage = page; pickedState = n?.state ?? null; BAR_ACTIONS.mode('layout');
+      selFollowsPage(page); pickedPage = page; pickedState = n?.state ?? null; BAR_ACTIONS.mode('layout');
     },
     onOpenSub: (id) => { walkStop(); openFlow(id); },
     onClose: () => walkStop(),
@@ -10293,7 +10301,7 @@ function flowViewDeps(overrides = {}) {
     flowTitle: (id) => flowShown?.flows.find((f) => f.id === id)?.title ?? id,
     onOpenFlow: (id) => openFlow(id),
     onComment: (ref) => flowComment(ref),
-    onOpenPage: (page, stateId) => { pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
+    onOpenPage: (page, stateId) => { selFollowsPage(page); pickedPage = page; pickedState = flowStateQueryOf(page, stateId); BAR_ACTIONS.mode('layout'); },
     onSelect: (sel) => { flowSelRef = sel?.type === 'node' ? sel.id : null; flowPanelHighlight({ sel: flowSelRef }); },
     onHover: (id) => { flowHoverRef = id ?? null; flowPanelHighlight({ hover: flowHoverRef }); },
     onSavePos: flowSavePos,
@@ -11270,7 +11278,7 @@ function cardOf(el) { return cards.find((x) => x.el === el?.closest?.('.cv-card'
  * мовчки скидала вибір на першу — кадр показував одне, живий вид інше.
  */
 function openCard(c) {
-  pickedPage = c.page; pickedState = c.state || null; mode = 'single'; navigating(() => render());
+  selFollowsPage(c.page); pickedPage = c.page; pickedState = c.state || null; mode = 'single'; navigating(() => render());
 }
 
 function wireCanvas() {

@@ -175,8 +175,8 @@ test("(f) справжній цикл вмикає замок; синтетич�
     const w = document.getElementById("frame").contentWindow;
     try { return +w.sessionStorage.getItem("cbLoop") === n && w.document.readyState === "complete"; } catch { return false; }
   }, LOOP_N, { timeout: 20000 });
-  /* Заходимо в цикл ЛІНКОМ з `alpha`, а не рядком панелі: клік по рядку лишає його в `panelSel`, і `aria-selected` далі показує
-     цей рядок, а не відкриту сторінку (поведінка поза межами замка), — `at(…, "beta")` наприкінці мусить бачити сторінку. */
+  /* Заходимо в цикл ЛІНКОМ з `alpha`: так цикл і виникає в житті; рядок панелі в ньому участі не бере. */
+  await page.click('[data-act="page"][data-val="alpha"]');   // рядок панелі: вибір мусить піти за сторінкою й після циклу
   await (await env.frame()).click("#to-loop");
   await settled();   // остання сторінка циклу вже не йде далі
   await staysRaw("цикл: замок тримає рамку на сирому файлі без коментатора");
@@ -196,4 +196,87 @@ test("(f) справжній цикл вмикає замок; синтетич�
   await (await env.frame()).click("#to-beta");   // довірений клік людини: замок скинуто, хід іде через оболонку
   await at(env, "beta");
   await bothModes(env, "після людського кроку з замка");
+});
+
+/* Вибір панелі іде за відкритою сторінкою: рядок A клікнули, а B відкрили НЕ з панелі (посилання в макеті, Назад). Тоді `aria-selected`
+   і тінт «кілька» мусять стосуватись B, а ⌘G — загортати B, а не A. */
+const rowsState = (page) => page.$$eval('[data-act="page"]', (els) => els.map((e) => ({
+  id: e.dataset.val, sel: e.getAttribute("aria-selected") === "true", multi: e.classList.contains("row--multi"), d: e.className.match(/row--d(\d+)/)?.[1] })));
+async function onlyOpen(page, id, why) {
+  await page.waitForFunction((want) => [...document.querySelectorAll('[data-act="page"][aria-selected="true"]')].map((e) => e.dataset.val).join() === want, id, { timeout: 8000 })
+    .catch(() => {});
+  const rows = await rowsState(page);
+  assert.deepEqual(rows.filter((r) => r.sel).map((r) => r.id), [id], `${why}: aria-selected лише на відкритій сторінці`);
+  assert.deepEqual(rows.filter((r) => r.multi).map((r) => r.id), [], `${why}: тінту «кілька» немає`);
+}
+/* ⌘G з оболонки (не з рамки: там клавіші йдуть у власний обробник). Тека мусить містити відкриту сторінку й не містити старого рядка. */
+async function groupWraps(page, id, other, why) {
+  await page.evaluate(() => { document.getElementById("frame").blur(); document.body.focus(); });
+  await page.keyboard.press("ControlOrMeta+g");
+  await page.waitForSelector('[data-act="page"][data-kind="folder"]', { timeout: 8000 });
+  const rows = await rowsState(page);
+  const at1 = (x) => rows.find((r) => r.id === x);
+  assert.equal(at1(id).d, "1", `${why}: відкрита сторінка опинилась у теці`);
+  assert.equal(at1(other).d, "0", `${why}: старий вибраний рядок лишився поза текою`);
+}
+
+test("(g) посилання з макета: вибір панелі йде за відкритою сторінкою (aria-selected, тінт, ⌘G)", async (t) => {
+  const env = await boot(t);
+  await env.page.click('[data-act="page"][data-val="alpha"]');
+  await (await env.frame()).click("#to-beta");
+  await at(env, "beta");
+  await onlyOpen(env.page, "beta", "після посилання");
+  await groupWraps(env.page, "beta", "alpha", "після посилання");
+});
+
+test("(h) Назад оболонки (goTo): вибір панелі йде за відкритою сторінкою (aria-selected, тінт, ⌘G)", async (t) => {
+  const env = await boot(t);
+  await env.page.click('[data-act="page"][data-val="beta"]');
+  await at(env, "beta");
+  await env.page.click('[data-act="page"][data-val="alpha"]');
+  await at(env, "alpha");
+  await env.page.click('[data-act="navback"]');   // власний стек оболонки (`createNav`), не історія браузера
+  await at(env, "beta");
+  await onlyOpen(env.page, "beta", "після Назад");
+  await groupWraps(env.page, "beta", "alpha", "після Назад");
+});
+
+/* Шляхи З ПАНЕЛІ не мусять втрачати вибір: ⌘-клік, ⇧-клік, стрілки (міняють `panelSel`, не `pickedPage`). */
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const row = (id) => `[data-act="page"][data-val="${id}"]`;
+const state = async (page) => Object.fromEntries((await rowsState(page)).map((r) => [r.id, r]));
+
+test("(i) ⌘-клік додає рядки до вибору, ⇧-клік тягне діапазон, стрілка зсуває вибір; відкрита сторінка не міняється", async (t) => {
+  const env = await boot(t);
+  const { page } = env;   // відкрита alpha
+  await page.click(row("beta"), { modifiers: [MOD] });
+  await page.click(row("gamma"), { modifiers: [MOD] });
+  let st = await state(page);
+  assert.deepEqual(["beta", "gamma"].map((id) => [st[id].sel, st[id].multi]), [[true, true], [true, true]], "⌘-вибір: обидва вибрані й з тінтом");
+  await page.click(row("alpha"));   // звичайний клік: одиночний вибір + опора
+  await page.click(row("gamma"), { modifiers: ["Shift"] });
+  st = await state(page);
+  assert.deepEqual(["alpha", "beta", "gamma"].map((id) => st[id].sel), [true, true, true], "⇧-діапазон лишився вибраним");
+  await page.focus(row("alpha"));
+  await page.keyboard.press("ArrowDown");
+  st = await state(page);
+  assert.deepEqual(Object.values(st).filter((r) => r.sel).map((r) => r.id), ["beta"], "стрілка: вибір лише на новому рядку");
+  assert.equal(await page.evaluate(() => new URL(document.getElementById("frame").contentWindow.location.href).searchParams.get("page")), "alpha", "стрілка сторінку не відкриває");
+});
+
+test("(j) посилання рамки на ТУ САМУ сторінку не скидає ⌘-вибір (охорона `id === pickedPage`)", async (t) => {
+  const env = await boot(t);
+  const { page } = env;
+  await page.click(row("beta"));
+  await at(env, "beta");
+  await page.click(row("alpha"), { modifiers: [MOD] });
+  await page.click(row("gamma"), { modifiers: [MOD] });
+  await (await env.frame()).evaluate(() => { window.__old = true; });
+  await (await env.frame()).click("#to-beta");   // маршрут посилання з id === pickedPage
+  await page.waitForFunction(() => {   // рамка перезавантажилась (мітки старого документа нема) і коментатор піднятий
+    const w = document.getElementById("frame").contentWindow;
+    try { return !w.__old && w.location.search.includes("page=beta") && w.document.readyState === "complete" && !!w.CommentLayer?._inited; } catch { return false; }
+  }, null, { timeout: 20000 });
+  const st = await state(page);
+  assert.deepEqual(["alpha", "gamma"].map((id) => [st[id].sel, st[id].multi]), [[true, true], [true, true]], "⌘-вибір пережив посилання на ту саму сторінку");
 });

@@ -209,6 +209,18 @@ test("холст «Огляд»: кадри, кнопка і камера", asyn
     await opened(page, "holovna");
   });
 
+  await t.test("B2. кадр із полотна: вибір панелі йде за відкритою сторінкою (рядок іншої сторінки не лишається вибраним)", async () => {
+    const page = await overview(browser, url);
+    await page.locator('[data-act="page"][data-val="poshuk"]').click();   // рядок іншої сторінки: вибір = {poshuk}
+    const open = page.locator(".cv-card").first().locator(".cv-open");
+    await open.waitFor();
+    await open.focus();
+    await page.keyboard.press("Enter");   // як у B: «Відкрити» з клавіатури
+    await page.waitForFunction(() => !document.getElementById("canvas") || document.getElementById("canvas").hidden, null, { timeout: 5000 });
+    await opened(page, "holovna");
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-act="page"][aria-selected="true"]')].map((e) => e.dataset.val).join() === "holovna", null, { timeout: 5000 });
+  });
+
   await t.test("C. натискання по тілу кадру теж відкриває його", async () => {
     const page = await overview(browser, url);
     const body = page.locator(".cv-card").first().locator(".cv-card-body");
