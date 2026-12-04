@@ -1,6 +1,8 @@
 /**
  * Командні коментарі в ОПУБЛІКОВАНОМУ превʼю (0.32.0, етап Ж): права панель оболонки превʼю, та сама розмітка, що в Deai
- * (`commentsPanelHTML`), але з правами глядача з посиланням.
+ * (`commentsPanelHTML`, рядки — рішення власника 04.12.2026, варіант A), але з правами глядача з посиланням (`preview: true`).
+ * Рядки поводяться так само, як у «Коментарях» оболонки: клік чи Enter по рядку вибирає й показує пін (повторний — згортає),
+ * ↑/↓ ходять між рядками, лупа відкриває пошук (спільний модуль `comments-rows.js`).
  *
  * Рішення власника (20.11.2026):
  *   · додавати може будь-хто з посиланням;
@@ -22,7 +24,10 @@
  */
 import { askForm } from "./ask.js";
 import { openCount } from "./comments-model.js";
+import { attachCommentRows } from "./comments-rows.js";
 import { commentsPanelHTML } from "./comments-view.js";
+import { bubbleHTML } from "./ds-bubble.js";
+import { attachReplyField, replyFieldHTML } from "./ds-reply.js";
 import { esc } from "./esc.js";
 import { t } from "./i18n.js";
 
@@ -32,14 +37,22 @@ export const USER_KEY = "comment-layer:user";
 export const OWN_PREFIX = "dc-own:";
 /** Посилки коментатора з рамки, які панель приймає (`PREVIEW_HOST_ARG`). */
 export const CMT_EVENTS = new Set(["ready", "change", "select", "mode", "add", "reply"]);
-/** Що можна глядачеві: «Показати» всім; змінити/видалити — своїм; закритим — нічого. Закрити/відкрити/доручити тут немає зовсім. */
-export const PREVIEW_ACTIONS = { any: ["cmtshow", "cmtshot"], own: ["cmtedit", "cmtdel"], closed: [] };
+/** Що можна глядачеві (кнопки рядка): змінити/видалити — своїм; закритим — нічого; показати пін — клік по рядку (`cmtrow`), мініатюра — `cmtshot`. Закрити/відкрити/доручити тут немає зовсім. */
+export const PREVIEW_ACTIONS = { any: ["cmtshot"], own: ["cmtedit", "cmtdel"], closed: [] };
 /** Відповіді (0.35): розгорнути гілку й відповісти — всім; змінити/видалити відповідь — лише свою (`canTouchReply`). */
 export const REPLY_ACTS = ["cmtthread", "cmtreply", "cmtreplysend", "cmtreplycancel", "cmtredit", "cmtreditsave", "cmtreditcancel",
   "cmtrdel", "cmtrdelyes", "cmtrdelno"];
 /** Дії панелі, які оболонка перекладає в `EXT_ACTIONS`. Закрити/відкрити знову/доручити/перенести — свідомо поза цим переліком. */
-export const CMT_ACTS = ["comments", "cmtadd", "cmtshow", "cmtshot", "cmtedit", "cmteditsave", "cmteditcancel", "cmtdel", "cmtdelyes",
+export const CMT_ACTS = ["comments", "cmtadd", "cmtrow", "cmtsearch", "cmtshot", "cmtedit", "cmteditsave", "cmteditcancel", "cmtdel", "cmtdelyes",
   "cmtdelno", "cmtsec", "cmtpins", ...REPLY_ACTS];
+
+/** Номер рядка — бульбашка ДС, як у «Коментарях» оболонки (`cmtRowPin` в `app.js`): вирішений — `done`, інакше `paper`. Тонів «агент
+ *  чекає» й «нове» превʼю не веде (піни сторінки їх тут теж не мають: `setPinState` викликає лише Deai), силуету агента нема — піни
+ *  превʼю людські. Номера нема — порожньо (плитка з літерою автора). */
+export function rowPin(c) {
+  if (!c || !Number.isInteger(c.n) || c.n < 1) return "";
+  return bubbleHTML({ n: c.n, tone: c.status === "resolved" ? "done" : "paper" });
+}
 
 /** Імʼя з сирого значення: порожнє й старе службове «Anonymous» (до 0.32 рамка писала його після скасованого `prompt()`) — не імʼя. */
 export function cleanName(raw) {
@@ -154,7 +167,7 @@ function nameFormHTML() {
 export function createExtComments({ frame, mount, channel, onChange = () => {}, storage = () => localStorage, canToggle = () => true, onOpen = () => {} }) {
   const own = ownStore(storage, `${OWN_PREFIX}${channel || location.pathname}`);
   const st = {
-    open: false, active: true, adding: false, ready: false, readyDoc: null, snap: null, sel: null, query: "",
+    open: false, active: true, adding: false, ready: false, readyDoc: null, snap: null, sel: null, query: "", searching: false, painting: false,
     editing: null, draft: null, delAsk: null,
     /* Відповіді (0.35): розгорнуті гілки, коментар із відкритим полем, чернетки полів (id → текст), правка відповіді `"cid|rid"`. */
     threads: new Set(), sending: new Set(), replying: null, rdraft: new Map(), replyEdit: null, replyEditDraft: null, replyDelAsk: null,
@@ -178,13 +191,13 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
   /** Додавання ввімкнене чи ось-ось увімкнеться (рамка ще вантажиться): для «+» і підказки порожньої панелі. */
   const armed = () => st.adding || st.wantAdd;
 
-  let restoring = false;
   function paint() {
     const ownIds = own.all();
     const repliesOn = storeRepliesOn(layer()?.store);
     const html = visible() ? commentsPanelHTML({
       snapshot: st.snap, query: st.query, selectedId: st.sel, editingId: st.editing, delAsk: st.delAsk,
-      expanded: st.expanded, filter: "all", dual: false, teamDown: null, fresh: null, down: null,
+      expanded: st.expanded, teamDown: null, fresh: null, down: null,
+      rows: true, preview: true, searching: st.searching || st.query !== "", pinHTML: rowPin,
       isOwn: (c) => ownIds.has(c.id), actions: PREVIEW_ACTIONS, adding: armed(),
       emptyKey: armed() ? "cmtEmpty" : "cmtEmptyPlus",
       /* Відповіді: свою змінити/видалити може лише автор у цьому браузері, під відкритим, коли вони ввімкнені. Вимкнені — тихо:
@@ -193,31 +206,37 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
       isOwnReply: (r) => { const p = r && parentOfReply(st.snap, r.id); return !!p && canTouchReply(ownIds, st.snap, p.id, r.id, repliesOn); },
       canDeleteReply: (r) => { const p = r && parentOfReply(st.snap, r.id); return !!p && canTouchReply(ownIds, st.snap, p.id, r.id, repliesOn); },
       repliesOff: () => (repliesOn ? null : "off"),
+      /* Поле відповіді — поле ДС, як у «Коментарях» оболонки (рішення власника 04.12.2026): чернетка з `rdraft`, відкрите, поки
+         `replying`; клавіші й кнопки — `attachReplyField` на `mount` (⌘↵ / Ctrl+↵, Esc). */
+      replyFieldHTML: (c, open) => replyFieldHTML({ id: c.id, value: st.rdraft.get(c.id) || "", open, placeholder: t("cmtReplyPh"),
+        sendLabel: t("cmtReplySend"), cancelLabel: t("cmtCancel") }),
     }) : "";
     /* Фокус і каретку поля пошуку / редагування — назад після перезапису (той самий прийом, що в `paintComments` Deai). */
     const act = document.activeElement;
     const inPanel = !!act && mount.contains(act);
     const cfmSel = inPanel && act.closest(".cmt-acts--cfm") ? `.cmt-acts--cfm .${act.classList.contains("cfm-yes") ? "cfm-yes" : "cfm-no"}`
       : (inPanel && act.closest(".cmt-reply .cfm") ? `.cmt-reply .cfm .${act.classList.contains("cfm-yes") ? "cfm-yes" : "cfm-no"}` : null);
-    const rKind = inPanel ? ["cmt-rta", "cmt-redit"].find((k) => act.classList.contains(k)) : null;   // полів відповіді кілька — за `data-val`
-    const keep = inPanel && (act.id === "cmt-q" || act.classList.contains("cmt-edit") || rKind)
-      ? { sel: rKind ? `.${rKind}[data-val="${CSS.escape(act.dataset.val || "")}"]` : (act.id === "cmt-q" ? "#cmt-q" : ".cmt-edit"),
-        range: [act.selectionStart, act.selectionEnd] }
-      : (cfmSel ? { sel: cfmSel, range: [0, 0] } : null);
+    /* Полів відповіді кілька: поле ДС — за `data-reply-for`, правка відповіді — за `data-val` (`cid|rid`). */
+    const rSel = !inPanel ? null
+      : act.classList.contains("ds-reply__ta") ? `.ds-reply[data-reply-for="${CSS.escape(act.closest(".ds-reply")?.dataset.replyFor || "")}"] .ds-reply__ta`
+        : act.classList.contains("cmt-redit") ? `.cmt-redit[data-val="${CSS.escape(act.dataset.val || "")}"]` : null;
+    const keep = inPanel && (act.id === "cmt-q" || act.classList.contains("cmt-edit") || rSel)
+      ? { sel: rSel || (act.id === "cmt-q" ? "#cmt-q" : ".cmt-edit"), range: [act.selectionStart, act.selectionEnd] }
+      : (cfmSel ? { sel: cfmSel, range: [0, 0] }
+        : (inPanel && act.classList.contains("cmt-row") ? { sel: `.cmt-row[data-cid="${CSS.escape(act.dataset.cid || "")}"]`, range: [0, 0] } : null));   // фокус на самому рядку (Enter/↑/↓) переживає перемальовку
     const top = mount.querySelector(".cmt-body")?.scrollTop || 0;
     mount.hidden = !html;
     document.body.classList.toggle("with-cmt", !!html);
-    mount.innerHTML = html;
+    st.painting = true;                 // заміна вузлів — не втрата фокусу пошуку (`comments-rows.js`)
+    try { mount.innerHTML = html; } finally { st.painting = false; }
     const body = mount.querySelector(".cmt-body");
     if (body && top) body.scrollTop = top;
     if (st.editing && st.draft != null) { const ed = mount.querySelector(".cmt-edit"); if (ed) ed.value = st.draft; }
-    /* Те саме для відповідей: набране в полі відповіді й у правці відповіді переживає перемальовування (знімки приходять самі). */
-    for (const ta of mount.querySelectorAll(".cmt-rta")) { const d = st.rdraft.get(ta.dataset.val); if (d != null) ta.value = d; }
+    /* Те саме для правки відповіді (чернетку поля відповіді несе сама розмітка — `value` з `rdraft`): переживає перемальовування. */
     if (st.replyEdit && st.replyEditDraft != null) { const ed = mount.querySelector(".cmt-redit"); if (ed) ed.value = st.replyEditDraft; }
     if (keep) {
       const el = mount.querySelector(keep.sel);
-      restoring = true;                // фокус, повернутий перемальовкою, — не «вхід у поле»: `focusin` його ігнорує (Esc не мусить знову розгортати поле)
-      try { el?.focus(); } finally { restoring = false; }
+      el?.focus();
       try { el?.setSelectionRange(...keep.range); } catch (e) { /* не текстове поле */ }
     }
     if (st.sel) mount.querySelector(`[data-cid="${CSS.escape(st.sel)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -246,6 +265,7 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
     if (on) onOpen();
     if (!on) {
       reset();
+      st.searching = false;
       if (st.adding) { try { layer()?.setCommentMode(false); } catch (e) { /* рамка пішла */ } }
       st.adding = false;
       st.wantAdd = false;
@@ -306,8 +326,16 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
   const actions = {
     comments: () => setOpen(!st.open),
     cmtadd: () => setAdding(!armed()),
-    /* Пін іншої сторінки: превʼю не веде туди, тож лишається знімок (якщо він є; `openShot` без нього мовчить). */
-    cmtshow: (id) => { st.sel = id; try { if (layer()?.focus(id) === false) layer()?.openShot(id); } catch (e) { /* рамка пішла */ } paint(); },
+    /* Клік чи Enter по рядку: вибрати й показати пін; повторний — згорнути (як `cmtrow` оболонки). Пін іншої сторінки: превʼю не веде
+       туди, тож лишається знімок (якщо він є; `openShot` без нього мовчить). Вміст рядка (`cmtkeep`) обробника НЕ має. */
+    cmtrow: (id) => {
+      if (st.sel === id) { st.sel = null; paint(); return; }
+      st.sel = id; try { if (layer()?.focus(id) === false) layer()?.openShot(id); } catch (e) { /* рамка пішла */ } paint();
+    },
+    cmtsearch: () => {
+      if (st.searching || st.query !== "") { st.searching = false; st.query = ""; paint(); return; }
+      st.searching = true; paint(); mount.querySelector("#cmt-q")?.focus();
+    },
     cmtsec: (k) => { if (k in st.expanded) { st.expanded[k] = !st.expanded[k]; paint(); } },
     cmtshot: (id) => { try { layer()?.openShot(id); } catch (e) { /* рамка пішла */ } },
     cmtpins: () => { try { layer()?.togglePins(); } catch (e) { /* рамка пішла */ } },
@@ -342,15 +370,15 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
     cmtthread: (id) => { if (st.threads.has(id)) st.threads.delete(id); else st.threads.add(id); paint(); },
     cmtreply: (id) => {
       if (!replyOpenOk(id)) return;
-      st.replying = id; paint(); mount.querySelector(`.cmt-rta[data-val="${CSS.escape(id)}"]`)?.focus();
+      st.replying = id; paint(); replyTa(id)?.focus();
     },
     cmtreplysend: async (id) => {
-      const text = String(mount.querySelector(`.cmt-rta[data-val="${CSS.escape(id)}"]`)?.value ?? st.rdraft.get(id) ?? "").trim();
+      const text = String(replyTa(id)?.value ?? st.rdraft.get(id) ?? "").trim();
       if (!text || !replyOpenOk(id) || st.sending.has(id)) return;     // друге ⌘↵ під тим самим коментарем, поки висить діалог імені, не дублює відповідь
       st.sending.add(id);
       try {
         /* Імʼя — перед ПЕРШИМ записом (відповіддю чи коментарем): «Скасувати» — нічого не надсилаємо, чернетку лишаємо. */
-        if (!(await ensureName({ focusBack: () => mount.querySelector(`.cmt-rta[data-val="${CSS.escape(id)}"]`) }))) return;
+        if (!(await ensureName({ focusBack: () => replyTa(id) }))) return;
         if (!replyOpenOk(id)) return;           // за час діалогу рамка/коментар могли змінитись
         let ok = false;
         try { ok = !!layer()?.reply(id, text); } catch (e) { ok = false; }
@@ -397,6 +425,8 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
   /** Охоронець «своя відповідь»: СВОЯ, під ВІДКРИТИМ коментарем, відповіді ввімкнені. */
   const replyGuard = (cid, rid) => canTouchReply(own, st.snap, cid, rid, storeRepliesOn(layer()?.store));
   /** Можна відповісти під `id`: коментар відкритий у знімку й відповіді ввімкнені. */
+  /** Поле набору відповіді під коментарем `id` (поле ДС) або `null`. */
+  const replyTa = (id) => mount.querySelector(`.ds-reply[data-reply-for="${CSS.escape(id)}"] .ds-reply__ta`);
   function replyOpenOk(id) {
     const c = st.snap && Array.isArray(st.snap.comments) ? st.snap.comments.find((x) => x && x.id === id) : null;
     return !!c && c.status === "open" && storeRepliesOn(layer()?.store);
@@ -427,35 +457,32 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
   }, 0));
   mount.addEventListener("input", (ev) => {
     if (ev.target.classList?.contains("cmt-edit")) { st.draft = ev.target.value; return; }
-    /* Набір у полі знову розгортає рядок: після Esc фокус лишається в полі, а `focusin` вдруге не спрацює. */
-    if (ev.target.classList?.contains("cmt-rta")) { st.rdraft.set(ev.target.dataset.val, ev.target.value); armReplyBox(ev.target); return; }
     if (ev.target.classList?.contains("cmt-redit")) { st.replyEditDraft = ev.target.value; return; }
     if (ev.target.id !== "cmt-q") return;
     st.query = ev.target.value;
     paint();
   });
-  /* Фокус у полі відповіді відкриває рядок «Надіслати / Скасувати» (у розгорнутій гілці з відповідями поле стоїть без нього): `replying` = цей
-     коментар, `cmt-rbox--on` ставимо прямо, БЕЗ перемальовки — вона замінила б textarea посеред mousedown і згубила б каретку. */
-  function armReplyBox(ta) {
-    const id = ta.dataset.val;
-    if (!replyOpenOk(id) || st.replying === id) return;
-    st.replying = id;
-    const box = ta.closest?.(".cmt-rbox");
-    for (const b of mount.querySelectorAll(".cmt-rbox--on")) if (b !== box) b.classList.remove("cmt-rbox--on");   // розгорнутий рядок — один
-    box?.classList.add("cmt-rbox--on");
-  }
-  mount.addEventListener("focusin", (ev) => {
-    if (restoring) return;
-    const ta = ev.target.closest?.(".cmt-rta");
-    if (ta) armReplyBox(ta);
+  /* Рядки й пошук — спільний модуль з «Коментарями» оболонки: Enter/Пробіл і ↑/↓ на рядку, Esc у пошуку, порожній пошук без фокуса закривається. */
+  attachCommentRows(mount, {
+    searching: () => st.searching,
+    painting: () => st.painting,
+    closeSearch: () => { st.searching = false; paint(); },
+    clearSearch: () => { st.searching = false; st.query = ""; paint(); },
+    onRow: (id) => actions.cmtrow(id),
+  });
+  /* Поле відповіді ДС (як у «Коментарях» оболонки): відкриття на фокусі, ріст, ⌘↵ / Ctrl+↵ і Esc — у самому полі. Набір веде чернетку
+     й тримає поле відкритим після перемальовки (`replying`); «Надіслати» й «Скасувати» — ті самі дії, що й раніше. */
+  attachReplyField(mount, {
+    onSend: (id) => actions.cmtreplysend(id),
+    onCancel: (id) => actions.cmtreplycancel(id),
+    onDraft: (id, text) => { st.rdraft.set(id, text); if (replyOpenOk(id)) st.replying = id; },
   });
   /* ⌘/Ctrl+Enter зберігає редагування, Esc скасовує; `stopPropagation`, щоб Esc не пішов далі в оболонку. */
   mount.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && st.replyDelAsk && ev.target.closest?.(".cmt-reply .cfm")) { ev.preventDefault(); ev.stopPropagation(); closeReplyDelAsk(true); return; }
-    const ta = ev.target.closest?.(".cmt-edit, .cmt-rta, .cmt-redit");
+    const ta = ev.target.closest?.(".cmt-edit, .cmt-redit");
     if (!ta) return;
-    const [save, cancel] = ta.classList.contains("cmt-rta") ? ["cmtreplysend", "cmtreplycancel"]
-      : ta.classList.contains("cmt-redit") ? ["cmtreditsave", "cmtreditcancel"] : ["cmteditsave", "cmteditcancel"];
+    const [save, cancel] = ta.classList.contains("cmt-redit") ? ["cmtreditsave", "cmtreditcancel"] : ["cmteditsave", "cmteditcancel"];
     if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); if (!ev.repeat) actions[save](ta.dataset.val); }
     else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); actions[cancel](ta.dataset.val); }
   });

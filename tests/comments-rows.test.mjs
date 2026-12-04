@@ -107,3 +107,9 @@ test("оболонка бере модуль: `attachCommentRows(cmtEl, …)`, �
   assert.doesNotMatch(app, /cmtPtrDown|cmtEl\.addEventListener\('pointerdown'|querySelectorAll\('\.cmt-row'\)/);
   assert.match(serve, /'comments-model\.js', 'comments-rows\.js',/);
 });
+
+test("превʼю бере той самий модуль: `attachCommentRows(mount, …)` з дією `cmtrow` панелі превʼю", () => {
+  const ext = readFileSync(new URL("../app/ext-comments.js", import.meta.url), "utf8");
+  assert.match(ext, /^import \{ attachCommentRows \} from "\.\/comments-rows\.js";$/m);
+  assert.match(ext, /attachCommentRows\(mount, \{[\s\S]*?onRow: \(id\) => actions\.cmtrow\(id\),\n {2}\}\);/);
+});

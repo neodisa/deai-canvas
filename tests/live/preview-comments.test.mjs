@@ -9,7 +9,8 @@
  *
  * Мапа «перевірка → запобіжник → що станеться, якщо його прибрати»:
  *   1 кнопка смуги і C        — `island.comments = true` в `open()` лише з `manifest.comments`; `EXT_ACTIONS.comments`; клавіша C у
- *                            `wire()`. Закриті — без дій: `PREVIEW_ACTIONS.closed = []` у `ext-comments.js`.
+ *                            `wire()`. Панель — рядки оболонки (`rows: true, preview: true`, рішення власника 04.12.2026, варіант A).
+ *                            Закриті — без дій: `PREVIEW_ACTIONS.closed = []` у `ext-comments.js`.
  *   2 імʼя перед першим    — `ensureName()` у `setAdding`: прибери виклик — коментатор сам спитає `prompt()` чи підпише «Anonymous».
  *   3 чужий коментар       — `st.isOwn`/`PREVIEW_ACTIONS.own` у `paint`: без них чужа картка отримала б «Редагувати/Видалити».
  *   4 змінити/видалити своє — `actions.cmtedit/cmtdelyes` + `ownGuard`; `host.onAdd` у коментаторі (без нього id нікуди не пишеться).
@@ -17,6 +18,7 @@
  *   6 перехід рамки        — `cmt.dropFrame()` в `apply()` і `cmt.onFrameLoad()` у слухачі `load`.
  *   7 без особи машини     — `PREVIEW_HOST_ARG` не має `defaultUser`.
  *   8 збірка без коментарів — `man.comments` у `open()`.
+ *  29 рядки, як в оболонці  — `attachCommentRows` (`comments-rows.js`) у `createExtComments`, дії `cmtrow`/`cmtsearch`.
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
@@ -203,11 +205,25 @@ async function openPreview(env, t, { promptStub = true, init = null, initArg = n
 }
 
 const panelOpen = (page) => page.evaluate(() => { const p = document.getElementById("cmt-panel"); return !!p && !p.hidden; });
-const cards = (page) => page.evaluate(() => [...document.querySelectorAll("#cmt-panel .cmt-card")].map((c) => ({
-  id: c.dataset.cid, who: c.querySelector(".cmt-who")?.textContent, text: c.querySelector(".cmt-text")?.textContent,
-  acts: [...c.querySelectorAll("[data-act]")].map((b) => b.dataset.act), done: c.querySelector(".cmt-done")?.textContent ?? null,
-  reason: c.querySelector(".cmt-reason")?.textContent ?? null, closed: c.classList.contains("cmt-card--closed"),
+/** Рядки панелі (як у «Коментарях» оболонки): `acts` — кнопки смуги дій рядка (не відповідей), `tone` — клас бульбашки номера. */
+const rows = (page) => page.evaluate(() => [...document.querySelectorAll("#cmt-panel .cmt-row")].map((r) => ({
+  id: r.dataset.cid, who: r.querySelector(".ag-w")?.textContent, text: r.querySelector(".ag-t")?.textContent,
+  acts: [...r.querySelectorAll(":scope > .ag-act [data-act]")].map((b) => b.dataset.act), on: r.classList.contains("on"),
+  closed: r.classList.contains("s-done"), tone: r.querySelector(".ag-ic .ds-bubble")?.className ?? null,
 })));
+const rowSel = (cid) => `#cmt-panel .cmt-row[data-cid="${cid}"]`;
+/** Кнопка смуги дій рядка: смуга видна над рядком (`:hover`), як в оболонці. */
+const rclick = async (page, cid, act) => { await page.hover(rowSel(cid)); await page.click(`${rowSel(cid)} > .ag-act [data-act="${act}"]`); };
+/** Вибрати рядок (клік по тексту, як в оболонці); вибраний не чіпаємо — повторний клік згорнув би. Повертає локатор рядка. */
+const openRow = async (page, cid) => {
+  if (!(await panelOpen(page))) await page.keyboard.press("c");
+  const row = page.locator(rowSel(cid));
+  await row.waitFor();
+  if (!(await row.evaluate((r) => r.classList.contains("on")))) await row.locator(".ag-t").click();
+  await page.locator(`${rowSel(cid)}.on`).waitFor();
+  return row;
+};
+const dsFocused = (page, cid) => page.evaluate((id) => document.activeElement?.matches(`.ds-reply[data-reply-for="${id}"] .ds-reply__ta`) ?? false, cid);
 const ls = (page, k) => page.evaluate((key) => { try { return localStorage.getItem(key); } catch { return "THROWS"; } }, k);
 const prompts = async (o) => ({ shell: await o.page.evaluate(() => window.__prompts), frame: await o.frame.evaluate(() => window.__prompts) });
 
@@ -231,7 +247,7 @@ async function addComment(o, env, text, { name = "Тест", expectDialog = true
   return until(() => (env.memo.store.get(CHANNEL) ?? []).find((c) => c.text === text) ?? null, `коментар «${text}» у сервісі`);
 }
 
-test("1: після входу в смузі «Коментарі» з числом відкритих; C відкриває панель; закриті — згорнуті, «Зроблено · Іт.N», без дій", async (t) => {
+test("1: після входу в смузі «Коментарі» з числом відкритих; C відкриває панель рядків; закриті — згорнуті, бульбашка «done», без дій", async (t) => {
   const env = await boot(t, { port: 0 });
   await seed(env, SEED);
   const o = await openPreview(env, t);
@@ -244,22 +260,23 @@ test("1: після входу в смузі «Коментарі» з числ�
   await page.keyboard.press("c");
   assert.equal(await panelOpen(page), true, "C не відкрила панель");
   assert.equal(await btn.getAttribute("aria-pressed"), "true");
-  const open = await until(async () => { const c = await cards(page); return c.length === 2 ? c : null; }, "дві відкриті картки");
+  const open = await until(async () => { const c = await rows(page); return c.length === 2 ? c : null; }, "два відкриті рядки");
   assert.deepEqual(open.map((c) => c.id).sort(), ["seed-open", "seed-open-2"]);
+  assert.ok(open.every((r) => /^ds-bubble$/.test(r.tone)), "номер відкритого — бульбашка ДС «paper»");
+  assert.equal(await page.locator("#cmt-panel .cmt-card, #cmt-panel .cmt-filter, #cmt-panel .cmt-search").count(), 0, "карток і поля пошуку під шапкою нема");
 
   // закриті — у згорнутому розділі «Закриті»
   const fold = page.locator('#cmt-panel [data-act="cmtsec"][data-val="closed"]');
-  assert.match(await fold.textContent(), /Закриті \(1\)/);
+  assert.match(await fold.textContent(), /^Закриті1$/);
   assert.equal(await fold.getAttribute("aria-expanded"), "false");
-  assert.equal((await cards(page)).length, 2, "закриті видно до розгортання");
+  assert.equal((await rows(page)).length, 2, "закриті видно до розгортання");
   await fold.click();
-  const all = await cards(page);
-  const closed = all.find((c) => c.id === "seed-closed");
-  assert.ok(closed, "закрита картка не розгорнулась");
-  assert.equal(closed.done, "Зроблено · Іт.2");
-  assert.equal(closed.reason, "Кнопку збільшено");
-  assert.deepEqual(closed.acts, [], "закрита картка має дії");
-  assert.equal(await page.locator('#cmt-panel .cmt-card--closed .cmt-acts').count(), 0, "порожній рядок дій у закритій");
+  const closed = (await rows(page)).find((c) => c.id === "seed-closed");
+  assert.ok(closed, "закритий рядок не розгорнувся");
+  assert.equal(closed.closed, true);
+  assert.match(closed.tone, /ds-bubble--done/);
+  assert.deepEqual(closed.acts, [], "закритий рядок має дії");
+  assert.equal(await page.locator(`${rowSel("seed-closed")} > .ag-act`).count(), 0, "порожня смуга дій у закритому");
   if (shots) await page.screenshot({ path: path.join(shots, "cmt.png") });
 
   await page.keyboard.press("c");
@@ -268,7 +285,7 @@ test("1: після входу в смузі «Коментарі» з числ�
   assert.deepEqual(o.outside, [], "запити за межі машини");
 });
 
-test("2: імʼя питаємо один раз — лише перед першим додаванням; «Скасувати» не вмикає додавання; потім свій коментар із «Змінити»/«Видалити»", async (t) => {
+test("2: імʼя питаємо один раз — лише перед першим додаванням; «Скасувати» не вмикає додавання; потім свій рядок із «Змінити»/«Видалити»", async (t) => {
   const env = await boot(t, { port: 1000 });
   await seed(env, SEED);
   const o = await openPreview(env, t);
@@ -309,8 +326,8 @@ test("2: імʼя питаємо один раз — лише перед пер�
   assert.equal(row.author, "Тест Тестович");
   assert.equal(await ls(page, USER_KEY), "Тест Тестович");
   assert.ok(JSON.parse(await ls(page, OWN_KEY)).includes(row.id), "id створеного коментаря не записано як «мій»");
-  const mine = await until(async () => (await cards(page)).find((c) => c.id === row.id) ?? null, "своя картка в панелі");
-  assert.deepEqual(mine.acts, ["cmtreply", "cmtshow", "cmtedit", "cmtdel"], "своя картка: Відповісти/Показати/Змінити/Видалити, без «Закрити»");
+  const mine = await until(async () => (await rows(page)).find((c) => c.id === row.id) ?? null, "свій рядок у панелі");
+  assert.deepEqual(mine.acts, ["cmtedit", "cmtdel"], "свій рядок: Змінити/Видалити, без «Закрити»");
 
   // другий раз — без діалогу
   if (await add.getAttribute("aria-pressed") === "true") await add.click();
@@ -326,7 +343,7 @@ test("2: імʼя питаємо один раз — лише перед пер�
   assert.deepEqual(o.outside, [], "запити за межі машини");
 });
 
-test("3: чужий коментар (посіяний, інший браузер) — лише «Показати»: ні змінити, ні видалити, ні закрити, ні повернути, ні доручити", async (t) => {
+test("3: чужий коментар (посіяний, інший браузер) — рядок без кнопок: ні змінити, ні видалити, ні закрити, ні повернути, ні доручити; клік показує", async (t) => {
   const env = await boot(t, { port: 2000 });
   await seed(env, [...SEED, { id: "seed-same-name", author: "Тест", text: "Те саме імʼя, інший браузер" }]);
   const o = await openPreview(env, t);
@@ -334,18 +351,19 @@ test("3: чужий коментар (посіяний, інший браузе�
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [USER_KEY, "Тест"]);   // імʼя збігається з автором чужого — «свій» від імені не залежить
   await page.keyboard.press("c");
   await page.locator('#cmt-panel [data-act="cmtsec"][data-val="closed"]').click();
-  const all = await until(async () => { const c = await cards(page); return c.length === 4 ? c : null; }, "усі картки (3 відкриті + 1 закрита)");
-  for (const c of all) {
-    const allowed = c.closed ? [] : ["cmtreply", "cmtshow"];   // відповісти може будь-хто (0.35)
-    assert.deepEqual(c.acts, allowed, `картка ${c.id}: дозволено лише ${JSON.stringify(allowed)}`);
-  }
+  const all = await until(async () => { const c = await rows(page); return c.length === 4 ? c : null; }, "усі рядки (3 відкриті + 1 закритий)");
+  for (const c of all) assert.deepEqual(c.acts, [], `рядок ${c.id}: кнопок нема (відповісти — у вибраному рядку)`);
+  assert.equal(await page.locator("#cmt-panel .ag-act").count(), 0, "порожня смуга дій");
   const forbidden = ["cmtedit", "cmtdel", "cmtres", "cmtreopen", "cmtassign", "cmtunassign", "cmtcarry", "cmtfilter"];
   for (const act of forbidden) assert.equal(await page.locator(`#cmt-panel [data-act="${act}"]`).count(), 0, `у панелі є «${act}»`);
   assert.equal(await page.locator("#cmt-panel .cmt-aud, #cmt-panel .cmt-filter").count(), 0, "чипи/фільтр адресатів у превʼю");
 
-  // «Показати» працює
-  await page.locator('#cmt-panel [data-act="cmtshow"][data-val="seed-open"]').click();
-  assert.equal(await page.locator('#cmt-panel .cmt-card--sel').count(), 1);
+  // «Показати» — клік по рядку; повторний згортає (як в оболонці)
+  await page.locator(`${rowSel("seed-open")} .ag-t`).click();
+  assert.deepEqual((await rows(page)).filter((r) => r.on).map((r) => r.id), ["seed-open"]);
+  assert.match(await page.locator(rowSel("seed-open")).innerText(), /Чужа|Відповісти/, "вибраний рядок розгорнувся");
+  await page.locator(`${rowSel("seed-open")} .ag-t`).click();
+  assert.equal((await rows(page)).filter((r) => r.on).length, 0, "повторний клік не згорнув рядок");
 
   // навіть напряму: підроблена кнопка з дією ЧУЖОГО коментаря (закрити — дії нема в реєстрі; видалити/змінити — дія є, але чуже)
   const fake = (act, val) => page.evaluate(([a, v]) => {
@@ -375,29 +393,29 @@ test("4: свій коментар змінюється й видаляєтьс�
   const o = await openPreview(env, t);
   const { page } = o;
   const row = await addComment(o, env, "Спершу так", { name: "Автор" });
-  const card = page.locator(`#cmt-panel .cmt-card[data-cid="${row.id}"]`);
+  const card = page.locator(rowSel(row.id));
   await card.waitFor();
 
   // зміна
-  await card.locator('[data-act="cmtedit"]').click();
+  await rclick(page, row.id, "cmtedit");
   const ta = card.locator("textarea.cmt-edit");
   await ta.fill("Потім інакше");
   await card.locator('[data-act="cmteditsave"]').click();
   await until(() => (env.memo.store.get(CHANNEL) ?? []).find((c) => c.id === row.id)?.text === "Потім інакше", "зміна в сервісі");
-  assert.equal(await card.locator(".cmt-text").textContent(), "Потім інакше");
+  await until(async () => (await card.locator(".ag-t").textContent()) === "Потім інакше", "текст рядка");
 
   // скасувати питання «Видалити» — нічого не видаляє
-  await card.locator('[data-act="cmtdel"]').click();
+  await rclick(page, row.id, "cmtdel");
   await card.locator(".cfm").waitFor();
   await card.locator('[data-act="cmtdelno"]').click();
   assert.equal(await card.locator(".cfm").count(), 0);
   assert.ok((env.memo.store.get(CHANNEL) ?? []).some((c) => c.id === row.id), "«Скасувати» видалило коментар");
 
   // видалення
-  await card.locator('[data-act="cmtdel"]').click();
+  await rclick(page, row.id, "cmtdel");
   await card.locator('[data-act="cmtdelyes"]').click();
   await until(() => !(env.memo.store.get(CHANNEL) ?? []).some((c) => c.id === row.id), "видалення в сервісі");
-  await until(async () => (await page.locator(`#cmt-panel .cmt-card[data-cid="${row.id}"]`).count()) === 0, "картка зникла");
+  await until(async () => (await page.locator(rowSel(row.id)).count()) === 0, "рядок зник");
   assert.deepEqual(o.errors, []);
   assert.deepEqual(o.outside, []);
 });
@@ -430,29 +448,29 @@ test("5: window.prompt підмінено кидком у ОБОХ вікнах 
   assert.deepEqual(o.errors, []);
 });
 
-test("6: перехід рамки на іншу сторінку скидає старі картки, доки нова сторінка не надішле свій список", async (t) => {
+test("6: перехід рамки на іншу сторінку скидає старі рядки, доки нова сторінка не надішле свій список", async (t) => {
   const env = await boot(t, { port: 5000 });
   await seed(env, SEED);
   const o = await openPreview(env, t);
   const { page } = o;
   await page.keyboard.press("c");
-  await until(async () => (await cards(page)).length === 2, "картки першої сторінки");
+  await until(async () => (await rows(page)).length === 2, "рядки першої сторінки");
 
   // нову сторінку тримаємо в дорозі — і дивимось, що панель не показує карток старої
   let release;
   const gate = new Promise((done) => { release = done; });
   await o.ctx.route(/\/it1\/poshuk\/index\.html$/, async (route) => { await gate; await route.continue(); });
   await page.locator('#pages-panel .row', { hasText: "Пошук" }).first().click();
-  await until(async () => (await cards(page)).length === 0, "картки старої сторінки скинуто на початку переходу");
+  await until(async () => (await rows(page)).length === 0, "рядки старої сторінки скинуто на початку переходу");
   assert.match(await page.locator("#cmt-panel .cmt-body").innerText(), /завантажується/);
   assert.equal(await page.locator('#cmt-panel [data-act="cmtdel"], #cmt-panel [data-act="cmtedit"]').count(), 0);
   release();
-  await until(async () => (await cards(page)).length === 2, "картки нової сторінки після її ready");
+  await until(async () => (await rows(page)).length === 2, "рядки нової сторінки після її ready");
 
   // перехід САМОЇ рамки на документ без коментатора (посилання всередині макета): картки знімаємо на `load`
   await o.ctx.unroute(/\/it1\/poshuk\/index\.html$/);
   await page.evaluate((u) => { document.getElementById("frame").contentWindow.location.assign(u); }, `${env.base}/manifest.json`);
-  await until(async () => (await cards(page)).length === 0, "картки скинуто, коли рамка пішла на документ без коментатора");
+  await until(async () => (await rows(page)).length === 0, "рядки скинуто, коли рамка пішла на документ без коментатора");
   assert.deepEqual(o.outside, []);
 });
 
@@ -485,7 +503,7 @@ test("8: збірка без командних коментарів — ні к
   assert.equal(await page.locator('#bar [data-act="comments"]').count(), 0, "кнопка «Коментарі» без коментарів у збірці");
   await page.keyboard.press("c");
   assert.equal(await panelOpen(page), false, "C відкрила панель без коментарів у збірці");
-  assert.equal(await page.locator("#cmt-panel .cmt-card, #cmt-panel .cmt-top").count(), 0);
+  assert.equal(await page.locator("#cmt-panel .cmt-row, #cmt-panel .cmt-top").count(), 0);
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-cmt")), false);
   assert.deepEqual(errors, []);
 });
@@ -588,7 +606,7 @@ test("14: «C» у макеті в чистому вигляді не відкр
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains("cv-clean")), true, "чистий вигляд скасовано");
 });
 
-test("15б: «Показати» на картці іншої сторінки зі знімком у превʼю відкриває знімок (превʼю не веде на сторінку)", async (t) => {
+test("15б: клік по рядку коментаря іншої сторінки зі знімком у превʼю відкриває знімок (превʼю не веде на сторінку)", async (t) => {
   const env = await boot(t, { port: 13050 });
   const rows = await seed(env, SEED);
   rows[0].meta.shotUrl = PIXEL;
@@ -597,7 +615,7 @@ test("15б: «Показати» на картці іншої сторінки �
   const o = await openPreview(env, t);
   const { page, frame } = o;
   await page.keyboard.press("c");
-  const show = page.locator('#cmt-panel [data-act="cmtshow"][data-val="seed-open"]');
+  const show = page.locator(`${rowSel("seed-open")} .ag-t`);
   await show.waitFor();
   await show.click();
   await frame.locator("[data-comment-layer] .cllb").waitFor();
@@ -605,14 +623,14 @@ test("15б: «Показати» на картці іншої сторінки �
   await frame.locator("[data-comment-layer] .cllb").waitFor({ state: "detached" });
 });
 
-test("15: картка зі знімком — кнопка «cmtshot» відкриває знімок у коментаторі; зміна «свого» бере id зі стану, а не з кнопки", async (t) => {
+test("15: вибраний рядок зі знімком — мініатюра «cmtshot» відкриває знімок у коментаторі; зміна «свого» бере id зі стану, а не з кнопки", async (t) => {
   const env = await boot(t, { port: 13000 });
   const rows = await seed(env, SEED);
   rows[0].meta.shotUrl = PIXEL;
   env.memo.store.set(CHANNEL, rows);
   const o = await openPreview(env, t);
   const { page, frame } = o;
-  await page.keyboard.press("c");
+  await openRow(page, "seed-open");
   const shot = page.locator('#cmt-panel [data-act="cmtshot"][data-val="seed-open"]');
   await shot.waitFor();
   await shot.click();
@@ -621,9 +639,9 @@ test("15: картка зі знімком — кнопка «cmtshot» відк
   await frame.locator("[data-comment-layer] .cllb").waitFor({ state: "detached" });
 
   const row = await addComment(o, env, "Свій для підробки", { name: "Автор" });
-  const card = page.locator(`#cmt-panel .cmt-card[data-cid="${row.id}"]`);
+  const card = page.locator(rowSel(row.id));
   await card.waitFor();
-  await card.locator('[data-act="cmtedit"]').click();
+  await rclick(page, row.id, "cmtedit");
   await card.locator("textarea.cmt-edit").fill("Підроблене збереження");
   await page.evaluate(() => {
     const b = document.createElement("button");
@@ -736,7 +754,7 @@ const REPLY_SEED = [
     extra: { resolvedV: 2, resolveReason: "Кнопку збільшено", replies: [reply("fr-closed", "Хтось", "Стара відповідь")] } },
 ];
 const memoReplies = (env, cid) => (env.memo.store.get(CHANNEL) ?? []).find((c) => c.id === cid)?.replies ?? [];
-const reps = (page, cid) => page.evaluate((id) => [...document.querySelectorAll(`#cmt-panel .cmt-card[data-cid="${id}"] .cmt-reply`)].map((li) => ({
+const reps = (page, cid) => page.evaluate((id) => [...document.querySelectorAll(`#cmt-panel .cmt-row[data-cid="${id}"] .cmt-reply`)].map((li) => ({
   who: li.querySelector(".cmt-rwho")?.textContent, text: li.querySelector(".cmt-rtext")?.textContent ?? null,
   acts: [...li.querySelectorAll("[data-act]")].map((b) => b.dataset.act) })), cid);
 const fakeAct = (page, act, val) => page.evaluate(([a, v]) => {
@@ -744,29 +762,18 @@ const fakeAct = (page, act, val) => page.evaluate(([a, v]) => {
   b.dataset.act = a; b.dataset.val = v;
   document.body.appendChild(b); b.click(); b.remove();
 }, [act, val]);
-const openCard = async (page, cid) => {
-  if (!(await panelOpen(page))) await page.keyboard.press("c");
-  const card = page.locator(`#cmt-panel .cmt-card[data-cid="${cid}"]`);
-  await card.waitFor();
-  return card;
-};
-const expand = async (card) => {
-  const sum = card.locator('[data-act="cmtthread"]');
-  if (await sum.count() && (await sum.getAttribute("aria-expanded")) === "false") await sum.click();
-};
 
 test("19: відповідь на ЧУЖИЙ коментар: імʼя питається один раз (перед першою відповіддю), запис у сервіс; своя — змінити/видалити, чужа — без кнопок; prompt() не кличуть", async (t) => {
   const env = await boot(t, { port: 17000 });
   await seed(env, REPLY_SEED);
   const o = await openPreview(env, t);
   const { page } = o;
-  const card = await openCard(page, "seed-open");
-  await expand(card);
+  const card = await openRow(page, "seed-open");
   assert.deepEqual((await reps(page, "seed-open")).map((r) => [r.who, r.acts]), [["Хтось", []]], "чужа відповідь має кнопки");
   assert.equal(await ls(page, USER_KEY), null, "імʼя вже було");
 
   // перша відповідь: ⌘/Ctrl+Enter; імʼя питається тут і лише тут
-  const ta = card.locator("textarea.cmt-rta");
+  const ta = card.locator(".ds-reply__ta");
   await ta.fill("Моя перша відповідь");
   await ta.press("ControlOrMeta+Enter");
   await page.locator(".cv-ask--form").waitFor();
@@ -778,16 +785,17 @@ test("19: відповідь на ЧУЖИЙ коментар: імʼя пита
   assert.equal(first.author, "Відповідач");
   assert.equal(await ls(page, USER_KEY), "Відповідач");
   assert.ok(JSON.parse(await ls(page, OWN_KEY)).includes(first.id), "id відповіді не записано як «мій»");
-  assert.equal(await card.locator("textarea.cmt-rta").inputValue(), "", "поле не очищено після відправки");
+  assert.equal(await card.locator(".ds-reply__ta").inputValue(), "", "поле не очищено після відправки");
 
-  // друга — без діалогу (у згорнутій гілці рядок кнопок схований, як у Deai: шлемо з клавіатури)
-  await card.locator("textarea.cmt-rta").fill("Друга відповідь");
-  await card.locator("textarea.cmt-rta").press("ControlOrMeta+Enter");
+  // друга — без діалогу, з клавіатури
+  await card.locator(".ds-reply__ta").fill("Друга відповідь");
+  await card.locator(".ds-reply__ta").press("ControlOrMeta+Enter");
   await until(() => memoReplies(env, "seed-open").some((r) => r.text === "Друга відповідь"), "друга відповідь у сервісі");
   assert.equal(await page.locator(".cv-ask--form").count(), 0, "імʼя спитали вдруге");
 
   // свої — змінити/видалити; чужа — без кнопок
-  await until(async () => (await reps(page, "seed-open")).length === 3, "три відповіді в картці");
+  await until(async () => (await reps(page, "seed-open")).length === 3, "три відповіді в рядку");
+  if (shots) await page.screenshot({ path: path.join(shots, "reply.png") });
   const rs = await reps(page, "seed-open");
   assert.deepEqual(rs.map((r) => r.acts), [[], ["cmtredit", "cmtrdel"], ["cmtredit", "cmtrdel"]]);
   const mine = card.locator(".cmt-reply").nth(1);
@@ -825,11 +833,11 @@ test("20: імʼя вже питали перед КОМЕНТАРЕМ — пе�
   const o = await openPreview(env, t);
   const { page } = o;
   const row = await addComment(o, env, "Мій коментар", { name: "Автор Коментаря" });
-  const card = page.locator(`#cmt-panel .cmt-card[data-cid="${row.id}"]`);
-  await card.waitFor();
+  const card = await openRow(page, row.id);
   await card.locator('[data-act="cmtreply"]').click();
-  await card.locator("textarea.cmt-rta").fill("Відповідь самому собі");
-  await card.locator('[data-act="cmtreplysend"]').click();
+  assert.equal(await dsFocused(page, row.id), true, "«Відповісти» не віддала фокус полю ДС");
+  await card.locator(".ds-reply__ta").fill("Відповідь самому собі");
+  await card.locator('[data-reply-act="send"]').click();
   const r = await until(() => memoReplies(env, row.id).find((x) => x.text === "Відповідь самому собі") ?? null, "відповідь у сервісі");
   assert.equal(r.author, "Автор Коментаря");
   assert.equal(await page.locator(".cv-ask--form").count(), 0, "імʼя спитали вдруге");
@@ -841,16 +849,15 @@ test("21: «Скасувати» в діалозі імені — відпові
   await seed(env, REPLY_SEED);
   const o = await openPreview(env, t);
   const { page } = o;
-  const card = await openCard(page, "seed-open");
-  await expand(card);
-  await card.locator("textarea.cmt-rta").fill("Чернетка");
-  await card.locator("textarea.cmt-rta").press("ControlOrMeta+Enter");
+  const card = await openRow(page, "seed-open");
+  await card.locator(".ds-reply__ta").fill("Чернетка");
+  await card.locator(".ds-reply__ta").press("ControlOrMeta+Enter");
   await page.locator(".cv-ask--form").waitFor();
   await page.click('.cv-ask--form button[data-a="cancel"]');
   await page.locator(".cv-ask--form").waitFor({ state: "detached" });
   assert.equal(await ls(page, USER_KEY), null);
-  assert.equal(await card.locator("textarea.cmt-rta").inputValue(), "Чернетка", "чернетку втрачено");
-  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("cmt-rta")), true, "після діалогу фокус не повернувся в поле відповіді");
+  assert.equal(await card.locator(".ds-reply__ta").inputValue(), "Чернетка", "чернетку втрачено");
+  assert.equal(await dsFocused(page, "seed-open"), true, "після діалогу фокус не повернувся в поле відповіді");
 
   // чужа відповідь: ні змінити, ні видалити — навіть підробленою кнопкою
   await fakeAct(page, "cmtredit", "seed-open|fr1");
@@ -860,7 +867,7 @@ test("21: «Скасувати» в діалозі імені — відпові
   assert.equal(await page.locator("#cmt-panel .cmt-reply .cfm").count(), 0, "для чужої відповіді показано «Видалити»");
   await fakeAct(page, "cmtrdelyes", "seed-open|fr1");
   // бар'єр: законна дія ПІСЛЯ підроблених — та сама чернетка з тепер уже введеним імʼям; її запис у сервісі означає, що попередні оброблено
-  await card.locator("textarea.cmt-rta").press("ControlOrMeta+Enter");
+  await card.locator(".ds-reply__ta").press("ControlOrMeta+Enter");
   await page.locator(".cv-ask--form").waitFor();
   await page.fill('.cv-ask--form input[name="name"]', "Другий Заход");
   await page.click('.cv-ask--form button[data-a="ok"]');
@@ -879,23 +886,20 @@ test("22: закритий коментар — відповіді лише чи
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [OWN_KEY, JSON.stringify(["fr-closed"])]);   // навіть «своя» відповідь під закритим — без кнопок
   await page.keyboard.press("c");
   await page.locator('#cmt-panel [data-act="cmtsec"][data-val="closed"]').click();
-  const card = page.locator('#cmt-panel .cmt-card[data-cid="seed-closed"]');
-  await card.waitFor();
-  await expand(card);
+  const card = await openRow(page, "seed-closed");
   assert.deepEqual((await reps(page, "seed-closed")).map((r) => [r.text, r.acts]), [["Стара відповідь", []]]);
-  assert.equal(await card.locator("textarea, .cmt-rbox, .cmt-rnote").count(), 0, "у закритому є поле чи примітка");
+  assert.equal(await card.locator("textarea, .ds-reply, .cmt-rnote").count(), 0, "у закритому є поле чи примітка");
   assert.equal(await card.locator('[data-act="cmtreply"], [data-act="cmtreplysend"]').count(), 0);
   await fakeAct(page, "cmtreply", "seed-closed");
   await fakeAct(page, "cmtreplysend", "seed-closed");
   await fakeAct(page, "cmtredit", "seed-closed|fr-closed");
   await fakeAct(page, "cmtrdel", "seed-closed|fr-closed");
   await fakeAct(page, "cmtrdelyes", "seed-closed|fr-closed");
-  assert.equal(await page.locator("#cmt-panel textarea.cmt-rta, #cmt-panel textarea.cmt-redit, #cmt-panel .cmt-reply .cfm").count(), 0);
+  assert.equal(await page.locator("#cmt-panel .ds-reply, #cmt-panel textarea.cmt-redit, #cmt-panel .cmt-reply .cfm").count(), 0);
   // бар'єр: законна відповідь під ВІДКРИТИМ після підроблених; її запис у сервісі означає, що попередні вже оброблено
-  const open = await openCard(page, "seed-open");
-  await expand(open);
-  await open.locator("textarea.cmt-rta").fill("Бар'єр");
-  await open.locator("textarea.cmt-rta").press("ControlOrMeta+Enter");
+  const open = await openRow(page, "seed-open");
+  await open.locator(".ds-reply__ta").fill("Бар'єр");
+  await open.locator(".ds-reply__ta").press("ControlOrMeta+Enter");
   await until(() => memoReplies(env, "seed-open").some((r) => r.text === "Бар'єр"), "бар'єр: відповідь у сервісі");
   assert.deepEqual(memoReplies(env, "seed-closed").map((r) => [r.id, r.text]), [["fr-closed", "Стара відповідь"]], "під закритим щось змінено");
   assert.deepEqual(memoReplies(env, "seed-open").map((r) => r.text), ["Чужа відповідь", "Бар'єр"], "підроблена відповідь потрапила не туди");
@@ -907,11 +911,10 @@ test("23: модуль без відповідей — тихо: ні поля, 
   const o = await openPreview(env, t, { init: preName, initArg: [OWN_KEY, JSON.stringify(["mr1"])] });
   const { page, frame } = o;
   assert.equal(await frame.evaluate(() => "supportsReplies" in window.CommentLayer.store), false, "свідок: адаптер не оголошує supportsReplies");
-  const card = await openCard(page, "seed-open");
-  await expand(card);
+  const card = await openRow(page, "seed-open");
   assert.deepEqual((await reps(page, "seed-open")).map((r) => [r.text, r.acts]), [["Чужа відповідь", []], ["Моя стара відповідь", []]],
     "відповіді мають читатись без кнопок, навіть своя");
-  for (const sel of ["textarea", ".cmt-rbox", ".cmt-rnote", ".cmt-teamdown", '[data-act="cmtreply"]', '[data-act="cmtreplysend"]', ".cmt-rhint"]) {
+  for (const sel of ["textarea", ".ds-reply", ".cmt-rnote", ".cmt-teamdown", '[data-act="cmtreply"]', '[data-act="cmtreplysend"]']) {
     assert.equal(await page.locator(`#cmt-panel ${sel}`).count(), 0, `у превʼю без відповідей є ${sel}`);
   }
   assert.doesNotMatch(await page.locator("#cmt-panel").innerText(), /Відповіді команди недоступні|недоступн/);
@@ -925,10 +928,10 @@ test("23: модуль без відповідей — тихо: ні поля, 
     const s = window.CommentLayer.store;
     for (const [k, v] of Object.entries(p)) { if (v === "fn-true") s[k] = () => true; else if (v === "fn-false") s[k] = () => false; else s[k] = v; }
   }, patch);
-  const repaint = async () => { await page.keyboard.press("c"); await page.keyboard.press("c"); const c = await openCard(page, "seed-open"); await expand(c); return c; };
+  const repaint = async () => { await page.keyboard.press("c"); await page.keyboard.press("c"); return openRow(page, "seed-open"); };
   await setStore({ supportsReplies: true });
   let c2 = await repaint();
-  assert.equal(await c2.locator("textarea.cmt-rta").count(), 1, "контроль: з відповідями поле є");
+  assert.equal(await c2.locator(".ds-reply__ta").count(), 1, "контроль: з відповідями поле є");
   assert.deepEqual((await reps(page, "seed-open")).map((r) => r.acts), [[], ["cmtredit", "cmtrdel"]], "контроль: своя відповідь має кнопки");
   await setStore({ supportsReplies: true, repliesDown: "boom" });
   c2 = await repaint();
@@ -943,47 +946,45 @@ test("23: модуль без відповідей — тихо: ні поля, 
   assert.deepEqual(o.errors, []);
 });
 
-test("24: картки, створені в Deai (маршрут /commented), у превʼю без «На іншій сторінці» — і самі, і з відповідями", async (t) => {
+test("24: рядки коментарів, створених у Deai (маршрут /commented), у превʼю без «На іншій сторінці» — і згорнуті, і вибрані з відповідями", async (t) => {
   const env = await boot(t, { port: 22000 });
   const rows = await seed(env, REPLY_SEED.slice(0, 1));
   assert.equal(rows[0].meta.route, "/commented", "свідок: пін створено в Deai");
   const o = await openPreview(env, t);
   const { page } = o;
   await page.keyboard.press("c");
-  const card = page.locator('#cmt-panel .cmt-card[data-cid="seed-open"]');
-  await card.waitFor();
+  await page.locator(rowSel("seed-open")).waitFor();
   await until(async () => (await frame0(o)).pinned, "пін поставлено на сторінці");
   assert.equal(await page.locator("#cmt-panel .cmt-note").count(), 0, "є примітка «На іншій сторінці»/«Поза екраном»");
   assert.doesNotMatch(await page.locator("#cmt-panel").innerText(), /На іншій сторінці/);
-  await expand(card);
+  const card = await openRow(page, "seed-open");
+  assert.equal(await card.locator(".cmt-reply").count(), 1, "свідок: рядок розгорнуто з відповіддю");
   assert.doesNotMatch(await card.innerText(), /На іншій сторінці/);
 });
 const frame0 = (o) => o.frame.evaluate(() => ({ pinned: !!window.CommentLayer.snapshot().comments.find((c) => c.id === "seed-open" && c.where === "here") }));
 
-test("25: фокус у полі відповіді розгорнутої гілки показує «Надіслати» БЕЗ перемальовки; клік на початок чернетки лишає каретку там; відправка КНОПКОЮ", async (t) => {
+test("25: поле відповіді ДС під вибраним рядком: закрите до фокуса; чернетка тримає його відкритим без фокуса; клік на початок чернетки відкриває БЕЗ перемальовки й лишає каретку там; відправка КНОПКОЮ", async (t) => {
   const env = await boot(t, { port: 23000 });
   await seed(env, [REPLY_SEED[0], { id: "seed-open-2", author: "Марко", text: "Заголовок задовгий", extra: { replies: [reply("fr2", "Хтось", "Інша")] } }]);
   const o = await openPreview(env, t, { init: preName, initArg: [USER_KEY, "Збережене Імʼя"] });
   const { page } = o;
-  const c1 = await openCard(page, "seed-open");
-  const card = await openCard(page, "seed-open-2");
-  await expand(c1); await expand(card);
-  const ta = card.locator("textarea.cmt-rta");
-  const send = card.locator('[data-act="cmtreplysend"]');
-  assert.equal(await send.isVisible(), false, "до фокуса рядок кнопок видно");
+  const card = await openRow(page, "seed-open-2");
+  const field = card.locator(".ds-reply"), ta = field.locator(".ds-reply__ta"), send = field.locator('[data-reply-act="send"]');
+  assert.equal(await field.getAttribute("data-open"), null, "поле відкрите до фокуса");
   await ta.fill("Початок");
-  await c1.locator("textarea.cmt-rta").click();                  // фокус і `replying` — на першому боксі: клік у другий знову проходить через focusin
-  assert.equal(await send.isVisible(), false, "перший бокс не забрав рядок");
+  await page.locator("#cmt-panel .ag-title").click();              // фокус пішов: чернетка тримає поле відкритим
+  assert.equal(await dsFocused(page, "seed-open-2"), false);
+  assert.equal(await field.getAttribute("data-open"), "", "чернетка без фокуса закрила поле");
+  await page.evaluate(() => { window.__ta = document.querySelector('#cmt-panel .ds-reply[data-reply-for="seed-open-2"] .ds-reply__ta'); });
   const box = await ta.boundingBox();
-  await page.evaluate(() => { window.__rta = document.querySelector('#cmt-panel .cmt-rta[data-val="seed-open-2"]'); });
-  await page.mouse.click(box.x + 9, box.y + 14);   // клік на початок першого рядка → каретка на початку (кінець — те, куди її повернула б перемальовка)
-  assert.equal(await send.isVisible(), true, "фокус не показав «Надіслати»");
-  assert.equal(await page.evaluate(() => document.querySelector('#cmt-panel .cmt-rta[data-val="seed-open-2"]') === window.__rta), true,
-    "focusin перемалював панель: поле замінено посеред mousedown");
-  assert.equal(await page.evaluate(() => { const e = document.activeElement; return e.classList.contains("cmt-rta") && e.selectionStart === 0 && e.selectionEnd === 0; }), true,
+  await page.mouse.click(box.x + 4, box.y + 14);                  // клік на початок ПЕРШОГО рядка (поле з чернеткою вище за рядок) → каретка на початку
+  assert.equal(await page.evaluate(() => document.querySelector('#cmt-panel .ds-reply[data-reply-for="seed-open-2"] .ds-reply__ta') === window.__ta), true,
+    "фокус перемалював панель: поле замінено посеред mousedown");
+  assert.equal(await page.evaluate(() => { const e = document.activeElement; return e.classList.contains("ds-reply__ta") && e.selectionStart === 0 && e.selectionEnd === 0; }), true,
     "каретка від кліку втрачена");
   await page.keyboard.type("Х");
   assert.equal(await ta.inputValue(), "ХПочаток");
+  assert.equal(await send.isDisabled(), false, "з чернеткою «Надіслати» вимкнена");
   await send.click();
   const r = await until(() => memoReplies(env, "seed-open-2").find((x) => x.text === "ХПочаток") ?? null, "відповідь кнопкою в сервісі");
   assert.equal(r.author, "Збережене Імʼя");
@@ -996,23 +997,22 @@ test("26: чернетка, фокус і каретка переживають 
   const o = await openPreview(env, t, { init: preName, initArg: [OWN_KEY, JSON.stringify(["mr1"])] });
   const { page } = o;
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [USER_KEY, "Я"]);
-  const card = await openCard(page, "seed-open");
-  await expand(card);
+  const card = await openRow(page, "seed-open");
   const state = (sel) => page.evaluate((q) => { const e = document.activeElement; return e && e.matches(q) ? { v: e.value, a: e.selectionStart, b: e.selectionEnd } : null; }, sel);
   let n = 0;
   const repaint = async () => {   // знімок із новим коментарем → панель перемальовується
     n += 1;
     env.memo.store.get(CHANNEL).push({ ...rows[0], id: `seed-extra-${n}`, text: `Додатковий ${n}`, replies: [] });
-    await page.locator(`#cmt-panel .cmt-card[data-cid="seed-extra-${n}"]`).waitFor();
+    await page.locator(rowSel(`seed-extra-${n}`)).waitFor();
   };
 
-  const ta = card.locator("textarea.cmt-rta");
+  const ta = card.locator(".ds-reply__ta");
   await ta.click();
   await page.keyboard.type("abcdef");
   await page.keyboard.press("ArrowLeft"); await page.keyboard.press("ArrowLeft");
-  assert.deepEqual(await state(".cmt-rta"), { v: "abcdef", a: 4, b: 4 });
+  assert.deepEqual(await state(".ds-reply__ta"), { v: "abcdef", a: 4, b: 4 });
   await repaint();
-  assert.deepEqual(await state(".cmt-rta"), { v: "abcdef", a: 4, b: 4 }, "поле відповіді: чернетка/фокус/каретка не пережили перемальовування");
+  assert.deepEqual(await state(".ds-reply__ta"), { v: "abcdef", a: 4, b: 4 }, "поле відповіді: чернетка/фокус/каретка не пережили перемальовування");
 
   await card.locator('[data-act="cmtredit"]').click();
   const re = card.locator("textarea.cmt-redit");
@@ -1023,74 +1023,120 @@ test("26: чернетка, фокус і каретка переживають 
   assert.deepEqual(await state(".cmt-redit"), { v: "Моя відповідьXYZ", a: 15, b: 15 });
   await repaint();
   assert.deepEqual(await state(".cmt-redit"), { v: "Моя відповідьXYZ", a: 15, b: 15 }, "правка відповіді: чернетка/фокус/каретка не пережили перемальовування");
-  assert.equal(await card.locator("textarea.cmt-rta").inputValue(), "abcdef", "чернетка поля відповіді зникла");
+  assert.equal(await card.locator(".ds-reply__ta").inputValue(), "abcdef", "чернетка поля відповіді зникла");
   assert.deepEqual(o.errors, []);
 });
 
-test("27: два діалоги імені не складаються (відповіді під двома коментарями одночасно); повторне ⌘↵ під тим самим не дублює; «Скасувати» вертає фокус у поле", async (t) => {
+test("27: два діалоги імені не складаються (відповіді під двома коментарями одночасно); утримане ⌘↵ під тим самим не дублює; «Скасувати» вертає фокус у поле того коментаря", async (t) => {
   const env = await boot(t, { port: 25000 });
   await seed(env, [REPLY_SEED[0], { id: "seed-open-2", author: "Марко", text: "Заголовок задовгий", extra: { replies: [reply("fr2", "Хтось", "Інша")] } }]);
   const o = await openPreview(env, t);
   const { page } = o;
-  const c1 = await openCard(page, "seed-open");
-  const c2 = await openCard(page, "seed-open-2");
-  await expand(c1); await expand(c2);
-  await c1.locator("textarea.cmt-rta").fill("Перша");
-  await c2.locator("textarea.cmt-rta").fill("Друга");
-  const burst = () => page.evaluate(() => {
-    for (const id of ["seed-open", "seed-open", "seed-open-2"]) {
-      const ta = document.querySelector(`#cmt-panel .cmt-rta[data-val="${id}"]`);
-      ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
-    }
-  });
+  const c1 = await openRow(page, "seed-open");
+  await c1.locator(".ds-reply__ta").fill("Перша");                // чернетка під першим переживає вибір іншого рядка
+  const c2 = await openRow(page, "seed-open-2");
+  await c2.locator(".ds-reply__ta").fill("Друга");
+  /* Одночасно: утримане ⌘↵ у полі другого (два keydown) і «Надіслати» під першим (його поля в DOM нема — дія з реєстру бере чернетку). */
+  const burst = async () => {
+    await page.evaluate(() => {
+      const ta = document.querySelector('#cmt-panel .ds-reply[data-reply-for="seed-open-2"] .ds-reply__ta');
+      for (const repeat of [false, true]) ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, repeat, bubbles: true }));
+    });
+    await fakeAct(page, "cmtreplysend", "seed-open");
+  };
   await burst();
   await page.locator(".cv-ask--form").waitFor();
   assert.equal(await page.locator(".cv-ask--form").count(), 1, "діалоги імені склались");
   // перемальовування за відкритого діалогу відриває поле-відкривач: фокус мусить піти в поле ТОГО коментаря, а не на «+»
   env.memo.store.get(CHANNEL).push({ ...env.memo.store.get(CHANNEL)[0], id: "seed-extra", text: "Додатковий", replies: [] });
-  await page.locator('#cmt-panel .cmt-card[data-cid="seed-extra"]').waitFor();
+  await page.locator(rowSel("seed-extra")).waitFor();
   await page.click('.cv-ask--form button[data-a="cancel"]');
   await page.locator(".cv-ask--form").waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement?.matches('.cmt-rta[data-val="seed-open"]')), true, "фокус не повернувся в поле відповіді");
+  assert.equal(await dsFocused(page, "seed-open-2"), true, "фокус не повернувся в поле відповіді");
   await burst();
   await page.locator(".cv-ask--form").waitFor();
   await page.fill('.cv-ask--form input[name="name"]', "Один Раз");
   await page.click('.cv-ask--form button[data-a="ok"]');
   await until(() => memoReplies(env, "seed-open").some((r) => r.text === "Перша") && memoReplies(env, "seed-open-2").some((r) => r.text === "Друга"), "обидві відповіді в сервісі");
-  assert.equal(await o.frame.evaluate(() => window.CommentLayer.snapshot().comments.find((c) => c.id === "seed-open").replies.filter((r) => r.text === "Перша").length), 1,
+  assert.equal(await o.frame.evaluate(() => window.CommentLayer.snapshot().comments.find((c) => c.id === "seed-open-2").replies.filter((r) => r.text === "Друга").length), 1,
     "відповідь задубльовано (знімок коментатора)");
-  assert.equal(memoReplies(env, "seed-open").filter((r) => r.text === "Перша").length, 1, "відповідь задубльовано");
-  assert.equal(memoReplies(env, "seed-open-2").filter((r) => r.text === "Друга").length, 1);
+  assert.equal(memoReplies(env, "seed-open-2").filter((r) => r.text === "Друга").length, 1, "відповідь задубльовано");
+  assert.equal(memoReplies(env, "seed-open").filter((r) => r.text === "Перша").length, 1);
   assert.deepEqual(o.errors, []);
 });
 
-test("28: розгорнуте поле відповіді — одне (друге забирає рядок «Надіслати»); Esc згортає рядок і він лишається згорнутим, навіть після перемальовування", async (t) => {
+test("28: поле ДС і Esc, як в оболонці: Esc із чернеткою лише знімає фокус (чернетка й поле лишаються, панель теж); Esc у порожньому закриває поле, і перемальовка не відкриває його знову; набір — відкриває", async (t) => {
   const env = await boot(t, { port: 26000 });
   await seed(env, [REPLY_SEED[0], { id: "seed-open-2", author: "Марко", text: "Заголовок задовгий", extra: { replies: [reply("fr2", "Хтось", "Інша")] } }]);
   const o = await openPreview(env, t, { init: preName, initArg: [USER_KEY, "Збережене Імʼя"] });
   const { page } = o;
-  const c1 = await openCard(page, "seed-open");
-  const c2 = await openCard(page, "seed-open-2");
-  await expand(c1); await expand(c2);
-  const s1 = c1.locator('[data-act="cmtreplysend"]'), s2 = c2.locator('[data-act="cmtreplysend"]');
-  await c1.locator("textarea.cmt-rta").click();
-  assert.deepEqual([await s1.isVisible(), await s2.isVisible()], [true, false]);
-  await c2.locator("textarea.cmt-rta").click();
-  assert.deepEqual([await s1.isVisible(), await s2.isVisible()], [false, true], "перший бокс лишився розгорнутим");
-  await c2.locator("textarea.cmt-rta").fill("Чернетка");
-  await c2.locator("textarea.cmt-rta").press("Escape");
-  assert.equal(await page.locator("#cmt-panel .cmt-rbox--on").count(), 0, "Esc не згорнув поле");
-  assert.equal(await s2.isVisible(), false);
-  assert.equal(await c2.locator("textarea.cmt-rta").inputValue(), "", "Esc не скинув чернетку (поле мало очиститись)");
-  // перемальовка після Esc (фокус лишився в полі): рядок так і лишається згорнутим
+  const card = await openRow(page, "seed-open-2");
+  const field = card.locator(".ds-reply"), ta = field.locator(".ds-reply__ta"), send = field.locator('[data-reply-act="send"]');
+  await ta.click();
+  assert.equal(await field.getAttribute("data-open"), "", "фокус не відкрив поле");
+  await ta.fill("Чернетка");
+  await ta.press("Escape");
+  assert.equal(await dsFocused(page, "seed-open-2"), false, "Esc із чернеткою не зняв фокус");
+  assert.equal(await ta.inputValue(), "Чернетка", "Esc із чернеткою стер її");
+  assert.equal(await field.getAttribute("data-open"), "", "чернетка тримає поле відкритим");
+  assert.equal(await panelOpen(page), true, "Esc у полі закрив панель");
+  await ta.fill("");
+  await ta.press("Escape");
+  assert.equal(await field.getAttribute("data-open"), null, "Esc у порожньому не закрив поле");
+  assert.equal(await panelOpen(page), true, "Esc у порожньому полі закрив панель");
+  // перемальовка після Esc: поле так і лишається закритим
   env.memo.store.get(CHANNEL).push({ ...env.memo.store.get(CHANNEL)[0], id: "seed-extra", text: "Додатковий", replies: [] });
-  await page.locator('#cmt-panel .cmt-card[data-cid="seed-extra"]').waitFor();
-  assert.equal(await page.locator("#cmt-panel .cmt-rbox--on").count(), 0, "перемальовка знову розгорнула поле");
-  assert.equal(await page.evaluate(() => document.activeElement?.matches(".cmt-rta")), true, "фокус не лишився в полі");
-  // N1: фокус лишився в полі, а `focusin` вдруге не спрацює — набір знову розгортає рядок
+  await page.locator(rowSel("seed-extra")).waitFor();
+  assert.equal(await field.getAttribute("data-open"), null, "перемальовка знову відкрила поле");
+  await ta.click();
   await page.keyboard.type("Знову");
-  assert.equal(await s2.isVisible(), true, "набір після Esc не повернув «Надіслати»");
+  assert.equal(await field.getAttribute("data-open"), "", "набір не відкрив поле");
+  assert.equal(await send.isDisabled(), false, "з чернеткою «Надіслати» вимкнена");
   assert.deepEqual(o.errors, []);
+});
+
+test("29: рядки, як в оболонці: ↓/↑ ходять між рядками, Enter вибирає й показує пін, Пробіл згортає; лупа відкриває пошук, набір фільтрує, Esc закриває й очищає; порожній пошук закривається, коли фокус іде", async (t) => {
+  const env = await boot(t, { port: 27000 });
+  await seed(env, SEED);
+  const o = await openPreview(env, t);
+  const { page, frame } = o;
+  await page.keyboard.press("c");
+  await page.locator(rowSel("seed-open")).waitFor();
+  const onIds = async () => (await rows(page)).filter((r) => r.on).map((r) => r.id);
+  const focusedRow = () => page.evaluate(() => (document.activeElement?.classList.contains("cmt-row") ? document.activeElement.dataset.cid : null));
+  const order = (await rows(page)).map((r) => r.id);
+  await page.locator(rowSel(order[0])).focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await focusedRow(), order[1], "↓ не перейшла на наступний рядок");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focusedRow(), order[0], "↑ не повернулась");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await onIds(), [order[0]], "Enter не вибрав рядок");
+  assert.equal(await focusedRow(), order[0], "фокус на рядку не пережив перемальовку");
+  await until(() => frame.evaluate((id) => window.CommentLayer.snapshot().comments.some((c) => c.id === id && c.where === "here"), order[0]), "пін на сторінці");
+  await page.keyboard.press(" ");
+  assert.deepEqual(await onIds(), [], "Пробіл на вибраному рядку не згорнув його");
+
+  const search = page.locator('#cmt-panel [data-act="cmtsearch"]');
+  await search.click();
+  const q = page.locator("#cmt-panel #cmt-q");
+  await q.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "cmt-q", "лупа не віддала фокус полю");
+  assert.equal(await page.locator("#cmt-panel .ag-title").count(), 0, "поле пошуку — замість назви");
+  await page.keyboard.type("задовгий");
+  await until(async () => (await rows(page)).map((r) => r.id).join() === "seed-open-2", "набір не відфільтрував рядки");
+  if (shots) await page.screenshot({ path: path.join(shots, "search.png") });
+  await page.keyboard.press("Escape");
+  await q.waitFor({ state: "detached" });
+  assert.equal(await panelOpen(page), true, "Esc у пошуку закрив панель");
+  assert.equal((await rows(page)).length, 2, "Esc не очистив запит");
+  await search.click();
+  await q.waitFor();
+  await page.locator(`${rowSel("seed-open")} .ag-t`).click();     // фокус пішов із порожнього пошуку на рядок: клік спрацював, пошук закрився
+  await q.waitFor({ state: "detached" });
+  assert.deepEqual(await onIds(), ["seed-open"], "клік по рядку з порожнього пошуку загубився");
+  assert.deepEqual(o.errors, []);
+  assert.deepEqual(o.outside, []);
 });
 
 test("99: ізоляція — жодного запиту за межі машини, справжній ~/.deai не зачеплено", () => {
