@@ -19,8 +19,8 @@ const SESSION = ["working", "waiting", "blocked", "done"];
 /**
  * Стан острівця. `view` — `/api/claude-status` (`{state, phase}`); `flowAwaiting` / `flowWorking` — правки агента чекають
  * відповіді / в роботі (`summaryOfSources`). `setupMissing` (хук не підключено) на стан не впливає: без хука острівець
- * показує те, що відбувається, а не «Вимкнено»; параметр і читання хука в `app.js` — до окремого прибирання. Невідомий стан сесії — як «працює»
- * (так само, як бейдж Dock: `badgeFor`). Порядок рядків — таблиця 8.1.
+ * показує те, що відбувається, а не «Вимкнено»; параметр і читання хука в `app.js` — до окремого прибирання.
+ * Невідомий стан сесії — як «працює» (так само, як бейдж Dock: `badgeFor`). Порядок рядків — таблиця 8.1.
  */
 export function islandStateOf({ view = null, flowAwaiting = false, flowWorking = false, setupMissing = false } = {}) {
   const s = view && view.state ? (SESSION.includes(view.state) ? view.state : "working") : null;
