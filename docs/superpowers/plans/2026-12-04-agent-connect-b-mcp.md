@@ -9,7 +9,7 @@
 - **`app/mcp_tools.py`** — 16 інструментів: описи (≤ 300 знаків, `Guide topic: <тема>.`), анотації, `alwaysLoad` для `state` і `guide`; виклики лише документованих маршрутів канваса (`ROUTES`) і функцій `bin/inbox.py` (той самий запис пінів і правок, із замком). Відповідь — компактний JSON із білого списку полів, ≤ 20 000 знаків (`truncated`, `next_offset`); помилка — `<що> (<код>). Guide: call guide with topic <тема>.`, про відкрите — ще `Call state to see what is open.`
 - **`bin/deai-mcp.py`** — точка входу: `--space`, stdout лише для MCP (решта — у stderr), `inbox.py` імпортується ліниво (він тягне `serve.py`).
 - **`app/canvas_info.py`** — `canvas.json` = `{port, pid, version}`: канвас пише на старті (0600), сервер MCP читає на кожен виклик (`DEAI_PORT` > файл із живим `pid` > 8765).
-- **`app/agent_show.py`** + маршрути `POST/GET /api/agent-show` + тост на вкладці — «показати дизайнерові місце»: одне прохання на простір, 10 хв, перехід лише кліком.
+- **`app/agent_show.py`** + маршрути `POST/GET /api/agent-show` + тост DS на вкладці (`app/ds-toast.js`: «Показати» й ×, пауза під курсором) — «показати дизайнерові місце»: одне прохання на простір, 10 хв, перехід лише кліком.
 - **`GET /api/agent-state?format=json`** — ті самі рядки й дані обʼєктом (`agent_state.collect`); з цього читає `state`.
 - **Документи** — нова тема `docs/agents/mcp.md`; речення «стан на вимогу» в каркасі `AGENTS.md` називає інструмент `state`; підказки в рядках стану й прикладах `hooks.md` — «deai tool …, or …».
 
@@ -20,14 +20,14 @@
 - Протокол — опубліковані сторінки MCP 2026-07-28 (`basic`, `basic/versioning`, `basic/transports/stdio`, `server/discover`, `server/tools`, `server/utilities/caching`) і 2025-11-25 / 2025-06-18 (`basic/lifecycle`, `server/tools`, `basic/utilities/ping`).
 
 **Передумови:**
-- **План А влито.** База — int, яку контролер дасть разом зі слотом (після плану А). Блоки зібрано з перевіреної збірки «`f0d33c9` + план А»: кожен «Знайти» нижче рівно один раз є в ній, а застосування всіх блоків дає збірку байт у байт (юніт-файли плану, охоронці гайду й Node — зелені; живий файл плану — зелений; 26 мутацій — `KILLED`). Повні набори й три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
+- **План А влито.** База — int, яку контролер дасть разом зі слотом (після плану А). Блоки зібрано з перевіреної збірки «`f0d33c9` + план А»: кожен «Знайти» нижче рівно один раз є в ній, а застосування всіх блоків дає збірку байт у байт (юніт-файли плану, охоронці гайду й Node — зелені; мутації — `KILLED`; живий файл плану був зелений з тостом застосунку, з тостом DS — ще не прогнаний). Повні набори, живий `agent-show` з тостом DS і три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
 - **Якщо «Знайти» не знайшлось** (код посунули інші зміни): знайдіть те саме місце за якорем, названим у кроці, внесіть ту саму зміну й назвіть це в звіті контролерові. Не переписуйте сусідній код.
 - **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
 
 **Відхилення від тексту спеки (назвати контролерові):**
 1. `pages` читає дерево сторінок локально (`pages_model`), а не `GET /api/iteration-pages`: маршрут не дає абсолютних шляхів до `index.html`, а саме їх агент і правитиме.
 2. `shot` бере манифест з `GET /api/shots`, а сам файл знімка читає з диска: жоден маршрут не віддає байти знімка для агента.
-3. Тост «Агент показує» — тост застосунку (`toast()` у `app.js`: одна кнопка «Показати», зникає за 10 с), а не компонент DS (у канвасі його ще нема). Хрестика нема: тост зникає сам. Сесія ДС може перевдягнути його згодом.
+3. Час життя тоста «Агент показує» (контролер 04.12: тост DS, і прохання не сміє тихо зникнути, поки дизайнер дивиться деінде): тост живе, поки живе прохання на сервері — 10 хв (`SHOW_TOAST_MS` = `agent_show.TTL_S`), або доки його не закриють (×), не натиснуть «Показати» чи не замінить наступне прохання (тост DS один на екрані). Пауза під курсором і фокусом — з компонента. Ведучого тостів DS в оболонці на `f0d33c9` ще нема (`ds-toast.js` вживає лише вітрина ДС): `dsToastHost()` бере наявний `.ds-toasts` чи ставить один (`toastHostHTML()`) з першим тостом — коли сесія ДС поставить ведучого в оболонку, функція візьме його. Старий тост застосунку (`#cv-toast`) лишається для решти повідомлень, тож до переходу всіх тостів на DS живих областей дві.
 4. Елемент обводиться інлайн-контуром того самого кольору, що спалах коментатора (`#FBBC55`), а не класом `cl-el-flash`: коментатора в кадрі може й не бути.
 5. `guide` віддає довгу тему частинами (`offset`): тема `flow` — понад 29 000 знаків, більше за межу відповіді.
 6. `comments` і `flow_edits` мають `offset` і `limit` (спека: `limit`/`offset`); `flow_edits` показує ті самі правки, що `inbox.py` (записані у флоу чи з нечитним `flow.json`).
@@ -3194,11 +3194,11 @@ if __name__ == '__main__':
 
 ---
 
-## Task 7: Вкладка — тост «Агент показує»
+## Task 7: Вкладка — тост DS «Агент показує»
 
 **Files:**
-- Modify: `app/app.js` (опитування `/api/agent-show`, тост, перехід, обведення)
-- Modify: `app/i18n.js` (`agShow`, `agShowGo` обома мовами)
+- Modify: `app/app.js` (імпорт `ds-toast.js`; опитування `/api/agent-show`, ведучий тостів DS, тост, перехід, обведення)
+- Modify: `app/i18n.js` (`agShow`, `agShowGo`, `agShowClose` обома мовами)
 - Modify: `tests/view-report.test.mjs` (проводка й тексти)
 
 - [ ] **Step 1: Написати тести, що падають**
@@ -3216,11 +3216,14 @@ if __name__ == '__main__':
   assert.match(src, /navigator\.sendBeacon\('\/api\/view-state', new Blob\(\[JSON\.stringify\(b\)\], \{ type: 'text\/plain;charset=UTF-8' \}\)\)/);
 });
 
-test("«Показати дизайнерові місце» (план Б): опитування лише видимої вкладки, тост із кнопкою, один раз на прохання", () => {
+test("«Показати дизайнерові місце» (план Б): опитування лише видимої вкладки, тост DS із кнопкою й ×, один раз на прохання", () => {
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /if \(document\.visibilityState !== 'visible' \|\| !sp\) return;\n  let s = null;\n  try \{ s = \(await \(await fetch\(`\/api\/agent-show\?space=\$\{encodeURIComponent\(sp\)\}`\)\)\.json\(\)\)\.show; \}/);
   assert.match(src, /if \(!s \|\| showSeen\.has\(s\.id\)\) return;\n  showSeen\.add\(s\.id\);/);
-  assert.match(src, /toast\(t\('agShow', s\.it, s\.page_name \|\| ''\), \{ ms: 10000, action: \{ label: t\('agShowGo'\), run: \(\) => agentShowGo\(s\) \} \}\);/);
+  assert.match(src, /import \{ showToast, toastHostHTML \} from '\.\/ds-toast\.js';/);
+  assert.match(src, /showToast\(dsToastHost\(\), \{ text: t\('agShow', s\.it, s\.page_name \|\| ''\), action: t\('agShowGo'\), closeLabel: t\('agShowClose'\),\n    ms: SHOW_TOAST_MS, onAction: \(\) => agentShowGo\(s\) \}\);/);
+  assert.match(src, /const SHOW_TOAST_MS = 10 \* 60 \* 1000;/);
+  assert.match(src, /let host = document\.querySelector\('\.ds-toasts'\);/, "один ведучий тостів DS на сторінку");
   assert.match(src, /setInterval\(pollAgentShow, VIEW_TICK_MS\);/);
   assert.match(src, /setTimeout\(\(\) => \{ \[el\.style\.outline, el\.style\.outlineOffset\] = was; \}, 2000\);/);
 });
@@ -3231,12 +3234,33 @@ test("«Показати»: тексти тосту обома мовами", as
   assert.equal(DICT.uk.agShow("it3", ""), "Агент показує: it3");
   assert.equal(DICT.en.agShow("it3", "Checkout"), "The agent shows: it3 › “Checkout”");
   assert.equal(DICT.en.agShowGo, "Show");
+  assert.equal(DICT.uk.agShowClose, "Закрити");
+  assert.equal(DICT.en.agShowClose, "Dismiss");
 });
 ````
 
 - [ ] **Step 2: Запустити — падають** (`node --test tests/view-report.test.mjs`: два нові тести червоні).
 
-- [ ] **Step 3: `app.js`** — після `addEventListener('pagehide', …)` плану А. Опитування — лише видимої вкладки простору, тим самим тіком, що звіт (2 с); кожне прохання — один тост; перехід — лише клік; `comment` відкриває пін (`goToComment`), `selector` обводить елемент на 2 с; невалідний селектор — тихо.
+- [ ] **Step 3: `app.js`** — імпорт поруч з іншими компонентами DS (`ds-bubble.js`) і блок після `addEventListener('pagehide', …)` плану А. Опитування — лише видимої вкладки простору, тим самим тіком, що звіт (2 с); кожне прохання — один тост DS (`showToast`: «Показати», ×, пауза під курсором, 10 хв — відхилення 3); перехід — лише клік; `comment` відкриває пін (`goToComment`), `selector` обводить елемент на 2 с; невалідний селектор — тихо.
+
+Знайти (`app/app.js`, на `f0d33c9` — рядок 45):
+
+````js
+import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
+import { bubbleHTML } from './ds-bubble.js';
+import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
+import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
+````
+
+Замінити на:
+
+````js
+import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
+import { bubbleHTML } from './ds-bubble.js';
+import { showToast, toastHostHTML } from './ds-toast.js';
+import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
+import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
+````
 
 Знайти (`app/app.js`, на `f0d33c9` — рядок 9183):
 
@@ -3253,8 +3277,20 @@ addEventListener('pagehide', () => viewReport.leave());
 document.addEventListener('visibilitychange', () => viewReport.tick());
 addEventListener('pagehide', () => viewReport.leave());
 /* «Показати дизайнерові місце» (план Б підключення агентів): агент кладе прохання (`POST /api/agent-show`), видима вкладка
-   забирає його тим самим тіком і показує тост із кнопкою; перехід — лише кліком. Кожне прохання — один тост на вкладку. */
+   забирає його тим самим тіком і показує тост DS із кнопкою «Показати» й ×; перехід — лише кліком. Кожне прохання — один тост на
+   вкладку. Тост живе, поки живе прохання на сервері (`agent_show.TTL_S`, 10 хв), чи доки його не закрили або не замінило наступне:
+   прохання агента не зникає, поки дизайнер дивиться деінде. */
 const showSeen = new Set();
+const SHOW_TOAST_MS = 10 * 60 * 1000;
+/** Ведучий тостів DS в оболонці — одна жива область на сторінку; ставиться з першим тостом DS. */
+function dsToastHost() {
+  let host = document.querySelector('.ds-toasts');
+  if (!host) {
+    document.body.insertAdjacentHTML('beforeend', toastHostHTML());
+    host = document.body.lastElementChild;
+  }
+  return host;
+}
 async function pollAgentShow() {
   const sp = spaceNow()?.id;
   if (document.visibilityState !== 'visible' || !sp) return;
@@ -3262,7 +3298,8 @@ async function pollAgentShow() {
   try { s = (await (await fetch(`/api/agent-show?space=${encodeURIComponent(sp)}`)).json()).show; } catch (e) { return; }
   if (!s || showSeen.has(s.id)) return;
   showSeen.add(s.id);
-  toast(t('agShow', s.it, s.page_name || ''), { ms: 10000, action: { label: t('agShowGo'), run: () => agentShowGo(s) } });
+  showToast(dsToastHost(), { text: t('agShow', s.it, s.page_name || ''), action: t('agShowGo'), closeLabel: t('agShowClose'),
+    ms: SHOW_TOAST_MS, onAction: () => agentShowGo(s) });
 }
 async function agentShowGo(s) {
   const page = s.page || (s.task === currentTaskId && s.it === picked ? pickedPage : null);
@@ -3312,6 +3349,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
   cmtGoGone: 'Не вдалося знайти, де цей коментар: ітерації чи сторінки вже нема.',
   agShow: (it, page) => (page ? `Агент показує: ${it} › «${page}»` : `Агент показує: ${it}`),
   agShowGo: 'Показати',
+  agShowClose: 'Закрити',
   cmtIslandNew: (n) => `Коментарі: нових від команди — ${n}`,
   tabNews: (n) => `Нових командних коментарів: ${n}`,
 ````
@@ -3332,6 +3370,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
   cmtGoGone: 'Could not find where this comment lives: the iteration or page is gone.',
   agShow: (it, page) => (page ? `The agent shows: ${it} › “${page}”` : `The agent shows: ${it}`),
   agShowGo: 'Show',
+  agShowClose: 'Dismiss',
   cmtIslandNew: (n) => `Comments: ${n} new from the team`,
   tabNews: (n) => `New team comments: ${n}`,
 ````
@@ -3419,7 +3458,7 @@ async function boot(t, portBase, X) {
   return server;
 }
 
-test("1: інструмент show → тост на вкладці → клік → сторінка відкрита, елемент обведено", async (t) => {
+test("1: інструмент show → тост DS на вкладці → «Показати» → сторінка відкрита, елемент обведено; × лише прибирає тост", async (t) => {
   const server = await boot(t, PORT_BASE, taskFixture({ html: MOCKUP }));
   const info = JSON.parse(readFileSync(path.join(server.deaiHome, "canvas.json"), "utf8"));
   assert.equal(String(info.port), new URL(server.url).port, "канвас записав свій порт для сервера MCP");
@@ -3435,25 +3474,39 @@ test("1: інструмент show → тост на вкладці → клік
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
   await page.goto(`${server.url}/app/`);
   await waitBarReady(page, 15000);
-  const toast = page.locator("#cv-toast.show");
-  await toast.waitFor({ timeout: 10000 });
-  assert.equal(await toast.locator(".msg").textContent(), "Агент показує: it1 › «Пошук»", "прохання, покладене до відкриття вкладки, теж видно");
-  const before = await page.frameLocator("#frame").locator("h1").textContent();
-  await page.waitForTimeout(2500);
-  assert.equal(await page.frameLocator("#frame").locator("h1").textContent(), before, "без кліку канвас нікуди не йде");
-  await toast.locator("button").click();
+  const toastOf = (name) => page.locator(".ds-toasts .ds-toast", { hasText: `«${name}»` });
+  const h1Text = () => page.frameLocator("#frame").locator("h1").textContent();
+  const first = toastOf("Пошук");
+  await first.waitFor({ timeout: 10000 });
+  assert.equal(await first.locator(".ds-toast__text").textContent(), "Агент показує: it1 › «Пошук»", "прохання, покладене до відкриття вкладки, теж видно");
+  const before = await h1Text();
+  await page.waitForTimeout(5000);
+  assert.ok(await first.isVisible(), "тост прохання живе довше за звичайний тост DS (4 с)");
+  assert.equal(await h1Text(), before, "без кліку канвас нікуди не йде");
+  await first.locator('[data-ds-toast="action"]').click();
+  await first.waitFor({ state: "detached", timeout: 5000 });
   await page.frameLocator("#frame").locator("h1", { hasText: "poshuk" }).waitFor({ timeout: 10000 });
 
   const here = mcpCall(server, "show", { task: "t1", it: "it1", page: "holovna", selector: "h1" });
   assert.equal(here.structuredContent.designer, "looking");
-  await toast.waitFor({ timeout: 10000 });
-  await toast.locator("button").click();
-  const h1 = page.frameLocator("#frame").locator("h1", { hasText: "holovna" });
-  await h1.waitFor({ timeout: 10000 });
+  const second = toastOf("Головна");
+  await second.waitFor({ timeout: 10000 });
+  await second.locator('[data-ds-toast="action"]').click();
+  await second.waitFor({ state: "detached", timeout: 5000 });
+  await page.frameLocator("#frame").locator("h1", { hasText: "holovna" }).waitFor({ timeout: 10000 });
   await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("h1")?.style.outline.includes("3px"),
     null, { timeout: 6000 });
   await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("h1")?.style.outline === "",
     null, { timeout: 6000 });
+
+  mcpCall(server, "show", { task: "t1", it: "it1", page: "poshuk" });
+  const third = toastOf("Пошук");
+  await third.waitFor({ timeout: 10000 });
+  await third.locator('[data-ds-toast="close"]').click();
+  await third.waitFor({ state: "detached", timeout: 5000 });
+  await page.waitForTimeout(2500);
+  assert.equal(await h1Text(), "holovna", "× лише прибирає тост: канвас лишається, де був");
+  assert.equal(await page.locator(".ds-toasts").count(), 1, "одна жива область тостів DS");
   assert.deepEqual(errors, []);
 });
 
@@ -3562,7 +3615,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
 
 **Files:** нічого не змінюється (сценарій мутацій — тимчасовий файл поза деревом).
 
-- [ ] **Step 1: Мутації.** Зберегти сценарій нижче як `$(mktemp -d)/mutate.py` (не в дерево) і запустити з кореня дерева: `python3 -B <шлях>/mutate.py`. Кожна мутація ламає один охоронець, проганяє його тест і повертає файл байт у байт; остання — живий файл під замком. Очікується 26 рядків `KILLED` і код 0; `SURVIVED` чи `MISSING` — розібратись, перш ніж іти далі. Одну мутацію можна перепрогнати окремо: `python3 -B <шлях>/mutate.py "tools: shot"` (частина назви).
+- [ ] **Step 1: Мутації.** Зберегти сценарій нижче як `$(mktemp -d)/mutate.py` (не в дерево) і запустити з кореня дерева: `python3 -B <шлях>/mutate.py`. Кожна мутація ламає один охоронець, проганяє його тест і повертає файл байт у байт; остання — живий файл під замком. Очікується 27 рядків `KILLED` і код 0; `SURVIVED` чи `MISSING` — розібратись, перш ніж іти далі. Одну мутацію можна перепрогнати окремо: `python3 -B <шлях>/mutate.py "tools: shot"` (частина назви).
 
 ````python
 """Mutation proofs of plan Б: every new guard fails when its code is broken. Save this file OUTSIDE the tree and run it from the
@@ -3636,8 +3689,11 @@ MUTATIONS = [
     ('front: poll while hidden', 'app/app.js', "  if (document.visibilityState !== 'visible' || !sp) return;\n", "  if (!sp) return;\n",
      JS.format('tests/view-report.test.mjs')),
     ('front: goes there without a click', 'app/app.js',
-     "  toast(t('agShow', s.it, s.page_name || ''), { ms: 10000, action: { label: t('agShowGo'), run: () => agentShowGo(s) } });\n",
+     "  showToast(dsToastHost(), { text: t('agShow', s.it, s.page_name || ''), action: t('agShowGo'), closeLabel: t('agShowClose'),\n"
+     "    ms: SHOW_TOAST_MS, onAction: () => agentShowGo(s) });\n",
      "  agentShowGo(s);\n", JS.format('tests/view-report.test.mjs')),
+    ('front: request toast vanishes like a plain one', 'app/app.js', "    ms: SHOW_TOAST_MS, onAction:", "    onAction:",
+     JS.format('tests/view-report.test.mjs')),
     ('live: canvas.json not written', 'app/serve.py',
      "        canvas_info.write(spaces.home(), srv.server_address[1], updater.current_version(UPDATER_ROOT))",
      "        pass", LIVE.format('agent-show')),
