@@ -97,7 +97,8 @@ test("frameRaw: обробник load ставить, applyMode скидає з 
   const follow = load.indexOf("navigating(() => render());");
   const mark = load.indexOf("setFrameRaw(!commented);");
   assert.ok(follow > 0 && mark > follow, "setFrameRaw(!commented) — після гілки повернення на /commented");
-  const apply = src.slice(src.indexOf("function applyMode("), src.indexOf("function applyMode(") + 4000);
+  const a0 = src.indexOf("function applyMode(");
+  const apply = src.slice(a0, src.indexOf("\nfunction ", a0 + 1));   // тіло до наступної функції верхнього рівня, без межі в знаках
   assert.match(apply, /frame\.src = \(picked && pickedPage\)[\s\S]*?setFrameRaw\(false\);/, "applyMode скидає frameRaw із перемальовкою");
   assert.doesNotMatch(apply, /frameRaw = false/, "тихе скидання лишило б кнопку вимкненою");
   const bar = src.slice(src.indexOf("function barState()"), src.indexOf("function paletteState()"));
