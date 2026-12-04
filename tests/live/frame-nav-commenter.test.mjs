@@ -57,6 +57,9 @@ async function boot(t, { loop = false } = {}) {
   mkdirSync(path.join(it1, "extra"), { recursive: true });
   writeFileSync(path.join(it1, "extra", "index.html"),
     `<!DOCTYPE html><html><head><meta charset="utf-8"><script>window.CommentLayer={_inited:true}</script></head><body><h1>extra</h1></body></html>`);
+  /* Сира сторінка поза деревом без жодного скрипту: звичайний статичний файл, що лежить в ітерації. */
+  mkdirSync(path.join(it1, "plain"), { recursive: true });
+  writeFileSync(path.join(it1, "plain", "index.html"), `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><h1>plain</h1></body></html>`);
   const { child, url } = await startServer(dir, { portBase: PORT_BASE, supabase: true });   // командний канал → є і C, і G
   t.after(() => child.kill());
   const browser = await chromium.launch();
@@ -330,16 +333,54 @@ test("(k) «В Figma» після pushState у макеті: захопленн�
   assert.deepEqual(await figmaStarted(env.page), { toast: true, tag: true }, "після pushState «В Figma» стартує");
 });
 
-test("(l) «В Figma» на сирій сторінці поза деревом із власним CommentLayer: мовчить (не маркер коментованого документа)", async (t) => {
+/* «В Figma» на сирій сторінці поза деревом (рішення власника 04.12): живого макета нема, тож кнопка вимкнена з причиною в
+   підказці (`whyFigmaRaw`), а не мовчить на клік. Рядок дерева повертає рамку на `/commented`: кнопка знову жива й стартує.
+   Стан кнопки читаємо з атрибутів смуги — те, що бачить дизайнер; рядки — точні рядки i18n. */
+const figmaBtnState = (page) => page.evaluate(async () => {
+  const { t } = await import("/app/i18n.js");
+  const b = document.querySelector('#bar [data-act="figma"]');
+  return { disabled: !!b?.disabled, title: b?.getAttribute("title"), raw: t("whyFigmaRaw"), live: t("toFigmaTitle") };
+});
+/* Спершу рядок `gamma`: «Назад» уже ввімкнений, тож клік по `beta` не міняє прапорців стеку й `nav.onChange` смугу НЕ
+   перемальовує (так буває щоразу, коли дизайнер уже походив). Інакше тихе скидання `frameRaw` в `applyMode` ховалося б за цим
+   збігом. Стан кнопки читаємо в ту мить, коли рамка дійшла до `beta`, а не «колись потім». */
+async function rawThenTree(env, file, go) {
+  const { page } = env;
+  await page.click('[data-act="page"][data-val="gamma"]');
+  await at(env, "gamma");
+  await go(await env.frame());
+  await page.waitForFunction(({ file: fl }) => {
+    const w = document.getElementById("frame").contentWindow;
+    try { return w.location.pathname === `/it-assets/it1/${fl}/index.html` && w.document.readyState === "complete"; } catch { return false; }
+  }, { file }, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('#bar [data-act="figma"]')?.disabled === true, null, { timeout: 8000 })
+    .catch(() => assert.fail(`${file}: «В Figma» не вимкнулась на сирій сторінці`));
+  const raw = await figmaBtnState(page);
+  assert.equal(raw.title, raw.raw, `${file}: причина в підказці — whyFigmaRaw`);
+  await page.click('[data-act="page"][data-val="beta"]');
+  const landed = await page.waitForFunction(() => {
+    const w = document.getElementById("frame").contentWindow;
+    try { if (w.location.pathname !== "/commented" || !w.location.search.includes("page=beta")) return false; } catch { return false; }
+    return { disabled: document.querySelector('#bar [data-act="figma"]')?.disabled };
+  }, null, { timeout: 20000 });
+  assert.deepEqual(await landed.jsonValue(), { disabled: false }, `${file}: рамка вже на сторінці дерева, а «В Figma» досі вимкнена`);
+  await at(env, "beta");
+  const live = await figmaBtnState(page);
+  assert.equal(live.title, live.live, `${file}: на живій сторінці підказка — назва дії`);
+  await page.click(FIGMA_BTN);
+  assert.deepEqual(await figmaStarted(page), { toast: true, tag: true }, `${file}: після повернення в дерево «В Figma» стартує`);
+}
+
+test("(l) «В Figma» на сирій сторінці поза деревом із власним CommentLayer: вимкнена з причиною; рядок дерева вертає живу", async (t) => {
   const env = await boot(t);
   await stubCapture(env.page);
-  await (await env.frame()).click("#to-extra");
-  await env.page.waitForFunction(() => {
-    const w = document.getElementById("frame").contentWindow;
-    try { return w.location.pathname === "/it-assets/it1/extra/index.html" && w.document.readyState === "complete"; } catch { return false; }
-  }, null, { timeout: 20000 });
-  await env.page.click(FIGMA_BTN);
-  assert.deepEqual(await figmaStarted(env.page), { toast: false, tag: false }, "на чужому документі «В Figma» не стартує");
+  await rawThenTree(env, "extra", (f) => f.click("#to-extra"));
+});
+
+test("(l2) «В Figma» на сирому файлі поза деревом без скрипту: так само вимкнена з причиною; рядок дерева вертає живу", async (t) => {
+  const env = await boot(t);
+  await stubCapture(env.page);
+  await rawThenTree(env, "plain", (f) => f.evaluate(() => { location.href = "../plain/index.html"; }));
 });
 
 /* T5: «коментована сторінка Deai» в обробнику `load` — це `CommentLayer` + `<base>` від `_commented`, а не сам `CommentLayer`:

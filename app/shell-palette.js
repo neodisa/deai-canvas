@@ -95,6 +95,7 @@ import { ico } from "./icons.js";
  *   pagesError — перелік сторінок не прийшов (причини групи gPage).
  *   published, iterPub, pagePub — сирі поля для `linkWhyKey`.
  *   figmaBusy: boolean — захоплення «В Figma» вже йде (`figmaWhyKey`).
+ *   frameRaw: boolean — у рамці не живий макет (сира сторінка поза деревом, чужий документ; `figmaWhyKey`).
  *   pickedPage: string|null — обрана зараз сторінка (дії `renpage`/
  *     `hidepage`/`delpage` діють на НЕЇ, той самий принцип, що дії над
  *     ітерацією діють на `curIter()`).

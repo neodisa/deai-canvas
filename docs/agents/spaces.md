@@ -28,6 +28,10 @@ answer `{"ok": true, "id"}`. A folder that is already a space is refused (`path-
 `space-switch` makes the space current: `{"ok": true, "current", "task"}` (`task` is its current task or `null`).
 `space-tool` turns a tool of the space on or off (`figma` is the only one): `{"ok", "space", "tools"}`. Refusals are
 `{"ok": false, "code", "error"}`: `unknown-space` `404`, `name-required`, `unknown-tool`, `bad-value` `400`, `spaces-off` `409`.
+With `figma` on, the designer's «В Figma» button copies the live mockup of the open page; on a raw page outside the
+page tree (a folder not in `pages.json`, opened by a link in the mockup) it is disabled with the reason «немає живого
+макета: цієї сторінки немає в «Сторінках»» / "no live mockup: this page is not in Pages". Add such a page to the tree
+(topic `pages`) to make it copyable.
 
 ## AGENTS.md and CLAUDE.md
 
