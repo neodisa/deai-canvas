@@ -34,3 +34,9 @@ test("пін агента (спека пінів 2.1) стоїть кінчик�
   assert.match(SRC, /\.pin\.lg \.lgf\{fill:var\(--pi\);stroke:var\(--pp\);/, "чорнило з кільцем паперу");
   assert.match(SRC, /\.pin\.lg\.ask \.lgf\{fill:var\(--pa\)\}/, "бурштин, коли агент чекає");
 });
+
+test("менше руху (спека пінів 2.3, рішення контролера 04.12.2026): пін лишає згасання тону — фон, колір і заливку силуету, — зникає лише transform", () => {
+  assert.ok(SRC.includes("@media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}"), "transform прибрано, кольори згасають");
+  assert.match(SRC, /\.pin\.lg \.lgf\{[^}]*transition:fill \.32s ease-out\}/, "заливка силуету згасає, як фон круглого піна");
+  assert.doesNotMatch(SRC, /\.lgf\{[^}]*transition:none/, "заливку не вимикають і під «менше руху»");
+});

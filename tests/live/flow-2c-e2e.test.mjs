@@ -172,7 +172,7 @@ test("2: пін на вузлі, перетягування вузла (обмі
   const after = await pinPoint(page);   // точка коментаря — кінчик хвоста піна агента (спека пінів 2.1), не центр
   const at = await elementPoint(page, "a", SUBSCRIBE);
   assert.ok(Math.abs(after.x - before.x) > 40, `пін не зрушив разом із кадром: ${JSON.stringify([before, after])}`);
-  assert.ok(Math.abs(after.x - at.x) <= 6 && Math.abs(after.y - at.y) <= 6, `пін не на кнопці після перетягування: ${JSON.stringify([after, at])}`);
+  assert.ok(Math.abs(after.x - at.x) <= 3 && Math.abs(after.y - at.y) <= 3, `пін не на кнопці після перетягування: ${JSON.stringify([after, at])}`);
   await putFlow(page, withoutNode(FLOW, "a"));                             // вузол прибрано з флоу
   await page.evaluate(() => window.__dcRerender());
   await page.waitForFunction(() => !document.querySelector('#flow-root .fv-node[data-node="a"]'));

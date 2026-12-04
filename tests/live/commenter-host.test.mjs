@@ -673,7 +673,8 @@ test("пін агента — силует логотипа (спека піні
   assert.deepEqual(tip(flip), { x: 300, y: 100 }, "кінчик — у точці одразу після зміни форми");
   await page.close();
 
-  const phone = await bootAud({ audiences: MARKED });
+  /* Дві цифри на телефоні: вирішений коментар №11 без піна — новий пін отримує 12 (`_nextSeq`), силует 30 × 37.5, кінчик 8.16. */
+  const phone = await bootAud({ audiences: MARKED, seed: [{ id: "old", author: "Т", text: "x", status: "resolved", meta: { seq: 11, iteration: "2", version: "2" }, ts: "03.12.2026 10:00" }] });
   await phone.setViewportSize({ width: 600, height: 800 });   // ≤ 640 — пін 30 px
   await phone.evaluate(() => window.CommentLayer.setCommentMode(true));
   await phone.click("#t");
@@ -684,7 +685,7 @@ test("пін агента — силует логотипа (спека піні
   await phone.evaluate(() => window.CommentLayer.setCommentMode(false));
   const [dom] = await geo(phone, ".pin");
   const el = await phone.evaluate(() => { const r = document.getElementById("t").getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; });
-  assert.deepEqual([dom.lg, dom.h], [true, 30], `DOM-пін агента на телефоні: ${JSON.stringify(dom)}`);
+  assert.deepEqual([dom.lg, Math.round(dom.w * 10) / 10, dom.h, dom.text], [true, 37.5, 30, "12"], `DOM-пін агента на телефоні, дві цифри: ${JSON.stringify(dom)}`);
   assert.deepEqual(tip(dom), { x: Math.round(el.x * 10) / 10, y: Math.round(el.y * 10) / 10 }, "DOM-режим: кінчик — у куті елемента + 10");
   await phone.close();
 });
