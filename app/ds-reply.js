@@ -9,24 +9,22 @@
  * текстом — одразу.
  */
 import { esc } from "./esc.js";
-import { kbdHTML } from "./ds-tag.js";
 import { buttonHTML } from "./ds-button.js";
 
 /**
  * `id` — адреса (коментар, правка): її отримують обробники; `value` — чернетка (поле з нею відкрите й після
- * перемальовки); `open` — відкрите й порожнє; `keys` і `hint` — підказка відправлення («⌘↵ to send»). Хто монтує готову чернетку —
- * викликає `growReply(textarea)` поля після вставки в DOM.
+ * перемальовки); `open` — відкрите й порожнє. Підказки відправлення під полем нема (рішення власника 04.12.2026): клавіші дає
+ * контролер (`attachReplyField`). Хто монтує готову чернетку — викликає `growReply(textarea)` поля після вставки в DOM.
  */
-export function replyFieldHTML({ id, value = "", placeholder = "", sendLabel = "", cancelLabel = "", keys = "", hint = "", open = false, attrs = "" } = {}) {
+export function replyFieldHTML({ id, value = "", placeholder = "", sendLabel = "", cancelLabel = "", open = false, attrs = "" } = {}) {
   if (!id) throw new Error("reply field needs an id");
   for (const [k, v] of Object.entries({ placeholder, sendLabel, cancelLabel })) if (!v) throw new Error(`reply field ${id} needs a ${k}`);
   const v = String(value ?? "");
   const draft = v.trim() !== "";
   const shown = open || draft;
-  const hintHTML = keys || hint ? `<span class="ds-reply__hint">${keys ? kbdHTML(keys) : ""}${hint ? `<span>${esc(hint)}</span>` : ""}</span>` : "";
   return `<div class="ds-reply" data-reply-for="${esc(id)}"${shown ? " data-open" : ""}${attrs ? ` ${attrs}` : ""}>`
     + `<textarea class="ds-reply__ta" rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${/^[\r\n]/.test(v) ? "\n" : ""}${esc(v)}</textarea>`
-    + `<div class="ds-reply__foot"${shown ? "" : " inert"}><div class="ds-reply__clip"><div class="ds-reply__bar">${hintHTML}`
+    + `<div class="ds-reply__foot"${shown ? "" : " inert"}><div class="ds-reply__clip"><div class="ds-reply__bar">`
     + buttonHTML({ label: cancelLabel, kind: "ghost", size: "sm", attrs: 'data-reply-act="cancel"' })
     + buttonHTML({ label: sendLabel, kind: "primary", size: "sm", disabled: !draft, attrs: 'data-reply-act="send"' })
     + "</div></div></div></div>";

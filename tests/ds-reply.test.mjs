@@ -17,11 +17,13 @@ test("закрите поле: коробка з адресою, textarea з п�
     + "</div></div></div></div>");
 });
 
-test("чернетка або `open` — поле відкрите, підвал живий; з текстом «Надіслати» ввімкнена; підказка — клавіша й слово", () => {
+test("чернетка або `open` — поле відкрите, підвал живий; з текстом «Надіслати» ввімкнена; підказки під полем нема", () => {
   const html = replyFieldHTML({ ...F, value: "Only <b>desktop</b>?", keys: "⌘↵", hint: "to send" });
   assert.match(html, /^<div class="ds-reply" data-reply-for="c1" data-open>/);
   assert.match(html, />Only &lt;b&gt;desktop&lt;\/b&gt;\?<\/textarea><div class="ds-reply__foot"><div class="ds-reply__clip">/);
-  assert.match(html, /<div class="ds-reply__bar"><span class="ds-reply__hint"><kbd class="ds-kbd">⌘↵<\/kbd><span>to send<\/span><\/span><button/);
+  assert.match(html, /<div class="ds-reply__bar"><button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-reply-act="cancel">/,
+    "підвал — одразу «Скасувати» й «Надіслати»: підказки «⌘↵» нема (рішення власника 04.12.2026), старі `keys` / `hint` нічого не малюють");
+  assert.doesNotMatch(html, /ds-reply__hint|ds-kbd|to send/);
   assert.doesNotMatch(html, / disabled/);
   assert.match(replyFieldHTML({ ...F, open: true }), /^<div class="ds-reply" data-reply-for="c1" data-open>[\s\S]*<div class="ds-reply__foot"><div/);
   assert.match(replyFieldHTML({ ...F, value: "   " }), /^<div class="ds-reply" data-reply-for="c1"><textarea[^>]*>   <\/textarea><div class="ds-reply__foot" inert>/,
@@ -31,7 +33,7 @@ test("чернетка або `open` — поле відкрите, підвал
 test("без адреси чи підписів — помилка; жодного власного тексту, усе екрановане", () => {
   assert.throws(() => replyFieldHTML({ ...F, id: "" }), /id/);
   for (const k of ["placeholder", "sendLabel", "cancelLabel"]) assert.throws(() => replyFieldHTML({ ...F, [k]: "" }), new RegExp(k));
-  assert.equal(textOf(replyFieldHTML({ ...F, keys: "<k>", hint: "<h>", value: "<v>" })), "&lt;v&gt;&lt;k&gt;&lt;h&gt;CancelSend");
+  assert.equal(textOf(replyFieldHTML({ ...F, value: "<v>" })), "&lt;v&gt;CancelSend");
 });
 
 test("клавіші: ⌘↵ і Ctrl+↵ надсилають завжди; Enter — лише з enterSends, без Shift і Alt, не під час IME; Esc — esc", () => {
@@ -98,4 +100,12 @@ test("growReply: max-height: none — без NaN у style.height, ріст бе�
   growReply(capped);
   assert.equal(capped.style.height, "158px");
   assert.equal(capped.attrs.has("data-scroll"), true);
+});
+
+test("ДС не тримає підказки поля: ні правила `.ds-reply__hint`, ні клавіші у вітрині (рішення власника 04.12.2026)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), "utf8");
+  assert.doesNotMatch(read("ds.css"), /ds-reply__hint/);
+  assert.doesNotMatch(read("ds-reply.js"), /hint|kbdHTML/);
+  assert.doesNotMatch(read("ds-gallery.js"), /keys: "(?:⌘↵|↵)"|hint: "to send"/);
 });

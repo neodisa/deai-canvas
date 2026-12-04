@@ -289,9 +289,9 @@ function commentCases() {
   ];
 }
 
-/** Поле відповіді: команді — ⌘↵, агентові — Enter (`enterSends` у контролері, `keys` — лише підказка). */
-const RF = { placeholder: "Reply…", sendLabel: "Send", cancelLabel: "Cancel", keys: "⌘↵", hint: "to send" };
-const RF_AGENT = { ...RF, placeholder: "Answer the agent…", keys: "↵" };
+/** Поле відповіді: команді — ⌘↵, агентові — Enter (`enterSends` у контролері); підказки під полем нема (рішення власника 04.12.2026). */
+const RF = { placeholder: "Reply…", sendLabel: "Send", cancelLabel: "Cancel" };
+const RF_AGENT = { ...RF, placeholder: "Answer the agent…" };
 const LONG = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: the answer goes on.`).join("\n");
 function replyCases() {
   const rest = replyFieldHTML({ ...RF, id: "gr1" });
