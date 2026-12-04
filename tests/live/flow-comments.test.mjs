@@ -48,7 +48,7 @@ test("1: C у «Флоу» → клік по кнопці на кадрі → En
   const c = await waitComment(page, /надто маленька/);
   assert.deepEqual([c.meta.via, c.meta.version, c.fp.tag, c.status], ["flow", "1/holovna", "button", "open"]);
   assert.ok(c.meta.anchor.fx > 0 && c.meta.anchor.fx < 1 && c.meta.anchor.fy > 0 && c.meta.anchor.fy < 1, JSON.stringify(c.meta.anchor));
-  const pin = await pinPoint(page);   // піни v2: точка коментаря — гострий кут, не центр бульбашки
+  const pin = await pinPoint(page);   // точка коментаря — кінчик хвоста піна агента (спека пінів 2.1), не центр
   assert.ok(Math.abs(pin.x - at.x) <= 4 && Math.abs(pin.y - at.y) <= 4, `пін не там, де клікнули: ${JSON.stringify([pin, at])}`);
   /* Т-В20b (DВ10): пін агента в «Коментарях» не рядок — його картка pin:<id> в «Агенті» (знімок flc.layer). */
   await page.waitForFunction((k) => window.__dcAgentItems().includes(k), `pin:${c.id}`);

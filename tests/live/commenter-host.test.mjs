@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 
+import { LOGO_TIP_X } from "../../app/logo.js";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BUNDLE = readFileSync(path.join(ROOT, "app", "vendor", "comment-layer.min.js"), "utf8");
 const PAGE = '<!doctype html><html><body style="margin:40px"><main><h1 id="t">Заголовок</h1>'
@@ -315,7 +317,7 @@ test("B (піни v2): колір піна — власна палітра, не
       ${SH}.querySelector('.compose textarea').value = '${text}'; ${SH}.querySelector('.compose .save').click(); })()`);
     await page.waitForFunction((t) => window.__mem.some((c) => c.text === t), text);
   };
-  const pins = (page) => page.evaluate(`[...${SH}.querySelectorAll('.pin')].map((p) => [p.dataset.aud, p.style.background, p.classList.contains('agent'), !!p.querySelector('svg')])`);
+  const pins = (page) => page.evaluate(`[...${SH}.querySelectorAll('.pin')].map((p) => [p.dataset.aud, p.style.background, p.classList.contains('agent'), p.classList.contains('lg'), !!p.querySelector('svg.ic')])`);
   const run = async (audiences) => {
     const page = await bootAud({ audiences });
     await page.evaluate(() => window.CommentLayer.setCommentMode(true));
@@ -326,10 +328,12 @@ test("B (піни v2): колір піна — власна палітра, не
     await page.close();
     return got;
   };
-  assert.deepEqual(await run(AUDS), [["local", "", false, false], ["project", "", false, false]], "color адресата пін більше не фарбує");
-  assert.deepEqual(await run([{ ...AUDS[0], mark: "agent" }, AUDS[1]]), [["local", "", true, true], ["project", "", false, false]],
-    "адресат з mark — клас agent (чорнило) і марка");
-  assert.deepEqual(await run([{ ...AUDS[0], mark: "nope" }, AUDS[1]]), [["local", "", false, false], ["project", "", false, false]], "невідома марка — ігнор");
+  assert.deepEqual(await run(AUDS), [["local", "", false, false, false], ["project", "", false, false, false]], "color адресата пін більше не фарбує");
+  assert.deepEqual(await run([{ ...AUDS[0], mark: "agent" }, AUDS[1]]), [["local", "", true, true, false], ["project", "", false, false, false]],
+    "адресат з mark agent — клас agent (чорнило) і силует логотипа замість марки (спека пінів 2.1)");
+  assert.deepEqual(await run([{ ...AUDS[0], mark: "bot" }, AUDS[1]]), [["local", "", true, false, true], ["project", "", false, false, false]],
+    "інша марка з набору — значок у круглій бульбашці, як було");
+  assert.deepEqual(await run([{ ...AUDS[0], mark: "nope" }, AUDS[1]]), [["local", "", false, false, false], ["project", "", false, false, false]], "невідома марка — ігнор");
   const page = await bootAud();
   assert.equal(await page.evaluate(() => typeof window.CommentLayer._audColor), "undefined", "фарбування за адресатом прибрано");
   await page.close();
@@ -625,6 +629,64 @@ test("setPinState: fresh/ask/sel на потрібних пінах; ask бʼє 
   await set({});
   assert.deepEqual(await tones(), ["", "", "", "", ""], "{} знімає все");
   await page.close();
+});
+
+test("пін агента — силует логотипа (спека пінів 2.1): кінчик хвоста в точці коментаря — у спокої, під курсором, вибраний; командний — кутом, як був; DOM-режим на телефоні — так само", async () => {
+  const MARKED = [{ id: "local", label: "L", mark: "agent" }, { id: "project", label: "P" }];
+  const geo = (page, sel) => page.evaluate(`[...${SH}.querySelectorAll('${sel}')].map((p) => { const b = p.getBoundingClientRect();
+    return { lg: p.classList.contains('lg'), x: b.x, y: b.y, w: b.width, h: b.height, text: p.textContent }; })`);
+  const tip = (b) => ({ x: Math.round((b.x + (b.lg ? b.h * LOGO_TIP_X / 283 : 0)) * 10) / 10, y: Math.round((b.y + b.h) * 10) / 10 });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.setContent(PAGE);
+  await page.addScriptTag({ content: BUNDLE });
+  await page.evaluate((audiences) => {
+    const mk = (id, n, aud) => ({ id, author: "Т", text: id, status: "open", fp: { tag: "p" }, meta: { seq: n, iteration: "2", version: "2" }, ts: "03.12.2026 10:00", _aud: aud });
+    const mem = [mk("a", 1, "local"), mk("b", 12, "local"), mk("c", 3, "project")];
+    const anchors = { place: () => [{ key: "a", ids: ["a"], x: 100, y: 100, vis: true }, { key: "b", ids: ["b"], x: 200, y: 100, vis: true },
+      { key: "c", ids: ["c"], x: 300, y: 100, vis: true }], subscribe: (fn) => { window.__replace = fn; }, active: () => true, armed: () => {} };
+    window.CommentLayer.init({ projectId: "t", storage: { load: () => mem.slice(), save: () => {} }, version: "2", user: { name: "Т" }, anchors, host: {}, audiences });
+  }, MARKED);
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 3`);
+  const rest = await geo(page, ".cp .pin");
+  assert.deepEqual(rest.map((b) => [b.lg, b.w, b.h, b.text]), [[true, 24, 24, "1"], [true, 30, 24, "12"], [false, 24, 24, "3"]], "агента — силует 24 і 30 (дві цифри), командний — кругла бульбашка");
+  assert.deepEqual(rest.map(tip), [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 300, y: 100 }], "у спокої точка — кінчик хвоста (агент) і гострий кут (команда)");
+  const first = rest[0];
+  await page.mouse.move(first.x + first.w / 2, first.y + first.h / 2);
+  await page.waitForTimeout(300);   // ховер — transform .16s
+  const hov = (await geo(page, ".cp .pin"))[0];
+  assert.ok(hov.h > 25.5, `ховер збільшує пін: ${JSON.stringify(hov)}`);
+  assert.deepEqual(tip(hov), { x: 100, y: 100 }, "під курсором пін росте довкола кінчика");
+  await page.mouse.move(5, 790);
+  await page.evaluate(() => window.CommentLayer.setPinState({ selected: "b", ask: ["b"] }));
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin')[1].getAnimations({ subtree: true }).length === 0`);   // transform .16s, fill .32s
+  const sel = (await geo(page, ".cp .pin"))[1];
+  assert.ok(sel.h > 27.5, `вибраний пін більший: ${JSON.stringify(sel)}`);
+  assert.deepEqual(tip(sel), { x: 200, y: 100 }, "вибраний — теж довкола кінчика");
+  assert.equal(await page.evaluate(`getComputedStyle(${SH}.querySelectorAll('.cp .pin')[1].querySelector('.lgf')).fill`), "rgb(239, 186, 100)", "агент чекає — бурштин");
+  /* Пін, що вже стоїть, міняє форму (адресат прийшов пізніше — так буває з новим піном): точка прив'язки інша, і пін стає на
+     кінчик одразу, без ковзання transform (інакше .16s їхав би вбік на --tip). Читаємо в тому самому кадрі, що й перемальовка. */
+  const flip = await page.evaluate(`(() => { window.CommentLayer.comments.find((c) => c.id === "c")._aud = "local"; window.__replace();
+    const p = ${SH}.querySelectorAll('.cp .pin')[2], b = p.getBoundingClientRect();
+    return { lg: p.classList.contains('lg'), x: b.x, y: b.y, w: b.width, h: b.height, text: p.textContent,
+      moving: p.getAnimations().some((a) => a.transitionProperty === 'transform') }; })()`);
+  assert.deepEqual([flip.lg, flip.text, flip.moving], [true, "3", false], `пін змінив форму без руху transform: ${JSON.stringify(flip)}`);
+  assert.deepEqual(tip(flip), { x: 300, y: 100 }, "кінчик — у точці одразу після зміни форми");
+  await page.close();
+
+  const phone = await bootAud({ audiences: MARKED });
+  await phone.setViewportSize({ width: 600, height: 800 });   // ≤ 640 — пін 30 px
+  await phone.evaluate(() => window.CommentLayer.setCommentMode(true));
+  await phone.click("#t");
+  await phone.waitForFunction(`!!${SH}.querySelector('.compose textarea')`);
+  await phone.evaluate(`(() => { ${SH}.querySelector('.compose .caud-b[data-pick="local"]').click();
+    ${SH}.querySelector('.compose textarea').value = 'l'; ${SH}.querySelector('.compose .save').click(); })()`);
+  await phone.waitForFunction(`${SH}.querySelectorAll('.pin').length === 1`);
+  await phone.evaluate(() => window.CommentLayer.setCommentMode(false));
+  const [dom] = await geo(phone, ".pin");
+  const el = await phone.evaluate(() => { const r = document.getElementById("t").getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; });
+  assert.deepEqual([dom.lg, dom.h], [true, 30], `DOM-пін агента на телефоні: ${JSON.stringify(dom)}`);
+  assert.deepEqual(tip(dom), { x: Math.round(el.x * 10) / 10, y: Math.round(el.y * 10) / 10 }, "DOM-режим: кінчик — у куті елемента + 10");
+  await phone.close();
 });
 
 test("setPinState: не-списки у fresh/ask не кидають із публічного API; стан порожній", async () => {

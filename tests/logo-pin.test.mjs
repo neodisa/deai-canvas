@@ -4,10 +4,13 @@
    а шапка форми й пін коментатора — з контуром. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as APP from "../app/logo.js";
+import * as COPY from "../commenter/src/logo-pin.js";
 
 const { LOGO_SVG, LOGO_OUTLINE, LOGO_WINDOW, LOGO_TIP_X, LOGO_BODY_Y, logoPinPath, logoPinWidth } = APP;
+const SRC = readFileSync(new URL("../commenter/src/comment-layer.js", import.meta.url), "utf8");
 /** Пари координат шляху (у силуеті немає відносних команд: усе — M, C, L, H, V, Z). */
 function points(d) {
   const out = [];
@@ -51,4 +54,37 @@ test("силует: у рамці w × h і торкається всіх кра
 test("ширина під номер: квадрат на одну цифру чи без номера, кожна наступна — ще h/4", () => {
   assert.deepEqual(["", "7", "12", "123"].map((l) => logoPinWidth(l, 24)), [24, 24, 30, 36]);
   assert.deepEqual(["", "7", "12", "123"].map((l) => logoPinWidth(l, 20)), [20, 20, 25, 30]);
+});
+
+test("копія коментатора дорівнює оригіналу: сталі й обидві функції", () => {
+  for (const k of Object.keys(COPY)) {
+    if (typeof COPY[k] !== "function") assert.equal(COPY[k], APP[k], k);
+  }
+  assert.deepEqual(Object.keys(COPY).sort(), ["LOGO_OUTLINE", "LOGO_TIP_X", "LOGO_WINDOW", "logoPinPath", "logoPinWidth"]);
+  for (const [w, h] of [[24, 24], [30, 24], [36, 24], [42, 24], [20, 20], [25, 20], [30, 30]]) {
+    assert.equal(COPY.logoPinPath(w, h), logoPinPath(w, h), `${w}×${h}`);
+    assert.equal(COPY.logoPinPath(h, h, COPY.LOGO_WINDOW), logoPinPath(h, h, LOGO_WINDOW), `${h}: вікно`);
+  }
+  for (const l of ["", "1", "12", "123", "1234"]) assert.equal(COPY.logoPinWidth(l, 24), logoPinWidth(l, 24), l);
+});
+
+test("коментатор: копію імпортує; марка агента — сам логотип (контур і вікно, заливка на сітці 283)", () => {
+  assert.match(SRC, /^import \{ LOGO_OUTLINE, LOGO_WINDOW, logoPinPath, logoPinWidth \} from '\.\/logo-pin\.js';$/m);
+  assert.match(SRC, /^ {4}agent: '<path fill-rule="evenodd" d="' \+ LOGO_OUTLINE \+ LOGO_WINDOW \+ '"\/>',$/m);
+  assert.match(SRC, /^ {2}const MARK_ATTRS = 'viewBox="0 0 283 283" fill="currentColor"';$/m);
+});
+
+test("коментатор: пін агента — два шари силуету (кільце вибору, заливка); вікно папером — лише без номера", () => {
+  const m = SRC.match(/ {2}function logoPinSVG\(label\) \{[\s\S]*?\n {2}\}/);
+  assert.ok(m, "у comment-layer.js немає logoPinSVG");
+  // eslint-disable-next-line no-new-func
+  const logoPinSVG = new Function("logoPinPath", "logoPinWidth", "LOGO_WINDOW", `${m[0]}\nreturn logoPinSVG;`)(logoPinPath, logoPinWidth, LOGO_WINDOW);
+  const d30 = logoPinPath(30, 24);
+  assert.equal(logoPinSVG("12"), `<svg class="lgs" width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><path class="lgr" d="${d30}"/>`
+    + `<path class="lgf" d="${d30}"/></svg>`);
+  const d24 = logoPinPath(24, 24);
+  assert.equal(logoPinSVG(""), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
+    + `<path class="lgf" d="${d24}"/><path class="lgw" d="${logoPinPath(24, 24, LOGO_WINDOW)}"/></svg>`);
+  assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+if \(p\.classList\.contains\('lg'\) !== logo\) \{[\s\S]{0,400}?\n\s+p\.style\.transition = 'none'; p\.classList\.toggle\('lg', logo\); void p\.offsetWidth; p\.style\.transition = '';\n\s+\}\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
+    "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема; зміна форми — без ковзання (transform не анімується)");
 });
