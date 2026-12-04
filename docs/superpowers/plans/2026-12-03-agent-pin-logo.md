@@ -2,14 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Чернетка 03.12.2026 — пауза за словом власника. Не виконувати.** Перед SHA для контролера лишилось:
-> 1. **Номер на піні без команди** (рішення контролера 03.12, варіант b). Пін агента в каналі без команди (`local: true`) теж показує номер — окремим кроком плану з живою перевіркою «пін #n = рядок #n» у панелі «Агента». Тепер номера там нема: дві умови `this.appLocal ? '' :` у `_placePins` і `_placeCanvasPins` (`commenter/src/comment-layer.js`). Під це переписати розділ 2.6 спеки і рядок «Без номера» в «Що міняється»; вікно `.lgw` лишається для піна без `n`.
-> 2. **Нова база** — int `54e47ca` (`8065898` + `fix/agent-task-edit` + `fix/iter-publish-dot`). `fix/agent-task-edit` править `app/flow-edits-view.js`, де й `pinIcon`: перезібрати всі блоки «Знайти» й числа на `54e47ca`.
-> 3. **Черга виконавця:** `fix/small-0.41` (`ask.js`, `island-agent.js`, око коментарів) іде перед цим планом — звірити з ним файли, зокрема `island-agent.js`.
-> 4. **Живий пробний прогон** (31 файл, перезйомка `tests/_ds-ref` і `tests/fixtures/commenter-golden`) ще не запускався: числа й тексти живих кроків — із юніт-збірки, не перевірені.
-> 5. Рух у рядку «Агента» не замінювати нічим (рішення контролера 03.12): острівець лишає живу марку, стан каже текст рядка.
 
-**Мета:** пін агента на сторінці — силует логотипа Deai з номером усередині (рішення власника 03.12.2026). Агентська бульбашка ДС (номер картки, іконка рядка) — та сама форма на 20 px. Марка агента в коментаторі стає самим логотипом. Командні піни лишаються круглою бульбашкою.
+**Мета:** пін агента на сторінці — силует логотипа Deai з номером усередині (рішення власника 03.12.2026); номер є й у каналі без команди — той самий, що в рядку «Агента» (рішення контролера 03.12). Агентська бульбашка ДС (номер картки, іконка рядка) — та сама форма на 20 px. Марка агента в коментаторі стає самим логотипом. Командні піни лишаються круглою бульбашкою.
 
 **Архітектура:**
 - **Геометрія — `app/logo.js`.** Контур і вікно логотипа стають сталими (`LOGO_OUTLINE`, `LOGO_WINDOW`), `LOGO_SVG` лишається байт у байт. Поруч — кінчик хвоста `LOGO_TIP_X`, низ тіла `LOGO_BODY_Y` і дві функції:
@@ -21,7 +15,8 @@
   - Застосунок кличе бульбашку так само: номер рядка «Коментарів» (`cmtRowPin`) і міні-пін рядка «Агента» (`pinIcon`).
 - **Коментатор.**
   - Геометрія — копія в `commenter/src/logo-pin.js` (принцип 6).
-  - Пін із маркою `agent` — `.pin.lg`: SVG з двох шарів контуру (кільце вибору, заливка з кільцем паперу), без номера — ще й вікно папером. Стоїть кінчиком хвоста в точці коментаря.
+  - Пін із маркою `agent` — `.pin.lg`: SVG з двох шарів контуру (кільце вибору, заливка з кільцем паперу) і номер. Стоїть кінчиком хвоста в точці коментаря.
+  - Номер піна агента є завжди: у каналі без команди (`local: true`) коментатор його більше не ховає — ні на піні, ні в картці.
   - Марка `agent` у шапці форми — сам логотип.
   - Бандл перезібрано.
 - **Тести, що читають пін агента.** Живі тести, які беруть точку чи тон піна агента, знають кінчик хвоста й `fill`. Еталони коментатора й вітрини перезнято.
@@ -34,15 +29,15 @@
 - Кадри «до / після» лежать у рефах сесії Visual v2: вітрина, полотно, DOM-режим, телефон.
 
 **Передумови:**
-- **База** — `feat/visual-v2-int` = `8065898`: пакет 2c і пункт 11 острівця.
-- **Звідки блоки.** Блоки зібрано генератором із комітів перевіреної збірки над справжнім int `8065898`. **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
+- **База** — `feat/visual-v2-int` = `4357e4b`: пакет 2c, пункт 11 острівця, `fix/agent-task-edit`, `fix/iter-publish-dot`, `fix/small-0.41`.
+- **Звідки блоки.** Блоки зібрано генератором із комітів перевіреної збірки над справжнім int `4357e4b`, кожен крок плану пройдено на чистій копії `4357e4b` (юніт і живі). **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
 
 ---
 
 ## Спільні правила
 
 - **Робоче дерево — поза `/tmp`** (поруч з основним клоном): живий `dashboard-role` пропускає перевірки в `/tmp`, а цей план має проганяти живі файли там, де їх ганяє контролер.
-- **Гілка** — `feat/agent-pin-logo` від `feat/visual-v2-int` (`8065898`). План лежить на `docs/visual-v2-components`; підтягніть його злиттям (лише файли документів):
+- **Гілка** — `feat/agent-pin-logo` від `feat/visual-v2-int` (`4357e4b`). План лежить на `docs/visual-v2-components`; підтягніть його злиттям (лише файли документів):
   ```bash
   git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com merge --no-edit docs/visual-v2-components
   ```
@@ -75,7 +70,7 @@
 
 ## Погодження
 
-Рядки 1 і 3–9 погоджує контролер, коли пересилає SHA цього плану разом зі слотом. Без його відповіді не виконуйте.
+Рядки 1 і 3–10 погоджує контролер, коли пересилає SHA цього плану разом зі слотом. Без його відповіді не виконуйте.
 
 | # | Файл | Правка | Завдання | Погодження |
 |---|---|---|---|---|
@@ -83,11 +78,12 @@
 | 2 | `app/ds-bubble.js`, `app/ds.css`, `app/ds-comment.js`, `app/ds-gallery.js` | `bubbleHTML({ agent })` замість `markHTML`, `BUBBLE_H`; CSS силуету; картка — `agent`, `markCommentSeen` за класом `ds-bubble--agent`; вітрина — агентські випадки замість марки | 2 | файли ДС |
 | 3 | `app/app.js` | `cmtRowPin`: `bubbleHTML({ n: c.n, tone, agent })` і рядок коментаря над функцією | 2 | контролер |
 | 4 | `app/flow-edits-view.js` | `pinIcon`: силует з номером піна (`it.n`), без номера — логотип; коментар над ним | 2 | контролер |
-| 5 | `commenter/src/logo-pin.js` (новий), `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | копія геометрії; `MARKS.agent` — логотип; `logoPinSVG`; CSS `.pin.lg` (і на телефоні); `_paintPin` ставить `lg`; бандл і штамп — лише збіркою | 3 | контролер |
+| 5 | `commenter/src/logo-pin.js` (новий), `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | копія геометрії; `MARKS.agent` — логотип; `logoPinSVG`; CSS `.pin.lg` (і на телефоні); `_paintPin` ставить `lg`, зміна форми — без переходу; бандл і штамп — лише збіркою | 3 | контролер |
 | 6 | юніт: `tests/logo-pin.test.mjs` (новий), `tests/ds-bubble.test.mjs`, `tests/ds-comment.test.mjs`, `tests/ds-gallery.test.mjs`, `tests/comment-pins-wiring.test.mjs`, `tests/flow-edits-view.test.mjs`, `tests/commenter-pin-palette.test.mjs` | очікування марки замінено силуетом; нові перевірки геометрії, копії й прив'язки; жоден тест не послаблено | 1–3 | контролер |
-| 7 | живі: `tests/live/_flow-fixture.mjs` (`pinPoint`), `overview-comments` (`pinsOf`, V1), `comments-team` (2), `commenter-host` (B і новий тест кінчика), `flow-comments` і `flow-2c-e2e` (лише коментарі) | точка піна агента — кінчик хвоста; тон — `fill` силуету; командні піни — як були | 3 | контролер |
-| 8 | еталони: `tests/_ds-ref/*`, `tests/fixtures/commenter-golden/*.html` | лише перезйомкою (`UPDATE_DS_REF=1`, `DC_GOLDEN_WRITE=1`), руками не правити | 2, 3 | контролер |
-| 9 | `ICONS.md`, `bin/icons-set.mjs` (лише коментар) | рішення про пін агента; марка агента — логотип | 4 | контролер |
+| 7 | живі: `tests/live/_flow-fixture.mjs` (`pinPoint`), `overview-comments` (`pinsOf`, V1), `comments-team` (2), `commenter-host` (B і новий тест кінчика: спокій, ховер, вибір, зміна форми без руху, телефон), `flow-comments` і `flow-2c-e2e` (лише коментарі) | точка піна агента — кінчик хвоста; тон — `fill` силуету; командні піни — як були | 3 | контролер |
+| 8 | еталони: `tests/_ds-ref/*`, `tests/fixtures/commenter-golden/*.html` | лише перезйомкою (`UPDATE_DS_REF=1`, `DC_GOLDEN_WRITE=1`), руками не правити | 2, 3, 4 | контролер |
+| 9 | `commenter/src/comment-layer.js` (і бандл зі штампом), `tests/logo-pin.test.mjs`, `tests/commenter-pin-palette.test.mjs`, `tests/live/flow-comments.test.mjs` (новий тест 10c) | номер піна агента й у каналі без команди (`_placePins`, `_placeCanvasPins`); номер картки й поповера теж (правило `.root.local .seq` прибрано); вікна `.lgw` у піні більше нема | 4 | контролер |
+| 10 | `ICONS.md`, `bin/icons-set.mjs` (лише коментар) | рішення про пін агента; марка агента — логотип | 5 | контролер |
 | — | `app/i18n.js`, `app/index.html`, `app/styles.css`, `app/shell-palette.js`, `app/island.js`, `app/agent-mark.js`, `app/tokens.css`, `app/serve.py` | **нічого** | — | — |
 
 ## Що міняється
@@ -101,13 +97,16 @@
   - Кінчик хвоста — (76.98 / 283 висоти, низ) — стоїть у точці коментаря: `translate(calc(0px - var(--tip)),-100%)`, `transform-origin: var(--tip) 100%`.
   - `--tip`: 6.53 на 24 px і 8.16 на 30 px.
   - Ховер (+8 %) і вибір (+17 %) ростуть довкола кінчика, тож точка не зсувається.
+  - Пін, що вже стоїть, може змінити форму (адресат прийшов після першого малювання — так буває з новим піном; елемент полотна взято з пулу). Точка прив'язки тоді інша, і `transform` за `.16s` повіз би пін убік на `--tip`. Тому `_paintPin` міняє клас `lg` без переходу (`transition: none`, перерахунок стилю, перехід назад) — пін стає на кінчик одразу.
   - Сама точка та сама, що в круглого піна (DOM: кут елемента + 10, полотно: точка постачальника). `app/overview-pins.js` і постачальник не змінюються.
 - **Тон і кільця.**
   - Заливка `.lgf`: чорнило (агентський, нове), бурштин (агент чекає).
   - Номер у тілі: папером на чорнилі, чорнилом на бурштині.
   - Кільце паперу 1.5 px — це обвідка 3 px під заливкою (`paint-order: stroke`). Вибраний — папір 2 px і кільце тону: друга обвідка `.lgr`, 7 px.
   - Тінь — `drop-shadow`, бо тінь бокса лягла б прямокутником.
-- **Без номера** (канал без команди, `local: true`) — логотип: силует і вікно рамки `.lgw` папером поверх. Не діра: крізь неї світила б тінь, а кільце вибору обводило б і вікно.
+- **Номер є завжди.**
+  - У каналі без команди (`local: true`, «Макет» і «Огляд» без командного каналу) коментатор досі ховав номер — і на піні, і в картці (`.root.local .seq`). Тепер номер є: той самий `_seqOf`, що йде в знімок як `n` і в рядок «Агента» (`#n` і міні-пін).
+  - Завдання 3 ще малює для піна без номера логотип із вікном `.lgw` (папір поверх силуету); завдання 4 вмикає номер, і це вікно в піні стає недосяжним — його прибрано. Вікно лишається в бульбашці ДС: рядок «Агента» без номера піна.
 - **Що не змінюється.**
   - Кластер і позаекранна плашка — як були: марки в них нема.
   - Командний пін — кругла бульбашка, байт у байт.
@@ -122,13 +121,14 @@
 
 | Файл | Завдання |
 |---|---|
-| `tests/logo-pin.test.mjs` (новий) | 1, 3 |
+| `tests/logo-pin.test.mjs` (новий) | 1, 3, 4 |
 | `app/logo.js` | 1 |
 | `tests/ds-bubble.test.mjs`, `tests/ds-comment.test.mjs`, `tests/ds-gallery.test.mjs`, `tests/comment-pins-wiring.test.mjs`, `tests/flow-edits-view.test.mjs` | 2 |
 | `app/ds-bubble.js`, `app/ds.css`, `app/ds-comment.js`, `app/ds-gallery.js`, `app/app.js`, `app/flow-edits-view.js`, `tests/_ds-ref/*` | 2 |
 | `tests/commenter-pin-palette.test.mjs`, `tests/live/_flow-fixture.mjs`, `tests/live/flow-comments.test.mjs`, `tests/live/flow-2c-e2e.test.mjs`, `tests/live/overview-comments.test.mjs`, `tests/live/comments-team.test.mjs`, `tests/live/commenter-host.test.mjs` | 3 |
-| `commenter/src/logo-pin.js` (новий), `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json`, `tests/fixtures/commenter-golden/*.html` | 3 |
-| `ICONS.md`, `bin/icons-set.mjs` | 4 |
+| `commenter/src/logo-pin.js` (новий), `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json`, `tests/fixtures/commenter-golden/*.html` | 3, 4 |
+| `tests/logo-pin.test.mjs`, `tests/commenter-pin-palette.test.mjs`, `tests/live/flow-comments.test.mjs` | 4 (ще раз) |
+| `ICONS.md`, `bin/icons-set.mjs` | 5 |
 
 ---
 
@@ -140,9 +140,9 @@
 
 - [ ] **Крок 0: передумови.**
   ```bash
-  git merge-base --is-ancestor 8065898 HEAD && echo base-ok; git grep -c 'export const LOGO_SVG' -- app/logo.js; git grep -n -E 'markHTML: agent \? agentMarkSlot|markHTML: agentMarkSlot\(it\.state' -- app
+  git merge-base --is-ancestor 4357e4b HEAD && echo base-ok; git grep -c 'export const LOGO_SVG' -- app/logo.js; git grep -n -E 'markHTML: agent \? agentMarkSlot|markHTML: agentMarkSlot\(it\.state' -- app
   ```
-  → `base-ok`, `app/logo.js:1` і два рядки: `app/app.js:2524:` (`cmtRowPin`) і `app/flow-edits-view.js:258:` (`pinIcon`). Юніт-прогін → `# pass 4246`, `# fail 0`.
+  → `base-ok`, `app/logo.js:1` і два рядки: `app/app.js:2525:` (`cmtRowPin`) і `app/flow-edits-view.js:260:` (`pinIcon`). Юніт-прогін → `# pass 4278`, `# fail 0`.
 
 - [ ] **Крок 1: тест.** Створити `tests/logo-pin.test.mjs`:
 
@@ -204,7 +204,7 @@ test("ширина під номер: квадрат на одну цифру ч
 });
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4246`, `# fail 3` — усі три тести нового файла (сталих і функцій ще нема; файл імпортує модуль цілком, тож падає кожен тест окремо):
+- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4278`, `# fail 3` — усі три тести нового файла (сталих і функцій ще нема; файл імпортує модуль цілком, тож падає кожен тест окремо):
   - `кнопка «Задачі»: LOGO_SVG байт у байт…` — `assert.ok(LOGO_SVG.includes(…))`;
   - `силует: у рамці w × h…` — `TypeError: logoPinPath is not a function`;
   - `ширина під номер…` — `TypeError: logoPinWidth is not a function`.
@@ -255,7 +255,7 @@ export const logoPinWidth = (label, h) => h + (h / 4) * Math.max(0, String(label
 export const LOGO_SVG = `<svg class="logo" width="20" height="20" viewBox="0 0 283 283" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="${LOGO_OUTLINE}${LOGO_WINDOW}" fill="currentColor"/><path d="M114.988 110.201C114.988 107.959 116.806 106.142 119.048 106.142H163.106C165.348 106.142 167.166 107.959 167.166 110.201V145.799C167.166 148.041 165.348 149.859 163.106 149.859H119.048C116.806 149.859 114.988 148.041 114.988 145.799V110.201Z" fill="var(--logo-in)"/></svg>`;
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4249`, `# fail 0`.
+- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4281`, `# fail 0`.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -481,7 +481,7 @@ test("render: міні-пін несе номер піна, як пін на с�
   }
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4241`, `# fail 7`:
+- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4273`, `# fail 7`:
   - файл `tests/ds-bubble.test.mjs` падає цілком: `SyntaxError: The requested module '../app/ds-bubble.js' does not provide an export named 'BUBBLE_H'`;
   - `номер — бульбашка: … агент — чорнило в силуеті логотипа…` (`ds-comment`);
   - `бульбашка (спека пінів 3.1, 2.1): …` (`ds-gallery`: агентських випадків ще нема);
@@ -733,7 +733,7 @@ const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Numb
   tone: PIN_TONE[it.state] ?? "ink", agent: true })}</div>`;
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4252`, `# fail 0`. Марки в бульбашці більше ніде нема:
+- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4284`, `# fail 0`. Марки в бульбашці більше ніде нема:
   ```bash
   git grep -n -E 'ds-bubble__mark|markHTML: (MARK|agent \?|agentMarkSlot\(it)' -- app
   ```
@@ -754,16 +754,16 @@ const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Numb
   ```bash
   git status --short tests/_ds-ref
   ```
-  → рівно шість рядків ` M`: `space-1.json`, `space-4.json`, `space-1/bubble.png`, `space-4/bubble.png`, `space-1/comment.png`, `space-4/comment.png`, і більше нічого. У JSON змінились лише ключі `bubble/*` (зникли `bubble/mark/*`, `bubble/mark-only/ink`; додались `bubble/agent/*`, `bubble/agent-wide/ink`, `bubble/agent-logo/ink`) і `comment/agent/*`:
+  → ` M` у `space-1.json`, `space-4.json`, `space-1/bubble.png`, `space-4/bubble.png`, `space-1/comment.png`, `space-4/comment.png`. Якщо змінився ще якийсь PNG — це шум згладжування (у пробному прогоні `space-1/reply.png` і `space-4/reply.png`: 7 пікселів, різниця ≤ 4 з 255); поверніть його, наприклад `git checkout -- tests/_ds-ref/space-1/reply.png tests/_ds-ref/space-4/reply.png`. У JSON змінились лише ключі `bubble/*`:
   ```bash
-  git diff -U0 tests/_ds-ref/space-1.json | grep -E '^[-+]  "' | grep -vE '^[-+]  "(bubble|comment/agent)/' | wc -l
+  node -e 'const {execSync: x} = require("child_process"), fs = require("fs"); for (const f of ["space-1", "space-4"]) { const p = `tests/_ds-ref/${f}.json`, a = JSON.parse(x(`git show HEAD:${p}`)), b = JSON.parse(fs.readFileSync(p)); const k = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])); console.log(f, k.filter((k) => !k.startsWith("bubble/")).length, k.filter((k) => !(k in b)).join(" "), "|", k.filter((k) => !(k in a)).join(" ")); }'
   ```
-  → `0`. Потім `ds-ref` без змінної → без падінь. Коміт:
+  → два рядки `space-1 0 bubble/mark/ink bubble/mark/ask bubble/mark-only/ink | bubble/agent/ink bubble/agent/ask bubble/agent/done bubble/agent-wide/ink bubble/agent-logo/ink` і такий самий для `space-4`: інших змінених ключів нуль, зникли ключі марки, додались агентські. Потім `ds-ref` без змінної → без падінь. Коміт:
   ```bash
   git add tests/_ds-ref && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(ds-ref): еталон вітрини — агентська бульбашка й картка агента силуетом логотипа" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/_ds-ref
   ```
 
-- [ ] **Крок 8: живі.** По одному: `ds-gallery`, `ds-motion`, `comments-panel`, `comments-team`, `flow-edits-view`, `agent-sources` → без падінь.
+- [ ] **Крок 8: живі.** По одному: `ds-gallery`, `ds-motion`, `comments-panel`, `comments-team`, `flow-edits-view`, `agent-sources`, `agent-task-edit` → без падінь.
 
 ---
 
@@ -836,8 +836,8 @@ test("коментатор: пін агента — два шари силует
   const d24 = logoPinPath(24, 24);
   assert.equal(logoPinSVG(""), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
     + `<path class="lgf" d="${d24}"/><path class="lgw" d="${logoPinPath(24, 24, LOGO_WINDOW)}"/></svg>`);
-  assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+p\.classList\.toggle\('lg', logo\);\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
-    "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема");
+  assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+if \(p\.classList\.contains\('lg'\) !== logo\) \{[\s\S]{0,400}?\n\s+p\.style\.transition = 'none'; p\.classList\.toggle\('lg', logo\); void p\.offsetWidth; p\.style\.transition = '';\n\s+\}\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
+    "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема; зміна форми — без ковзання (transform не анімується)");
 });
 ```
 
@@ -877,7 +877,7 @@ test("пін агента (спека пінів 2.1) стоїть кінчик�
 });
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4249`, `# fail 2`:
+- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4281`, `# fail 2`:
   - файл `tests/logo-pin.test.mjs` падає цілком: `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '…/commenter/src/logo-pin.js'`;
   - `пін агента (спека пінів 2.1) стоїть кінчиком хвоста в точці…` (`commenter-pin-palette`).
 
@@ -1125,7 +1125,7 @@ test("пін агента — силует логотипа (спека піні
     const mk = (id, n, aud) => ({ id, author: "Т", text: id, status: "open", fp: { tag: "p" }, meta: { seq: n, iteration: "2", version: "2" }, ts: "03.12.2026 10:00", _aud: aud });
     const mem = [mk("a", 1, "local"), mk("b", 12, "local"), mk("c", 3, "project")];
     const anchors = { place: () => [{ key: "a", ids: ["a"], x: 100, y: 100, vis: true }, { key: "b", ids: ["b"], x: 200, y: 100, vis: true },
-      { key: "c", ids: ["c"], x: 300, y: 100, vis: true }], subscribe: () => {}, active: () => true, armed: () => {} };
+      { key: "c", ids: ["c"], x: 300, y: 100, vis: true }], subscribe: (fn) => { window.__replace = fn; }, active: () => true, armed: () => {} };
     window.CommentLayer.init({ projectId: "t", storage: { load: () => mem.slice(), save: () => {} }, version: "2", user: { name: "Т" }, anchors, host: {}, audiences });
   }, MARKED);
   await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 3`);
@@ -1140,11 +1140,19 @@ test("пін агента — силует логотипа (спека піні
   assert.deepEqual(tip(hov), { x: 100, y: 100 }, "під курсором пін росте довкола кінчика");
   await page.mouse.move(5, 790);
   await page.evaluate(() => window.CommentLayer.setPinState({ selected: "b", ask: ["b"] }));
-  await page.waitForTimeout(300);
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin')[1].getAnimations({ subtree: true }).length === 0`);   // transform .16s, fill .32s
   const sel = (await geo(page, ".cp .pin"))[1];
   assert.ok(sel.h > 27.5, `вибраний пін більший: ${JSON.stringify(sel)}`);
   assert.deepEqual(tip(sel), { x: 200, y: 100 }, "вибраний — теж довкола кінчика");
   assert.equal(await page.evaluate(`getComputedStyle(${SH}.querySelectorAll('.cp .pin')[1].querySelector('.lgf')).fill`), "rgb(239, 186, 100)", "агент чекає — бурштин");
+  /* Пін, що вже стоїть, міняє форму (адресат прийшов пізніше — так буває з новим піном): точка прив'язки інша, і пін стає на
+     кінчик одразу, без ковзання transform (інакше .16s їхав би вбік на --tip). Читаємо в тому самому кадрі, що й перемальовка. */
+  const flip = await page.evaluate(`(() => { window.CommentLayer.comments.find((c) => c.id === "c")._aud = "local"; window.__replace();
+    const p = ${SH}.querySelectorAll('.cp .pin')[2], b = p.getBoundingClientRect();
+    return { lg: p.classList.contains('lg'), x: b.x, y: b.y, w: b.width, h: b.height, text: p.textContent,
+      moving: p.getAnimations().some((a) => a.transitionProperty === 'transform') }; })()`);
+  assert.deepEqual([flip.lg, flip.text, flip.moving], [true, "3", false], `пін змінив форму без руху transform: ${JSON.stringify(flip)}`);
+  assert.deepEqual(tip(flip), { x: 300, y: 100 }, "кінчик — у точці одразу після зміни форми");
   await page.close();
 
   const phone = await bootAud({ audiences: MARKED });
@@ -1329,7 +1337,11 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 Замінити на:
 ```js
         const logo = !glyph && mark === 'agent';   // пін агента — силует логотипа з номером усередині (спека пінів 2.1)
-        p.classList.toggle('lg', logo);
+        if (p.classList.contains('lg') !== logo) {
+          /* Форма змінилась на піні, що вже стоїть (адресат прийшов пізніше, елемент узято з пулу): точка прив'язки інша —
+             пін стає на неї одразу, без ковзання transform і без згасання фону бульбашки. */
+          p.style.transition = 'none'; p.classList.toggle('lg', logo); void p.offsetWidth; p.style.transition = '';
+        }
         if (logo) p.insertAdjacentHTML('beforeend', logoPinSVG(label));
         else if (glyph || mark) p.insertAdjacentHTML('beforeend', icon(glyph ? 'comment' : mark, glyph ? 12 : 14));
 ```
@@ -1338,9 +1350,9 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
   ```bash
   (cd commenter && npm run build) && git status --short && shasum -a 256 app/vendor/comment-layer.min.js
   ```
-  → `app/vendor зібрано, штамп записано`; серед змін — ` M app/vendor/comment-layer.min.js` і ` M commenter/build-stamp.json` (поряд зі змінами кроків 1–5 і `?? commenter/src/logo-pin.js`); `shasum` → `40d56a10cdb68fa8…` (на базі `8065898`; на іншій базі — інший).
+  → `app/vendor зібрано, штамп записано`; серед змін — ` M app/vendor/comment-layer.min.js` і ` M commenter/build-stamp.json` (поряд зі змінами кроків 1–5 і `?? commenter/src/logo-pin.js`); `shasum` → `f5fca87bf6260d43…`.
 
-- [ ] **Крок 7: зелений.** Юніт-прогін → `# pass 4256`, `# fail 0` (разом із `commenter/test`: штамп бандла дорівнює джерелам).
+- [ ] **Крок 7: зелений.** Юніт-прогін → `# pass 4288`, `# fail 0` (разом із `commenter/test`: штамп бандла дорівнює джерелам).
 
 - [ ] **Крок 8: коміт.**
   ```bash
@@ -1352,6 +1364,12 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
   perl -pi -e 's/transform-origin:var\(--tip\) 100%;/transform-origin:0 100%;/' commenter/src/comment-layer.js && node --test tests/commenter-pin-palette.test.mjs 2>&1 | grep -E '^# fail|^not ok'
   ```
   → `# fail 1`, `not ok … пін агента (спека пінів 2.1) стоїть кінчиком хвоста в точці…`. Потім `git checkout -- commenter/src/comment-layer.js` → той самий файл зелений (бандл не перезбирати: його не чіпали).
+
+  Другий свідок — зміна форми знову з переходом (пін їхав би до нової точки):
+  ```bash
+  perl -0pi -e "s/        if \(p\.classList\.contains\('lg'\) !== logo\) \{\n.*?\n.*?\n.*?\n        \}\n/        p.classList.toggle('lg', logo);\n/s" commenter/src/comment-layer.js && node --test tests/logo-pin.test.mjs 2>&1 | grep -E '^# fail|^not ok'
+  ```
+  → `# fail 1`, `not ok … коментатор: пін агента — два шари силуету (кільце вибору, заливка); вікно папером — лише без номера`. Потім `git checkout -- commenter/src/comment-layer.js` → той самий файл зелений.
 
 - [ ] **Крок 10: еталон коментатора.** `commenter-golden` з `DC_GOLDEN_WRITE=1`, потім:
   ```bash
@@ -1366,15 +1384,252 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
   git add tests/fixtures/commenter-golden && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(commenter-golden): еталон — правила піна агента в STYLE" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/fixtures/commenter-golden
   ```
 
-- [ ] **Крок 11: живі.** Перелік — `grep` по всіх `tests/live` за селекторами піна, помічниками точки, рядками панелей і бандлом коментатора (31 файлів):
-  ```bash
-  grep -lE '\.pin\b|pinPoint|pinCenter|pinsOf|cagent|\.lgf|\.lg\b|ds-bubble|ag-ic--bubble|comment-layer\.min|commenter-golden|_ds-ref|bubbleHTML|commentHTML|ag-ic|ag-it|cmt-row|CASES|ds\.html' tests/live/*.test.mjs
-  ```
-  По одному кожен файл зі списку → без падінь. `commenter-host`, `ds-ref` і `commenter-golden` уже пройдені — їх можна пропустити.
+- [ ] **Крок 11: живі завдання 3.** По одному: `commenter-host`, `overview-comments`, `comments-team`, `flow-comments`, `flow-2c-e2e` → без падінь. Повний перелік — у кроці 4.12, коли номер уже на місці.
 
 ---
 
-## Завдання 4: `ICONS.md` — пін агента й марка-логотип
+## Завдання 4: номер піна агента й у каналі без команди
+
+Рішення контролера 03.12 (варіант b): у каналі без команди (`local: true` — «Макет» і «Огляд» без командного каналу) пін агента теж несе номер, той самий, що його рядок в «Агенті» (`n` знімка = `_seqOf`, звідти `#n` і міні-пін рядка). Номер прив'язує пін до рядка. Досі коментатор у цьому каналі номер ховав: дві умови `this.appLocal ? '' :` і правило `.root.local .seq{display:none}` (картка й поповер). Після цього кроку пін агента без номера не буває, тож вікно `.lgw` у `logoPinSVG` і його правило недосяжні — їх прибрано.
+
+**Файли:**
+- Змінити: `tests/logo-pin.test.mjs`, `tests/commenter-pin-palette.test.mjs`, `tests/live/flow-comments.test.mjs`, `commenter/src/comment-layer.js`
+- Перезібрати: `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json`
+- Перезняти: `tests/fixtures/commenter-golden/*.html`
+
+- [ ] **Крок 1: юніт-тести.** У `tests/logo-pin.test.mjs`:
+
+<!-- replace: tests/logo-pin.test.mjs -->
+Знайти:
+```js
+test("коментатор: пін агента — два шари силуету (кільце вибору, заливка); вікно папером — лише без номера", () => {
+```
+Замінити на:
+```js
+test("коментатор: пін агента — два шари силуету (кільце вибору, заливка) і номер; вікна в піні нема", () => {
+```
+
+<!-- replace: tests/logo-pin.test.mjs -->
+Знайти:
+```js
+  assert.equal(logoPinSVG(""), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
+    + `<path class="lgf" d="${d24}"/><path class="lgw" d="${logoPinPath(24, 24, LOGO_WINDOW)}"/></svg>`);
+  assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+if \(p\.classList\.contains\('lg'\) !== logo\) \{[\s\S]{0,400}?\n\s+p\.style\.transition = 'none'; p\.classList\.toggle\('lg', logo\); void p\.offsetWidth; p\.style\.transition = '';\n\s+\}\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
+    "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема; зміна форми — без ковзання (transform не анімується)");
+});
+```
+Замінити на:
+```js
+  assert.equal(logoPinSVG("7"), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
+    + `<path class="lgf" d="${d24}"/></svg>`);
+  assert.doesNotMatch(SRC, /lgw/, "номер у піна агента є завжди (і без команди), тож вікна логотипа в піні нема");
+  assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+if \(p\.classList\.contains\('lg'\) !== logo\) \{[\s\S]{0,400}?\n\s+p\.style\.transition = 'none'; p\.classList\.toggle\('lg', logo\); void p\.offsetWidth; p\.style\.transition = '';\n\s+\}\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
+    "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема; зміна форми — без ковзання (transform не анімується)");
+});
+
+test("коментатор: у каналі без команди пін агента теж з номером — тим самим, що й рядок «Агента» (рішення 03.12.2026)", () => {
+  assert.doesNotMatch(SRC, /this\.appLocal \? '' :|this\.appLocal \|\| !c \? ''/, "номер не ховається в каналі без команди");
+  assert.match(SRC, /this\._paintPin\(p, \{ label: String\(this\._seqOf\(c\)\), mark: this\._markOf\(c\), ids: \[c\.id\] \}\);/, "DOM-пін");
+  assert.match(SRC, /: it\.cluster \? String\(it\.ids\.length\) : \(c \? String\(this\._seqOf\(c\)\) : ''\);/, "пін полотна");
+  assert.match(SRC, /\{ n: this\._seqOf\(c\), scope: scope\(c\)/, "рядок «Агента» бере той самий номер зі знімка");
+  assert.doesNotMatch(SRC, /\.root\.local \.seq\{display:none\}/, "номер картки й поповера коментатора теж видно");
+});
+```
+
+У `tests/commenter-pin-palette.test.mjs` (вікна більше нема — перевірку перенесено в `logo-pin`):
+
+<!-- replace: tests/commenter-pin-palette.test.mjs -->
+Знайти:
+```js
+  assert.match(SRC, /\.pin\.lg\.ask \.lgf\{fill:var\(--pa\)\}/, "бурштин, коли агент чекає");
+  assert.match(SRC, /\.pin\.lg \.lgw\{fill:var\(--pp\)\}/, "вікно логотипа — папір");
+});
+```
+Замінити на:
+```js
+  assert.match(SRC, /\.pin\.lg\.ask \.lgf\{fill:var\(--pa\)\}/, "бурштин, коли агент чекає");
+});
+```
+
+- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4287`, `# fail 2`:
+  - `коментатор: пін агента — два шари силуету (кільце вибору, заливка) і номер; вікна в піні нема`;
+  - `коментатор: у каналі без команди пін агента теж з номером — тим самим, що й рядок «Агента» (рішення 03.12.2026)`.
+
+- [ ] **Крок 3: живий тест.** У `tests/live/flow-comments.test.mjs` — тест `10c` перед тестом `11`:
+
+<!-- replace: tests/live/flow-comments.test.mjs -->
+Знайти:
+```js
+  assert.match(await page.locator(`#agent-panel .ag-it.on[data-key="pin:${id}"]`).innerText(), /Підписка/);
+  assert.deepEqual(page.__errors, []);
+```
+Замінити на:
+```js
+  assert.match(await page.locator(`#agent-panel .ag-it.on[data-key="pin:${id}"]`).innerText(), /Підписка/);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* Рішення 03.12.2026 (спека пінів 2.6): у каналі без команди пін агента теж несе номер — той самий, що рядок «Агента» (`n` знімка
+   коментатора = `_seqOf`). Дві поверхні: «Макет» (DOM-пін сторінки з `local: true` — тут номер досі ховався) і полотно «Флоу»
+   (там номер уже був; перевірка тримає збіг). */
+const LOCAL_PINS = `[...root.querySelectorAll(".pin.lg:not(.cluster):not(.off)")].map((p) => [String(p._ids), p.textContent, p.querySelectorAll(".lgw").length]).sort()`;
+
+test("10c: канал без команди — пін агента з номером рядка «Агента»: на полотні «Флоу» і в «Макеті», вікна логотипа нема", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат" }] });
+  const ids = readLocalComments(page).map((c) => c.id).sort();
+  await page.locator('[data-layer-ref="b"]').first().click();
+  await settleFlow(page);
+  await zoomTo(page, 1);
+  await settleFlow(page);
+  await page.waitForFunction(() => document.querySelector("#flow-root [data-comment-layer]")?.shadowRoot?.querySelectorAll(".pin.lg:not(.cluster):not(.off)").length === 2);
+  const flowPins = await page.evaluate(`(() => { const root = document.querySelector("#flow-root [data-comment-layer]").shadowRoot; return ${LOCAL_PINS}; })()`);
+  await page.locator(PIN).first().click();
+  await agentOpen(page);
+  await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"] .ds-bubble__n').length === 2);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]')]
+    .map((r) => [r.dataset.key.replace(/^pin:/, ""), r.querySelector(".ds-bubble__n").textContent]).sort());
+  assert.deepEqual(rows.map(([id]) => id), ids, "у «Агенті» — обидва піни");
+  assert.deepEqual(rows.map(([, n]) => n).sort(), ["1", "2"]);
+  assert.deepEqual(flowPins, rows.map(([id, n]) => [id, n, 0]), "«Флоу»: номер піна = номер рядка «Агента»");
+  await page.locator(MODE("layout")).click();
+  await page.goto(`${page.url().split("#")[0]}#it=it1&p=poshuk`);
+  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]")?.shadowRoot
+    ?.querySelectorAll(".pin.lg:not(.cluster):not(.off)").length === 2, null, { timeout: 20000 });
+  const layoutPins = await page.evaluate(`(() => { const root = document.getElementById("frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot; return ${LOCAL_PINS}; })()`);
+  assert.deepEqual(layoutPins, rows.map(([id, n]) => [id, n, 0]), "«Макет»: номер піна = номер рядка «Агента»");
+  assert.deepEqual(page.__errors, []);
+```
+
+- [ ] **Крок 4: червоний живий** (бандл ще старий; лише новий тест, під замком, як у «Спільних правилах»):
+  ```bash
+  L=; until mkdir /tmp/deai-live.lock 2>/dev/null; do sleep 10; done && L=1; HOME="$(mktemp -d)" node --import ./tests/live/_env.mjs --test --test-name-pattern "10c" tests/live/flow-comments.test.mjs; rc=$?; [ -n "$L" ] && rmdir /tmp/deai-live.lock; echo "rc=$rc"
+  ```
+  → `# fail 1`, повідомлення `«Макет»: номер піна = номер рядка «Агента»`: у DOM-піна «Макета» підпис порожній і є вікно (`'', 1` замість `'1', 0`). Перевірка «Флоу» проходить — шар полотна «Флоу» не в режимі `local`, номер там уже був.
+
+- [ ] **Крок 5: код.** У `commenter/src/comment-layer.js`:
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+  /* Пін агента — силует логотипа (спека пінів 2.1): номер у тілі, ширина під номер (logoPinWidth: 24, 30, 36), без номера — логотип
+     із вікном рамки (.lgw, папір поверх силуету: крізь діру світила б тінь). Під ним два шари одного контуру: кільце вибору (.lgr,
+     видно лише в .sel) і заливка (.lgf) з кільцем паперу знизу (paint-order) — тон і стани дає CSS (.pin.lg). Висота 24 — як у
+     бульбашки; на телефоні CSS масштабує висоту, ширина йде за нею. */
+  function logoPinSVG(label) {
+    const w = logoPinWidth(label, 24), d = logoPinPath(w, 24);
+    return '<svg class="lgs" width="' + w + '" height="24" viewBox="0 0 ' + w + ' 24" aria-hidden="true">'
+      + '<path class="lgr" d="' + d + '"/><path class="lgf" d="' + d + '"/>'
+      + (label ? '' : '<path class="lgw" d="' + logoPinPath(24, 24, LOGO_WINDOW) + '"/>') + '</svg>';
+```
+Замінити на:
+```js
+  /* Пін агента — силует логотипа (спека пінів 2.1): номер у тілі (є завжди, і в каналі без команди), ширина під номер
+     (logoPinWidth: 24, 30, 36). Під ним два шари одного контуру: кільце вибору (.lgr, видно лише в .sel) і заливка (.lgf) з кільцем
+     паперу знизу (paint-order) — тон і стани дає CSS (.pin.lg). Висота 24 — як у бульбашки; на телефоні CSS масштабує висоту,
+     ширина йде за нею. */
+  function logoPinSVG(label) {
+    const w = logoPinWidth(label, 24), d = logoPinPath(w, 24);
+    return '<svg class="lgs" width="' + w + '" height="24" viewBox="0 0 ' + w + ' 24" aria-hidden="true">'
+      + '<path class="lgr" d="' + d + '"/><path class="lgf" d="' + d + '"/></svg>';
+```
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+    .pin.lg.sel .lgf{stroke-width:4px}
+    .pin.lg .lgw{fill:var(--pp)}
+    .pin.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:var(--lb)}
+```
+Замінити на:
+```js
+    .pin.lg.sel .lgf{stroke-width:4px}
+    .pin.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:var(--lb)}
+```
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+    .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
+    .root.local .seq{display:none}
+    .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
+```
+Замінити на:
+```js
+    .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
+    .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
+```
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+      this.appLocal = !!opts.local;   // «Локальні · мені» — інший колір піна, без номера
+```
+Замінити на:
+```js
+      this.appLocal = !!opts.local;   // «Локальні · мені»: канал без команди — усі піни агента (силует логотипа з номером)
+```
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+        this._paintPin(p, { label: this.appLocal ? '' : String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
+```
+Замінити на:
+```js
+        this._paintPin(p, { label: String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
+```
+
+<!-- replace: commenter/src/comment-layer.js -->
+Знайти:
+```js
+          : it.cluster ? String(it.ids.length) : (this.appLocal || !c ? '' : String(this._seqOf(c)));
+```
+Замінити на:
+```js
+          : it.cluster ? String(it.ids.length) : (c ? String(this._seqOf(c)) : '');
+```
+
+- [ ] **Крок 6: збірка.**
+  ```bash
+  (cd commenter && npm run build) && git status --short && shasum -a 256 app/vendor/comment-layer.min.js
+  ```
+  → `app/vendor зібрано, штамп записано`; серед змін — ` M app/vendor/comment-layer.min.js`, ` M commenter/build-stamp.json`, ` M commenter/src/comment-layer.js` і три тестові файли кроків 1 і 3; `shasum` → `195514511a0e5c27…`.
+
+- [ ] **Крок 7: зелений.** Юніт-прогін → `# pass 4289`, `# fail 0`.
+
+- [ ] **Крок 8: зелений живий.** `flow-comments` цілком (живий рядок «Спільних правил») → без падінь.
+
+- [ ] **Крок 9: коміт.**
+  ```bash
+  git add commenter/src/comment-layer.js app/vendor/comment-layer.min.js commenter/build-stamp.json tests/logo-pin.test.mjs tests/commenter-pin-palette.test.mjs tests/live/flow-comments.test.mjs && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(commenter): номер піна агента й у каналі без команди — той самий, що в рядку «Агента»; вікно логотипа в піні прибрано (рішення контролера 03.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- commenter/src/comment-layer.js app/vendor/comment-layer.min.js commenter/build-stamp.json tests/logo-pin.test.mjs tests/commenter-pin-palette.test.mjs tests/live/flow-comments.test.mjs
+  ```
+
+- [ ] **Крок 10: свідок.** Сховати номер у DOM-піні знову:
+  ```bash
+  perl -pi -e "s/\{ label: String\(this\._seqOf\(c\)\), mark/{ label: this.appLocal ? '' : String(this._seqOf(c)), mark/" commenter/src/comment-layer.js && node --test tests/logo-pin.test.mjs 2>&1 | grep -E '^# fail|^not ok'
+  ```
+  → `# fail 1`, `not ok … коментатор: у каналі без команди пін агента теж з номером…`. Потім `git checkout -- commenter/src/comment-layer.js` → той самий файл зелений (бандл не перезбирати).
+
+- [ ] **Крок 11: еталон коментатора.** `commenter-golden` з `DC_GOLDEN_WRITE=1`, потім:
+  ```bash
+  git diff --numstat tests/fixtures/commenter-golden
+  ```
+  → чотири рядки `0	2	tests/fixtures/commenter-golden/<файл>.html`: зі `STYLE` зникли два правила — `.pin.lg .lgw{fill:var(--pp)}` і `.root.local .seq{display:none}`. Потім `commenter-golden` без змінної → без падінь. Коміт:
+  ```bash
+  git add tests/fixtures/commenter-golden && git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(commenter-golden): еталон — без вікна піна й без сховку номера в каналі без команди" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/fixtures/commenter-golden
+  ```
+
+- [ ] **Крок 12: живі — повний перелік.** `grep` по всіх `tests/live` за селекторами піна, помічниками точки, рядками панелей і бандлом коментатора (32 файли):
+  ```bash
+  grep -lE '\.pin\b|pinPoint|pinCenter|pinsOf|cagent|\.lgf|\.lg\b|ds-bubble|ag-ic--bubble|comment-layer\.min|commenter-golden|_ds-ref|bubbleHTML|commentHTML|ag-ic|ag-it|cmt-row|CASES|ds\.html' tests/live/*.test.mjs
+  ```
+  По одному кожен файл зі списку → без падінь. `ds-ref`, `commenter-golden` і `flow-comments` уже пройдені в кроках 2.7, 4.11 і 4.8 — їх можна пропустити.
+
+---
+
+## Завдання 5: `ICONS.md` — пін агента й марка-логотип
 
 **Файли:**
 - Змінити: `ICONS.md`, `bin/icons-set.mjs` (лише коментар)
@@ -1400,7 +1655,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 ```
 - **Marks are not icons.** The Figma logo keeps its official drawing. The commenter's agent mark is the Deai logo itself: the outline and the frame's window from `app/logo.js`, filled, on its grid of 283. The commenter keeps a copy in `commenter/src/logo-pin.js`, and `tests/logo-pin.test.mjs` checks the copy against `app/logo.js`. The set's `agent` is the shell's icon for the agent panel.
 - **The agent's pin is the logo's silhouette, not an icon in a bubble (owner, 03.12.2026).** Every "icon inside a round pin" option was rejected, the earlier frame-eye-hand mark included.
-  - Shape: the number sits inside the logo outline. A pin with no number shows the logo with its window filled in paper.
+  - Shape: the number sits inside the logo outline. Every agent pin on the page has a number, in channels with no team too, and it matches the pin's row in the Agent panel. The logo with its window filled in paper is only for a DS bubble with no number (an Agent row without a pin number).
   - Size: height 24 (30 on a phone). Width 24, plus a quarter of the height for each extra digit; only the right half stretches.
   - Anchor: the tail tip (76.98 of 283 from the left, at the bottom) stands on the comment point.
   - Rings: paper 1.5 outside the fill. When selected, paper 2 plus a ring in the pin's tone.
@@ -1420,7 +1675,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 /** Імена коментатора → обʼєкт набору. Марка агента (`agent`) — не іконка: це логотип Deai (`comment-layer.js`, копія контуру — `logo-pin.js`). */
 ```
 
-- [ ] **Крок 2: зелений.** Юніт-прогін → `# pass 4256`, `# fail 0` (`icons-set` звіряє генератор із файлами: коментар генератора в них не потрапляє).
+- [ ] **Крок 2: зелений.** Юніт-прогін → `# pass 4289`, `# fail 0` (`icons-set` звіряє генератор із файлами: коментар генератора в них не потрапляє).
 
 - [ ] **Крок 3: коміт.**
   ```bash
@@ -1432,8 +1687,8 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 ## Звіт виконавця
 
 - SHA кожного коміту; числа юніт-прогону кожного кроку «червоний» / «зелений» і свідків.
-- Перелік живих файлів кроку 3.11 (і 2.8) з результатом кожного.
-- `git diff --stat 8065898..HEAD` — лише файли з карти й таблиці погодження.
+- Перелік живих файлів кроків 2.8, 3.11, 4.8 і 4.12 з результатом кожного.
+- `git diff --stat 4357e4b..HEAD` — лише файли з карти й таблиці погодження.
 
 ## Поза планом
 
