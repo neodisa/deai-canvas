@@ -625,6 +625,18 @@ class Refresh(unittest.TestCase):
         self.assertEqual(self.refresh(), [])
         self.assertEqual((_rb(f), os.stat(f).st_mtime_ns), (same, before))
 
+    def test_an_older_text_waits_for_the_version_to_grow(self):
+        """Реліз (04.12.2026): блок тієї самої версії з давнішим текстом (збірка до правок гайда) не переписується, доки
+        версія не зросте; на першому старті вищої версії він стає поточним блоком, текст поза блоком лишається."""
+        begin = agents_md.render_block(version='0.40.0').split('\n', 1)[0]
+        old = f'{begin}\n# Deai Canvas (guide 00000000)\nolder guide text\n{agents_md.END}\n'.encode()
+        d = self.space('a', agents=b'# mine\n\n' + old)
+        f = os.path.join(d, 'AGENTS.md')
+        self.assertEqual(agent_guide.refresh_spaces('0.40.0', log=self.logs.append), [])
+        self.assertEqual(_rb(f), b'# mine\n\n' + old)
+        self.assertEqual(agent_guide.refresh_spaces('0.41.0', log=self.logs.append), ['a'])
+        self.assertEqual(_rb(f), b'# mine\n\n' + agents_md.render_block(version='0.41.0').encode())
+
     def test_implicit_and_folderless_entries_are_skipped(self):
         self.reg['spaces'] += [dict(spaces.IMPLICIT), {'id': 'nopath'}, {'id': 'int', 'path': 5},
                                {'id': 'gone', 'path': os.path.join(self.tmp, 'nowhere')}]

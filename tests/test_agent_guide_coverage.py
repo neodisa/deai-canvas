@@ -20,6 +20,7 @@ DOCS = os.path.join(REPO, 'docs', 'agents')
 MODULES = os.path.join(REPO, 'app', 'modules')
 BIN = os.path.join(REPO, 'bin')
 INTERNAL = os.path.join(DOCS, '_internal.txt')
+FLOW_EDITS = os.path.join(REPO, 'app', 'flow_edits.py')
 ROUTE_RE = re.compile(r'/api/[a-z0-9]+(?:-[a-z0-9]+)*')
 #: Маршрут у коді: рядок у будь-яких лапках; хвіст (`/`, `/файл`) — маршрут із префіксною роздачею (`/api/<префікс>/…`).
 ROUTE_LITERAL_RE = re.compile(r"""['"](/api/[a-z0-9-]+)(?:/[^'"]*)?['"]""")
@@ -116,6 +117,37 @@ def inbox_documented(sub, text):
     return re.search(r'inbox\.py(?:\s+(?:--task(?:=|\s+)\S+|--all|--where))*\s+' + re.escape(sub) + r'(?=\s|$)', text) is not None
 
 
+def module_tuple(code, name):
+    """Кортеж рядків `NAME = ('a', 'b', …)` верхнього рівня модуля (без імпорту); нема чи не кортеж рядків — `None`."""
+    for node in ast.parse(code).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            v = node.value
+            if isinstance(v, ast.Tuple) and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in v.elts):
+                return tuple(e.value for e in v.elts)
+    return None
+
+
+def table_first_column(text, heading):
+    """Імена в бектиках з першої клітинки кожного рядка ПЕРШОЇ таблиці після рядка `heading` (рядок заголовка таблиці й
+    роздільник пропускаються). Рядка нема — `None`."""
+    lines = text.split('\n')
+    try:
+        i = next(n for n, line in enumerate(lines) if line.strip().startswith(heading))
+    except StopIteration:
+        return None
+    rows, started = [], False
+    for line in lines[i + 1:]:
+        if line.startswith('|'):
+            started = True
+            rows.append(line)
+        elif started:
+            break
+    out = set()
+    for row in rows[2:]:
+        out |= set(re.findall(r'`([^`]+)`', row.split('|')[1]))
+    return out
+
+
 class Helpers(unittest.TestCase):
     """Сторож сам перевіряється на вигаданих входах: що саме він ловить."""
 
@@ -153,6 +185,15 @@ class Helpers(unittest.TestCase):
         self.assertFalse(inbox_documented('reply', 'inbox.py --all then reply later'))
         self.assertFalse(inbox_documented('reply', 'inbox.py resolve <id> --reason reply '))
 
+
+    def test_module_tuple_and_table_first_column(self):
+        self.assertEqual(module_tuple("A = ('x', 'y')\nB = ['z']\nC = ('q', 1)", 'A'), ('x', 'y'))
+        self.assertIsNone(module_tuple("B = ['z']", 'B'))
+        self.assertIsNone(module_tuple("C = ('q', 1)", 'C'))
+        self.assertIsNone(module_tuple("x = 1", 'A'))
+        doc = "intro\n### Kinds\n\n| Kind | x |\n|---|---|\n| `a`, `b` | `not-me` |\n| `c` | y |\n\n| `later` | z |\n"
+        self.assertEqual(table_first_column(doc, '### Kinds'), {'a', 'b', 'c'})
+        self.assertIsNone(table_first_column(doc, '### None'))
 
 class Coverage(unittest.TestCase):
     @classmethod
@@ -227,6 +268,36 @@ class Coverage(unittest.TestCase):
         for sub in ('take', 'resolve', 'reply'):
             with self.subTest(subcommand=sub):
                 self.assertTrue(inbox_documented(sub, flow), f'inbox.py {sub}: no example in docs/agents/flow.md')
+
+    def test_every_flow_edit_kind_is_in_both_tables_of_the_flow_topic(self):
+        """Кожен `KINDS` журналу правок (`app/flow_edits.py`) — рядок таблиці «що кожен вид означає» і таблиці `target` у темі
+        `flow`, і навпаки: новий вид правки без рядка для агента валить тест, як і новий маршрут."""
+        kinds = module_tuple(_read(FLOW_EDITS), 'KINDS')
+        self.assertTrue(kinds and len(kinds) >= 10, 'app/flow_edits.py has no KINDS tuple of strings')
+        flow = self.texts['topic:flow']
+        for heading in ('### What each kind means', '**Targets.**'):
+            documented = table_first_column(flow, heading)
+            with self.subTest(table=heading):
+                self.assertIsNotNone(documented, f'docs/agents/flow.md has no «{heading}» table')
+                self.assertEqual(sorted(set(kinds) - documented), [],
+                                 f'flow-edit kinds of app/flow_edits.py missing from the «{heading}» table of docs/agents/flow.md')
+                self.assertEqual(sorted(documented - set(kinds)), [],
+                                 f'the «{heading}» table of docs/agents/flow.md lists kinds app/flow_edits.py does not have')
+
+    def test_every_flow_edit_status_is_in_the_flow_topic(self):
+        """`STATUSES` журналу: кожен названо в абзаці «Statuses.» теми `flow`; приклади `"status": "…"` — лише з них."""
+        statuses = module_tuple(_read(FLOW_EDITS), 'STATUSES')
+        self.assertTrue(statuses, 'app/flow_edits.py has no STATUSES tuple of strings')
+        flow = self.texts['topic:flow']
+        start = flow.find('**Statuses.**')
+        self.assertGreaterEqual(start, 0, 'docs/agents/flow.md has no «**Statuses.**» paragraph')
+        end = flow.find('\n\n', start)
+        para = flow[start:end if end >= 0 else len(flow)]
+        for st in statuses:
+            with self.subTest(status=st):
+                self.assertIn(f'`{st}`', para, f'status {st} of app/flow_edits.py is not in the Statuses paragraph of docs/agents/flow.md')
+        used = set(re.findall(r'"status"\s*:\s*"([^"|]+)"', flow))
+        self.assertEqual(sorted(used - set(statuses)), [], 'docs/agents/flow.md shows a status app/flow_edits.py does not have')
 
     def test_module_roles_match_the_modules_topic(self):
         text = _read(os.path.join(DOCS, 'modules.md'))
