@@ -2,13 +2,13 @@
  * Острівець v2 у справжньому застосунку (спека компонентів 8.1, хвиля 4). Стан агента — лише в капсулі «Агент»:
  *   A таблиця станів: кожен стан дає марці позу, пігулці — слово (UK/EN) і назву, живій області — текст; ширина капсули стала;
  *   B одна оголошення на справжню зміну, жодного на перемальовку того самого стану; вузли не перестворюються;
- *   D intro: `appear` 2440 мс на початку сесії, не в `off`;
+ *   D intro: `appear` 2440 мс на початку сесії;
  *   E договір із полотном: рядок = --ds-h-island, рядок чипів = --ds-h-island-chips, один рядок, ширину не міняє;
  *     відступ полотна (`__dcIslandInset`, його питає коментатор) росте рівно на рядок чипів, тож острівець у done його не перекриває; тост над чипами;
  *   F чипи = змінені сторінки, клік відкриває сторінку;
  *   G інструменти поруч із капсулою на місці й клікабельні; пігулка відкриває панель агента;
  *   H рядки «правки Флоу» таблиці 8.1: waiting, editing; пріоритет перед сесією;
- *   O `off`: хук не підключено й серцебиття нема; серцебиття сильніше.
+ *   O хук не підключено: острівець показує те, що відбувається (спокій «Агент» або «Чекає»), а не «Вимкнено»; серцебиття сильніше.
  * Знімки (EN/UK, кожен стан): `DC_SHOT_DIR=<тека> live tests/live/island-wave4.test.mjs`.
  */
 import assert from "node:assert/strict";
@@ -111,24 +111,51 @@ for (const lang of ["uk", "en"]) {
   });
 }
 
-test("O: `off` — хук не підключено й серцебиття нема; свіже серцебиття доводить звʼязок і сильніше", async () => {
-  /* Простір потрібен, щоб знати, чий хук питати: без шару просторів (фікстура вище) `off` недосяжний за визначенням. */
+/* Простір потрібен, щоб знати, чий хук питати; без шару просторів стан хука не читається взагалі. */
+async function withMissingHook(run) {
   const fx = taskFixture({ html, pages: PAGES });
   const srv = await startServer(null, { portBase: PORT_BASE + 200, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }] });
-  try {
-    for (const lang of ["uk", "en"]) {
-      Object.assign(ctl, { view: null, hook: "missing", recent: [] });
-      const page = await open({ lang, base: srv.url });
-      try {
-        await stateIs(page, "off"); await introOver(page);
-        const s = await read(page);
-        assert.equal(s.pose, "off"); assert.deepEqual(s.words, [SPEC_WORDS[lang].off]);
-        await shoot(page, lang, "off");
-        ctl.view = sess("working", "dev"); await poll(page); await stateIs(page, "working");
-      } finally { await page.close(); }
-    }
-  } finally { srv.child.kill(); }
-});
+  try { await run(srv, fx); } finally { srv.child.kill(); }
+}
+
+test("O1: хук не підключено, правок нема — спокій «Агент», марка не приглушена, не «Вимкнено»; серцебиття сильніше", () => withMissingHook(async (srv) => {
+  for (const lang of ["uk", "en"]) {
+    Object.assign(ctl, { view: null, hook: "missing", recent: [] });
+    const page = await open({ lang, base: srv.url });
+    try {
+      await stateIs(page, "idle"); await introOver(page);
+      await page.waitForTimeout(500);   // читання хука встигло відповісти «missing»
+      const s = await read(page);
+      assert.equal(s.state, "idle", "хука нема й правок нема — не «off»");
+      assert.equal(s.pose, SPEC_POSE.idle); assert.notEqual(s.pose, "off");
+      assert.deepEqual(s.words, [SPEC_WORDS[lang].idle]);
+      assert.equal(s.label, SPEC_NAME[lang]);
+      assert.equal(await page.locator('#hud .ds-island [data-am-state="off"]').count(), 0, "марка не мусить бути в позі «off»");
+      const op = await page.evaluate(() => { const m = document.querySelector("#hud .ds-island__mark"); const out = []; for (let e = m; e && e.id !== "hud"; e = e.parentElement) out.push(getComputedStyle(e).opacity); return out; });
+      assert.ok(op.every((o) => o === "1"), `марка приглушена: ${op}`);
+      await shoot(page, lang, "hook-missing-idle");
+      ctl.view = sess("working", "dev"); await poll(page); await stateIs(page, "working");
+    } finally { await page.close(); }
+  }
+}));
+
+test("O2: хук не підключено, правка Флоу чекає — «Чекає» / «Waiting», не «Вимкнено»", () => withMissingHook(async (srv, fx) => {
+  const put = (edits) => { writeFileSync(path.join(fx.it1, "flow.json"), JSON.stringify(FLOW)); writeFileSync(path.join(fx.it1, "flow-edits.json"), JSON.stringify({ version: 1, edits })); };
+  for (const lang of ["uk", "en"]) {
+    Object.assign(ctl, { view: null, hook: "missing", recent: [] });
+    put([edit("fe_cccccc", 1, { status: "working", replies: QUESTION })]);
+    const page = await open({ lang, base: srv.url });
+    try {
+      await page.click('#bar [data-act="mode"][data-val="flow"]'); await page.waitForSelector("#flow-root .fv-node");
+      await stateIs(page, "waiting"); await introOver(page);
+      await page.waitForTimeout(500);
+      const s = await read(page);
+      assert.equal(s.state, "waiting", "хука нема, але правка чекає — не «off»");
+      assert.equal(s.pose, SPEC_POSE.waiting); assert.deepEqual(s.words, [SPEC_WORDS[lang].waiting]);
+      await shoot(page, lang, "hook-missing-waiting");
+    } finally { await page.close(); rmSync(path.join(fx.it1, "flow-edits.json"), { force: true }); }
+  }
+}));
 
 test("B: одне оголошення на справжню зміну; жодного на перемальовку того самого стану; вузли не перестворюються", async () => {
   Object.assign(ctl, { view: null, hook: "ok", recent: [] });
@@ -314,14 +341,15 @@ test("Мова: перемикання UK→EN через ⌘K перебудо�
   } finally { await page.close(); }
 });
 
-test("off: «Підключити» / «Відключити» на екрані «Підключення» одразу міняють острівець, без перезавантаження", async () => {
-  /* Справжній сервер і справжній хук: стан `off` береться з тієї ж відповіді `/api/agents-md`, що її міняють кнопки розділу. */
+test("«Підключити» / «Відключити» на екрані «Підключення» острівець не вимикають: він лишається в спокої («Агент») з хуком і без нього", async () => {
+  /* Справжній сервер і справжній хук: стан хука береться з тієї ж відповіді `/api/agents-md`, що її міняють кнопки розділу. */
   const fx = taskFixture({ html, pages: PAGES });
   const srv = await startServer(null, { portBase: PORT_BASE + 300, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }] });
   Object.assign(ctl, { view: null, hook: "ok", recent: [] });
   const page = await open({ base: srv.url, realHook: true });
   try {
-    await stateIs(page, "off");
+    await stateIs(page, "idle"); await page.waitForTimeout(600);
+    assert.equal(await page.locator('#hud .ds-island[data-state="off"]').count(), 0);
     await page.click('[data-act="settings"]');
     await page.waitForSelector(".set-nav", { timeout: 15000 });
     await page.click('.set-nav [data-v="agents"]');
@@ -331,7 +359,8 @@ test("off: «Підключити» / «Відключити» на екрані
     await page.waitForFunction(() => !document.querySelector("#cv-toast.show"), null, { timeout: 15000 });
     await page.click('[data-claude] [data-v="unhook"]');
     await page.waitForSelector('[data-claude="ok"][data-hook="missing"]', { timeout: 15000 });
-    await stateIs(page, "off");
+    await stateIs(page, "idle"); await page.waitForTimeout(600);
+    assert.equal(await page.locator('#hud .ds-island[data-state="off"]').count(), 0);
     assert.deepEqual(page.__errors, []);
   } finally { await page.close(); srv.child.kill(); }
 });
