@@ -20,7 +20,7 @@
 - Таблиця клієнтів `docs/superpowers/specs/2026-12-04-agent-clients-research.md` — формати виводу хуків.
 
 **Передумови:**
-- **База** — int, яку контролер дасть разом зі слотом (після тегу 0.41 і «коментаря без режиму»). Блоки зібрано з перевіреної збірки над int `f0d33c9`: кожен «Знайти» нижче рівно один раз є в `f0d33c9`, а застосування всіх блоків дає збірку байт у байт (юніт-набори Python і Node — зелені, живий файл плану й шість зачеплених живих — зелені).
+- **База** — `4c50275` (тег v0.41.0, main); гілку виконавця брати з неї. Блоки зібрано з перевіреної збірки над int `f0d33c9` (юніт-набори Python і Node — зелені, живий файл плану й шість зачеплених живих — зелені) і 04.12 перенесено на `4c50275`: кожен «Знайти» нижче рівно один раз є в `4c50275`, номери рядків — на `4c50275`, а застосування всіх блоків дає ту саму збірку плюс зміни 0.41. На `4c50275` разом із планом Б: Node — 4284/4284, `test_serve` і файли Python обох планів — OK; повний Python-набір і живі файли на новій базі проганяє виконавець.
 - **Якщо «Знайти» не знайшлось** (код посунув «коментар без режиму»): знайдіть те саме місце за якорем, названим у кроці, внесіть ту саму зміну й назвіть це в звіті контролерові. Не переписуйте сусідній код.
 - **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
 
@@ -390,7 +390,7 @@ def edits_waiting(task, iterations):
 
 - [ ] **Step 4: `inbox.py` бере правила з модуля** (п'ять замін)
 
-Знайти (`bin/inbox.py`, на `f0d33c9` — рядок 48):
+Знайти (`bin/inbox.py`, на `4c50275` — рядок 48):
 
 ````python
                    NAME_RE, _iter_dir)
@@ -417,7 +417,7 @@ LOCAL_FILE = agent_counts.LOCAL_FILE
 MIN_PREFIX = 6
 ````
 
-Знайти (`bin/inbox.py`, на `f0d33c9` — рядок 355):
+Знайти (`bin/inbox.py`, на `4c50275` — рядок 355):
 
 ````python
 
@@ -437,7 +437,7 @@ def show_pins(pins, label, tag, where=None):
     if openp:
 ````
 
-Знайти (`bin/inbox.py`, на `f0d33c9` — рядок 483):
+Знайти (`bin/inbox.py`, на `4c50275` — рядок 483):
 
 ````python
 def _iteration_dirs(task):
@@ -487,7 +487,7 @@ def _read_flow(d):
 
 ````
 
-Знайти (`bin/inbox.py`, на `f0d33c9` — рядок 580):
+Знайти (`bin/inbox.py`, на `4c50275` — рядок 580):
 
 ````python
             continue
@@ -520,7 +520,7 @@ def _read_flow(d):
             continue
 ````
 
-Знайти (`bin/inbox.py`, на `f0d33c9` — рядок 735):
+Знайти (`bin/inbox.py`, на `4c50275` — рядок 735):
 
 ````python
     elif proj_err is None:
@@ -542,7 +542,7 @@ def _read_flow(d):
 
 - [ ] **Step 5: `serve.py` — імпорт і `for_agent`**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 37):
+Знайти (`app/serve.py`, на `4c50275` — рядок 37):
 
 ````python
 import pages_model as pm  # чиста модель сторінок ітерації (Task 1)
@@ -561,7 +561,7 @@ import spaces  # простори машини: який файл задач д�
 import isolation  # закон ізоляції й шви тестів (4d-4b; раніше `implicit.py`)
 ````
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 4033):
+Знайти (`app/serve.py`, на `4c50275` — рядок 4033):
 
 ````python
     if store == 'local':
@@ -588,7 +588,7 @@ import isolation  # закон ізоляції й шви тестів (4d-4b; �
   for f in test_agent_counts.py test_inbox.py; do T=$(mktemp -d); HOME=$T DEAI_HOME=$T/deai python3 -B -m unittest discover -s tests -p "$f" || break; done
   ```
 
-  Очікується: `Ran 10 tests … OK` і `Ran 130 tests … OK` (на `f0d33c9`; на новішій базі в інбоксі може бути більше тестів — головне `OK`). `for_agent` кличуть ще `bin/state.py` і маршрут `/comments`: `grep -rln "for_agent" tests/*.py` і прогнати кожен знайдений файл так само.
+  Очікується: `Ran 10 tests … OK` і `Ran 130 tests … OK` (на `4c50275`; на новішій базі в інбоксі може бути більше тестів — головне `OK`). `for_agent` кличуть ще `bin/state.py` і маршрут `/comments`: `grep -rln "for_agent" tests/*.py` і прогнати кожен знайдений файл так само.
 
 - [ ] **Step 7: Коміт**
 
@@ -1828,7 +1828,7 @@ if __name__ == '__main__':
 
 - [ ] **Step 3: `serve.py` — імпорти**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 46):
+Знайти (`app/serve.py`, на `4c50275` — рядок 46):
 
 ````python
 import agent_guide  # живий гайд агента й автооновлення блоків AGENTS.md (23.11.2026)
@@ -1851,7 +1851,7 @@ import deai_modules  # вбудовані модулі (етап 2а): хто в
 
 - [ ] **Step 4: `serve.py` — сталі, `VIEWS`, `_team_waiting`, `TEAM`** (після `FLOW_EDITS_BODY_MAX`; потік — через `_in_space`, як вимагає охоронець у `tests/test_spaces_serve.py`)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6186):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6191):
 
 ````python
 #: даних це кілька КБ; 8 МіБ — стеля запису, а не очікуваний розмір.
@@ -1896,7 +1896,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 5: `serve.py` — `_send_empty` після `_send_text`**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6564):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6569):
 
 ````python
         self.wfile.write(body)
@@ -1922,7 +1922,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 6: `serve.py` — таблиці маршрутів** (`/api/agent-state` — реєстровий: простір — параметр; `/api/view-state` — машини: без простору й задач)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6750):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6755):
 
 ````python
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
@@ -1943,7 +1943,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
 ````
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6756):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6761):
 
 ````python
     #: Обробники самі й тотально збирають контекст (простір, задача). Точна відповідність (шлях без query), кожен маршрут окремо.
@@ -1966,7 +1966,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 7: `serve.py` — GET**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6929):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6934):
 
 ````python
         if self.path.split('?')[0] == '/api/agent-guide':
@@ -1989,7 +1989,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 8: `serve.py` — межі тіла (413 до читання)**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 8476):
+Знайти (`app/serve.py`, на `4c50275` — рядок 8481):
 
 ````python
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
@@ -2015,7 +2015,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 9: `serve.py` — POST**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 8526):
+Знайти (`app/serve.py`, на `4c50275` — рядок 8531):
 
 ````python
         elif self.path == '/api/claude-status':
@@ -2039,7 +2039,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 10: `serve.py` — `_agent_guide_get` віддає збирання гайда `_live_guide`; три нові обробники**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 10094):
+Знайти (`app/serve.py`, на `4c50275` — рядок 10099):
 
 ````python
             self._space_error(404, 'unknown-space', 'unknown space')
@@ -2066,7 +2066,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
         modules, own = [], []
 ````
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 10116):
+Знайти (`app/serve.py`, на `4c50275` — рядок 10121):
 
 ````python
                     own.append({'id': e['id'], 'trust': e.get('trust'),
@@ -2154,7 +2154,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
   Охоронець `CurrentTaskReadGuard` у `tests/test_serve.py` знає поіменно, ХТО в `serve.py` питає `spaces.space_current_task`. Виклик
   переїхав з `_agent_guide_get` у `_live_guide` (той самий, лише читання) — перенести дозвіл:
 
-Знайти (`tests/test_serve.py`, на `f0d33c9` — рядок 8322):
+Знайти (`tests/test_serve.py`, на `4c50275` — рядок 8322):
 
 ````python
     #: обробник даних задачі: `_pin_current_space` фіксує простір запиту на вході, `task_anywhere`
@@ -2193,7 +2193,7 @@ LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 
 - [ ] **Step 13: Тема `hooks`**
 
-Знайти (`docs/agents/hooks.md`, на `f0d33c9` — рядок 1):
+Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 1):
 
 ````markdown
 # Hooks
@@ -2215,7 +2215,7 @@ asks for it (`SETUP.md` in `<deai>`, section «Agent status»): nothing else in 
 The same section has a `SessionStart` hook that prints the live guide (`GET /api/agent-guide`) at the start of a Claude Code session.
 ````
 
-Знайти (`docs/agents/hooks.md`, на `f0d33c9` — рядок 118):
+Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 118):
 
 ````markdown
 second one finds the folder clean. The push step is not part of that lock. Only `cwd` is read from the body, nothing of it is kept; a body over
@@ -2264,7 +2264,7 @@ without both: `404 unknown-space` is a wrong id, `404 no-space` a folder outside
 
 - [ ] **Step 14: `_internal.txt`**
 
-Знайти (`docs/agents/_internal.txt`, на `f0d33c9` — рядок 18):
+Знайти (`docs/agents/_internal.txt`, на `4c50275` — рядок 18):
 
 ````text
 /api/module-ui — the panel of a module's tool, loaded by the canvas into a sandboxed frame (served by prefix)
@@ -2467,7 +2467,7 @@ export function createViewReporter({ getLoc, isVisible, tab, send, beacon, now =
 
 - [ ] **Step 4: Проводка в `app.js`**
 
-Знайти (`app/app.js`, на `f0d33c9` — рядок 47):
+Знайти (`app/app.js`, на `4c50275` — рядок 47):
 
 ````js
 import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
@@ -2486,7 +2486,7 @@ import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
 ````
 
-Знайти (`app/app.js`, на `f0d33c9` — рядок 9164):
+Знайти (`app/app.js`, на `4c50275` — рядок 9172):
 
 ````js
    відновленої сторінки може бути годинної давнини. */
@@ -2545,7 +2545,7 @@ addEventListener('pagehide', () => viewReport.leave());
 
 - [ ] **Step 1: Написати тест, що падає**
 
-Знайти (`tests/test_agent_guide.py`, на `f0d33c9` — рядок 528):
+Знайти (`tests/test_agent_guide.py`, на `4c50275` — рядок 528):
 
 ````python
         self.assertNotRegex(self.block, r'\{(?:version|index|guide)\}')
@@ -2576,7 +2576,7 @@ addEventListener('pagehide', () => viewReport.leave());
 
 - [ ] **Step 3: Каркас**
 
-Знайти (`app/templates/agents.md`, на `f0d33c9` — рядок 9):
+Знайти (`app/templates/agents.md`, на `4c50275` — рядок 9):
 
 ````markdown
 
@@ -2626,7 +2626,7 @@ this session, read the state at the start and before you act on the canvas:
   T=$(mktemp -d); HOME=$T DEAI_HOME=$T/deai python3 -B -c "import sys; sys.path.insert(0, 'app'); import agents_md; b = agents_md.render_block(version='0.99.0'); print('newlines', b.count(chr(10)), 'bytes', len(b.encode()))"
   ```
 
-  Очікується: `newlines 79 bytes 5543` на `f0d33c9` (рядок для теми `mcp` плану Б лишається вільним).
+  Очікується: `newlines 79 bytes 5543` на `4c50275` (рядок для теми `mcp` плану Б лишається вільним).
 
 - [ ] **Step 5: Коміт**
 
@@ -2753,7 +2753,7 @@ guardRealDeai();
 
 - [ ] **Step 2: Спостерігачі запитів**
 
-Знайти (`tests/live/tasks-home.test.mjs`, на `f0d33c9` — рядок 307):
+Знайти (`tests/live/tasks-home.test.mjs`, на `4c50275` — рядок 307):
 
 ````js
    запит до схованого макета. Жоден ІНШИЙ `space*` (`space-peek`, `space-new`…) у цей список не
@@ -2773,7 +2773,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
    «Задачі» мовчить — макет схований, а вихід з екрана однаково перезавантажує рамку. */
 ````
 
-Знайти (`tests/live/spaces-flows.test.mjs`, на `f0d33c9` — рядок 858):
+Знайти (`tests/live/spaces-flows.test.mjs`, на `4c50275` — рядок 858):
 
 ````js
   const seen = watchApi(page);
@@ -2793,7 +2793,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
 
 ````
 
-Знайти (`tests/live/tasks-crud.test.mjs`, на `f0d33c9` — рядок 114):
+Знайти (`tests/live/tasks-crud.test.mjs`, на `4c50275` — рядок 114):
 
 ````js
   await page.fill("#tf-id", "x");
@@ -2813,7 +2813,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   await page.waitForFunction(() => /кошик/i.test(document.querySelector('#th-new-slot [data-form-error]')?.textContent || ""));
 ````
 
-Знайти (`tests/live/tasks-crud.test.mjs`, на `f0d33c9` — рядок 380):
+Знайти (`tests/live/tasks-crud.test.mjs`, на `4c50275` — рядок 380):
 
 ````js
   const { page } = await studio(t, 1300);
@@ -2833,7 +2833,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   await page.keyboard.press("F2");
 ````
 
-Знайти (`tests/live/tasks-crud.test.mjs`, на `f0d33c9` — рядок 473):
+Знайти (`tests/live/tasks-crud.test.mjs`, на `4c50275` — рядок 473):
 
 ````js
   const { page, file } = await studio(t, 1700);
@@ -2853,7 +2853,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   await page.waitForSelector("#th-menu");
 ````
 
-Знайти (`tests/live/wizard.test.mjs`, на `f0d33c9` — рядок 253):
+Знайти (`tests/live/wizard.test.mjs`, на `4c50275` — рядок 253):
 
 ````js
   context.on("request", (r) => {
@@ -2873,7 +2873,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   });
 ````
 
-Знайти (`tests/live/connections.test.mjs`, на `f0d33c9` — рядок 233):
+Знайти (`tests/live/connections.test.mjs`, на `4c50275` — рядок 233):
 
 ````js
   context.on("request", (r) => {
@@ -2893,7 +2893,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   });
 ````
 
-Знайти (`tests/live/modules.test.mjs`, на `f0d33c9` — рядок 101):
+Знайти (`tests/live/modules.test.mjs`, на `4c50275` — рядок 101):
 
 ````js
     page.on("console", (m) => { if (m.type() === "error") logs[bucket].push(m.text()); });
@@ -2913,7 +2913,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
   const page = await context.newPage();
 ````
 
-- [ ] **Step 3: Ще раз перебрати `tests/live`** (база могла додати спостерігачів після `f0d33c9`):
+- [ ] **Step 3: Ще раз перебрати `tests/live`** (база могла додати спостерігачів після `4c50275`):
 
   ```bash
   grep -n 'on("request"\|on(.request.\|on("requestfailed"\|on("response"\|\.route(' tests/live/*.mjs | grep -v 'view-state'

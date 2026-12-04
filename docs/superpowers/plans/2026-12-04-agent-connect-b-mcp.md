@@ -20,14 +20,14 @@
 - Протокол — опубліковані сторінки MCP 2026-07-28 (`basic`, `basic/versioning`, `basic/transports/stdio`, `server/discover`, `server/tools`, `server/utilities/caching`) і 2025-11-25 / 2025-06-18 (`basic/lifecycle`, `server/tools`, `basic/utilities/ping`).
 
 **Передумови:**
-- **План А влито.** База — int, яку контролер дасть разом зі слотом (після плану А). Блоки зібрано з перевіреної збірки «`f0d33c9` + план А»: кожен «Знайти» нижче рівно один раз є в ній, а застосування всіх блоків дає збірку байт у байт (юніт-файли плану, охоронці гайду й Node — зелені; мутації — `KILLED`; живий файл плану був зелений з тостом застосунку, з тостом DS — ще не прогнаний). Повні набори, живий `agent-show` з тостом DS і три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
+- **План А влито.** База — гілка виконавця з `4c50275` (тег v0.41.0) після плану А. Блоки зібрано з перевіреної збірки «`f0d33c9` + план А» і 04.12 перенесено на «`4c50275` + план А» (у заголовках «Знайти» — `4c50275`, номери рядків — на цій збірці): кожен «Знайти» нижче рівно один раз є в ній, а застосування всіх блоків дає збірку байт у байт (юніт-файли плану, охоронці гайду й Node — зелені; мутації — `KILLED`; живий файл плану був зелений з тостом застосунку, з тостом DS — ще не прогнаний). Повні набори, живий `agent-show` з тостом DS і три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
 - **Якщо «Знайти» не знайшлось** (код посунули інші зміни): знайдіть те саме місце за якорем, названим у кроці, внесіть ту саму зміну й назвіть це в звіті контролерові. Не переписуйте сусідній код.
 - **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
 
 **Відхилення від тексту спеки (назвати контролерові):**
 1. `pages` читає дерево сторінок локально (`pages_model`), а не `GET /api/iteration-pages`: маршрут не дає абсолютних шляхів до `index.html`, а саме їх агент і правитиме.
 2. `shot` бере манифест з `GET /api/shots`, а сам файл знімка читає з диска: жоден маршрут не віддає байти знімка для агента.
-3. Час життя тоста «Агент показує» (контролер 04.12: тост DS, і прохання не сміє тихо зникнути, поки дизайнер дивиться деінде): тост живе, поки живе прохання на сервері — 10 хв (`SHOW_TOAST_MS` = `agent_show.TTL_S`), або доки його не закриють (×), не натиснуть «Показати» чи не замінить наступне прохання (тост DS один на екрані). Пауза під курсором і фокусом — з компонента. Ведучого тостів DS в оболонці на `f0d33c9` ще нема (`ds-toast.js` вживає лише вітрина ДС): `dsToastHost()` бере наявний `.ds-toasts` чи ставить один (`toastHostHTML()`) з першим тостом — коли сесія ДС поставить ведучого в оболонку, функція візьме його. Старий тост застосунку (`#cv-toast`) лишається для решти повідомлень, тож до переходу всіх тостів на DS живих областей дві.
+3. Час життя тоста «Агент показує» (контролер 04.12: тост DS, і прохання не сміє тихо зникнути, поки дизайнер дивиться деінде): тост живе, поки живе прохання на сервері — 10 хв (`SHOW_TOAST_MS` = `agent_show.TTL_S`), або доки його не закриють (×), не натиснуть «Показати» чи не замінить наступне прохання (тост DS один на екрані). Пауза під курсором і фокусом — з компонента. Ведучого тостів DS в оболонці на `4c50275` ще нема (`ds-toast.js` вживає лише вітрина ДС): `dsToastHost()` бере наявний `.ds-toasts` чи ставить один (`toastHostHTML()`) з першим тостом — коли сесія ДС поставить ведучого в оболонку, функція візьме його. Старий тост застосунку (`#cv-toast`) лишається для решти повідомлень, тож до переходу всіх тостів на DS живих областей дві.
 4. Елемент обводиться інлайн-контуром того самого кольору, що спалах коментатора (`#FBBC55`), а не класом `cl-el-flash`: коментатора в кадрі може й не бути.
 5. `guide` віддає довгу тему частинами (`offset`): тема `flow` — понад 29 000 знаків, більше за межу відповіді.
 6. `comments` і `flow_edits` мають `offset` і `limit` (спека: `limit`/`offset`); `flow_edits` показує ті самі правки, що `inbox.py` (записані у флоу чи з нечитним `flow.json`).
@@ -645,7 +645,7 @@ def port(home, env=None):
 
 - [ ] **Step 5: `serve.py` — імпорти** (`agent_show` теж: його модуль — у Task 3, маршрути — у Task 4)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 50):
+Знайти (`app/serve.py`, на `4c50275` — рядок 50):
 
 ````python
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
@@ -667,7 +667,7 @@ import deai_modules  # вбудовані модулі (етап 2а): хто в
 
 - [ ] **Step 6: `serve.py` — `serve_main` пише `canvas.json`** одразу після `make_server` (порт уже відомий; крок не валить старт). Ізольований прогін на справжньому домі нічого не пише (`isolation.writes_allowed`). Живий тест Task 8 доводить запис.
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 11518):
+Знайти (`app/serve.py`, на `4c50275` — рядок 11523):
 
 ````python
     srv = make_server(port)
@@ -974,7 +974,7 @@ if __name__ == '__main__':
 
   І в `tests/test_agent_state.py` — нові підказки й дані обʼєктом:
 
-Знайти (`tests/test_agent_state.py`, на `f0d33c9` — рядок 82):
+Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 82):
 
 ````python
         self.assertEqual(st.guide_line('1a2b3c4d', '0.43.0', ['flow', 'hooks'], 8765, 'p'),
@@ -998,7 +998,7 @@ if __name__ == '__main__':
     def test_hook_output_per_client(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `f0d33c9` — рядок 157):
+Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 157):
 
 ````python
         out = self.build(None, team=lambda s, t: 2)
@@ -1019,7 +1019,7 @@ if __name__ == '__main__':
     def test_every_line_is_capped(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `f0d33c9` — рядок 196):
+Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 196):
 
 ````python
         self.assertTrue(self.build(None, seen=seen, key='claude:s1').endswith('no change since you last looked'))
@@ -1040,7 +1040,7 @@ if __name__ == '__main__':
     def test_bad_version_is_not_echoed(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `f0d33c9` — рядок 208):
+Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 208):
 
 ````python
         self.assertIs(st.topic_hashes('0.99.0') == h, True)
@@ -1086,7 +1086,7 @@ class Collect(SpaceCase):
 
 - [ ] **Step 3: `agent_state.py` — дані обʼєктом і підказки**
 
-Знайти (`app/agent_state.py`, на `f0d33c9` — рядок 129):
+Знайти (`app/agent_state.py`, на `4c50275` — рядок 129):
 
 ````python
     first = changed[0]
@@ -1107,7 +1107,7 @@ class Collect(SpaceCase):
 
 ````
 
-Знайти (`app/agent_state.py`, на `f0d33c9` — рядок 233):
+Знайти (`app/agent_state.py`, на `4c50275` — рядок 233):
 
 ````python
 
@@ -1137,7 +1137,7 @@ def collect(entry, *, version, view, team):
     sname, _color = spaces.space_meta(entry)
 ````
 
-Знайти (`app/agent_state.py`, на `f0d33c9` — рядок 246):
+Знайти (`app/agent_state.py`, на `4c50275` — рядок 246):
 
 ````python
     task = tasks.get(tid) if tid else None
@@ -1193,7 +1193,7 @@ def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics
 
 - [ ] **Step 4: `serve.py` — `SHOWS` і межа тіла 4 КіБ** (після `VIEWS`)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6196):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6201):
 
 ````python
 #: Останній звіт кожної вкладки канваса (спека «Що відкрито: звіт вкладки»): у памʼяті, на диск — нічого.
@@ -1216,7 +1216,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 5: `serve.py` — таблиця маршрутів** (`/api/agent-show` — реєстровий: простір — параметр, префікс задачі `/t/<id>/` — 400)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6785):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6790):
 
 ````python
                         '/api/module-tool', '/api/module-action',
@@ -1238,7 +1238,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 6: `serve.py` — GET** (після `/api/agent-state`)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 6968):
+Знайти (`app/serve.py`, на `4c50275` — рядок 6973):
 
 ````python
         if self.path.split('?')[0] == '/api/agent-state':
@@ -1261,7 +1261,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 7: `serve.py` — межа тіла (413 до читання)**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 8521):
+Знайти (`app/serve.py`, на `4c50275` — рядок 8526):
 
 ````python
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
@@ -1284,7 +1284,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 8: `serve.py` — POST**
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 8573):
+Знайти (`app/serve.py`, на `4c50275` — рядок 8578):
 
 ````python
         elif self.path == '/api/view-state':
@@ -1306,7 +1306,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 9: `serve.py` — `_agent_state_get` віддає й обʼєкт (`format=json`); два обробники `agent-show`** (простір — лише зареєстрований, задача — з його `tasks.json`, ітерація — тека на диску; «дизайнер дивиться» — видима вкладка цього простору зараз)
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 10205):
+Знайти (`app/serve.py`, на `4c50275` — рядок 10210):
 
 ````python
 
@@ -1329,7 +1329,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
             self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
 ````
 
-Знайти (`app/serve.py`, на `f0d33c9` — рядок 10221):
+Знайти (`app/serve.py`, на `4c50275` — рядок 10226):
 
 ````python
             self._space_error(404, 'no-space', 'this folder is not in a registered space: GET /api/spaces lists them')
@@ -1401,7 +1401,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 11: Тема `hooks`** — підказки в прикладі й `format=json`
 
-Знайти (`docs/agents/hooks.md`, на `f0d33c9` — рядок 127):
+Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 127):
 
 ````markdown
 
@@ -1423,7 +1423,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 - Line 1 names the task the designer has open in the canvas, when it belongs to this space and the tab reported in the last
 ````
 
-Знайти (`docs/agents/hooks.md`, на `f0d33c9` — рядок 150):
+Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 150):
 
 ````markdown
 
@@ -2457,7 +2457,7 @@ is visible now. An unknown task is `404 unknown-task`, a missing iteration `404 
 
 - [ ] **Step 6: Речення в каркасі `AGENTS.md`**
 
-Знайти (`app/templates/agents.md`, на `f0d33c9` — рядок 19):
+Знайти (`app/templates/agents.md`, на `4c50275` — рядок 19):
 
 ````markdown
 prints `<deai>/docs/agents`, and `GET /api/agents-md?space=<space-id>` answers it in `paths.deai`. Some agents get a
@@ -3203,7 +3203,7 @@ if __name__ == '__main__':
 
 - [ ] **Step 1: Написати тести, що падають**
 
-Знайти (`tests/view-report.test.mjs`, на `f0d33c9` — рядок 75):
+Знайти (`tests/view-report.test.mjs`, на `4c50275` — рядок 75):
 
 ````js
   assert.match(src, /navigator\.sendBeacon\('\/api\/view-state', new Blob\(\[JSON\.stringify\(b\)\], \{ type: 'text\/plain;charset=UTF-8' \}\)\)/);
@@ -3243,7 +3243,7 @@ test("«Показати»: тексти тосту обома мовами", as
 
 - [ ] **Step 3: `app.js`** — імпорт поруч з іншими компонентами DS (`ds-bubble.js`) і блок після `addEventListener('pagehide', …)` плану А. Опитування — лише видимої вкладки простору, тим самим тіком, що звіт (2 с); кожне прохання — один тост DS (`showToast`: «Показати», ×, пауза під курсором, 10 хв — відхилення 3); перехід — лише клік; `comment` відкриває пін (`goToComment`), `selector` обводить елемент на 2 с; невалідний селектор — тихо.
 
-Знайти (`app/app.js`, на `f0d33c9` — рядок 45):
+Знайти (`app/app.js`, на `4c50275` — рядок 45):
 
 ````js
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
@@ -3262,7 +3262,7 @@ import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 ````
 
-Знайти (`app/app.js`, на `f0d33c9` — рядок 9183):
+Знайти (`app/app.js`, на `4c50275` — рядок 9191):
 
 ````js
 document.addEventListener('visibilitychange', () => viewReport.tick());
@@ -3333,7 +3333,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
 
 - [ ] **Step 4: `i18n.js`** — після `cmtGoGone` в обох словниках
 
-Знайти (`app/i18n.js`, на `f0d33c9` — рядок 1562):
+Знайти (`app/i18n.js`, на `4c50275` — рядок 1562):
 
 ````js
   cmtShowNew: 'Показати',
@@ -3354,7 +3354,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
   tabNews: (n) => `Нових командних коментарів: ${n}`,
 ````
 
-Знайти (`app/i18n.js`, на `f0d33c9` — рядок 3349):
+Знайти (`app/i18n.js`, на `4c50275` — рядок 3349):
 
 ````js
   cmtShowNew: 'Show',
@@ -3532,7 +3532,7 @@ guardRealDeai();
 
 - [ ] **Step 2: Спостерігачі запитів**
 
-Знайти (`tests/live/tasks-home.test.mjs`, на `f0d33c9` — рядок 307):
+Знайти (`tests/live/tasks-home.test.mjs`, на `4c50275` — рядок 307):
 
 ````js
    запит до схованого макета. Жоден ІНШИЙ `space*` (`space-peek`, `space-new`…) у цей список не
@@ -3552,7 +3552,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
    «Задачі» мовчить — макет схований, а вихід з екрана однаково перезавантажує рамку. */
 ````
 
-Знайти (`tests/live/spaces-flows.test.mjs`, на `f0d33c9` — рядок 858):
+Знайти (`tests/live/spaces-flows.test.mjs`, на `4c50275` — рядок 858):
 
 ````js
   const seen = watchApi(page);
@@ -3572,7 +3572,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
 
 ````
 
-Знайти (`tests/live/modules.test.mjs`, на `f0d33c9` — рядок 101):
+Знайти (`tests/live/modules.test.mjs`, на `4c50275` — рядок 101):
 
 ````js
     page.on("console", (m) => { if (m.type() === "error") logs[bucket].push(m.text()); });
