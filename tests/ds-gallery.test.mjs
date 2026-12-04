@@ -161,10 +161,11 @@ test("поля інспектора: число в станах, змінене,
   assert.ok(has("token", "spacing"));
 });
 
-test("бульбашка (спека пінів 3.1): кожен тон, марка з номером і без, дві цифри", () => {
+test("бульбашка (спека пінів 3.1, 2.1): кожен тон, дві цифри; агентська — силует логотипа в трьох тонах, дві цифри, без номера", () => {
   for (const tone of BUBBLE_TONES) assert.ok(has("bubble", "tone", tone), `bubble ${tone}`);
-  for (const s of ["ink", "ask"]) assert.ok(has("bubble", "mark", s), `bubble mark ${s}`);
-  for (const v of ["mark-only", "wide"]) assert.ok(has("bubble", v), `bubble ${v}`);
+  for (const s of ["ink", "ask", "done"]) assert.ok(has("bubble", "agent", s), `bubble agent ${s}`);
+  for (const v of ["agent-wide", "agent-logo", "wide"]) assert.ok(has("bubble", v), `bubble ${v}`);
+  assert.ok(!has("bubble", "mark") && !has("bubble", "mark-only"), "марки в бульбашці більше нема");
 });
 
 test("поле відповіді (спека пінів 3.3): у станах, відкрите, з чернеткою, вісім рядків, Enter для агента", () => {

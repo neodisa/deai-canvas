@@ -132,13 +132,12 @@ test("виклики: paintComments малює піни перед agentRefresh;
   assert.match(ev, /cmtSel = typeof m\.id === 'string' \? m\.id : null;\n\s+paintPinStates\(\);/);
 });
 
-test("cmtRowPin: номер рядка — тон як у піна: вирішений done, агент чекає ask, нове чи «AI» ink, інакше paper; «AI» — з маркою; без номера — ''", async () => {
+test("cmtRowPin: номер рядка — тон як у піна: вирішений done, агент чекає ask, нове чи «AI» ink, інакше paper; «AI» — силует логотипа; без номера — ''", async () => {
   const { bubbleHTML } = await import("../app/ds-bubble.js");
   const { audOf } = await import("../app/comments-model.js");
   // eslint-disable-next-line no-new-func
-  const pin = new Function("bubbleHTML", "audOf", "repliesOf", "agentMarkSlot", `return function cmtRowPin(c, fresh) ${fn("cmtRowPin")};`)(
-    bubbleHTML, audOf, repliesOf, (s, z, k) => `<i data-k="${k}"></i>`);
-  const tone = (html) => /class="ds-bubble(?: ds-bubble--(\w+))?"/.exec(html)?.[1] ?? "paper";
+  const pin = new Function("bubbleHTML", "audOf", "repliesOf", `return function cmtRowPin(c, fresh) ${fn("cmtRowPin")};`)(bubbleHTML, audOf, repliesOf);
+  const tone = (html) => /class="ds-bubble(?: ds-bubble--(ink|ask|done))?(?: ds-bubble--agent)?"/.exec(html)?.[1] ?? "paper";
   const team = (o) => ({ id: "c", n: 5, status: "open", _aud: "project", replies: [], ...o });
   assert.equal(tone(pin(team({}), false)), "paper");
   assert.equal(tone(pin(team({}), true)), "ink");
@@ -146,7 +145,8 @@ test("cmtRowPin: номер рядка — тон як у піна: виріше
   assert.equal(tone(pin(team({ status: "resolved", replies: [{ id: "r", agent: true }] }), false)), "done");
   const ai = pin(team({ _aud: undefined }), false);
   assert.equal(tone(ai), "ink");
-  assert.match(ai, /<i data-k="cmp:c"><\/i><\/span><span class="ds-bubble__n">5</);
+  assert.equal(ai, bubbleHTML({ n: 5, tone: "ink", agent: true }), "«AI» — силует логотипа з номером, без марки");
+  assert.doesNotMatch(pin(team({}), true), /ds-bubble--agent/, "командний — кругла бульбашка");
   for (const n of [undefined, 0, "5", 1.5]) assert.equal(pin(team({ n }), false), "", String(n));
 });
 

@@ -3,6 +3,7 @@
    відповіді — список; дії — довірена розмітка. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { bubbleHTML } from "../app/ds-bubble.js";
 import { commentHTML, replyHTML } from "../app/ds-comment.js";
 import { textOf } from "./_ds-html.mjs";
 
@@ -27,14 +28,13 @@ test("нова — data-new і бейдж із підписом; вирішен�
   assert.throws(() => commentHTML({ ...C, resolved: true }), /resolvedLabel/);
 });
 
-test("номер — бульбашка: нова — чорнило, вирішена — «готово», агент — чорнило з маркою, агент чекає — бурштин і бейдж (М11)", () => {
+test("номер — бульбашка: нова — чорнило, вирішена — «готово», агент — чорнило в силуеті логотипа, агент чекає — бурштин і бейдж (М11)", () => {
   const bubble = (html) => html.match(/<span class="ds-bubble[^"]*"[^>]*>[\s\S]*?<\/span><\/span>/)[0];
   assert.match(bubble(commentHTML({ ...C, isNew: true, newLabel: "New" })), /^<span class="ds-bubble ds-bubble--ink">/);
   assert.match(bubble(commentHTML({ ...C, resolved: true, resolvedLabel: "Resolved" })), /^<span class="ds-bubble ds-bubble--done">/);
-  assert.equal(bubble(commentHTML({ ...C, markHTML: "<svg></svg>" })),
-    '<span class="ds-bubble ds-bubble--ink"><span class="ds-bubble__mark" aria-hidden="true"><svg></svg></span><span class="ds-bubble__n">3</span></span>');
-  const ask = commentHTML({ ...C, markHTML: "<svg></svg>", isNew: true, newLabel: "New", ask: true, askLabel: "Needs your answer" });
-  assert.match(bubble(ask), /^<span class="ds-bubble ds-bubble--ask">/, "бурштин гучніший за «нове»");
+  assert.equal(bubble(commentHTML({ ...C, agent: true })), bubbleHTML({ n: 3, tone: "ink", agent: true }));
+  const ask = commentHTML({ ...C, agent: true, isNew: true, newLabel: "New", ask: true, askLabel: "Needs your answer" });
+  assert.match(bubble(ask), /^<span class="ds-bubble ds-bubble--ask ds-bubble--agent">/, "бурштин гучніший за «нове»");
   assert.match(ask, /<span class="ds-badge ds-badge--warn ds-badge--sm" data-ds-ask>Needs your answer<\/span><span class="ds-cmt__when">/);
   assert.match(bubble(commentHTML({ ...C, resolved: true, resolvedLabel: "Resolved", ask: true, askLabel: "x" })), /ds-bubble--done/, "вирішена — «готово»");
   assert.throws(() => commentHTML({ ...C, ask: true }), /askLabel/);
