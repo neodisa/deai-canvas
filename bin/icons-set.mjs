@@ -408,7 +408,7 @@ export const APP_MARKS = {
   <path d="M12 3H9a3 3 0 0 0 0 6h3zM12 3h3a3 3 0 0 1 0 6h-3zM12 9H9a3 3 0 0 0 0 6h3z"/>
   <circle cx="15" cy="12" r="3"/><path d="M12 15H9a3 3 0 1 0 3 3z"/></symbol>`,
 };
-/** Імена коментатора → обʼєкт набору. Марка агента (`agent`) — не іконка: лишається в `comment-layer.js`. */
+/** Імена коментатора → обʼєкт набору. Марка агента (`agent`) — не іконка: це логотип Deai (`comment-layer.js`, копія контуру — `logo-pin.js`). */
 export const COMMENTER_NAMES = {
   search: "search", x: "x", eye: "eye", eyeOff: "eye-off", sort: "sort", clock: "clock", edit: "pencil", check: "check", trash: "trash",
   reopen: "revert", plus: "plus", comment: "comment", element: "element", text: "text", multi: "layers", area: "area",

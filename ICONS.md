@@ -41,7 +41,7 @@ The owner asked on 25.11.2026 for one premium, consistent set in place of the fo
   - Slash: runs from top-left to bottom-right.
   - Dot: solid, radius 2, at (12, 4).
 - **Overlap.** When one object sits behind another (copy, layers, iteration), the back object's lines stop short of the front one by the gap.
-- **Signature.** The comment is the pin's bubble: round, with the bottom-left corner sharp (radius 0.75 there, 5 elsewhere). The glyph and the pin on the page are one shape.
+- **Signature.** The comment is the pin's bubble: round, with the bottom-left corner sharp (radius 0.75 there, 5 elsewhere). The glyph and the team pin on the page are one shape. The agent's pin is not this bubble: it is the Deai logo's silhouette (see Decisions).
 
 ## Pipeline
 
@@ -75,7 +75,14 @@ Changed with the set: the flow tree's chevron went from its own 10 px drawing to
   - Who uses them: code calls icons by name (`ico('…')`, `KIND_ICON`, `ROLE_ICONS`), and so do module manifests (`docs/modules/authoring.md`: an unknown name is refused).
   - Every name from before the set stays and points to an object: `iter` → iteration, `ango` → arrow-right, `globe` → language, `pin` → comment (our pin is the bubble), `redo` → undo mirrored.
   - New names follow the validator's pattern `[a-z][a-zA-Z0-9]*`.
-- **Marks are not icons.** The Figma logo keeps its official drawing. The commenter's agent mark (frame, eye, hand) keeps its own drawing on a grid of 24. The set's `agent` is the shell's icon for the agent panel.
+- **Marks are not icons.** The Figma logo keeps its official drawing. The commenter's agent mark is the Deai logo itself: the outline and the frame's window from `app/logo.js`, filled, on its grid of 283. The commenter keeps a copy in `commenter/src/logo-pin.js`, and `tests/logo-pin.test.mjs` checks the copy against `app/logo.js`. The set's `agent` is the shell's icon for the agent panel.
+- **The agent's pin is the logo's silhouette, not an icon in a bubble (owner, 03.12.2026).** Every "icon inside a round pin" option was rejected, the earlier frame-eye-hand mark included.
+  - Shape: the number sits inside the logo outline. Every agent pin on the page has a number, in channels with no team too, and it matches the pin's row in the Agent panel. The logo with its window filled in paper is only for a DS bubble with no number (an Agent row without a pin number).
+  - Size: height 24 (30 on a phone). Width 24, plus a quarter of the height for each extra digit; only the right half stretches.
+  - Anchor: the tail tip (76.98 of 283 from the left, at the bottom) stands on the comment point.
+  - Rings: paper 1.5 outside the fill. When selected, paper 2 plus a ring in the pin's tone.
+  - Elsewhere: the DS bubble draws the same shape at 20 (`bubbleHTML({ agent: true })`). In the pin form's header, the mark is the logo at 16.
+  - Team pins keep the round bubble.
 - **Grid is drawn as 2 × 2.** It is the connections' "dashboard" role. A 3 × 3 table was a blot at 1×.
 - **Ruler is drawn even with no caller in the app,** because the name is API.
 - **Symbols carry no `fill`.** "No fill" is an attribute on the outer `<svg>` that `ico()` and `icoInline()` write.
