@@ -214,9 +214,21 @@ const rows = (page) => page.evaluate(() => [...document.querySelectorAll("#cmt-p
 const rowSel = (cid) => `#cmt-panel .cmt-row[data-cid="${cid}"]`;
 /** Кнопка смуги дій рядка: смуга видна над рядком (`:hover`), як в оболонці. */
 const rclick = async (page, cid, act) => { await page.hover(rowSel(cid)); await page.click(`${rowSel(cid)} > .ag-act [data-act="${act}"]`); };
+/** Відкрити панель клавішею C. Без імені перше відкриття саме питає його (рішення власника 04.12.2026): `name` — ввести й «Зберегти»
+ *  (додавання вмикається); без `name` — «Скасувати» (панель лише читає; до перезавантаження відкриття більше не питає). Повертає, чи питали. */
+async function openPanel(page, { name } = {}) {
+  await page.keyboard.press("c");
+  assert.equal(await panelOpen(page), true, "C не відкрила панель");
+  const dlg = page.locator(".cv-ask--form");
+  if (!(await dlg.count())) return false;
+  if (name) await page.fill('.cv-ask--form input[name="name"]', name);
+  await page.click(`.cv-ask--form button[data-a="${name ? "ok" : "cancel"}"]`);
+  await dlg.waitFor({ state: "detached" });
+  return true;
+}
 /** Вибрати рядок (клік по тексту, як в оболонці); вибраний не чіпаємо — повторний клік згорнув би. Повертає локатор рядка. */
 const openRow = async (page, cid) => {
-  if (!(await panelOpen(page))) await page.keyboard.press("c");
+  if (!(await panelOpen(page))) await openPanel(page);
   const row = page.locator(rowSel(cid));
   await row.waitFor();
   if (!(await row.evaluate((r) => r.classList.contains("on")))) await row.locator(".ag-t").click();
@@ -227,16 +239,20 @@ const dsFocused = (page, cid) => page.evaluate((id) => document.activeElement?.m
 const ls = (page, k) => page.evaluate((key) => { try { return localStorage.getItem(key); } catch { return "THROWS"; } }, k);
 const prompts = async (o) => ({ shell: await o.page.evaluate(() => window.__prompts), frame: await o.frame.evaluate(() => window.__prompts) });
 
-/** Додати коментар: «+» → (ім'я) → клік по заголовку в рамці → текст → «Comment». Повертає рядок memo. */
+/** Додати коментар: панель (без імені відкриття саме питає його й вмикає додавання) або «+» → (ім'я) → клік по заголовку в рамці →
+ *  текст → «Comment». Повертає рядок memo. */
 async function addComment(o, env, text, { name = "Тест", expectDialog = true } = {}) {
   const { page, frame } = o;
-  if (!(await panelOpen(page))) await page.keyboard.press("c");
-  await page.locator('#cmt-panel [data-act="cmtadd"]').click();
-  if (expectDialog) {
-    await page.locator(".cv-ask--form").waitFor();
-    await page.fill('.cv-ask--form input[name="name"]', name);
-    await page.click('.cv-ask--form button[data-a="ok"]');
-    await page.locator(".cv-ask--form").waitFor({ state: "detached" });
+  const add = page.locator('#cmt-panel [data-act="cmtadd"]');
+  if (!(await panelOpen(page))) await openPanel(page, { name });
+  if ((await add.getAttribute("aria-pressed")) !== "true") {
+    await add.click();
+    if (expectDialog) {
+      await page.locator(".cv-ask--form").waitFor();
+      await page.fill('.cv-ask--form input[name="name"]', name);
+      await page.click('.cv-ask--form button[data-a="ok"]');
+      await page.locator(".cv-ask--form").waitFor({ state: "detached" });
+    }
   }
   await until(() => frame.evaluate(() => !!window.CommentLayer.commentMode), "режим додавання в рамці");
   await frame.locator("h1").click();
@@ -257,8 +273,7 @@ test("1: після входу в смузі «Коментарі» з числ�
   await btn.waitFor();
   assert.equal(await btn.locator(".isl-count").textContent(), "2", "число відкритих на кнопці");
   assert.equal(await panelOpen(page), false, "панель відкрита до натискання");
-  await page.keyboard.press("c");
-  assert.equal(await panelOpen(page), true, "C не відкрила панель");
+  await openPanel(page);
   assert.equal(await btn.getAttribute("aria-pressed"), "true");
   const open = await until(async () => { const c = await rows(page); return c.length === 2 ? c : null; }, "два відкриті рядки");
   assert.deepEqual(open.map((c) => c.id).sort(), ["seed-open", "seed-open-2"]);
@@ -285,34 +300,39 @@ test("1: після входу в смузі «Коментарі» з числ�
   assert.deepEqual(o.outside, [], "запити за межі машини");
 });
 
-test("2: імʼя питаємо один раз — лише перед першим додаванням; «Скасувати» не вмикає додавання; потім свій рядок із «Змінити»/«Видалити»", async (t) => {
+test("2: імені нема — перше відкриття панелі одразу питає імʼя (рішення власника 04.12.2026); «Скасувати» — лише читання, відкриття більше не питає, «+» питає; порожнє не приймає; «Зберегти» — свій рядок із «Змінити»/«Видалити»", async (t) => {
   const env = await boot(t, { port: 1000 });
   await seed(env, SEED);
   const o = await openPreview(env, t);
   const { page, frame } = o;
 
+  // відкриття панелі без імені одразу питає його
   await page.keyboard.press("c");
-  // відкриття панелі імені НЕ питає
-  assert.equal(await page.locator(".cv-ask--form").count(), 0, "імʼя питали на відкритті панелі");
-  assert.equal(await ls(page, USER_KEY), null);
-
-  // «Скасувати»: додавання не вмикається, імʼя не записано
-  const add = page.locator('#cmt-panel [data-act="cmtadd"]');
-  assert.equal(await add.getAttribute("aria-pressed"), "false");
-  await add.click();
   const dlg = page.locator(".cv-ask--form");
   await dlg.waitFor();
+  assert.equal(await panelOpen(page), true, "діалог імені без панелі");
   assert.match(await dlg.innerText(), /Як вас підписати в коментарях\?/);
   assert.equal(await dlg.locator("input").count(), 1, "у діалозі одне поле");
   assert.deepEqual(await dlg.locator("button").allTextContents(), ["Скасувати", "Зберегти"]);
   if (shots) await page.screenshot({ path: path.join(shots, "name.png") });
+
+  // «Скасувати»: панель лишається й лише читає, імʼя не записано
   await page.click('.cv-ask--form button[data-a="cancel"]');
   await dlg.waitFor({ state: "detached" });
+  const add = page.locator('#cmt-panel [data-act="cmtadd"]');
+  assert.equal(await panelOpen(page), true, "«Скасувати» закрило панель");
   assert.equal(await frame.evaluate(() => !!window.CommentLayer.commentMode), false, "скасування увімкнуло додавання");
   assert.equal(await add.getAttribute("aria-pressed"), "false");
   assert.equal(await ls(page, USER_KEY), null, "скасування записало імʼя");
+  // закрити й відкрити: після «Скасувати» відкриття вже не питає (до перезавантаження сторінки)
+  await page.keyboard.press("c");
+  await page.keyboard.press("c");
+  assert.equal(await panelOpen(page), true);
+  await sleep(300);
+  assert.equal(await dlg.count(), 0, "відкриття спитало імʼя вдруге після «Скасувати»");
+  assert.equal(await add.getAttribute("aria-pressed"), "false");
 
-  // порожнє імʼя діалог не приймає
+  // «+» питає; порожнє імʼя діалог не приймає
   await add.click();
   await dlg.waitFor();
   await page.click('.cv-ask--form button[data-a="ok"]');
@@ -453,7 +473,7 @@ test("6: перехід рамки на іншу сторінку скидає �
   await seed(env, SEED);
   const o = await openPreview(env, t);
   const { page } = o;
-  await page.keyboard.press("c");
+  await openPanel(page);
   await until(async () => (await rows(page)).length === 2, "рядки першої сторінки");
 
   // нову сторінку тримаємо в дорозі — і дивимось, що панель не показує карток старої
@@ -538,26 +558,27 @@ test("10: імʼя вже збережене — відкрита панель �
   assert.deepEqual(o.errors, []);
 });
 
-test("11: імені нема — панель лише читає; «+» питає імʼя ОДИН раз; далі відкриття панелі вмикає додавання одразу", async (t) => {
+test("11: імені нема — перше відкриття панелі питає імʼя; «Зберегти» вмикає додавання й натискає «+»; «+» вимикає, ще раз — вмикає без діалогу; закрити й відкрити — додавання одразу", async (t) => {
   const env = await boot(t, { port: 9000 });
   await seed(env, []);
   const o = await openPreview(env, t);
   const { page, frame } = o;
-  await page.keyboard.press("c");
   const add = page.locator('#cmt-panel [data-act="cmtadd"]');
-  await add.waitFor();
-  assert.equal(await mode(frame), false, "без імені панель увімкнула додавання");
-  assert.equal(await add.getAttribute("aria-pressed"), "false");
-  /* Підказка — після «Коментатор завантажується…»: коментатор у фреймі готовий трохи пізніше за «+» (0.33.0: оболонка вантажить
-     на модуль більше), тож чекаємо її, а не читаємо миттєво. */
-  await until(async () => /Натисніть «\+», щоб залишити коментар\./.test(await page.locator("#cmt-panel .cmt-body").innerText()),
-    "панель без імені не показала підказку «+»");
-  await add.click();
-  await page.locator(".cv-ask--form").waitFor();
-  await page.fill('.cv-ask--form input[name="name"]', "Нова Людина");
-  await page.click('.cv-ask--form button[data-a="ok"]');
+  const hint = (re, what) => until(async () => re.test(await page.locator("#cmt-panel .cmt-body").innerText()), what);
+  assert.equal(await openPanel(page, { name: "Нова Людина" }), true, "перше відкриття без імені не спитало його");
+  assert.equal(await ls(page, USER_KEY), "Нова Людина");
   await until(() => mode(frame), "після імені додавання не ввімкнулось");
-  assert.match(await page.locator("#cmt-panel .cmt-body").innerText(), /Натисніть на макет, щоб залишити\./);
+  assert.equal(await add.getAttribute("aria-pressed"), "true");
+  /* Підказки — після «Коментатор завантажується…»: коментатор у фреймі готовий трохи пізніше за «+» (0.33.0: оболонка вантажить
+     на модуль більше), тож чекаємо їх, а не читаємо миттєво. */
+  await hint(/Натисніть на макет, щоб залишити\./, "ввімкнене додавання без підказки «на макет»");
+  // «+» — перемикач: вимикає, ще раз — вмикає, діалогу нема
+  await add.click();
+  await until(async () => !(await mode(frame)) && (await add.getAttribute("aria-pressed")) === "false", "«+» не вимкнув додавання");
+  await hint(/Натисніть «\+», щоб залишити коментар\./, "вимкнене додавання без підказки «+»");
+  await add.click();
+  await until(async () => (await mode(frame)) && (await add.getAttribute("aria-pressed")) === "true", "другий «+» не ввімкнув додавання");
+  assert.equal(await page.locator(".cv-ask--form").count(), 0, "«+» спитав імʼя, хоч воно є");
   // закрити й відкрити: імʼя є — арм одразу, діалогу нема
   await page.keyboard.press("c");
   await until(async () => !(await mode(frame)), "закриття панелі не вимкнуло додавання");
@@ -579,17 +600,15 @@ test("12: localStorage недоступний у обох вікнах — ко�
   assert.deepEqual(await prompts(o), { shell: [], frame: [] });
 });
 
-test("13: старе «Anonymous» у сховищі — не імʼя: панель не армиться, «+» питає, діалог без передзаповнення", async (t) => {
+test("13: старе «Anonymous» у сховищі — не імʼя: відкриття панелі питає, діалог без передзаповнення, додавання не ввімкнене", async (t) => {
   const env = await boot(t, { port: 11000 });
   await seed(env, []);
   const o = await openPreview(env, t, { init: preName, initArg: [USER_KEY, "Anonymous"] });
   const { page, frame } = o;
   await page.keyboard.press("c");
-  await sleep(500);
-  assert.equal(await mode(frame), false, "«Anonymous» прийняли за імʼя");
-  await page.locator('#cmt-panel [data-act="cmtadd"]').click();
   await page.locator(".cv-ask--form").waitFor();
   assert.equal(await page.inputValue('.cv-ask--form input[name="name"]'), "");
+  assert.equal(await mode(frame), false, "«Anonymous» прийняли за імʼя");
 });
 
 test("14: «C» у макеті в чистому вигляді не відкриває панель і не повертає інтерфейс", async (t) => {
@@ -614,7 +633,7 @@ test("15б: клік по рядку коментаря іншої сторін�
   env.memo.store.set(CHANNEL, rows);
   const o = await openPreview(env, t);
   const { page, frame } = o;
-  await page.keyboard.press("c");
+  await openPanel(page);
   const show = page.locator(`${rowSel("seed-open")} .ag-t`);
   await show.waitFor();
   await show.click();
@@ -952,7 +971,7 @@ test("24: рядки коментарів, створених у Deai (марш�
   assert.equal(rows[0].meta.route, "/commented", "свідок: пін створено в Deai");
   const o = await openPreview(env, t);
   const { page } = o;
-  await page.keyboard.press("c");
+  await openPanel(page);
   await page.locator(rowSel("seed-open")).waitFor();
   await until(async () => (await frame0(o)).pinned, "пін поставлено на сторінці");
   assert.equal(await page.locator("#cmt-panel .cmt-note").count(), 0, "є примітка «На іншій сторінці»/«Поза екраном»");
@@ -1100,7 +1119,7 @@ test("29: рядки, як в оболонці: ↓/↑ ходять між ря
   await seed(env, SEED);
   const o = await openPreview(env, t);
   const { page, frame } = o;
-  await page.keyboard.press("c");
+  await openPanel(page);
   await page.locator(rowSel("seed-open")).waitFor();
   const onIds = async () => (await rows(page)).filter((r) => r.on).map((r) => r.id);
   const focusedRow = () => page.evaluate(() => (document.activeElement?.classList.contains("cmt-row") ? document.activeElement.dataset.cid : null));

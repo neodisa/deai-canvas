@@ -175,6 +175,9 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
     wantAdd: false,
     /* Глядач САМ вимкнув додавання «+» за цієї відкритої панелі: нові сторінки його не вмикають (як у Deai, де це решта-режим). */
     userOff: false,
+    /* «Скасувати» в діалозі імені, що його спитало ВІДКРИТТЯ панелі: до перезавантаження сторінки відкриття більше не питає
+       (лише читання); «+» і відповідь питають, як і раніше. */
+    nameNo: false,
   };
   mount.setAttribute("aria-label", t("cmtTitle"));
 
@@ -272,11 +275,20 @@ export function createExtComments({ frame, mount, channel, onChange = () => {}, 
       st.userOff = false;
     } else if (st.active && readName()) {
       armOpen();
+    } else if (st.active && !st.nameNo) {
+      armAfterName();
     }
     paint();
   }
 
-  /** Як у Deai: відкрита панель = режим додавання, але лише коли імʼя вже відоме (без нього — тільки читання, «+» спитає). */
+  /** Перше відкриття панелі без імені (рішення власника 04.12.2026, замість правила 20.11 «не на відкритті»): одразу діалог імені.
+   *  «Зберегти» — додавання ввімкнене, «+» натиснутий; «Скасувати» — панель лише читає (`nameNo`). Діалог — оболонки, як у «+». */
+  async function armAfterName() {
+    if (!(await ensureName())) { st.nameNo = true; return; }
+    if (visible() && !st.adding && !st.userOff) { armOpen(); paint(); }   // за діалог панель могли закрити
+  }
+
+  /** Як у Deai: відкрита панель = режим додавання; імені нема — спершу діалог (`armAfterName`), без нього — тільки читання. */
   function armOpen() {
     const L = layer();
     if (!L) { st.wantAdd = true; return; }       // рамка ще не відзвітувала: вмикаємо на її `ready`

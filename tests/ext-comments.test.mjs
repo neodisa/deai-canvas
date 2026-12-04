@@ -447,3 +447,25 @@ test("rowPin — те саме правило, що `cmtRowPin` оболонки
     assert.equal(rowPin(c), shell(c, false), JSON.stringify(c));
   }
 });
+
+test("відкриття панелі з відомим імʼям вмикає додавання, «+» натиснутий; «+» — перемикач; вимкнене «+» нова сторінка не вмикає; нове відкриття — знову ввімкнене (рішення власника 04.12.2026)", async () => {
+  setLang("uk");
+  const h = harness({ snap: { iteration: "1", comments: [] } });
+  const modes = [];
+  h.layer.setCommentMode = (on) => { modes.push(on); };
+  const pressed = () => /<button[^>]*data-act="cmtadd"[^>]*aria-pressed="(true|false)"/.exec(h.mount.innerHTML)?.[1];
+  try {
+    h.post({ ev: "ready" });
+    h.ctl.setOpen(true);
+    assert.deepEqual([modes, pressed()], [[true], "true"], "відкриття не ввімкнуло додавання");
+    await h.ctl.actions.cmtadd();
+    assert.deepEqual([modes, pressed()], [[true, false], "false"], "«+» не вимкнув");
+    h.post({ ev: "ready" });                                 // нова сторінка: вимкнене глядачем лишається вимкненим
+    assert.deepEqual([modes, pressed()], [[true, false], "false"], "нова сторінка ввімкнула додавання попри «+»");
+    await h.ctl.actions.cmtadd();
+    assert.deepEqual([modes, pressed()], [[true, false, true], "true"], "другий «+» не ввімкнув");
+    h.ctl.setOpen(false);
+    h.ctl.setOpen(true);
+    assert.deepEqual([modes, pressed()], [[true, false, true, false, true], "true"], "закрити й відкрити — додавання не ввімкнулось знову");
+  } finally { h.done(); }
+});

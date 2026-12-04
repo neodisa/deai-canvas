@@ -427,10 +427,13 @@ describe("інспектор у превʼю: збірка із знімком �
     await page.click("#cv-unclean");
     await until(async () => !(await clean()), "кнопка повернення");
 
-    // і коментарі: відкриті + акорд → закриті
+    // і коментарі: відкриті + акорд → закриті (імені нема: діалог відкриття скасовуємо, рішення власника 04.12.2026)
     await focusShell(page);
     await page.keyboard.press("c");
     await until(() => cmtShown(page), "коментарі");
+    await page.locator(".cv-ask--form").waitFor();
+    await page.click('.cv-ask--form button[data-a="cancel"]');
+    await page.locator(".cv-ask--form").waitFor({ state: "detached" });
     await page.keyboard.press("ControlOrMeta+Shift+Backslash");
     await until(clean, "акорд при коментарях");
     assert.equal(await cmtShown(page), false);
