@@ -3050,10 +3050,10 @@ if __name__ == '__main__':
 - [ ] **Step 2: Повні юніт-набори** (тимчасовий HOME; живі — ні):
 
   ```bash
-  T=$(mktemp -d); HOME=$T node --test tests/*.test.mjs && HOME=$T node --test commenter/test/*.test.mjs && node tests/inspector-core.test.mjs && HOME=$T DEAI_HOME=$T/deai python3 -B -m unittest discover -s tests && HOME=$T DEAI_HOME=$T/deai python3 -B -m unittest discover -s bin -p 'test_*.py' && HOME=$T DEAI_HOME=$T/deai python3 -B -m unittest discover -s app -p 'test_*.py'
+  T=$(mktemp -d); HOME=$T node --test tests/*.test.mjs && HOME=$T node --test commenter/test/*.test.mjs && node tests/inspector-core.test.mjs && HOME=$T python3 -B -m unittest discover -s tests && HOME=$T python3 -B -m unittest discover -s bin -p 'test_*.py' && HOME=$T python3 -B -m unittest discover -s app -p 'test_*.py'
   ```
 
-  Відоме на базі `f0d33c9` (не від цього плану): `test_legacy_comments` падає й окремо — `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config` і його `tearDownModule` (так само без жодного блоку цього плану). У повному прогоні `tearDownModule` у `test_supabase_comments` може побачити змінений спільний тимчасовий `DEAI_HOME` (фонові потоки інших модулів пишуть `logs/`, `update.json`) — окремо файл зелений. Інше червоне — розібратись. Якщо Python-набір блимає, поки щось пише справжній `~/.deai`, — перезапустити той файл окремо (відоме).
+  Повний Python-набір — лише з тимчасовим `HOME`, **без** `DEAI_HOME` (тоді `~/.deai` тестів — `$T/.deai`): `tests/spaces_guard.py` вважає `DEAI_HOME` з оточення прогону справжнім домом і стежить, щоб його ніхто не змінив, а набір свідомо пише `logs/` у дім процесу — із зовнішнім `DEAI_HOME` червоніють `test_legacy_comments` (`OverviewSyncTest` і `tearDownModule`) і `tearDownModule` у `test_supabase_comments`. Червоне в такому прогоні — розібратись, не списувати на базу. Якщо Python-набір блимає, поки щось пише справжній `~/.deai`, — перезапустити той файл окремо (відоме).
 
 - [ ] **Step 3: Ревʼю.** Один рецензент (`superpowers:requesting-code-review`) проти спеки й цього плану; окремо — безпека маршруту стану: текст запиту людини не зберігається й не логується (лише `session_id`), назви в лапках, `Origin`, межі тіла, `agent-seen.json` 0600. Знахідки — виправити тут же, з тестом.
 
