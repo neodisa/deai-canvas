@@ -2692,6 +2692,9 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-ib{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer}
 .ag-ib:hover,.ag-ib:focus-visible{background:var(--s3);color:var(--hi)}
 .ag-ib .am-slot{color:var(--hi)}
+/* Натиснута кнопка-іконка («око» коментарів, «Додати коментар» превʼю) — так само, як `.insp-ib` інспектора; після `:hover`, тож
+   під курсором натиснуте не блідне. */
+.ag-ib[aria-pressed="true"],.icob[aria-pressed="true"]{background:var(--s4);color:var(--hi)}
 .ag-scopebar{flex:none;padding:10px 14px 0}
 .ag-scope{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border:0;border-radius:999px;background:var(--s3);color:var(--hi);font:inherit;font-size:12px;cursor:pointer}
 .ag-scope span{color:var(--dim);font-size:14px;line-height:1}

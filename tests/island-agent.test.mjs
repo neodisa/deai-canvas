@@ -13,7 +13,9 @@ const W = (state, phase) => ({ state: "working", phase, note: "", age_s: 4 });
 
 /* таблиця 8.1 спеки — рядок за рядком; перемагає перший, що збігся */
 const TABLE = [
-  ["агента не налаштовано", { setupMissing: true, view: W("working", "dev") }, "off"],
+  ["хука нема, правок нема — звичайний спокій, не «Вимкнено»", { setupMissing: true }, "idle"],
+  ["хука нема, правки чекають", { setupMissing: true, flowAwaiting: true }, "waiting"],
+  ["хука нема, правки в роботі", { setupMissing: true, flowWorking: true }, "editing"],
   ["сесія blocked", { view: { state: "blocked" } }, "stopped"],
   ["сесія blocked сильніша за правки, що чекають", { view: { state: "blocked" }, flowAwaiting: true }, "stopped"],
   ["сесія waiting", { view: { state: "waiting" } }, "waiting"],
@@ -34,6 +36,12 @@ const TABLE = [
   ["інакше", {}, "idle"],
   ["порожній вид", { view: { state: null } }, "idle"],
 ];
+test("острівець ніколи не каже «off»: хук без сесії на стан не впливає", () => {
+  for (const [, input] of TABLE) {
+    assert.notEqual(islandStateOf(input), "off");
+    assert.equal(islandStateOf({ ...input, setupMissing: true }), islandStateOf({ ...input, setupMissing: false }), "setupMissing не міняє стан");
+  }
+});
 for (const [name, input, want] of TABLE) test(`стан острівця: ${name} → ${want}`, () => assert.equal(islandStateOf(input), want));
 
 test("кожна фаза сервера має стан, і кожен стан — відомий острівцю DS", () => {

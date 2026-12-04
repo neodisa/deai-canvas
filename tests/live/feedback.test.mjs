@@ -331,6 +331,32 @@ test("діалог відгуку: екрани, валідація, черга 
     }
   });
 
+  await t.test("картка росте після відкриття (знімок, «Що буде надіслано»): її переставляє наглядач, «Надіслати» лишається у вікні й клікабельна", async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    try {
+      await s.open();
+      await page.click('#hud [data-act="feedback"]');
+      await waitForm(page);
+      await previewJson(page);
+      const submit = page.locator(`${FORM} button[data-a="ok"]`);
+      const before = await page.locator(".cv-ask--pop").boundingBox();
+      await page.check("#fb-shot");
+      await page.locator("[data-fb-preview] summary").click();
+      await page.waitForFunction(() => document.querySelector("[data-fb-preview]")?.open === true);
+      await page.waitForTimeout(300);
+      const box = await page.locator(".cv-ask--pop").boundingBox();
+      assert.ok(box.height > before.height + 20, `картка не виросла: ${before.height} → ${box.height}`);
+      assert.ok(box.y >= 0 && box.y + box.height <= 800 + 1, `картка виходить за вікно: y=${box.y} h=${box.height}`);
+      const sb = await submit.boundingBox();
+      assert.ok(sb.y >= 0 && sb.y + sb.height <= 800, `«Надіслати» поза вікном: y=${sb.y} h=${sb.height}`);
+      assert.equal(await submit.isVisible(), true);
+      assert.equal(await submit.isEnabled(), true);
+      await closeForm(page);
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
+
   assert.deepEqual(fake.rejected(), [], "приймач відхилив запити сервера (заголовки/ключ/Prefer/x-upsert)");
   assert.deepEqual(s.errors.filter((e) => !/boom/.test(e)), [], "помилки сторінки");
   assert.deepEqual([...s.hosts].filter((h) => !LOCAL.has(h)), [], "сторінка ходила не лише на 127.0.0.1");
