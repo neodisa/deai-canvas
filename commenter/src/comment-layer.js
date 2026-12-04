@@ -211,6 +211,12 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       + '<path class="lgr" d="' + d + '"/><path class="lgf" d="' + d + '"/></svg>';
   }
 
+  /* Номер підказки піна агента — силует логотипа 20 px, як .ds-bubble--agent (спека пінів 3.1): ширина під номер (20, 25, 30). */
+  function bubbleSVG(label) {
+    const w = logoPinWidth(label, 20);
+    return '<svg width="' + w + '" height="20" viewBox="0 0 ' + w + ' 20" aria-hidden="true"><path d="' + logoPinPath(w, 20) + '"/></svg>';
+  }
+
   const STYLE = `
     :host{all:initial}
     *{box-sizing:border-box;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
@@ -461,11 +467,29 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .cllb img{max-width:92vw;max-height:92vh;border-radius:10px;border:1px solid var(--line2);box-shadow:0 30px 90px rgba(0,0,0,.7)}
     .pfoot{display:flex;align-items:center;gap:7px;padding:9px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--lo);flex:none}
     .pfoot kbd{font:700 10px/1 inherit;background:var(--s2);border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;padding:3px 6px;color:var(--mid)}
-    .pinpop{position:fixed;max-width:260px;background:var(--s1);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;box-shadow:0 16px 44px rgba(0,0,0,.6);z-index:2147483260;pointer-events:none;opacity:0;transform:translateY(3px);transition:opacity .12s ease,transform .12s ease}
-    .pinpop.show{opacity:1;transform:translateY(0)}
-    .pinpop .pptop{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-    .pinpop .who{font-weight:600;font-size:13px;color:var(--hi)}
-    .pinpop .ppbody{font-size:13px;line-height:1.45;color:#dbe0e7;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+    /* Підказка піна (спека пінів 2.7): картка коментаря ДС на плаваючій поверхні — номер бульбашкою в тоні й формі цього піна,
+       автор, текст у чотири рядки. Свої hex-копії токенів ДС (принцип 6): --ov — --ds-bg-overlay, --f1 — --ds-fg-1, рамка —
+       --ds-line-1 (fg-1 на 10 %), тінь — --ds-e-2; копію звіряє tests/commenter-pin-palette.test.mjs. Рух — як у тултіпа ДС:
+       лише прозорість (крок 1). */
+    .pinpop{--ov:#222222;--f1:#f3f3f3;position:fixed;max-width:260px;display:grid;gap:4px;padding:12px;border-radius:10px;background:var(--ov);color:var(--f1);
+      box-shadow:inset 0 1px 0 0 rgba(255,255,255,.06),0 10px 28px -6px rgba(0,0,0,.55),0 2px 6px -2px rgba(0,0,0,.35),inset 0 0 0 1px rgba(243,243,243,.1);
+      font-size:13px;line-height:18px;z-index:2147483260;pointer-events:none;opacity:0;transition:opacity .1s cubic-bezier(.2,.8,.2,1)}
+    .pinpop.show{opacity:1}
+    .pinpop .pptop{display:flex;align-items:center;gap:6px;min-width:0}
+    .pinpop .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+    .pinpop .ppbody{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+    /* Номер — копія .ds-bubble (спека пінів 3.1), 20 px: кругла з гострим нижнім лівим кутом; .lg — силует логотипа, номер у тілі. */
+    .pinpop .bub{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 3px;
+      border-radius:999px 999px 999px 2px;background:var(--pp);color:var(--pi);box-shadow:inset 0 0 0 1px rgba(24,24,24,.1);
+      font-size:11px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
+    .pinpop .bub.ink{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp)}
+    .pinpop .bub.ask{background:var(--pa);box-shadow:0 0 0 1.5px var(--pp)}
+    .pinpop .bub.lg{display:inline-grid;min-width:0;padding:0;border-radius:0;background:none;box-shadow:none}
+    .pinpop .bub.lg>*{grid-area:1/1;overflow:visible}
+    .pinpop .bub.lg path{fill:var(--pp);stroke:rgba(24,24,24,.1);stroke-width:1px;stroke-linejoin:round;paint-order:stroke}
+    .pinpop .bub.lg.ink path{fill:var(--pi);stroke:var(--pp);stroke-width:3px}
+    .pinpop .bub.lg.ask path{fill:var(--pa);stroke:var(--pp);stroke-width:3px}
+    .pinpop .bub.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:18.06px}
 
     /* Controls that only exist on touch / narrow screens are hidden by default. */
     .modes .mstop{display:none}
@@ -1658,13 +1682,14 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (this.commentMode && this._lastPt) this._canvasHover({ clientX: this._lastPt.x, clientY: this._lastPt.y, target: null });
     },
 
-    // Hover preview: a small card with the comment shown next to its pin.
+    /* Підказка піна (спека пінів 2.7): картка коментаря ДС поруч із піном — номер бульбашкою того ж тону й форми, що пін
+       (силует логотипа в агента, кругла в команди), автор, текст. Піни є лише у відкритих коментарів — стану на картці нема. */
     _showPinPop(pin, c) {
       const pop = this._pinpop; if (!pop) return;
-      const badge = c.status === 'open'
-        ? '<span class="badge open"><span class="d"></span>open</span>'
-        : '<span class="badge resolved"><span class="d"></span>resolved</span>';
-      pop.innerHTML = `<div class="pptop"><span class="seq">${this._seqOf(c)}</span><span class="who">${esc(c.author)}</span>${badge}</div><div class="ppbody">${esc(c.text)}</div>`;
+      const n = String(this._seqOf(c));
+      const tone = pin.classList.contains('ask') ? ' ask' : pin.classList.contains('fresh') || pin.classList.contains('agent') ? ' ink' : '';
+      const bub = pin.classList.contains('lg') ? `<span class="bub lg${tone}">${bubbleSVG(n)}<span>${n}</span></span>` : `<span class="bub${tone}">${n}</span>`;
+      pop.innerHTML = `<div class="pptop">${bub}<span class="who">${esc(c.author)}</span></div><div class="ppbody">${esc(c.text)}</div>`;
       pop.classList.add('show');
       const r = pin.getBoundingClientRect(), gap = 10, pad = 10;
       const pw = pop.offsetWidth, ph = pop.offsetHeight;

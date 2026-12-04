@@ -98,13 +98,13 @@ test("токени теми — лише на формах: піни, .pinpop і
   await open(page);
   assert.equal(await bg(page, ".compose"), "rgb(1, 2, 3)", "форма має значення оболонки");
   assert.equal(await bg(page, ".compose textarea"), "rgb(9, 9, 9)", "поле форми — s1 оболонки");
-  assert.equal(await bg(page, ".pinpop"), "rgb(21, 24, 29)", ".pinpop не мусить брати --s1 теми");
-  assert.equal(await q(page, ".pinpop", "(el) => getComputedStyle(el).borderTopColor"), "rgb(57, 65, 76)");
+  assert.equal(await bg(page, ".pinpop"), "rgb(34, 34, 34)", ".pinpop не мусить брати --s1 теми (власна копія --ds-bg-overlay)");
+  assert.equal(await q(page, ".pinpop", "(el) => getComputedStyle(el).color"), "rgb(243, 243, 243)", "текст — власна копія --ds-fg-1, не --hi теми");
   assert.equal(await q(page, ".root", "(el) => el.getAttribute('style') || ''"), "", "на .root токенів нема");
   await cancel(page);
   await page.evaluate(() => window.CommentLayer.setMode("multi"));
   assert.equal(await bg(page, ".mcompose"), "rgb(1, 2, 3)");
-  assert.equal(await bg(page, ".pinpop"), "rgb(21, 24, 29)");
+  assert.equal(await bg(page, ".pinpop"), "rgb(34, 34, 34)");
   // тему прибрано — токенів немає й на формах
   await page.evaluate(() => { window.__theme = {}; window.CommentLayer.setMode("element"); window.CommentLayer.setMode("multi"); });
   assert.equal(await q(page, ".mcompose", "(el) => /--/.test(el.getAttribute('style') || '')"), false, "після зняття теми токени лишилися на .mcompose");
