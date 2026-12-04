@@ -405,6 +405,9 @@ test("«В Figma» вимкнена з причиною там, де макет�
   assert.deepEqual([f({ figmaBusy: true }).disabled, f({ figmaBusy: true }).whyKey],
     [true, "whyFigmaBusy"]);
   assert.equal(f({ figmaBusy: true }).busy, true);
+  assert.deepEqual([f({ frameRaw: true }).disabled, f({ frameRaw: true }).whyKey],
+    [true, "whyFigmaRaw"], "сира сторінка поза деревом — живого макета нема");
+  assert.deepEqual([f({ frameRaw: false }).disabled, f({ frameRaw: false }).whyKey], [false, ""]);
 });
 
 test("figmaWhyKey: «Огляд» важливіший за решту причин", () => {
@@ -412,6 +415,14 @@ test("figmaWhyKey: «Огляд» важливіший за решту прич�
     "whyFigmaOverview");
   assert.equal(figmaWhyKey({ ...base, hasIteration: false, figmaBusy: true }), "whyFigmaNoMockup");
   assert.equal(figmaWhyKey(base), "");
+});
+
+test("figmaWhyKey: сира сторінка — після «Огляду» й «немає ітерації», перед «уже копіюю»", () => {
+  assert.equal(figmaWhyKey({ ...base, frameRaw: true }), "whyFigmaRaw");
+  assert.equal(figmaWhyKey({ ...base, mode: "overview", frameRaw: true }), "whyFigmaOverview");
+  assert.equal(figmaWhyKey({ ...base, hasIteration: false, frameRaw: true }), "whyFigmaNoMockup");
+  assert.equal(figmaWhyKey({ ...base, frameRaw: true, figmaBusy: true }), "whyFigmaRaw");
+  assert.equal(figmaWhyKey({ ...base, frameRaw: false }), "");
 });
 
 /* Живий тест `shell.test.mjs` зловив: на 1360 в «Огляді» зона 3 не влазила на

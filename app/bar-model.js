@@ -85,12 +85,14 @@ export function teamsItem(tm) {
 /**
  * Причина, з якої «В Figma» недоступна. Порядок несучий: в «Огляді» кадри —
  * знімки, живого DOM немає ЗОВСІМ, тож «немає ітерації» чи «уже копіюю» там
- * лише відволікали б від справжньої причини. Спільна для смуги й ⌘K
+ * лише відволікали б від справжньої причини. Сира сторінка поза деревом (`frameRaw`) —
+ * після «немає ітерації», але сильніша за «уже копіюю»: копіювати там нічого. Спільна для смуги й ⌘K
  * (`shell-palette.js`) — друга копія розійшлася б із першою.
  */
 export function figmaWhyKey(s) {
   if (s.mode !== "layout") return "whyFigmaOverview";
   if (!s.hasIteration) return "whyFigmaNoMockup";
+  if (s.frameRaw) return "whyFigmaRaw";
   if (s.figmaBusy) return "whyFigmaBusy";
   return "";
 }

@@ -402,6 +402,11 @@ let cnDrawer = null;   // {id, entry, mode: 'enable'|'edit', fields, init, form,
    стану модуля, а не біля `copyToFigma`: `barState()` читає його на першому ж
    рендері, і `let` нижче за текстом дав би ReferenceError (TDZ). */
 let figmaBusy = false;
+/* «В Figma» на сирій сторінці (рішення власника 04.12): у рамці зараз НЕ живий макет Deai (сирий файл поза деревом, чужий документ).
+   Ставить обробник `load` рамки; `applyMode` скидає, коли веде рамку на `/commented` («невідомо до завантаження» = живий, як раніше).
+   Поруч із `figmaBusy` з тієї ж причини: `barState()` читає його на першому рендері. */
+let frameRaw = false;
+function setFrameRaw(v) { if (frameRaw === v) return; frameRaw = v; paintBar(); }
 /* Тиша Teams на канал задачі (батч 1.52): `null` — ще не питали, `{error}` —
    база недосяжна, інакше `{muted, muted_by, …}`. Питаємо при відкритті
    дропдауна публікації, а не на кожен render: це мережа до Supabase. */
@@ -1297,6 +1302,7 @@ function barState() {
     teams: teamsMute,
     pagePub: !pickedPg || visibleIds(panelPages).has(pickedPg.id),
     figmaBusy,
+    frameRaw,
     tasksErr,
     tasksErrKey,
     flowExport: flowExportOk(),   // flow-2c: П Т-В12
@@ -3858,6 +3864,7 @@ let followStamps = [];  // мітки часу переходів за поси�
 frame.addEventListener('load', () => {
   let w = null;
   try { w = frame.contentWindow; w.addEventListener('keydown', frameCmtKey, true); } catch (e) {
+    setFrameRaw(true);   // чужий документ — живого макета нема: «В Figma» вимкнена з причиною
     dropFrameCmt(); // чужий документ: коментатора там нема, старі картки з мертвими діями не лишаємо
     return;
   }
@@ -3893,6 +3900,8 @@ frame.addEventListener('load', () => {
     }
   }
   // Той самий origin, але сторінка без коментатора (перейшли на статичний файл): те саме.
+  /* Після гілки повернення на `/commented`: сирий файл сторінки дерева от-от стане живим, тож кнопка не блимає вимкненою. */
+  setFrameRaw(!commented);
   if (!commented) dropFrameCmt();
   /* Поправка 15: коментатор у `_focusElement` переходить на `meta.url` піна, а в пінів до 0.26.0 там нема `host=1` —
      рамка піднялась би без колбеків і з власною ручкою. Дописуємо `host=1` без запису в історію. */
@@ -10807,6 +10816,7 @@ function applyMode(task, { keepFrame = false } = {}) {
           + `&host=1${stateQuery(pickedState)}${hashFor(frameHash, picked, pickedPage)}`
         : (picked ? `/commented?it=${encodeURIComponent(picked)}&host=1` : 'about:blank');
       frameHash = null;
+      setFrameRaw(false);   // рамка йде на `/commented`: до `load` вважаємо макет живим (`render` уже намалював смугу — тож із перемальовкою)
       /* Нова сторінка в рамці — новий коментатор: старий знімок і готовність уже не про неї (`ready` поверне нове). */
       /* Змінилась адреса (ітерація/канал/сторінка) — вибір, редагування й чернетка належать старому документу. */
       const srcNow = frame.getAttribute('src');
@@ -11510,6 +11520,7 @@ function paletteState() {
     pagesError: st.pagesError,
     published: st.published, iterPub: st.iterPub, pagePub: st.pagePub,
     figmaBusy: st.figmaBusy,
+    frameRaw: st.frameRaw,
     pickedPage,
     ...paletteTreeTarget(),
     gl: st.gl, glBrand: vcsBrand(st.glLabel, st.space), iterLabel: st.iterLabel,

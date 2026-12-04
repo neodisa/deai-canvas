@@ -694,6 +694,7 @@ test("«В Figma» є в палітрі, у групі публікації, і 
   assert.equal(f().group, "gPub");
   assert.equal(f().disabled, false);
   assert.deepEqual([f({ mode: "overview" }).disabled, f({ mode: "overview" }).whyKey], [true, "whyFigmaOverview"]);
+  assert.deepEqual([f({ frameRaw: true }).disabled, f({ frameRaw: true }).whyKey], [true, "whyFigmaRaw"]);
 });
 
 /* У «Флоу» дії «В Figma» нема взагалі — як і кнопки в смузі (`bar-model.js`). */

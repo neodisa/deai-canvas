@@ -411,6 +411,9 @@ test("«В Figma»: кнопка data-act=figma, вимкнена — з disable
   assert.doesNotMatch(html({ mode: "flow" }), /data-act="figma"/, "у «Флоу» кнопки «В Figma» нема");
   const busy = html({ figmaBusy: true }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
   assert.match(busy, /aria-busy="true"/);
+  const raw = html({ frameRaw: true }).match(/<button[^>]*data-act="figma"[^>]*>/)[0];
+  assert.match(raw, / disabled/);
+  assert.match(raw, /title="немає живого макета: цієї сторінки немає в «Сторінках»"/);
 });
 
 test("«В Figma» в «Огляді» без підпису, але з aria-label", () => {

@@ -85,6 +85,28 @@ test("слід замка: pushErrRing викликається один раз 
   assert.doesNotMatch(edge[0], /(id|task|picked|iteration|latchKey)[^;]*redirect-loop/i, "у повідомленні нема ідентифікаторів");
 });
 
+/* «В Figma» на сирій сторінці (рішення власника 04.12): стан `frameRaw` — «у рамці зараз не живий макет Deai». Ставить його обробник
+   `load` (чужий документ — так; інакше `!commented`, але ПІСЛЯ гілки повернення на `/commented`, щоб сирий файл сторінки дерева не
+   блимав вимкненою кнопкою); `applyMode` скидає його з перемальовкою, коли веде рамку на `/commented` (`render` малює смугу ДО
+   `applyMode`, тож тихе скидання лишило б кнопку вимкненою). Смуга й ⌘K беруть його з `barState`. */
+test("frameRaw: обробник load ставить, applyMode скидає з перемальовкою, barState і paletteState несуть", () => {
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(src, /function setFrameRaw\(v\) \{ if \(frameRaw === v\) return; frameRaw = v; paintBar\(\); \}/);
+  const load = src.slice(src.indexOf("let followStamps = [];"), src.indexOf("/** Увімкнути/вимкнути чистий перегляд"));
+  assert.match(load, /catch \(e\) \{\s*setFrameRaw\(true\);[^\n]*\n\s*dropFrameCmt\(\);/, "чужий документ — сира рамка");
+  const follow = load.indexOf("navigating(() => render());");
+  const mark = load.indexOf("setFrameRaw(!commented);");
+  assert.ok(follow > 0 && mark > follow, "setFrameRaw(!commented) — після гілки повернення на /commented");
+  const a0 = src.indexOf("function applyMode(");
+  const apply = src.slice(a0, src.indexOf("\nfunction ", a0 + 1));   // тіло до наступної функції верхнього рівня, без межі в знаках
+  assert.match(apply, /frame\.src = \(picked && pickedPage\)[\s\S]*?setFrameRaw\(false\);/, "applyMode скидає frameRaw із перемальовкою");
+  assert.doesNotMatch(apply, /frameRaw = false/, "тихе скидання лишило б кнопку вимкненою");
+  const bar = src.slice(src.indexOf("function barState()"), src.indexOf("function paletteState()"));
+  assert.match(bar, /\n    frameRaw,\n/);
+  const pal = src.slice(src.indexOf("function paletteState()"), src.indexOf("function paletteState()") + 1500);
+  assert.match(pal, /frameRaw: st\.frameRaw,/);
+});
+
 test("isCommentedBase: база макета цієї ітерації, у т.ч. вкладена сторінка", () => {
   assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/", "it1"), true);
   assert.equal(isCommentedBase("http://127.0.0.1:1/it-assets/it1/alpha/sub/", "it1"), true);
