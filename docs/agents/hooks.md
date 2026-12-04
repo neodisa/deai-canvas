@@ -71,7 +71,7 @@ The first row that matches wins:
 | fresh heartbeat `waiting` | «Чекає» / "Waiting" |
 | a pin or flow edit whose last reply is yours, not closed | «Чекає» / "Waiting" |
 | fresh heartbeat `in_progress` | by `phase`: `understanding` «Читає» / "Reading", `design` «Думає» / "Thinking", `dev` «Працює» / "Working", `checks` «Перевіряє» / "Checking", `fixation` «Завершує» / "Finishing" |
-| a flow edit you took (`working`) | «Редагує» / "Editing" |
+| a flow edit you took (`working`) whose last reply is not yours | «Редагує» / "Editing" |
 | fresh heartbeat `done` | «Готово» / "Done" |
 | otherwise | «Агент» / "Agent" |
 

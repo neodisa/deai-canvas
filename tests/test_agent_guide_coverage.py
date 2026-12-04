@@ -185,7 +185,6 @@ class Helpers(unittest.TestCase):
         self.assertFalse(inbox_documented('reply', 'inbox.py --all then reply later'))
         self.assertFalse(inbox_documented('reply', 'inbox.py resolve <id> --reason reply '))
 
-
     def test_module_tuple_and_table_first_column(self):
         self.assertEqual(module_tuple("A = ('x', 'y')\nB = ['z']\nC = ('q', 1)", 'A'), ('x', 'y'))
         self.assertIsNone(module_tuple("B = ['z']", 'B'))
@@ -194,6 +193,7 @@ class Helpers(unittest.TestCase):
         doc = "intro\n### Kinds\n\n| Kind | x |\n|---|---|\n| `a`, `b` | `not-me` |\n| `c` | y |\n\n| `later` | z |\n"
         self.assertEqual(table_first_column(doc, '### Kinds'), {'a', 'b', 'c'})
         self.assertIsNone(table_first_column(doc, '### None'))
+
 
 class Coverage(unittest.TestCase):
     @classmethod

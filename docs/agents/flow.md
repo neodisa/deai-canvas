@@ -253,10 +253,11 @@ A reply whose `author` is `owner` was written by the person at the canvas who ha
 The owner never moves a status.
 
 Taken means: the status is not `new`, or the thread holds a reply from you. Until an edit is taken the owner may still
-delete it (Cmd+Z on the canvas), change its `why`, and for a `note` also its `text`; the server refuses these changes on
-a taken edit, and `n`, `kind`, `flow`, `target` and `by` never change. So `take` first, then read the edit you build.
-The island of the canvas shows a `working` edit as «Редагує» / "Editing" and an edit whose last reply is yours as
-«Чекає» / "Waiting" (which wins over your heartbeat: topic `hooks`); closing it with `resolve` ends both.
+delete it (Cmd+Z on the canvas undoes their own new edit), change its `why`, and for a `note` also its `text`; the
+server refuses these changes on a taken edit, and `n`, `kind`, `flow`, `target` and `by` never change. So `take` first,
+then read the edit you build. The island of the canvas shows a `working` edit as «Редагує» / "Editing" and an edit
+whose last reply is yours as «Чекає» / "Waiting" (which wins over your heartbeat: topic `hooks`); closing it with
+`resolve` ends both.
 
 ### How to read
 
