@@ -673,7 +673,8 @@ test("пін агента — силует логотипа (спека піні
   assert.deepEqual(tip(flip), { x: 300, y: 100 }, "кінчик — у точці одразу після зміни форми");
   await page.close();
 
-  const phone = await bootAud({ audiences: MARKED });
+  /* Дві цифри на телефоні: вирішений коментар №11 без піна — новий пін отримує 12 (`_nextSeq`), силует 30 × 37.5, кінчик 8.16. */
+  const phone = await bootAud({ audiences: MARKED, seed: [{ id: "old", author: "Т", text: "x", status: "resolved", meta: { seq: 11, iteration: "2", version: "2" }, ts: "03.12.2026 10:00" }] });
   await phone.setViewportSize({ width: 600, height: 800 });   // ≤ 640 — пін 30 px
   await phone.evaluate(() => window.CommentLayer.setCommentMode(true));
   await phone.click("#t");
@@ -684,9 +685,42 @@ test("пін агента — силует логотипа (спека піні
   await phone.evaluate(() => window.CommentLayer.setCommentMode(false));
   const [dom] = await geo(phone, ".pin");
   const el = await phone.evaluate(() => { const r = document.getElementById("t").getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; });
-  assert.deepEqual([dom.lg, dom.h], [true, 30], `DOM-пін агента на телефоні: ${JSON.stringify(dom)}`);
+  assert.deepEqual([dom.lg, Math.round(dom.w * 10) / 10, dom.h, dom.text], [true, 37.5, 30, "12"], `DOM-пін агента на телефоні, дві цифри: ${JSON.stringify(dom)}`);
   assert.deepEqual(tip(dom), { x: Math.round(el.x * 10) / 10, y: Math.round(el.y * 10) / 10 }, "DOM-режим: кінчик — у куті елемента + 10");
   await phone.close();
+});
+
+test("підказка піна (спека пінів 2.7): картка ДС — номер бульбашкою в тоні й формі піна (агент 190 — силует 30), автор, текст; бейджа стану нема", async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.setContent(PAGE);
+  await page.addScriptTag({ content: BUNDLE });
+  await page.evaluate(() => {
+    const mk = (id, n, aud) => ({ id, author: "Автор " + id, text: "Текст " + id, status: "open", fp: { tag: "p" }, meta: { seq: n, iteration: "2", version: "2" }, ts: "04.12.2026 10:00", _aud: aud });
+    const mem = [mk("a", 190, "local"), mk("b", 7, "project"), mk("c", 14, "project")];
+    const anchors = { place: () => [{ key: "a", ids: ["a"], x: 100, y: 100, vis: true }, { key: "b", ids: ["b"], x: 200, y: 100, vis: true },
+      { key: "c", ids: ["c"], x: 300, y: 100, vis: true }], subscribe: () => {}, active: () => true, armed: () => {} };
+    window.CommentLayer.init({ projectId: "t", storage: { load: () => mem.slice(), save: () => {} }, version: "2", user: { name: "Т" }, anchors, host: {},
+      audiences: [{ id: "local", label: "L", mark: "agent" }, { id: "project", label: "P" }] });
+    window.CommentLayer.setPinState({ ask: ["a"], fresh: ["c"] });
+  });
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 3`);
+  const hover = async (k) => {
+    const b = await page.evaluate(`(() => { const r = ${SH}.querySelectorAll('.cp .pin')[${k}].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.mouse.move(b.x, b.y);
+    await page.waitForFunction(`${SH}.querySelector('.pinpop').classList.contains('show')`);
+    const got = await page.evaluate(`(() => { const p = ${SH}.querySelector('.pinpop'), u = p.querySelector('.bub'), s = u && u.querySelector('svg');
+      return { bub: u && u.className, n: u && u.textContent, w: u && Math.round(u.getBoundingClientRect().width), svg: s ? s.getAttribute('width') : null,
+        who: p.querySelector('.who').textContent, text: p.querySelector('.ppbody').textContent, old: !!p.querySelector('.badge, .seq'),
+        bg: getComputedStyle(p).backgroundColor }; })()`);
+    await page.mouse.move(5, 790);
+    return got;
+  };
+  const BG = "rgb(34, 34, 34)";
+  assert.deepEqual(await hover(0), { bub: "bub lg ask", n: "190", w: 30, svg: "30", who: "Автор a", text: "Текст a", old: false, bg: BG }, "агент чекає: силует 30 під три цифри, бурштин");
+  assert.deepEqual(await hover(1), { bub: "bub", n: "7", w: 20, svg: null, who: "Автор b", text: "Текст b", old: false, bg: BG }, "команда, прочитано: кругла, папір");
+  const fresh = await hover(2);
+  assert.deepEqual([fresh.bub, fresh.n, fresh.svg, fresh.old], ["bub ink", "14", null, false], "команда, нове: кругла, чорнило");
+  await page.close();
 });
 
 test("setPinState: не-списки у fresh/ask не кидають із публічного API; стан порожній", async () => {

@@ -2525,10 +2525,10 @@ function cmtRowPin(c, fresh) {
   return bubbleHTML({ n: c.n, tone, agent });
 }
 /** Поле відповіді «Коментарів» — поле ДС (спека пінів 4): чернетка з `cmtReplyDraft`, відкрите, поки `cmtReplying`; клавіші й кнопки —
- *  `attachReplyField` на `cmtEl` (⌘↵ / Ctrl+↵, як було). Підказка — та сама, що в старому полі. */
+ *  `attachReplyField` на `cmtEl` (⌘↵ / Ctrl+↵, як було). Підказки під полем нема (рішення власника 04.12.2026). */
 function cmtReplyField(c, open) {
   return replyFieldHTML({ id: c.id, value: cmtReplyDraft.get(c.id) || '', open, placeholder: t('cmtReplyPh'), sendLabel: t('cmtReplySend'),
-    cancelLabel: t('cmtCancel'), hint: keyHint(t('cmtReplyHint'), isMacPlatform()) });
+    cancelLabel: t('cmtCancel') });
 }
 /** Імʼя автора цього вікна — те, що пише коментатор (той самий origin); нема — «мого» нема (поправка 15). */
 const myName = () => { try { return localStorage.getItem('comment-layer:user') || ''; } catch (e) { return ''; } };

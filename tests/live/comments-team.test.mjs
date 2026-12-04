@@ -1332,8 +1332,8 @@ test("36 (піни B): вибраний рядок — гілка й поле в
     const inner = rr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const field = rect(q(".ds-reply")), hd = rect(q(".ag-hd")), act = rect(q(".ag-act"));
     const btns = [...document.querySelectorAll(`${r} .ds-reply__foot button`)].map((b) => ({ r: rect(b), clip: b.scrollWidth > b.clientWidth }));
-    const bar = q(".ds-reply__bar"), hint = q(".ds-reply__hint");
-    return { barOver: bar.scrollWidth - bar.clientWidth, hintL: hint ? rect(hint).left : null, barL: rect(bar).left, inner, fieldW: field.width, fieldL: field.left, fieldR: field.right, rowR: rr.right - parseFloat(cs.paddingRight),
+    const bar = q(".ds-reply__bar");
+    return { barOver: bar.scrollWidth - bar.clientWidth, hint: !!q(".ds-reply__hint"), inner, fieldW: field.width, fieldL: field.left, fieldR: field.right, rowR: rr.right - parseFloat(cs.paddingRight),
       btns, hdTop: hd.top, hdBottom: hd.bottom, actTop: act.top, actBottom: act.bottom, tileL: rect(q(".ag-ic")).left, hdL: hd.left };
   }, row);
   assert.ok(g.fieldW >= g.inner * 0.85, `поле відповіді ${Math.round(g.fieldW)}px — вужче за 85% ширини рядка (${Math.round(g.inner)}px): гілку стискають дії`);
@@ -1343,8 +1343,9 @@ test("36 (піни B): вибраний рядок — гілка й поле в
     assert.ok(b.r.left >= g.fieldL - 1 && b.r.right <= g.fieldR + 1, "кнопка поля вилізла за рамку поля");
     assert.equal(b.clip, false, "підпис кнопки поля обрізано");
   }
-  assert.ok(g.barOver <= 0, `низ поля відповіді не вміщається по ширині на ${Math.round(g.barOver)}px — підказка/кнопки обрізані`);
-  if (g.hintL !== null) assert.ok(g.hintL >= g.barL - 1, "підказка низу поля вилізла за лівий край поля");
+  assert.ok(g.barOver <= 0, `низ поля відповіді не вміщається по ширині на ${Math.round(g.barOver)}px — кнопки обрізані`);
+  assert.equal(g.hint, false, "підказки «⌘↵» під полем нема (рішення власника 04.12.2026)");
+  assert.ok(Math.abs(g.btns[0].r.top - g.btns[1].r.top) < 1 && g.btns[0].r.right <= g.btns[1].r.left, "«Скасувати» й «Надіслати» — в одному ряду, «Надіслати» праворуч");
   assert.ok(g.actTop >= g.hdTop - 4 && g.actTop < g.hdBottom, "дії зійшли з рядка заголовка");
   assert.ok(g.hdL > g.tileL, "заголовок не правіше за плитку");
 });

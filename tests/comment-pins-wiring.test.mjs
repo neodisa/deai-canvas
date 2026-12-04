@@ -162,7 +162,7 @@ test("поле відповіді «Коментарів» — поле ДС: ч
   const withDraft = field({ id: "c1" }, false);
   assert.match(withDraft, /^<div class="ds-reply" data-reply-for="c1" data-open>/, "чернетка тримає поле відкритим і після перемальовки");
   assert.match(withDraft, /<textarea class="ds-reply__ta" rows="1" placeholder="Відповісти…" aria-label="Відповісти…">Чернетка &lt;b&gt;<\/textarea>/);
-  assert.match(withDraft, /<span>Ctrl\+↵ — надіслати<\/span>/, "підказка — cmtReplyHint, на не-Mac через keyHint");
+  assert.doesNotMatch(withDraft, /ds-reply__hint|надіслати<\/span>|↵/, "підказки «⌘↵» під полем нема (рішення власника 04.12.2026): ⌘↵ / Ctrl+↵ шлють, як були");
   assert.match(withDraft, /Скасувати[\s\S]*Надіслати/);
   assert.match(field({ id: "c2" }, false), /^<div class="ds-reply" data-reply-for="c2"><textarea/, "порожнє й не «відповідаю» — закрите");
   assert.match(field({ id: "c2" }, true), /^<div class="ds-reply" data-reply-for="c2" data-open>/);
@@ -203,4 +203,10 @@ test("pinEdit: відкритий пін — editComment; закритий (вз
 
 test("cmtHandlers: edit лише в обробнику піна, командний його не має", () => {
   assert.match(src, /\.\.\.\(take \? \{ takeback:[^\n]*\} : \{ edit: pinEdit \}\)/);
+});
+
+test("поле відповіді «Коментарів» без підказки: рядок підвалу — лише «Скасувати» й «Надіслати», окремого рядка під підказку нема (рішення власника 04.12.2026)", () => {
+  assert.doesNotMatch(fn("cmtReplyField"), /hint|keyHint|cmtReplyHint/, "поле не передає підказку");
+  const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /ds-reply__hint|\.cmt-row\.on \.ds-reply__bar\{flex-wrap/, "розкладку під підказку (dbc7a5b) прибрано");
 });

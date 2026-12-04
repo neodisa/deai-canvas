@@ -386,5 +386,3 @@
 .ds-reply[data-open] .ds-reply__foot{--_rows:1fr}
 .ds-reply__clip{min-height:0;overflow:hidden}
 .ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
-.ds-reply__hint{display:inline-flex;align-items:center;gap:var(--ds-g-2);margin-right:auto;color:var(--ds-fg-3);font-size:var(--ds-fs-2);
-  line-height:var(--ds-lh-2);white-space:nowrap}
