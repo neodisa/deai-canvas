@@ -1,4 +1,4 @@
-# <img src="app/pwa/icon-192.png" alt="" width="40" height="40" align="top"> Deai Canvas
+# <img src="app/pwa/icon-192.png" alt="" width="40" height="40" align="top"> Deai Canvas (Beta)
 
 **A local workspace for reviewing the HTML mockups an AI agent writes.** The agent (Claude Code or any
 other) makes the pages. Deai Canvas keeps every iteration, shows all screens at once, lets you point at an
@@ -114,7 +114,8 @@ The screenshots show a made-up budgeting app on demo data. `node ops/readme-shot
 
 ## Status
 
-Version 0.33.0 (20.11.2026), pre-1.0, [FSL-1.1-MIT](#license). The start script and the launcher are macOS-first; see the Roadmap for the
+**Beta.** Version 0.41.0 (04.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
+button in the canvas sends a report. The start script and the launcher are macOS-first; see the Roadmap for the
 cross-platform start. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Feature reference
@@ -953,8 +954,11 @@ migrated; a partial migration is final; the copies of the credentials are in the
          (`<DEAI_HOME>/logs/dashboard-sync.log`); the `/api/gitlab-*` routes stay as deprecated aliases until 1.0.
 5. ✅ **Feedback and updates** (0.23) — the «Відгук» button with a redacted diagnostics preview, a local queue and an owner-run Supabase collector;
    the update pill, «What's new» and a one-click update from release tags of the remote.
-6. **Claude Code plugin** — a generic task → mockup → iterations → review → publish loop.
-7. **Cross-platform start** — one command on macOS, Windows and Linux.
+6. **Agent connection** (next) — the canvas connects to your agent app over MCP, one row per app in Settings.
+7. **Agent mode** — the agent listens to the canvas and picks up a comment as soon as you send it; later, Deai starts
+   the agent itself.
+8. **Claude Code plugin** — a generic task → mockup → iterations → review → publish loop.
+9. **Cross-platform start** — one command on macOS, Windows and Linux.
 
 ## License
 

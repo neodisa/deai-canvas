@@ -1,7 +1,7 @@
 # GitHub Release для кожного тега vX.Y.Z. Текст — секція CHANGELOG.md (ops/release_notes.py).
 # Лише читає тег: не створює й не рухає теги, тож канал оновлень застосунку (git-теги) не зачіпає.
 # Workflow береться з ТЕГОВАНОГО коміту: тег, у коміті якого цього файла ще нема, Release не отримає — тоді вручну:
-#   python3 -B ops/release_notes.py vX.Y.Z > notes.md && gh release create vX.Y.Z --verify-tag --title "Deai Canvas X.Y.Z" --notes-file notes.md
+#   python3 -B ops/release_notes.py vX.Y.Z > notes.md && gh release create vX.Y.Z --verify-tag --title "Deai Canvas X.Y.Z (Beta)" --notes-file notes.md
 name: Release
 
 on:
@@ -37,5 +37,5 @@ jobs:
             exit 0
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "Deai Canvas ${GITHUB_REF_NAME#v}" \
+            --title "Deai Canvas ${GITHUB_REF_NAME#v} (Beta)" \
             --notes-file "$RUNNER_TEMP/notes.md"

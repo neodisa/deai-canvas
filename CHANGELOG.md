@@ -3,39 +3,103 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
-## [Unreleased]
+## [0.41.0] — 04.12.2026
 
-Flow 2, stage A: a «Флоу» mode with flow folders, a canvas of screens with semantic zoom, arrows from the buttons that
-lead somewhere, the anatomy of each screen and a check an agent can run. Editing on the canvas and comments in «Флоу»
-come in the next stages; this part is not released yet.
+Flow 2 and a new look. «Флоу» is a full mode now: you read a flow on the canvas, edit it there, comment on its screens,
+walk it step by step and export it, and the agent finishes what you draw. The whole interface moves to one design
+system (neutral greys, one local font, a new icon set, a status island at the bottom), comment pins get a new shape
+and states, and the «Макет» frame gets size templates. A number of navigation and «В Figma» bugs are fixed.
 
 ### Додано
-- «Флоу» mode next to «Макет» and «Огляд» (the segment «Флоу · Макет · Огляд»). The address keeps the place:
-  `#…&m=f&fl=<flow id>`; ⌘K and the palette know the mode; the last mode is remembered per window (`dc-mode`).
-- Flow folders: the left panel in «Флоу» shows the flows of the iteration as a tree (nested flows, screens, states)
-  and «Поза флоу» — pages that are in no flow. A task without `flow.json` gets a draft flow built from the links between
-  its pages.
-- The flow canvas: screens as nodes, semantic zoom (a schema of named boxes far away, real frames from shots up close),
-  Start / Finish, decisions and nested flows; pan, zoom, fit (⇧1), zoom to selection (⇧2), 100 % (⇧0), next / previous
-  screen on the main path (N / ⇧N), a minimap.
-- Arrows start at the element that leads to the next screen (a button or a link from the shot's geometry), with labels,
-  hover and selection; arrows avoid other frames.
-- The anatomy of a screen under its frame (what it shows, what it asks for, where it leads) and its states in a row.
-  The «Дані» and «Переходи» layers are hidden by default; «Показати» turns layers on and off.
-- Long pages: the frame is cut at the first screen with a fold; a click expands it, and the choice is remembered per
-  page.
-- Dragging a screen moves it in its column or swaps it with another; the position is saved to `flow.json`.
-- A double click opens the screen in «Макет» (a state opens that state).
-- The header of a flow lists its problems behind ⚠ (dead ends, screens without a way back, missing pages…).
-- For agents: `flow.json` format v3 (`docs/agents/flow.md`): flows with `parent`, nodes `start` / `end` / `decision` /
-  `sub`, states as their own nodes, `when` on edges, `el` from the page the arrow leaves, `gesture`. Writing goes through
-  `POST /api/flow-save` with the revision `rev` from `GET /api/flow`. `bin/flow-check.mjs` runs the same check from the
-  terminal (`--json`, `--task`; exit code 0 / 1 / 2), and a shoot ends with a `FLOW CHECK:` line when the flow has
-  problems.
-- Mockup marks `data-flow-el` (the element an arrow starts from) and `data-flow-role="go|exit|input|inplace"` (which
-  anatomy layer an element belongs to).
-- Shot geometry v3: frames record the marked elements and the links to other pages (`geo.flow`), so arrows know their
-  source element.
+- **Flow: the mode.**
+  - «Флоу» mode next to «Макет» and «Огляд» (the segment «Флоу · Макет · Огляд»). The address keeps the place:
+    `#…&m=f&fl=<flow id>`; ⌘K and the palette know the mode; the last mode is remembered per window (`dc-mode`).
+  - Flow folders: the left panel in «Флоу» shows the flows of the iteration as a tree (nested flows, screens, states)
+    and «Поза флоу» — pages that are in no flow. A task without `flow.json` gets a draft flow built from the links
+    between its pages.
+  - The canvas: screens as nodes, semantic zoom (a schema of named boxes far away, real frames from shots up close),
+    Start / Finish, decisions and nested flows; pan, zoom, fit (⇧1), zoom to selection (⇧2), 100 % (⇧0), next /
+    previous screen on the main path (N / ⇧N), a minimap. A flow can be laid out as a line along its main path.
+  - Arrows start at the element that leads to the next screen (a button or a link, from the shot's geometry), with
+    labels, hover and selection; arrows avoid other frames. The «Стрілки» legend explains the lines: main path, other
+    transitions, back and cancel, not created yet, to be removed.
+  - The anatomy of a screen under its frame, in five layers: «Що показуємо», «Що вводять», «Куди ведуть кліки»,
+    «Що змінюється тут», «Як вийти»; its states sit in a row. «Показати» turns layers on and off. Long pages are cut at
+    the first screen with a fold; a click expands them, and the choice is remembered per page.
+  - The header of a flow lists its problems behind ⚠ (dead ends, screens without a way back, missing pages, a decision
+    with fewer than two branches…).
+  - A double click on a screen opens it in «Макет» (a state opens that state).
+- **Flow: editing on the canvas.**
+  - Tools in the island: «Вказівник» (V), «Рука» (H), «Екран» (S), «Рішення» (D), «Перехід» (A). A «+» port on a screen
+    («Додати екран тут») opens a picker: find an existing screen, make a new one by name, or add «Нове рішення».
+  - Drag a screen to move it in its column or swap it with another; drag an end of an arrow to reconnect it. A screen
+    can be dropped into an empty cell and named; the agent builds the page later.
+  - A decision has two or more labelled branches («Так» / «Ні» chips, or your own); a choice among three options is one
+    decision with three branches.
+  - Selection: click, Shift+click to add or remove, drag on the empty canvas for a frame; «N вибрано» with «Прибрати»
+    above the group; Delete removes the selection in one step. H, Space+drag and the trackpad pan.
+  - The action bar of a node («Дії»: «Макет», «Стан», «Анатомія», «У підфлоу», «Назва», «Прибрати») and of an arrow
+    («Підпис», «Клік» / «Подія» / «Назад», «Ще»: line shape «Ламана» / «Крива» / «Пряма» and «Нотатка агенту»). Start
+    and Finish can be given a name by renaming.
+  - Flow folders in the tree: «Новий флоу», «Новий вкладений флоу», rename, «На верхній рівень», «Прибрати флоу»; a block
+    of screens can be moved into its own sub-flow.
+  - ⌘Z / ⇧⌘Z undo and redo your edits (also «Скасувати» / «Повторити» in the right-click menu of the canvas). An edit
+    the agent has already taken can no longer be undone.
+  - Nothing you draw is final until the agent builds it: a new element is a draft («чекає на агента») and a removal is
+    marked «Буде прибрано» until the agent deletes it.
+- **Flow: the «Агент» panel.** It lists what waits for the agent and what the agent asks you: «Чекає вашої відповіді»,
+  «Черга», «Полотно помітило», «Готово». Each edit has a thread for replies, «Доручити агенту» sends an item back to the
+  queue, and «Відкотити в історії» returns the flow to an earlier point of the iteration history. The agent mark
+  (the Deai frame with a hand) animates in the panel.
+- **Flow: walk.** «Пройти» goes through the main path: «Крок N з M», the name of the screen, a progress bar, ‹ › (N / ⇧N),
+  «Макет» and ✕. At a decision the panel offers the branches as chips («Куди далі?»); a side branch is marked «поза
+  основним шляхом»; the path ends with «Кінець шляху».
+- **Flow: export.** «Експорт» (⇧⌘E, also in ⌘K) next to «В Figma»: PDF of this flow (A3 sheets), PDF of all flows with a
+  table of contents, PNG of the visible part, and the flow as Markdown text copied to the clipboard.
+- **Flow: comments.** Pins can be placed on the screens of «Флоу» (C, or G for «Запитати агента»). A pin belongs to the
+  page, the state and the element, not to a flow node, so moving or renaming a node does not move it.
+- **Flow: for agents.** `flow.json` format v3 (`docs/agents/flow.md`): flows with `parent`, nodes `start` / `end` /
+  `decision` / `sub`, states as their own nodes, `when` on edges, `el` from the page the arrow leaves, `gesture`, an
+  optional `label` on Start and Finish. Writing goes through `POST /api/flow-save` with the revision `rev` from
+  `GET /api/flow`. `bin/flow-check.mjs` runs the check from the terminal (`--json`, `--task`; exit code 0 / 1 / 2), and
+  a shoot ends with a `FLOW CHECK:` line when the flow has problems. The guide also describes how to build a flow
+  (tasks, main path, decisions, edge-case states, anatomy, check).
+  - The owner's edits arrive as marks in `flow.json` (`draft: true`, `removing: true`) plus a personal journal
+    `flow-edits.json`; `python3 <deai>/bin/inbox.py` lists them as «ПРАВКИ ФЛОУ» (ids `fe_…`) and `take` / `resolve` /
+    `reply` answer them (HTTP: `POST /api/flow-edit-reply`, `GET /api/flow-edits`).
+  - Each owner edit is committed as `flow itN: <text>`; `POST /api/flow-restore` returns `flow.json` to a point of the
+    history (owner only). The iteration history marks these entries with `kind: flow` / `flow-restore` and
+    `touchesFlow`.
+  - Mockup marks `data-flow-el` (the element an arrow starts from) and `data-flow-role="go|exit|input|inplace"`.
+    Frame geometry is v3: it records the marked elements and the links to other pages (`geo.flow`, `geo.links`).
+- **A new look.**
+  - One design system for the whole interface: neutral greys, a monochrome accent, 32 px controls, one set of motion
+    timings with «менше руху» honoured. The font is Inter, shipped with the app under the private name «Deai Inter».
+  - New tree rows, tabs, panels, menus, tooltips and dialogs; inspector fields show the axis letter in a number
+    field and a «змінено» mark; the comment card and its reply field are redrawn (the reply field is 32 px, grows to
+    eight lines on focus, with «Скасувати» and «Надіслати» inside it).
+  - The icon set B «Fine» replaces the old icons in the shell, the inspector, the flow tree and the commenter.
+  - The island at the bottom of the window is the status pill: «Агент» / «Читає» / «Думає» / «Працює» / «Перевіряє» /
+    «Завершує» / «Чекає» / «Зупинено» / «Готово», with the tools and open work beside it.
+  - A gallery of the components, `app/ds.html`, shows every state.
+- **Comment pins.**
+  - One shape for people and the agent: a bubble whose sharp lower-left corner is the commented point, so the pin no
+    longer covers what it points at. The agent's pin is the Deai logo with its number inside; its tail tip is the point.
+  - States: read (paper), new for you (ink with a «new» dot), the agent is waiting for your answer (amber, the only
+    amber), selected, and a cluster (a comment glyph and a count). In «Огляд» and «Флоу» the pins follow the same states.
+  - Hover shows the comment card: a number bubble, the author and the text.
+  - The number of a card is a bubble in the head of the card and the mini pin in the row; in the panel the reply field
+    opens under the selected row. A pin has a number in a channel without a team, too (the same as in the «Агент» row).
+  - Numbers in `inbox.py` follow the pins: `L#<n>` for a local pin, `P#<n>` for a team pin.
+- **Size templates.** The width segment and the width field of the bar are replaced by one dropdown «Шаблони»: desktop at
+  full width, tablet 768 × 1024 and mobile 375 × 812, plus your own («Новий шаблон», «Скинути»). The frame is scaled to
+  fit the stage and labelled with its size and percentage; each template is in ⌘K («Шаблон: назва · W × H»). «Огляд»
+  and «Флоу» take their frame width from the template. Templates are kept in this browser, not in the task.
+- **Agent tasks.** You can edit the text of your own task for the agent (✎, a double click, or F2) while the agent has
+  not taken it; the server refuses the change once the task is taken.
+- **Iterations.** An «in preview» dot in the row of the iteration list marks the iteration for the published preview
+  without closing the list. `POST /api/publish` accepts `it`: the first publish of a new task marks the open iteration
+  itself.
 
 ### Змінено
 - The «Сітка / Флоу» view switch in «Огляд» is gone, with the old flow view of «Огляд». Old links with `m=o&v=flow`
@@ -47,29 +111,64 @@ come in the next stages; this part is not released yet.
 - Frames of ALL iterations are re-shot quietly the next time «Огляд» or «Флоу» opens (geometry v3). The time depends on
   the number of pages; no «outdated» badge is shown for this.
 - The demo task is in format v3.
+- A flow made by the owner is not judged as unfinished: drafts skip the reachability and dead-end checks.
+- The published preview's comments panel uses the same rows as the canvas: a number bubble, the reply field under the
+  selected row, a click on a row shows the pin, search and filters. Clicking «Коментарі» in the preview arms adding a
+  comment («+» pressed). A viewer without a name sees the name dialog the first time («Як вас підписати в коментарях?»);
+  «Скасувати» leaves the panel read-only. Viewers still cannot resolve or reopen a comment.
+- The reply field no longer shows the ⌘↵ hint under it; the keys work as before (⌘↵ in «Коментарі», Enter in «Агент»).
+- The island shows «Агент» when Claude Code is not connected instead of «Вимкнено»; the state of the hook is shown only
+  in Settings → AGENTS.md. A pin or a flow edit whose last reply is the agent's shows «Чекає» until you answer.
+- On the island, a change from «Готово» to «Готово» with the same chips keeps the row: scroll, focus and the fade stay.
+  The fade at the edge of the chips shows only where a chip is hidden.
+- The «Опублікувати» menu shows a tick on the marked items, and the tick takes the colour of its square.
+- The pressed «eye» of comments is visible.
+- For agents: the guide (`AGENTS.md`, topics `flow`, `comments`, `iterations`, `publish`, `hooks`, `shots`, `spaces`,
+  `tasks`) covers everything above and the table of what the island says; a hand-built `<use>` icon from the set needs
+  `fill="none"` for open lines (see `ICONS.md`). The coverage guard now knows the flow-edit kinds and statuses.
+- The live test suite was hardened against slow machines (teardown waits, polling of the history, a skip with a reason
+  in a temporary checkout).
 
 ### Виправлено
 - A link in the mockup to a page state opens that state (before, the frame stayed on the raw file and the commenter did
   not work there).
 - Renaming or moving a page in the tree no longer makes the shots of the whole iteration look outdated: the stamp of
   the iteration root counted the tool's own `pages.json.bak` copy. Any `*.bak` is now skipped.
+- The selection in the left panel follows the open page when you leave it by a link in the mockup, Back, a frame on the
+  canvas or «Макет» from a flow or the walk.
+- Another page, state, iteration or task opens with the stage scrolled to the top (the saved scroll no longer leaks
+  between tasks that both have `it1`).
+- Frame navigation: a real redirect loop is stopped and leaves one trace in the error ring; a click of yours in the
+  mockup resets the guard, so a quick walk through a prototype no longer locks it and the commenter stays alive.
+- «В Figma» works after the mockup changes its address with `history.pushState`, and a page with non-Latin iteration
+  ids is recognised.
+- «В Figma» is disabled with the reason «немає живого макета: цієї сторінки немає в «Сторінках»» on a raw page outside
+  the page tree (a folder not in `pages.json`, opened by a link in the mockup). Add the page to the tree to copy it.
+- The «Баг / ідея» form stays inside the window when its card grows (the screenshot, the list of what is sent).
+- A window-level error dialog draws its warning icon without a fill.
+- Switching to another task or creating a task no longer flags the folders of the previous task as «vanished», and
+  «Відновити» no longer writes them into the new task.
 
 ### Owner actions after update
 - None. Old `flow.json` files (v1) are read as they are; the canvas never rewrites them except for the positions of
-  dragged screens. An agent that writes v3 must send `"version": 3`.
+  dragged screens. To edit such a flow on the canvas the agent first rewrites it to v3 (`POST /api/flow-save`, keeping
+  every `pos`). An agent that writes v3 must send `"version": 3`.
 - A v3 `flow.json` needs this version of Deai or later: an older canvas shows it as a list of problems. Do not put v3
   flows into a shared space before the team has updated.
+- Published previews keep the old comment panel and pins until they are published again.
 
 ### Known limits
 - `flow.json.bak` keeps one generation: the second write replaces it. An agent that writes the file directly, not
   through `flow-save`, bypasses the revision check.
-- Comments are off in «Флоу» until stage C.
-- Editing a flow on the canvas (adding screens, transitions, decisions, renaming) is the next stage; for now the agent
-  writes `flow.json`.
+- A flow in the old format (v1) cannot be edited on the canvas until the agent rewrites it to v3; the editing tools show
+  the reason.
 - With about 200 screens and many arrows across the flow, zooming can stutter: the arrows are routed again while the
   camera moves.
 - An arrow from a button inside a frame can cross other elements of that frame.
 - The tree in the left panel is not navigable with the arrow keys yet.
+- A `flow.json` or a restore point over 8 MiB cannot be restored; a commit that deleted `flow.json` cannot be restored.
+- The journal `flow-edits.json` is personal: it is not copied to colleagues, not published and not committed.
+- Resolved pins are not drawn on the page.
 
 ## [0.40.0] — 25.11.2026
 
