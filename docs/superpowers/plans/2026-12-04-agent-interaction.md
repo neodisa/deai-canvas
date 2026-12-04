@@ -2,26 +2,21 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Виконувати лише версію плану, яку контролер переслав разом зі слотом.** Живих прогонів до слота не було (одне виконання на всі сесії — правило власника): блоки, юніт- і Python-числа зібрано генератором зі збірки над int `4357e4b` і перевірено (кожен «Знайти» лягає рівно раз на свою базу, усі файли відтворюються байт у байт); живі файли виправлено за поведінкою з цього плану й перевірено лише `node --check`. Перший живий прогін — завдання 5; що він виправить, піде окремими комітами `fix(0.42): …` і в звіт.
+> **Виконувати лише версію плану, яку контролер переслав разом зі слотом.** Живих прогонів до слота не було (одне виконання на всі сесії — правило власника): блоки, юніт- і Python-числа зібрано генератором зі збірки над релізом `v0.41.0` (`4c50275`) і перевірено (кожен «Знайти» лягає рівно раз на свою базу, усі файли відтворюються байт у байт); живі файли виправлено за поведінкою з цього плану й перевірено лише `node --check`. Перший живий прогін — завдання 5; що він виправить, піде окремими комітами `fix(0.42): …` і в звіт.
 
 **Мета:** рішення власника 04.12.2026 (спека `docs/superpowers/specs/2026-12-04-agent-interaction-design.md`, прототип `refs/deai-agent-interaction-2026-12-04/index.html`): прототип живий завжди; ⌥-клік ставить пін і відкриває поле; C, G і пігулка «Агент» — приціл на ОДИН клік; адресат обирають у полі — перемикач «Агент / Коментарі» (за замовчуванням «Агент», щоразу; Tab міняє, Enter надсилає, Esc скасовує); чернетка піна показує адресата формою; лічильник пігулки відкриває панель «Агент»; «+» прибрано.
 
 **Архітектура.** Головне питання спеки («адресат — рівень панелі → рівень коментаря») у коді вже наполовину розв'язано: з 0.27.0 рамка «Макета» й полотна живуть на ОДНОМУ шарі коментатора з комбінованим сховищем (`app/vendor/dual-store.js`): у кожного піна свій `_aud` (`local` — файл, який читає агент; `project` — командний канал), обидва набори пінів уже малюються разом, а форма вже має чипи адресата (`_audChipsHTML`) — їх ховав «інструмент» хоста (`setAudience` з C → `project`, G → `local`). План прибирає інструмент і робить вибір у полі єдиним:
-- **Коментатор** (`commenter/src/comment-layer.js`) отримує опцію хоста `host.live` — «живий прототип»: приціл на один коментар (`_aimDone`), ⌥-жест у DOM-режимі (`host.gesture()`, `_altAim`, охорона натискань), чернетка піна (`_paintDraft`), Tab міняє адресата (`_tabFlip`), плейсхолдер за адресатом, пін у точці кліку (`meta.anchor`, як уже робить полотно). **Без `host.live` нічого з цього не діє**: сторінка без хоста (без аудиторій) і публічне превʼю — байт у байт як були (стереже `commenter/test/live-host.test.mjs`). Контракт хоста — лише нові необовʼязкові поля `live`, `gesture`; `enterSends` уже був.
-- **Хост** (`app/app.js`): прибрано `pinAud`/`gArmed`/`armAsk`/`disarmG`/`applyPinAud` і памʼять адресата `dc-cmt-aud`; нове — `cmtAim` (дзеркало `commentMode` шару на екрані), `toggleAim()`, `aimOff()`. C, G, пігулка й ⌘K → `toggleAim`; кнопка «Коментарі» → лише панель; подія `mode` шару більше не відкриває й не закриває панелей. Рамка отримує `live`, `enterSends`, `gesture` через `HOST_ARG` (`app/serve.py`), полотна — через `commentsHost()`.
+- **Коментатор** (`commenter/src/comment-layer.js`) отримує опцію хоста `host.live` — «живий прототип»: приціл на один коментар (`_aimDone`), ⌥-жест на сторінці й на полотні (`host.gesture()`, `_altAim`, охорона натискань), чернетка піна (`_paintDraft`), Tab міняє адресата (`_tabFlip`), плейсхолдер за адресатом, пін у точці кліку (`meta.anchor`, як уже робить полотно). **Без `host.live` нічого з цього не діє**: сторінка без хоста (без аудиторій) і публічне превʼю — байт у байт як були (стереже `commenter/test/live-host.test.mjs`). Контракт хоста — лише нові необовʼязкові поля `live`, `gesture`; `enterSends` уже був.
+- **Хост** (`app/app.js`): прибрано `pinAud`/`gArmed`/`armAsk`/`disarmG`/`applyPinAud` і памʼять адресата `dc-cmt-aud`; нове — `cmtAim` (дзеркало `commentMode` шару на екрані), `toggleAim()`, `aimOff()`. C, G, пігулка й ⌘K → `toggleAim`; кнопка «Коментарі» → лише панель; подія `mode` шару більше не відкриває й не закриває панелей. Рамка отримує `live`, `enterSends`, `gesture` через `HOST_ARG` (`app/serve.py`), полотна — через `commentsHost()`; ворота жесту — одні, `cmtGestureOk(вид)` (вид на екрані, без інспектора, модуля, чистого перегляду, діалогу, проходу).
 - **Острівець**: пігулка — приціл (`data-act="askagent"`, `aria-pressed` = приціл), лічильник — окрема кнопка панелі «Агент» (`data-act="agent"`). Для цього ДС-острівець (`app/ds-island.js`, `app/ds.css`) отримує необовʼязкове `agent.counter` — сумісно назад: без нього розмітка та сама (вітрина й еталони `_ds-ref` не змінюються).
-- **Форму піна не перебудовано**: перемикач — ті самі чипи (`.caud`, `.caud-b[data-pick]`, у темі оболонки вони вже сегментований перемикач), лише назви «Агент» / «Коментарі» (en Agent / Comments) і значки `agent` / `comment`. Форму піна агента у вигляді логотипа план НЕ малює: чернетка бере ту саму `_paintPin` з маркою `agent`, тож після плану ДС «пін агента — силует логотипа» (`docs/visual-v2-components`, чернетка `11c866d`) чернетка стане логотипом сама.
+- **Форму піна не перебудовано**: перемикач — ті самі чипи (`.caud`, `.caud-b[data-pick]`, у темі оболонки вони вже сегментований перемикач), лише назви «Агент» / «Коментарі» (en Agent / Comments) і значки `agent` / `comment`. Форму піна агента план не малює: чернетка бере ту саму `_paintPin` з маркою `agent`, тож вона — силует логотипа без номера (пін агента — логотип з 0.41).
 
 **Стек:** ES-модулі без збирача, `esbuild` 0.25.12 (бандл коментатора), CSS, Python (`serve.py`), `node --test`, `python3 -B -m pytest`, Playwright (chromium).
 
 **Передумови:**
-- **База** — `feat/visual-v2-int` = `4357e4b`. Блоки зібрано генератором із комітів збірки над `4357e4b`.
-- **Залежність — план ДС «пін агента — силует логотипа»** (`docs/visual-v2-components`, чернетка `11c866d`, ще не влитий). Якщо він уже в int, коли контролер дає слот, — **не виконувати цю версію**: план перезбирається на новій базі (див. «Що може зсунутись»).
+- **База** — реліз `v0.41.0` = `4c50275` (`origin/main`). Блоки зібрано генератором із збірки над `4c50275`: збірку злито з релізом, а різниця `4c50275..збірка` — лише файли цього плану.
 - **Бандл коментатора** — лише збіркою з джерел цього дерева (`cd commenter && npm run build`). Немає `commenter/node_modules` — зупиніться й спитайте контролера (`npm ci` — завантаження; локальна копія з іншого клону — теж його рішення). Готового бандла план не везе.
-
-## Що може зсунутись після плану піна-логотипа
-
-Блоки, що лежать у тих самих місцях, що й план `11c866d`, і перезбираються після його злиття: `commenter/src/comment-layer.js` (CSS піна, `_placePins`, `_paintPin` поруч із `_paintDraft`), `commenter/test/*` (охоронці джерела), живі `tests/live/comments-team.test.mjs`, `tests/live/overview-comments.test.mjs`, `tests/live/flow-comments.test.mjs`, `tests/live/flow-2c-e2e.test.mjs`, `tests/live/_flow-fixture.mjs` (там план піна міняє точку й тон агентського піна — «кінчик хвоста», `fill`). Решта файлів плану з планом піна не перетинається.
 
 ---
 
@@ -29,7 +24,7 @@
 
 Спека й прототип про це мовчать або код влаштовано інакше. План іде найпростішим шляхом; кожен пункт — один рядок, щоб його легко було завернути.
 
-1. **«Огляд» і «Флоу» — ⚠ відхід від буквального «без змін» спеки («Поза межами першого етапу»).** Їхні власні інструменти (V H S D A, прохід) не змінено, ⌥-жесту там нема (`_gestureOk` на полотні — `false`). Але C, G і пігулка — одна клавіша оболонки й один острівець на всі види, тож і на полотні вони стають тим самим прицілом на один коментар, а адресат — тим самим перемикачем у формі. Лишити там старий інструмент означало б зберегти `pinAud` і памʼять `dc-cmt-aud` (і саму помилку «C віддає команді випадково») та дати пігулці різний зміст у різних видах. Якщо власник хоче полотна буквально без змін — завернути цей пункт до слота: план тоді перезбирається з гілкою за видом у `toggleAim`.
+1. **Однаково в усіх видах — погоджено власником і контролером 04.12** («везде одинаковое поведение во всех модах», «⌥ везде»). C, G і пігулка — один і той самий приціл на один коментар у «Макеті», «Огляді» й «Флоу»; адресат — перемикач у формі. ⌥-клік ставить пін теж усюди: на сторінці — елемент під курсором, на полотні — кадр під курсором (`anchors.hit`), натискання з ⌥ не доходять ні до прототипу, ні до полотна (ні вибору, ні панорами, ні «відкрити кадр»). Власні інструменти полотен (V H S D A) не змінено. **У проході «Флоу» ⌥ не діє** (спека): ворота жесту `cmtGestureOk(вид)` зачинені, поки `walk`.
 2. **Пін у точці кліку — лише в «Макеті» живого хоста** (`meta.anchor` у DOM-режимі, як полотно робить давно). Старі піни без `meta.anchor` стоять, як стояли (кут елемента + 10). Публічне превʼю — як було.
 3. **Нумерація пінів — без змін:** один лічильник на шар. Спека каже «своя в кожному» (агента й команди) — у коді це один шар з одним рядом номерів; план нумерацію не чіпає.
 4. **Публічне превʼю — без змін** (`PREVIEW_HOST_ARG`, `ext-shell.js`): там і далі C вмикає додавання з панеллю, перемикача нема, лише команда.
@@ -44,7 +39,7 @@
 ## Спільні правила
 
 - **Робоче дерево — поза `/tmp`** (поруч з основним клоном): живі прогони ганяють там, де їх ганяє контролер.
-- **Гілка** — `feat/agent-interaction` від `feat/visual-v2-int` (`4357e4b`). План лежить на `docs/agent-interaction`; підтягніть його злиттям (лише файли документів):
+- **Гілка** — `feat/comment-no-mode` просто від тегу `v0.41.0` (`4c50275`), не від гілки збірки: різниця з `4c50275` має бути чистою. План лежить на `docs/agent-interaction`; підтягніть його злиттям (лише файли документів):
   ```bash
   git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com merge --no-edit docs/agent-interaction
   ```
@@ -59,10 +54,12 @@
   git add -- <нові файли> ; git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "<повідомлення>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <шляхи>
   ```
   Ніколи `git add -A` / `git add .`, ніколи `push`, `reset`, `rebase`, `amend`, `stash`. Не індексувати `commenter/.impeccable/`, `commenter/node_modules`, `docs/superpowers/specs/2026-10-20-agents-in-canvas-design.md`, `docs/superpowers/specs/2026-11-09-agents-sdk-policy-addendum.md`. Після коміту `git status --short` — без змін у файлах плану.
-- **Юніт-прогін** у кожному кроці «червоний» / «зелений» — увесь набір node:
+- **Юніт-прогін** у кожному кроці «червоний» / «зелений» — два набори окремо, як у `package.json` (ніколи голий `node --test`):
   ```bash
-  node --test tests/*.test.mjs commenter/test/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
+  node --test tests/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
+  node --test commenter/test/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
   ```
+  Числа в кроках — «`tests` X / Y, `commenter` A / B» (pass / fail).
 - **Python** — лише з тимчасовим `HOME` і `-B`:
   ```bash
   H=$(mktemp -d) && HOME="$H" python3 -B -m unittest tests.test_comments_role 2>&1 | tail -3
@@ -95,7 +92,7 @@
 | Дія | Було (0.41) | Стало (0.42) |
 |---|---|---|
 | Клік у «Макеті» без ⌥ і без прицілу | прототип | прототип (без змін) |
-| ⌥-клік у «Макеті» | прототип | форма коментаря на елементі, чернетка піна в точці кліку; прототип ⌥-натискань не бачить |
+| ⌥-клік («Макет», «Огляд», «Флоу») | прототип / полотно | форма коментаря на елементі чи кадрі, чернетка піна в точці кліку; прототип і полотно ⌥-натискань не бачать; у проході «Флоу» ⌥ не діє |
 | C | «Коментарі» + інструмент «команді» (`setAudience('project')`) | приціл на ОДИН коментар у шарі поточного виду; панелей не відкриває; повторне C — знімає |
 | G, пігулка «Агент», «+» | панель «Агент» + інструмент «агенту» | G і пігулка — те саме, що C; «+» нема |
 | Лічильник пігулки | частина пігулки | окрема кнопка: панель «Агент» (`aria-pressed` = панель відкрита) |
@@ -119,7 +116,7 @@
 | `tests/live/agent-interaction.test.mjs` (новий), `tests/live/pin-tools.test.mjs` (переписано цілком), `tests/live/_flow-fixture.mjs`, `tests/live/agent-sources.test.mjs`, `tests/live/claude-status.test.mjs`, `tests/live/commenter-shot-local.test.mjs`, `tests/live/comments-panel.test.mjs`, `tests/live/comments-team.test.mjs`, `tests/live/comments.test.mjs`, `tests/live/flow-2c-e2e.test.mjs`, `tests/live/flow-2g1-ui.test.mjs`, `tests/live/flow-2g1.test.mjs`, `tests/live/flow-2g3.test.mjs`, `tests/live/flow-comments.test.mjs`, `tests/live/flow-edits.test.mjs`, `tests/live/flow-export.test.mjs`, `tests/live/flow-mode.test.mjs`, `tests/live/flow-walk.test.mjs`, `tests/live/frame-nav-commenter.test.mjs`, `tests/live/frame-scale.test.mjs`, `tests/live/island-wave4.test.mjs`, `tests/live/module-tools.test.mjs`, `tests/live/overview-comments.test.mjs`, `tests/live/preview-comments.test.mjs`, `tests/live/shell-typing.test.mjs`, `tests/live/tabs.test.mjs` | 4 |
 | `tests/_ds-ref/*` (оновлення еталона вітрини) | 5 |
 
-**Греп по всьому `tests/live`** (C/G, `setCommentMode`, `commentMode`, `pinAud`, `askagent`, «+», плейсхолдери, чипи адресата, лічильник) дав 44 файли. Із них змінено 25 (вище, крім нового); решту 19 перевірено читанням — їх поведінка не залежить від того, що міняє план (піни без `host.live`, превʼю, кнопка «Коментарі» лише відкриває панель): `_team-env.mjs`, `canvas`, `iterations-list`, `agent-task-edit`, `comment-goto`, `commenter-canvas-compose`, `commenter-context`, `commenter-golden`, `commenter-heavy`, `commenter-host`, `commenter-pin-audience`, `commenter-shot-real`, `commenter-shot-size`, `commenter-shot`, `commenter-theme`, `offscreen-pin`, `pin-click-scroll`, `preview-follow`, `preview-inspector`. Усі 44 + новий + усі, хто імпортує `_flow-fixture.mjs` чи читає острівець і вітрину ДС, проганяє завдання 5.
+**Греп по всьому `tests/live`** (C/G, `setCommentMode`, `commentMode`, `pinAud`, `askagent`, «+», плейсхолдери, чипи адресата, лічильник) дав 44 файли. Із них змінено 25 (вище, крім нового); решту 19 перевірено читанням — їх поведінка не залежить від того, що міняє план (піни без `host.live`, превʼю, кнопка «Коментарі» лише відкриває панель): `_team-env.mjs`, `canvas`, `iterations-list`, `agent-task-edit`, `comment-goto`, `commenter-canvas-compose`, `commenter-context`, `commenter-golden`, `commenter-heavy`, `commenter-host`, `commenter-pin-audience`, `commenter-shot-real`, `commenter-shot-size`, `commenter-shot`, `commenter-theme`, `offscreen-pin`, `pin-click-scroll`, `preview-follow`, `preview-inspector`. Повторний греп на `4c50275` (ширший: ще ⌥/Alt, `KeyC`/`KeyG`, `.compose`) нових файлів, що коментують, не дав; із нових збігів `flow-view` і `flow-edit` (Alt на полотні) іде в прогін, решта (`find` — ⌘G, `flow-walk-view` — `data-pick` проходу, `shell-palette` — коментар) — ні. Усі 44 + новий + усі, хто імпортує `_flow-fixture.mjs`, читає острівець і вітрину ДС чи тисне Alt на полотні чи в інспекторі, проганяє завдання 5.
 
 ---
 
@@ -132,9 +129,9 @@
 
 - [ ] **Крок 0: передумови.**
   ```bash
-  git merge-base --is-ancestor 4357e4b HEAD && echo base-ok; git rev-parse --short feat/visual-v2-int; commenter/node_modules/.bin/esbuild --version
+  git rev-parse --short HEAD; git rev-parse --short 'v0.41.0^{commit}'; commenter/node_modules/.bin/esbuild --version
   ```
-  → `base-ok`, `4357e4b`, `0.25.12`. Int уже не `4357e4b` — **не виконувати**: план перезбирається на новій базі (піна-логотип чи інша зміна). Нема esbuild — стоп, питання контролеру. Юніт-прогін → `# pass 4278`, `# fail 0`. Python (`tests.test_comments_role`) → `Ran 158 tests`, `OK`.
+  → `4c50275`, `4c50275`, `0.25.12` (гілка стоїть рівно на релізі). Інакше — стоп, питання контролеру. Нема esbuild — стоп, питання контролеру. Юніт-прогін → `tests` 4277 / 0, `commenter` 38 / 0. Python (`tests.test_comments_role`) → `Ran 158 tests`, `OK`.
 
 - [ ] **Крок 1: тести.**
 
@@ -181,9 +178,14 @@ const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url
 const body = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, from); return src.slice(a, b); };
 
 assert.match(src, /_live\(\) \{ return !!\(this\._hostOpts && this\._hostOpts\.live\); \}/, "живий режим — лише з хостом і лише з `host.live`");
-assert.match(body("_gestureOk() {", "_altAim(e) {"), /if \(!this\._live\(\) \|\| this\.anchors\) return false;/, "⌥ — лише DOM-режим живого хоста (на полотні — ніколи)");
-assert.match(body("_altAim(e) {", "_aimDone() {"), /e\.altKey && !this\.commentMode && this\._gestureOk\(\) && !this\._sh\.querySelector\('\.compose'\)/,
+const gesture = body("_gestureOk() {", "_altAim(e) {");
+assert.match(gesture, /if \(!this\._live\(\)\) return false;/, "⌥ — лише живий хост");
+assert.match(gesture, /if \(this\.anchors && typeof this\.anchors\.active === 'function' && !this\.anchors\.active\(\)\) return false;/, "полотно — лише на екрані");
+const aim = body("_altAim(e) {", "_aimDone() {");
+assert.match(aim, /e\.altKey && !this\.commentMode && this\._gestureOk\(\) && !this\._sh\.querySelector\('\.compose'\)/,
   "⌥-приціл: утримано ⌥, прицілу нема, хост дозволяє, форма не відкрита");
+assert.match(aim, /if \(this\.anchors\) return !!\(typeof this\.anchors\.hit === 'function' && this\.anchors\.hit\(e\.clientX, e\.clientY\)\);/,
+  "⌥ всюди (власник 04.12): на полотні — кадр під курсором");
 assert.match(body("_aimDone() {", "_liveAud() {"), /if \(!this\._live\(\)\) return;/, "приціл на один коментар — лише в живому хості");
 assert.equal((src.match(/this\._aimDone\(\);/g) || []).length, 3, "приціл знімають: форма «Макета», форма полотна, «Кілька»");
 assert.match(body("_tabFlip(e, box) {", "_paintDraft(aud) {"), /!this\._live\(\)\) return false;/, "Tab міняє адресата лише в живому хості");
@@ -194,8 +196,10 @@ const click = body("this._clickHandler = (e) => {", "document.addEventListener('
 assert.match(click, /if \(!this\.commentMode && !alt\) return;/);
 assert.match(click, /const mode = alt \? 'element' : this\._mode;/);
 
-/* ⌥-охорона натискань — лише з хостом і не на полотні; знімається в destroy. */
-assert.match(src, /if \(this\._hostOpts && !this\.anchors\) \{\s*this\._altGuard = /, "охорона ⌥ — лише з хостом у DOM-режимі");
+/* ⌥-охорона натискань — з хостом (сторінка й полотно); на полотні пише точку натискання для `_canvasClick`; знімається в destroy. */
+assert.match(src, /if \(this\._hostOpts\) \{\s*this\._altGuard = /, "охорона ⌥ — лише з хостом");
+assert.match(body("this._altGuard = (e) => {", "this._altOff = "), /if \(e\.type === 'pointerdown'\) this\._downAt = \{ x: e\.clientX, y: e\.clientY \};/,
+  "полотно: ⌥-натискання не доходить до `_downHandler` — точку пише охорона");
 const destroy = body("CommentLayer.destroy = function () {", "CommentLayer._algo");
 assert.match(destroy, /window\.removeEventListener\(t, this\._altGuard, true\)/, "destroy знімає охорону ⌥");
 
@@ -210,7 +214,7 @@ for (const [name, from, to] of [["форма полотна", "_openCanvasCompos
 console.log("live-host: ok");
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4276`, `# fail 3`: падають цілими файлами `commenter/test/canvas-compose.test.mjs`, `commenter/test/live-host.test.mjs`, `commenter/test/pin-audience.test.mjs` (охоронці тексту джерела — нових місць ще нема).
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4277 / 0, `commenter` 36 / 3: падають цілими файлами `commenter/test/canvas-compose.test.mjs`, `commenter/test/live-host.test.mjs`, `commenter/test/pin-audience.test.mjs` (охоронці тексту джерела — нових місць ще нема).
 
 - [ ] **Крок 3: код.** У `commenter/src/comment-layer.js` (20 блоків, згори вниз):
 
@@ -238,7 +242,7 @@ console.log("live-host: ok");
 Замінити на:
 ```js
       this._clickHandler = (e) => {
-        /* ⌥-клік (живий хост, `_altAim`): коментар без прицілу — завжди «Елемент»; прототип клік не отримує. */
+        /* ⌥-клік (живий хост, `_altAim`): коментар без прицілу — на сторінці завжди «Елемент», на полотні — кадр під курсором; клік далі не йде. */
         const alt = this._altAim(e);
         if (!this.commentMode && !alt) return;
         if (this._host.contains(e.target)) return; // ignore widget chrome
@@ -267,16 +271,10 @@ console.log("live-host: ok");
 Знайти:
 ```js
         if (!this.commentMode) return;
-```
-Замінити на:
-```js
-        const alt = this._altAim(e);
-        if (!this.commentMode && !alt) { if (this._altHl) this._setHover(false); return; }   // ⌥ відпустили — рамка жесту зникає
-```
-
-<!-- replace: commenter/src/comment-layer.js -->
-Знайти:
-```js
+        if (this.anchors) { this._canvasHover(e); return; }
+        if (this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
+        // Only outline elements when you're actually picking elements. In text /
+        // area modes the outline is confusing (you're selecting text / a region).
         if (this._mode !== 'element' && this._mode !== 'multi') return;
         const el = e.target;
         if (el && this.target.contains(el) && !this._host.contains(el)) { el.classList.add('cl-hl'); this._hoverEl = el; }
@@ -285,15 +283,27 @@ console.log("live-host: ok");
 ```
 Замінити на:
 ```js
+        const alt = this._altAim(e);
+        if (!this.commentMode && !alt) { if (this._altHl) this._setHover(false); return; }   // ⌥ відпустили — рамка жесту зникає
+        if (this.anchors) { this._altHl = alt; this._canvasHover(e); return; }
+        if (this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
+        // Only outline elements when you're actually picking elements. In text /
+        // area modes the outline is confusing (you're selecting text / a region).
         if (!alt && this._mode !== 'element' && this._mode !== 'multi') return;
         const el = e.target;
         if (el && this.target.contains(el) && !this._host.contains(el)) { el.classList.add('cl-hl'); this._hoverEl = el; this._altHl = alt; }
       };
       document.addEventListener('mousemove', this._moveHandler, true);
-      /* ⌥-жест (живий хост): натискання й відпускання над сторінкою з утриманим ⌥ не доходять до прототипу — меню, що відкривається
-         на mousedown, теж не спрацює; `click` іде далі, його бере `_clickHandler`. Відпустили ⌥ чи вікно втратило фокус — рамки нема. */
-      if (this._hostOpts && !this.anchors) {
-        this._altGuard = (e) => { if (this._altAim(e)) { e.preventDefault(); e.stopPropagation(); } };
+      /* ⌥-жест (живий хост): натискання й відпускання з утриманим ⌥ над сторінкою чи кадром полотна не доходять ні до прототипу
+         (меню, що відкривається на mousedown, теж не спрацює), ні до полотна (ні вибору, ні панорами); `click` іде далі, його бере
+         `_clickHandler`. Полотно: точку натискання пишемо тут — `_downHandler` (document) уже не почує, а `_canvasClick` за нею відрізняє
+         клік від панорами. Відпустили ⌥ чи вікно втратило фокус — рамки нема. */
+      if (this._hostOpts) {
+        this._altGuard = (e) => {
+          if (!this._altAim(e)) return;
+          if (e.type === 'pointerdown') this._downAt = { x: e.clientX, y: e.clientY };
+          e.preventDefault(); e.stopPropagation();
+        };
         this._altOff = (e) => { if ((!e || e.type === 'blur' || e.key === 'Alt') && this._altHl && !this.commentMode) this._setHover(false); };
         ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach((t) => window.addEventListener(t, this._altGuard, true));
         window.addEventListener('keyup', this._altOff, true);
@@ -331,7 +341,11 @@ console.log("live-host: ok");
 ```
 Замінити на:
 ```js
-    _setHover(on) { if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; } if (!on) this._altHl = false; },
+    _setHover(on) {
+      if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
+      if (!on && this.anchors) this._canvasHoverOff();
+      if (!on) this._altHl = false;
+    },
 ```
 
 <!-- replace: commenter/src/comment-layer.js -->
@@ -494,16 +508,20 @@ console.log("live-host: ok");
     /* ---- Живий прототип (Deai 0.42, `host.live`): коментар — жест, а не режим ----
        Без `host.live` (сторінка без хоста, превʼю) нічого з цього не діє: режим коментування — як був, до вимкнення. */
     _live() { return !!(this._hostOpts && this._hostOpts.live); },
-    /** ⌥-приціл дозволено зараз: лише DOM-режим живого хоста і лише коли хост каже «так» (`host.gesture`: функція чи булеве). */
+    /** ⌥-приціл дозволено зараз: лише живий хост, полотно — лише на екрані, і лише коли хост каже «так» (`host.gesture`: функція чи булеве). */
     _gestureOk() {
       const h = this._hostOpts;
-      if (!this._live() || this.anchors) return false;
+      if (!this._live()) return false;
+      if (this.anchors && typeof this.anchors.active === 'function' && !this.anchors.active()) return false;
       try { return !!(typeof h.gesture === 'function' ? h.gesture() : h.gesture); } catch (e) { return false; }
     },
-    /** Подія миші з утриманим ⌥, що цілиться в сторінку, поки прицілу нема: форма не відкрита, ціль — сторінка, а не наш шар. */
+    /** Подія миші з утриманим ⌥, що цілиться в сторінку чи кадр полотна, поки прицілу нема: форма не відкрита, ціль — не наш шар;
+     *  на полотні — кадр під курсором (`anchors.hit`: сам кадр, а не UI оболонки над ним), на сторінці — елемент цілі. */
     _altAim(e) {
-      return !!(e && e.altKey && !this.commentMode && this._gestureOk() && !this._sh.querySelector('.compose')
-        && e.target && e.target.nodeType === 1 && this.target.contains(e.target) && !this._host.contains(e.target));
+      if (!(e && e.altKey && !this.commentMode && this._gestureOk() && !this._sh.querySelector('.compose')
+        && e.target && e.target.nodeType === 1 && !this._host.contains(e.target))) return false;
+      if (this.anchors) return !!(typeof this.anchors.hit === 'function' && this.anchors.hit(e.clientX, e.clientY));
+      return this.target.contains(e.target);
     },
     /** Живий хост: приціл діє на ОДИН коментар — форма відкрилась (чи «Кілька» надіслано), приціл знято, режим знову «Елемент». */
     _aimDone() {
@@ -596,9 +614,9 @@ console.log("live-host: ok");
   ```bash
   (cd commenter && npm run build) && git status --short -- app/vendor commenter/build-stamp.json && shasum -a 256 app/vendor/comment-layer.min.js | cut -c1-16
   ```
-  → змінено `app/vendor/comment-layer.min.js` і `commenter/build-stamp.json`; хеш бандла — `9caf1a9b930801aa` (той самий, що в збірці плану; `build-stamp.json` → `"comment-layer.min.js": "9caf1a9b930801aa494e05be73b72f3420abe24542cd9c14c3dcae75e80d8562"`). Інший хеш — стоп, звіт контролеру (інша версія esbuild чи інше джерело).
+  → змінено `app/vendor/comment-layer.min.js` і `commenter/build-stamp.json`; хеш бандла — `cc91695ace2c4373` (той самий, що в збірці плану; `build-stamp.json` → `"comment-layer.min.js": "cc91695ace2c43736857875e15457e2e10448de0787d827d0ac7e1380d1ba1a2"`). Інший хеш — стоп, звіт контролеру (інша версія esbuild чи інше джерело).
 
-- [ ] **Крок 5: зелений.** Юніт-прогін → `# pass 4279`, `# fail 0`.
+- [ ] **Крок 5: зелений.** Юніт-прогін → `tests` 4277 / 0, `commenter` 39 / 0.
 
 - [ ] **Крок 6: коміт.**
   ```bash
@@ -609,7 +627,7 @@ console.log("live-host: ok");
   ```bash
   perl -pi -e 's/return !!\(this\._hostOpts && this\._hostOpts\.live\);/return !!this._hostOpts;/' commenter/src/comment-layer.js
   ```
-  Юніт-прогін → `# pass 4294`, `# fail 2`: `commenter/test/live-host.test.mjs` і «штамп збірки відповідає поточному commenter/src». Потім `git checkout -- commenter/src/comment-layer.js` → `# pass 4279`, `# fail 0`.
+  Юніт-прогін → `tests` 4293 / 1 («штамп збірки відповідає поточному commenter/src»), `commenter` 38 / 1 (`commenter/test/live-host.test.mjs`). Потім `git checkout -- commenter/src/comment-layer.js` → `tests` 4277 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -666,7 +684,7 @@ test("0.42: setIslandAgent — з лічильником оновлює його
 
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4280`, `# fail 2`: два нові тести «0.42» у `tests/ds-island.test.mjs` (`agent.counter` — бейдж у сусідній кнопці…; `setIslandAgent` — з лічильником…).
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4278 / 2: два нові тести «0.42» у `tests/ds-island.test.mjs` (`agent.counter` — бейдж у сусідній кнопці…; `setIslandAgent` — з лічильником…); `commenter` 39 / 0.
 
 - [ ] **Крок 3: код.**
 
@@ -757,7 +775,7 @@ function agentHTML(agent) {
   ];
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4282`, `# fail 0`.
+- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4280 / 0, `commenter` 39 / 0.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -768,7 +786,7 @@ function agentHTML(agent) {
   ```bash
   perl -pi -e 's/aria-pressed="\$\{!!c\.pressed\}"/aria-pressed="false"/' app/ds-island.js
   ```
-  Юніт-прогін → `# pass 4295`, `# fail 1`: «0.42: `agent.counter` — бейдж у сусідній кнопці `.ds-island__counter[data-island=count]`, а не в пігулці…». Потім `git checkout -- app/ds-island.js` → `# pass 4282`, `# fail 0`.
+  Юніт-прогін → `tests` 4293 / 1: «0.42: `agent.counter` — бейдж у сусідній кнопці `.ds-island__counter[data-island=count]`, а не в пігулці…»; `commenter` 39 / 0. Потім `git checkout -- app/ds-island.js` → `tests` 4280 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -889,11 +907,13 @@ test("0.42: commentsHost — `live: true` і `enterSends: true`, без `default
   assert.match(src, /window\.__dcCmtAim = \(\) => cmtAim;/);
 });
 
-test("0.42: __dcCmtGesture — лише «Макет» (mode === 'single') і без інспектора, модуля, чистого перегляду, діалогу, екрана «Задачі»", () => {
-  const m = /^window\.__dcCmtGesture = .*$/m.exec(src);
-  assert.ok(m);
-  assert.match(m[0], /mode === 'single'/);
-  for (const need of ["!homeOpen", "!cleanView", "!inspectorApi()?.on", "!modOpen", "!shellModalOpen()"]) assert.ok(m[0].includes(need), need);
+test("0.42 (⌥ всюди): ворота жесту — вид на екрані, без інспектора, модуля, чистого перегляду, діалогу, екрана «Задачі» й проходу; рамка — «Макет», полотна — свій вид", () => {
+  const m = /^const cmtGestureOk = \(view\) => .*$/m.exec(src);
+  assert.ok(m, "cmtGestureOk");
+  assert.match(m[0], /mode3\(\) === view/);
+  for (const need of ["!homeOpen", "!cleanView", "!inspectorApi()?.on", "!modOpen", "!shellModalOpen()", "!walk"]) assert.ok(m[0].includes(need), need);
+  assert.match(src, /^window\.__dcCmtGesture = \(\) => cmtGestureOk\('layout'\);$/m, "рамка «Макета»");
+  assert.match(src, /gesture: \(\) => cmtGestureOk\(src === 'flow' \? 'flow' : 'overview'\),/, "полотна «Огляд» і «Флоу» — через commentsHost");
 });
 
 test("0.42: підписи чипів адресата — «Агент» / «Коментарі» (uk), Agent / Comments (en); парні до DUAL_AUDIENCES_JS у serve.py", () => {
@@ -989,7 +1009,7 @@ test("маркер відповідей без команди: окремий к
 ```
 Замінити на:
 ```js
-  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "queueMicrotask", "window",
+  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "queueMicrotask", "window", "cmtGestureOk",
 ```
 
 <!-- replace: tests/comments-wiring.test.mjs -->
@@ -1002,10 +1022,12 @@ test("маркер відповідей без команди: окремий к
 ```
 Замінити на:
 ```js
-  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), (fn2) => fn2(), win)(src, extra);
+  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), (fn2) => fn2(), win, (v) => `g:${v}`)(src, extra);
   const host = h(true);
-  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "enterSends", "labels", "live", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort(),
+  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "enterSends", "gesture", "labels", "live", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort(),
     "0.42: без defaultAudience / onAudiencePick");
+  assert.equal(host.gesture(), "g:overview", "0.42 (⌥ всюди): «Огляд» питає ворота жесту свого виду");
+  assert.equal(h(true, undefined, "flow").gesture(), "g:flow", "«Флоу» — свого");
   assert.equal(host.live, true, "0.42: живий прототип — приціл на один коментар"); assert.equal(host.enterSends, true, "0.42: Enter надсилає");
 ```
 
@@ -1507,7 +1529,7 @@ test("«Коментар» — у палітрі в усіх видах з пі�
         # Під чипом «Claude» підпису нема (власник 16.11.2026: підписи, про які не просили, загромождають форму).
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `# pass 4257`, `# fail 39`: `comment-aim-wiring` — 12, `island` — 9, `comments-wiring` — 7, `island-agent` — 4, `legacy-golden` — 3 (еталони палітри), `cmt-form`, `inline-confirm`, `shell-palette`, `spaces-wiring` — по 1; поза цими файлами — жодного. Python → `Ran 158 tests`, `FAILED (failures=4)`: `test_dual_audience_labels_match_dictionary`, `test_host_arg_is_a_live_prototype_without_audience_memory`, `test_shell_shares_the_pin_color_and_icons_with_the_frame`, `test_the_host_page_with_a_provider_is_the_dual_snippet`.
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4255 / 39: `comment-aim-wiring` — 13 (усі), `island` — 8, `comments-wiring` — 7, `island-agent` — 4, `legacy-golden` — 3 (еталони палітри), `cmt-form`, `inline-confirm`, `shell-palette`, `spaces-wiring` — по 1; поза цими файлами — жодного; `commenter` 39 / 0. Python → `Ran 158 tests`, `FAILED (failures=4)`: `test_dual_audience_labels_match_dictionary`, `test_host_arg_is_a_live_prototype_without_audience_memory`, `test_shell_shares_the_pin_color_and_icons_with_the_frame`, `test_the_host_page_with_a_provider_is_the_dual_snippet`.
 
 - [ ] **Крок 3: код.**
 
@@ -1647,9 +1669,11 @@ window.__dcCmtLabels = () => {
 ```
 Замінити на:
 ```js
-/* 0.42: ⌥-клік у макеті ставить пін (рамка питає через `HOST_ARG.gesture`, `serve.py`) — лише в «Макеті» на екрані задачі, коли клік по макету
-   нічий інший: інспектор, інструмент модуля, чистий перегляд, діалог і палітра його не віддають. */
-window.__dcCmtGesture = () => mode === 'single' && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen();
+/* 0.42 (власник 04.12: «⌥ всюди»): ⌥-клік ставить пін у кожному виді — «Макет» (рамка питає через `HOST_ARG.gesture`, `serve.py`), «Огляд» і «Флоу»
+   (`commentsHost().gesture`). Лише у виді на екрані задачі й лише коли клік по ньому нічий інший: інспектор, інструмент модуля, чистий перегляд,
+   діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
+const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk;
+window.__dcCmtGesture = () => cmtGestureOk('layout');
 /* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — «Надіслати» для обох. */
 window.__dcCmtLabels = () => cmtLabelsPins(t);
 ```
@@ -1993,6 +2017,8 @@ window.__dcCmtAim = () => cmtAim;
     /* 0.42: живий прототип — приціл на один коментар, чернетка піна, Tab міняє адресата; Enter надсилає. Адресат за замовчуванням — агент (перший), щоразу: вибір не памʼятається. */
     live: true,
     enterSends: true,
+    /* ⌥-клік по кадру — пін без прицілу (власник 04.12: «⌥ всюди»), коли цей вид на екрані й клік нічий інший (`cmtGestureOk`). */
+    gesture: () => cmtGestureOk(src === 'flow' ? 'flow' : 'overview'),
 ```
 
 <!-- replace: app/app.js -->
@@ -2216,7 +2242,7 @@ export function cmtLabelsPins(tr) {
   if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "askagent" });   // 0.42: C — приціл, як і G
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `# pass 4296`, `# fail 0`. Python → `Ran 158 tests`, `OK`. Далі ширше Python, що читає `serve.py` (кілька хвилин):
+- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4294 / 0, `commenter` 39 / 0. Python → `Ran 158 tests`, `OK`. Далі ширше Python, що читає `serve.py` (кілька хвилин):
   ```bash
   H=$(mktemp -d) && HOME="$H" python3 -B -m unittest tests.test_serve tests.test_publish_module 2>&1 | grep -E '^(Ran|OK|FAILED)'
   ```
@@ -2231,7 +2257,7 @@ export function cmtLabelsPins(tr) {
   ```bash
   perl -pi -e 's/askagent: \(\) => \{ toggleAim\(\); \}/askagent: () => { setCommentsOpen(!cmtOpen); }/' app/app.js
   ```
-  Юніт-прогін → `# pass 4295`, `# fail 1`: «0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()». Потім `git checkout -- app/app.js` → `# pass 4296`, `# fail 0`.
+  Юніт-прогін → `tests` 4293 / 1: «0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()»; `commenter` 39 / 0. Потім `git checkout -- app/app.js` → `tests` 4294 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -2244,7 +2270,7 @@ export function cmtLabelsPins(tr) {
 - **Панелі окремо від прицілу.** «Коментарі» — кнопкою острівця (`openCommentsPanel` / `closeCommentsPanel` у `_flow-fixture.mjs`); «Агент» — лічильником `.ds-island__counter[data-act="agent"]`. C/G панелей не відкривають.
 - **Адресат — чипом у формі** (`pickAudience` у `_flow-fixture.mjs`; `createPinInFlow` без `aud` поводиться, як давній інструмент: G → агент, C → «Коментарі», якщо перемикач є).
 - **Острівець:** пігулка — `data-act="askagent"`, `aria-pressed` = приціл; лічильник — окрема кнопка, «0» теж; «+» нема.
-- **Новий `tests/live/agent-interaction.test.mjs`** — 8 перевірок зі спеки (розділ «Тести»): клік без ⌥ → прототип; ⌥-клік → форма й чернетка в точці кліку, прототип не міняється; C і G — приціл на один клік; Tab міняє адресата й форму чернетки, типово щоразу «Агент»; «Коментарям» — лише в «Коментарях», «Агенту» — лише в «Агенті»; без команди перемикача нема; у превʼю перемикача нема; острівець без «+», лічильник — панель, пігулка — приціл. Порти — власні бази `PORT_BASE` / `PREVIEW_PORT_BASE` / `STATIC_PORT_BASE` (бачить `tests/live-ports.test.mjs`).
+- **Новий `tests/live/agent-interaction.test.mjs`** — 8 перевірок зі спеки (розділ «Тести») і 2 — «⌥ всюди» (⌥-клік на «Флоу» — без прицілу, вибір полотна не міняється, у проході ворота зачинені; на «Огляді» — кадр не відкривається в «Макеті»). Спека: клік без ⌥ → прототип; ⌥-клік → форма й чернетка в точці кліку, прототип не міняється; C і G — приціл на один клік; Tab міняє адресата й форму чернетки, типово щоразу «Агент»; «Коментарям» — лише в «Коментарях», «Агенту» — лише в «Агенті»; без команди перемикача нема; у превʼю перемикача нема; острівець без «+», лічильник — панель, пігулка — приціл. Порти — власні бази `PORT_BASE` / `PREVIEW_PORT_BASE` / `STATIC_PORT_BASE` (бачить `tests/live-ports.test.mjs`).
 
 - [ ] **Крок 1: блоки.**
 
@@ -2345,6 +2371,8 @@ export async function createPinInFlow(page, ref, pred, text, { tool = "C", aud =
  *   6 простір без команди          — `noTeamComments()` → одна аудиторія, перемикача нема.
  *   7 превʼю                       — `PREVIEW_HOST_ARG` без `live` і без `audiences`: нічого не змінилось.
  *   8 острівець                    — лічильник окремою кнопкою (`agent.counter`), «+» нема, пігулка — приціл (`aria-pressed` = приціл).
+ *   9–10 ⌥ всюди (власник 04.12)   — «Флоу» й «Огляд»: `commentsHost().gesture` → `cmtGestureOk(вид)`, `_altAim` на полотні — `anchors.hit`;
+ *                                    охорона ⌥-натискань (вибору й «відкрити кадр» нема); у проході «Флоу» ⌥ не діє (`!walk`).
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
@@ -2361,7 +2389,8 @@ import { startServer } from "./fixture.mjs";
 import { t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
 import {
-  openFlowSolo, openFlowWithTeam, readLocalComments as readLocal, readTeamComments as readTeam, resetComments, setupFlowFixture, teardownFlowFixture, waitComment,
+  elementPoint, flowLayerReady, openFlowSolo, openFlowWithTeam, readLocalComments as readLocal, readTeamComments as readTeam, resetComments, settleFlow,
+  setupFlowFixture, teardownFlowFixture, waitComment,
 } from "./_flow-fixture.mjs";
 
 /* Власна смуга портів файла (назви `*PORT_BASE` бачить `tests/live-ports.test.mjs`): головний сервер 61100, команда +100 (61200), «solo» +400 (61500) — це дає `_flow-fixture.mjs`; превʼю — 61700 (сервер) і 61800 (статика). */
@@ -2759,6 +2788,85 @@ test("0.42: острівець: «+» нема; лічильник — окре�
   await waitAim(page, false);
   await pressed(page, PILL, false);
   assert.equal(await agentShown(page), false);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* ═══════════ 9–10: ⌥ всюди — «Флоу» й «Огляд» (власник 04.12) ═══════════ */
+
+const SUB_GEO = (e) => e.tag === "button" && /підписатися/i.test(e.text);   // геометрія кадру: текст нормалізовано (нижній регістр)
+/** ⌥-клік у точку вікна: наведення з ⌥ (рамка жесту), пауза, клік — ⌥ утримано клавіатурою, Playwright додає його до подій миші. */
+async function altClickAt(page, at) {
+  await page.mouse.move(at.x - 2, at.y);
+  await page.keyboard.down("Alt");
+  await page.mouse.move(at.x, at.y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up("Alt");
+}
+
+test("0.42 (⌥ всюди): ⌥-клік по кадру «Флоу» — форма й чернетка без прицілу, вибір на полотні не міняється; Enter — пін агента; у проході ⌥ не діє", async () => {
+  const page = await openFlowWithTeam(FLOW);                          // одразу «Флоу», знімки завантажено
+  resetComments(page);
+  await flowLayerReady(page);
+  await page.locator('[data-layer-ref="a"]').first().click();        // політ до кадру `holovna`
+  await settleFlow(page);
+  const at = await elementPoint(page, "a", SUB_GEO);
+  const before = JSON.stringify(await page.evaluate(() => window.__dcFvSelection()));
+  await altClickAt(page, at);
+  const FC = "#flow-root [data-comment-layer]";
+  const ta = page.locator(`${FC} .compose textarea`);
+  await ta.waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "⌥ — без прицілу");
+  await page.locator(`${FC} .pin.draft`).waitFor();
+  assert.equal(await page.locator(`${FC} .pin.draft`).evaluate((e) => e.classList.contains("agent")), true, "чернетка — агента (типово)");
+  assert.equal(JSON.stringify(await page.evaluate(() => window.__dcFvSelection())), before, "⌥-натискання дійшло до полотна: вибір змінився");
+  await ta.fill("Альт у Флоу");
+  await ta.press("Enter");
+  const c = await waitComment(page, /Альт у Флоу/);
+  assert.equal(readLocal(page).some((x) => x.id === c.id), true, "пін агента — у файлі агента");
+  await page.locator(`${FC} .compose`).waitFor({ state: "detached", timeout: 8000 });
+  assert.equal(await page.locator(`${FC} .pin.draft`).count(), 0);
+  /* Прохід: ворота жесту «Флоу» зачинені (спека: ⌥ під час проходу не діє); вийшли — знову відчинені. */
+  assert.equal(await page.evaluate(() => window.__dcFlcLayer()._gestureOk()), true, "поза проходом ⌥ на «Флоу» дозволено");
+  await page.locator("#flow-head #walkbtn").click();
+  await page.waitForSelector(".fv-walk:not([hidden])");
+  assert.equal(await page.evaluate(() => window.__dcFlcLayer()._gestureOk()), false, "у проході ⌥ діє");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".fv-walk:not([hidden])"));
+  assert.equal(await page.evaluate(() => window.__dcFlcLayer()._gestureOk()), true);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("0.42 (⌥ всюди): ⌥-клік по кадру «Огляду» — форма й чернетка без прицілу; кадр не відкривається в «Макеті»; Esc — ні форми, ні чернетки", async () => {
+  const page = await openFlowWithTeam(FLOW, { mode: "none" });
+  resetComments(page);
+  await page.click(MODE("overview"));
+  await page.locator(".cv-card img").first().waitFor();
+  const OC = "#canvas [data-comment-layer]";
+  const at = await page.evaluate(() => { const r = document.querySelector('.cv-card[data-key="holovna"] .cv-card-body').getBoundingClientRect(); return { x: r.left + 120, y: r.top + 160 }; });
+  /* Геометрія кадру їде асинхронно: чекаємо, поки ⌥-наведення намалює рамку (`anchors.hit` знайшов елемент). */
+  await page.mouse.move(at.x - 2, at.y);
+  await page.keyboard.down("Alt");
+  let hov = false;
+  for (let i = 0; i < 60 && !hov; i++) {
+    await page.mouse.move(at.x + (i % 2), at.y);
+    hov = await page.evaluate((s) => { const b = document.querySelector(s)?.shadowRoot?.querySelector(".clhov"); return !!b && b.style.display !== "none"; }, OC);
+    if (!hov) await page.waitForTimeout(150);
+  }
+  await page.keyboard.up("Alt");
+  assert.ok(hov, "⌥-наведення не намалювало рамки кадру");
+  await altClickAt(page, at);
+  const ta = page.locator(`${OC} .compose textarea`);
+  await ta.waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").hidden), false, "⌥-клік відкрив кадр у «Макеті»");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "⌥ — без прицілу");
+  assert.equal(await page.locator(`${OC} .pin.draft`).count(), 1, "чернетка піна");
+  assert.equal(await page.locator(`${OC} .compose .caud-b[data-pick="local"][aria-pressed="true"]`).count(), 1, "типово — «Агент»");
+  await ta.press("Escape");
+  await page.locator(`${OC} .compose`).waitFor({ state: "detached", timeout: 8000 });
+  assert.equal(await page.locator(`${OC} .pin.draft`).count(), 0, "чернетка лишилась після Esc");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -6381,7 +6489,7 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
   ```bash
   for f in tests/live/*.mjs; do node --check "$f" || echo "BAD $f"; done
   ```
-  → жодного `BAD`. Юніт-прогін → `# pass 4296`, `# fail 0` (`tests/live-ports.test.mjs` бачить три нові бази й не знаходить перетинів).
+  → жодного `BAD`. Юніт-прогін → `tests` 4294 / 0, `commenter` 39 / 0 (`tests/live-ports.test.mjs` бачить три нові бази й не знаходить перетинів).
 
 - [ ] **Крок 3: коміт.**
   ```bash
@@ -6434,36 +6542,39 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
   27. `tests/live/flow-2g1.test.mjs`
   28. `tests/live/flow-2g3.test.mjs`
   29. `tests/live/flow-comments.test.mjs`
-  30. `tests/live/flow-edits.test.mjs`
-  31. `tests/live/flow-export-paint.test.mjs`
-  32. `tests/live/flow-export.test.mjs`
-  33. `tests/live/flow-mode.test.mjs`
-  34. `tests/live/flow-view-hooks.test.mjs`
-  35. `tests/live/flow-walk.test.mjs`
-  36. `tests/live/frame-nav-commenter.test.mjs`
-  37. `tests/live/frame-scale.test.mjs`
-  38. `tests/live/inspector-figma.test.mjs`
-  39. `tests/live/island-wave4.test.mjs`
-  40. `tests/live/iterations-list.test.mjs`
-  41. `tests/live/module-tools.test.mjs`
-  42. `tests/live/offscreen-pin.test.mjs`
-  43. `tests/live/overview-comments.test.mjs`
-  44. `tests/live/palette-neutral.test.mjs`
-  45. `tests/live/pin-click-scroll.test.mjs`
-  46. `tests/live/pin-tools.test.mjs`
-  47. `tests/live/preview-comments.test.mjs`
-  48. `tests/live/preview-follow.test.mjs`
-  49. `tests/live/preview-inspector.test.mjs`
-  50. `tests/live/shell-typing.test.mjs`
-  51. `tests/live/tabs.test.mjs`
-  52. `tests/live/viewport.test.mjs`
+  30. `tests/live/flow-edit.test.mjs`
+  31. `tests/live/flow-edits.test.mjs`
+  32. `tests/live/flow-export-paint.test.mjs`
+  33. `tests/live/flow-export.test.mjs`
+  34. `tests/live/flow-mode.test.mjs`
+  35. `tests/live/flow-view-hooks.test.mjs`
+  36. `tests/live/flow-view.test.mjs`
+  37. `tests/live/flow-walk.test.mjs`
+  38. `tests/live/frame-nav-commenter.test.mjs`
+  39. `tests/live/frame-scale.test.mjs`
+  40. `tests/live/inspector-figma.test.mjs`
+  41. `tests/live/inspector.test.mjs`
+  42. `tests/live/island-wave4.test.mjs`
+  43. `tests/live/iterations-list.test.mjs`
+  44. `tests/live/module-tools.test.mjs`
+  45. `tests/live/offscreen-pin.test.mjs`
+  46. `tests/live/overview-comments.test.mjs`
+  47. `tests/live/palette-neutral.test.mjs`
+  48. `tests/live/pin-click-scroll.test.mjs`
+  49. `tests/live/pin-tools.test.mjs`
+  50. `tests/live/preview-comments.test.mjs`
+  51. `tests/live/preview-follow.test.mjs`
+  52. `tests/live/preview-inspector.test.mjs`
+  53. `tests/live/shell-typing.test.mjs`
+  54. `tests/live/tabs.test.mjs`
+  55. `tests/live/viewport.test.mjs`
 
   Записуйте `rc` кожного файла. Зелений файл — далі.
 
 - [ ] **Крок 3: червоний файл.** Спершу — `superpowers:systematic-debugging`: прочитати вивід, відтворити один тест (`--test-name-pattern`), зрозуміти, хто хибить.
   - **Хибить тест** (стара поведінка, неточний селектор, час): виправити тест у межах нової поведінки з цього плану; не послаблювати перевірку, що й далі правдива.
   - **Хибить код плану** (поведінка не та, що описана в «Що міняється»): виправити в джерелі в межах рядків 1–3 таблиці погодження й перезібрати бандл, якщо це коментатор; юніт-прогін → `# fail 0`.
-  - **Падає й на базі** (`4357e4b`) — це не цей план: записати в звіт, не чинити.
+  - **Падає й на базі** (`4c50275`) — це не цей план: записати в звіт, не чинити.
   - Будь-яка правка поза таблицею погодження — стоп, питання контролеру.
   Після правки — знову цей файл і всі файли зі списку, що ділять із ним помічник (`_flow-fixture.mjs`, `_team-env.mjs`). Коміт кожного виправлення окремо: `fix(0.42): …` з точними шляхами.
 
@@ -6473,22 +6584,21 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
 
 ## Завдання 6: ревʼю й передача
 
-- [ ] **Крок 1: ревʼю.** Один ревʼюер (`superpowers:code-reviewer`) на весь діапазон `4357e4b..HEAD`: спека, цей план (таблиця погодження, «Рішення, які план ухвалює сам»), коментатор без `host.live` байт у байт, превʼю без змін. Знахідки «важливо» — виправити в межах таблиці погодження, юніт і зачеплені живі файли — знову зелені, коміт `fix(0.42): …`.
+- [ ] **Крок 1: ревʼю.** Один ревʼюер (`superpowers:code-reviewer`) на весь діапазон `4c50275..HEAD`: спека, цей план (таблиця погодження, «Рішення, які план ухвалює сам»), коментатор без `host.live` байт у байт, превʼю без змін. Знахідки «важливо» — виправити в межах таблиці погодження, юніт і зачеплені живі файли — знову зелені, коміт `fix(0.42): …`.
 - [ ] **Крок 2: ворота.** `git status --short` порожній (крім ігнорованих); юніт `# fail 0`; Python `tests.test_comments_role` OK; таблиця живого прогону — усі `0`.
-- [ ] **Крок 3: передача.** SHA гілки `feat/agent-interaction` — контролеру разом із таблицею прогону й переліком виправлень. Не зливати в int чи `main` самому, не пушити.
+- [ ] **Крок 3: передача.** SHA гілки `feat/comment-no-mode` — контролеру разом із таблицею прогону й переліком виправлень. Не зливати в int чи `main` самому, не пушити.
 
 ---
 
 ## Поза планом
 
-- Форма піна агента «силует логотипа» — план ДС (`11c866d`); чернетка тут лише бере `_paintPin` з маркою агента.
 - Опитування від агента з варіантами відповіді — окрема ідея з роадмапу.
 - Прибирання невживаних ключів `i18n.js` (рішення 9).
 - Нумерація окремо для кожного сховища (рішення 3).
 
 ## Самоперевірка
 
-- **Спека, розділ 1–2 (прототип живий, ⌥):** `_clickHandler` без прицілу й ⌥ — нічого; `_altAim`, охорона натискань на window capture, контур `.cl-hl` (з хрестиком) під ⌥; `__dcCmtGesture` — лише «Макет» без інспектора, модуля, чистого вигляду, діалогу. Завдання 1, 3; живі — `agent-interaction` 1–2, `pin-tools`.
+- **Спека, розділ 1–2 (прототип живий, ⌥) + рішення власника «⌥ везде»:** `_clickHandler` без прицілу й ⌥ — нічого; `_altAim` (сторінка — елемент цілі, полотно — `anchors.hit`), охорона натискань на window capture, контур `.cl-hl` (з хрестиком) чи рамка кадру `.clhov` під ⌥; ворота `cmtGestureOk(вид)` — вид на екрані, без інспектора, модуля, чистого вигляду, діалогу, проходу. Завдання 1, 3; живі — `agent-interaction` 1–2, 9–10, `pin-tools`.
 - **Розділ 3 (приціл на один клік):** `_aimDone` після відкриття форми й «Кількох»; `toggleAim`/`aimOff`; C = G = пігулка = ⌘K; пігулка `aria-pressed` = приціл. Завдання 1, 3; живі — `agent-interaction` 3, 8.
 - **Розділ 4 (адресат у полі):** чипи «Агент / Коментарі», типово `local` щоразу (памʼять прибрано), Tab, Enter / Shift+Enter / Esc, чернетка піна, плейсхолдери; без команди — один адресат; превʼю — без перемикача. Завдання 1, 3; живі — `agent-interaction` 2, 4, 6, 7.
 - **Розділ 5 (острівець і панелі):** лічильник — окрема кнопка панелі «Агент», «+» нема, «Коментарі» не озброює; обидва набори пінів — як і були (`DualStore`). Завдання 2, 3; живі — `agent-interaction` 5, 8.
