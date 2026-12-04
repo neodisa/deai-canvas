@@ -12,6 +12,16 @@ import { t } from "./i18n.js";
 // Службове значення, яким коментатор закриває вручну (`commenter/src/comment-layer.js`, `resolveComment`): не текст людини.
 const MANUAL_REASON = "resolved manually";
 
+/* Права (зовнішнє превʼю, 0.32.0): `st.actions` — `{any, own, closed}` — дозволені дії; решта з типового набору (`[act, розмітка]`)
+   відпадає. Закриті — лише `closed` (у превʼю порожньо: закривати й відкривати знову — тільки в Deai). Без `st.actions` — усе як було.
+   Те саме правило для карток і рядків. */
+function allowed(list, c, st, kind) {
+  if (!st.actions) return list;
+  const own = typeof st.isOwn === "function" && !!st.isOwn(c);
+  const ok = kind === "closed" ? st.actions.closed || [] : [...(st.actions.any || []), ...(own ? st.actions.own || [] : [])];
+  return list.filter(([act]) => ok.includes(act));
+}
+
 const btn = (act, val, label, icon, extra = "") => `<button type="button" class="${icon ? "cmt-ib" : "cmt-act"}${extra}" data-act="${act}" data-val="${esc(val)}"`
   + ` aria-label="${esc(label)}" title="${esc(label)}">${icon ? ico(icon) : esc(label)}</button>`;
 
@@ -151,14 +161,7 @@ function cardHTML(c, st, kind) {
     else if (kind === "earlier") list = [["cmtcarry", btn("cmtcarry", c.id, t("cmtCarry", st.snapshot.iteration))],
       ["cmtdel", btn("cmtdel", c.id, t("cmtDelete"), "trash")]];
     else list = [["cmtreopen", btn("cmtreopen", c.id, t("cmtReopen"), "refresh")], ["cmtdel", btn("cmtdel", c.id, t("cmtDelete"), "trash")]];
-    /* Права (зовнішнє превʼю, 0.32.0): `st.actions` — `{any, own, closed}` — дозволені дії; решта з типового набору відпадає.
-       Закриті — лише `closed` (у превʼю порожньо: закривати й відкривати знову — тільки в Deai). Без `st.actions` — усе як було. */
-    if (st.actions) {
-      const own = typeof st.isOwn === "function" && !!st.isOwn(c);
-      const ok = kind === "closed" ? st.actions.closed || [] : [...(st.actions.any || []), ...(own ? st.actions.own || [] : [])];
-      list = list.filter(([act]) => ok.includes(act));
-    }
-    acts = list.map(([, markup]) => markup).join("");
+    acts = allowed(list, c, st, kind).map(([, markup]) => markup).join("");
     if (acts) acts = `<div class="cmt-acts">${acts}</div>`;
   }
   /* «Без знімка: причина» — замість мовчання, коли коментатор не зміг зняти знімок (`meta.shotMiss`) і зображення нема. */
@@ -179,6 +182,9 @@ function foldHTML(key, title, items, st, kind) {
  *  (`tests/comments-view-default.test.mjs`). Додаткові необовʼязкові опції: `searching` (замість назви — поле `#cmt-q`), `pageTitle(c)` → рядок,
  *  `markHTML(state, size, key)` → рядок (марку агента ПОДАЄ викликач: цей модуль їде в превʼю й модуль марки не імпортує), `agentState(c)`,
  *  `pinHTML(c, fresh)` → рядок: іконка рядка — номер піна (спека пінів 4; бульбашку ДС подає викликач з тієї ж причини); порожньо — плитка з літерою.
+ *  Превʼю (рішення власника 04.12.2026, варіант A — рядки й там): `preview: true` — усі коментарі, а не лише командні (`commentSections`),
+ *  `isOwn`/`actions` — той самий фільтр дій, що в картках (`allowed`), `adding: boolean` — «+» у шапці, `emptyKey` — текст, коли коментарів
+ *  нема зовсім. Без `preview: true` (Deai) ці опції рядки не читають.
  *  Дії — ті самі `data-act` (`BAR_ACTIONS`); `cmtrow` (клік по рядку) обробляє оболонка; вміст, у якому людина пише чи клацає (нитка, поле,
  *  мініатюра), загорнуто в `cmtkeep` — найближчий `[data-act]`, що не вибирає й не згортає рядок. */
 const rowBtn = (act, val, label, inner) => `<button type="button" class="ag-ib" data-act="${act}" data-val="${esc(val)}"`
@@ -222,13 +228,15 @@ function rowHTML(c, st, kind, fresh) {
   const del = rowBtn("cmtdel", c.id, t("cmtDelete"), ico("trash", 14));
   let acts = "";
   if (!editing && !asking) {
-    if (kind === "closed") acts = rowBtn("cmtreopen", c.id, t("agxReopen"), ico("refresh", 14)) + del;
-    else if (kind === "earlier") acts = btn("cmtcarry", c.id, t("cmtCarry", st.snapshot.iteration)) + del;
+    let list;
+    if (kind === "closed") list = [["cmtreopen", rowBtn("cmtreopen", c.id, t("agxReopen"), ico("refresh", 14))], ["cmtdel", del]];
+    else if (kind === "earlier") list = [["cmtcarry", btn("cmtcarry", c.id, t("cmtCarry", st.snapshot.iteration))], ["cmtdel", del]];
     else {
-      const assign = !team ? "" : handed ? rowBtn("cmtunassign", c.id, t("agxTakeBack"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14))
-        : rowBtn("cmtassign", c.id, t("agDelegate"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14));
-      acts = rowBtn("cmtres", c.id, t("cmtResolve"), ico("check", 14)) + assign + rowBtn("cmtedit", c.id, t("cmtEdit"), ico("pencil", 14)) + del;
+      const assign = !team ? [] : handed ? [["cmtunassign", rowBtn("cmtunassign", c.id, t("agxTakeBack"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14))]]
+        : [["cmtassign", rowBtn("cmtassign", c.id, t("agDelegate"), mark("idle", 16, `cma:${c.id}`) || ico("comment", 14))]];
+      list = [["cmtres", rowBtn("cmtres", c.id, t("cmtResolve"), ico("check", 14))], ...assign, ["cmtedit", rowBtn("cmtedit", c.id, t("cmtEdit"), ico("pencil", 14))], ["cmtdel", del]];
     }
+    acts = (st.preview === true ? allowed(list, c, st, kind) : list).map(([, markup]) => markup).join("");
   }
   return `<div class="ag-it cmt-row ${kind === "closed" ? "s-done" : "s-open"}${on ? " on" : ""}" data-cid="${esc(c.id)}" data-act="cmtrow" data-val="${esc(c.id)}" tabindex="0">`
     + `${tile}<div class="ag-m">${head}${keep}</div>${acts ? `<div class="ag-act">${acts}</div>` : ""}</div>`;
@@ -247,7 +255,9 @@ function rowsPanelHTML(st) {
   const head = st.searching
     ? `<label class="ag-search"><input class="ag-q" id="cmt-q" value="${esc(st.query || "")}" placeholder="${esc(t("cmtSearch"))}" aria-label="${esc(t("cmtSearch"))}"></label>`
     : `<span class="ag-title">${esc(t("cmtTitle"))}</span>`;
-  const top = `<div class="ag-top cmt-top">${head}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
+  /* «Додати коментар» (превʼю): там панель відкривається для читання, а режим додавання вмикає ця кнопка — перед оком, як у картках. */
+  const add = st.preview === true && typeof st.adding === "boolean" ? ib("cmtadd", t("prevAddCmt"), ico("plus", 16), ` aria-pressed="${st.adding}"`) : "";
+  const top = `<div class="ag-top cmt-top">${head}${add}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
     + `${ib("cmtsearch", t("cmtSearch"), ico("search", 16))}${ib("comments", t("cmtClose"), ico("x", 16))}</div>`;
   const down = st.teamDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamDown", st.teamDown))}</p>`
     : (typeof st.repliesDown === "string" && st.repliesDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamRepliesDown", st.repliesDown))}</p>` : "");
@@ -255,10 +265,13 @@ function rowsPanelHTML(st) {
   if (!st.snapshot) {
     body = st.down ? `<p class="cmt-down" role="alert">${esc(t("cmtDown", st.down))}</p>` : `<p class="insp-hint">${esc(t("cmtLoading"))}</p>`;
   } else {
-    const s = teamSections(st.snapshot, { query: st.query, fresh: st.fresh });
+    const s = st.preview === true ? commentSections(st.snapshot, { query: st.query, filter: "all", fresh: st.fresh })
+      : teamSections(st.snapshot, { query: st.query, fresh: st.fresh });
     const none = !s.fresh.length && !s.open.length && !s.earlier.length && !s.closed.length;
     const mk = (state, key) => (typeof st.markHTML === "function" ? st.markHTML(state, 26, key) : "");
+    const hasAny = Array.isArray(st.snapshot.comments) && st.snapshot.comments.length > 0;
     const empty = none && st.query ? `<div class="ag-empty">${mk("idle", "cmx:empty")}<span>${esc(t("cmtNoMatch"))}</span></div>`
+      : st.preview === true && st.emptyKey && !hasAny ? `<div class="ag-empty">${mk("idle", "cmx:empty")}<span>${esc(t(st.emptyKey))}</span></div>`   // превʼю: як залишити перший
       : !s.fresh.length && !s.open.length && !st.query ? `<div class="ag-empty">${mk("done", "cmx:empty")}<span>${esc(t("cmxEmptyOpen"))}</span></div>` : "";
     body = empty + s.fresh.map((c) => rowHTML(c, st, "open", true)).join("") + s.open.map((c) => rowHTML(c, st, "open", false)).join("")
       + rowFoldHTML("earlier", t("cmtEarlier"), s.earlier, st, "earlier") + rowFoldHTML("closed", t("cmtClosed"), s.closed, st, "closed");
