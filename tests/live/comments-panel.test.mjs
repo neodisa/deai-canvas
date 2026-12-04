@@ -154,6 +154,27 @@ test("2б: режими коментування — в острівці (4 кн
   await until(() => modesShown(frame));
 });
 
+test("2в: «око» (сховати піни) — натиснуте видно: aria-pressed=true і фон інший, ніж у ненатиснутого; ще клік — як було", async () => {
+  const { page } = A;
+  const eye = '#cmt-panel [data-act="cmtpins"]';
+  const look = () => page.$eval(eye, (b) => ({ pressed: b.getAttribute("aria-pressed"), bg: getComputedStyle(b).backgroundColor, color: getComputedStyle(b).color }));
+  const away = () => page.mouse.move(2, 450);   // без наведення: :hover має власний фон
+  await waitSnap(page); await away();
+  await until(async () => (await look()).color !== "", "«око» намальоване");   // панель щойно знову відкрито (2б) — ще перебудовується
+  await pause(300);
+  const before = await look();
+  assert.equal(before.pressed, "false");
+  await page.click(eye); await away();
+  await until(async () => (await look()).pressed === "true", "піни сховано");
+  await pause(300);   // перемальовка панелі зі знімка рамки вляглася
+  const on = await look();
+  assert.notEqual(on.bg, before.bg, "натиснуте «око» виглядає так само, як ненатиснуте");
+  await page.click(eye); await away();
+  await until(async () => (await look()).pressed === "false", "піни знову видно");
+  await pause(300);
+  assert.deepEqual(await look(), before, "після другого кліку «око» не повернулось до ненатиснутого вигляду");
+});
+
 test("3: клік по елементу + «Comment» → пін агента: у «Коментарях» рядка нема, число на кнопці порожнє, картка pin:<id> — в «Агенті»", async () => {
   const { page, frame } = A;
   await addComment(frame, "Зробити ширшим");
