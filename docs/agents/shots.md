@@ -16,6 +16,10 @@ a list of frame keys (an unknown key stops the run). `vp` is the width in pixels
 frames of different widths live side by side). Pages are shot with `prefers-reduced-motion: reduce`; `motion: true` keeps the
 animation. `check: true` opens no browser: it only recomputes which frames are out of date and updates the manifest.
 
+The designer views the «Макет» frame through size templates («Шаблони»: desktop at full width, tablet 768 × 1024 and
+mobile 375 × 812 by default, plus their own; the frame is scaled to fit the stage). They are kept in the designer's
+browser, not in the task. For your own shots choose the width with `vp`.
+
 The call answers when the run ends (the limit is 15 minutes), so poll the progress meanwhile. Answers:
 
 - `{"ok": true, "report": {"vp", "shot", "failed", "problems", "left"}, "stderr"}`: `ok` means the run finished; look at

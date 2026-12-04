@@ -47,11 +47,11 @@ committed. Edits made through the canvas are already committed under the person'
     GET  http://127.0.0.1:8765/api/claude-status
     GET  http://127.0.0.1:8765/api/claude-statuses
 
-The island of the canvas shows what the agent does only from these heartbeats. `task` is the task id (or its Jira key), up to
-200 characters. `phase` is one of `understanding`, `design`, `dev`, `checks`, `fixation`. `status` is `in_progress`,
-`waiting`, `blocked` or `done`. `note` and `session` are optional strings of up to 200 characters; heartbeats are kept per
-`session` (else per `task`), the last 50 sessions. The server stamps the time itself. Answer `{"ok": true}`; a malformed
-heartbeat is `400 bad heartbeat`, a request from another site `403`.
+The island of the canvas shows your session from these heartbeats (and the open work addressed to you, below). `task` is
+the task id (or its Jira key), up to 200 characters. `phase` is one of `understanding`, `design`, `dev`, `checks`,
+`fixation`. `status` is `in_progress`, `waiting`, `blocked` or `done`. `note` and `session` are optional strings of up
+to 200 characters; heartbeats are kept per `session` (else per `task`), the last 50 sessions. The server stamps the time
+itself. Answer `{"ok": true}`; a malformed heartbeat is `400 bad heartbeat`, a request from another site `403`.
 
 A heartbeat expires: `in_progress` after 3 minutes, `done` after 10, `waiting` and `blocked` after 30; send a new one to keep
 the status. It lives in memory only, so a canvas restart forgets it.
@@ -60,6 +60,23 @@ the status. It lives in memory only, so a canvas restart forgets it.
 "blocked" | "done" | null, "phase", "note", "age_s"}`; `state` is `null` when there is no fresh heartbeat.
 `GET /api/claude-statuses` lists all tasks with a fresh heartbeat: `{"tasks": {"<task-id>": {"state", "age_s"}}}`; it does not
 take the task header (or the prefix).
+
+### What the island says
+
+The first row that matches wins:
+
+| Row | Island («Агент» pill) |
+|---|---|
+| fresh heartbeat `blocked` | «Зупинено» / "Stopped" |
+| fresh heartbeat `waiting` | «Чекає» / "Waiting" |
+| a pin or flow edit whose last reply is yours, not closed | «Чекає» / "Waiting" |
+| fresh heartbeat `in_progress` | by `phase`: `understanding` «Читає» / "Reading", `design` «Думає» / "Thinking", `dev` «Працює» / "Working", `checks` «Перевіряє» / "Checking", `fixation` «Завершує» / "Finishing" |
+| a flow edit you took (`working`) | «Редагує» / "Editing" |
+| fresh heartbeat `done` | «Готово» / "Done" |
+| otherwise | «Агент» / "Agent" |
+
+With the Stop hook not connected the island looks the same: it never says «Вимкнено» / "Off"; the hook state is shown
+only in Settings → AGENTS.md, row «Claude Code».
 
 ## Autosync
 

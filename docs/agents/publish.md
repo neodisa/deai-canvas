@@ -9,19 +9,23 @@ iterations; the preview link can be shared with others.
 
     POST http://127.0.0.1:8765/api/publish-toggle {"id": "itN"}
 
-Flips the «publish» mark of an iteration (the green dot in the canvas); answer `{"ok": true, "id", "published"}`, `404` for an
-unknown iteration. Only marked iterations are published. To hide one page of an iteration, see `page-publish-toggle` in the
-topic `pages`.
+Flips the «publish» mark of an iteration; answer `{"ok": true, "id", "published"}`, `404` for an unknown iteration. In
+the canvas the mark is the dot in each row of the iteration list (when the space can publish): a click on it is this
+call. Only marked iterations are published. To hide one page of an iteration, see `page-publish-toggle` in the topic
+`pages`.
 
 ## Publish
 
     POST http://127.0.0.1:8765/api/publish {}
     POST http://127.0.0.1:8765/api/publish {"build_only": true}
+    POST http://127.0.0.1:8765/api/publish {"it": "itN"}
 
-Builds the preview from the marked iterations and hands it to the publish module. `build_only` only builds it and does not
-deploy. Refusals: `400` when no iteration is marked («toggle the green dot first»); `409 no-publish-module` when the space
-has no module with the role `publish`; `409 publish-busy` (folder modules) when another publish of the same task is running. The answer
-starts with `"ok": true` and then depends on the kind of publisher:
+Builds the preview from the marked iterations and hands it to the publish module. `build_only` only builds it and does
+not deploy. `it` (optional) names an iteration: when none is marked yet, the canvas marks this one before publishing
+(the first publish of a new task, the canvas sends the open iteration); when one is marked, `it` changes nothing.
+Refusals: `400` when no iteration is marked («toggle the green dot first»); `409 no-publish-module` when the space has
+no module with the role `publish`; `409 publish-busy` (folder modules) when another publish of the same task is running.
+The answer starts with `"ok": true` and then depends on the kind of publisher:
 
 - a module that publishes to a folder: `{"local": {"path", "url": "/published/<space-id>/<task-id>/"}, "iterations", "frames"}`;
   the canvas shows the page at that address;

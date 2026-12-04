@@ -252,6 +252,12 @@ A reply whose `author` is `owner` was written by the person at the canvas who ha
 `new` to `working` or `done`, `working` to `working` or `done`; `done` is final and needs a text (the summary the owner reads).
 The owner never moves a status.
 
+Taken means: the status is not `new`, or the thread holds a reply from you. Until an edit is taken the owner may still
+delete it (Cmd+Z on the canvas), change its `why`, and for a `note` also its `text`; the server refuses these changes on
+a taken edit, and `n`, `kind`, `flow`, `target` and `by` never change. So `take` first, then read the edit you build.
+The island of the canvas shows a `working` edit as «Редагує» / "Editing" and an edit whose last reply is yours as
+«Чекає» / "Waiting" (which wins over your heartbeat: topic `hooks`); closing it with `resolve` ends both.
+
 ### How to read
 
     python3 <deai>/bin/inbox.py
@@ -327,6 +333,9 @@ Examples of what you find (a node and a state of the owner, a mark to remove, an
 | `remove-node`, `remove-edge`, `remove-flow` | marked an element `removing` | delete it with the mark and close the edit |
 | `anat` | added or removed an anatomy item | build the element in the page (`data-flow-el`, the edge when the layer is `go` or `exit`); for a removed item delete it |
 | `note` | a free instruction, or a record of a rollback | read the text; for a rollback see below |
+
+Removing several elements at once (a selection on the canvas) writes one `remove-node` or `remove-edge` record per
+element.
 
 **Targets.** `target` names the element; the mark in `flow.json` is the truth when they differ. An edge is found by all the keys
 given (`el` only when needed).
