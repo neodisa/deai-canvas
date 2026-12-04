@@ -33,5 +33,4 @@ test("пін агента (спека пінів 2.1) стоїть кінчик�
   assert.equal((SRC.match(/transform:translate\(calc\(0px - var\(--tip\)\),-100%\)/g) || []).length, 3, "спокій, ховер і вибір — довкола кінчика");
   assert.match(SRC, /\.pin\.lg \.lgf\{fill:var\(--pi\);stroke:var\(--pp\);/, "чорнило з кільцем паперу");
   assert.match(SRC, /\.pin\.lg\.ask \.lgf\{fill:var\(--pa\)\}/, "бурштин, коли агент чекає");
-  assert.match(SRC, /\.pin\.lg \.lgw\{fill:var\(--pp\)\}/, "вікно логотипа — папір");
 });

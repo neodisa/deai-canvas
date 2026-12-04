@@ -74,7 +74,7 @@ test("коментатор: копію імпортує; марка агента
   assert.match(SRC, /^ {2}const MARK_ATTRS = 'viewBox="0 0 283 283" fill="currentColor"';$/m);
 });
 
-test("коментатор: пін агента — два шари силуету (кільце вибору, заливка); вікно папером — лише без номера", () => {
+test("коментатор: пін агента — два шари силуету (кільце вибору, заливка) і номер; вікна в піні нема", () => {
   const m = SRC.match(/ {2}function logoPinSVG\(label\) \{[\s\S]*?\n {2}\}/);
   assert.ok(m, "у comment-layer.js немає logoPinSVG");
   // eslint-disable-next-line no-new-func
@@ -83,8 +83,17 @@ test("коментатор: пін агента — два шари силует
   assert.equal(logoPinSVG("12"), `<svg class="lgs" width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><path class="lgr" d="${d30}"/>`
     + `<path class="lgf" d="${d30}"/></svg>`);
   const d24 = logoPinPath(24, 24);
-  assert.equal(logoPinSVG(""), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
-    + `<path class="lgf" d="${d24}"/><path class="lgw" d="${logoPinPath(24, 24, LOGO_WINDOW)}"/></svg>`);
+  assert.equal(logoPinSVG("7"), `<svg class="lgs" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path class="lgr" d="${d24}"/>`
+    + `<path class="lgf" d="${d24}"/></svg>`);
+  assert.doesNotMatch(SRC, /lgw/, "номер у піна агента є завжди (і без команди), тож вікна логотипа в піні нема");
   assert.match(SRC, /const logo = !glyph && mark === 'agent';[^\n]*\n\s+if \(p\.classList\.contains\('lg'\) !== logo\) \{[\s\S]{0,400}?\n\s+p\.style\.transition = 'none'; p\.classList\.toggle\('lg', logo\); void p\.offsetWidth; p\.style\.transition = '';\n\s+\}\n\s+if \(logo\) p\.insertAdjacentHTML\('beforeend', logoPinSVG\(label\)\);/,
     "силует — лише в пін із маркою агента, не в кластер; клас lg знімається, коли марки нема; зміна форми — без ковзання (transform не анімується)");
+});
+
+test("коментатор: у каналі без команди пін агента теж з номером — тим самим, що й рядок «Агента» (рішення 03.12.2026)", () => {
+  assert.doesNotMatch(SRC, /this\.appLocal \? '' :|this\.appLocal \|\| !c \? ''/, "номер не ховається в каналі без команди");
+  assert.match(SRC, /this\._paintPin\(p, \{ label: String\(this\._seqOf\(c\)\), mark: this\._markOf\(c\), ids: \[c\.id\] \}\);/, "DOM-пін");
+  assert.match(SRC, /: it\.cluster \? String\(it\.ids\.length\) : \(c \? String\(this\._seqOf\(c\)\) : ''\);/, "пін полотна");
+  assert.match(SRC, /\{ n: this\._seqOf\(c\), scope: scope\(c\)/, "рядок «Агента» бере той самий номер зі знімка");
+  assert.doesNotMatch(SRC, /\.root\.local \.seq\{display:none\}/, "номер картки й поповера коментатора теж видно");
 });

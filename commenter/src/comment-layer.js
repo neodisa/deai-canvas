@@ -201,15 +201,14 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     return '<div class="csel">' + (mark ? '<span class="cagent" aria-hidden="true">' + icon(mark, 16) + '</span>' : '') + inner + '</div>';
   }
 
-  /* Пін агента — силует логотипа (спека пінів 2.1): номер у тілі, ширина під номер (logoPinWidth: 24, 30, 36), без номера — логотип
-     із вікном рамки (.lgw, папір поверх силуету: крізь діру світила б тінь). Під ним два шари одного контуру: кільце вибору (.lgr,
-     видно лише в .sel) і заливка (.lgf) з кільцем паперу знизу (paint-order) — тон і стани дає CSS (.pin.lg). Висота 24 — як у
-     бульбашки; на телефоні CSS масштабує висоту, ширина йде за нею. */
+  /* Пін агента — силует логотипа (спека пінів 2.1): номер у тілі (є завжди, і в каналі без команди), ширина під номер
+     (logoPinWidth: 24, 30, 36). Під ним два шари одного контуру: кільце вибору (.lgr, видно лише в .sel) і заливка (.lgf) з кільцем
+     паперу знизу (paint-order) — тон і стани дає CSS (.pin.lg). Висота 24 — як у бульбашки; на телефоні CSS масштабує висоту,
+     ширина йде за нею. */
   function logoPinSVG(label) {
     const w = logoPinWidth(label, 24), d = logoPinPath(w, 24);
     return '<svg class="lgs" width="' + w + '" height="24" viewBox="0 0 ' + w + ' 24" aria-hidden="true">'
-      + '<path class="lgr" d="' + d + '"/><path class="lgf" d="' + d + '"/>'
-      + (label ? '' : '<path class="lgw" d="' + logoPinPath(24, 24, LOGO_WINDOW) + '"/>') + '</svg>';
+      + '<path class="lgr" d="' + d + '"/><path class="lgf" d="' + d + '"/></svg>';
   }
 
   const STYLE = `
@@ -251,7 +250,6 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .pin.lg .lgr{display:none;fill:none;stroke:var(--pt);stroke-width:7px;stroke-linejoin:round}
     .pin.lg.sel .lgr{display:inline}
     .pin.lg.sel .lgf{stroke-width:4px}
-    .pin.lg .lgw{fill:var(--pp)}
     .pin.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:var(--lb)}
     @media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}
     /* Режим «полотно» (T-45): позицію несе обгортка .cp (transform на кожен кадр
@@ -269,7 +267,6 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .root.canvas .mfreeze{display:none}
     .root.canvas .panel{top:var(--cl-top,0px);height:calc(100% - var(--cl-top,0px))}
     .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
-    .root.local .seq{display:none}
     .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
       display:flex;gap:3px;align-items:center;background:var(--s1);border:1px solid var(--line2);border-radius:12px;padding:4px;
       z-index:2147483250;box-shadow:0 24px 60px rgba(0,0,0,.6);transition:opacity .2s ease,bottom .2s ease}
@@ -612,7 +609,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this.appVersion = opts.version != null ? opts.version : null;
       this.freeze = opts.freeze !== false;   // hold the host page still while commenting; opt out with freeze:false
       if (this.anchors) this.freeze = false;  // полотно — не сторінка: заморожувати нічого
-      this.appLocal = !!opts.local;   // «Локальні · мені» — інший колір піна, без номера
+      this.appLocal = !!opts.local;   // «Локальні · мені»: канал без команди — усі піни агента (силует логотипа з номером)
       /* Режим хоста (Deai 0.26.0): ручку й власну панель тримає ОБОЛОНКА; коментатор малює піни, форму й рядок режимів
          і повідомляє хоста колбеками (`onReady`/`onChange`/`onSelect`/`onMode`). Без `host` — поведінка як до 0.26.0. */
       this._hostOpts = opts.host && typeof opts.host === 'object' ? opts.host : null;
@@ -1596,7 +1593,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           p.onmouseleave = () => this._hidePinPop();
           els.set(c.id, p); this._pins.appendChild(p);
         }
-        this._paintPin(p, { label: this.appLocal ? '' : String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
+        this._paintPin(p, { label: String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
         if (c._aud) p.dataset.aud = c._aud; else delete p.dataset.aud;
         p.style.left = (r.left + 10) + 'px'; p.style.top = (r.top + 10) + 'px';
       }
@@ -1647,7 +1644,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         const c = it.cluster || it.off ? null : byId.get(it.ids[0]);
         // Підпис лічильника «поза кадром» — від хоста (мова його інтерфейсу).
         const label = it.off ? String(it.label || it.ids.length)
-          : it.cluster ? String(it.ids.length) : (this.appLocal || !c ? '' : String(this._seqOf(c)));
+          : it.cluster ? String(it.ids.length) : (c ? String(this._seqOf(c)) : '');
         /* Кластер — гліф коментаря й кількість; тон — найгучніший серед учасників (агентські — як «нові»). */
         const agents = it.cluster ? it.ids.filter((id) => this._markOf(byId.get(id))) : [];
         this._paintPin(w.firstChild, { label, mark: c ? this._markOf(c) : null, glyph: !!it.cluster, ids: it.ids, off: !!it.off, inkIds: agents });
