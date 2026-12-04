@@ -200,6 +200,16 @@ test("resetPerTaskState: lastCheck теж пер-задачний (id ітера
   for (const piece of ["tuneRev = undefined;", "tuneState = emptyTune();", "await loadTune();"]) assert.ok(body.includes(piece), piece);
 });
 
+test("resetPerTaskState: rev дерева панелі й плашка tree-lost теж пер-задачні (id ітерації є в кожній задачі)", () => {
+  const body = fn("resetPerTaskState");
+  /* Інакше перше читання дерева нової задачі порівнюється з деревом ПОПЕРЕДНЬОЇ (той самий `it1`), її теки
+     «зникають», і «Відновити» пише їх у нову задачу. */
+  for (const piece of ["panelRev = '';", "panelPagesIt = null;", "treeLost = null;", "dropNotice('tree-lost');"]) assert.ok(body.includes(piece), piece);
+  assert.ok(body.indexOf("panelRev = '';") < body.indexOf("await loadTune();"),
+    "до першого await: читання дерева під час loadTune — уже про нову задачу сервера, і порівнювати його нема з чим");
+  assert.ok(!body.includes("panelPages = []"), "старе дерево лишається на екрані до нового: панель не мигає порожньою");
+});
+
 test("showNoTask: лікує висячий current ЯВНИМ результатом loadSpaces, скидає простір і перероблює render; інакше — екран «Задачі»", () => {
   const body = fn("showNoTask");
   assert.match(body, /const healed = await loadSpaces\(\{ heal: true \}\);/);
