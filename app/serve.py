@@ -4339,7 +4339,7 @@ SHELL_MODULES = ('i18n.js', 'icons.js', 'shell-panel.js', 'viewport.js',
                  'camera.js', 'canvas-geom.js', 'layout.js', 'rows-model.js',
                  'styles.css', 'tokens.css', 'ask.js', 'esc.js', 'ext-shell.js', 'ext-bar.js',
                  'tree-model.js', 'clean-view.js', 'island.js', 'agent-mark.js',
-                 'ext-comments.js', 'comments-view.js', 'comments-model.js', 'inline-confirm.js', 'cmt-form.js',
+                 'ext-comments.js', 'comments-view.js', 'comments-model.js', 'comments-rows.js', 'inline-confirm.js', 'cmt-form.js',
                  'ext-inspect.js', 'shell-inspect.js', 'insp-panel.js', 'insp-model.js', 'ext-follow.js',
                  'setup-model.js', 'key-hint.js',
                  'ds.css', 'ds-bubble.js', 'ds-reply.js', 'ds-button.js', 'ds-tag.js', 'logo.js')

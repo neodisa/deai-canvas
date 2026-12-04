@@ -93,6 +93,7 @@ import { mountIsland, updateIsland } from './island-host.js';
 import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
+import { attachCommentRows } from './comments-rows.js';
 import { audOf, repliesOf, teamOpenCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
 import { commentItems, panelForPin, panelForPins, tunerItems } from './agent-sources.js';
@@ -9784,26 +9785,14 @@ function armReply(id) {
   if (!c || c.status !== 'open' || repliesOff(c) != null) return;
   cmtReplying = id;
 }
-/* Т-В20b: поле пошуку без запиту, з якого пішов фокус, закривається; непорожній запит тримає його відкритим. Заміну вузла перемальовкою й клік по лупі (її `cmtsearch` сам перемикає) не рахуємо. */
-let cmtPtrDown = false;
-/* flow-2c: Т-В21-fix (M-2) — фокус іде з порожнього пошуку на `pointerdown` по рядку/кнопці: перемальовка саме тоді замінила б вузол під натисканням, і клік пропав би.
-   Тримаємо прапорець, поки натиснуто; після відпускання (клік уже відпрацював) порожній пошук без фокуса закриваємо. */
-cmtEl.addEventListener('pointerdown', () => {
-  cmtPtrDown = true;
-  const up = () => {
-    cmtPtrDown = false;
-    window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true);
-    setTimeout(() => {
-      const q = cmtSearching && !cmtPainting ? cmtEl.querySelector('#cmt-q') : null;
-      if (q && q.value === '' && document.activeElement !== q) { cmtSearching = false; paintComments(); }
-    }, 0);
-  };
-  window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
-}, true);
-cmtEl.addEventListener('focusout', (ev) => {
-  if (cmtPainting || ev.target.id !== 'cmt-q' || ev.target.value !== '' || !cmtSearching) return;
-  if (ev.relatedTarget?.closest?.('[data-act="cmtsearch"]') || cmtPtrDown) return;
-  cmtSearching = false; paintComments();
+/* Т-В20b: рядки й пошук панелі — спільний модуль `comments-rows.js` (його ж бере превʼю, рішення власника 04.12.2026): Enter/Пробіл
+   і ↑/↓ на рядку, Esc у пошуку, порожній пошук без фокуса закривається. Дії `cmtrow` і `cmtsearch` — тут, у `BAR_ACTIONS`. */
+attachCommentRows(cmtEl, {
+  searching: () => cmtSearching,
+  painting: () => cmtPainting,
+  closeSearch: () => { cmtSearching = false; paintComments(); },
+  clearSearch: () => { cmtSearching = false; cmtQuery = ''; paintComments(); },
+  onRow: (id) => BAR_ACTIONS.cmtrow(id),
 });
 cmtEl.addEventListener('focusin', (ev) => {
   if (cmtRestoringFocus) return;
@@ -9818,18 +9807,6 @@ cmtEl.addEventListener('focusout', (ev) => {
 });
 /* ⌘/Ctrl+Enter зберігає редагування, Esc скасовує; `stopPropagation`, щоб глобальний Esc не закрив панель. */
 cmtEl.addEventListener('keydown', (ev) => {
-  /* Т-В20b: рядок (`tabindex=0`) — Enter/Пробіл вибирає, ↑/↓ ходять між рядками. Лише коли фокус на САМОМУ рядку: кнопки, поля й пошук усередині лишаються собі. */
-  const row = ev.target.classList?.contains('cmt-row') ? ev.target : null;
-  if (row && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.isComposing) {
-    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); BAR_ACTIONS.cmtrow(row.dataset.val); return; }
-    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-      ev.preventDefault();
-      const rows = [...cmtEl.querySelectorAll('.cmt-row')];
-      rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)]?.focus();
-      return;
-    }
-  }
-  if (ev.target.id === 'cmt-q' && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cmtSearching = false; cmtQuery = ''; paintComments(); return; }   // Esc закриває й очищає пошук, панель лишається
   const ta = ev.target.closest?.('.cmt-edit, .cmt-redit');   // поле відповіді — своя проводка (`attachReplyField` нижче)
   if (!ta) return;
   const [save, cancel] = ta.classList.contains('cmt-redit') ? ['cmtreditsave', 'cmtreditcancel'] : ['cmteditsave', 'cmteditcancel'];
