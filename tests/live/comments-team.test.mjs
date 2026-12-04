@@ -235,20 +235,23 @@ test("1: інструмент C ставить адресата замість �
 
 /* ── 2: колір ─────────────────────────────────────────────────────────────────────────────────────── */
 
-test("2 (піни v2): локальний пін агента — чорнило з data-aud=local, прочитаний командний — папір", async (t) => {
+test("2 (піни v2, спека пінів 2.1): локальний пін агента — силует логотипа чорнилом з data-aud=local, прочитаний командний — круглий папір", async (t) => {
   const env = await boot(t);
   const local = await seedLocal(env, { id: "loc-1", author: "Фікстура", text: "Локальний" });
   const team = await seedTeam(env, { id: "team-1", author: "Колега", text: "Командний", sel: "[data-testid=subscribe]", seq: 2 });
   const frame = await openShell(env);
   const pins = await until(async () => {
     const r = await frame.evaluate(() => [...document.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")]
-      .map((p) => ({ aud: p.dataset.aud ?? null, bg: getComputedStyle(p).backgroundColor, text: p.textContent.trim() })));
-    return r.length >= 2 && r.every((p) => p.bg === INK_RGB || p.bg === PAPER_RGB) ? r : null;   // тон гасне за 320 мс
+      .map((p) => ({ aud: p.dataset.aud ?? null, lg: p.classList.contains("lg"), text: p.textContent.trim(),
+        tone: p.querySelector(".lgf") ? getComputedStyle(p.querySelector(".lgf")).fill : getComputedStyle(p).backgroundColor })));
+    return r.length >= 2 && r.every((p) => p.tone === INK_RGB || p.tone === PAPER_RGB) ? r : null;   // тон гасне за 320 мс
   }, "два піни в рамці");
   const byAud = Object.fromEntries(pins.map((p) => [p.aud, p]));
-  assert.equal(byAud.local?.bg, INK_RGB, `локальний пін: ${JSON.stringify(pins)}`);
+  assert.equal(byAud.local?.tone, INK_RGB, `локальний пін: ${JSON.stringify(pins)}`);
+  assert.equal(byAud.local.lg, true, "пін агента — силует логотипа");
   assert.ok(byAud.project, `командний пін без data-aud=project: ${JSON.stringify(pins)}`);
-  assert.equal(byAud.project.bg, PAPER_RGB, "прочитаний командний пін — не папір");
+  assert.equal(byAud.project.tone, PAPER_RGB, "прочитаний командний пін — не папір");
+  assert.equal(byAud.project.lg, false, "командний пін — кругла бульбашка");
   assert.ok(local.id && team.id);
 });
 

@@ -512,7 +512,8 @@ const MP = (items) => panelModel({ sources: [{ source: "pin", items }], checks: 
 test("render: тип-іконки pin/team/tuner; дії за прапорцями; ↶ і годинника нема", () => {
   const html = HT(MP([PIN(), PIN({ key: "team:b", source: "team", id: "b", type: "team", canTakeBack: true }), TUNER()]));
   const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
-  assert.match(card("pin:p1"), /<div class="ag-ic ag-ic--bubble"><span class="ds-bubble ds-bubble--ink"><span class="ds-bubble__mark" aria-hidden="true">/, "пін — міні-пін із маркою (спека пінів 4)");
+  assert.match(card("pin:p1"), /<div class="ag-ic ag-ic--bubble"><span class="ds-bubble ds-bubble--ink ds-bubble--agent"><svg class="ds-bubble__shape"/, "пін — міні-пін, силует логотипа (спека пінів 2.1, 4)");
+  assert.doesNotMatch(card("pin:p1"), /ds-bubble__mark|data-am-key/, "марки в міні-піні нема");
   assert.ok(!card("pin:p1").includes(ico("pin", 14)), "значка «маркер на мапі» більше нема");
   assert.ok(card("team:b").includes(ico("comment", 14)));
   assert.ok(card("tuner:pkg").includes(ico("sliders", 14)));
@@ -527,14 +528,23 @@ test("render: тип-іконки pin/team/tuner; дії за прапорцям
 
 test("render: міні-пін — тон за станом, як пін на сторінці: чекає — ask без крапки, нове — ink, готово — done; командний рядок — значок і крапка", () => {
   const ui = Object.assign(newUiState(), { doneOpen: true });
-  const tone = (state) => /class="ds-bubble(?: ds-bubble--(\w+))?"/.exec(HT(MP([PIN({ state })]), ui))?.[1];
+  const tone = (state) => /class="ds-bubble(?: ds-bubble--(ink|ask|done))? ds-bubble--agent"/.exec(HT(MP([PIN({ state })]), ui))?.[1];
   assert.deepEqual(["awaiting", "new", "done"].map(tone), ["ask", "ink", "done"]);
   const html = HT(MP([PIN({ state: "awaiting" }), PIN({ key: "team:b", source: "team", id: "b", type: "team", state: "awaiting" })]));
   const card = (key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`));
   assert.doesNotMatch(card("pin:p1"), /ag-dot/, "бурштин каже «чекає» сам; текстом — розділ «Чекає вашої відповіді»");
-  assert.match(card("pin:p1"), /data-am-state="idle" data-am-size="14" data-am-key="mp:pin:p1"/, "марка статична: пін агента на сторінці не «працює»");
+  assert.deepEqual(["working", "withdrawn"].map(tone), ["ink", "done"], "у роботі — чорнило (силует не рухається), відкликаний — «готово»");
   assert.match(card("team:b"), new RegExp(`${ico("comment", 14).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<i class="ag-dot"`), "командний — як був");
   assert.doesNotMatch(card("team:b"), /ds-bubble/);
+});
+
+test("render: міні-пін несе номер піна, як пін на сторінці; номера нема — логотип із вікном (спека пінів 2.1)", () => {
+  const icon = (o) => HT(MP([PIN(o)])).split('<div class="ag-it').find((c) => c.includes('data-key="pin:p1"')).match(/<div class="ag-ic ag-ic--bubble">[\s\S]*?<\/div>/)[0];
+  assert.match(icon({}), /<span class="ds-bubble__n">3<\/span><\/span><\/div>$/);
+  for (const n of [null, undefined, 0]) {
+    assert.match(icon({ n }), /<path class="ds-bubble__win" d="[^"]+"\/><\/svg><\/span><\/div>$/, String(n));
+    assert.doesNotMatch(icon({ n }), /ds-bubble__n/, String(n));
+  }
 });
 
 test("render: flow-картка без data-src і без нових дій", () => {

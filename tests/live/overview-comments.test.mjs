@@ -55,6 +55,7 @@ import test from "node:test";
 import "./_env.mjs";
 import { chromium } from "playwright";
 
+import { LOGO_TIP_X } from "../../app/logo.js";
 import { CLUSTER_W } from "../../app/overview-pins.js";
 import { startServer } from "./fixture.mjs";
 import { LIGA_SB_HOST, hermeticLiga } from "./_liga-supabase.mjs";
@@ -138,16 +139,17 @@ async function teamRow(id, pid, sel, { status = "open", seq = 100 } = {}) {
     born_v: 1, resolved_v: null, resolve_reason: null, ts: "29.09.2026 12:00" };
 }
 
-/** Піни полотна з shadow root: ключ, ідентифікатори, кластер, центр кружка. */
-const pinsOf = (page) => page.evaluate(() => {
+/** Піни полотна з shadow root: ключ, ідентифікатори, кластер, центр піна, точка коментаря (`px/py`): у круглого — гострий нижній
+ *  лівий кут, у піна агента (силует логотипа, `.lg`, спека пінів 2.1) — кінчик хвоста, частка висоти `LOGO_TIP_X / 283` від лівого краю. */
+const pinsOf = (page) => page.evaluate((tip) => {
   const root = document.querySelector("#canvas [data-comment-layer]").shadowRoot;
   return [...root.querySelectorAll(".cp")].map((w) => {
     const r = w.firstChild.getBoundingClientRect();
     return { key: w._item.key, ids: w._item.ids, cluster: w._item.cluster, off: w._item.off, vis: w._item.vis,
              text: w.firstChild.textContent, cx: r.left + r.width / 2, cy: r.top + r.height / 2,
-             px: r.left, py: r.bottom };   // гострий нижній лівий кут піна — точка коментаря (піни v2)
+             px: r.left + (w.firstChild.classList.contains("lg") ? r.height * tip / 283 : 0), py: r.bottom };
   });
-});
+}, LOGO_TIP_X);
 
 /** Камера з трансформу світу — рівно те, що бачить людина. */
 const camOf = (page) => page.evaluate(() => {
@@ -597,8 +599,8 @@ test("P (D3): режим коментування не «залипає»: пі�
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false,
     "режим коментування лишився після закриття панелі");
   // клік по кадру знову відкриває кадр
-  /* Точка в тілі кадру, не накрита піном: гострий кут піна (піни v2) стоїть у точці коментаря, а бульбашка йде вгору-праворуч,
-     тож стара точка «лівий верх + 40» може потрапити під пін. */
+  /* Точка в тілі кадру, не накрита піном: пін стоїть у точці коментаря гострим кутом (круглий) чи кінчиком хвоста (агента — ще
+     6.5 px ліворуч) і йде вгору-праворуч, тож стара точка «лівий верх + 40» може потрапити під пін. */
   const card = await page.evaluate(() => {
     const r = document.querySelector('.cv-card[data-key="poshuk"] .cv-card-body').getBoundingClientRect();
     const sh = document.querySelector("#canvas [data-comment-layer]").shadowRoot;
@@ -800,15 +802,16 @@ async function ovPin(page, sel, text, tool = "g", submit = true) {
 const localHas = async (text) => (await (await fetch(`${server.url}/api/local-comments`)).json()).comments.find((c) => c.text === text) || null;
 const storageHits = () => NET.supabase.filter((l) => l.includes("/storage/"));
 
-test("V1 (піни v2): «Огляд» у просторі з командним каналом — локальні піни агента: чорнило з data-aud=local", async () => {
+test("V1 (піни v2, спека пінів 2.1): «Огляд» у просторі з командним каналом — локальні піни агента: силует логотипа чорнилом з data-aud=local", async () => {
   const page = await overview();
-  const read = () => shadow(page, `return [...root.querySelectorAll('.cp .pin')].map((p) => ({ aud: p.dataset.aud ?? null, bg: getComputedStyle(p).backgroundColor }));`);
+  const read = () => shadow(page, `return [...root.querySelectorAll('.cp .pin')].map((p) => ({ aud: p.dataset.aud ?? null, lg: p.classList.contains('lg'),
+    fill: p.querySelector('.lgf') ? getComputedStyle(p.querySelector('.lgf')).fill : getComputedStyle(p).backgroundColor }));`);
   let pins = await read();
-  for (let i = 0; i < 20 && pins.some((p) => p.aud !== null && p.bg !== "rgb(24, 24, 24)"); i += 1) { await page.waitForTimeout(100); pins = await read(); }   // тон гасне за 320 мс
+  for (let i = 0; i < 20 && pins.some((p) => p.aud !== null && p.fill !== "rgb(24, 24, 24)"); i += 1) { await page.waitForTimeout(100); pins = await read(); }   // тон гасне за 320 мс
   assert.ok(pins.length >= 3, `піни полотна: ${JSON.stringify(pins)}`);
   const single = pins.filter((p) => p.aud !== null);
   assert.ok(single.length >= 3, "жоден пін полотна не несе data-aud");
-  for (const p of single) assert.deepEqual(p, { aud: "local", bg: "rgb(24, 24, 24)" });   // --pi = --ds-pin-ink
+  for (const p of single) assert.deepEqual(p, { aud: "local", lg: true, fill: "rgb(24, 24, 24)" });   // --pi = --ds-pin-ink
   await page.close();
 });
 

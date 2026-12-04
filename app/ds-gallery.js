@@ -18,7 +18,7 @@ import { rowHTML, treeHTML, rowGhostHTML, rowLineHTML, setExpanded } from "./ds-
 import { tabsHTML, attachTabs } from "./ds-tabs.js";
 import { panelHTML, gripHTML, setPanelOpen } from "./ds-panel.js";
 import { islandHTML, setIslandAgent, attachIsland } from "./ds-island.js";
-import { agentMark, mountMarks } from "./agent-mark.js";
+import { mountMarks } from "./agent-mark.js";
 import { numFieldHTML, tokenFieldHTML, attachScrub } from "./ds-inspect.js";
 import { bubbleHTML, BUBBLE_TONES } from "./ds-bubble.js";
 import { commentHTML, replyHTML, markCommentSeen, appendReply } from "./ds-comment.js";
@@ -259,13 +259,13 @@ function inspectCases() {
   ];
 }
 
-/** Марка агента в бульбашці — статична поза спокою: на сторінці пін агента не «працює» (спека пінів 1, п. 3). */
-const MARK = () => agentMark("idle", 14);
+/** Агентська бульбашка — силует логотипа (спека пінів 2.1): номер у тілі, дві цифри — ширше праворуч, без номера — логотип із вікном. */
 function bubbleCases() {
   return [
     ...BUBBLE_TONES.map((tone) => ({ component: "bubble", variant: "tone", state: tone, html: bubbleHTML({ n: 3, tone }) })),
-    ...["ink", "ask"].map((tone) => ({ component: "bubble", variant: "mark", state: tone, html: bubbleHTML({ n: 4, tone, markHTML: MARK() }) })),
-    { component: "bubble", variant: "mark-only", state: "ink", html: bubbleHTML({ tone: "ink", markHTML: MARK() }) },
+    ...["ink", "ask", "done"].map((tone) => ({ component: "bubble", variant: "agent", state: tone, html: bubbleHTML({ n: 4, tone, agent: true }) })),
+    { component: "bubble", variant: "agent-wide", state: "ink", html: bubbleHTML({ n: 12, tone: "ink", agent: true }) },
+    { component: "bubble", variant: "agent-logo", state: "ink", html: bubbleHTML({ tone: "ink", agent: true }) },
     { component: "bubble", variant: "wide", state: "paper", html: bubbleHTML({ n: 12 }) },
   ];
 }
@@ -282,9 +282,9 @@ function commentCases() {
     { component: "comment", variant: "replies", state: "rest", html: commentHTML({ ...CMT, id: "g4", n: 5, actionsHTML: cmtActions(),
       repliesHTML: replyHTML({ id: "r1", author: "Max", time: "12:20", text: "Only on desktop?" })
         + replyHTML({ id: "r2", author: "AI", time: "12:31", text: "Done: sticky from 1024 px.", isNew: true, newLabel: "New" }) }) },
-    { component: "comment", variant: "agent", state: "open", html: commentHTML({ ...CMT, id: "g5", n: 6, author: "AI", markHTML: MARK(),
+    { component: "comment", variant: "agent", state: "open", html: commentHTML({ ...CMT, id: "g5", n: 6, author: "AI", agent: true,
       text: "Add a skip link before the header?" }) },
-    { component: "comment", variant: "agent", state: "ask", html: commentHTML({ ...CMT, id: "g6", n: 7, author: "AI", markHTML: MARK(),
+    { component: "comment", variant: "agent", state: "ask", html: commentHTML({ ...CMT, id: "g6", n: 7, author: "AI", agent: true,
       text: "Which breakpoint: 1024 or 1280?", ask: true, askLabel: "Needs your answer" }) },
   ];
 }

@@ -6,6 +6,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { oklchToRgb, toHex } from "./_oklch.mjs";
 import { declarations, oklchArgs, stripComments, stripMedia } from "./_ds-eval.mjs";
+import { LOGO_BODY_Y, LOGO_TIP_X } from "../app/logo.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const SRC = read("commenter/src/comment-layer.js");
@@ -22,4 +23,14 @@ test("копія кольорів піна в .root коментатора до�
 test("пін стоїть гострим кутом у точці; колір адресата пін більше не фарбує (фіолетового нема)", () => {
   assert.match(SRC, /\.pin\{--pt:var\(--pi\);position:fixed;transform:translate\(0,-100%\);transform-origin:0 100%;/);
   assert.doesNotMatch(SRC, /_audColor|#7C6CF0/i);
+});
+
+test("пін агента (спека пінів 2.1) стоїть кінчиком хвоста в точці: --tip і тіло --lb — частки контуру логотипа, на телефоні — від 30 px", () => {
+  const r = (v) => String(Math.round(v * 100) / 100);
+  assert.ok(SRC.includes(`.pin.lg{--tip:${r(LOGO_TIP_X * 24 / 283)}px;--lh:24px;--lb:${r(LOGO_BODY_Y * 24 / 283)}px;`), "24 px");
+  assert.ok(SRC.includes(`.pin.lg{--tip:${r(LOGO_TIP_X * 30 / 283)}px;--lh:30px;--lb:${r(LOGO_BODY_Y * 30 / 283)}px}`), "телефон, 30 px");
+  assert.match(SRC, /transform:translate\(calc\(0px - var\(--tip\)\),-100%\);transform-origin:var\(--tip\) 100%;/);
+  assert.equal((SRC.match(/transform:translate\(calc\(0px - var\(--tip\)\),-100%\)/g) || []).length, 3, "спокій, ховер і вибір — довкола кінчика");
+  assert.match(SRC, /\.pin\.lg \.lgf\{fill:var\(--pi\);stroke:var\(--pp\);/, "чорнило з кільцем паперу");
+  assert.match(SRC, /\.pin\.lg\.ask \.lgf\{fill:var\(--pa\)\}/, "бурштин, коли агент чекає");
 });

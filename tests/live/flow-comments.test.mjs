@@ -48,7 +48,7 @@ test("1: C у «Флоу» → клік по кнопці на кадрі → En
   const c = await waitComment(page, /надто маленька/);
   assert.deepEqual([c.meta.via, c.meta.version, c.fp.tag, c.status], ["flow", "1/holovna", "button", "open"]);
   assert.ok(c.meta.anchor.fx > 0 && c.meta.anchor.fx < 1 && c.meta.anchor.fy > 0 && c.meta.anchor.fy < 1, JSON.stringify(c.meta.anchor));
-  const pin = await pinPoint(page);   // піни v2: точка коментаря — гострий кут, не центр бульбашки
+  const pin = await pinPoint(page);   // точка коментаря — кінчик хвоста піна агента (спека пінів 2.1), не центр
   assert.ok(Math.abs(pin.x - at.x) <= 4 && Math.abs(pin.y - at.y) <= 4, `пін не там, де клікнули: ${JSON.stringify([pin, at])}`);
   /* Т-В20b (DВ10): пін агента в «Коментарях» не рядок — його картка pin:<id> в «Агенті» (знімок flc.layer). */
   await page.waitForFunction((k) => window.__dcAgentItems().includes(k), `pin:${c.id}`);
@@ -280,6 +280,39 @@ test("10b: клік по локальному піну (Т-В20): у «Аген�
   await page.waitForSelector(`#agent-panel .ag-it.on[data-key="pin:${id}"]`);
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1, "картка піна одна");
   assert.match(await page.locator(`#agent-panel .ag-it.on[data-key="pin:${id}"]`).innerText(), /Підписка/);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* Рішення 03.12.2026 (спека пінів 2.6): у каналі без команди пін агента теж несе номер — той самий, що рядок «Агента» (`n` знімка
+   коментатора = `_seqOf`). Дві поверхні: «Макет» (DOM-пін сторінки з `local: true` — тут номер досі ховався) і полотно «Флоу»
+   (там номер уже був; перевірка тримає збіг). */
+const LOCAL_PINS = `[...root.querySelectorAll(".pin.lg:not(.cluster):not(.off)")].map((p) => [String(p._ids), p.textContent, p.querySelectorAll(".lgw").length]).sort()`;
+
+test("10c: канал без команди — пін агента з номером рядка «Агента»: на полотні «Флоу» і в «Макеті», вікна логотипа нема", async () => {
+  resetComments();
+  const page = await openFlow(FLOW, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат" }] });
+  const ids = readLocalComments(page).map((c) => c.id).sort();
+  await page.locator('[data-layer-ref="b"]').first().click();
+  await settleFlow(page);
+  await zoomTo(page, 1);
+  await settleFlow(page);
+  await page.waitForFunction(() => document.querySelector("#flow-root [data-comment-layer]")?.shadowRoot?.querySelectorAll(".pin.lg:not(.cluster):not(.off)").length === 2);
+  const flowPins = await page.evaluate(`(() => { const root = document.querySelector("#flow-root [data-comment-layer]").shadowRoot; return ${LOCAL_PINS}; })()`);
+  await page.locator(PIN).first().click();
+  await agentOpen(page);
+  await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"] .ds-bubble__n').length === 2);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]')]
+    .map((r) => [r.dataset.key.replace(/^pin:/, ""), r.querySelector(".ds-bubble__n").textContent]).sort());
+  assert.deepEqual(rows.map(([id]) => id), ids, "у «Агенті» — обидва піни");
+  assert.deepEqual(rows.map(([, n]) => n).sort(), ["1", "2"]);
+  assert.deepEqual(flowPins, rows.map(([id, n]) => [id, n, 0]), "«Флоу»: номер піна = номер рядка «Агента»");
+  await page.locator(MODE("layout")).click();
+  await page.goto(`${page.url().split("#")[0]}#it=it1&p=poshuk`);
+  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]")?.shadowRoot
+    ?.querySelectorAll(".pin.lg:not(.cluster):not(.off)").length === 2, null, { timeout: 20000 });
+  const layoutPins = await page.evaluate(`(() => { const root = document.getElementById("frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot; return ${LOCAL_PINS}; })()`);
+  assert.deepEqual(layoutPins, rows.map(([id, n]) => [id, n, 0]), "«Макет»: номер піна = номер рядка «Агента»");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

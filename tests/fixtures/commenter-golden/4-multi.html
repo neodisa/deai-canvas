@@ -9,7 +9,7 @@
       --pp:#FDFDFD;--pi:#181818;--pa:#EFBA64}
     .root svg{display:block}
     /* Пін (спека пінів, 2): бульбашка, гострий нижній лівий кут якої стоїть у точці коментаря. Тон — скільки пін просить
-       уваги: папір — прочитано; чорнило — нове для тебе (fresh) або агентський (agent, з маркою адресата); бурштин — агент
+       уваги: папір — прочитано; чорнило — нове для тебе (fresh) або агентський (agent — силует логотипа, .lg); бурштин — агент
        чекає відповіді (ask). --pp, --pi, --pa — копія токенів ДС --ds-pin-paper, --ds-pin-ink, --ds-warn у hex (принцип 6:
        своя палітра; копію звіряє tests/commenter-pin-palette.test.mjs). Стан дає хост (setPinState); без нього — папір. */
     .pin{--pt:var(--pi);position:fixed;transform:translate(0,-100%);transform-origin:0 100%;display:flex;align-items:center;
@@ -22,6 +22,22 @@
     .pin.fresh,.pin.agent{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
     .pin.ask{--pt:var(--pa);background:var(--pa);color:var(--pi);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
     .pin.sel,.pin.sel:hover{transform:translate(0,-100%) scale(1.17);box-shadow:0 0 0 2px var(--pp),0 0 0 3.5px var(--pt),0 6px 16px -4px rgba(0,0,0,.3)}
+    /* Пін агента — силует логотипа з номером у тілі (спека пінів 2.1). У точці коментаря — кінчик хвоста: --tip від лівого краю
+       (76.98 з 283 висоти), низ; тут і центр ховеру й вибору. Висота --lh, тіло з номером --lb (255.6 з 283). Тон — заливка .lgf
+       (чорнило; бурштин, коли агент чекає), кільце паперу 1.5 px — її обвідка під заливкою; вибір — папір 2 px і кільце тону .lgr. */
+    .pin.lg{--tip:6.53px;--lh:24px;--lb:21.68px;display:grid;min-width:0;height:auto;padding:0;border-radius:0;background:none;
+      box-shadow:none;transform:translate(calc(0px - var(--tip)),-100%);transform-origin:var(--tip) 100%;
+      filter:drop-shadow(0 1px 1px rgba(0,0,0,.2)) drop-shadow(0 4px 5px rgba(0,0,0,.22))}
+    .pin.lg:hover{transform:translate(calc(0px - var(--tip)),-100%) scale(1.08)}
+    .pin.lg.sel,.pin.lg.sel:hover{transform:translate(calc(0px - var(--tip)),-100%) scale(1.17);box-shadow:none}
+    .pin.lg>*{grid-area:1/1}
+    .pin.lg .lgs{width:auto;height:var(--lh);overflow:visible}
+    .pin.lg .lgf{fill:var(--pi);stroke:var(--pp);stroke-width:3px;stroke-linejoin:round;paint-order:stroke;transition:fill .32s ease-out}
+    .pin.lg.ask .lgf{fill:var(--pa)}
+    .pin.lg .lgr{display:none;fill:none;stroke:var(--pt);stroke-width:7px;stroke-linejoin:round}
+    .pin.lg.sel .lgr{display:inline}
+    .pin.lg.sel .lgf{stroke-width:4px}
+    .pin.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:var(--lb)}
     @media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}
     /* Режим «полотно» (T-45): позицію несе обгортка .cp (transform на кожен кадр
        камери, без transition), ховер лишається за самим .pin. */
@@ -38,7 +54,6 @@
     .root.canvas .mfreeze{display:none}
     .root.canvas .panel{top:var(--cl-top,0px);height:calc(100% - var(--cl-top,0px))}
     .root.canvas .panel,.root.canvas .compose{cursor:auto;user-select:text;-webkit-user-select:text}
-    .root.local .seq{display:none}
     .modes{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);opacity:0;pointer-events:none;
       display:flex;gap:3px;align-items:center;background:var(--s1);border:1px solid var(--line2);border-radius:12px;padding:4px;
       z-index:2147483250;box-shadow:0 24px 60px rgba(0,0,0,.6);transition:opacity .2s ease,bottom .2s ease}
@@ -311,6 +326,7 @@
 
       .search{font-size:16px}
       .pin{min-width:30px;height:30px;border-radius:15px 15px 15px 2px}   /* larger tap target */
+      .pin.lg{--tip:8.16px;--lh:30px;--lb:27.1px}                         /* those 30 px for the logo: tip and body scale with it */
     }
     .root.hosted .handle,.root.hosted .panel,.root.hosted .sheetscrim,.root.hosted .sheetpeek,.root.hosted .modes{display:none !important}
   </style><div class="root arming">

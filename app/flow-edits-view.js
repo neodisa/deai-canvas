@@ -253,11 +253,11 @@ export const newUiState = () => ({ open: null, doneOpen: false, checksOpen: fals
 /* ═══ Розмітка ═══ */
 
 const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn", team: "comment", tuner: "sliders" };
-/** Іконка рядка піна агента (спека пінів 1.7, 4) — міні-пін із маркою того ж тону, що пін на сторінці: «чекає» — бурштин (крапка
- *  `ag-dot` зайва), у роботі — чорнило й марка рухається, нове — чорнило, готово — пласка. */
+/** Іконка рядка піна агента (спека пінів 2.1, 4) — міні-пін: силует логотипа з номером піна, того ж тону, що пін на сторінці:
+ *  «чекає» — бурштин (крапка `ag-dot` зайва), у роботі й нове — чорнило, готово — пласка. Номера нема — логотип із вікном. */
 const PIN_TONE = { awaiting: "ask", working: "ink", new: "ink", done: "done", withdrawn: "done" };
-const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ tone: PIN_TONE[it.state] ?? "ink",
-  markHTML: agentMarkSlot(it.state === "working" ? "work" : "idle", 14, "mp:" + it.key) })}</div>`;
+const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Number.isInteger(it.n) && it.n >= 1 ? it.n : null,
+  tone: PIN_TONE[it.state] ?? "ink", agent: true })}</div>`;
 
 function cardHTML(it, t, ui) {
   const open = ui.open === it.key;

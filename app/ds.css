@@ -322,7 +322,7 @@
 .ds-tokf__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
 .ds-tokf>.ds-badge{flex:none}
 
-/* ───── Бульбашка: номер картки й іконка рядка — форма піна коментатора (спека пінів 3.1; чорнило гасне повільно) ───── */
+/* ───── Бульбашка: номер картки й іконка рядка — форма піна коментатора, агентська — силует логотипа (спека пінів 3.1; чорнило гасне повільно) ───── */
 .ds-bubble{--_s:20px;--_pad:3px;--_halo:1.5px;--_edge:10%;position:relative;box-sizing:border-box;display:inline-flex;align-items:center;
   justify-content:center;gap:var(--ds-g-1);flex:none;min-width:var(--_s);height:var(--_s);padding:0 var(--_pad);
   border-radius:var(--ds-r-full) var(--ds-r-full) var(--ds-r-full) 2px;background:var(--ds-pin-paper);color:var(--ds-pin-ink);
@@ -331,8 +331,19 @@
 .ds-bubble::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--ds-pin-ink);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper);
   opacity:0;pointer-events:none;transition:opacity var(--ds-d-4) var(--ds-ease-out)}
 .ds-bubble__n{position:relative}
-.ds-bubble__mark{position:relative;display:inline-flex}
-.ds-bubble__mark .am{display:block}
+/* Агентська — силует логотипа (спека пінів 2.1): номер у тілі (верхні 255.6 з 283 сітки), кільце паперу — обвідка під заливкою */
+.ds-bubble.ds-bubble--agent{--_body:calc(var(--_s) * .9032);--_ring:calc(var(--_halo) + var(--_halo));display:inline-grid;min-width:0;padding:0;
+  border-radius:0;background:none;box-shadow:none}
+.ds-bubble--agent::before{content:none}
+.ds-bubble__shape{grid-area:1/1;display:block;overflow:visible;fill:var(--ds-pin-paper);stroke:color-mix(in oklch,var(--ds-pin-ink) var(--_edge),transparent);
+  stroke-width:1px;stroke-linejoin:round;paint-order:stroke}
+.ds-bubble--agent>.ds-bubble__n{grid-area:1/1;align-self:start;display:flex;align-items:center;justify-content:center;height:var(--_body)}
+.ds-bubble--agent.ds-bubble--ink>.ds-bubble__shape{fill:var(--ds-pin-ink);stroke:var(--ds-pin-paper);stroke-width:var(--_ring)}
+.ds-bubble--agent.ds-bubble--ask>.ds-bubble__shape{fill:var(--ds-warn);stroke:var(--ds-pin-paper);stroke-width:var(--_ring)}
+.ds-bubble--agent.ds-bubble--done>.ds-bubble__shape{fill:none;stroke:var(--ds-line-2)}
+.ds-bubble__win{fill:var(--ds-pin-paper)}
+.ds-bubble--ink .ds-bubble__win,.ds-bubble--ask .ds-bubble__win{stroke:none}
+.ds-bubble--done .ds-bubble__win{fill:none}
 .ds-bubble--ink{color:var(--ds-pin-paper)}
 .ds-bubble--ink::before{opacity:1;transition:none}
 .ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}

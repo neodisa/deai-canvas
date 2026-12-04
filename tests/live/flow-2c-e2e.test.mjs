@@ -169,7 +169,7 @@ test("2: пін на вузлі, перетягування вузла (обмі
   const t0 = Date.now();
   while (colOf() !== 2) { if (Date.now() - t0 > 8000) assert.fail("позиція вузла a не лягла у flow.json"); await page.waitForTimeout(100); }
   await settleFlow(page);
-  const after = await pinPoint(page);   // піни v2: точка коментаря — гострий кут, не центр бульбашки
+  const after = await pinPoint(page);   // точка коментаря — кінчик хвоста піна агента (спека пінів 2.1), не центр
   const at = await elementPoint(page, "a", SUBSCRIBE);
   assert.ok(Math.abs(after.x - before.x) > 40, `пін не зрушив разом із кадром: ${JSON.stringify([before, after])}`);
   assert.ok(Math.abs(after.x - at.x) <= 6 && Math.abs(after.y - at.y) <= 6, `пін не на кнопці після перетягування: ${JSON.stringify([after, at])}`);

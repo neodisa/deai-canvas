@@ -2516,13 +2516,13 @@ function paintComments() {
 }
 /**
  * Іконка рядка «Коментарів» — номер піна бульбашкою ДС (спека пінів 4), тон як у піна на сторінці: вирішений — `done`, агент чекає
- * відповіді — `ask`, новий (розділ «Нове») чи «AI» — `ink`, інакше `paper`; «AI» — ще й марка. Номера нема — плитка з літерою, як було.
+ * відповіді — `ask`, новий (розділ «Нове») чи «AI» — `ink`, інакше `paper`; «AI» — силует логотипа, як його пін. Номера нема — плитка з літерою, як було.
  */
 function cmtRowPin(c, fresh) {
   if (!c || !Number.isInteger(c.n) || c.n < 1) return '';
   const agent = audOf(c) === 'local';
   const tone = c.status === 'resolved' ? 'done' : c.status === 'open' && repliesOf(c).at(-1)?.agent === true ? 'ask' : fresh || agent ? 'ink' : 'paper';
-  return bubbleHTML({ n: c.n, tone, markHTML: agent ? agentMarkSlot('idle', 14, `cmp:${c.id}`) : '' });
+  return bubbleHTML({ n: c.n, tone, agent });
 }
 /** Поле відповіді «Коментарів» — поле ДС (спека пінів 4): чернетка з `cmtReplyDraft`, відкрите, поки `cmtReplying`; клавіші й кнопки —
  *  `attachReplyField` на `cmtEl` (⌘↵ / Ctrl+↵, як було). Підказка — та сама, що в старому полі. */

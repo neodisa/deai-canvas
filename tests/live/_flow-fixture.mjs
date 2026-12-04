@@ -28,6 +28,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { shotKey } from "../../app/flow-model.js";
+import { LOGO_TIP_X } from "../../app/logo.js";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
 import { ANCHOR, TARGETS, shootAll, t45Task } from "./_t45-fixture.mjs";
@@ -365,12 +366,16 @@ export async function pinCenter(page) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** Точка коментаря першого піна (піни v2: гострий нижній лівий кут бульбашки, як `px/py` в overview-comments), `{x, y}` у координатах вікна.
- *  Порівнювати з точкою кліку — її; `pinCenter` — щоб клікнути по самому піну. */
+/** Точка коментаря першого піна, `{x, y}` у координатах вікна (як `px/py` в overview-comments): у круглого — гострий нижній лівий
+ *  кут бульбашки; у піна агента (силует логотипа, `.lg`, спека пінів 2.1) — кінчик хвоста, частка висоти `LOGO_TIP_X / 283` від
+ *  лівого краю (ховер і вибір масштабують довкола кінчика, тож частка та сама). Порівнювати з точкою кліку — її; `pinCenter` — щоб
+ *  клікнути по самому піну. */
 export async function pinPoint(page) {
-  const box = await page.locator("[data-comment-layer] .pin:not(.cluster):not(.off)").first().boundingBox();
+  const pin = page.locator("[data-comment-layer] .pin:not(.cluster):not(.off)").first();
+  const box = await pin.boundingBox();
   if (!box) throw new Error("pinPoint: піна на екрані нема");
-  return { x: box.x, y: box.y + box.height };
+  const tip = await pin.evaluate((el) => el.classList.contains("lg")) ? box.height * LOGO_TIP_X / 283 : 0;
+  return { x: box.x + tip, y: box.y + box.height };
 }
 
 /** Локальні коментарі задачі сторінки (`.dc-local-comments.json`) і, окремо, рядки командного сховища `memo` (лише командна фікстура). */
