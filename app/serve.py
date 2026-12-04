@@ -4271,6 +4271,7 @@ PAGES_PREVIEW_PAGE = """<!DOCTYPE html><html lang="uk"><head><meta charset="utf-
      30.07.2026). Тут її нема звідки взяти — див. `preview_index_html`. -->
 <title>Перегляд макета</title>
 <link rel="stylesheet" href="shell/tokens.css">
+<link rel="stylesheet" href="shell/ds.css">
 <link rel="stylesheet" href="shell/styles.css">
 </head><body>
 {gate}
@@ -4331,13 +4332,17 @@ LAYER_BUNDLE = 'comment-layer.min.js'
 #: Модулі їдуть звідси байт у байт. Опція «під зовнішній режим» у спільному модулі допустима, лише коли ДЕФОЛТНИЙ вихід
 #: приколений золотими тестами (так 0.32.0 додав `readonly` панелі інспектора); гілка «а в превʼю інакше» без цього ламала б
 #: інструмент.
+#: `ds.css` і будівники ДС панелі коментарів — `ds-bubble.js` (номер), `ds-reply.js` (поле відповіді) з листами `ds-button.js`,
+#: `ds-tag.js`, `logo.js` (рішення власника 04.12.2026: панель превʼю — ті самі компоненти, що в оболонці). Острівця ДС у превʼю
+#: нема: `ds-island.js`, `island-host.js`, `island-agent.js` сюди не їдуть.
 SHELL_MODULES = ('i18n.js', 'icons.js', 'shell-panel.js', 'viewport.js',
                  'camera.js', 'canvas-geom.js', 'layout.js', 'rows-model.js',
                  'styles.css', 'tokens.css', 'ask.js', 'esc.js', 'ext-shell.js', 'ext-bar.js',
                  'tree-model.js', 'clean-view.js', 'island.js', 'agent-mark.js',
                  'ext-comments.js', 'comments-view.js', 'comments-model.js', 'inline-confirm.js', 'cmt-form.js',
                  'ext-inspect.js', 'shell-inspect.js', 'insp-panel.js', 'insp-model.js', 'ext-follow.js',
-                 'setup-model.js', 'key-hint.js')
+                 'setup-model.js', 'key-hint.js',
+                 'ds.css', 'ds-bubble.js', 'ds-reply.js', 'ds-button.js', 'ds-tag.js', 'logo.js')
 
 #: Типова ширина кадру. МУСИТЬ дорівнювати `CANVAS_W` у app/viewport.js:
 #: саме на ній тримається правило ключа («типова ширина суфікса не додає»), і
