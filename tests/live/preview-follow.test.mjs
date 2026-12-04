@@ -282,11 +282,14 @@ test("4: «+» вимкнув додавання — після переходу
   assert.deepEqual(o.errors, []);
 });
 
-test("5: імені нема — перехід за посиланням додавання не вмикає і імені не питає", async (t) => {
+test("5: імені нема, діалог відкриття скасовано — перехід за посиланням додавання не вмикає і імені не питає", async (t) => {
   const env = await boot(t, { port: 4000 });
   const o = await openPreview(env, t);
   const { page, frame } = o;
   await page.keyboard.press("c");
+  await page.locator(".cv-ask--form").waitFor();             // перше відкриття без імені питає його (рішення власника 04.12.2026)
+  await page.click('.cv-ask--form button[data-a="cancel"]');
+  await page.locator(".cv-ask--form").waitFor({ state: "detached" });
   await frame.locator("#to-poshuk").click();
   const f2 = await readyFrame(page, /\/it1\/poshuk\/index\.html$/);
   await page.waitForTimeout(800);

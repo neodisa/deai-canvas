@@ -36,11 +36,14 @@ test("інструмент: index.html вантажить ds.css після toke
   before(src, '<link rel="stylesheet" href="ds.css">', '<link rel="stylesheet" href="styles.css">', "app/index.html");
 });
 
-test("превʼю: ds.css і ds-*.js не їдуть у publish/shell/, обгортка превʼю не має острівця (інструменти — у смузі)", () => {
+test("превʼю: ds.css і будівники ДС панелі коментарів їдуть у publish/shell/, обгортка вантажить ds.css між tokens.css і styles.css; острівця в превʼю нема (інструменти — у смузі)", () => {
   const src = read("serve.py");
   const m = src.match(/SHELL_MODULES\s*=\s*\(([\s\S]*?)\)/);
   assert.ok(m);
-  assert.doesNotMatch(m[1], /'ds[-.]/);
+  for (const f of ["ds.css", "ds-bubble.js", "ds-reply.js"]) assert.ok(m[1].includes(`'${f}'`), `${f} не їде в publish/shell/`);
+  assert.doesNotMatch(m[1], /'ds-island|island-host|island-agent/);
   const page = src.match(/PAGES_PREVIEW_PAGE = """([\s\S]*?)"""/)[1];
-  assert.doesNotMatch(page, /ds\.css|id="hud"|class="island"/);
+  before(page, '<link rel="stylesheet" href="shell/tokens.css">', '<link rel="stylesheet" href="shell/ds.css">', "PAGES_PREVIEW_PAGE");
+  before(page, '<link rel="stylesheet" href="shell/ds.css">', '<link rel="stylesheet" href="shell/styles.css">', "PAGES_PREVIEW_PAGE");
+  assert.doesNotMatch(page, /id="hud"|class="island"/);
 });
