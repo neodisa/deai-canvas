@@ -46,6 +46,7 @@ import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { bubbleHTML } from './ds-bubble.js';
 import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
+import { VIEW_TICK_MS, createViewReporter, makeTabId } from './view-report.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
 import { taskMenuHTML } from './task-menu.js';
@@ -9171,6 +9172,24 @@ addEventListener('pagehide', () => {
    сама, тож `pollClaude` його б не повернув. Опитуємо й одразу: `claudeView` у
    відновленої сторінки може бути годинної давнини. */
 addEventListener('pageshow', (e) => { if (e.persisted) { paintClaude(true); pollClaude(); pollClaudeAll(); } });
+/* Звіт вкладки «що відкрито» (план А підключення агентів, `view-report.js`): з нього сервер пише агентові, що бачить дизайнер.
+   Без `api()`: ні тостів, ні префікса задачі; збій мовчить — наступний тік чи звіт спробує знову. На `pagehide` — `sendBeacon`
+   з `text/plain` (тип без preflight; сервер читає JSON за тілом), без нього — `fetch` з `keepalive`. */
+const viewPost = (b) => fetch('/api/view-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), keepalive: true }).catch(() => {});
+const viewReport = createViewReporter({
+  getLoc: curLoc,
+  isVisible: () => document.visibilityState === 'visible',
+  tab: makeTabId(),
+  send: viewPost,
+  beacon: (b) => {
+    let sent = false;
+    try { sent = navigator.sendBeacon('/api/view-state', new Blob([JSON.stringify(b)], { type: 'text/plain;charset=UTF-8' })); } catch (e) { sent = false; }
+    if (!sent) viewPost(b);
+  },
+});
+setInterval(() => viewReport.tick(), VIEW_TICK_MS);
+document.addEventListener('visibilitychange', () => viewReport.tick());
+addEventListener('pagehide', () => viewReport.leave());
 /** Чи є в рамці щось, що перезавантаження знищило б: відкритий інспектор
  *  (запінений елемент) або набір коментаря. Не можемо подивитись — вважаємо,
  *  що є: зайва плашка дешевша за знищений текст. Стан тюнера живе тут, у
