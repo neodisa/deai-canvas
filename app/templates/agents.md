@@ -8,19 +8,18 @@ iterations and leaves comments. This block is generated and replaced when Deai C
 ## First: check this guide
 
 The canvas runs on this computer at `http://127.0.0.1:8765` (the interface is at `/app/`). If the canvas runs on another
-port, use the address shown in the designer's browser instead of `8765` in every URL below. Before your first canvas
-call in a session:
-
-    curl -sG http://127.0.0.1:8765/api/agent-guide --data-urlencode "path=$PWD" -d have={guide}
-
-(In Windows PowerShell write `curl.exe`.) It says whether this guide is current and gives the live state: Deai version,
-the space and its id, the current task, enabled modules. When this file is out of date it also gives the current guide:
-follow that one. If it names no space, you are outside the space folder: `GET http://127.0.0.1:8765/api/spaces` lists
-the spaces with their `path`; repeat the check with `-d space=<space-id>` instead of `path` (a 404 `unknown-space` is a
-wrong id). Any other 404 on this check means the canvas is older than this file: ask the designer to update Deai
-Canvas. If the canvas is not running, ask the designer to start it (`python3 <deai>/app/serve.py`); `<deai>` is the
-installation folder: the check prints `<deai>/docs/agents`, and
-`GET http://127.0.0.1:8765/api/agents-md?space=<space-id>` answers it in `paths.deai`.
+port, use the address shown in the designer's browser instead of `8765` in every URL below. Before your first canvas call
+in a session, run `curl -sG http://127.0.0.1:8765/api/agent-guide --data-urlencode "path=$PWD" -d have={guide}` (in
+Windows PowerShell write `curl.exe`). It says whether this guide is current and gives the live state: Deai version, the
+space and its id, the current task, enabled modules. When this file is out of date it also gives the current guide:
+follow that one. If it names no space, you are outside the space folder: `GET /api/spaces` lists the spaces with their
+`path`; repeat the check with `-d space=<space-id>` instead of `path` (a 404 `unknown-space` is a wrong id). Any other
+404 on this check means the canvas is older than this file: ask the designer to update Deai Canvas. If the canvas is not
+running, ask the designer to start it (`python3 <deai>/app/serve.py`); `<deai>` is the installation folder: the check
+prints `<deai>/docs/agents`, and `GET /api/agents-md?space=<space-id>` answers it in `paths.deai`. Some agents get a
+short canvas state (it starts with `Deai canvas, live`) with every prompt or at the start of a session. Without it in
+this session, read the state at the start and before you act on the canvas:
+`curl -sG http://127.0.0.1:8765/api/agent-state --data-urlencode "path=$PWD"`.
 
 ## Tasks and iterations
 
