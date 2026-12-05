@@ -47,10 +47,11 @@ from serve import (load_tasks,  # noqa: E402
                    SpaceUnavailable, ProjectComments, ModulePins, agent_line, for_agent,
                    NAME_RE, _iter_dir)
 import flow_edits as fe  # noqa: E402  (формат, `landed`, замок і єдиний шлях запису агента — спільні з сервером)
+import agent_counts  # noqa: E402  (ті самі числа «що чекає», що в стані канваса для агента)
 import spaces  # noqa: E402
 from atomic_io import atomic_write_json  # noqa: E402
 
-LOCAL_FILE = '.dc-local-comments.json'
+LOCAL_FILE = agent_counts.LOCAL_FILE
 #: Коротший префікс — уже не адреса піна, а випадковий збіг. inbox друкує 8.
 MIN_PREFIX = 6
 #: Скільки початку outerHTML показувати в якорі (fb-22092026-4460ae).
@@ -354,7 +355,7 @@ def has_shot(meta):
 
 
 def show_pins(pins, label, tag, where=None):
-    openp = [p for p in pins if p.get('status') != 'resolved']
+    openp = agent_counts.open_pins(pins)
     resolved = len(pins) - len(openp)
     if openp:
         print(f'  {label} — {len(openp)} відкритих:')
@@ -482,32 +483,12 @@ def is_edit_token(tok):
 
 def _iteration_dirs(task):
     """`[(id, мітка, тека)]` ітерацій задачі, чия назва проходить `NAME_RE` (інші — траверс/сміття — пропускаємо) і чия тека є."""
-    out = []
-    for it in task_iterations(task):
-        if not isinstance(it, dict):
-            continue
-        iid = it.get('id')
-        if not isinstance(iid, str) or not NAME_RE.match(iid):
-            continue
-        d = _iter_dir(task, iid)
-        if os.path.isdir(d):
-            out.append((iid, it.get('label') or it.get('note') or '', d))
-    return out
+    return agent_counts.iteration_dirs(task, task_iterations(task))
 
 
 def _read_flow(d):
     """`flow.json` ітерації → `(raw | None, ok)`: нема файла → `(None, True)` (правки без позначок — осироти); нечитний → `(None, False)`."""
-    try:
-        with open(os.path.join(d, 'flow.json'), 'rb') as fh:
-            data = fh.read()
-    except FileNotFoundError:
-        return None, True
-    except OSError:
-        return None, False
-    try:
-        return json.loads(data.decode('utf-8')), True
-    except (UnicodeDecodeError, ValueError, RecursionError):
-        return None, False
+    return agent_counts.read_flow(d)
 
 
 def _edit_who(r):
@@ -579,19 +560,8 @@ def edits_block(task, flag=''):
             notes.append(f'  (правки {agent_line(iid, 40)}: не дістати: {_say(err)})')
             continue
         raw, flow_ok = _read_flow(d)
-        shown, orphans, bad_id, taken_unmarked = [], 0, 0, []
-        for e in edits:
-            if not isinstance(e, dict) or e.get('status') not in ('new', 'working'):
-                continue
-            if not (isinstance(e.get('id'), str) and fe.ID_RE.match(e['id'])):
-                bad_id += 1               # id, якого не можна адресувати (і який не можна безпечно друкувати як адресу)
-                continue
-            if not flow_ok or fe.landed(raw, e, edits):
-                shown.append(e)
-            elif not fe.is_taken(e):
-                orphans += 1
-            else:
-                taken_unmarked.append(e['id'])      # взято, а позначки нема: невидима, але агент має знати, що її лишив
+        # Той самий розбір, що в стані канваса для агента (`agent_counts`): числа хука й інбоксу не розходяться.
+        shown, orphans, bad_id, taken_unmarked = agent_counts.classify_edits(edits, raw, flow_ok)
         if not (shown or orphans or bad_id or taken_unmarked):
             continue
         lab = f' «{agent_line(label, 80)}»' if agent_line(label, 80) else ''
@@ -734,7 +704,7 @@ def cmd_list(where=False, task_id=None, show_all=False):
         ext = 0
     elif proj_err is None:
         # Б2.3: типово — лише доручені Claude командні (`for_agent`); `--all` — усі, байт-у-байт як до 0.27.0.
-        mine = proj if show_all else [p for p in proj if for_agent(p, 'project')]
+        mine = proj if show_all else agent_counts.team_mine(proj)
         print(_newest_line(mine))
         if isinstance(proj, ModulePins) and proj.note():
             print(f'  ⚠ {proj.note()}')

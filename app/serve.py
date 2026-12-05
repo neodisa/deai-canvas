@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
 import pages_model as pm  # чиста модель сторінок ітерації (Task 1)
 import flow_edits as fe  # журнал правок флоу (етап Б): формат, валідація, замок; спільний із bin/inbox.py
+import agent_counts  # що чекає на агента (план А підключення агентів): одні числа для inbox.py, стану канваса й MCP
 import spaces  # простори машини: який файл задач діє для запиту (етап 1 Deai 1.0)
 import isolation  # закон ізоляції й шви тестів (4d-4b; раніше `implicit.py`)
 import iter_trash  # кошик ітерацій задачі (фаза И)
@@ -4032,8 +4033,7 @@ def for_agent(c, store):
     (спека Б2.3): три копії розійшлися б у числах. Приймає обидві форми піна (CommentLayer і рядок REST): `meta` в них однакове."""
     if store == 'local':
         return True
-    meta = c.get('meta') if isinstance(c, dict) else None
-    return isinstance(meta, dict) and meta.get('assignee') == ASSIGNEE_CLAUDE
+    return agent_counts.for_agent_team(c)     # одне правило й для стану канваса (`agent_counts`): числа не розходяться
 
 
 class ProjectComments:
