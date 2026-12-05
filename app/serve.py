@@ -49,6 +49,8 @@ import claude_hook  # Stop-хук Claude Code простору: правки AI 
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
+import agent_show  # «показати дизайнерові місце» (`/api/agent-show`, план Б): прохання агента, тост на вкладці
+import canvas_info  # `<DEAI_HOME>/canvas.json`: порт цього канваса для сервера MCP (план Б)
 import updater  # оновлення інструмента (0.23.0): перевірка тегів у remote, `update.json`, `GET /api/update`
 import deai_modules  # вбудовані модулі (етап 2а): хто виконує роль `publish` у просторі запиту
 import dashboard  # командний дашборд (4c-1): збирання карток і читання рядків команди через постачальника ролі
@@ -11524,6 +11526,10 @@ def serve_main(port):
     Далі — фонове оновлення застарілих блоків AGENTS.md (`agent_guide.refresh_spaces`, той самий гейт ізоляції)."""
     srv = make_server(port)
     updater.snapshot_restart()            # знімок «як запущено» — до будь-якого chdir (для `execv` після оновлення)
+    try:
+        canvas_info.write(spaces.home(), srv.server_address[1], updater.current_version(UPDATER_ROOT))   # порт для сервера MCP (план Б)
+    except Exception as e:  # noqa: BLE001 — крок не валить старт
+        print('canvas.json: не записано (%s)' % type(e).__name__, file=sys.stderr)
     import liga_migrate
     liga_migrate.startup()
     try:
