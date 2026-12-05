@@ -44,6 +44,7 @@ import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { bubbleHTML } from './ds-bubble.js';
+import { showToast, toastHostHTML } from './ds-toast.js';
 import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { VIEW_TICK_MS, createViewReporter, makeTabId } from './view-report.js';
@@ -9190,6 +9191,57 @@ const viewReport = createViewReporter({
 setInterval(() => viewReport.tick(), VIEW_TICK_MS);
 document.addEventListener('visibilitychange', () => viewReport.tick());
 addEventListener('pagehide', () => viewReport.leave());
+/* «Показати дизайнерові місце» (план Б підключення агентів): агент кладе прохання (`POST /api/agent-show`), видима вкладка
+   забирає його тим самим тіком і показує тост DS із кнопкою «Показати» й ×; перехід — лише кліком. Кожне прохання — один тост на
+   вкладку. Тост живе, поки живе прохання на сервері (`agent_show.TTL_S`, 10 хв), чи доки його не закрили або не замінило наступне:
+   прохання агента не зникає, поки дизайнер дивиться деінде. */
+const showSeen = new Set();
+const SHOW_TOAST_MS = 10 * 60 * 1000;
+/** Ведучий тостів DS в оболонці — одна жива область на сторінку; ставиться з першим тостом DS. */
+function dsToastHost() {
+  let host = document.querySelector('.ds-toasts');
+  if (!host) {
+    document.body.insertAdjacentHTML('beforeend', toastHostHTML());
+    host = document.body.lastElementChild;
+  }
+  return host;
+}
+async function pollAgentShow() {
+  const sp = spaceNow()?.id;
+  if (document.visibilityState !== 'visible' || !sp) return;
+  let s = null;
+  try { s = (await (await fetch(`/api/agent-show?space=${encodeURIComponent(sp)}`)).json()).show; } catch (e) { return; }
+  if (!s || showSeen.has(s.id)) return;
+  showSeen.add(s.id);
+  showToast(dsToastHost(), { text: t('agShow', s.it, s.page_name || ''), action: t('agShowGo'), closeLabel: t('agShowClose'),
+    ms: SHOW_TOAST_MS, onAction: () => agentShowGo(s) });
+}
+async function agentShowGo(s) {
+  const page = s.page || (s.task === currentTaskId && s.it === picked ? pickedPage : null);
+  await navigating(() => goTo({ ...curLoc(), t: s.task, it: s.it, p: page, st: null, h: null, m: null }));
+  if (s.comment && picked === s.it) goToComment(s.comment, { it: s.it, page: pickedPage });
+  if (s.selector) flashSelector(s.selector, s.it, pickedPage);
+}
+/** Контур, яким агент показує елемент: той самий, що спалах `cl-el-flash` коментатора, але інлайном — коментатора в кадрі може
+   й не бути (сторінка без коментарів). */
+const SHOW_OUTLINE = '3px solid #FBBC55';
+/** Обвести елемент макета на 2 с; кадр ще вантажиться — пробуємо до 5 с; невалідний селектор чи нічого не знайдено — тихо. */
+async function flashSelector(sel, it, page) {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (picked !== it || pickedPage !== page) return;
+    let el = null;
+    try { el = frame.contentDocument?.querySelector(sel); } catch (e) { return; }
+    if (el) {
+      const was = [el.style.outline, el.style.outlineOffset];
+      el.scrollIntoView({ block: 'center' });
+      el.style.outline = SHOW_OUTLINE; el.style.outlineOffset = '2px';
+      setTimeout(() => { [el.style.outline, el.style.outlineOffset] = was; }, 2000);
+      return;
+    }
+  }
+}
+setInterval(pollAgentShow, VIEW_TICK_MS);
 /** Чи є в рамці щось, що перезавантаження знищило б: відкритий інспектор
  *  (запінений елемент) або набір коментаря. Не можемо подивитись — вважаємо,
  *  що є: зайва плашка дешевша за знищений текст. Стан тюнера живе тут, у

@@ -75,6 +75,28 @@ test("проводка в app.js: тік, видимість, pagehide, без a
   assert.match(src, /navigator\.sendBeacon\('\/api\/view-state', new Blob\(\[JSON\.stringify\(b\)\], \{ type: 'text\/plain;charset=UTF-8' \}\)\)/);
 });
 
+test("«Показати дизайнерові місце» (план Б): опитування лише видимої вкладки, тост DS із кнопкою й ×, один раз на прохання", () => {
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(src, /if \(document\.visibilityState !== 'visible' \|\| !sp\) return;\n  let s = null;\n  try \{ s = \(await \(await fetch\(`\/api\/agent-show\?space=\$\{encodeURIComponent\(sp\)\}`\)\)\.json\(\)\)\.show; \}/);
+  assert.match(src, /if \(!s \|\| showSeen\.has\(s\.id\)\) return;\n  showSeen\.add\(s\.id\);/);
+  assert.match(src, /import \{ showToast, toastHostHTML \} from '\.\/ds-toast\.js';/);
+  assert.match(src, /showToast\(dsToastHost\(\), \{ text: t\('agShow', s\.it, s\.page_name \|\| ''\), action: t\('agShowGo'\), closeLabel: t\('agShowClose'\),\n    ms: SHOW_TOAST_MS, onAction: \(\) => agentShowGo\(s\) \}\);/);
+  assert.match(src, /const SHOW_TOAST_MS = 10 \* 60 \* 1000;/);
+  assert.match(src, /let host = document\.querySelector\('\.ds-toasts'\);/, "один ведучий тостів DS на сторінку");
+  assert.match(src, /setInterval\(pollAgentShow, VIEW_TICK_MS\);/);
+  assert.match(src, /setTimeout\(\(\) => \{ \[el\.style\.outline, el\.style\.outlineOffset\] = was; \}, 2000\);/);
+});
+
+test("«Показати»: тексти тосту обома мовами", async () => {
+  const { DICT } = await import("../app/i18n.js");
+  assert.equal(DICT.uk.agShow("it3", "Checkout"), "Агент показує: it3 › «Checkout»");
+  assert.equal(DICT.uk.agShow("it3", ""), "Агент показує: it3");
+  assert.equal(DICT.en.agShow("it3", "Checkout"), "The agent shows: it3 › “Checkout”");
+  assert.equal(DICT.en.agShowGo, "Show");
+  assert.equal(DICT.uk.agShowClose, "Закрити");
+  assert.equal(DICT.en.agShowClose, "Dismiss");
+});
+
 test("uuid: без crypto.randomUUID (незахищений контекст, старий рушій) — запасний id, канвас не падає", () => {
   for (const c of [null, {}, { randomUUID: "x" }]) assert.match(uuid(c), /^[a-z0-9]{8,}$/);
   assert.notEqual(uuid({}), uuid({}));
