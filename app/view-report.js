@@ -25,7 +25,13 @@ export function viewBody(loc, { tab, visible }) {
 }
 
 /** Id вкладки на час життя сторінки: `tab_` і випадкові знаки (8–64, `[A-Za-z0-9_-]`). */
-export function makeTabId(rnd = () => crypto.randomUUID()) {
+/** Випадковий id: `crypto.randomUUID()`, а де його нема (незахищений контекст, старий рушій) — запасний; звіт не валить канвас. */
+export function uuid(c = globalThis.crypto) {
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function makeTabId(rnd = () => uuid()) {
   return `tab_${String(rnd()).replace(/[^A-Za-z0-9_-]/g, '')}`.padEnd(8, '0').slice(0, 64);
 }
 

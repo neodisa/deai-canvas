@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { VIEW_BEAT_MS, VIEW_TICK_MS, createViewReporter, makeTabId, viewBody } from "../app/view-report.js";
+import { VIEW_BEAT_MS, VIEW_TICK_MS, createViewReporter, makeTabId, uuid, viewBody } from "../app/view-report.js";
 
 const LOC = { sp: "p", t: "pay", it: "it3", p: "checkout", st: null, m: null, fl: null, h: null };
 const TAB = "tab_0123456789";
@@ -73,4 +73,10 @@ test("проводка в app.js: тік, видимість, pagehide, без a
   assert.match(src, /addEventListener\('pagehide', \(\) => viewReport\.leave\(\)\);/);
   assert.match(src, /fetch\('\/api\/view-state', \{ method: 'POST'.*keepalive: true \}\)\.catch\(\(\) => \{\}\)/);
   assert.match(src, /navigator\.sendBeacon\('\/api\/view-state', new Blob\(\[JSON\.stringify\(b\)\], \{ type: 'text\/plain;charset=UTF-8' \}\)\)/);
+});
+
+test("uuid: без crypto.randomUUID (незахищений контекст, старий рушій) — запасний id, канвас не падає", () => {
+  for (const c of [null, {}, { randomUUID: "x" }]) assert.match(uuid(c), /^[a-z0-9]{8,}$/);
+  assert.notEqual(uuid({}), uuid({}));
+  assert.equal(uuid({ randomUUID: () => "u-1" }), "u-1");
 });

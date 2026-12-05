@@ -87,15 +87,8 @@ def _local_path(task):
     return os.path.join(task['dir'], LOCAL_FILE)
 
 
-def read_local(task):
-    f = _local_path(task)
-    try:
-        if not os.path.isfile(f):
-            return []
-        with open(f, encoding='utf-8') as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return []
+#: Локальні піни — тим самим читачем, що й стан канваса (лише обʼєкти; битий, глибокий чи не список — `[]`): числа не розходяться.
+read_local = agent_counts.read_local
 
 
 def _band(w):

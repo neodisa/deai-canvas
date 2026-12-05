@@ -31,6 +31,8 @@ LINES_MAX = 900
 #: Старт сесії: живий гайд і рядки разом — менше за 10 000 знаків (стеля `additionalContext` Claude Code).
 START_MAX = 9500
 NAME_MAX = 40
+#: Скільки ітерацій з правками флоу назвати в рядку 2; решта — `+N more` (команда в кінці рядка не зрізається).
+ITS_MAX = 3
 SESSION_RE = re.compile(r'[A-Za-z0-9._:-]{1,128}')
 SAFE_ID = re.compile(r'[\w.-]{1,64}')
 VERSION_RE = re.compile(r'[0-9A-Za-z.+-]{1,32}')
@@ -111,11 +113,15 @@ def waiting_line(c, hint):
         note = ''
     if c['new'] or c['working']:
         parts = [p for p in (f'{c["new"]} new' if c['new'] else '', f'{c["working"]} taken and not done' if c['working'] else '') if p]
-        its = ', '.join(i for i in (ident(x) for x in c['its']) if i)
+        named = [i for i in (ident(x) for x in c['its']) if i]
+        its = ', '.join(named[:ITS_MAX]) + (f' +{len(named) - ITS_MAX} more' if len(named) > ITS_MAX else '')
         items.append('flow edits: ' + ', '.join(parts) + (f' ({its})' if its else ''))
     if not items:
         return f'Nothing is waiting for you in this task{note}.'
-    return cap(f'Waiting for you in this task: {", ".join(items)}{note} — {hint}')
+    head, tail = f'Waiting for you in this task: {", ".join(items)}{note}', f' — {hint}'
+    if len(head) + len(tail) > LINE_MAX and len(tail) <= LINE_MAX // 2:
+        head = cap(head, LINE_MAX - len(tail))      # зрізаємо перелік, а не команду: зрізана команда — зламана
+    return cap(head + tail)
 
 
 def guide_line(mark, version, changed, port, sid):
@@ -213,8 +219,11 @@ def _page_name(task, it, page):
     """Назва сторінки `page` ітерації `it` з `pages.json` (без лока); нема — `None`."""
     if not (isinstance(it, str) and agent_counts.NAME_RE.match(it) and isinstance(page, str)):
         return None
+    tdir = task.get('dir')
+    if not isinstance(tdir, str):
+        return None
     try:
-        pages = pm.read_pages(os.path.join(task['dir'], 'iterations', it))
+        pages = pm.read_pages(os.path.join(tdir, 'iterations', it))
     except (pm.TreeError, OSError, ValueError, RecursionError):
         return None
     pg, _siblings = pm.find_page(pages, page)
@@ -249,7 +258,7 @@ def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics
         page_name = _page_name(task, view[0]['it'], view[0]['page'])
     lines = [where_line(sname, tid, (task or {}).get('title') or tid, designer(view, sid, tid, page_name))]
     tdir = task.get('dir') if task else None
-    if isinstance(tdir, str) and os.path.isdir(tdir):
+    if isinstance(tdir, str) and os.path.isdir(tdir) and ident(tid):     # id не з білого списку не йде в команду (і в контекст агента)
         lines.append(waiting_line(counts(task, team(sid, tid)), inbox_hint(deai, tid)))
     topics = topic_hashes(version) if topics is None else topics
     changed = seen.compare(key, topics, version) if seen is not None and key else None
@@ -279,7 +288,11 @@ class TeamCache:
             if start:
                 self._busy.add(k)
         if start:
-            self._spawn(lambda: self._run(k))
+            try:
+                self._spawn(lambda: self._run(k))
+            except Exception:  # noqa: BLE001 — потік не стартував: ключ не лишається «в роботі», наступний хук спробує знову
+                with self._lock:
+                    self._busy.discard(k)
         return val
 
     def _run(self, k):

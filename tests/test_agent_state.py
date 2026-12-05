@@ -165,6 +165,44 @@ class Build(SpaceCase):
         self.assertEqual([len(x) <= st.LINE_MAX for x in out], [True, True, True])
         self.assertTrue(out[1].endswith('…'))
 
+    def test_unsafe_task_id_never_reaches_the_lines(self):
+        # Ревʼю плану А: ключ задачі з `tasks.json` (файл може бути спільним у git) з переносом рядка через `inbox_hint` давав би
+        # четвертий рядок у контексті агента. Команда з id задачі — лише для id з білого списку.
+        bad = 'pay\n' + SECRET
+        _write(os.path.join(self.space, 'tasks.json'), {'current': bad, 'tasks': {bad: {'title': 'Оплата', 'dir': self.task_dir}}})
+        _write(os.path.join(self.task_dir, '.dc-local-comments.json'), [{'id': 'a', 'status': 'open'}])
+        out = self.build(None).split('\n')
+        self.assertEqual(len(out), 2, out)
+        self.assertFalse(any(x.startswith(SECRET) for x in out), out)
+
+    def test_the_command_survives_a_long_list(self):
+        # Ревʼю плану А: перелік ітерацій без межі зрізав би хвіст рядка — саме команду `inbox.py`.
+        names = [f'iteration-2026-12-05-number-{i:02d}' for i in range(30)]
+        _write(os.path.join(self.task_dir, 'iterations.json'), {'iterations': [{'id': 'it1'}] + [{'id': n} for n in names]})
+        for n in names:
+            d = os.path.join(self.task_dir, 'iterations', n)
+            _write(os.path.join(d, 'flow-edits.json'), {'version': 1, 'edits': [
+                {'id': 'fe_01aaaa', 'n': 1, 'kind': 'add-edge', 'flow': 'first-run', 'target': {'edge': {'from': 'n-home', 'to': 'end'}},
+                 'text': 't', 'why': 'w', 'status': 'new', 'replies': [], 'by': 'owner', 'at': '2026-11-27T10:00:00Z', 'prev': None}]})
+            _write(os.path.join(d, 'flow.json'), FLOW_WITH_EDGE)
+        line = self.build(None).split('\n')[1]
+        self.assertLessEqual(len(line), st.LINE_MAX)
+        self.assertIn(' +27 more)', line)
+        self.assertTrue(line.endswith(' — python3 /opt/deai/bin/inbox.py --task pay'), line)
+
+    def test_the_head_is_cut_not_the_command(self):
+        its = ['a' * 62 + f'{k:02d}' for k in range(5)]
+        hint = 'python3 /opt/deai/bin/inbox.py --task pay'
+        line = st.waiting_line({'local': 1, 'team': 0, 'new': 5, 'working': 0, 'its': its}, hint)
+        self.assertLessEqual(len(line), st.LINE_MAX)
+        self.assertTrue(line.endswith('… — ' + hint), line)
+
+    def test_a_task_without_dir_is_not_a_failure(self):
+        _write(os.path.join(self.space, 'tasks.json'), {'current': 'pay', 'tasks': {'pay': {'title': 'Оплата карткою'}}})
+        out = self.build(view(task='pay')).split('\n')
+        self.assertEqual(len(out), 2, out)
+        self.assertIn('the designer has it1 open now (layout)', out[0])
+
     def test_current_task_when_nothing_is_open(self):
         self.assertIn('task "Оплата карткою" (pay) · the canvas is not open', self.build(None))
 
@@ -215,6 +253,19 @@ class Team(unittest.TestCase):
         self.jobs = []
         self.result = 3
         self.cache = st.TeamCache(lambda s, t: self.result, self.jobs.append, clock=lambda: self.t)
+
+    def test_a_failed_start_is_retried(self):
+        # Ревʼю плану А: якщо потік не стартував, ключ лишався в `_busy` — «team ones not checked» до перезапуску.
+        calls = []
+
+        def spawn(fn):
+            calls.append(fn)
+            if len(calls) == 1:
+                raise RuntimeError('can not start new thread')
+        cache = st.TeamCache(lambda s, t: 3, spawn, clock=lambda: self.t)
+        self.assertEqual(cache.get('p', 'x'), 'unchecked')
+        self.assertEqual(cache.get('p', 'x'), 'unchecked')
+        self.assertEqual(len(calls), 2)
 
     def test_cold_then_warm_then_stale(self):
         self.assertEqual(self.cache.get('p', 'x'), 'unchecked')

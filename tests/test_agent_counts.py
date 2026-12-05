@@ -103,6 +103,16 @@ class SameNumbersAsInbox(ib.InboxCase):
 
     TOTAL_RE = re.compile(r'Разом до відпрацювання: (\d+) локальних \+ (\d+) проєктних \+ (\d+) правок')
 
+    def test_odd_local_files_read_the_same(self):
+        # Ревʼю плану А: `inbox.read_local` був своєю копією — без фільтра обʼєктів і без `RecursionError`.
+        path = os.path.join(self.task_dir, '.dc-local-comments.json')
+        task = {'dir': self.task_dir}
+        for raw in (json.dumps(['text', 7, ib._pin('aaaaaaaa-1', 'one')]), '[' * 100000):
+            with self.subTest(raw=raw[:20]):
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write(raw)
+                self.assertEqual(ib.inbox.read_local(task), ac.read_local(task))
+
     def test_totals_match(self):
         self.set_local([ib._pin('aaaaaaaa-1', 'one'), ib._pin('aaaaaaaa-2', 'two'),
                         ib._pin('aaaaaaaa-3', 'done', status='resolved')])

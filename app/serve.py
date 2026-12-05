@@ -8489,7 +8489,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._take_task():
             return
         try:
-            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply'):
+            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
+                             '/api/view-state') or self.path.startswith('/api/agent-state/'):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -10197,11 +10198,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             version = updater.current_version(UPDATER_ROOT)
             sess = agent_state.session_of(payload)
+            # Гайд — ДО рядків: `build` позначає теми «баченими»; збій гайда (500) не сміє позначити те, чого сесія не отримала.
+            guide = agent_guide.render_live(self._live_guide(entry, version, agent_state.file_mark(entry, version))) if event == 'start' else None
             text = agent_state.build(entry, version=version, port=self.server.server_address[1], deai=ROOT, view=VIEWS.latest(),
                                      team=TEAM.get, seen=agent_seen.Seen(spaces.home()), key=f'{client}:{sess}' if sess else None)
-            if event == 'start':
-                live = self._live_guide(entry, version, agent_state.file_mark(entry, version))
-                text = agent_state.start_text(agent_guide.render_live(live), text)
+            if guide is not None:
+                text = agent_state.start_text(guide, text)
         except Exception as e:  # noqa: BLE001 — хук мовчить (`curl -f`), а причина лишається в журналі
             print(f'agent-state: {client}/{event}: {type(e).__name__}', file=sys.stderr)
             self._send_json({'ok': False, 'error': 'agent-state failed'}, status=500)
