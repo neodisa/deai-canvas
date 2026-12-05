@@ -20,7 +20,7 @@
 - Протокол — опубліковані сторінки MCP 2026-07-28 (`basic`, `basic/versioning`, `basic/transports/stdio`, `server/discover`, `server/tools`, `server/utilities/caching`) і 2025-11-25 / 2025-06-18 (`basic/lifecycle`, `server/tools`, `basic/utilities/ping`).
 
 **Передумови:**
-- **План А влито.** База — гілка виконавця з `4c50275` (тег v0.41.0) після плану А. Блоки зібрано з перевіреної збірки «`f0d33c9` + план А» і 04.12 перенесено на «`4c50275` + план А» (у заголовках «Знайти» — `4c50275`, номери рядків — на цій збірці): кожен «Знайти» нижче рівно один раз є в ній, а застосування всіх блоків дає збірку байт у байт (юніт-файли плану, охоронці гайду й Node — зелені; мутації — `KILLED`; живий файл плану був зелений з тостом застосунку, з тостом DS — ще не прогнаний). Повні набори, живий `agent-show` з тостом DS і три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
+- **План А на гілці.** База — `feat/agent-state-mcp` на `0b03dd0`: v0.41.0 (`4c50275`) + план А + правки його ревʼю (прийнято контролером). Блоки зібрано з перевіреної збірки «`f0d33c9` + план А», 04.12 перенесено на «`4c50275` + план А», 06.12 — на `0b03dd0` (у заголовках «Знайти» — `0b03dd0`, номери рядків — на ньому): кожен «Знайти» нижче рівно один раз є в `0b03dd0`, а застосування всіх блоків дає ту саму збірку плюс правки ревʼю плану А. Дві зміни змісту від 06.12: у новому `build()` перевірка id задачі білим списком (`ident`, ревʼю А) стоїть там, де складається команда `inbox.py`, а дані `collect()` для MCP — без неї; новий блок у Task 4 — очікування тесту ревʼю `test_the_command_survives_a_long_list` з новою підказкою. На `0b03dd0` з планом Б: юніт-файли плану, охоронці гайду, `test_serve` і Node (4285/4285) — зелені; мутації — `KILLED` (на збірці до перенесення); живий файл плану був зелений з тостом застосунку, з тостом DS — ще не прогнаний. Повні набори, живий `agent-show` з тостом DS і три зачеплені живі файли (`tasks-home`, `spaces-flows`, `modules`) на збірці ще не прогнано — їх проганяє виконавець (Task 8, Task 9).
 - **Якщо «Знайти» не знайшлось** (код посунули інші зміни): знайдіть те саме місце за якорем, названим у кроці, внесіть ту саму зміну й назвіть це в звіті контролерові. Не переписуйте сусідній код.
 - **Виконувати лише версію плану, яку контролер переслав разом зі слотом.**
 
@@ -39,10 +39,10 @@
 
 ## Спільні правила
 
-- **Робоче дерево — поза `/tmp`** (поруч з основним клоном), гілка `feat/agent-mcp` від бази, яку дав контролер:
+- **Робоче дерево — те саме, що в плані А** (поза `/tmp`, поруч з основним клоном): `../deai-canvas-agent-state-mcp`, гілка `feat/agent-state-mcp`, верх — `0b03dd0`. План Б іде на ту саму гілку: контролер зливає А й Б разом. Якщо дерева нема:
 
   ```bash
-  git worktree add "../deai-canvas-agent-mcp" -b feat/agent-mcp <int-tip>
+  git worktree add "../deai-canvas-agent-state-mcp" feat/agent-state-mcp
   ```
 
   Далі всі команди — з кореня цього дерева.
@@ -74,7 +74,7 @@
 
 **Files:** нічого не змінюється.
 
-- [ ] **Step 1: Створити дерево й гілку** (команда в «Спільних правилах»).
+- [ ] **Step 1: Перейти в дерево гілки** `feat/agent-state-mcp` (дерево плану А; якщо його нема — команда в «Спільних правилах»), `git log -1` дає `0b03dd0`.
 
 - [ ] **Step 2: Перевірити, що план А на базі, і якорі.** Кожен рядок має дати `1`:
 
@@ -645,7 +645,7 @@ def port(home, env=None):
 
 - [ ] **Step 5: `serve.py` — імпорти** (`agent_show` теж: його модуль — у Task 3, маршрути — у Task 4)
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 50):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 50):
 
 ````python
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
@@ -667,7 +667,7 @@ import deai_modules  # вбудовані модулі (етап 2а): хто в
 
 - [ ] **Step 6: `serve.py` — `serve_main` пише `canvas.json`** одразу після `make_server` (порт уже відомий; крок не валить старт). Ізольований прогін на справжньому домі нічого не пише (`isolation.writes_allowed`). Живий тест Task 8 доводить запис.
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 11523):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 11525):
 
 ````python
     srv = make_server(port)
@@ -974,7 +974,7 @@ if __name__ == '__main__':
 
   І в `tests/test_agent_state.py` — нові підказки й дані обʼєктом:
 
-Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 82):
+Знайти (`tests/test_agent_state.py`, на `0b03dd0` — рядок 82):
 
 ````python
         self.assertEqual(st.guide_line('1a2b3c4d', '0.43.0', ['flow', 'hooks'], 8765, 'p'),
@@ -998,7 +998,7 @@ if __name__ == '__main__':
     def test_hook_output_per_client(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 157):
+Знайти (`tests/test_agent_state.py`, на `0b03dd0` — рядок 157):
 
 ````python
         out = self.build(None, team=lambda s, t: 2)
@@ -1019,7 +1019,21 @@ if __name__ == '__main__':
     def test_every_line_is_capped(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 196):
+Знайти (`tests/test_agent_state.py`, на `0b03dd0` — рядок 190):
+
+````python
+        self.assertIn(' +27 more)', line)
+        self.assertTrue(line.endswith(' — python3 /opt/deai/bin/inbox.py --task pay'), line)
+````
+
+Замінити на:
+
+````python
+        self.assertIn(' +27 more)', line)
+        self.assertTrue(line.endswith(' — deai tool comments, or python3 /opt/deai/bin/inbox.py --task pay'), line)
+````
+
+Знайти (`tests/test_agent_state.py`, на `0b03dd0` — рядок 234):
 
 ````python
         self.assertTrue(self.build(None, seen=seen, key='claude:s1').endswith('no change since you last looked'))
@@ -1040,7 +1054,7 @@ if __name__ == '__main__':
     def test_bad_version_is_not_echoed(self):
 ````
 
-Знайти (`tests/test_agent_state.py`, на `4c50275` — рядок 208):
+Знайти (`tests/test_agent_state.py`, на `0b03dd0` — рядок 246):
 
 ````python
         self.assertIs(st.topic_hashes('0.99.0') == h, True)
@@ -1086,7 +1100,7 @@ class Collect(SpaceCase):
 
 - [ ] **Step 3: `agent_state.py` — дані обʼєктом і підказки**
 
-Знайти (`app/agent_state.py`, на `4c50275` — рядок 129):
+Знайти (`app/agent_state.py`, на `0b03dd0` — рядок 135):
 
 ````python
     first = changed[0]
@@ -1107,7 +1121,7 @@ class Collect(SpaceCase):
 
 ````
 
-Знайти (`app/agent_state.py`, на `4c50275` — рядок 233):
+Знайти (`app/agent_state.py`, на `0b03dd0` — рядок 242):
 
 ````python
 
@@ -1137,7 +1151,7 @@ def collect(entry, *, version, view, team):
     sname, _color = spaces.space_meta(entry)
 ````
 
-Знайти (`app/agent_state.py`, на `4c50275` — рядок 246):
+Знайти (`app/agent_state.py`, на `0b03dd0` — рядок 255):
 
 ````python
     task = tasks.get(tid) if tid else None
@@ -1146,7 +1160,7 @@ def collect(entry, *, version, view, team):
         page_name = _page_name(task, view[0]['it'], view[0]['page'])
     lines = [where_line(sname, tid, (task or {}).get('title') or tid, designer(view, sid, tid, page_name))]
     tdir = task.get('dir') if task else None
-    if isinstance(tdir, str) and os.path.isdir(tdir):
+    if isinstance(tdir, str) and os.path.isdir(tdir) and ident(tid):     # id не з білого списку не йде в команду (і в контекст агента)
         lines.append(waiting_line(counts(task, team(sid, tid)), inbox_hint(deai, tid)))
     topics = topic_hashes(version) if topics is None else topics
     changed = seen.compare(key, topics, version) if seen is not None and key else None
@@ -1182,7 +1196,7 @@ def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics
     d = collect(entry, version=version, view=view, team=team) if data is None else data
     sid, t = d['space']['id'], d['task']
     lines = [where_line(d['space']['name'], t and t['id'], t and t['title'], d['designer'])]
-    if d['waiting'] is not None:
+    if d['waiting'] is not None and ident(t['id']):     # id не з білого списку не йде в команду (і в контекст агента)
         lines.append(waiting_line(d['waiting'], inbox_hint(deai, t['id'])))
     topics = topic_hashes(d['version']) if topics is None else topics
     changed = seen.compare(key, topics, d['version']) if seen is not None and key else None
@@ -1193,7 +1207,7 @@ def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics
 
 - [ ] **Step 4: `serve.py` — `SHOWS` і межа тіла 4 КіБ** (після `VIEWS`)
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 6201):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 6201):
 
 ````python
 #: Останній звіт кожної вкладки канваса (спека «Що відкрито: звіт вкладки»): у памʼяті, на диск — нічого.
@@ -1216,7 +1230,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 5: `serve.py` — таблиця маршрутів** (`/api/agent-show` — реєстровий: простір — параметр, префікс задачі `/t/<id>/` — 400)
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 6790):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 6790):
 
 ````python
                         '/api/module-tool', '/api/module-action',
@@ -1238,7 +1252,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 6: `serve.py` — GET** (після `/api/agent-state`)
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 6973):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 6973):
 
 ````python
         if self.path.split('?')[0] == '/api/agent-state':
@@ -1261,7 +1275,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 7: `serve.py` — межа тіла (413 до читання)**
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 8526):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 8527):
 
 ````python
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
@@ -1284,7 +1298,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 8: `serve.py` — POST**
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 8578):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 8579):
 
 ````python
         elif self.path == '/api/view-state':
@@ -1306,7 +1320,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 9: `serve.py` — `_agent_state_get` віддає й обʼєкт (`format=json`); два обробники `agent-show`** (простір — лише зареєстрований, задача — з його `tasks.json`, ітерація — тека на диску; «дизайнер дивиться» — видима вкладка цього простору зараз)
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 10210):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 10212):
 
 ````python
 
@@ -1329,7 +1343,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
             self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
 ````
 
-Знайти (`app/serve.py`, на `4c50275` — рядок 10226):
+Знайти (`app/serve.py`, на `0b03dd0` — рядок 10228):
 
 ````python
             self._space_error(404, 'no-space', 'this folder is not in a registered space: GET /api/spaces lists them')
@@ -1393,7 +1407,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
     def _view_state(self, payload):
 ````
 
-- [ ] **Step 10: Запустити — зелене** (`Ran 25 tests … OK` і `Ran 7 tests … OK`), та сама команда, що в кроці 2; потім сусіди:
+- [ ] **Step 10: Запустити — зелене** (`Ran 30 tests … OK` і `Ran 7 tests … OK`), та сама команда, що в кроці 2; потім сусіди:
 
   ```bash
   for f in test_agent_state_serve.py test_spaces_serve.py; do T=$(mktemp -d); HOME=$T DEAI_HOME=$T/deai python3 -B -m unittest discover -s tests -p "$f" || break; done
@@ -1401,7 +1415,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 
 - [ ] **Step 11: Тема `hooks`** — підказки в прикладі й `format=json`
 
-Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 127):
+Знайти (`docs/agents/hooks.md`, на `0b03dd0` — рядок 127):
 
 ````markdown
 
@@ -1423,7 +1437,7 @@ AGENT_SHOW_BODY_MAX = 4 * 1024
 - Line 1 names the task the designer has open in the canvas, when it belongs to this space and the tab reported in the last
 ````
 
-Знайти (`docs/agents/hooks.md`, на `4c50275` — рядок 150):
+Знайти (`docs/agents/hooks.md`, на `0b03dd0` — рядок 150):
 
 ````markdown
 
@@ -2457,7 +2471,7 @@ is visible now. An unknown task is `404 unknown-task`, a missing iteration `404 
 
 - [ ] **Step 6: Речення в каркасі `AGENTS.md`**
 
-Знайти (`app/templates/agents.md`, на `4c50275` — рядок 19):
+Знайти (`app/templates/agents.md`, на `0b03dd0` — рядок 19):
 
 ````markdown
 prints `<deai>/docs/agents`, and `GET /api/agents-md?space=<space-id>` answers it in `paths.deai`. Some agents get a
@@ -3203,7 +3217,7 @@ if __name__ == '__main__':
 
 - [ ] **Step 1: Написати тести, що падають**
 
-Знайти (`tests/view-report.test.mjs`, на `4c50275` — рядок 75):
+Знайти (`tests/view-report.test.mjs`, на `0b03dd0` — рядок 75):
 
 ````js
   assert.match(src, /navigator\.sendBeacon\('\/api\/view-state', new Blob\(\[JSON\.stringify\(b\)\], \{ type: 'text\/plain;charset=UTF-8' \}\)\)/);
@@ -3243,7 +3257,7 @@ test("«Показати»: тексти тосту обома мовами", as
 
 - [ ] **Step 3: `app.js`** — імпорт поруч з іншими компонентами DS (`ds-bubble.js`) і блок після `addEventListener('pagehide', …)` плану А. Опитування — лише видимої вкладки простору, тим самим тіком, що звіт (2 с); кожне прохання — один тост DS (`showToast`: «Показати», ×, пауза під курсором, 10 хв — відхилення 3); перехід — лише клік; `comment` відкриває пін (`goToComment`), `selector` обводить елемент на 2 с; невалідний селектор — тихо.
 
-Знайти (`app/app.js`, на `4c50275` — рядок 45):
+Знайти (`app/app.js`, на `0b03dd0` — рядок 45):
 
 ````js
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
@@ -3262,7 +3276,7 @@ import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 ````
 
-Знайти (`app/app.js`, на `4c50275` — рядок 9191):
+Знайти (`app/app.js`, на `0b03dd0` — рядок 9191):
 
 ````js
 document.addEventListener('visibilitychange', () => viewReport.tick());
@@ -3333,7 +3347,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
 
 - [ ] **Step 4: `i18n.js`** — після `cmtGoGone` в обох словниках
 
-Знайти (`app/i18n.js`, на `4c50275` — рядок 1562):
+Знайти (`app/i18n.js`, на `0b03dd0` — рядок 1562):
 
 ````js
   cmtShowNew: 'Показати',
@@ -3354,7 +3368,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
   tabNews: (n) => `Нових командних коментарів: ${n}`,
 ````
 
-Знайти (`app/i18n.js`, на `4c50275` — рядок 3349):
+Знайти (`app/i18n.js`, на `0b03dd0` — рядок 3349):
 
 ````js
   cmtShowNew: 'Show',
@@ -3375,7 +3389,7 @@ setInterval(pollAgentShow, VIEW_TICK_MS);
   tabNews: (n) => `New team comments: ${n}`,
 ````
 
-- [ ] **Step 5: Запустити — зелене** (`# pass 7`), потім охоронці застосунку:
+- [ ] **Step 5: Запустити — зелене** (`# pass 8`), потім охоронці застосунку:
 
   ```bash
   T=$(mktemp -d); HOME=$T node --test tests/view-report.test.mjs tests/i18n-literals.test.mjs tests/connections-wiring.test.mjs
@@ -3532,7 +3546,7 @@ guardRealDeai();
 
 - [ ] **Step 2: Спостерігачі запитів**
 
-Знайти (`tests/live/tasks-home.test.mjs`, на `4c50275` — рядок 307):
+Знайти (`tests/live/tasks-home.test.mjs`, на `0b03dd0` — рядок 307):
 
 ````js
    запит до схованого макета. Жоден ІНШИЙ `space*` (`space-peek`, `space-new`…) у цей список не
@@ -3552,7 +3566,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
    «Задачі» мовчить — макет схований, а вихід з екрана однаково перезавантажує рамку. */
 ````
 
-Знайти (`tests/live/spaces-flows.test.mjs`, на `4c50275` — рядок 858):
+Знайти (`tests/live/spaces-flows.test.mjs`, на `0b03dd0` — рядок 858):
 
 ````js
   const seen = watchApi(page);
@@ -3572,7 +3586,7 @@ const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-pr
 
 ````
 
-Знайти (`tests/live/modules.test.mjs`, на `4c50275` — рядок 101):
+Знайти (`tests/live/modules.test.mjs`, на `0b03dd0` — рядок 101):
 
 ````js
     page.on("console", (m) => { if (m.type() === "error") logs[bucket].push(m.text()); });
@@ -3742,4 +3756,4 @@ if __name__ == '__main__':
 
 - [ ] **Step 3: Ревʼю.** Один рецензент (`superpowers:requesting-code-review`) проти спеки й цього плану; окремо — безпека: stdout сервера — лише MCP; білий список полів у відповідях (ні налаштувань модулів, ні секретів, ні пароля превʼю); рядки людей — дані; інструменти ходять лише на `127.0.0.1` і лише документованими маршрутами (`ROUTES`); `publish` — `openWorldHint`; `/api/agent-show` — `Origin`, межа тіла, перехід лише кліком. Знахідки — виправити тут же, з тестом.
 
-- [ ] **Step 4: Звіт контролерові:** SHA гілки `feat/agent-mcp`, вивід мутацій, підсумки наборів, живі файли з результатами, чи був Python 3.9 (Task 6, крок 5), відхилення від блоків (якщо якийсь «Знайти» шукали за якорем).
+- [ ] **Step 4: Звіт контролерові:** SHA гілки `feat/agent-state-mcp`, вивід мутацій, підсумки наборів, живі файли з результатами, чи був Python 3.9 (Task 6, крок 5), відхилення від блоків (якщо якийсь «Знайти» шукали за якорем).
