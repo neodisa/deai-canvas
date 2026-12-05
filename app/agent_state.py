@@ -134,7 +134,8 @@ def guide_line(mark, version, changed, port, sid):
     shown = ', '.join(changed[:5]) + (f' +{len(changed) - 5}' if len(changed) > 5 else '')
     first = changed[0]
     url = f'http://127.0.0.1:{port}/api/agent-guide?' + (f'space={sid}' if first == AGENTS else f'topic={first}')
-    return cap(f'{head} · changed since you last looked: {shown} — GET {url}')
+    tool = 'deai tool guide' if first == AGENTS else f'deai tool guide (topic {first})'
+    return cap(f'{head} · changed since you last looked: {shown} — {tool}, or GET {url}')
 
 
 def hook_output(client, event, text):
@@ -241,12 +242,12 @@ def counts(task, team):
 
 
 def inbox_hint(deai, task_id):
-    return f'python3 {shlex.quote(os.path.join(deai, "bin", "inbox.py"))} --task {shlex.quote(task_id)}'
+    return f'deai tool comments, or python3 {shlex.quote(os.path.join(deai, "bin", "inbox.py"))} --task {shlex.quote(task_id)}'
 
 
-def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics=None):
-    """Три рядки для простору `entry` (запис реєстру). `view` — `ViewStore.latest()`; `team(sid, tid)` → `int | 'off' | 'unchecked'`;
-    `seen`/`key` — `agent_seen.Seen` і ключ `<клієнт>:<сесія>` (нема — рядок 3 без «since»); `topics` — `topic_hashes(version)`."""
+def collect(entry, *, version, view, team):
+    """Дані стану простору `entry` (для `GET /api/agent-state?format=json` і інструмента `state`): `space`, `version`, `task`,
+    `designer` (фраза рядка 1), `open` (що відкрито в задачі рядка 1 | `None`), `waiting` (`counts` | `None` — задачі чи теки нема)."""
     sid = entry['id']
     sname, _color = spaces.space_meta(entry)
     version = version if isinstance(version, str) and VERSION_RE.fullmatch(version) else 'unknown'
@@ -254,15 +255,33 @@ def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics
     tid = pick_task(view, sid, tasks, current)
     task = tasks.get(tid) if tid else None
     page_name = None
-    if task and view is not None and view[0]['space'] == sid and view[0]['task'] == tid:
+    mine = task is not None and view is not None and view[0]['space'] == sid and view[0]['task'] == tid
+    if mine:
         page_name = _page_name(task, view[0]['it'], view[0]['page'])
-    lines = [where_line(sname, tid, (task or {}).get('title') or tid, designer(view, sid, tid, page_name))]
+    d = {'space': {'id': sid, 'name': sname}, 'version': version,
+         'task': {'id': tid, 'title': task.get('title') or tid} if task else None,
+         'designer': designer(view, sid, tid, page_name), 'open': None, 'waiting': None}
+    if mine:
+        rep, age, now = view
+        d['open'] = {'it': rep['it'], 'page': rep['page'], 'page_name': page_name, 'mode': rep['mode'], 'now': now, 'age_s': int(age)}
     tdir = task.get('dir') if task else None
-    if isinstance(tdir, str) and os.path.isdir(tdir) and ident(tid):     # id не з білого списку не йде в команду (і в контекст агента)
-        lines.append(waiting_line(counts(task, team(sid, tid)), inbox_hint(deai, tid)))
-    topics = topic_hashes(version) if topics is None else topics
-    changed = seen.compare(key, topics, version) if seen is not None and key else None
-    lines.append(guide_line(topics.get(AGENTS), version, changed, port, sid))
+    if isinstance(tdir, str) and os.path.isdir(tdir):
+        d['waiting'] = counts(task, team(sid, tid))
+    return d
+
+
+def build(entry, *, version, port, deai, view, team, seen=None, key=None, topics=None, data=None):
+    """Три рядки для простору `entry` (запис реєстру). `view` — `ViewStore.latest()`; `team(sid, tid)` → `int | 'off' | 'unchecked'`;
+    `seen`/`key` — `agent_seen.Seen` і ключ `<клієнт>:<сесія>` (нема — рядок 3 без «since»); `topics` — `topic_hashes(version)`;
+    `data` — уже зібране `collect` (тоді `version`, `view`, `team` не читаються)."""
+    d = collect(entry, version=version, view=view, team=team) if data is None else data
+    sid, t = d['space']['id'], d['task']
+    lines = [where_line(d['space']['name'], t and t['id'], t and t['title'], d['designer'])]
+    if d['waiting'] is not None and ident(t['id']):     # id не з білого списку не йде в команду (і в контекст агента)
+        lines.append(waiting_line(d['waiting'], inbox_hint(deai, t['id'])))
+    topics = topic_hashes(d['version']) if topics is None else topics
+    changed = seen.compare(key, topics, d['version']) if seen is not None and key else None
+    lines.append(guide_line(topics.get(AGENTS), d['version'], changed, port, sid))
     return '\n'.join(lines)
 
 

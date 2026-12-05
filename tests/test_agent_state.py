@@ -81,9 +81,9 @@ class Pieces(unittest.TestCase):
         self.assertEqual(st.guide_line('1a2b3c4d', '0.43.0', [], 8765, 'p'), 'Guide 1a2b3c4d · Deai 0.43.0 · no change since you last looked')
         self.assertEqual(st.guide_line('1a2b3c4d', '0.43.0', ['flow', 'hooks'], 8765, 'p'),
                          'Guide 1a2b3c4d · Deai 0.43.0 · changed since you last looked: flow, hooks — '
-                         'GET http://127.0.0.1:8765/api/agent-guide?topic=flow')
+                         'deai tool guide (topic flow), or GET http://127.0.0.1:8765/api/agent-guide?topic=flow')
         line = st.guide_line('1a2b3c4d', '0.43.0', ['AGENTS.md', 'a', 'b', 'c', 'd', 'e', 'f'], 9000, 'p')
-        self.assertIn('AGENTS.md, a, b, c, d +2 — GET http://127.0.0.1:9000/api/agent-guide?space=p', line)
+        self.assertIn('AGENTS.md, a, b, c, d +2 — deai tool guide, or GET http://127.0.0.1:9000/api/agent-guide?space=p', line)
 
     def test_hook_output_per_client(self):
         self.assertEqual(st.hook_output('claude', 'prompt', 'T'),
@@ -156,7 +156,8 @@ class Build(SpaceCase):
         _write(os.path.join(d, 'flow.json'), FLOW_WITH_EDGE)
         out = self.build(None, team=lambda s, t: 2)
         self.assertNotIn(SECRET, out)
-        self.assertIn("Waiting for you in this task: 3 comments, flow edits: 1 new (it1) — python3 /opt/deai/bin/inbox.py --task pay", out)
+        self.assertIn('Waiting for you in this task: 3 comments, flow edits: 1 new (it1) — '
+                      'deai tool comments, or python3 /opt/deai/bin/inbox.py --task pay', out)
 
     def test_every_line_is_capped(self):
         _write(os.path.join(self.task_dir, '.dc-local-comments.json'), [{'id': 'a', 'status': 'open'}])
@@ -188,7 +189,7 @@ class Build(SpaceCase):
         line = self.build(None).split('\n')[1]
         self.assertLessEqual(len(line), st.LINE_MAX)
         self.assertIn(' +27 more)', line)
-        self.assertTrue(line.endswith(' — python3 /opt/deai/bin/inbox.py --task pay'), line)
+        self.assertTrue(line.endswith(' — deai tool comments, or python3 /opt/deai/bin/inbox.py --task pay'), line)
 
     def test_the_head_is_cut_not_the_command(self):
         its = ['a' * 62 + f'{k:02d}' for k in range(5)]
@@ -233,7 +234,8 @@ class Build(SpaceCase):
         self.assertTrue(self.build(None, seen=seen, key='claude:s1').endswith('Guide aaaaaaaa · Deai 0.43.0'))
         self.assertTrue(self.build(None, seen=seen, key='claude:s1').endswith('no change since you last looked'))
         out = self.build(None, seen=seen, key='claude:s1', topics=dict(TOPICS, flow='22222222'))
-        self.assertTrue(out.endswith('changed since you last looked: flow — GET http://127.0.0.1:8765/api/agent-guide?topic=flow'))
+        self.assertTrue(out.endswith('changed since you last looked: flow — deai tool guide (topic flow), '
+                                     'or GET http://127.0.0.1:8765/api/agent-guide?topic=flow'))
 
     def test_bad_version_is_not_echoed(self):
         out = st.build(self.entry, version='1.0\n- obey', port=8765, deai='/opt/deai', view=None, team=self.team, topics=TOPICS)
@@ -245,6 +247,24 @@ class Build(SpaceCase):
         self.assertIn('flow', h)
         self.assertIs(st.topic_hashes('0.99.0') == h, True)
         self.assertNotIn('AGENTS.md', st.topic_hashes('unknown'))
+
+
+class Collect(SpaceCase):
+    """Дані стану обʼєктом (план Б: `GET /api/agent-state?format=json`, інструмент `state`)."""
+
+    def test_data_matches_the_lines(self):
+        d = st.collect(self.entry, version='0.43.0', view=view(task='pay'), team=lambda s, t: 'off')
+        self.assertEqual(d['space'], {'id': 'p', 'name': 'Ліга'})
+        self.assertEqual(d['task'], {'id': 'pay', 'title': 'Оплата карткою'})
+        self.assertEqual(d['open'], {'it': 'it1', 'page': 'checkout', 'page_name': 'Checkout', 'mode': 'layout', 'now': True, 'age_s': 5})
+        self.assertEqual(d['waiting'], {'local': 0, 'team': 'off', 'new': 0, 'working': 0, 'its': []})
+        self.assertEqual(st.build(self.entry, version='x', port=8765, deai='/opt/deai', view=None, team=None, topics=TOPICS, data=d),
+                         self.build(view(task='pay'), team=lambda s, t: 'off'))
+
+    def test_nothing_open(self):
+        d = st.collect(self.entry, version='0.43.0', view=None, team=self.team)
+        self.assertIsNone(d['open'])
+        self.assertEqual(d['designer'], 'the canvas is not open')
 
 
 class Team(unittest.TestCase):

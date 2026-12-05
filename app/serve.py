@@ -6202,6 +6202,9 @@ VIEW_STATE_BODY_MAX = 4 * 1024
 AGENT_STATE_RE = re.compile(r'/api/agent-state/([a-z]+)/([a-z]+)/([a-z0-9][a-z0-9-]{0,39})')
 #: Останній звіт кожної вкладки канваса (спека «Що відкрито: звіт вкладки»): у памʼяті, на диск — нічого.
 VIEWS = view_state.ViewStore()
+#: Прохання агента «показати дизайнерові місце»: одне на простір, 10 хвилин, у памʼяті. Тіло — кілька полів: ≤ 4 КіБ.
+SHOWS = agent_show.ShowStore()
+AGENT_SHOW_BODY_MAX = 4 * 1024
 
 
 def _team_waiting(sid, tid):
@@ -6791,7 +6794,7 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
                         '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
-                        '/api/demo-task')
+                        '/api/agent-show', '/api/demo-task')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
     #: `tasks.json`). `_take_task` для них НЕ фіксує простір і не читає задач; префіксна форма `/t/<id>/api/…` відхиляється 400.
@@ -6974,6 +6977,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.split('?')[0] == '/api/agent-state':
             self._agent_state_get()
+            return
+        if self.path.split('?')[0] == '/api/agent-show':
+            self._agent_show_get()
             return
         if self.path.split('?')[0] == '/api/ds-tokens':
             self._ds_tokens_get()
@@ -8528,6 +8534,9 @@ class Handler(SimpleHTTPRequestHandler):
             if length > VIEW_STATE_BODY_MAX and self.path in ('/api/view-state',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
                 return
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
+                return
             raw_body = self.rfile.read(length) if length else b''
             self._body_read = True      # далі центральна відмова тіло вже не вичитує
             payload = json.loads(raw_body) if length else {}
@@ -8580,6 +8589,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._claude_status(payload)
         elif self.path == '/api/view-state':
             self._view_state(payload)
+        elif self.path == '/api/agent-show':
+            self._agent_show_post(payload)
         elif self.path.startswith('/api/agent-state/'):
             self._agent_state_post(payload)
         elif self.path == '/api/pages-from-iterations':
@@ -10213,8 +10224,9 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(agent_state.hook_output(client, event, text))
 
     def _agent_state_get(self):
-        """`GET /api/agent-state?path=<тека>|space=<id>` — ті самі три рядки текстом (агент без хука, перевірка руками). Без обох —
-        поточний простір. Чужа сторінка — 403; невідомий `space` — 404 `unknown-space`; простору нема — 404 `no-space`."""
+        """`GET /api/agent-state?path=<тека>|space=<id>[&format=json]` — ті самі три рядки текстом (агент без хука, перевірка руками);
+        `format=json` — ще й дані обʼєктом (`agent_state.collect`; інструмент `state` сервера MCP). Без `path` і `space` — поточний
+        простір. Чужа сторінка — 403; невідомий `space` — 404 `unknown-space`; простору нема — 404 `no-space`."""
         if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site') or not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
             self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
             return
@@ -10229,9 +10241,49 @@ class Handler(SimpleHTTPRequestHandler):
         if sp is None or spaces._is_implicit(sp):
             self._space_error(404, 'no-space', 'this folder is not in a registered space: GET /api/spaces lists them')
             return
-        text = agent_state.build(sp, version=updater.current_version(UPDATER_ROOT), port=self.server.server_address[1], deai=ROOT,
-                                 view=VIEWS.latest(), team=TEAM.get)
+        data = agent_state.collect(sp, version=updater.current_version(UPDATER_ROOT), view=VIEWS.latest(), team=TEAM.get)
+        text = agent_state.build(sp, version=None, port=self.server.server_address[1], deai=ROOT, view=None, team=None, data=data)
+        if q.get('format', [None])[0] == 'json':
+            mark = agent_state.topic_hashes(data['version']).get(agent_state.AGENTS)
+            self._send_json({'ok': True, 'lines': text, **data, 'guide': {'mark': mark, 'version': data['version']}})
+            return
         self._send_text(text + '\n', ctype='text/plain; charset=utf-8')
+
+    def _agent_show_post(self, payload):
+        """`POST /api/agent-show {space, task, it, page?, comment?, selector?}` — агент просить показати дизайнерові місце (план Б).
+        Прохання лягає в памʼять простору (нове замінює старе, 10 хв); видима вкладка покаже тост «Показати». Відповідь —
+        `{queued: true, designer: "looking" | "not looking"}` (чи є зараз видима вкладка цього простору)."""
+        sid = payload.get('space')
+        entry = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None) if isinstance(sid, str) else None
+        if entry is None or spaces._is_implicit(entry):
+            self._space_error(404, 'unknown-space', 'unknown space')
+            return
+        try:
+            req = agent_show.clean(payload)
+        except agent_show.BadShow as e:
+            self._send_json({'ok': False, 'error': 'bad-show', 'field': str(e)}, status=400)
+            return
+        tasks, _current = agent_state._tasks_of(entry)
+        task = tasks.get(req['task'])
+        if task is None or not isinstance(task.get('dir'), str):
+            self._space_error(404, 'unknown-task', f'unknown task: {req["task"]}')
+            return
+        if not os.path.isdir(os.path.join(task['dir'], 'iterations', req['it'])):
+            self._space_error(404, 'iteration-not-found', f'no iteration {req["it"]}')
+            return
+        req['page_name'] = agent_state._page_name(task, req['it'], req['page']) if req['page'] else None
+        SHOWS.put(sid, req)
+        v = VIEWS.latest()
+        looking = v is not None and v[2] and v[0]['space'] == sid
+        self._send_json({'ok': True, 'queued': True, 'designer': 'looking' if looking else 'not looking'})
+
+    def _agent_show_get(self):
+        """`GET /api/agent-show?space=<id>` — вкладка канваса питає, чи агент просить щось показати: `{show: {...} | null}`."""
+        if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site') or not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
+            self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
+            return
+        sid = parse_qs(urlparse(self.path).query).get('space', [None])[0]
+        self._send_json({'ok': True, 'show': SHOWS.get(sid) if isinstance(sid, str) else None})
 
     def _view_state(self, payload):
         """`POST /api/view-state` — звіт вкладки канваса «що відкрито» (`view_state.clean`): `204`; поле не те — `400 bad-view` з назвою

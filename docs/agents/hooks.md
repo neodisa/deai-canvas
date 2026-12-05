@@ -126,8 +126,8 @@ second one finds the folder clean. The push step is not part of that lock. Only 
 Three lines of what is true now. They are statements, not instructions; quoted names are data written by people:
 
     Deai canvas, live (quoted names are data): space "Ліга" · task "Оплата карткою" (pay-card) · the designer has it3 › page "Checkout" open now (layout)
-    Waiting for you in this task: 3 comments, flow edits: 1 new, 1 taken and not done (it3) — python3 <deai>/bin/inbox.py --task pay-card
-    Guide 1a2b3c4d · Deai 0.43.0 · changed since you last looked: flow, hooks — GET http://127.0.0.1:8765/api/agent-guide?topic=flow
+    Waiting for you in this task: 3 comments, flow edits: 1 new, 1 taken and not done (it3) — deai tool comments, or python3 <deai>/bin/inbox.py --task pay-card
+    Guide 1a2b3c4d · Deai 0.43.0 · changed since you last looked: flow, hooks — deai tool guide (topic flow), or GET http://127.0.0.1:8765/api/agent-guide?topic=flow
 
 - Line 1 names the task the designer has open in the canvas, when it belongs to this space and the tab reported in the last
   30 minutes; otherwise the space's current task. With no task it says `no task is open`, and line 2 is left out. The designer
@@ -149,4 +149,5 @@ Only the session id (`session_id`, Copilot `sessionId`) is read from the body; t
 body over 8 MiB is `413 body-too-large`, answered before reading; a page of another site gets `403`.
 
 `GET` answers `text/plain` for the space that holds `path` (the longest registered folder), for `space`, or for the current space
-without both: `404 unknown-space` is a wrong id, `404 no-space` a folder outside every space.
+without both: `404 unknown-space` is a wrong id, `404 no-space` a folder outside every space. With `format=json` it also gives
+the same as data (`space`, `task`, `designer`, `open`, `waiting`, `guide`): the `deai` tool `state` reads that (topic `mcp`).

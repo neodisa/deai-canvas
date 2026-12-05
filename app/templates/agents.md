@@ -18,8 +18,8 @@ follow that one. If it names no space, you are outside the space folder: `GET /a
 running, ask the designer to start it (`python3 <deai>/app/serve.py`); `<deai>` is the installation folder: the check
 prints `<deai>/docs/agents`, and `GET /api/agents-md?space=<space-id>` answers it in `paths.deai`. Some agents get a
 short canvas state (it starts with `Deai canvas, live`) with every prompt or at the start of a session. Without it in
-this session, read the state at the start and before you act on the canvas:
-`curl -sG http://127.0.0.1:8765/api/agent-state --data-urlencode "path=$PWD"`.
+this session, call the `deai` tool `state` at the start and before you act on the canvas (no tools:
+`curl -sG http://127.0.0.1:8765/api/agent-state --data-urlencode "path=$PWD"`).
 
 ## Tasks and iterations
 
