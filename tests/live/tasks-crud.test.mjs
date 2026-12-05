@@ -113,7 +113,7 @@ test("нова задача карткою: id із кошика — помил�
   await page.keyboard.type("Ікс");
   await page.fill("#tf-id", "x");
   const posts = [];
-  page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+  page.on("request", (r) => { if (r.method() === "POST" && !r.url().endsWith("/api/view-state")) posts.push(r.url()); });   // звіт вкладки — не дія
   await page.click('#th-new-slot [data-a="ok"]');
   await page.waitForFunction(() => /кошик/i.test(document.querySelector('#th-new-slot [data-form-error]')?.textContent || ""));
   assert.equal(await page.getAttribute("#tf-id", "aria-invalid"), "true", "помилку не привʼязано до поля id");
@@ -379,7 +379,7 @@ test("перейменування: pointerdown + pointercancel (дотик-пр
 test("перейменування: виділення в полі, відпущене поза ним, не комітить і нічого не робить", async (t) => {
   const { page } = await studio(t, 1300);
   const posts = [];
-  page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+  page.on("request", (r) => { if (r.method() === "POST" && !r.url().endsWith("/api/view-state")) posts.push(r.url()); });   // звіт вкладки — не дія
   await page.focus('#tasks-home .th-card[data-id="x"]');
   await page.keyboard.press("F2");
   await page.waitForSelector("#th-ren");
@@ -472,7 +472,7 @@ test("видалення: Delete на картці → питання в кар�
 test("видалення: через меню «Видалити»; клік повз картку з питанням знімає питання й нічого більше не робить", async (t) => {
   const { page, file } = await studio(t, 1700);
   const posts = [];
-  page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+  page.on("request", (r) => { if (r.method() === "POST" && !r.url().endsWith("/api/view-state")) posts.push(r.url()); });   // звіт вкладки — не дія
   await page.click(MORE("y"));
   await page.waitForSelector("#th-menu");
   await page.click('#th-menu [data-th="delete"]');

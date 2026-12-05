@@ -100,7 +100,7 @@ async function boot(t, { spaces, beforeOpen = null, supabase = false } = {}) {
   const watch = (page, bucket) => {
     page.on("console", (m) => { if (m.type() === "error") logs[bucket].push(m.text()); });
     page.on("pageerror", (e) => logs.errors.push(String(e.message ?? e)));
-    page.on("requestfailed", (r) => logs.failed.push(`${r.url()} — ${r.failure()?.errorText ?? "?"}`));
+    page.on("requestfailed", (r) => { if (!r.url().endsWith("/api/view-state")) logs.failed.push(`${r.url()} — ${r.failure()?.errorText ?? "?"}`); });   // звіт вкладки, перерваний закриттям
   };
   const page = await context.newPage();
   watch(page, "canvas");

@@ -857,7 +857,7 @@ test("T11b привітання не опитує нічого назовні, �
   const { page } = await welcome(t);
   const seen = watchApi(page);
   await page.waitForTimeout(3000);
-  const polled = [...new Set(seen)].filter((x) => !/\/api\/(spaces|tasks-overview|claude-status|shoot-progress)$/.test(x.split(" ")[1]));
+  const polled = [...new Set(seen)].filter((x) => !/\/api\/(spaces|tasks-overview|claude-status|shoot-progress|view-state)$/.test(x.split(" ")[1]));
   assert.deepEqual(polled, [], `привітання щось опитує: ${polled.join(", ")}`);
 
   await page.click('#tasks-home .th-welcome [data-th="spacenew"]');
