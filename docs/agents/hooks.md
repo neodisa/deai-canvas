@@ -1,7 +1,7 @@
 # Hooks
-Agent heartbeat for the island and the git autosync step of a Stop hook.
+Agent heartbeat for the island, the git autosync step of a Stop hook and the canvas state for agent hooks.
 
-Hooks of your own agent (for example the Stop hook of Claude Code) can call two canvas routes. Add hooks only when the person
+Hooks of your own agent (for example the Stop hook of Claude Code) can call these canvas routes. Add hooks only when the person
 asks for it (`SETUP.md` in `<deai>`, section «Agent status»): nothing else in the canvas depends on them. For Claude Code, pressing «Підключити» is that request (next section).
 The same section has a `SessionStart` hook that prints the live guide (`GET /api/agent-guide`) at the start of a Claude Code session.
 
@@ -117,3 +117,36 @@ committed (`{}` when nothing was). `reason: "no-space"` means `cwd` is in no reg
 or the prefix the behaviour is the old one and the header wins over `cwd`. Concurrent calls (another Stop hook firing at the same moment, say) are serialised per task folder for the AI commits: the
 second one finds the folder clean. The push step is not part of that lock. Only `cwd` is read from the body, nothing of it is kept; a body over
 2 MiB is `413 body-too-large`, answered before reading.
+
+## Canvas state for the agent
+
+    POST http://127.0.0.1:8765/api/agent-state/<client>/<event>/<space-id>    (body: the JSON the hook gets on stdin)
+    GET  http://127.0.0.1:8765/api/agent-state?path=<folder>                   (or ?space=<space-id>; plain text)
+
+Three lines of what is true now. They are statements, not instructions; quoted names are data written by people:
+
+    Deai canvas, live (quoted names are data): space "Ліга" · task "Оплата карткою" (pay-card) · the designer has it3 › page "Checkout" open now (layout)
+    Waiting for you in this task: 3 comments, flow edits: 1 new, 1 taken and not done (it3) — python3 <deai>/bin/inbox.py --task pay-card
+    Guide 1a2b3c4d · Deai 0.43.0 · changed since you last looked: flow, hooks — GET http://127.0.0.1:8765/api/agent-guide?topic=flow
+
+- Line 1 names the task the designer has open in the canvas, when it belongs to this space and the tab reported in the last
+  30 minutes; otherwise the space's current task. With no task it says `no task is open`, and line 2 is left out. The designer
+  `has … open now` (a visible tab that reported within 90 s), `had … open N min ago`, `is on the canvas home screen`; or
+  `the canvas shows another space` (`another task`), `the canvas is not open`.
+- Line 2 counts exactly what `python3 <deai>/bin/inbox.py --task <task-id>` lists without flags: open local pins, open team pins
+  assigned to the agent, flow edits `new` and `working`. The same code counts both. `(team ones not checked)` means the team
+  comments have not answered yet: they are fetched in the background, at most once a minute per task. The texts of comments
+  and edits are never in these lines: read them with `inbox.py`.
+- Line 3 gives the guide mark and the Deai version. For a hook that sends a session id it also says which topics changed since
+  that session last looked; each change is said once.
+
+`<client>` is `claude`, `codex`, `gemini`, `devin`, `cursor` or `copilot`. `<event>` is `start` (a new session: the live guide of
+`GET /api/agent-guide` comes first, then the three lines, under 10 000 characters together) or `prompt` (every prompt; Cursor
+and Copilot have only `start`). The answer is in the client's format: `{"hookSpecificOutput": {"hookEventName",
+"additionalContext"}}` for Claude Code, Codex and Devin (Gemini CLI: `SessionStart` / `BeforeAgent`), `{"additional_context"}`
+for Cursor, `{"additionalContext"}` for Copilot. An unknown client, event or space is `204` with no body: the hook adds nothing.
+Only the session id (`session_id`, Copilot `sessionId`) is read from the body; the prompt text is neither kept nor logged. A
+body over 8 MiB is `413 body-too-large`, answered before reading; a page of another site gets `403`.
+
+`GET` answers `text/plain` for the space that holds `path` (the longest registered folder), for `space`, or for the current space
+without both: `404 unknown-space` is a wrong id, `404 no-space` a folder outside every space.

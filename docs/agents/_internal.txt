@@ -17,6 +17,7 @@
 /api/module-client — files a module's own page code loads from the canvas (served by prefix; the canvas fetches them)
 /api/module-ui — the panel of a module's tool, loaded by the canvas into a sandboxed frame (served by prefix)
 /api/module-ui-kit — `kit.css` and `bridge.js` the canvas adds to every tool panel (served by prefix)
+/api/view-state — what a canvas tab has open, reported by the canvas page itself (kept in memory for /api/agent-state)
 bin/shots-geo.mjs — helper of bin/shoot.mjs
 bin/shots-manifest.mjs — helper of bin/shoot.mjs
 bin/shots-progress.mjs — helper of bin/shoot.mjs
