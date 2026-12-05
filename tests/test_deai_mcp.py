@@ -84,3 +84,9 @@ class StrayPrint(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Home(unittest.TestCase):
+    def test_the_server_reads_canvas_json_where_the_canvas_writes_it(self):
+        with open(SCRIPT, encoding='utf-8') as fh:
+            self.assertIn('canvas_info.port(canvas_info.home())', fh.read())

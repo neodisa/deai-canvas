@@ -3,7 +3,6 @@
 
 Одне прохання на простір (нове замінює старе), 10 хвилин, лише памʼять.
 """
-import itertools
 import re
 import threading
 import time
@@ -39,16 +38,17 @@ def clean(body):
 
 
 class ShowStore:
-    def __init__(self, clock=time.monotonic):
-        self._clock = clock
+    def __init__(self, clock=time.monotonic, wall=time.time):
+        self._clock, self._wall = clock, wall
         self._lock = threading.Lock()
-        self._ids = itertools.count(1)
+        self._last = 0
         self._by_space = {}
 
     def put(self, space, req):
         """Покласти прохання простору; повертає його номер (вкладка показує кожен номер один раз)."""
         with self._lock:
-            sid = next(self._ids)
+            # Номер росте й після перезапуску канваса (мілісекунди годинника): відкрита вкладка памʼятає вже показані номери.
+            sid = self._last = max(self._last + 1, int(self._wall() * 1000))
             self._by_space[space] = (self._clock(), dict(req, id=sid))
             return sid
 

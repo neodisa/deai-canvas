@@ -1,5 +1,6 @@
 """Маршрути плану Б на канвасі: `POST/GET /api/agent-show` і `GET /api/agent-state?format=json`. Сервер у процесі, тимчасові HOME
 і DEAI_HOME (фікстура `test_spaces_serve`)."""
+import http.client
 import json
 import os
 import sys
@@ -70,6 +71,18 @@ class Show(Case):
     def test_body_cap(self):
         st, text = self.post_raw('/api/agent-show', {'space': self.p_id, 'task': 'x', 'it': 'it1', 'pad': 'x' * serve.AGENT_SHOW_BODY_MAX})
         self.assertEqual((st, json.loads(text)['error']), (413, 'agent-show body is too large'))
+
+    def test_negative_length_is_refused(self):
+        # Ревʼю плану Б (як у плані А): `rfile.read(-1)` чекав би, доки клієнт закриє зʼєднання, — потік обробника висів би.
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            conn.putrequest('POST', '/api/agent-show')
+            conn.putheader('Content-Type', 'application/json')
+            conn.putheader('Content-Length', '-1')
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 400)
+        finally:
+            conn.close()
 
     def test_foreign_pages(self):
         self.assertEqual(self.post('/api/agent-show', {'space': self.p_id, 'task': 'x', 'it': 'it1'}, headers=FOREIGN)[0], 403)

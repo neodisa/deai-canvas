@@ -61,3 +61,14 @@ class Store(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Restart(unittest.TestCase):
+    def test_numbers_grow_across_a_restart(self):
+        # Ревʼю плану Б: вкладка памʼятає показані номери; лічильник з 1 після перезапуску канваса мовчки глушив би нові прохання.
+        before = ash.ShowStore(wall=lambda: 1000.0)
+        old = [before.put('p', {'task': 'x', 'it': 'it1'}) for _ in range(3)]
+        self.assertEqual(old, sorted(set(old)))
+        after = ash.ShowStore(wall=lambda: 1005.0)
+        self.assertGreater(after.put('p', {'task': 'x', 'it': 'it1'}), max(old))
+        self.assertIsInstance(old[0], int)

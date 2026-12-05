@@ -77,3 +77,25 @@ class CanvasInfo(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HugePid(unittest.TestCase):
+    def test_a_huge_pid_is_not_alive(self):
+        # Ревʼю плану Б: `os.kill` з pid поза межами C — `OverflowError`; сервер MCP тоді падав би на кожному виклику.
+        home = os.path.join(tempfile.mkdtemp(prefix='canvas-info-'), 'deai')
+        os.makedirs(home)
+        with open(os.path.join(home, canvas_info.FILE), 'w', encoding='utf-8') as fh:
+            json.dump({'port': 8777, 'pid': 2 ** 70, 'version': '0.99.0'}, fh)
+        self.assertEqual(canvas_info.port(home, env={}), canvas_info.DEFAULT_PORT)
+
+
+class Home(unittest.TestCase):
+    def test_home_is_the_one_spaces_uses(self):
+        # Ревʼю плану Б: `DEAI_HOME=~/x` — тека в домі, як у `spaces.home()`; інакше сервер MCP шукав би `canvas.json` деінде.
+        import spaces
+        for env in ({'DEAI_HOME': '~/deai-x'}, {}):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=False):
+                if not env:
+                    os.environ.pop('DEAI_HOME', None)
+                self.assertEqual(canvas_info.home(), spaces.home())
+                self.assertFalse(canvas_info.home().startswith('~'))

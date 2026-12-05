@@ -12,6 +12,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 import unittest
@@ -94,7 +95,8 @@ class Specs(unittest.TestCase):
                 a = t['annotations']
                 self.assertEqual(a['readOnlyHint'], t['name'] in READ)
                 self.assertFalse(a['destructiveHint'])
-                self.assertEqual(a['openWorldHint'], t['name'] == 'publish')
+                # Ревʼю плану Б: `sync` може штовхнути в git-сервер, командні піни — модуль коментарів поза машиною.
+                self.assertEqual(a['openWorldHint'], t['name'] in ('publish', 'sync', 'comment_reply', 'comment_resolve'))
                 self.assertEqual(t.get('_meta'), {'anthropic/alwaysLoad': True} if t['name'] in ('state', 'guide') else None)
 
     def test_golden_tools_list(self):
@@ -219,6 +221,161 @@ class Down(unittest.TestCase):
         with self.assertRaises(KeyError):
             mt.Tools(None, None).call('list', {})
 
+
+
+class FakeCanvas:
+    """Справжній HTTP-сервер на 127.0.0.1 з наперед заданою відповіддю: `(статус, тіло, тип)` або `None` — мовчати."""
+
+    def __init__(self, answer):
+        import http.server
+        import threading
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _go(self):
+                outer.paths.append(self.path)
+                st, body, ctype = outer.answer
+                if ctype == 'send_error':
+                    self.send_error(st, body)
+                    return
+                data = body.encode('utf-8')
+                self.send_response(st)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            do_GET = do_POST = _go
+
+        self.answer, self.paths = answer, []
+        self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+class ReviewB(unittest.TestCase):
+    """Знахідки ревʼю плану Б: правдива публікація, повз проксі, тайм-аут на Python 3.9, поступ сторінок, коди помилок."""
+
+    class Answer:
+        def __init__(self, answers):
+            self.answers = answers
+
+        def call(self, method, path, body=None, task=None, timeout=None, raw=False):
+            got = self.answers[path.split('?')[0]]
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+    def tool(self, answers, name, args, space='p'):
+        return mt.Tools(self.Answer(answers), None, space=space).call(name, args)
+
+    def test_failed_deploy_is_not_success(self):
+        # Справжня форма `Handler._publish`: збірка є (`ok`), деплой — ні (`deploy_error`, `deploy_blocked`); тека — абсолютний шлях.
+        out, err = self.tool({'/api/publish': (200, {'ok': True, 'dir': '/abs/build', 'iterations': ['it2'], 'deploy_blocked': 'no-node',
+                                                     'deploy_error': 'Node.js is not installed: install it and publish again',
+                                                     'password': SECRET})}, 'publish', {'task': 'x'})
+        self.assertFalse(err, out['text'])
+        d = out['data']
+        self.assertIs(d['ok'], False)
+        self.assertEqual((d['deploy_blocked'], d['deploy_error']), ('no-node', 'Node.js is not installed: install it and publish again'))
+        self.assertNotIn('/abs/build', json.dumps(d))
+        self.assertNotIn(SECRET, json.dumps(d))
+
+    def test_deploy_verification_reaches_the_agent(self):
+        out, err = self.tool({'/api/publish': (200, {'ok': True, 'url': 'https://p.example', 'deploy_url': 'https://d.example',
+                                                     'verified': False, 'verify_error': 'protected', 'verify_hint': 'turn off protection',
+                                                     'domain_warning': 'not the task link', 'local': {'path': '/abs/x', 'url': 'http://h/x'}})},
+                             'publish', {'task': 'x'})
+        self.assertFalse(err, out['text'])
+        self.assertEqual(out['data'], {'ok': True, 'url': 'https://p.example', 'deploy_url': 'https://d.example', 'verified': False,
+                                       'verify_error': 'protected', 'verify_hint': 'turn off protection',
+                                       'domain_warning': 'not the task link', 'local': {'url': 'http://h/x'}, 'task': 'x'})
+
+    def test_send_error_text_reaches_the_agent(self):
+        fake = FakeCanvas((400, 'no iterations marked for publish - toggle the green dot first', 'send_error'))
+        self.addCleanup(fake.close)
+        out, err = mt.Tools(mt.Canvas(lambda: fake.port, timeout=5), None, space='p').call('publish', {'task': 'x'})
+        self.assertTrue(err)
+        self.assertTrue(out['text'].startswith('no iterations marked for publish - toggle the green dot first (http-400). Guide: '
+                                               'call guide with topic publish.'), out['text'])
+
+    def test_loopback_never_goes_through_a_proxy(self):
+        # Окремий процес: `urllib` бере проксі оточення, коли вперше будує свій типовий відкривач, — у цьому процесі він уже є.
+        fake = FakeCanvas((200, '{"ok": true}', 'application/json'))
+        self.addCleanup(fake.close)
+        dead = f'http://127.0.0.1:{free_port()}'
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ('no_proxy', 'http_proxy', 'https_proxy', 'all_proxy')}
+        env.update(http_proxy=dead, HTTP_PROXY=dead, all_proxy=dead)
+        code = (f'import sys; sys.path.insert(0, {os.path.join(ROOT, "app")!r}); import mcp_tools as m; '
+                f'print(m.Canvas(lambda: {fake.port}, timeout=5).call("GET", "/api/x"))')
+        r = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "(200, {'ok': True})"), r.stderr[-500:])
+        self.assertEqual(fake.paths, ['/api/x'])
+
+    def test_silent_canvas_is_a_timeout_not_down(self):
+        # Python 3.9: `socket.timeout` ще не `TimeoutError` — без нього тайм-аут казав би «канвас не запущено».
+        with socket.socket() as srv:
+            srv.bind(('127.0.0.1', 0))
+            srv.listen(1)
+            port = srv.getsockname()[1]
+            out, err = mt.Tools(mt.Canvas(lambda: port, timeout=0.5), None, space='p').call('state', {})
+        self.assertTrue(err)
+        self.assertTrue(out['text'].startswith('The canvas did not answer in time (timeout).'), out['text'])
+
+    def test_one_long_item_still_makes_progress(self):
+        big = {'id': 'a', 'text': 't' * 4000, 'replies': [{'author': 'o', 'text': 'r' * 4000, 'ts': None, 'agent': False}] * 6}
+        out = mt._paged('comments', [big, {'id': 'b', 'text': 'x', 'replies': []}], {}, {'task': 'x'})
+        self.assertLessEqual(len(json.dumps(out, ensure_ascii=False)), mt.MAX_CHARS)
+        self.assertEqual([c['id'] for c in out['comments']], ['a'])
+        self.assertEqual((out['truncated'], out['next_offset']), (True, 1))
+        self.assertGreater(out['comments'][0]['replies_cut'], 0)
+        self.assertEqual(len(big['replies']), 6, 'the caller\'s item is not changed')
+
+    def test_tasks_answer_is_capped_and_paged(self):
+        tasks = [{'id': f't{i:03d}', 'title': 'Т' * 500, 'space': 'p'} for i in range(200)]
+        answers = {'/api/tasks': (200, {'tasks': tasks}), '/api/agent-state': (200, {'space': {'id': 'p'}, 'task': None})}
+        out, err = self.tool(answers, 'tasks', {})
+        self.assertFalse(err, out['text'])
+        d = out['data']
+        self.assertLessEqual(len(json.dumps(d, ensure_ascii=False)), mt.MAX_CHARS)
+        self.assertTrue(d['truncated'])
+        self.assertLessEqual(len(d['tasks'][0]['title']), 300)
+        out2, _err = self.tool(answers, 'tasks', {'offset': d['next_offset']})
+        self.assertEqual(out2['data']['tasks'][0]['id'], f't{d["next_offset"]:03d}')
+
+    def test_a_crash_inside_a_tool_is_a_tool_error(self):
+        # `KeyError` усередині інструмента — не «Unknown tool» протоколу; будь-який інший збій — теж результат-помилка без подробиць.
+        for exc in (KeyError('space'), ValueError(SECRET)):
+            with self.subTest(exc=type(exc).__name__):
+                out, err = self.tool({'/api/agent-state': exc}, 'state', {})
+                self.assertTrue(err)
+                self.assertIn(f'({type(exc).__name__})', out['text'])
+                self.assertNotIn(SECRET, out['text'])
+
+    def test_unknown_space_keeps_its_code(self):
+        out, err = self.tool({'/api/agent-state': (404, {'ok': False, 'code': 'unknown-space', 'error': 'unknown space'})}, 'state', {},
+                             space='q')
+        self.assertTrue(err)
+        self.assertTrue(out['text'].startswith('unknown space (unknown-space).'), out['text'])
+        out, err = self.tool({'/api/agent-state': (404, {'ok': False, 'code': 'no-space', 'error': 'not in a space'})}, 'state', {})
+        self.assertTrue(out['text'].startswith('This folder is in no Deai space (no-space).'), out['text'])
+
+    def test_error_codes_are_codes_and_fields_are_named(self):
+        out, _err = self.tool({'/api/agent-show': (403, {'ok': False, 'error': 'foreign origin'})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertTrue(out['text'].startswith('foreign origin (http-403).'), out['text'])
+        out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': 'selector'})}, 'show',
+                              {'task': 'x', 'it': 'it1', 'selector': 'a'})
+        self.assertIn('field selector (bad-show).', out['text'])
+
+    def test_shoot_error_is_cut(self):
+        out, err = self.tool({'/api/shoot': (200, {'ok': False, 'error': 'e' * 5000})}, 'shoot', {'task': 'x', 'it': 'it1'})
+        self.assertLessEqual(len(out['data']['error']), 300)
 
 class Live(base.Fixture):
     def setUp(self):
@@ -370,6 +527,9 @@ class Live(base.Fixture):
         self.assertTrue(os.path.isfile(d['pages'][0]['file']))
         self.assertTrue(self.fails('pages', 'iteration-not-found', it='it9').endswith('Call state to see what is open.'))
         self.fails('pages', 'bad-it', it='../it1')
+        # Ревʼю плану Б: дерево сторінок — теж ≤ MAX_CHARS, частинами (`offset`/`limit`).
+        self.assertEqual(self.ok('pages', it='it1', limit=1)['pages'][0]['id'], d['pages'][0]['id'])
+        self.assertEqual(self.ok('pages', it='it1', offset=1)['pages'], [])
 
     def test_shot(self):
         self.fails('shot', 'no-shot', it='it1', page='main')
@@ -384,6 +544,8 @@ class Live(base.Fixture):
         self.fails('shot', 'bad-id', it='it1', page='../x')
         with mock.patch.object(mt, 'SHOT_MAX', 8):
             self.fails('shot', 'too-big', it='it1', page='main')
+        # Ревʼю плану Б: `vp: true` з JSON — не ширина (`main@True`), а типова 1280.
+        self.assertEqual(self.ok('shot', it='it1', page='main', vp=True)['key'], 'main')
 
     # ---------- запис ----------
 

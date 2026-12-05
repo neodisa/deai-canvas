@@ -34,13 +34,19 @@ def _alive(pid):
         return False
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError, ValueError):          # pid поза межами C — не живий процес
         return False
     return True
 
 
 def _good_port(v):
     return isinstance(v, int) and not isinstance(v, bool) and 0 < v < 65536
+
+
+def home(env=None):
+    """Дім Deai — той самий, що `spaces.home()` (`DEAI_HOME` з `~`), без імпорту `spaces`: сервер MCP лишається легким."""
+    env = os.environ if env is None else env
+    return os.path.expanduser(env.get('DEAI_HOME') or '~/.deai')
 
 
 def port(home, env=None):

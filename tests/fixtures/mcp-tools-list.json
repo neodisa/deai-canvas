@@ -124,6 +124,17 @@
     "task": {
      "type": "string",
      "description": "Task id; default: the task in state."
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Skip this many items (next_offset of a truncated answer)."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "description": "At most this many items."
     }
    },
    "additionalProperties": false
@@ -149,6 +160,17 @@
     "it": {
      "type": "string",
      "description": "Iteration id such as it3."
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Skip this many items (next_offset of a truncated answer)."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "description": "At most this many items."
     }
    },
    "additionalProperties": false,
@@ -229,7 +251,7 @@
    "readOnlyHint": false,
    "destructiveHint": false,
    "idempotentHint": false,
-   "openWorldHint": false
+   "openWorldHint": true
   }
  },
  {
@@ -264,7 +286,7 @@
    "readOnlyHint": false,
    "destructiveHint": false,
    "idempotentHint": false,
-   "openWorldHint": false
+   "openWorldHint": true
   }
  },
  {
@@ -391,7 +413,7 @@
    "readOnlyHint": false,
    "destructiveHint": false,
    "idempotentHint": false,
-   "openWorldHint": false
+   "openWorldHint": true
   }
  },
  {

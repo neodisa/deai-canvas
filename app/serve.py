@@ -8498,7 +8498,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
-                             '/api/view-state') or self.path.startswith('/api/agent-state/'):
+                             '/api/view-state', '/api/agent-show') or self.path.startswith('/api/agent-state/'):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:

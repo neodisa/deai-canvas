@@ -37,8 +37,7 @@ def main(argv=None, stdin=None, stdout=None):
     a = ap.parse_args(argv)
     proto_out = stdout or sys.stdout
     sys.stdout = sys.stderr                     # stdout — лише протокол: випадковий друк піде в журнал клієнта
-    home = os.environ.get('DEAI_HOME') or os.path.join(os.path.expanduser('~'), '.deai')
-    canvas = mcp_tools.Canvas(lambda: canvas_info.port(home))
+    canvas = mcp_tools.Canvas(lambda: canvas_info.port(canvas_info.home()))
     box = {}
 
     def inbox():

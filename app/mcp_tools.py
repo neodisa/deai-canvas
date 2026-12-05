@@ -10,6 +10,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import socket
 import threading
 import urllib.error
 import urllib.parse
@@ -29,6 +31,15 @@ ROUTES = ('/api/agent-state', '/api/agent-guide', '/api/tasks', '/api/task', '/a
 
 RO = {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}
 WR = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
+#: Запис, що може вийти за машину: `sync` штовхає в git-сервер, командні піни живуть у модулі коментарів.
+WR_WORLD = dict(WR, openWorldHint=True)
+#: Код помилки канваса (`unknown-task`, `bad-show`); речення в полі `error` (`foreign origin`) кодом не є.
+CODE_RE = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+#: Тайм-аут сокета: на Python 3.9 `socket.timeout` ще не `TimeoutError`.
+TIMEOUTS = (TimeoutError, socket.timeout)
+#: Поля відповіді `POST /api/publish`, які бачить агент: і збірка, і деплой, і його перевірка.
+PUBLISH_KEYS = ('ok', 'url', 'error', 'code', 'published', 'build_only', 'deploy_url', 'deploy_error', 'deploy_blocked', 'verified',
+                'verify_error', 'verify_hint', 'domain_warning', 'comments_unavailable')
 TASK = {'type': 'string', 'description': 'Task id; default: the task in state.'}
 IT = {'type': 'string', 'description': 'Iteration id such as it3.'}
 OFFSET = {'type': 'integer', 'minimum': 0, 'description': 'Skip this many items (next_offset of a truncated answer).'}
@@ -56,18 +67,18 @@ SPECS = [
     ('flow_edits', 'Flow edits', 'Flow edits waiting for you (new and taken), with their target, why and replies. Take one before you '
      'build it (flow_edit). Guide topic: flow.', _schema({'task': TASK, 'offset': OFFSET, 'limit': LIMIT}), RO, False),
     ('tasks', 'Tasks', 'Tasks of this space and the iterations of one task (id, note, date, published). Guide topic: tasks.',
-     _schema({'task': TASK}), RO, False),
+     _schema({'task': TASK, 'offset': OFFSET, 'limit': LIMIT}), RO, False),
     ('pages', 'Pages', 'The page tree of an iteration with the absolute path of each page\'s index.html: edit those files. '
-     'Guide topic: pages.', _schema({'task': TASK, 'it': IT}, ('it',)), RO, False),
+     'Guide topic: pages.', _schema({'task': TASK, 'it': IT, 'offset': OFFSET, 'limit': LIMIT}, ('it',)), RO, False),
     ('shot', 'Screenshot', 'The latest screenshot of a page (webp, at most 1 MB) and whether it is stale. Take new ones with shoot. '
      'Guide topic: shots.', _schema({'task': TASK, 'it': IT, 'page': {'type': 'string'},
                                      'vp': {'type': 'integer', 'minimum': 240, 'maximum': 3840}}, ('it', 'page')), RO, False),
     ('comment_reply', 'Reply to a comment', 'Reply in the thread of a pin (a question, or what you will do). The designer reads it. '
      'Guide topic: comments.', _schema({'task': TASK, 'id': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 4000}},
-                                       ('id', 'text')), WR, False),
+                                       ('id', 'text')), WR_WORLD, False),
     ('comment_resolve', 'Resolve comments', 'Close pins once you changed the page, with the reason the designer reads. '
      'Guide topic: comments.', _schema({'task': TASK, 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1},
-                                         'reason': {'type': 'string'}}, ('ids', 'reason')), WR, False),
+                                         'reason': {'type': 'string'}}, ('ids', 'reason')), WR_WORLD, False),
     ('flow_edit', 'Flow edit', 'Act on a flow edit: take it before you build it, resolve it with a reason when done, or reply. '
      'Guide topic: flow.', _schema({'task': TASK, 'id': {'type': 'string'}, 'action': {'enum': ['take', 'resolve', 'reply']},
                                     'text': {'type': 'string'}}, ('id', 'action')), WR, False),
@@ -78,7 +89,7 @@ SPECS = [
      _schema({'task': TASK, 'it': IT, 'all': {'type': 'boolean'}, 'vp': {'type': 'integer', 'minimum': 240, 'maximum': 3840}},
              ('it',)), WR, False),
     ('sync', 'Record AI edits', 'Commit your finished edits to an iteration as an AI edit in its history (for agents without the '
-     'Stop hook). Guide topic: vcs.', _schema({'task': TASK}), WR, False),
+     'Stop hook). Guide topic: vcs.', _schema({'task': TASK}), WR_WORLD, False),
     ('heartbeat', 'Heartbeat', 'Tell the canvas what you are doing (the designer sees it on the island): working, waiting or done. '
      'Guide topic: hooks.', _schema({'task': TASK, 'status': {'enum': ['in_progress', 'waiting', 'done']},
                                      'phase': {'type': 'string'}, 'note': {'type': 'string', 'maxLength': 200}}, ('status',)), WR, False),
@@ -131,12 +142,14 @@ class Canvas:
         data = None if body is None else json.dumps(body).encode('utf-8')
         req = urllib.request.Request(f'http://127.0.0.1:{self.port()}{path}', data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+            with _OPENER.open(req, timeout=timeout or self.timeout) as r:
                 status, payload = r.status, r.read()
         except urllib.error.HTTPError as e:
             status, payload = e.code, e.read()
+            if 'json' not in (e.headers.get('Content-Type') or ''):
+                payload = json.dumps({'error': str(e.reason)}).encode('utf-8')   # `send_error` канваса: текст — у рядку статусу
         except (urllib.error.URLError, ConnectionError, OSError) as e:
-            if isinstance(getattr(e, 'reason', None), TimeoutError) or isinstance(e, TimeoutError):
+            if isinstance(getattr(e, 'reason', None), TIMEOUTS) or isinstance(e, TIMEOUTS):
                 raise TimeoutError from e
             raise CanvasDown() from e
         text = payload.decode('utf-8', 'replace')
@@ -146,6 +159,10 @@ class Canvas:
             return status, json.loads(text) if text else {}
         except ValueError:
             return status, text
+
+
+#: Без проксі: `127.0.0.1` ніколи не йде через проксі оточення (`http_proxy`) чи системи.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def _pick(d, keys):
@@ -179,10 +196,27 @@ def _paged(key, items, args, extra=None):
     out[key] = page
     while len(json.dumps(out, ensure_ascii=False)) > MAX_CHARS and page:
         page.pop()
+    if not page and offset < len(items) and limit != 0:
+        # Одна річ довша за межу (довгі відповіді): лишаємо її, щоб `next_offset` ішов уперед, а відповіді ріжемо з кінця.
+        one = dict(items[offset])
+        if isinstance(one.get('replies'), list):
+            one['replies'] = list(one['replies'])
+        page.append(one)
+        while one.get('replies') and len(json.dumps(out, ensure_ascii=False)) > MAX_CHARS:
+            one['replies'].pop()
+            one['replies_cut'] = one.get('replies_cut', 0) + 1
     if len(page) < len(items) - offset:
         out['truncated'] = True
         out['next_offset'] = offset + len(page)
     return out
+
+
+def _titled(d):
+    """Рядки людей у списках (`title`, `note`, `label_text`) — не довші за 300 знаків."""
+    for k in ('title', 'note', 'label_text'):
+        if isinstance(d.get(k), str):
+            d[k] = _cut(d[k], 300)
+    return d
 
 
 def _int(v, default):
@@ -221,6 +255,8 @@ class Tools:
                             'Guide: call guide with topic mcp.', 'data': None}, True
         except TimeoutError:
             return {'text': 'The canvas did not answer in time (timeout). Guide: call guide with topic mcp.', 'data': None}, True
+        except Exception as e:  # noqa: BLE001 — збій усередині інструмента: результат-помилка без подробиць, не «Unknown tool» протоколу
+            return {'text': f'The tool {name} failed ({type(e).__name__}). Guide: call guide with topic mcp.', 'data': None}, True
 
     # ---------- спільне ----------
 
@@ -230,7 +266,9 @@ class Tools:
     def _state(self):
         st, d = self.canvas.call('GET', '/api/agent-state?' + urllib.parse.urlencode(dict(self._q_space(), format='json')))
         if st == 404:
-            raise ToolError('This folder is in no Deai space', 'no-space', 'spaces')
+            code = d.get('code') if isinstance(d, dict) and isinstance(d.get('code'), str) else 'no-space'
+            what = 'This folder is in no Deai space' if code == 'no-space' else (d.get('error') or 'Unknown space')
+            raise ToolError(_cut(what, 200), code, 'spaces')
         self._check(st, d, 'hooks')
         return d
 
@@ -246,10 +284,14 @@ class Tools:
     def _check(self, st, d, topic):
         if st < 400:
             return
-        code = d.get('code') or d.get('error') if isinstance(d, dict) else None
-        what = d.get('error') if isinstance(d, dict) and isinstance(d.get('error'), str) else f'The canvas answered {st}'
+        d = d if isinstance(d, dict) else {}
+        err = d.get('error') if isinstance(d.get('error'), str) else None
+        code = d.get('code') if isinstance(d.get('code'), str) else err if err and CODE_RE.fullmatch(err) else f'http-{st}'
+        what = err if err and err != code else f'The canvas answered {st}'
+        if isinstance(d.get('field'), str):
+            what += f': field {d["field"]}'
         about = st == 404 or code in ('unknown-task', 'unknown-space', 'iteration-not-found')
-        raise ToolError(_cut(what, 200), code if isinstance(code, str) else f'http-{st}', topic, about_open=about)
+        raise ToolError(_cut(what, 200), code, topic, about_open=about)
 
     @contextlib.contextmanager
     def _quiet(self):
@@ -350,15 +392,15 @@ class Tools:
         st, d = self.canvas.call('GET', '/api/tasks?all=1')
         self._check(st, d, 'tasks')
         sid = self.space or (self._state().get('space') or {}).get('id')
-        tasks = [_pick(t, ('id', 'title', 'tags')) for t in d.get('tasks', []) if t.get('space') == sid]
+        tasks = [_titled(_pick(t, ('id', 'title', 'tags'))) for t in d.get('tasks', []) if t.get('space') == sid]
         tid = args.get('task') or (self._state().get('task') or {}).get('id')
-        out = {'space': sid, 'tasks': tasks, 'task': None}
+        task = None
         if tid:
             st, t = self.canvas.call('GET', '/api/task', task=tid)
             self._check(st, t, 'tasks')
-            out['task'] = {'id': tid, 'title': t.get('title'),
-                           'iterations': [_pick(i, ('id', 'date', 'note', 'published', 'label_text')) for i in t.get('iterations', [])]}
-        return out
+            task = {'id': tid, 'title': _cut(t.get('title'), 300),
+                    'iterations': [_titled(_pick(i, ('id', 'date', 'note', 'published', 'label_text'))) for i in t.get('iterations', [])]}
+        return _paged('tasks', tasks, args, {'space': sid, 'task': task})
 
     def t_pages(self, args):
         tid, it = self._task(args), args.get('it')
@@ -373,10 +415,10 @@ class Tools:
             flat = pm.flatten(pm.read_pages(d))
         except (pm.TreeError, OSError, ValueError) as e:
             raise ToolError(f'pages.json of {it} is unreadable', 'pages-unreadable', 'pages') from e
-        pages = [{'id': f['page'].get('id'), 'name': f['page'].get('name') or f['page'].get('id'), 'kind': f['kind'],
+        pages = [{'id': f['page'].get('id'), 'name': _cut(f['page'].get('name') or f['page'].get('id'), 300), 'kind': f['kind'],
                   'depth': f['depth'], 'parent': f['parent'],
                   'file': None if f['kind'] == 'folder' else os.path.join(d, pm.page_rel(f['page']), 'index.html')} for f in flat]
-        return {'task': tid, 'it': it, 'pages': pages}
+        return _paged('pages', pages, args, {'task': tid, 'it': it})
 
     def t_shot(self, args):
         tid, it, page, vp = self._task(args), args.get('it'), args.get('page'), args.get('vp')
@@ -384,7 +426,7 @@ class Tools:
         ib.spaces.clear_request_space()
         if not (isinstance(it, str) and agent_counts.NAME_RE.match(it) and isinstance(page, str) and agent_counts.NAME_RE.match(page)):
             raise ToolError('Bad iteration or page id', 'bad-id', 'shots')
-        key = page + (f'@{vp}' if isinstance(vp, int) and vp != 1280 else '')
+        key = page + (f'@{vp}' if isinstance(vp, int) and not isinstance(vp, bool) and vp != 1280 else '')
         st, man = self.canvas.call('GET', '/api/shots?' + urllib.parse.urlencode({'it': it}), task=tid)
         self._check(st, man, 'shots')
         entry = (man.get('shots') or {}).get(key)
@@ -450,7 +492,8 @@ class Tools:
         self._check(st, d, 'shots')
         rep = d.get('report') if isinstance(d.get('report'), dict) else {}
         return {'task': tid, 'it': it, 'ok': d.get('ok'), 'already': d.get('already', False), 'stopped': d.get('stopped', False),
-                'report': _pick(rep, ('vp', 'shot', 'failed', 'problems', 'left')), 'error': d.get('error')}
+                'report': _pick(rep, ('vp', 'shot', 'failed', 'problems', 'left')),
+                'error': None if d.get('error') is None else _cut(d.get('error'), 300)}
 
     def t_sync(self, args):
         tid = self._task(args)
@@ -477,4 +520,13 @@ class Tools:
         tid = self._task(args)
         st, d = self.canvas.call('POST', '/api/publish', _pick(args, ('it',)), task=tid, timeout=600)
         self._check(st, d, 'publish')
-        return dict(_pick(d, ('ok', 'url', 'error', 'code', 'published', 'build_only')), task=tid)
+        out = _pick(d, PUBLISH_KEYS)
+        for k in ('error', 'deploy_error', 'verify_error', 'verify_hint', 'domain_warning'):
+            if isinstance(out.get(k), str):
+                out[k] = _cut(out[k], 600)
+        loc = d.get('local')
+        if isinstance(loc, dict) and isinstance(loc.get('url'), str):
+            out['local'] = {'url': loc['url']}                  # шлях теки збірки агентові не потрібен
+        if out.get('deploy_error'):
+            out['ok'] = False                                   # канвас каже `ok` про збірку; деплой не вдався — це не «опубліковано»
+        return dict(out, task=tid)
