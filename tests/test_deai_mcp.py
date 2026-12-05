@@ -1,0 +1,86 @@
+"""`bin/deai-mcp.py` цілим процесом (план Б): stdout — лише рядки MCP, вихід на кінці вводу, канвас не запущено — інструмент так і
+каже. Тимчасові HOME і DEAI_HOME; порт канваса — вільний (там нікого нема), не 8765."""
+import importlib.util
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, 'bin', 'deai-mcp.py')
+MODERN = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def lines(*msgs):
+    return ''.join((m if isinstance(m, str) else json.dumps(m)) + '\n' for m in msgs)
+
+
+class Process(unittest.TestCase):
+    def run_server(self, text, *args):
+        home = tempfile.mkdtemp(prefix='deai-mcp-')
+        env = dict(os.environ, HOME=home, DEAI_HOME=os.path.join(home, 'deai'), DEAI_PORT=str(free_port()))
+        r = subprocess.run([sys.executable, '-B', SCRIPT, *args], input=text, capture_output=True, text=True, env=env,
+                           cwd=home, timeout=60)
+        return r
+
+    def test_session(self):
+        r = self.run_server(lines(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {},
+                                                                           'clientInfo': {'name': 't', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+            {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'state', 'arguments': {}}},
+            {'jsonrpc': '2.0', 'id': 4, 'method': 'server/discover', 'params': {'_meta': MODERN}},
+            'not json'), '--space', 'p')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = [json.loads(x) for x in r.stdout.splitlines()]
+        self.assertEqual([g.get('id') for g in got], [1, 2, 3, 4, None])
+        with open(os.path.join(ROOT, 'package.json'), encoding='utf-8') as fh:
+            version = json.load(fh)['version']
+        self.assertEqual(got[0]['result']['serverInfo'], {'name': 'deai', 'version': version})
+        self.assertTrue(got[0]['result']['instructions'].startswith('Deai Canvas: '))
+        self.assertEqual(len(got[1]['result']['tools']), 16)
+        self.assertTrue(got[2]['result']['isError'])
+        self.assertIn('(canvas-down)', got[2]['result']['content'][0]['text'])
+        self.assertEqual(got[3]['result']['supportedVersions'], ['2026-07-28'])
+        self.assertEqual(got[4]['error']['code'], -32700)
+
+    def test_help_and_empty_input(self):
+        self.assertEqual(self.run_server('').returncode, 0)
+        r = self.run_server('', '--help')
+        self.assertEqual(r.returncode, 0)
+        self.assertIn('--space', r.stdout)
+
+
+class StrayPrint(unittest.TestCase):
+    def test_print_inside_a_tool_does_not_reach_the_channel(self):
+        spec = importlib.util.spec_from_file_location('deai_mcp_script', SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.addCleanup(setattr, sys, 'stdout', sys.stdout)
+        out, err = io.StringIO(), io.StringIO()
+
+        def noisy(self, args):
+            print('debug: noisy tool')
+            return {'_text': 'ok'}
+        with mock.patch.object(mod.mcp_tools.Tools, 't_state', noisy), mock.patch.object(sys, 'stderr', err):
+            mod.main(['--space', 'p'], stdin=io.StringIO(lines(
+                {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'state', 'arguments': {}, '_meta': MODERN}})),
+                stdout=out)
+        self.assertEqual([json.loads(x)['id'] for x in out.getvalue().splitlines()], [1])
+        self.assertIn('debug: noisy tool', err.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()
