@@ -195,7 +195,7 @@ test("іконки нема в «Макеті» й «Огляді» і при п
   await page.close();
 });
 
-test("під час проходу й коментування експорт дозволено", async () => {
+test("під час проходу й прицілу коментування (0.42) експорт дозволено", async () => {
   const page = await openFlow(FLOW);
   await page.locator("#flow-head #walkbtn").click();
   await page.waitForSelector(".fv-walk:not([hidden])");
@@ -206,6 +206,7 @@ test("під час проходу й коментування експорт д
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector(".fv-walk"));
+  await page.waitForSelector("#flow-root [data-comment-layer]", { state: "attached", timeout: 15000 });   // 0.42: C — приціл шару «Флоу»; без шару цілитись нікуди
   await page.keyboard.press("c");
   await page.waitForSelector("#flow-root .fv-lock-comment");
   await page.keyboard.press("Shift+Meta+KeyE");

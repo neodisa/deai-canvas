@@ -243,6 +243,8 @@ function islandCases() {
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
     { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
     { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
+    /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
+    { component: "island", variant: "counter", state: "open", html: isl("counter", "idle", { add: undefined, pressed: true, count: { text: 3, tone: "warn" }, counter: { label: "Agent panel", pressed: true } }) },
   ];
 }
 

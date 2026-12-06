@@ -5,7 +5,7 @@
  * а не рядками панелі. Кожен такий хід веде рамку на сирий файл без коментатора, і оболонка мусить повернути її на
  * `/commented` (`frame-nav.js`, обробник `load` у `app.js`). Запобіжник від циклу редиректів рахував ЛЮДСЬКІ кліки за
  * автоматичні: четвертий хід за 3 с вмикав замок, що тримався до кліку по рядку панелі, — рамка лишалась на сирому файлі,
- * коментування, режим «Запитати агента» (G) і підсвітка під курсором мовчали.
+ * коментування, приціл (C, G) і підсвітка під курсором мовчали.
  *
  * Фікстура синтетична: `alpha` (посилання, JS-перехід, посилання на стан), `beta`, `gamma` зі станом `gamma-empty`.
  * Перевірка «працює» — те, що бачить дизайнер: режим вмикається, елемент під курсором має обвідку `cl-hl`, клік відкриває форму.
@@ -88,11 +88,10 @@ async function at(env, id) {
   assert.equal(await env.page.$eval('[data-act="page"][aria-selected="true"]', (e) => e.dataset.val), id, "рядок панелі — поточна сторінка");
 }
 
-/** Режим коментатора справді ПРАЦЮЄ: вмикається, обвідка під курсором, клік відкриває форму. `kind`: C (панель «Коментарі») чи G. */
+/** Режим коментатора справді ПРАЦЮЄ: вмикається, обвідка під курсором, клік відкриває форму. `kind`: C (клавіша) чи G (пігулка «Агент» острівця) — 0.42: обидва вмикають той самий приціл на один коментар. */
 async function works(env, kind, why) {
   const { page } = env;
-  const btn = kind === "C" ? '#hud [data-act="comments"]' : '#hud [data-act="askagent"]';
-  await page.click(btn);
+  if (kind === "C") await page.keyboard.press("c"); else await page.click('#hud [data-act="askagent"]');
   const f = await env.frame();
   await f.waitForFunction(() => window.CommentLayer.commentMode === true, null, { timeout: 8000 })
     .catch(() => assert.fail(`${why}: режим ${kind} не вмикається`));
@@ -101,6 +100,7 @@ async function works(env, kind, why) {
   await f.click("#p");
   assert.equal(await f.evaluate(() => !!document.querySelector("[data-comment-layer]")?.shadowRoot?.querySelector("textarea")),
     true, `${why}: клік відкриває форму (${kind})`);
+  assert.equal(await f.evaluate(() => window.CommentLayer.commentMode), false, `${why}: приціл витрачено на цей коментар (${kind}, 0.42)`);
   /* Закриваємо форму (Escape у ній) і вимикаємо режим: наступна перевірка стартує з нуля. Форма лишається в DOM, але схована, —
      чекаємо умову, а не фіксовану паузу. */
   await page.keyboard.press("Escape");
@@ -395,19 +395,21 @@ test("(m) сторінка ДЕРЕВА з власним CommentLayer на си
 test("(n) сира сторінка поза деревом із власним CommentLayer скидає картки попередньої: панель «Коментарі» показує «коментатор завантажується» (знімка нема)", async (t) => {
   const env = await boot(t);
   const { page } = env;
-  await page.click('#hud [data-act="comments"]');
-  /* Командний канал фікстури (`supabase: true`): коментар, залишений у рамці, лягає карткою в панель «Коментарі». */
+  await page.click('#hud [data-act="comments"]');   // 0.42: кнопка лише відкриває панель «Коментарі»; приціл — пігулка «Агент»
+  await page.click('#hud [data-act="askagent"]');
+  /* Командний канал фікстури (`supabase: true`): коментар, залишений у рамці з адресатом «Коментарі», лягає карткою в панель «Коментарі». */
   const f0 = await env.frame();
   await f0.waitForFunction(() => window.CommentLayer.commentMode === true, null, { timeout: 8000 });
   await f0.click("#p");
   await f0.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
   await f0.evaluate(() => {
     const sh = document.querySelector("[data-comment-layer]").shadowRoot, ta = sh.querySelector(".compose textarea");
+    sh.querySelector(".compose .caud-b[data-pick=\"project\"]").click();   // типово — «Агент» (його піни в панелі «Агент»), тут потрібен командний
     ta.value = "Пін для перевірки"; ta.dispatchEvent(new Event("input", { bubbles: true }));
     sh.querySelector(".compose .save").click();
   });
   await page.waitForSelector("#cmt-panel .cmt-row", { timeout: 15000 });   // картка коментаря alpha видна
-  /* Режим коментування перехоплює клік по посиланню, а його вимкнення закрило б панель, — переходимо як скрипт прототипу. */
+  /* Переходимо як скрипт прототипу (клік по посиланню без прицілу й так іде в прототип, але так однаково з іншими перевірками). */
   await f0.evaluate(() => { location.href = "../extra/index.html"; });
   await page.waitForFunction(() => {
     const w = document.getElementById("frame").contentWindow;

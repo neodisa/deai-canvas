@@ -6,7 +6,7 @@
  *   1 кнопка, старт, → ← Esc, замок знято на виході — `paintFlowHead`, `walkStart`, `walkStop`, капчер-слухач клавіш.
  *   2 камера на кожному кроці, чип гілки й «Назад» — `walkGo` (`focus`), `walkMove`.
  *   3 файл переписано: вузол кроку зник → зупинка й тост; цілий — той самий крок — `walkSync` → `walkRebase`.
- *   4 шлях < 3 — кнопки нема; C і G під час проходу його зупиняють; старт вимикає C і G — `setCommentsOpen`/`armAsk` → `walkStop`, `walkStart` → `disarmG`.
+ *   4 шлях < 3 — кнопки нема; C і G під час проходу його зупиняють; старт вимикає C і G — `setCommentsOpen`/`toggleAim` → `walkStop`, `walkStart` → `aimOff` (0.42: C/G — одноразовий приціл, не панелі).
  *   5 клавіші проходу не тікають: `N` не вибирає вузол додатково, `⇧N` — назад, у полі вводу не ловляться — `stopImmediatePropagation`, `flowKeysEnabled`.
  *   6 зупинки: інший флоу, інший режим, інша задача, «Макет» і «Відкрити підфлоу» з панельки — `openFlow`, `applyMode`, `resetPerTaskState`, `onOpenPage`/`onOpenSub`.
  *   7 `onArmed(false)` шару «Флоу» знімає лише замок `comment` — замок `walk` лишається.
@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  openFlow, openFlowSolo, openFlowTwoTasks, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
+  flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
 } from "./_flow-fixture.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
@@ -45,7 +45,9 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const BTN = "#flow-head #walkbtn";
 const WALK = ".fv-walk";
 const LOCK_WALK = "#flow-root .fv-lock-walk";
-const aud = (page) => page.evaluate(() => window.__dcPinAud());
+const aim = (page) => page.evaluate(() => window.__dcCmtAim());   // 0.42: приціл коментування (раніше `__dcPinAud`)
+const COUNTER = '#hud [data-island="count"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
+const CMT_BTN = '#isl-tools [data-act="comments"]';
 const sel = (page) => page.evaluate(() => window.__dcFvSelection());
 const bar = (page) => page.locator(WALK).textContent();
 const walkGone = (page) => page.waitForFunction(() => !document.querySelector(".fv-walk") && !document.querySelector("#flow-root .fv-lock-walk"));
@@ -155,47 +157,58 @@ test("файл переписано під час проходу: вузол к�
   await page.close();
 });
 
-test("шлях менше 3 вузлів — кнопки нема; C під час проходу зупиняє його; «Пройти» під час коментування вимикає коментування (панель «Коментарі» закрито)", async () => {
+test("шлях менше 3 вузлів — кнопки нема; C під час проходу зупиняє його й озброює приціл; «Пройти» під прицілом і відкритими «Коментарями» знімає приціл і закриває панель", async () => {
   const short = await openFlow({ version: 3, flows: [{ id: "f", title: "Коротко", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }], edges: [{ from: "s", to: "a" }], path: ["s", "a"] }] });
   assert.equal(await short.locator(BTN).count(), 0);
   await short.close();
   const page = await openFlow(FLOW_DECISION);
+  await flowLayerReady(page);                                                                       // 0.42: C/G цілять у шар «Флоу»
   await start(page);
   await page.keyboard.press("c");
   await walkGone(page);
-  assert.equal(await aud(page), "project", "C озброєно після зупинки проходу");
+  assert.equal(await aim(page), true, "C озброєно приціл після зупинки проходу");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 1, "замок `comment`, не `walk`");
-  await page.locator(BTN).click();                                                                  // старт під C
+  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "C панелі не відкриває");
+  await page.locator(CMT_BTN).click();                                                              // 0.42: панель — кнопкою; приціл вона не знімає
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+  assert.equal(await aim(page), true, "панель «Коментарі» приціл не знімає");
+  await page.locator(BTN).click();                                                                  // старт під прицілом і з відкритою панеллю
   await page.waitForSelector(`${WALK}:not([hidden])`);
-  assert.equal(await aud(page), null, "прохід вимкнув коментування");
-  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "панель «Коментарі» закрито разом із C (DВ5)");
+  assert.equal(await aim(page), false, "прохід зняв приціл");
+  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "панель «Коментарі» закрито стартом проходу (DВ5)");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0);
   assert.equal(await page.locator(LOCK_WALK).count(), 1);
   await page.close();
 });
 
-test("G: під час проходу G зупиняє його; старт під озброєним G знімає G, а панель «Агент» лишається", async () => {
+test("G: під час проходу G зупиняє його й озброює приціл; старт під прицілом знімає приціл, а панель «Агент» лишається", async () => {
   const page = await openFlow(FLOW_DECISION);
+  await flowLayerReady(page);                                                                       // 0.42: C/G цілять у шар «Флоу»
   await start(page);
   await page.keyboard.press("g");
   await walkGone(page);
-  assert.equal(await aud(page), "local", "G озброєно після зупинки проходу");
+  assert.equal(await aim(page), true, "G озброєно приціл після зупинки проходу");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 1, "замок `comment`, не `walk`");
-  await page.locator(BTN).click();                                                                  // старт під G
+  assert.equal(await page.evaluate(() => document.getElementById("agent-panel").hidden), true, "G панелі «Агент» не відкриває (0.42)");
+  await page.locator(COUNTER).click();                                                              // «Агент» — лічильником; приціл не чіпає
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal(await aim(page), true);
+  await page.locator(BTN).click();                                                                  // старт під прицілом
   await page.waitForSelector(`${WALK}:not([hidden])`);
-  assert.equal(await aud(page), null, "прохід зняв G");
+  assert.equal(await aim(page), false, "прохід зняв приціл");
   assert.equal(await page.evaluate(() => !document.getElementById("agent-panel").hidden), true, "панель «Агент» лишилась відкритою");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0);
   assert.equal(await page.locator(LOCK_WALK).count(), 1);
   await page.close();
 });
 
-test("простір без команди: C діє як G — і зупиняє прохід так само", async () => {
+test("простір без команди: C — той самий приціл, що G, — і зупиняє прохід так само", async () => {
   const page = await openFlowSolo(FLOW_DECISION);
+  await flowLayerReady(page);                                                                       // 0.42: C/G цілять у шар «Флоу»
   await start(page);
   await page.keyboard.press("c");
   await walkGone(page);
-  assert.equal(await aud(page), "local");
+  assert.equal(await aim(page), true);
   await page.close();
 });
 

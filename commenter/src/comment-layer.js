@@ -884,16 +884,21 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       // capture clicks on the host page while in comment mode (stays armed so
       // you can drop several comments in a row until you click Stop / close)
       this._clickHandler = (e) => {
-        if (!this.commentMode) return;
+        /* ⌥-клік (живий хост, `_altAim`): коментар без прицілу — на сторінці завжди «Елемент», на полотні — кадр під курсором; клік далі не йде. */
+        const alt = this._altAim(e);
+        if (!this.commentMode && !alt) return;
         if (this._host.contains(e.target)) return; // ignore widget chrome
         if (this.anchors) { this._canvasClick(e); return; }
         const el = e.target;
         if (!this.target.contains(el)) return;
         e.preventDefault(); e.stopPropagation();
-        if (this._mode === 'multi') { this._toggleMulti(el); return; }
-        if (this._mode === 'area' || this._mode === 'text') return; // handled by drag / mouseup
+        const mode = alt ? 'element' : this._mode;
+        if (mode === 'multi') { this._toggleMulti(el); return; }
+        if (mode === 'area' || mode === 'text') return; // handled by drag / mouseup
         const sel = (this._lastSel && el.textContent && el.textContent.includes(this._lastSel)) ? this._lastSel : '';
-        this._openCompose(el, sel, sel ? { mode: 'text' } : null);
+        /* Живий хост: пін стоїть у точці кліку — `pt` (екранна точка) іде у форму, а з неї — частка всередині елемента (`meta.anchor`). */
+        const pt = this._live() && !sel ? { pt: { x: e.clientX, y: e.clientY } } : null;
+        this._openCompose(el, sel, sel ? { mode: 'text' } : pt);
         this._lastSel = '';
       };
       document.addEventListener('click', this._clickHandler, true);
@@ -941,16 +946,32 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       // lightweight hover highlight in comment mode
       this._hoverEl = null;
       this._moveHandler = (e) => {
-        if (!this.commentMode) return;
-        if (this.anchors) { this._canvasHover(e); return; }
+        const alt = this._altAim(e);
+        if (!this.commentMode && !alt) { if (this._altHl) this._setHover(false); return; }   // ⌥ відпустили — рамка жесту зникає
+        if (this.anchors) { this._altHl = alt; this._canvasHover(e); return; }
         if (this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
         // Only outline elements when you're actually picking elements. In text /
         // area modes the outline is confusing (you're selecting text / a region).
-        if (this._mode !== 'element' && this._mode !== 'multi') return;
+        if (!alt && this._mode !== 'element' && this._mode !== 'multi') return;
         const el = e.target;
-        if (el && this.target.contains(el) && !this._host.contains(el)) { el.classList.add('cl-hl'); this._hoverEl = el; }
+        if (el && this.target.contains(el) && !this._host.contains(el)) { el.classList.add('cl-hl'); this._hoverEl = el; this._altHl = alt; }
       };
       document.addEventListener('mousemove', this._moveHandler, true);
+      /* ⌥-жест (живий хост): натискання й відпускання з утриманим ⌥ над сторінкою чи кадром полотна не доходять ні до прототипу
+         (меню, що відкривається на mousedown, теж не спрацює), ні до полотна (ні вибору, ні панорами); `click` іде далі, його бере
+         `_clickHandler`. Полотно: точку натискання пишемо тут — `_downHandler` (document) уже не почує, а `_canvasClick` за нею відрізняє
+         клік від панорами. Відпустили ⌥ чи вікно втратило фокус — рамки нема. */
+      if (this._hostOpts) {
+        this._altGuard = (e) => {
+          if (!this._altAim(e)) return;
+          if (e.type === 'pointerdown') this._downAt = { x: e.clientX, y: e.clientY };
+          e.preventDefault(); e.stopPropagation();
+        };
+        this._altOff = (e) => { if ((!e || e.type === 'blur' || e.key === 'Alt') && this._altHl && !this.commentMode) this._setHover(false); };
+        ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach((t) => window.addEventListener(t, this._altGuard, true));
+        window.addEventListener('keyup', this._altOff, true);
+        window.addEventListener('blur', this._altOff);
+      }
       /* Полотно: після панорами браузер однаково шле `click` (натиснули й
          відпустили над тим самим полотном). Без цієї мітки кожне перетягування
          в режимі коментування відкривало б композер у точці, де відпустили. */
@@ -983,13 +1004,15 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           const lb = this._sh.querySelector('.cllb');
           if (lb) { lb.remove(); eaten(); return; }
           const compose = this._sh.querySelector('.compose');
-          if (compose) { compose.remove(); eaten(); return; }
+          if (compose) { this._closeCompose(compose); eaten(); return; }
           if (this._editingId) { this._editingId = null; this._render(); eaten(); return; }
           // Peel back one layer at a time: leave comment mode first (also clears any
           // multi/area selection — _armComment(false) does that), THEN close the panel.
           // Works with the panel closed too, since comment mode is panel-independent.
           // While frozen we swallow Escape either way, so the host's own modal survives.
-          if (this.commentMode) { const f = this._frozen(); this._armComment(false); if (f) eaten(); return; }
+          // Живий хост (0.42): Esc, що зняв приціл, зʼїдений — інакше оболонка, побачивши подію вже без прицілу
+          // (шар у документі оболонки шле `mode` синхронно), закрила б і панель тим самим натисканням.
+          if (this.commentMode) { const f = this._frozen(); this._armComment(false); if (f || this._live()) eaten(); return; }
           if (this._panel.classList.contains('show')) { this._closePanel(); eaten(); }
           return;
         }
@@ -1206,6 +1229,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (aud && !this._pinAudNow()) this._emit('onAudiencePick', aud);
       this._clearMulti();
       this._addComment(els[0], text, '', { mode: 'multi', fps, count: els.length, rect, shotEl: anc || els[0], at }, aud);
+      this._aimDone();   // живий хост: «Кілька» — теж один коментар на приціл
     },
     /** Чипи адресата у формі «Кілька» (як у `_openCompose`): перемальовуємо при кожному показі — типовий вибір міг змінитись. */
     _refreshMultiAuds() {
@@ -1220,7 +1244,11 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       return (el && this.target.contains(el) && !this._host.contains(el)) ? el : null;
     },
 
-    _setHover(on) { if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; } },
+    _setHover(on) {
+      if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
+      if (!on && this.anchors) this._canvasHoverOff();
+      if (!on) this._altHl = false;
+    },
     _togglePins() {
       this._pinsHidden = !this._pinsHidden;
       this._pins.classList.toggle('hide', this._pinsHidden);
@@ -1266,7 +1294,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     /** Хост відкриває форму полотна для ВЛАСНОЇ цілі (кнопка «Коментар» у панелі дій вузла флоу): те саме, що клік по кадру в режимі коментування. */
     openCompose(t) { if (!this._inited || !this.anchors || !t || !t.rect) return false; this._openCanvasCompose(t); return true; },
     _openCanvasCompose(t) {
-      const existing = this._sh.querySelector('.compose'); if (existing) existing.remove();
+      const existing = this._sh.querySelector('.compose'); if (existing) this._closeCompose(existing);
       // Повний відбиток і HTML — у фоні, поки людина друкує (прихована рамка).
       t._enrich = typeof this.anchors.enrich === 'function' ? Promise.resolve(this.anchors.enrich(t)).catch(() => null) : null;
       const r = t.rect;
@@ -1274,9 +1302,14 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       box.className = 'compose';
       this._applyTheme(); this._themeForm(box); const L = this._labels();
       const tgt = this._targetHTML(L, t.fp && t.fp.tag || '?', t.fp && t.fp.text || '');
-      box.innerHTML = `${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
+      box.innerHTML = `${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
         ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
-      this._sh.appendChild(box); this._wireAudChips(box);
+      this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
+      /* Живий хост: чернетка піна — у точці кліку (частка `anchor` у прямокутнику цілі, як ставить пін постачальник полотна). */
+      const a = t.anchor;
+      this._draftAt = a && Number.isFinite(a.fx) && Number.isFinite(a.fy) ? { x: r.left + a.fx * r.width, y: r.top + a.fy * r.height } : { x: r.left + 10, y: r.top + 10 };
+      this._paintDraft(this._pickedAud(box));
+      this._aimDone();
       /* Права межа — за СПРАВЖНІМИ ширинами композера й панелі. Числа 260/340
          DOM-режиму менші за 290/372, і біля панелі кнопка «Comment» ховалась під
          нею — знайдено живим тестом K (клік по «Comment» не доходив). */
@@ -1289,14 +1322,15 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const ta = box.querySelector('textarea'); ta.focus();
       ta.addEventListener('keydown', (e) => {
         if (isCmdEnter(e)) { e.preventDefault(); box.querySelector('.save').click(); return; }
+        if (this._tabFlip(e, box)) return;
         if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || !this._enterSends()) return;
         e.preventDefault(); box.querySelector('.save').click();
       });
-      box.querySelector('.cancel').onclick = () => box.remove();
+      box.querySelector('.cancel').onclick = () => this._closeCompose(box);
       box.querySelector('.save').onclick = () => {
         const text = ta.value.trim(); if (!text) return;
         const aud = this._pickedAud(box); if (aud && !this._pinAudNow()) this._emit('onAudiencePick', aud);
-        this._addCanvasComment(t, text, aud); box.remove();
+        this._addCanvasComment(t, text, aud); this._closeCompose(box);
       };
     },
     _addCanvasComment(t, text, aud) {
@@ -1350,7 +1384,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       let at = null;
       try { at = this._captureAt(el); } catch (e) { at = null; }   // збій захоплення — старий шлях (контекст у мить збереження), форма відкривається
       // контекст — у мить вибору цілі, не в мить збереження (SPA може змінити маршрут)
-      const existing = this._sh.querySelector('.compose'); if (existing) existing.remove();
+      const existing = this._sh.querySelector('.compose'); if (existing) this._closeCompose(existing);
       const r = el.getBoundingClientRect();
       const box = document.createElement('div');
       box.className = 'compose';
@@ -1364,21 +1398,34 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         : m === 'area' ? `${icon('area', 13)} ` + (L.area ? fillLabel(L.area, { target: desc(el) }) : `area · ${desc(el)}`)
         : sel ? (L.quote ? fillLabel(L.quote, { text: esc(sel.slice(0, 120)) }) : `on: “${esc(sel.slice(0, 120))}”`)
         : (L.target ? desc(el) : `on ${desc(el)}`);
-      box.innerHTML = `${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…'))}"></textarea>
+      box.innerHTML = `${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
         ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
-      this._sh.appendChild(box); this._wireAudChips(box);
+      this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
       /* Хост: праву межу рахуємо за СПРАВЖНЬОЮ шириною композера (260 — менше за неї) і за місцем, яке тримає хост. */
       if (this._hostOpts) box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - this._hostInset() - (box.offsetWidth || 290) - 12)) + 'px';
       // Vertical placement: below the element, but flip above / clamp so it never runs off-screen.
       const top = composeTop(r, box.offsetHeight || 170, window.innerHeight, this._composeFloor());
       box.style.top = top + 'px';
+      /* Живий хост: точка кліку → частка всередині елемента (`meta.anchor`, як на полотні); чернетка піна стоїть там, де стане пін. */
+      const pt = extra && extra.pt;
+      const anchor = this._live() && pt && r.width > 0 && r.height > 0
+        ? { fx: Math.min(1, Math.max(0, (pt.x - r.left) / r.width)), fy: Math.min(1, Math.max(0, (pt.y - r.top) / r.height)) } : null;
+      this._draftAt = anchor ? { x: pt.x, y: pt.y } : { x: r.left + 10, y: r.top + 10 };
+      this._paintDraft(this._pickedAud(box));
+      this._aimDone();
       const ta = box.querySelector('textarea'); ta.focus();
-      ta.addEventListener('keydown', (e) => { if (isCmdEnter(e)) { e.preventDefault(); box.querySelector('.save').click(); } });
-      box.querySelector('.cancel').onclick = () => box.remove();
+      ta.addEventListener('keydown', (e) => {
+        if (isCmdEnter(e)) { e.preventDefault(); box.querySelector('.save').click(); return; }
+        if (this._tabFlip(e, box)) return;
+        if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || !this._enterSends()) return;
+        e.preventDefault(); box.querySelector('.save').click();
+      });
+      box.querySelector('.cancel').onclick = () => this._closeCompose(box);
       box.querySelector('.save').onclick = () => {
         const text = ta.value.trim(); if (!text) return;
         const aud = this._pickedAud(box); if (aud && !this._pinAudNow()) this._emit('onAudiencePick', aud);
-        this._addComment(el, text, sel, Object.assign({}, extra, { at }), aud); box.remove();
+        const { pt: _pt, ...rest } = extra || {};
+        this._addComment(el, text, sel, Object.assign({}, rest, { at }, anchor ? { anchor } : null), aud); this._closeCompose(box);
       };
     },
 
@@ -1433,6 +1480,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (extra && extra.fps) ctx.meta.fps = extra.fps;         // multi: fingerprints of all picked elements
       if (extra && extra.rect) ctx.meta.rect = extra.rect;      // area: drawn region
       if (extra && extra.count) ctx.meta.count = extra.count;
+      if (extra && extra.anchor) ctx.meta.anchor = extra.anchor;   // живий хост: точка кліку — частка всередині елемента (як на полотні)
       // TD-36: заголовок (там може бути ПІБ) пишемо лише в локальний пін; командний їде в спільне сховище без нього.
       try {
         // TD-36: заголовок лише для локального/приватного піна — і для знімка з вибору (`at`), і для старого шляху без нього.
@@ -1619,7 +1667,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         }
         this._paintPin(p, { label: String(this._seqOf(c)), mark: this._markOf(c), ids: [c.id] });
         if (c._aud) p.dataset.aud = c._aud; else delete p.dataset.aud;
-        p.style.left = (r.left + 10) + 'px'; p.style.top = (r.top + 10) + 'px';
+        /* Живий хост: пін із точкою кліку (`meta.anchor`, частки) — у ній; без неї — як було, кут елемента + 10. */
+        const a = this._live() && c.meta && c.meta.anchor;
+        const ax = a && Number.isFinite(a.fx) && Number.isFinite(a.fy);
+        p.style.left = (ax ? r.left + a.fx * r.width : r.left + 10) + 'px'; p.style.top = (ax ? r.top + a.fy * r.height : r.top + 10) + 'px';
       }
       for (const [k, p] of els) if (!seen.has(k)) { p.remove(); els.delete(k); }
       this._hidePinPop();
@@ -2182,10 +2233,77 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…'));
     },
     /** Плейсхолдер форми за адресатом інструмента; запасний рядок — власний у кожної форми. */
-    _ph(L, fallback) {
-      const a = this._pinAudNow(), k = a === 'local' ? 'placeholderLocal' : a === 'project' ? 'placeholderProject' : '';
+    _ph(L, fallback, aud) {
+      const a = aud !== undefined ? aud : this._pinAudNow(), k = a === 'local' ? 'placeholderLocal' : a === 'project' ? 'placeholderProject' : '';
       return (k && L[k]) || L.placeholder || fallback;
     },
+    /* ---- Живий прототип (Deai 0.42, `host.live`): коментар — жест, а не режим ----
+       Без `host.live` (сторінка без хоста, превʼю) нічого з цього не діє: режим коментування — як був, до вимкнення. */
+    _live() { return !!(this._hostOpts && this._hostOpts.live); },
+    /** ⌥-приціл дозволено зараз: лише живий хост, полотно — лише на екрані, і лише коли хост каже «так» (`host.gesture`: функція чи булеве). */
+    _gestureOk() {
+      const h = this._hostOpts;
+      if (!this._live()) return false;
+      if (this.anchors && typeof this.anchors.active === 'function' && !this.anchors.active()) return false;
+      try { return !!(typeof h.gesture === 'function' ? h.gesture() : h.gesture); } catch (e) { return false; }
+    },
+    /** Подія миші з утриманим ⌥, що цілиться в сторінку чи кадр полотна, поки прицілу нема: ціль — не наш шар (відкрита форма не заважає — вона переходить на нову ціль, як і в `_openCompose`);
+     *  на полотні — кадр під курсором (`anchors.hit`: сам кадр, а не UI оболонки над ним), на сторінці — елемент цілі. */
+    _altAim(e) {
+      if (!(e && e.altKey && !this.commentMode && this._gestureOk()
+        && e.target && e.target.nodeType === 1 && !this._host.contains(e.target))) return false;
+      if (this.anchors) return !!(typeof this.anchors.hit === 'function' && this.anchors.hit(e.clientX, e.clientY));
+      return this.target.contains(e.target);
+    },
+    /** Живий хост: приціл діє на ОДИН коментар — форма відкрилась (чи «Кілька» надіслано), приціл знято, режим знову «Елемент». */
+    _aimDone() {
+      if (!this._live()) return;
+      if (this.commentMode) this._armComment(false);
+      if (this._mode !== 'element') {
+        this._mode = 'element';
+        this._sh.querySelectorAll('.mode:not(.mstop):not(.mfreeze)').forEach((x) => x.classList.toggle('active', x.getAttribute('data-mode') === 'element'));
+      }
+    },
+    /** Адресат нової форми до вибору: перемикач (≥ 2 аудиторії) — типовий; канал без команди (`local`) — агент; одна аудиторія — вона. */
+    _liveAud() {
+      if (!this._live()) return undefined;
+      const auds = this._formAuds();
+      if (auds.length && !this._pinAudNow()) return this._defaultAud(auds);
+      if (this.appLocal) return 'local';
+      const raw = this.opts && Array.isArray(this.opts.audiences) ? this.opts.audiences.filter((x) => x && typeof x.id === 'string' && x.id) : [];
+      return raw.length === 1 ? raw[0].id : undefined;
+    },
+    /** Перемикач адресата змінився: плейсхолдер і чернетка піна — за новим адресатом, фокус — назад у поле. */
+    _onAudPick(box, L, fallback) {
+      if (!this._live()) return;
+      const aud = this._pickedAud(box);
+      const ta = box.querySelector('textarea');
+      if (ta) { ta.setAttribute('placeholder', this._ph(L, fallback, aud)); ta.focus(); }
+      this._paintDraft(aud);
+    },
+    /** Tab у полі (живий хост, є перемикач) — наступний адресат; без перемикача Tab лишається звичайним. */
+    _tabFlip(e, box) {
+      if (e.key !== 'Tab' || e.altKey || e.metaKey || e.ctrlKey || e.isComposing || !this._live()) return false;
+      const bs = Array.from(box.querySelectorAll('.caud-b'));
+      if (bs.length < 2) return false;
+      e.preventDefault();
+      const i = bs.findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+      bs[(i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].click();
+      return true;
+    },
+    /** Чернетка піна (живий хост): адресата видно формою ще до надсилання — агент із маркою, команда — паперова бульбашка; без номера. */
+    _paintDraft(aud) {
+      if (!this._live() || !this._draftAt) return;
+      let p = this._draft;
+      if (!p) { p = this._draft = document.createElement('div'); p.className = 'pin draft'; p.setAttribute('aria-hidden', 'true');
+        // Інлайн, а не правилом у STYLE: без живого хоста тіньовий DOM і стилі лишаються байт у байт як були.
+        p.style.pointerEvents = 'none'; this._pins.appendChild(p); }
+      this._paintPin(p, { label: '', mark: this._markOf({ _aud: aud || this._liveAud() }), ids: [] });
+      p.style.left = this._draftAt.x + 'px'; p.style.top = this._draftAt.y + 'px';
+    },
+    _dropDraft() { if (this._draft) { this._draft.remove(); this._draft = null; } this._draftAt = null; },
+    /** Закрити форму піна (надіслано, «Скасувати», Esc, нова форма): разом із нею зникає чернетка піна. */
+    _closeCompose(box) { if (box) box.remove(); this._dropDraft(); },
     _audChipsHTML() {
       if (this._pinAudNow()) return '';
       const auds = this._formAuds();
@@ -2195,8 +2313,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         + ` aria-pressed="${x.id === cur}">${icon(x.icon, 13)}<span>${esc(x.label)}</span></button>`).join('')
         + '</div><div class="caud-note"></div>';
     },
-    /** Чипи: один натиснутий; рядок під ними — `note` вибраної аудиторії (напр. «команда бачить це в превʼю»). */
-    _wireAudChips(box) {
+    /** Чипи: один натиснутий; рядок під ними — `note` вибраної аудиторії (напр. «команда бачить це в превʼю»). `onPick` — після кліку. */
+    _wireAudChips(box, onPick) {
       const auds = this._formAuds();
       const note = box.querySelector('.caud-note');
       const sync = () => {
@@ -2208,6 +2326,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         b.onclick = () => {
           box.querySelectorAll('.caud-b').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
           sync();
+          if (typeof onPick === 'function') onPick();
         };
       });
       sync();
@@ -2681,7 +2800,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     document.removeEventListener('mousemove', this._moveHandler, true);
     document.removeEventListener('selectionchange', this._selHandler);
     document.removeEventListener('pointerdown', this._downHandler, true);
+    if (this._altGuard) ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach((t) => window.removeEventListener(t, this._altGuard, true));
+    if (this._altOff) { window.removeEventListener('keyup', this._altOff, true); window.removeEventListener('blur', this._altOff); }
     if (this._host) this._host.remove();
+    this._draft = null; this._draftAt = null;
     this._pinEls = null;
     this._domPins = null;
     this._pinState = null;

@@ -17,8 +17,8 @@ export function mountIsland(host, agent) {
   host.__islandKey = staticKey(agent);
 }
 
-/** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+»), тож зміна мови вимагає перебудови. */
-const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, Object.values(agent.words)]);
+/** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+», назва лічильника), тож зміна мови вимагає перебудови. */
+const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, agent.counter?.label ?? null, Object.values(agent.words)]);
 
 /** Перебудувати острівець, якщо змінилась мова (статичні частини застаріли). Вузол інструментів лишається ТИМ САМИМ, лише
  *  переїжджає в нову розмітку: на нього тримає посилання `app.js`. Повертає `true`, якщо перебудовано. */

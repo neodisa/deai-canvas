@@ -630,12 +630,12 @@ test("flow-2c: П Т-В21 — «Запитати агента» (G) у палі�
   assert.ok(KEYS.some((k) => k.kbd === "G" && k.labelKey === "ptAsk"), "у KEYS (довідка `?`) є рядок G");
 });
 
-test("«Коментарі» — у палітрі в обох видах з підказкою C; на екрані «Задачі» немає", () => {
+test("«Коментар» — у палітрі в усіх видах з підказкою C; 0.42: дія — приціл (askagent), як і G; на екрані «Задачі» немає", () => {
   for (const mode of ["layout", "overview", "flow"]) {
     const a = paletteActions(S({ mode })).find((x) => x.id === "comments");
     assert.ok(a, `«Коментарі» немає в палітрі (${mode})`);
     assert.equal(a.kbd, "C");
-    assert.equal(a.act, "comments");
+    assert.equal(a.act, "askagent", "0.42: C — приціл на один коментар, не панель");
   }
   assert.ok(!paletteActions(S({ homeOpen: true })).some((a) => a.id === "comments"));
 });

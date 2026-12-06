@@ -327,7 +327,7 @@ test("F: сегмент Claude є в «Огляді» (підказка види
 });
 
 /* Режими коментатора живуть в острівці (0.27.0, поправка 19): його власної смужки з host нема, острівець не піднімається. */
-test("G: з увімкненим коментуванням острівець лишається внизу (без підйому), смужка режимів коментатора не показана, режими — в острівці", async (t) => {
+test("G: з озброєним прицілом коментування (0.42) острівець лишається внизу (без підйому), смужка режимів коментатора не показана, режими — в острівці", async (t) => {
   const { page, url } = await boot(t, 500);
   await stubWorking(page);
   await page.goto(`${url}/app/`);
@@ -337,7 +337,7 @@ test("G: з увімкненим коментуванням острівець �
   const gap = () => page.evaluate(() => innerHeight - document.querySelector("#hud .island").getBoundingClientRect().bottom);
   const rest = await gap();
   assert.ok(rest >= 8 && rest <= 24, `острівець у спокої не внизу: відступ ${rest}px`);
-  await page.click('#isl-tools [data-act="comments"]');
+  await page.click('#hud [data-act="askagent"]');   // 0.42: режими коментатора з'являються, поки озброєно приціл (пігулка «Агент»), а не коли відкрита панель «Коментарі»
   await page.waitForSelector('#isl-tools [data-act="cmtmode"]', { timeout: 5000 });
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
@@ -346,9 +346,12 @@ test("G: з увімкненим коментуванням острівець �
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("frame").contentDocument
       .querySelector("[data-comment-layer]").shadowRoot.querySelector(".modes")).display), "none", `${width}: смужка режимів коментатора видима`);
   }
-  /* «Огляд»: коментатор полотна в документі оболонки; режим один, тож кнопок режимів нема, а острівець — на місці. */
+  /* «Огляд»: коментатор полотна в документі оболонки; режим один, тож кнопок режимів нема, а острівець — на місці (приціл на «Огляді» озброюємо знову: на перемикання виду він не переходить). */
   await page.click('[data-act="mode"][data-val="overview"]');
   await page.waitForSelector("#canvas:not([hidden])");
+  await page.waitForFunction(() => document.querySelector("#canvas [data-comment-layer]")?.shadowRoot?.querySelector(".handle"), null, { timeout: 15000 });
+  await page.click('#hud [data-act="askagent"]');
+  await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
   await page.waitForTimeout(450);
   assert.equal(await gap(), rest, "в «Огляді» острівець змістився");
   assert.equal(await page.locator('#isl-tools [data-act="cmtmode"]').count(), 0);

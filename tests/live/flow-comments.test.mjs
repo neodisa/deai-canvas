@@ -1,22 +1,23 @@
 /**
  * Коментатор у «Флоу» (flow-2c, Т-В10b): другий екземпляр comment-layer (`flc`) на полотні «Флоу» — життєвий цикл, клавіша C / кнопка острівця, замок полотна `comment`.
+ * 0.42 (коментар без режиму): C/G/пігулка «Агент» — приціл на ОДИН коментар (панелей не відкривають), «Коментарі» відкриває лише кнопка острівця, адресата обирають у полі форми.
  * Справжній сервер, Chromium, знімки з геометрією (`_flow-fixture.mjs`). «Показати» між флоу, `composeAt` і дія вузла «Коментар» — Т-В10c; адресат за інструментом (C = G без
  * командного каналу, `#agent-panel`) — Т-В21 (DВ4), тут лише `todo`.
  *
  * Мапа «перевірка → запобіжник» (мутації — у звіті Т-В10b):
  *   1 створення (via:flow, пін на елементі) — `via`/`bodySel`/`head`/`imgOf` у `ensureFlc`, `host.enterSends`.
- *   2 замок = режим — `onArmed` → `setLock('comment')`; `cmtLayer()` для `flow` → `flc.layer` (інакше C озброює шар «Огляду»).
+ *   2 замок = приціл (0.42: одноразовий, без панелі) — `onArmed` → `setLock('comment')`; `cmtLayer()` для `flow` → `flc.layer` (інакше C озброює шар «Огляду»).
  *   3 цикл «Макет» ↔ «Огляд» ↔ «Флоу» при відкритій панелі — `flc?.leave()` поза «Флоу», I3 (`setCommentMode(true)` при поверненні), `cmtViewSwitch` гілка `flow`.
  *   4 лінивий шар — `ensureFlc()` лише з `applyMode`; один інстанс на повернення (`ensure` за ключем).
  *   5 дії панелі йдуть у `flc.layer` — `cmtres` у «Флоу» закриває коментар (шар «Огляду» його не знає).
  *   6 перемірювання — `flc.remeasure()` у `paintComments` і `ResizeObserver`: пін під панеллю, що зʼїхала на полотно, ховається.
- *   7 командний канал — пін «Команді» лягає в `memo`, не на диск; `data-aud=project`.
+ *   7 командний канал — пін «Коментарі» лягає в `memo`, не на диск; `data-aud=project`.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  armTool, clickAt, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowTwoTasks, openFlowTwoTasksTeam, openFlowWithTeam, pinPoint, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
+  armTool, clickAt, closeCommentsPanel, createPinInFlow, flowLayerReady, openCommentsPanel, elementPoint, openFlow, openFlowSolo, openFlowTwoTasks, openFlowTwoTasksTeam, openFlowWithTeam, pinPoint, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
   setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -34,16 +35,18 @@ const panelShut = (page) => page.waitForFunction(() => document.getElementById("
 test.before(async () => { await setupFlowFixture({ portBase: 57100 }); });
 test.after(async () => { await teardownFlowFixture(); });
 
-test("1: C у «Флоу» → клік по кнопці на кадрі → Enter: звичайний коментар з via:flow, пін стоїть на елементі", async () => {
+test("1: C у «Флоу» (приціл) → клік по кнопці на кадрі → Enter: звичайний коментар з via:flow, пін стоїть на елементі; приціл знято, панель не відкривалась", async () => {
   resetComments();   // тести ділять сервер: пін з попереднього перехопив би клік по тій самій кнопці
   const page = await openFlow(FLOW);
   await armTool(page, "C");
-  await panelOpen(page);
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "0.42: C панель «Коментарі» не відкриває");
   await page.locator('[data-layer-ref="a"]').first().click();      // політ до кадру (шар «a»)
   await settleFlow(page);
   const at = await elementPoint(page, "a", SUBSCRIBE);
   await clickAt(page, at);
   await page.locator("[data-comment-layer] .compose textarea").fill("Кнопка надто маленька");
+  assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "0.42: форму відкрито — приціл витрачено, замка полотна нема");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
   await page.keyboard.press("Enter");
   const c = await waitComment(page, /надто маленька/);
   assert.deepEqual([c.meta.via, c.meta.version, c.fp.tag, c.status], ["flow", "1/holovna", "button", "open"]);
@@ -57,29 +60,39 @@ test("1: C у «Флоу» → клік по кнопці на кадрі → En
   await page.close();
 });
 
-test("2: замок полотна = режим коментування: C/кнопка острівця озброюють і знімають, Esc знімає й закриває панель", async () => {
+test("2: замок полотна = приціл (0.42): C і пігулка «Агент» озброюють/знімають без панелі, Esc знімає; кнопка «Коментарі» відкриває лише панель", async () => {
   const page = await openFlow(FLOW);
   const btn = page.locator('#isl-tools [data-act="comments"]');
+  const pill = page.locator('#hud [data-act="askagent"]');
+  await flowLayerReady(page);
   assert.equal(await page.locator(LOCK).count(), 0, "до C замка нема");
   assert.equal(await btn.isDisabled(), false, "кнопка острівця в «Флоу» жива");
   await page.keyboard.press("c");
   await page.waitForSelector(LOCK);
-  await panelOpen(page);
-  assert.equal(await btn.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
+  assert.equal(await pill.getAttribute("aria-pressed"), "true", "пігулка «Агент» натиснута, поки приціл");
+  assert.equal(await btn.getAttribute("aria-pressed"), "false", "кнопка «Коментарі» від прицілу не натискається");
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "озброєно шар «Флоу», а не «Огляду»");
   await page.keyboard.press("c");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  await panelShut(page);
-  await btn.click();                                                  // кнопка діє так само, як клавіша
+  assert.equal(await pill.getAttribute("aria-pressed"), "false");
+  await pill.click();                                                 // пігулка діє так само, як клавіша
   await page.waitForSelector(LOCK);
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "пігулка панелі не відкриває");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
+  await btn.click();                                                  // «Коментарі» — лише панель: замка нема
+  await panelOpen(page);
+  assert.equal(await page.locator(LOCK).count(), 0, "кнопка «Коментарі» приціл не вмикає");
+  await btn.click();
   await panelShut(page);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
 
-test("3: «Макет» → «Флоу» → «Огляд» → «Флоу» → «Макет» при відкритій панелі: озброєний лише шар поточної поверхні; панель не закривається", async () => {
+test("3: «Макет» → «Флоу» → «Огляд» → «Флоу» → «Макет» при відкритій панелі: приціл не переходить між видами (озброєний лише шар, де його ввімкнули); панель не закривається", async () => {
   const page = await openFlow(FLOW, { mode: "none" });
   const armed = () => page.evaluate(() => ({
     flow: !!document.querySelector("#flow-root .fv-lock-comment"),
@@ -88,21 +101,31 @@ test("3: «Макет» → «Флоу» → «Огляд» → «Флоу» →
     panel: !document.getElementById("cmt-panel").hidden,
   }));
   await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?._inited);
+  await openCommentsPanel(page);                                        // 0.42: панель — кнопкою, C — приціл
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: false, panel: true }, "«Макет»: панель відкрита, приціл не озброєно");
   await page.keyboard.press("c");
-  await panelOpen(page);
-  assert.deepEqual(await armed(), { flow: false, overview: false, frame: true, panel: true }, "«Макет»");
-  await page.click(MODE("flow"));
-  await page.waitForSelector(LOCK);
-  assert.deepEqual(await armed(), { flow: true, overview: false, frame: false, panel: true }, "«Флоу»: панель лишилась, озброєно flc");
-  await page.click(MODE("overview"));
-  await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
-  assert.deepEqual(await armed(), { flow: false, overview: true, frame: false, panel: true }, "«Огляд»: flc вимкнено");
-  await page.click(MODE("flow"));
-  await page.waitForSelector(LOCK);
-  assert.deepEqual(await armed(), { flow: true, overview: false, frame: false, panel: true }, "повернення у «Флоу» (I3): режим знову озброєно");
-  await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?.commentMode);
-  assert.deepEqual(await armed(), { flow: false, overview: false, frame: true, panel: true }, "«Макет»: flc вимкнено, рамка озброєна");
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: true, panel: true }, "«Макет»: C озброїв рамку");
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: false, panel: true }, "«Флоу»: приціл Макета знято, нового нема; панель лишилась");
+  await flowLayerReady(page);
+  await page.keyboard.press("c");
+  await page.waitForSelector(LOCK);
+  assert.deepEqual(await armed(), { flow: true, overview: false, frame: false, panel: true }, "«Флоу»: C озброїв flc");
+  await page.click(MODE("overview"));
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: false, panel: true }, "«Огляд»: приціл flc не перейшов");
+  await page.waitForSelector("#canvas [data-comment-layer]", { state: "attached", timeout: 15000 });
+  await page.keyboard.press("c");
+  await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
+  assert.deepEqual(await armed(), { flow: false, overview: true, frame: false, panel: true }, "«Огляд»: C озброїв шар «Огляду»");
+  await page.click(MODE("flow"));
+  await page.waitForSelector("#flow-root .fv-node");
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: false, panel: true }, "повернення у «Флоу»: приціл «Огляду» знято, нового нема (0.42, раніше I3 озброював знову)");
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?._inited);
+  assert.deepEqual(await armed(), { flow: false, overview: false, frame: false, panel: true }, "«Макет»: нічого не озброєно, панель лишилась");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -131,6 +154,7 @@ test("5: дії панелі в «Флоу» діють на шар «Флоу»
   const page = await openFlowWithTeam(FLOW);
   resetComments(page);
   const id = await createPinInFlow(page, "a", SUBSCRIBE, "Закрити з панелі", { aud: "project" });
+  await openCommentsPanel(page);                                        // 0.42: створення піна панель не відкриває
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${id}"]`);
   await page.hover(`#cmt-panel .cmt-row[data-cid="${id}"]`);
   await page.locator(`#cmt-panel .cmt-row[data-cid="${id}"] [data-act="cmtres"]`).first().click();
@@ -169,8 +193,7 @@ test("6: панель коментарів стискає полотно — п�
   }
   const edge = await shown();
   assert.ok(edge && Math.abs(edge.x - target) < 30, `пін не вдалось поставити біля правого краю: ${JSON.stringify([edge, target])}`);
-  await page.keyboard.press("c");                                       // панель виїжджає: полотно стискається БЕЗ resize вікна
-  await panelOpen(page);
+  await openCommentsPanel(page);                                        // панель виїжджає (кнопка острівця; C — лише приціл): полотно стискається БЕЗ resize вікна
   await page.waitForFunction(() => {
     const p = document.querySelector("#flow-root [data-comment-layer]")?.shadowRoot?.querySelector(".pin:not(.cluster):not(.off)");
     if (!p) return false;
@@ -184,19 +207,19 @@ test("7: той самий коментар у «Макеті»: створен�
   resetComments();   // тести ділять сервер: пін з попереднього перехопив би клік по тій самій кнопці
   const page = await openFlow(FLOW);
   const id = await createPinInFlow(page, "a", SUBSCRIBE, "Перевірка Макета");
-  await page.keyboard.press("c");                                       // панель закрито (знімає озброєння)
-  await page.locator(MODE("layout")).click();
+  await page.locator(MODE("layout")).click();                           // 0.42: приціл уже витрачено, панель не відкривалась
   await page.goto(`${page.url().split("#")[0]}#it=it1&p=holovna`);
   await page.waitForFunction((id) => { const L = document.querySelector("iframe")?.contentWindow?.CommentLayer; return !!(L && L._inited && L.snapshot().comments.some((c) => c.id === id)); }, id, { timeout: 20000 });
   assert.notEqual(await page.evaluate((id) => document.querySelector("iframe").contentWindow.CommentLayer.focus(id), id), false, "Макет не знайшов елемент піна");
   await page.close();
 });
 
-test("8: командний канал: C відкриває #cmt-panel, пін «Команді» лягає в memo без запису на диск, на полотні — data-aud=project", async () => {
+test("8: командний канал: адресат «Коментарі» у формі → пін лягає в memo без запису на диск, на полотні — data-aud=project", async () => {
   const page = await openFlowWithTeam(FLOW);
-  const id = await createPinInFlow(page, "a", SUBSCRIBE, "Для команди", { aud: "project" });
-  await panelOpen(page);
-  assert.equal(await page.locator("#agent-panel:not([hidden])").count(), 0, "до Т-В21 C = панель «Коментарі», не «Агент»");
+  const id = await createPinInFlow(page, "a", SUBSCRIBE, "Для команди", { aud: "project" });   // 0.42: адресат «Коментарі» — чипом у формі
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "0.42: створення піна панель не відкриває");
+  await openCommentsPanel(page);
+  assert.equal(await page.locator("#agent-panel:not([hidden])").count(), 0, "командний пін — «Коментарі», не «Агент»");
   assert.ok(readTeamComments(page).some((c) => c.id === id), "коментар не доїхав до командного сховища");
   assert.ok(!readLocalComments(page).some((c) => c.id === id), "командний коментар потрапив на диск задачі");
   assert.equal(await page.locator("#flow-root [data-comment-layer] .pin[data-aud='project']").count(), 1);
@@ -232,7 +255,7 @@ async function zoomFar(page) {
   }
   return sOf(page);
 }
-const shut = async (page) => { await page.keyboard.press("c"); await panelShut(page); };   // знімає озброєння й закриває «Коментарі»
+const shut = (page) => closeCommentsPanel(page);   // 0.42: закриває панель «Коментарі» кнопкою острівця (закрита — нічого не робить); приціл від панелі не залежить
 
 test("9: бейдж-лічильник із ЛОКАЛЬНИМ піном відкриває «Агент», а не «Коментарі»; кадр наближується", async () => {
   resetComments();
@@ -356,8 +379,7 @@ test("12: «Показати» відкриває ІНШИЙ флоу, що по
   const page = await openFlowWithTeam(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }] });
   assert.match(await hash(page), /m=f/);
   const id = readTeamComments(page)[0].id;
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${id}"]`);
   const flowBefore = await page.evaluate(() => (location.hash.match(/fl=([^&]+)/) || [])[1] ?? null);
   assert.notEqual(flowBefore, "g", "стартуємо не в «g»");
@@ -378,8 +400,7 @@ test("13: «Показати» на відкритих віртуальних ф
   const draft = await openFlowWithTeam({ version: 3, flows: [] }, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }] });   // `flows: []` → чернетка `__draft` з усіма сторінками
   await draft.waitForSelector("#flow-head .fv-draft-badge");
   const id = readTeamComments(draft)[0].id;
-  await draft.keyboard.press("c");
-  await panelOpen(draft);
+  await openCommentsPanel(draft);
   await draft.waitForSelector(`#cmt-panel .cmt-row[data-cid="${id}"]`);
   await draft.locator('[data-layer-ref]').first().waitFor();
   await draft.locator(showBtn(id)).click();
@@ -395,8 +416,7 @@ test("13: «Показати» на відкритих віртуальних ф
   await loose.waitForFunction(() => document.querySelector("#flow-head")?.textContent.length > 0);
   await settleFlow(loose);
   const lid = readTeamComments(loose)[0].id;
-  await loose.keyboard.press("c");
-  await panelOpen(loose);
+  await openCommentsPanel(loose);
   await loose.locator(showBtn(lid)).click();
   await loose.waitForSelector(PIN, { timeout: 8000 });
   await settleFlow(loose);
@@ -410,8 +430,7 @@ test("14: сторінки піна нема в жодному флоу — «П
   const page = await openFlowWithTeam(ONLY_A, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }] });   // `poshuk` без вузла й не в іншому флоу
   await page.waitForSelector("[data-loose]", { timeout: 15000 });
   const id = readTeamComments(page)[0].id;
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.locator(showBtn(id)).click();
   await page.waitForFunction(() => /p=poshuk/.test(location.hash) && !/m=f/.test(location.hash), null, { timeout: 10000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await hash(page)}`); });
   assert.match(await hash(page), /p=poshuk/);
@@ -439,8 +458,8 @@ test("15: «Коментар» у панелі дій: лише екран і р
   await sel("a");
   await page.waitForSelector('.fv-act [data-act="comment"]');
   await page.locator('.fv-act [data-act="comment"]').click();
-  await panelOpen(page);
   await page.waitForSelector("[data-comment-layer] .compose textarea", { timeout: 8000 });
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "0.42: дія вузла «Коментар» панель не відкриває — лише форму на кадрі");
   await page.locator("[data-comment-layer] .compose textarea").fill("Перевірка дії Коментар");
   await page.keyboard.press("Enter");
   const c = await waitComment(page, /Перевірка дії Коментар/);
@@ -498,8 +517,7 @@ test("B: два швидких «Показати»: другий — на пі�
   resetTeamComments();
   const page = await openFlowWithTeam(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат", aud: "project" }] });
   const [id1, id2] = readTeamComments(page).map((c) => c.id);
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id2));
   await page.evaluate(([a, b]) => { document.querySelector(`#cmt-panel .cmt-row[data-cid="${a}"]`).click(); document.querySelector(`#cmt-panel .cmt-row[data-cid="${b}"]`).click(); }, [id1, id2]);
   await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
@@ -520,8 +538,7 @@ test("B2: другий «Показати» новіший за перший: с
   resetTeamComments();
   const page = await openFlowWithTeam(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат", aud: "project" }] });
   const [id1, id2] = readTeamComments(page).map((c) => c.id);
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id2));
   const gate = await gateTask(page);
   gate.arm();
@@ -566,8 +583,7 @@ test("C: два швидких «Показати» на піни РЯДКА С�
       edges: [{ from: "s2", to: "b" }, { from: "b", to: "e2" }], path: ["s2", "b", "e2"] }] };
   const page = await openFlowWithTeam(FLOW_ST2, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку в стані", aud: "project" }, { page: "poshuk", target: "ol li:nth-child(2)", text: "Другий результат у стані", aud: "project" }] });
   const [id1, id2] = readTeamComments(page).map((c) => c.id);
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id2));
   await page.evaluate(([a, b]) => { document.querySelector(`#cmt-panel .cmt-row[data-cid="${a}"]`).click(); document.querySelector(`#cmt-panel .cmt-row[data-cid="${b}"]`).click(); }, [id1, id2]);
   await page.waitForFunction(() => /fl=g(&|$)/.test(location.hash), null, { timeout: 8000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
@@ -593,8 +609,7 @@ test("C2: пін рядка стану відкритого флоу, а ряд�
   await page.waitForSelector("#flow-root .fv-node");
   await settleFlow(page);
   assert.equal(await page.locator('.fv-node[data-node="a"].full').count(), 0, "до «Показати» вузол згорнутий");
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id));
   await page.locator(showBtn(id)).click();
   await page.waitForFunction(() => /p=poshuk/.test(location.hash) && !/m=f/.test(location.hash), null, { timeout: 10000 }).catch(async (e) => { throw new Error(`${e.message}; hash=${await nowHash(page)}`); });
@@ -609,8 +624,7 @@ test("D: відкладений «Показати» (інший флоу ще �
   resetTeamComments();
   const page = await openFlowTwoTasksTeam(FLOW_TWO, FLOW_B, { seedA: seedTeam, seedB: seed });
   const id = readTeamComments(page)[0].id;
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id));
   const gate = await gateTask(page);
   gate.arm();
@@ -629,7 +643,7 @@ test("D: відкладений «Показати» (інший флоу ще �
   assert.deepEqual(await focusCalls(page), [], "старий клік не летів до піна в новій задачі");
   assert.match(await nowHash(page), /t=tb.*m=f|m=f.*t=tb/, "лишились у «Флоу» нової задачі");
   assert.doesNotMatch(await nowHash(page), /p=poshuk/, "«Макет» не відкривався");
-  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) { await page.keyboard.press("c"); await panelOpen(page); }
+  await openCommentsPanel(page);
   await page.waitForSelector("#cmt-panel .ag-top");
   assert.equal(await page.locator(SEL_CARD).count(), 0, "вибору піна від старого кліку нема");
   assert.deepEqual(page.__errors, []);
@@ -640,8 +654,7 @@ test("E: відкладений «Показати», вихід із «Флоу
   resetTeamComments();
   const page = await openFlowWithTeam(FLOW_TWO, { seed: [{ page: "poshuk", target: "#q", text: "Поле пошуку", aud: "project" }] });
   const id = readTeamComments(page)[0].id;
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
   await page.waitForSelector(showBtn(id));
   const gate = await gateTask(page);
   gate.arm();
@@ -659,7 +672,7 @@ test("E: відкладений «Показати», вихід із «Флоу
   await page.waitForTimeout(600);
   assert.deepEqual(await focusCalls(page), [], "запізнілий показ не летів до піна після повернення");
   assert.match(await nowHash(page), /m=f/, "повернулись у «Флоу»");
-  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) { await page.keyboard.press("c"); await panelOpen(page); }
+  await openCommentsPanel(page);
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${id}"]`);
   assert.equal(await page.locator(SEL_CARD).count(), 0, "запізнілого вибору піна нема");
   assert.deepEqual(page.__errors, []);
@@ -688,8 +701,9 @@ test("G: останню задачу видалено із відкритого 
   resetComments();
   const seed = [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }];
   const page = await openFlowTwoTasks(FLOW_TWO, FLOW_TWO, { seedA: seed, seedB: seed });
-  await page.keyboard.press("c");
-  await panelOpen(page);
+  await openCommentsPanel(page);
+  await flowLayerReady(page);
+  await page.keyboard.press("c");                                       // 0.42: панель — кнопкою, приціл — C; екран «Задачі» знімає обоє
   await page.waitForSelector(LOCK);
   await page.click('#tabs [data-act="home"]');
   const del = async (id) => {
@@ -708,19 +722,21 @@ test("G: останню задачу видалено із відкритого 
   await page.close();
 });
 
-test("без командного каналу клавіша C у «Флоу» діє як G: відкриває #agent-panel, «Коментарі» недосяжні, пін — агентський (DВ4, Т-В21)", async () => {
+test("без командного каналу клавіша C у «Флоу» — той самий приціл, що G: жодної панелі, «Коментарі» недосяжні, у формі нема перемикача, пін — агентський (DВ4, 0.42)", async () => {
   resetComments();
   const page = await openFlowSolo(FLOW);
+  await flowLayerReady(page);
   await page.keyboard.press("c");
-  await page.waitForSelector("#agent-panel:not([hidden])");
   await page.waitForSelector(LOCK);
-  assert.equal(await page.evaluate(() => window.__dcPinAud()), "local");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
+  assert.equal(await page.locator("#agent-panel").isVisible(), false, "0.42: приціл «Агент» не відкриває");
   assert.equal(await page.locator("#cmt-panel").isVisible(), false);
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "кнопки C без команди нема");
+  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "кнопки «Коментарі» без команди нема");
   await page.locator('[data-layer-ref="a"]').first().click();
   await settleFlow(page);
   await clickAt(page, await elementPoint(page, "a", SUBSCRIBE));
   await page.locator("[data-comment-layer] .compose textarea").fill("C як G");
+  assert.equal(await page.locator("[data-comment-layer] .compose .caud .caud-b").count(), 0, "одна аудиторія — перемикача адресата нема");
   await page.keyboard.press("Enter");
   const c = await waitComment(page, /C як G/);
   assert.notEqual(c._aud, "project");

@@ -52,9 +52,9 @@ test("тост новин: «Показати» відкриває «Комен�
   assert.equal(state.s, false);
 });
 
-test("«Огляд»: аудиторія «AI» має підказку під чипом, як і «Команді»", () => {
-  assert.match(src, /\{ id: 'local', label: t\('audChipLocal'\), icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR, private: true \}/);
-  assert.match(src, /\{ id: 'project', label: t\('audChipTeam'\), icon: 'team', note: t\('audChipTeamNote'\) \}/);
+test("«Огляд»: аудиторія «Агент» має підказку під чипом, як і «Коментарі» (0.42: іконки agent / comment)", () => {
+  assert.match(src, /\{ id: 'local', label: t\('audChipLocal'\), icon: 'agent', mark: 'agent', color: LOCAL_PIN_COLOR, private: true \}/);
+  assert.match(src, /\{ id: 'project', label: t\('audChipTeam'\), icon: 'comment', note: t\('audChipTeamNote'\) \}/);
 });
 
 test("cmtassign / cmtunassign ставлять і знімають доручення Claude через setMeta", () => {
@@ -99,12 +99,11 @@ test("відкриття панелі посуває маркер «бачив»
   assert.match(body, /cmtRefreshLocal\(\);/, "свіжість локальних піни на відкритті");
 });
 
-test("панель, острівець і дерево отримують дані «нових»; «Огляд» — комбінований із памʼяттю адресата", () => {
+test("панель, острівець і дерево отримують дані «нових»; «Огляд» — комбінований, адресат без памʼяті (0.42)", () => {
   assert.match(fn("paintComments"), /teamDown: cmtTeamDown,\s+rows: true, searching: cmtSearching \|\| cmtQuery !== ''[^\n]*\n[^\n]*\n\s+fresh: cmtFresh/);
   assert.match(fn("paintIsland"), /commentsNew: cmtNewsN/);
   assert.match(src, /news: cmtNewsPages\[p\.id\] \|\| 0,/);
-  assert.match(src, /defaultAudience: \(\) => \{ try \{ return localStorage\.getItem\(CMT_AUD_KEY\); \} catch \(e\) \{ return null; \} \},/);
-  assert.match(src, /onAudiencePick: \(id\) => \{ try \{ localStorage\.setItem\(CMT_AUD_KEY, id\); \} catch \(e\) \{\} \},/);
+  assert.doesNotMatch(src, /defaultAudience|onAudiencePick|CMT_AUD_KEY|dc-cmt-aud/, "0.42: памʼяті адресата нема — щоразу «Агент»");
 });
 
 test("знімок коментатора веде «нові»: ready, change і перемикання виду кличуть cmtNewsUpdate", () => {
@@ -457,11 +456,11 @@ test("права перевіряються й у діях, а не лише в 
 });
 
 test("маркер відповідей без команди: окремий ключ dc-seen-r, база й запис ТІЛЬКИ відповідей, isNew бачить обʼєднання (поведінка cmtSeenSet/cmtMarkSeen)", () => {
-  const store = new Map();
   const code = `${["loadSeen", "saveSeen", "cmtSeenSet", "cmtMarkSeen"].map((n) => `function ${n}${/function \w+(\([^)]*\))/.exec(src.slice(src.indexOf(`function ${n}(`)))[1]} ${fn(n)}`).join("\n")}
     ${/^const cmtReplySeenKey = .*$/m.exec(src)[0]}
     ${/^const cmtSeenKey = .*$/m.exec(src)[0]}
     return { cmtSeenSet, cmtMarkSeen };`;
+  const store = new Map();
   const mk = (team) => new Function("localStorage", "readSeen", "writeSeen", "baseline", "markSeen", "seenKey", "replySeenKey", "spaceNow", "currentTaskId", "cmtTeamDown", "noTeamComments", code)(
     { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
     (raw) => (raw ? new Set(JSON.parse(raw)) : null), (set) => JSON.stringify([...set]),
@@ -579,16 +578,18 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.match(src, /commentsHost\('flow', \{ bottomInset: \(\) => islandInsetOver\(flowRootEl\.getBoundingClientRect\(\)\), enterSends: true \}\)/, "низ — від `#flow-root`, Enter надсилає");
   assert.equal(src.match(/rightInset: \(\) =>/g).length, 1, "rightInset — лише в commentsHost");
   const ev = [];
-  const store = new Map();
-  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "CMT_AUD_KEY", "localStorage", "queueMicrotask", "window",
+  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "queueMicrotask", "window", "cmtGestureOk",
     `function commentsHost(src, extra) ${body}\nreturn commentsHost;`);
   const cmtEl = { hidden: false, getBoundingClientRect: () => ({ width: 320 }) };
   const canvasEl = { getBoundingClientRect: () => ({ top: 1 }) };
   const win = { __dcCmtTheme: () => "TH", __dcCmtLabels: () => "LB" };
-  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), "K",
-    { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, (fn2) => fn2(), win)(src, extra);
+  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), (fn2) => fn2(), win, (v) => `g:${v}`)(src, extra);
   const host = h(true);
-  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "defaultAudience", "labels", "onAudiencePick", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort());
+  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "enterSends", "gesture", "labels", "live", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort(),
+    "0.42: без defaultAudience / onAudiencePick");
+  assert.equal(host.gesture(), "g:overview", "0.42 (⌥ всюди): «Огляд» питає ворота жесту свого виду");
+  assert.equal(h(true, undefined, "flow").gesture(), "g:flow", "«Флоу» — свого");
+  assert.equal(host.live, true, "0.42: живий прототип — приціл на один коментар"); assert.equal(host.enterSends, true, "0.42: Enter надсилає");
   assert.equal(host.rightInset(), 320);
   assert.equal(h(false).rightInset(), 0, "панель закрита — відступу нема");
   assert.equal(h(false, undefined, "canvas", true).rightInset(), 280, "Т-В21: відкрита панель «Агент» теж не накриває форму піна");
@@ -596,7 +597,6 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.equal(host.theme(), "TH"); assert.equal(host.labels(), "LB");
   host.onReady(); host.onChange({ comments: [] }); host.onSelect("c1"); host.onMode(1);
   assert.deepEqual(ev, [["canvas", { ev: "ready" }], ["canvas", { ev: "change", snapshot: { comments: [] } }], ["canvas", { ev: "select", id: "c1" }], ["canvas", { ev: "mode", on: true }]]);
-  assert.equal(host.defaultAudience(), null); host.onAudiencePick("project"); assert.equal(host.defaultAudience(), "project");
   /* src підставляється в події; `extra` перекриває й доповнює (В10b: відступи від `#flow-root`) */
   ev.length = 0;
   const x = h(true, { rightInset: () => 7, enterSends: true }, "flow");
@@ -618,7 +618,7 @@ test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд
   const flowBranch = body.slice(0, body.indexOf("flowRootEl.hidden = true;"));
   assert.ok(flowBranch.indexOf("buildFlow(") > 0 && flowBranch.indexOf("buildFlow(") < flowBranch.indexOf("ensureFlc().enter()"), "enter після buildFlow");
   assert.ok(flowBranch.indexOf("ovc.leave()") < flowBranch.indexOf("ensureFlc().enter()"), "ovc.leave() раніше за flc.enter()");
-  assert.match(flowBranch, /\(cmtOpen \|\| gArmed\(\)\) && flc\.layer && !flc\.layer\.commentMode\) flc\.layer\.setCommentMode\(true\)/, "I3: повернулись при відкритій панелі — режим озброєно");
+  assert.doesNotMatch(body, /setCommentMode|applyPinAud/, "0.42: applyMode прицілу не озброює — свіжий шар не озброєний, його стан повідомляє `ready`");
   assert.ok(body.slice(body.indexOf("flowRootEl.hidden = true;")).includes("flc?.leave();"), "поза «Флоу» flc вимкнено (одним рядком для «Огляду» й «Макета»)");
   const uses = src.split("\n").filter((l) => /ensureFlc\(\)/.test(l) && !/^\s*(\/\*|\*)/.test(l));
   assert.equal(uses.length, 2, "піднімається лише з applyMode (визначення + один виклик): ліниво, не при старті");
@@ -633,13 +633,14 @@ test("applyMode: «Флоу» — flc.enter() ПІСЛЯ buildFlow; «Огляд
   assert.match(fn("blankStage"), /flc\?\.leave\(\)/);
 });
 
-test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й озброює шар при відкритій панелі", () => {
+test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й знімає приціл (0.42), а не озброює шар", () => {
   const b = fn("cmtViewSwitch"), i = b.indexOf("surface === 'flow'");
   assert.ok(i > 0, "є гілка flow");
   const br = b.slice(i, b.indexOf("} else {", i));
   assert.match(br, /cmtLayer\(\)/);
   assert.doesNotMatch(br, /ovc\./, "ні знімок, ні шар «Огляду» у «Флоу» не потрібні");
-  assert.match(br, /L && \(cmtOpen \|\| gArmed\(\)\) && !L\.commentMode\) L\.setCommentMode\(true\)/);
+  assert.doesNotMatch(br, /setCommentMode\(true\)|applyPinAud/, "0.42: перемикання виду шар не озброює");
+  assert.match(b, /cmtAim = false; cmtTool = null;/, "0.42: приціл не переходить між видами");
 });
 
 /* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */
@@ -690,10 +691,11 @@ test("кластер «Флоу» (DВ9): у «хоч один командни�
   assert.match(src, /filter\(\(x\) => pinOnLayer\(x\) && cardsOfPin\(x, \[card\]\)\.length\)/, "onCluster фільтрує за тим, що малює шар");
 });
 
-test("дія вузла «Коментар»: onComment кличе flowComment → панель, кадр у центр, flc.composeAt; тости nogeo/nocard/noelement", () => {
+test("дія вузла «Коментар»: onComment кличе flowComment → кадр у центр, flc.composeAt (0.42: без панелі); тости nogeo/nocard/noelement", () => {
   assert.match(src, /onOpenFlow: \(id\) => openFlow\(id\),\s*onComment: \(ref\) => flowComment\(ref\),/);
   const b = fn("flowComment");
-  assert.ok(b.indexOf("setCommentsOpen(true)") < b.indexOf("flowView?.focus(ref)") && b.indexOf("flowView?.focus(ref)") < b.indexOf("flc?.composeAt(ref)"), "панель → кадр → форма");
+  assert.ok(b.indexOf("flowView?.focus(ref)") > 0 && b.indexOf("flowView?.focus(ref)") < b.indexOf("flc?.composeAt(ref)"), "кадр → форма");
+  assert.doesNotMatch(b, /setCommentsOpen|armAsk|toggleAim|gArmed/, "0.42: дія вузла панелей не відкриває й прицілу не вмикає — адресат у полі");
   assert.match(b, /r === 'nogeo' \|\| r === 'nocard'\) toast\(t\('fpnNoGeo'\)\); else if \(r === 'noelement'\) toast\(t\('fpnNoElement'\)\)/);
 });
 
@@ -713,11 +715,13 @@ test("i18n: fpnComment/fpnNoGeo/fpnNoElement — у UK і EN", () => {
   for (const k of ["fpnComment", "fpnNoGeo", "fpnNoElement"]) assert.equal((i18n.match(new RegExp(`^  ${k}: '`, "gm")) || []).length, 2, `${k}: UK + EN`);
 });
 
-test("поправка 2: форма піна агента (pinAud === 'local') надсилає fgSendAgent; команда/без адресата — загальний підпис; ключ в обох мовах", async () => {
-  assert.match(src, /pinAud === 'local' \? \{ \.\.\.L, placeholder: L\.placeholderLocal, submit: t\('fgSendAgent'\) \}/);
-  assert.ok(!/placeholder: L\.placeholderProject, submit/.test(src), "для команди підпис не міняється");
+test("0.42: підписи форми піна — один набір `cmtLabelsPins(t)`; адресат у полі, а не `pinAud`; «Надіслати» для обох (fgSendAgent не потрібен)", async () => {
+  assert.match(src, /window\.__dcCmtLabels = \(\) => cmtLabelsPins\(t\);/);
+  assert.doesNotMatch(src, /pinAud|fgSendAgent/, "підміни підпису за адресатом у застосунку нема: плейсхолдер за адресатом обирає коментатор");
   const { DICT } = await import("../app/i18n.js");
-  assert.equal(DICT.uk.fgSendAgent, "Надіслати агенту");
+  assert.equal(DICT.uk.cmtFormSend, "Надіслати");
+  assert.equal(DICT.en.cmtFormSend, "Post");
+  assert.equal(DICT.uk.fgSendAgent, "Надіслати агенту", "ключ лишається в словнику (не використовується застосунком)");
   assert.equal(DICT.en.fgSendAgent, "Send to agent");
 });
 

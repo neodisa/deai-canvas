@@ -71,21 +71,22 @@ export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
 }
 
 /**
- * Модель `agent` для `islandHTML` / `setIslandAgent`. Бейдж: бурштиновий — чекають відповіді, інакше нейтральний — відкриті.
- * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. «+»: підпис без клавіші, клавіша «G» — окремо (підказка бере її з `data-tip-kbd`).
- * `attrs` пігулки й «+» — дії делегації `#hud` (`agent`, `askagent`): їх ставить ДС, мосту в `island-host.js` нема.
+ * Модель `agent` для `islandHTML` / `setIslandAgent` (0.42, коментар без режиму): пігулка — приціл на один коментар агенту
+ * (`askagent`; натиснута, поки `aim`), лічильник поруч — окрема кнопка панелі «Агент» (`agent`; натиснута, поки `panel`). «+» нема.
+ * Лічильник: бурштиновий — чекають відповіді, інакше нейтральний — відкриті; нічого — «0» (кнопка лишається, панель відкривається завжди).
+ * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. `attrs` — дії делегації `#hud`: їх ставить ДС.
  * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
  */
-export function islandAgentModel({ state, t, intro = false, pressed = false, awaiting = 0, open = 0, alert = false, addPressed = false, chips = [] }) {
+export function islandAgentModel({ state, t, intro = false, aim = false, panel = false, awaiting = 0, open = 0, alert = false, chips = [] }) {
   const words = islandWords(t);
   const name = t("agTitle");
   return {
     state, words, name,
     live: state === "idle" ? name : `${name}: ${words[state]}`,
-    key: "island", intro: !!intro, pressed: !!pressed, attrs: 'data-act="agent"',
-    count: awaiting > 0 ? { text: awaiting, tone: "warn" } : open > 0 ? { text: open, tone: "neutral" } : null,
+    key: "island", intro: !!intro, pressed: !!aim, attrs: 'data-act="askagent"',
+    count: awaiting > 0 ? { text: awaiting, tone: "warn" } : { text: open > 0 ? open : 0, tone: "neutral" },
+    counter: { label: t("agPanel"), pressed: !!panel, attrs: 'data-act="agent"' },
     alert: alert ? t("agNoticed") : null,
-    add: { label: t("islAskAgent"), kbd: "G", pressed: !!addPressed, attrs: 'data-act="askagent"' },
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
 }

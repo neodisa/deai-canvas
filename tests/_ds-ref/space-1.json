@@ -1525,6 +1525,20 @@
   "font-weight": "400",
   "line-height": "18px"
  },
+ "island/counter/open": {
+  "height": "36px",
+  "padding": "0px",
+  "border-radius": "18px",
+  "background-color": "oklch(0.236 0 162)",
+  "background-image": "none",
+  "color": "oklch(0.965 0 162)",
+  "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0 162 / 0.1) 0px 0px 0px 1px inset",
+  "outline": "oklch(0.965 0 162) none 3px",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-size": "13px",
+  "font-weight": "400",
+  "line-height": "18px"
+ },
  "number/axis/rest": {
   "height": "32px",
   "padding": "0px 6px",

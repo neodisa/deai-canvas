@@ -114,3 +114,33 @@ test("краї рядка чипів: гасне лише той, за яким 
   assert.doesNotThrow(() => attachIsland({ querySelector: () => ({ ownerDocument: { defaultView: null } }) }),
     "рядок в інертному документі (DOMParser, <template>) — нічого");
 });
+
+/* ---- Deai 0.42: лічильник окремою кнопкою (`agent.counter`) ---- */
+test("0.42: `agent.counter` — бейдж у сусідній кнопці `.ds-island__counter[data-island=count]`, а не в пігулці; aria-pressed, aria-label, data-tip, attrs", () => {
+  const html = islandHTML({ agent: agent("waiting", { count: { text: 2, tone: "warn" }, pressed: true,
+    attrs: 'data-act="askagent"', counter: { label: "Agent panel", pressed: true, attrs: 'data-act="agent"' } }) });
+  const pill = html.slice(html.indexOf('<button type="button" class="ds-island__pill"'), html.indexOf("</button>") + 9);
+  assert.doesNotMatch(pill, /ds-island__count|ds-badge/, "у пігулці бейджа нема");
+  assert.match(pill, /data-act="askagent" aria-pressed="true"/, "пігулка натиснута за agent.pressed (приціл)");
+  assert.match(html, /<\/button><button type="button" class="ds-island__counter" data-island="count" data-act="agent" aria-pressed="true" aria-label="Agent panel" data-tip="Agent panel"><span class="ds-badge ds-badge--warn ds-badge--sm">2<\/span><\/button>/,
+    "лічильник — одразу за пігулкою, натиснутий за counter.pressed (панель)");
+  assert.equal((html.match(/data-island="count"/g) || []).length, 1);
+  const off = islandHTML({ agent: agent("idle", { count: { text: 0 }, counter: { label: "Agent panel" } }) });
+  assert.match(off, /class="ds-island__counter" data-island="count" aria-pressed="false" aria-label="Agent panel"/, "без pressed — false, без attrs — нічого зайвого");
+  assert.match(off, /ds-badge[^>]*>0<\/span><\/button>/, "нуль лишається видимим");
+});
+
+test("0.42: без `counter` розмітка байт у байт як було — бейдж лишається в пігулці (`.ds-island__count`)", () => {
+  const html = islandHTML({ agent: agent("waiting", { count: { text: 2, tone: "warn" }, alert: "2 checks pending", pressed: true }) });
+  assert.match(html, /<span class="ds-island__count"><span class="ds-badge ds-badge--warn ds-badge--sm">2<\/span><\/span><span class="ds-island__alert" aria-hidden="true"><\/span><\/button><\/div>/);
+  assert.doesNotMatch(html, /ds-island__counter|data-island="count"/);
+});
+
+test("0.42: setIslandAgent — з лічильником оновлює його бейдж і aria-pressed, без нього — `.ds-island__count` у пігулці (як було)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+  const set = src.slice(src.indexOf("export function setIslandAgent("));
+  assert.match(set, /const counter = island\.querySelector\('\[data-island="count"\]'\);/);
+  assert.match(set, /if \(counter\) \{ counter\.innerHTML = countHTML\(agent\.count\); counter\.setAttribute\("aria-pressed", String\(!!agent\.counter\?\.pressed\)\); \}/);
+  assert.match(set, /else pill\.querySelector\("\.ds-island__count"\)\.innerHTML = countHTML\(agent\.count\);/);
+});

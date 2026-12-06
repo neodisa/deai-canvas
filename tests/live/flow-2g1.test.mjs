@@ -32,7 +32,9 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const ICON = '#bar button[data-dd="export"]';
 const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
 const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
-const PILL = '#hud [data-act="agent"]';
+/* 0.42: капсула агента — пігулка `AIM` (`askagent`: приціл на один коментар) і ПОРУЧ окрема кнопка-лічильник `PILL` (`agent`: панель «Агент»). Старі клики по `PILL` — відкриття/закриття панелі. */
+const PILL = '#hud [data-island="count"][data-act="agent"]';
+const AIM = '#hud [data-act="askagent"]';
 const WALK = ".fv-walk:not([hidden])";
 const WALKBTN = "#flow-head #walkbtn";
 const CYR = /[Ѐ-ӿ]/;
@@ -253,35 +255,47 @@ test("3 (P3): панелька проходу — один aria-live, смуга
   await en.close();
 });
 
-test("4 (P4, поправка 2): «+» усередині пігулки «Агент» озброює G (aria-pressed, панель «Агент» відкрита); повторний клік і Esc знімають; окремого askagent і «+» у шапках нема; форма піна агента — з маркою й «Надіслати агенту», форма C — без них", async () => {
+test("4 (P4, 0.42): пігулка «Агент» озброює одноразовий приціл (aria-pressed, жодної панелі); лічильник поруч — окрема кнопка панелі; «+» нема; повторний клік і Esc знімають; у формі піна адресат «Агент» за замовчуванням, Tab і чип міняють, кнопка «Надіслати»", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const PLUS = '#hud .ds-island__agent [data-act="askagent"]';
-  assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 1, "рівно один askagent");
-  assert.equal(await page.locator(PLUS).count(), 1, "askagent — усередині групи пігулки «Агент»");
-  assert.equal(await page.locator(`#hud [data-act="askagent"]:not(.ds-island__agent [data-act="askagent"])`).count(), 0, "окремої кнопки G поруч із C нема");
-  assert.equal(await page.locator(`${PLUS} .ico use[href="#i-plus"]`).count(), 1, "«+» з іконкою plus");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 1, "рівно один askagent — пігулка");
+  assert.equal(await page.locator(`${AIM}.ds-island__pill`).count(), 1, "askagent — сама пігулка «Агент»");
+  assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» нема (0.42)");
+  assert.equal(await page.locator(`${AIM} [data-island="count"], ${AIM} .ds-island__count`).count(), 0, "лічильник — не всередині пігулки");
+  assert.equal(await page.locator(PILL).count(), 1, "лічильник — окрема кнопка панелі «Агент»");
+  assert.match((await page.locator(PILL).innerText()).trim(), /^\d+$/, "лічильник завжди показує число («0», коли нічого)");
   assert.equal(await page.locator("#isl-tools button button").count(), 0, "кнопка в кнопці не вкладена");
-  assert.equal(await page.locator(PLUS).getAttribute("aria-pressed"), "false");
-  // «+» → G озброєно, «Агент» відкрито
-  await page.locator(PLUS).click();
+  assert.equal(await page.locator(AIM).getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "false");
+  const hidden = (sel) => page.locator(sel).evaluate((e) => e.hidden);
+  // пігулка → приціл, жодної панелі
+  await page.locator(AIM).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
-  await page.waitForSelector("#agent-panel:not([hidden])");
-  assert.equal(await page.locator(PLUS).getAttribute("aria-pressed"), "true", "G озброєно");
-  // у шапках панелей «+» нема
+  assert.equal(await page.locator(AIM).getAttribute("aria-pressed"), "true", "приціл озброєно");
+  assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "false", "лічильник від прицілу не натискається");
+  assert.equal(await hidden("#agent-panel"), true, "пігулка «Агент» панель не відкриває");
+  assert.equal(await hidden("#cmt-panel"), true);
   assert.equal(await page.locator('#agent-panel [data-ag="add"]').count(), 0, "у шапці «Агента» «+» нема");
   // повторний клік знімає
-  await page.locator(PLUS).click();
+  await page.locator(AIM).click();
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", PLUS);
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", AIM);
   // Esc знімає
-  await page.locator(PLUS).click();
+  await page.locator(AIM).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", PLUS);
-  // пін із озброєним G: форма агента
-  await page.locator(PLUS).click();
+  await page.waitForFunction((s) => document.querySelector(s)?.getAttribute("aria-pressed") === "false", AIM);
+  // лічильник — панель «Агент» (aria-pressed = панель), приціл не чіпає
+  await page.locator(PILL).click();
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "true", "панель відкрита");
+  assert.equal(await page.locator(AIM).getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "лічильник приціл не вмикає");
+  await page.locator(PILL).click();
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.hidden !== false);
+  // пін: приціл → клік по кадру → форма; приціл витрачено
+  await page.locator(AIM).click();
   await page.waitForSelector("#flow-root .fv-lock-comment");
   await page.waitForTimeout(450);
   await page.locator('[data-layer-ref="a"]').first().click();
@@ -289,31 +303,36 @@ test("4 (P4, поправка 2): «+» усередині пігулки «Аг
   const SUB = (e) => e.tag === "button" && /підписатися/i.test(e.text);
   await clickAt(page, await elementPoint(page, "a", SUB));
   await page.waitForSelector("[data-comment-layer] .compose textarea");
-  assert.equal(await page.locator("[data-comment-layer] .compose .cagent").count(), 1, "форма агента: марка агента в шапці");
-  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати агенту");
+  assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "форму відкрито — приціл витрачено (одноразовий)");
+  assert.equal(await page.locator(AIM).getAttribute("aria-pressed"), "false");
+  const chip = (aud) => page.locator(`[data-comment-layer] .compose .caud-b[data-pick="${aud}"]`);
+  assert.equal(await chip("local").getAttribute("aria-pressed"), "true", "адресат за замовчуванням — «Агент»");
+  assert.equal((await chip("local").innerText()).trim(), "Агент");
+  assert.equal((await chip("project").innerText()).trim(), "Коментарі");
+  assert.equal(await page.locator("[data-comment-layer] .pin.draft.agent").count(), 1, "чернетка піна з маркою агента");
+  assert.equal(await page.locator("[data-comment-layer] .compose textarea").getAttribute("placeholder"), "Що змінити?");
+  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати");
+  // Tab у полі — «Коментарі»: плейсхолдер і чернетка слідують; Shift+Tab — назад
+  await page.locator("[data-comment-layer] .compose textarea").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await chip("project").getAttribute("aria-pressed"), "true", "Tab → «Коментарі»");
+  assert.equal(await page.locator("[data-comment-layer] .compose textarea").getAttribute("placeholder"), "Коментар");
+  assert.equal(await page.locator("[data-comment-layer] .pin.draft").count(), 1);
+  assert.equal(await page.locator("[data-comment-layer] .pin.draft.agent").count(), 0, "чернетка команди — без марки агента");
+  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати", "кнопка та сама для обох адресатів");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await chip("local").getAttribute("aria-pressed"), "true", "Shift+Tab → «Агент»");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("[data-comment-layer] .compose"));
-  await page.keyboard.press("Escape");
-  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  // C (команда): форма без марки й без «Надіслати агенту»
-  await page.click(BTN_COMMENTS);
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-  await page.waitForSelector("#flow-root .fv-lock-comment");
+  assert.equal(await page.locator("[data-comment-layer] .pin.draft").count(), 0, "Esc: чернетка зникла разом із формою");
   assert.equal(await page.locator('#cmt-panel [data-act="cmtnew"]').count(), 0, "у шапці «Коментарів» «+» нема");
-  await page.waitForTimeout(450);
-  await page.locator('[data-layer-ref="a"]').first().click();
-  await settleFlow(page);
-  await clickAt(page, await elementPoint(page, "a", SUB));
-  await page.waitForSelector("[data-comment-layer] .compose textarea");
-  assert.equal(await page.locator("[data-comment-layer] .compose .cagent").count(), 0, "форма C: марки нема");
-  assert.notEqual((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати агенту");
-  await page.keyboard.press("Escape");
   assert.deepEqual(page.__errors, []);
   await page.close();
   const solo = await openFlowSolo(FLOW);
   await settleFlow(solo);
   assert.equal(await solo.locator('[data-act="cmtnew"]').count(), 0);
   assert.equal(await solo.locator(BTN_COMMENTS).count(), 0, "без команди нема й самих «Коментарів»");
+  assert.equal(await solo.locator(AIM).count(), 1, "пігулка «Агент» лишається");
   assert.deepEqual(solo.__errors, []);
   await solo.close();
 });

@@ -304,7 +304,9 @@ test("a: простір без інтеграцій із модулем коме
   await page.click('#hud [data-act="comments"]');
   await page.waitForSelector('#cmt-panel .ag-top', { timeout: 10000 });
   assert.equal(await page.locator('#cmt-panel [data-act="cmtfilter"]').count(), 0, "вкладок «Кому» нема: адресатів розділено панелями (DВ10)");
-  assert.equal(await page.evaluate(() => window.__dcPinAud()), "project", "C озброєно як «Коментар» (команда є)");
+  /* 0.42: кнопка «Коментарі» лише відкриває панель — приціл не озброєно; адресата піна обирає перемикач у формі (команда є → дві аудиторії). */
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "кнопка «Коментарі» озброїла приціл");
+  assert.equal(await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer._formAuds().length), 2, "команда є — у формі піна мають бути «Агент» і «Коментарі»");
 
   st = await until(async () => { const s = await frameState(page); return s.pins >= 1 ? s : null; }, "пін у тіньовому корені шару коментатора");
   assert.equal(st.factory, "object", "сторінка каналу project не має window.DeaiComments");

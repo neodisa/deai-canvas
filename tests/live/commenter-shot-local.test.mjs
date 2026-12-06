@@ -33,7 +33,8 @@ test("локальний пін: файл знімка в теці задачі,
   await page.waitForSelector('#hud [data-act="comments"]');
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
-  await page.click('#hud [data-act="comments"]');
+  // 0.42: кнопка «Коментарі» лише відкриває панель; приціл на один коментар дає G (як C, пігулка «Агент»)
+  await page.keyboard.press("g");
   await frame.waitForFunction(() => window.CommentLayer.tool && window.CommentLayer.tool().armed, null, { timeout: 15000 });
 
   await frame.click("#p");

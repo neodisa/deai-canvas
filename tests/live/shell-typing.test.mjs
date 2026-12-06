@@ -103,7 +103,7 @@ test("A2. набір «chip» у полі самого макета не вми�
   assert.equal(await panelOpen(page), false, "набір у полі макета відкрив панель коментарів оболонки");
 });
 
-test("B. контроль: фокус у тілі рамки — `c` вмикає коментування", async (t) => {
+test("B. контроль: фокус у тілі рамки — `c` вмикає приціл коментування (0.42: без панелі)", async (t) => {
   const page = await boot(t);
   /* Клік у тіло рамки: activeElement рамки — body, подія — з рамки. */
   await page.frameLocator("#frame").locator("h1").click();
@@ -113,5 +113,5 @@ test("B. контроль: фокус у тілі рамки — `c` вмика�
     return !!w.document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".arming");
   }, null, { timeout: 3000 });
   assert.equal((await armed(page)).arming, true, "шорткат `c` мусить вмикати режим");
-  assert.equal(await panelOpen(page), true, "шорткат `c` мусить відкривати панель коментарів оболонки");
+  assert.equal(await panelOpen(page), false, "0.42: шорткат `c` — лише приціл, панель коментарів оболонки не відкриває");
 });

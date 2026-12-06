@@ -107,6 +107,13 @@ function chipsHTML(chips, chipsLabel) {
     + chips.map((c) => chipHTML({ label: c.label, icon: c.icon ?? "page", attrs: c.attrs ?? "" })).join("") + "</div>";
 }
 
+/** Лічильник окремою кнопкою (`agent.counter`, Deai 0.42): бейдж поруч із пігулкою, а не в ній; `label` — доступна назва й підказка. */
+function counterHTML(agent) {
+  const c = agent.counter;
+  return `<button type="button" class="ds-island__counter" data-island="count"${extra(c.attrs)} aria-pressed="${!!c.pressed}"`
+    + ` aria-label="${esc(c.label)}" data-tip="${esc(c.label)}">${countHTML(agent.count)}</button>`;
+}
+
 function agentHTML(agent) {
   const word = agent.words[agent.state];
   const reserve = [...new Set(Object.values(agent.words))]
@@ -117,7 +124,8 @@ function agentHTML(agent) {
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
     + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
-    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>${add}</div>`;
+    + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
+    + `${agent.counter ? counterHTML(agent) : ""}${add}</div>`;
 }
 
 /**
@@ -125,8 +133,9 @@ function agentHTML(agent) {
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
  * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`) і «+»
- * (`agent.add.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
+ * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
+ * «+» (`agent.add.attrs`) і лічильнику (`agent.counter.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
  * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
 export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {
@@ -162,7 +171,9 @@ export function setIslandAgent(island, agent, env) {
   const pill = island.querySelector(".ds-island__pill");
   pill.setAttribute("aria-label", labelOf(agent));
   pill.setAttribute("aria-pressed", String(!!agent.pressed));
-  pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
+  const counter = island.querySelector('[data-island="count"]');
+  if (counter) { counter.innerHTML = countHTML(agent.count); counter.setAttribute("aria-pressed", String(!!agent.counter?.pressed)); }
+  else pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
   pill.querySelector(".ds-island__alert")?.remove();
   if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
   const add = island.querySelector('[data-island="add"]');

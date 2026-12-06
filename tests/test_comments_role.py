@@ -1859,7 +1859,7 @@ class DualPagesTest(PagesEnv):
         self.enable(self.plain, 'http://127.0.0.1:4555')
         html = self.dual()
         for need in ('window.DeaiDualStore(', 'local-adapter.js', 'dual-store.js', '/api/module-client/memo-comments/adapter.js',
-                     'projectId: "x/local"', "color: '#7C6CF0'", 'private: true', 'defaultAudience', 'team = null, why = null'):
+                     'projectId: "x/local"', "color: '#7C6CF0'", 'private: true', 'live: true', 'enterSends: true', 'team = null, why = null'):
             self.assertIn(need, html, need)
         self.assertEqual(html.count('window.__deaiCommentsCfg = '), 1)
         self.assertEqual(self.cfg_of(html)['channel'], f'deai/{self.plain["id"]}/x')
@@ -1888,6 +1888,7 @@ class DualPagesTest(PagesEnv):
             self.assertNotIn('DeaiDualStore', html, ch)
             self.assertNotIn('dual-store.js', html, ch)
             self.assertNotIn('defaultAudience', html, ch)
+            self.assertNotIn('enterSends', html, ch)   # 0.42: «живий прототип» — лише хост Deai; без `host=1` сторінка стара
 
     def test_the_host_page_without_a_provider_is_the_local_snippet_with_host(self):
         html = self.dual()
@@ -1926,24 +1927,33 @@ class DualPagesTest(PagesEnv):
     def test_js_literal_none_is_null(self):
         self.assertEqual(serve.js_literal(None), 'null')
 
-    def test_host_arg_remembers_the_audience_under_the_shared_key(self):
-        self.assertIn("localStorage.getItem('dc-cmt-aud')", serve.HOST_ARG)
-        self.assertIn("localStorage.setItem('dc-cmt-aud'", serve.HOST_ARG)
-        self.assertIn('defaultAudience: function', serve.HOST_ARG)
-        self.assertIn('onAudiencePick: function', serve.HOST_ARG)
+    def test_host_arg_is_a_live_prototype_without_audience_memory(self):
+        """0.42 (коментар без режиму): хост рамки — `live` + `enterSends` + `gesture` через `window.parent.__dcCmtGesture`; адресат щоразу
+        «Агент» — памʼяті (`defaultAudience`, `onAudiencePick`, `dc-cmt-aud`) більше нема."""
+        self.assertIn('live: true,', serve.HOST_ARG)
+        self.assertIn('enterSends: true,', serve.HOST_ARG)
+        self.assertIn('gesture: function', serve.HOST_ARG)
+        self.assertIn('window.parent.__dcCmtGesture', serve.HOST_ARG)
+        for gone in ('defaultAudience', 'onAudiencePick', 'dc-cmt-aud', 'localStorage'):
+            self.assertNotIn(gone, serve.HOST_ARG, gone)
+        for key in ('live', 'enterSends', 'gesture'):   # превʼю лишається звичайним коментатором
+            self.assertNotIn(key + ':', serve.PREVIEW_HOST_ARG, key)
 
-    def test_shell_shares_the_audience_key_and_pin_color_with_the_frame(self):
-        """Пара «Python ↔ JS»: ключ памʼяті адресата й колір локального піна в `app.js` — ті самі, що в `serve.py`
-        (інакше рамка й «Огляд» памʼятали б вибір окремо, а локальний пін мав би різний колір на макеті й на «Огляді»)."""
+    def test_shell_shares_the_pin_color_and_icons_with_the_frame(self):
+        """Пара «Python ↔ JS»: колір і іконки локального піна в `app.js` — ті самі, що в `serve.py`
+        (інакше локальний пін мав би різний вигляд на макеті й на «Огляді»); 0.42: памʼяті адресата (`CMT_AUD_KEY`) нема в обох."""
         with open(os.path.join(os.path.dirname(serve.__file__), 'app.js'), encoding='utf-8') as fh:
             js = fh.read()
-        self.assertIn("const CMT_AUD_KEY = 'dc-cmt-aud';", js)
-        self.assertIn("'dc-cmt-aud'", serve.HOST_ARG)
+        self.assertNotIn('CMT_AUD_KEY', js)
+        self.assertNotIn('dc-cmt-aud', js)
         self.assertEqual(re.findall(r"const LOCAL_PIN_COLOR = '(#[0-9A-Fa-f]{6})';", js), ['#7C6CF0'])
         self.assertIn("color: '#7C6CF0'", serve.DUAL_AUDIENCES_JS)
         # поправка 2 (flow-2g Г1): марка агента в формі піна просить її аудиторія `local` — і в оболонці, і в рамці «Макета»
         self.assertIn("mark: 'agent'", serve.DUAL_AUDIENCES_JS)
-        self.assertIn("icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR", js)
+        self.assertIn("icon: 'agent', mark: 'agent', color: LOCAL_PIN_COLOR", js)
+        self.assertIn("icon: 'agent', mark: 'agent', color: '#7C6CF0'", serve.DUAL_AUDIENCES_JS)
+        self.assertIn("icon: 'comment', note: ", serve.DUAL_AUDIENCES_JS)
+        self.assertIn("icon: 'comment', note: t('audChipTeamNote')", js)
 
     def test_host_arg_asks_the_shell_for_the_island_inset(self):
         """Пара «Python ↔ JS» (Deai 0.27.0, T11): рамка питає в оболонки, скільки знизу займає острівець, через
@@ -1991,6 +2001,9 @@ class DualPagesTest(PagesEnv):
             line = re.search(rf"var {lang} = \{{ local: '([^']*)', team: '([^']*)', note: '([^']*)' \}};", serve.DUAL_AUDIENCES_JS)
             self.assertIsNotNone(line, lang)
             self.assertEqual(line.groups(), tuple(want[k][i] for k in keys), lang)
+        # 0.42: чипи — перемикач адресата в формі: «Агент» / «Коментарі» (en: Agent / Comments)
+        self.assertEqual(want['audChipLocal'], ['Агент', 'Agent'])
+        self.assertEqual(want['audChipTeam'], ['Коментарі', 'Comments'])
         # Під чипом «Claude» підпису нема (власник 16.11.2026: підписи, про які не просили, загромождають форму).
         self.assertIn("private: true },", serve.DUAL_AUDIENCES_JS)
 

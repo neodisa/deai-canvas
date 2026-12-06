@@ -287,6 +287,12 @@
 .ds-island__w{grid-area:1/1}
 .ds-island__w[data-reserve]{visibility:hidden}
 .ds-island__count{display:contents}
+/* лічильник окремою кнопкою (Deai 0.42, `agent.counter`): бейдж поруч із пігулкою, відкриває й закриває панель «Агент» */
+.ds-island__counter{--_h:var(--ds-h-3);display:inline-grid;place-items:center;flex:none;min-width:var(--_h);height:var(--_h);padding:0 var(--ds-g-2);
+  border:0;border-radius:var(--ds-r-full);background:transparent;color:var(--ds-fg-1);font:inherit;cursor:pointer}
+.ds-island__counter:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
+.ds-island__counter[aria-pressed="true"]{background:var(--ds-selected)}
+.ds-island__counter:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
   border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 /* жива область стану: прихована, але читається */

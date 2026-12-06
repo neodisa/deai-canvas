@@ -17,7 +17,7 @@ import { writeFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  clickOnFrame, createPinInFlow, openFlow, openFlowWithTeam, openMockupMode, pinCenter, post, readLocalComments, readTeamComments, resetComments, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
+  clickOnFrame, createPinInFlow, openCommentsPanel, openFlow, openFlowWithTeam, openMockupMode, pinCenter, post, readLocalComments, readTeamComments, resetComments, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
@@ -25,7 +25,8 @@ const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "b", page: "poshuk", pos: { col: 2, row: 0 } }, { id: "e", kind: "end", pos: { col: 3, row: 0 } }],
   edges: [{ from: "s", to: "a" }, { from: "a", to: "b", label: "Пошук" }, { from: "b", to: "e" }], path: ["s", "a", "b", "e"] }] };
 
-const PILL = '#hud [data-act="agent"]';
+/* 0.42: панель «Агент» відкриває окрема кнопка-лічильник поруч із пігулкою (`data-act="agent"`; пігулка `askagent` — приціл). Число — просто бейдж усередині. */
+const PILL = '#hud [data-island="count"][data-act="agent"]';
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const SEED = (text = "Підписка") => ({ page: "holovna", target: "[data-testid=subscribe]", text });
@@ -49,20 +50,22 @@ const writeLocal = (rows) => post("/api/local-comments", { comments: rows });
 test.before(async () => { await setupFlowFixture({ portBase: 57300 }); });
 test.after(async () => { await teardownFlowFixture(); });
 
-test("1: пін, поставлений у «Макеті», — картка pin у #agent-panel; закриття → «Готово», «Відкрити знову» повертає; пігулка рахує пін", async () => {
+test("1: пін, поставлений у «Макеті» (G — приціл), — картка pin у #agent-panel; закриття → «Готово», «Відкрити знову» повертає; лічильник рахує пін", async () => {
   resetComments();
   await post("/api/tuner", { action: "clear" });
   const { page } = await openMockupMode();
-  await page.keyboard.press("g");                                         // «Запитати агента»: панель «Агент» і озброєний шар
-  await agentUp(page);
+  await page.keyboard.press("g");                                         // «Запитати агента»: приціл на один коментар (0.42: панелей не відкриває; адресат за замовчуванням — «Агент»)
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
+  assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель «Агент» не відкриває");
   await clickOnFrame(page, 120, 120);
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose textarea").fill("Кнопка мала");
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose .save").click();
   const c = await waitComment(page, /Кнопка мала/);
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
-  assert.equal((await page.locator(`${PILL} .ds-island__count .ds-badge:not(.ds-badge--warn)`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
-  const card = page.locator('#agent-panel .ag-it[data-src="pin"]');          // панель уже відкрита G
+  assert.equal((await page.locator(`${PILL} .ds-badge:not(.ds-badge--warn)`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
+  await pillClick(page);                                                  // 0.42: панель відкриває лічильник
+  const card = page.locator('#agent-panel .ag-it[data-src="pin"]');
   assert.equal(await card.count(), 1);
   assert.match(await card.first().innerText(), /Кнопка мала/);
   assert.deepEqual((await items(page)).filter((k) => k.startsWith("pin:")), [`pin:${c.id}`]);
@@ -116,8 +119,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await writeLocal(rows);
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
-  await page.waitForSelector(`${PILL} .ds-island__count .ds-badge--warn`);
-  assert.equal((await page.locator(`${PILL} .ds-island__count .ds-badge--warn`).textContent()).trim(), "1");
+  await page.waitForSelector(`${PILL} .ds-badge--warn`);
+  assert.equal((await page.locator(`${PILL} .ds-badge--warn`).textContent()).trim(), "1");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
@@ -182,6 +185,7 @@ test("6: командний коментар, доручений агенту, �
   resetComments(page);
   const id = await createPinInFlow(page, "a", SUBSCRIBE, "Командний пін", { aud: "project" });
   const cardInPanel = `#cmt-panel [data-cid="${id}"]`;
+  await openCommentsPanel(page);                                          // 0.42: створення піна панелі не відкриває
   await page.waitForSelector(cardInPanel);
   assert.deepEqual(await srcs(page), { flow: 0, pin: 0, team: 0, tuner: 0 }, "недоручений командний — лише в «Коментарях»");
   await page.locator(cardInPanel).first().hover();
@@ -198,7 +202,7 @@ test("6: командний коментар, доручений агенту, �
     if (Date.now() - t0 > 8000) throw new Error(`meta.assignee не знято: ${JSON.stringify(readTeamComments(page).find((x) => x.id === id)?.meta)}`);
     await page.waitForTimeout(100);
   }
-  await page.keyboard.press("c");                                          // назад у «Коментарі»: коментар на місці
+  await openCommentsPanel(page);                                          // назад у «Коментарі» (кнопка острівця; C — лише приціл): коментар на місці
   await page.waitForSelector(cardInPanel);
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -239,7 +243,7 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
   assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ds-island__count .ds-badge:not(.ds-badge--warn), ${PILL} .ds-island__count .ds-badge--warn`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  assert.equal(Number((await page.locator(`${PILL} .ds-badge:not(.ds-badge--warn), ${PILL} .ds-badge--warn`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });
@@ -247,18 +251,21 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   await page.close();
 });
 
-test("10: G у «Макеті»: пін, поставлений клавішею G (інструмент «Запитати агента»), зʼявляється карткою pin у #agent-panel (панель уже відкрита G, «Коментарі» — ні)", async () => {
+test("10: G у «Макеті»: пін, поставлений після G (приціл «Запитати агента»), зʼявляється карткою pin у #agent-panel (панель відкриває лічильник; «Коментарі» не відкриваються)", async () => {
   resetComments();
   const { page } = await openMockupMode();
   await page.keyboard.press("g");
-  await agentUp(page);
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
   assert.equal(await page.locator("#cmt-panel").isVisible(), false);
+  assert.equal(await page.locator("#agent-panel").isVisible(), false, "0.42: G панелі «Агент» не відкриває");
   await clickOnFrame(page, 120, 120);
   const f = page.locator("#frame").contentFrame();
   await f.locator("[data-comment-layer] .compose textarea").fill("Кнопка G");
   await f.locator("[data-comment-layer] .compose .save").click();
   const c = await waitComment(page, /Кнопка G/);
   await waitSrcs(page, { pin: 1 });
+  assert.equal(await page.locator("#cmt-panel").isVisible(), false, "«Коментарі» не відкрились");
+  await pillClick(page);
   assert.equal(await page.locator(`#agent-panel .ag-it[data-key="pin:${c.id}"]`).count(), 1);
   assert.deepEqual(page.__errors, []);
   await page.close();

@@ -753,8 +753,12 @@ test("18: форма коментаря в превʼю — у токенах і
     const c = sh.querySelector(".compose");
     return { themed: sh.querySelector(".root").classList.contains("themed"), bg: getComputedStyle(c).backgroundColor,
       ph: c.querySelector("textarea").getAttribute("placeholder"), cancel: c.querySelector(".cancel").textContent,
-      save: c.querySelector(".save").textContent, code: c.querySelector(".csel code")?.textContent ?? null };
+      save: c.querySelector(".save").textContent, code: c.querySelector(".csel code")?.textContent ?? null,
+      caud: sh.querySelectorAll(".compose .caud, .compose .caud-b").length, draft: sh.querySelectorAll(".pin.draft").length };
   });
+  assert.equal(form.caud, 0, "0.42: публічне превʼю — перемикача адресата («Агент / Коментарі») нема, лише команда");
+  assert.equal(form.draft, 0, "0.42: чернетки піна нема — це лише живий прототип Deai (`host.live`)");
+  assert.equal(await mode(frame), true, "0.42: у превʼю приціл постійний — не гасне, коли відкрилась форма");
   assert.equal(form.themed, true);
   assert.equal(form.bg, shell.bg, "фон форми — не --s2 оболонки превʼю");
   assert.equal(form.ph, "Що змінити?");
