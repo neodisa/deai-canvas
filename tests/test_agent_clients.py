@@ -345,6 +345,24 @@ class States(Base):
         self.assertEqual(self.walk(), [])
         self.assertEqual(ac.connect(self.space, 'codex', C)['state'], 'ok')
 
+    def test_a_space_at_home_or_above_it_is_never_written(self):
+        theirs = json.dumps(golden()['kiro']['.kiro/settings/mcp.json'])
+        for folder in (self.home, self.root):
+            with self.subTest(folder=folder):
+                settings = os.path.join(folder, '.kiro', 'settings')
+                os.makedirs(settings, exist_ok=True)
+                with open(os.path.join(settings, 'mcp.json'), 'w', encoding='utf-8') as fh:
+                    fh.write(theirs)
+                self.assertEqual(ac.status(folder, 'kiro', C)['state'], 'unreadable')
+                with self.assertRaises(OSError):
+                    ac.connect(folder, 'claude', C)
+                with self.assertRaises(OSError):
+                    ac.disconnect(folder, 'kiro', C)
+                self.assertEqual(ac.upgrade(folder, C, [].append), [])
+                with open(os.path.join(settings, 'mcp.json'), encoding='utf-8') as fh:
+                    self.assertEqual(fh.read(), theirs)
+                self.assertFalse(os.path.exists(os.path.join(folder, '.claude')))
+
     def test_status_never_raises(self):
         with mock.patch.object(ac, '_results', side_effect=RuntimeError('boom')):
             self.assertEqual(self.state('kiro'), 'unreadable')

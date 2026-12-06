@@ -424,6 +424,14 @@ def detected(agent, env=None):
 # ── файли ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+def _too_broad(space_dir):
+    """Тека простору — корінь, домівка чи її предок: там «файли простору» — глобальні файли клієнтів (`~/.claude/…`), а їх канвас
+    не пише ніколи. Такої теки реєстр не прийме (`spaces.check_new_path`), але реєстр можна правити руками."""
+    real = os.path.realpath(space_dir)
+    home = os.path.realpath(os.path.expanduser('~'))
+    return real == os.sep or home == real or home.startswith(real.rstrip(os.sep) + os.sep)
+
+
 def _rel(space_dir, f):
     """Файл, який читає клієнт: перший наявний з `alts` (Kilo Code читає кореневий `kilo.json(c)`, коли він є), інакше `rel`."""
     return next((r for r in f.alts if os.path.lexists(os.path.join(space_dir, *r.split('/')))), f.rel)
@@ -752,6 +760,8 @@ def status(space_dir, agent_id, c, tracked=None):
     files = [(f, _rel(space_dir, f)) for f in a.files]
     out = {'id': a.id, 'name': a.name, 'state': 'unreadable', 'word_file': None, 'files': [rel for _, rel in files], 'ours': False}
     try:
+        if _too_broad(space_dir):
+            raise OSError('space too broad')
         if tracked is None:
             tracked = _tracked(space_dir, [rel for f, rel in files if f.kind != 'pointer'])
         core, ptr, shared, unreadable = [], [], [], None
@@ -883,7 +893,10 @@ def connect(space_dir, agent_id, c, pointers=True):
 def disconnect(space_dir, agent_id, c):
     """«Відключити»: прибрати рівно наші записи з файлів агента (у TOML — блок байт у байт), наші файли цілком і їхні рядки в
     `.git/info/exclude`. Вказівники (`CLAUDE.md`, `GEMINI.md`) лишаються; файли, які відстежує git, і нечитні — теж (у нечитному
-    нашого не видно). Чужа зміна під час запису — `ValueError('changed')`. Повертає `status` після."""
+    нашого не видно). Тека простору — домівка чи над нею — `OSError`. Чужа зміна під час запису — `ValueError('changed')`.
+    Повертає `status` після."""
+    if _too_broad(space_dir):
+        raise OSError('unreadable')
     a = BY_ID[agent_id]
     files = [(f, _rel(space_dir, f)) for f in a.files if f.kind != 'pointer']
     tracked = _tracked(space_dir, [rel for _, rel in files])
