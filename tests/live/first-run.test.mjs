@@ -8,11 +8,12 @@
  *                     `/api/demo-task` → задача `tally-demo` з двома пінами; удруге — та сама задача (`reuse`).
  *   3 майстер       — крок 4 «Демо-задача (Tally)»: назва й id вимкнені, «Створити й відкрити» відкриває `tally-demo`.
  *   4 «Огляд»       — `DEAI_SHOTS_NODE` → `no-browser`: рядок, команда, «Зняти кадри» вимкнена, `shotscmd` копіює.
- *   5 AGENTS.md     — `missing` → «Підключити» → CLAUDE.md `@AGENTS.md`; `no-import` → «Підключити» → імпорт на початку, решта ціла.
+ *   5 AGENTS.md     — рядок Claude Code (план В): `missing` → «Підключити» → CLAUDE.md `@AGENTS.md`; власний CLAUDE.md без імпорту → `old`
+ *                     → «Оновити» → імпорт на початку, решта ціла.
  *   6 пароль        — посилання на картці й пункт меню «Опублікувати» відкривають шухляду з фокусом на полі пароля.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -149,24 +150,26 @@ test("4: «Огляд» без Chromium — причина, команда з к
   assert.deepEqual(errors, []);
 });
 
-test("5: AGENTS.md — «Підключити» для missing і no-import; власний текст CLAUDE.md лишається байт у байт", async (t) => {
-  const server = await withSpace(t, 4);
+test("5: AGENTS.md — «Підключити» для missing, «Оновити», коли CLAUDE.md втратив імпорт; власний текст CLAUDE.md лишається байт у байт", async (t) => {
+  const server = await withSpace(t, 4, { env: { CLAUDE_CONFIG_DIR: "" } });
+  mkdirSync(path.join(server.home, ".claude"));                    // Claude Code «встановлено» в тимчасовій домівці
   const claude = path.join(server.spaces[0].path, "CLAUDE.md");
   const { page, errors } = await open(t, server);
   await waitBarReady(page, 15000);
   await page.click('[data-act="settings"]');
   await page.waitForSelector(".set-nav", { timeout: 15000 });
   await page.click('.set-nav [data-v="agents"]');
-  await page.waitForSelector('[data-claude="missing"] [data-v="claude"]', { timeout: 15000 });
-  await page.click('[data-claude="missing"] [data-v="claude"]');
-  await page.waitForSelector('[data-claude="ok"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="missing"] [data-v="agent"]', { timeout: 15000 });
+  await page.click('[data-agent="claude"][data-state="missing"] [data-v="agent"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="ok"]');
   assert.equal(readFileSync(claude, "utf8"), "@AGENTS.md\n");
   writeFileSync(claude, "# Правила команди\r\nкінець");
   await page.click('.set-nav [data-v="mods"]');
   await page.click('.set-nav [data-v="agents"]');
-  await page.waitForSelector('[data-claude="no-import"] [data-v="claude"]', { timeout: 15000 });
-  await page.click('[data-claude="no-import"] [data-v="claude"]');
-  await page.waitForSelector('[data-claude="ok"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="old"] [data-v="agent"]', { timeout: 15000 });
+  assert.equal((await page.locator('[data-agent="claude"] [data-v="agent"]').textContent()).trim(), "Оновити");
+  await page.click('[data-agent="claude"][data-state="old"] [data-v="agent"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="ok"]');
   assert.equal(readFileSync(claude, "utf8"), "@AGENTS.md\n\n# Правила команди\r\nкінець");
   assert.match(await page.locator("#fr-run-cmd").textContent(), /^cd .+ && claude$/);
   assert.deepEqual(errors, []);
