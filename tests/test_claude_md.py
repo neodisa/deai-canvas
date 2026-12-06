@@ -101,12 +101,12 @@ class ClaudeMd(unittest.TestCase):
         real = agents_md._claude_read
         calls = []
 
-        def racing(d):
+        def racing(d, name=agents_md.CLAUDE_NAME):      # план В: той самий читач і для GEMINI.md (`name`)
             calls.append(1)
             if len(calls) == 2:                 # друге читання — звірка перед заміною
                 with open(self.f, 'ab') as fh:
                     fh.write(b'other\n')
-            return real(d)
+            return real(d, name)
 
         with mock.patch.object(agents_md, '_claude_read', racing):
             with self.assertRaises(ValueError) as cm:
