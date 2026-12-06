@@ -43,6 +43,15 @@ const agentShown = (page) => page.locator("#agent-panel").isVisible();
 const cmtShown = (page) => page.locator("#cmt-panel").isVisible();
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
 const lockOn = (page) => page.locator(LOCK).count();
+/** Клавіша прицілу в «Макеті» одразу після завантаження рамки: шар уже `_inited`, але оболонка ще не дістала його `ready` — до того G/C мовчать.
+ *  Тиснемо, доки приціл не озброївся (озброєний — не тиснемо, щоб не зняти). */
+async function armKey(page, key = "g") {
+  for (let i = 0; i < 10 && !(await aim(page)); i += 1) {
+    await page.keyboard.press(key);
+    await page.waitForFunction(() => window.__dcCmtAim() === true, null, { timeout: 1500 }).catch(() => {});
+  }
+  await waitAim(page, true);
+}
 const toolVal = (page) => page.locator('#isl-tools [data-act="fxtool"][aria-pressed="true"]').getAttribute("data-val");
 const frameLayer = (page) => page.evaluate(() => !!document.getElementById("frame").contentWindow?.CommentLayer?.commentMode);
 const PILL = '#hud [data-act="askagent"]';                           // 0.42: пігулка «Агент» острівця = приціл (`aria-pressed` — приціл озброєно); «+» нема
@@ -105,6 +114,9 @@ test("пін під G: форма без чипів, плейсхолдер «Щ
   const c = await page.evaluate(() => window.__dcCmtSnap().comments.find((x) => /Збільшити кнопку/.test(x.text)));
   assert.notEqual(c._aud, "project", "пін агента, не командний");
   assert.deepEqual(await page.evaluate(() => window.__dcAgentItems().filter((k) => k.startsWith("pin:"))), [`pin:${c.id}`]);
+  assert.equal(await agentShown(page), false, "пін панелей не відкриває");
+  await page.locator(COUNTER).click();                               // картку видно в «Агенті», коли його відкрито (лічильник)
+  await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1);
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -222,11 +234,10 @@ test("приціл не переходить між видами («Флоу» �
   await page.waitForSelector("#canvas.cv-commenting", { timeout: 10000 });
   assert.equal(await agentShown(page), false, "приціл в «Огляді» не відкрив «Агента»");
   await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await page.waitForFunction(() => document.getElementById("canvas").hidden && document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });   // шар рамки може бути готовий ще до зміни виду — чекаємо саме її
   assert.equal(await aim(page), false, "приціл «Огляду» перейшов у «Макет»");
   assert.equal(await frameLayer(page), false);
-  await page.keyboard.press("g");
-  await waitAim(page, true);
+  await armKey(page);                                                // після «Огляду» рамка перезавантажується: до готовності її шару G мовчить
   assert.equal(await frameLayer(page), true, "G у «Макеті» вмикає шар рамки");
   await page.click(MODE("flow"));
   await page.waitForFunction(() => !document.getElementById("frame")?.contentWindow?.CommentLayer?.commentMode, null, { timeout: 10000 });
@@ -372,6 +383,7 @@ test("панелі й приціл незалежні: G при відкрити
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await aim(page), false, "відкриття «Коментарів» не озброює приціл");
   assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "false");
+  await page.evaluate(() => document.activeElement?.blur?.());      // фокус на кнопці оболонки — клавіші полотна не її
   await page.keyboard.press("d");                                   // клавіші полотна «Флоу» — приціл не озброєно, панель їм не заважає
   await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="fxtool"][data-val="decision"]')?.getAttribute("aria-pressed") === "true");
   await page.keyboard.press("v");
@@ -519,7 +531,7 @@ test("М-1: простір без команди — режим коментат
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').getAttribute("aria-pressed"), "false", "кнопка «Коментарі» — лише панель, приціл її не тисне");
+  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "без команди кнопки «Коментарі» нема");
   await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer.setCommentMode(true));   // шар сам вмикає режим (подія `mode` лише оновлює приціл)
   await waitAim(page, true);
   await page.waitForTimeout(700);
@@ -615,7 +627,10 @@ test("0.42: ⌥-клік у «Макеті» ставить пін без при
   await f.locator("textarea").waitFor({ timeout: 8000 });
   assert.equal(await aim(page), false, "⌥-жест приціл не вмикає");
   await page.waitForTimeout(350);                                    // вхідна анімація піна
-  const draft = await fr.locator("[data-comment-layer] .pin.draft").boundingBox();
+  const tip = (loc) => loc.evaluate((e) => parseFloat(getComputedStyle(e).getPropertyValue("--tip")) || 0);   // пін агента — силует логотипа: у точці кліку кінчик хвоста, що лежить на `--tip` правіше від лівого краю бокса
+  const draftEl = fr.locator("[data-comment-layer] .pin.draft");
+  const draft = await draftEl.boundingBox();
+  draft.x += await tip(draftEl);
   assert.ok(Math.abs(draft.x - (bb.x + bb.width / 2)) <= 3 && Math.abs(draft.y + draft.height - (bb.y + bb.height / 2)) <= 3, `чернетка піна не в точці кліку: ${JSON.stringify(draft)} проти центру ${JSON.stringify(bb)}`);
   await f.locator("textarea").focus();
   await page.keyboard.press("Escape");
@@ -630,7 +645,9 @@ test("0.42: ⌥-клік у «Макеті» ставить пін без при
   assert.notEqual(c._aud, "project", "типово — агент");
   await fr.locator("[data-comment-layer] .pin:not(.draft)").first().waitFor();
   await page.waitForTimeout(350);
-  const pin = await fr.locator("[data-comment-layer] .pin:not(.draft)").first().boundingBox();
+  const pinEl = fr.locator("[data-comment-layer] .pin:not(.draft)").first();
+  const pin = await pinEl.boundingBox();
+  pin.x += await tip(pinEl);
   assert.ok(Math.abs(pin.x - (bb.x + bb.width / 2)) <= 3 && Math.abs(pin.y + pin.height - (bb.y + bb.height / 2)) <= 3, `пін не в точці кліку (центр елемента): ${JSON.stringify(pin)} проти ${JSON.stringify(bb)}`);
   assert.equal(await aim(page), false);
   assert.deepEqual(page.__errors, []);
@@ -643,8 +660,7 @@ test("0.42: Tab у полі форми міняє адресата (Shift+Tab н
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  await page.keyboard.press("g");
-  await waitAim(page, true);
+  await armKey(page);
   await clickOnFrame(page, 120, 120);
   const fr = page.locator("#frame").contentFrame();
   const f = fr.locator(COMPOSE);
