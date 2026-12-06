@@ -1010,7 +1010,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           // multi/area selection — _armComment(false) does that), THEN close the panel.
           // Works with the panel closed too, since comment mode is panel-independent.
           // While frozen we swallow Escape either way, so the host's own modal survives.
-          if (this.commentMode) { const f = this._frozen(); this._armComment(false); if (f) eaten(); return; }
+          // Живий хост (0.42): Esc, що зняв приціл, зʼїдений — інакше оболонка, побачивши подію вже без прицілу
+          // (шар у документі оболонки шле `mode` синхронно), закрила б і панель тим самим натисканням.
+          if (this.commentMode) { const f = this._frozen(); this._armComment(false); if (f || this._live()) eaten(); return; }
           if (this._panel.classList.contains('show')) { this._closePanel(); eaten(); }
           return;
         }
