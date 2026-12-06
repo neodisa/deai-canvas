@@ -526,15 +526,30 @@ def _remove(space_dir, rel, before):
 
 
 def _exclude_file(space_dir):
-    """`.git/info/exclude` теки простору; лише коли `.git` — тека (файл `.git` — worktree чи submodule — не чіпаємо), а `info` і
-    `exclude` — не симлінки: через симлінк дописали б файл поза `.git`."""
-    g = os.path.join(space_dir, '.git')
-    if os.path.islink(g) or not os.path.isdir(g):
+    """`(файл exclude, шлях теки простору від кореня репозиторію)` чи `None`. Де exclude, каже git: `.git/info/exclude` теки
+    простору, спільний exclude worktree чи submodule (файл `.git`), exclude іншого репозиторію, у якому лежить тека простору (там
+    наші файли — теж чужі для команди). `.git` теки простору — симлінк, git не відповів, `info` чи `exclude` — симлінк — `None`:
+    через симлінк дописали б файл поза `.git`."""
+    if os.path.islink(os.path.join(space_dir, '.git')) or not _in_repo(space_dir):
         return None
-    p = os.path.join(g, 'info', 'exclude')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        r = subprocess.run(['git', '-C', space_dir, 'rev-parse', '--git-path', 'info/exclude', '--show-prefix'],
+                           capture_output=True, timeout=GIT_TIMEOUT, env=env, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout.decode('utf-8', 'surrogateescape').split('\n')
+    if r.returncode != 0 or len(out) < 2 or not out[0]:
+        return None
+    p = os.path.normpath(os.path.join(os.path.realpath(space_dir), out[0]))      # відносний — від теки простору
     if os.path.islink(os.path.dirname(p)) or os.path.islink(p):
         return None
-    return p
+    return p, out[1]
+
+
+def _pattern(prefix, rel):
+    """Рядок exclude файла: від кореня репозиторію; знаки шаблонів gitignore (`\\`, `*`, `?`, `[`) у назвах тек — екрановані."""
+    return '/' + ''.join('\\' + ch if ch in '\\*?[' else ch for ch in prefix + rel)
 
 
 def _rewrite(p, text):
@@ -556,10 +571,11 @@ def _rewrite(p, text):
 
 def _exclude(space_dir, rel):
     """Локально сховати створений нами файл від git; раз. Best-effort: збій тут не провалює «Підключити»."""
-    p = _exclude_file(space_dir)
-    if p is None:
+    found = _exclude_file(space_dir)
+    if found is None:
         return
-    line = '/' + rel
+    p, prefix = found
+    line = _pattern(prefix, rel)
     try:
         os.makedirs(os.path.dirname(p), exist_ok=True)
         try:
@@ -577,10 +593,11 @@ def _exclude(space_dir, rel):
 
 def _unexclude(space_dir, rel):
     """Прибрати рядок файла, якого вже нема; решта байт у байт. Best-effort."""
-    p = _exclude_file(space_dir)
-    if p is None:
+    found = _exclude_file(space_dir)
+    if found is None:
         return
-    line = '/' + rel
+    p, prefix = found
+    line = _pattern(prefix, rel)
     try:
         with open(p, encoding='utf-8', errors='surrogateescape', newline='') as fh:
             old = fh.read()

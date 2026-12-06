@@ -668,19 +668,65 @@ class Exclude(Base):
         with open(path, encoding='utf-8') as fh:
             self.assertEqual(fh.read(), '/mine\n/.kiro/settings/mcp.json\n')
 
-    def test_a_git_file_or_no_git_gets_no_exclude(self):
+    def test_a_broken_git_file_gets_no_exclude(self):
         self.put('.git', 'gitdir: /elsewhere\n')
         with mock.patch.object(ac, '_tracked', return_value=set()):
             ac.connect(self.space, 'kiro', C)
         self.assertEqual(self.get('.git'), b'gitdir: /elsewhere\n')
 
     def test_a_symlinked_git_folder_is_not_written_through(self):
-        real = os.path.join(self.root, 'real-git')
-        os.makedirs(os.path.join(real, 'info'))
-        os.symlink(real, os.path.join(self.space, '.git'))
+        real = os.path.join(self.root, 'real')
+        os.makedirs(real)
+        git('init', '-q', cwd=real)                               # справжній репозиторій: git за симлінком його бачить
+        path = os.path.join(real, '.git', 'info', 'exclude')
+        with open(path, 'rb') as fh:
+            before = fh.read()
+        os.symlink(os.path.join(real, '.git'), os.path.join(self.space, '.git'))
         with mock.patch.object(ac, '_tracked', return_value=set()):
             self.assertEqual(ac.connect(self.space, 'kiro', C)['state'], 'ok')
-        self.assertEqual(os.listdir(os.path.join(real, 'info')), [])
+        with open(path, 'rb') as fh:
+            self.assertEqual(fh.read(), before)
+
+    def lines_of(self, path):
+        with open(path, encoding='utf-8') as fh:
+            return [ln for ln in fh.read().splitlines() if ln.startswith('/')]
+
+    def untracked(self, repo):
+        out = git('status', '--porcelain', '--untracked-files=all', cwd=repo).stdout.decode()
+        return [ln[3:] for ln in out.splitlines()]
+
+    def test_a_space_inside_another_repository_gets_its_line_in_that_repository(self):
+        self.outer_repo()
+        ac.connect(self.space, 'kiro', C)
+        path = os.path.join(self.root, '.git', 'info', 'exclude')
+        self.assertEqual(self.lines_of(path), ['/space/.kiro/settings/mcp.json'])
+        self.assertEqual(self.untracked(self.root), [])
+        ac.disconnect(self.space, 'kiro', C)
+        self.assertEqual(self.lines_of(path), [])
+
+    def test_a_worktree_gets_its_line_in_the_shared_exclude(self):
+        main = os.path.join(self.root, 'main')
+        os.makedirs(main)
+        git('init', '-q', cwd=main)
+        git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x', cwd=main)
+        wt = os.path.join(self.root, 'wt')
+        git('worktree', 'add', '-q', wt, cwd=main)
+        ac.connect(wt, 'kiro', C)
+        self.assertEqual(self.lines_of(os.path.join(main, '.git', 'info', 'exclude')), ['/.kiro/settings/mcp.json'])
+        self.assertEqual(self.untracked(wt), [])
+
+    def test_pattern_characters_in_folder_names_are_escaped(self):
+        self.outer_repo()
+        space = os.path.join(self.root, 'a[1]*?')
+        os.makedirs(space)
+        ac.connect(space, 'kiro', C)
+        self.assertEqual(self.lines_of(os.path.join(self.root, '.git', 'info', 'exclude')),
+                         ['/a\\[1]\\*\\?/.kiro/settings/mcp.json'])
+        other = os.path.join(self.root, 'a1xy', '.kiro', 'settings')
+        os.makedirs(other)
+        with open(os.path.join(other, 'mcp.json'), 'w', encoding='utf-8') as fh:
+            fh.write('{}')
+        self.assertEqual(self.untracked(self.root), ['a1xy/.kiro/settings/mcp.json'])
 
     def test_a_symlinked_info_folder_or_exclude_file_is_not_written_through(self):
         for link in ('info', 'exclude'):
