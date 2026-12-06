@@ -2,7 +2,7 @@
   "source": "app/styles.css",
   "note": "tests/ds-ratchet.test.mjs; only ever lower these numbers",
   "counts": {
-    "font-size": 313,
+    "font-size": 311,
     "radius": 172,
     "shadow": 76,
     "duration": 14,

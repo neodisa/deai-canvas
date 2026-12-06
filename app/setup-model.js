@@ -14,45 +14,44 @@ export function shotsBlock(setupShots) {
   return null;
 }
 
-/** Ключ тосту після «Підключити»/«Оновити» за відповіддю `POST /api/agents-md`: збій хука (`hookError`, 200) сильніший за
-    все; хук `ok` — «Підключено»; решта (старий сервер, elsewhere, unreadable) — тост про CLAUDE.md. */
-export function claudeToastKey(data) {
-  if (data?.hookError) return "frHookFailed";
-  return data?.hook?.state === "ok" ? "frHookConnected" : "frClaudeConnected";
+const AGENT_STATES = ["ok", "missing", "old", "stale", "shared", "unreadable", "elsewhere"];
+
+/** Рядки агентів розділу AGENTS.md за `agents` з `GET /api/agents-md` (план В підключення агентів):
+    `[{id, name, state, files, icon, tone, word, button}]` у порядку відповіді — він не залежить від станів, тож рядок не «стрибає»
+    після натискання. `tone` — `null` (не підключено: нейтральна крапка, це не помилка) | `"ok"` | `"warn"`; `word` — `null` (`ok`) чи
+    `{key, file}` слова стану під назвою; `button` — `null | "connect" | "update" | "disconnect"`. `unreadable` і `elsewhere` кнопка не
+    лікує: «Відключити» в них є, лише коли наш запис уже є (`ours`). Рядок з невідомим станом чи без `id`/`name` — пропуск. */
+export function agentRows(agents) {
+  if (!Array.isArray(agents)) return [];
+  return agents.filter((a) => a && typeof a.id === "string" && typeof a.name === "string" && AGENT_STATES.includes(a.state)).map((a) => {
+    const files = Array.isArray(a.files) ? a.files.filter((f) => typeof f === "string") : [];
+    const file = typeof a.word_file === "string" ? a.word_file : "";
+    const row = (icon, tone, word, button) => ({ id: a.id, name: a.name, state: a.state, files, icon, tone, word, button });
+    const off = a.ours === true ? "disconnect" : null;
+    switch (a.state) {
+      case "ok": return row("check", "ok", null, "disconnect");
+      case "missing": return row("dot", null, { key: "frAgentMissing", file }, "connect");
+      case "old": case "stale": return row("warn", "warn", { key: "frAgentNeedsUpdate", file }, "update");
+      case "shared": return row("warn", "warn", { key: "frAgentShared", file }, "disconnect");
+      case "unreadable": return row("warn", "warn", { key: "frAgentUnreadable", file }, off);
+      default: return row("warn", "warn", { key: "frAgentElsewhere", file }, off);
+    }
+  });
 }
 
-/** Ключ тосту після «Відключити»: збій хука — `frHookFailed`, інакше «Хук відключено». */
-export function unhookToastKey(data) {
-  return data?.hookError ? "frHookFailed" : "frHookDisconnected";
+/** Ключ тосту після дії рядка агента за відповіддю `POST /api/agents-md {agent, connect}`: збій (`agentError`, чи відповідь без
+    `state` — старий сервер) — `frAgentFailed`; інакше за кнопкою, яку натиснули. */
+export function agentToastKey(data, button) {
+  if (!data || data.agentError || typeof data.state !== "string") return "frAgentFailed";
+  if (button === "disconnect") return "frAgentDisconnected";
+  return button === "update" ? "frAgentUpdated" : "frAgentConnected";
 }
 
-const WILL_MD = { code: "CLAUDE.md", textKey: "frClaudeWillMd" };
-const WILL_HOOK = { code: ".claude/settings.local.json", textKey: "frClaudeWillHook" };
-const HOOK_STATES = ["ok", "missing", "stale", "unreadable", "elsewhere"];
-
-/** Рядок «Claude Code» розділу AGENTS.md за `claude` і `hook` з `GET /api/agents-md`; `null` — стану CLAUDE.md нема.
-    `{icon, tone, textKey | null, items: [{code, textKey}], button: null | "connect" | "update" | "disconnect"}`.
-    `items` — список «що буде записано» (він і є згода людини; тоді пояснювального тексту нема). Старий сервер без `hook`
-    (чи невідомий стан) — як у 0.33.0: лише CLAUDE.md. CLAUDE.md не читається — без кнопки, хук неважливий. */
-export function claudeRow(claude, hook) {
-  const cs = claude?.state;
-  if (!["ok", "missing", "no-import", "unreadable"].includes(cs)) return null;
-  const row = (icon, textKey, items = [], button = null) => ({ icon, tone: icon === "check" ? "ok" : "warn", textKey, items, button });
-  if (cs === "unreadable") return row("warn", "frClaudeUnreadable");
-  const hs = HOOK_STATES.includes(hook?.state) ? hook.state : null;
-  if (hs === null) {
-    if (cs === "ok") return row("check", "frClaudeOk");
-    return row("warn", cs === "missing" ? "frClaudeMissing" : "frClaudeNoImport", [], "connect");
-  }
-  const hookItems = hs === "missing" || hs === "stale" ? [WILL_HOOK] : [];
-  if (cs !== "ok") return row("warn", null, [WILL_MD, ...hookItems], "connect");
-  switch (hs) {
-    case "ok": return row("check", "frClaudeHookOk", [], "disconnect");
-    case "missing": return row("warn", null, hookItems, "connect");
-    case "stale": return row("warn", "frClaudeHookStale", [], "update");
-    case "elsewhere": return row("warn", "frClaudeHookElsewhere");
-    default: return row("warn", "frClaudeHookUnreadable");
-  }
+/** «Інший агент» → «Скопіювати налаштування»: сервер `deai` для списку серверів MCP будь-якого клієнта (Cline, Goose, …). `""` —
+    шляху сервера чи простору нема (старий сервер). */
+export function otherAgentConfig(mcpPath, space) {
+  if (typeof mcpPath !== "string" || !mcpPath || typeof space !== "string" || !space) return "";
+  return JSON.stringify({ mcpServers: { deai: { command: "python3", args: [mcpPath, "--space", space] } } }, null, 2);
 }
 
 /** Шлях для shell: прості символи — як є, інакше в одинарних лапках (`'` → `'\''`). */

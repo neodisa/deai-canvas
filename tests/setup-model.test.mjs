@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DICT } from "../app/i18n.js";
-import { PW_STATE_KEY, claudeRow, claudeToastKey, unhookToastKey, pwItem, pwLine, runCommand, shotsBlock, shq } from "../app/setup-model.js";
+import { PW_STATE_KEY, agentRows, agentToastKey, otherAgentConfig, pwItem, pwLine, runCommand, shotsBlock, shq } from "../app/setup-model.js";
 
 test("shotsBlock: бракує Playwright чи Chromium — рядок, причина й команда; без Node — без команди; решта — нічого не блокує", () => {
   const cmd = "cd /d && npm install && npx playwright install chromium";
@@ -12,58 +12,69 @@ test("shotsBlock: бракує Playwright чи Chromium — рядок, прич
   for (const s of [{ state: "ok" }, { state: "unknown" }, null, undefined, {}]) assert.equal(shotsBlock(s), null);
 });
 
-const MD = { code: "CLAUDE.md", textKey: "frClaudeWillMd" };
-const HOOK = { code: ".claude/settings.local.json", textKey: "frClaudeWillHook" };
-const row = (icon, textKey, items = [], button = null) => ({ icon, tone: icon === "check" ? "ok" : "warn", textKey, items, button });
-const H = (state) => ({ state });
+/* ── Рядки агентів (план В підключення агентів): `agents` з `GET /api/agents-md` → рядки Налаштувань ───────────── */
+const FILES = ["CLAUDE.md", ".claude/settings.local.json", ".mcp.json"];
+const AG = (state, o = {}) => ({ id: "claude", name: "Claude Code", state, word_file: null, files: FILES, ours: false, detected: true, ...o });
+const R = (state, icon, tone, word, button, files = FILES) => ({ id: "claude", name: "Claude Code", state, files, icon, tone, word, button });
 
-test("claudeRow, старий сервер без `hook`: як у 0.33.0 — текст про CLAUDE.md, «Підключити» для missing і no-import", () => {
-  assert.deepEqual(claudeRow({ state: "ok" }), row("check", "frClaudeOk"));
-  assert.deepEqual(claudeRow({ state: "missing" }), row("warn", "frClaudeMissing", [], "connect"));
-  assert.deepEqual(claudeRow({ state: "no-import" }), row("warn", "frClaudeNoImport", [], "connect"));
-  assert.deepEqual(claudeRow({ state: "ok" }, undefined), row("check", "frClaudeOk"));
-  assert.deepEqual(claudeRow({ state: "ok" }, { state: "weird" }), row("check", "frClaudeOk"), "невідомий стан хука — як старий сервер");
+test("agentRows: значок, слово й кнопка за кожним станом", () => {
+  assert.deepEqual(agentRows([AG("ok")]), [R("ok", "check", "ok", null, "disconnect")]);
+  assert.deepEqual(agentRows([AG("missing")]), [R("missing", "dot", null, { key: "frAgentMissing", file: "" }, "connect")],
+    "не підключено — нейтральна крапка, не попередження");
+  for (const st of ["old", "stale"]) {
+    assert.deepEqual(agentRows([AG(st)]), [R(st, "warn", "warn", { key: "frAgentNeedsUpdate", file: "" }, "update")], st);
+  }
+  assert.deepEqual(agentRows([AG("shared", { word_file: ".mcp.json" })]),
+    [R("shared", "warn", "warn", { key: "frAgentShared", file: ".mcp.json" }, "disconnect")]);
+  assert.deepEqual(agentRows([AG("unreadable", { word_file: ".mcp.json" })]),
+    [R("unreadable", "warn", "warn", { key: "frAgentUnreadable", file: ".mcp.json" }, null)]);
+  assert.deepEqual(agentRows([AG("elsewhere")]), [R("elsewhere", "warn", "warn", { key: "frAgentElsewhere", file: "" }, null)]);
 });
 
-test("claudeRow, стан 1: CLAUDE.md не підключено — список (CLAUDE.md і, коли хук missing/stale, хук), кнопка «Підключити»", () => {
-  for (const cs of ["missing", "no-import"]) {
-    assert.deepEqual(claudeRow({ state: cs }, H("missing")), row("warn", null, [MD, HOOK], "connect"));
-    assert.deepEqual(claudeRow({ state: cs }, H("stale")), row("warn", null, [MD, HOOK], "connect"));
-    for (const hs of ["ok", "elsewhere", "unreadable"]) {
-      assert.deepEqual(claudeRow({ state: cs }, H(hs)), row("warn", null, [MD], "connect"), `${cs}/${hs}: хука в списку нема`);
-    }
+test("agentRows: unreadable і elsewhere мають «Відключити», лише коли наш запис уже є", () => {
+  for (const st of ["unreadable", "elsewhere"]) {
+    assert.equal(agentRows([AG(st, { ours: true })])[0].button, "disconnect", st);
+    assert.equal(agentRows([AG(st, { ours: "yes" })])[0].button, null, `${st}: лише true`);
   }
 });
 
-test("claudeRow, стани 2–6: CLAUDE.md ok — хук missing / ok / stale / elsewhere / unreadable", () => {
-  const ok = { state: "ok" };
-  assert.deepEqual(claudeRow(ok, H("missing")), row("warn", null, [HOOK], "connect"));
-  assert.deepEqual(claudeRow(ok, H("ok")), row("check", "frClaudeHookOk", [], "disconnect"));
-  assert.deepEqual(claudeRow(ok, H("stale")), row("warn", "frClaudeHookStale", [], "update"));
-  assert.deepEqual(claudeRow(ok, H("elsewhere")), row("warn", "frClaudeHookElsewhere"));
-  assert.deepEqual(claudeRow(ok, H("unreadable")), row("warn", "frClaudeHookUnreadable"));
+test("agentRows: порядок — порядок відповіді, від станів не залежить; сміття — пропуск", () => {
+  const list = [AG("ok", { id: "kiro", name: "Kiro" }), AG("missing"), AG("stale", { id: "zed", name: "Zed" })];
+  assert.deepEqual(agentRows(list).map((r) => r.id), ["kiro", "claude", "zed"]);
+  assert.deepEqual(agentRows([AG("weird"), { id: 1, name: "x", state: "ok" }, { id: "x", state: "ok" }, null, AG("ok", { files: "x" })]),
+    [R("ok", "check", "ok", null, "disconnect", [])]);
+  assert.deepEqual(agentRows([AG("ok", { files: ["a", 2, null] })])[0].files, ["a"]);
+  for (const v of [undefined, null, {}, "x"]) assert.deepEqual(agentRows(v), []);
 });
 
-test("claudeRow: CLAUDE.md не читається — як зараз (без кнопки й списку), хук неважливий; стану нема — null", () => {
-  for (const hook of [undefined, H("missing"), H("ok"), H("stale"), H("elsewhere"), H("unreadable")]) {
-    assert.deepEqual(claudeRow({ state: "unreadable" }, hook), row("warn", "frClaudeUnreadable"));
-  }
-  assert.equal(claudeRow(undefined), null);
-  assert.equal(claudeRow(undefined, H("ok")), null);
-  assert.equal(claudeRow({ state: "weird" }, H("ok")), null);
+test("agentToastKey: збій чи відповідь без state — «не вдалося»; інакше — за натиснутою кнопкою", () => {
+  assert.equal(agentToastKey({ state: "ok" }, "connect"), "frAgentConnected");
+  assert.equal(agentToastKey({ state: "ok" }, "update"), "frAgentUpdated");
+  assert.equal(agentToastKey({ state: "missing" }, "disconnect"), "frAgentDisconnected");
+  assert.equal(agentToastKey({ state: "missing", agentError: "changed" }, "connect"), "frAgentFailed");
+  assert.equal(agentToastKey({ hook: { state: "ok" } }, "connect"), "frAgentFailed", "старий сервер без state");
+  assert.equal(agentToastKey(null, "connect"), "frAgentFailed");
 });
 
-test("claudeRow: усі ключі рядка є в обох мовах", () => {
-  const keys = new Set(["frClaudeTitle", "frClaudeConnect", "frClaudeUpdate", "frClaudeDisconnect", "frClaudeConnected",
-    "frClaudeFailed", "frHookConnected", "frHookDisconnected", "frHookFailed"]);
-  for (const cs of ["ok", "missing", "no-import", "unreadable"]) {
-    for (const hook of [undefined, H("ok"), H("missing"), H("stale"), H("elsewhere"), H("unreadable")]) {
-      const r = claudeRow({ state: cs }, hook);
-      if (r.textKey) keys.add(r.textKey);
-      for (const i of r.items) keys.add(i.textKey);
-    }
+test("otherAgentConfig: сервер deai для списку серверів MCP; без шляху чи простору — порожньо", () => {
+  assert.deepEqual(JSON.parse(otherAgentConfig("/opt/deai/bin/deai-mcp.py", "studio")),
+    { mcpServers: { deai: { command: "python3", args: ["/opt/deai/bin/deai-mcp.py", "--space", "studio"] } } });
+  for (const [p, sp] of [["", "s"], [null, "s"], ["/x", ""], ["/x", undefined]]) assert.equal(otherAgentConfig(p, sp), "");
+});
+
+test("рядки агентів: усі ключі слів, кнопок і тостів є в обох мовах; слова з файлом і тости з назвою — функції", () => {
+  const keys = ["frAgentOk", "frAgentMissing", "frAgentNeedsUpdate", "frAgentShared", "frAgentUnreadable", "frAgentElsewhere",
+    "frAgentConnect", "frAgentUpdate", "frAgentDisconnect", "frAgentsFiles", "frAgentsNone", "frAgentOther", "frAgentOtherCopy",
+    "frAgentConnected", "frAgentUpdated", "frAgentDisconnected", "frAgentFailed", "frAgentOtherCopied"];
+  for (const st of ["ok", "missing", "old", "stale", "shared", "unreadable", "elsewhere"]) {
+    for (const r of agentRows([AG(st, { ours: true })])) if (r.word) assert.ok(keys.includes(r.word.key), r.word.key);
   }
-  for (const lang of ["uk", "en"]) for (const k of keys) assert.ok(DICT[lang][k] !== undefined, `${lang}: немає ключа ${k}`);
+  for (const lang of ["uk", "en"]) {
+    for (const k of keys) assert.ok(DICT[lang][k] !== undefined, `${lang}: немає ключа ${k}`);
+    assert.equal(DICT[lang].frAgentShared(".mcp.json").startsWith(".mcp.json "), true);
+    assert.match(DICT[lang].frAgentFailed("Codex"), /Codex/);
+    for (const k of Object.keys(DICT[lang])) assert.doesNotMatch(k, /^fr(Claude|Hook)/, `${lang}: ключ рядка 0.33–0.41 лишився: ${k}`);
+  }
 });
 
 test("shq і runCommand: тека простору з шляху AGENTS.md; пробіли й лапки — у безпечних лапках", () => {
@@ -98,18 +109,4 @@ test("pwItem: поле простору publish_password; нема поля — 
   assert.equal(pwItem({ id: "p" }), null);
   assert.equal(pwItem(null), null);
   assert.deepEqual(PW_STATE_KEY, { set: "frPwSet", unset: "frPwUnset", unknown: "frPwUnknown" });
-});
-
-test("claudeToastKey: збій хука (hookError) сильніший за ok; старий сервер і elsewhere/unreadable — тост CLAUDE.md", () => {
-  assert.equal(claudeToastKey({ hookError: "changed", hook: { state: "ok" } }), "frHookFailed");
-  assert.equal(claudeToastKey({ hookError: "unreadable", hook: { state: "missing" } }), "frHookFailed");
-  assert.equal(claudeToastKey({ hook: { state: "ok" } }), "frHookConnected");
-  assert.equal(claudeToastKey({ claude: { state: "ok" } }), "frClaudeConnected", "старий сервер без hook");
-  for (const state of ["elsewhere", "unreadable", "missing", "stale"]) assert.equal(claudeToastKey({ hook: { state } }), "frClaudeConnected", state);
-});
-
-test("unhookToastKey: з hookError — збій, без нього — «Хук відключено»", () => {
-  assert.equal(unhookToastKey({ hookError: "changed" }), "frHookFailed");
-  assert.equal(unhookToastKey({ hook: { state: "missing" } }), "frHookDisconnected");
-  assert.equal(unhookToastKey({}), "frHookDisconnected");
 });

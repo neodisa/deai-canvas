@@ -111,7 +111,7 @@ import { mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
-import { claudeToastKey, runCommand, unhookToastKey } from './setup-model.js';
+import { agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
 import {
   formFields, formPatch, initialForm, isDirty, missingRequired, refusalView, roleCardId, roleHolders,
   verdictText, writePayload,
@@ -6283,7 +6283,7 @@ function wireHome(el) {
       case 'conn': setConnSec('mods'); enterConnections(); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'upd') pollUpdate(); } break;
-      case 'ag': agentsAction(v); break;
+      case 'ag': agentsAction(v, b); break;
       /* «Застосунок»: мова (як ⌘K), «Встановити» (жест кліку → `prompt()`), оновлення (перевірка / діалог). Фокус після перемальовки — на
          тому, що людина щойно натиснула (кнопка «Перевірити зараз» на час запиту вимкнена й фокус повертає `checkUpdateNow`). */
       case 'lang': switchLang(v); homeNode()?.querySelector('.seg [aria-checked="true"]')?.focus({ preventScroll: true }); break;
@@ -6525,7 +6525,7 @@ const focusAgents = () => (homeNode()?.querySelector('[data-th="ag"][data-v="cop
 
 /** Кладе текст у буфер. Виклик `writeText` — синхронно з кліку (жест). Відмова (не-https, права) — виділяємо текст, щоб скопіювати руками. */
 function agentsCopy(text, doneKey, selector) {
-  const sel = () => { const n = homeNode()?.querySelector(selector); if (n) getSelection()?.selectAllChildren(n); };
+  const sel = () => { const n = selector ? homeNode()?.querySelector(selector) : null; if (n) getSelection()?.selectAllChildren(n); };
   try {
     navigator.clipboard.writeText(text).then(() => toast(t(doneKey)), sel);
   } catch (e) { sel(); }
@@ -6549,45 +6549,36 @@ async function agentsWrite() {
   if (connSec === 'agents') focusAgents();
 }
 
-/** Дія рядка «Claude Code»: `POST /api/agents-md {space, …extra}`. Відповідь — той самий стан розділу (з `claude` і `hook`); тост
-    за відповіддю (`okKey(data)`), збій — `failKey` і перечитування. Читання, що летіло до запису, застаріло (`seq`). */
-async function agentsRowCall(extra, okKey, failKey) {
+/** Дія рядка агента (план В): `POST /api/agents-md {space, agent, connect}`. Відповідь — той самий стан розділу (з `agents` і
+    `hook` для острівця); тост — за відповіддю й кнопкою (`agentToastKey`: збій агента приходить як 200 з `agentError`), збій мережі —
+    `frAgentFailed` і перечитування. Читання, що летіло до запису, застаріло (`seq`). */
+async function agentsAgent(id, connect, button) {
   const sid = agentsSt.spaceId;
-  if (agentsSt.busy || !sid || sid !== connState.spaceId) return;
+  if (agentsSt.busy || !sid || sid !== connState.spaceId || typeof id !== 'string' || !id) return;
+  const name = (agentsSt.data?.agents ?? []).find((x) => x?.id === id)?.name ?? id;
   agentsSt.busy = true;
   paintHome();
   let data = null;
-  try { data = await post('/api/agents-md', { space: sid, ...extra }); } catch (e) { data = null; }
+  try { data = await post('/api/agents-md', { space: sid, agent: id, connect }); } catch (e) { data = null; }
   agentsSt.seq += 1;
   agentsSt.busy = false;
   if (!connOpen() || connState.spaceId !== sid) return;
-  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(okKey(data))); }
-  else { toast(t(failKey)); loadAgents(); }
+  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }
+  else { toast(t('frAgentFailed', name)); loadAgents(); }
   paintHome();
   if (connSec === 'agents') focusAgents();
 }
 
-/** «Підключити» / «Оновити» (0.33.0, хук — 23.11.2026): `{claude: true}` — CLAUDE.md і Stop-хук Claude Code. Збій хука при
-    підключеному CLAUDE.md сервер віддає як `hookError` (200): тост збою. */
-function agentsClaude() {
-  return agentsRowCall({ claude: true }, claudeToastKey, 'frClaudeFailed');
-}
-
-/** «Відключити»: `{hook: false}` — знімає лише хук (CLAUDE.md лишається). */
-function agentsUnhook() {
-  return agentsRowCall({ hook: false }, unhookToastKey, 'frHookFailed');
-}
-
-/** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`). */
-function agentsAction(v) {
+/** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`; `b` — сама кнопка: рядок агента несе `data-agent`, `data-connect`, `data-button`). */
+function agentsAction(v, b) {
   const a = agentsSt.data;
   if (v === 'copy' && a?.exists) agentsCopy(a.text ?? '', 'agCopied', '.agm-body');
   else if (v === 'copypath' && a?.path) agentsCopy(a.path, 'agPathCopied', '.agm-bar span');
   else if (v === 'update' || v === 'create') agentsWrite();
   else if (v === 'retry') { agentsSt.data = null; paintHome(); loadAgents(); }
   else if (v === 'runcopy') agentsCopy(runCommand(a?.path), 'frCmdCopied', '#fr-run-cmd');
-  else if (v === 'claude') agentsClaude();
-  else if (v === 'unhook') agentsUnhook();
+  else if (v === 'agent') agentsAgent(b?.dataset.agent, b?.dataset.connect === '1', b?.dataset.button);
+  else if (v === 'othercopy') { const cfg = otherAgentConfig(a?.paths?.mcp, a?.space); if (cfg) agentsCopy(cfg, 'frAgentOtherCopied', null); }
 }
 
 /* Розділ «Простір»: запис `space-update` іде ЧЕРГОЮ — назва й колір летять двома запитами, а сервер пише обидва поля разом;
