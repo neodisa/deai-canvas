@@ -635,6 +635,13 @@ class Disconnect(Base):
         self.assertEqual(self.get('CLAUDE.md'), b'@AGENTS.md\n')
         self.assertEqual(self.exclude_lines(), [])
 
+    def test_a_pointer_that_mentions_our_mark_stays(self):
+        text = '@AGENTS.md\n\nHooks of Deai end with `# deai-state`.\n'
+        self.put('CLAUDE.md', text)
+        ac.connect(self.space, 'claude', C)
+        self.assertEqual(ac.disconnect(self.space, 'claude', C)['state'], 'missing')
+        self.assertEqual(self.get('CLAUDE.md'), text.encode())
+
     def test_nothing_to_remove_writes_nothing(self):
         self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
         mtime = os.stat(self.p('.mcp.json')).st_mtime_ns
