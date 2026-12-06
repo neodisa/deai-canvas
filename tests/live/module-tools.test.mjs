@@ -190,8 +190,8 @@ test("B+C: панель-пісочниця, міст, права панель о
       clip: { x: Math.max(0, box.x - 20), y: Math.max(0, box.y - 20), width: box.width + 40, height: box.height + 40 } });
   }
 
-  // C: у цьому просторі командного каналу нема — C діє як G (Т-В21, DВ4): «Агент» витісняє інструмент, `J` повертає його, а «Агент» закриває
-  await page.keyboard.press("c");
+  // «Агент»: права панель одна — він витісняє інструмент, `J` повертає його, а «Агент» закриває. 0.42: C більше не відкриває «Агент» (у просторі без команди це теж лише приціл) — панель відкриває кнопка-лічильник поруч із пігулкою.
+  await page.click('#hud [data-island="count"][data-act="agent"]');
   await page.waitForFunction(() => document.getElementById("mod-panel").hidden);
   assert.equal(await page.locator("#agent-panel").isVisible(), true);
   assert.equal(await page.locator("#mod-panel iframe").count(), 0, "рамку закритої панелі не знято з розмітки");

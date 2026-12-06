@@ -2,10 +2,9 @@
  * Панель «Коментарі» в оболонці, вид «Макет» (Deai 0.26.0, етап Б1, Task 7) — живе проведення.
  *
  * Юніти стережуть чисту модель і розмітку (`comments-model`, `comments-view`, `island`); режим хоста коментатора —
- * `commenter-host.test.mjs`. Тут те, чого вони не бачать: що оболонка додає `host=1` до адреси рамки, що відкрита
- * панель вмикає режим коментування, що картки ведуть живий коментатор (створити, закрити, повернути, редагувати,
+ * `commenter-host.test.mjs`. Тут те, чого вони не бачать: що оболонка додає `host=1` до адреси рамки, що картки ведуть живий коментатор (створити, закрити, повернути, редагувати,
  * перенести), що C/H ловляться і з фокусом в оболонці, і з фокусом у макеті, що інспектор і коментарі взаємно
- * виключні, що чужа посилка панелі не вірить, і що рамка, яка перейшла на адресу без `host=1`, повертається в режим хоста.
+ * виключні (0.42: C — одноразовий приціл без панелі, кнопка «Коментарі» — панель без прицілу), що чужа посилка панелі не вірить, і що рамка, яка перейшла на адресу без `host=1`, повертається в режим хоста.
  *
  * Т-В20b: «Коментарі» — рядковий вигляд v6 (DВ10): лише командні коментарі (+ відкриті попередніх ітерацій обох адресатів); піни агента
  * поточної ітерації тут не видно — вони в «Агенті». Канал цих тестів `local`, тож усі піни — агентські: сценарії «картка локального піна»
@@ -72,9 +71,12 @@ const shadowShown = (frame, sel) => frame.evaluate((s) => {
   const el = document.querySelector("[data-comment-layer]").shadowRoot.querySelector(s);
   return el ? getComputedStyle(el).display : null;
 }, sel);
-/* «Коментування ввімкнено» — через `tool().armed`: з host смужка `.modes` коментатора схована навмисно (режими — в острівці,
-   0.27.0), тож `.modes.show` більше не ознака режиму. Імʼя лишене: його вживають 8 сценаріїв. */
+/* «Приціл озброєно» (0.42: C/G — одноразовий приціл, а не режим панелі) — через `tool().armed`: з host смужка `.modes` коментатора
+   схована навмисно (режими — в острівці, 0.27.0), тож `.modes.show` більше не ознака. Імʼя лишене: його вживають кілька сценаріїв. */
 const modesShown = (frame) => frame.evaluate(() => !!window.CommentLayer?.tool?.()?.armed);
+const aimOn = (page) => page.evaluate(() => window.__dcCmtAim());
+/** C з фокусом в оболонці (клік по смузі знімає фокус із кнопок острівця) — приціл вмикається/знімається; панелей C не чіпає. */
+const pressC = async (page) => { await page.click("#bar", { position: { x: 3, y: 3 } }); await page.keyboard.press("c"); };
 const panelOpen = (page) => page.evaluate(() => !document.getElementById("cmt-panel").hidden);
 const cardTexts = (page) => page.$$eval("#cmt-panel .cmt-row .ag-t", (els) => els.map((e) => e.textContent));   // рядки командних коментарів
 const rowsN = (page) => page.locator("#cmt-panel .cmt-row").count();
@@ -92,6 +94,7 @@ const FAKE = { iteration: "1", comments: [{ id: "f", n: 99, text: "фейк", st
 const waitSnap = (page) => page.waitForSelector("#cmt-panel .ag-empty, #cmt-panel .cmt-row, #cmt-panel .ag-fold");   // знімок прийшов (не «завантажується»)
 
 async function addComment(frame, text) {
+  await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл одноразовий — озброюємо перед кожним коментарем; адресат у формі типово «Агент»
   await frame.click("#p");
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
   await frame.evaluate((tx) => {
@@ -114,20 +117,27 @@ test("1: у острівці є кнопка «Коментарі»; рамка 
   assert.equal(await shadowShown(frame, ".handle"), "none");
 });
 
-test("2: клік по кнопці — панель видима, aria-pressed=true, body.with-cmt, у рамці режим коментування", async () => {
+test("2: клік по кнопці — панель видима, aria-pressed=true, body.with-cmt; приціл НЕ озброєно (0.42: кнопка лише відкриває панель)", async () => {
   const { page, frame } = A;
   await page.click('#hud [data-act="comments"]');
   await waitSnap(page);
   assert.equal(await panelOpen(page), true);
   assert.equal(await page.getAttribute('#hud [data-act="comments"]', "aria-pressed"), "true");
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-cmt")), true);
-  await until(() => modesShown(frame));
+  await pause(300);
+  assert.equal(await modesShown(frame), false, "кнопка «Коментарі» озброїла приціл у рамці");
+  assert.equal(await aimOn(page), false);
 });
 
-test("2б: режими коментування — в острівці (4 кнопки + заморозка), смужки коментатора нема, острівець не піднімається", async () => {
+test("2б: режими коментування — в острівці, поки приціл озброєно (4 кнопки + заморозка), смужки коментатора нема, острівець не піднімається", async () => {
   const { page, frame } = A;
   const isl = () => page.evaluate(() => document.querySelector("#hud .island").getBoundingClientRect().bottom);
   const modes = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.map((e) => [e.dataset.val, e.getAttribute("aria-pressed")]));
+  assert.deepEqual(await modes(), [], "режими в острівці при відкритій панелі без прицілу");
+  await pressC(page);
+  await until(() => modesShown(frame));
+  assert.equal(await panelOpen(page), true, "C закрило панель «Коментарі»");
+  await until(async () => (await modes()).length === 4);
   assert.deepEqual(await modes(), [["element", "true"], ["text", "false"], ["multi", "false"], ["area", "false"]]);
   assert.equal(await page.getAttribute('#hud [data-act="cmtfreeze"]', "aria-pressed"), "true", "заморозка типово ввімкнена");
   assert.equal(await shadowShown(frame, ".modes"), "none", "смужка режимів коментатора видима поряд з острівцем");
@@ -146,12 +156,17 @@ test("2б: режими коментування — в острівці (4 кн
   assert.equal(await frame.evaluate(() => document.documentElement.classList.contains("cl-freeze")), true);
   await page.click('#hud [data-act="cmtmode"][data-val="element"]');
   assert.equal(await frame.evaluate(() => window.CommentLayer.tool().mode), "element");
-  /* Острівець той самий, що при закритій панелі: підйому (колишній claude-lift) нема. */
-  await page.click('#hud [data-act="comments"]');
+  /* Острівець той самий з прицілом і без нього: підйому (колишній claude-lift) нема. Esc знімає приціл — панель лишається. */
+  await pressC(page);                                    // C знімає приціл (перемикач)
   await until(async () => (await modes()).length === 0);
-  assert.equal(await isl(), bottomOpen, "острівець зсунувся між відкритою й закритою панеллю");
-  await page.click('#hud [data-act="comments"]');
-  await until(() => modesShown(frame));
+  assert.equal(await modesShown(frame), false);
+  assert.equal(await panelOpen(page), true, "зняття прицілу закрило панель");
+  assert.equal(await isl(), bottomOpen, "острівець зсунувся між озброєним і знятим прицілом");
+  await pressC(page);
+  await until(async () => (await modes()).length === 4);
+  await page.keyboard.press("Escape");
+  await until(async () => (await modes()).length === 0);
+  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель (0.42: спершу знімає приціл)");
 });
 
 test("2в: «око» (сховати піни) — натиснуте видно: aria-pressed=true і фон інший, ніж у ненатиснутого; ще клік — як було", async () => {
@@ -217,7 +232,6 @@ test("6: клік по піну агента в рамці при ВІДКРИТ
   await page.click('#hud [data-act="comments"]');   // назад у «Коментарі»: далі сценарії 7–13 ідуть із відкритою панеллю
   await until(() => panelOpen(page));
   await waitSnap(page);
-  await until(() => modesShown(frame));
 });
 
 test("7: лупа → #cmt-q; пошук #1 → один командний рядок; «нема-такого» → «Нічого не знайдено.»; Esc закриває поле", async () => {
@@ -241,32 +255,43 @@ test("7: лупа → #cmt-q; пошук #1 → один командний ря
   await until(async () => (await rowsN(page)) === 0, "7/19");
 });
 
-test("8: C з фокусом в оболонці закриває панель й режим; C з фокусом у макеті відкриває (обробник на вікні рамки)", async () => {
+test("8: C з фокусом в оболонці вмикає приціл і знімає його (панель не чіпає); C з фокусом у макеті — те саме (обробник на вікні рамки)", async () => {
   const { page, frame } = A;
-  await page.click("#bar", { position: { x: 3, y: 3 } });
-  await page.keyboard.press("c");
-  await until(async () => !(await panelOpen(page)));
-  await until(async () => !(await modesShown(frame)));
-  // Режим вимкнено: клік по макету не створює форми, а лише ставить у нього фокус.
-  await frame.click("#t");
-  await page.keyboard.press("c");
-  await until(() => panelOpen(page));
+  await pressC(page);
   await until(() => modesShown(frame));
+  assert.equal(await panelOpen(page), true, "C з оболонки закрило панель");
+  await pressC(page);
+  await until(async () => !(await modesShown(frame)));
+  assert.equal(await panelOpen(page), true, "C з оболонки (зняття) закрило панель");
+  // Приціл знято: клік по макету не створює форми, а лише ставить у нього фокус (клік іде в прототип).
+  await frame.click("#t");
+  assert.equal(await frame.evaluate(() => !!document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea")), false, "клік без прицілу відкрив форму");
+  await page.keyboard.press("c");
+  await until(() => modesShown(frame));
+  assert.equal(await panelOpen(page), true, "C з макета закрило панель");
+  await page.keyboard.press("c");
+  await until(async () => !(await modesShown(frame)));
 });
 
-test("9: кнопка інспектора закриває панель; C знову — вимикає інспектор і відкриває панель", async () => {
-  const { page } = A;
+test("9: кнопка інспектора закриває панель; C знову — вимикає інспектор й озброює приціл (панель не відкриває)", async () => {
+  const { page, frame } = A;
   await page.click('#hud [data-act="inspector"]');
   await until(async () => !(await panelOpen(page)));
   assert.equal(await inspectorOn(page), true);
   await page.keyboard.press("c");
+  await until(() => modesShown(frame));
+  assert.equal(await inspectorOn(page), false, "інспектор лишився ввімкненим поруч із прицілом коментування");
+  assert.equal(await panelOpen(page), false, "C відкрило панель «Коментарі» (0.42: панель — окрема кнопка)");
+  await page.keyboard.press("c");                                      // знімаємо приціл
+  await until(async () => !(await modesShown(frame)));
+  await page.click('#hud [data-act="comments"]');                      // далі сценарії ідуть із відкритою панеллю
   await until(() => panelOpen(page));
-  assert.equal(await inspectorOn(page), false, "інспектор лишився ввімкненим поруч із режимом коментування");
 });
 
 test("9б: набір у формі коментатора й у полі пошуку (C/H/Esc-літери, кирилиця) не закриває панель і не губить текст", async () => {
   const { page, frame } = A;
   assert.equal(await panelOpen(page), true);
+  await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл на один коментар
   await frame.click("#p");
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
   await page.keyboard.type("cc hh");
@@ -278,7 +303,7 @@ test("9б: набір у формі коментатора й у полі пош
     }
   });
   assert.equal(await panelOpen(page), true, "набір у формі коментатора закрив панель");
-  assert.equal(await modesShown(frame), true, "набір у формі вимкнув режим коментування");
+  assert.equal(await modesShown(frame), false, "набір «c» у формі знову озброїв приціл (C-літера мусить набиратись, а не діяти)");
   assert.equal(await frame.evaluate(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea")?.value), "cc hh");
   await frame.evaluate(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose .cancel").click());
   // Поле пошуку в панелі оболонки (колишнє поле редагування картки): літери C/H/Esc-подібні набираються, а не діють.
@@ -443,14 +468,17 @@ test("22: M-1 — рамка пішла на чужий origin: картки з�
   await backToLayer();
 });
 
-test("23: M-4 — у чистому вигляді C не вмикає коментування ні з оболонки, ні з макета", async () => {
+test("23: M-4 — у чистому вигляді C не озброює приціл ні з оболонки, ні з макета", async () => {
   const { page, frame } = A;
   await backToLayer();
-  await page.click("#bar", { position: { x: 3, y: 3 } });
-  await page.keyboard.press("c");
-  await until(async () => !(await panelOpen(page)));
+  assert.equal(await panelOpen(page), true);
+  await pressC(page);                                       // контроль до чистого вигляду: C озброює приціл і не чіпає панель
+  await until(() => modesShown(frame));
+  assert.equal(await panelOpen(page), true, "C закрило панель");
   await page.keyboard.press("ControlOrMeta+Shift+Backslash");
   await until(() => page.evaluate(() => document.documentElement.classList.contains("cv-clean")));
+  await until(async () => !(await panelOpen(page)));       // чистий вигляд ховає панель і знімає приціл
+  await until(async () => !(await modesShown(frame)));
   // Окремо: два перемикання поспіль гасили б одне одного, і зламана охорона лишилась би непоміченою.
   await page.keyboard.press("c");
   await pause(400);
@@ -463,10 +491,14 @@ test("23: M-4 — у чистому вигляді C не вмикає коме�
   await page.keyboard.press("ControlOrMeta+Shift+Backslash");
   await until(() => page.evaluate(() => !document.documentElement.classList.contains("cv-clean")));
   await page.keyboard.press("c");
-  await until(() => panelOpen(page)); // контроль: поза чистим виглядом та сама клавіша працює
+  await until(() => modesShown(frame)); // контроль: поза чистим виглядом та сама клавіша працює
+  await page.keyboard.press("c");
+  await until(async () => !(await modesShown(frame)));
+  await page.click('#hud [data-act="comments"]');         // далі сценарії ідуть із відкритою панеллю
+  await until(() => panelOpen(page));
 });
 
-test("24: M-5 — під відкритим діалогом оболонки (відгук) C не перемикає панель: ні з фокусом на кнопці діалогу, ні з макета", async () => {
+test("24: M-5 — під відкритим діалогом оболонки (відгук) C не перемикає приціл і не чіпає панель: ні з фокусом на кнопці діалогу, ні з макета", async () => {
   const { page, frame } = A;
   assert.equal(await panelOpen(page), true);
   await page.click('#hud [data-act="feedback"]');
@@ -477,6 +509,7 @@ test("24: M-5 — під відкритим діалогом оболонки (�
   await keyC(frame);
   await pause(400);
   assert.equal(await panelOpen(page), true, "C під діалогом закрила панель");
+  assert.equal(await modesShown(frame), false, "C під діалогом озброїла приціл");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".cv-ask-pop", { state: "detached" });
   assert.equal(await panelOpen(page), true, "Esc діалогу закрив ще й панель");
@@ -525,7 +558,7 @@ const composeText = (page) => page.evaluate(() => document.querySelector("#canva
 const cmtNotes = (page) => page.$$eval("#cmt-panel .cmt-note", (els) => els.length);
 const pressAt = async (page, x, y) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); };
 
-test("15: «Огляд» — з відкритою панеллю знімок полотна (піни агента — картки «Агента», рядків нема); ручка коментатора полотна схована", async () => {
+test("15: «Огляд» — з відкритою панеллю (без прицілу) знімок полотна (піни агента — картки «Агента», рядків нема); ручка коментатора полотна схована", async () => {
   const { dir } = t45Task();
   const server = await startServer(dir, { portBase: OVR_PORT_BASE, title: "Тест панелі" });
   aCleanup.push(() => server.child.kill());
@@ -558,8 +591,8 @@ test("15: «Огляд» — з відкритою панеллю знімок �
   assert.equal((await pinKeys(page)).length, comments.length, `піни полотна — картки «Агента» (знімок полотна, а не рамки): ${JSON.stringify(await pinKeys(page))}`);
   assert.equal(await rowsN(page), 0, "піни агента в рядках «Коментарів»");
   assert.equal(await islCount(page), null, "число «Коментарів» рахує піни агента");
-  // Режим коментування: у полотна ввімкнено, у рамки вимкнено; ручка й панель коментатора полотна схованi.
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true);
+  // Приціл (0.42): панель його не озброює ні в полотна, ні в рамки; ручка й панель коментатора полотна схованi.
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "відкрита панель озброїла приціл полотна");
   assert.equal(await frame.evaluate(() => !!window.CommentLayer.commentMode), false, "коментатор рамки лишився в режимі на «Огляді»");
   const hidden = await page.evaluate(() => {
     const r = document.querySelector("#canvas [data-comment-layer]").shadowRoot;
@@ -568,19 +601,21 @@ test("15: «Огляд» — з відкритою панеллю знімок �
   assert.deepEqual(hidden, ["none", "none"]);
 });
 
-test("16: «Огляд» — C закриває й знову відкриває панель (рух камери до командного піна — `overview-comments` X1)", async () => {
+test("16: «Огляд» — C озброює приціл полотна й знімає його, панель не чіпає (рух камери до командного піна — `overview-comments` X1)", async () => {
   const { page } = D;
+  const commenting = () => page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting"));
   // C із фокусом в оболонці.
-  await page.click("#bar", { position: { x: 3, y: 3 } });
-  await page.keyboard.press("c");
-  await until(async () => !(await panelOpen(page)));
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "C не вимкнув режим полотна");
-  await page.keyboard.press("c");
-  await until(() => panelOpen(page));
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true);
+  await pressC(page);
+  await until(commenting);
+  assert.equal(await panelOpen(page), true, "C закрило панель на «Огляді»");
+  await pressC(page);
+  await until(async () => !(await commenting()));
+  assert.equal(await panelOpen(page), true);
+  await pressC(page);                                   // лишаємо приціл озброєним для сценарію 17
+  await until(commenting);
 });
 
-test("17: «Огляд» — клік по кадру в режимі коментування → форма; набір «с/р/cc hh» у формі не перемикає панель і не губить текст (shadow DOM документа оболонки)", async () => {
+test("17: «Огляд» — клік по кадру при озброєному прицілі → форма (приціл гасне); набір «с/р/cc hh» у формі не перемикає панель і не губить текст (shadow DOM документа оболонки)", async () => {
   const { page } = D;
   await page.waitForTimeout(450);
   /* Після «Показати» камера стоїть на піні «Пошуку» — клікаємо в центр видимої частини його кадру. */
@@ -603,40 +638,42 @@ test("17: «Огляд» — клік по кадру в режимі комен
   });
   assert.equal(await panelOpen(page), true, "набір у формі коментатора полотна закрив панель");
   assert.equal(await composeText(page), "cc hh", "форма зникла або текст втрачено");
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true, "режим вимкнено під час набору");
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "приціл полотна лишився (одноразовий), або набір «c» озброїв його знову");
 });
 
-test("18: «Огляд» — Esc із формою закриває ЛИШЕ форму; наступний Esc виходить із режиму й закриває панель", async () => {
+test("18: «Огляд» — Esc із формою закриває ЛИШЕ форму; наступний Esc (прицілу нема) закриває панель", async () => {
   const { page } = D;
   assert.notEqual(await composeText(page), null, "форма з попереднього сценарію зникла");
   await page.keyboard.press("Escape");
   await until(async () => (await composeText(page)) === null);
   assert.equal(await panelOpen(page), true, "перший Esc закрив усю панель разом із формою");
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true, "перший Esc вимкнув режим");
   await page.keyboard.press("Escape");
   await until(async () => !(await panelOpen(page)));
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false);
 });
 
-test("18б: «Огляд» — Esc у полі пошуку закриває поле, а не виходить із режиму й не закриває панель", async () => {
+test("18б: «Огляд» — Esc у полі пошуку закриває поле, а не знімає приціл і не закриває панель", async () => {
   const { page } = D;
-  await page.keyboard.press("c");
+  await page.click('#hud [data-act="comments"]');
   await until(() => panelOpen(page));
+  await pressC(page);
+  await until(() => page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")));
   if (!(await page.locator("#cmt-q").count())) await page.click('#cmt-panel [data-act="cmtsearch"]');   // запит із сценарію 15 лишається, а з ним відкрите поле
   await page.fill("#cmt-q", "правка");
   await page.press("#cmt-q", "Escape");
   await page.waitForFunction(() => !document.querySelector("#cmt-q"));
   assert.equal(await panelOpen(page), true, "Esc у редагуванні закрив панель");
-  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true, "Esc у редагуванні вимкнув режим");
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true, "Esc у редагуванні зняв приціл");
 });
 
-test("19: назад у «Макет» — панель лишається відкритою, режим рамки знову увімкнено, знімок — рамки; подія полотна в Макеті не діє", async () => {
+test("19: назад у «Макет» — панель лишається відкритою, приціл не переходить між видами (рамка не озброєна), знімок — рамки; подія полотна в Макеті не діє", async () => {
   const { page, frame } = D;
   assert.equal(await panelOpen(page), true);
   await page.getByRole("button", { name: /Макет/ }).click();
   await page.waitForFunction(() => document.getElementById("canvas").hidden);
   assert.equal(await panelOpen(page), true, "панель закрилась при поверненні в «Макет»");
-  await until(() => modesShown(frame));
+  assert.equal(await modesShown(frame), false, "приціл полотна перейшов у рамку «Макета»");
+  assert.equal(await aimOn(page), false);
   const own = await frame.evaluate(() => window.CommentLayer.snapshot().comments.filter((c) => c.status === "open" && c.scope === "current").length);
   await pause(600);
   assert.equal((await pinKeys(page)).length, own, `картки «Агента» ≠ знімок коментатора рамки: ${JSON.stringify([await pinKeys(page), await frame.evaluate(() => window.CommentLayer.snapshot().comments.map((c) => [c.id, c.status, c.scope]))])}`);
@@ -646,18 +683,23 @@ test("19: назад у «Макет» — панель лишається ві�
   assert.equal(await panelOpen(page), true);
 });
 
-test("19б: «Огляд» — кнопок режимів нема (один режим), у «Макеті» вони повертаються, а з закритою панеллю зникають", async () => {
-  const { page } = D;
+test("19б: «Огляд» — кнопок режимів нема (один режим); у «Макеті» вони зʼявляються лише при озброєному прицілі й зникають зі зняттям", async () => {
+  const { page, frame } = D;
   const n = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.length);
-  assert.equal(await n(), 4, "у «Макеті» з відкритою панеллю мало б бути 4 режими");
+  assert.equal(await n(), 0, "у «Макеті» без прицілу (панель відкрита) режимів нема");
+  await pressC(page);
+  await until(async () => (await n()) === 4);
   await page.click('[data-act="mode"][data-val="overview"]');
   await page.waitForSelector("#canvas:not([hidden])");
   await until(async () => (await n()) === 0);
   assert.equal(await page.$$eval('#hud [data-act="cmtfreeze"]', (els) => els.length), 0, "на «Огляді» кнопка заморозки");
   await page.click('[data-act="mode"][data-val="layout"]');
+  await until(async () => (await n()) === 0);            // перемикання виду скинуло приціл
+  await pressC(page);
   await until(async () => (await n()) === 4);
-  await page.click('#hud [data-act="comments"]');
+  await page.keyboard.press("Escape");
   await until(async () => (await n()) === 0);
+  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель");
 });
 
 /* ───────── Видалення коментаря питає в картці (етап В, 0.28.0) ───────── */
@@ -682,7 +724,7 @@ const repTexts = (page) => page.$$eval("#cmt-panel .cmt-reply .cmt-rtext", (els)
 test("27: відповідь на пін агента — не з «Коментарів»: поля відповіді нема (гілки командних рядків — `comments-team` 26–28)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 70);
   await page.click('#hud [data-act="comments"]');
-  await until(() => modesShown(frame));
+  await waitSnap(page);
   await addComment(frame, "Для відповідей");
   await until(async () => (await pinKeys(page)).length === 1);
   assert.equal(await page.locator('#cmt-panel [data-act="cmtreply"], #cmt-panel .ds-reply').count(), 0, "у «Коментарях» є поле відповіді на пін агента");
@@ -691,7 +733,7 @@ test("27: відповідь на пін агента — не з «Комент
 test("28: закритий пін агента — гілка не в «Коментарях» (закриті командні з гілкою — `comments-team` 27)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 80);
   await page.click('#hud [data-act="comments"]');
-  await until(() => modesShown(frame));
+  await waitSnap(page);
   await addComment(frame, "Закриємо");
   await until(async () => (await pinKeys(page)).length === 1);
   await frame.evaluate((x) => window.CommentLayer.resolveComment(x), (await pinKeys(page))[0].slice(4));
@@ -759,7 +801,8 @@ test("32: тост відповіді на пін «З попередніх іт
 test("20: форма коментаря над макетом — themed, фон = --s2 оболонки, підписи мовою оболонки (uk), без сирого тега-чипа (UI-13)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 50);
   await page.click('#hud [data-act="comments"]');
-  await until(() => modesShown(frame));
+  await waitSnap(page);
+  await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл на один коментар
   await frame.click("#p");
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
   const shell = await page.evaluate(() => {

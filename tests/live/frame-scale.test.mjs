@@ -105,6 +105,9 @@ test("геометрія оболонки при масштабі < 1", async (t
     await page.frameLocator("#frame").locator("#target.cl-hl").waitFor({ timeout: 5000 });   // підсвітка влучила саме в #target
     await page.mouse.down(); await page.mouse.up();
     await page.frameLocator("#frame").locator(".compose").waitFor();
+    // 0.42: приціл одноразовий — форма відкрилась, режиму нема; чернетка піна стоїть у точці кліку (центр #target) крізь масштаб
+    assert.equal(await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer.commentMode), false, "приціл знято після відкриття форми");
+    await page.frameLocator("#frame").locator(".pin.draft").waitFor({ state: "attached" });
     const m = await page.evaluate(() => {
       const d = document.getElementById("frame").contentDocument;
       const tr = d.getElementById("target").getBoundingClientRect();

@@ -223,20 +223,33 @@ test("5: пробіл + тягнення — тимчасова «Рука» н�
   await page.close();
 });
 
-test("7: H поступається «Коментарям»: з відкритою панеллю H забирає оболонка (піни), «Рука» не озброюється; закрили — H знову «Рука»", async () => {
+test("7 (0.42): клавіші полотна діють і з відкритою панеллю «Коментарі» (H озброює «Руку», V — «Вибір»; оболонка водночас ховає піни), а під прицілом (C) мовчать", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  await page.evaluate(() => { window.__hk = []; window.addEventListener("keydown", (e) => { if (e.code === "KeyH") window.__hk.push(e.defaultPrevented); }); });
   await page.click(BTN_COMMENTS);
   await page.waitForSelector("#cmt-panel:not([hidden])");
+  await page.evaluate(() => document.activeElement?.blur?.());   // фокус на кнопці оболонки — клавіші полотна не її
   await page.keyboard.press("h");
-  assert.deepEqual(await page.evaluate(() => window.__hk), [true], "H забрала оболонка");
+  await page.waitForSelector("#flow-root .fv-stage.fv-tool-hand");
+  assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "true", "0.42: з відкритою панеллю H озброює «Руку» (раніше її забирала оболонка)");
+  await page.keyboard.press("v");
+  await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="fxtool"][data-val="select"]')?.getAttribute("aria-pressed") === "true");
   assert.equal(await page.locator("#flow-root .fv-stage.fv-tool-hand").count(), 0);
+  await page.keyboard.press("h");                                   // піни назад (оболонка) — і «Рука» знову
+  await page.waitForSelector("#flow-root .fv-stage.fv-tool-hand");
+  await page.keyboard.press("v");
+  // приціл (C) — клавіші полотна мовчать: ні «Рука», ні інший інструмент не озброюються
+  await page.keyboard.press("c");
+  await page.waitForSelector("#flow-root .fv-lock-comment");
+  await page.keyboard.press("h");
+  assert.equal(await page.locator("#flow-root .fv-stage.fv-tool-hand").count(), 0, "під прицілом H не озброює «Руку»");
   assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "false");
-  await page.keyboard.press("h");                                   // піни назад
+  await page.keyboard.press("Escape");                              // Esc спершу знімає приціл (панель лишається)
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  assert.equal(await page.locator("#cmt-panel:not([hidden])").count(), 1, "Esc із прицілом панель не закрив");
   await page.click(BTN_COMMENTS);
   await page.waitForFunction(() => !document.querySelector("#cmt-panel:not([hidden])"));
-  await page.evaluate(() => document.activeElement?.blur?.());   // фокус на кнопці оболонки — клавіші полотна не її
+  await page.evaluate(() => document.activeElement?.blur?.());
   await page.keyboard.press("h");
   await page.waitForSelector("#flow-root .fv-stage.fv-tool-hand");
   assert.equal(await page.locator(TOOL("hand")).getAttribute("aria-pressed"), "true");

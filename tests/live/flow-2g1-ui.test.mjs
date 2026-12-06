@@ -96,7 +96,7 @@ test("3 (UI-14): відкриття правої панелі «Коментар
     return { dx: n.left + n.width / 2 - (r.left + r.width / 2), dy: n.top + n.height / 2 - (r.top + r.height / 2), rw: r.width };
   });
   const before = await off();
-  await armTool(page, "C");
+  await page.locator(BTN_COMMENTS).click();                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.waitForTimeout(600);                                       // панель виїхала, ResizeObserver відпрацював
   await settleFlow(page);
@@ -391,8 +391,7 @@ test("10 (UI-15): аркуш `?` має три розділи, середній 
 
 test("11 (UI-13): форма піна на кнопці називає її «кнопка», без чипа <code> і сирого тега", async () => {
   const page = await openFlowWithTeam(FLOW);
-  await armTool(page, "C");
-  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await armTool(page, "C");                                              // 0.42: приціл без панелі
   await page.waitForTimeout(450);
   await page.locator('[data-layer-ref="a"]').first().click();
   await settleFlow(page);
@@ -407,13 +406,13 @@ test("11 (UI-13): форма піна на кнопці називає її «к
   await page.close();
 });
 
-test("12 (UI-07c): кнопка «Коментарі» острівця — aria-label із числом, aria-keyshortcuts=c, title «Коментар · C»", async () => {
+test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця — aria-label із числом, без aria-keyshortcuts (C — приціл, не панель), title «Коментарі»", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title") }));
   assert.match(b.label, /^Коментарі(, відкритих: \d+)?$/, `aria-label: ${b.label}`);
-  assert.equal(b.ks, "c");
-  assert.equal(b.title, "Коментар · C");
+  assert.equal(b.ks, null, "0.42: кнопка — лише панель, гарячої клавіші нема");
+  assert.equal(b.title, "Коментарі");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -453,13 +452,15 @@ test("14 (іконки): рядок «Поза флоу» — колір тек�
   await page.close();
 });
 
-test("15 (UI-09/«+»/порт): острівець непрозорий, «+» 28×28 без рамки, обвідка порту 1,7 px", async () => {
+test("15 (UI-09/лічильник/порт): острівець непрозорий, «+» нема (0.42), лічильник агента — кнопка без рамки, обвідка порту 1,7 px", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const bg = await page.locator(".ds-island").first().evaluate((e) => getComputedStyle(e).backgroundColor);
   assert.ok(bg !== "transparent" && !/rgba\([^)]*,\s*0(\.\d+)?\)/.test(bg) && !/\/\s*[\d.%]+\s*\)/.test(bg), `фон острівця прозорий або з альфою: ${bg}`);
-  const add = await page.locator('#hud [data-island="add"]').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
-  assert.deepEqual([add.w, add.h, add.bt], [28, 28, "0px"], `«+»: ${JSON.stringify(add)}`);
+  assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» прибрано з острівця (0.42)");
+  const cnt = await page.locator('#hud [data-island="count"]').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
+  assert.equal(cnt.bt, "0px", `лічильник без рамки: ${JSON.stringify(cnt)}`);
+  assert.ok(cnt.w >= 20 && cnt.h >= 20, `лічильник — кнопка не менше 20 px: ${JSON.stringify(cnt)}`);
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).hover();
   await page.waitForSelector(".fv-port");

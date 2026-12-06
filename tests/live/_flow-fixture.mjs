@@ -418,12 +418,33 @@ export async function waitComment(page, re, { ms = 8000 } = {}) {
   }
 }
 
-/** Озброює коментування клавішею (`tool` — "C" командний чи "G" агента; G зʼявиться в Т-В21) і чекає замка полотна `comment` (`onArmed` → `setLock('comment')`). */
+/** 0.42: C/G цілять у шар поточного виду; шару ще нема — клавіша нічого не робить. Чекає коментатора «Флоу» (`flc.layer`). */
+export const flowLayerReady = (page) => page.waitForFunction(() => !!window.__dcFlcLayer?.(), null, { timeout: 15000 });
+/** Озброює приціл коментування клавішею (`tool` — "C" чи "G": з 0.42 обидві роблять те саме — приціл на ОДИН коментар у шарі поточного виду, панелей не відкривають)
+ *  і чекає замка полотна `comment` (`onArmed` → `setLock('comment')`). Адресата обирають у полі форми (за замовчуванням «Агент»). */
 export async function armTool(page, tool = "C") {
+  await flowLayerReady(page);
   await page.keyboard.press(String(tool).toLowerCase());
   try {
     await page.waitForSelector("#flow-root .fv-lock-comment", { timeout: 5000 });
   } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось (замка полотна нема)`); }
+}
+/** 0.42: «Коментарі» відкриває лише кнопка острівця (C більше не панель). Ідемпотентно: уже відкрита — нічого не робить. */
+export async function openCommentsPanel(page) {
+  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) await page.locator('#isl-tools [data-act="comments"]').click();
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+}
+/** 0.42: закриває панель «Коментарі» кнопкою острівця; закрита — нічого не робить. */
+export async function closeCommentsPanel(page) {
+  if (!(await page.locator("#cmt-panel").evaluate((e) => e.hidden))) await page.locator('#isl-tools [data-act="comments"]').click();
+  await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
+}
+/** 0.42: у відкритій формі піна обрати адресата чипом (`local` — «Агент», `project` — «Коментарі»); без перемикача (команди нема / лежить) — нічого не робить. Повертає, чи чип натиснуто. */
+export async function pickAudience(page, aud) {
+  const chip = page.locator(`[data-comment-layer] .compose .caud .caud-b[data-pick="${aud}"]`);
+  if (!(await chip.count())) return false;
+  if ((await chip.getAttribute("aria-pressed")) !== "true") await chip.click();
+  return true;
 }
 /** Чекає, поки камера «Флоу» перестане рухатись (матриця `.fv-world` однакова три читання підряд). */
 export async function settleFlow(page, { ms = 8000 } = {}) {
@@ -443,15 +464,19 @@ export async function clickAt(page, at) {
   await page.waitForTimeout(120);
   await page.mouse.click(at.x, at.y);
 }
-/** Створює пін кліком по елементу кадру `ref` (за `pred`), вводить `text`, Enter; повертає id коментаря. Порядок: озброїти (панель коментарів стискає полотно) → політ до кадру
- *  через рядок шару `[data-layer-ref]` (`fly: false` — камера вже на місці) → камера стала → точка елемента → клік. `aud` ("project"/"local") — інструмент C/G (Т-В21: чипів адресата у формі більше нема). */
+/** Створює пін кліком по елементу кадру `ref` (за `pred`), вводить `text`, Enter; повертає id коментаря. Порядок: приціл (C/G, одноразовий) → політ до кадру
+ *  через рядок шару `[data-layer-ref]` (`fly: false` — камера вже на місці) → камера стала → точка елемента → клік → адресат чипом у формі → текст → Enter.
+ *  `aud` ("project"/"local") — адресат (0.42: чип у полі; «Агент» — за замовчуванням щоразу). Без `aud` лишається давня поведінка: `tool` "G" — агент, "C" — команда,
+ *  якщо перемикач у формі є (команда лежить чи її нема — чипів нема, пін агентський). Приціл після відкриття форми знімається сам; панель «Коментарі» не відкривається. */
 export async function createPinInFlow(page, ref, pred, text, { tool = "C", aud = null, fly = true } = {}) {
-  await armTool(page, aud === "project" ? "C" : aud === "local" ? "G" : tool);   // Т-В21: адресата дає інструмент (C — команда, G — агент), чипів у формі нема
-  await page.waitForTimeout(450);                                    // панель виїхала й полотно стиснуто — політ до кадру міряє вже справжній габарит
+  await armTool(page, tool);
+  await page.waitForTimeout(450);                                    // замок полотна стоїть, камера могла рухатись — політ до кадру міряє вже справжній габарит
   if (fly) { await page.locator(`[data-layer-ref="${String(ref).split("#")[0]}"]`).first().click(); }
   await settleFlow(page);
   const at = await elementPoint(page, ref, pred);
   await clickAt(page, at);
+  await page.waitForSelector("[data-comment-layer] .compose textarea");
+  await pickAudience(page, aud ?? (String(tool).toUpperCase() === "G" ? "local" : "project"));
   await page.locator("[data-comment-layer] .compose textarea").fill(text);
   await page.keyboard.press("Enter");
   return (await waitComment(page, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).id;

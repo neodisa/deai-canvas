@@ -55,9 +55,12 @@ const page0 = async ({ edits = null, viewport = { width: 1440, height: 900 } } =
 const modeBtn = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const openFlowMode = async (pageP) => { const page = await pageP; await page.click(modeBtn("flow")); await page.waitForSelector("#flow-root .fv-node"); return page; };
 const openOverviewMode = async (pageP) => { const page = await pageP; await page.click(modeBtn("overview")); await page.waitForSelector("#canvas:not([hidden])"); return page; };
-const pill = '#hud [data-act="agent"]';
+/* 0.42: капсула агента — два окремі контроли. Пігулка (марка, слово, крапка; `data-act="askagent"`) — приціл на один коментар (`aria-pressed` = приціл);
+   лічильник поруч (`data-act="agent"`, `data-island="count"`) — панель «Агент» (`aria-pressed` = панель відкрита), число завжди (без правок «0»). */
+const pill = '#hud [data-act="askagent"]';
+const counter = '#hud [data-island="count"][data-act="agent"]';
 const panelOpen = (page) => page.evaluate(() => !document.getElementById("agent-panel").hidden && document.body.classList.contains("with-agent"));
-const openPanel = async (page) => { await page.click(pill); await page.waitForSelector("#agent-panel:not([hidden])"); };
+const openPanel = async (page) => { await page.click(counter); await page.waitForSelector("#agent-panel:not([hidden])"); };
 /** Закріплює файл у git теки задачі й повертає короткий sha (для тестів повернення; Т-Б17b). */
 const commitRawFlow = (it, obj) => {
   put(it, "flow.json", obj);
@@ -71,39 +74,43 @@ const countEditsRequests = (page) => { const seen = []; page.on("request", (r) =
 
 /* ═══ Пігулка в острівці ═══ */
 
-test("пігулка «Агент» — перша в острівці у «Макеті», «Огляді» й «Флоу»; aria-label = назва панелі; марка-слот 22", async () => {
+test("пігулка «Агент» — перша в острівці у «Макеті», «Огляді» й «Флоу»; aria-label = назва агента; марка-слот 22; лічильник поруч — «Панель агента» (0.42)", async () => {
   const page = await page0();
   try {
     for (const view of ["layout", "overview", "flow"]) {
       if (view !== "layout") await page.click(modeBtn(view));
       await page.waitForSelector(pill);
       const first = await page.evaluate(() => document.querySelector("#hud button[data-act]")?.dataset.act);
-      assert.equal(first, "agent", `${view}: пігулка першою`);
+      assert.equal(first, "askagent", `${view}: пігулка першою`);
       assert.equal(await page.locator(pill).getAttribute("aria-label"), await page.evaluate(() => window.__dcT("agTitle")));
+      assert.equal(await page.locator(counter).getAttribute("aria-label"), await page.evaluate(() => window.__dcT("agPanel")), `${view}: лічильник — «Панель агента» (0.42)`);
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#hud button[data-act]")[1]?.dataset.act), "agent", `${view}: лічильник одразу за пігулкою`);
+      assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, `${view}: «+» нема (0.42)`);
       assert.equal(await page.locator(`${pill} [data-am-slot][data-am-key="island"][data-am-size="22"]`).count(), 1);
       assert.equal(await page.locator(`${pill} svg.am`).count(), 1, "марку змонтовано (слот не порожній)");
     }
   } finally { await page.close(); }
 });
 
-test("пігулка: бурштиновий бейдж = очікують відповіді; нейтральний = відкриті; без правок бейджа нема", async () => {
+test("лічильник агента: бурштиновий бейдж = очікують відповіді; нейтральний = відкриті; без правок «0» (0.42)", async () => {
   const page = await openFlowMode(page0({ edits: [edit("fe_aaaaaa", 1), edit("fe_bbbbbb", 2, { status: "working", replies: [{ id: "fr_1", author: "AI", text: "Питання?", ts: "t", agent: true }] })] }));
   try {
-    await page.waitForSelector(`${pill} .ds-island__count .ds-badge--warn`);
-    assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge--warn`).textContent(), "1", "очікує відповіді лише друга");
-    assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge:not(.ds-badge--warn)`).count(), 0, "число одне");
+    await page.waitForSelector(`${counter} .ds-badge--warn`);
+    assert.equal(await page.locator(`${counter} .ds-badge--warn`).textContent(), "1", "очікує відповіді лише друга");
+    assert.equal(await page.locator(`${counter} .ds-badge:not(.ds-badge--warn)`).count(), 0, "число одне");
     await page.waitForFunction(() => document.querySelector("#hud .ds-island__mark [data-am-slot]")?.dataset.amState !== "appear", null, { timeout: 8000 });   // вступ 2440 мс
     assert.equal(await page.locator(`${pill} .am-slot[data-am-state="ask"]`).count(), 1, "марка — «питає»");
   } finally { await page.close(); }
   const p2 = await openFlowMode(page0({ edits: [edit("fe_cccccc", 1), edit("fe_dddddd", 2)] }));
   try {
-    await p2.waitForSelector(`${pill} .ds-island__count .ds-badge:not(.ds-badge--warn)`);
-    assert.equal(await p2.locator(`${pill} .ds-island__count .ds-badge:not(.ds-badge--warn)`).textContent(), "2");
-    assert.equal(await p2.locator(`${pill} .ds-island__count .ds-badge--warn`).count(), 0);
+    await p2.waitForSelector(`${counter} .ds-badge:not(.ds-badge--warn)`);
+    assert.equal(await p2.locator(`${counter} .ds-badge:not(.ds-badge--warn)`).textContent(), "2");
+    assert.equal(await p2.locator(`${counter} .ds-badge--warn`).count(), 0);
   } finally { await p2.close(); }
   const p3 = await openFlowMode(page0());
   try {
-    assert.equal(await p3.locator(`${pill} .ds-island__count .ds-badge:not(.ds-badge--warn), ${pill} .ds-island__count .ds-badge--warn`).count(), 0);
+    assert.equal(await p3.locator(`${counter} .ds-badge--warn`).count(), 0);
+    assert.equal(await p3.locator(`${counter} .ds-badge`).textContent(), "0", "0.42: без правок лічильник показує «0» (кнопка панелі лишається)");
   } finally { await p3.close(); }
 });
 
@@ -193,19 +200,19 @@ test("виключність: «Агент» ↔ «Коментарі», «Ін�
     await page.click('#hud [data-act="comments"]');
     await page.waitForFunction(() => document.getElementById("agent-panel").hidden);
     assert.deepEqual(await state(), { agent: false, cmt: true, hist: false, insp: false, withAgent: false });
-    await page.click(pill);                                                                  // агент закриває коментарі
+    await page.click(counter);                                                               // агент закриває коментарі
     await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
     assert.deepEqual(await state(), { agent: true, cmt: false, hist: false, insp: false, withAgent: true });
     await page.click('#hud [data-act="inspector"]');                                         // інспектор закриває агента
     await page.waitForFunction(() => document.getElementById("agent-panel").hidden);
     assert.equal((await state()).insp, true);
-    await page.click(pill);                                                                  // агент вимикає інспектор
+    await page.click(counter);                                                               // агент вимикає інспектор
     await page.waitForFunction(() => !document.getElementById("agent-panel").hidden);
     assert.deepEqual(await state(), { agent: true, cmt: false, hist: false, insp: false, withAgent: true });
     await page.evaluate(() => window.__dcOpenHistory("it1"));                                // історія закриває агента
     await page.waitForSelector("#hist-panel:not([hidden])");
     assert.deepEqual(await state(), { agent: false, cmt: false, hist: true, insp: false, withAgent: false });
-    await page.click(pill);                                                                  // агент закриває історію
+    await page.click(counter);                                                               // агент закриває історію
     await page.waitForFunction(() => document.getElementById("hist-panel").hidden);
     assert.deepEqual(await state(), { agent: true, cmt: false, hist: false, insp: false, withAgent: true });
   } finally { await page.close(); }
@@ -219,7 +226,7 @@ test("у «Флоу»: історія відкривається (її вхід 
     await page.evaluate(() => window.__dcOpenHistory("it1"));
     await page.waitForSelector("#hist-panel:not([hidden])");
     assert.equal(await panelOpen(page), false, "історія закрила агента");
-    await page.click(pill);
+    await page.click(counter);
     await page.waitForFunction(() => document.getElementById("hist-panel").hidden);
     assert.equal(await panelOpen(page), true);
   } finally { await page.close(); }
@@ -335,11 +342,11 @@ test("опитування: відповідь агента в правці з'�
   const page = await openFlowMode(page0({ edits: [edit("fe_aaaaaa", 1)] }));
   try {
     await openPanel(page);
-    assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge--warn`).count(), 0);
+    assert.equal(await page.locator(`${counter} .ds-badge--warn`).count(), 0);
     const r = await post("/api/flow-edit-reply", { it: "it1", id: "fe_aaaaaa", status: "working", text: "Це про заголовок?" });
     assert.equal(r.ok, true, JSON.stringify(r));
     await page.evaluate(() => window.__dcPollNow());
-    await page.waitForSelector(`${pill} .ds-island__count .ds-badge--warn`);
+    await page.waitForSelector(`${counter} .ds-badge--warn`);
     assert.equal(await page.locator("#agent-panel .ag-it.s-awaiting").count(), 1, "картка в розділі «Чекає вашої відповіді»");
   } finally { await page.close(); }
 });
@@ -403,7 +410,7 @@ test("опитування не затирає знімок, якщо за ча�
     assert.equal((await post("/api/flow-edit-reply", { it: "it1", id: "fe_aaaaaa", status: "working", text: "?" })).ok, true);
     await page.evaluate(() => window.__dcPollNow());
     await openPanel(page);
-    await page.waitForSelector(`${pill} .ds-island__count .ds-badge--warn`);
+    await page.waitForSelector(`${counter} .ds-badge--warn`);
     // «повільне» читання: поки воно летить, власник відповідає — `accept` бачить нову ревізію, запізніла відповідь опитування її не затре
     await page.route("**/api/flow-edits?it=it1", async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
     const tick = page.evaluate(() => window.__dcPollNow());
@@ -415,7 +422,7 @@ test("опитування не затирає знімок, якщо за ча�
     await page.unroute("**/api/flow-edits?it=it1");
     const onDisk = readJson("it1", "flow-edits.json").edits.find((e) => e.id === "fe_aaaaaa");
     assert.equal(onDisk.replies.at(-1).text, "Так, про заголовок", "відповідь власника записана");
-    assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge--warn`).count(), 0, "картка вже не чекає відповіді: запізніле читання не повернуло стару картину");
+    assert.equal(await page.locator(`${counter} .ds-badge--warn`).count(), 0, "картка вже не чекає відповіді: запізніле читання не повернуло стару картину");
   } finally { await page.close(); }
 });
 
@@ -682,7 +689,7 @@ test("Б17a-9. вхід у панель є в усіх видах; інстру�
     for (const view of ["overview", "layout"]) {
       await p2.click(modeBtn(view));
       await p2.waitForFunction(() => !document.querySelector('#isl-tools [data-act="fxtool"]'));
-      assert.equal(await p2.locator(pill).count(), 1, `${view}: вхід у панель є`);
+      assert.equal(await p2.locator(counter).count(), 1, `${view}: вхід у панель є (лічильник)`);
       assert.equal(await p2.locator('#isl-tools [data-act="fxtool"], #isl-tools [data-act="undo"], #isl-tools [data-act="redo"]').count(), 0, `${view}: інструментів і ↶ ↷ нема`);
       const bytes = readFileRaw("it1", "flow.json");
       await p2.keyboard.press("Meta+z"); await p2.waitForTimeout(300);
@@ -791,12 +798,12 @@ test("Б17a-10d. «Не прибирати» (I-11): прибрали елеме
 /* ═══ Острівець: інструменти V S D A і ↶/↷ ═══ */
 const tool = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
 
-test("Б17a-11. острівець «Флоу»: порядок [агент] | V S D A | … | C G | баг; назви й підказки з i18n", async () => {
+test("Б17a-11. острівець «Флоу»: порядок [пігулка лічильник] | V S D A | … | C | баг; назви й підказки з i18n", async () => {
   const page = await openFlowMode(page0());
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
     assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("askagent") === order.indexOf("agent") + 1 && order.indexOf("askagent") < order.indexOf("fxtool:select"), `порядок: [Агент +] | V H S D A | C | баг: ${order}`);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === order.indexOf("askagent") + 1 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пігулка лічильник] | V H S D A | C | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
@@ -1721,7 +1728,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       assert.equal(q.code, 0, q.out + q.err);
       await poll();
       await card(L).and(page.locator(".s-awaiting")).waitFor();
-      assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge--warn`).textContent(), "1", "пігулка: очікує відповіді");
+      assert.equal(await page.locator(`${counter} .ds-badge--warn`).textContent(), "1", "пігулка: очікує відповіді");
       assert.equal(await page.locator("#agent-panel .ag-sec").first().textContent(), await page.evaluate(() => window.__dcT("agAwaiting")));
       assert.equal(await card(L).locator(".ag-ic .ag-dot").count(), 1, "v6: крапка лише в очікуючої картки");
       assert.equal(await card(L).locator("time, .pill, .ag-n, .ag-time").count(), 0, "v6: без пілюль, часу й номера");
@@ -1743,7 +1750,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       assert.equal(rec(L).status, "done");
       await poll();
       await untilV(async () => (await page.locator('#agent-panel [data-ag="fold-done"]').count()) === 1);
-      assert.equal(await page.locator(`${pill} .ds-island__count .ds-badge--warn`).count(), 0, "питання знято");
+      assert.equal(await page.locator(`${counter} .ds-badge--warn`).count(), 0, "питання знято");
       assert.ok(rec(L).replies.some((x) => x.agent === true && x.text.includes("зроблено")), JSON.stringify(rec(L).replies));
       /* для кроку 9: правку кроку 4 агент узяв і НЕ закрив — повернення її скасує */
       const t2 = await agent("take", S.ex);
@@ -1757,8 +1764,8 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       const card = (id) => page.locator(`#agent-panel [data-it="${id}"]`);
       /* острівець: пігулка | V H S D A | … | ↶ ↷ */
       const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => (b.dataset.act || "") + (b.dataset.val ? `:${b.dataset.val}` : "")));
-      assert.equal(order[0], "agent", "пігулка першою");
-      assert.equal(order[1], "askagent", "«+» (G) — усередині групи пігулки, одразу за нею (поправка 2)");
+      assert.equal(order[0], "askagent", "пігулка першою");
+      assert.equal(order[1], "agent", "лічильник (панель «Агент») — окрема кнопка одразу за пігулкою, «+» нема (0.42)");
       assert.deepEqual(order.slice(2, 7).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool", "fxtool"], "V H S D A");
       assert.equal(new Set(order.slice(2, 7)).size, 5);
       assert.ok((await page.locator(pill).getAttribute("aria-label")).startsWith(await T("agTitle")), "назва пігулки починається з «Агент» (далі слово стану)");
@@ -1826,7 +1833,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       await page.evaluate(() => window.__dcOpenHistory("it1"));
       await page.waitForSelector("#hist-panel:not([hidden])");
       assert.equal(await panelOpen(page), false);
-      await page.click(pill);
+      await page.click(counter);
       await wf(page, () => document.getElementById("hist-panel").hidden);
       assert.equal(await panelOpen(page), true);
       /* полотно: названий Старт, два види стрілок, стани draft і removing */

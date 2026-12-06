@@ -45,7 +45,8 @@
  *
  * 0.26.0 (Task 8): панель коментарів — оболонки (`#cmt-panel`), а не коментатора полотна: картки, лічильник і вибраний
  * пін перевіряються там; піни й форма (`.cp`, `.compose`, `.clhov`) і далі малює коментатор у тіньовому DOM полотна.
- * Ручка й панель коментатора ховаються класом `hosted`; клавіша P зникла (панель = режим, C/H — оболонки).
+ * Ручка й панель коментатора ховаються класом `hosted`; клавіша P зникла.
+ * 0.42 (коментар без режиму): C/G — одноразовий приціл у шарі виду (панелей не відкривають), «Коментарі» відкриває лише кнопка острівця; адресата обирають у полі форми (за замовчуванням «Агент»).
  */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -345,7 +346,7 @@ test("F: колесо над піном зумить полотно; з відк
   await zoomWheel(page, 0, -120);
   const mid = (await settleCam(page)).scale;
   assert.ok(mid > before * 1.05, "колесо над піном не дійшло до полотна");
-  await page.keyboard.press("c");   // панель оболонки (P зникла — панель = режим)
+  await page.click('#isl-tools [data-act="comments"]');   // панель оболонки (0.42: C — приціл, панель відкриває лише кнопка острівця)
   await page.waitForSelector(SHELL_PANEL);
   /* Панель — СУСІД `#canvas`, а не його нащадок, і слухач колеса висить на полотні: «колесо над панеллю не зумить» зеленіло б
      саме собою. Справжня охорона — розкладка: з панеллю (`body.with-cmt`) полотно мусить закінчуватись там, де вона починається,
@@ -360,18 +361,18 @@ test("F: колесо над піном зумить полотно; з відк
   await page.close();
 });
 
-test("G: на «Огляді» C бере коментатор полотна (панель оболонки + режим), а прихований живий iframe мовчить — і на Esc", async () => {
+test("G: на «Огляді» C бере коментатор полотна (одноразовий приціл, панелі нема), а прихований живий iframe мовчить — і на Esc", async () => {
   const page = await overview();
   await page.mouse.move(700, 450);
   await page.keyboard.press("c");
-  await page.waitForSelector(SHELL_PANEL);
+  await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
   const frameState = () => page.evaluate(() => {
     const F = document.getElementById("frame").contentWindow.CommentLayer;
     return { frameMode: !!F.commentMode };
   });
   const st = await page.evaluate(() => ({ shell: !document.getElementById("cmt-panel").hidden,
     canvasMode: document.getElementById("canvas").classList.contains("cv-commenting") }));
-  assert.deepEqual(st, { shell: true, canvasMode: true });
+  assert.deepEqual(st, { shell: false, canvasMode: true }, "0.42: C панелі оболонки не відкриває, озброєно коментатор полотна");
   assert.deepEqual(await frameState(), { frameMode: false });
   /* Охорона замість порожнього `framePanel === false` (панель коментатора в режимі хоста сховано завжди): Esc із фокусом в
      оболонці не мусить зачепити прихований живий iframe — його обробник вішається на ВСІ вікна-предки. Щоб перевірка щось
@@ -381,6 +382,7 @@ test("G: на «Огляді» C бере коментатор полотна (�
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   assert.equal((await frameState()).frameMode, true, "прихований живий iframe відреагував на Esc з оболонки (вийшов із режиму)");
+  assert.equal(await commenting(page), false, "Esc із оболонки зняв приціл полотна");
   await page.close();
 });
 
@@ -398,7 +400,7 @@ test("J: шапка панелі коментарів — під смугою о
   // Знайдено живим оглядом на boss-interface: вкладки «Клод/Команда» й ✕ були недосяжні.
   // Тепер панель оболонки: її шапка (перемикач каналу, ✕) мусить ловити клік, а не смуга.
   const page = await overview();
-  await page.keyboard.press("c");
+  await page.click('#isl-tools [data-act="comments"]');
   await page.waitForSelector(SHELL_PANEL);
   await page.waitForTimeout(450);
   const r = await page.evaluate(() => {
@@ -489,7 +491,7 @@ test("K: коментар на «Огляді» — підсвітка, клік
   assert.ok(await shadow(page, "return !!root.querySelector('.compose textarea');"), "композер не відкрився");
   /* 0.35: форма в «Огляді» — теж у токенах і мові оболонки (`host.theme`, `host.labels`). */
   assert.equal(await shadow(page, "return root.querySelector('.root').classList.contains('themed');"), true, "форма в «Огляді» без теми оболонки");
-  assert.equal(await shadow(page, "return root.querySelector('.compose textarea').getAttribute('placeholder');"), "Що агенту змінити тут?", "Т-В21: G — форма агента (піни K і T — локальні, в `/api/local-comments`)");
+  assert.equal(await shadow(page, "return root.querySelector('.compose textarea').getAttribute('placeholder');"), "Що змінити?", "0.42: адресат за замовчуванням — «Агент» (піни K і T — локальні, в `/api/local-comments`)");
   await page.keyboard.type("Правка з Огляду: заголовок третьої картки");
   const save = await shadow(page, "const r = root.querySelector('.compose .save').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };");
   await pressAt(page, save.x, save.y);
@@ -581,7 +583,7 @@ test("O (D2): пін, лишений у живому виді, видно на �
   await page.close();
 });
 
-test("P (D3): режим коментування не «залипає»: після закриття панелі прапорець гасне, і клік по кадру знову відкриває кадр", async () => {
+test("P (D3): приціл коментування не «залипає»: повторне C гасить прапорець полотна, і клік по кадру знову відкриває кадр", async () => {
   const page = await browser.newPage({ viewport: VIEW });
   await page.goto(`${server.url}/app/`);
   await page.getByRole("button", { name: /Огляд/ }).click();
@@ -590,14 +592,13 @@ test("P (D3): режим коментування не «залипає»: пі�
   await page.mouse.move(700, 450);
   await page.keyboard.press("c");
   await page.waitForTimeout(450);
-  /* «Панель відкрита ⇔ режим увімкнено». (Раніше тест був про зміну каналу посеред режиму; перемикач каналу прибрано в
-     0.27.0 — лишилась друга половина: прапорець не «залипає».) */
-  assert.equal(await shellPanelOpen(page), true);
+  /* 0.42: C — лише приціл (панелі нема); прапорець не «залипає». */
+  assert.equal(await shellPanelOpen(page), false);
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), true);
   await page.keyboard.press("c");
-  await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
+  await page.waitForFunction(() => !document.getElementById("canvas").classList.contains("cv-commenting"));
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false,
-    "режим коментування лишився після закриття панелі");
+    "режим коментування лишився після повторного C");
   // клік по кадру знову відкриває кадр
   /* Точка в тілі кадру, не накрита піном: пін стоїть у точці коментаря гострим кутом (круглий) чи кінчиком хвоста (агента — ще
      6.5 px ліворуч) і йде вгору-праворуч, тож стара точка «лівий верх + 40» може потрапити під пін. */
@@ -782,18 +783,19 @@ test("U: живий вид у браузері без prompt() і без іме�
 
 /* ── Б2 (0.27.0, Task 12): «Огляд» у просторі з командним каналом і падіння командного ───────────────── */
 
-/** Пін на «Огляді» живою формою: клік по цілі, (за потреби) вибір чипа, текст, «Comment». Віддає чипи, що були у формі. */
-/** `tool` — клавіша інструмента піна (Т-В21): "c" — «Коментар» (команда), "g" — «Запитати агента»; адресата дає інструмент, чипів у формі нема. */
-async function ovPin(page, sel, text, tool = "g", submit = true) {
+/** Пін на «Огляді» живою формою: приціл (G), клік по цілі, (за потреби) чип адресата, текст, «Comment». Віддає чипи, що були у формі (до вибору).
+ *  0.42: адресата обирає чип у формі (`aud`: "local" — «Агент», за замовчуванням щоразу; "project" — «Коментарі»); без чипів (команди нема / лежить) вибору нема. */
+async function ovPin(page, sel, text, aud = "local", submit = true) {
   await settleCam(page);
   await page.mouse.move(700, 450);
-  await page.keyboard.press(tool);
+  await page.keyboard.press("g");
   await page.waitForTimeout(450);
   const tgt = await pointOf(page, "holovna", sel, 0.3, 0.5);
   await pressAt(page, Math.round(tgt.x), Math.round(tgt.y));
   assert.ok(await shadow(page, "return !!root.querySelector('.compose textarea');"), "композер не відкрився");
   const chips = await shadow(page, "return [...root.querySelectorAll('.compose .caud-b')].map((b) => [b.dataset.pick, b.getAttribute('aria-pressed')]);");
   if (!submit) return chips;   // лише відкрити форму й зняти стан чипів
+  if (aud === "project" && chips.length) await shadow(page, "root.querySelector('.compose .caud-b[data-pick=\"project\"]').click();");
   await page.keyboard.type(text);
   const save = await shadow(page, "const r = root.querySelector('.compose .save').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };");
   await pressAt(page, save.x, save.y);
@@ -815,29 +817,28 @@ test("V1 (піни v2, спека пінів 2.1): «Огляд» у прост�
   await page.close();
 });
 
-test("V2: пін «Огляду» — чипів нема, адресата дає інструмент (G — агент, C — команда); локальний НЕ вантажить знімок у командне сховище, командний — вантажить", async () => {
+test("V2: пін «Огляду» — у формі чипи Агент / Коментарі (за замовчуванням «Агент»); локальний НЕ вантажить знімок у командне сховище, командний — вантажить", async () => {
   const page = await overview();
   const before = storageHits().length;
   const chips = await ovPin(page, ".card:nth-child(2) h2", "V2 локальний");
-  assert.deepEqual(chips, [], "Т-В21: форма «Огляду» без чипів адресата (G озброєно)");
+  assert.deepEqual(chips, [["local", "true"], ["project", "false"]], "0.42: форма «Огляду» — чипи адресата, натиснутий «Агент»");
   const mine = await until2(() => localHas("V2 локальний"), "локальний пін у файлі каналу");
   assert.ok(mine);
   await page.waitForTimeout(1500);
   assert.equal(storageHits().length, before, `скріншот локального піна пішов у Storage команди: ${storageHits().slice(before).join(", ")}`);
   /* Позитивний контроль: командний пін ту ж саму дорогу проходить і знімок вантажить. */
-  await page.keyboard.press("Escape");   // закрити форму
-  await page.keyboard.press("Escape");   // зняти G
-  await ovPin(page, ".card:nth-child(4) h2", "V2 командний", "c");
+  /* 0.42: приціл витрачено формою, форма закрилась надсиланням — знімати нічого. Адресат «Коментарі» — чипом (кожен пін знову починає з «Агента»). */
+  await ovPin(page, ".card:nth-child(4) h2", "V2 командний", "project");
   await until2(() => storageHits().length > before, "знімок командного піна у Storage (позитивний контроль)");
   assert.equal(await localHas("V2 командний"), null, "командний пін потрапив у локальний файл");
-  /* Вибір адресата робить інструмент, а не людина: памʼять чипа (`dc-cmt-aud`) не пишеться. */
-  assert.equal(await page.evaluate(() => localStorage.getItem("dc-cmt-aud")), null, "інструмент не мусить писати памʼять чипа");
+  /* 0.42: памʼяті вибору адресата (`dc-cmt-aud`) більше нема — не пишеться. */
+  assert.equal(await page.evaluate(() => localStorage.getItem("dc-cmt-aud")), null, "памʼять чипа не пишеться");
   await page.close();
 });
 
 test("V3: командна база впала на «Огляді» — у формі чипів нема, пін локальний", async () => {
   const page = await overview({ selectStatus: 402 });
-  const chips = await ovPin(page, ".card:nth-child(1) h2", "V3 при падінні", "c");   // C при впалому командному: інструмента адресата нема, пін локальний
+  const chips = await ovPin(page, ".card:nth-child(1) h2", "V3 при падінні", "project");   // «Коментарі» при впалому командному недоступні: перемикача нема, пін локальний
   assert.deepEqual(chips, [], "чипи адресата при падінні командного");
   assert.ok(await until2(() => localHas("V3 при падінні"), "пін у файлі каналу"));
   await page.close();
@@ -853,6 +854,9 @@ test("V10: перше читання Supabase впало (402) — у робоч
   await page.waitForSelector("#cmt-panel .cmt-teamdown", { timeout: 15000 });
   assert.equal(await frame.evaluate(() => !!document.getElementById("cl-down")), false, "банер __clDown замість смуги в панелі");
   const SH = "document.querySelector('[data-comment-layer]').shadowRoot";
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("c");                                                   // 0.42: клік без прицілу (і без ⌥) іде в прототип — цілимось
+  await frame.waitForFunction(() => window.CommentLayer.commentMode);
   await frame.click("h1");
   await frame.waitForFunction(`!!${SH}.querySelector('.compose textarea')`);
   assert.equal(await frame.evaluate(`${SH}.querySelectorAll('.compose .caud-b').length`), 0, "чипи адресата при падінні командного");
