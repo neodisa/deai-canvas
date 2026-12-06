@@ -414,6 +414,23 @@ class Unreadable(Base):
                 os.makedirs(self.space)
                 self.check('kiro', '.kiro/settings/mcp.json', setup=setup)
 
+    def test_a_foreign_file_under_our_name_is_unreadable_and_never_removed(self):
+        for agent, rel in (('cursor', '.cursor/deai-state.sh'), ('copilot', '.github/hooks/deai.json')):
+            with self.subTest(agent=agent):
+                shutil.rmtree(self.space)
+                os.makedirs(self.space)
+                self.check(agent, rel, '#!/bin/sh\necho mine\n')
+                ac.disconnect(self.space, agent, C)
+                self.assertEqual(self.get(rel), b'#!/bin/sh\necho mine\n')
+                shutil.rmtree(self.space)
+                os.makedirs(self.space)
+                ac.connect(self.space, agent, C)
+                self.put(rel, '#!/bin/sh\necho mine\n')               # своє поклали на місце нашого після «Підключити»
+                self.assertTrue(ac.status(self.space, agent, C)['ours'])
+                st = ac.disconnect(self.space, agent, C)
+                self.assertEqual((st['state'], st['ours']), ('unreadable', False))
+                self.assertEqual(self.walk(), [rel])
+
     def test_a_symlinked_pointer_makes_the_agent_unreadable(self):
         self.put('AGENTS.md', '# x\n')
         os.symlink('AGENTS.md', self.p('CLAUDE.md'))

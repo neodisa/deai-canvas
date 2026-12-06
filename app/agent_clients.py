@@ -702,6 +702,8 @@ def _results(space_dir, f, rel, c):
     if f.kind == 'text':
         if raw == f.body(c).encode('utf-8'):
             return ['ok']
+        if STATE_MARK.encode('utf-8') not in raw:
+            raise OSError(f'{rel}: not ours')         # чужий файл під нашою назвою: не переписуємо й не видаляємо
         return ['old' if state_url(c).encode('utf-8') in raw else 'stale']
     text = _toml_text(raw, rel)
     blocks = _toml_blocks(text, rel)
@@ -823,6 +825,8 @@ def _disconnect_plan(space_dir, f, rel):
             for s, e in reversed(blocks):
                 text = text[:s] + text[e:]
             return raw, (text.encode('utf-8') if text.strip() else None)
+        if STATE_MARK.encode('utf-8') not in raw:
+            return None                 # чужий файл під нашою назвою
         return raw, None                # наш файл цілком
     except OSError:
         return None
