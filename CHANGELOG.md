@@ -29,7 +29,8 @@ own tools (MCP), and Settings → AGENTS.md connects every agent found on the co
 - The «Claude Code» row with its Stop hook is now one of the agent rows. `POST /api/agents-md` takes `{"agent", "connect"}`
   (`{"claude": true}` and `{"hook": false}` of older pages still work); `GET /api/agents-md` adds `agents` and `paths.mcp`.
 - At start the canvas brings agents connected by an older Deai (the Stop hook of 0.41 alone, say) up to the full set, in every
-  space. Entries for another port or installation are left alone.
+  space. Entries for another port or installation are left alone, and so are `CLAUDE.md` and `GEMINI.md`: only «Оновити»
+  changes them.
 - `AGENTS.md` tells an agent without the state in its prompts to call the `deai` tool `state` (or `GET /api/agent-state`).
 - `SETUP.md`: «Connect the agent» for every designer of the team; the hand-written `SessionStart` hook is gone.
 

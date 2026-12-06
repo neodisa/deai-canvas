@@ -56,15 +56,19 @@ The row says how the agent stands:
 
 Writing merges: only our entries change. Hook commands of ours end with `# deai-state` (state) or `# deai-autosync` (autosync);
 Devin's commands run inside `sh -c '…'`, as its examples do, and Cursor's hook runs `.cursor/deai-state.sh`.
-our server is the key `deai`; `.cursor/deai-state.sh` and `.github/hooks/deai.json` are wholly ours. Foreign keys and hooks stay;
-a rewritten file gets 2-space indentation. A file changed between reading and writing is not overwritten: the row says it could
-not change the files, press again. Every file the canvas creates gets a line in `.git/info/exclude` of the space folder (when
-`.git` there is a folder). «Відключити» removes exactly our entries, our files, and the exclude lines of the files it removes;
-`CLAUDE.md`, `GEMINI.md` and empty folders stay.
+Our server is the key `deai`; `.cursor/deai-state.sh` and `.github/hooks/deai.json` are wholly ours (a file of that name without
+`# deai-state` is someone else's: the row says it cannot be read, and the canvas neither rewrites nor removes it). Foreign keys
+and hooks stay; a rewritten file gets 2-space indentation. A file changed between reading and writing is not overwritten: the row
+says it could not change the files, press again. Every file the canvas creates gets a line in the `exclude` of the git repository
+the space folder is in, as git names it: `.git/info/exclude` of the folder, the shared one of a worktree or submodule, or that
+of a repository the folder sits inside (the line then starts from that repository's root). «Відключити» removes exactly our
+entries, our files, and the exclude lines of the files it removes; `CLAUDE.md`, `GEMINI.md` and empty folders stay. A space
+folder that is the home folder or above it is never written: there the files would be the clients' global ones.
 
 At start the canvas brings every agent in «потрібно оновити» with entries for its own port up to the full set, in every space:
 after a Deai update nobody presses anything. Entries for another port or installation are left alone (they may belong to
-another canvas): the row asks for «Оновити».
+another canvas): the row asks for «Оновити». `CLAUDE.md` and `GEMINI.md` are not touched at start: they are people's files, so
+only «Оновити» adds the `@AGENTS.md` line to them.
 
 Many clients ask the person once to trust the folder or to allow the `deai` server (Codex: `/hooks`; Amp: `amp mcp approve deai`;
 Gemini CLI, Copilot, VS Code, Zed, Junie, Devin in Restricted Mode, tool permissions in Cursor). That step is the client's own;
