@@ -292,7 +292,7 @@ test("9б: набір у формі коментатора й у полі пош
   const { page, frame } = A;
   assert.equal(await panelOpen(page), true);
   await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл на один коментар
-  await frame.click("#p");
+  await frame.click("#p", { position: { x: 5, y: 5 } });   // 0.42: пін стоїть у точці кліку — `addComment` уже поклав свій у центр `#p`, повторний клік туди впав би на нього
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
   await page.keyboard.type("cc hh");
   // Українська розкладка: `code` лишається KeyC/KeyH, а `key` — «с»/«р». Подія з shadow DOM, як від справжнього набору.
@@ -669,9 +669,11 @@ test("18б: «Огляд» — Esc у полі пошуку закриває п�
 test("19: назад у «Макет» — панель лишається відкритою, приціл не переходить між видами (рамка не озброєна), знімок — рамки; подія полотна в Макеті не діє", async () => {
   const { page, frame } = D;
   assert.equal(await panelOpen(page), true);
+  const ready0 = await msgCount(page, "ready");
   await page.getByRole("button", { name: /Макет/ }).click();
   await page.waitForFunction(() => document.getElementById("canvas").hidden);
   assert.equal(await panelOpen(page), true, "панель закрилась при поверненні в «Макет»");
+  await until(async () => (await msgCount(page, "ready")) > ready0);   // рамка після «Огляду» перезавантажується: знімок до готовності шару кидає
   assert.equal(await modesShown(frame), false, "приціл полотна перейшов у рамку «Макета»");
   assert.equal(await aimOn(page), false);
   const own = await frame.evaluate(() => window.CommentLayer.snapshot().comments.filter((c) => c.status === "open" && c.scope === "current").length);
@@ -693,7 +695,10 @@ test("19б: «Огляд» — кнопок режимів нема (один р
   await page.waitForSelector("#canvas:not([hidden])");
   await until(async () => (await n()) === 0);
   assert.equal(await page.$$eval('#hud [data-act="cmtfreeze"]', (els) => els.length), 0, "на «Огляді» кнопка заморозки");
+  const ready0 = await msgCount(page, "ready");
   await page.click('[data-act="mode"][data-val="layout"]');
+  await page.waitForFunction(() => document.getElementById("canvas").hidden);
+  await until(async () => (await msgCount(page, "ready")) > ready0);   // рамка перезавантажується; C до готовності її шару нікуди озброювати
   await until(async () => (await n()) === 0);            // перемикання виду скинуло приціл
   await pressC(page);
   await until(async () => (await n()) === 4);
