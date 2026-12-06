@@ -214,14 +214,11 @@ let lastFrameSrc = null;   // адреса рамки на момент попе
 let lastStageKey = null;   // адреса рамки БЕЗ хвоста `#…` на момент попереднього `applyMode`: змінилась — сцена скидає прокрутку
 let cmtTool = null;   // `CommentLayer.tool()` поточного виду для острівця (режими коментування, поправка 19)
 let cmtDelAsk = null;   // id картки, де показано питання «Видалити назавжди?» (етап В)
-/* flow-2c: П Т-В21 (DВ5) — адресат озброєного інструмента піна: `null` | 'project' («Коментар · C», ⇔ панель «Коментарі» відкрита) | 'local' («Запитати агента · G», ⇒ відкрита панель «Агент»).
-   Ніколи `cmtOpen && gArmed()` одночасно: відкриття «Коментарів» закриває «Агент» (а з ним знімає G), озброєння G відкриває «Агент» (а він закриває «Коментарі»). */
-let pinAud = null;
+/* 0.42 (коментар без режиму): приціл коментатора поточного виду — C, G і пігулка «Агент» вмикають його на ОДИН коментар, адресата обирають у полі.
+   Дзеркало `commentMode` шару на екрані (істина — шар; подія `mode` оновлює). Панелі «Коментарі» й «Агент» від прицілу не залежать. */
+let cmtAim = false;
 /* flow-2c: П Т-В11 — прохід «▶ Пройти»: `{ s (стан `flow-walk.js`), bar (`createWalkBar`), flowId, it }` | `null`. Лише в «Флоу»; замок полотна `walk` ⇔ `walk !== null`. Оголошено тут, а не поруч із кодом: `paintIsland` кличеться раніше. */
 let walk = null;
-/** flow-2c: Т-В21-fix (I-1) — шар прийняв адресата `pinAud`: 'project' шар відкидає, поки команда лежить (аудиторія одна), — тоді підпис форми загальний, а не «командний». */
-let pinAudOk = true;
-const gArmed = () => pinAud === 'local';
 let cmtOpen = false, cmtSnap = null, cmtSel = null, cmtQuery = '', cmtEditing = null, cmtDraft = null, frameCmtReady = false;
 /* flow-2c: Т-В20b — поле пошуку рядкової панелі відкрите (лупа); непорожній запит тримає його відкритим сам. `cmtPainting` — час запису `innerHTML`: втрата фокусу від заміни вузла не «закриває» поле. */
 let cmtSearching = false, cmtPainting = false;
@@ -239,8 +236,6 @@ const cmtFresh = new Set();
 let cmtPrevIds = null;
 let cmtNewsN = 0;
 let cmtNewsPages = {};
-/** Ключ памʼяті адресата — спільний із рамкою (`HOST_ARG` у `serve.py`; пару приколює `test_comments_role`). */
-const CMT_AUD_KEY = 'dc-cmt-aud';
 /** колір піна коментатора (не CSS оболонки): пара з `DUAL_AUDIENCES_JS` у `serve.py` — приколює `test_comments_role`. */
 const LOCAL_PIN_COLOR = '#7C6CF0';
 const CMT_EVENTS = new Set(['ready', 'change', 'select', 'mode']);
@@ -1376,13 +1371,13 @@ window.__dcIslandInset = () => innerInset(islandInsetOver(frame.getBoundingClien
 /* Вигляд і мова форми коментатора над макетом: рамка питає це через `HOST_ARG.theme` / `HOST_ARG.labels` (`serve.py`; пару
    приколює `test_comments_role`). Токени — з `<body>` оболонки (поточний колір простору), підписи — мовою оболонки. */
 window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
-/* flow-2c: П Т-В21 (DВ14): підписи форми піна; під озброєним інструментом `placeholder` — за адресатом (коментатор без чипів бере `placeholderLocal/Project`
-   лише коли аудиторій ≥ 2, а без командного каналу їх нема — тож тут підміняємо й загальний). */
-window.__dcCmtLabels = () => {
-  const L = cmtLabelsPins(t);
-  return pinAud === 'local' ? { ...L, placeholder: L.placeholderLocal, submit: t('fgSendAgent') } :   // поправка 2: форма піна агента надсилає «агенту», а не загальне «Надіслати»
-     pinAud === 'project' && pinAudOk ? { ...L, placeholder: L.placeholderProject } : L;
-};
+/* 0.42 (власник 04.12: «⌥ всюди»): ⌥-клік ставить пін у кожному виді — «Макет» (рамка питає через `HOST_ARG.gesture`, `serve.py`), «Огляд» і «Флоу»
+   (`commentsHost().gesture`). Лише у виді на екрані задачі й лише коли клік по ньому нічий інший: інспектор, інструмент модуля, чистий перегляд,
+   діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
+const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk;
+window.__dcCmtGesture = () => cmtGestureOk('layout');
+/* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — «Надіслати» для обох. */
+window.__dcCmtLabels = () => cmtLabelsPins(t);
 /**
  * Записати розмітку в контейнер, не гублячи фокус клавіатури: `innerHTML` знищує вузол, а з ним і фокус. Той самий рядок,
  * що й минулого разу, — нічого не пишемо взагалі (опит стану Claude та `paintBar` кличуть перемальовку часто); інакше
@@ -1450,7 +1445,7 @@ function paintIsland() {
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
-    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), gArmed: gArmed(),
+    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: cmtAim,
     commentTool: cmtTool,
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
   if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
@@ -1499,8 +1494,8 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, pressed: agentOpen,
-    awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, addPressed: gArmed(), chips });
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, aim: cmtAim, panel: agentOpen,
+    awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, chips });
   const key = JSON.stringify(agent);
   if (key === islandAgentKey) return;
   islandAgentKey = key;
@@ -2487,7 +2482,7 @@ function paintComments() {
     replyFieldHTML: cmtReplyField,
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
-  cmtTool = (cmtOpen || gArmed()) && !homeOpen ? readTool(cmtLayer()) : null;   // flow-2c: Т-В21 — режими коментатора й під G
+  cmtTool = cmtAim && !homeOpen ? readTool(cmtLayer()) : null;   // 0.42: режими коментатора — лише поки приціл
   /* Фокус і каретку поля пошуку / редагування — назад після перезапису (той самий прийом, що в `paintInsp`). */
   const act = document.activeElement;
   const cfmSel = act && cmtEl.contains(act) && act.closest('.cmt-acts--cfm')
@@ -2864,16 +2859,14 @@ function cmtPendingApply() {
 }
 function setCommentsOpen(on) {
   on = !!on;
-  if (on && noTeamComments()) return;   // flow-2c: Т-В21-fix2 — без командного каналу C нема: вкладений `setCommentsOpen(false)` з `paintIsland` не дає зовнішньому виклику озброїти шар при закритій панелі
+  if (on && noTeamComments()) return;   // flow-2c: Т-В21-fix2 — без командного каналу панелі «Коментарі» нема (вкладений `setCommentsOpen(false)` з `paintIsland`)
   if (on) closeModTool();   // права панель одна: коментарі витісняють інструмент модуля
   if (on) closeHistory();   // …і історію ітерації
   if (on) closeAgent();     // …і панель «Агент»
-  /* Інспектор і коментарі — взаємно виключні: обидва ділять праву панель і обидва ловлять клік по макету. */
+  /* Інспектор і коментарі — взаємно виключні: обидва ділять праву панель. Приціл панель не вмикає й не знімає (0.42). */
   if (on) { const api = inspectorApi(); if (api?.on) { api.set(false); paintBar(); } }
-  if (on) walkStop();   // flow-2c: П Т-В11 — C під час проходу: спершу зупинка, потім озброєння
+  if (on) walkStop();   // flow-2c: П Т-В11 — панель під час проходу: спершу зупинка
   cmtOpen = on;
-  pinAud = on ? cAud() : (pinAud === 'project' ? null : pinAud);   // C озброєно ⇔ панель відкрита (DВ5); G сюди не заходить — `closeAgent` вище його зняв
-  applyPinAud();
   paintIsland();
   if (!on) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtSearching = false; }
   else {
@@ -2888,50 +2881,31 @@ function setCommentsOpen(on) {
     cmtRefreshLocal();
   }
   pinNews = cmtPinNewsRefresh();   // маркер «бачив» і `cmtOpen` змінились — старий `pinNews` світив би пін тим, що вже прочитано; `paintComments` нижче малює стан пінів
-  const L = cmtLayer();
-  const want = on || gArmed();   // закриття «Коментарів» не гасить режим, коли його тримає G
-  if (L && !!L.commentMode !== want) L.setCommentMode(want);
   paintComments();
 }
-/** Адресат, який задає C: з командним каналом — 'project'; без нього C не інструмент (DВ4), `armAsk` бере це на себе. */
-const cAud = () => (noTeamComments() ? null : 'project');
-/** Повідомити коментатору поточного виду, який інструмент озброєно (`setAudience`, Т-В16): форма без чипів, `_aud` і плейсхолдер за інструментом.
- *  Без командного каналу аудиторій нема, чипів теж — викликаємо `setAudience(null)`, а `pinAud` лишається (G = єдиний канал, локальний). */
-function applyPinAud() {
-  if (pinAud === 'project' && noTeamComments()) pinAud = null;   // простір змінився: командного каналу вже нема
-  else if (cmtOpen && pinAud !== 'local' && !noTeamComments()) pinAud = 'project';   // flow-2c: Т-В21-fix (I-1) — намір C живе, поки панель відкрита: падіння команди його не стирає, `ready` озброїть знову
-  const L = cmtLayer();
-  if (!L || typeof L.setAudience !== 'function') return;
-  try {
-    if (pinAud === null || noTeamComments()) { L.setAudience(null); pinAudOk = true; return; }
-    /* Шар не має вибору адресата (одна аудиторія: командного каналу в нього нема): G лишається — усі його піни локальні, плейсхолдер агента дають підписи (`__dcCmtLabels`);
-       C без команди нікому писати — інструмента нема (панель лишається, форма з чипами, як до проходу). */
-    pinAudOk = L.setAudience(pinAud) !== false;   // `false` для 'project' = команда впала: шар лишається без адресата (пін піде локальним), а намір C — у `pinAud`; `ready` перезастосує
-  } catch (e) { /* шар без `setAudience` (старий бандл): форма з чипами, як до проходу */ }
-}
-/** «Запитати агента · G»: відкрити «Агент» (він закриває «Коментарі» й інспектор), поставити адресата й увімкнути режим коментатора.
- *  `toggle` — повторне G знімає озброєння (панель лишається); дія вузла «Коментар» озброює без перемикання. */
-function armAsk({ toggle = true } = {}) {
+/** C, G, пігулка «Агент», ⌘K (0.42): приціл на ОДИН коментар у шарі поточного виду; повторне натискання знімає. Панелей не відкриває —
+ *  адресата обирають у полі (за замовчуванням агент). Прохід «Флоу» зупиняється, інспектор вимикається: обидва беруть клік по макету. */
+function toggleAim() {
   if (homeOpen || cleanView) return;
-  if (gArmed()) { if (toggle) disarmG(); return; }
-  walkStop();   // flow-2c: П Т-В11 — G під час проходу: спершу зупинка, потім озброєння
-  openAgent();
-  if (!agentOpen) return;
-  pinAud = 'local';   // ДО `setCommentMode`: подія `mode` не мусить відкрити «Коментарі»
-  applyPinAud();
   const L = cmtLayer();
-  if (gArmed() && L && !L.commentMode) L.setCommentMode(true);
-  paintComments();
+  if (!L || typeof L.setCommentMode !== 'function') return;   // шар ще не готовий — прицілу нема куди
+  const on = !L.commentMode;
+  if (on) {
+    walkStop();   // flow-2c: П Т-В11 — C/G під час проходу: спершу зупинка, потім приціл
+    const api = inspectorApi();
+    if (api?.on) { api.set(false); paintBar(); }
+  }
+  L.setCommentMode(on);
+  cmtAim = !!L.commentMode;
+  cmtTool = cmtAim ? readTool(L) : null;
   paintIsland();
 }
-/** Зняти G: адресат, режим коментатора (якщо його не тримають «Коментарі»); панель «Агент» лишається. */
-function disarmG() {
-  if (!gArmed()) return;
-  pinAud = null;
-  applyPinAud();
+/** Зняти приціл шару поточного виду: Esc в оболонці, екран «Задачі», чистий перегляд, інструмент модуля, інспектор, старт проходу. */
+function aimOff() {
   const L = cmtLayer();
-  if (L && L.commentMode && !cmtOpen) L.setCommentMode(false);
-  paintComments();
+  if (L && L.commentMode) L.setCommentMode(false);
+  if (!cmtAim) return;
+  cmtAim = false; cmtTool = null;
   paintIsland();
 }
 /* ===== Інструменти модулів (api 2): права панель-пісочниця й міст =====
@@ -3068,6 +3042,7 @@ function openModTool(key) {
   closeHistory();
   closeAgent();
   if (cmtOpen) setCommentsOpen(false);                       // права панель одна
+  aimOff();                                                  // і приціл: інструмент модуля теж бере клік по макету
   const api = inspectorApi();
   if (api?.on) api.set(false);
   const bound = { key, module: x.module, label: String(x.label ?? ''), icon: x.icon, spaceId: spaceNow()?.id ?? null, url };
@@ -3414,7 +3389,6 @@ function closeAgentRivals() {
 }
 function closeAgent() {
   if (!agentOpen) return;
-  disarmG();   // G озброєно лише поки панель «Агент» відкрита (DВ5)
   agentOpen = false;
   disposeAgentPanel(agentEl);
   agentEl.hidden = true;
@@ -3649,7 +3623,7 @@ window.__dcAgentSources = () => {
 window.__dcFePanel = (ev) => onAgentEvent(ev);
 window.__dcLastToast = () => lastToastKey;
 /* flow-2c: П Т-В21 — адресат озброєного інструмента піна (`null` | 'project' | 'local') і знімок коментарів виду на екрані (панель їх малює з нього). */
-window.__dcPinAud = () => pinAud;
+window.__dcCmtAim = () => cmtAim;
 window.__dcCmtSnap = () => cmtSnap;
 window.__dcOpenHistory = (id) => openHistory(id);
 window.__dcFvSelect = (sel) => flowView.select(sel);
@@ -3700,29 +3674,26 @@ function cmtViewSwitch() {
   if (cmtView === surface) return;
   const was = cmtView;
   cmtView = surface;
+  cmtAim = false; cmtTool = null;   // 0.42: приціл не переходить між видами — старий шар нижче його знімає
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
   cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news');
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
     cmtTeamDown = readTeamDown(ovc.layer);
-    applyPinAud();
   } else if (surface === 'flow') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     const L = cmtLayer();   // `flc.layer` (знімок лише ЇЇ шару: `ovc` у «Флоу» мовчить); шару ще нема — його `onReady` дасть знімок
     cmtSnap = L ? L.snapshot() : null;
     cmtTeamDown = readTeamDown(L);
-    applyPinAud();
-    if (L && (cmtOpen || gArmed()) && !L.commentMode) L.setCommentMode(true);
   } else {
     const L = cmtLayer();
     cmtSnap = L ? L.snapshot() : null;
     cmtTeamDown = readTeamDown(L);
-    applyPinAud();
-    if (L && (cmtOpen || gArmed()) && !L.commentMode) L.setCommentMode(true);
   }
   cmtNewsUpdate();
   paintComments();
+  paintIsland();
 }
 /** Рамка втратила свого коментатора (нова адреса, чужий документ, сторінка без нього): старі картки з мертвими діями
  *  не лишаємо — панель показує «завантажується/недоступно». `sel`: ще й скинути вибір/редагування/чернетку (id належать
@@ -3748,7 +3719,7 @@ function onCommentsEvent(src, m) {
   if (m.ev === 'ready') {
     if (src === 'frame') frameCmtReady = true;
     const L = cmtLayer();
-    if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); applyPinAud(); if (cmtOpen || gArmed()) L.setCommentMode(true); }   // flow-2c: Т-В21 — новий шар (інший документ рамки) не памʼятає інструмента
+    if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
     cmtNewsUpdate();
     paintComments();
     if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
@@ -3763,15 +3734,12 @@ function onCommentsEvent(src, m) {
     if (selPin && panelForPin(selPin) === 'agent') openPinInAgent(`pin:${cmtSel}`);
     else if (!cmtOpen) setCommentsOpen(true); else paintComments();
   } else if (m.ev === 'mode') {
-    /* Коментатор сам вимкнув режим (Esc у рамці, закрив інструмент): G знято, панель «Агент» лишається; «Коментарі» закриваються, як і було. */
-    /* Подія з рамки летить `postMessage` (асинхронно): запізніле «вимкнено» від попереднього перемикача не мусить зняти щойно озброєний G чи знову відкрити «Коментарі» —
-       істина — живий стан шару, а не повідомлення. */
+    /* 0.42: режим коментатора — лише приціл (знімається сам після коментаря, Esc чи повторним C/G). Панелей подія не чіпає.
+       Подія з рамки летить `postMessage` (асинхронно): істина — живий стан шару, а не повідомлення. */
     const L0 = cmtLayer();
-    const on = L0 && typeof L0.commentMode === 'boolean' ? L0.commentMode : !!m.on;
-    if (!on && gArmed()) { pinAud = null; applyPinAud(); paintIsland(); }
-    if (!on && cmtOpen) { cmtOpen = false; pinAud = null; cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); paintComments(); paintIsland(); }
-    /* Гілка «режим → панель» не мусить спрацьовувати під G: озброєння G вмикає режим коментатора, а «Коментарі» від цього відкриватись не повинні (DВ5, правило 3). */
-    else if (on && !cmtOpen && !gArmed()) { closeAgent(); closeHistory(); cmtOpen = true; walkStop(); pinAud = cAud(); applyPinAud(); paintComments(); paintIsland(); }   // права панель одна — історія поступається
+    cmtAim = L0 && typeof L0.commentMode === 'boolean' ? L0.commentMode : !!m.on;
+    cmtTool = cmtAim && !homeOpen ? readTool(L0) : null;
+    paintIsland();
   }
 }
 /* Посилки коментатора з рамки (режим хоста, `host=1`). Правило джерела:
@@ -3805,8 +3773,7 @@ function frameCmtKey(ev) {
   if (frameTyping(ev) || shellModalOpen()) return;
   if (ev.key === 'F2' && !homeOpen) { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS.rentask(); return; }
   const k = (ev.key || '').toLowerCase();
-  if (k === 'c' || ev.code === 'KeyC') { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS.comments(); }
-  else if (k === 'g' || ev.code === 'KeyG') { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS.askagent(); }   // flow-2c: Т-В21 — «Запитати агента» з фокусом у макеті
+  if (k === 'c' || ev.code === 'KeyC' || k === 'g' || ev.code === 'KeyG') { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS.askagent(); }   // 0.42: C і G — той самий приціл, з фокусом у макеті теж
   else if ((k === 'h' || ev.code === 'KeyH') && cmtOpen) { ev.preventDefault(); ev.stopPropagation(); BAR_ACTIONS.cmtpins(); }
   else {
     const mk = modKeyOf(ev);
@@ -3935,6 +3902,7 @@ function toggleClean(on = !cleanView) {
   if (on) { const api = inspectorApi(); if (api?.on) api.set(false); }
   if (on && flowChecksOpen) setFlowChecksOpen(false);   // перелік ⚠ — теж інтерфейс: схований, він би ковтнув перший Escape
   if (on && cmtOpen) setCommentsOpen(false);   // панель коментарів — теж інтерфейс, як і інспектор
+  if (on) aimOff();                            // і приціл
   if (on) closeModTool();                      // і панель інструмента модуля
   if (on) closeHistory();                      // і історія ітерації
   if (on) closeAgent();                        // і панель «Агент»
@@ -4263,12 +4231,11 @@ const BAR_ACTIONS = {
   // там макети вантажаться bare=1 з pointer-events:none, інспектора там нема.
   /* Панель «Коментарі» (0.26.0): дії над живим коментатором поточного виду (`cmtLayer()`); знімок вертає `change`. */
   comments: () => {
-    if (homeOpen || cleanView) return;
-    if (noTeamComments()) { armAsk(); return; }   // flow-2c: Т-В21 (DВ4) — без командного каналу C діє як G
+    if (homeOpen || cleanView || noTeamComments()) return;   // 0.42: кнопка «Коментарі» — лише панель, приціл не вмикає
     setCommentsOpen(!cmtOpen);
   },
-  /* flow-2c: П Т-В21 — «Запитати агента · G» (кнопка острівця, ⌘K, клавіша): перемикач інструмента піна агента. */
-  askagent: () => { armAsk(); },
+  /* 0.42: C, G, пігулка «Агент» острівця, ⌘K — приціл на один коментар (адресат — у полі). */
+  askagent: () => { toggleAim(); },
   /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */
   walk: () => { walkStart(); },
   /* flow-2c: П Т-В12 — експорт флоу. З `val` (пункт меню, ⌘K) — запуск виду; без нього — відкрити меню. `exportmore` — пункт «Експорт…» у «⋯» (кнопка на вузькому вікні схована): те саме меню, але на «⋯». */
@@ -4353,6 +4320,7 @@ const BAR_ACTIONS = {
     const api = inspectorApi();
     if (!api) return;                    // макет ще вантажиться
     if (!api.on && cmtOpen) setCommentsOpen(false);   // коментарі й інспектор — взаємно виключні
+    if (!api.on) aimOff();                            // і приціл: обидва беруть клік по макету
     if (!api.on) closeHistory();                      // і історія ітерації
     if (!api.on) closeAgent();                        // і панель «Агент»
     api.set(!api.on);
@@ -6027,7 +5995,8 @@ async function loadHome(refresh = false, { spaces = true } = {}) {
  *  («Підключення»); без нього відкрита сторінка лишається, закрита відкривається на «Задачах». */
 function enterHome({ spaces = true, page } = {}) {
   homeQueued = null;                     // клік, зроблений ДО повернення на екран (другий клік пари), — не вибір на ньому
-  if (cmtOpen) setCommentsOpen(false);   // екран «Задачі» не про макет: панель і режим коментування закриваємо
+  if (cmtOpen) setCommentsOpen(false);   // екран «Задачі» не про макет: панель і приціл закриваємо
+  aimOff();
   closeModTool();                        // так само й панель інструмента модуля
   closeHistory();                        // і історія ітерації
   closeAgent();                          // і панель «Агент»
@@ -8566,8 +8535,11 @@ function commentsHost(src, extra = {}) {
     /* `onReady` летить ВСЕРЕДИНІ `init()`, коли `ovc.layer` ще не присвоєно (присвоєння — після повернення з `init`):
        мікрозадача дає присвоїти, і `cmtLayer()` уже бачить шар (знімок, режим коментування при відкритій панелі). */
     onReady: () => queueMicrotask(() => onCommentsEvent(src, { ev: 'ready' })),
-    defaultAudience: () => { try { return localStorage.getItem(CMT_AUD_KEY); } catch (e) { return null; } },
-    onAudiencePick: (id) => { try { localStorage.setItem(CMT_AUD_KEY, id); } catch (e) {} },
+    /* 0.42: живий прототип — приціл на один коментар, чернетка піна, Tab міняє адресата; Enter надсилає. Адресат за замовчуванням — агент (перший), щоразу: вибір не памʼятається. */
+    live: true,
+    enterSends: true,
+    /* ⌥-клік по кадру — пін без прицілу (власник 04.12: «⌥ всюди»), коли цей вид на екрані й клік нічий інший (`cmtGestureOk`). */
+    gesture: () => cmtGestureOk(src === 'flow' ? 'flow' : 'overview'),
     onChange: (snapshot) => onCommentsEvent(src, { ev: 'change', snapshot }),
     onSelect: (id) => onCommentsEvent(src, { ev: 'select', id }),
     onMode: (on) => onCommentsEvent(src, { ev: 'mode', on: !!on }),
@@ -8576,8 +8548,8 @@ function commentsHost(src, extra = {}) {
 }
 /** Аудиторії піна на полотні (поправки 11, 12, 20): без командного каналу — одна (чипів нема). Спільні для «Огляду» і «Флоу». */
 const cmtAudiences = () => (noTeamComments() ? [] : [
-  { id: 'local', label: t('audChipLocal'), icon: 'bot', mark: 'agent', color: LOCAL_PIN_COLOR, private: true },
-  { id: 'project', label: t('audChipTeam'), icon: 'team', note: t('audChipTeamNote') },
+  { id: 'local', label: t('audChipLocal'), icon: 'agent', mark: 'agent', color: LOCAL_PIN_COLOR, private: true },
+  { id: 'project', label: t('audChipTeam'), icon: 'comment', note: t('audChipTeamNote') },
 ]);
 /** Коментатор полотна «Флоу» (Т-В10b): той самий `overviewComments` із гачками флоу-полотна. ЛІНИВИЙ — `ensureFlc()` піднімає його при ПЕРШОМУ вході
  *  у «Флоу» (інакше зайве сховище й підписка на кожен клієнт: квота egress); до того `flc === null`, а всі споживачі питають `flc?.…`. */
@@ -10202,11 +10174,11 @@ function flowGeoLoad(fkey) {
 /** Клавіші полотна «Флоу» вимкнені, коли їх чекає щось інше (спека T13c-2). */
 function flowKeysEnabled(ev) {
   return mode3() === 'flow' && !homeOpen && !paletteOverlay && !shellModalOpen() && !typingIn(ev, document)
-    && !cmtOpen && !gArmed() && !ev.repeat && !ev.isComposing;
+    && !cmtAim && !ev.repeat && !ev.isComposing;
 }
 /* ── flow-2c: П Т-В11 — «▶ Пройти» ──
    Оболонка лише проводить: стан і ходи — чисті `flow-walk.js` (Т-В2), панелька — `flow-walk-view.js` (Т-В8), підсвітка й замок — `flowView.setWalk`/`setLock('walk')` (Т-В7b/Т-В8).
-   Виключність із коментуванням (DВ5): старт вимикає C (закриває «Коментарі») і G; C/G під час проходу ЗУПИНЯЮТЬ його (`walkStop()` у `setCommentsOpen`/`armAsk`), тож `walk` і `comment` не стикаються. */
+   Виключність із коментуванням (DВ5): старт знімає приціл і закриває «Коментарі»; C/G під час проходу ЗУПИНЯЮТЬ його (`walkStop()` у `toggleAim`/`setCommentsOpen`), тож `walk` і `comment` не стикаються. */
 const walkFlow = () => flowShown?.flows.find((f) => f.id === flowId) ?? null;
 const walkOk = (flow) => !!flow && flowId !== DRAFT_ID && walkable(flow);
 /** Гейт клавіш проходу — ті самі умови, що в клавіш полотна (режим «Флоу», не «Задачі», нема палітри/діалогу, не поле вводу, нема C/G). */
@@ -10261,8 +10233,8 @@ function walkStart() {
   const s = walkInit(flow);
   if (!s) return;
   walkStop();
-  if (cmtOpen) setCommentsOpen(false);   // C ⇔ «Коментарі»: закриваємо панель разом з озброєнням (DВ5)
-  disarmG();                              // панель «Агент» лишається
+  if (cmtOpen) setCommentsOpen(false);   // права панель поступається проходу (DВ5)
+  aimOff();                               // приціл знято; панель «Агент» лишається
   flowView.setLock('walk');
   try {   // flow-2c: П Т-В15-fix2 — збій налаштування не лишає замка й напівзібраної панельки (`walkStop` без `walk` теж знімає замок)
   paintIsland();   // інструменти створення острівця вимкнено на час проходу (Т-В22)
@@ -10452,10 +10424,9 @@ function ensureFlowView() {
   flowEdit.on('tool', () => paintIsland());
   return flowView;
 }
-/** Дія вузла «Коментар» (Т-В10c): панель коментарів і озброєння, кадр у центр, форма на ньому. Не намір і не правка — дія оболонки. */
+/** Дія вузла «Коментар» (Т-В10c): кадр у центр, форма на ньому (0.42: адресат — у полі, панелей не відкриваємо). Не намір і не правка — дія оболонки. */
 async function flowComment(ref) {
   if (!flc) return;   // шар піднімає вхід у «Флоу» (`applyMode`); дія вузла без нього неможлива
-  if (noTeamComments()) armAsk({ toggle: false }); else setCommentsOpen(true);   // Т-В21 (DВ4): без командного каналу «Коментар» = G
   await flowView?.focus(ref);
   const r = await flc?.composeAt(ref);
   if (r === 'nogeo' || r === 'nocard') toast(t('fpnNoGeo')); else if (r === 'noelement') toast(t('fpnNoElement'));
@@ -10832,8 +10803,6 @@ function applyMode(task, { keepFrame = false } = {}) {
     buildFlow(task, { panel: false });
     ensureFlc().enter();   // ПІСЛЯ `buildFlow`: кадри вже на полотні, габарит `.fv-host` справжній
     cmtViewSwitch();
-    applyPinAud();
-    if ((cmtOpen || gArmed()) && flc.layer && !flc.layer.commentMode) flc.layer.setCommentMode(true);   // шару ще нема — його `onReady` зробить те саме
     return;
   }
   flowRootEl.hidden = true;
@@ -10848,8 +10817,6 @@ function applyMode(task, { keepFrame = false } = {}) {
     buildCanvas(task);
     cmtViewSwitch();
     ovc.enter();
-    applyPinAud();
-    if ((cmtOpen || gArmed()) && ovc.layer && !ovc.layer.commentMode) ovc.layer.setCommentMode(true);   // шару ще нема — його `onReady` зробить те саме
   } else {
     ovc.leave();
     canvasEl.hidden = true; stage.hidden = false;
@@ -11765,16 +11732,13 @@ document.addEventListener('keydown', (ev) => {
      яка схована й фокус не бере. */
   if (homeOpen) return;
 
-  /* Коментарі (0.26.0): `C` — панель (і режим коментування), `H` — сховати піни, поки панель відкрита, `Esc` — закрити.
+  /* Коментарі (0.42): `C` і `G` — приціл на один коментар, `H` — сховати піни, поки панель відкрита, `Esc` — зняти приціл, потім закрити панель.
      Після `typing` вище: у полі пошуку панелі `c` друкується. */
   const cmtFree = !ev.repeat && !ev.isComposing && !ev.defaultPrevented && !shellModalOpen();
   /* F2 — перейменувати поточну задачу (Task 10). Без модифікаторів; поле вводу, палітра, діалог і екран «Задачі» відсіяні вище. */
   if (cmtFree && ev.key === 'F2' && !meta && !ev.altKey && !ev.shiftKey && currentTaskId) { ev.preventDefault(); BAR_ACTIONS.rentask(); return; }
-  if (cmtFree && !meta && !ev.altKey && !ev.shiftKey && (ev.key.toLowerCase() === 'c' || ev.code === 'KeyC')) {
-    ev.preventDefault(); BAR_ACTIONS.comments(); return;
-  }
-  if (cmtFree && !meta && !ev.altKey && !ev.shiftKey && (ev.key.toLowerCase() === 'g' || ev.code === 'KeyG')) {
-    ev.preventDefault(); BAR_ACTIONS.askagent(); return;   // flow-2c: Т-В21 — «Запитати агента»
+  if (cmtFree && !meta && !ev.altKey && !ev.shiftKey && (['c', 'g'].includes(ev.key.toLowerCase()) || ev.code === 'KeyC' || ev.code === 'KeyG')) {
+    ev.preventDefault(); BAR_ACTIONS.askagent(); return;   // 0.42: C і G — той самий приціл (адресат — у полі)
   }
   if (cmtFree && cmtOpen && !meta && !ev.altKey && !ev.shiftKey && (ev.key.toLowerCase() === 'h' || ev.code === 'KeyH')) {
     ev.preventDefault(); BAR_ACTIONS.cmtpins(); return;
@@ -11782,8 +11746,8 @@ document.addEventListener('keydown', (ev) => {
   /* Esc при питанні «Видалити назавжди?» (етап В) знімає лише питання — панель лишається. */
   if (cmtFree && cmtOpen && cmtDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeDelAsk(true); return; }
   if (cmtFree && cmtOpen && cmtReplyDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeReplyDelAsk(true); return; }
+  if (cmtFree && cmtAim && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }   // 0.42: Esc спершу знімає приціл, панель лишається (у полі вводу цього не доходить: `typingIn` вище)
   if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }
-  if (cmtFree && gArmed() && ev.key === 'Escape') { ev.preventDefault(); disarmG(); return; }   // flow-2c: Т-В21 — Esc знімає G (у полі вводу цього не доходить: `typingIn` вище)
   /* Літера інструмента модуля — ПІСЛЯ літер ядра (`modKeyMap` їх не віддає), лише «Макет»: той самий перемикач, що кнопка. */
   if (cmtFree && !meta && !ev.altKey && !ev.shiftKey) {
     const mk = modKeyOf(ev);

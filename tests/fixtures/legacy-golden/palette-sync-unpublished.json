@@ -102,7 +102,7 @@
     "labelKey": "ptComment",
     "icon": "comment",
     "kbd": "C",
-    "act": "comments"
+    "act": "askagent"
   },
   {
     "id": "ask-agent",

@@ -18,8 +18,7 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
     : commentsCount > 0
       ? `<span class="isl-count" aria-hidden="true">${commentsCount > 99 ? "99+" : commentsCount}</span>` : "";
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
-  const ks = tipKey === "cmtKey" ? "" : ' aria-keyshortcuts="c"';   // Deai: підказка «· C» передається й у доступному дереві; превʼю — байт у байт без змін
-  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"${ks}`
+  return `<button class="isl-btn${commentsOn ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${commentsOn}"`
     + ` aria-label="${esc(label)}" title="${esc(t(tipKey))}">${ico("comment")}${n}</button>`;
 }
 
@@ -62,7 +61,7 @@ export const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, gArmed = false, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, aim = false, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -75,11 +74,11 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V H | S D A — першими (капсулу «Агент» і роздільник після неї дає ds-island); `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
-    /* C — лише з командним каналом (DВ4); G тепер усередині пігулки «Агент». Порядок DВ11: інструменти створення | C G | ↶ ↷ (число на C — відкриті командні, їх рахує `teamOpenCount`). */
-    if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "ptCommentTip"));   // превʼю лишає `cmtKey` («Коментарі · C»): його кнопка — панель, не інструмент
+    /* «Коментарі» — лише з командним каналом (DВ4) і лише панель (0.42): приціл дають C, G і пігулка «Агент». Число — відкриті командні (`teamOpenCount`). */
+    if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle"));   // превʼю лишає `cmtKey` («Коментарі · C»): там C — та сама панель
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
        На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
-    const known = (commentsOn || gArmed) && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
+    const known = aim && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
       ? commentTool.modes.filter((m) => typeof m === "string" && Object.hasOwn(MODE_ICON, m)) : [];
     if (known.length > 1) {
       const modes = known;

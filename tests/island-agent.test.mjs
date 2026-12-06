@@ -6,7 +6,7 @@ import { DICT } from "../app/i18n.js";
 import { ISLAND_INTRO_MS, ISLAND_STATES, islandHTML } from "../app/ds-island.js";
 import { __tracks } from "../app/agent-mark.js";
 import { INTRO_MS, PHASE_STATE, RECENT_FRESH_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf, islandWords } from "../app/island-agent.js";
-import { SPEC_WORDS, SPEC_NAME, SPEC_CHANGED, SPEC_ASK } from "./_island-words.mjs";
+import { SPEC_WORDS, SPEC_NAME, SPEC_CHANGED } from "./_island-words.mjs";
 
 const tr = (lang) => (key, ...a) => { const v = DICT[lang][key]; if (v === undefined) throw new Error(key); return typeof v === "function" ? v(...a) : v; };
 const W = (state, phase) => ({ state: "working", phase, note: "", age_s: 4 });
@@ -52,25 +52,36 @@ test("кожна фаза сервера має стан, і кожен стан
 for (const lang of ["uk", "en"]) {
   test(`слова (${lang}): усі 11 станів, рівно за таблицею 3.2`, () => assert.deepEqual(islandWords(tr(lang)), SPEC_WORDS[lang]));
 
-  test(`модель (${lang}): назва, слово, жива область, бейдж, крапка, «+»`, () => {
-    const m = islandAgentModel({ state: "waiting", t: tr(lang), awaiting: 2, open: 5, alert: true, pressed: true, addPressed: true });
+  test(`модель (${lang}): назва, слово, жива область, бейдж, крапка, лічильник; «+» нема`, () => {
+    const m = islandAgentModel({ state: "waiting", t: tr(lang), awaiting: 2, open: 5, alert: true, aim: true, panel: true });
     assert.equal(m.name, SPEC_NAME[lang]);
     assert.equal(m.live, `${SPEC_NAME[lang]}: ${SPEC_WORDS[lang].waiting}`);
     assert.deepEqual(m.count, { text: 2, tone: "warn" });
     assert.equal(m.alert, DICT[lang].agNoticed);
-    assert.deepEqual(m.add, { label: SPEC_ASK[lang], kbd: "G", pressed: true, attrs: 'data-act="askagent"' });
-    assert.equal(m.attrs, 'data-act="agent"', "делегація #hud: пігулка — дія agent");
-    assert.equal(m.pressed, true);
+    assert.ok(!("add" in m), "0.42: «+» з моделі прибрано");
+    assert.equal(m.attrs, 'data-act="askagent"', "0.42: пігулка — приціл на один коментар (askagent)");
+    assert.equal(m.pressed, true, "пігулка натиснута, поки приціл (aim)");
+    assert.deepEqual(m.counter, { label: DICT[lang].agPanel, pressed: true, attrs: 'data-act="agent"' }, "0.42: лічильник — окрема кнопка панелі «Агент»");
     assert.equal(m.key, "island");
     assert.equal(islandAgentModel({ state: "idle", t: tr(lang) }).live, SPEC_NAME[lang], "у спокої жива область — лише назва");
   });
 }
 
-test("бейдж: бурштиновий = чекають; без них нейтральний = відкриті; нуль — нічого", () => {
+test("0.42: пігулка натиснута лише за aim, лічильник — лише за panel (незалежні)", () => {
+  const t = tr("uk");
+  const a = islandAgentModel({ state: "idle", t, aim: true });
+  assert.equal(a.pressed, true); assert.equal(a.counter.pressed, false);
+  const p = islandAgentModel({ state: "idle", t, panel: true });
+  assert.equal(p.pressed, false); assert.equal(p.counter.pressed, true);
+  assert.equal(islandAgentModel({ state: "idle", t }).pressed, false);
+  assert.equal(islandAgentModel({ state: "idle", t }).counter.pressed, false);
+});
+
+test("бейдж: бурштиновий = чекають; без них нейтральний = відкриті; нуль — «0» (кнопка лишається)", () => {
   const t = tr("uk");
   assert.deepEqual(islandAgentModel({ state: "idle", t, awaiting: 1, open: 3 }).count, { text: 1, tone: "warn" });
   assert.deepEqual(islandAgentModel({ state: "idle", t, awaiting: 0, open: 3 }).count, { text: 3, tone: "neutral" });
-  assert.equal(islandAgentModel({ state: "idle", t }).count, null);
+  assert.deepEqual(islandAgentModel({ state: "idle", t }).count, { text: 0, tone: "neutral" }, "0.42: нуль не ховає лічильник");
   assert.equal(islandAgentModel({ state: "idle", t }).alert, null);
 });
 

@@ -1,0 +1,137 @@
+/**
+ * «Коментар без режиму» (0.42), проводка в `app/app.js`, яку юніти моделей не бачать (`app.js` не імпортується в Node): C, G і пігулка
+ * «Агент» — приціл на ОДИН коментар (`toggleAim`), кнопка «Коментарі» — лише панель, подія `mode` панелей не чіпає, адресат — у полі
+ * (без памʼяті). Поведінку наживо — `tests/live/comments-team.test.mjs` і суміжні; тут — що проводка саме така.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { DICT } from "../app/i18n.js";
+
+const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+const serve = readFileSync(new URL("../app/serve.py", import.meta.url), "utf8");
+
+function fn(name) {
+  const m = new RegExp(`(?:async )?function ${name}\\(`).exec(src);
+  assert.ok(m, `у app.js нема функції ${name}`);
+  const open = src.indexOf("{", src.indexOf(")", m.index));
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}") { depth -= 1; if (depth === 0) return src.slice(open, i + 1); }
+  }
+  throw new Error(`не збалансовані дужки ${name}`);
+}
+/** Рядок дії `BAR_ACTIONS` за ключем (разом із тілом до наступної дії: тіло `comments` — кілька рядків). */
+const act = (key) => {
+  const i = src.search(new RegExp(`^  ${key}: `, "m"));
+  assert.ok(i >= 0, `у BAR_ACTIONS нема ${key}`);
+  return src.slice(i, src.indexOf("\n  /*", i));
+};
+
+test("0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
+  assert.match(src, /^function toggleAim\(\) \{/m);
+  assert.match(src, /^function aimOff\(\) \{/m);
+  assert.match(act("askagent"), /askagent: \(\) => \{ toggleAim\(\); \},/);
+  const t = fn("toggleAim");
+  assert.match(t, /L\.setCommentMode\(on\)/);
+  assert.doesNotMatch(t, /openAgent|setCommentsOpen|setAudience/, "приціл не відкриває панелей і не ставить адресата");
+  assert.match(t, /walkStop\(\)/, "озброєння зупиняє прохід «Флоу»");
+  assert.match(t, /api\.set\(false\)/, "озброєння вимикає інспектор");
+});
+
+test("0.42: кнопка «Коментарі» (`comments`) — лише панель: шар не озброює", () => {
+  const c = act("comments");
+  assert.match(c, /setCommentsOpen\(!cmtOpen\)/);
+  assert.doesNotMatch(c, /toggleAim|setCommentMode|askagent|armAsk/);
+  assert.doesNotMatch(fn("setCommentsOpen"), /setCommentMode|setAudience|toggleAim|cmtAim/, "панель прицілу не вмикає й не знімає");
+});
+
+test("0.42: подія `mode` — лише cmtAim/cmtTool/paintIsland: панелей (Коментарі, Агент) не відкриває й не закриває", () => {
+  const ev = fn("onCommentsEvent");
+  const i = ev.indexOf("m.ev === 'mode'");
+  assert.ok(i > 0);
+  const br = ev.slice(i);
+  assert.match(br, /cmtAim = /);
+  assert.match(br, /cmtTool = /);
+  assert.match(br, /paintIsland\(\);/);
+  assert.doesNotMatch(br, /setCommentsOpen|closeAgent|closeHistory|cmtOpen = |openAgent|paintComments/);
+});
+
+test("0.42: Esc в оболонці — спершу приціл (панель лишається), потім панель «Коментарі»", () => {
+  const aim = src.indexOf("if (cmtFree && cmtAim && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }");
+  const panel = src.indexOf("if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }");
+  assert.ok(aim > 0 && panel > 0, "обидва рядки Esc є");
+  assert.ok(aim < panel, "приціл — раніше за панель");
+});
+
+test("0.42: клавіші C і G (оболонка й рамка) — обидві `askagent`; `comments` клавішею не викликається", () => {
+  assert.match(src, /\(\['c', 'g'\]\.includes\(ev\.key\.toLowerCase\(\)\) \|\| ev\.code === 'KeyC' \|\| ev\.code === 'KeyG'\)\) \{\s*ev\.preventDefault\(\); BAR_ACTIONS\.askagent\(\); return;/);
+  const fk = fn("frameCmtKey");
+  assert.match(fk, /k === 'c' \|\| ev\.code === 'KeyC' \|\| k === 'g' \|\| ev\.code === 'KeyG'\) \{ ev\.preventDefault\(\); ev\.stopPropagation\(\); BAR_ACTIONS\.askagent\(\); \}/);
+  assert.doesNotMatch(fk, /BAR_ACTIONS\.comments/);
+});
+
+test("0.42: приціл знімається на екрані «Задачі», в чистому перегляді, при інструменті модуля, інспекторі й проході", () => {
+  for (const f of ["enterHome", "toggleClean", "openModTool", "walkStart"]) assert.match(fn(f), /aimOff\(\);/, f);
+  assert.match(act("inspector"), /if \(!api\.on\) aimOff\(\);/, "увімкнення інспектора знімає приціл");
+  assert.match(fn("cmtViewSwitch"), /cmtAim = false; cmtTool = null;/, "перемикання виду — теж");
+});
+
+test("0.42: острівець: пігулка — приціл (aim), лічильник — панель «Агент» (panel); режими — за cmtAim; «+» нема", () => {
+  const pa = fn("paintIslandAgent");
+  assert.match(pa, /aim: cmtAim, panel: agentOpen,/);
+  assert.doesNotMatch(pa, /addPressed|gArmed/);
+  assert.match(fn("paintIsland"), /aim: cmtAim,/);
+  assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen \? readTool\(cmtLayer\(\)\) : null;/);
+});
+
+test("0.42: Flow-клавіші не блокує відкрита панель «Коментарі» — лише приціл", () => {
+  assert.match(fn("flowKeysEnabled"), /&& !cmtAim && !ev\.repeat/);
+  assert.doesNotMatch(fn("flowKeysEnabled"), /cmtOpen|gArmed/);
+});
+
+test("0.42: commentsHost — `live: true` і `enterSends: true`, без `defaultAudience`/`onAudiencePick`; памʼяті адресата (pinAud, gArmed, CMT_AUD_KEY, __dcPinAud) не лишилось", () => {
+  const h = fn("commentsHost");
+  assert.match(h, /\blive: true,/);
+  assert.match(h, /\benterSends: true,/);
+  assert.doesNotMatch(h, /defaultAudience|onAudiencePick/);
+  for (const dead of [/\bpinAud\b/, /\bpinAudOk\b/, /\bgArmed\b/, /\bCMT_AUD_KEY\b/, /__dcPinAud/, /\bapplyPinAud\b/, /\barmAsk\b/, /\bdisarmG\b/, /\bcAud\b/, /dc-cmt-aud/]) {
+    assert.doesNotMatch(src, dead, String(dead));
+  }
+  assert.match(src, /window\.__dcCmtAim = \(\) => cmtAim;/);
+});
+
+test("0.42 (⌥ всюди): ворота жесту — вид на екрані, без інспектора, модуля, чистого перегляду, діалогу, екрана «Задачі» й проходу; рамка — «Макет», полотна — свій вид", () => {
+  const m = /^const cmtGestureOk = \(view\) => .*$/m.exec(src);
+  assert.ok(m, "cmtGestureOk");
+  assert.match(m[0], /mode3\(\) === view/);
+  for (const need of ["!homeOpen", "!cleanView", "!inspectorApi()?.on", "!modOpen", "!shellModalOpen()", "!walk"]) assert.ok(m[0].includes(need), need);
+  assert.match(src, /^window\.__dcCmtGesture = \(\) => cmtGestureOk\('layout'\);$/m, "рамка «Макета»");
+  assert.match(src, /gesture: \(\) => cmtGestureOk\(src === 'flow' \? 'flow' : 'overview'\),/, "полотна «Огляд» і «Флоу» — через commentsHost");
+});
+
+test("0.42: підписи чипів адресата — «Агент» / «Коментарі» (uk), Agent / Comments (en); парні до DUAL_AUDIENCES_JS у serve.py", () => {
+  assert.equal(DICT.uk.audChipLocal, "Агент");
+  assert.equal(DICT.uk.audChipTeam, "Коментарі");
+  assert.equal(DICT.en.audChipLocal, "Agent");
+  assert.equal(DICT.en.audChipTeam, "Comments");
+  const js = serve.slice(serve.indexOf('DUAL_AUDIENCES_JS = """'));
+  assert.ok(js.includes(`var uk = { local: '${DICT.uk.audChipLocal}', team: '${DICT.uk.audChipTeam}'`));
+  assert.ok(js.includes(`var en = { local: '${DICT.en.audChipLocal}', team: '${DICT.en.audChipTeam}'`));
+  assert.match(js, /icon: 'agent', mark: 'agent'/);
+  assert.match(js, /icon: 'comment', note: L\.note/);
+});
+
+test("0.42: HOST_ARG рамки — live, enterSends, gesture через window.parent.__dcCmtGesture; без defaultAudience/onAudiencePick/dc-cmt-aud", () => {
+  const h = serve.slice(serve.indexOf('HOST_ARG = """'), serve.indexOf('"""', serve.indexOf('HOST_ARG = """') + 15));
+  assert.match(h, /live: true,/);
+  assert.match(h, /enterSends: true,/);
+  assert.match(h, /gesture: function \(\) \{[^\n]*window\.parent\.__dcCmtGesture/);
+  assert.doesNotMatch(h, /defaultAudience|onAudiencePick|dc-cmt-aud/);
+});
+
+test("0.42: «Агент» і «Коментарі» — підписи в обох мовах; кнопка острівця «Коментарі» має title cmtTitle", () => {
+  for (const lang of ["uk", "en"]) for (const k of ["agPanel", "cmtTitle", "cmtFormPh", "ptComment", "cmtFormSend"]) assert.equal(typeof DICT[lang][k], "string", `${lang}.${k}`);
+  assert.equal(DICT.uk.cmtTitle, "Коментарі");
+});

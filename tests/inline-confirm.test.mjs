@@ -96,12 +96,15 @@ test("«Повернути» йде в задачу, де видалили: id �
   assert.match(res, /taskId === currentTaskId\) await navigating\(async \(\) => \{ picked = r\.id; await render\(\); \}\);/, "чужу задачу не перемальовуємо");
 });
 
-test("права панель одна: історія закривається при відкритті коментарів, модуля, інспектора (кнопка й клавіша `I`) і події `mode` коментатора", () => {
+test("права панель одна: історія закривається при відкритті коментарів, модуля, інспектора (кнопка й клавіша `I`) і подія `mode` коментатора більше не чіпає панелі (0.42)", () => {
   assert.match(app.slice(app.indexOf("function setCommentsOpen("), app.indexOf("function setCommentsOpen(") + 400), /if \(on\) closeHistory\(\);/);
   assert.match(app.slice(app.indexOf("function openModTool("), app.indexOf("function openModTool(") + 700), /\n  closeHistory\(\);/);
   assert.match(app, /  inspector: \(\) => \{[\s\S]{0,400}if \(!api\.on\) closeHistory\(\);/);
   assert.match(app, /if \(api && api\.on && histOpen\) closeHistory\(\);/);
-  assert.match(app, /else if \(on && !cmtOpen && !gArmed\(\)\) \{ closeAgent\(\); closeHistory\(\); cmtOpen = true;/);
+  /* 0.42: подія `mode` — лише приціл: панелей (а з ними й історію) не відкриває й не закриває */
+  const modeBranch = app.slice(app.indexOf("m.ev === 'mode'"), app.indexOf("m.ev === 'mode'") + 900);
+  assert.match(modeBranch, /cmtAim = /);
+  assert.doesNotMatch(modeBranch.slice(0, modeBranch.indexOf("paintIsland();")), /closeHistory|closeAgent|cmtOpen = |setCommentsOpen/);
 });
 
 test("Т-Б16: п'ята права панель — «Агент» — теж виключна: усі шляхи відкриття сусідів її закривають, а вона закриває сусідів", () => {

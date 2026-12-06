@@ -289,7 +289,7 @@ export function paletteActions(state) {
   out.push({ id: "agent", group: "gView", labelKey: "agPanel", icon: "agent", act: "agent" });
   // Коментарі — «Макет» (коментатор у рамці), «Огляд» і «Флоу» (коментатор полотна). 0.26.0; «Флоу» — flow-2c Т-В10b.
   /* flow-2c: П Т-В21 — два інструменти піна: «Коментар» (C; лише з командним каналом, DВ4) і «Запитати агента» (G); у «Флоу» обидва доступні. */
-  if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "comments" });
+  if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "askagent" });   // 0.42: C — приціл, як і G
   out.push({ id: "ask-agent", group: "gView", labelKey: "ptAsk", icon: "ask", kbd: "G", act: "askagent" });
   /* flow-2c: П Т-В11 — «Пройти флоу»: лише «Флоу», де відкритий флоу можна пройти (`walkable`: шлях ≥ 3, не чернетка; рахує `app.js`). */
   if (s.mode === "flow" && s.walkable === true) out.push({ id: "walk", group: "gView", labelKey: "fwkWalkPal", icon: "flow", act: "walk" });

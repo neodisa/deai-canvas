@@ -3346,7 +3346,9 @@ def audiences_arg(active):
 # вигляді (`PREVIEW_HOST_ARG`, нижче): оболонка превʼю (`ext-shell.js`) теж малює панель. Але режим хоста там умовний: сторінка,
 # відкрита напряму (без оболонки, `<превʼю>/it1/alpha/`) чи вбудована чужим вікном, лишається звичайним коментатором із власною
 # ручкою й панеллю — інакше схована ручка лишила б колег без коментарів.
-# Ключ `dc-cmt-aud` — памʼять вибору адресата піна, спільна для рамки й оболонки (той самий origin, поправка 12 плану Б2).
+# 0.42 (коментар без режиму): `live` — живий прототип (приціл на один коментар, чернетка піна, Tab міняє адресата), `enterSends` — Enter
+# надсилає, `gesture` — ⌥-клік ставить пін, коли оболонка дозволяє (`window.parent.__dcCmtGesture`: «Макет», без інспектора й діалогів).
+# Адресат за замовчуванням — агент (перша аудиторія), щоразу: памʼяті вибору (`dc-cmt-aud`) більше нема.
 # Чому `location.origin`, а не `'*'`: батько — оболонка цього ж сервера; чужому вікну посилка не потрібна.
 HOST_ARG = """,
         host: (function () {
@@ -3356,8 +3358,9 @@ HOST_ARG = """,
             onChange: function (s) { send({ ev: 'change', snapshot: s }); },
             onSelect: function (id) { send({ ev: 'select', id: id }); },
             onMode: function (on) { send({ ev: 'mode', on: !!on }); },
-            defaultAudience: function () { try { return localStorage.getItem('dc-cmt-aud'); } catch (e) { return null; } },
-            onAudiencePick: function (id) { try { localStorage.setItem('dc-cmt-aud', id); } catch (e) {} },
+            live: true,
+            enterSends: true,
+            gesture: function () { try { var f = window.parent && window.parent.__dcCmtGesture; return typeof f === 'function' ? !!f() : false; } catch (e) { return false; } },
             bottomInset: function () { try { var f = window.parent && window.parent.__dcIslandInset; return typeof f === 'function' ? f() : 0; } catch (e) { return 0; } },
             theme: function () { try { var f = window.parent && window.parent.__dcCmtTheme; return typeof f === 'function' ? f() : null; } catch (e) { return null; } },
             labels: function () { try { var f = window.parent && window.parent.__dcCmtLabels; return typeof f === 'function' ? f() : null; } catch (e) { return null; } }
@@ -3566,12 +3569,12 @@ def inject_module_comment_layer(html, assets_base, client_urls, config, version=
 #   · аудиторій дві лише коли командне живе (`team`), інакше одна — і чипів у формі нема (коментатор малює їх від двох).
 # Банер `__clDown` — ПЕРШИМ тегом, як у `MODULE_COMMENT_SNIPPET` (порядок несучий, див. коментар над `_COMMENT_DOWN_BANNER`).
 DUAL_AUDIENCES_JS = """(function () {
-        var uk = { local: 'AI', team: 'Команді', note: 'Командні коментарі видно колегам у превʼю' };
-        var en = { local: 'AI', team: 'Team', note: 'Team comments are visible to colleagues in the preview' };
+        var uk = { local: 'Агент', team: 'Коментарі', note: 'Командні коментарі видно колегам у превʼю' };
+        var en = { local: 'Agent', team: 'Comments', note: 'Team comments are visible to colleagues in the preview' };
         var L = uk;
         try { if (localStorage.getItem('dc-lang') === 'en') L = en; } catch (e) {}
-        return [{ id: 'local', label: L.local, icon: 'bot', mark: 'agent', color: '#7C6CF0', private: true },
-                { id: 'project', label: L.team, icon: 'team', note: L.note }];
+        return [{ id: 'local', label: L.local, icon: 'agent', mark: 'agent', color: '#7C6CF0', private: true },
+                { id: 'project', label: L.team, icon: 'comment', note: L.note }];
       })()"""
 
 DUAL_CLIENT_TAG = '\n<script src="{src}"></script>'

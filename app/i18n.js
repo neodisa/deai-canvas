@@ -825,8 +825,8 @@ const UK = {
   audTabTeam: 'Команда',
   /* Чипи адресата в формі піна (0.27.0): ті самі три підписи дублює `DUAL_AUDIENCES_JS` у `app/serve.py` — парність
      приколює `test_dual_audience_labels_match_dictionary`. */
-  audChipLocal: 'AI',
-  audChipTeam: 'Команді',
+  audChipLocal: 'Агент',
+  audChipTeam: 'Коментарі',
   audChipTeamNote: 'Командні коментарі видно колегам у превʼю',
   keysTitle: 'Гарячі клавіші',
   keysGeneral: 'Загальні',
@@ -2626,8 +2626,8 @@ const EN = {
   langDone: 'Language changed · ⌘K to switch back',
   audTabLocal: 'AI',
   audTabTeam: 'Team',
-  audChipLocal: 'AI',
-  audChipTeam: 'Team',
+  audChipLocal: 'Agent',
+  audChipTeam: 'Comments',
   audChipTeamNote: 'Team comments are visible to colleagues in the preview',
   keysTitle: 'Keyboard shortcuts',
   keysGeneral: 'General',
