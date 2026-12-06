@@ -3,7 +3,8 @@ The deai MCP server: its tools, how a client starts it, errors, showing the desi
 
 Deai Canvas has an MCP server named `deai` for agents whose client speaks MCP: `bin/deai-mcp.py` in `<deai>`, started by the
 client over stdio. «Підключити» in the client's row (Settings → AGENTS.md) writes it into the client's project config; for
-another client, «Інший агент» → «Скопіювати налаштування» gives the same entry:
+another client, «Інший агент» → «Скопіювати налаштування» gives the same entry (`paths.mcp` of `GET /api/agents-md` is the
+path; topic `hooks` lists what each client gets):
 
     {"mcpServers": {"deai": {"command": "python3", "args": ["<deai>/bin/deai-mcp.py", "--space", "<space-id>"]}}}
 
