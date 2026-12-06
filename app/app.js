@@ -1374,7 +1374,7 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
 /* 0.42 (власник 04.12: «⌥ всюди»): ⌥-клік ставить пін у кожному виді — «Макет» (рамка питає через `HOST_ARG.gesture`, `serve.py`), «Огляд» і «Флоу»
    (`commentsHost().gesture`). Лише у виді на екрані задачі й лише коли клік по ньому нічий інший: інспектор, інструмент модуля, чистий перегляд,
    діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
-const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk;
+const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking;
 window.__dcCmtGesture = () => cmtGestureOk('layout');
 /* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — «Надіслати» для обох. */
 window.__dcCmtLabels = () => cmtLabelsPins(t);

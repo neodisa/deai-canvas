@@ -106,7 +106,7 @@ test("0.42 (⌥ всюди): ворота жесту — вид на екран�
   const m = /^const cmtGestureOk = \(view\) => .*$/m.exec(src);
   assert.ok(m, "cmtGestureOk");
   assert.match(m[0], /mode3\(\) === view/);
-  for (const need of ["!homeOpen", "!cleanView", "!inspectorApi()?.on", "!modOpen", "!shellModalOpen()", "!walk"]) assert.ok(m[0].includes(need), need);
+  for (const need of ["!homeOpen", "!cleanView", "!inspectorApi()?.on", "!modOpen", "!shellModalOpen()", "!walk", "!pageAgent?.picking"]) assert.ok(m[0].includes(need), need);
   assert.match(src, /^window\.__dcCmtGesture = \(\) => cmtGestureOk\('layout'\);$/m, "рамка «Макета»");
   assert.match(src, /gesture: \(\) => cmtGestureOk\(src === 'flow' \? 'flow' : 'overview'\),/, "полотна «Огляд» і «Флоу» — через commentsHost");
 });
