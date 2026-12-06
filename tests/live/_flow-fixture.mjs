@@ -225,6 +225,7 @@ async function openFlowIn(env, flow, { seed = null, viewport = VIEW, mode = "flo
   if (mode === "flow") {
     await page.click(MODE("flow"));
     await page.waitForSelector("#flow-root .fv-node");
+    await flowLayerReady(page);                        // 0.42: C/G цілять у шар виду, а до його готовності клавіша мовчить — тест, що тисне її одразу, програє гонку
     if (!env.pages) {                                  // справжні знімки: чекаємо, поки хоч один кадр завантажився (геометрію елементів дає сервер)
       await page.waitForFunction(() => [...document.querySelectorAll("#flow-root .fv-frame img.fv-img")].some((i) => i.complete && i.naturalWidth > 0), null, { timeout: 20000 });
     }
