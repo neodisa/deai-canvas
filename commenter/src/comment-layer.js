@@ -258,8 +258,6 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .pin.lg.sel .lgf{stroke-width:4px}
     .pin.lg>span{align-self:start;display:flex;align-items:center;justify-content:center;height:var(--lb)}
     @media (prefers-reduced-motion:reduce){.pin{transition:background-color .32s ease-out,color .32s ease-out}}
-    /* Чернетка піна (живий хост): поки пишеться коментар — лише показує адресата й точку, кліку не бере. */
-    .pin.draft{pointer-events:none}
     /* Режим «полотно» (T-45): позицію несе обгортка .cp (transform на кожен кадр
        камери, без transition), ховер лишається за самим .pin. */
     .cp{position:fixed;left:0;top:0;pointer-events:none}
@@ -2295,7 +2293,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     _paintDraft(aud) {
       if (!this._live() || !this._draftAt) return;
       let p = this._draft;
-      if (!p) { p = this._draft = document.createElement('div'); p.className = 'pin draft'; p.setAttribute('aria-hidden', 'true'); this._pins.appendChild(p); }
+      if (!p) { p = this._draft = document.createElement('div'); p.className = 'pin draft'; p.setAttribute('aria-hidden', 'true');
+        // Інлайн, а не правилом у STYLE: без живого хоста тіньовий DOM і стилі лишаються байт у байт як були.
+        p.style.pointerEvents = 'none'; this._pins.appendChild(p); }
       this._paintPin(p, { label: '', mark: this._markOf({ _aud: aud || this._liveAud() }), ids: [] });
       p.style.left = this._draftAt.x + 'px'; p.style.top = this._draftAt.y + 'px';
     },
