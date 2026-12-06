@@ -171,6 +171,43 @@ test("0.42: ⌥-клік відкриває форму й чернетку пі�
   await page.close();
 });
 
+test("0.42: ⌥-клік при відкритій формі переносить форму й чернетку на нову ціль; прототип ⌥ не бачить; Esc прибирає все", async () => {
+  const { page, frame } = await openTeam();
+  const H1 = "h1";
+  /* Друга ціль: заголовок із лічильником кліків — що б дійшло до прототипу, він би порахував. */
+  await frame.evaluate((s) => { const h = document.querySelector(s); h.dataset.n = "0"; h.addEventListener("click", () => { h.dataset.n = String(Number(h.dataset.n) + 1); }); }, H1);
+  const centre = (sel) => frame.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+  const draftAt = () => frame.locator(DRAFT).evaluate((e) => ({ x: parseFloat(e.style.left), y: parseFloat(e.style.top) }));
+  await altClick(frame, SUB);
+  await frame.locator(DRAFT).waitFor({ timeout: 8000 });
+  const first = await draftAt();
+  const a = await centre(SUB);
+  assert.ok(Math.abs(first.x - a.x) <= 3 && Math.abs(first.y - a.y) <= 3, `чернетка не в точці першого кліку: ${JSON.stringify(first)} проти ${JSON.stringify(a)}`);
+  /* Другий ⌥-клік — по іншому елементу, форма вже відкрита. */
+  const h = frame.locator(H1).first();
+  await h.hover({ modifiers: ["Alt"] });
+  await page.waitForTimeout(150);
+  await h.click({ modifiers: ["Alt"] });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000) {
+    const d = await draftAt().catch(() => first);
+    if (Math.abs(d.x - first.x) > 3 || Math.abs(d.y - first.y) > 3) break;
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await frame.locator(COMPOSE).count(), 1, "після другого ⌥-кліку не рівно одна форма");
+  assert.equal(await frame.locator(DRAFT).count(), 1, "після другого ⌥-кліку не рівно одна чернетка");
+  const b = await centre(H1);
+  const second = await draftAt();
+  assert.ok(Math.abs(second.x - b.x) <= 3 && Math.abs(second.y - b.y) <= 3, `чернетка не в точці другого кліку: ${JSON.stringify(second)} проти ${JSON.stringify(b)}`);
+  assert.deepEqual(await proto(frame), { n: "0", on: false }, "⌥-клік дійшов до кнопки прототипу");
+  assert.equal(await frame.evaluate((s) => document.querySelector(s).dataset.n, H1), "0", "другий ⌥-клік дійшов до елемента прототипу");
+  await composeTa(frame).press("Escape");
+  await frame.locator(COMPOSE).waitFor({ state: "detached", timeout: 8000 });
+  assert.equal(await frame.locator(DRAFT).count(), 0, "чернетка лишилась після Esc");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
 /* ═══════════ 3: приціл на один коментар ═══════════ */
 
 test("0.42: C і G озброюють приціл на ОДИН коментар без панелей; після кліку форма, приціл знято; C двічі вимикає; Esc знімає", async () => {

@@ -13,8 +13,10 @@ const gesture = body("_gestureOk() {", "_altAim(e) {");
 assert.match(gesture, /if \(!this\._live\(\)\) return false;/, "⌥ — лише живий хост");
 assert.match(gesture, /if \(this\.anchors && typeof this\.anchors\.active === 'function' && !this\.anchors\.active\(\)\) return false;/, "полотно — лише на екрані");
 const aim = body("_altAim(e) {", "_aimDone() {");
-assert.match(aim, /e\.altKey && !this\.commentMode && this\._gestureOk\(\) && !this\._sh\.querySelector\('\.compose'\)/,
-  "⌥-приціл: утримано ⌥, прицілу нема, хост дозволяє, форма не відкрита");
+assert.match(aim, /e\.altKey && !this\.commentMode && this\._gestureOk\(\)\s+&& e\.target/,
+  "⌥-приціл: утримано ⌥, прицілу нема, хост дозволяє");
+assert.doesNotMatch(aim, /querySelector\('\.compose'\)/,
+  "відкрита форма не вимикає ⌥-жест: ⌥-клік переносить форму на нову ціль (`_openCompose` сам закриває стару)");
 assert.match(aim, /if \(this\.anchors\) return !!\(typeof this\.anchors\.hit === 'function' && this\.anchors\.hit\(e\.clientX, e\.clientY\)\);/,
   "⌥ всюди (власник 04.12): на полотні — кадр під курсором");
 assert.match(body("_aimDone() {", "_liveAud() {"), /if \(!this\._live\(\)\) return;/, "приціл на один коментар — лише в живому хості");

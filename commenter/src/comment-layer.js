@@ -2247,10 +2247,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (this.anchors && typeof this.anchors.active === 'function' && !this.anchors.active()) return false;
       try { return !!(typeof h.gesture === 'function' ? h.gesture() : h.gesture); } catch (e) { return false; }
     },
-    /** Подія миші з утриманим ⌥, що цілиться в сторінку чи кадр полотна, поки прицілу нема: форма не відкрита, ціль — не наш шар;
+    /** Подія миші з утриманим ⌥, що цілиться в сторінку чи кадр полотна, поки прицілу нема: ціль — не наш шар (відкрита форма не заважає — вона переходить на нову ціль, як і в `_openCompose`);
      *  на полотні — кадр під курсором (`anchors.hit`: сам кадр, а не UI оболонки над ним), на сторінці — елемент цілі. */
     _altAim(e) {
-      if (!(e && e.altKey && !this.commentMode && this._gestureOk() && !this._sh.querySelector('.compose')
+      if (!(e && e.altKey && !this.commentMode && this._gestureOk()
         && e.target && e.target.nodeType === 1 && !this._host.contains(e.target))) return false;
       if (this.anchors) return !!(typeof this.anchors.hit === 'function' && this.anchors.hit(e.clientX, e.clientY));
       return this.target.contains(e.target);
