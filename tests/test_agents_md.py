@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -376,7 +377,9 @@ class Routes(base.Fixture):
         self.assertEqual(body['version'], updater.current_version(serve.UPDATER_ROOT))
         self.assertEqual(body['paths'], {'deai': serve.ROOT, 'inbox': os.path.join(serve.ROOT, 'bin', 'inbox.py'),
                                          'authoring': os.path.join(serve.ROOT, 'docs', 'modules', 'authoring.md'),
-                                         'agents': os.path.join(serve.ROOT, 'docs', 'agents')})
+                                         'agents': os.path.join(serve.ROOT, 'docs', 'agents'),
+                                         'mcp': os.path.join(serve.ROOT, 'bin', 'deai-mcp.py')})
+        self.assertEqual(body['agents'], [])                 # у тимчасовій домівці жодного клієнта
         self.assertFalse(os.path.exists(self.agents))       # GET нічого не пише
 
     def test_post_creates_then_updates_and_keeps_own_text(self):
@@ -500,9 +503,11 @@ class Routes(base.Fixture):
         self.assertTrue(_get(os.path.join(q, 'AGENTS.md')).endswith(b'\n# Team rules\n'))
 
 
-class HookRoutes(base.Fixture):
-    """Stop-хук Claude Code через `GET|POST /api/agents-md` (23.11.2026): ключ `hook`; `claude: true` ставить ще й хук (лише коли
-    стан `missing`/`stale`); `hook: false` знімає. Порт — порт цього сервера. Усе — у тимчасовій теці простору `P`."""
+class AgentRoutes(base.Fixture):
+    """Рядки агентів через `GET|POST /api/agents-md` (план В підключення агентів): `agents` у відповіді; `{agent, connect}` — дія одного
+    агента, її збій — 200 з `agentError`; `{claude: true}` і `{hook: false}` — синоніми Claude Code для сторінки 0.41 у кеші. Поле
+    `hook` (Stop-хук, острів) лишається. Порт — порт цього сервера. Поведінку записувача доводить `test_agent_clients.py`; тут — маршрут.
+    Усе — у тимчасовій теці простору `P` і тимчасовій домівці."""
 
     @classmethod
     def setUpClass(cls):
@@ -516,197 +521,114 @@ class HookRoutes(base.Fixture):
     def setUp(self):
         super().setUp()
         self.claude = os.path.join(self.p_path, 'CLAUDE.md')
-        self.dotclaude = os.path.join(self.p_path, '.claude')
-        self.settings = os.path.join(self.dotclaude, 'settings.local.json')
-        self.outer_git = os.path.join(self.home, 'deai-work', '.git')       # предок теки простору (усередині тимчасової домівки)
+        self.settings = os.path.join(self.p_path, '.claude', 'settings.local.json')
+        self.outer = os.path.join(self.home, 'deai-work')                    # предок теки простору (усередині тимчасової домівки)
+        self.made = [os.path.join(self.p_path, x) for x in ('.claude', '.mcp.json', '.kiro', 'CLAUDE.md', 'AGENTS.md')]
+        self.made += [os.path.join(self.home, x) for x in ('.claude', '.kiro')] + [os.path.join(self.outer, '.git')]
         self.addCleanup(self._clear)
         self._clear()
 
     def _clear(self):
-        for d in (self.dotclaude, self.outer_git):
-            if os.path.islink(d) or os.path.isfile(d):
-                os.remove(d)
-            else:
-                shutil.rmtree(d, ignore_errors=True)
-        for p in (self.claude, os.path.join(self.p_path, 'AGENTS.md')):
+        for p in self.made:
             if os.path.isdir(p) and not os.path.islink(p):
-                os.rmdir(p)
+                shutil.rmtree(p)
             elif os.path.lexists(p):
                 os.remove(p)
+
+    def agent(self, agent, connect, **extra):
+        return self.post('/api/agents-md', {'space': self.p_id, 'agent': agent, 'connect': connect, **extra})
 
     def doc(self):
         return json.loads(_get(self.settings).decode('utf-8'))
 
-    def put_settings(self, data):
-        os.makedirs(self.dotclaude, exist_ok=True)
-        _put(self.settings, data)
-
-    def our_command(self):
-        return self.doc()['hooks']['Stop'][0]['hooks'][0]['command']
-
-    def test_get_reports_a_missing_hook_and_writes_nothing(self):
+    def test_get_lists_the_agents_found_on_this_computer_and_writes_nothing(self):
+        os.makedirs(os.path.join(self.home, '.kiro'))
+        os.makedirs(os.path.join(self.home, '.claude'))
         st, body = self.jget(f'/api/agents-md?space={self.p_id}')
         self.assertEqual(st, 200)
-        self.assertEqual(body['hook'], {'state': 'missing', 'path': self.settings})
-        self.assertFalse(os.path.exists(self.dotclaude))
+        self.assertEqual([(a['id'], a['state'], a['detected']) for a in body['agents']],
+                         [('claude', 'missing', True), ('kiro', 'missing', True)])
+        self.assertEqual(body['agents'][0]['files'], ['CLAUDE.md', '.claude/settings.local.json', '.mcp.json'])
+        self.assertEqual(body['paths']['mcp'], os.path.join(serve.ROOT, 'bin', 'deai-mcp.py'))
+        self.assertFalse(os.path.lexists(os.path.join(self.p_path, '.claude')))
+        self.assertFalse(os.path.lexists(self.claude))
 
-    def test_connect_writes_claude_md_and_the_hook_with_the_port_of_this_server(self):
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['claude']['state'], body['hook']['state']), (200, 'ok', 'ok'))
-        self.assertNotIn('hookError', body)
+    def test_connect_writes_the_package_for_the_port_of_this_server(self):
+        st, body = self.agent('claude', True)
+        self.assertEqual((st, body['agent'], body['state'], body['hook']['state']), (200, 'claude', 'ok', 'ok'))
+        self.assertNotIn('agentError', body)
         self.assertEqual(_get(self.claude), b'@AGENTS.md\n')
-        self.assertEqual(self.our_command(), claude_hook.command(self.port))
+        self.assertIn(f'http://127.0.0.1:{self.port}/api/agent-state/claude/start/{self.p_id} ', json.dumps(self.doc()))
+        self.assertEqual(self.doc()['hooks']['Stop'][0]['hooks'][0]['command'], claude_hook.command(self.port))
         self.assertFalse(os.path.exists(os.path.join(self.p_path, 'AGENTS.md')), '«Підключити» не створює AGENTS.md')
-        self.assertEqual(self.jget(f'/api/agents-md?space={self.p_id}')[1]['hook']['state'], 'ok')
+        row = [a for a in body['agents'] if a['id'] == 'claude']
+        self.assertEqual([(a['state'], a['detected']) for a in row], [('ok', False)], 'не знайдений, але з нашим записом — у списку')
 
-    def test_connect_with_claude_md_already_ok_still_adds_the_hook(self):
-        _put(self.claude, b'@AGENTS.md\n')
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['hook']['state']), (200, 'ok'))
+    def test_disconnect_removes_the_package_and_keeps_claude_md(self):
+        self.agent('claude', True)
+        st, body = self.agent('claude', False)
+        self.assertEqual((st, body['state'], body['hook']['state'], body['claude']['state']), (200, 'missing', 'missing', 'ok'))
+        self.assertFalse(os.path.lexists(self.settings))
+        self.assertFalse(os.path.lexists(os.path.join(self.p_path, '.mcp.json')))
         self.assertEqual(_get(self.claude), b'@AGENTS.md\n')
 
-    def test_connect_fixes_a_stale_hook(self):
-        claude_hook.connect(self.p_path, self.port + 1)
-        self.assertEqual(self.jget(f'/api/agents-md?space={self.p_id}')[1]['hook']['state'], 'stale')
+    def test_one_agent_does_not_touch_another(self):
+        self.agent('kiro', True)
+        kiro = _get(os.path.join(self.p_path, '.kiro', 'settings', 'mcp.json'))
+        self.agent('claude', True)
+        self.agent('claude', False)
+        self.assertEqual(_get(os.path.join(self.p_path, '.kiro', 'settings', 'mcp.json')), kiro)
+
+    def test_the_041_synonyms(self):
         st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['hook']['state']), (200, 'ok'))
-        self.assertEqual(self.our_command(), claude_hook.command(self.port))
-        self.assertEqual(len(self.doc()['hooks']['Stop']), 1)
-
-    def test_an_unreadable_settings_file_is_skipped_but_claude_md_is_connected(self):
-        self.put_settings(b'{not json')
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['claude']['state'], body['hook']['state']), (200, 'ok', 'unreadable'))
-        self.assertNotIn('hookError', body)
-        self.assertEqual(_get(self.settings), b'{not json')
-
-    def test_a_space_inside_another_repository_gets_no_hook(self):
-        os.makedirs(self.outer_git)
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['claude']['state'], body['hook']['state']), (200, 'ok', 'elsewhere'))
-        self.assertFalse(os.path.exists(self.dotclaude))
-
-    def test_a_change_during_the_hook_write_is_a_hook_error_but_claude_md_stays_connected(self):
-        self.put_settings(b'{"a": 1}')
-        real = claude_hook._read_raw
-        done = []
-
-        def wrapper(space_dir):
-            d = os.path.join(space_dir, '.claude')
-            if not done and os.path.isdir(d) and any(n.endswith('.tmp') for n in os.listdir(d)):
-                done.append(1)
-                self.put_settings(b'{"a": 2}')
-            return real(space_dir)
-        with mock.patch.object(claude_hook, '_read_raw', wrapper):
-            st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['claude']['state'], body['hookError']), (200, 'ok', 'changed'))
-        self.assertEqual(body['hook']['state'], 'missing')
-        self.assertEqual(_get(self.settings), b'{"a": 2}')
-
-    def test_an_unreadable_claude_md_stays_503_and_the_hook_is_not_touched(self):
-        os.mkdir(self.claude)
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['code']), (503, 'unreadable'))
-        self.assertFalse(os.path.exists(self.dotclaude))
-
-    def test_disconnect_removes_only_the_hook(self):
-        self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['hook']['state'], body['claude']['state']), (200, 'missing', 'ok'))
-        self.assertFalse(os.path.exists(self.settings), 'файл, що став {}, видалено')
-        self.assertEqual(_get(self.claude), b'@AGENTS.md\n')
-
-    def test_disconnect_keeps_foreign_hooks(self):
-        foreign = {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'echo mine'}]}]}}
-        self.put_settings(json.dumps(foreign).encode())
-        self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['hook']['state']), (200, 'missing'))
-        self.assertEqual(self.doc(), foreign)
-
-    def test_disconnect_of_an_unreadable_file_is_503(self):
-        self.put_settings(b'{not json')
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['code']), (503, 'unreadable'))
-        self.assertEqual(_get(self.settings), b'{not json')
-
-    def test_disconnect_with_a_change_during_the_write_is_409(self):
-        self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        doc = self.doc()
-        doc['hooks']['Stop'].append({'hooks': [{'type': 'command', 'command': 'echo keep'}]})
-        self.put_settings(json.dumps(doc).encode())
-        real = claude_hook._read_raw
-        done = []
-
-        def wrapper(space_dir):
-            d = os.path.join(space_dir, '.claude')
-            if not done and os.path.isdir(d) and any(n.endswith('.tmp') for n in os.listdir(d)):
-                done.append(1)
-                self.put_settings(b'{"theirs": 1}')
-            return real(space_dir)
-        with mock.patch.object(claude_hook, '_read_raw', wrapper):
-            st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['code']), (409, 'changed'))
-        self.assertEqual(_get(self.settings), b'{"theirs": 1}')
-
-    def test_an_oserror_from_the_hook_write_is_hook_error_unreadable(self):
-        with mock.patch.object(claude_hook, 'connect', side_effect=OSError('x')):
-            st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['hookError'], body['claude']['state'], body['hook']['state']), (200, 'unreadable', 'ok', 'missing'))
-
-    def test_a_free_form_valueerror_never_leaks_into_hook_error(self):
-        with mock.patch.object(claude_hook, 'connect', side_effect=ValueError('something else')):
-            st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['hookError'], body['claude']['state']), (200, 'unreadable', 'ok'))
-
-    def test_disconnect_without_a_settings_file_is_a_no_op(self):
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['hook']['state']), (200, 'missing'))
-        self.assertFalse(os.path.exists(self.dotclaude))
-
-    def test_disconnect_without_our_entry_does_not_write(self):
-        raw = json.dumps({'model': 'x', 'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'echo mine'}]}]}}, indent=4).encode()
-        self.put_settings(raw)
-        before = os.stat(self.settings)
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        after = os.stat(self.settings)
-        self.assertEqual((st, body['hook']['state']), (200, 'missing'))
-        self.assertEqual(_get(self.settings), raw)
-        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
-
-    def test_disconnect_in_a_space_inside_another_repository_removes_a_leftover_entry(self):
-        claude_hook.connect(self.p_path, self.port)
-        doc = self.doc()
-        doc['hooks']['Stop'].append({'hooks': [{'type': 'command', 'command': 'echo keep'}]})
-        self.put_settings(json.dumps(doc).encode())
-        os.makedirs(self.outer_git)
-        self.assertEqual(self.jget(f'/api/agents-md?space={self.p_id}')[1]['hook']['state'], 'elsewhere')
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False})
-        self.assertEqual((st, body['hook']['state']), (200, 'elsewhere'))
-        self.assertEqual(self.doc(), {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': 'echo keep'}]}]}})
-
-    def test_connecting_twice_leaves_the_file_byte_identical(self):
-        self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        first = _get(self.settings)
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['hook']['state']), (200, 'ok'))
-        self.assertEqual(_get(self.settings), first)
-        self.assertEqual(len(self.doc()['hooks']['Stop']), 1)
-
-    def test_hook_false_wins_over_claude_true_in_one_post(self):
-        claude_hook.connect(self.p_path, self.port)
+        self.assertEqual((st, body['agent'], body['state'], body['hook']['state']), (200, 'claude', 'ok', 'ok'))
         st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True, 'hook': False})
-        self.assertEqual((st, body['hook']['state'], body['claude']['state']), (200, 'missing', 'missing'))
-        self.assertFalse(os.path.lexists(self.claude), 'CLAUDE.md не підключено: спрацював лише hook:false')
-
-    def test_hook_true_is_not_a_command_it_is_the_old_create_or_update(self):
+        self.assertEqual((st, body['agent'], body['state']), (200, 'claude', 'missing'), 'hook:false має перевагу')
         st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': True})
-        self.assertEqual((st, body['exists']), (200, True))
-        self.assertFalse(os.path.exists(self.dotclaude))
+        self.assertEqual((st, body['exists']), (200, True), '`hook: true` — старе «створити/оновити»')
+        self.assertNotIn('agent', body)
+
+    def test_a_bad_agent_or_connect_is_400_and_writes_nothing(self):
+        for agent, connect in (('nope', True), ('claude', 'yes'), ('claude', None), (['claude'], True), ({}, True)):
+            with self.subTest(agent=agent, connect=connect):
+                st, body = self.agent(agent, connect)
+                self.assertEqual((st, body['code']), (400, 'bad-agent'))
+        self.assertFalse(os.path.lexists(self.claude))
+        self.assertFalse(os.path.lexists(os.path.join(self.p_path, 'AGENTS.md')))
+
+    def test_a_failed_action_is_200_with_a_known_code_only(self):
+        import agent_clients
+        for exc, code in ((ValueError('changed'), 'changed'), (OSError('x'), 'unreadable'), (ValueError('something else'), 'unreadable')):
+            with self.subTest(exc=exc):
+                with mock.patch.object(agent_clients, 'connect', side_effect=exc):
+                    st, body = self.agent('claude', True)
+                self.assertEqual((st, body['agent'], body['state'], body['agentError']), (200, 'claude', 'missing', code))
+        with mock.patch.object(agent_clients, 'disconnect', side_effect=ValueError('changed')):
+            st, body = self.agent('claude', False)
+        self.assertEqual((st, body['agentError']), (200, 'changed'))
+
+    def test_an_unreadable_file_is_reported_and_left_alone(self):
+        os.makedirs(os.path.join(self.home, '.claude'))           # знайдено: рядок є й без нашого запису
+        os.makedirs(os.path.dirname(self.settings))
+        _put(self.settings, b'{not json')
+        st, body = self.agent('claude', True)
+        self.assertEqual((st, body['state'], body['agentError']), (200, 'unreadable', 'unreadable'))
+        row = next(a for a in body['agents'] if a['id'] == 'claude')
+        self.assertEqual((row['state'], row['word_file']), ('unreadable', '.claude/settings.local.json'))
+        self.assertEqual(_get(self.settings), b'{not json')
+        self.assertFalse(os.path.lexists(self.claude))
+
+    def test_a_space_inside_another_repository_gets_nothing(self):
+        subprocess.run(['git', 'init', '-q', self.outer], check=True, capture_output=True,
+                       env={**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+        st, body = self.agent('claude', True)
+        self.assertEqual((st, body['state'], body['hook']['state']), (200, 'elsewhere', 'elsewhere'))
+        self.assertFalse(os.path.lexists(os.path.join(self.p_path, '.claude')))
 
     def test_a_foreign_origin_cannot_disconnect(self):
-        self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        st, body = self.post('/api/agents-md', {'space': self.p_id, 'hook': False}, {'Origin': 'http://evil.example'})
+        self.agent('claude', True)
+        st, body = self.post('/api/agents-md', {'space': self.p_id, 'agent': 'claude', 'connect': False},
+                             {'Origin': 'http://evil.example'})
         self.assertEqual((st, body), (403, {'ok': False, 'error': 'foreign origin'}))
         self.assertEqual(self.jget(f'/api/agents-md?space={self.p_id}')[1]['hook']['state'], 'ok')
 
