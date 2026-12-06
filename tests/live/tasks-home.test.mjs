@@ -306,7 +306,7 @@ function watchApi(page) {
    `loadHome` → перелік просторів, потім огляд) — це «звичайне» перечитування самого екрана, а не
    запит до схованого макета. Жоден ІНШИЙ `space*` (`space-peek`, `space-new`…) у цей список не
    потрапляє: без діалогу вони під екраном мовчать (їх теж стереже перевірка нижче). */
-const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-progress|spaces)$/;
+const QUIET_OK = /\/api\/(claude-status|tasks-overview|task-thumb|tuner|shoot-progress|spaces|view-state|agent-show)$/;
 /* `local-comments` сюди НЕ входить (0.27.0, Б2.1): `focus` перечитує локальні піни (`cmtRefreshLocal`), але під екраном
    «Задачі» мовчить — макет схований, а вихід з екрана однаково перезавантажує рамку. */
 

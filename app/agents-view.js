@@ -2,8 +2,8 @@
  * Розділ «AGENTS.md» у «Налаштуваннях» (етап Е, 0.31.0): чисті рядки розмітки для шести станів — ні DOM, ні мережі.
  * Стан `a` — відповідь `GET /api/agents-md` ({exists, hasBlock, outdated, newer, version, fileVersion, block, own, path}) або
  * `{loading: true}` / `{failed: {code}}`. Кнопки — `data-th="ag"` + `data-v` (`copy`, `copypath`, `update`, `create`, `retry`);
- * поводження — в `app.js`. Увесь вміст файла екранується. (0.33.0) Над файлом — рядки «Запуск агента» і «Claude Code»
- * (`agentRowsHTML`, `first-run.js`); кнопки `runcopy`, `claude`.
+ * поводження — в `app.js`. Увесь вміст файла екранується. (0.33.0) Над файлом — рядки «Запуск агента» й агентів (план В,
+ * `agentRowsHTML`, `first-run.js`); кнопки `runcopy`, `agent`, `othercopy`.
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";

@@ -527,6 +527,11 @@ class RealBlock(unittest.TestCase):
     def test_no_placeholders_left(self):
         self.assertNotRegex(self.block, r'\{(?:version|index|guide)\}')
 
+    def test_state_on_demand(self):
+        """Агент без хука читає той самий стан, що хуки (план А підключення агентів, «Стан на вимогу»)."""
+        self.assertIn('it starts with `Deai canvas, live`', self.block)
+        self.assertIn('`curl -sG http://127.0.0.1:8765/api/agent-state --data-urlencode "path=$PWD"`', self.block)
+
     def test_the_label_and_the_check(self):
         g = agents_md.guide_of(self.block)
         self.assertRegex(g, r'^[0-9a-f]{8}$')
@@ -750,18 +755,27 @@ class Refresh(unittest.TestCase):
 
 
 class Startup(unittest.TestCase):
-    """`serve_main` запускає `refresh_spaces` у фоні тим самим гейтом, що й `materialize_static_publish`.
+    """`serve_main` запускає `refresh_spaces` і `agent_clients.upgrade_spaces` (план В: порт сервера й тека установки) у фоні тим
+    самим гейтом, що й `materialize_static_publish`.
     (Маркер для tests/test_no_network.py: mock.patch.object(serve.feedback, 'start_background').)"""
 
     def boot(self, real_home, wait):
         import liga_migrate
         started, seen = threading.Event(), []
+        upgraded, self.upgrades = threading.Event(), []
 
         def fake(version, **kw):
             seen.append(version)
             started.set()
             return []
-        with mock.patch.object(serve, 'make_server', return_value=mock.Mock()), \
+
+        def fake_upgrade(port, deai, **kw):
+            self.upgrades.append((port, deai))
+            upgraded.set()
+            return {}
+        with mock.patch.object(serve, 'make_server', return_value=mock.Mock(server_address=('127.0.0.1', 8799))), \
+                mock.patch.object(serve.canvas_info, 'write'), \
+                mock.patch.object(serve.agent_clients, 'upgrade_spaces', side_effect=fake_upgrade), \
                 mock.patch.object(liga_migrate, 'startup'), \
                 mock.patch.object(serve.isolation, 'isolated', return_value=True), \
                 mock.patch.object(serve.isolation, 'real_home', return_value=real_home), \
@@ -771,10 +785,15 @@ class Startup(unittest.TestCase):
                 mock.patch.object(agent_guide, 'refresh_spaces', side_effect=fake):
             serve.serve_main(0)
             started.wait(wait)
+            upgraded.wait(wait)
         return seen
 
     def test_serve_main_refreshes_in_the_background(self):
         self.assertEqual(self.boot(False, 5), [updater.current_version(serve.UPDATER_ROOT)])
+
+    def test_serve_main_upgrades_agents_with_its_port_and_install(self):
+        self.boot(False, 5)
+        self.assertEqual(self.upgrades, [(8799, serve.UPDATER_ROOT)])
 
     def test_an_isolated_run_with_the_real_home_skips_it(self):
         names = []
@@ -786,6 +805,8 @@ class Startup(unittest.TestCase):
         with mock.patch.object(serve.threading, 'Thread', side_effect=spy):
             self.assertEqual(self.boot(True, 0), [])
         self.assertNotIn('agents-md-refresh', names)
+        self.assertNotIn('agents-upgrade', names)
+        self.assertEqual(self.upgrades, [])
 
 
 if __name__ == '__main__':

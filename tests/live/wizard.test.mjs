@@ -252,7 +252,7 @@ async function boot(t, { spaces = [], viewport = VIEW } = {}) {
   const bodies = [];
   context.on("request", (r) => {
     requests.push(r.url());
-    if (r.method() === "POST") posts.push({ url: r.url(), body: r.postData() ?? "" });
+    if (r.method() === "POST" && !r.url().endsWith("/api/view-state")) posts.push({ url: r.url(), body: r.postData() ?? "" });   // звіт вкладки — не дія
     if (!isLocal(r.url())) outside.push(r.url());
   });
   context.on("response", async (r) => {

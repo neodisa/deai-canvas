@@ -3,6 +3,51 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [Unreleased]
+
+Connecting agents: a connected agent knows what is open on the canvas and what waits for it, works with the canvas through its
+own tools (MCP), and Settings → AGENTS.md connects every agent found on the computer with one button. Not released yet.
+
+### Додано
+- Settings → AGENTS.md has a row for every agent found on this computer: Claude Code, Codex, Gemini CLI, Devin Desktop
+  (Windsurf), Cursor, GitHub Copilot, Antigravity, Kiro, Zed, Junie, OpenCode, Kilo Code, Amp. «Підключити» writes into the
+  space folder what that agent accepts: hooks for the canvas state, the `deai` MCP server and, for Claude Code and Codex, the
+  autosync Stop hook. The row says «не підключено», «потрібно оновити», that a file is in git and stays untouched, or that a
+  file cannot be read; «Оновити» and «Відключити» do what they say. «Які файли пише Deai» lists the files of every agent.
+- «Інший агент» → «Скопіювати налаштування» copies the `deai` server entry for any other MCP client.
+- Canvas state for agents: `POST /api/agent-state/<client>/<event>/<space>` answers a client's hook with three lines: where
+  the designer is (space, task, the page open now), what waits for the agent (the same numbers as `bin/inbox.py`), and whether
+  the guide changed since this session last looked. `GET /api/agent-state` gives the same on demand (`format=json`: as data).
+  The canvas tab reports what it shows (`POST /api/view-state`, kept in memory only).
+- The `deai` MCP server (`bin/deai-mcp.py`, Python 3.9+, no dependencies) with 16 tools: state, guide, comments, flow edits,
+  tasks, pages, shots, replies and resolving, a new iteration, shoot, sync, heartbeat, show, publish. It finds the canvas
+  through `<DEAI_HOME>/canvas.json`, which the canvas writes when it starts. Guide topic `mcp`.
+- «Агент показує»: an agent asks the canvas to show the designer a place (`POST /api/agent-show`); a toast on the visible tab
+  offers «Показати», and only the designer's click moves the canvas.
+
+### Змінено
+- The «Claude Code» row with its Stop hook is now one of the agent rows. `POST /api/agents-md` takes `{"agent", "connect"}`
+  (`{"claude": true}` and `{"hook": false}` of older pages still work); `GET /api/agents-md` adds `agents` and `paths.mcp`.
+- At start the canvas brings agents connected by an older Deai (the Stop hook of 0.41 alone, say) up to the full set, in every
+  space. Entries for another port or installation are left alone, and so are `CLAUDE.md` and `GEMINI.md`: only «Оновити»
+  changes them.
+- `AGENTS.md` tells an agent without the state in its prompts to call the `deai` tool `state` (or `GET /api/agent-state`).
+- `SETUP.md`: «Connect the agent» for every designer of the team; the hand-written `SessionStart` hook is gone.
+
+### Owner actions after update
+- Each designer presses «Підключити» once in each space on their own computer: the files hold this computer's port and
+  installation path and stay out of git. After later updates nothing needs pressing.
+- A client may ask once to trust the folder or to allow the `deai` server (Codex: `/hooks`; Amp: `amp mcp approve deai`;
+  others in their own way): that step is the client's own.
+
+### Known limits
+- Cursor, Copilot and the MCP-only clients learn about a new comment only when the agent calls `state`: check them in a new
+  session.
+- JSON with comments, and a foreign `.codex/config.toml` on Python older than 3.11, are not merged: the row says the file
+  cannot be read.
+- Only Claude Code and Codex get the autosync Stop hook; other clients record their edits with the `deai` tool `sync`.
+- Folders the canvas created stay after «Відключити».
+
 ## [0.41.0] — 04.12.2026
 
 Flow 2 and a new look. «Флоу» is a full mode now: you read a flow on the canvas, edit it there, comment on its screens,

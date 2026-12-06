@@ -44,8 +44,10 @@ import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { bubbleHTML } from './ds-bubble.js';
+import { showToast, toastHostHTML } from './ds-toast.js';
 import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
+import { VIEW_TICK_MS, createViewReporter, makeTabId } from './view-report.js';
 import { SEC_KEY, readSec } from './settings-model.js';
 import { spaceReadOnly } from './space-view.js';
 import { taskMenuHTML } from './task-menu.js';
@@ -109,7 +111,7 @@ import { mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
-import { claudeToastKey, runCommand, unhookToastKey } from './setup-model.js';
+import { agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
 import {
   formFields, formPatch, initialForm, isDirty, missingRequired, refusalView, roleCardId, roleHolders,
   verdictText, writePayload,
@@ -6281,7 +6283,7 @@ function wireHome(el) {
       case 'conn': setConnSec('mods'); enterConnections(); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'upd') pollUpdate(); } break;
-      case 'ag': agentsAction(v); break;
+      case 'ag': agentsAction(v, b); break;
       /* «Застосунок»: мова (як ⌘K), «Встановити» (жест кліку → `prompt()`), оновлення (перевірка / діалог). Фокус після перемальовки — на
          тому, що людина щойно натиснула (кнопка «Перевірити зараз» на час запиту вимкнена й фокус повертає `checkUpdateNow`). */
       case 'lang': switchLang(v); homeNode()?.querySelector('.seg [aria-checked="true"]')?.focus({ preventScroll: true }); break;
@@ -6523,7 +6525,7 @@ const focusAgents = () => (homeNode()?.querySelector('[data-th="ag"][data-v="cop
 
 /** Кладе текст у буфер. Виклик `writeText` — синхронно з кліку (жест). Відмова (не-https, права) — виділяємо текст, щоб скопіювати руками. */
 function agentsCopy(text, doneKey, selector) {
-  const sel = () => { const n = homeNode()?.querySelector(selector); if (n) getSelection()?.selectAllChildren(n); };
+  const sel = () => { const n = selector ? homeNode()?.querySelector(selector) : null; if (n) getSelection()?.selectAllChildren(n); };
   try {
     navigator.clipboard.writeText(text).then(() => toast(t(doneKey)), sel);
   } catch (e) { sel(); }
@@ -6547,45 +6549,36 @@ async function agentsWrite() {
   if (connSec === 'agents') focusAgents();
 }
 
-/** Дія рядка «Claude Code»: `POST /api/agents-md {space, …extra}`. Відповідь — той самий стан розділу (з `claude` і `hook`); тост
-    за відповіддю (`okKey(data)`), збій — `failKey` і перечитування. Читання, що летіло до запису, застаріло (`seq`). */
-async function agentsRowCall(extra, okKey, failKey) {
+/** Дія рядка агента (план В): `POST /api/agents-md {space, agent, connect}`. Відповідь — той самий стан розділу (з `agents` і
+    `hook` для острівця); тост — за відповіддю й кнопкою (`agentToastKey`: збій агента приходить як 200 з `agentError`), збій мережі —
+    `frAgentFailed` і перечитування. Читання, що летіло до запису, застаріло (`seq`). */
+async function agentsAgent(id, connect, button) {
   const sid = agentsSt.spaceId;
-  if (agentsSt.busy || !sid || sid !== connState.spaceId) return;
+  if (agentsSt.busy || !sid || sid !== connState.spaceId || typeof id !== 'string' || !id) return;
+  const name = (agentsSt.data?.agents ?? []).find((x) => x?.id === id)?.name ?? id;
   agentsSt.busy = true;
   paintHome();
   let data = null;
-  try { data = await post('/api/agents-md', { space: sid, ...extra }); } catch (e) { data = null; }
+  try { data = await post('/api/agents-md', { space: sid, agent: id, connect }); } catch (e) { data = null; }
   agentsSt.seq += 1;
   agentsSt.busy = false;
   if (!connOpen() || connState.spaceId !== sid) return;
-  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(okKey(data))); }
-  else { toast(t(failKey)); loadAgents(); }
+  if (data) { agentsSt.data = data; adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }
+  else { toast(t('frAgentFailed', name)); loadAgents(); }
   paintHome();
   if (connSec === 'agents') focusAgents();
 }
 
-/** «Підключити» / «Оновити» (0.33.0, хук — 23.11.2026): `{claude: true}` — CLAUDE.md і Stop-хук Claude Code. Збій хука при
-    підключеному CLAUDE.md сервер віддає як `hookError` (200): тост збою. */
-function agentsClaude() {
-  return agentsRowCall({ claude: true }, claudeToastKey, 'frClaudeFailed');
-}
-
-/** «Відключити»: `{hook: false}` — знімає лише хук (CLAUDE.md лишається). */
-function agentsUnhook() {
-  return agentsRowCall({ hook: false }, unhookToastKey, 'frHookFailed');
-}
-
-/** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`). */
-function agentsAction(v) {
+/** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`; `b` — сама кнопка: рядок агента несе `data-agent`, `data-connect`, `data-button`). */
+function agentsAction(v, b) {
   const a = agentsSt.data;
   if (v === 'copy' && a?.exists) agentsCopy(a.text ?? '', 'agCopied', '.agm-body');
   else if (v === 'copypath' && a?.path) agentsCopy(a.path, 'agPathCopied', '.agm-bar span');
   else if (v === 'update' || v === 'create') agentsWrite();
   else if (v === 'retry') { agentsSt.data = null; paintHome(); loadAgents(); }
   else if (v === 'runcopy') agentsCopy(runCommand(a?.path), 'frCmdCopied', '#fr-run-cmd');
-  else if (v === 'claude') agentsClaude();
-  else if (v === 'unhook') agentsUnhook();
+  else if (v === 'agent') agentsAgent(b?.dataset.agent, b?.dataset.connect === '1', b?.dataset.button);
+  else if (v === 'othercopy') { const cfg = otherAgentConfig(a?.paths?.mcp, a?.space); if (cfg) agentsCopy(cfg, 'frAgentOtherCopied', null); }
 }
 
 /* Розділ «Простір»: запис `space-update` іде ЧЕРГОЮ — назва й колір летять двома запитами, а сервер пише обидва поля разом;
@@ -9171,6 +9164,75 @@ addEventListener('pagehide', () => {
    сама, тож `pollClaude` його б не повернув. Опитуємо й одразу: `claudeView` у
    відновленої сторінки може бути годинної давнини. */
 addEventListener('pageshow', (e) => { if (e.persisted) { paintClaude(true); pollClaude(); pollClaudeAll(); } });
+/* Звіт вкладки «що відкрито» (план А підключення агентів, `view-report.js`): з нього сервер пише агентові, що бачить дизайнер.
+   Без `api()`: ні тостів, ні префікса задачі; збій мовчить — наступний тік чи звіт спробує знову. На `pagehide` — `sendBeacon`
+   з `text/plain` (тип без preflight; сервер читає JSON за тілом), без нього — `fetch` з `keepalive`. */
+const viewPost = (b) => fetch('/api/view-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), keepalive: true }).catch(() => {});
+const viewReport = createViewReporter({
+  getLoc: curLoc,
+  isVisible: () => document.visibilityState === 'visible',
+  tab: makeTabId(),
+  send: viewPost,
+  beacon: (b) => {
+    let sent = false;
+    try { sent = navigator.sendBeacon('/api/view-state', new Blob([JSON.stringify(b)], { type: 'text/plain;charset=UTF-8' })); } catch (e) { sent = false; }
+    if (!sent) viewPost(b);
+  },
+});
+setInterval(() => viewReport.tick(), VIEW_TICK_MS);
+document.addEventListener('visibilitychange', () => viewReport.tick());
+addEventListener('pagehide', () => viewReport.leave());
+/* «Показати дизайнерові місце» (план Б підключення агентів): агент кладе прохання (`POST /api/agent-show`), видима вкладка
+   забирає його тим самим тіком і показує тост DS із кнопкою «Показати» й ×; перехід — лише кліком. Кожне прохання — один тост на
+   вкладку. Тост живе, поки живе прохання на сервері (`agent_show.TTL_S`, 10 хв), чи доки його не закрили або не замінило наступне:
+   прохання агента не зникає, поки дизайнер дивиться деінде. */
+const showSeen = new Set();
+const SHOW_TOAST_MS = 10 * 60 * 1000;
+/** Ведучий тостів DS в оболонці — одна жива область на сторінку; ставиться з першим тостом DS. */
+function dsToastHost() {
+  let host = document.querySelector('.ds-toasts');
+  if (!host) {
+    document.body.insertAdjacentHTML('beforeend', toastHostHTML());
+    host = document.body.lastElementChild;
+  }
+  return host;
+}
+async function pollAgentShow() {
+  const sp = spaceNow()?.id;
+  if (document.visibilityState !== 'visible' || !sp) return;
+  let s = null;
+  try { s = (await (await fetch(`/api/agent-show?space=${encodeURIComponent(sp)}`)).json()).show; } catch (e) { return; }
+  if (!s || showSeen.has(s.id)) return;
+  showSeen.add(s.id);
+  showToast(dsToastHost(), { text: t('agShow', s.it, s.page_name || ''), action: t('agShowGo'), closeLabel: t('agShowClose'),
+    ms: SHOW_TOAST_MS, onAction: () => agentShowGo(s) });
+}
+async function agentShowGo(s) {
+  const page = s.page || (s.task === currentTaskId && s.it === picked ? pickedPage : null);
+  await navigating(() => goTo({ ...curLoc(), t: s.task, it: s.it, p: page, st: null, h: null, m: null }));
+  if (s.comment && picked === s.it) goToComment(s.comment, { it: s.it, page: pickedPage });
+  if (s.selector) flashSelector(s.selector, s.it, pickedPage);
+}
+/** Контур, яким агент показує елемент: той самий, що спалах `cl-el-flash` коментатора, але інлайном — коментатора в кадрі може
+   й не бути (сторінка без коментарів). */
+const SHOW_OUTLINE = '3px solid #FBBC55';
+/** Обвести елемент макета на 2 с; кадр ще вантажиться — пробуємо до 5 с; невалідний селектор чи нічого не знайдено — тихо. */
+async function flashSelector(sel, it, page) {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (picked !== it || pickedPage !== page) return;
+    let el = null;
+    try { el = frame.contentDocument?.querySelector(sel); } catch (e) { return; }
+    if (el) {
+      const was = [el.style.outline, el.style.outlineOffset];
+      el.scrollIntoView({ block: 'center' });
+      el.style.outline = SHOW_OUTLINE; el.style.outlineOffset = '2px';
+      setTimeout(() => { [el.style.outline, el.style.outlineOffset] = was; }, 2000);
+      return;
+    }
+  }
+}
+setInterval(pollAgentShow, VIEW_TICK_MS);
 /** Чи є в рамці щось, що перезавантаження знищило б: відкритий інспектор
  *  (запінений елемент) або набір коментаря. Не можемо подивитись — вважаємо,
  *  що є: зайва плашка дешевша за знищений текст. Стан тюнера живе тут, у

@@ -1,12 +1,12 @@
 /**
  * «Перший запуск» (0.33.0): розмітка блока промпта на привітанні, знайомства (карта · легенда · цикл), картки ⌘K
- * «Знайомство з канвасом» і рядків «Запуск агента» / «Claude Code» розділу AGENTS.md. Чисті рядки — ні DOM, ні мережі;
+ * «Знайомство з канвасом» і рядків «Запуск агента» й агентів розділу AGENTS.md. Чисті рядки — ні DOM, ні мережі;
  * поводження — `app.js`. Дані (шляхи, команди) — лише через `esc`; `kbdText` пропускає `<kbd>` лише з НАШИХ рядків словника.
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { t } from "./i18n.js";
-import { claudeRow, runCommand } from "./setup-model.js";
+import { agentRows, otherAgentConfig, runCommand } from "./setup-model.js";
 
 /** Текст словника з `[[X]]` → екранований, з `<kbd>X</kbd>`. */
 export const kbdText = (s) => esc(s).replace(/\[\[([^\]]+)\]\]/g, "<kbd>$1</kbd>");
@@ -69,29 +69,41 @@ export function introCardHTML({ demo = false } = {}) {
     + `${tourHTML(3)}${row}<p data-form-error hidden></p></form>`;
 }
 
-/** Рядки «Запуск агента» і «Claude Code» над файлом у розділі AGENTS.md. `a` — відповідь `GET /api/agents-md`. */
+/** Рядки над файлом у розділі AGENTS.md: «Запуск агента», рядок кожного агента з `agents` (план В: кнопка рядка — `data-v="agent"` з
+    `data-agent`, `data-connect`, `data-button`), «Які файли пише Deai» (чи «Агентів … не знайдено») і «Інший агент». `a` — відповідь
+    `GET /api/agents-md`; старий сервер без `agents` — лише «Запуск агента». */
 export function agentRowsHTML(a, busy = false) {
   const cmd = runCommand(a?.path);
-  const row = claudeRow(a?.claude, a?.hook);
-  if (!cmd && !row) return "";
+  const known = Array.isArray(a?.agents);        // старий сервер без `agents` — лише «Запуск агента»
+  if (!cmd && !known) return "";
   const run = cmd
     ? `<div class="set-row"><span class="fr-ic">${ico("code", 16)}</span><div class="set-row-l"><span class="set-row-t">${esc(t("frRunTitle"))}</span>`
       + `<span class="set-row-s">${esc(t("frRunText"))}</span><div class="fr-cmd"><code class="cn-code" id="fr-run-cmd">${esc(cmd)}</code></div></div>`
       + `<div class="set-row-a"><button type="button" class="ctl ctl--out" data-th="ag" data-v="runcopy">${ico("copy")}${esc(t("frCopy"))}</button></div></div>`
     : "";
-  // кнопка → [data-v, ключ підпису]: «Підключити» і «Оновити» — та сама дія (`{claude: true}`), «Відключити» знімає лише хук
-  const BTN = { connect: ["claude", "frClaudeConnect"], update: ["claude", "frClaudeUpdate"], disconnect: ["unhook", "frClaudeDisconnect"] };
-  const btn = row?.button ? BTN[row.button] : null;
-  const will = row?.items.length
-    ? `<ul class="fr-will">${row.items.map((i) => `<li><code>${esc(i.code)}</code> — ${esc(t(i.textKey))}</li>`).join("")}</ul>`
+  if (!known) return `<div class="set-rows fr-run">${run}</div>`;
+  const rows = agentRows(a.agents);
+  const dis = busy ? " disabled" : "";
+  // кнопка → [ключ підпису, вигляд]: «Підключити» й «Оновити» — головні (наступний крок), «Відключити» — тиха
+  const BTN = { connect: ["frAgentConnect", "ctl--pri"], update: ["frAgentUpdate", "ctl--pri"], disconnect: ["frAgentDisconnect", "ctl--out"] };
+  const agentRow = (r) => {
+    const b = r.button ? BTN[r.button] : null;
+    return `<div class="set-row" data-agent="${esc(r.id)}" data-state="${esc(r.state)}">`
+      + `<span class="fr-ic${r.tone ? ` fr-ic--${r.tone}` : ""}"${r.tone === "ok" ? ` aria-label="${esc(t("frAgentOk"))}"` : ""}>${ico(r.icon, 16)}</span>`
+      + `<div class="set-row-l"><span class="set-row-t">${esc(r.name)}</span>`
+      + (r.word ? `<span class="set-row-s">${esc(t(r.word.key, r.word.file))}</span>` : "") + `</div>`
+      + (b ? `<div class="set-row-a"><button type="button" class="ctl ${b[1]}" data-th="ag" data-v="agent" data-agent="${esc(r.id)}"`
+        + ` data-connect="${r.button === "disconnect" ? "0" : "1"}" data-button="${r.button}"${dis}>${esc(t(b[0]))}</button></div>` : "")
+      + `</div>`;
+  };
+  const files = rows.length
+    ? `<div class="set-row"><span class="fr-ic">${ico("doc", 16)}</span><div class="set-row-l"><details class="fr-files"><summary>${esc(t("frAgentsFiles"))}</summary><dl>`
+      + rows.map((r) => `<dt>${esc(r.name)}</dt><dd>${r.files.map((f) => `<code>${esc(f)}</code>`).join(" ")}</dd>`).join("")
+      + `</dl></details></div></div>`
+    : `<div class="set-row"><span class="fr-ic">${ico("agent", 16)}</span><div class="set-row-l"><span class="set-row-s fr-none">${esc(t("frAgentsNone"))}</span></div></div>`;
+  const other = otherAgentConfig(a?.paths?.mcp, a?.space)
+    ? `<div class="set-row"><span class="fr-ic">${ico("puzzle", 16)}</span><div class="set-row-l"><span class="set-row-t">${esc(t("frAgentOther"))}</span></div>`
+      + `<div class="set-row-a"><button type="button" class="ctl ctl--out" data-th="ag" data-v="othercopy">${ico("copy")}${esc(t("frAgentOtherCopy"))}</button></div></div>`
     : "";
-  const cl = row
-    ? `<div class="set-row" data-claude="${esc(a.claude.state)}"${a.hook?.state ? ` data-hook="${esc(a.hook.state)}"` : ""}>`
-      + `<span class="fr-ic fr-ic--${row.tone}">${ico(row.icon, 16)}</span>`
-      + `<div class="set-row-l"><span class="set-row-t">${esc(t("frClaudeTitle"))}</span>`
-      + (row.textKey ? `<span class="set-row-s">${esc(t(row.textKey))}</span>` : "") + will + `</div>`
-      + (btn ? `<div class="set-row-a"><button type="button" class="ctl ctl--out" data-th="ag" data-v="${btn[0]}"${busy ? " disabled" : ""}>${esc(t(btn[1]))}</button></div>` : "")
-      + `</div>`
-    : "";
-  return `<div class="set-rows fr-run">${run}${cl}</div>`;
+  return `<div class="set-rows fr-run">${run}${rows.map(agentRow).join("")}${files}${other}</div>`;
 }

@@ -11,9 +11,11 @@
  *   2 (створити)                — кнопка `create`, тост `agCreated`.
  *   3 (новіший)                 — `canUpdate`/плашка `agNewerNote`; кнопка `disabled`.
  *   4 (копіювання)              — `agentsCopy`: `writeText` синхронно з кліку, тост `agCopied`.
+ *   5 (рядок Claude Code)       — `agentRows`/`agentRowsHTML`, `agentsAgent` (POST {agent, connect}), `agentToastKey`; `agent_clients.connect`
+ *                                 і `disconnect` (план В).
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -30,14 +32,18 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-/** `file(dir)` — що покласти в AGENTS.md простору до старту сторінки (`null` — нічого). */
-async function boot(t, portBase, file) {
+/** `file(dir)` — що покласти в AGENTS.md простору до старту сторінки (`null` — нічого); `agents` — які клієнти «встановлено» в тимчасовій
+    домівці (тека користувача клієнта, план В). Змінні тек клієнтів оточення прогону до сервера не доходять. */
+async function boot(t, portBase, file, agents = {}) {
   const X = taskFixture({ html: MOCKUP });
   const server = await startServer(null, {
     portBase,
     spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: X.dir, title: "Задача" } } }],
+    env: { CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", COPILOT_HOME: "" },
   });
   t.after(() => stop(server.child));
+  if (agents.claude) mkdirSync(path.join(server.home, ".claude"));
+  if (agents.codex) mkdirSync(path.join(server.home, ".codex"));
   const target = path.join(server.spaces[0].path, "AGENTS.md");
   if (file !== null) writeFileSync(target, file);
   const context = await browser.newContext({ viewport: VIEW });
@@ -162,41 +168,47 @@ test("4: «Скопіювати» кладе файл як на диску в б
   assert.deepEqual(errors, []);
 });
 
-test("5: «Claude Code» — «Підключити» ставить CLAUDE.md і хук, галочка; «Відключити» знімає хук, кнопка знову", async (t) => {
-  const server = await boot(t, PORT_BASE + 40, null);
+test("5: рядок «Claude Code» — «Підключити» пише пакет (CLAUDE.md, хуки, сервер MCP), галочка; «Відключити» прибирає, CLAUDE.md лишається", async (t) => {
+  const server = await boot(t, PORT_BASE + 40, null, { claude: true, codex: true });
   const { page, errors } = server;
   const space = server.spaces[0].path;
   const settings = path.join(space, ".claude", "settings.local.json");
+  const mcp = path.join(space, ".mcp.json");
   const claude = path.join(space, "CLAUDE.md");
   const port = new URL(server.url).port;
   await gear(page);
   await toAgents(page);
-  await page.waitForSelector('[data-claude="missing"][data-hook="missing"]', { timeout: 15000 });
-  assert.equal(await page.locator(".fr-will li").count(), 2, "список «що буде записано»: CLAUDE.md і хук");
-  assert.match(await page.locator(".fr-will").textContent(), /CLAUDE\.md.*\.claude\/settings\.local\.json/);
-  assert.equal((await page.locator('[data-claude] [data-v="claude"]').textContent()).trim(), "Підключити");
+  await page.waitForSelector('[data-agent="claude"][data-state="missing"]', { timeout: 15000 });
+  assert.deepEqual(await page.locator(".set-row[data-agent]").evaluateAll((els) => els.map((e) => e.dataset.agent)), ["claude", "codex"]);
+  assert.equal((await page.locator('[data-agent="claude"] .set-row-s').textContent()).trim(), "не підключено");
+  assert.equal((await page.locator('[data-agent="claude"] [data-v="agent"]').textContent()).trim(), "Підключити");
+  assert.match(await page.locator(".fr-files dl").textContent(), /Claude CodeCLAUDE\.md \.claude\/settings\.local\.json \.mcp\.json/);
   assert.equal(existsSync(settings), false, "до згоди нічого не записано");
 
-  await page.click('[data-claude] [data-v="claude"]');
-  await page.waitForSelector('[data-claude="ok"][data-hook="ok"]', { timeout: 15000 });
-  assert.equal((await toastText(page)).trim(), "Підключено · правки Claude Code в історії — як AI");
+  await page.click('[data-agent="claude"] [data-v="agent"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="ok"]', { timeout: 15000 });
+  assert.equal((await toastText(page)).trim(), "Claude Code підключено");
   assert.equal(readFileSync(claude, "utf8"), "@AGENTS.md\n");
-  const cmd = JSON.parse(readFileSync(settings, "utf8")).hooks.Stop[0].hooks[0].command;
-  assert.ok(cmd.endsWith("# deai-autosync"), "наша мітка");
-  assert.ok(cmd.includes(`:${port}/api/autosync`), "порт цього канваса");
-  assert.equal(await page.locator(".fr-will").count(), 0, "підключено — списку нема");
-  assert.match(await page.locator("[data-claude]").textContent(), /Читає AGENTS\.md; його правки в історії — як AI\./);
-  assert.equal((await page.locator('[data-claude] [data-v="unhook"]').textContent()).trim(), "Відключити");
-  assert.equal((await api(server)).hook.state, "ok");
+  const doc = JSON.parse(readFileSync(settings, "utf8"));
+  assert.ok(doc.hooks.Stop[0].hooks[0].command.endsWith(`:${port}/api/autosync || true # deai-autosync`), "Stop-хук автосинку на порт цього канваса");
+  assert.ok(doc.hooks.SessionStart[0].hooks[0].command.includes(`:${port}/api/agent-state/claude/start/studio || true # deai-state`));
+  assert.ok(doc.hooks.UserPromptSubmit[0].hooks[0].command.includes(`:${port}/api/agent-state/claude/prompt/studio || true # deai-state`));
+  assert.deepEqual(doc.enabledMcpjsonServers, ["deai"]);
+  assert.equal(JSON.parse(readFileSync(mcp, "utf8")).mcpServers.deai.alwaysLoad, true);
+  assert.equal(await page.locator('[data-agent="claude"] .set-row-s').count(), 0, "підключено — без слова");
+  assert.equal((await page.locator('[data-agent="claude"] [data-v="agent"]').textContent()).trim(), "Відключити");
+  assert.deepEqual(await page.locator(".set-row[data-agent]").evaluateAll((els) => els.map((e) => e.dataset.agent)), ["claude", "codex"], "рядок не стрибає");
+  assert.equal(await page.locator('[data-agent="codex"][data-state="missing"]').count(), 1, "інший агент не зачеплено");
+  assert.equal((await api(server)).hook.state, "ok", "острів бачить Stop-хук");
 
   await page.waitForFunction(() => !document.querySelector("#cv-toast.show"), null, { timeout: 15000 });
-  await page.click('[data-claude] [data-v="unhook"]');
-  await page.waitForSelector('[data-claude="ok"][data-hook="missing"]', { timeout: 15000 });
-  assert.equal((await toastText(page)).trim(), "Хук відключено");
+  await page.click('[data-agent="claude"] [data-v="agent"]');
+  await page.waitForSelector('[data-agent="claude"][data-state="missing"]', { timeout: 15000 });
+  assert.equal((await toastText(page)).trim(), "Claude Code відключено");
   assert.equal(existsSync(settings), false, "файл, що став порожнім, видалено");
-  assert.equal(readFileSync(claude, "utf8"), "@AGENTS.md\n", "CLAUDE.md не зачеплено");
-  assert.equal(await page.locator(".fr-will li").count(), 1, "знову один пункт — хук");
-  assert.equal((await page.locator('[data-claude] [data-v="claude"]').textContent()).trim(), "Підключити", "кнопка повернулась");
+  assert.equal(existsSync(mcp), false);
+  assert.equal(readFileSync(claude, "utf8"), "@AGENTS.md\n", "CLAUDE.md лишається");
+  assert.equal((await page.locator('[data-agent="claude"] [data-v="agent"]').textContent()).trim(), "Підключити", "кнопка повернулась");
   assert.deepEqual(errors, []);
 });
 
