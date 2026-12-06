@@ -665,6 +665,45 @@ class Exclude(Base):
             self.assertEqual(ac.connect(self.space, 'kiro', C)['state'], 'ok')
         self.assertEqual(os.listdir(os.path.join(real, 'info')), [])
 
+    def test_a_symlinked_info_folder_or_exclude_file_is_not_written_through(self):
+        for link in ('info', 'exclude'):
+            with self.subTest(link=link):
+                space = os.path.join(self.root, 'sp-' + link)
+                os.makedirs(space)
+                git('init', '-q', cwd=space)
+                outside = os.path.join(self.root, 'outside-' + link)
+                os.makedirs(outside)
+                theirs = os.path.join(outside, 'exclude')
+                with open(theirs, 'w', encoding='utf-8') as fh:
+                    fh.write('/theirs\n')
+                info = os.path.join(space, '.git', 'info')
+                if link == 'info':
+                    shutil.rmtree(info)
+                    os.symlink(outside, info)
+                else:
+                    os.remove(os.path.join(info, 'exclude'))
+                    os.symlink(theirs, os.path.join(info, 'exclude'))
+                self.assertEqual(ac.connect(space, 'kiro', C)['state'], 'ok')
+                with open(theirs, encoding='utf-8') as fh:
+                    self.assertEqual(fh.read(), '/theirs\n')
+                with open(theirs, 'w', encoding='utf-8') as fh:
+                    fh.write('/theirs\n/.kiro/settings/mcp.json\n')
+                self.assertEqual(ac.disconnect(space, 'kiro', C)['state'], 'missing')
+                with open(theirs, encoding='utf-8') as fh:
+                    self.assertEqual(fh.read(), '/theirs\n/.kiro/settings/mcp.json\n')
+
+    def test_a_failed_rewrite_of_exclude_leaves_it_whole(self):
+        self.git_init()
+        ac.connect(self.space, 'kiro', C)
+        info = os.path.join(self.space, '.git', 'info')
+        with open(os.path.join(info, 'exclude'), 'rb') as fh:
+            before = fh.read()
+        with mock.patch.object(ac.os, 'replace', side_effect=OSError('disk full')):
+            ac._unexclude(self.space, '.kiro/settings/mcp.json')
+        with open(os.path.join(info, 'exclude'), 'rb') as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(os.listdir(info), ['exclude'])
+
     def test_an_unwritable_exclude_does_not_fail_the_connect(self):
         self.git_init()
         path = os.path.join(self.space, '.git', 'info', 'exclude')

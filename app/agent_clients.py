@@ -526,11 +526,32 @@ def _remove(space_dir, rel, before):
 
 
 def _exclude_file(space_dir):
-    """`.git/info/exclude` теки простору; лише коли `.git` — тека (файл `.git` — worktree чи submodule — не чіпаємо)."""
+    """`.git/info/exclude` теки простору; лише коли `.git` — тека (файл `.git` — worktree чи submodule — не чіпаємо), а `info` і
+    `exclude` — не симлінки: через симлінк дописали б файл поза `.git`."""
     g = os.path.join(space_dir, '.git')
     if os.path.islink(g) or not os.path.isdir(g):
         return None
-    return os.path.join(g, 'info', 'exclude')
+    p = os.path.join(g, 'info', 'exclude')
+    if os.path.islink(os.path.dirname(p)) or os.path.islink(p):
+        return None
+    return p
+
+
+def _rewrite(p, text):
+    """Атомарна заміна `exclude`: тимчасовий файл поруч, ті самі права, `os.replace`; збій — файл цілий, тимчасового нема."""
+    tmp = f'{p}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', errors='surrogateescape', newline='') as fh:
+            fh.write(text)
+        os.chmod(tmp, os.stat(p).st_mode & 0o777)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _exclude(space_dir, rel):
@@ -565,8 +586,7 @@ def _unexclude(space_dir, rel):
             old = fh.read()
         kept = [ln for ln in old.splitlines(keepends=True) if ln.strip() != line]
         if len(kept) != len(old.splitlines(keepends=True)):
-            with open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='') as fh:
-                fh.write(''.join(kept))
+            _rewrite(p, ''.join(kept))
     except OSError:
         pass
 
