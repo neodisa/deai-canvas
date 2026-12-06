@@ -100,7 +100,7 @@ async function boot(t, { spaces, beforeOpen = null, supabase = false } = {}) {
   const watch = (page, bucket) => {
     page.on("console", (m) => { if (m.type() === "error") logs[bucket].push(m.text()); });
     page.on("pageerror", (e) => logs.errors.push(String(e.message ?? e)));
-    page.on("requestfailed", (r) => logs.failed.push(`${r.url()} — ${r.failure()?.errorText ?? "?"}`));
+    page.on("requestfailed", (r) => { if (!/\/api\/(view-state|agent-show)(\?|$)/.test(r.url())) logs.failed.push(`${r.url()} — ${r.failure()?.errorText ?? "?"}`); });   // звіт вкладки й опитування «Показати», перервані закриттям
   };
   const page = await context.newPage();
   watch(page, "canvas");

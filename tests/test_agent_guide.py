@@ -527,6 +527,11 @@ class RealBlock(unittest.TestCase):
     def test_no_placeholders_left(self):
         self.assertNotRegex(self.block, r'\{(?:version|index|guide)\}')
 
+    def test_state_on_demand(self):
+        """Агент без хука читає той самий стан, що хуки (план А підключення агентів, «Стан на вимогу»)."""
+        self.assertIn('it starts with `Deai canvas, live`', self.block)
+        self.assertIn('`curl -sG http://127.0.0.1:8765/api/agent-state --data-urlencode "path=$PWD"`', self.block)
+
     def test_the_label_and_the_check(self):
         g = agents_md.guide_of(self.block)
         self.assertRegex(g, r'^[0-9a-f]{8}$')

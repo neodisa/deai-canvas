@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
 import pages_model as pm  # чиста модель сторінок ітерації (Task 1)
 import flow_edits as fe  # журнал правок флоу (етап Б): формат, валідація, замок; спільний із bin/inbox.py
+import agent_counts  # що чекає на агента (план А підключення агентів): одні числа для inbox.py, стану канваса й MCP
 import spaces  # простори машини: який файл задач діє для запиту (етап 1 Deai 1.0)
 import isolation  # закон ізоляції й шви тестів (4d-4b; раніше `implicit.py`)
 import iter_trash  # кошик ітерацій задачі (фаза И)
@@ -45,6 +46,11 @@ import feedback  # відгук (0.23.0): кільце помилок, збир�
 import agents_md  # AGENTS.md простору (етап Е, 0.31.0): блок з шаблону + «Ваше»
 import agent_guide  # живий гайд агента й автооновлення блоків AGENTS.md (23.11.2026)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
+import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
+import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
+import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
+import agent_show  # «показати дизайнерові місце» (`/api/agent-show`, план Б): прохання агента, тост на вкладці
+import canvas_info  # `<DEAI_HOME>/canvas.json`: порт цього канваса для сервера MCP (план Б)
 import updater  # оновлення інструмента (0.23.0): перевірка тегів у remote, `update.json`, `GET /api/update`
 import deai_modules  # вбудовані модулі (етап 2а): хто виконує роль `publish` у просторі запиту
 import dashboard  # командний дашборд (4c-1): збирання карток і читання рядків команди через постачальника ролі
@@ -4032,8 +4038,7 @@ def for_agent(c, store):
     (спека Б2.3): три копії розійшлися б у числах. Приймає обидві форми піна (CommentLayer і рядок REST): `meta` в них однакове."""
     if store == 'local':
         return True
-    meta = c.get('meta') if isinstance(c, dict) else None
-    return isinstance(meta, dict) and meta.get('assignee') == ASSIGNEE_CLAUDE
+    return agent_counts.for_agent_team(c)     # одне правило й для стану канваса (`agent_counts`): числа не розходяться
 
 
 class ProjectComments:
@@ -6190,6 +6195,34 @@ AUTOSYNC_BODY_MAX = 2 * 1024 * 1024
 #: відповіді агента не мають сукупної стелі, тож валідний журнал може перевищити й 1 МіБ (це дало б власнику вічний 413). У живих
 #: даних це кілька КБ; 8 МіБ — стеля запису, а не очікуваний розмір.
 FLOW_EDITS_BODY_MAX = 8 * 1024 * 1024
+#: `POST /api/agent-state/<клієнт>/<подія>/<простір>`: хук клієнта шле весь JSON події (з текстом запиту людини), а з нього потрібен лише
+#: id сесії; ≤ 8 МіБ, 413 ДО читання. `POST /api/view-state` — кілька полів вкладки: ≤ 4 КіБ.
+AGENT_STATE_BODY_MAX = 8 * 1024 * 1024
+VIEW_STATE_BODY_MAX = 4 * 1024
+AGENT_STATE_RE = re.compile(r'/api/agent-state/([a-z]+)/([a-z]+)/([a-z0-9][a-z0-9-]{0,39})')
+#: Останній звіт кожної вкладки канваса (спека «Що відкрито: звіт вкладки»): у памʼяті, на диск — нічого.
+VIEWS = view_state.ViewStore()
+#: Прохання агента «показати дизайнерові місце»: одне на простір, 10 хвилин, у памʼяті. Тіло — кілька полів: ≤ 4 КіБ.
+SHOWS = agent_show.ShowStore()
+AGENT_SHOW_BODY_MAX = 4 * 1024
+
+
+def _team_waiting(sid, tid):
+    """Фон `TEAM`: скільки відкритих командних пінів задачі `tid` простору `sid` доручено агентові; `'off'` — у просторі нема командних
+    коментарів; збій — `None`. Мережа — лише тут, у фоновому потоці, а не на шляху запиту хука."""
+    try:
+        with spaces.request_space(sid):
+            _tid, task = task_for(load_tasks(), tid)
+            return agent_counts.team_waiting(ProjectComments(spaces.active_space()).pins(task, tid))
+    except spaces.RoleOff:
+        return 'off'
+    except Exception:  # noqa: BLE001 — модуль коментарів мовчить чи впав: рядок скаже «team ones not checked»
+        return None
+
+
+#: Командні піни для рядка 2 стану: ≤ 1 раз на 60 с на задачу, у фоновому потоці.
+TEAM = agent_state.TeamCache(
+    _team_waiting, lambda fn: threading.Thread(target=_in_space(fn), name='agent-team-pins', daemon=True).start())
 #: Імʼя знімка — id піна коментатора (UUID чи `c-<цифри>-<base36>`): без крапок і скісних, не з дефіса.
 LOCAL_SHOT_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')
 LOCAL_SHOT_DIR = '.dc-local-shots'
@@ -6568,6 +6601,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_empty(self, status=204):
+        """Відповідь без тіла (`204`): хук клієнта нічого не додає в контекст."""
+        self.send_response(status)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     #: Відповідь цього запиту вже почата (рядок статусу пішов). Виставляє `send_response_only`;
     #: скидає `_guarded` на вході кожного запиту.
     _resp_started = False
@@ -6754,13 +6793,15 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/modules', '/api/module-ext', '/api/module-enable', '/api/module-disable',
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
-                        '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/demo-task')
+                        '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
+                        '/api/agent-show', '/api/demo-task')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
     #: `tasks.json`). `_take_task` для них НЕ фіксує простір і не читає задач; префіксна форма `/t/<id>/api/…` відхиляється 400.
     #: Обробники самі й тотально збирають контекст (простір, задача). Точна відповідність (шлях без query), кожен маршрут окремо.
     _MACHINE_ROUTES = ('/api/update', '/api/update-check', '/api/update-apply', '/api/update-notes',
-                       '/api/feedback', '/api/feedback-preview', '/api/claude-statuses', '/api/setup')
+                       '/api/feedback', '/api/feedback-preview', '/api/claude-statuses', '/api/setup',
+                       '/api/view-state')
 
     def _pin_current_space(self):
         """Не названа задача: простір запиту — поточний простір машини НА ВХОДІ. Запит дочитує
@@ -6933,6 +6974,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.split('?')[0] == '/api/agent-guide':
             self._agent_guide_get()
+            return
+        if self.path.split('?')[0] == '/api/agent-state':
+            self._agent_state_get()
+            return
+        if self.path.split('?')[0] == '/api/agent-show':
+            self._agent_show_get()
             return
         if self.path.split('?')[0] == '/api/ds-tokens':
             self._ds_tokens_get()
@@ -8450,7 +8497,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._take_task():
             return
         try:
-            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply'):
+            if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
+                             '/api/view-state', '/api/agent-show') or self.path.startswith('/api/agent-state/'):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -8479,6 +8527,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
+                return
+            if length > AGENT_STATE_BODY_MAX and self.path.startswith('/api/agent-state/'):   # хук шле весь JSON події: ДО читання
+                self._refuse_unread(413, 'body-too-large', 'agent-state body is too large')
+                return
+            if length > VIEW_STATE_BODY_MAX and self.path in ('/api/view-state',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
+                return
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
                 return
             raw_body = self.rfile.read(length) if length else b''
             self._body_read = True      # далі центральна відмова тіло вже не вичитує
@@ -8530,6 +8587,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._page_restore(payload)
         elif self.path == '/api/claude-status':
             self._claude_status(payload)
+        elif self.path == '/api/view-state':
+            self._view_state(payload)
+        elif self.path == '/api/agent-show':
+            self._agent_show_post(payload)
+        elif self.path.startswith('/api/agent-state/'):
+            self._agent_state_post(payload)
         elif self.path == '/api/pages-from-iterations':
             self._pages_from_iterations(payload)
         elif self.path == '/api/publish':
@@ -10098,6 +10161,15 @@ class Handler(SimpleHTTPRequestHandler):
         except KeyError:
             self._space_error(404, 'unknown-space', 'unknown space')
             return
+        d = self._live_guide(sp, version, arg('have'))
+        if as_json:
+            self._send_json(d)
+        else:
+            self._send_text(agent_guide.render_live(d))
+
+    def _live_guide(self, sp, version, have):
+        """Обʼєкт живого гайда (`agent_guide.live`) для запису реєстру `sp` (`None` — поза простором): спільний для
+        `GET /api/agent-guide` і старту сесії в `POST /api/agent-state/…/start`."""
         space = task = None
         modules, own = [], []
         if sp is not None and not spaces._is_implicit(sp):
@@ -10120,12 +10192,109 @@ class Handler(SimpleHTTPRequestHandler):
                     doc = f"modules/{e['id']}/agent.md"
                     own.append({'id': e['id'], 'trust': e.get('trust'),
                                 'doc': doc if os.path.isfile(os.path.join(folder, 'modules', e['id'], 'agent.md')) else None})
-        d = agent_guide.live(version=version, have=arg('have'), space=space, task=task, modules=modules, own=own,
-                             docs=agents_md.DOCS)
-        if as_json:
-            self._send_json(d)
-        else:
-            self._send_text(agent_guide.render_live(d))
+        return agent_guide.live(version=version, have=have, space=space, task=task, modules=modules, own=own, docs=agents_md.DOCS)
+
+    def _agent_state_post(self, payload):
+        """`POST /api/agent-state/<клієнт>/<подія>/<space-id>` — хук клієнта агента (спека «Маршрут стану»): три рядки стану у форматі
+        клієнта; на старті сесії — над ними живий гайд. З тіла — ЛИШЕ id сесії (`agent_state.session_of`); текст запиту людини не
+        зберігається, не логується й не читається. Невідомий клієнт, подія чи простір, неявний простір — `204` без тіла (хук мовчить).
+        Збій — `500` і рядок у журнал без тексту запиту."""
+        m = AGENT_STATE_RE.fullmatch(self.path)
+        if not m or m.group(2) not in agent_state.CLIENTS.get(m.group(1), ()):
+            self._send_empty()
+            return
+        client, event, sid = m.groups()
+        try:
+            entry = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None)
+            if entry is None or spaces._is_implicit(entry):
+                self._send_empty()
+                return
+            version = updater.current_version(UPDATER_ROOT)
+            sess = agent_state.session_of(payload)
+            # Гайд — ДО рядків: `build` позначає теми «баченими»; збій гайда (500) не сміє позначити те, чого сесія не отримала.
+            guide = agent_guide.render_live(self._live_guide(entry, version, agent_state.file_mark(entry, version))) if event == 'start' else None
+            text = agent_state.build(entry, version=version, port=self.server.server_address[1], deai=ROOT, view=VIEWS.latest(),
+                                     team=TEAM.get, seen=agent_seen.Seen(spaces.home()), key=f'{client}:{sess}' if sess else None)
+            if guide is not None:
+                text = agent_state.start_text(guide, text)
+        except Exception as e:  # noqa: BLE001 — хук мовчить (`curl -f`), а причина лишається в журналі
+            print(f'agent-state: {client}/{event}: {type(e).__name__}', file=sys.stderr)
+            self._send_json({'ok': False, 'error': 'agent-state failed'}, status=500)
+            return
+        self._send_json(agent_state.hook_output(client, event, text))
+
+    def _agent_state_get(self):
+        """`GET /api/agent-state?path=<тека>|space=<id>[&format=json]` — ті самі три рядки текстом (агент без хука, перевірка руками);
+        `format=json` — ще й дані обʼєктом (`agent_state.collect`; інструмент `state` сервера MCP). Без `path` і `space` — поточний
+        простір. Чужа сторінка — 403; невідомий `space` — 404 `unknown-space`; простору нема — 404 `no-space`."""
+        if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site') or not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
+            self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
+            return
+        q = parse_qs(urlparse(self.path).query)
+        space, path = q.get('space', [None])[0], q.get('path', [None])[0]
+        try:
+            sp = agent_guide.find_space(spaces.read_registry()['spaces'], space=space, path=path,
+                                        current=spaces.active_space() if space is None and path is None else None)
+        except KeyError:
+            self._space_error(404, 'unknown-space', 'unknown space')
+            return
+        if sp is None or spaces._is_implicit(sp):
+            self._space_error(404, 'no-space', 'this folder is not in a registered space: GET /api/spaces lists them')
+            return
+        data = agent_state.collect(sp, version=updater.current_version(UPDATER_ROOT), view=VIEWS.latest(), team=TEAM.get)
+        text = agent_state.build(sp, version=None, port=self.server.server_address[1], deai=ROOT, view=None, team=None, data=data)
+        if q.get('format', [None])[0] == 'json':
+            mark = agent_state.topic_hashes(data['version']).get(agent_state.AGENTS)
+            self._send_json({'ok': True, 'lines': text, **data, 'guide': {'mark': mark, 'version': data['version']}})
+            return
+        self._send_text(text + '\n', ctype='text/plain; charset=utf-8')
+
+    def _agent_show_post(self, payload):
+        """`POST /api/agent-show {space, task, it, page?, comment?, selector?}` — агент просить показати дизайнерові місце (план Б).
+        Прохання лягає в памʼять простору (нове замінює старе, 10 хв); видима вкладка покаже тост «Показати». Відповідь —
+        `{queued: true, designer: "looking" | "not looking"}` (чи є зараз видима вкладка цього простору)."""
+        sid = payload.get('space')
+        entry = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None) if isinstance(sid, str) else None
+        if entry is None or spaces._is_implicit(entry):
+            self._space_error(404, 'unknown-space', 'unknown space')
+            return
+        try:
+            req = agent_show.clean(payload)
+        except agent_show.BadShow as e:
+            self._send_json({'ok': False, 'error': 'bad-show', 'field': str(e)}, status=400)
+            return
+        tasks, _current = agent_state._tasks_of(entry)
+        task = tasks.get(req['task'])
+        if task is None or not isinstance(task.get('dir'), str):
+            self._space_error(404, 'unknown-task', f'unknown task: {req["task"]}')
+            return
+        if not os.path.isdir(os.path.join(task['dir'], 'iterations', req['it'])):
+            self._space_error(404, 'iteration-not-found', f'no iteration {req["it"]}')
+            return
+        req['page_name'] = agent_state._page_name(task, req['it'], req['page']) if req['page'] else None
+        SHOWS.put(sid, req)
+        v = VIEWS.latest()
+        looking = v is not None and v[2] and v[0]['space'] == sid
+        self._send_json({'ok': True, 'queued': True, 'designer': 'looking' if looking else 'not looking'})
+
+    def _agent_show_get(self):
+        """`GET /api/agent-show?space=<id>` — вкладка канваса питає, чи агент просить щось показати: `{show: {...} | null}`."""
+        if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site') or not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
+            self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
+            return
+        sid = parse_qs(urlparse(self.path).query).get('space', [None])[0]
+        self._send_json({'ok': True, 'show': SHOWS.get(sid) if isinstance(sid, str) else None})
+
+    def _view_state(self, payload):
+        """`POST /api/view-state` — звіт вкладки канваса «що відкрито» (`view_state.clean`): `204`; поле не те — `400 bad-view` з назвою
+        поля. Лише памʼять; маршрут внутрішній (`docs/agents/_internal.txt`)."""
+        try:
+            rep = view_state.clean(payload)
+        except view_state.BadView as e:
+            self._send_json({'ok': False, 'error': 'bad-view', 'field': str(e)}, status=400)
+            return
+        VIEWS.record(rep)
+        self._send_empty()
 
     def _space_switch(self, payload):
         """Зробити простір поточним; відповідь — його поточна задача (`null`, коли її нема).
@@ -11409,6 +11578,10 @@ def serve_main(port):
     Далі — фонове оновлення застарілих блоків AGENTS.md (`agent_guide.refresh_spaces`, той самий гейт ізоляції)."""
     srv = make_server(port)
     updater.snapshot_restart()            # знімок «як запущено» — до будь-якого chdir (для `execv` після оновлення)
+    try:
+        canvas_info.write(spaces.home(), srv.server_address[1], updater.current_version(UPDATER_ROOT))   # порт для сервера MCP (план Б)
+    except Exception as e:  # noqa: BLE001 — крок не валить старт
+        print('canvas.json: не записано (%s)' % type(e).__name__, file=sys.stderr)
     import liga_migrate
     liga_migrate.startup()
     try:
