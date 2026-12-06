@@ -45,9 +45,11 @@ Deai Canvas works with any coding agent that can read and write files on your co
 
 1. **Install** with the prompt above, or point the agent at an existing space folder.
 2. **The space tells the agent how to work.** Every space folder has an `AGENTS.md` with the canvas routes and the reference
-   topics the agent reads on its own. For Claude Code the folder also gets a `CLAUDE.md` with `@AGENTS.md`; in
-   Settings → AGENTS.md, «Підключити» in the «Claude Code» row adds a Stop hook, so Claude's edits are saved as AI edits in the
-   iteration history. Start Claude Code in the space folder, not inside a task folder.
+   topics the agent reads on its own. For Claude Code the folder also gets a `CLAUDE.md` with `@AGENTS.md`. In
+   Settings → AGENTS.md every agent found on the computer has a row: «Підключити» gives it the live canvas state and the Deai
+   tools (MCP) in this space, and Claude Code and Codex a Stop hook that saves their edits as AI edits in the iteration
+   history. Each designer connects on their own computer, once per space. Start the agent in the space folder, not inside a
+   task folder.
 3. **Work in a loop.** Pin a comment on an element. The agent reads the pins, makes a new iteration and closes each pin with a
    note about what it changed.
 

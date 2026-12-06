@@ -91,10 +91,10 @@ class ClaudeRoutes(base.Fixture):
         self.assertEqual((st, body['claude']['state']), (200, 'ok'))
         self.assertEqual(_get(self.claude), b'@AGENTS.md\n')
 
-    def test_post_claude_true_on_a_folder_gives_503_unreadable(self):
+    def test_post_claude_true_on_a_folder_is_an_unreadable_agent(self):
         os.mkdir(self.claude)
         st, body = self.post('/api/agents-md', {'space': self.p_id, 'claude': True})
-        self.assertEqual((st, body['code']), (503, 'unreadable'))
+        self.assertEqual((st, body['state'], body['agentError']), (200, 'unreadable', 'unreadable'))
         self.assertTrue(os.path.isdir(self.claude))
 
     def test_new_space_gets_claude_md(self):

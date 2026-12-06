@@ -90,30 +90,29 @@ Tell the person:
 - what is where, in 5–6 lines: task tabs at the top; the bar with Layout, Overview, Flow and Publish; the page tree on the
   left; the island at the bottom with comments (C), the inspector (I) and bug or idea; ⌘K for every action;
 - how to work next: `cd <space folder> && claude`, then phrases like "make a payment screen" or "work through the comments";
+- how to connect their agent (section "Connect the agent" below);
 - ⌘K → "Canvas tour" shows the map again.
+
+## Connect the agent
+
+Tell the person, in their language, and ask them to pass it on to every designer who works in the space:
+
+- Each designer connects their agent on their own computer, once in every space: Settings -> AGENTS.md -> the row of the
+  agent (every agent found on the computer has one: Claude Code, Codex, Cursor and others) -> Connect. The files it writes hold
+  this computer's canvas port and installation folder, so they stay out of git and do not travel with the space.
+- A connected agent gets the live state of the canvas (what is open, what waits for it) and the Deai tools (MCP); Claude Code
+  and Codex also get a Stop hook that records the agent's edits to iterations as AI edits.
+- After a Deai update there is nothing to press: the canvas brings older connections up to date when it starts. The row asks
+  for Update only when the canvas moved to another port or folder.
+- The agent's own app may ask once to trust the folder or to allow the `deai` server: that step belongs to the app.
+- An agent without a row: Another agent -> Copy the settings, then paste them into that agent's MCP servers.
+- To check, start a NEW session of the agent in the space folder (not inside a task folder) and ask what is open on the canvas.
+
+Do not write these hooks or server entries by hand: tell the person to press the button. What each agent gets is in
+`<deai>/docs/agents/hooks.md`.
 
 ## Agent status
 
 The island shows what the agent is doing only from a heartbeat: `POST /api/claude-status {"task", "phase", "status",
-"note", "session"}`. Without it everything else works. Add hooks that send it to the person's Claude Code only if the
-person asks for it.
-
-For Claude Code the canvas installs the Stop hook itself: the person presses the Connect button of the "Claude Code" row in
-Settings -> AGENTS.md. That press also connects `CLAUDE.md` and writes the hook into `.claude/settings.local.json` of the
-space folder (the per-user local file, not the team's `.claude/settings.json`), so the agent's edits to iterations are
-committed in the history as AI without any skill. Do not write that hook by hand: tell the person to press the button (the
-row lists exactly what it writes). Start Claude Code in the space folder: inside a task folder the hook does not fire, because Claude Code reads that
-repository's own `.claude/settings.local.json`.
-
-Agents read `AGENTS.md` once, when a session starts. To also give Claude Code the live state of the canvas (the space,
-the current task, modules, and the current guide when the file is out of date), add a `SessionStart` hook — again only if
-the person asks for it — to `.claude/settings.json` of the space folder (merge it into existing `hooks` instead of
-replacing the file):
-
-```json
-{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "curl -sfG --max-time 2 http://127.0.0.1:8765/api/agent-guide --data-urlencode \"path=$CLAUDE_PROJECT_DIR\" -d \"have=$(grep -o '(guide [0-9a-f]\\{8\\})' \"$CLAUDE_PROJECT_DIR/AGENTS.md\" 2>/dev/null | head -1 | cut -c8-15)\" || true"}]}]}}
-```
-
-Claude Code adds what the hook prints to the session's context; with the canvas stopped the hook prints nothing. The port is
-8765 unless the canvas runs on another one (then change it in the command).
-`$CLAUDE_PROJECT_DIR` is the folder the session started in, so the hook works from any working directory.
+"note", "session"}` (the `deai` tool `heartbeat` sends the same). Without it everything else works. Add hooks that send it to
+the person's agent only if the person asks for it.

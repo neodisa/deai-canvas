@@ -46,6 +46,7 @@ import feedback  # відгук (0.23.0): кільце помилок, збир�
 import agents_md  # AGENTS.md простору (етап Е, 0.31.0): блок з шаблону + «Ваше»
 import agent_guide  # живий гайд агента й автооновлення блоків AGENTS.md (23.11.2026)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
+import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
@@ -10054,24 +10055,33 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json({'ok': True, 'space': sid, 'tools': tools})
 
     def _agents_md_post(self, payload):
-        """`POST /api/agents-md {space[, claude: true | hook: false]}`: створити/оновити блок; з `claude: true` — «Підключити»:
-        CLAUDE.md (`agents_md.claude_connect`: дописати `@AGENTS.md` на початок чи створити файл) і Stop-хук (`claude_hook.connect`,
-        лише коли його стан `missing`/`stale`), AGENTS.md не чіпається; з `hook: false` — «Відключити»: лише хук (`claude_hook.disconnect`).
-        `hook: true` команди не є: це звичайне створення/оновлення."""
-        if payload.get('hook') is False:
-            write = 'unhook'
+        """`POST /api/agents-md {space[, agent, connect]}`: без `agent` — створити/оновити блок AGENTS.md; з `agent` (id рядка
+        `agent_clients.AGENTS`) і `connect: true | false` — «Підключити»/«Оновити» чи «Відключити» ОДНОГО агента (план В підключення
+        агентів), AGENTS.md не чіпається. Невідомий агент чи `connect` не bool — 400 `bad-agent`. Синоніми для сторінки 0.33–0.41 у
+        кеші: `{claude: true}` — підключити Claude Code, `{hook: false}` — відключити його (має перевагу)."""
+        agent = payload.get('agent')
+        if agent is not None:
+            if not isinstance(agent, str) or agent not in agent_clients.BY_ID or not isinstance(payload.get('connect'), bool):
+                self._space_error(400, 'bad-agent', 'bad-agent')
+                return
+            write = (agent, payload['connect'])
+        elif payload.get('hook') is False:
+            write = ('claude', False)
+        elif payload.get('claude') is True:
+            write = ('claude', True)
         else:
-            write = 'claude' if payload.get('claude') is True else True
+            write = True
         self._agents_md(payload.get('space'), write)
 
     def _agents_md(self, want, write):
-        """`GET|POST /api/agents-md[?space=]` → `{ok, space, …agents_md.status, paths}`. POST створює/оновлює блок (`ValueError('newer')` →
-        409 `newer`, файл цілий). `claude` — стан CLAUDE.md теки простору (`agents_md.claude_status`); `write='claude'` —
-        лише підключити його. `write` — `False | True | 'claude' | 'unhook'`; `hook: false` у POST має перевагу над `claude: true`. Неявний простір чи простір без теки → 409 `no-folder`. `paths` — абсолютні шляхи ЦІЄЇ установки: лише
-        у відповіді, у файл вони не потрапляють. Версія — та сама, що `current` у `GET /api/update`.
-        `hook` — стан Stop-хука Claude Code (`claude_hook.status`: `ok`/`missing`/`stale`/`unreadable`/`elsewhere`, абсолютний шлях —
-        лише тут). `hookError` (`changed`/`unreadable`) зʼявляється, коли CLAUDE.md підключено, а хук поставити не вдалося (200; клієнт
-        показує тост збою). `hook: false` — `changed` → 409, нечитний файл → 503, як і для AGENTS.md. Старт канваса хука НЕ чіпає."""
+        """`GET|POST /api/agents-md[?space=]` → `{ok, space, …agents_md.status, claude, hook, agents, paths}`. POST без агента створює/
+        оновлює блок (`ValueError('newer')` → 409 `newer`, файл цілий). `claude` — стан CLAUDE.md (`agents_md.claude_status`); `hook` —
+        стан Stop-хука Claude Code (`claude_hook.status`: його читає острів). `agents` — рядки агентів (`agent_clients.agents`: знайдені
+        на цьому компʼютері й ті, чий запис уже є в теці). `write` — `False | True | (id агента, connect)`; дія агента додає `agent` і
+        його `state`, а її збій — 200 з `agentError` (`changed` / `unreadable`): файли інших агентів не змінюються. Неявний простір чи
+        простір без теки → 409 `no-folder`. `paths` — абсолютні шляхи ЦІЄЇ установки, лише у відповіді (у файли простору їх пише
+        тільки дія агента, у `.git/info/exclude`). Версія — та сама, що `current` у `GET /api/update`. Старт канваса доповнює агентів
+        у стані `old` сам (`agent_clients.upgrade_spaces`)."""
         sp = self._module_space(want)
         if sp is None:
             return
@@ -10080,16 +10090,13 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_error(409, 'no-folder', 'no-folder')
             return
         version = updater.current_version(UPDATER_ROOT)
-        port = self.server.server_port          # порт цього канваса: у команду хука
-        hook_error = None
+        port = self.server.server_port          # порт цього канваса: у команди хуків
+        c = agent_clients.ctx(port, UPDATER_ROOT, sp['id'])
+        agent_extra = {}
         try:
-            if write == 'unhook':
-                claude_hook.disconnect(folder, port)         # лише хук: CLAUDE.md і AGENTS.md не чіпаємо
+            if isinstance(write, tuple):
+                agent_extra = self._agent_write(folder, c, *write)
                 st = agents_md.status(folder, version=version)
-            elif write == 'claude':
-                agents_md.claude_connect(folder)
-                st = agents_md.status(folder, version=version)
-                hook_error = self._connect_hook(folder, port)
             elif write:
                 existed = os.path.lexists(os.path.join(folder, agents_md.NAME))
                 st = agents_md.write(folder, version=version)
@@ -10108,25 +10115,20 @@ class Handler(SimpleHTTPRequestHandler):
             return
         deai = UPDATER_ROOT
         self._send_json({'ok': True, 'space': sp['id'], **st, 'claude': agents_md.claude_status(folder),
-                         'hook': claude_hook.status(folder, port), **({'hookError': hook_error} if hook_error else {}),
+                         'hook': claude_hook.status(folder, port), 'agents': agent_clients.agents(folder, c), **agent_extra,
                          'paths': {'deai': deai, 'inbox': os.path.join(deai, 'bin', 'inbox.py'),
                                    'authoring': os.path.join(deai, 'docs', 'modules', 'authoring.md'),
-                                   'agents': os.path.join(deai, 'docs', 'agents')}})
+                                   'agents': os.path.join(deai, 'docs', 'agents'), 'mcp': agent_clients.script(c)}})
 
     @staticmethod
-    def _connect_hook(folder, port):
-        """Друга половина «Підключити»: поставити Stop-хук, коли його стан `missing`/`stale` (для `ok`, `elsewhere` і `unreadable` —
-        ні: людина не просила, чи хук тут не діє, чи файл не наш). Повертає `None` або код збою (`changed`/`unreadable`): CLAUDE.md
-        на цей момент уже підключено, тож збій хука — не збій відповіді."""
-        if claude_hook.status(folder, port)['state'] not in ('missing', 'stale'):
-            return None
+    def _agent_write(folder, c, agent, on):
+        """Дія рядка агента: `{agent, state}` після запису; збій — ще й `agentError` (лише відомі коди, не вільний текст)."""
         try:
-            claude_hook.connect(folder, port)
-        except ValueError as e:
-            return 'changed' if str(e) == 'changed' else 'unreadable'   # у `hookError` — лише відомі коди, не вільний текст
-        except OSError:
-            return 'unreadable'
-        return None
+            st = (agent_clients.connect if on else agent_clients.disconnect)(folder, agent, c)
+            return {'agent': agent, 'state': st['state']}
+        except (ValueError, OSError) as e:
+            code = 'changed' if isinstance(e, ValueError) and str(e) == 'changed' else 'unreadable'
+            return {'agent': agent, 'state': agent_clients.status(folder, agent, c)['state'], 'agentError': code}
 
     def _agent_guide_get(self):
         """`GET /api/agent-guide[?path=|space=][&have=][&topic=][&format=json]` (`agent_guide`, 23.11.2026): чи актуальна мітка
@@ -11575,7 +11577,8 @@ def serve_main(port):
     """Порт — ПЕРШИМ (`make_server` біндить у конструкторі): зайнятий порт кидає `OSError` ДО міграції ЛІГИ, і простір лишається
     як був (старіший сервер, що тримає порт, не бачить простору, якого не розуміє). Далі міграція (не кидає, ізольовані прогони
     пропускає), далі явний запис `static-publish` наявним просторам (`spaces.materialize_static_publish`, ідемпотентно), і лише потім `serve_forever`: зʼєднання тим часом чекають у черзі, запит обслуговується вже після міграції.
-    Далі — фонове оновлення застарілих блоків AGENTS.md (`agent_guide.refresh_spaces`, той самий гейт ізоляції)."""
+    Далі — фонове оновлення застарілих блоків AGENTS.md (`agent_guide.refresh_spaces`) і агентів у стані `old`
+    (`agent_clients.upgrade_spaces`), той самий гейт ізоляції."""
     srv = make_server(port)
     updater.snapshot_restart()            # знімок «як запущено» — до будь-якого chdir (для `execv` після оновлення)
     try:
@@ -11599,6 +11602,13 @@ def serve_main(port):
                              name='agents-md-refresh', daemon=True).start()
     except Exception as e:  # noqa: BLE001 — крок не валить старт
         print('agents-md: крок пропущено (%s)' % type(e).__name__, file=sys.stderr)
+    try:
+        if not (isolation.isolated() and isolation.real_home(spaces.home())):
+            # Агенти, підключені старішим Deai (`old`: частина наших записів для цього порту), доповнюються до повного пакета (план В).
+            threading.Thread(target=_in_space(agent_clients.upgrade_spaces), args=(srv.server_address[1], UPDATER_ROOT),
+                             name='agents-upgrade', daemon=True).start()
+    except Exception as e:  # noqa: BLE001 — крок не валить старт
+        print('агенти: крок пропущено (%s)' % type(e).__name__, file=sys.stderr)
     try:
         updater.start_background(_updater())          # перша перевірка тегів через ~5 с, далі раз на 6 год; не валить старт
     except Exception as e:  # noqa: BLE001

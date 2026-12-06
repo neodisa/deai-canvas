@@ -344,7 +344,9 @@ test("Мова: перемикання UK→EN через ⌘K перебудо�
 test("«Підключити» / «Відключити» на екрані «Підключення» острівець не вимикають: він лишається в спокої («Агент») з хуком і без нього", async () => {
   /* Справжній сервер і справжній хук: стан хука береться з тієї ж відповіді `/api/agents-md`, що її міняють кнопки розділу. */
   const fx = taskFixture({ html, pages: PAGES });
-  const srv = await startServer(null, { portBase: PORT_BASE + 300, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }] });
+  const srv = await startServer(null, { portBase: PORT_BASE + 300, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: fx.dir, title: "Задача" } } }],
+    env: { CLAUDE_CONFIG_DIR: "" } });
+  mkdirSync(path.join(srv.home, ".claude"));                      // рядок Claude Code є лише для знайденого клієнта (план В)
   Object.assign(ctl, { view: null, hook: "ok", recent: [] });
   const page = await open({ base: srv.url, realHook: true });
   try {
@@ -353,12 +355,12 @@ test("«Підключити» / «Відключити» на екрані «П
     await page.click('[data-act="settings"]');
     await page.waitForSelector(".set-nav", { timeout: 15000 });
     await page.click('.set-nav [data-v="agents"]');
-    await page.click('[data-claude] [data-v="claude"]');
-    await page.waitForSelector('[data-claude="ok"][data-hook="ok"]', { timeout: 15000 });
+    await page.click('[data-agent="claude"] [data-v="agent"]');
+    await page.waitForSelector('[data-agent="claude"][data-state="ok"]', { timeout: 15000 });
     await stateIs(page, "idle");
     await page.waitForFunction(() => !document.querySelector("#cv-toast.show"), null, { timeout: 15000 });
-    await page.click('[data-claude] [data-v="unhook"]');
-    await page.waitForSelector('[data-claude="ok"][data-hook="missing"]', { timeout: 15000 });
+    await page.click('[data-agent="claude"] [data-v="agent"]');
+    await page.waitForSelector('[data-agent="claude"][data-state="missing"]', { timeout: 15000 });
     await stateIs(page, "idle"); await page.waitForTimeout(600);
     assert.equal(await page.locator('#hud .ds-island[data-state="off"]').count(), 0);
     assert.deepEqual(page.__errors, []);

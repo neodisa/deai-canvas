@@ -589,7 +589,7 @@ test("інструмент простору: `tool:…` не доходить д
 test("AGENTS.md: читається при вході на сторінку (loadConn) і при переході в розділ; свіжий вхід скидає стан", () => {
   assert.match(fnc("loadConn"), /connAsk = null;\s*paintHome\(\);\s*\}\s*loadAgents\(\);/, "після перемикання простору — читання AGENTS.md");
   assert.match(fnc("enterHome"), /agentsSt\.spaceId = null; agentsSt\.data = null; agentsSt\.busy = false;/, "свіжий вхід не показує дані попереднього візиту");
-  assert.match(fnc("wireHome"), /case 'ag': agentsAction\(v\); break;/);
+  assert.match(fnc("wireHome"), /case 'ag': agentsAction\(v, b\); break;/);
   const b = fnc("loadAgents");
   assert.match(b, /api\(`\/api\/agents-md\?space=\$\{encodeURIComponent\(sid\)\}`\)/, "явний простір сторінки");
   assert.match(b, /seq !== agentsSt\.seq \|\| !connOpen\(\) \|\| connState\.spaceId !== sid\) return;/, "запізніла відповідь відкидається");
@@ -622,14 +622,16 @@ test("етап Е, «Застосунок»: мова — той самий swit
   assert.match(c, /finally \{\s*updateChecking = false;[\s\S]*data-th="up"\]\[data-v="check"\]'\)\?\.focus/, "фокус вертається на кнопку");
 });
 
-test("AGENTS.md, рядок «Claude Code»: «Підключити»/«Оновити» — POST {claude:true}, «Відключити» — POST {hook:false}; тост залежить від відповіді", () => {
-  const c = fnc("agentsClaude");
-  assert.match(c, /claude: true/);
-  assert.match(c, /claudeToastKey/, "вибір тосту — у чистій функції setup-model.js");
-  const u = fnc("agentsUnhook");
-  assert.match(u, /hook: false/);
-  assert.match(u, /unhookToastKey/);
-  assert.match(fnc("agentsAction"), /v === 'unhook'\) agentsUnhook\(\)/);
-  assert.match(fnc("agentsRowCall"), /agentsSt\.seq \+= 1;/, "читання, що летіло до запису, застаріло");
-  assert.doesNotMatch(fnc("agentsAction"), /await/, "writeText — у тому ж такті, що й клік");
+test("AGENTS.md, рядки агентів (план В): кнопка рядка — POST {agent, connect}; тост — за відповіддю й кнопкою; «Інший агент» копіює", () => {
+  const g = fnc("agentsAgent");
+  assert.match(g, /post\('\/api\/agents-md', \{ space: sid, agent: id, connect \}\)/);
+  assert.match(g, /toast\(t\(agentToastKey\(data, button\), name\)\)/, "вибір тосту — у чистій функції setup-model.js");
+  assert.match(g, /toast\(t\('frAgentFailed', name\)\); loadAgents\(\);/, "збій мережі — тост і перечитування");
+  assert.match(g, /adoptHookState\(sid, data\)/, "острів бачить свіжий `hook`");
+  assert.match(g, /agentsSt\.seq \+= 1;/, "читання, що летіло до запису, застаріло");
+  const a = fnc("agentsAction");
+  assert.match(a, /v === 'agent'\) agentsAgent\(b\?\.dataset\.agent, b\?\.dataset\.connect === '1', b\?\.dataset\.button\)/);
+  assert.match(a, /v === 'othercopy'\) \{ const cfg = otherAgentConfig\(a\?\.paths\?\.mcp, a\?\.space\); if \(cfg\) agentsCopy\(cfg, 'frAgentOtherCopied', null\); \}/);
+  assert.doesNotMatch(a, /await/, "writeText — у тому ж такті, що й клік");
+  assert.doesNotMatch(src, /agentsClaude|agentsUnhook|agentsRowCall|claudeToastKey|unhookToastKey/, "рядок «Claude Code» 0.33–0.41 прибрано");
 });

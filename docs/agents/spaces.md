@@ -37,16 +37,21 @@ page tree (a folder not in `pages.json`, opened by a link in the mockup) it is d
 
     GET  http://127.0.0.1:8765/api/agents-md?space=<space-id>
     POST http://127.0.0.1:8765/api/agents-md {"space": "<space-id>"}
-    POST http://127.0.0.1:8765/api/agents-md {"space": "<space-id>", "claude": true}
+    POST http://127.0.0.1:8765/api/agents-md {"space": "<space-id>", "agent": "<agent id>", "connect": true}
 
-`GET` reports the state of the space's `AGENTS.md` (`exists`, `hasBlock`, `outdated`, `newer`, the text) and of `CLAUDE.md`
-(`claude.state`: `ok`, `missing`, `no-import`, `unreadable`), plus `paths` of this installation: `deai`, `inbox`, `authoring`, `agents`.
+`GET` reports the state of the space's `AGENTS.md` (`exists`, `hasBlock`, `outdated`, `newer`, the text), of `CLAUDE.md`
+(`claude.state`: `ok`, `missing`, `no-import`, `unreadable`) and the agent rows of Settings → AGENTS.md in `agents`: `id`, `name`,
+`state`, `files`, `detected` and `ours` (an entry of ours is already in the folder) — topic `hooks`. `paths` gives this
+installation: `deai`, `inbox`, `authoring`, `agents`, and `mcp` (the `deai` MCP server, topic `mcp`).
 `POST` creates or updates the generated block between the `deai:begin` and `deai:end` markers and keeps your text around it
 byte for byte; when it creates `AGENTS.md` it also creates `CLAUDE.md` with the line `@AGENTS.md` if there is none.
-With `"claude": true` it only connects `CLAUDE.md` (adds `@AGENTS.md` at the top, or creates the file) and leaves `AGENTS.md`
-alone. Refusals: `409 no-folder` (no real folder), `409 newer` (the file comes from a newer Deai Canvas, never downgraded),
-`409 changed`, `503 unreadable`. The block refreshes itself when the canvas starts if it is stale; a file or a block that is
-absent is not created, and a block the person removed is not put back.
+With `agent` it does what that agent's row button does — `"connect": true` is «Підключити» and «Оновити», `false` is
+«Відключити» — and leaves `AGENTS.md` alone. These are the person's buttons: call them only when the person asked you to connect
+an agent. The answer adds `agent` and its new `state`; when the files could not be changed it also has `agentError`: `changed` (a
+file changed while it was written: try again) or `unreadable`, with status 200. An unknown agent or a `connect` that is not
+`true`/`false` is `400 bad-agent`. Refusals: `409 no-folder` (no real folder), `409 newer` (the file comes from a newer Deai
+Canvas, never downgraded), `409 changed`, `503 unreadable`. The block refreshes itself when the canvas starts if it is stale; a
+file or a block that is absent is not created, and a block the person removed is not put back.
 
 ## The live guide
 
