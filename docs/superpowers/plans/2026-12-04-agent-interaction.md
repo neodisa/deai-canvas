@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Виконувати лише версію плану, яку контролер переслав разом зі слотом.** Живих прогонів до слота не було (одне виконання на всі сесії — правило власника): блоки, юніт- і Python-числа зібрано генератором зі збірки над релізом `v0.41.0` (`4c50275`) і перевірено (кожен «Знайти» лягає рівно раз на свою базу, усі файли відтворюються байт у байт); живі файли виправлено за поведінкою з цього плану й перевірено лише `node --check`. Перший живий прогін — завдання 5; що він виправить, піде окремими комітами `fix(0.42): …` і в звіт.
+> **Виконувати лише версію плану, яку контролер переслав разом зі слотом.** Живих прогонів до слота не було (одне виконання на всі сесії — правило власника): блоки, юніт- і Python-числа зібрано генератором зі збірки над int `0ebacd2` (0.41 + плани А, Б, В підключення агентів) і перевірено (кожен «Знайти» лягає рівно раз на свою базу, усі файли відтворюються байт у байт); живі файли виправлено за поведінкою з цього плану й перевірено лише `node --check`. Перший живий прогін — завдання 5; що він виправить, піде окремими комітами `fix(0.42): …` і в звіт.
 
 **Мета:** рішення власника 04.12.2026 (спека `docs/superpowers/specs/2026-12-04-agent-interaction-design.md`, прототип `refs/deai-agent-interaction-2026-12-04/index.html`): прототип живий завжди; ⌥-клік ставить пін і відкриває поле; C, G і пігулка «Агент» — приціл на ОДИН клік; адресат обирають у полі — перемикач «Агент / Коментарі» (за замовчуванням «Агент», щоразу; Tab міняє, Enter надсилає, Esc скасовує); чернетка піна показує адресата формою; лічильник пігулки відкриває панель «Агент»; «+» прибрано.
 
@@ -15,7 +15,7 @@
 **Стек:** ES-модулі без збирача, `esbuild` 0.25.12 (бандл коментатора), CSS, Python (`serve.py`), `node --test`, `python3 -B -m pytest`, Playwright (chromium).
 
 **Передумови:**
-- **База** — реліз `v0.41.0` = `4c50275` (`origin/main`). Блоки зібрано генератором із збірки над `4c50275`: збірку злито з релізом, а різниця `4c50275..збірка` — лише файли цього плану.
+- **База** — гілка `feat/comment-no-mode` = `5fadc46`: int `feat/visual-v2-int` @ `0ebacd2` (реліз 0.41 + плани А, Б, В підключення агентів) і злиття документів цього плану. Блоки зібрано генератором із збірки над `0ebacd2`: збірку злито з int, а різниця `0ebacd2..збірка` — лише файли цього плану. Перезбірка з `4d1ba01` (база `4c50275`) не змінила жодного блока: правки А/Б/В у `app/app.js`, `app/i18n.js`, `app/serve.py` і `tests/live/island-wave4.test.mjs` лежать поза контекстом усіх «Знайти»; змінились лише числа прогонів.
 - **Бандл коментатора** — лише збіркою з джерел цього дерева (`cd commenter && npm run build`). Немає `commenter/node_modules` — зупиніться й спитайте контролера (`npm ci` — завантаження; локальна копія з іншого клону — теж його рішення). Готового бандла план не везе.
 
 ---
@@ -39,7 +39,7 @@
 ## Спільні правила
 
 - **Робоче дерево — поза `/tmp`** (поруч з основним клоном): живі прогони ганяють там, де їх ганяє контролер.
-- **Гілка** — `feat/comment-no-mode` просто від тегу `v0.41.0` (`4c50275`), не від гілки збірки: різниця з `4c50275` має бути чистою. План лежить на `docs/agent-interaction`; підтягніть його злиттям (лише файли документів):
+- **Гілка** — `feat/comment-no-mode` (уже є: `5fadc46` = int `0ebacd2` + злиття документів плану), не гілка збірки: різниця з `0ebacd2` має бути чистою. План лежить на `docs/agent-interaction`; підтягніть його злиттям (лише файли документів):
   ```bash
   git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com merge --no-edit docs/agent-interaction
   ```
@@ -54,10 +54,10 @@
   git add -- <нові файли> ; git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "<повідомлення>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <шляхи>
   ```
   Ніколи `git add -A` / `git add .`, ніколи `push`, `reset`, `rebase`, `amend`, `stash`. Не індексувати `commenter/.impeccable/`, `commenter/node_modules`, `docs/superpowers/specs/2026-10-20-agents-in-canvas-design.md`, `docs/superpowers/specs/2026-11-09-agents-sdk-policy-addendum.md`. Після коміту `git status --short` — без змін у файлах плану.
-- **Юніт-прогін** у кожному кроці «червоний» / «зелений» — два набори окремо, як у `package.json` (ніколи голий `node --test`):
+- **Юніт-прогін** у кожному кроці «червоний» / «зелений» — два набори окремо, як у `package.json` (ніколи голий `node --test`), кожен із тимчасовим `HOME`:
   ```bash
-  node --test tests/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
-  node --test commenter/test/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
+  HOME=$(mktemp -d) node --test tests/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
+  HOME=$(mktemp -d) node --test commenter/test/*.test.mjs 2>&1 | grep -E '^# (pass|fail)|^not ok'
   ```
   Числа в кроках — «`tests` X / Y, `commenter` A / B» (pass / fail).
 - **Python** — лише з тимчасовим `HOME` і `-B`:
@@ -116,7 +116,7 @@
 | `tests/live/agent-interaction.test.mjs` (новий), `tests/live/pin-tools.test.mjs` (переписано цілком), `tests/live/_flow-fixture.mjs`, `tests/live/agent-sources.test.mjs`, `tests/live/claude-status.test.mjs`, `tests/live/commenter-shot-local.test.mjs`, `tests/live/comments-panel.test.mjs`, `tests/live/comments-team.test.mjs`, `tests/live/comments.test.mjs`, `tests/live/flow-2c-e2e.test.mjs`, `tests/live/flow-2g1-ui.test.mjs`, `tests/live/flow-2g1.test.mjs`, `tests/live/flow-2g3.test.mjs`, `tests/live/flow-comments.test.mjs`, `tests/live/flow-edits.test.mjs`, `tests/live/flow-export.test.mjs`, `tests/live/flow-mode.test.mjs`, `tests/live/flow-walk.test.mjs`, `tests/live/frame-nav-commenter.test.mjs`, `tests/live/frame-scale.test.mjs`, `tests/live/island-wave4.test.mjs`, `tests/live/module-tools.test.mjs`, `tests/live/overview-comments.test.mjs`, `tests/live/preview-comments.test.mjs`, `tests/live/shell-typing.test.mjs`, `tests/live/tabs.test.mjs` | 4 |
 | `tests/_ds-ref/*` (оновлення еталона вітрини) | 5 |
 
-**Греп по всьому `tests/live`** (C/G, `setCommentMode`, `commentMode`, `pinAud`, `askagent`, «+», плейсхолдери, чипи адресата, лічильник) дав 44 файли. Із них змінено 25 (вище, крім нового); решту 19 перевірено читанням — їх поведінка не залежить від того, що міняє план (піни без `host.live`, превʼю, кнопка «Коментарі» лише відкриває панель): `_team-env.mjs`, `canvas`, `iterations-list`, `agent-task-edit`, `comment-goto`, `commenter-canvas-compose`, `commenter-context`, `commenter-golden`, `commenter-heavy`, `commenter-host`, `commenter-pin-audience`, `commenter-shot-real`, `commenter-shot-size`, `commenter-shot`, `commenter-theme`, `offscreen-pin`, `pin-click-scroll`, `preview-follow`, `preview-inspector`. Повторний греп на `4c50275` (ширший: ще ⌥/Alt, `KeyC`/`KeyG`, `.compose`) нових файлів, що коментують, не дав; із нових збігів `flow-view` і `flow-edit` (Alt на полотні) іде в прогін, решта (`find` — ⌘G, `flow-walk-view` — `data-pick` проходу, `shell-palette` — коментар) — ні. Усі 44 + новий + усі, хто імпортує `_flow-fixture.mjs`, читає острівець і вітрину ДС чи тисне Alt на полотні чи в інспекторі, проганяє завдання 5.
+**Греп по всьому `tests/live`** (C/G, `setCommentMode`, `commentMode`, `pinAud`, `askagent`, «+», плейсхолдери, чипи адресата, лічильник) дав 44 файли. Із них змінено 25 (вище, крім нового); решту 19 перевірено читанням — їх поведінка не залежить від того, що міняє план (піни без `host.live`, превʼю, кнопка «Коментарі» лише відкриває панель): `_team-env.mjs`, `canvas`, `iterations-list`, `agent-task-edit`, `comment-goto`, `commenter-canvas-compose`, `commenter-context`, `commenter-golden`, `commenter-heavy`, `commenter-host`, `commenter-pin-audience`, `commenter-shot-real`, `commenter-shot-size`, `commenter-shot`, `commenter-theme`, `offscreen-pin`, `pin-click-scroll`, `preview-follow`, `preview-inspector`. Повторні грепи на `4c50275` і `0ebacd2` (ширші: ще ⌥/Alt, `KeyC`/`KeyG`, `.compose`, `ds-island__pill`, `data-act="agent"`) нових файлів, що коментують, не дали (нові живі тести планів А/Б/В — `agent-connect`, `agent-show`, `agent-state`, `agents-md`, `connections`, `first-run`, `wizard` — острівця й коментування не чіпають); із нових збігів `flow-view` і `flow-edit` (Alt на полотні) іде в прогін, решта (`find` — ⌘G, `flow-walk-view` — `data-pick` проходу, `shell-palette` — коментар) — ні. Усі 44 + новий + усі, хто імпортує `_flow-fixture.mjs`, читає острівець і вітрину ДС чи тисне Alt на полотні чи в інспекторі, проганяє завдання 5.
 
 ---
 
@@ -129,9 +129,9 @@
 
 - [ ] **Крок 0: передумови.**
   ```bash
-  git rev-parse --short HEAD; git rev-parse --short 'v0.41.0^{commit}'; commenter/node_modules/.bin/esbuild --version
+  git merge-base --is-ancestor 0ebacd2 HEAD && echo base-ok; git diff --name-only 0ebacd2 HEAD; commenter/node_modules/.bin/esbuild --version
   ```
-  → `4c50275`, `4c50275`, `0.25.12` (гілка стоїть рівно на релізі). Інакше — стоп, питання контролеру. Нема esbuild — стоп, питання контролеру. Юніт-прогін → `tests` 4277 / 0, `commenter` 38 / 0. Python (`tests.test_comments_role`) → `Ran 158 tests`, `OK`.
+  → `base-ok`; лише `docs/superpowers/plans/2026-12-04-agent-interaction.md` і `docs/superpowers/specs/2026-12-04-agent-interaction-design.md`; `0.25.12`. Інакше — стоп, питання контролеру. Нема esbuild — стоп, питання контролеру. Юніт-прогін → `tests` 4283 / 0, `commenter` 38 / 0. Python (`tests.test_comments_role`) → `Ran 158 tests`, `OK`.
 
 - [ ] **Крок 1: тести.**
 
@@ -214,7 +214,7 @@ for (const [name, from, to] of [["форма полотна", "_openCanvasCompos
 console.log("live-host: ok");
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4277 / 0, `commenter` 36 / 3: падають цілими файлами `commenter/test/canvas-compose.test.mjs`, `commenter/test/live-host.test.mjs`, `commenter/test/pin-audience.test.mjs` (охоронці тексту джерела — нових місць ще нема).
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4283 / 0, `commenter` 36 / 3: падають цілими файлами `commenter/test/canvas-compose.test.mjs`, `commenter/test/live-host.test.mjs`, `commenter/test/pin-audience.test.mjs` (охоронці тексту джерела — нових місць ще нема).
 
 - [ ] **Крок 3: код.** У `commenter/src/comment-layer.js` (20 блоків, згори вниз):
 
@@ -616,7 +616,7 @@ console.log("live-host: ok");
   ```
   → змінено `app/vendor/comment-layer.min.js` і `commenter/build-stamp.json`; хеш бандла — `cc91695ace2c4373` (той самий, що в збірці плану; `build-stamp.json` → `"comment-layer.min.js": "cc91695ace2c43736857875e15457e2e10448de0787d827d0ac7e1380d1ba1a2"`). Інший хеш — стоп, звіт контролеру (інша версія esbuild чи інше джерело).
 
-- [ ] **Крок 5: зелений.** Юніт-прогін → `tests` 4277 / 0, `commenter` 39 / 0.
+- [ ] **Крок 5: зелений.** Юніт-прогін → `tests` 4283 / 0, `commenter` 39 / 0.
 
 - [ ] **Крок 6: коміт.**
   ```bash
@@ -627,7 +627,7 @@ console.log("live-host: ok");
   ```bash
   perl -pi -e 's/return !!\(this\._hostOpts && this\._hostOpts\.live\);/return !!this._hostOpts;/' commenter/src/comment-layer.js
   ```
-  Юніт-прогін → `tests` 4293 / 1 («штамп збірки відповідає поточному commenter/src»), `commenter` 38 / 1 (`commenter/test/live-host.test.mjs`). Потім `git checkout -- commenter/src/comment-layer.js` → `tests` 4277 / 0, `commenter` 39 / 0.
+  Юніт-прогін → `tests` 4299 / 1 («штамп збірки відповідає поточному commenter/src»), `commenter` 38 / 1 (`commenter/test/live-host.test.mjs`). Потім `git checkout -- commenter/src/comment-layer.js` → `tests` 4283 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -684,7 +684,7 @@ test("0.42: setIslandAgent — з лічильником оновлює його
 
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4278 / 2: два нові тести «0.42» у `tests/ds-island.test.mjs` (`agent.counter` — бейдж у сусідній кнопці…; `setIslandAgent` — з лічильником…); `commenter` 39 / 0.
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4284 / 2: два нові тести «0.42» у `tests/ds-island.test.mjs` (`agent.counter` — бейдж у сусідній кнопці…; `setIslandAgent` — з лічильником…); `commenter` 39 / 0.
 
 - [ ] **Крок 3: код.**
 
@@ -775,7 +775,7 @@ function agentHTML(agent) {
   ];
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4280 / 0, `commenter` 39 / 0.
+- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4286 / 0, `commenter` 39 / 0.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -786,7 +786,7 @@ function agentHTML(agent) {
   ```bash
   perl -pi -e 's/aria-pressed="\$\{!!c\.pressed\}"/aria-pressed="false"/' app/ds-island.js
   ```
-  Юніт-прогін → `tests` 4293 / 1: «0.42: `agent.counter` — бейдж у сусідній кнопці `.ds-island__counter[data-island=count]`, а не в пігулці…»; `commenter` 39 / 0. Потім `git checkout -- app/ds-island.js` → `tests` 4280 / 0, `commenter` 39 / 0.
+  Юніт-прогін → `tests` 4299 / 1: «0.42: `agent.counter` — бейдж у сусідній кнопці `.ds-island__counter[data-island=count]`, а не в пігулці…»; `commenter` 39 / 0. Потім `git checkout -- app/ds-island.js` → `tests` 4286 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -1529,7 +1529,7 @@ test("«Коментар» — у палітрі в усіх видах з пі�
         # Під чипом «Claude» підпису нема (власник 16.11.2026: підписи, про які не просили, загромождають форму).
 ```
 
-- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4255 / 39: `comment-aim-wiring` — 13 (усі), `island` — 8, `comments-wiring` — 7, `island-agent` — 4, `legacy-golden` — 3 (еталони палітри), `cmt-form`, `inline-confirm`, `shell-palette`, `spaces-wiring` — по 1; поза цими файлами — жодного; `commenter` 39 / 0. Python → `Ran 158 tests`, `FAILED (failures=4)`: `test_dual_audience_labels_match_dictionary`, `test_host_arg_is_a_live_prototype_without_audience_memory`, `test_shell_shares_the_pin_color_and_icons_with_the_frame`, `test_the_host_page_with_a_provider_is_the_dual_snippet`.
+- [ ] **Крок 2: червоний.** Юніт-прогін → `tests` 4261 / 39: `comment-aim-wiring` — 13 (усі), `island` — 8, `comments-wiring` — 7, `island-agent` — 4, `legacy-golden` — 3 (еталони палітри), `cmt-form`, `inline-confirm`, `shell-palette`, `spaces-wiring` — по 1; поза цими файлами — жодного; `commenter` 39 / 0. Python → `Ran 158 tests`, `FAILED (failures=4)`: `test_dual_audience_labels_match_dictionary`, `test_host_arg_is_a_live_prototype_without_audience_memory`, `test_shell_shares_the_pin_color_and_icons_with_the_frame`, `test_the_host_page_with_a_provider_is_the_dual_snippet`.
 
 - [ ] **Крок 3: код.**
 
@@ -2242,11 +2242,11 @@ export function cmtLabelsPins(tr) {
   if (s.noTeam !== true) out.push({ id: "comments", group: "gView", labelKey: "ptComment", icon: "comment", kbd: "C", act: "askagent" });   // 0.42: C — приціл, як і G
 ```
 
-- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4294 / 0, `commenter` 39 / 0. Python → `Ran 158 tests`, `OK`. Далі ширше Python, що читає `serve.py` (кілька хвилин):
+- [ ] **Крок 4: зелений.** Юніт-прогін → `tests` 4300 / 0, `commenter` 39 / 0. Python → `Ran 158 tests`, `OK`. Далі ширше Python, що читає `serve.py` (кілька хвилин):
   ```bash
-  H=$(mktemp -d) && HOME="$H" python3 -B -m unittest tests.test_serve tests.test_publish_module 2>&1 | grep -E '^(Ran|OK|FAILED)'
+  H=$(mktemp -d) && HOME="$H" python3 -B -m unittest tests.test_serve tests.test_publish_module tests.test_agent_state_serve tests.test_agent_show_serve tests.test_first_run_serve 2>&1 | grep -E '^(Ran|OK|FAILED)'
   ```
-  → `Ran 844 tests`, `OK (skipped=1)`.
+  → `Ran 885 tests`, `OK (skipped=1)`.
 
 - [ ] **Крок 5: коміт.**
   ```bash
@@ -2257,7 +2257,7 @@ export function cmtLabelsPins(tr) {
   ```bash
   perl -pi -e 's/askagent: \(\) => \{ toggleAim\(\); \}/askagent: () => { setCommentsOpen(!cmtOpen); }/' app/app.js
   ```
-  Юніт-прогін → `tests` 4293 / 1: «0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()»; `commenter` 39 / 0. Потім `git checkout -- app/app.js` → `tests` 4294 / 0, `commenter` 39 / 0.
+  Юніт-прогін → `tests` 4299 / 1: «0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()»; `commenter` 39 / 0. Потім `git checkout -- app/app.js` → `tests` 4300 / 0, `commenter` 39 / 0.
 
 ---
 
@@ -6489,7 +6489,7 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
   ```bash
   for f in tests/live/*.mjs; do node --check "$f" || echo "BAD $f"; done
   ```
-  → жодного `BAD`. Юніт-прогін → `tests` 4294 / 0, `commenter` 39 / 0 (`tests/live-ports.test.mjs` бачить три нові бази й не знаходить перетинів).
+  → жодного `BAD`. Юніт-прогін → `tests` 4300 / 0, `commenter` 39 / 0 (`tests/live-ports.test.mjs` бачить три нові бази й не знаходить перетинів).
 
 - [ ] **Крок 3: коміт.**
   ```bash
@@ -6574,7 +6574,7 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
 - [ ] **Крок 3: червоний файл.** Спершу — `superpowers:systematic-debugging`: прочитати вивід, відтворити один тест (`--test-name-pattern`), зрозуміти, хто хибить.
   - **Хибить тест** (стара поведінка, неточний селектор, час): виправити тест у межах нової поведінки з цього плану; не послаблювати перевірку, що й далі правдива.
   - **Хибить код плану** (поведінка не та, що описана в «Що міняється»): виправити в джерелі в межах рядків 1–3 таблиці погодження й перезібрати бандл, якщо це коментатор; юніт-прогін → `# fail 0`.
-  - **Падає й на базі** (`4c50275`) — це не цей план: записати в звіт, не чинити.
+  - **Падає й на базі** (`0ebacd2`) — це не цей план: записати в звіт, не чинити.
   - Будь-яка правка поза таблицею погодження — стоп, питання контролеру.
   Після правки — знову цей файл і всі файли зі списку, що ділять із ним помічник (`_flow-fixture.mjs`, `_team-env.mjs`). Коміт кожного виправлення окремо: `fix(0.42): …` з точними шляхами.
 
@@ -6584,7 +6584,7 @@ test("7: острівець за екранами (DВ11, 0.42) — «Макет
 
 ## Завдання 6: ревʼю й передача
 
-- [ ] **Крок 1: ревʼю.** Один ревʼюер (`superpowers:code-reviewer`) на весь діапазон `4c50275..HEAD`: спека, цей план (таблиця погодження, «Рішення, які план ухвалює сам»), коментатор без `host.live` байт у байт, превʼю без змін. Знахідки «важливо» — виправити в межах таблиці погодження, юніт і зачеплені живі файли — знову зелені, коміт `fix(0.42): …`.
+- [ ] **Крок 1: ревʼю.** Один ревʼюер (`superpowers:code-reviewer`) на весь діапазон `0ebacd2..HEAD`: спека, цей план (таблиця погодження, «Рішення, які план ухвалює сам»), коментатор без `host.live` байт у байт, превʼю без змін. Знахідки «важливо» — виправити в межах таблиці погодження, юніт і зачеплені живі файли — знову зелені, коміт `fix(0.42): …`.
 - [ ] **Крок 2: ворота.** `git status --short` порожній (крім ігнорованих); юніт `# fail 0`; Python `tests.test_comments_role` OK; таблиця живого прогону — усі `0`.
 - [ ] **Крок 3: передача.** SHA гілки `feat/comment-no-mode` — контролеру разом із таблицею прогону й переліком виправлень. Не зливати в int чи `main` самому, не пушити.
 
