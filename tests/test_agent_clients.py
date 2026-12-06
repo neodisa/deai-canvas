@@ -742,6 +742,23 @@ class Upgrade(Base):
         self.assertEqual(self.state('codex'), 'missing')
         self.assertEqual(log, [])
 
+    def test_the_start_never_writes_claude_md_or_gemini_md(self):
+        ac.connect(self.space, 'claude', C)
+        os.remove(self.p('CLAUDE.md'))                            # бракує лише вказівника: старт нічого не пише
+        ac.connect(self.space, 'gemini', C)
+        self.put('GEMINI.md', '# Ours, no import\n')
+        d = self.doc('.gemini/settings.json')
+        del d['mcpServers']
+        self.put('.gemini/settings.json', json.dumps(d))          # і бракує запису сервера: старт дописує лише його
+        log = []
+        self.assertEqual(ac.upgrade(self.space, C, log.append), ['gemini'])
+        self.assertFalse(os.path.exists(self.p('CLAUDE.md')))
+        self.assertEqual(self.get('GEMINI.md'), b'# Ours, no import\n')
+        self.assertEqual(self.doc('.gemini/settings.json'), golden()['gemini']['.gemini/settings.json'])
+        self.assertEqual((self.state('claude'), self.state('gemini'), log), ('old', 'old', []))
+        self.assertEqual(ac.connect(self.space, 'claude', C)['state'], 'ok')     # кнопка — пише
+        self.assertEqual(self.get('CLAUDE.md'), b'@AGENTS.md\n')
+
     def test_records_for_another_port_are_not_old(self):
         claude_hook.connect(self.space, PORT)
         self.assertEqual(ac.upgrade(self.space, ac.ctx(PORT + 1, DEAI, 'studio'), [].append), [])
@@ -754,10 +771,10 @@ class Upgrade(Base):
         log = []
         real = ac.connect
 
-        def boom(space_dir, agent_id, c):
+        def boom(space_dir, agent_id, c, **kw):
             if agent_id == 'claude':
                 raise ValueError('changed')
-            return real(space_dir, agent_id, c)
+            return real(space_dir, agent_id, c, **kw)
         with mock.patch.object(ac, 'connect', boom):
             self.assertEqual(ac.upgrade(self.space, C, log.append), ['codex'])
         self.assertEqual(log, ['agents: claude not upgraded in studio: ValueError'])

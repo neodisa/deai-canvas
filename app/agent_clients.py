@@ -845,16 +845,17 @@ def _disconnect_file(space_dir, f, rel):
     _unexclude(space_dir, rel)
 
 
-def connect(space_dir, agent_id, c):
+def connect(space_dir, agent_id, c, pointers=True):
     """«Підключити» / «Оновити»: дописати й оновити наші записи в кожному файлі агента, який не відстежує git. `ok`, `shared`,
     `elsewhere` — нічого не пишемо; `unreadable` — `OSError`; чужа зміна під час запису — `ValueError('changed')` (записані до неї
-    файли лишаються: стан покаже, що оновити). Повертає `status` після запису."""
+    файли лишаються: стан покаже, що оновити). `pointers=False` (автооновлення) — без `CLAUDE.md` і `GEMINI.md`: ці спільні файли
+    людей змінює лише кнопка. Повертає `status` після запису."""
     st = status(space_dir, agent_id, c)
     if st['state'] in ('ok', 'shared', 'elsewhere'):
         return st
     if st['state'] == 'unreadable':
         raise OSError('unreadable')
-    files = [(f, _rel(space_dir, f)) for f in BY_ID[agent_id].files]
+    files = [(f, _rel(space_dir, f)) for f in BY_ID[agent_id].files if pointers or f.kind != 'pointer']
     tracked = _tracked(space_dir, [rel for f, rel in files if f.kind != 'pointer'])
     for f, rel in files:
         if f.kind == 'pointer' or rel not in tracked:
@@ -875,17 +876,27 @@ def disconnect(space_dir, agent_id, c):
     return status(space_dir, agent_id, c)
 
 
+def _incomplete(space_dir, a, c):
+    """Автооновленню є що дописати: хоч один наш запис поза вказівниками (у файлі, якого не відстежує git) — не `ok`."""
+    files = [(f, _rel(space_dir, f)) for f in a.files if f.kind != 'pointer']
+    tracked = _tracked(space_dir, [rel for _, rel in files])
+    return any(r != 'ok' for f, rel in files if rel not in tracked for r in _results(space_dir, f, rel, c))
+
+
 def upgrade(space_dir, c, log=None):
     """Автооновлення (рішення Р2): агенти в стані `old` (частина наших записів для ЦЬОГО канваса — підключено старішим Deai)
-    доповнюються до повного набору. `stale`, `missing`, `shared`, `unreadable`, `elsewhere` — не чіпаються: запис для іншого порту
-    може належати іншому канвасу. Збій одного агента — рядок у журнал, решта йде. Повертає id оновлених."""
+    доповнюються до повного набору — без вказівників: `CLAUDE.md` і `GEMINI.md` змінює лише кнопка, тож агент, якому бракує лише
+    вказівника, лишається `old` і не чіпається. `stale`, `missing`, `shared`, `unreadable`, `elsewhere` — не чіпаються: запис для
+    іншого порту може належати іншому канвасу. Збій одного агента — рядок у журнал, решта йде. Повертає id оновлених."""
     log = log or (lambda line: print(line, file=sys.stderr))
     done = []
     for a in AGENTS:
         if status(space_dir, a.id, c)['state'] != 'old':
             continue
         try:
-            connect(space_dir, a.id, c)
+            if not _incomplete(space_dir, a, c):
+                continue
+            connect(space_dir, a.id, c, pointers=False)
             done.append(a.id)
         except Exception as e:  # noqa: BLE001 — один агент не зупиняє решту
             log(f'agents: {a.id} not upgraded in {c.space}: {type(e).__name__}')
