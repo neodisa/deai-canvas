@@ -422,7 +422,7 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
   - the mode menu, and the model menu with the thinking level (`effort`) and fast mode as sections, built from the chat's config options. The button shows a clean short name; the menu shows full names.
     - `agent` and `ultracode` are hidden, and `fast` shows only when the model offers it.
     - After a change the menus follow the `set_config_option` response, because plan mode can switch the model.
-- **«Зовні»** is today's panel: the cards plus the «Підключити агента» card with the ready prompt. No chat, no composer.
+- **«Зовні»** is today's panel: the cards plus the «Підключити агента» card with the ready prompt. No chat, no composer. Stage B adds the «agent in your window» card at the panel's bottom and the counter end-cap on the island (stage B, «Зовні»).
 - **Comment hover popover and addressee.** They stay exactly as in 0.43 (agent / comments). Only what happens after «Додати» on an agent pin changes in «Тут»: the pin joins the batch.
 - **Strings.** Every string goes through `t()` with uk/en keys (the `ag…`/`agx…` prefixes). No captions the owner did not ask for.
 
@@ -594,6 +594,26 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
    - A key is shown as a DS `kbd` next to the name: «Коментарі C», «Інспектор I», «Вказівник V».
    - Tooltips use the DS `mountTooltips`, never `title`.
 
+**«Зовні»: the designer's own agent in their own window** (owner, 07.12; decision.md, «Режим «Зовні»»; bench `#own`). Nothing is sent from the canvas: the agent takes the open comments by itself.
+
+1. **The end-cap is a counter, not a button.**
+   - It sits in the same place as B's send end-cap, but it is neutral: the number without an arrow, `--ds-press` background, and a 1 px inset seam in `--ds-line-2`.
+   - It is part of the pill, and the whole capsule is one button that opens the agent. The counter has no tooltip and no focus of its own.
+   - The pill's tooltip is «Відкрити агента над острівцем» or «… в панелі», following the remembered place (rule 4).
+   - The pill's accessible name carries the count, e.g. «Агент: працює, 2 коментарі чекають».
+2. **What it counts.** The agent comments that still wait: open agent pins that no agent has taken yet. Pins in work are not counted. With none waiting there is no end-cap.
+3. **The pill is the same as in «Тут»:** Агент / Працює… / Чекає (amber dot) / Готово. In «Зовні» the state comes from the external agent's hooks (the 0.43.1 hook beats).
+4. **In place of the composer, an «agent in your window» card.** It opens where the agent was last opened, above the island or at the bottom of the panel (rule 4). It has no input and no send. It holds:
+   - **the status:** a green dot «Підключено · Claude Code», or a grey dot «Очікує підключення»;
+   - **one line:** «Агент працює у вашому вікні. Перейдіть туди й скажіть:». When the agent is not connected: «Ваш агент ще не підключений. Скажіть йому у його вікні:»;
+   - **the ready prompt** in a field with «Скопіювати».
+     - Connected: «Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.»
+     - Not connected: the connect prompt of the 0.42 «Підключити агента» flow.
+     - Final wording is settled in the stage-B plan; there is no accepted «take the comments» prompt in the product yet;
+   - **the waiting pins:** above the island as read-only chips without ×; in the panel, rows with the state «в роботі» / «чекає» instead;
+   - **the buttons:** «У панель» / «Згорнути», or «В острівець» in the panel, as on the composer.
+5. **While the card or the panel is open there is no end-cap.** The number is visible in the chips or rows, just as send moves into the composer in «Тут».
+
 **Motion.** All durations are DS tokens × `--ds-motion`.
 
 | What | How |
@@ -620,6 +640,10 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 3. `ds-island` gets a top section for the composer, with the row centred under it.
 4. An island button+menu group (`isl-group`, `isl-menu` from v5) with no divider. The pressed state of island tools moves to `aria-pressed` (today it is the class `isl-btn--on`).
 5. `mountTooltips` gets an explicit side. Today it always places a tooltip below and flips it up only when there is no room. The island needs «above» always, e.g. `data-tip-side="above"` on the container. The bench has this as a patch in its copy of `ds/ds-tooltip.js`.
+6. For «Зовні»:
+   - `ds-island` gets a neutral counter end-cap inside the pill, e.g. `agent.count`;
+   - the DS gets a prompt block with «Скопіювати»;
+   - the chip gets a read-only variant without ×.
 
 **Kept from v5:**
 - **Two ways to select** do not conflict.
