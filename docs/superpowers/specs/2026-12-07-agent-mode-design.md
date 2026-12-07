@@ -60,13 +60,13 @@ Owner-approved (07.12):
 
 Defaults I take (the owner can overturn any):
 
-7. **The permission mode is the designer's own, and it sticks everywhere** (owner, 07.12: «то, что человек ставит, то остается и в новых задачах… если он поставил авто, пусть будет в авто везде»).
-   - It is ONE setting per machine, in `<DEAI_HOME>/agent.json` (`{version, mode, providers: {<id>: {model, effort, fast}}}`, written atomically).
-   - Changing the mode in any chat changes it for every chat in every task and space, from that chat's next turn. New chats start with it.
+7. **The permission mode sticks as the designer's default** (owner, 07.12: «то, что человек ставит, то остается и в новых задачах»; asked again the same day: «умолчание для новых», not «сразу везде»).
+   - The designer's last choice is the default for every NEW chat in every task and space. It lives in `<DEAI_HOME>/agent.json` (`{version, mode, providers: {<id>: {model, effort, fast}}}`, written atomically).
+   - Changing the mode in a chat changes that chat (from its next turn) and the default. Chats that already exist keep their own mode, shown in their composer and changed there with one click. So switching to «Авто» for one quick task never makes agents in other tasks or spaces start running commands without asking.
    - The first value on a new machine is «Правки» (Claude Code `acceptEdits`): edits inside the working folders are accepted; commands and anything outside the task ask.
    - The designer can pick «Питати» (manual), «Правки», «План» or «Авто». `bypassPermissions` is not offered.
-   - The adapter's own default is `auto`. So the runner sets the stored mode with `session/set_config_option` right after `session/new` and `session/load`, and again before a turn if the chat's mode differs.
-   - **Model, thinking level and fast mode follow the same principle as defaults** (my default): the last choice per provider becomes the default for new chats. An open chat keeps what its composer shows, because the model is part of a conversation's history.
+   - The adapter's own default is `auto`. So the runner sets the chat's mode with `session/set_config_option` right after `session/new` and `session/load`, before any prompt. A chat stores its mode in its index entry.
+   - **Model, thinking level and fast mode work the same way:** the last choice per provider becomes the default for new chats, and an existing chat keeps its own.
 8. **Process limits.** One adapter process per chat. At most 3 turns run at once on the machine; a 4th waits in a machine queue (A8a). Idle processes close after 15 minutes, or earlier when a waiting turn needs the slot (oldest idle first); a closed chat reopens with `session/load`.
 9. **The way of working is per space and per machine,** in the space's record in `<DEAI_HOME>/spaces.json`. A new space starts in «Тут» when agent mode is ready on this machine, otherwise in «Зовні».
 10. **Deai keeps no transcript of its own.** Claude Code keeps it (`~/.claude/projects/…`), and ACP `session/load` replays it. Deai keeps only a small chat index (title, time, preview).
@@ -292,7 +292,7 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
 | `POST /api/agent/permission` | task | `{chat, request, option}` |
-| `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; `mode` also writes `agent.json` (all chats, decision 7), and `model` / `effort` / `fast` update the provider's defaults for new chats |
+| `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; the chat's value is stored in its index entry, and `mode` / `model` / `effort` / `fast` also become the defaults for new chats in `agent.json` (decision 7) |
 | `GET /api/agent/batch` | task | `pending` and the live turns, for pin states and chips |
 | `POST /api/agent/batch` | task | `{add | remove: [ids]}` |
 | `GET /api/agent/events` | task | SSE (A5) |
@@ -606,7 +606,7 @@ The task moves the shell's surfaces to the DS surface tokens. It starts with bef
 
 ## 15. Answered questions (owner, 07.12)
 
-1. **The default permission mode** → the designer's own choice sticks everywhere (decision 7). «Правки» is only the first value on a new machine.
+1. **The default permission mode** → the designer's last choice becomes the default for new chats; existing chats keep their own (decision 7). «Правки» is only the first value on a new machine.
 2. **The npm registry on designers' machines** → the owner could not say. My default:
    - Install from the public npm registry on the designer's click (A1).
    - Deai's own Overview snapshots already need `npm ci` from the same registry, so a designer whose snapshots work can reach it. The owner's machine reached it in the spike.
