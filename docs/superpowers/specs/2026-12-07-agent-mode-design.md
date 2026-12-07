@@ -294,6 +294,13 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   - Every POST under `/api/agent/` requires a local Origin and `Sec-Fetch-Site: same-origin`.
   - It also requires the header `X-Deai-UI: <token>`. The token is a random 32-byte value per server process, put into the shell HTML at load.
   - The MCP server never gets the token, and the agent-mode text tells the agent the control API is not for it.
+  - **The agent-mode text** (the system-prompt append) says, in English:
+    - this is Deai Canvas agent mode, started by the designer, in task «…»;
+    - start with the `deai` `state` tool;
+    - the batch contract (A4): every pin gets an answer, `comment_resolve` when done, `comment_reply` with a question otherwise;
+    - ask through the question tool;
+    - the designer sees the canvas, not a terminal;
+    - the canvas's `/api/agent/*` control routes are not for the agent and must never be called.
   - These routes go to the internal list, so the agent guide never documents them.
   - Honest limit: a local program running as the same user can read the shell page. This stops prompt-injected use of the API, not a deliberately malicious local program.
 - **Pin texts in «Тут» are the designer's instructions to their own agent,** so they go into the prompt as requests.
@@ -363,7 +370,8 @@ Never leave a pin without an answer.
   - session data: `usage` (the latest used / size, for the stage-C ring; `_claude/rateLimit` feeds the limit error), `config` (options), `commands`;
     - `commands` is filtered to an allowlist: `compact`, `autocompact`, `context`. The user's ~250 skills are not listed;
     - `auth/status_update` notifications are dropped: they carry the account's email;
-  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol`, short text).
+  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol | gone`, short text; `gone` = the transcript is missing on load, `-32002`).
+  - These event kinds describe what happened to a chat. They are separate from the HTTP error codes of the routes (A6).
 - **The stream route.** `GET /api/agent/events?chat=<id>` with `Last-Event-ID`.
   - It replays from a per-chat ring buffer of 5 000 events, then streams.
   - Keepalive `: ping` every 15 s. Headers: `Content-Type: text/event-stream`, `Cache-Control: no-store`, no `Content-Length`.
@@ -390,18 +398,25 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `POST /api/agent/send` | task | send the batch and text (A4) |
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
-| `POST /api/agent/permission` | task | `{chat, request, option}` |
+| `POST /api/agent/permission` | task | `{chat, request, option}`; `option` is the option **kind** (`allow_once | allow_always | reject_once`), never an adapter option id |
+| `POST /api/agent/answer` | task | `{chat, request, action, content?}` → the `elicitation/create` response (A3) |
+| `GET /api/agent/asks` | machine | open asks in all tasks and spaces, for the tab dot and the toast (A8a) |
+| `POST /api/agent/update-when-idle` | machine | the updater restarts when no turn runs (A8a) |
+| `POST /api/agent/update-stop` | machine | stop every turn, then update (A8a) |
 | `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; the chat's value is stored in its index entry, and `mode` / `model` / `effort` / `fast` also become the defaults for new chats in `agent.json` (decision 7) |
 | `GET /api/agent/batch` | task | `pending` and the live turns, for pin states and chips |
 | `POST /api/agent/batch` | task | `{add | remove: [ids]}` |
 | `GET /api/agent/events` | task | SSE (A5) |
 | `POST /api/agent/way` | registry | `{space, way: "inside" | "outside"}` |
 
-Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-not-ready`, `no-chat`, `busy`, `limit`, `auth`, `not-found`, `foreign-origin`, `ui-token`.
+Errors use the existing `{ok: false, error}` shape with stable HTTP codes: `runtime-not-ready`, `no-chat`, `busy`, `limit`, `auth`, `not-found`, `foreign-origin`, `ui-token`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
+
+`GET /api/agent/chats` also returns the space's `way`. With no stored value, it is «Тут» when the runtime is ready, otherwise «Зовні» (decision 9).
 
 ### A7. UI in stage A
 
-- **Panel head.** Ways as two icon tabs «Тут» / «Зовні» with DS tooltips (the icons from prototype v4/v5, drawn with `draw-icons`), then search and close.
+- **Panel head.** Ways as two icon tabs «Тут» / «Зовні» with DS tooltips, then search and close.
+  - Stage A uses the existing `agent` and `ext` icons. The prototype's drawn icons (`draw-icons`) come with stage B.
   - Context and history buttons join in stages D and C.
 - **Status segment** (`ds-segment` with DS badges), under the head: «Чат · Відкриті · В роботі · Готові».
   - «Відкриті / В роботі / Готові» are today's cards from `renderAgentPanel`, with all their actions, filtered by state. Nothing is removed.
