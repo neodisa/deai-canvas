@@ -45,7 +45,12 @@ init({ audiences: [{ id, label, icon, color, note, private }, …],
   «Запитати агента» — `local`). Поки адресат задано, жодна з трьох форм (полотно, елемент, «Кілька») не малює чипів адресата, пін пишеться з
   цим `_aud`, а `onAudiencePick` не лунає. `null` знімає (знову чипи); невідомий `id`, одна аудиторія чи відсутній хост — `false`, нічого не
   міняється. Адресат перевіряється щоразу: коли командний канал упав і лишилась одна аудиторія, інструмент ігнорується. Без виклику
-  форма як була. Плейсхолдер за адресатом — `host.labels().placeholderLocal` / `placeholderProject`, інакше `placeholder`.
+  форма як була. Плейсхолдер за адресатом — `host.labels().placeholderLocal` / `placeholderProject`, інакше `placeholder`; підпис головної кнопки в живому хості — `submitLocal` / `submitProject`, інакше `submit`. Перемикач адресата — угорі форми.
+- **`host.startAudience`** (функція чи рядок; лише живий хост, ≥ 2 аудиторії): id аудиторії, з якої починається коментар. Питається, коли
+  приціл озброюють без явного адресата, і при ⌥-жесті (його хост не бачить); поле відкривається на ньому, перемикач — угорі форми.
+  `setCommentMode(on, aud)` приймає явного адресата другим аргументом (раніше за `startAudience`). Курсор прицілу — пін цього адресата
+  (`aim-cursor.js`: `local` — марка агента, `project` — бульбашка команди; запасний `crosshair`); на полотні його ставить хост гачком
+  `anchors.aim(css)` (порожній `css` — зняти), на сторінці — окремий `<style data-cl-aim>` (шар `[data-comment-layer]` виняток).
 - **`host.enterSends`** (булеве чи функція): коли істинне, Enter у формі надсилає коментар, Shift+Enter — новий рядок; Alt/Ctrl/Meta+Enter і Enter
   під час IME-вводу не надсилають. Без опції Enter — новий рядок, як було («Огляд», превʼю, DOM-форми).
 - **`openCompose(target)`** → `boolean`: хост відкриває форму коментаря на полотні за готовою ціллю (`rect`, `fp`, `meta`, …); `false` — не режим
@@ -92,7 +97,7 @@ init({ shotLib: 'https://example.com/html2canvas.min.js',   // власна ко
 - **`host.theme()`** → обʼєкт токенів оболонки. Дозволені імена: `s1 s2 s3 s4 line line2 hi mid lo dim sel sel-hover sel-tint-2 on-sel open
   bad local-pin`; інші ключі й значення з `;{}<>` ігноруються. Токени лягають на `.root` лише для форм (`.compose`, `.mcompose`); піни й решта
   шару без змін.
-- **`host.labels()`** → `{ placeholder, cancel, submit, target, quote, area, multiTitle, clear, placeholderLocal, placeholderProject }`; `target`/`area` — шаблони з `{tag}`
+- **`host.labels()`** → `{ placeholder, cancel, submit, target, quote, area, multiTitle, clear, placeholderLocal, placeholderProject, submitLocal, submitProject }`; `target`/`area` — шаблони з `{tag}`
   і `{text}`, `quote` — з `{text}`, `multiTitle` — з `{n}`; відсутній ключ — англійський текст; значення виводяться як текст.
 - **`shotLib`** — адреса копії `html2canvas`: `http(s):`, протокол-відносна чи відносна; інше (`javascript:`, `data:`) ігнорується, і береться CDN.
 - **Контекст піна фіксується в момент вибору цілі** (клік, виділення тексту, відпускання миші для «Області», перший елемент «Кількох»):
