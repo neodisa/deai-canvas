@@ -536,9 +536,15 @@ runs only after you trust it. The service has to allow CORS for the opaque origi
 `/published` view; Supabase does). Supabase is tested against an in-process fake REST server,
 not a real project. Screenshots are not part of the role contract: the role has no file storage, so a module may offer an optional `uploadShot` (as `supabase-comments` does with `shots_bucket`), and without it the layer keeps no uploaded screenshot.
 
+**Commenting without a mode (0.42).** A click in «Макет» always goes to the prototype. Hold **⌥** (Alt) to aim and ⌥-click to
+put a pin there and open the comment field; the prototype does not get that click. **C**, **G** or a click on the «Агент» pill
+on the island aim for the next click only. The field has an «Агент / Коментарі» switch that starts on «Агент» every time; **Tab**
+switches it, and the draft pin shows the addressee by its shape. Without team comments there is no switch (agent only); a
+published preview has no agent (team only). The counter next to the «Агент» pill opens the «Агент» panel.
+
 **The comments panel (0.26).** In the work area and on the Overview the shell has its own «Comments» panel on the right. Open it
-with the island button (it shows the number of open comments), the **C** key or ⌘K → «Comments»; **H** hides the pins while it is
-open and **Esc** closes it. It lists open comments, comments from earlier iterations (with a «carry to the current one» action) and
+with the island button (it shows the number of open comments) or ⌘K → «Comments»; opening it does not arm a comment. **H** hides
+the pins while it is open and **Esc** closes it. It lists open comments, comments from earlier iterations (with a «carry to the current one» action) and
 closed ones — with «Done · It.N» and the explanation the agent left — and searches by text or by `#N`. The «Claude / Team» channel
 switch sits in the panel header. The commenter's own handle and panel are hidden there (it only draws pins and the compose form);
 `/commented` opened without `host=1` looks exactly as before. Published previews have the same panel since 0.32 (see

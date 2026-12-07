@@ -5,10 +5,26 @@ All notable changes to Deai Canvas, newest first. Format follows
 
 ## [Unreleased]
 
-Connecting agents: a connected agent knows what is open on the canvas and what waits for it, works with the canvas through its
-own tools (MCP), and Settings → AGENTS.md connects every agent found on the computer with one button. Not released yet.
+Commenting without a mode, and connecting agents. The prototype in «Макет» stays clickable all the time: ⌥-click (or C / G
+for one comment) leaves a comment anywhere, and the comment field says who gets it — the agent or the team. A connected agent
+knows what is open on the canvas and what waits for it, works with the canvas through its own tools (MCP), and
+Settings → AGENTS.md connects every agent found on the computer with one button. Not released yet.
 
 ### Додано
+- **Commenting without a mode.** A click in «Макет» always goes to the prototype. Hold ⌥ (Alt) to aim: the cursor becomes a
+  crosshair and the element under it is outlined. ⌥-click puts a pin at that point and opens the comment field; the
+  prototype does not get that click (⌥-click on a link does not download it either). Releasing ⌥ without a click does
+  nothing.
+- **Aim for one comment.** C, G and a click on the «Агент» pill on the island aim for the next click only. After the comment,
+  Esc or pressing it again, the aim is off and the prototype is clickable again. The pill looks pressed while the aim is on.
+  The commenter's Element / Text / Multi / Area tools apply to that one comment; ⌥ alone is Element.
+- **The addressee is in the comment field.** A switch «Агент / Коментарі» sits in the field and starts on «Агент» every
+  time. Tab or a click switches it; Enter sends, Shift+Enter starts a new line, Esc cancels. The draft pin shows the
+  addressee by its shape (the agent's pin is the Deai mark, a team comment is a round bubble), and the placeholder says
+  «Що змінити?» or «Коментар». A space without team comments shows no switch (agent only); a published preview has no
+  agent, so it shows no switch either (team only).
+- Pins for the agent and for the team are on the mockup at the same time; a row in either panel leads to its own pin on
+  its own page.
 - Settings → AGENTS.md has a row for every agent found on this computer: Claude Code, Codex, Gemini CLI, Devin Desktop
   (Windsurf), Cursor, GitHub Copilot, Antigravity, Kiro, Zed, Junie, OpenCode, Kilo Code, Amp. «Підключити» writes into the
   space folder what that agent accepts: hooks for the canvas state, the `deai` MCP server and, for Claude Code and Codex, the
@@ -26,6 +42,11 @@ own tools (MCP), and Settings → AGENTS.md connects every agent found on the co
   offers «Показати», and only the designer's click moves the canvas.
 
 ### Змінено
+- C and G do the same thing now: they aim for one comment, and the addressee is chosen in the field. C no longer opens the
+  comments panel and no longer sends to the team by habit.
+- The «Агент» pill on the island: a click on its mark and name aims a comment for the agent; the counter next to it is a
+  separate button that opens and closes the «Агент» panel (with nothing open it shows «0» and still opens it). The «+»
+  button on the island is gone. «Коментарі» opens the comments panel and does not arm a comment.
 - The «Claude Code» row with its Stop hook is now one of the agent rows. `POST /api/agents-md` takes `{"agent", "connect"}`
   (`{"claude": true}` and `{"hook": false}` of older pages still work); `GET /api/agents-md` adds `agents` and `paths.mcp`.
 - At start the canvas brings agents connected by an older Deai (the Stop hook of 0.41 alone, say) up to the full set, in every
@@ -47,6 +68,11 @@ own tools (MCP), and Settings → AGENTS.md connects every agent found on the co
   cannot be read.
 - Only Claude Code and Codex get the autosync Stop hook; other clients record their edits with the `deai` tool `sync`.
 - Folders the canvas created stay after «Відключити».
+- ⌥-click works in «Макет»; «Огляд» and «Флоу» keep their own comment tools, and ⌥ does nothing during a walk through a
+  flow (C and G stop the walk, as before).
+- C or G pressed while a page is still loading in the frame is ignored: press it again.
+- If the prototype changes its page by itself (a single-page app) while the comment field is open, the draft pin stays at
+  the old point: cancel and comment again.
 
 ## [0.41.0] — 04.12.2026
 
