@@ -538,9 +538,15 @@ not a real project. Screenshots are not part of the role contract: the role has 
 
 **Commenting without a mode (0.42).** A click in «Макет» always goes to the prototype. Hold **⌥** (Alt) to aim and ⌥-click to
 put a pin there and open the comment field; the prototype does not get that click. **C**, **G** or a click on the «Агент» pill
-on the island aim for the next click only. The field has an «Агент / Коментарі» switch that starts on «Агент» every time; **Tab**
-switches it, and the draft pin shows the addressee by its shape. Without team comments there is no switch (agent only); a
-published preview has no agent (team only). The counter next to the «Агент» pill opens the «Агент» panel.
+on the island aim for the next click only. The field has an «Агент / Коментарі» switch at its top; the main button says where the
+comment goes («Надіслати агенту» / «Коментувати») and **Tab** switches both, and the draft pin shows the addressee by its shape.
+The aim carries the starting addressee: «+» in the «Коментарі» panel — the team, the «Агент» pill — the agent, C / G / ⌥-click — the
+team when that panel is open, otherwise the agent. The cursor under the aim is the pin of that addressee. Without team comments
+there is no switch (agent only); a published preview has no agent (team only). The counter next to the «Агент» pill opens the
+«Агент» panel.
+
+**After an update (0.43).** A «Що нового» card opens once per version (⌘K «Що нового в цій версії» shows it again; text in
+`app/whats-new.json`), and when agents are found in a space but none is connected, a «Підключити агента до простору» card follows.
 
 **The comments panel (0.26).** In the work area and on the Overview the shell has its own «Comments» panel on the right. Open it
 with the island button (it shows the number of open comments) or ⌘K → «Comments»; opening it does not arm a comment. **H** hides

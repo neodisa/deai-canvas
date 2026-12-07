@@ -22,6 +22,16 @@ import test from "node:test";
 
 export const VIEW = { width: 1440, height: 900 };
 
+/** 0.42 (доводка): діалог «Підключити агента до простору» зʼявляється, коли в просторі є теки агентів без підключення — а в тестах, що самі
+ *  їх перевіряють, він накрив би сторінку. `quietAgentsOffer(context)` — «вже бачили на цій версії» для кожного простору (до `goto`). */
+export const quietAgentsOffer = (target) => {
+  const version = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+  return (target.context ? target.context() : target).addInitScript((v) => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (k) { return String(k).startsWith("dc-agents-offer:") ? v : get.call(this, k); };
+  }, version);
+};
+
 /** Зупинити сервер і дочекатись виходу: наступний тест може випасти на той самий порт. */
 export async function stop(child) {
   if (child.exitCode !== null || child.signalCode) return;

@@ -1193,7 +1193,7 @@ test("30 (І-1, 0.42): команда впала — форма без пере�
   await frame.evaluate(() => window.CommentLayer.setCommentMode(true));
   await frame.click("h1");
   await frame.waitForFunction(`!!${SHADOW}.querySelector('.compose textarea')`);
-  assert.deepEqual(await chips(frame), [["local", "true"], ["project", "false"]], "після повернення команди перемикача нема, або не «Агент» типово");
+  assert.deepEqual(await chips(frame), [["local", "false"], ["project", "true"]], "після повернення команди перемикача нема, або (панель «Коментарі» відкрита, 0.42 доводка) не «Коментарі» типово");
   await frame.evaluate(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose .cancel").click());   // «Скасувати» — форма й чернетка зникають
   await frame.waitForFunction(`!${SHADOW}.querySelector('.compose textarea')`);
   await addPin(frame, "h1", "Команді після повернення", { aud: "project" });

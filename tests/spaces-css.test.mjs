@@ -54,7 +54,7 @@ test(".ctl--pri — палітра оболонки (--sel/--on-sel/--sel-hover)
   assert.ok(hover);
   assert.match(hover, /background:var\(--sel-hover\)/);
   assert.match(hover, /color:var\(--on-sel\)/);
-  assert.ok(css.indexOf(".ctl--pri:hover") > css.indexOf(".ctl:hover{"),
+  assert.ok(css.indexOf("\n.ctl--pri:hover") > css.indexOf("\n.ctl:hover{"),
     "однакова специфічність: фон ховера `.ctl--pri` мусить іти ПІСЛЯ `.ctl:hover`");
 });
 

@@ -1,0 +1,146 @@
+{
+  "0.42.0": {
+    "date": "07.12.2026",
+    "uk": {
+      "lead": "Коментуйте, не виходячи з прототипу, і підключіть свого агента до канваса.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Коментар без режиму.",
+              "d": "Прототип клікається завжди. ⌥-клік ставить коментар у будь-якому місці макета."
+            },
+            {
+              "t": "Адресат у полі.",
+              "d": "Перемикач «Агент / Коментарі» просто в полі коментаря; Tab перемикає."
+            },
+            {
+              "t": "Підключення агентів.",
+              "d": "Claude Code, Codex, Cursor і ще десять: агент бачить, що відкрито на канвасі й що чекає на нього."
+            },
+            {
+              "t": "Інструменти Deai для агента.",
+              "d": "Агент сам читає коментарі, знімає сторінки, відповідає на піни й показує вам потрібне місце."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "t": "C і G",
+              "d": "— приціл на один коментар."
+            },
+            {
+              "t": "«Агент» на острівці:",
+              "d": "клік по назві — коментар агенту, лічильник відкриває панель."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "lead": "Comment without leaving the prototype, and connect your agent to the canvas.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Commenting without a mode.",
+              "d": "The prototype stays clickable. ⌥-click leaves a comment anywhere on the mockup."
+            },
+            {
+              "t": "The addressee is in the field.",
+              "d": "An Agent / Comments switch sits in the comment field; Tab switches it."
+            },
+            {
+              "t": "Connecting agents.",
+              "d": "Claude Code, Codex, Cursor and ten more: the agent sees what is open on the canvas and what waits for it."
+            },
+            {
+              "t": "Deai tools for the agent.",
+              "d": "The agent reads comments, shoots pages, answers pins and shows you the right place."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "t": "C and G",
+              "d": "aim for one comment."
+            },
+            {
+              "t": "«Agent» on the island:",
+              "d": "a click on the name comments for the agent, the counter opens the panel."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "0.43.0": {
+    "date": "08.12.2026",
+    "uk": {
+      "lead": "Зрозуміло, кому йде коментар, і що нового після кожного оновлення.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Адресат угорі поля.",
+              "d": "Кнопка каже, куди піде коментар: «Надіслати агенту» чи «Коментувати»."
+            },
+            {
+              "t": "«+» у панелі «Коментарі».",
+              "d": "Починає коментар для команди одним кліком."
+            },
+            {
+              "t": "Курсор показує адресата.",
+              "d": "Марка Deai — агенту, бульбашка — команді."
+            },
+            {
+              "t": "Підключення агента.",
+              "d": "Знайшли агентів, а жодного не підключено — Deai запропонує підключити їх до простору."
+            },
+            {
+              "t": "«Що нового».",
+              "d": "Після оновлення — коротка картка; ⌘K «Що нового в цій версії» покаже її знову."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "lead": "See who gets a comment at a glance, and what’s new after every update.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "The addressee on top of the field.",
+              "d": "The button says where the comment goes: «Send to agent» or «Comment»."
+            },
+            {
+              "t": "«+» in the Comments panel.",
+              "d": "Starts a comment for the team in one click."
+            },
+            {
+              "t": "The cursor shows the addressee.",
+              "d": "The Deai mark for the agent, a bubble for the team."
+            },
+            {
+              "t": "Connecting an agent.",
+              "d": "Agents found but none connected — Deai offers to connect them to the space."
+            },
+            {
+              "t": "What’s new.",
+              "d": "A short card after an update; ⌘K «What’s new in this version» shows it again."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

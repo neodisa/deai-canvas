@@ -69,6 +69,22 @@ export function introCardHTML({ demo = false } = {}) {
     + `${tourHTML(3)}${row}<p data-form-error hidden></p></form>`;
 }
 
+/** Рядок одного агента (розділ AGENTS.md і діалог «Підключити агента до простору»): `r` — елемент `agentRows`; кнопка рядка — `data-v="agent"`
+    з `data-agent`, `data-connect`, `data-button`; `busy` — запис у польоті (кнопка вимкнена). */
+export function agentRowHTML(r, busy = false) {
+  const dis = busy ? " disabled" : "";
+  // кнопка → [ключ підпису, вигляд]: «Підключити» й «Оновити» — головні (наступний крок), «Відключити» — тиха
+  const BTN = { connect: ["frAgentConnect", "ctl--pri"], update: ["frAgentUpdate", "ctl--pri"], disconnect: ["frAgentDisconnect", "ctl--out"] };
+  const b = r.button ? BTN[r.button] : null;
+  return `<div class="set-row" data-agent="${esc(r.id)}" data-state="${esc(r.state)}">`
+    + `<span class="fr-ic${r.tone ? ` fr-ic--${r.tone}` : ""}"${r.tone === "ok" ? ` aria-label="${esc(t("frAgentOk"))}"` : ""}>${ico(r.icon, 16)}</span>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(r.name)}</span>`
+    + (r.word ? `<span class="set-row-s">${esc(t(r.word.key, r.word.file))}</span>` : "") + `</div>`
+    + (b ? `<div class="set-row-a"><button type="button" class="ctl ${b[1]}" data-th="ag" data-v="agent" data-agent="${esc(r.id)}"`
+      + ` data-connect="${r.button === "disconnect" ? "0" : "1"}" data-button="${r.button}"${dis}>${esc(t(b[0]))}</button></div>` : "")
+    + `</div>`;
+}
+
 /** Рядки над файлом у розділі AGENTS.md: «Запуск агента», рядок кожного агента з `agents` (план В: кнопка рядка — `data-v="agent"` з
     `data-agent`, `data-connect`, `data-button`), «Які файли пише Deai» (чи «Агентів … не знайдено») і «Інший агент». `a` — відповідь
     `GET /api/agents-md`; старий сервер без `agents` — лише «Запуск агента». */
@@ -83,19 +99,6 @@ export function agentRowsHTML(a, busy = false) {
     : "";
   if (!known) return `<div class="set-rows fr-run">${run}</div>`;
   const rows = agentRows(a.agents);
-  const dis = busy ? " disabled" : "";
-  // кнопка → [ключ підпису, вигляд]: «Підключити» й «Оновити» — головні (наступний крок), «Відключити» — тиха
-  const BTN = { connect: ["frAgentConnect", "ctl--pri"], update: ["frAgentUpdate", "ctl--pri"], disconnect: ["frAgentDisconnect", "ctl--out"] };
-  const agentRow = (r) => {
-    const b = r.button ? BTN[r.button] : null;
-    return `<div class="set-row" data-agent="${esc(r.id)}" data-state="${esc(r.state)}">`
-      + `<span class="fr-ic${r.tone ? ` fr-ic--${r.tone}` : ""}"${r.tone === "ok" ? ` aria-label="${esc(t("frAgentOk"))}"` : ""}>${ico(r.icon, 16)}</span>`
-      + `<div class="set-row-l"><span class="set-row-t">${esc(r.name)}</span>`
-      + (r.word ? `<span class="set-row-s">${esc(t(r.word.key, r.word.file))}</span>` : "") + `</div>`
-      + (b ? `<div class="set-row-a"><button type="button" class="ctl ${b[1]}" data-th="ag" data-v="agent" data-agent="${esc(r.id)}"`
-        + ` data-connect="${r.button === "disconnect" ? "0" : "1"}" data-button="${r.button}"${dis}>${esc(t(b[0]))}</button></div>` : "")
-      + `</div>`;
-  };
   const files = rows.length
     ? `<div class="set-row"><span class="fr-ic">${ico("doc", 16)}</span><div class="set-row-l"><details class="fr-files"><summary>${esc(t("frAgentsFiles"))}</summary><dl>`
       + rows.map((r) => `<dt>${esc(r.name)}</dt><dd>${r.files.map((f) => `<code>${esc(f)}</code>`).join(" ")}</dd>`).join("")
@@ -105,5 +108,5 @@ export function agentRowsHTML(a, busy = false) {
     ? `<div class="set-row"><span class="fr-ic">${ico("puzzle", 16)}</span><div class="set-row-l"><span class="set-row-t">${esc(t("frAgentOther"))}</span></div>`
       + `<div class="set-row-a"><button type="button" class="ctl ctl--out" data-th="ag" data-v="othercopy">${ico("copy")}${esc(t("frAgentOtherCopy"))}</button></div></div>`
     : "";
-  return `<div class="set-rows fr-run">${run}${rows.map(agentRow).join("")}${files}${other}</div>`;
+  return `<div class="set-rows fr-run">${run}${rows.map((r) => agentRowHTML(r, busy)).join("")}${files}${other}</div>`;
 }

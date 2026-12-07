@@ -104,7 +104,7 @@ test("пін під G: форма без чипів, плейсхолдер «Щ
   assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "false");
   assert.equal(await f.locator(".caud, .caud-b").count(), 0, "чипів адресата нема (одна аудиторія)");
   assert.equal(await f.locator("textarea").getAttribute("placeholder"), await T(page, "cmtFormPh"));
-  assert.equal((await f.locator(".save").textContent()).trim(), await T(page, "cmtFormSend"), "кнопка форми — «Надіслати» (однакова для обох адресатів)");
+  assert.equal((await f.locator(".save").textContent()).trim(), await T(page, "cmtFormSendLocal"), "кнопка форми — за адресатом: єдина аудиторія — агент");
   assert.equal(await f.locator(".cagent").count(), 0, "марки в шапці форми нема");
   assert.equal(await fr.locator("[data-comment-layer] .pin.draft.agent").count(), 1, "чернетка піна з маркою агента, поки форма відкрита");
   await f.locator("textarea").fill("Збільшити кнопку");

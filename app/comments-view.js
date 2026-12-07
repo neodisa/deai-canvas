@@ -255,8 +255,9 @@ function rowsPanelHTML(st) {
   const head = st.searching
     ? `<label class="ag-search"><input class="ag-q" id="cmt-q" value="${esc(st.query || "")}" placeholder="${esc(t("cmtSearch"))}" aria-label="${esc(t("cmtSearch"))}"></label>`
     : `<span class="ag-title">${esc(t("cmtTitle"))}</span>`;
-  /* «Додати коментар» (превʼю): там панель відкривається для читання, а режим додавання вмикає ця кнопка — перед оком, як у картках. */
-  const add = st.preview === true && typeof st.adding === "boolean" ? ib("cmtadd", t("prevAddCmt"), ico("plus", 16), ` aria-pressed="${st.adding}"`) : "";
+  /* «Додати коментар» (превʼю й оболонка): превʼю відкриває панель для читання, а режим додавання вмикає ця кнопка; в оболонці вона
+     цілить приціл на один коментар для команди — перед оком, як у картках. Без булевого `adding` кнопки нема. */
+  const add = typeof st.adding === "boolean" ? ib("cmtadd", t("prevAddCmt"), ico("plus", 16), ` aria-pressed="${st.adding}"`) : "";
   const top = `<div class="ag-top cmt-top">${head}${add}${ib("cmtpins", t("cmtPins"), ico("eye", 16), ` aria-pressed="${hidden}"`)}`
     + `${ib("cmtsearch", t("cmtSearch"), ico("search", 16))}${ib("comments", t("cmtClose"), ico("x", 16))}</div>`;
   const down = st.teamDown ? `<p class="cmt-teamdown" role="alert">${esc(t("cmtTeamDown", st.teamDown))}</p>`

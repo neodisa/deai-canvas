@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { quietAgentsOffer } from "./_spaces-kit.mjs";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -52,6 +53,7 @@ const SESSION = [["idle", null], ["reading", sess("working", "understanding")], 
 
 async function open({ lang = "uk", base = null, viewport = { width: 1440, height: 900 }, init = null, realHook = false } = {}) {
   const page = await browser.newPage({ viewport, reducedMotion: SHOTS ? "reduce" : "no-preference" });
+  await quietAgentsOffer(page);
   page.__errors = [];
   page.on("pageerror", (e) => page.__errors.push(String(e)));
   await page.addInitScript((l) => { try { localStorage.setItem("dc-lang", l); } catch { /* sandbox */ } }, lang);

@@ -3348,7 +3348,8 @@ def audiences_arg(active):
 # ручкою й панеллю — інакше схована ручка лишила б колег без коментарів.
 # 0.42 (коментар без режиму): `live` — живий прототип (приціл на один коментар, чернетка піна, Tab міняє адресата), `enterSends` — Enter
 # надсилає, `gesture` — ⌥-клік ставить пін, коли оболонка дозволяє (`window.parent.__dcCmtGesture`: «Макет», без інспектора й діалогів).
-# Адресат за замовчуванням — агент (перша аудиторія), щоразу: памʼяті вибору (`dc-cmt-aud`) більше нема.
+# Стартового адресата дає оболонка (`startAudience` → `window.parent.__dcCmtStartAud`: панель «Коментарі» відкрита — команда, інакше агент;
+# для ⌥-жесту, який оболонка не бачить); памʼяті вибору (`dc-cmt-aud`) більше нема.
 # Чому `location.origin`, а не `'*'`: батько — оболонка цього ж сервера; чужому вікну посилка не потрібна.
 HOST_ARG = """,
         host: (function () {
@@ -3361,6 +3362,7 @@ HOST_ARG = """,
             live: true,
             enterSends: true,
             gesture: function () { try { var f = window.parent && window.parent.__dcCmtGesture; return typeof f === 'function' ? !!f() : false; } catch (e) { return false; } },
+            startAudience: function () { try { var f = window.parent && window.parent.__dcCmtStartAud; if (typeof f !== 'function') return null; return f(); } catch (e) { return null; } },
             bottomInset: function () { try { var f = window.parent && window.parent.__dcIslandInset; return typeof f === 'function' ? f() : 0; } catch (e) { return 0; } },
             theme: function () { try { var f = window.parent && window.parent.__dcCmtTheme; return typeof f === 'function' ? f() : null; } catch (e) { return null; } },
             labels: function () { try { var f = window.parent && window.parent.__dcCmtLabels; return typeof f === 'function' ? f() : null; } catch (e) { return null; } }

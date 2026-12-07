@@ -17,6 +17,7 @@ import { buildContextBundle, iterationOf } from './context-bundle.js';
 import { ICONS as SET_ICONS, ICON_ATTRS } from './icons.js';
 import { LOGO_OUTLINE, LOGO_WINDOW, logoPinPath, logoPinWidth } from './logo-pin.js';
 import { audiencesHTML, notifyAudience } from './audiences.js';
+import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
@@ -584,7 +585,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .root.themed .mchead{font-size:11.5px;color:var(--dim,var(--lo));margin-bottom:8px}
     .root.themed .compose textarea,.root.themed .mcta{height:72px;background:var(--s1);color:var(--hi);border:1px solid var(--line);border-radius:var(--rsm);padding:7px 8px;font-size:13px;line-height:1.45}
     .root.themed .compose textarea:focus,.root.themed .mcta:focus{border-color:var(--sel,var(--white))}
-    .root.themed .compose .caud,.root.themed .mcompose .caud{gap:0;margin-top:8px;border:1px solid var(--line);border-radius:var(--rsm);overflow:hidden}
+    .root.themed .compose .caud,.root.themed .mcompose .caud{gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:var(--rsm);overflow:hidden}
     .root.themed .compose .caud-b,.root.themed .mcompose .caud-b{flex:1;justify-content:center;min-height:28px;border:0;border-radius:0;background:none;color:var(--dim,var(--lo));font-size:12px}
     .root.themed .compose .caud-b+.caud-b,.root.themed .mcompose .caud-b+.caud-b{border-left:1px solid var(--line)}
     .root.themed .compose .caud-b[aria-pressed="true"],.root.themed .mcompose .caud-b[aria-pressed="true"]{background:var(--sel-tint-2,rgba(255,255,255,.12));color:var(--hi)}
@@ -597,7 +598,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   `;
   /* Дозволені токени теми й підписи форми (`host.theme`, `host.labels`). */
   const THEME_KEYS = ['s1', 's2', 's3', 's4', 'line', 'line2', 'hi', 'mid', 'lo', 'dim', 'sel', 'sel-hover', 'sel-tint-2', 'on-sel', 'open', 'bad', 'local-pin'];
-  const LABEL_KEYS = ['placeholder', 'cancel', 'submit', 'target', 'quote', 'area', 'multiTitle', 'clear', 'placeholderLocal', 'placeholderProject'];
+  const LABEL_KEYS = ['placeholder', 'cancel', 'submit', 'target', 'quote', 'area', 'multiTitle', 'clear', 'placeholderLocal', 'placeholderProject', 'submitLocal', 'submitProject'];
 
   /* ===========================================================================
    * 5. Controller
@@ -647,6 +648,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this._seqHigh = this.comments.reduce((m, c) => Math.max(m, (c.meta && c.meta.seq) || 0), 0);
       try { this._seqHigh = Math.max(this._seqHigh, parseInt(localStorage.getItem(this._seqHighKey) || '0', 10) || 0); } catch (e) {}
       this.commentMode = false;
+      this._aimAud = null; this._aimCssNow = '';   // стартовий адресат прицілу (живий хост) і курсор, що зараз виставлено
       this.pending = null;
       this._buildUI();
       this._relocate();
@@ -888,6 +890,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         const alt = this._altAim(e);
         if (!this.commentMode && !alt) return;
         if (this._host.contains(e.target)) return; // ignore widget chrome
+        if (alt) this._aimAud = this._resolveAim();   // ⌥-жест: адресат за правилом хоста (скине `_aimDone`)
         if (this.anchors) { this._canvasClick(e); return; }
         const el = e.target;
         if (!this.target.contains(el)) return;
@@ -947,6 +950,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this._hoverEl = null;
       this._moveHandler = (e) => {
         const alt = this._altAim(e);
+        if (alt && !this.commentMode) this._setAimCursor(this._resolveAim() || this._liveAud());
         if (!this.commentMode && !alt) { if (this._altHl) this._setHover(false); return; }   // ⌥ відпустили — рамка жесту зникає
         if (this.anchors) { this._altHl = alt; this._canvasHover(e); return; }
         if (this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
@@ -1155,8 +1159,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
       return typingIn(e, a);
     },
-    _armComment(on) {
+    _armComment(on, aud) {
       this.commentMode = on;
+      this._aimAud = on ? this._resolveAim(aud) : null;
       if (this.anchors) {
         if (typeof this.anchors.armed === 'function') this.anchors.armed(!!on);
         if (!on) this._canvasHoverOff();
@@ -1175,12 +1180,13 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       }
       this._syncFreeze();   // the shield is only active while commenting
       this._setHover(on);
+      this._setAimCursor(on ? (this._aimAud || this._liveAud()) : null);
       this._emit('onMode', !!on);
     },
     // Публічна ручка режиму коментування. Потрібна сусіднім оверлеям (інспектор
     // канваса), щоб не тягнутись у приватне й не лишати панель режимів висіти.
-    setCommentMode(on) {
-      if (this._inited) this._armComment(!!on);
+    setCommentMode(on, aud) {
+      if (this._inited) this._armComment(!!on, aud);
       return this;
     },
 
@@ -1236,7 +1242,24 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const h = this._mcompose && this._mcompose.querySelector('.mcaud');
       if (!h) return;
       h.innerHTML = this._audChipsHTML();
-      this._wireAudChips(this._mcompose);
+      // Живий хост: перемикач — угорі форми (шаблон лишається як був — золоті еталони без хоста).
+      if (this._live() && this._mcompose.firstChild !== h) this._mcompose.insertBefore(h, this._mcompose.firstChild);
+      this._wireAudChips(this._mcompose, () => this._onMultiPick());
+      this._syncMultiSubmit();
+    },
+    /** Підпис кнопки й плейсхолдер «Кілька» за адресатом (лише живий хост; без нього — як було). */
+    _syncMultiSubmit() {
+      const mc = this._mcompose; if (!mc || !this._live()) return;
+      const L = this._labels(), aud = this._pickedAud(mc) || this._liveAud();
+      const sv = mc.querySelector('.mcsave');
+      if (sv) sv.innerHTML = icon('check') + esc(this._submitLabel(L, aud));
+      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(L, 'Leave a change request…', aud));
+    },
+    /** Перемикач у формі «Кілька» змінився: плейсхолдер і підпис кнопки — за новим адресатом. */
+    _onMultiPick() {
+      const mc = this._mcompose; if (!mc || !this._live()) return;
+      this._syncMultiSubmit();
+      const ta = mc.querySelector('.mcta'); if (ta) ta.focus();
     },
     _clearArea() { if (this._areaBox) { this._areaBox.remove(); this._areaBox = null; } this._area = null; },
     _elementAt(x, y) {
@@ -1247,7 +1270,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     _setHover(on) {
       if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
       if (!on && this.anchors) this._canvasHoverOff();
-      if (!on) this._altHl = false;
+      if (!on) { this._altHl = false; this._setAimCursor(null); }
     },
     _togglePins() {
       this._pinsHidden = !this._pinsHidden;
@@ -1302,8 +1325,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       box.className = 'compose';
       this._applyTheme(); this._themeForm(box); const L = this._labels();
       const tgt = this._targetHTML(L, t.fp && t.fp.tag || '?', t.fp && t.fp.text || '');
-      box.innerHTML = `${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
-        ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
+      box.innerHTML = `${this._audChipsHTML()}${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
+        <div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(this._submitLabel(L, this._liveAud()))}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
       /* Живий хост: чернетка піна — у точці кліку (частка `anchor` у прямокутнику цілі, як ставить пін постачальник полотна). */
       const a = t.anchor;
@@ -1398,8 +1421,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         : m === 'area' ? `${icon('area', 13)} ` + (L.area ? fillLabel(L.area, { target: desc(el) }) : `area · ${desc(el)}`)
         : sel ? (L.quote ? fillLabel(L.quote, { text: esc(sel.slice(0, 120)) }) : `on: “${esc(sel.slice(0, 120))}”`)
         : (L.target ? desc(el) : `on ${desc(el)}`);
-      box.innerHTML = `${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
-        ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
+      box.innerHTML = `${this._audChipsHTML()}${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
+        <div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(this._submitLabel(L, this._liveAud()))}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
       /* Хост: праву межу рахуємо за СПРАВЖНЬОЮ шириною композера (260 — менше за неї) і за місцем, яке тримає хост. */
       if (this._hostOpts) box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - this._hostInset() - (box.offsetWidth || 290) - 12)) + 'px';
@@ -2205,6 +2228,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     },
     /** Адресат за замовчуванням: `host.defaultAudience` (функція чи рядок), якщо він серед аудиторій, інакше перша. */
     _defaultAud(auds) {
+      if (this._aimAud && auds.some((x) => x.id === this._aimAud)) return this._aimAud;
       const d = this._hostOpts && this._hostOpts.defaultAudience;
       let v = null;
       try { v = typeof d === 'function' ? d() : d; } catch (e) { v = null; }
@@ -2231,6 +2255,14 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (!mc || !mc.classList.contains('show')) return;
       this._refreshMultiAuds();
       const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…'));
+      this._syncMultiSubmit();
+    },
+    /** Підпис головної кнопки за адресатом (живий хост): `submitLocal`/`submitProject`, інакше `submit`, інакше англійський запасний.
+     *  Без живого хоста — рівно `L.submit || 'Comment'`, як було. */
+    _submitLabel(L, a) {
+      if (!this._live()) return L.submit || 'Comment';
+      const k = a === 'local' ? 'submitLocal' : a === 'project' ? 'submitProject' : '';
+      return (k && L[k]) || L.submit || 'Comment';
     },
     /** Плейсхолдер форми за адресатом інструмента; запасний рядок — власний у кожної форми. */
     _ph(L, fallback, aud) {
@@ -2258,11 +2290,38 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     /** Живий хост: приціл діє на ОДИН коментар — форма відкрилась (чи «Кілька» надіслано), приціл знято, режим знову «Елемент». */
     _aimDone() {
       if (!this._live()) return;
+      this._aimAud = null;   // форму вже побудовано з нього (приціл чи ⌥-жест)
       if (this.commentMode) this._armComment(false);
       if (this._mode !== 'element') {
         this._mode = 'element';
         this._sh.querySelectorAll('.mode:not(.mstop):not(.mfreeze)').forEach((x) => x.classList.toggle('active', x.getAttribute('data-mode') === 'element'));
       }
+    },
+    /** Стартовий адресат прицілу (живий хост, ≥ 2 аудиторії): явний (`setCommentMode(on, aud)`) → `host.startAudience()` → `null`
+     *  (далі `_defaultAud`). Лише id з `_formAuds()`; виняток у колбеку — `null`. */
+    _resolveAim(explicit) {
+      if (!this._live()) return null;
+      const auds = this._formAuds();
+      if (!auds.length) return null;
+      const ok = (v) => (typeof v === 'string' && auds.some((x) => x.id === v) ? v : null);
+      let h = null;
+      try { const f = this._hostOpts.startAudience; h = typeof f === 'function' ? f() : f; } catch (e) { h = null; }
+      return ok(explicit) || ok(h);
+    },
+    /** Курсор прицілу (живий хост): форма піна адресата. Полотно — гачок `anchors.aim(css)`; сторінка — ледачий `<style data-cl-aim>`
+     *  (усі елементи, крім самого шару). `null` — зняти. Без живого хоста нічого не робить. */
+    _setAimCursor(aud) {
+      if (!this._live()) return;
+      const css = aud ? aimCursorCss(aud) : '';
+      if (css === this._aimCssNow) return;
+      this._aimCssNow = css;
+      if (this.anchors) { if (typeof this.anchors.aim === 'function') this.anchors.aim(css); return; }
+      if (!this._aimStyle) {
+        if (!css) return;
+        this._aimStyle = document.createElement('style'); this._aimStyle.setAttribute('data-cl-aim', '');
+        document.head.appendChild(this._aimStyle);
+      }
+      this._aimStyle.textContent = css ? `html,html *:not([data-comment-layer]){cursor:${css} !important}` : '';
     },
     /** Адресат нової форми до вибору: перемикач (≥ 2 аудиторії) — типовий; канал без команди (`local`) — агент; одна аудиторія — вона. */
     _liveAud() {
@@ -2279,6 +2338,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const aud = this._pickedAud(box);
       const ta = box.querySelector('textarea');
       if (ta) { ta.setAttribute('placeholder', this._ph(L, fallback, aud)); ta.focus(); }
+      const sv = box.querySelector('.save'); if (sv) sv.textContent = this._submitLabel(L, aud);
       this._paintDraft(aud);
     },
     /** Tab у полі (живий хост, є перемикач) — наступний адресат; без перемикача Tab лишається звичайним. */
@@ -2791,6 +2851,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     this._dead = true;   // підписки сховища без відписки гасить _onExternalChange
     if (this.store && typeof this.store.close === 'function') { try { this.store.close(); } catch (e) {} }
     if (this._hlStyle) this._hlStyle.remove();
+    if (this._aimStyle) { this._aimStyle.remove(); this._aimStyle = null; }
     (this._keyTargets || []).forEach((w) => { try { w.removeEventListener('keydown', this._keyHandler, true); } catch (e) {} });
     document.removeEventListener('click', this._clickHandler, true);
     document.removeEventListener('mouseup', this._upHandler, true);

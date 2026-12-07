@@ -59,7 +59,7 @@ for (const lang of ["uk", "en"]) {
     assert.deepEqual(m.count, { text: 2, tone: "warn" });
     assert.equal(m.alert, DICT[lang].agNoticed);
     assert.ok(!("add" in m), "0.42: «+» з моделі прибрано");
-    assert.equal(m.attrs, 'data-act="askagent"', "0.42: пігулка — приціл на один коментар (askagent)");
+    assert.equal(m.attrs, 'data-act="askagent" data-val="local"', "0.42: пігулка — приціл на один коментар агенту (askagent, data-val=local)");
     assert.equal(m.pressed, true, "пігулка натиснута, поки приціл (aim)");
     assert.deepEqual(m.counter, { label: DICT[lang].agPanel, pressed: true, attrs: 'data-act="agent"' }, "0.42: лічильник — окрема кнопка панелі «Агент»");
     assert.equal(m.key, "island");

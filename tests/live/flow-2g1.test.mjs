@@ -311,7 +311,7 @@ test("4 (P4, 0.42): пігулка «Агент» озброює однораз�
   assert.equal((await chip("project").innerText()).trim(), "Коментарі");
   assert.equal(await page.locator("[data-comment-layer] .pin.draft.agent").count(), 1, "чернетка піна з маркою агента");
   assert.equal(await page.locator("[data-comment-layer] .compose textarea").getAttribute("placeholder"), "Що змінити?");
-  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати");
+  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати агенту", "кнопка каже адресата (0.42 доводка)");
   // Tab у полі — «Коментарі»: плейсхолдер і чернетка слідують; Shift+Tab — назад
   await page.locator("[data-comment-layer] .compose textarea").focus();
   await page.keyboard.press("Tab");
@@ -319,7 +319,7 @@ test("4 (P4, 0.42): пігулка «Агент» озброює однораз�
   assert.equal(await page.locator("[data-comment-layer] .compose textarea").getAttribute("placeholder"), "Коментар");
   assert.equal(await page.locator("[data-comment-layer] .pin.draft").count(), 1);
   assert.equal(await page.locator("[data-comment-layer] .pin.draft.agent").count(), 0, "чернетка команди — без марки агента");
-  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Надіслати", "кнопка та сама для обох адресатів");
+  assert.equal((await page.locator("[data-comment-layer] .compose .save").innerText()).trim(), "Коментувати", "кнопка слідує за адресатом (0.42 доводка)");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await chip("local").getAttribute("aria-pressed"), "true", "Shift+Tab → «Агент»");
   await page.keyboard.press("Escape");

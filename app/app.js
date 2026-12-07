@@ -88,6 +88,7 @@ import {
 import { TABS_KEY, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTabs } from './tabs-model.js';
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
+import { addPressed, startAudience } from './aim-model.js';
 import { islandToolsHTML } from './island.js';
 import { browserEnv } from './motion.js';
 import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
@@ -111,7 +112,9 @@ import { mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
-import { agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
+import { agentRows, agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
+import { SEEN_VER_KEY, SEEN_WN_KEY, agentsOfferKey, agentsOfferWanted, entryFor, localizeEntry, parseVer, pickOffer, whatsNewPlan } from './offers-model.js';
+import { agentsOfferHTML, whatsNewCardHTML } from './offers-view.js';
 import {
   formFields, formPatch, initialForm, isDirty, missingRequired, refusalView, roleCardId, roleHolders,
   verdictText, writePayload,
@@ -216,6 +219,7 @@ let cmtTool = null;   // `CommentLayer.tool()` поточного виду дл�
 let cmtDelAsk = null;   // id картки, де показано питання «Видалити назавжди?» (етап В)
 /* 0.42 (коментар без режиму): приціл коментатора поточного виду — C, G і пігулка «Агент» вмикають його на ОДИН коментар, адресата обирають у полі.
    Дзеркало `commentMode` шару на екрані (істина — шар; подія `mode` оновлює). Панелі «Коментарі» й «Агент» від прицілу не залежать. */
+let cmtAimAud = null;   // адресат прицілу, який ввімкнула оболонка (`local`/`project`); `null` — приціл вимкнено чи його ввімкнув не ми
 let cmtAim = false;
 /* flow-2c: П Т-В11 — прохід «▶ Пройти»: `{ s (стан `flow-walk.js`), bar (`createWalkBar`), flowId, it }` | `null`. Лише в «Флоу»; замок полотна `walk` ⇔ `walk !== null`. Оголошено тут, а не поруч із кодом: `paintIsland` кличеться раніше. */
 let walk = null;
@@ -1376,7 +1380,11 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
    діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
 const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking;
 window.__dcCmtGesture = () => cmtGestureOk('layout');
-/* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — «Надіслати» для обох. */
+/* 0.42 (доводка): стартовий адресат ⌥-жесту й прицілу без явного адресата: панель «Коментарі» відкрита — команда, інакше агент (`aim-model.js`);
+   рамка питає це через `HOST_ARG.startAudience` (`serve.py`; пару приколює `test_comments_role`). */
+const cmtStartAud = (explicit) => startAudience({ explicit, noTeam: noTeamComments(), panelOpen: cmtOpen && !homeOpen });
+window.__dcCmtStartAud = () => cmtStartAud();
+/* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — за адресатом (`submitLocal` / `submitProject`), `submit` — запасний. */
 window.__dcCmtLabels = () => cmtLabelsPins(t);
 /**
  * Записати розмітку в контейнер, не гублячи фокус клавіатури: `innerHTML` знищує вузол, а з ним і фокус. Той самий рядок,
@@ -1458,24 +1466,27 @@ function paintIsland() {
    показує те, що відбувається (спокій «Агент», «Чекає», «Редагує»), а не «Вимкнено»; справжній стан хука — у «Підключенні».
    Читання лишається до окремого прибирання. Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»),
    але не через `agentsSt`: той перемальовує сторінку «Підключення». */
-const hookSt = { sid: null, state: null, retrySid: null, retryAt: 0 };
+const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 0 };
 const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
 function ensureHookState() {
   const sid = spaceNow()?.id ?? null;
   if (!sid || hookSt.sid === sid) return;
   if (hookSt.retrySid === sid && Date.now() < hookSt.retryAt) return;
-  hookSt.sid = sid; hookSt.state = null;
+  hookSt.sid = sid; hookSt.state = null; hookSt.agents = null;
   api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
     if (hookSt.sid !== sid) return;
     hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
+    hookSt.agents = Array.isArray(r?.agents) ? r.agents : null;   // 0.42: для пропозиції «Підключити агента до простору»
     paintIslandAgent();
+    offersTick();
   }, () => { if (hookSt.sid === sid) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
 }
 /** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
 function adoptHookState(sid, data) {
   hookSt.sid = sid;
   hookSt.state = data?.hook?.state ?? null;
+  hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
   paintIslandAgent();
 }
 /** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
@@ -2478,6 +2489,7 @@ function paintComments() {
     rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
     agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
+    adding: noTeamComments() ? undefined : addPressed({ aim: cmtAim, aud: cmtAimAud }),   // 0.42: «+» (без командного каналу кнопки нема)
     pinHTML: cmtRowPin,   // спека пінів 4: номер рядка — бульбашка ДС (модуль виду їде в превʼю й ДС не імпортує)
     replyFieldHTML: cmtReplyField,
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
@@ -2885,27 +2897,36 @@ function setCommentsOpen(on) {
 }
 /** C, G, пігулка «Агент», ⌘K (0.42): приціл на ОДИН коментар у шарі поточного виду; повторне натискання знімає. Панелей не відкриває —
  *  адресата обирають у полі (за замовчуванням агент). Прохід «Флоу» зупиняється, інспектор вимикається: обидва беруть клік по макету. */
-function toggleAim() {
+function toggleAim(aud) {
   if (homeOpen || cleanView) return;
   const L = cmtLayer();
   if (!L || typeof L.setCommentMode !== 'function') return;   // шар ще не готовий — прицілу нема куди
-  const on = !L.commentMode;
+  const want = cmtStartAud(aud);
+  /* Явний адресат («+», пігулка) при ввімкненому прицілі ІНШОГО адресата — перемикаємо, а не знімаємо. */
+  const on = L.commentMode && aud && cmtAimAud && cmtAimAud !== want ? true : !L.commentMode;
   if (on) {
     walkStop();   // flow-2c: П Т-В11 — C/G під час проходу: спершу зупинка, потім приціл
     const api = inspectorApi();
     if (api?.on) { api.set(false); paintBar(); }
   }
-  L.setCommentMode(on);
+  L.setCommentMode(on, on ? want : undefined);
   cmtAim = !!L.commentMode;
+  cmtAimAud = cmtAim ? want : null;
   cmtTool = cmtAim ? readTool(L) : null;
+  paintCmtAdd();
   paintIsland();
+}
+/** «+» у шапці панелі «Коментарі»: лише `aria-pressed` на місці (перемальовка панелі в події `mode` заборонена охоронцем). */
+function paintCmtAdd() {
+  cmtEl.querySelector('[data-act="cmtadd"]')?.setAttribute('aria-pressed', String(addPressed({ aim: cmtAim, aud: cmtAimAud })));
 }
 /** Зняти приціл шару поточного виду: Esc в оболонці, екран «Задачі», чистий перегляд, інструмент модуля, інспектор, старт проходу. */
 function aimOff() {
   const L = cmtLayer();
   if (L && L.commentMode) L.setCommentMode(false);
   if (!cmtAim) return;
-  cmtAim = false; cmtTool = null;
+  cmtAim = false; cmtAimAud = null; cmtTool = null;
+  paintCmtAdd();
   paintIsland();
 }
 /* ===== Інструменти модулів (api 2): права панель-пісочниця й міст =====
@@ -3674,7 +3695,7 @@ function cmtViewSwitch() {
   if (cmtView === surface) return;
   const was = cmtView;
   cmtView = surface;
-  cmtAim = false; cmtTool = null;   // 0.42: приціл не переходить між видами — старий шар нижче його знімає
+  cmtAim = false; cmtAimAud = null; cmtTool = null;   // 0.42: приціл не переходить між видами — старий шар нижче його знімає
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
   cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news');
   if (surface === 'overview') {
@@ -3739,6 +3760,8 @@ function onCommentsEvent(src, m) {
     const L0 = cmtLayer();
     cmtAim = L0 && typeof L0.commentMode === 'boolean' ? L0.commentMode : !!m.on;
     cmtTool = cmtAim && !homeOpen ? readTool(L0) : null;
+    if (!cmtAim) cmtAimAud = null;
+    paintCmtAdd();
     paintIsland();
   }
 }
@@ -4235,7 +4258,8 @@ const BAR_ACTIONS = {
     setCommentsOpen(!cmtOpen);
   },
   /* 0.42: C, G, пігулка «Агент» острівця, ⌘K — приціл на один коментар (адресат — у полі). */
-  askagent: () => { toggleAim(); },
+  askagent: (v) => { toggleAim(v === 'local' ? 'local' : undefined); },   // пігулка «Агент» шле `data-val="local"`; C/G/⌘K — без аргументу
+  cmtadd: () => { toggleAim('project'); },                                   // «+» у шапці панелі «Коментарі»: приціл на один коментар для команди
   /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */
   walk: () => { walkStart(); },
   /* flow-2c: П Т-В12 — експорт флоу. З `val` (пункт меню, ⌘K) — запуск виду; без нього — відкрити меню. `exportmore` — пункт «Експорт…» у «⋯» (кнопка на вузькому вікні схована): те саме меню, але на «⋯». */
@@ -4509,6 +4533,7 @@ const BAR_ACTIONS = {
   feedback: (val, el) => openFeedback(el?.closest?.('#hud') ? el : null),
   intro: () => openIntro(),
   updatenotes: () => openUpdateDialog(),
+  whatsnew: () => { const e = whatsNewFor(updateInfo?.current); if (e) openWhatsNew([{ version: updateInfo.current, ...e }], false); },   // ⌘K: запис поточної версії завжди, `*-seen` не пише
   updatecheck: () => checkUpdateNow(),
 
   // ── крошка ітерації: дії, яких у старій смузі не було зовсім (лише в
@@ -4773,6 +4798,7 @@ async function pollUpdate() {
   updateMisses = st.misses;
   const changed = JSON.stringify(st.info) !== JSON.stringify(updateInfo);
   updateInfo = st.info;
+  offersCheckWhatsNew();
   tellRestartOnce(next);
   if (changed && barSeeded) paintBar();
   if (changed) repaintSettingsSec('upd');
@@ -4956,6 +4982,124 @@ async function fetchFeedbackPreview(sess) {
 /* ⌘K «Знайомство з канвасом» (0.33.0): картка `askForm` без якоря (модальна, як решта діалогів оболонки). Esc і «Закрити»
    закриває оболонка; клік по підкладці — тут (у загальних діалогах він навмисно НЕ закриває: там бувають руйнівні питання,
    а тут питання нема). «Відкрити демо» — лише коли є поточний простір. */
+/* ===== Діалоги після оновлення (0.42, доводка): «Що нового» і «Підключити агента до простору» =====
+   Спека 2026-12-07, розд. 5–6; правила — `offers-model.js`, розмітка — `offers-view.js`. Черга: спершу «Що нового», потім «Підключити»;
+   ніколи поверх іншого діалогу чи палітри (`shellModalOpen`) — тоді чекаємо (`offersTick` перевіряє раз на 1,5 с, лише поки є що показувати).
+   «Що нового» — раз на версію в цьому браузері (`dc-whatsnew-seen`), «Підключити» — раз на простір на версію (`dc-agents-offer:<id>`). */
+let whatsNewData = null;        // `app/whats-new.json`; `null` — не завантажено / нема
+const offerSt = { wnLoaded: false, wnChecked: false, wnPlan: null, open: false, timer: null };
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища — лише цей сеанс */ } };
+const whatsNewFor = (v) => (whatsNewData && v ? entryFor(whatsNewData, v) : null);
+async function loadWhatsNew() {
+  try { const r = await fetch('/app/whats-new.json', { cache: 'no-cache' }); whatsNewData = r.ok ? await r.json() : null; }
+  catch (e) { whatsNewData = null; }
+  offerSt.wnLoaded = true;
+  offersCheckWhatsNew();
+}
+/** Один раз після того, як відомі і дані, і поточна версія: що показати з «Що нового». Ключ `dc-version-seen` — завжди поточна версія. */
+function offersCheckWhatsNew() {
+  const cur = updateInfo?.current;
+  if (offerSt.wnChecked || !offerSt.wnLoaded || typeof cur !== 'string' || !cur) return;
+  offerSt.wnChecked = true;
+  const plan = whatsNewPlan({ data: whatsNewData, current: cur, lastUpdate: updateInfo.last_update, seenVer: lsGet(SEEN_VER_KEY), seenWn: lsGet(SEEN_WN_KEY) });
+  /* Діалог ще не бачили — `dc-version-seen` пишемо при його закритті (разом із `dc-whatsnew-seen`): закрита вкладка не губить «Що нового». */
+  if (plan.nextSeenVer && !plan.show) lsSet(SEEN_VER_KEY, plan.nextSeenVer);
+  if (plan.show) offerSt.wnPlan = plan;
+  offersTick();
+}
+/** Агенти поточного простору, яких варто запропонувати підключити (правило — `agentsOfferWanted`); `null` — не зараз. */
+function agentsOfferNow() {
+  const sid = spaceNow()?.id ?? null;
+  const cur = updateInfo?.current;
+  if (!sid || hookSt.sid !== sid || !cur || !offerSt.wnChecked) return null;
+  return agentsOfferWanted(hookSt.agents, { stored: lsGet(agentsOfferKey(sid)), current: cur }) ? { sid, current: cur } : null;
+}
+function offersTick() {
+  if (offerSt.timer) { clearTimeout(offerSt.timer); offerSt.timer = null; }
+  const ao = offerSt.wnPlan ? null : agentsOfferNow();
+  const pick = pickOffer({ hasWhatsNew: !!offerSt.wnPlan, hasAgents: !!ao, blocked: offerSt.open || shellModalOpen() });
+  if (pick === 'wait') offerSt.timer = setTimeout(offersTick, 1500);
+  else if (pick === 'whatsnew') { const p = offerSt.wnPlan; offerSt.wnPlan = null; openWhatsNew(p.entries, true); }
+  else if (pick === 'agents') openAgentsOffer(ao.sid, ao.current);
+}
+/** Закрити картку кліком по підкладці (у загальних діалогах це навмисно не діє; тут питання нема, лише повідомлення чи нешкідлива пропозиція). */
+const closeOnScrim = (form, sel) => {
+  const scrim = form.closest('.cv-ask-scrim');
+  scrim?.addEventListener('click', (e) => { if (e.target === scrim) form.querySelector(sel)?.click(); });
+};
+/** «Що нового»: `entries` — записи з версіями (новіші вище). `mark` — закриття пишемо в `dc-whatsnew-seen` (⌘K — ні). */
+async function openWhatsNew(entries, mark) {
+  const cur = updateInfo?.current;
+  if (offerSt.open || !entries?.length || typeof cur !== 'string') return;
+  offerSt.open = true;
+  const lang = getLang();
+  const loc = entries.map((e) => { const l = localizeEntry(e, lang); return l && { ...l, version: e.version }; }).filter(Boolean);
+  const mm = parseVer(cur)?.slice(0, 2).join('.') ?? cur;
+  try {
+    await askForm(() => whatsNewCardHTML({ title: t('wnTitle', mm), entries: loc, okLabel: t('wnOk'), groupLabel: (k) => t(`wnGroup_${k}`) }),
+      { onMount: (form) => closeOnScrim(form, '[data-a="ok"]') });
+  } finally {
+    offerSt.open = false;
+    if (mark) { lsSet(SEEN_WN_KEY, cur); lsSet(SEEN_VER_KEY, cur); }
+    offersTick();
+  }
+}
+/** «Підключити агента до простору»: рядки агентів із відповіді `GET /api/agents-md` (раз на простір, `hookSt`); дії — як у Налаштуваннях
+ *  (`POST /api/agents-md {space, agent, connect}`), але над локальним станом діалогу, а не `agentsSt` (той перемальовує «Підключення»). */
+async function openAgentsOffer(sid, cur) {
+  if (offerSt.open) return;
+  offerSt.open = true;
+  const space = spaceNow();
+  const st = { agents: hookSt.agents ?? [], busy: false };
+  const html = () => {
+    const rows = agentRows(st.agents);
+    return agentsOfferHTML({ title: t('aoTitle', space?.name ?? sid), rows, busy: st.busy, any: rows.some((r) => r.state === 'ok'),
+      laterLabel: t('aoLater'), doneLabel: t('aoDone') });
+  };
+  try {
+    await askForm(html, {
+      onMount(form) {
+        closeOnScrim(form, '[data-a="cancel"], [data-a="ok"]');
+        /* `askForm` вішає «Не зараз» один раз на ПЕРВИННУ кнопку; `replaceChildren` її знищив би — тож пересаджуємо первинну на місце
+           нової (мітка та сама), а поки іде запит, клік по ній гасимо ще в захопленні. */
+        const cancel0 = form.querySelector('[data-a="cancel"]');
+        form.addEventListener('click', (ev) => { if (st.busy && ev.target.closest('[data-a="cancel"]')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+        const repaint = () => {
+          if (!form.isConnected) return;
+          const tpl = document.createElement('template');
+          tpl.innerHTML = html();
+          const next = tpl.content.firstElementChild;
+          const fresh = next.querySelector('[data-a="cancel"]');
+          if (fresh && cancel0) { cancel0.className = fresh.className; cancel0.textContent = fresh.textContent; cancel0.toggleAttribute('data-autofocus', fresh.hasAttribute('data-autofocus')); fresh.replaceWith(cancel0); }
+          form.replaceChildren(...next.childNodes);
+          form.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
+        };
+        form.addEventListener('click', async (ev) => {
+          const b = ev.target.closest('[data-th="ag"][data-v="agent"]');
+          if (!b || st.busy) return;
+          const id = b.dataset.agent, button = b.dataset.button;
+          const name = st.agents.find((x) => x?.id === id)?.name ?? id;
+          st.busy = true; repaint();
+          let data = null;
+          try { data = await post('/api/agents-md', { space: sid, agent: id, connect: b.dataset.connect === '1' }); } catch (e) { data = null; }
+          st.busy = false;
+          if (data && Array.isArray(data.agents)) { st.agents = data.agents; if (spaceNow()?.id === sid) adoptHookState(sid, data);   // простір міг змінитись, поки летів запит
+            toast(t(agentToastKey(data, button), name)); }
+          else toast(t('frAgentFailed', name));
+          repaint();
+        });
+      },
+    });
+  } finally {
+    offerSt.open = false;
+    lsSet(agentsOfferKey(sid), cur);   // закриття будь-яким способом — до наступного оновлення
+    offersTick();
+  }
+}
+/* Для живих тестів: примусове повторне питання про оновлення й нова перевірка «Що нового». */
+window.__dcWhatsNewCheck = async () => { offerSt.wnChecked = false; await pollUpdate(); offersCheckWhatsNew(); };
+
 let introOpen = false;
 async function openIntro() {
   if (introOpen) return;
@@ -8521,6 +8665,11 @@ let cvx = 0, cvy = 0, cvscale = 1, cards = [];
 /* Режим коментування коментатора полотна (етап 2 T-45): клік по кадру тоді —
    коментар, а не «відкрити кадр». Прапорець ставить сам коментатор (`armed`). */
 let commentArmed = false;
+/** Курсор прицілу полотна: клас + змінна `--cv-aim-cursor` на вузлі (CSS: `.cv-aim` / `.fv-host.fv-aim`); порожній `css` — зняти. */
+function aimCursorOn(el, cls, css) {
+  el.classList.toggle(cls, !!css);
+  if (css) el.style.setProperty('--cv-aim-cursor', css); else el.style.removeProperty('--cv-aim-cursor');
+}
 /** Колбеки хоста коментатора полотна (панель коментарів — оболонки, 0.26.0): коментатор живе в цьому ж вікні й кличе приймач напряму.
  *  Спільні для кожного полотна (зараз лише «Огляд», `src = 'canvas'`; Т-В10b — ще й «Флоу»), `extra` перекриває чи доповнює. */
 function commentsHost(src, extra = {}) {
@@ -8535,9 +8684,11 @@ function commentsHost(src, extra = {}) {
     /* `onReady` летить ВСЕРЕДИНІ `init()`, коли `ovc.layer` ще не присвоєно (присвоєння — після повернення з `init`):
        мікрозадача дає присвоїти, і `cmtLayer()` уже бачить шар (знімок, режим коментування при відкритій панелі). */
     onReady: () => queueMicrotask(() => onCommentsEvent(src, { ev: 'ready' })),
-    /* 0.42: живий прототип — приціл на один коментар, чернетка піна, Tab міняє адресата; Enter надсилає. Адресат за замовчуванням — агент (перший), щоразу: вибір не памʼятається. */
+    /* 0.42: живий прототип — приціл на один коментар, чернетка піна, Tab міняє адресата; Enter надсилає. Стартового адресата дає `startAudience` (правило від стану панелі), вибір не памʼятається. */
     live: true,
     enterSends: true,
+    /* Стартовий адресат ⌥-жесту (панель «Коментарі» відкрита — команда, інакше агент); приціл C/G/«+»/пігулки несе явного адресата. */
+    startAudience: () => cmtStartAud(),
     /* ⌥-клік по кадру — пін без прицілу (власник 04.12: «⌥ всюди»), коли цей вид на екрані й клік нічий інший (`cmtGestureOk`). */
     gesture: () => cmtGestureOk(src === 'flow' ? 'flow' : 'overview'),
     onChange: (snapshot) => onCommentsEvent(src, { ev: 'change', snapshot }),
@@ -8575,6 +8726,7 @@ const ovc = overviewComments({
   audiences: cmtAudiences,
   onCluster: clusterPanel,   // Т-В20b: те саме правило, що на «Флоу» (`ensureFlc`)
   onArmed: (on) => { commentArmed = !!on; canvasEl.classList.toggle('cv-commenting', commentArmed); },
+  onAim: (css) => aimCursorOn(canvasEl, 'cv-aim', css),   // 0.42: курсор прицілу — пін стартового адресата
   /* Панель коментарів — оболонки (0.26.0): коментатор полотна живе в цьому ж вікні й кличе приймач напряму. */
   host: commentsHost('canvas'),
   offLabel: (n) => t('pinsOffFrame', n),
@@ -9117,6 +9269,7 @@ pollClaude();
 pollClaudeAll();
 /* Оновлення інструмента: перший знімок одразу, ще один — коли сервер вже встиг першу перевірку тегів (вона стартує за кілька секунд
    після запуску; без цього пігулка зʼявилась би лише за півгодини), далі раз на півгодини. Сам remote питає сервер, не вкладка. */
+loadWhatsNew();
 pollUpdate();
 setTimeout(pollUpdate, 20000);
 setInterval(pollUpdate, UPDATE_POLL_MS);
@@ -10455,6 +10608,7 @@ function ensureFlc() {
     onCluster: clusterPanel,
     audiences: cmtAudiences,
     /* Режим коментування = замок полотна `comment`: вузли без кадру не тягаються й не виділяються, кадр бере коментатор. (Замок проходу `walk` — окремо: `onArmed(false)` його не чіпає.) */
+    onAim: (css) => aimCursorOn(flowHostEl, 'fv-aim', css),   // 0.42: той самий курсор прицілу, що на «Огляді»
     onArmed: (on) => { if (on) view.setLock('comment'); else if (view.kit().locked() === 'comment') view.setLock(null); },   // знімаємо лише СВІЙ замок: замок проходу `walk` не наш
     host: commentsHost('flow', { bottomInset: () => islandInsetOver(flowRootEl.getBoundingClientRect()), enterSends: true }),
     offLabel: (n) => t('pinsOffFrame', n),
@@ -11549,6 +11703,7 @@ function paletteState() {
     spaceId: st.space?.id ?? null,
     space: st.space ? { id: st.space.id, capabilities: st.space.capabilities, compat: st.space.compat, tools: st.space.tools } : null,
     update: st.update,
+    whatsNew: !!whatsNewFor(updateInfo?.current),   // 0.42: є запис «Що нового» поточної версії
     hasTask: !!st.taskId,
     noTeam: noTeamComments(),
     walkable: mode3() === 'flow' && walkOk(walkFlow()),   // flow-2c: П Т-В11

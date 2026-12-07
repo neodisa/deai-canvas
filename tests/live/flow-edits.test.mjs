@@ -802,8 +802,8 @@ test("Б17a-11. острівець «Флоу»: порядок [пігулка 
   const page = await openFlowMode(page0());
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
-    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === order.indexOf("askagent") + 1 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пігулка лічильник] | V H S D A | C | баг: ${order}`);
+    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent:local" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === order.indexOf("askagent:local") + 1 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пігулка лічильник] | V H S D A | C | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
@@ -1764,7 +1764,8 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       const card = (id) => page.locator(`#agent-panel [data-it="${id}"]`);
       /* острівець: пігулка | V H S D A | … | ↶ ↷ */
       const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => (b.dataset.act || "") + (b.dataset.val ? `:${b.dataset.val}` : "")));
-      assert.equal(order[0], "askagent", "пігулка першою");
+      /* 0.43: пігулка несе адресата — `data-val="local"` (приціл від неї стартує з агента). */
+      assert.equal(order[0], "askagent:local", "пігулка першою");
       assert.equal(order[1], "agent", "лічильник (панель «Агент») — окрема кнопка одразу за пігулкою, «+» нема (0.42)");
       assert.deepEqual(order.slice(2, 7).map((x) => x.split(":")[0]), ["fxtool", "fxtool", "fxtool", "fxtool", "fxtool"], "V H S D A");
       assert.equal(new Set(order.slice(2, 7)).size, 5);

@@ -1934,9 +1934,11 @@ class DualPagesTest(PagesEnv):
         self.assertIn('enterSends: true,', serve.HOST_ARG)
         self.assertIn('gesture: function', serve.HOST_ARG)
         self.assertIn('window.parent.__dcCmtGesture', serve.HOST_ARG)
+        self.assertIn('startAudience: function', serve.HOST_ARG)   # 0.42 (доводка): стартовий адресат ⌥ — правило від панелі оболонки
+        self.assertIn('window.parent.__dcCmtStartAud', serve.HOST_ARG)
         for gone in ('defaultAudience', 'onAudiencePick', 'dc-cmt-aud', 'localStorage'):
             self.assertNotIn(gone, serve.HOST_ARG, gone)
-        for key in ('live', 'enterSends', 'gesture'):   # превʼю лишається звичайним коментатором
+        for key in ('live', 'enterSends', 'gesture', 'startAudience'):   # превʼю лишається звичайним коментатором
             self.assertNotIn(key + ':', serve.PREVIEW_HOST_ARG, key)
 
     def test_shell_shares_the_pin_color_and_icons_with_the_frame(self):
@@ -1981,6 +1983,8 @@ class DualPagesTest(PagesEnv):
                 js = fh.read()
             self.assertIn('window.__dcCmtTheme = ', js, name)
             self.assertIn('window.__dcCmtLabels = ', js, name)
+        with open(os.path.join(base, 'app.js'), encoding='utf-8') as fh:
+            self.assertIn('window.__dcCmtStartAud = ', fh.read(), 'пара startAudience ↔ __dcCmtStartAud')
         # превʼю: острівця/адресатів нема, а охоронець походження й `userName` на місці
         self.assertIn("window.parent === window || window.parent.__dcPreviewShell !== 2", serve.PREVIEW_HOST_ARG)
         self.assertIn('userName: function', serve.PREVIEW_HOST_ARG)

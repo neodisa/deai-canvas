@@ -23,12 +23,12 @@ export function cmtTheme(cs) {
 }
 
 /**
- * Підписи форми піна в Deai (0.42, адресат у полі): ті самі, що `cmtLabels`, плюс кнопка «Надіслати» й плейсхолдери за
+ * Підписи форми піна в Deai (0.42, адресат у полі): ті самі, що `cmtLabels`, плюс кнопка за адресатом (`submitLocal` «Надіслати агенту» / `submitProject` «Коментувати»; `submit` — запасний) й плейсхолдери за
  * адресатом, якого обирає перемикач (`local` — агент: «Що змінити?», `project` — коментарі: «Коментар»). Превʼю (`ext-shell.js`)
  * лишає `cmtLabels`: текст кнопки в опублікованих превʼю не міняється.
  */
 export function cmtLabelsPins(tr) {
-  return { ...cmtLabels(tr), submit: tr("cmtFormSend"), placeholderLocal: tr("cmtFormPh"), placeholderProject: tr("ptComment"),
+  return { ...cmtLabels(tr), submit: tr("cmtFormSend"), submitLocal: tr("cmtFormSendLocal"), submitProject: tr("cmtFormSendProject"), placeholderLocal: tr("cmtFormPh"), placeholderProject: tr("ptComment"),
     tagNames: { a: tr("fgUTagA"), button: tr("fgUTagButton"), input: tr("fgUTagInput"), img: tr("fgUTagImg"), h1: tr("fgUTagHeading"), h2: tr("fgUTagHeading"), h3: tr("fgUTagHeading") } };
 }
 
