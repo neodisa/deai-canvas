@@ -30,7 +30,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { askNo, pickFromCatalog, guardRealDeai, goTasks, menuDisable, postJson, sleep, stop, waitBadge } from "./_spaces-kit.mjs";
+import { askNo, pickFromCatalog, guardRealDeai, goTasks, menuDisable, postJson, sleep, stop, waitBadge, quietAgentsOffer } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { hermeticLiga } from "./_liga-supabase.mjs";
 
@@ -147,6 +147,7 @@ async function newPage(t, url) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await hermeticLiga(context, { seen: SEEN });
   t.after(() => context.close());
+  await quietAgentsOffer(context);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));

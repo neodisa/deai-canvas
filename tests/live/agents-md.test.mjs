@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { VIEW, guardRealDeai, stop, waitBarReady } from "./_spaces-kit.mjs";
+import { VIEW, guardRealDeai, stop, waitBarReady, quietAgentsOffer } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 
 const PORT_BASE = 29000;
@@ -49,6 +49,7 @@ async function boot(t, portBase, file, agents = {}) {
   const context = await browser.newContext({ viewport: VIEW });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   t.after(() => context.close());
+  await quietAgentsOffer(context);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
