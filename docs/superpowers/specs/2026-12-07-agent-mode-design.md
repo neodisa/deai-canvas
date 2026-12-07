@@ -64,7 +64,7 @@ Defaults I take (the owner can overturn any):
    - Edits inside the working folders are accepted; commands and anything outside the task ask.
    - The designer can pick «Питати» (manual), «План» or «Авто».
    - `bypassPermissions` is not offered.
-8. **Process limits.** One adapter process per chat. At most 3 chats run at once; a 4th closes the oldest idle one, which can be reopened later. An idle process closes after 15 minutes.
+8. **Process limits.** One adapter process per chat. At most 3 turns run at once on the machine; a 4th waits in a machine queue (A8a). Idle processes close after 15 minutes, or earlier when a waiting turn needs the slot (oldest idle first); a closed chat reopens with `session/load`.
 9. **The way of working is per space and per machine,** in the space's record in `<DEAI_HOME>/spaces.json`. A new space starts in «Тут» when agent mode is ready on this machine, otherwise in «Зовні».
 10. **Deai keeps no transcript of its own.** Claude Code keeps it (`~/.claude/projects/…`), and ACP `session/load` replays it. Deai keeps only a small chat index (title, time, preview).
 11. **Agent output is untrusted text.** It is always escaped and rendered by a minimal in-house renderer (paragraphs, lists, inline and block code, links as text). Markdown libraries are not vendored in stage A.
@@ -336,7 +336,51 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
   - Two canvas windows on one task: one chat and one stream for both. Either can send, answer or stop.
   - Switching task while a turn runs: the turn goes on, and the island of the other task shows that task's own state.
 - **Where agent mode is not offered.** Spaces without a folder (implicit), public previews, Overview and Flow get no agent mode in stage A. Comment tools there are unchanged.
-- **Over the limit.** A 4th running chat (the 4th send while 3 turns run) gets `limit`: «Зачекайте, поки інша розмова закінчить».
+- **Over the limit.** See A8a: a 4th turn waits in the machine queue instead of failing.
+
+### A8a. Parallel work: several tasks, several agents, one task
+
+The designer works on several tasks at once, with Claude Code now and other providers later. These are the rules.
+
+**Across tasks (the normal case).**
+- Each task has its own chat, batch and turn. Up to 3 turns run at once on the machine, in any tasks and any spaces, with any providers.
+- **The 4th turn waits.** A send beyond the limit does not fail: the turn becomes `queued` with the reason `slot`. It starts by itself when a running turn ends, in send order. Its island and tab show «Чекає черги»; × on the queue line cancels it.
+- **Memory.** Running turns count toward the limit; idle processes do not, but they are closed first, oldest idle first, when a waiting turn needs room. The limit is a constant, kept low because each turn runs node plus `claude`.
+- **Every task shows its own state.** The tab dots and the «Задачі» cards already show it, and with space-scoped beats (0.43.1) the same task id in two spaces does not cross-light.
+- **Background asks.** A permission or question ask in a task the designer is not looking at:
+  - the tab dot turns «Чекає»;
+  - one DS toast appears with «Відкрити»: «Агент у задачі «…» чекає дозволу»; it is shown once per ask, never repeated;
+  - the Dock badge counts the waiting asks;
+  - the ask waits; it never auto-allows or times out.
+- **Deleting a task** while its agent works: the existing «AI працює» question already guards deletion (it reads the same beats). On confirm, the turn is cancelled and the process stopped before the folder goes to the trash.
+- **Renaming or moving a task** while its agent works: the turn goes on in the folder it started in. If the folder disappears, the turn fails, its pins go `back`, and the chat reopens in the new folder.
+
+**Within one task.**
+- **One running turn per task**, whatever the chat or provider, because two agents writing the same pages at once would overwrite each other.
+  - A send in another chat of the same task while a turn runs becomes that task's `queued` turn and starts after it. The queue line names the chat it is waiting for.
+- **One batch per task.** The batch belongs to the task, not to a chat, and goes to the task's current chat. The current chat is the last one opened or created.
+- **Agent mode and the designer's own window on the same task.**
+  - Both can be active: «Тут» in the canvas, and Claude Code in the designer's terminal connected by hooks.
+  - When a hook beat for the same task arrives while a runner turn is running, the composer shows a quiet warning on the send button (tooltip «У цій задачі вже працює агент у вашому вікні»). The beats were made space-scoped in 0.43.1, so this check is exact.
+  - The canvas does not block it, because it cannot stop the designer's terminal.
+- **No double work on batch pins.**
+  - In «Тут», pins in `pending` or in a running or queued turn are marked as taken by the canvas agent.
+  - The three state lines (`agent_state.build`) do not count them as waiting work. The MCP `comments` tool lists them with `inBatch: true`, so an external agent leaves them alone.
+  - The canvas agent itself gets them in its prompt and answers them by id.
+- **Switching the way of working while a turn runs.**
+  - «Тут» → «Зовні»: the running turn finishes. The pending batch dissolves into ordinary open agent pins, which the external agent then sees.
+  - «Зовні» → «Тут»: open unsent agent pins join `pending` (A4).
+
+**Settings during a turn.**
+- **Model, thinking level, fast mode and permission mode** changed while a turn runs apply from the next turn. The menu shows the new value marked «з наступного ходу». They are sent with `session/set_config_option` when the turn ends.
+- **Provider switch while a turn runs** is not offered: the provider section of the menu is disabled with the tooltip «Зупиніть або дочекайтесь кінця ходу». When idle, it opens a new chat (stage E).
+
+**Canvas lifecycle.**
+- **Self-update during turns.** The updater does not restart the canvas while any turn runs or is queued.
+  - «Оновити» then says «Агенти працюють у N задачах» and offers «Оновити, коли закінчать» (the restart waits for the last turn) or «Зупинити й оновити».
+  - Automatic update checks never restart over running turns.
+- **Sleep and wake.** The adapter process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the chat reloads with `session/load`.
+- **A silent agent.** No events for 20 minutes while a turn is `running` (not waiting on an ask) shows «Агент мовчить 20 хв» on the turn with «Зупинити» and «Чекати далі». Nothing is killed automatically.
 
 ### A9. Tests
 
@@ -355,6 +399,15 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
 - **Live** (fake agent, temp `HOME`/`DEAI_HOME`, never ports 8765/4317):
   - a batch of 3 → send → stream → allow → turn end → results → pins resolved on the mockup;
   - stop; crash; runtime-missing card; queue; two windows.
+  - Parallel work (A8a):
+    - three tasks running and a 4th waiting for a slot, starting by itself;
+    - a background ask raising the tab dot and one toast;
+    - a second chat on a running task queued behind it;
+    - a hook beat on the same task showing the warning;
+    - batch pins missing from the three state lines and marked `inBatch` in MCP `comments`;
+    - the updater refusing to restart while a turn runs;
+    - switching the way of working mid-turn;
+    - deleting a task with a running turn.
 - **Proof.** Every guard and policy check gets a mutation that turns a test red, run with `python3 -B`.
 - **The real adapter** is checked by hand on release, as a checklist item, not in CI.
 
@@ -411,6 +464,15 @@ The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/
 - **Switching provider** opens a new chat in the same task. The pending batch, the open page and the space context go with it; the old chat goes to history.
   - Conversations do not transfer between providers. The designer can ask the old chat for a summary and paste it.
 - **The default provider** is set in Settings › AGENTS.md › «Режим агента».
+- **Providers differ, and the UI follows what each one offers.**
+  - Menus are built from the chat's config options. A provider without a thinking level or fast mode simply has no such section.
+  - Permission modes are built from the provider's `mode` option, mapped to the four designer modes where they match. Unmatched modes are shown with the provider's own names.
+  - Pin screenshots are sent only to providers that accept image prompts.
+  - Errors are normalised per adapter into the same kinds (`auth | limit | billing | process | protocol`).
+- **One provider hits a limit.** The error card offers «Нова розмова з іншим провайдером» when another provider is ready. The batch moves with it; the stuck chat stays in history.
+- **Parallel work mixes providers freely:** Claude Code in one task, Codex in another. The machine limit counts turns, not providers.
+- **History shows each chat's provider** (icon and name), and reopening a chat uses its own provider. If that provider's runtime is gone, the chat opens read-only from the canvas's index and says what is missing.
+- **Login and runtime are per provider.** One provider being logged out never blocks another.
 
 ## 11. Step 0 — live checks before the plan of stage A
 
@@ -428,6 +490,8 @@ These run the real adapter with the owner's own login, as the spike did. They ne
 10. `usage_update` shape for the ring; `/compact` and any auto-compact command in `available_commands_update`.
 11. Whether the space's own hooks (SessionStart, UserPromptSubmit, Stop) fire inside an ACP session started in the task folder, and whether the ACP session id equals Claude Code's session id (the hooks' `session_id`).
 12. Cancel during a tool call, and what the transcript keeps.
+13. Two adapter processes with turns in two task folders at once: memory and CPU per process, to confirm the limit of 3.
+14. Whether `session/set_config_option` is accepted while a turn runs; A8a applies changes after the turn either way.
 
 ## 12. Policy: Anthropic's rules for third-party tools (from the 09.11 addendum, still binding)
 
