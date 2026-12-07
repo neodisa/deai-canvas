@@ -28,7 +28,7 @@
 | File | Responsibility |
 |---|---|
 | `app/acp.py` | JSON-RPC 2.0 client over NDJSON on a pair of streams: requests with timeouts, notifications, agent-initiated requests, EOF handling, line cap |
-| `app/agent_policy.py` | Pure: UI modes, permission decisions (auto-allow only `deai` read tools and adapter images in the chat TMPDIR), reject/select outcomes, `elicitation` form parsing and answer building, text cleaning |
+| `app/agent_policy.py` | Pure: UI modes, permission decisions (auto-allow only `deai` read tools and this chat's own adapter images under Claude's temp root, a long command shown in full), reject/select outcomes, `elicitation` form parsing and answer building, text cleaning |
 | `app/agent_store.py` | `<DEAI_HOME>/agent.json` defaults (decision 7) and `<DEAI_HOME>/agent/chats.json` chat index |
 | `app/agent_proc.py` | Clean environment, rotating stderr log, own session and process group, stop = close stdin → SIGTERM group → SIGKILL, descendant snapshots matched by pid+lstart, reaping |
 | `app/agent_runner.py` | One `Chat`: open (`session/new` / `session/load`), stored config, turns, cancel, permission and question cards, error classes, close |
@@ -121,6 +121,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -147,6 +148,16 @@ class Pipe:
         return [json.loads(x) for x in self.sent.getvalue().splitlines()]
 
 
+def wait_for(pred, timeout=5.0):
+    """Дочекатись умови не довше `timeout` с (замість вічного `while`: зависання тесту — це збій, а не годинник)."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return True
+        time.sleep(0.005)
+    return False
+
+
 def make(**kw):
     p = Pipe()
     c = acp.Client(p.sent, io.BufferedReader(p.reader), **kw).start()
@@ -159,12 +170,10 @@ class Framing(unittest.TestCase):
         box = {}
         ta = threading.Thread(target=lambda: box.update(a=c.request('a', {}, timeout=5)))
         ta.start()
-        while len(p.lines()) < 1:
-            pass
+        self.assertTrue(wait_for(lambda: len(p.lines()) >= 1))
         tb = threading.Thread(target=lambda: box.update(b=c.request('b', {}, timeout=5)))
         tb.start()
-        while len(p.lines()) < 2:
-            pass
+        self.assertTrue(wait_for(lambda: len(p.lines()) >= 2))
         ids = {m['method']: m['id'] for m in p.lines()}
         p.feed(json.dumps({'jsonrpc': '2.0', 'id': ids['b'], 'result': 'for-b'}) + '\n')
         p.feed(json.dumps({'jsonrpc': '2.0', 'id': ids['a'], 'result': 'for-a'}) + '\n')
@@ -177,8 +186,7 @@ class Framing(unittest.TestCase):
         box = {}
         t = threading.Thread(target=lambda: box.update(r=c.request('initialize', {'protocolVersion': 1}, timeout=5)))
         t.start()
-        while not p.sent.getvalue():
-            pass
+        self.assertTrue(wait_for(lambda: p.sent.getvalue()))
         body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': {'ok': True}})
         p.feed(body[:10])                     # половина рядка
         p.feed(body[10:] + '\n')
@@ -192,8 +200,7 @@ class Framing(unittest.TestCase):
         box = {}
         t = threading.Thread(target=lambda: box.update(r=c.request('x', timeout=5)))
         t.start()
-        while not p.sent.getvalue():
-            pass
+        self.assertTrue(wait_for(lambda: p.sent.getvalue()))
         p.feed('{"jsonrpc":"2.0","method":"session/update","params":{"n":1}}\n{"jsonrpc":"2.0","id":1,"result":7}\n'
                '{"jsonrpc":"2.0","method":"session/update","params":{"n":2}}\n')
         t.join(5)
@@ -226,8 +233,7 @@ class Framing(unittest.TestCase):
                 box['e'] = e
         t = threading.Thread(target=go)
         t.start()
-        while not p.sent.getvalue():
-            pass
+        self.assertTrue(wait_for(lambda: p.sent.getvalue()))
         p.feed('{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"Resource not found"}}\n')
         t.join(5)
         self.assertEqual((box['e'].code, box['e'].message), (-32002, 'Resource not found'))
@@ -277,8 +283,7 @@ class Closing(unittest.TestCase):
                 box['closed'] = True
         t = threading.Thread(target=go)
         t.start()
-        while not p.sent.getvalue():
-            pass
+        self.assertTrue(wait_for(lambda: p.sent.getvalue()))
         p.eof()
         t.join(5)
         self.assertTrue(box.get('closed'))
@@ -312,6 +317,29 @@ class Closing(unittest.TestCase):
         finally:
             acp.MAX_LINE = old
         self.assertEqual(notes, ['small'])
+
+
+class Abort(unittest.TestCase):
+    def test_abort_wakes_waiters_and_reports_the_close_once_even_without_eof(self):
+        closed = []
+        p, c = make(on_close=lambda: closed.append(1))          # `p.feed_fd` лишається відкритим: EOF не прийде (кінець труби тримає нащадок)
+        self.addCleanup(lambda: os.close(p.feed_fd))
+        box = {}
+
+        def call():
+            try:
+                c.request('x', {}, timeout=5)
+            except acp.AcpClosed:
+                box['closed'] = True
+        t = threading.Thread(target=call)
+        t.start()
+        self.assertTrue(wait_for(lambda: p.sent.getvalue()))
+        c.abort()
+        t.join(5)
+        self.assertTrue(box.get('closed'))
+        c.abort()
+        self.assertEqual(closed, [1])
+        self.assertTrue(c.closed)
 
 
 if __name__ == '__main__':
@@ -451,6 +479,14 @@ class Client:
         except (OSError, ValueError):
             pass
 
+    def abort(self):
+        """Процес агента помер, а кінець труби тримає його нащадок (EOF не прийде): розбудити очікувачів і сказати про закриття — один раз."""
+        if not self._finish():
+            try:
+                self._on_close()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _finish(self):
         with self._lock:
             already, self._closed = self._closed, True
@@ -528,7 +564,7 @@ Run:
 ptest tests.test_acp
 ```
 
-Expected: `Ran 11 tests` … `OK`.
+Expected: `Ran 12 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (out-of-order responses go to their own request; error responses raise)**
 
@@ -561,7 +597,7 @@ The fake agent replays NDJSON scenarios on the shapes of spec §4a (`initialize`
 
 **Files:**
 - Create: `tests/fixtures/acp/fake_agent.py`
-- Create: `tests/fixtures/acp/scenarios/*.ndjson (12 files)`
+- Create: `tests/fixtures/acp/scenarios/*.ndjson (20 files)`
 - Test: `tests/test_fake_agent.py`
 
 - [ ] **Step 1: Write the failing test (shapes + a scrub guard)**
@@ -572,9 +608,11 @@ Create `tests/test_fake_agent.py`. The guard fails on any local path, email addr
 """Фальшивий агент ACP (`tests/fixtures/acp/`): грає сценарій, відповідає на `initialize` і `session/new`, виходить із закриттям stdin; сценарії знеособлені."""
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
+import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -584,7 +622,7 @@ SCENARIOS = os.path.join(FIX, 'scenarios')
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 # шаблони розбиті навмисно: сам цей файл не мусить містити цих рядків дослівно
 LOCAL_PATH = '|'.join(['/Us' 'ers/', '/ho' 'me/', '/pri' 'vate/', '/var/fol' 'ders', r'C:\\\\'])
-KNOWN_UUIDS = {'00000000-0000-4000-8000-0000000000a1'}
+KNOWN_UUIDS = {'00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b2'}
 
 
 def read(path):
@@ -596,11 +634,13 @@ class Replay(unittest.TestCase):
     def talk(self, scenario, *msgs):
         p = subprocess.Popen([sys.executable, '-B', FAKE, os.path.join(SCENARIOS, scenario + '.ndjson')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(lambda: p.poll() is None and p.kill())
+        lines = queue.Queue()
+        threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()     # читаємо з тайм-аутом: мовчазний агент — збій, не зависання
         out = []
         for m in msgs:
             p.stdin.write(json.dumps(m) + '\n')
             p.stdin.flush()
-            out.append(json.loads(p.stdout.readline()))
+            out.append(json.loads(lines.get(timeout=5)))
         p.stdin.close()
         self.assertEqual(p.wait(5), 0, 'агент мусить вийти, коли stdin закрито')
         return out
@@ -663,13 +703,13 @@ Expected: errors: the fixture directory does not exist yet (`FileNotFoundError` 
 
 - [ ] **Step 3: Create the fake agent**
 
-Create `tests/fixtures/acp/fake_agent.py` (stdlib only, run as `fake_agent.py <scenario> [--log f] [--bgpid f]`; options are argv, not environment, because the adapter's environment is clean):
+Create `tests/fixtures/acp/fake_agent.py` (stdlib only, run as `fake_agent.py <scenario> [--log f] [--bgpid f] [--imgroot d]`; options are argv, not environment, because the adapter's environment is clean):
 
 ```python
 #!/usr/bin/env python3
 """Фальшивий агент ACP для тестів (stdlib): грає сценарій з NDJSON-файла, форми — з записів кроку 0 (спека 4a).
 
-Запуск: `fake_agent.py <сценарій.ndjson> [--log <файл>] [--bgpid <файл>]` (аргументи, не оточення: адаптер у Deai має чисте оточення). Рядок сценарію — один з видів:
+Запуск: `fake_agent.py <сценарій.ndjson> [--log <файл>] [--bgpid <файл>] [--imgroot <тека>]` (аргументи, не оточення: адаптер у Deai має чисте оточення). Рядок сценарію — один з видів:
   {"include": "handshake"}                       — вставити рядки `scenarios/handshake.ndjson`;
   {"on": "<метод>", "do": [дія, …]}               — коли прийде запит цього методу, виконати дії (по черзі; кілька `on` з тим самим
                                                    методом спрацьовують у порядку появи);
@@ -679,7 +719,8 @@ Create `tests/fixtures/acp/fake_agent.py` (stdlib only, run as `fake_agent.py <s
   {"request": {"method": "…", "params": {…}}, "as": "k"}    — запит клієнту (permission, elicitation), чекає відповіді, кладе в журнал;
   {"wait": "session/cancel"}                                — чекати сповіщення клієнта з цим методом;
   {"sleep": 0.05} | {"crash": 3} | {"spawn_bg": true}       — пауза; вихід з кодом; фоновий процес в окремій сесії (pid у `--bgpid`);
-У рядках `<SID>` — id сесії, `<TASK>` — `cwd` з `session/new`. Усе, що прислав клієнт (відповіді, сповіщення, запити), дописується в
+  {"spawn_hold": true}                                       — те саме, але процес ігнорує SIGTERM і успадковує stdout/stderr агента;
+У рядках `<SID>` — id сесії, `<TASK>` — `cwd` з `session/new`, `<IMGROOT>` — значення `--imgroot` (корінь тимчасових файлів Claude). Усе, що прислав клієнт (відповіді, сповіщення, запити), дописується в
 журнал `--log` (NDJSON) — тест читає його. `session/set_config_option` без рядка в сценарії обробляється сам: оновлює значення й віддає повний список, хибне значення — -32602.
 Агент виходить, коли stdin закрито.
 """
@@ -719,7 +760,7 @@ def log(kind, msg):
 
 def sub(x):
     if isinstance(x, str):
-        return x.replace('<SID>', SID).replace('<TASK>', state['cwd'])
+        return x.replace('<SID>', SID).replace('<TASK>', state['cwd']).replace('<IMGROOT>', OPTS.get('imgroot', '/nonexistent-imgroot'))
     if isinstance(x, list):
         return [sub(i) for i in x]
     if isinstance(x, dict):
@@ -772,6 +813,11 @@ def run_actions(actions, rid):
         elif 'crash' in a:
             sys.stdout.flush()
             os._exit(a['crash'])
+        elif 'spawn_hold' in a:
+            code = 'import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(300)'
+            p = subprocess.Popen([sys.executable, '-c', code], start_new_session=True)
+            with open(OPTS['bgpid'], 'w') as f:
+                f.write(str(p.pid))
         elif 'spawn_bg' in a:
             p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'], start_new_session=True)
             with open(OPTS['bgpid'], 'w') as f:
@@ -797,6 +843,7 @@ def main():
         log('in', msg)
         if method == 'initialize':
             log('env', sorted(os.environ))                    # тест перевіряє чисте оточення адаптера
+            log('path', os.environ.get('PATH', ''))
         if method == 'session/new':
             state['cwd'] = (msg.get('params') or {}).get('cwd', '<TASK>')
         if mid is None:                                      # сповіщення клієнта
@@ -825,7 +872,7 @@ if __name__ == '__main__':
 
 - [ ] **Step 4: Create the scenarios**
 
-Create the twelve scenario files. A line is one JSON object; `include`, `on`/`do`, `reply`, `notify`, `request`, `wait`, `sleep`, `crash` and `spawn_bg` are explained in the docstring of the agent.
+Create the 20 scenario files. A line is one JSON object; `include`, `on`/`do`, `reply`, `notify`, `request`, `wait`, `sleep`, `crash`, `spawn_bg`, `spawn_hold` and the `<IMGROOT>` placeholder are explained in the docstring of the agent.
 
 **`tests/fixtures/acp/scenarios/auth_error.ndjson`**
 
@@ -833,6 +880,30 @@ Create the twelve scenario files. A line is one JSON object; `include`, `on`/`do
 # хід закінчується помилкою автентифікації
 {"include": "handshake"}
 {"on": "session/prompt", "do": [{"error": {"code": -32000, "message": "Authentication required"}}]}
+```
+
+**`tests/fixtures/acp/scenarios/bg_crash.ndjson`**
+
+```text
+# фонова оболонка в окремій сесії, потім адаптер падає: нащадка знайдуть лише знімки
+{"include": "handshake"}
+{"on": "session/prompt", "do": [
+  {"spawn_bg": true},
+  {"sleep": 0.3},
+  {"crash": 3}
+]}
+```
+
+**`tests/fixtures/acp/scenarios/bg_hold.ndjson`**
+
+```text
+# фонова оболонка в окремій сесії ігнорує SIGTERM і тримає кінці труб адаптера; агент чекає на cancel
+{"include": "handshake"}
+{"on": "session/prompt", "do": [
+  {"spawn_hold": true},
+  {"wait": "session/cancel"},
+  {"reply": {"stopReason": "cancelled"}}
+]}
 ```
 
 **`tests/fixtures/acp/scenarios/bg_shell.ndjson`**
@@ -928,13 +999,56 @@ Create the twelve scenario files. A line is one JSON object; `include`, `on`/`do
 ]}
 ```
 
+**`tests/fixtures/acp/scenarios/mode_missing.ndjson`**
+
+```text
+# режим `acceptEdits` адаптер не пропонує: чат не має стартувати в «auto» адаптера
+# initialize, session/new і відповіді set_config_option за формами кроку 0 (скорочено: один модельний ряд, без акаунтів і команд)
+{"on": "initialize", "do": [{"reply": {"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": true, "embeddedContext": true}, "mcpCapabilities": {"http": true, "sse": true, "acp": true}, "loadSession": true, "sessionCapabilities": {"list": {}, "delete": {}, "resume": {}, "close": {}, "title": {}}}, "agentInfo": {"name": "fake-agent", "title": "Fake Agent", "version": "0.0.0"}, "authMethods": []}}]}
+{"on": "session/new", "do": [{"reply": {"sessionId": "<SID>", "configOptions": [
+  {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "default", "options": [{"value": "default", "name": "Default (recommended)"}, {"value": "opus", "name": "Opus 5.5"}, {"value": "sonnet", "name": "Sonnet 5.5"}, {"value": "haiku", "name": "Haiku 5.5"}]},
+  {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "default", "options": [{"value": "default", "name": "Default"}, {"value": "low", "name": "Low"}, {"value": "high", "name": "High"}, {"value": "max", "name": "Max"}]},
+  {"id": "fast", "name": "Fast mode", "category": "speed", "type": "select", "currentValue": "off", "options": [{"value": "off", "name": "Off"}, {"value": "on", "name": "On"}]},
+  {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [{"value": "default", "name": "Ask"}, {"value": "plan", "name": "Plan"}, {"value": "auto", "name": "Auto"}, {"value": "bypassPermissions", "name": "Bypass"}]}
+]}}]}
+```
+
+**`tests/fixtures/acp/scenarios/mode_rejected.ndjson`**
+
+```text
+# адаптер відхиляє зміну режиму
+{"include": "handshake"}
+{"on": "session/set_config_option", "do": [{"error": {"code": -32602, "message": "invalid value"}}]}
+```
+
+**`tests/fixtures/acp/scenarios/mode_stale.ndjson`**
+
+```text
+# адаптер каже «ок», але список налаштувань не оновлює: режим лишається «auto»
+{"include": "handshake"}
+{"on": "session/set_config_option", "do": [{"reply": {}}]}
+```
+
+**`tests/fixtures/acp/scenarios/null_session.ndjson`**
+
+```text
+# адаптер відповідає на session/new порожнім результатом (не словником): open не має падати з винятком і лишати процес
+{"on": "initialize", "do": [{"reply": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}]}
+{"on": "session/new", "do": [{"reply": null}]}
+```
+
 **`tests/fixtures/acp/scenarios/permission.ndjson`**
 
 ```text
-# три запити дозволу: інструмент deai зі списку (авто), правка файла (до людини), читання зображення адаптера (авто); решта — кінець ходу
+# запити дозволу: інструмент deai зі списку (авто), читання власного зображення адаптера (авто), читання зображення ІНШОЇ сесії, читання /etc/hosts
+# і правка шляху зображення (усі три — до людини), правка файла задачі (до людини); решта — кінець ходу. Агент чекає відповідь на кожен запит.
 {"include": "handshake"}
 {"on": "session/prompt", "do": [
   {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_10", "name": "mcp__deai__pages", "status": "pending", "rawInput": {"it": "it1"}, "title": "deai: pages", "kind": "other", "content": [], "_meta": {"claudeCode": {"toolName": "mcp__deai__pages", "mcpServer": {"name": "deai", "source": "dynamic"}}}}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "allow-with-updates", "name": "Yes, and don't ask again", "kind": "allow_always"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "deai_pages"},
+  {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_12", "status": "pending", "rawInput": {"file_path": "<IMGROOT>/slug/<SID>/images/1.png"}, "title": "Read 1.png", "kind": "read", "locations": [{"path": "<IMGROOT>/slug/<SID>/images/1.png"}], "content": []}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "image_own"},
+  {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_13", "status": "pending", "rawInput": {"file_path": "<IMGROOT>/slug/00000000-0000-4000-8000-0000000000b2/images/1.png"}, "title": "Read 1.png", "kind": "read", "locations": [{"path": "<IMGROOT>/slug/00000000-0000-4000-8000-0000000000b2/images/1.png"}], "content": []}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "image_other"},
+  {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_14", "status": "pending", "rawInput": {"file_path": "/etc/hosts"}, "title": "Read hosts", "kind": "read", "locations": [{"path": "/etc/hosts"}], "content": []}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "read_hosts"},
+  {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_15", "status": "pending", "rawInput": {"file_path": "<IMGROOT>/slug/<SID>/images/1.png"}, "title": "Edit 1.png", "kind": "edit", "locations": [{"path": "<IMGROOT>/slug/<SID>/images/1.png"}], "content": []}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "edit_image"},
   {"request": {"method": "session/request_permission", "params": {"sessionId": "<SID>", "toolCall": {"toolCallId": "toolu_11", "status": "pending", "rawInput": {"file_path": "<TASK>/iterations/it1/holovna/index.html"}, "title": "Edit iterations/it1/holovna/index.html", "kind": "edit", "locations": [{"path": "<TASK>/iterations/it1/holovna/index.html"}], "content": []}, "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}, {"optionId": "allow-with-updates", "name": "Yes, always", "kind": "allow_always"}, {"optionId": "reject", "name": "No", "kind": "reject_once"}]}}, "as": "edit_file"},
   {"reply": {"stopReason": "end_turn"}}
 ]}
@@ -954,6 +1068,31 @@ Create the twelve scenario files. A line is one JSON object; `include`, `on`/`do
 ]}
 ```
 
+**`tests/fixtures/acp/scenarios/rate_limited.ndjson`**
+
+```text
+# usage_update з rateLimit «rejected», потім ЗВИЧАЙНА на вигляд помилка: без памʼяті про ліміт вона була б «protocol»
+{"include": "handshake"}
+{"on": "session/prompt", "do": [
+  {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "usage_update", "used": 10, "size": 500000, "_meta": {"_claude/rateLimit": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1796000000}}}}}},
+  {"error": {"code": -32603, "message": "Internal error"}}
+]}
+```
+
+**`tests/fixtures/acp/scenarios/rate_stale.ndjson`**
+
+```text
+# перший хід: ліміт «rejected» і нормальне завершення; другий: звичайна помилка без жодного usage_update — ліміт першого ходу їй не належить
+{"include": "handshake"}
+{"on": "session/prompt", "do": [
+  {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "usage_update", "used": 10, "size": 500000, "_meta": {"_claude/rateLimit": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1796000000}}}}}},
+  {"reply": {"stopReason": "end_turn"}}
+]}
+{"on": "session/prompt", "do": [
+  {"error": {"code": -32603, "message": "Internal error"}}
+]}
+```
+
 **`tests/fixtures/acp/scenarios/turn_text.ndjson`**
 
 ```text
@@ -964,7 +1103,7 @@ Create the twelve scenario files. A line is one JSON object; `include`, `on`/`do
   {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_01", "status": "completed"}}}},
   {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done "}, "messageId": "msg_01"}}}},
   {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "it."}, "messageId": "msg_01"}}}},
-  {"notify": {"method": "auth/status_update", "params": {"state": "authenticated", "accounts": [{"label": "Team", "active": true, "email": "ACCOUNT-MARKER"}]}}},
+  {"notify": {"method": "auth/status_update", "params": {"state": "authenticated", "accounts": [{"label": "Team", "active": true, "email": "ACCOUNT-MARKER"}], "sessionId": "<SID>", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ACCOUNT-MARKER"}}}}},
   {"notify": {"method": "_auth/status_update", "params": {"authStatus": {"kind": "account", "account": {"email": "ACCOUNT-MARKER"}}}}},
   {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "usage_update", "used": 61312, "size": 500000, "cost": {"amount": 0.007, "currency": "USD"}}}}},
   {"reply": {"stopReason": "end_turn"}}
@@ -1012,7 +1151,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (permissions: what is allowed without a human). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-Pure functions, keyed on `kind`, `locations` and `toolCall._meta.claudeCode.toolName`. Auto-allow covers exactly two things: the `deai` read-and-answer tools (`state`, `guide`, `comments`, `flow_edits`, `tasks`, `pages`, `shot`, `comment_reply`, `comment_resolve`, `heartbeat`, `show`) and reads of adapter images inside the chat's own TMPDIR. `allow_once` is the only option ever chosen automatically; `bypassPermissions` is never offered.
+Pure functions, keyed on `kind`, `locations` and `toolCall._meta.claudeCode.toolName`. Auto-allow covers exactly two things: the `deai` read-and-answer tools (`state`, `guide`, `comments`, `flow_edits`, `tasks`, `pages`, `shot`, `comment_reply`, `comment_resolve`, `heartbeat`, `show`) and a `read` of an image the adapter wrote for THIS chat: every location must be, after `realpath`, `<Claude temp root>/<one segment>/<this chat's ACP sessionId>/images/<file>` with a png/jpg/jpeg/webp/gif extension. The root is Claude Code's own `/tmp/claude-<uid>` (not `$TMPDIR`: step 0 recorded where the adapter really writes), the slug segment is never computed, another session's images and any `edit`/`execute` on an image path go to the designer. `allow_once` is the only option ever chosen automatically; `bypassPermissions` is never offered. A permission card keeps `target` at 200 characters and adds `truncated` and `full` (up to 4000, cleaned) for a command or an address, so the human sees the whole command before allowing it.
 
 **Files:**
 - Create: `app/agent_policy.py`
@@ -1046,17 +1185,21 @@ def tool(kind, paths=(), raw=None, title='t'):
     return {'toolCall': {'toolCallId': 't', 'kind': kind, 'title': title, 'rawInput': raw or {}, 'locations': [{'path': p} for p in paths]}, 'options': OPTS}
 
 
+SID = '00000000-0000-4000-8000-0000000000a1'
+OTHER = '00000000-0000-4000-8000-0000000000b2'
+
+
 class Auto(unittest.TestCase):
     def setUp(self):
         self.task = os.path.realpath(tempfile.mkdtemp())
+        self.root = os.path.realpath(tempfile.mkdtemp())          # підроблений корінь тимчасових файлів Claude (`/tmp/claude-<uid>`)
         self.addCleanup(__import__('shutil').rmtree, self.task, True)
-        self.img = os.path.join(self.task, '..', 'imgs-' + os.path.basename(self.task))
+        self.addCleanup(__import__('shutil').rmtree, self.root, True)
+        self.img = os.path.join(self.root, 'slug', SID, 'images')
         os.makedirs(self.img)
-        self.img = os.path.realpath(self.img)
-        self.addCleanup(__import__('shutil').rmtree, self.img, True)
 
-    def d(self, params, roots=None):
-        return ap.decide(params, task_dir=self.task, image_roots=[self.img] if roots is None else roots)
+    def d(self, params, sid=SID):
+        return ap.decide(params, task_dir=self.task, own_image=lambda p: ap.own_image(p, sid, self.root))
 
     def test_listed_deai_tools_are_allowed_once(self):
         for name in sorted(ap.AUTO_TOOLS):
@@ -1077,23 +1220,71 @@ class Auto(unittest.TestCase):
     def test_edit_never_auto_even_inside_the_task(self):
         self.assertIsNone(self.d(tool('edit', [os.path.join(self.task, 'a.css')]))['auto'])
 
-    def test_image_read_inside_the_adapter_folder_is_allowed(self):
-        self.assertEqual(self.d(tool('read', [os.path.join(self.img, 'pin.png')]))['auto'], 'allow-once')
+    def test_image_read_of_this_chat_is_allowed(self):
+        self.assertEqual(self.d(tool('read', [os.path.join(self.img, '1.png')]))['auto'], 'allow-once')
+
+    def test_only_the_read_kind_is_auto_even_on_an_image_path(self):
+        path = os.path.join(self.img, '1.png')
+        for kind in ('edit', 'execute', 'delete', 'move', 'fetch', 'search', 'other'):
+            self.assertIsNone(self.d(tool(kind, [path]))['auto'], kind)
+
+    def test_read_of_another_session_image_asks(self):
+        self.assertIsNone(self.d(tool('read', [os.path.join(self.img, '1.png')]), sid=OTHER)['auto'])
 
     def test_read_with_one_path_outside_asks(self):
         self.assertIsNone(self.d(tool('read', [os.path.join(self.img, 'a.png'), '/etc/hosts']))['auto'])
 
     def test_read_through_dotdot_out_of_the_image_folder_asks(self):
-        self.assertIsNone(self.d(tool('read', [os.path.join(self.img, '..', 'secret.txt')]))['auto'])
+        self.assertIsNone(self.d(tool('read', [os.path.join(self.img, '..', 'secret.png')]))['auto'])
 
-    def test_read_without_locations_or_roots_asks(self):
+    def test_read_without_locations_or_a_checker_asks(self):
         self.assertIsNone(self.d(tool('read', []))['auto'])
-        self.assertIsNone(self.d(tool('read', [os.path.join(self.img, 'a.png')]), roots=[])['auto'])
+        self.assertIsNone(ap.decide(tool('read', [os.path.join(self.img, 'a.png')]), task_dir=self.task)['auto'])
 
     def test_symlink_out_of_the_image_folder_asks(self):
         link = os.path.join(self.img, 'link')
         os.symlink('/etc', link)
-        self.assertIsNone(self.d(tool('read', [os.path.join(link, 'hosts')]))['auto'])
+        self.assertIsNone(self.d(tool('read', [os.path.join(link, 'hosts.png')]))['auto'])
+        os.symlink('/etc/hosts', os.path.join(self.img, '2.png'))
+        self.assertIsNone(self.d(tool('read', [os.path.join(self.img, '2.png')]))['auto'])
+
+
+class OwnImage(unittest.TestCase):
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, self.root, True)
+
+    def ok(self, *parts, sid=SID):
+        return ap.own_image(os.path.join(self.root, *parts), sid, self.root)
+
+    def test_shape(self):
+        self.assertTrue(self.ok('slug', SID, 'images', '1.png'))
+        self.assertTrue(self.ok('any-slug', SID, 'images', 'PIN.JPG'))
+        self.assertTrue(self.ok('s', SID, 'images', 'a.webp'))
+
+    def test_wrong_session_depth_folder_or_extension(self):
+        self.assertFalse(self.ok('slug', SID, 'images', '1.png', sid=OTHER))
+        self.assertFalse(self.ok('slug', SID, 'images', 'sub', '1.png'))
+        self.assertFalse(self.ok(SID, 'images', '1.png'))
+        self.assertFalse(self.ok('slug', SID, 'files', '1.png'))
+        self.assertFalse(self.ok('slug', SID, 'images', '1.txt'))
+        self.assertFalse(self.ok('slug', SID, 'images', '.png'))
+        self.assertFalse(self.ok('slug', SID, 'images'))
+
+    def test_outside_the_root_and_missing_inputs(self):
+        self.assertFalse(ap.own_image('/etc/hosts', SID, self.root))
+        self.assertFalse(ap.own_image(self.root, SID, self.root))
+        self.assertFalse(ap.own_image(os.path.join(self.root, 'slug', SID, 'images', '1.png'), None, self.root))
+        self.assertFalse(ap.own_image(None, SID, self.root))
+        self.assertFalse(ap.own_image(os.path.join(self.root, 'slug', SID, 'images', '1.png'), SID, ''))
+
+    def test_a_look_alike_root_of_the_same_length_is_not_the_root(self):
+        twin = self.root[:-1] + ('0' if self.root[-1] != '0' else '1')
+        self.assertEqual(len(twin), len(self.root))
+        self.assertFalse(ap.own_image(os.path.join(twin, 'slug', SID, 'images', '1.png'), SID, self.root))
+
+    def test_root_is_the_claude_temp_root_not_tmpdir(self):
+        self.assertEqual(ap.claude_temp_root(), os.path.realpath(os.path.join('/tmp', f'claude-{os.getuid()}')))
 
 
 class Card(unittest.TestCase):
@@ -1107,6 +1298,11 @@ class Card(unittest.TestCase):
     def test_edit_inside_is_relative(self):
         c = self.card(tool('edit', [os.path.join(self.task, 'iterations', 'it1', 'styles.css')]))
         self.assertEqual((c['what'], c['target'], c['outside']), ('edit', os.path.join('iterations', 'it1', 'styles.css'), False))
+
+    def test_a_symlink_inside_the_task_that_leads_out_is_outside(self):
+        os.symlink('/etc', os.path.join(self.task, 'ln'))
+        c = self.card(tool('edit', [os.path.join(self.task, 'ln', 'hosts')]))
+        self.assertTrue(c['outside'])
 
     def test_edit_outside_is_flagged(self):
         c = self.card(tool('edit', ['/etc/hosts']))
@@ -1126,6 +1322,28 @@ class Card(unittest.TestCase):
         self.assertNotIn('\x00', c['target'])
         self.assertNotIn('‮', c['target'])
         self.assertLessEqual(len(c['target']), ap.TARGET_MAX)
+
+    def test_long_command_is_flagged_and_kept_in_full(self):
+        cmd = 'echo ' + 'x' * 300 + ' && rm -rf build'
+        c = self.card(tool('execute', raw={'command': cmd}))
+        self.assertEqual(len(c['target']), ap.TARGET_MAX)
+        self.assertIs(c['truncated'], True)
+        self.assertEqual(c['full'], cmd)
+        url = self.card(tool('fetch', raw={'url': 'https://example.com/' + 'a' * 300}))
+        self.assertTrue(url['truncated'] and url['full'].endswith('a'))
+
+    def test_short_command_is_not_truncated_and_full_is_cleaned_and_capped(self):
+        c = self.card(tool('execute', raw={'command': 'ls'}))
+        self.assertEqual((c['truncated'], c['full']), (False, 'ls'))
+        big = self.card(tool('execute', raw={'command': 'x' * 9000}))
+        self.assertTrue(big['truncated'])
+        self.assertEqual(len(big['full']), ap.TEXT_MAX)
+        self.assertNotIn('\x00', self.card(tool('execute', raw={'command': 'a' * 250 + '\x00b'}))['full'])
+
+    def test_edit_cards_have_no_full_text(self):
+        c = self.card(tool('edit', ['/etc/hosts']))
+        self.assertNotIn('full', c)
+        self.assertIs(c['truncated'], False)
 
     def test_reject_and_selected(self):
         self.assertEqual(ap.reject_outcome(tool('edit')), {'outcome': {'outcome': 'selected', 'optionId': 'reject'}})
@@ -1250,6 +1468,29 @@ def inside(path, root):
         return False
 
 
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
+
+
+def claude_temp_root():
+    """Власний тимчасовий корінь Claude Code (`/tmp/claude-<uid>`; на macOS `realpath` розкриває симлінк `/tmp`) — НЕ `$TMPDIR`."""
+    return os.path.realpath(os.path.join('/tmp', f'claude-{os.getuid()}'))
+
+
+def own_image(path, session_id, root):
+    """Шлях — файл зображення, який адаптер поклав для сесії `session_id`: `<root>/<один сегмент>/<session_id>/images/<файл>` з розширенням
+    зображення (після `realpath`). Слаг теки проєкту не обчислюємо — це будь-який один сегмент; чужа сесія чи інша тека — ні."""
+    if not isinstance(path, str) or not path or not isinstance(session_id, str) or not session_id or not root:
+        return False
+    try:
+        p, r = os.path.realpath(path), os.path.realpath(root)
+        if os.path.commonpath([p, r]) != r or p == r:
+            return False
+    except (ValueError, OSError):
+        return False
+    parts = p[len(r):].lstrip(os.sep).split(os.sep)
+    return len(parts) == 4 and parts[1] == session_id and parts[2] == 'images' and parts[3].lower().endswith(IMAGE_EXT) and len(parts[3]) > 4
+
+
 def _locations(call):
     locs = call.get('locations') if isinstance(call.get('locations'), list) else []
     return [x['path'] for x in locs if isinstance(x, dict) and isinstance(x.get('path'), str) and x['path']]
@@ -1280,15 +1521,20 @@ def describe(params, task_dir):
     else:
         target = call.get('title')
     server, tool = tool_name(params)
-    return {'what': what, 'target': clean_text(target or '', TARGET_MAX), 'outside': outside,
-            'tool': f'{server}.{tool}' if tool else None, 'toolCallId': call.get('toolCallId')}
+    full = clean_text(target or '', TEXT_MAX)
+    card = {'what': what, 'target': clean_text(target or '', TARGET_MAX), 'outside': outside,
+            'tool': f'{server}.{tool}' if tool else None, 'toolCallId': call.get('toolCallId'),
+            'truncated': what in ('run', 'open') and len(full) > TARGET_MAX}
+    if what in ('run', 'open'):
+        card['full'] = full               # людина мусить бачити ВСЮ команду, перш ніж дозволити (до 4000 знаків)
+    return card
 
 
-def decide(params, *, task_dir, image_roots=()):
+def decide(params, *, task_dir, own_image=None):
     """`{'auto': optionId | None, 'card': {...}}`. `auto` — id варіанта `allow_once`, коли запит дозволено без людини.
 
     Автоматично: (1) читання й відповіді інструментів `deai` зі списку `AUTO_TOOLS`; (2) `read` лише зображень адаптера: усі
-    `locations` у теках `image_roots`. Немає варіанта `allow_once` — автоматично нічого."""
+    `locations` — файли зображень ЦЬОГО чату (`own_image(шлях) -> bool`). Немає варіанта `allow_once` — автоматично нічого."""
     options = params.get('options') if isinstance(params.get('options'), list) else []
     call = params.get('toolCall') if isinstance(params.get('toolCall'), dict) else {}
     card = describe(params, task_dir)
@@ -1301,7 +1547,7 @@ def decide(params, *, task_dir, image_roots=()):
         auto = allow
     elif allow and call.get('kind') == 'read':
         paths = _locations(call)
-        if paths and image_roots and all(any(inside(p, r) for r in image_roots) for p in paths):
+        if paths and own_image and all(own_image(p) for p in paths):
             auto = allow
     return {'auto': auto, 'card': card}
 
@@ -1384,14 +1630,14 @@ Run:
 ptest tests.test_agent_policy
 ```
 
-Expected: `Ran 22 tests` … `OK`.
+Expected: `Ran 33 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (each limit of the auto-allow rule and of the answer builder)**
+- [ ] **Step 5: Mutation proof (each limit of the auto-allow rule, the own-image shape, the full-command card and the answer builder)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" auto-allows-everything auto-tool-list-widened auto-reads-outside-roots inside-no-realpath auto-picks-always answer-accepts-any-value text-keeps-control-chars
+python3 -B "$MUT/mutate.py" auto-allows-everything auto-tool-list-widened auto-read-kind-dropped auto-reads-outside-roots inside-no-realpath auto-picks-always own-image-session-ignored own-image-depth-ignored own-image-folder-ignored own-image-ext-ignored own-image-root-not-checked own-image-no-realpath card-truncated-never card-full-dropped answer-accepts-any-value text-keeps-control-chars
 ```
 
 Expected: every line starts with `killed`:
@@ -1399,9 +1645,18 @@ Expected: every line starts with `killed`:
 ```text
 killed      auto-allows-everything
 killed      auto-tool-list-widened
+killed      auto-read-kind-dropped
 killed      auto-reads-outside-roots
 killed      inside-no-realpath
 killed      auto-picks-always
+killed      own-image-session-ignored
+killed      own-image-depth-ignored
+killed      own-image-folder-ignored
+killed      own-image-ext-ignored
+killed      own-image-root-not-checked
+killed      own-image-no-realpath
+killed      card-truncated-never
+killed      card-full-dropped
 killed      answer-accepts-any-value
 killed      text-keeps-control-chars
 ```
@@ -1712,7 +1967,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (processes, environment, SIGKILL, background-shell reaping). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The adapter runs in its own session and process group with an environment built FROM NOTHING (`HOME USER LOGNAME SHELL PATH LANG TMPDIR LC_ALL`, proxy variables, `CLAUDE_CODE_EXECUTABLE`): never `ANTHROPIC_*`, `CLAUDE_CODE_*` or `AI_AGENT` of the parent. Stop = close stdin, SIGTERM to the group, SIGKILL after the grace period. Background shells that left the group are found by a `ps -axo pid=,ppid=,lstart=` snapshot and killed only when pid AND start time still match, so a reused pid is never hit. `stop` must never block on a descendant that still holds a pipe.
+The adapter runs in its own session and process group with an environment built FROM NOTHING (`HOME USER LOGNAME SHELL PATH LANG TMPDIR LC_ALL`, proxy variables, `CLAUDE_CODE_EXECUTABLE`; `TMPDIR` is passed as it is; the directories of node and of `claude` are prepended to `PATH`, without repeats): never `ANTHROPIC_*`, `CLAUDE_CODE_*` or `AI_AGENT` of the parent. Stop = close stdin, SIGTERM to the group, SIGKILL after the grace period. Background shells that left the group are found by a `ps -axo pid=,ppid=,lstart=` snapshot and killed only when pid AND start time still match, so a reused pid is never hit. `stop` must never block on a descendant that still holds a pipe.
 
 **Files:**
 - Create: `app/agent_proc.py`
@@ -1759,9 +2014,14 @@ class Env(unittest.TestCase):
     def test_clean_env_has_no_anthropic_or_claude_code_leak_and_proxy_passes(self):
         env = agent_proc.build_env({'HOME': '/h', 'PATH': '/bin', 'ANTHROPIC_API_KEY': 'k', 'ANTHROPIC_BASE_URL': 'u', 'CLAUDE_CODE_ENTRYPOINT': 'x',
                                     'CLAUDE_CODE_OAUTH_TOKEN': 't', 'AI_AGENT': 'a', 'CLAUDE_FOO': '1', 'HTTPS_PROXY': 'p', 'no_proxy': 'q',
-                                    'LC_ALL': 'C', 'RANDOM': 'z', 'TMPDIR': '/t'}, '/usr/bin/claude', tmpdir='/chat/tmp')
-        self.assertEqual(env, {'HOME': '/h', 'PATH': '/bin', 'HTTPS_PROXY': 'p', 'no_proxy': 'q', 'LC_ALL': 'C', 'TMPDIR': '/chat/tmp',
+                                    'LC_ALL': 'C', 'RANDOM': 'z', 'TMPDIR': '/t'}, '/usr/bin/claude')
+        self.assertEqual(env, {'HOME': '/h', 'PATH': '/bin', 'HTTPS_PROXY': 'p', 'no_proxy': 'q', 'LC_ALL': 'C', 'TMPDIR': '/t',
                                'CLAUDE_CODE_EXECUTABLE': '/usr/bin/claude'})
+
+    def test_extra_path_goes_first_without_repeats(self):
+        env = agent_proc.build_env({'PATH': '/bin:/usr/bin'}, None, extra_path=['/n', '/usr/bin', '/n', ''])
+        self.assertEqual(env['PATH'], '/n:/usr/bin:/bin')
+        self.assertEqual(agent_proc.build_env({}, None, extra_path=['/n'])['PATH'], '/n')
 
     def test_empty_values_are_dropped_and_no_claude_path_means_no_executable(self):
         env = agent_proc.build_env({'HOME': '', 'PATH': '/bin'}, None)
@@ -1829,6 +2089,22 @@ class Process(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not alive(pid), 3), 'нащадок поза групою мусить померти разом з адаптером')
 
 
+    def test_a_term_ignoring_descendant_that_holds_the_pipe_does_not_block_stop(self):
+        child = 'import signal,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)'
+        script = ('import subprocess,sys\n'
+                  f'k = subprocess.Popen([sys.executable, "-c", {child!r}], start_new_session=True)\n'
+                  'print(k.pid, flush=True)\n'
+                  'sys.stdin.readline()\n')
+        p = self.proc(script)
+        pid = int(p.popen.stdout.readline())
+        self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+        time.sleep(0.3)
+        t0 = time.monotonic()
+        p.stop(grace=0.5)
+        self.assertLess(time.monotonic() - t0, 5, 'SIGTERM нащадок ігнорує й тримає трубу: закриття труб не сміє чекати на нього')
+        self.assertFalse(p.alive())
+
+
 class Log(unittest.TestCase):
     def test_log_is_capped_and_rotated_once(self):
         d = tempfile.mkdtemp()
@@ -1877,11 +2153,16 @@ LOG_CAP = 1024 * 1024
 STOP_GRACE_S = 5.0
 
 
-def build_env(environ, claude_path, tmpdir=None):
-    """Оточення адаптера: дозволений перелік + проксі + `CLAUDE_CODE_EXECUTABLE`. `tmpdir` замінює `TMPDIR` (тека зображень чату)."""
+def build_env(environ, claude_path, extra_path=()):
+    """Оточення адаптера: дозволений перелік + проксі + `CLAUDE_CODE_EXECUTABLE`. `TMPDIR` іде як є (адаптер пише зображення в
+    власний корінь Claude Code, не в `$TMPDIR`). `extra_path` — каталоги (node, `claude`), що йдуть на початок `PATH` без повторів."""
     env = {k: environ[k] for k in ENV_PASS + PROXY_VARS if k in environ and environ[k] != ''}
-    if tmpdir:
-        env['TMPDIR'] = tmpdir
+    dirs = []
+    for d in list(extra_path) + (env.get('PATH') or '').split(os.pathsep):
+        if d and d not in dirs:
+            dirs.append(d)
+    if dirs:
+        env['PATH'] = os.pathsep.join(dirs)
     if claude_path:
         env['CLAUDE_CODE_EXECUTABLE'] = claude_path
     return env
@@ -2038,14 +2319,14 @@ Run:
 ptest tests.test_agent_proc
 ```
 
-Expected: `Ran 7 tests` … `OK` (about one second).
+Expected: `Ran 9 tests` … `OK` (about one second).
 
-- [ ] **Step 5: Mutation proof (clean env, SIGKILL, pid+lstart match, reaping)**
+- [ ] **Step 5: Mutation proof (clean env, PATH, SIGKILL, pid+lstart match, reaping, non-blocking pipe close)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" env-leak-anthropic env-no-claude-exe stop-no-sigkill reaper-ignores-lstart stop-skips-reap stop-skips-remember
+python3 -B "$MUT/mutate.py" env-leak-anthropic env-no-claude-exe path-extra-not-deduped stop-no-sigkill reaper-ignores-lstart stop-skips-reap stop-skips-remember close-blocking
 ```
 
 Expected: every line starts with `killed`:
@@ -2053,10 +2334,12 @@ Expected: every line starts with `killed`:
 ```text
 killed      env-leak-anthropic
 killed      env-no-claude-exe
+killed      path-extra-not-deduped
 killed      stop-no-sigkill
 killed      reaper-ignores-lstart
 killed      stop-skips-reap
 killed      stop-skips-remember
+killed      close-blocking
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -2064,7 +2347,7 @@ killed      stop-skips-remember
 - [ ] **Step 6: Check that no orphan survived the mutation run**
 
 ```bash
-ps -axo pid,ppid,command | grep -E "signal.SIG_IGN|sleep 60" | grep -v grep
+ps -axo pid,ppid,command | grep -E "signal.SIG_IGN|sleep 60|time.sleep\(300\)" | grep -v grep
 ```
 
 Expected: no output. If a line shows, kill it by PID (never by pattern).
@@ -2081,7 +2364,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (process lifecycle, permissions, cancel order, background-shell reaping, hooks off). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent; `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the chat TMPDIR (`<home>/agent/tmp/<chat>`) is created for the adapter's image folder and removed on close.
+One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests; a failed `mode` apply, a missing launcher or any unlisted exception ends in `error` with no adapter left running; a dead channel never leaves a card open; the exit of the adapter closes the channel even when a descendant still holds its stdout): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent; `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the chat TMPDIR (`<home>/agent/tmp/<chat>`) is created for the adapter's image folder and removed on close.
 
 **Files:**
 - Create: `app/agent_runner.py`
@@ -2129,11 +2412,12 @@ class Harness:
         os.makedirs(self.task)
         tc.addCleanup(shutil.rmtree, self.home, True)
         self.log, self.bgpid = os.path.join(self.home, 'fake.log'), os.path.join(self.home, 'bg.pid')
+        self.imgroot = os.path.realpath(os.path.join(self.home, 'claude-tmp'))          # підроблений `/tmp/claude-<uid>`
         self.events, self.lock = [], threading.Lock()
         sc = os.path.join(HERE, 'fixtures', 'acp', 'scenarios', scenario + '.ndjson')
-        self.deps = ar.Deps(home=self.home, launch_argv=lambda: [sys.executable, '-B', FAKE, sc, '--log', self.log, '--bgpid', self.bgpid],
+        self.deps = ar.Deps(home=self.home, launch_argv=lambda: [sys.executable, '-B', FAKE, sc, '--log', self.log, '--bgpid', self.bgpid, '--imgroot', self.imgroot],
                             claude_path=lambda: '/usr/bin/claude', mcp_servers=lambda: [{'name': 'deai', 'command': 'python3', 'args': ['x'], 'env': []}],
-                            system_prompt=lambda: 'agent mode text', snapshot_s=snapshot_s, grace_s=grace_s,
+                            system_prompt=lambda: 'agent mode text', snapshot_s=snapshot_s, grace_s=grace_s, image_root=self.imgroot,
                             environ={'HOME': self.home, 'PATH': os.environ.get('PATH', ''), 'ANTHROPIC_API_KEY': 'sk-x', 'CLAUDE_CODE_ENTRYPOINT': 'x',
                                      'HTTPS_PROXY': 'http://proxy.example:3128'})
         self.spec = spec or ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir=self.task, acp_session=acp_session)
@@ -2212,7 +2496,9 @@ class Session(unittest.TestCase):
         self.assertNotIn('bypassPermissions', [m['params']['value'] for m in h.sent('session/set_config_option')])
 
     def test_response_is_truth_and_late_echo_is_ignored(self):
-        h = Harness(self, 'config_echo')
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='plan')
+        h = Harness(self, 'config_echo', spec=spec)
+        h.spec.task_dir = h.task
         h.chat.open()
         h.chat.set_config('mode', 'plan')
         self.assertEqual((h.chat.current('mode'), h.chat.current('model')), ('plan', 'sonnet'))   # plan перемкнув і модель
@@ -2237,11 +2523,66 @@ class Session(unittest.TestCase):
         self.assertEqual(h.chat.state, 'error')
         self.assertEqual(h.of('error')[0]['kind'], 'gone')
 
+    def test_mode_the_adapter_cannot_apply_fails_the_chat_instead_of_running_in_auto(self):
+        for scenario in ('mode_missing', 'mode_rejected', 'mode_stale'):
+            h = Harness(self, scenario)
+            h.chat.open()
+            self.assertEqual(h.chat.state, 'error', scenario)
+            self.assertEqual(h.of('error')[0]['kind'], 'protocol', scenario)
+            self.assertIsNone(h.chat._proc, scenario)
+            with self.assertRaises(ar.Busy):
+                h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+            self.assertEqual(h.sent('session/prompt'), [], scenario)
+
+    def test_a_stored_mode_equal_to_the_adapters_current_one_needs_no_call(self):
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='auto')
+        h = Harness(self, 'handshake', spec=spec)
+        h.spec.task_dir = h.task
+        h.chat.open()
+        self.assertEqual((h.chat.state, h.sent('session/set_config_option')), ('idle', []))
+
+    def test_unlisted_failures_of_open_end_in_error_without_a_leaked_adapter(self):
+        for what in ('no_argv', 'bad_launch', 'mcp_raises', 'null_result'):
+            h = Harness(self, 'handshake')
+            if what == 'no_argv':
+                h.deps.launch_argv = lambda: None
+            elif what == 'bad_launch':
+                h.deps.launch_argv = lambda: (_ for _ in ()).throw(RuntimeError('boom'))
+            elif what == 'mcp_raises':
+                h.deps.mcp_servers = lambda: 1 / 0
+            else:
+                sc = os.path.join(HERE, 'fixtures', 'acp', 'scenarios', 'null_session.ndjson')
+                h.deps.launch_argv = lambda sc=sc, h=h: [sys.executable, '-B', FAKE, sc, '--log', h.log, '--bgpid', h.bgpid]
+            h.chat.open()
+            self.assertEqual(h.chat.state, 'error', what)
+            self.assertIsNone(h.chat._proc, what)
+            self.assertEqual(h.of('error')[0]['kind'], 'process', what)
+            if what == 'no_argv':
+                self.assertEqual(h.of('error')[0]['text'], 'adapter not installed')
+        self.assertEqual(alive_fakes(), [], 'адаптер не лишається висіти')
+
+    def test_open_twice_starts_one_adapter(self):
+        h = Harness(self, 'handshake')
+        ts = [threading.Thread(target=h.chat.open) for _ in range(3)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        h.chat.open()
+        self.assertEqual((h.chat.state, len(h.sent('initialize'))), ('idle', 1))
+
     def test_missing_launcher_is_a_process_error(self):
         h = Harness(self, 'handshake')
         h.deps.launch_argv = lambda: ['/nonexistent/adapter']
         h.chat.open()
         self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'process'))
+
+
+def alive_fakes():
+    """Живі процеси фальшивого агента (страховка від сиріт; без `pgrep -f`, який збігається сам із собою)."""
+    import subprocess
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    return [ln for ln in out.splitlines() if len(ln.split(None, 1)) == 2 and ln.split(None, 1)[1].startswith(('python', sys.executable)) and 'fake_agent.py' in ln]
 
 
 class Env(unittest.TestCase):
@@ -2253,7 +2594,17 @@ class Env(unittest.TestCase):
         self.assertNotIn('CLAUDE_CODE_ENTRYPOINT', keys)
         self.assertIn('HTTPS_PROXY', keys)
         self.assertIn('CLAUDE_CODE_EXECUTABLE', keys)
-        self.assertTrue(os.path.isdir(h.chat.tmp_dir))
+
+    def test_node_and_claude_dirs_lead_the_path(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        path = next(r['msg'] for r in h.fake_log() if r['kind'] == 'path')
+        dirs = []
+        for d in (os.path.dirname(sys.executable), '/usr/bin'):
+            if d not in dirs:
+                dirs.append(d)
+        self.assertTrue(path.startswith(':'.join(dirs)), path)
+        self.assertIn(os.environ.get('PATH', '').split(':')[0], path.split(':'))
 
 
 class Turns(unittest.TestCase):
@@ -2268,7 +2619,7 @@ class Turns(unittest.TestCase):
         kinds = [u['kind'] for u in h.of('update')]
         self.assertEqual(kinds, ['tool_call', 'tool_call_update', 'agent_message_chunk', 'agent_message_chunk', 'usage_update'])
         self.assertEqual(h.of('turn_end')[0]['stopReason'], 'end_turn')
-        self.assertNotIn('ACCOUNT-MARKER', json.dumps(h.events))      # auth/status_update з поштою відкинуто
+        self.assertNotIn('ACCOUNT-MARKER', json.dumps(h.events))      # auth/status_update з поштою (і з вкладеним `update`) відкинуто
 
     def test_second_turn_while_running_is_busy(self):
         h = Harness(self, 'cancel')
@@ -2289,6 +2640,48 @@ class Turns(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(h.sent('session/set_config_option')) == 2))
         self.assertEqual(h.chat.current('model'), 'haiku')
 
+    def test_held_config_that_arrives_while_the_held_ones_are_applied_is_not_lost(self):
+        h = Harness(self, 'cancel')
+        h.chat.open()
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('permission'))
+        real, once = h.chat._set_now, []
+
+        def spy(cid, value):
+            real(cid, value)
+            if not once:
+                once.append(1)
+                self.assertEqual(h.chat.set_config('effort', 'low'), {'held': True})    # чат ще не вільний: друга зміна теж відкладається
+        h.chat._set_now = spy
+        h.chat.set_config('model', 'haiku')
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.chat.current('model'), h.chat.current('effort')), ('haiku', 'low'))
+        self.assertEqual((h.chat.held, h.chat.state), ({}, 'idle'))
+
+    def test_a_turn_waits_for_a_config_change_that_is_in_flight(self):
+        h = Harness(self, 'turn_text')
+        h.chat.open()
+        gate, entered = threading.Event(), threading.Event()
+        real = h.chat._set_now
+
+        def slow(cid, value):
+            entered.set()
+            gate.wait(5)
+            real(cid, value)
+        h.chat._set_now = slow
+        t = threading.Thread(target=h.chat.set_config, args=('effort', 'low'))
+        t.start()
+        self.assertTrue(entered.wait(5))
+        starter = threading.Thread(target=h.chat.run_turn, args=([{'type': 'text', 'text': 'go'}],))
+        starter.start()
+        time.sleep(0.3)
+        self.assertEqual(h.sent('session/prompt'), [], 'хід не стартує, поки зміна налаштування летить')
+        gate.set()
+        t.join(5)
+        starter.join(5)
+        self.assertTrue(h.wait_kind('turn_end'))
+
     def test_auth_error(self):
         h = Harness(self, 'auth_error')
         h.chat.open()
@@ -2303,6 +2696,21 @@ class Turns(unittest.TestCase):
         h.chat.run_turn([{'type': 'text', 'text': 'go'}])
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.of('error')[0]['kind'], 'limit')
+
+    def test_a_limit_seen_in_usage_turns_a_bland_error_into_limit_but_only_for_that_turn(self):
+        h = Harness(self, 'rate_limited')
+        h.chat.open()
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('error')[0]['kind'], 'limit')
+        h2 = Harness(self, 'rate_stale')
+        h2.chat.open()
+        h2.chat.run_turn([{'type': 'text', 'text': 'one'}])
+        self.assertTrue(h2.wait_kind('turn_end'))
+        self.assertEqual(h2.chat.rate['status'], 'rejected')
+        h2.chat.run_turn([{'type': 'text', 'text': 'two'}])
+        self.assertTrue(h2.wait_kind('turn_end', 2))
+        self.assertEqual(h2.of('error')[0]['kind'], 'protocol', 'ліміт попереднього ходу не належить цій помилці')
 
     def test_classify_error_table(self):
         e = lambda code, msg: ar.acp.AcpError(code, msg)  # noqa: E731
@@ -2327,27 +2735,42 @@ class Turns(unittest.TestCase):
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.chat.state, 'error')
         sc = os.path.join(HERE, 'fixtures', 'acp', 'scenarios', 'load_replay.ndjson')
-        h.deps.launch_argv = lambda: [sys.executable, '-B', FAKE, sc, '--log', h.log, '--bgpid', h.bgpid]
+        h.deps.launch_argv = lambda: [sys.executable, '-B', FAKE, sc, '--log', h.log, '--bgpid', h.bgpid, '--imgroot', h.imgroot]
         h.chat.open()                                              # «Перезапустити»: session/load з тим самим id
         self.assertEqual(h.chat.state, 'idle')
         self.assertEqual(h.sent('session/load')[0]['params']['sessionId'], SID)
 
 
 class Asks(unittest.TestCase):
-    def test_permission_policy_auto_and_card(self):
+    def test_permission_policy_auto_and_cards(self):
         h = Harness(self, 'permission')
         h.chat.open()
         h.chat.run_turn([{'type': 'text', 'text': 'go'}])
-        self.assertTrue(h.wait_kind('permission'))
-        card = h.of('permission')[0]
-        self.assertEqual((card['what'], card['target'], card['outside']), ('edit', os.path.join('iterations', 'it1', 'holovna', 'index.html'), False))
-        self.assertEqual(h.chat.state, 'waiting')
-        self.assertEqual(len(h.of('permission')), 1)               # інструмент deai зі списку дозволено без людини
-        h.chat.answer_permission(card['request'], 'allow_once')
+        expected = [('read', True), ('read', True), ('edit', True), ('edit', False)]      # (що, поза задачею): чужа сесія, /etc/hosts, правка зображення, правка файла
+        for n, (what, outside) in enumerate(expected, 1):
+            self.assertTrue(h.wait_kind('permission', n), n)
+            card = h.of('permission')[n - 1]
+            self.assertEqual((card['what'], card['outside']), (what, outside), n)
+            self.assertEqual(len(h.of('permission')), n, 'власне зображення й інструмент deai зі списку дозволено без людини')
+            h.chat.answer_permission(card['request'], 'allow_once' if n == 4 else 'reject_once')
+        self.assertEqual(h.of('permission')[3]['target'], os.path.join('iterations', 'it1', 'holovna', 'index.html'))
         self.assertTrue(h.wait_kind('turn_end'))
         answers = {r['kind']: r['msg'] for r in h.fake_log() if r['kind'].startswith('answer:')}
-        self.assertEqual(answers['answer:deai_pages']['outcome'], {'outcome': 'selected', 'optionId': 'allow-once'})
-        self.assertEqual(answers['answer:edit_file']['outcome'], {'outcome': 'selected', 'optionId': 'allow-once'})
+        sel = lambda k: answers['answer:' + k]['outcome']  # noqa: E731
+        allow, rej = {'outcome': 'selected', 'optionId': 'allow-once'}, {'outcome': 'selected', 'optionId': 'reject'}
+        self.assertEqual(sel('deai_pages'), allow)
+        self.assertEqual(sel('image_own'), allow)
+        for k in ('image_other', 'read_hosts', 'edit_image'):
+            self.assertEqual(sel(k), rej, k)
+        self.assertEqual(sel('edit_file'), allow)
+
+    def test_own_image_check_uses_the_chats_own_session_and_root(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        mine = os.path.join(h.imgroot, 'any', SID, 'images', '1.png')
+        self.assertTrue(h.chat.is_own_image(mine))
+        self.assertFalse(h.chat.is_own_image(os.path.join(h.imgroot, 'any', 'other-session', 'images', '1.png')))
+        self.assertFalse(h.chat.is_own_image('/etc/hosts'))
 
     def test_answer_with_a_kind_the_request_did_not_offer_keeps_it_open(self):
         h = Harness(self, 'cancel')
@@ -2359,6 +2782,7 @@ class Asks(unittest.TestCase):
             h.chat.answer_permission(key, 'allow_always')
         self.assertEqual(h.chat.state, 'waiting')
         h.chat.answer_permission(key, 'reject_once')
+        self.assertEqual(h.chat.state, 'running', 'відповів на останній запит — знову «працює», а не вічне «чекає»')
 
     def test_question_flow_and_answer_validation(self):
         h = Harness(self, 'question')
@@ -2402,6 +2826,43 @@ class Asks(unittest.TestCase):
         self.assertEqual(h.of('permission.done')[0]['outcome'], 'cancelled')
         self.assertEqual(h.chat.state, 'idle')
 
+    def test_adapter_dying_with_an_open_card_closes_the_card(self):
+        h = Harness(self, 'cancel')
+        h.chat.open()
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('permission'))
+        os.kill(h.chat._proc.pid, signal.SIGKILL)
+        self.assertTrue(h.wait_kind('permission.done'))
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.pending(), [])
+        self.assertEqual(h.chat.state, 'error')
+
+    def test_closed_channel_never_orphans_a_card(self):
+        class Dead:
+            id = 'x'
+            def respond(self, body):
+                raise ar.acp.AcpClosed()
+        params = {'options': [{'optionId': 'r', 'name': 'No', 'kind': 'reject_once'}]}
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        for typ in ('permission', 'ask'):
+            h.chat._pending['a' + typ] = {'type': typ, 'inc': Dead(), 'params': params, 'ask': {'questions': []}}
+        h.chat.answer_permission('apermission', 'reject_once')
+        h.chat.answer_question('aask', 'decline')
+        h.chat._pending['stale'] = {'type': 'permission', 'inc': Dead(), 'params': params, 'ask': None}
+        h.chat.close()
+        done = [(k, p['request']) for k, p in [(k, p) for k, p in h.events if k.endswith('.done')]]
+        self.assertEqual(sorted(done), [('ask.done', 'aask'), ('permission.done', 'apermission'), ('permission.done', 'stale')])
+        self.assertEqual(h.chat.pending(), [])
+
+    def test_cancel_after_the_process_is_gone_does_not_raise(self):
+        h = Harness(self, 'cancel')
+        h.chat.open()
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('permission'))
+        h.chat._client = None
+        self.assertTrue(h.chat.cancel())
+
     def test_cancel_when_idle_is_a_noop(self):
         h = Harness(self, 'handshake')
         h.chat.open()
@@ -2435,6 +2896,39 @@ class Processes(unittest.TestCase):
         h.chat.close()
         self.assertTrue(wait_for(lambda: not alive(pid)), 'фонова оболонка мусить померти разом із чатом')
 
+    def test_snapshots_find_a_shell_that_outlives_a_crashed_adapter(self):
+        h = Harness(self, 'bg_crash', snapshot_s=0.05)
+        pid = self._start_bg(h)
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.state, 'error')
+        self.assertTrue(wait_for(lambda: not alive(pid)), 'оболонка, що пережила адаптер, мусить померти: її знайшли знімки')
+
+    def test_close_does_not_wait_for_a_shell_that_ignores_sigterm_and_holds_the_pipe(self):
+        h = Harness(self, 'bg_hold', grace_s=0.5)
+        pid = self._start_bg(h)
+        time.sleep(0.3)
+        t0 = time.monotonic()
+        h.chat.close()
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(h.chat.state, 'closed')
+
+    def test_our_own_stop_is_not_reported_as_an_adapter_crash(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        h.chat.close()
+        time.sleep(0.4)
+        self.assertEqual((h.chat.state, h.of('error')), ('closed', []))
+
+    def test_a_close_report_during_our_own_stop_is_not_a_crash(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        h.chat._closing = True                       # так виглядає `close()`, поки канал вже падає
+        h.chat._on_close()
+        self.assertEqual((h.chat.state, h.of('error')), ('idle', []))
+        h.chat._closing = False
+        h.chat._on_close()                           # а без `close()` — це справжня загибель адаптера
+        self.assertEqual((h.chat.state, [e['kind'] for e in h.of('error')]), ('error', ['process']))
+
     def test_close_kills_the_process_group_and_closes_the_state(self):
         h = Harness(self, 'handshake')
         h.chat.open()
@@ -2442,7 +2936,6 @@ class Processes(unittest.TestCase):
         h.chat.close()
         self.assertFalse(alive(pid))
         self.assertEqual(h.chat.state, 'closed')
-        self.assertFalse(os.path.exists(h.chat.tmp_dir))
 
 
 class Privacy(unittest.TestCase):
@@ -2457,6 +2950,8 @@ class Privacy(unittest.TestCase):
         blob = ''.join(open(os.path.join(log_dir, n), errors='replace').read() for n in os.listdir(log_dir)) if os.path.isdir(log_dir) else ''
         self.assertNotIn(secret, blob)
         self.assertNotIn(secret, json.dumps(h.events))
+        with open(h.log, encoding='utf-8') as f:
+            self.assertIn(secret, f.read(), 'сам агент текст отримав: інакше перевірка вище порожня')
 
 
 if __name__ == '__main__':
@@ -2485,7 +2980,6 @@ Create `app/agent_runner.py`:
 """
 import dataclasses
 import os
-import shutil
 import threading
 import time
 
@@ -2529,6 +3023,7 @@ class Deps:
     snapshot_s: float = 5.0
     grace_s: float = agent_proc.STOP_GRACE_S
     environ: object = None          # шов тестів; типово os.environ
+    image_root: object = None       # корінь тимчасових файлів Claude Code для зображень пінів; типово `/tmp/claude-<uid>`
 
 
 def init_params(version):
@@ -2573,6 +3068,8 @@ class Chat:
         self._closing = False
         self._cancelled = False
         self._turn = None
+        self._applying = 0                    # скільки зміне налаштувань зараз летить: хід не стартує, поки вони не завершаться
+        self._cv = threading.Condition(self._lock)
 
     # ---------- стан і події ----------
 
@@ -2589,12 +3086,9 @@ class Chat:
             self.state = state
         self._emit('state', {'state': state})
 
-    @property
-    def tmp_dir(self):
-        return os.path.join(self.deps.home, 'agent', 'tmp', self.spec.chat_id)
-
-    def image_roots(self):
-        return [self.tmp_dir]
+    def is_own_image(self, path):
+        """Файл зображення ЦЬОГО чату: `<корінь Claude>/<будь-який сегмент>/<id сесії ACP>/images/<файл>`. Слаг теки не обчислюємо."""
+        return agent_policy.own_image(path, self.spec.acp_session, self.deps.image_root or agent_policy.claude_temp_root())
 
     def current(self, config_id):
         for o in self.options:
@@ -2608,17 +3102,25 @@ class Chat:
         """Запустити адаптер і сесію (`session/new` чи `session/load`); налаштування чату — одразу після, до першого промпта."""
         with self._lock:
             if self.state not in ('closed', 'error'):
-                return
+                return                        # другий `open` не запускає другий адаптер
             self._closing = False
-        self._set_state('starting')
+            self.state = 'starting'           # у тому ж замку: два одночасні `open` не пройдуть обидва
+        self._emit('state', {'state': 'starting'})
         loading = self.spec.acp_session is not None
         try:
-            os.makedirs(self.tmp_dir, mode=0o700, exist_ok=True)
-            env = agent_proc.build_env(self.deps.environ if self.deps.environ is not None else os.environ, self.deps.claude_path(), self.tmp_dir)
+            argv = self.deps.launch_argv()
+            if not argv:
+                self._fail('process', 'adapter not installed')
+                return
+            claude = self.deps.claude_path()
+            # адаптер запускається node-ом, а той шукає `claude` і сам себе в PATH: каталоги node і `claude` ідуть першими
+            extra = [os.path.dirname(argv[0])] + ([os.path.dirname(claude)] if claude else [])
+            env = agent_proc.build_env(self.deps.environ if self.deps.environ is not None else os.environ, claude, extra)
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
-            self._proc = agent_proc.Proc(self.deps.launch_argv(), env, self.spec.task_dir, log)
+            self._proc = agent_proc.Proc(argv, env, self.spec.task_dir, log)
             self._client = acp.Client(self._proc.popen.stdin, self._proc.popen.stdout, self._on_note, self._on_request, self._on_close,
                                       name='agent-' + self.spec.chat_id).start()
+            threading.Thread(target=self._watch_exit, args=(self._proc, self._client), name='agent-exit-' + self.spec.chat_id, daemon=True).start()
             self._client.request('initialize', init_params(self.deps.version), timeout=INIT_TIMEOUT_S)
             params = session_params(self.spec.task_dir, self.deps.mcp_servers(), self.deps.system_prompt())
             if loading:
@@ -2634,9 +3136,18 @@ class Chat:
         except (acp.AcpClosed, TimeoutError, OSError, KeyError):
             self._fail('process', 'adapter did not start')
             return
+        except Exception as e:  # noqa: BLE001 — будь-яка інша збійна відповідь (`res` не словник, `mcp_servers` упав): адаптер не лишаємо висіти
+            self._fail('process', type(e).__name__)
+            return
         self.last_active = time.monotonic()
         self._set_state('idle')
         self._emit('config', {'options': self.options, 'held': dict(self.held)})
+
+    @staticmethod
+    def _watch_exit(proc, client):
+        """Адаптер завершився — канал закрито, навіть коли фоновий нащадок тримає його stdout (тоді читач EOF не побачив би ніколи)."""
+        proc.popen.wait()
+        client.abort()
 
     def _fail(self, kind, text):
         self._stop_process()
@@ -2653,6 +3164,9 @@ class Chat:
                 self._set_now(cid, val)
             except (ValueError, acp.AcpError):
                 continue                      # немає такого налаштування для цієї моделі (напр. `fast` у Haiku) — лишається значення адаптера
+        # режим визначає, що агент зробить без питання: адаптерний `auto` замість нашого — не вихід, чат не стартує (`open` → помилка)
+        if wanted['mode'] is not None and self.current('mode') != wanted['mode']:
+            raise acp.AcpError(-32602, 'mode not applied')
 
     # ---------- налаштування ----------
 
@@ -2682,21 +3196,34 @@ class Chat:
                 held = True
             else:
                 held = False
+                self._applying += 1           # хід не стартує, поки зміна не відповіла (інакше `mode` змінився б посеред ходу)
         if held:
             self._emit('config', {'options': self.options, 'held': dict(self.held)})
         else:
-            self._set_now(config_id, value)
+            try:
+                self._set_now(config_id, value)
+            finally:
+                with self._lock:
+                    self._applying -= 1
+                    self._cv.notify_all()
         return {'held': held}
 
-    def _apply_held(self):
-        with self._lock:
-            held, self.held = self.held, {}
-        for cid in CONFIG_ORDER:
-            if cid in held:
-                try:
-                    self._set_now(cid, held[cid])
-                except (ValueError, acp.AcpError, acp.AcpClosed):
-                    pass
+    def _settle_idle(self):
+        """Кінець ходу: відкладені налаштування застосовуються, і лише коли їх уже нема — чат стає вільним (обидва кроки під одним замком
+        перевірки): зміна, що прийшла між ними, ніколи не губиться."""
+        while True:
+            with self._lock:
+                held, self.held = self.held, {}
+                if not held:
+                    self.state = 'idle'
+                    break
+            for cid in CONFIG_ORDER:
+                if cid in held:
+                    try:
+                        self._set_now(cid, held[cid])
+                    except (ValueError, acp.AcpError, acp.AcpClosed):
+                        pass
+        self._emit('state', {'state': 'idle'})
 
     # ---------- вхідне від агента ----------
 
@@ -2715,7 +3242,7 @@ class Chat:
 
     def _on_request(self, inc):
         if inc.method == 'session/request_permission':
-            d = agent_policy.decide(inc.params, task_dir=self.spec.task_dir, image_roots=self.image_roots())
+            d = agent_policy.decide(inc.params, task_dir=self.spec.task_dir, own_image=self.is_own_image)
             if d['auto']:
                 inc.respond({'outcome': {'outcome': 'selected', 'optionId': d['auto']}})
                 return
@@ -2744,6 +3271,14 @@ class Chat:
         with self._lock:
             return [{'request': k, 'type': p['type']} for k, p in self._pending.items()]
 
+    @staticmethod
+    def _respond(inc, body):
+        """Відповісти агентові; канал уже закрито (адаптер помер) — відповідати нікому, але картка все одно мусить закритись."""
+        try:
+            inc.respond(body)
+        except acp.AcpClosed:
+            pass
+
     def _done(self, key, typ, outcome):
         with self._lock:
             empty = not self._pending
@@ -2759,7 +3294,7 @@ class Chat:
                 raise KeyError(key)
             resp = agent_policy.selected(p['params'], kind)          # PolicyError — запит лишається відкритим
             del self._pending[key]
-        p['inc'].respond(resp)
+        self._respond(p['inc'], resp)
         self._done(key, 'permission', kind)
 
     def answer_question(self, key, action, answers=None):
@@ -2773,7 +3308,7 @@ class Chat:
             if action == 'accept':
                 body['content'] = agent_policy.build_answer(p['ask'], answers or {})
             del self._pending[key]
-        p['inc'].respond(body)
+        self._respond(p['inc'], body)
         self._done(key, 'ask', action)
 
     def _drop_pending(self):
@@ -2782,9 +3317,9 @@ class Chat:
             items, self._pending = list(self._pending.items()), {}
         for key, p in items:
             if p['type'] == 'permission':
-                p['inc'].respond(agent_policy.reject_outcome(p['params']))
+                self._respond(p['inc'], agent_policy.reject_outcome(p['params']))
             else:
-                p['inc'].respond({'action': 'cancel'})
+                self._respond(p['inc'], {'action': 'cancel'})
             self._emit(p['type'] + '.done', {'request': key, 'outcome': 'cancelled'})
 
     # ---------- хід ----------
@@ -2792,10 +3327,12 @@ class Chat:
     def run_turn(self, blocks, on_end=None):
         """Почати хід у фоні. `Busy`, коли чат не вільний. `on_end(stopReason)` — по завершенні (після `turn_end`)."""
         with self._lock:
+            self._cv.wait_for(lambda: not self._applying, CONFIG_TIMEOUT_S + 5)
             if self.state != 'idle':
                 raise Busy(self.state)
             self.state = 'running'
             self._cancelled = False
+            self.rate = None                      # ліміт, побачений у попередньому ході, не належить помилці цього
         self._emit('state', {'state': 'running'})
         t = self._turn = threading.Thread(target=self._run, args=(blocks, on_end), name='agent-turn-' + self.spec.chat_id, daemon=True)
         t.start()
@@ -2833,9 +3370,8 @@ class Chat:
             self._stop_process()
             self._set_state('error')
         elif not self._closing:
-            self._apply_held()
             self.last_active = time.monotonic()
-            self._set_state('idle')
+            self._settle_idle()
         self._emit('turn_end', {'stopReason': reason, 'error': err_kind, 'cancelled': self._cancelled})
         if on_end:
             try:
@@ -2850,10 +3386,12 @@ class Chat:
                 return False
             self._cancelled = True
         self._drop_pending()
-        try:
-            self._client.notify('session/cancel', {'sessionId': self.spec.acp_session})
-        except acp.AcpClosed:
-            pass
+        client = self._client
+        if client is not None:
+            try:
+                client.notify('session/cancel', {'sessionId': self.spec.acp_session})
+            except acp.AcpClosed:
+                pass
         return True
 
     def delete_session(self):
@@ -2889,12 +3427,11 @@ class Chat:
             p.stop(self.deps.grace_s)
 
     def close(self, reason='closed'):
-        """Зупинити чат: відповісти на запити, закрити stdin, групу SIGTERM/SIGKILL, прибрати фонові оболонки, теку зображень."""
+        """Зупинити чат: відповісти на запити, закрити stdin, групу SIGTERM/SIGKILL, прибрати фонові оболонки."""
         with self._lock:
             self._closing = True
         self._drop_pending()
         self._stop_process()
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
         self._set_state('closed')
         self._emit('closed', {'reason': reason})
 ```
@@ -2907,7 +3444,7 @@ Run:
 ptest tests.test_agent_runner
 ```
 
-Expected: `Ran 27 tests` … `OK` (a few seconds).
+Expected: `Ran 43 tests` … `OK` (a few seconds).
 
 - [ ] **Step 5: Mutation proof (the session/new + initialize parameter test (coordinator update))**
 
@@ -2927,12 +3464,12 @@ killed      no-elicitation-cap
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
-- [ ] **Step 6: Mutation proof (config order and truth, cancel order, held changes, TMPDIR cleanup, no bypass)**
+- [ ] **Step 6: Mutation proof (config order and truth, cancel order, held changes, no bypass)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" runner-mode-not-last runner-trusts-config-echo runner-cancel-skips-drop-pending runner-close-leaves-tmp runner-held-never-applied runner-bypass-allowed
+python3 -B "$MUT/mutate.py" runner-mode-not-last runner-trusts-config-echo runner-cancel-skips-drop-pending runner-held-never-applied runner-bypass-allowed
 ```
 
 Expected: every line starts with `killed`:
@@ -2941,14 +3478,91 @@ Expected: every line starts with `killed`:
 killed      runner-mode-not-last
 killed      runner-trusts-config-echo
 killed      runner-cancel-skips-drop-pending
-killed      runner-close-leaves-tmp
 killed      runner-held-never-applied
 killed      runner-bypass-allowed
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 7: Mutation proof (a chat never runs in the adapter default mode; open never leaks an adapter; one adapter per chat)**
+
+From the repo root:
+
+```bash
+python3 -B "$MUT/mutate.py" apply-mode-failure-ignored open-unlisted-exception-not-caught open-no-argv-check open-reentrancy
+```
+
+Expected: every line starts with `killed`:
+
+```text
+killed      apply-mode-failure-ignored
+killed      open-unlisted-exception-not-caught
+killed      open-no-argv-check
+killed      open-reentrancy
+```
+
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+
+- [ ] **Step 8: Mutation proof (a dead channel never orphans a card; our own stop is not a crash)**
+
+From the repo root:
+
+```bash
+python3 -B "$MUT/mutate.py" respond-closed-not-swallowed cancel-no-client-guard onclose-ignores-closing no-back-to-running
+```
+
+Expected: every line starts with `killed`:
+
+```text
+killed      respond-closed-not-swallowed
+killed      cancel-no-client-guard
+killed      onclose-ignores-closing
+killed      no-back-to-running
+```
+
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+
+- [ ] **Step 9: Mutation proof (auto-allow wiring, PATH, snapshots of descendants, adapter exit with a held pipe)**
+
+From the repo root:
+
+```bash
+python3 -B "$MUT/mutate.py" runner-auto-reads-everything runner-path-not-extended runner-no-snapshots runner-no-exit-watch acp-abort-silent
+```
+
+Expected: every line starts with `killed`:
+
+```text
+killed      runner-auto-reads-everything
+killed      runner-path-not-extended
+killed      runner-no-snapshots
+killed      runner-no-exit-watch
+killed      acp-abort-silent
+```
+
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+
+- [ ] **Step 10: Mutation proof (limit classification, account notifications dropped, held changes never lost, no config change mid-turn)**
+
+From the repo root:
+
+```bash
+python3 -B "$MUT/mutate.py" rate-not-kept rate-not-reset auth-status-not-dropped held-single-pass config-vs-turn-race
+```
+
+Expected: every line starts with `killed`:
+
+```text
+killed      rate-not-kept
+killed      rate-not-reset
+killed      auth-status-not-dropped
+killed      held-single-pass
+killed      config-vs-turn-race
+```
+
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+
+- [ ] **Step 11: Commit**
 
 ```bash
 git add -- app/agent_runner.py tests/test_agent_runner.py
@@ -2960,7 +3574,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (runs npm and the login shell). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-Answers «can this machine run agent mode?»: node ≥ 22 (found the way `serve._node_bin` does, passed in as `find_node`), the pinned adapter installed under `<DEAI_HOME>/agents/claude-agent-acp/<version>/` with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund` from the repo lockfile, the user's own `claude` (PATH, usual locations, then a login shell), and `claude auth status`. Nothing slow runs twice a minute (60 s cache). Only the account state is kept: never an email. The test seam `DEAI_AGENT_ADAPTER_CMD` (a JSON argv) replaces node plus adapter and is honoured ONLY when `isolation.isolated()` is true.
+Answers «can this machine run agent mode?»: node ≥ 22 (found the way `serve._node_bin` does, passed in as `find_node`), the pinned adapter installed under `<DEAI_HOME>/agents/claude-acp/<version>/` (with a `.lock.sha256` mark: a changed lockfile for the same version means «needs update») with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund` from the repo lockfile, the user's own `claude` (PATH, usual locations, then a login shell), and `claude auth status` (both probes run in the same clean environment as the adapter, so a stray `ANTHROPIC_API_KEY` can never turn the row green). A failed npm run reports one line without npm's «complete log» path. Nothing slow runs twice a minute (60 s cache). Only the account state is kept: never an email. The test seam `DEAI_AGENT_ADAPTER_CMD` (a JSON argv) replaces node plus adapter and is honoured ONLY when `isolation.isolated()` is true.
 
 **Files:**
 - Create: `app/agent_runtime.py`
@@ -3035,6 +3649,7 @@ class Base(unittest.TestCase):
         d = os.path.join(self.home, 'agents', 'claude-acp', ver, 'node_modules', *PKG.split('/'))
         write(os.path.join(d, 'package.json'), {'bin': 'x.js'})
         write(os.path.join(d, 'x.js'), '//')
+        write(os.path.join(self.home, 'agents', 'claude-acp', ver, rt.LOCK_MARK), rt.lock_hash(self.repo) or '')
 
 
 class Pieces(unittest.TestCase):
@@ -3059,8 +3674,24 @@ class Pieces(unittest.TestCase):
     def test_entry_must_stay_inside_the_package(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        write(os.path.join(tmp, 'package.json'), {'bin': '../../etc/passwd'})
-        self.assertIsNone(rt.entry_of(tmp))
+        pkg = os.path.join(tmp, 'pkg')
+        write(os.path.join(pkg, 'package.json'), {'bin': 'dist/ok.js'})
+        write(os.path.join(pkg, 'dist', 'ok.js'), '//')
+        write(os.path.join(tmp, 'evil.js'), '//')                       # справжній файл ПОЗА пакетом: відмова мусить бути від перевірки меж, не від «файла нема»
+        write(os.path.join(tmp, 'pkg2', 'x.js'), '//')                  # сусід зі спільним префіксом імені
+        self.assertEqual(rt.entry_of(pkg), os.path.realpath(os.path.join(pkg, 'dist', 'ok.js')))
+        for bin_ in ('../evil.js', {'claude-agent-acp': '../evil.js'}, '../pkg2/x.js', {'a': '../pkg2/x.js'}, '/etc/hosts'):
+            write(os.path.join(pkg, 'package.json'), {'bin': bin_})
+            self.assertIsNone(rt.entry_of(pkg), bin_)
+        write(os.path.join(pkg, 'package.json'), {'bin': {'claude-agent-acp': 'dist/ok.js'}})
+        self.assertTrue(rt.entry_of(pkg))
+
+    def test_npm_reason_drops_the_complete_log_line_with_its_local_path(self):
+        err = 'npm ERR! code ENOTFOUND\nnpm ERR! network request failed\nnpm error A complete log of this run can be found in: /x/y/_logs/1.log\n'
+        self.assertEqual(rt.npm_reason(err), 'npm ERR! network request failed')
+        self.assertEqual(rt.npm_reason('npm error A complete log of this run can be found in: /x'), 'npm did not run')
+        self.assertEqual(rt.npm_reason('', 'out line'), 'out line')
+        self.assertEqual(len(rt.npm_reason('x' * 500)), 200)
 
 
 class Snapshot(Base):
@@ -3072,6 +3703,16 @@ class Snapshot(Base):
         self.assertEqual(snap['claude']['version'], '2.1.336')
         self.assertNotIn('ACCOUNT-MARKER', json.dumps(snap))
         self.assertNotIn('Org', json.dumps(snap))
+
+    def test_the_login_probe_runs_in_the_clean_env(self):
+        self.install_adapter()
+        self.runtime().snapshot()
+        probes = [c for c in self.calls if c[0][0] == '/c/claude']
+        self.assertEqual(len(probes), 2)
+        for argv, env, _cwd in probes:
+            self.assertIsNotNone(env, argv)
+            self.assertFalse([k for k in env if k.startswith('ANTHROPIC_')], argv)
+            self.assertEqual(env['HOME'], self.tmp)
 
     def test_states_in_priority_order(self):
         self.install_adapter()
@@ -3094,6 +3735,19 @@ class Snapshot(Base):
         self.assertEqual(r.snapshot()['state'], 'needs-update')
         self.install_adapter('1.2.3')
         self.assertEqual(r.snapshot()['state'], 'ready')
+
+    def test_a_changed_lockfile_means_needs_update_even_for_the_same_version(self):
+        self.install_adapter('1.2.3')
+        r = self.runtime()
+        self.assertEqual(r.snapshot()['adapter']['state'], 'ready')
+        write(os.path.join(self.repo, rt.PIN_DIR, 'package-lock.json'), {'lockfileVersion': 3, 'packages': {'x': 1}})
+        self.assertEqual(r.snapshot()['adapter']['state'], 'needs-update')
+        os.remove(os.path.join(self.home, 'agents', 'claude-acp', '1.2.3', rt.LOCK_MARK))
+        write(os.path.join(self.repo, rt.PIN_DIR, 'package-lock.json'), {'lockfileVersion': 3})
+        self.assertEqual(r.snapshot()['adapter']['state'], 'needs-update', 'без отпечатка lock невідомо, з чим поставлено')
+        r.install()
+        self.assertEqual(r.snapshot()['adapter']['state'], 'ready')
+        self.assertEqual(open(os.path.join(self.home, 'agents', 'claude-acp', '1.2.3', rt.LOCK_MARK)).read(), rt.lock_hash(self.repo))
 
     def test_probe_is_cached_for_a_minute(self):
         t = [0]
@@ -3137,7 +3791,7 @@ class Install(Base):
         self.assertTrue(r.launch_argv()[1].endswith(os.path.join('dist', 'index.js')))
 
     def test_failure_is_one_line_and_leaves_nothing_half_installed(self):
-        self.npm_result = (1, '', 'npm ERR! code ENOTFOUND\nnpm ERR! network request failed\n')
+        self.npm_result = (1, '', 'npm ERR! code ENOTFOUND\nnpm ERR! network request failed\nnpm error A complete log of this run can be found in: /x/_logs/1.log\n')
         r = self.runtime()
         r.install()
         snap = r.snapshot()
@@ -3192,6 +3846,7 @@ Create `app/agent_runtime.py`:
 Нічого не ставиться глобально й без кліку дизайнера. З відповіді `claude auth status` читаються ЛИШЕ `loggedIn` і `authMethod`:
 пошта й організація звідти не показуються, не логуються й не зберігаються. Вхід Deai не робить і токенів не читає.
 """
+import hashlib
 import json
 import os
 import re
@@ -3208,6 +3863,8 @@ CACHE_S = 60
 PACKAGE = '@agentclientprotocol/claude-agent-acp'
 PIN_DIR = os.path.join('app', 'agent-runtime', 'claude')
 CLAUDE_CANDIDATES = ('~/.local/bin/claude', '~/.claude/local/claude', '/opt/homebrew/bin/claude', '/usr/local/bin/claude')
+LOCK_MARK = '.lock.sha256'      # хеш package-lock.json, з яким адаптер поставлено: інший lock у репозиторії — адаптер застарів
+NPM_NOISE = re.compile(r'complete log', re.I)
 NPM_ARGS = ('ci', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund')
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 #: Шов тестів: JSON-список argv замість node+адаптера. Чинний ЛИШЕ в ізольованому прогоні (`isolation.isolated()`).
@@ -3231,6 +3888,21 @@ def pin(repo_root):
     except (OSError, ValueError, KeyError, TypeError):
         return PACKAGE, None
     return PACKAGE, v if isinstance(v, str) and VERSION_RE.match(v) else None
+
+
+def lock_hash(repo_root):
+    """sha256 закріпленого `package-lock.json` або `None`."""
+    try:
+        with open(os.path.join(repo_root, PIN_DIR, 'package-lock.json'), 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def npm_reason(err, out=''):
+    """Один рядок причини невдалого npm: без рядка «A complete log of this run…» (там локальний шлях)."""
+    lines = [x.strip() for x in (err or out or '').splitlines() if x.strip() and not NPM_NOISE.search(x)]
+    return (lines[-1] if lines else 'npm did not run')[:200]
 
 
 def node_major(text):
@@ -3333,12 +4005,23 @@ class Runtime:
         if self.job['state'] == 'running':
             return {'state': 'installing', 'version': ver, 'error': None}
         if ver and self.adapter_entry(ver):
-            return {'state': 'ready', 'version': ver, 'error': None}
+            want = lock_hash(self.repo_root)
+            have = self._read_mark(ver)
+            if want is None or have == want:
+                return {'state': 'ready', 'version': ver, 'error': None}
+            return {'state': 'needs-update', 'version': ver, 'error': None}      # lock у репозиторії змінився за тієї ж версії адаптера
         if self.job['state'] == 'failed':
             return {'state': 'error', 'version': ver, 'error': self.job['error']}
         base = os.path.join(self.home, 'agents', 'claude-acp')
         older = [d for d in (os.listdir(base) if os.path.isdir(base) else []) if VERSION_RE.match(d) and d != ver and self.adapter_entry(d)]
         return {'state': 'needs-update' if older else 'not-installed', 'version': ver, 'error': None}
+
+    def _read_mark(self, ver):
+        try:
+            with open(os.path.join(self.adapter_root(ver), LOCK_MARK), encoding='utf-8') as f:
+                return f.read().strip()
+        except OSError:
+            return None
 
     def _probe(self):
         node = self._find_node('node')
@@ -3350,8 +4033,9 @@ class Runtime:
         claude = self.find_claude()
         cl, au = {'found': False, 'path': None, 'version': None}, {'state': 'unknown', 'method': None}
         if claude:
-            cl = {'found': True, 'path': claude, 'version': (self._run([claude, '--version'], 10)[1].strip().split() or [None])[0]}
-            rc, out, _e = self._run([claude, 'auth', 'status'], 10)
+            clean = agent_proc.build_env(self._environ, None)      # той самий чистий конверт, що в адаптера: ключ API з оточення не «залогінює» рядок
+            cl = {'found': True, 'path': claude, 'version': (self._run([claude, '--version'], 10, env=clean)[1].strip().split() or [None])[0]}
+            rc, out, _e = self._run([claude, 'auth', 'status'], 10, env=clean)
             au = parse_auth(out)
             if au['state'] == 'unknown' and rc not in (None, 0) and not out.strip():
                 au = {'state': 'logged-out', 'method': None} if rc == 1 else au
@@ -3416,11 +4100,12 @@ class Runtime:
             rc, out, e = self._run([npm, *NPM_ARGS, '--cache', cache], 600, env=env, cwd=stage)
             self._log(out, e)
             if rc != 0:
-                lines = [x.strip() for x in (e or out or '').splitlines() if x.strip()]
-                err = (lines[-1] if lines else 'npm did not run')[:200]
+                err = npm_reason(e, out)
             elif not entry_of(os.path.join(stage, 'node_modules', *PACKAGE.split('/'))):
                 err = 'adapter-missing'
             else:
+                with open(os.path.join(stage, LOCK_MARK), 'w', encoding='utf-8') as f:
+                    f.write(lock_hash(self.repo_root) or '')
                 shutil.rmtree(final, ignore_errors=True)
                 os.replace(stage, final)
         except (OSError, shutil.Error) as ex:
@@ -3448,14 +4133,14 @@ Run:
 ptest tests.test_agent_runtime
 ```
 
-Expected: `Ran 14 tests` … `OK`.
+Expected: `Ran 17 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (node floor, hardened npm argv, cache, seam gate)**
+- [ ] **Step 5: Mutation proof (node floor, hardened npm argv, cache, seam gate, clean probe env, entry bounds, npm reason, lock mark)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" runtime-accepts-node-20 npm-runs-install-scripts npm-installs-optional runtime-cache-forever test-seam-ignores-isolation
+python3 -B "$MUT/mutate.py" runtime-accepts-node-20 npm-runs-install-scripts npm-installs-optional runtime-cache-forever test-seam-ignores-isolation probe-version-inherits-env probe-auth-inherits-env entry-escape entry-prefix-without-sep npm-reason-keeps-log-line lock-mark-ignored
 ```
 
 Expected: every line starts with `killed`:
@@ -3466,6 +4151,12 @@ killed      npm-runs-install-scripts
 killed      npm-installs-optional
 killed      runtime-cache-forever
 killed      test-seam-ignores-isolation
+killed      probe-version-inherits-env
+killed      probe-auth-inherits-env
+killed      entry-escape
+killed      entry-prefix-without-sep
+killed      npm-reason-keeps-log-line
+killed      lock-mark-ignored
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -3678,7 +4369,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ptest tests.test_acp tests.test_fake_agent tests.test_agent_policy tests.test_agent_store tests.test_agent_proc tests.test_agent_runner tests.test_agent_runtime tests.test_agent_adapter_pin 2>&1 | tail -4
 ```
 
-Expected: `Ran 104 tests` … `OK`.
+Expected: `Ran 137 tests` … `OK`.
 
 - [ ] **Step 2: The whole repository suite is still green (guards included)**
 
@@ -3694,7 +4385,7 @@ Expected: `OK` and `# fail 0`; test counts = baseline of Task 0 + the new tests.
 
 ```bash
 ls -d "$HOME/.deai/agent" "$HOME/.deai/agents" 2>&1 | head -2
-ps -axo pid,ppid,command | grep -E "fake_agent|signal.SIG_IGN" | grep -v grep
+ps -axo pid,ppid,command | grep -E "fake_agent|signal.SIG_IGN|time.sleep\(300\)" | grep -v grep
 ```
 
 Expected: `No such file or directory` for both directories (a throwaway `HOME` was used) and no leftover process. Port 8765 and 4317 were never opened by these tests.
@@ -3718,21 +4409,34 @@ Save as `$MUT/mutate.py`. Rows are `name: (file, exact fragment, replacement, te
 """Mutation runner (kept OUTSIDE the repo): `python3 -B "$MUT/mutate.py" <name>... | all`, run from the repo root.
 Each mutation replaces ONE fragment, runs the named test command, expects it to go RED, and always restores the file.
 killed = good. SURVIVED = the guard is fictional: add a test, never weaken the mutation. BAD-ANCHOR = the code drifted: fix the anchor."""
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 MUTATIONS = {
     'acp-no-id-match': ('app/acp.py', 'w = self._wait.get(mid)', 'w = next(iter(self._wait.values()), None)', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
     'acp-drops-errors': ('app/acp.py', "if 'error' in msg and isinstance(msg['error'], dict):", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
+    'acp-abort-silent': ('app/acp.py', '        if not self._finish():\n            try:\n                self._on_close()', '        if False:\n            try:\n                self._on_close()', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
     'fixture-has-email': ('tests/fixtures/acp/scenarios/turn_text.ndjson', '"label": "Team"', '"label": "a@b.example"', ['python3', '-B', '-m', 'unittest', 'tests.test_fake_agent']),
     'fixture-has-local-path': ('tests/fixtures/acp/scenarios/handshake.ndjson', '"version": "0.0.0"', '"version": "/Us' 'ers/x/y"', ['python3', '-B', '-m', 'unittest', 'tests.test_fake_agent']),
     'fixture-has-real-uuid': ('tests/fixtures/acp/scenarios/handshake.ndjson', '"version": "0.0.0"', '"version": "3f2b8c1e-9d4a-4f6b-8c7d-1a2b3c4d5e6f"', ['python3', '-B', '-m', 'unittest', 'tests.test_fake_agent']),
     'fake-agent-ignores-stdin-close': ('tests/fixtures/acp/fake_agent.py', "if __name__ == '__main__':\n    main()", "if __name__ == '__main__':\n    main()\n    time.sleep(60)", ['python3', '-B', '-m', 'unittest', 'tests.test_fake_agent']),
     'auto-allows-everything': ('app/agent_policy.py', "if allow and server == 'deai' and tool in AUTO_TOOLS:", 'if allow:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
     'auto-tool-list-widened': ('app/agent_policy.py', "'heartbeat', 'show'})", "'heartbeat', 'show', 'flow_edit', 'iteration_new'})", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
-    'auto-reads-outside-roots': ('app/agent_policy.py', 'all(any(inside(p, r) for r in image_roots) for p in paths)', 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
-    'inside-no-realpath': ('app/agent_policy.py', 'p, r = os.path.realpath(path), os.path.realpath(root)', 'p, r = os.path.abspath(path), os.path.abspath(root)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'auto-read-kind-dropped': ('app/agent_policy.py', "elif allow and call.get('kind') == 'read':", 'elif allow:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'auto-reads-outside-roots': ('app/agent_policy.py', 'all(own_image(p) for p in paths)', 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'inside-no-realpath': ('app/agent_policy.py', '    try:\n        p, r = os.path.realpath(path), os.path.realpath(root)\n        return os.path.commonpath([p, r]) == r', '    try:\n        p, r = os.path.abspath(path), os.path.abspath(root)\n        return os.path.commonpath([p, r]) == r', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
     'auto-picks-always': ('app/agent_policy.py', "allow = _option(options, 'allow_once')", "allow = _option(options, 'allow_always')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-session-ignored': ('app/agent_policy.py', 'parts[1] == session_id', 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-depth-ignored': ('app/agent_policy.py', 'len(parts) == 4 and ', '', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-folder-ignored': ('app/agent_policy.py', "parts[2] == 'images'", 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-ext-ignored': ('app/agent_policy.py', ' and parts[3].lower().endswith(IMAGE_EXT) and len(parts[3]) > 4', '', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-root-not-checked': ('app/agent_policy.py', 'if os.path.commonpath([p, r]) != r or p == r:', 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'own-image-no-realpath': ('app/agent_policy.py', '        p, r = os.path.realpath(path), os.path.realpath(root)\n        if os.path.commonpath([p, r]) != r', '        p, r = os.path.abspath(path), os.path.abspath(root)\n        if os.path.commonpath([p, r]) != r', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'card-truncated-never': ('app/agent_policy.py', "'truncated': what in ('run', 'open') and len(full) > TARGET_MAX}", "'truncated': False}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'card-full-dropped': ('app/agent_policy.py', "        card['full'] = full ", '        pass ', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
     'answer-accepts-any-value': ('app/agent_policy.py', 'elif not (isinstance(v, str) and v in allowed):', 'elif not isinstance(v, str):', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
     'text-keeps-control-chars': ('app/agent_policy.py', "unicodedata.category(ch) not in ('Cc', 'Cf')", 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
     'default-mode-bypass': ('app/agent_policy.py', "DEFAULT_MODE = 'acceptEdits'", "DEFAULT_MODE = 'bypassPermissions'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy', 'tests.test_agent_store']),
@@ -3742,24 +4446,48 @@ MUTATIONS = {
     'index-list-crosses-tasks': ('app/agent_store.py', "if r.get('space') == space and r.get('task') == task]", "if r.get('space') == space]", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_store']),
     'env-leak-anthropic': ('app/agent_proc.py', "env = {k: environ[k] for k in ENV_PASS + PROXY_VARS if k in environ and environ[k] != ''}", 'env = dict(environ)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'env-no-claude-exe': ('app/agent_proc.py', "env['CLAUDE_CODE_EXECUTABLE'] = claude_path", 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
+    'path-extra-not-deduped': ('app/agent_proc.py', '        if d and d not in dirs:\n', '        if d:\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'stop-no-sigkill': ('app/agent_proc.py', 'self._killpg(signal.SIGKILL)', 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'reaper-ignores-lstart': ('app/agent_proc.py', 'if row is not None and row[1] == lstart:', 'if row is not None:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'stop-skips-reap': ('app/agent_proc.py', '        self.reaper.reap()\n', '        pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'stop-skips-remember': ('app/agent_proc.py', 'self.reaper.remember(self.pid)', 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
+    'close-blocking': ('app/agent_proc.py', "            threading.Thread(target=_close, args=(stream,), name='agent-pipe-close', daemon=True).start()", '            _close(stream)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
     'hooks-not-disabled': ('app/agent_runner.py', "'settings': {'disableAllHooks': True}", "'settings': {}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'setting-sources-sent': ('app/agent_runner.py', "'_meta': {'claudeCode': {'options': {'settings'", "'settingSources': ['user'], '_meta': {'claudeCode': {'options': {'settings'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'no-elicitation-cap': ('app/agent_runner.py', "'elicitation': {'form': {}}", "'elicitation': {}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'apply-mode-failure-ignored': ('app/agent_runner.py', "if wanted['mode'] is not None and self.current('mode') != wanted['mode']:", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
+    'open-unlisted-exception-not-caught': ('app/agent_runner.py', 'except Exception as e:  # noqa: BLE001 — будь-яка інша збійна відповідь', 'except ZeroDivisionError as e:  # noqa: BLE001 — будь-яка інша збійна відповідь', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
+    'open-no-argv-check': ('app/agent_runner.py', '            if not argv:\n', '            if False:\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
+    'open-reentrancy': ('app/agent_runner.py', "            if self.state not in ('closed', 'error'):\n                return                        # другий", '            if False:\n                return                        # другий', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
+    'respond-closed-not-swallowed': ('app/agent_runner.py', '        except acp.AcpClosed:\n            pass\n\n    def _done', '        except ZeroDivisionError:\n            pass\n\n    def _done', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
+    'cancel-no-client-guard': ('app/agent_runner.py', '        if client is not None:\n            try:\n                client.notify', '        if True:\n            try:\n                client.notify', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
+    'runner-auto-reads-everything': ('app/agent_runner.py', 'own_image=self.is_own_image', 'own_image=lambda p: True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
+    'runner-path-not-extended': ('app/agent_runner.py', 'os.environ, claude, extra)', 'os.environ, claude)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Env']),
+    'runner-no-snapshots': ('app/agent_runner.py', 'self._proc.reaper.remember(self._proc.pid)', 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Processes']),
+    'runner-no-exit-watch': ('app/agent_runner.py', '        proc.popen.wait()\n        client.abort()\n', '        proc.popen.wait()\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Processes']),
+    'rate-not-kept': ('app/agent_runner.py', '                self.rate = rl\n', '                pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
+    'rate-not-reset': ('app/agent_runner.py', '            self.rate = None                      # ліміт', '            pass                      # ліміт', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
+    'no-back-to-running': ('app/agent_runner.py', '        if empty and running:\n', '        if False and running:\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
+    'onclose-ignores-closing': ('app/agent_runner.py', "        if self._closing:\n            return\n        with self._lock:\n            if self.state == 'starting':", "        with self._lock:\n            if self.state == 'starting':", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Processes']),
+    'auth-status-not-dropped': ('app/agent_runner.py', "        if method != 'session/update':\n            return", '        if False:\n            return', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
+    'held-single-pass': ('app/agent_runner.py', '        while True:\n            with self._lock:\n                held, self.held', '        for _ in range(1):\n            with self._lock:\n                held, self.held', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
+    'config-vs-turn-race': ('app/agent_runner.py', '            self._cv.wait_for(lambda: not self._applying, CONFIG_TIMEOUT_S + 5)\n', '            pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
     'runner-mode-not-last': ('app/agent_runner.py', "CONFIG_ORDER = ('model', 'effort', 'fast', 'mode')", "CONFIG_ORDER = ('mode', 'model', 'effort', 'fast')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runner-trusts-config-echo': ('app/agent_runner.py', "if kind in (None, 'config_option_update', 'current_mode_update'):", 'if kind is None:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
-    'runner-cancel-skips-drop-pending': ('app/agent_runner.py', "        self._drop_pending()\n        try:\n            self._client.notify('session/cancel'", "        try:\n            self._client.notify('session/cancel'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
-    'runner-close-leaves-tmp': ('app/agent_runner.py', "        shutil.rmtree(self.tmp_dir, ignore_errors=True)\n        self._set_state('closed')", "        self._set_state('closed')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
-    'runner-held-never-applied': ('app/agent_runner.py', '            self._apply_held()\n', '            pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-cancel-skips-drop-pending': ('app/agent_runner.py', '        self._drop_pending()\n        client = self._client\n', '        client = self._client\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-held-never-applied': ('app/agent_runner.py', '            self._settle_idle()\n', "            self._set_state('idle')\n", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runner-bypass-allowed': ('app/agent_runner.py', "or (config_id == 'mode' and value not in agent_policy.MODE_VALUES):", ':', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runtime-accepts-node-20': ('app/agent_runtime.py', 'NODE_MIN = 22', 'NODE_MIN = 18', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'npm-runs-install-scripts': ('app/agent_runtime.py', "'--omit=optional', '--ignore-scripts', ", "'--omit=optional', ", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'npm-installs-optional': ('app/agent_runtime.py', "'ci', '--omit=optional', ", "'ci', ", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'runtime-cache-forever': ('app/agent_runtime.py', 'or self._clock() - hit[0] > CACHE_S:', 'or False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'test-seam-ignores-isolation': ('app/agent_runtime.py', 'if not raw or not isolation.isolated():', 'if not raw:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'probe-version-inherits-env': ('app/agent_runtime.py', "self._run([claude, '--version'], 10, env=clean)", "self._run([claude, '--version'], 10)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'probe-auth-inherits-env': ('app/agent_runtime.py', "self._run([claude, 'auth', 'status'], 10, env=clean)", "self._run([claude, 'auth', 'status'], 10)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'entry-escape': ('app/agent_runtime.py', 'return path if path.startswith(os.path.realpath(pkg_dir) + os.sep) and os.path.isfile(path) else None', 'return path if os.path.isfile(path) else None', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'entry-prefix-without-sep': ('app/agent_runtime.py', 'os.path.realpath(pkg_dir) + os.sep)', 'os.path.realpath(pkg_dir))', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'npm-reason-keeps-log-line': ('app/agent_runtime.py', "NPM_NOISE = re.compile(r'complete log', re.I)", "NPM_NOISE = re.compile(r'(?!)', re.I)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'lock-mark-ignored': ('app/agent_runtime.py', 'if want is None or have == want:', 'if True:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'pin-is-a-range': ('app/agent-runtime/claude/package.json', '"@agentclientprotocol/claude-agent-acp": "0.115.0"', '"@agentclientprotocol/claude-agent-acp": "^0.115.0"', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_adapter_pin.Pin.test_package_json_pins_an_exact_version']),
 }
 
@@ -3770,13 +4498,30 @@ def run_one(name):
     if src.count(old) != 1:
         return 'BAD-ANCHOR'
     open(path, 'w', encoding='utf-8').write(src.replace(old, new))
+    env = dict(os.environ, HOME=tempfile.mkdtemp(prefix='mut-home-'), DEAI_HOME=tempfile.mkdtemp(prefix='mut-deai-'))     # жодна мутація не торкається справжнього дому
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
     except subprocess.TimeoutExpired:
         return 'killed'          # a hang is red too: the mutation broke termination
     finally:
         open(path, 'w', encoding='utf-8').write(src)
+        for k in ('HOME', 'DEAI_HOME'):
+            shutil.rmtree(env[k], ignore_errors=True)
     return 'killed' if r.returncode != 0 else 'SURVIVED'
+
+
+MARKERS = ('fake_agent.py', 'signal.SIG_IGN', 'time.sleep(300)')
+
+
+def orphans():
+    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`."""
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    found = []
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0] != str(os.getpid()) and parts[1].startswith(('python', sys.executable)) and any(m in parts[1] for m in MARKERS):
+            found.append(line.strip())
+    return found
 
 
 if __name__ == '__main__':
@@ -3786,5 +4531,8 @@ if __name__ == '__main__':
         res = run_one(n)
         print(f'{res:11} {n}', flush=True)
         bad += res != 'killed'
-    sys.exit(1 if bad else 0)
+    left = orphans()
+    for line in left:
+        print('ORPHAN      ' + line)
+    sys.exit(1 if bad or left else 0)
 ```
