@@ -608,7 +608,7 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
    - **one line:** «Агент працює у вашому вікні. Перейдіть туди й скажіть:». When the agent is not connected: «Ваш агент ще не підключений. Скажіть йому у його вікні:»;
    - **the ready prompt** in a field with «Скопіювати».
      - Connected: «Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.»
-     - Not connected: the connect prompt of the 0.42 «Підключити агента» flow.
+     - Not connected: no prompt. The card shows the agent rows with «Підключити» from the 0.42 dialog «Підключити агента до простору», because the product already connects an agent in one click.
      - Final wording is settled in the stage-B plan; there is no accepted «take the comments» prompt in the product yet;
    - **the waiting pins:** above the island as read-only chips without ×; in the panel, rows with the state «в роботі» / «чекає» instead;
    - **the buttons:** «У панель» / «Згорнути», or «В острівець» in the panel, as on the composer.
