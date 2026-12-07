@@ -399,7 +399,7 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
 | `POST /api/agent/permission` | task | `{chat, request, option}`; `option` is the option **kind** (`allow_once | allow_always | reject_once`), never an adapter option id |
-| `POST /api/agent/answer` | task | `{chat, request, action, content?}` → the `elicitation/create` response (A3) |
+| `POST /api/agent/answer` | task | `{chat, request, action, answers?}` → the `elicitation/create` response (A3); the server builds `content` from `answers`, accepting only listed option values plus `<key>_custom` free text |
 | `GET /api/agent/asks` | machine | open asks in all tasks and spaces, for the tab dot and the toast (A8a) |
 | `POST /api/agent/update-when-idle` | machine | the updater restarts when no turn runs (A8a) |
 | `POST /api/agent/update-stop` | machine | stop every turn, then update (A8a) |
