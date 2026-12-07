@@ -105,7 +105,8 @@ the task id (or its Jira key), up to 200 characters. `phase` is one of `understa
 `fixation`. `status` is `in_progress`, `waiting`, `blocked` or `done`. `note` and `session` are optional strings of up
 to 200 characters; heartbeats are kept per `session` (else per `task`), the last 50 sessions. The server stamps the time
 itself. Answer `{"ok": true}`; a malformed heartbeat is `400 bad heartbeat`, a request from another site `403`. A heartbeat sent
-with `X-Canvas-Task` (the MCP `heartbeat` tool does) belongs to the space of that task; without the header it counts in every space.
+with `X-Canvas-Task` (the MCP `heartbeat` tool does) or to `/t/<task-id>/api/claude-status` belongs to the space of that task;
+without either it counts in every space.
 
 A heartbeat expires: `in_progress` after 3 minutes, `done` after 10, `waiting` and `blocked` after 30; send a new one to keep
 the status. It lives in memory only, so a canvas restart forgets it. The hooks that «Підключити» installs send heartbeats

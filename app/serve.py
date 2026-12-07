@@ -9313,9 +9313,9 @@ class Handler(SimpleHTTPRequestHandler):
         if not ok:
             self._send_json({'ok': False, 'error': 'bad heartbeat'}, status=400)
             return
-        # Задачу назвав заголовок (`X-Canvas-Task`: MCP `heartbeat`) — простір запиту її: удар не світить однойменну задачу іншого
-        # простору. Мод заголовка не шле — удар без простору, як і був.
-        record_beat(task, phase, status, note, sess, space=(spaces.request_space_id() or None) if self.headers.get('X-Canvas-Task') else None)
+        # Задачу назвав запит (заголовок `X-Canvas-Task` — MCP `heartbeat` — чи префікс `/t/<id>/`) — простір запиту її: удар не
+        # світить однойменну задачу іншого простору. Мод задачі не називає — удар без простору, як і був.
+        record_beat(task, phase, status, note, sess, space=(spaces.request_space_id() or None) if self._task_override is not None else None)
         self._send_json({'ok': True})
 
     def _page_restore(self, payload):

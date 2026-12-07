@@ -188,6 +188,11 @@ class Beats(st.StateCase):
         self.assertEqual((s, out), (200, {'ok': True}))
         self.assertEqual(self.beats()['mcp-1']['space'], self.p_id)
 
+    def test_the_task_prefix_names_the_space_too(self):
+        s, out = self.post('/t/x/api/claude-status', {'task': 'x', 'phase': 'design', 'status': 'in_progress', 'session': 'pre-1'})
+        self.assertEqual((s, out), (200, {'ok': True}))
+        self.assertEqual(self.beats()['pre-1']['space'], self.p_id)
+
     def test_the_cap_of_50_holds_for_hook_beats(self):
         for i in range(60):
             self.hook('claude', 'prompt', {'session_id': f's-{i}'})
