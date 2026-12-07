@@ -13,15 +13,18 @@ const fn = (name) => {
   throw new Error(name);
 };
 
-test("offersTick: «Що нового» раніше за «Підключити»; не поверх діалогу/палітри; повтор раз на 1,5 с", () => {
+test("offersTick: вибір черги — лише через pickOffer; повтор раз на 1,5 с; «Що нового» береться з плану, «Підключити» — з agentsOfferNow", () => {
   const b = fn("offersTick");
-  assert.ok(b.indexOf("offerSt.wnPlan") < b.indexOf("openAgentsOffer"), "спершу «Що нового»");
-  assert.match(b, /offerSt\.open \|\| shellModalOpen\(\)/);
-  assert.match(b, /setTimeout\(offersTick, 1500\)/);
+  assert.match(b, /pickOffer\(\{ hasWhatsNew: !!offerSt\.wnPlan, hasAgents: !!ao, blocked: offerSt\.open \|\| shellModalOpen\(\) \}\)/);
+  assert.match(b, /pick === 'wait'\) offerSt\.timer = setTimeout\(offersTick, 1500\)/);
+  assert.match(b, /pick === 'whatsnew'\) \{[^}]*openWhatsNew\(p\.entries, true\)/);
+  assert.match(b, /pick === 'agents'\) openAgentsOffer\(ao\.sid, ao\.current\)/);
+  assert.match(b, /const ao = offerSt\.wnPlan \? null : agentsOfferNow\(\)/);
 });
 test("«Що нового»: ключі, ⌘K не пише seen; пункт палітри — лише з записом", () => {
-  assert.match(fn("offersCheckWhatsNew"), /lsSet\(SEEN_VER_KEY, plan\.nextSeenVer\)/);
-  assert.match(fn("openWhatsNew"), /if \(mark\) lsSet\(SEEN_WN_KEY, cur\)/);
+  assert.match(fn("offersCheckWhatsNew"), /plan\.nextSeenVer && !plan\.show\) lsSet\(SEEN_VER_KEY, plan\.nextSeenVer\)/, "без діалогу — одразу");
+  assert.match(fn("openWhatsNew"), /if \(mark\) \{ lsSet\(SEEN_WN_KEY, cur\); lsSet\(SEEN_VER_KEY, cur\); \}/, "з діалогом — при закритті");
+  assert.match(fn("openWhatsNew"), /const l = localizeEntry\(e, lang\); return l && \{ \.\.\.l, version: e\.version \}/, "версія мапиться до фільтра");
   assert.match(src, /whatsnew: \(\) => \{[^\n]*openWhatsNew\(\[[^\n]*, false\)/);
   assert.match(src, /whatsNew: !!whatsNewFor\(updateInfo\?\.current\)/);
 });

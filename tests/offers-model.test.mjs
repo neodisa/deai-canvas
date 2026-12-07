@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentsOfferKey, agentsOfferWanted, cmpVer, entryFor, localizeEntry, parseVer, whatsNewPlan } from "../app/offers-model.js";
+import { agentsOfferKey, agentsOfferWanted, cmpVer, entryFor, localizeEntry, parseVer, pickOffer, whatsNewPlan } from "../app/offers-model.js";
 
 const E = (n) => ({ date: "01.01.2026", uk: { lead: `uk${n}`, groups: [{ kind: "new", items: [{ t: "a", d: "b" }] }] }, en: { lead: `en${n}`, groups: [{ kind: "new", items: [{ t: "a", d: "b" }] }] } });
 const DATA = { "0.42.0": E(42), "0.43.0": E(43) };
@@ -71,4 +71,26 @@ test("agentsOfferWanted: усі стани", () => {
   assert.equal(w(A("missing"), "0.42.0"), false, "на цій версії вже закривали");
   assert.equal(w(A("missing"), "0.41.0"), true, "на попередній версії — пропонуємо знову");
   assert.equal(agentsOfferWanted(A("missing"), {}), false, "версії нема");
+});
+
+test("пропущені версії: бачили 0.41, кнопка оновила 0.42→0.43 — записи 0.43 і 0.42", () => {
+  let p = whatsNewPlan({ data: DATA, current: "0.43.0", lastUpdate: { from: "0.42.0", to: "0.43.0", at: 1 }, seenVer: "0.41.0", seenWn: null });
+  assert.deepEqual(p.entries.map((e) => e.version), ["0.43.0", "0.42.0"]);
+  assert.equal(p.from, "0.41.0");
+  p = whatsNewPlan({ data: DATA, current: "0.43.0", lastUpdate: { from: "0.42.0", to: "0.43.0", at: 1 }, seenVer: "0.42.0", seenWn: null });
+  assert.deepEqual(p.entries.map((e) => e.version), ["0.43.0"], "бачили 0.42 — лише 0.43");
+  p = whatsNewPlan({ data: DATA, current: "0.43.0", lastUpdate: { from: "0.42.0", to: "0.43.0", at: 1 }, seenVer: "0.50.0", seenWn: null });
+  assert.deepEqual(p.entries.map((e) => e.version), ["0.43.0"], "новіша збережена версія не розширює діапазон");
+  p = whatsNewPlan({ data: DATA, current: "0.43.0", lastUpdate: { from: "0.42.0", to: "0.43.0", at: 1 }, seenVer: null, seenWn: null });
+  assert.deepEqual(p.entries.map((e) => e.version), ["0.43.0"], "без збереженої версії — як було");
+});
+
+test("pickOffer: спершу «Що нового», потім «Підключити»; не поверх діалогу — чекаємо; нічого — null", () => {
+  assert.equal(pickOffer({}), null);
+  assert.equal(pickOffer({ blocked: true }), null, "нема що показувати — не чекаємо");
+  assert.equal(pickOffer({ hasWhatsNew: true }), "whatsnew");
+  assert.equal(pickOffer({ hasAgents: true }), "agents");
+  assert.equal(pickOffer({ hasWhatsNew: true, hasAgents: true }), "whatsnew", "«Що нового» раніше");
+  assert.equal(pickOffer({ hasWhatsNew: true, blocked: true }), "wait");
+  assert.equal(pickOffer({ hasAgents: true, blocked: true }), "wait");
 });

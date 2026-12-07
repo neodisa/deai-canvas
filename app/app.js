@@ -113,7 +113,7 @@ import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKey
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
 import { agentRows, agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
-import { SEEN_VER_KEY, SEEN_WN_KEY, agentsOfferKey, agentsOfferWanted, entryFor, localizeEntry, parseVer, whatsNewPlan } from './offers-model.js';
+import { SEEN_VER_KEY, SEEN_WN_KEY, agentsOfferKey, agentsOfferWanted, entryFor, localizeEntry, parseVer, pickOffer, whatsNewPlan } from './offers-model.js';
 import { agentsOfferHTML, whatsNewCardHTML } from './offers-view.js';
 import {
   formFields, formPatch, initialForm, isDirty, missingRequired, refusalView, roleCardId, roleHolders,
@@ -5003,7 +5003,8 @@ function offersCheckWhatsNew() {
   if (offerSt.wnChecked || !offerSt.wnLoaded || typeof cur !== 'string' || !cur) return;
   offerSt.wnChecked = true;
   const plan = whatsNewPlan({ data: whatsNewData, current: cur, lastUpdate: updateInfo.last_update, seenVer: lsGet(SEEN_VER_KEY), seenWn: lsGet(SEEN_WN_KEY) });
-  if (plan.nextSeenVer) lsSet(SEEN_VER_KEY, plan.nextSeenVer);
+  /* Діалог ще не бачили — `dc-version-seen` пишемо при його закритті (разом із `dc-whatsnew-seen`): закрита вкладка не губить «Що нового». */
+  if (plan.nextSeenVer && !plan.show) lsSet(SEEN_VER_KEY, plan.nextSeenVer);
   if (plan.show) offerSt.wnPlan = plan;
   offersTick();
 }
@@ -5017,9 +5018,10 @@ function agentsOfferNow() {
 function offersTick() {
   if (offerSt.timer) { clearTimeout(offerSt.timer); offerSt.timer = null; }
   const ao = offerSt.wnPlan ? null : agentsOfferNow();
-  if (!offerSt.wnPlan && !ao) return;
-  if (offerSt.open || shellModalOpen()) { offerSt.timer = setTimeout(offersTick, 1500); return; }
-  if (offerSt.wnPlan) { const p = offerSt.wnPlan; offerSt.wnPlan = null; openWhatsNew(p.entries, true); } else openAgentsOffer(ao.sid, ao.current);
+  const pick = pickOffer({ hasWhatsNew: !!offerSt.wnPlan, hasAgents: !!ao, blocked: offerSt.open || shellModalOpen() });
+  if (pick === 'wait') offerSt.timer = setTimeout(offersTick, 1500);
+  else if (pick === 'whatsnew') { const p = offerSt.wnPlan; offerSt.wnPlan = null; openWhatsNew(p.entries, true); }
+  else if (pick === 'agents') openAgentsOffer(ao.sid, ao.current);
 }
 /** Закрити картку кліком по підкладці (у загальних діалогах це навмисно не діє; тут питання нема, лише повідомлення чи нешкідлива пропозиція). */
 const closeOnScrim = (form, sel) => {
@@ -5032,14 +5034,14 @@ async function openWhatsNew(entries, mark) {
   if (offerSt.open || !entries?.length || typeof cur !== 'string') return;
   offerSt.open = true;
   const lang = getLang();
-  const loc = entries.map((e) => localizeEntry(e, lang)).filter(Boolean).map((e, i) => ({ ...e, version: entries[i].version }));
+  const loc = entries.map((e) => { const l = localizeEntry(e, lang); return l && { ...l, version: e.version }; }).filter(Boolean);
   const mm = parseVer(cur)?.slice(0, 2).join('.') ?? cur;
   try {
     await askForm(() => whatsNewCardHTML({ title: t('wnTitle', mm), entries: loc, okLabel: t('wnOk'), groupLabel: (k) => t(`wnGroup_${k}`) }),
       { onMount: (form) => closeOnScrim(form, '[data-a="ok"]') });
   } finally {
     offerSt.open = false;
-    if (mark) lsSet(SEEN_WN_KEY, cur);
+    if (mark) { lsSet(SEEN_WN_KEY, cur); lsSet(SEEN_VER_KEY, cur); }
     offersTick();
   }
 }

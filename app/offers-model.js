@@ -42,7 +42,9 @@ export function whatsNewPlan({ data, current, lastUpdate, seenVer, seenWn } = {}
   if (!parseVer(current) || !data || typeof data !== "object") return none;
   const updated = lastUpdate && typeof lastUpdate === "object" && lastUpdate.to === current && parseVer(lastUpdate.from) ? lastUpdate.from : null;
   const viaSeen = typeof seenVer === "string" && seenVer && seenVer !== current ? seenVer : null;
-  const from = updated ?? viaSeen;
+  /* Пропущені версії: збережена версія старша за початок останнього оновлення (кнопка оновила 0.42→0.43, а бачили 0.41) —
+     показуємо й записи пропущених. */
+  const from = updated && viaSeen && cmpVer(viaSeen, updated) < 0 ? viaSeen : (updated ?? viaSeen);
   if (!from || seenWn === current) return { ...none, from };
   const entries = Object.keys(data)
     .filter((v) => parseVer(v) && cmpVer(v, from) > 0 && cmpVer(v, current) <= 0 && entryFor(data, v))
@@ -73,4 +75,15 @@ export function agentsOfferWanted(agents, { stored, current } = {}) {
   if (!Array.isArray(agents) || !agents.length || !current || stored === current) return false;
   const st = agents.filter((a) => a && typeof a.state === "string").map((a) => a.state);
   return !st.some((s) => CONNECTED.includes(s)) && st.some((s) => OFFERABLE.includes(s));
+}
+
+/**
+ * Черга діалогів після оновлення: що відкрити зараз. `hasWhatsNew` — є запис «Що нового», що чекає; `hasAgents` — пропозиція підключити
+ * агента; `blocked` — відкритий інший діалог чи палітра. Спершу «Що нового» (тоді «Підключити» навіть не обчислюється — чекає), ніколи
+ * поверх іншого. Повертає `"whatsnew"`, `"agents"`, `"wait"` (є що показати, але зараз не можна — перевірити пізніше) або `null`.
+ */
+export function pickOffer({ hasWhatsNew = false, hasAgents = false, blocked = false } = {}) {
+  if (!hasWhatsNew && !hasAgents) return null;
+  if (blocked) return "wait";
+  return hasWhatsNew ? "whatsnew" : "agents";
 }
