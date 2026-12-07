@@ -48,7 +48,10 @@ Owner-approved (07.12):
 1. **Agent mode runs through ACP**, the Agent Client Protocol: JSON-RPC over stdio.
    - Claude Code is reached through the adapter `@agentclientprotocol/claude-agent-acp` (Apache-2.0).
    - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
-   - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached. Stage A keeps the full setup, because the designer's skills (for example the design-system builders) are part of the value. The «lean» option, project settings only, becomes a choice in stage D (space context).
+   - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached.
+   - Stage A keeps the skills and plugins, because the designer's skills (for example the design-system builders) are part of the value.
+   - **The designer's personal hooks are switched off in canvas agents** (owner, 07.12; this concerns only «Тут», while «Зовні» stays exactly as in the terminal). The pipeline's autosync hook syncs the task that is open on screen, not the agent's task, and the canvas already syncs the agent's own task at turn end (A4).
+   - The «lean» option, project settings only, becomes a choice in stage D (space context).
 2. **Batches are native.**
    - A pin to the agent in «Тут» joins the batch. One send means one prompt.
    - The pin form has one action, «Додати» (Enter). ⌘Enter adds and sends, keyboard only.
@@ -158,6 +161,7 @@ Adapter 0.115.0, Claude Code 2.1.336, node 22, the owner's login, Haiku. The rec
 - **Hooks.** Project hooks at `cwd` fire, and their `session_id` equals the ACP session id.
   - The space folder's `.claude/settings.local.json`, where Deai installs its hooks, does NOT load when `cwd` is a task folder. The space's `.mcp.json` does.
   - User-level hooks fire, as in any session.
+  - `_meta.claudeCode.options.settings = {disableAllHooks: true}` (the SDK's flag-settings layer) switches every hook off: project, user and plugin. The skills stay: the user's skill was still available, with 260 commands. Checked live on 07.12 after step 0.
 - **What loads.**
   - By default `settingSources` is `["user", "project", "local"]`: the user's hooks, skills, plugins, MCP servers and CLAUDE.md. That costs about 1.1 GB per process tree (11–13 processes) and about 14k extra tokens per session.
   - `_meta.claudeCode.options.settingSources: ["project", "local"]` («lean») is honoured: 2 processes, about 0.43 GB and about 21k tokens at the start.
@@ -250,7 +254,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
     - `cwd` = the task folder;
     - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`). It is passed explicitly, because the space's hooks do not load in a task folder (4a);
     - `systemPrompt = {mode: "append", content: [{type: "text", text}]}` with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is sent again on `session/load` and `session/resume`;
-    - no `settingSources` override in stage A (decision 1).
+    - `_meta.claudeCode.options.settings = {disableAllHooks: true}`, so no personal or plugin hook runs inside a canvas agent (decision 1). There is no `settingSources` override in stage A.
   - The chat's model, effort and mode are applied with `session/set_config_option` right after `session/new` and `session/load`, before any prompt.
     - Each response's option list replaces the stored one.
     - The echoes (`config_option_update`, `current_mode_update`) are hints only; a late echo never overwrites a newer response.
@@ -345,7 +349,7 @@ Never leave a pin without an answer.
 - **Pin answers name the full pin id.**
   - `bin/inbox.py reply` and `resolve` print ids cut to 8 characters, and `comment_reply` / `comment_resolve` pass that text to the agent. In step 0 the agent doubted it had answered the right pin.
   - The MCP answers carry the full id and the pin's number. The CLI's own output stays as it is.
-- **Turn end commits the edits.** It runs the space's autosync, the same one the Stop hook calls (`_ai_commit_space`), so the agent's edits are committed as AI edits. The space's own Stop hook does not load in a session started in the task folder (4a), so this call is Deai's only commit. A designer's own user-level Stop hook (for example the dev pipeline's) may also run; the second call then finds nothing to commit.
+- **Turn end commits the edits.** It runs the space's autosync, the same one the Stop hook calls (`_ai_commit_space`), so the agent's edits are committed as AI edits. Hooks are off in canvas agents (decision 1, A2), so this call is the only commit and sync after a turn. It syncs the turn's own task, not the one open on screen.
 
 ### A5. Events, the stream, the island
 
@@ -371,8 +375,7 @@ Never leave a pin without an answer.
   - turn end → `done`;
   - error → `blocked`.
   - The pill, the tabs and the 5 s poll need no change.
-  - The space's own hooks do not load in a runner session (4a), so the runner's beats are its sessions' only ones.
-  - If a designer's setup still posts hook beats, the hooks' `session_id` equals the ACP session id (4a). Both then write the same key harmlessly.
+  - Hooks are off in runner sessions (A2), so the runner's beats are its sessions' only ones.
 
 ### A6. API
 
