@@ -1,0 +1,91 @@
+{
+  "0.42.0": {
+    "date": "07.12.2026",
+    "uk": {
+      "lead": "Коментуйте, не виходячи з прототипу, і підключіть свого агента до канваса.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Коментар без режиму.",
+              "d": "Прототип клікається завжди. ⌥-клік ставить коментар у будь-якому місці макета."
+            },
+            {
+              "t": "Адресат у полі.",
+              "d": "Агент чи Коментарі — над полем; Tab перемикає, а кнопка каже, куди піде."
+            },
+            {
+              "t": "Підключення агентів.",
+              "d": "Claude Code, Codex, Cursor і ще десять: агент бачить, що відкрито на канвасі й що чекає на нього."
+            },
+            {
+              "t": "Інструменти Deai для агента.",
+              "d": "Агент сам читає коментарі, знімає сторінки, відповідає на піни й показує вам потрібне місце."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "t": "C і G",
+              "d": "— приціл на один коментар. «+» у панелі «Коментарі» — коментар команді."
+            },
+            {
+              "t": "Курсор",
+              "d": "показує, кому піде коментар: марка Deai — агенту, бульбашка — команді."
+            },
+            {
+              "t": "«Агент» на острівці:",
+              "d": "клік по назві — коментар агенту, лічильник відкриває панель."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "lead": "Comment without leaving the prototype, and connect your agent to the canvas.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Commenting without a mode.",
+              "d": "The prototype stays clickable. ⌥-click leaves a comment anywhere on the mockup."
+            },
+            {
+              "t": "The addressee is in the field.",
+              "d": "Agent or Comments on top of the field; Tab switches, the button says where it goes."
+            },
+            {
+              "t": "Connecting agents.",
+              "d": "Claude Code, Codex, Cursor and ten more: the agent sees what is open on the canvas and what waits for it."
+            },
+            {
+              "t": "Deai tools for the agent.",
+              "d": "The agent reads comments, shoots pages, answers pins and shows you the right place."
+            }
+          ]
+        },
+        {
+          "kind": "changed",
+          "items": [
+            {
+              "t": "C and G",
+              "d": "aim for one comment. «+» in the Comments panel starts a comment for the team."
+            },
+            {
+              "t": "The cursor",
+              "d": "shows who gets the comment: the Deai mark for the agent, a bubble for the team."
+            },
+            {
+              "t": "«Agent» on the island:",
+              "d": "a click on the name comments for the agent, the counter opens the panel."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
