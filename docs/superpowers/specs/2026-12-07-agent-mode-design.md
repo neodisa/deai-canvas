@@ -1,6 +1,6 @@
 # Agent mode: the canvas runs the agent — design
 
-Date: 07.12.2026. Status: **draft for the owner's review**.
+Date: 07.12.2026. Status: **reviewed by the owner 07.12** («Остальное почитал, вроде бы окей»); his answers to the open questions are in decision 7 and A2.
 
 The design is approved through prototypes outside the repository:
 - `refs/deai-agent-mode-v5-2026-12-07/` (93 states, UA/EN; the map is `ia.md`);
@@ -60,10 +60,13 @@ Owner-approved (07.12):
 
 Defaults I take (the owner can overturn any):
 
-7. **Permission mode by default: «Правки»** (Claude Code `acceptEdits`).
-   - Edits inside the working folders are accepted; commands and anything outside the task ask.
-   - The designer can pick «Питати» (manual), «План» or «Авто».
-   - `bypassPermissions` is not offered.
+7. **The permission mode is the designer's own, and it sticks everywhere** (owner, 07.12: «то, что человек ставит, то остается и в новых задачах… если он поставил авто, пусть будет в авто везде»).
+   - It is ONE setting per machine, in `<DEAI_HOME>/agent.json` (`{version, mode, providers: {<id>: {model, effort, fast}}}`, written atomically).
+   - Changing the mode in any chat changes it for every chat in every task and space, from that chat's next turn. New chats start with it.
+   - The first value on a new machine is «Правки» (Claude Code `acceptEdits`): edits inside the working folders are accepted; commands and anything outside the task ask.
+   - The designer can pick «Питати» (manual), «Правки», «План» or «Авто». `bypassPermissions` is not offered.
+   - The adapter's own default is `auto`. So the runner sets the stored mode with `session/set_config_option` right after `session/new` and `session/load`, and again before a turn if the chat's mode differs.
+   - **Model, thinking level and fast mode follow the same principle as defaults** (my default): the last choice per provider becomes the default for new chats. An open chat keeps what its composer shows, because the model is part of a conversation's history.
 8. **Process limits.** One adapter process per chat. At most 3 turns run at once on the machine; a 4th waits in a machine queue (A8a). Idle processes close after 15 minutes, or earlier when a waiting turn needs the slot (oldest idle first); a closed chat reopens with `session/load`.
 9. **The way of working is per space and per machine,** in the space's record in `<DEAI_HOME>/spaces.json`. A new space starts in «Тут» when agent mode is ready on this machine, otherwise in «Зовні».
 10. **Deai keeps no transcript of its own.** Claude Code keeps it (`~/.claude/projects/…`), and ACP `session/load` replays it. Deai keeps only a small chat index (title, time, preview).
@@ -289,7 +292,7 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
 | `POST /api/agent/permission` | task | `{chat, request, option}` |
-| `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option` |
+| `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; `mode` also writes `agent.json` (all chats, decision 7), and `model` / `effort` / `fast` update the provider's defaults for new chats |
 | `GET /api/agent/batch` | task | `pending` and the live turns, for pin states and chips |
 | `POST /api/agent/batch` | task | `{add | remove: [ids]}` |
 | `GET /api/agent/events` | task | SSE (A5) |
@@ -440,7 +443,8 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 
 1. **Only one send is visible.**
    - Composer closed: send is the end-cap.
-   - Composer open, above the island or in the right panel: send is the composer's round «↑ N». The end-cap flies there and flies back on close.
+   - Composer open, above the island or in the right panel: send is the composer's round «↑ N».
+   - Send does **not** fly between places (owner, 07.12: «это перескакивание кнопки… выглядит плохо»). On open, the end-cap simply leaves the capsule, and the round «↑ N» appears with its composer: with the clip-path reveal above the island, or with the panel's slide. On close, the end-cap returns to the capsule with no flight.
    - With an empty batch, the composer shows a round «↑» with no number, disabled until there is text.
 2. **The count lives only inside the send button.** The 0.42 counter button next to the pill is removed, along with every other repeated number. The composer's numbered chips are the batch's contents, not a second counter.
 3. **The pill says what happens now.**
@@ -487,7 +491,6 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 | The composer opens above the island | the island lays out at full size and is revealed by a `clip-path` mask from the old island's frame, `d-3` 240 ms `ease-out`; the composer fades in over the same time |
 | It closes | the mask shrinks, 240 ms `ease-in-out`; the composer fades out, `d-2` `ease-in` |
 | The tool row | it does not re-layout: it stays centred while the composer is open. The pill and tools slide 24 px into the space freed by the end-cap, 240 ms `ease-out` |
-| Send flies between places | a ghost of the button moves (position, size, radius), `d-4` 320 ms `ease-out`, and hands over to the real button at 60 % of the way; the same to and from the right panel |
 | The right panel | slides in, 240 ms `ease-out`; slides out, 240 ms `ease-in-out` |
 | Reduced motion | opacity crossfades only, no shimmer: the word with its ellipsis in `fg-2` |
 
@@ -499,15 +502,14 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 - The × on composer chips is 24 px with a 28 px hit area (`::before`, inset −2 px) and the DS focus ring, not the browser's.
 - «Коментарі» has `aria-pressed`. The mode menu has `aria-haspopup="menu"`, and its name includes the «not frozen» dot.
 
-**DS work, done in the DS first and then used** (decision.md, «Пробелы ДС» 1–6):
+**DS work, done in the DS first and then used** (decision.md, «Пробелы ДС»; the cross-container flight is no longer needed):
 1. `ds-island` gets an end-cap option, e.g. `agent.send = {text, kind, pressed, icon, label}`.
    - The capsule clips its children (`overflow: hidden`): the pill is rounded on the left, the end-cap on the right.
    - States: filled primary / hollow queued (`aria-pressed`) / default.
 2. `ds-island` gets the shimmer on the state word with its ellipsis, as one text inside the width reserve. The prototype chat's separate running dots (`pm-dots`) are not carried over anywhere. Impeccable flags the shimmer as gradient text; that is a known false positive, and the owner chose it.
 3. `ds-island` gets a top section for the composer, with the row centred under it.
 4. An island button+menu group (`isl-group`, `isl-menu` from v5) with no divider. The pressed state of island tools moves to `aria-pressed` (today it is the class `isl-btn--on`).
-5. `motion.js` gets a cross-container flight: a ghost that hands over to the real element. It already has `flip` within one place.
-6. `mountTooltips` gets an explicit side. Today it always places a tooltip below and flips it up only when there is no room. The island needs «above» always, e.g. `data-tip-side="above"` on the container. The bench has this as a patch in its copy of `ds/ds-tooltip.js`.
+5. `mountTooltips` gets an explicit side. Today it always places a tooltip below and flips it up only when there is no room. The island needs «above» always, e.g. `data-tip-side="above"` on the container. The bench has this as a patch in its copy of `ds/ds-tooltip.js`.
 
 **Kept from v5:**
 - **Two ways to select** do not conflict.
@@ -602,7 +604,11 @@ The task moves the shell's surfaces to the DS surface tokens. It starts with bef
 - Installing skills or plugins from Deai.
 - The Flow tool row overflowing a narrow window (already so in 0.43).
 
-## 15. Open questions for the owner
+## 15. Answered questions (owner, 07.12)
 
-1. The default permission mode: «Правки» (recommended), or «Питати»?
-2. Installing the adapter on designers' machines needs access to the npm registry. Is that acceptable in the team's network, or do we need an offline package?
+1. **The default permission mode** → the designer's own choice sticks everywhere (decision 7). «Правки» is only the first value on a new machine.
+2. **The npm registry on designers' machines** → the owner could not say. My default:
+   - Install from the public npm registry on the designer's click (A1).
+   - Deai's own Overview snapshots already need `npm ci` from the same registry, so a designer whose snapshots work can reach it. The owner's machine reached it in the spike.
+   - If the install fails, the runtime card says so in plain words, with «Повторити» and the error under «Деталі».
+   - An offline package is built only if a designer actually hits this (YAGNI).
