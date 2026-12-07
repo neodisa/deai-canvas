@@ -1629,6 +1629,8 @@ const UK = {
   fgUTagHeading: 'заголовок',
   ptOnScreens: 'Коментарі ставляться на екрани — клацніть по екрану',
   cmtFormSend: 'Надіслати',
+  cmtFormSendLocal: 'Надіслати агенту',
+  cmtFormSendProject: 'Коментувати',
   agxTunerResetAsk: (n) => `Скинути всі правки тюнера (${n})?`,
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Крок ${i} з ${n}`,
@@ -3418,6 +3420,8 @@ const EN = {
   fgUTagHeading: 'heading',
   ptOnScreens: 'Comments go on screens — click a screen',
   cmtFormSend: 'Post',
+  cmtFormSendLocal: 'Send to agent',
+  cmtFormSendProject: 'Comment',
   agxTunerResetAsk: (n) => `Reset all tuner edits (${n})?`,
   /* flow-2c: Д Т-В2 */
   fwkStep: (i, n) => `Step ${i} of ${n}`,

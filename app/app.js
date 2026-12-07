@@ -1376,7 +1376,7 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
    діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
 const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking;
 window.__dcCmtGesture = () => cmtGestureOk('layout');
-/* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — «Надіслати» для обох. */
+/* Підписи форми піна (0.42): плейсхолдер за адресатом у полі (`placeholderLocal` / `placeholderProject`) обирає сам коментатор; кнопка — за адресатом (`submitLocal` / `submitProject`), `submit` — запасний. */
 window.__dcCmtLabels = () => cmtLabelsPins(t);
 /**
  * Записати розмітку в контейнер, не гублячи фокус клавіатури: `innerHTML` знищує вузол, а з ним і фокус. Той самий рядок,
