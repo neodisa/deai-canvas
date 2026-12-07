@@ -707,7 +707,7 @@ killed      claimed-ignores-live-turns
 killed      claimed-ignores-pending
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -721,7 +721,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (SSE framing and the ring overrun contract). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The normaliser turns runner events into UI events: text and thought chunks merge (flush at 400 chars or 100 ms), base64 payloads are cut, only the allowlisted slash commands (`compact`, `autocompact`, `context`) are offered, and a tool the designer rejected shows as «stopped», not «failed». The ring keeps 5000 events with a `seq` that only grows; `since(n)` returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line.
+The normaliser turns runner events into UI events: text and thought chunks merge (flush at 400 chars or 100 ms), base64 payloads are cut, only the allowlisted slash commands (`compact`, `autocompact`, `context`) are offered, a tool the designer rejected shows as «stopped», not «failed», and a `read` whose every location is an image of THIS chat (`chat.is_own_image`, plan A1) is folded away, so a pin screenshot never clutters the chat. The ring keeps 5000 events with a `seq` that only grows; `since(n)` returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line.
 
 **Files:**
 - Create: `app/agent_events.py`
@@ -802,6 +802,21 @@ class Tools(unittest.TestCase):
         n, out = norm()
         n.feed(*self.call(toolCallId='t1', title='ToolSearch', _meta={'claudeCode': {'toolName': 'ToolSearch'}}))
         self.assertTrue(out[0]['fold'])
+
+    def test_reading_the_chats_own_pin_image_folds_but_nothing_else_does(self):
+        out = []
+        own = lambda p: p == '/img/mine.png'  # noqa: E731
+        n = ev.Normaliser(out.append, TASK, timer=lambda fn: type('T', (), {'cancel': lambda s: None})(), own_image=own)
+        n.feed(*self.call(toolCallId='a', kind='read', title='Read mine.png', locations=[{'path': '/img/mine.png'}]))
+        n.feed(*self.call(toolCallId='b', kind='read', title='Read other.png', locations=[{'path': '/img/other.png'}]))
+        n.feed(*self.call(toolCallId='c', kind='read', title='Read both', locations=[{'path': '/img/mine.png'}, {'path': '/etc/hosts'}]))
+        n.feed(*self.call(toolCallId='d', kind='edit', title='Edit mine.png', locations=[{'path': '/img/mine.png'}]))
+        n.feed(*self.call(toolCallId='e', kind='read', title='Read no path'))
+        n.feed(*self.call(k='tool_call_update', toolCallId='a', status='completed'))        # поновлення без `locations` не скидає згортання
+        self.assertEqual([(e['id'], e['fold']) for e in out], [('a', True), ('b', False), ('c', False), ('d', False), ('e', False), ('a', True)])
+        n2, out2 = norm()                                                                    # без перевірки власності не згортається нічого
+        n2.feed(*self.call(toolCallId='a', kind='read', locations=[{'path': '/img/mine.png'}]))
+        self.assertFalse(out2[0]['fold'])
 
     def test_base64_and_huge_output_are_cut(self):
         n, out = norm()
@@ -962,8 +977,8 @@ class Normaliser:
     """Подія адаптера → події UI. Текст агента й роздуми збираються шматками (≤ `TEXT_FLUSH_CHARS` чи до іншої події), щоб кільце не
     забивалось сотнями однобуквених подій. `emit(dict)` — куди віддавати; `flush()` — скинути буфер (хід закінчується, таймер)."""
 
-    def __init__(self, emit, task_dir, timer=None):
-        self._emit, self.task_dir = emit, task_dir
+    def __init__(self, emit, task_dir, timer=None, own_image=None):
+        self._emit, self.task_dir, self.own_image = emit, task_dir, own_image      # `own_image(шлях) -> bool`: чи це зображення піна ЦЬОГО чату
         self._buf = None                    # [тип, id повідомлення, список шматків]
         self._tools = {}
         self._lock = threading.RLock()
@@ -1054,7 +1069,7 @@ class Normaliser:
         if not isinstance(tid, str):
             return
         with self._lock:
-            st = self._tools.setdefault(tid, {'id': tid, 'kind': 'other', 'title': '', 'status': 'pending', 'locations': [], 'fold': False})
+            st = self._tools.setdefault(tid, {'id': tid, 'kind': 'other', 'title': '', 'status': 'pending', 'locations': [], 'raw': [], 'fold': False})
             if len(self._tools) > 500:
                 self._tools.pop(next(iter(self._tools)))
         if u.get('kind'):
@@ -1064,11 +1079,12 @@ class Normaliser:
         if u.get('status'):
             st['status'] = u['status']
         if isinstance(u.get('locations'), list):
+            st['raw'] = [x['path'] for x in u['locations'] if isinstance(x, dict) and isinstance(x.get('path'), str) and x['path']][:5]
             st['locations'] = [rel(x.get('path'), self.task_dir) for x in u['locations'] if isinstance(x, dict) and x.get('path')][:5]
         meta = (u.get('_meta') or {}).get('claudeCode') if isinstance(u.get('_meta'), dict) else None
         meta = meta if isinstance(meta, dict) else {}
         name = meta.get('toolName') or u.get('name') or ''
-        if name in FOLD_TOOLS or (st['kind'] == 'read' and st.get('image')):
+        if name in FOLD_TOOLS or (st['kind'] == 'read' and st['raw'] and self.own_image and all(self.own_image(p) for p in st['raw'])):      # читання власного зображення піна
             st['fold'] = True
         if st['status'] == 'failed' and meta.get('nonExecutionKind') == 'user-rejected':
             st['status'] = 'stopped'
@@ -1139,26 +1155,28 @@ Run:
 ptest tests.test_agent_events
 ```
 
-Expected: `Ran 17 tests` … `OK`.
+Expected: `Ran 18 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (overrun reset, capacity, SSE id, rejected tools)**
+- [ ] **Step 5: Mutation proof (the own-image fold, overrun reset, capacity, SSE id, rejected tools)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" ring-no-overrun-reset ring-small sse-no-id events-user-rejected-failed
+python3 -B "$MUT/mutate.py" events-fold-any-read events-fold-ignores-own-image ring-no-overrun-reset ring-small sse-no-id events-user-rejected-failed
 ```
 
 Expected: every line starts with `killed`:
 
 ```text
+killed      events-fold-any-read
+killed      events-fold-ignores-own-image
 killed      ring-no-overrun-reset
 killed      ring-small
 killed      sse-no-id
 killed      events-user-rejected-failed
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -1172,7 +1190,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (slot queue, one turn per task, cancel while starting, update deferral, autosync order). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The hub has no idea about HTTP. A `host` object (stub in tests, `agent_host.CanvasHost` in Task 5) gives it task directories, pins, beats, autosync and MCP server records. Rules pinned by tests: at most 3 turns run on the machine (`max_live`), the 4th waits with reason `slot` and starts by itself when a slot frees; at most one turn per task, a second waits with reason `task` (A8a); the oldest IDLE process is evicted to make room, but a running one never is; the turn end runs in a fixed order: autosync (`ai_commit`) BEFORE the pin results are decided, then the beat, then the next queued turn starts; «Stop» pressed while the process is still starting is not lost; an idle chat closes after 15 minutes; a silent running chat gets one `silent` event after 20 minutes; `update_when_idle(cb)` runs `cb` the moment no turn or queue is left; the way of working («Тут»/«Зовні») dissolves or fills the pending batch (A4).
+The hub has no idea about HTTP. A `host` object (stub in tests, `agent_host.CanvasHost` in Task 5) gives it task directories, pins, beats, autosync and MCP server records. Rules pinned by tests: at most 3 turns run on the machine (`max_live`), the 4th waits with reason `slot` and starts by itself when a slot frees; at most one turn per task, a second waits with reason `task` (A8a); the oldest IDLE process is evicted to make room, but a running one never is; a chat stuck in `starting` after a failed start or reopen is closed (no slot is held by a zombie); open asks are dropped from the machine list when the turn ends, the chat closes or fails; `config` on a closed chat answers `held: false` (a plain bool); the turn end runs in a fixed order: autosync (`ai_commit`) BEFORE the pin results are decided, then the beat, then the next queued turn starts; «Stop» pressed while the process is still starting is not lost; an idle chat closes after 15 minutes; a silent running chat gets one `silent` event after 20 minutes; `update_when_idle(cb)` runs `cb` the moment no turn or queue is left; the way of working («Тут»/«Зовні») dissolves or fills the pending batch (A4).
 
 **Files:**
 - Create: `app/agent_hub.py`
@@ -1374,6 +1392,48 @@ class Slots(Base):
         hub.cancel('s', 't')
 
 
+class Review(Base):
+    def test_open_asks_are_dropped_when_the_turn_ends_the_chat_closes_or_fails(self):
+        hub = self.make('cancel')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: len(hub.asks()) == 1))
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled'))
+        self.assertEqual(hub.asks(), [], 'кінець ходу')
+        e = next(iter(hub._entries.values()))
+        for kind, payload in (('closed', {}), ('state', {'state': 'error'}), ('error', {'kind': 'process', 'text': 'x'})):
+            e.asks['q'] = {'type': 'permission', 'title': 't'}
+            hub._sink(e, kind, payload)
+            self.assertEqual(e.asks, {}, kind)
+        e.asks['q'] = {'type': 'permission', 'title': 't'}
+        hub._sink(e, 'state', {'state': 'running'})
+        self.assertEqual(len(e.asks), 1, 'звичайна зміна стану картку не знімає')
+
+    def test_config_on_a_closed_chat_reports_held_false_not_a_dict(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        self.assertIs(hub.config('s', 't', cid, 'model', 'sonnet'), False)
+        self.assertEqual(hub.index.get(cid)['model'], 'sonnet')
+
+    def test_a_chat_stuck_in_starting_is_closed_when_the_start_or_the_reopen_fails(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        chat = hub._chat_of(e)
+
+        def bad_open():
+            chat._set_state('starting')
+            raise RuntimeError('boom')
+        chat.open = bad_open
+        t1 = hub.send('s', 't', 'go', cid)
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+        self.assertEqual(chat.state, 'closed')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        chat.spec.acp_session = 'x'
+        hub._reopen(e)
+        self.assertEqual(chat.state, 'closed')
+
+
 class Way(Base):
     def test_default_follows_runtime_readiness(self):
         hub = self.make()
@@ -1508,7 +1568,8 @@ class Entry:
         self.row, self.space, self.task, self.task_dir = row, space, task, task_dir
         self.id = row['id']
         self.ring = agent_events.Ring(row['id'])
-        self.norm = agent_events.Normaliser(self.ring.append, task_dir)
+        # згортання читання власних зображень пінів: чат ще може бути не створений, тож перевірка бере його в момент події
+        self.norm = agent_events.Normaliser(self.ring.append, task_dir, own_image=lambda p: self.chat is not None and self.chat.is_own_image(p))
         self.chat = None
         self.asks = {}
         self.turn_id = None
@@ -1622,6 +1683,8 @@ class Hub:
             e.chat.open()
         except HubError:
             pass
+        except Exception:  # noqa: BLE001 — збій відкриття не лишає чат у «starting»
+            self._unstick(e.chat)
 
     def close_chat(self, space, task, chat_id):
         e = self._entry(space, task, chat_id)
@@ -1673,6 +1736,8 @@ class Hub:
     def _sink(self, e, kind, payload):
         e.last_event = self._clock()
         e.silent_told = False
+        if kind in ('turn_end', 'closed', 'error') or (kind == 'state' and payload.get('state') == 'error'):
+            e.asks.clear()               # картки, що вже нікому відповідати (хід скінчився, чат закрито чи впав), не висять у «Запитах» навічно
         if kind == 'turn_end':
             payload = self._finish(e, payload)
         elif kind == 'state':
@@ -1777,9 +1842,17 @@ class Hub:
             if ex.code == 'cancelled':
                 self._sink(e, 'turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True, 'id': item['turn']})
             else:
+                self._unstick(e.chat)
                 self._fail_start(e, store, item['turn'], ex.detail or ex.code)
         except Exception as ex:  # noqa: BLE001
+            self._unstick(e.chat)
             self._fail_start(e, store, item['turn'], type(ex).__name__)
+
+    @staticmethod
+    def _unstick(chat):
+        """Чат, що завис у `starting` після збою відкриття, закривається: інакше слот зайнятий, а нове відкриття відмовляє."""
+        if chat is not None and chat.state == 'starting':
+            chat.close('failed')
 
     def _finish(self, e, payload):
         """Кінець ходу, ДО події `turn`: результати пінів, коміт правок AI, серцебиття."""
@@ -1863,7 +1936,7 @@ class Hub:
         if config_id == 'mode' and value not in agent_policy.MODE_VALUES:
             raise HubError('bad-config')
         try:
-            held = chat.set_config(config_id, value)['held'] if chat.state in ('idle', 'running', 'waiting') else self._set_spec(chat, config_id, value)
+            held = chat.set_config(config_id, value)['held'] if chat.state in ('idle', 'running', 'waiting') else self._set_spec(chat, config_id, value)['held']
         except ValueError:
             raise HubError('bad-config')
         except Exception:  # noqa: BLE001 — адаптер відхилив чи закрився
@@ -1993,19 +2066,22 @@ Run:
 for i in 1 2 3; do ptest tests.test_agent_hub 2>&1 | tail -3; done
 ```
 
-Expected: three times `Ran 19 tests` … `OK` (about one second each).
+Expected: three times `Ran 22 tests` … `OK` (about one second each).
 
 - [ ] **Step 5: Mutation proof (slot limit, task limit, autosync, pump, update deferral, idle close, cancel while starting)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" hub-ignores-slot-limit hub-ignores-task-limit hub-no-autosync hub-no-pump-on-release hub-update-ignores-busy hub-idle-never-closes hub-cancel-while-starting-lost
+python3 -B "$MUT/mutate.py" hub-asks-not-cleared hub-config-held-dict hub-no-unstick hub-ignores-slot-limit hub-ignores-task-limit hub-no-autosync hub-no-pump-on-release hub-update-ignores-busy hub-idle-never-closes hub-cancel-while-starting-lost
 ```
 
 Expected: every line starts with `killed`:
 
 ```text
+killed      hub-asks-not-cleared
+killed      hub-config-held-dict
+killed      hub-no-unstick
 killed      hub-ignores-slot-limit
 killed      hub-ignores-task-limit
 killed      hub-no-autosync
@@ -2015,7 +2091,7 @@ killed      hub-idle-never-closes
 killed      hub-cancel-while-starting-lost
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Mutation proof (way of working)**
 
@@ -2034,7 +2110,7 @@ killed      way-accepts-anything
 killed      way-unknown-space-is-500
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 7: Commit**
 
@@ -2429,7 +2505,7 @@ killed      queue-cancels-without-flag
 killed      ring-no-overrun-reset
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -2441,7 +2517,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ### Task 5: Canvas bridge and way of working (`app/agent_host.py`, `app/spaces.py`)
 
-`CanvasHost` is the only place where the hub touches canvas internals: it resolves a task directory from the space registry, reads local pins (`agent_counts.read_local`), builds the `deai` MCP server record for the agent (`agent_clients.ctx` / `server_args`, with `DEAI_PORT`), records beats with `source="agent-mode"`, runs the turn-end autosync (`ai_commit`) inside the right request space (the hub thread has none), and tells whether an EXTERNAL agent works on the same task (a fresh «working» beat that is not ours; beats of another space with the same task id never count). `spaces.way_of` / `set_way` keep the way of working in the space record of `<DEAI_HOME>/spaces.json` (decision 9); an unset way means «Тут» when the runtime is ready, otherwise «Зовні» (decided by the hub).
+`CanvasHost` is the only place where the hub touches canvas internals: it resolves a task directory from the space registry, reads local pins (`agent_counts.read_local`), builds the `deai` MCP server record for the agent (`agent_clients.ctx` / `server_args`, with `DEAI_PORT`), records beats with `source="runner"` (as the spec says; the runner is the only beat source of a canvas chat because personal hooks are off), runs the turn-end autosync (`ai_commit`) inside the right request space (the hub thread has none), and tells whether an EXTERNAL agent works on the same task (a fresh «working» beat that is not ours; beats of another space with the same task id never count). `spaces.way_of` / `set_way` keep the way of working in the space record of `<DEAI_HOME>/spaces.json` (decision 9); an unset way means «Тут» when the runtime is ready, otherwise «Зовні» (decided by the hub).
 
 **Files:**
 - Create: `app/agent_host.py`
@@ -2478,7 +2554,7 @@ class ExternalWorking(unittest.TestCase):
         self.assertTrue(host({'k': beat()}).external_working('s', 't'))
 
     def test_the_canvas_own_beats_do_not_count(self):
-        self.assertFalse(host({'k': beat(source='agent-mode')}).external_working('s', 't'))
+        self.assertFalse(host({'k': beat(source='runner')}).external_working('s', 't'))
 
     def test_another_space_with_the_same_task_id_does_not_count(self):
         self.assertFalse(host({'k': beat(space='other')}).external_working('s', 't'))
@@ -2631,7 +2707,7 @@ class CanvasHost:
         не рахується (з 0.43.1 удари прив'язані до простору); удар без простору (мод) — рахується. Канвас такий хід не блокує, лише попереджає."""
         now = time.time()
         for b in list(self._beats().values()):
-            if (b.get('task') == task and b.get('space') in (None, space) and b.get('source') != 'agent-mode'
+            if (b.get('task') == task and b.get('space') in (None, space) and b.get('source') != 'runner'
                     and b.get('status') == 'in_progress' and now - (b.get('at') or 0) <= self._ttl(b)):
                 return True
         return False
@@ -2651,7 +2727,7 @@ class CanvasHost:
         return [p['id'] for p in agent_counts.open_pins(self.read_pins(space, task)) if isinstance(p.get('id'), str)]
 
     def beat(self, space, task, status, session):
-        self._beat(task, 'agent', status, '', session, source='agent-mode', space=space)
+        self._beat(task, 'agent', status, '', session, source='runner', space=space)
 
     def autosync(self, space, task):
         t = self.task(space, task)
@@ -2736,7 +2812,7 @@ killed      way-set-accepts-any
 killed      way-of-trusts-garbage
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 8: Commit**
 
@@ -3279,7 +3355,7 @@ killed      serve-update-ignores-agents
 killed      serve-batch-file-not-ignored
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 8: Commit**
 
@@ -3433,7 +3509,7 @@ killed      update-never-waits
 killed      hub-update-ignores-busy
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -3635,7 +3711,7 @@ killed      mcp-inbatch-never-true
 killed      mcp-no-pin-refs
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 9: Commit**
 
@@ -3700,8 +3776,11 @@ Save as `$MUT/mutate.py`. Rows are `name: (file, exact fragment, replacement, te
 """Mutation runner (kept OUTSIDE the repo): `python3 -B "$MUT/mutate.py" <name>... | all`, run from the repo root.
 Each mutation replaces ONE fragment, runs the named test command, expects it to go RED, and always restores the file.
 killed = good. SURVIVED = the guard is fictional: add a test, never weaken the mutation. BAD-ANCHOR = the code drifted: fix the anchor."""
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 MUTATIONS = {
     'batch-recover-skips-save': ('app/agent_batch.py', '            if changed:\n', '            if False:\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_batch', 'tests.test_agent_hub']),
@@ -3710,10 +3789,15 @@ MUTATIONS = {
     'batch-pin-of-live-turn-added': ('app/agent_batch.py', 'and i not in taken:', ':', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_batch']),
     'claimed-ignores-live-turns': ('app/agent_batch.py', "        if t['state'] in LIVE:\n            ids.update(t['pins'])", '        pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_batch']),
     'claimed-ignores-pending': ('app/agent_batch.py', "ids = set(d['pending'])", 'ids = set()', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_batch']),
+    'events-fold-any-read': ('app/agent_events.py', "st['kind'] == 'read' and st['raw'] and", "st['raw'] and", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events']),
+    'events-fold-ignores-own-image': ('app/agent_events.py', "all(self.own_image(p) for p in st['raw'])", 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events']),
     'ring-no-overrun-reset': ('app/agent_events.py', "if self._dq and after < self._dq[0]['seq'] - 1:", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events', 'tests.test_agent_routes']),
     'ring-small': ('app/agent_events.py', 'RING_MAX = 5000', 'RING_MAX = 50', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events']),
     'sse-no-id': ('app/agent_events.py', 'f\'id: {ev["seq"]}\\nevent:', "f'event:", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events', 'tests.test_agent_routes']),
     'events-user-rejected-failed': ('app/agent_events.py', "st['status'] = 'stopped'", 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_events']),
+    'hub-asks-not-cleared': ('app/agent_hub.py', '            e.asks.clear()', '            pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub.Review']),
+    'hub-config-held-dict': ('app/agent_hub.py', "self._set_spec(chat, config_id, value)['held']", 'self._set_spec(chat, config_id, value)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub.Review']),
+    'hub-no-unstick': ('app/agent_hub.py', "if chat is not None and chat.state == 'starting':", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub.Review']),
     'hub-ignores-slot-limit': ('app/agent_hub.py', 'elif len(self._running) >= self.max_live:', 'elif False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub']),
     'hub-ignores-task-limit': ('app/agent_hub.py', 'if key in self._running:', 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub']),
     'hub-no-autosync': ('app/agent_hub.py', 'self.host.autosync(e.space, e.task)', 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_hub']),
@@ -3732,7 +3816,7 @@ MUTATIONS = {
     'body-cap-removed': ('app/agent_routes.py', 'if len(raw) > BODY_MAX:', 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_routes']),
     'token-constant': ('app/agent_routes.py', 'return secrets.token_urlsafe(24)', "return 'x'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_routes']),
     'queue-cancels-without-flag': ('app/agent_routes.py', "if b.get('cancel') is not True:", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_routes']),
-    'external-counts-own-beats': ('app/agent_host.py', "and b.get('source') != 'agent-mode'", 'and True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_host']),
+    'external-counts-own-beats': ('app/agent_host.py', "and b.get('source') != 'runner'", 'and True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_host']),
     'external-counts-other-space': ('app/agent_host.py', "b.get('space') in (None, space)", 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_host']),
     'external-ignores-ttl': ('app/agent_host.py', "now - (b.get('at') or 0) <= self._ttl(b)", 'True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_host']),
     'external-counts-done': ('app/agent_host.py', "and b.get('status') == 'in_progress'", 'and True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_host']),
@@ -3757,13 +3841,30 @@ def run_one(name):
     if src.count(old) != 1:
         return 'BAD-ANCHOR'
     open(path, 'w', encoding='utf-8').write(src.replace(old, new))
+    env = dict(os.environ, HOME=tempfile.mkdtemp(prefix='mut-home-'), DEAI_HOME=tempfile.mkdtemp(prefix='mut-deai-'))     # жодна мутація не торкається справжнього дому
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
     except subprocess.TimeoutExpired:
         return 'killed'          # a hang is red too: the mutation broke termination
     finally:
         open(path, 'w', encoding='utf-8').write(src)
+        for k in ('HOME', 'DEAI_HOME'):
+            shutil.rmtree(env[k], ignore_errors=True)
     return 'killed' if r.returncode != 0 else 'SURVIVED'
+
+
+MARKERS = ('fake_agent.py', 'signal.SIG_IGN', 'time.sleep(300)')
+
+
+def orphans():
+    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`."""
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    found = []
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0] != str(os.getpid()) and parts[1].startswith(('python', sys.executable)) and any(m in parts[1] for m in MARKERS):
+            found.append(line.strip())
+    return found
 
 
 if __name__ == '__main__':
@@ -3773,5 +3874,8 @@ if __name__ == '__main__':
         res = run_one(n)
         print(f'{res:11} {n}', flush=True)
         bad += res != 'killed'
-    sys.exit(1 if bad else 0)
+    left = orphans()
+    for line in left:
+        print('ORPHAN      ' + line)
+    sys.exit(1 if bad or left else 0)
 ```
