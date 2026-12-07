@@ -9,6 +9,6 @@ assert.match(src, /_audChipsHTML\(\) \{\s*if \(this\._pinAudNow\(\)\) return '';
 assert.match(src, /_pickedAud\(box\) \{\s*const pin = this\._pinAudNow\(\);\s*if \(pin\) return pin;/, "адресат — з інструмента");
 assert.equal((src.match(/if \(aud && !this\._pinAudNow\(\)\) this\._emit\('onAudiencePick', aud\)/g) || []).length, 3, "вибір інструмента не пишеться в памʼять адресата");
 assert.equal((src.match(/_emit\('onAudiencePick'/g) || []).length, 3, "рівно три місця шлють onAudiencePick");
-assert.match(src, /LABEL_KEYS = \[[^\]]*'placeholderLocal', 'placeholderProject'/, "підписи плейсхолдерів у білому списку");
+assert.match(src, /LABEL_KEYS = \[[^\]]*'placeholderLocal', 'placeholderProject', 'submitLocal', 'submitProject'\]/, "підписи плейсхолдерів у білому списку");
 assert.equal((src.match(/this\._ph\(L,/g) || []).length, 4, "три форми й перемикач адресата (0.42) беруть плейсхолдер через _ph");
 console.log("pin-audience: ok");

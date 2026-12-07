@@ -584,7 +584,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     .root.themed .mchead{font-size:11.5px;color:var(--dim,var(--lo));margin-bottom:8px}
     .root.themed .compose textarea,.root.themed .mcta{height:72px;background:var(--s1);color:var(--hi);border:1px solid var(--line);border-radius:var(--rsm);padding:7px 8px;font-size:13px;line-height:1.45}
     .root.themed .compose textarea:focus,.root.themed .mcta:focus{border-color:var(--sel,var(--white))}
-    .root.themed .compose .caud,.root.themed .mcompose .caud{gap:0;margin-top:8px;border:1px solid var(--line);border-radius:var(--rsm);overflow:hidden}
+    .root.themed .compose .caud,.root.themed .mcompose .caud{gap:0;margin:0 0 10px;border:1px solid var(--line);border-radius:var(--rsm);overflow:hidden}
     .root.themed .compose .caud-b,.root.themed .mcompose .caud-b{flex:1;justify-content:center;min-height:28px;border:0;border-radius:0;background:none;color:var(--dim,var(--lo));font-size:12px}
     .root.themed .compose .caud-b+.caud-b,.root.themed .mcompose .caud-b+.caud-b{border-left:1px solid var(--line)}
     .root.themed .compose .caud-b[aria-pressed="true"],.root.themed .mcompose .caud-b[aria-pressed="true"]{background:var(--sel-tint-2,rgba(255,255,255,.12));color:var(--hi)}
@@ -597,7 +597,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   `;
   /* Дозволені токени теми й підписи форми (`host.theme`, `host.labels`). */
   const THEME_KEYS = ['s1', 's2', 's3', 's4', 'line', 'line2', 'hi', 'mid', 'lo', 'dim', 'sel', 'sel-hover', 'sel-tint-2', 'on-sel', 'open', 'bad', 'local-pin'];
-  const LABEL_KEYS = ['placeholder', 'cancel', 'submit', 'target', 'quote', 'area', 'multiTitle', 'clear', 'placeholderLocal', 'placeholderProject'];
+  const LABEL_KEYS = ['placeholder', 'cancel', 'submit', 'target', 'quote', 'area', 'multiTitle', 'clear', 'placeholderLocal', 'placeholderProject', 'submitLocal', 'submitProject'];
 
   /* ===========================================================================
    * 5. Controller
@@ -1236,7 +1236,23 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const h = this._mcompose && this._mcompose.querySelector('.mcaud');
       if (!h) return;
       h.innerHTML = this._audChipsHTML();
-      this._wireAudChips(this._mcompose);
+      // Живий хост: перемикач — угорі форми (шаблон лишається як був — золоті еталони без хоста).
+      if (this._live() && this._mcompose.firstChild !== h) this._mcompose.insertBefore(h, this._mcompose.firstChild);
+      this._wireAudChips(this._mcompose, () => this._onMultiPick());
+      this._syncMultiSubmit();
+    },
+    /** Підпис кнопки «Кілька» за адресатом (лише живий хост). */
+    _syncMultiSubmit() {
+      const mc = this._mcompose; if (!mc || !this._live()) return;
+      const sv = mc.querySelector('.mcsave');
+      if (sv) sv.innerHTML = icon('check') + esc(this._submitLabel(this._labels(), this._pickedAud(mc) || this._liveAud()));
+    },
+    /** Перемикач у формі «Кілька» змінився: плейсхолдер і підпис кнопки — за новим адресатом. */
+    _onMultiPick() {
+      const mc = this._mcompose; if (!mc || !this._live()) return;
+      const ta = mc.querySelector('.mcta');
+      if (ta) { ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…', this._pickedAud(mc))); ta.focus(); }
+      this._syncMultiSubmit();
     },
     _clearArea() { if (this._areaBox) { this._areaBox.remove(); this._areaBox = null; } this._area = null; },
     _elementAt(x, y) {
@@ -1302,8 +1318,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       box.className = 'compose';
       this._applyTheme(); this._themeForm(box); const L = this._labels();
       const tgt = this._targetHTML(L, t.fp && t.fp.tag || '?', t.fp && t.fp.text || '');
-      box.innerHTML = `${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
-        ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
+      box.innerHTML = `${this._audChipsHTML()}${cselHTML(L.target ? tgt : 'on ' + tgt, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
+        <div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(this._submitLabel(L, this._liveAud()))}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
       /* Живий хост: чернетка піна — у точці кліку (частка `anchor` у прямокутнику цілі, як ставить пін постачальник полотна). */
       const a = t.anchor;
@@ -1398,8 +1414,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         : m === 'area' ? `${icon('area', 13)} ` + (L.area ? fillLabel(L.area, { target: desc(el) }) : `area · ${desc(el)}`)
         : sel ? (L.quote ? fillLabel(L.quote, { text: esc(sel.slice(0, 120)) }) : `on: “${esc(sel.slice(0, 120))}”`)
         : (L.target ? desc(el) : `on ${desc(el)}`);
-      box.innerHTML = `${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
-        ${this._audChipsHTML()}<div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(L.submit || 'Comment')}</button></div>`;
+      box.innerHTML = `${this._audChipsHTML()}${cselHTML(note, this._pinMark())}<textarea placeholder="${esc(this._ph(L, 'Leave a change request…', this._liveAud()))}"></textarea>
+        <div class="row"><button class="cancel">${esc(L.cancel || 'Cancel')}</button><button class="primary save">${esc(this._submitLabel(L, this._liveAud()))}</button></div>`;
       this._sh.appendChild(box); this._wireAudChips(box, () => this._onAudPick(box, L, 'Leave a change request…'));
       /* Хост: праву межу рахуємо за СПРАВЖНЬОЮ шириною композера (260 — менше за неї) і за місцем, яке тримає хост. */
       if (this._hostOpts) box.style.left = Math.max(8, Math.min(r.left, window.innerWidth - this._hostInset() - (box.offsetWidth || 290) - 12)) + 'px';
@@ -2230,7 +2246,15 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const mc = this._mcompose;
       if (!mc || !mc.classList.contains('show')) return;
       this._refreshMultiAuds();
-      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…'));
+      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…', this._pickedAud(mc)));
+      this._syncMultiSubmit();
+    },
+    /** Підпис головної кнопки за адресатом (живий хост): `submitLocal`/`submitProject`, інакше `submit`, інакше англійський запасний.
+     *  Без живого хоста — рівно `L.submit || 'Comment'`, як було. */
+    _submitLabel(L, a) {
+      if (!this._live()) return L.submit || 'Comment';
+      const k = a === 'local' ? 'submitLocal' : a === 'project' ? 'submitProject' : '';
+      return (k && L[k]) || L.submit || 'Comment';
     },
     /** Плейсхолдер форми за адресатом інструмента; запасний рядок — власний у кожної форми. */
     _ph(L, fallback, aud) {
@@ -2279,6 +2303,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const aud = this._pickedAud(box);
       const ta = box.querySelector('textarea');
       if (ta) { ta.setAttribute('placeholder', this._ph(L, fallback, aud)); ta.focus(); }
+      const sv = box.querySelector('.save'); if (sv) sv.textContent = this._submitLabel(L, aud);
       this._paintDraft(aud);
     },
     /** Tab у полі (живий хост, є перемикач) — наступний адресат; без перемикача Tab лишається звичайним. */
