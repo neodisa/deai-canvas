@@ -83,7 +83,7 @@ export function islandAgentModel({ state, t, intro = false, aim = false, panel =
   return {
     state, words, name,
     live: state === "idle" ? name : `${name}: ${words[state]}`,
-    key: "island", intro: !!intro, pressed: !!aim, attrs: 'data-act="askagent"',
+    key: "island", intro: !!intro, pressed: !!aim, attrs: 'data-act="askagent" data-val="local"',
     count: awaiting > 0 ? { text: awaiting, tone: "warn" } : { text: open > 0 ? open : 0, tone: "neutral" },
     counter: { label: t("agPanel"), pressed: !!panel, attrs: 'data-act="agent"' },
     alert: alert ? t("agNoticed") : null,

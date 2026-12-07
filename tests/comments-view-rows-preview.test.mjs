@@ -32,11 +32,13 @@ test("preview: дії рядка — фільтр прав, як у картка
   for (const bad of ["cmtres", "cmtreopen", "cmtassign", "cmtunassign", "cmtcarry"]) assert.equal(h.includes(`data-act="${bad}"`), false, bad);
 });
 
-test("preview: «+» у шапці перед оком, `aria-pressed` за `adding`; без булевого `adding` чи без `preview` — нема", () => {
+test("preview: «+» у шапці перед оком, `aria-pressed` за `adding`; без булевого `adding` — нема", () => {
   assert.match(commentsPanelHTML(st({ adding: true })), new RegExp(`<span class="ag-title">${t("cmtTitle")}</span><button type="button" class="ag-ib" data-act="cmtadd" aria-label="${t("prevAddCmt")}" title="${t("prevAddCmt")}" aria-pressed="true">`));
   assert.match(commentsPanelHTML(st()), /data-act="cmtadd"[^>]*aria-pressed="false"[\s\S]*?data-act="cmtpins"/);
   assert.doesNotMatch(commentsPanelHTML(st({ adding: undefined })), /cmtadd/);
-  assert.doesNotMatch(commentsPanelHTML(st({ preview: undefined, adding: true })), /cmtadd/);
+  /* 0.42 (доводка): оболонка теж малює «+» (приціл команди) — умова лише булевий `adding`, не `preview`. */
+  assert.match(commentsPanelHTML(st({ preview: undefined, adding: true })), /data-act="cmtadd"[^>]*aria-pressed="true"/);
+  assert.match(commentsPanelHTML(st({ preview: undefined, adding: false })), /<span class="ag-title">[^<]*<\/span><button type="button" class="ag-ib" data-act="cmtadd"[\s\S]*?data-act="cmtpins"[\s\S]*?data-act="cmtsearch"[\s\S]*?data-act="comments"/);
 });
 
 test("preview: порожньо зовсім — текст `emptyKey`; є лише закриті — «Відкритих немає», як у Deai; запит без збігів — «Нічого не знайдено»", () => {
@@ -51,6 +53,6 @@ test("preview: порожньо зовсім — текст `emptyKey`; є ли�
 test("без `preview: true` опції превʼю рядки не читають — вивід Deai той самий байт у байт", () => {
   const deai = { snapshot: { iteration: "3", comments: COMMENTS.map((c) => ({ ...c, _aud: "project" })) } };
   const plain = commentsPanelHTML(st({ preview: undefined, isOwn: undefined, actions: undefined, adding: undefined, emptyKey: undefined, ...deai }));
-  assert.equal(commentsPanelHTML(st({ preview: undefined, ...deai })), plain);
-  assert.equal(commentsPanelHTML(st({ preview: false, ...deai })), plain);
+  assert.equal(commentsPanelHTML(st({ preview: undefined, adding: undefined, ...deai })), plain);
+  assert.equal(commentsPanelHTML(st({ preview: false, adding: undefined, ...deai })), plain);
 });

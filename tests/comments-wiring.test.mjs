@@ -578,14 +578,14 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.match(src, /commentsHost\('flow', \{ bottomInset: \(\) => islandInsetOver\(flowRootEl\.getBoundingClientRect\(\)\), enterSends: true \}\)/, "низ — від `#flow-root`, Enter надсилає");
   assert.equal(src.match(/rightInset: \(\) =>/g).length, 1, "rightInset — лише в commentsHost");
   const ev = [];
-  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "queueMicrotask", "window", "cmtGestureOk",
+  const mk = new Function("cmtOpen", "cmtEl", "agentOpen", "agentEl", "islandInsetOver", "canvasEl", "onCommentsEvent", "queueMicrotask", "window", "cmtGestureOk", "cmtStartAud",
     `function commentsHost(src, extra) ${body}\nreturn commentsHost;`);
   const cmtEl = { hidden: false, getBoundingClientRect: () => ({ width: 320 }) };
   const canvasEl = { getBoundingClientRect: () => ({ top: 1 }) };
   const win = { __dcCmtTheme: () => "TH", __dcCmtLabels: () => "LB" };
-  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), (fn2) => fn2(), win, (v) => `g:${v}`)(src, extra);
+  const h = (cmtOpen, extra, src = "canvas", agent = false) => mk(cmtOpen, cmtEl, agent, { hidden: false, getBoundingClientRect: () => ({ width: 280 }) }, (r) => `inset:${r.top}`, canvasEl, (s, m) => ev.push([s, m]), (fn2) => fn2(), win, (v) => `g:${v}`, () => "project")(src, extra);
   const host = h(true);
-  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "enterSends", "gesture", "labels", "live", "onChange", "onMode", "onReady", "onSelect", "rightInset", "theme"].sort(),
+  assert.deepEqual(Object.keys(host).sort(), ["bottomInset", "enterSends", "gesture", "labels", "live", "onChange", "onMode", "onReady", "onSelect", "rightInset", "startAudience", "theme"].sort(),
     "0.42: без defaultAudience / onAudiencePick");
   assert.equal(host.gesture(), "g:overview", "0.42 (⌥ всюди): «Огляд» питає ворота жесту свого виду");
   assert.equal(h(true, undefined, "flow").gesture(), "g:flow", "«Флоу» — свого");
@@ -595,6 +595,7 @@ test("commentsHost(src, extra): спільні колбеки полотна в 
   assert.equal(h(false, undefined, "canvas", true).rightInset(), 280, "Т-В21: відкрита панель «Агент» теж не накриває форму піна");
   assert.equal(host.bottomInset(), "inset:1");
   assert.equal(host.theme(), "TH"); assert.equal(host.labels(), "LB");
+  assert.equal(host.startAudience(), "project", "0.42: стартового адресата дає оболонка (правило від панелі)");
   host.onReady(); host.onChange({ comments: [] }); host.onSelect("c1"); host.onMode(1);
   assert.deepEqual(ev, [["canvas", { ev: "ready" }], ["canvas", { ev: "change", snapshot: { comments: [] } }], ["canvas", { ev: "select", id: "c1" }], ["canvas", { ev: "mode", on: true }]]);
   /* src підставляється в події; `extra` перекриває й доповнює (В10b: відступи від `#flow-root`) */
@@ -640,7 +641,7 @@ test("cmtViewSwitch: гілка «flow» бере знімок із flc.layer й
   assert.match(br, /cmtLayer\(\)/);
   assert.doesNotMatch(br, /ovc\./, "ні знімок, ні шар «Огляду» у «Флоу» не потрібні");
   assert.doesNotMatch(br, /setCommentMode\(true\)|applyPinAud/, "0.42: перемикання виду шар не озброює");
-  assert.match(b, /cmtAim = false; cmtTool = null;/, "0.42: приціл не переходить між видами");
+  assert.match(b, /cmtAim = false; cmtAimAud = null; cmtTool = null;/, "0.42: приціл не переходить між видами");
 });
 
 /* ===== Т-В10c: «Показати» у «Флоу», дія «Коментар», панель за адресатом піна (DВ9) ===== */

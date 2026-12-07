@@ -30,11 +30,13 @@ const act = (key) => {
 };
 
 test("0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
-  assert.match(src, /^function toggleAim\(\) \{/m);
+  assert.match(src, /^function toggleAim\(aud\) \{/m);
   assert.match(src, /^function aimOff\(\) \{/m);
-  assert.match(act("askagent"), /askagent: \(\) => \{ toggleAim\(\); \},/);
+  assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "пігулка шле data-val=local, решта — без адресата");
+  assert.match(act("cmtadd"), /cmtadd: \(\) => \{ toggleAim\('project'\); \},/, "«+» у панелі — приціл команди");
   const t = fn("toggleAim");
-  assert.match(t, /L\.setCommentMode\(on\)/);
+  assert.match(t, /L\.setCommentMode\(on, on \? want : undefined\)/);
+  assert.match(src, /window\.__dcCmtStartAud = \(\) => cmtStartAud\(\);/);
   assert.doesNotMatch(t, /openAgent|setCommentsOpen|setAudience/, "приціл не відкриває панелей і не ставить адресата");
   assert.match(t, /walkStop\(\)/, "озброєння зупиняє прохід «Флоу»");
   assert.match(t, /api\.set\(false\)/, "озброєння вимикає інспектор");
@@ -56,6 +58,7 @@ test("0.42: подія `mode` — лише cmtAim/cmtTool/paintIsland: пане�
   assert.match(br, /cmtTool = /);
   assert.match(br, /paintIsland\(\);/);
   assert.doesNotMatch(br, /setCommentsOpen|closeAgent|closeHistory|cmtOpen = |openAgent|paintComments/);
+  assert.match(br, /paintCmtAdd\(\);/, "«+» у шапці оновлюється на місці, без перемальовки панелі");
 });
 
 test("0.42: Esc в оболонці — спершу приціл (панель лишається), потім панель «Коментарі»", () => {
@@ -75,7 +78,7 @@ test("0.42: клавіші C і G (оболонка й рамка) — обид�
 test("0.42: приціл знімається на екрані «Задачі», в чистому перегляді, при інструменті модуля, інспекторі й проході", () => {
   for (const f of ["enterHome", "toggleClean", "openModTool", "walkStart"]) assert.match(fn(f), /aimOff\(\);/, f);
   assert.match(act("inspector"), /if \(!api\.on\) aimOff\(\);/, "увімкнення інспектора знімає приціл");
-  assert.match(fn("cmtViewSwitch"), /cmtAim = false; cmtTool = null;/, "перемикання виду — теж");
+  assert.match(fn("cmtViewSwitch"), /cmtAim = false; cmtAimAud = null; cmtTool = null;/, "перемикання виду — теж");
 });
 
 test("0.42: острівець: пігулка — приціл (aim), лічильник — панель «Агент» (panel); режими — за cmtAim; «+» нема", () => {
@@ -95,6 +98,7 @@ test("0.42: commentsHost — `live: true` і `enterSends: true`, без `default
   const h = fn("commentsHost");
   assert.match(h, /\blive: true,/);
   assert.match(h, /\benterSends: true,/);
+  assert.match(h, /startAudience: \(\) => cmtStartAud\(\),/, "стартовий адресат ⌥ — правило від панелі, не памʼять");
   assert.doesNotMatch(h, /defaultAudience|onAudiencePick/);
   for (const dead of [/\bpinAud\b/, /\bpinAudOk\b/, /\bgArmed\b/, /\bCMT_AUD_KEY\b/, /__dcPinAud/, /\bapplyPinAud\b/, /\barmAsk\b/, /\bdisarmG\b/, /\bcAud\b/, /dc-cmt-aud/]) {
     assert.doesNotMatch(src, dead, String(dead));
