@@ -1450,10 +1450,11 @@ def _content_mtime(d):
 #: між ударами довше, але й вони не вічні: закрита сесія — не «чекає».
 CLAUDE_TTL = {'in_progress': 180, 'waiting': 1800, 'blocked': 1800, 'done': 600}
 _CLAUDE_STATE = {'in_progress': 'working', 'waiting': 'waiting', 'blocked': 'blocked', 'done': 'done'}
-#: Удар, який написав ХУК агента (`source: 'hook'`), «працює» живе довше: хук б'є лише на початку ходу (`prompt`/`start`), а довгий
-#: хід без нових запитів дизайнера триває хвилини. Кінчає його Stop-хук (`waiting`/`done`); не прийшов (сесію закрито) — згасне за це.
-#: Окремого хука на кожен інструмент нема свідомо (curl на кожен виклик, повне тіло відповіді інструмента, нове «потрібно оновити»
-#: в усіх підключених): довший TTL дешевший й той самий результат.
+#: Удар «працює» від ХУКА агента зі Stop-хуком (`source: 'hook'`, `stop: True` — Claude Code, Codex) живе довше: хук б'є лише на
+#: початку ходу (`prompt`), а довгий хід без нових запитів дизайнера триває хвилини. Кінчає його Stop-хук (`waiting`/`done`); не прийшов
+#: (сесію закрито, хід перервано Esc) — згасне за це. Агент без Stop-хука (Gemini, Devin, Cursor, Copilot) — звичайні 180 с: довше
+#: нікому його гасити. Окремого хука на кожен інструмент нема свідомо (curl на кожен виклик, повне тіло відповіді інструмента, нове
+#: «потрібно оновити» в усіх підключених): довший TTL дешевший й той самий результат.
 CLAUDE_HOOK_TTL = 1800
 CLAUDE_PHASES = ('understanding', 'design', 'dev', 'checks', 'fixation')
 #: Удари за сесією (у памʼяті процесу: рестарт сервера = «нічого не знаю», чесно).
@@ -1503,36 +1504,43 @@ def _agent_asked(pin):
 
 
 def _beat_ttl(b):
-    """Скільки живе удар: за статусом; «працює» від хука — довше (`CLAUDE_HOOK_TTL`)."""
-    if b.get('source') == 'hook' and b.get('status') == 'in_progress':
+    """Скільки живе удар: за статусом; «працює» від хука агента зі Stop-хуком — довше (`CLAUDE_HOOK_TTL`)."""
+    if b.get('source') == 'hook' and b.get('stop') is True and b.get('status') == 'in_progress':
         return CLAUDE_HOOK_TTL
     return CLAUDE_TTL.get(b.get('status'), 0)
 
 
-def record_beat(task, phase, status, note='', sess='', source=None):
+def record_beat(task, phase, status, note='', sess='', source=None, space=None, stop=False):
     """Єдиний запис серцебиття (мод `pipeline-band`, MCP, хуки агентів): час ставить СЕРВЕР; не більше 50 сесій.
-    Валідацію (типи й довжини) робить викликач; ключ — сесія, а без неї задача."""
+    Валідацію (типи й довжини) робить викликач. `space` — id простору задачі (хуки, MCP): той самий id задачі в іншому просторі
+    не світиться; удар без простору (мод) — будь-чий. Ключ — сесія, без неї простір із задачею (без простору — задача)."""
     beat = {'task': task, 'phase': phase, 'status': status, 'note': note, 'session': sess, 'at': time.time()}
     if source:
         beat['source'] = source
+    if space:
+        beat['space'] = space
+    if stop:
+        beat['stop'] = True
     with CLAUDE_LOCK:
-        CLAUDE_BEATS[sess or task] = beat
+        CLAUDE_BEATS[sess or (f'{space}\x00{task}' if space else task)] = beat
         if len(CLAUDE_BEATS) > 50:      # старі сесії не копляться вічно
             for k in sorted(CLAUDE_BEATS, key=lambda k: CLAUDE_BEATS[k]['at'])[:-50]:
                 CLAUDE_BEATS.pop(k, None)
 
 
-def claude_view(beats, now, task_id, aliases=()):
+def claude_view(beats, now, task_id, aliases=(), space=None):
     """Що показати на канвасі для задачі `task_id`. Чиста функція.
 
     Найсвіжіший удар САМЕ цієї задачі; прострочений за `CLAUDE_TTL` — `state: None`,
     тобто нічого. Так падіння Клода гасить статус саме собою, без нічийого cleanup.
 
     `aliases` — інші імена тієї ж задачі (її Jira-ключ): мод шле `jira ?? id`, модель —
-    тікет Jira (знахідка 12.10.2026). Порожні імена не рахуються."""
+    тікет Jira (знахідка 12.10.2026). Порожні імена не рахуються.
+
+    `space` — простір задачі (0.44): удар іншого простору з тим самим id задачі не рахується; удар без простору (мод) — рахується."""
     # Лише рядки: ручна правка tasks.json (`"jira": [..]`) не сміє класти опит у 500.
     keys = {k for k in (task_id, *aliases) if k and isinstance(k, str)}
-    mine = [b for b in beats.values() if b.get('task') in keys]
+    mine = [b for b in beats.values() if b.get('task') in keys and (space is None or b.get('space') in (None, space))]
     if not mine:
         return {'state': None}
     b = max(mine, key=lambda x: x.get('at') or 0)
@@ -1543,17 +1551,32 @@ def claude_view(beats, now, task_id, aliases=()):
             'note': b.get('note') or '', 'age_s': age}
 
 
-def claude_views(beats, now):
+def claude_views(beats, now, space=None):
     """Статуси всіх задач, де серцебиття ще свіже, — для вкладок канваса (0.25.0). Чиста функція.
 
     Ключ — те, що шле мод (`id` чи Jira-ключ задачі); клієнт шукає вкладку за обома. Назовні йдуть лише
-    `state` і `age_s`: нотатка й фаза — для острівця поточної задачі (`claude_view`), не для списку."""
-    keys = {b.get('task') for b in beats.values() if isinstance(b.get('task'), str) and b.get('task')}
+    `state` і `age_s`: нотатка й фаза — для острівця поточної задачі (`claude_view`), не для списку.
+    `space` `None` — лише удари без простору (мод); інакше — лише удари цього простору (`claude_views_by_space`)."""
+    own = [b for b in beats.values() if b.get('space') == space]
+    keys = {b.get('task') for b in own if isinstance(b.get('task'), str) and b.get('task')}
+    pool = dict(enumerate(own))
     out = {}
     for k in keys:
-        v = claude_view(beats, now, k)
+        v = claude_view(pool, now, k)
         if v.get('state'):
             out[k] = {'state': v['state'], 'age_s': v['age_s']}
+    return out
+
+
+def claude_views_by_space(beats, now):
+    """`{простір: {задача: {state, age_s}}}` — удари з простором (хуки, MCP; 0.44). Вкладка бере удар СВОГО простору й удар без
+    простору (`claude_views`), найсвіжіший: id задачі в двох просторах може збігатися. Чиста функція."""
+    sids = {b['space'] for b in beats.values() if isinstance(b.get('space'), str) and b['space']}
+    out = {}
+    for sid in sids:
+        v = claude_views(beats, now, sid)
+        if v:
+            out[sid] = v
     return out
 
 
@@ -7191,13 +7214,14 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == '/api/claude-statuses':
             with CLAUDE_LOCK:
                 beats = dict(CLAUDE_BEATS)
-            self._send_json({'tasks': claude_views(beats, time.time())})
+            now = time.time()
+            self._send_json({'tasks': claude_views(beats, now), 'spaces': claude_views_by_space(beats, now)})
             return
         if self.path == '/api/claude-status':
             tid, task = self._current_task()
             with CLAUDE_LOCK:
                 beats = dict(CLAUDE_BEATS)
-            self._send_json(claude_view(beats, time.time(), tid, (task.get('jira'),)))
+            self._send_json(claude_view(beats, time.time(), tid, (task.get('jira'),), spaces.request_space_id() or None))
             return
         if self.path.startswith('/api/iteration-history'):
             q = parse_qs(urlparse(self.path).query)
@@ -9289,7 +9313,9 @@ class Handler(SimpleHTTPRequestHandler):
         if not ok:
             self._send_json({'ok': False, 'error': 'bad heartbeat'}, status=400)
             return
-        record_beat(task, phase, status, note, sess)
+        # Задачу назвав заголовок (`X-Canvas-Task`: MCP `heartbeat`) — простір запиту її: удар не світить однойменну задачу іншого
+        # простору. Мод заголовка не шле — удар без простору, як і був.
+        record_beat(task, phase, status, note, sess, space=(spaces.request_space_id() or None) if self.headers.get('X-Canvas-Task') else None)
         self._send_json({'ok': True})
 
     def _page_restore(self, payload):
@@ -9443,7 +9469,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json({'ok': True, 'changed': False, 'reason': 'no-space', 'ai': None})
                 return
             spaces.set_request_space(sp['id'])
-            self._hook_beat(sp, agent_state.session_of(payload), None)      # Stop: хід скінчено — «чекає» чи «готово»
+            self._hook_beat(sp, agent_state.session_of(payload), None, stop=True)      # Stop: хід скінчено — «чекає» чи «готово»
             ai_tasks = self._ai_commit_space(sp)
             extra = {'ai_tasks': ai_tasks}
         try:
@@ -10245,7 +10271,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             version = updater.current_version(UPDATER_ROOT)
             sess = agent_state.session_of(payload)
-            self._hook_beat(entry, sess, 'in_progress')
+            # «Працює» — запит дизайнера (`prompt`); старт сесії — лише в клієнта, що іншої події не має (Cursor, Copilot): відкрите
+            # вікно агента ще не робота, а Stop погасив би удар лише після ходу, якого не було.
+            if event == 'prompt' or 'prompt' not in agent_state.CLIENTS[client]:
+                self._hook_beat(entry, sess, 'in_progress', stop=client in agent_state.STOP_CLIENTS)
             # Гайд — ДО рядків: `build` позначає теми «баченими»; збій гайда (500) не сміє позначити те, чого сесія не отримала.
             guide = agent_guide.render_live(self._live_guide(entry, version, agent_state.file_mark(entry, version))) if event == 'start' else None
             text = agent_state.build(entry, version=version, port=self.server.server_address[1], deai=ROOT, view=VIEWS.latest(),
@@ -10258,12 +10287,13 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._send_json(agent_state.hook_output(client, event, text))
 
-    def _hook_beat(self, entry, sess, status):
+    def _hook_beat(self, entry, sess, status, stop=False):
         """Удар від хука агента (0.44): пігулка «Агент» показує «працює», поки агент у вікні САМОГО дизайнера працює над задачею
         (мод pipeline-band — не частина Deai, а MCP `heartbeat` агенти кличуть рідко). Задача — відкрита у вкладці, інакше поточна
         задача простору (`agent_state.pick_task`); нема задачі — нема й удару. `status` `None` — Stop: «чекає» (відкритий локальний пін,
-        де останнім відповів агент), інакше «готово». Ключ — сесія, без неї простір: `prompt` і Stop сходяться на одному ключі.
-        Хук мовчить, тож збій тут нічого не ламає."""
+        де останнім відповів агент), інакше «готово». Ключ — сесія, без неї простір із задачею: `prompt` і Stop сходяться на одному
+        ключі. Удар несе простір (`space`): однойменна задача іншого простору не світиться. `stop` — клієнт має Stop-хук: «працює»
+        живе `CLAUDE_HOOK_TTL`, інакше звичайні 180 с. Хук мовчить, тож збій тут нічого не ламає."""
         try:
             tasks, current = agent_state._tasks_of(entry)
             tid = agent_state.pick_task(VIEWS.latest(), entry['id'], tasks, current)
@@ -10273,7 +10303,7 @@ class Handler(SimpleHTTPRequestHandler):
                 tdir = tasks[tid].get('dir')
                 pins = agent_counts.open_pins(agent_counts.read_local(tasks[tid])) if isinstance(tdir, str) and os.path.isdir(tdir) else []
                 status = 'waiting' if any(_agent_asked(p) for p in pins) else 'done'
-            record_beat(tid, 'dev', status, '', sess or '', source='hook')
+            record_beat(tid, 'dev', status, '', sess or '', source='hook', space=entry['id'], stop=stop)
         except Exception as e:  # noqa: BLE001 — хук ніколи не отримує 5xx через статус
             print(f'hook-beat: {type(e).__name__}', file=sys.stderr)
 

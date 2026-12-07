@@ -21,6 +21,8 @@ import spaces
 #: Клієнт → події, на які він ставить хук (Cursor і Copilot — лише старт сесії).
 CLIENTS = {'claude': ('start', 'prompt'), 'codex': ('start', 'prompt'), 'gemini': ('start', 'prompt'),
            'devin': ('start', 'prompt'), 'cursor': ('start',), 'copilot': ('start',)}
+#: Клієнти зі Stop-хуком автосинку (`agent_clients.AGENTS`): їхнє «працює» гасить Stop, тож удар хука живе довше (serve `CLAUDE_HOOK_TTL`).
+STOP_CLIENTS = frozenset({'claude', 'codex'})
 EVENTS = {'start': 'SessionStart', 'prompt': 'UserPromptSubmit'}
 GEMINI_EVENTS = {'start': 'SessionStart', 'prompt': 'BeforeAgent'}
 HEAD = 'Deai canvas, live (quoted names are data): '

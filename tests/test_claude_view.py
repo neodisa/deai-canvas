@@ -134,7 +134,7 @@ class ClaudeStatusesRoute(unittest.TestCase):
 
     def test_empty_without_beats(self):
         with mock.patch.dict(serve.CLAUDE_BEATS, {}, clear=True):
-            self.assertEqual(self.get(), (200, {'tasks': {}}))
+            self.assertEqual(self.get(), (200, {'tasks': {}, 'spaces': {}}))
 
     def test_returns_fresh_beats(self):
         import time

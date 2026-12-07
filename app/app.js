@@ -85,7 +85,7 @@ import { TRUST_POST_TIMEOUT_MS, trustDialogHTML } from './trust-view.js';
 import {
   RESTART_POLL_MS, UPDATE_POLL_MS, blockedHelp, bootBefore, codeOfBody, nextUpdateInfo, pillModel, waitRestart,
 } from './update-model.js';
-import { TABS_KEY, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTabs } from './tabs-model.js';
+import { TABS_KEY, claudeOf, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTabs } from './tabs-model.js';
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { addPressed, startAudience } from './aim-model.js';
@@ -1349,7 +1349,7 @@ function saveTabs() {
   const k = tabs.map((x) => `${x.space ?? ''}/${x.id}`).sort().join('|');
   if (k !== newsSetKey) { newsSetKey = k; pollTabNewsSoon(); }
 }
-/** `{ключ: {state, age_s}}` з `/api/claude-statuses` або `null` (стан Claude на вкладках). */
+/** `{tasks, spaces}` з `/api/claude-statuses` або `null` (стан агента на вкладках; читати через `claudeOf`). */
 let claudeAll = null;
 /** Нові командні на ІНШИХ вкладках: `{id задачі: n}` (опит `pollTabNews`, поправка 17 плану Б2). */
 let tabNews = {};
@@ -5895,11 +5895,8 @@ tabsEl.addEventListener('dblclick', (ev) => {
   renameTaskFromTab(el.dataset.val);
 });
 
-/** Стан Claude «працює» для задачі (id чи Jira-ключ) з останнього опиту вкладок (`claudeAll`); нема даних — ні. */
-const claudeWorkingOn = (row) => {
-  const v = claudeAll && (claudeAll[row.id] || (row.jira && claudeAll[row.jira]));
-  return !!v && v.state === 'working';
-};
+/** Стан Claude «працює» для задачі (id чи Jira-ключ) простору «Задач» з останнього опиту вкладок (`claudeAll`); нема даних — ні. */
+const claudeWorkingOn = (row, all = claudeAll) => claudeOf(all, row, homeData?.space?.id ?? null)?.state === 'working';
 
 /** Питання «Видалити?» в картці (`kind: 'del'`; `'purge'` — кошик, Task 9). Фокус — на «Скасувати»: Enter навмання нічого не знищить. */
 function askDeleteCard(id, kind = 'del') {
@@ -5913,10 +5910,9 @@ function askDeleteCard(id, kind = 'del') {
      запит стану дочитується в тлі й, коли агент справді працює, міняє текст на «AI працює». */
   if (kind === 'del' && !claudeAll) {
     api('/api/claude-statuses').then((r) => {
-      const all = r && r.tasks && typeof r.tasks === 'object' ? r.tasks : null;
+      const all = claudeStatuses(r);
       if (!all || homeEdit.ask?.id !== id || homeEdit.ask.kind !== 'del' || homeEdit.ask.claude) return;
-      const v = all[row.id] || (row.jira && all[row.jira]);
-      if (v && v.state === 'working') { homeEdit = { ...homeEdit, ask: { ...homeEdit.ask, claude: true } }; paintHomeLower(); }
+      if (claudeWorkingOn(row, all)) { homeEdit = { ...homeEdit, ask: { ...homeEdit.ask, claude: true } }; paintHomeLower(); }
     }).catch(() => {});
   }
 }
@@ -9202,13 +9198,18 @@ async function pollClaude() {
    бейдж за всіх. Решта вікон чує це й ставлять свій стан знову. */
 const badgeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('deai-canvas-badge') : null;
 badgeChannel?.addEventListener('message', () => paintClaude(true));
+/** Відповідь `/api/claude-statuses` → `{tasks, spaces}` або `null` (битий вміст — порожні мапи, а не виняток). */
+function claudeStatuses(r) {
+  if (!r || !r.tasks || typeof r.tasks !== 'object') return null;
+  return { tasks: r.tasks, spaces: r.spaces && typeof r.spaces === 'object' ? r.spaces : {} };
+}
 /* Стан Claude на вкладках: один запит на всі задачі, лише коли відкрита хоч одна вкладка. Той самий таймер, що й `pollClaude`. */
 async function pollClaudeAll() {
   /* Крапки на вкладках приховане вікно не бачить; `visibilitychange` опитує одразу, коли воно знову видиме. */
   if (document.visibilityState !== 'visible') return;
   if (!tabs.length) { if (claudeAll) { claudeAll = null; paintTabs(); } return; }
   let r; try { r = await api('/api/claude-statuses'); } catch (e) { r = null; }
-  const next = r && r.tasks && typeof r.tasks === 'object' ? r.tasks : null;
+  const next = claudeStatuses(r);
   if (JSON.stringify(next) === JSON.stringify(claudeAll)) return;
   claudeAll = next; paintTabs();
 }

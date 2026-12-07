@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  TABS_MAX, readTabs, writeTabs, upsertTab, closeTab, pruneTabs, tabsModel,
+  TABS_MAX, readTabs, writeTabs, upsertTab, closeTab, pruneTabs, tabsModel, claudeOf,
 } from "../app/tabs-model.js";
 
 const T = (id, extra = {}) => ({ id, title: `T ${id}`, space: "sp", color: "space-2", jira: null, ...extra });
@@ -61,7 +61,7 @@ test("pruneTabs: прибирає лише вкладки поточного п�
 
 test("tabsModel: активна лише поза оверлеєм; логотип/шестерня — за сторінкою; стан Claude за id або jira", () => {
   const tabs = [T("A"), T("B", { jira: "LIGA-9" })];
-  const claude = { A: { state: "working" }, "LIGA-9": { state: "waiting" } };
+  const claude = { tasks: { A: { state: "working" }, "LIGA-9": { state: "waiting" } }, spaces: {} };
   const m = tabsModel({ tabs, activeId: "A", homeOpen: false, homePage: "tasks", claude });
   assert.deepEqual(m.items.map((x) => [x.id, x.active, x.claude]), [["A", true, "working"], ["B", false, "waiting"]]);
   assert.equal(m.logoOn, false); assert.equal(m.gearOn, false);
@@ -73,8 +73,22 @@ test("tabsModel: активна лише поза оверлеєм; логоти
 });
 
 test("tabsModel: невідомий стан Claude — без крапки, а не вигадана", () => {
-  const m = tabsModel({ tabs: [T("A")], activeId: "A", claude: { A: { state: "weird" } } });
+  const m = tabsModel({ tabs: [T("A")], activeId: "A", claude: { tasks: { A: { state: "weird" } } } });
   assert.equal(m.items[0].claude, null);
+});
+
+test("claudeOf (0.44): удар свого простору чи без простору, найсвіжіший; однойменна задача чужого простору — ні", () => {
+  const all = { tasks: { "LIGA-1": { state: "done", age_s: 9 } },
+    spaces: { sp: { t1: { state: "working", age_s: 3 } }, other: { t2: { state: "waiting", age_s: 1 } } } };
+  assert.equal(claudeOf(all, { id: "t1", space: "sp" })?.state, "working");
+  assert.equal(claudeOf(all, { id: "t1", space: "other" }), null, "той самий id у чужому просторі не світиться");
+  assert.equal(claudeOf(all, { id: "t1", space: null }), null);
+  assert.equal(claudeOf(all, { id: "t1", jira: "LIGA-1", space: "sp" })?.state, "working", "свіжіший (3 с) за мод (9 с)");
+  assert.equal(claudeOf({ ...all, tasks: { "LIGA-1": { state: "done", age_s: 1 } } }, { id: "t1", jira: "LIGA-1", space: "sp" })?.state, "done");
+  assert.equal(claudeOf(all, { id: "t9" }, "sp"), null);
+  assert.equal(claudeOf(all, { id: "constructor", space: "sp" }), null, "ключ прототипу — не стан");
+  assert.equal(claudeOf(null, { id: "t1" }), null);
+  assert.equal(claudeOf({ tasks: null, spaces: "x" }, { id: "t1", space: "sp" }), null);
 });
 
 test("tabsModel: news — число за id, нуль без запису або без news", () => {

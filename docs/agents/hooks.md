@@ -104,15 +104,19 @@ The island of the canvas shows your session from these heartbeats (and the open 
 the task id (or its Jira key), up to 200 characters. `phase` is one of `understanding`, `design`, `dev`, `checks`,
 `fixation`. `status` is `in_progress`, `waiting`, `blocked` or `done`. `note` and `session` are optional strings of up
 to 200 characters; heartbeats are kept per `session` (else per `task`), the last 50 sessions. The server stamps the time
-itself. Answer `{"ok": true}`; a malformed heartbeat is `400 bad heartbeat`, a request from another site `403`.
+itself. Answer `{"ok": true}`; a malformed heartbeat is `400 bad heartbeat`, a request from another site `403`. A heartbeat sent
+with `X-Canvas-Task` (the MCP `heartbeat` tool does) belongs to the space of that task; without the header it counts in every space.
 
 A heartbeat expires: `in_progress` after 3 minutes, `done` after 10, `waiting` and `blocked` after 30; send a new one to keep
-the status. It lives in memory only, so a canvas restart forgets it.
+the status. It lives in memory only, so a canvas restart forgets it. The hooks that «Підключити» installs send heartbeats
+themselves: your prompt records `in_progress`, and the Stop hook (Claude Code, Codex) records `waiting` or `done`; their
+`in_progress` lives 30 minutes, because the Stop hook ends it.
 
 `GET /api/claude-status` answers for the task named by `X-Canvas-Task` (or the current one): `{"state": "working" | "waiting" |
 "blocked" | "done" | null, "phase", "note", "age_s"}`; `state` is `null` when there is no fresh heartbeat.
-`GET /api/claude-statuses` lists all tasks with a fresh heartbeat: `{"tasks": {"<task-id>": {"state", "age_s"}}}`; it does not
-take the task header (or the prefix).
+`GET /api/claude-statuses` lists all tasks with a fresh heartbeat: `{"tasks": {"<task-id>": {"state", "age_s"}}, "spaces":
+{"<space-id>": {"<task-id>": {"state", "age_s"}}}}`; `tasks` holds heartbeats without a space. It does not take the task header
+(or the prefix).
 
 ### What the island says
 

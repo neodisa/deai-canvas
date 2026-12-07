@@ -78,12 +78,25 @@ export function pruneTabs(tabs, spaceId, liveIds) {
   return tabs.filter((x) => x.space !== sp || live.has(x.id));
 }
 
-/** Модель рядка вкладок для `tabs-view.js`. `claude` — `{ключ: {state}}` з `/api/claude-statuses` або `null`. */
+/** Стан агента для задачі `t` (`id`, `jira`) простору `space` з `/api/claude-statuses` (`{tasks, spaces}`): удар СВОГО простору
+ *  (хуки, MCP) чи удар без простору (мод) — найсвіжіший; той самий id задачі в іншому просторі не світиться (0.44). Нема — `null`. */
+export function claudeOf(all, t, space = t?.space) {
+  if (!all || typeof all !== "object" || !t) return null;
+  const own = space && all.spaces && typeof all.spaces === "object" ? all.spaces[space] : null;
+  let best = null;
+  for (const pool of [all.tasks, own]) {
+    if (!pool || typeof pool !== "object") continue;
+    for (const k of [t.id, t.jira]) {
+      const v = k ? pool[k] : null;      // ключ прототипу (`constructor`) — не стан: його відсіює `CLAUDE_STATES`
+      if (v && CLAUDE_STATES.includes(v.state) && (!best || (Number(v.age_s) || 0) < (Number(best.age_s) || 0))) best = v;
+    }
+  }
+  return best;
+}
+
+/** Модель рядка вкладок для `tabs-view.js`. `claude` — `{tasks, spaces}` з `/api/claude-statuses` або `null`. */
 export function tabsModel({ tabs, activeId, homeOpen = false, homePage = "tasks", claude = null, update = null, news = null }) {
-  const stateOf = (t) => {
-    const v = claude && (claude[t.id] || (t.jira && claude[t.jira]));
-    return v && CLAUDE_STATES.includes(v.state) ? v.state : null;
-  };
+  const stateOf = (t) => claudeOf(claude, t)?.state ?? null;
   return {
     logoOn: !!homeOpen && homePage === "tasks",
     gearOn: !!homeOpen && homePage === "conn",
