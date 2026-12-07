@@ -3,12 +3,12 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
-## [Unreleased]
+## [0.42.0] — 07.12.2026
 
 Commenting without a mode, and connecting agents. The prototype in «Макет» stays clickable all the time: ⌥-click (or C / G
 for one comment) leaves a comment anywhere, and the comment field says who gets it — the agent or the team. A connected agent
 knows what is open on the canvas and what waits for it, works with the canvas through its own tools (MCP), and
-Settings → AGENTS.md connects every agent found on the computer with one button. Not released yet.
+Settings → AGENTS.md connects every agent found on the computer with one button.
 
 ### Додано
 - **Commenting without a mode.** A click in «Макет» always goes to the prototype. Hold ⌥ (Alt) to aim: the cursor becomes a

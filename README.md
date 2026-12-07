@@ -116,7 +116,7 @@ The screenshots show a made-up budgeting app on demo data. `node ops/readme-shot
 
 ## Status
 
-**Beta.** Version 0.41.0 (04.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
+**Beta.** Version 0.42.0 (07.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
 button in the canvas sends a report. The start script and the launcher are macOS-first; see the Roadmap for the
 cross-platform start. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -962,8 +962,9 @@ migrated; a partial migration is final; the copies of the credentials are in the
          (`<DEAI_HOME>/logs/dashboard-sync.log`); the `/api/gitlab-*` routes stay as deprecated aliases until 1.0.
 5. ✅ **Feedback and updates** (0.23) — the «Відгук» button with a redacted diagnostics preview, a local queue and an owner-run Supabase collector;
    the update pill, «What's new» and a one-click update from release tags of the remote.
-6. **Agent connection** (next) — the canvas connects to your agent app over MCP, one row per app in Settings.
-7. **Agent mode** — the agent listens to the canvas and picks up a comment as soon as you send it; later, Deai starts
+6. ✅ **Agent connection** (0.42) — the `deai` MCP server and the canvas state for agents; Settings → AGENTS.md connects every agent
+   app on the computer with one button.
+7. **Agent mode** (next) — the agent listens to the canvas and picks up a comment as soon as you send it; later, Deai starts
    the agent itself.
 8. **Claude Code plugin** — a generic task → mockup → iterations → review → publish loop.
 9. **Cross-platform start** — one command on macOS, Windows and Linux.
