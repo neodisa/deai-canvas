@@ -5,7 +5,7 @@ Date: 07.12.2026. Status: **draft for the owner's review**.
 The design is approved through prototypes outside the repository:
 - `refs/deai-agent-mode-v5-2026-12-07/` (93 states, UA/EN; the map is `ia.md`);
 - earlier v2–v4 next to it;
-- the island's agent · count · send control is being explored in a separate session, `refs/deai-island-send-variants-2026-12-07/decision.md`, and stage B takes its result.
+- the island's agent · count · send control: the owner chose variant B «Зрощена» (07.12), `refs/deai-island-send-variants-2026-12-07/decision.md`; stage B is built on it.
 
 The owner reviewed v5 on 07.12: «в целом нравится, можно начинать планы по разработке». His last remarks on v5 are folded in here, and there will be no v6.
 
@@ -56,7 +56,7 @@ Owner-approved (07.12):
 5. **Providers.** Claude Code first. Switching provider starts a new chat in the same task, and the old one goes to history.
 6. **Separate tasks.**
    - Dark shell surfaces: the right panel's DS colour becomes the colour of the whole shell. This is its own small task.
-   - The island send control: stage B takes it from the sub-session.
+   - The island send control: variant B «Зрощена», chosen 07.12 (stage B).
 
 Defaults I take (the owner can overturn any):
 
@@ -315,8 +315,8 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
   - Before/after is stage C.
 - **Docked composer** (`agent-composer.js`), at the bottom of the panel in «Тут»:
   - the batch as numbered chips with ×, and the textarea;
-  - the send button with the batch count INSIDE it (owner, 07.12; the exact form comes from the sub-session);
-  - while running, stop instead of send, and the next batch collects;
+  - the send button with the batch count INSIDE it (owner, 07.12): the round «↑ N» of stage B, rule 1;
+  - while running, Stop sits beside send, and send queues the next batch (stage B, rule 5);
   - the mode menu, and the model menu with the thinking level (`effort`) and fast mode as sections, built from the chat's config options. The button shows a clean short name; the menu shows full names.
 - **«Зовні»** is today's panel: the cards plus the «Підключити агента» card with the ready prompt. No chat, no composer.
 - **Comment hover popover and addressee.** They stay exactly as in 0.43 (agent / comments). Only what happens after «Додати» on an agent pin changes in «Тут»: the pin joins the batch.
@@ -419,23 +419,98 @@ A and B ship together as one minor release (≈0.44.0), because the owner's valu
 
 ## 7. Stage B — the island unit
 
-Per prototype v5 and the owner's v5 remarks. Its own plan, medium level.
+The source is the owner's choice of variant B «Зрощена», 07.12. The full decision, the 8-state table, the motion and the a11y labels are in `refs/deai-island-send-variants-2026-12-07/decision.md`. The bench is the `index.html` next to it; its shots are in `shots/`. Its own plan at the medium level; it ships with A as ≈0.44.0 (the owner wants it in this iteration).
 
-- **The unit.** The floating composer sits directly above the island's tool row as one unit, with dock ↔ undock icons aligned top-right.
-  - **One send button is visible at a time.** With the composer open, send is the composer's. Closed, it is built into the agent pill. Opening the composer moves it up with a shared-element motion; reduced motion crossfades instead.
-  - **The count lives inside the send button.** No separate counter and no repeated numbers.
-  - The exact form (round or not, wording) comes from `refs/deai-island-send-variants-2026-12-07/decision.md`.
-- **The pill keeps its states.** «Працює…» gets the same shimmer as the panel.
-- **Nothing leaves the island.** «Коментарі» with its count, the inspector, module tools, «Баг / ідея» and Flow tools all stay.
-  - The comment modes (Element / Text / Several / Area) and «Заморозити сторінку» become ONE button: current mode icon and chevron, with a DS menu.
-  - The amber dot shows only when freeze is OFF (ON is the default).
-- **Pins on the mockup** use the existing `ds-bubble` tones: in batch = `paper` (hollow); in work = `ink` with a live dot; done = `done` (muted, with a check).
-  - The commenter gets a host hook to decorate pins by id. Without a host it behaves byte for byte as before.
-- **Two ways to select** do not conflict:
+**Anatomy, composer closed:**
+
+```
+[ capsule: (mark · state word) | ↑ N ]  |  [ Коментарі (N) · mode ▾ ]  |  [ Інспектор ]  |  [ Баг / ідея ]
+```
+
+- **The capsule** has two tones. The state pill is on the left. On the right is the end-cap send button «↑ N»:
+  - it is the capsule's whole right edge: 32 px high, no inner padding, radius `0 full full 0`, light primary fill;
+  - it exists only while the batch is not empty.
+- **«Коментарі» and the mode menu are one group, with no divider** (owner, 07.12).
+  - The mode menu holds Element / Text / Several / Area and «Заморозити сторінку».
+  - It appears only while comments are open.
+  - Its amber dot shows only when freeze is OFF (ON is the default).
+- **A module button** appears only when a module brings its own tool. In Flow, Flow tools come first, as today.
+
+**Rules:**
+
+1. **Only one send is visible.**
+   - Composer closed: send is the end-cap.
+   - Composer open, above the island or in the right panel: send is the composer's round «↑ N». The end-cap flies there and flies back on close.
+   - With an empty batch, the composer shows a round «↑» with no number, disabled until there is text.
+2. **The count lives only inside the send button.** The 0.42 counter button next to the pill is removed, along with every other repeated number. The composer's numbered chips are the batch's contents, not a second counter.
+3. **The pill says what happens now.**
+   - «Агент» means idle.
+   - «Працює…» and the other working words (Читає, Думає, Перевіряє, Завершує, Редагує) shimmer and are followed by three running dots: `pm-dots`, 1400 ms, delays 180/360 ms.
+   - «Чекає» means it waits for the designer.
+   - «Готово» comes with the «Змінені сторінки» chips under the row.
+   - The pill width never changes (M7): the width reserve includes the words with dots.
+4. **The pill opens the agent where it was last used** (owner, 07.12): the composer above the island, or the right panel.
+   - The pill stays pressed while the agent is open, and a second click closes it.
+   - «В панель / В острівець» in the composer moves the agent and remembers the place.
+   - The panel's × and «Згорнути» close it.
+   - This is the way into the panel, replacing the counter button.
+5. **The agent is busy and the next batch collects.**
+   - The end-cap stays the same «↑ N» primary, because it is the same action: the canvas starts the batch after the running turn. Its tooltip reads «Наступна пачка · N — піде після поточної».
+   - A click queues it. The end-cap becomes pressed and dark with a clock, «⏲ N». A second click cancels (`POST /api/agent/queue {cancel}`).
+   - Nothing interrupts the running turn.
+   - In the open composer the same applies to its round send. Stop sits beside it while a turn runs.
+6. **Pins on the mockup** use the existing `ds-bubble` tones:
+
+   | Pin state | Tone |
+   |---|---|
+   | in the batch | `paper`, hollow |
+   | in work | `ink`, with a green live dot |
+   | done | `done`, muted, with a check |
+   | the agent asks about this pin | `ask`, amber |
+
+   - The commenter gets a host hook to decorate pins by id. Without a host it behaves byte for byte as before.
+7. **A narrow island** (a working width of about 420 px) gives up space in this order:
+   - the idle word «Агент» collapses first, leaving the mark and its tooltip;
+   - working words never collapse;
+   - send never collapses.
+8. **Send only concerns the agent batch.** A pin keeps its two addressees, as in 0.43: the agent (the pin joins the batch) and team comments.
+
+**Motion.** All durations are DS tokens × `--ds-motion`.
+
+| What | How |
+|---|---|
+| The composer opens above the island | the island lays out at full size and is revealed by a `clip-path` mask from the old island's frame, `d-3` 240 ms `ease-out`; the composer fades in over the same time |
+| It closes | the mask shrinks, 240 ms `ease-in-out`; the composer fades out, `d-2` `ease-in` |
+| The tool row | it does not re-layout: it stays centred while the composer is open. The pill and tools slide 24 px into the space freed by the end-cap, 240 ms `ease-out` |
+| Send flies between places | a ghost of the button moves (position, size, radius), `d-4` 320 ms `ease-out`, and hands over to the real button at 60 % of the way; the same to and from the right panel |
+| The right panel | slides in, 240 ms `ease-out`; slides out, 240 ms `ease-in-out` |
+| Reduced motion | opacity crossfades only, no shimmer (the word in `fg-2`), static dots |
+
+**Accessibility** (the labels are in decision.md):
+- The end-cap's `aria-label` follows its state: send N edits, queue N edits, or queued with `aria-pressed="true"`.
+- The pill's name carries the state («Агент: Працює»). It has `aria-pressed` while the agent is open, and the 0.43 live region.
+- «Коментарі» has `aria-pressed`. The mode menu has `aria-haspopup="menu"`, and its name includes the «not frozen» dot.
+
+**DS work, done in the DS first and then used:**
+1. `ds-island` gets an end-cap option, e.g. `agent.send = {text, kind, pressed, icon, label}`.
+   - The capsule clips its children (`overflow: hidden`): the pill is rounded on the left, the end-cap on the right.
+   - States: primary / default / pressed.
+2. `ds-island` gets the shimmer and the dots on the state word, inside the width reserve. Impeccable flags the shimmer as gradient text; that is a known false positive, and the owner chose it.
+3. `ds-island` gets a top section for the composer, with the row centred under it.
+4. An island button+menu group (`isl-group`, `isl-menu` from v5) with no divider. The pressed state of island tools moves to `aria-pressed` (today it is the class `isl-btn--on`).
+5. `motion.js` gets a cross-container flight: a ghost that hands over to the real element. It already has `flip` within one place.
+
+**Kept from v5:**
+- **Two ways to select** do not conflict.
   - From the island tools (C, G, the mode menu) you get a **comment in context**: pin, form, batch or team.
   - From the composer's pick button you get a **link to the chat**: the element becomes a chip in the message (name, small thumbnail), with no pin and no form.
   - Both share the commenter's outline. The cursors differ: pin vs arrow. Only one aim is active at a time, and Esc cancels.
 - **The permission card** also floats above the island when the panel is closed.
+
+**Defaults taken on the bench's open questions** (the owner may overrule):
+- In «Чекає» the pill gets an amber dot, on the pattern of the red «Полотно помітило» dot. It replaces the amber number of the removed counter, and is needed because background asks (A8a) must be visible at a glance.
+- There is no Stop on the closed island, as in v5. Stop lives in the composer and the panel, one click away through the pill.
+- Flow tools do not fit a narrow window even without send. This is already true in 0.43 and is left out of scope (section 14).
 
 ## 8. Stage C — the conversation
 
@@ -516,6 +591,7 @@ The task moves the shell's surfaces to the DS surface tokens. It starts with bef
 - A task memory beyond what Claude Code keeps (the 20.10 draft's memory stage), parsing transcripts, and mirroring external sessions.
 - Agent mode in Overview, Flow and public previews.
 - Installing skills or plugins from Deai.
+- The Flow tool row overflowing a narrow window (already so in 0.43).
 
 ## 15. Open questions for the owner
 
