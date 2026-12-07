@@ -50,7 +50,7 @@ Owner-approved (07.12):
    - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
    - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached.
    - Stage A keeps the skills and plugins, because the designer's skills (for example the design-system builders) are part of the value.
-   - **The designer's personal hooks are switched off in canvas agents** (owner, 07.12; this concerns only «Тут», while «Зовні» stays exactly as in the terminal). The pipeline's autosync hook syncs the task that is open on screen, not the agent's task, and the canvas already syncs the agent's own task at turn end (A4).
+   - **The designer's personal hooks are switched off in canvas agents** (my default, 07.12, after the owner asked what the question was; the owner can overrule. It concerns only «Тут»; «Зовні» stays exactly as in the terminal). The pipeline's autosync hook syncs the task that is open on screen, not the agent's task, and the canvas already syncs the agent's own task at turn end (A4).
    - The «lean» option, project settings only, becomes a choice in stage D (space context).
 2. **Batches are native.**
    - A pin to the agent in «Тут» joins the batch. One send means one prompt.
