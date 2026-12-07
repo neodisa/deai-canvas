@@ -286,6 +286,7 @@ export function overviewComments(env) {
         via: env.via ?? "overview" });
     },
     armed: (on) => env.onArmed(on),
+    aim: (css) => { if (typeof env.onAim === "function") env.onAim(css); },   // курсор прицілу за адресатом (0.42): необовʼязковий
     enrich: (t) => enrich(t),
     shot: (t) => Promise.resolve(cropShot(t)),
   };

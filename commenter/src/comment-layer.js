@@ -17,6 +17,7 @@ import { buildContextBundle, iterationOf } from './context-bundle.js';
 import { ICONS as SET_ICONS, ICON_ATTRS } from './icons.js';
 import { LOGO_OUTLINE, LOGO_WINDOW, logoPinPath, logoPinWidth } from './logo-pin.js';
 import { audiencesHTML, notifyAudience } from './audiences.js';
+import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
@@ -647,6 +648,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this._seqHigh = this.comments.reduce((m, c) => Math.max(m, (c.meta && c.meta.seq) || 0), 0);
       try { this._seqHigh = Math.max(this._seqHigh, parseInt(localStorage.getItem(this._seqHighKey) || '0', 10) || 0); } catch (e) {}
       this.commentMode = false;
+      this._aimAud = null; this._aimCssNow = '';   // стартовий адресат прицілу (живий хост) і курсор, що зараз виставлено
       this.pending = null;
       this._buildUI();
       this._relocate();
@@ -888,6 +890,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         const alt = this._altAim(e);
         if (!this.commentMode && !alt) return;
         if (this._host.contains(e.target)) return; // ignore widget chrome
+        if (alt) this._aimAud = this._resolveAim();   // ⌥-жест: адресат за правилом хоста (скине `_aimDone`)
         if (this.anchors) { this._canvasClick(e); return; }
         const el = e.target;
         if (!this.target.contains(el)) return;
@@ -947,6 +950,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this._hoverEl = null;
       this._moveHandler = (e) => {
         const alt = this._altAim(e);
+        if (alt && !this.commentMode) this._setAimCursor(this._resolveAim() || this._liveAud());
         if (!this.commentMode && !alt) { if (this._altHl) this._setHover(false); return; }   // ⌥ відпустили — рамка жесту зникає
         if (this.anchors) { this._altHl = alt; this._canvasHover(e); return; }
         if (this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
@@ -1155,8 +1159,9 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
       return typingIn(e, a);
     },
-    _armComment(on) {
+    _armComment(on, aud) {
       this.commentMode = on;
+      this._aimAud = on ? this._resolveAim(aud) : null;
       if (this.anchors) {
         if (typeof this.anchors.armed === 'function') this.anchors.armed(!!on);
         if (!on) this._canvasHoverOff();
@@ -1175,12 +1180,13 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       }
       this._syncFreeze();   // the shield is only active while commenting
       this._setHover(on);
+      this._setAimCursor(on ? (this._aimAud || this._liveAud()) : null);
       this._emit('onMode', !!on);
     },
     // Публічна ручка режиму коментування. Потрібна сусіднім оверлеям (інспектор
     // канваса), щоб не тягнутись у приватне й не лишати панель режимів висіти.
-    setCommentMode(on) {
-      if (this._inited) this._armComment(!!on);
+    setCommentMode(on, aud) {
+      if (this._inited) this._armComment(!!on, aud);
       return this;
     },
 
@@ -1263,7 +1269,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     _setHover(on) {
       if (!on && this._hoverEl) { this._hoverEl.classList.remove('cl-hl'); this._hoverEl = null; }
       if (!on && this.anchors) this._canvasHoverOff();
-      if (!on) this._altHl = false;
+      if (!on) { this._altHl = false; this._setAimCursor(null); }
     },
     _togglePins() {
       this._pinsHidden = !this._pinsHidden;
@@ -2221,6 +2227,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     },
     /** Адресат за замовчуванням: `host.defaultAudience` (функція чи рядок), якщо він серед аудиторій, інакше перша. */
     _defaultAud(auds) {
+      if (this._aimAud && auds.some((x) => x.id === this._aimAud)) return this._aimAud;
       const d = this._hostOpts && this._hostOpts.defaultAudience;
       let v = null;
       try { v = typeof d === 'function' ? d() : d; } catch (e) { v = null; }
@@ -2282,11 +2289,38 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     /** Живий хост: приціл діє на ОДИН коментар — форма відкрилась (чи «Кілька» надіслано), приціл знято, режим знову «Елемент». */
     _aimDone() {
       if (!this._live()) return;
+      this._aimAud = null;   // форму вже побудовано з нього (приціл чи ⌥-жест)
       if (this.commentMode) this._armComment(false);
       if (this._mode !== 'element') {
         this._mode = 'element';
         this._sh.querySelectorAll('.mode:not(.mstop):not(.mfreeze)').forEach((x) => x.classList.toggle('active', x.getAttribute('data-mode') === 'element'));
       }
+    },
+    /** Стартовий адресат прицілу (живий хост, ≥ 2 аудиторії): явний (`setCommentMode(on, aud)`) → `host.startAudience()` → `null`
+     *  (далі `_defaultAud`). Лише id з `_formAuds()`; виняток у колбеку — `null`. */
+    _resolveAim(explicit) {
+      if (!this._live()) return null;
+      const auds = this._formAuds();
+      if (!auds.length) return null;
+      const ok = (v) => (typeof v === 'string' && auds.some((x) => x.id === v) ? v : null);
+      let h = null;
+      try { const f = this._hostOpts.startAudience; h = typeof f === 'function' ? f() : f; } catch (e) { h = null; }
+      return ok(explicit) || ok(h);
+    },
+    /** Курсор прицілу (живий хост): форма піна адресата. Полотно — гачок `anchors.aim(css)`; сторінка — ледачий `<style data-cl-aim>`
+     *  (усі елементи, крім самого шару). `null` — зняти. Без живого хоста нічого не робить. */
+    _setAimCursor(aud) {
+      if (!this._live()) return;
+      const css = aud ? aimCursorCss(aud) : '';
+      if (css === this._aimCssNow) return;
+      this._aimCssNow = css;
+      if (this.anchors) { if (typeof this.anchors.aim === 'function') this.anchors.aim(css); return; }
+      if (!this._aimStyle) {
+        if (!css) return;
+        this._aimStyle = document.createElement('style'); this._aimStyle.setAttribute('data-cl-aim', '');
+        document.head.appendChild(this._aimStyle);
+      }
+      this._aimStyle.textContent = css ? `html,html *:not([data-comment-layer]){cursor:${css} !important}` : '';
     },
     /** Адресат нової форми до вибору: перемикач (≥ 2 аудиторії) — типовий; канал без команди (`local`) — агент; одна аудиторія — вона. */
     _liveAud() {
@@ -2816,6 +2850,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     this._dead = true;   // підписки сховища без відписки гасить _onExternalChange
     if (this.store && typeof this.store.close === 'function') { try { this.store.close(); } catch (e) {} }
     if (this._hlStyle) this._hlStyle.remove();
+    if (this._aimStyle) { this._aimStyle.remove(); this._aimStyle = null; }
     (this._keyTargets || []).forEach((w) => { try { w.removeEventListener('keydown', this._keyHandler, true); } catch (e) {} });
     document.removeEventListener('click', this._clickHandler, true);
     document.removeEventListener('mouseup', this._upHandler, true);
