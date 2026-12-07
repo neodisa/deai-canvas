@@ -252,7 +252,9 @@ The result: a designer leaves agent pins, sends them from the docked composer in
     - Without `elicitation.form` the adapter removes Claude's question tool (step 0).
   - `session/new` sends:
     - `cwd` = the task folder;
-    - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`). It is passed explicitly, because the space's hooks do not load in a task folder (4a);
+    - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`), passed explicitly because the space's hooks do not load in a task folder (4a).
+      - Its env also sets `DEAI_AGENT_RUNNER=1`, which makes the `heartbeat` tool a no-op («the canvas reports your state»).
+      - Otherwise an own-agent heartbeat would look like an external agent on the same task (A8a);
     - `systemPrompt = {mode: "append", content: [{type: "text", text}]}` with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is sent again on `session/load` and `session/resume`;
     - `_meta.claudeCode.options.settings = {disableAllHooks: true}`, so no personal or plugin hook runs inside a canvas agent (decision 1). There is no `settingSources` override in stage A.
   - The chat's model, effort and mode are applied with `session/set_config_option` right after `session/new` and `session/load`, before any prompt.
@@ -302,7 +304,9 @@ The result: a designer leaves agent pins, sends them from the docked composer in
     - the designer sees the canvas, not a terminal;
     - the canvas's `/api/agent/*` control routes are not for the agent and must never be called.
   - These routes go to the internal list, so the agent guide never documents them.
-  - Honest limit: a local program running as the same user can read the shell page. This stops prompt-injected use of the API, not a deliberately malicious local program.
+  - The token goes into the shell HTML only for a browser navigation (`Sec-Fetch-Dest: document`). A `curl` of `/app/` from the agent gets no token.
+  - The SSE token travels in the URL query, so it is redacted from the access log and from error records.
+  - Honest limit: a local program running as the same user can still fetch the shell like a browser does, and same-origin mockup frames can read the parent page. This stops prompt-injected use of the API, not a deliberately malicious local program.
 - **Pin texts in «Тут» are the designer's instructions to their own agent,** so they go into the prompt as requests.
   - They are cleaned of control and format characters (Unicode `Cc`/`Cf` except newline, as `deai_modules` already does) and capped at 4 000 characters each.
   - Team comments and file contents stay data, as today.
@@ -356,7 +360,10 @@ Never leave a pin without an answer.
 - **Pin answers name the full pin id.**
   - `bin/inbox.py reply` and `resolve` print ids cut to 8 characters, and `comment_reply` / `comment_resolve` pass that text to the agent. In step 0 the agent doubted it had answered the right pin.
   - The MCP answers carry the full id and the pin's number. The CLI's own output stays as it is.
-- **Turn end commits the edits.** It runs the space's autosync, the same one the Stop hook calls (`_ai_commit_space`), so the agent's edits are committed as AI edits. Hooks are off in canvas agents (decision 1, A2), so this call is the only commit and sync after a turn. It syncs the turn's own task, not the one open on screen.
+- **Turn end commits and syncs the edits** for the turn's own task and space, not the one open on screen.
+  - It runs the same steps as `/api/autosync`: the AI commit (`_ai_commit_space`), then the GitLab push when that space's autosync setting is on. These are factored into one helper that the route and the runner share.
+  - Hooks are off in canvas agents (decision 1, A2), so this is the only commit and sync after a turn.
+  - A failure is logged by exception name, as `_ai_commit_space` does, and never blocks the turn's end.
 
 ### A5. Events, the stream, the island
 
