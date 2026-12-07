@@ -828,7 +828,7 @@ test("20: форма коментаря над макетом — themed, фон
   assert.equal(form.bg, shell.bg, "фон форми — не --s2 оболонки");
   assert.equal(form.ph, "Що змінити?");
   assert.equal(form.cancel, "Скасувати");
-  assert.equal(form.save, "Надіслати", "Т-В21 (DВ14): у Deai кнопка форми піна — «Надіслати» (`cmtLabelsPins`); у превʼю лишається «Коментувати»");
+  assert.equal(form.save, "Надіслати агенту", "0.42 (доводка): у Deai кнопка форми піна каже адресата (`cmtLabelsPins`: submitLocal — «Надіслати агенту»); у превʼю лишається «Коментувати»");
   assert.equal(form.code, null, "UI-13 (Т-Г1u.8): невідомий оболонці тег `p` із текстом — лише текст, без сирого чипа <code>");
   assert.equal(form.styles, 1);
   if (process.env.DC_SHOT_DIR) await page.screenshot({ path: path.join(process.env.DC_SHOT_DIR, "deai-compose.png") });   // для ревʼю вигляду

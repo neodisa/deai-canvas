@@ -1247,18 +1247,19 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       this._wireAudChips(this._mcompose, () => this._onMultiPick());
       this._syncMultiSubmit();
     },
-    /** Підпис кнопки «Кілька» за адресатом (лише живий хост). */
+    /** Підпис кнопки й плейсхолдер «Кілька» за адресатом (лише живий хост; без нього — як було). */
     _syncMultiSubmit() {
       const mc = this._mcompose; if (!mc || !this._live()) return;
+      const L = this._labels(), aud = this._pickedAud(mc) || this._liveAud();
       const sv = mc.querySelector('.mcsave');
-      if (sv) sv.innerHTML = icon('check') + esc(this._submitLabel(this._labels(), this._pickedAud(mc) || this._liveAud()));
+      if (sv) sv.innerHTML = icon('check') + esc(this._submitLabel(L, aud));
+      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(L, 'Leave a change request…', aud));
     },
     /** Перемикач у формі «Кілька» змінився: плейсхолдер і підпис кнопки — за новим адресатом. */
     _onMultiPick() {
       const mc = this._mcompose; if (!mc || !this._live()) return;
-      const ta = mc.querySelector('.mcta');
-      if (ta) { ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…', this._pickedAud(mc))); ta.focus(); }
       this._syncMultiSubmit();
+      const ta = mc.querySelector('.mcta'); if (ta) ta.focus();
     },
     _clearArea() { if (this._areaBox) { this._areaBox.remove(); this._areaBox = null; } this._area = null; },
     _elementAt(x, y) {
@@ -2253,7 +2254,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const mc = this._mcompose;
       if (!mc || !mc.classList.contains('show')) return;
       this._refreshMultiAuds();
-      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…', this._pickedAud(mc)));
+      const ta = mc.querySelector('.mcta'); if (ta) ta.setAttribute('placeholder', this._ph(this._labels(), 'Leave a change request…'));
       this._syncMultiSubmit();
     },
     /** Підпис головної кнопки за адресатом (живий хост): `submitLocal`/`submitProject`, інакше `submit`, інакше англійський запасний.
