@@ -308,7 +308,7 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
 - **Chat** (`agent-chat-view.js`):
   - The designer's message shows the numbered pins as rows with their text.
   - Agent text is escaped and rendered minimally.
-  - While running, one line «Працює…» with the shimmer (the owner likes it) and the current activity in human words, from the latest tool title.
+  - While running, one line «Працює…» with the shimmer (the owner likes it; one shimmer over the word and its ellipsis, as on the island) and the current activity in human words, from the latest tool title.
   - «Деталі» folds out the tool calls and thoughts.
   - The permission card is inline. At turn end comes the per-pin result list with «Повторити» for the pins that came back.
   - Error cards: auth, limit, billing, process.
@@ -445,10 +445,10 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 2. **The count lives only inside the send button.** The 0.42 counter button next to the pill is removed, along with every other repeated number. The composer's numbered chips are the batch's contents, not a second counter.
 3. **The pill says what happens now.**
    - «Агент» means idle.
-   - «Працює…» and the other working words (Читає, Думає, Перевіряє, Завершує, Редагує) shimmer and are followed by three running dots: `pm-dots`, 1400 ms, delays 180/360 ms.
+   - «Працює…» and the other working words (Читає…, Думає…, Перевіряє…, Завершує…, Редагує…) carry the ellipsis as part of the word. One shimmer runs over the word and its ellipsis together; there is no separate dot animation (owner, 07.12).
    - «Чекає» means it waits for the designer.
    - «Готово» comes with the «Змінені сторінки» chips under the row.
-   - The pill width never changes (M7): the width reserve includes the words with dots.
+   - The pill width never changes (M7): the width reserve includes the words with their ellipsis.
 4. **The pill opens the agent where it was last used** (owner, 07.12): the composer above the island, or the right panel.
    - The pill stays pressed while the agent is open, and a second click closes it.
    - «В панель / В острівець» in the composer moves the agent and remembers the place.
@@ -474,6 +474,10 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
    - working words never collapse;
    - send never collapses.
 8. **Send only concerns the agent batch.** A pin keeps its two addressees, as in 0.43: the agent (the pin joins the batch) and team comments.
+9. **Every icon button has a tooltip, always above the island** (owner, 07.12: «это супер важно»).
+   - This covers the pill (on a narrow island only its mark is left), the send end-cap, «Коментарі», the mode menu, «Інспектор», «Баг / ідея», the Flow tools, the composer buttons and the × on chips.
+   - A key is shown as a DS `kbd` next to the name: «Коментарі C», «Інспектор I», «Вказівник V».
+   - Tooltips use the DS `mountTooltips`, never `title`.
 
 **Motion.** All durations are DS tokens × `--ds-motion`.
 
@@ -484,21 +488,22 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 | The tool row | it does not re-layout: it stays centred while the composer is open. The pill and tools slide 24 px into the space freed by the end-cap, 240 ms `ease-out` |
 | Send flies between places | a ghost of the button moves (position, size, radius), `d-4` 320 ms `ease-out`, and hands over to the real button at 60 % of the way; the same to and from the right panel |
 | The right panel | slides in, 240 ms `ease-out`; slides out, 240 ms `ease-in-out` |
-| Reduced motion | opacity crossfades only, no shimmer (the word in `fg-2`), static dots |
+| Reduced motion | opacity crossfades only, no shimmer: the word with its ellipsis in `fg-2` |
 
 **Accessibility** (the labels are in decision.md):
 - The end-cap's `aria-label` follows its state: send N edits, queue N edits, or queued with `aria-pressed="true"`.
 - The pill's name carries the state («Агент: Працює»). It has `aria-pressed` while the agent is open, and the 0.43 live region.
 - «Коментарі» has `aria-pressed`. The mode menu has `aria-haspopup="menu"`, and its name includes the «not frozen» dot.
 
-**DS work, done in the DS first and then used:**
+**DS work, done in the DS first and then used** (decision.md, «Пробелы ДС» 1–6):
 1. `ds-island` gets an end-cap option, e.g. `agent.send = {text, kind, pressed, icon, label}`.
    - The capsule clips its children (`overflow: hidden`): the pill is rounded on the left, the end-cap on the right.
    - States: primary / default / pressed.
-2. `ds-island` gets the shimmer and the dots on the state word, inside the width reserve. Impeccable flags the shimmer as gradient text; that is a known false positive, and the owner chose it.
+2. `ds-island` gets the shimmer on the state word with its ellipsis, as one text inside the width reserve. The prototype chat's separate running dots (`pm-dots`) are not carried over anywhere. Impeccable flags the shimmer as gradient text; that is a known false positive, and the owner chose it.
 3. `ds-island` gets a top section for the composer, with the row centred under it.
 4. An island button+menu group (`isl-group`, `isl-menu` from v5) with no divider. The pressed state of island tools moves to `aria-pressed` (today it is the class `isl-btn--on`).
 5. `motion.js` gets a cross-container flight: a ghost that hands over to the real element. It already has `flip` within one place.
+6. `mountTooltips` gets an explicit side. Today it always places a tooltip below and flips it up only when there is no room. The island needs «above» always, e.g. `data-tip-side="above"` on the container. The bench has this as a patch in its copy of `ds/ds-tooltip.js`.
 
 **Kept from v5:**
 - **Two ways to select** do not conflict.
