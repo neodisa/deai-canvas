@@ -116,7 +116,7 @@ The screenshots show a made-up budgeting app on demo data. `node ops/readme-shot
 
 ## Status
 
-**Beta.** Version 0.42.0 (07.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
+**Beta.** Version 0.43.0 (07.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
 button in the canvas sends a report. The start script and the launcher are macOS-first; see the Roadmap for the
 cross-platform start. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 

@@ -3,6 +3,36 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [0.43.0] — 07.12.2026
+
+Polish of commenting without a mode, and two cards after an update. The comment field says at its top who gets the comment,
+and the button says it too; the «Коментарі» panel starts a team comment; the cursor shows the addressee before the click. After
+an update the canvas tells what is new, and offers to connect an agent to the space when none is connected.
+
+### Додано
+- **«+» in the «Коментарі» panel.** The header of the panel has a «+» («Додати коментар») that aims one comment for the team;
+  it looks pressed while the aim is on, a second click or Esc cancels it. A space without team comments has no «+».
+- **The cursor shows who gets the comment.** While the aim is on (C, G, «+», the pill, ⌥ held over a target) the cursor over
+  the mockup, the Overview frames and the Flow canvas is the pin of the addressee: the Deai mark for the agent, a round bubble
+  with a plus for the team. The tip of the pin is the click point; a crosshair is the fallback.
+- **What’s new after an update.** The first start after an update (from the button or by hand; a fresh install shows nothing)
+  opens a short «Що нового в Deai X.Y» card once per version in this browser; a skipped version is shown too. ⌘K «Що нового в
+  цій версії» opens it again. The text lives in `app/whats-new.json` (Ukrainian and English); a guard test requires an entry
+  for the current version.
+- **«Підключити агента до простору».** When agents are found in a space but none is connected, a card with their rows
+  («Підключити» / «Оновити» / «Відключити», as in Settings) is offered once per space per version, after «Що нового» and never
+  over another dialog. «Не зараз» keeps it quiet until the next update.
+
+### Змінено
+- **The addressee switch is at the top of the comment field**, above the quoted element.
+- **The button says where the comment goes.** The main button of the comment field (and of the «Кілька» form) reads «Надіслати
+  агенту» or «Коментувати» instead of «Надіслати» and follows the switch at once, together with the placeholder. A space
+  without team comments has no switch and the button says «Надіслати агенту». A published preview is unchanged.
+- **The comment starts on the addressee the aim carried:** «+» in the panel — the team; a click on the «Агент» pill — the agent;
+  C, G and ⌥-click — the team when the «Коментарі» panel is open, otherwise the agent (0.42 always started on the agent). A
+  space without a team channel is always the agent. Nothing is remembered between comments; the switch in the field can always
+  be changed.
+
 ## [0.42.0] — 07.12.2026
 
 Commenting without a mode, and connecting agents. The prototype in «Макет» stays clickable all the time: ⌥-click (or C / G
@@ -18,25 +48,11 @@ Settings → AGENTS.md connects every agent found on the computer with one butto
 - **Aim for one comment.** C, G and a click on the «Агент» pill on the island aim for the next click only. After the comment,
   Esc or pressing it again, the aim is off and the prototype is clickable again. The pill looks pressed while the aim is on.
   The commenter's Element / Text / Multi / Area tools apply to that one comment; ⌥ alone is Element.
-- **The addressee is in the comment field.** A switch «Агент / Коментарі» sits at the top of the field. Tab or a click
-  switches it; Enter sends, Shift+Enter starts a new line, Esc cancels. The draft pin shows the
+- **The addressee is in the comment field.** A switch «Агент / Коментарі» sits in the field and starts on «Агент» every
+  time. Tab or a click switches it; Enter sends, Shift+Enter starts a new line, Esc cancels. The draft pin shows the
   addressee by its shape (the agent's pin is the Deai mark, a team comment is a round bubble), and the placeholder says
   «Що змінити?» or «Коментар». A space without team comments shows no switch (agent only); a published preview has no
   agent, so it shows no switch either (team only).
-- **The button says where the comment goes.** The main button of the comment field (and of the «Кілька» form) reads «Надіслати
-  агенту» or «Коментувати» and follows the switch at once, together with the placeholder. A space without team comments
-  has no switch and the button says «Надіслати агенту». A published preview is unchanged.
-- **«+» in the «Коментарі» panel.** The header of the panel has a «+» («Додати коментар») that aims one comment for the team;
-  it looks pressed while the aim is on, a second click or Esc cancels it. A space without team comments has no «+».
-- **The cursor shows who gets the comment.** While the aim is on (C, G, «+», the pill, ⌥ held over a target) the cursor over
-  the mockup, the Overview frames and the Flow canvas is the pin of the addressee: the Deai mark for the agent, a round bubble
-  with a plus for the team. The tip of the pin is the click point; a crosshair is the fallback.
-- **What’s new after an update.** The first start after an update (from the button or by hand; a fresh install shows nothing)
-  opens a short «Що нового в Deai X.Y» card once per version in this browser; ⌘K «Що нового в цій версії» opens it again. The
-  text lives in `app/whats-new.json` (Ukrainian and English); a guard test requires an entry for the current version.
-- **«Підключити агента до простору».** When agents are found in a space but none is connected, a card with their rows
-  («Підключити» / «Оновити» / «Відключити», as in Settings) is offered once per space per version, after «Що нового» and never
-  over another dialog. «Не зараз» keeps it quiet until the next update.
 - Pins for the agent and for the team are on the mockup at the same time; a row in either panel leads to its own pin on
   its own page.
 - Settings → AGENTS.md has a row for every agent found on this computer: Claude Code, Codex, Gemini CLI, Devin Desktop
@@ -56,10 +72,8 @@ Settings → AGENTS.md connects every agent found on the computer with one butto
   offers «Показати», and only the designer's click moves the canvas.
 
 ### Змінено
-- C and G do the same thing now: they aim for one comment. C no longer opens the comments panel.
-- **The comment starts on the addressee the aim carried:** «+» in the panel — the team; a click on the «Агент» pill — the agent;
-  C, G and ⌥-click — the team when the «Коментарі» panel is open, otherwise the agent. A space without a team channel is
-  always the agent. Nothing is remembered between comments; the switch in the field can always be changed.
+- C and G do the same thing now: they aim for one comment, and the addressee is chosen in the field. C no longer opens the
+  comments panel and no longer sends to the team by habit.
 - The «Агент» pill on the island: a click on its mark and name aims a comment for the agent; the counter next to it is a
   separate button that opens and closes the «Агент» panel (with nothing open it shows «0» and still opens it). The «+»
   button on the island is gone. «Коментарі» opens the comments panel and does not arm a comment.
