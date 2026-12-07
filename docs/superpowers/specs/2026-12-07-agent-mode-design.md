@@ -48,6 +48,7 @@ Owner-approved (07.12):
 1. **Agent mode runs through ACP**, the Agent Client Protocol: JSON-RPC over stdio.
    - Claude Code is reached through the adapter `@agentclientprotocol/claude-agent-acp` (Apache-2.0).
    - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
+   - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached. Stage A keeps the full setup, because the designer's skills (for example the design-system builders) are part of the value. The «lean» option, project settings only, becomes a choice in stage D (space context).
 2. **Batches are native.**
    - A pin to the agent in «Тут» joins the batch. One send means one prompt.
    - The pin form has one action, «Додати» (Enter). ⌘Enter adds and sends, keyboard only.
@@ -97,9 +98,77 @@ These are the facts the design rests on. Step 0 (§11) re-checks the open ones b
 - **Cancel.** `session/cancel` returns `stopReason: "cancelled"` within 0.03 s.
 - **Session capabilities:** additionalDirectories, systemPrompt, list, resume, delete, fork, close.
   - In v1, `session/load` replays the history and `session/resume` reattaches without replaying.
-- **What loads.** User-level skills and plugins load in an ACP session. Project context loads from `cwd` (the task folder) upward.
+- **What loads.** By default the designer's whole setup; see 4a.
 - **The install footprint.** The adapter installed with `--omit=optional --ignore-scripts` is about 76 MB, without its bundled ~400 MB binary. It works with `CLAUDE_CODE_EXECUTABLE` pointing at the user's `claude`.
 - **Transcripts.** Claude Code writes each session to `~/.claude/projects/<cwd>/`. `cleanupPeriodDays` (30 by default) deletes old ones. The UI says nothing about that.
+
+### 4a. Facts from step 0 (07.12)
+
+Adapter 0.115.0, Claude Code 2.1.336, node 22, the owner's login, Haiku. The recordings are kept outside the repo, because they hold paths, session ids and the account's email.
+
+- **Runtime.**
+  - The adapter needs node `>=22` (`engines.node`). Without optional dependencies (the 8 platform binaries) it is 76 MB, with no bundled `claude`.
+- **Login.** `claude auth status` prints JSON by default.
+  - Logged in: exit 0 and `loggedIn: true`. Logged out: exit 1 and `loggedIn: false`. Keychain does not leak into another `HOME` or `CLAUDE_CONFIG_DIR`.
+  - That JSON and the adapter's `auth/status_update` notification carry the account email and organisation.
+  - `initialize` advertises `auth.logout`.
+- **System prompt.** `session/new.systemPrompt = {mode: "append", content: [{type: "text", text}]}` reaches the model. `_meta.systemPrompt.append` works too.
+- **The `deai` MCP server** works when passed in `session/new.mcpServers`.
+  - It exposes 16 tools as `mcp__deai__<name>`. They are deferred, so the model first calls the built-in `ToolSearch`.
+  - MCP permission requests carry `_meta.claudeCode.toolName` and `mcpServer.name`. Edit requests do not.
+  - In «Питати» mode, `comment_reply` asks for permission.
+- **Prompt content.** `image` and `embeddedContext` are supported.
+  - An image block is written by the adapter to a temp file outside the task, which the model then `Read`s.
+  - The `tool_call_update` repeats the whole base64.
+  - An embedded `resource` is read inline.
+- **Session capabilities:** `list, delete, resume, close, fork, title, status, options, additionalDirectories`, plus `_meta.claudeCode.promptQueueing` and `_meta.steering`.
+- **Config options:**
+
+  | Option | Note |
+  |---|---|
+  | `model` | also lists older ids |
+  | `effort` | category `thought_level` |
+  | `fast` | category `speed`; absent for Haiku |
+  | `ultracode` | |
+  | `mode` | |
+  | `agent` | the user's plugin agents |
+
+  - The `set_config_option` response returns the full list and is the truth.
+  - The echoes `current_mode_update` and `config_option_update` come only for some changes and can be stale. `mode=plan` can switch the model.
+  - A bad value gives `-32602`.
+  - `set_config_option` is accepted during a turn, and `mode` then takes effect at once.
+- **`session/load`** after an adapter restart replays the history in about 0.5 s.
+  - It sends `user_message_chunk`, `agent_message_chunk`, `tool_call` with `tool_call_update`, `session_info_update` and `usage_update`.
+  - Thoughts and permission history are not replayed.
+  - A missing transcript gives `-32002 Resource not found`. `cwd` is not checked on load.
+- **History.**
+  - `session/list` without `cwd` returns every session on the machine, from all projects. With `cwd` it returns only that folder's sessions.
+  - `session/delete` deletes the transcript file.
+  - `session_info_update.title` arrives after the first turn.
+- **Questions.** Claude's question tool is removed unless `initialize` declares `clientCapabilities.elicitation.form`. With it, a question is the client request `elicitation/create`, never a permission:
+  - `{mode: "form", toolCallId, message, requestedSchema}`, with `question_N` fields whose options are a `oneOf`;
+  - `question_N_custom` for «Інше»;
+  - multi-select questions as arrays.
+  - The answer is `{action: "accept" | "decline" | "cancel", content}`.
+- **Usage.** `usage_update {used, size, cost?, _meta}`.
+  - `_meta` carries `_claude/rateLimit` with `status`, `resetsAt` and `rateLimitType`.
+  - `size` can change mid-session. `cost` comes only on the last update of a turn; a trivial Haiku turn costs about $0.007.
+  - A fresh session starts at about 35k tokens used.
+  - The commands include `compact`, `autocompact` (`[auto|<tokens>]`), `context` and `usage`, among about 250 entries: the user's skills.
+- **Hooks.** Project hooks at `cwd` fire, and their `session_id` equals the ACP session id.
+  - The space folder's `.claude/settings.local.json`, where Deai installs its hooks, does NOT load when `cwd` is a task folder. The space's `.mcp.json` does.
+  - User-level hooks fire, as in any session.
+- **What loads.**
+  - By default `settingSources` is `["user", "project", "local"]`: the user's hooks, skills, plugins, MCP servers and CLAUDE.md. That costs about 1.1 GB per process tree (11–13 processes) and about 14k extra tokens per session.
+  - `_meta.claudeCode.options.settingSources: ["project", "local"]` («lean») is honoured: 2 processes, about 0.43 GB and about 21k tokens at the start.
+- **Cancel.** `stopReason: "cancelled"` comes within 0.05 s.
+  - The running tool call ends `failed` with `_meta.claudeCode.nonExecutionKind: "user-rejected"`.
+  - The transcript keeps the turn, with «[Request interrupted by user…]».
+  - Tool statuses go pending → completed / failed; `in_progress` never appears.
+  - **Background shell tasks the agent started survive the cancel, and even the adapter's stop.**
+- **Concurrency.** Two concurrent turns ran fine.
+  - 3 at once are safe on a 24 GB Mac: about 3.5 GB at peak with the full setup, about 1.3 GB lean.
+  - An idle adapter still holds about 0.95 GB (lean: about 0.4 GB).
 
 ## 5. Architecture
 
@@ -129,7 +198,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
 ### A1. Runtime: node, adapter, claude, login
 
 - **Node.** Found the way `_node_bin` does: `shutil.which`, brew/volta/nvm locations, then `zsh -lic 'command -v node'` with a 15 s timeout.
-  - The minimum version is the adapter's `engines.node`. Step 0 records it.
+  - The minimum is node 22, the adapter's `engines.node`. An older node gives the runtime state «old node», and the row says «Потрібен Node.js 22 або новіший». Overview snapshots need only node 20, so this check is agent mode's own.
 - **The adapter.**
   - The exact version is pinned with a lockfile in the repo: `app/agent-runtime/claude/package.json` and `package-lock.json`, with integrity hashes.
   - It installs into `<DEAI_HOME>/agents/claude-acp/<version>/` with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund --cache <DEAI_HOME>/cache/npm`.
@@ -141,12 +210,14 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   2. `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`;
   3. `zsh -lic 'command -v claude'` with a 15 s timeout.
   - The version comes from `claude --version` with a 10 s timeout.
-- **Login.** Checked with `claude auth status` (10 s timeout; step 0 records the exact output).
+- **Login.** Checked with `claude auth status` (10 s timeout). Exit 0 with `loggedIn: true` means logged in; exit 1 or `loggedIn: false` means logged out.
+  - Only `loggedIn` and `authMethod` are read. The account email and organisation in that JSON are never shown, logged or stored.
+  - Deai never calls the adapter's `logout`.
   - Deai never shows a login form, never reads or stores tokens, and never reads Keychain or `~/.claude` credentials.
   - When the designer is logged out, the card says «Відкрийте термінал і виконайте `claude auth login`» with a copy button.
 - **Status.** `GET /api/agent/runtime` returns `{node, adapter: {state, version}, claude: {path, version}, auth: {state}, ready}`.
   - It is cached for 60 s, and re-checked when Settings opens and after a failure.
-- **UI.** Settings › AGENTS.md gets a «Режим агента» block above the agent rows. It holds one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / not logged in / error.
+- **UI.** Settings › AGENTS.md gets a «Режим агента» block above the agent rows. It holds one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / old node / not logged in / error.
   - The row has one action that fits the state: «Встановити», «Оновити», «Повторити» or «Скопіювати команду».
   - When the runtime is not ready, the panel's «Тут» tab shows the same row as a card. No explanatory captions.
 
@@ -158,6 +229,9 @@ The result: a designer leaves agent pins, sends them from the docked composer in
 - **The process.** One `node <adapter>` per chat: `Popen(..., stdin/stdout PIPE, stderr to a log, start_new_session=True)`.
   - A reader thread parses NDJSON. A writer lock serialises requests.
   - Stopping: close stdin, `SIGTERM` the group, `SIGKILL` after 5 s (the `_killpg` precedent).
+  - **Background shells.** A background shell task the agent starts survives `session/cancel` and the adapter's stop (step 0).
+    - While a turn runs, the runner snapshots the adapter's descendants every 5 s, recording each PID with its start time.
+    - On stop and on close, it sends `SIGTERM` to every recorded descendant that is still alive with the same start time. Matching the start time means a reused PID is never hit.
   - On server shutdown every chat process is stopped.
   - The adapter's stderr goes to `<DEAI_HOME>/logs/agent-<chat>.log`, capped at 1 MB and rotated once. Pin texts are never logged.
 - **Clean environment.** The env is built from nothing, not copied and scrubbed:
@@ -169,15 +243,20 @@ The result: a designer leaves agent pins, sends them from the docked composer in
     - `CLAUDE_CODE_*` other than ours, `AI_AGENT`, `CLAUDE_*` from the canvas's own launcher. We do not set our own `CLAUDE_CODE_ENTRYPOINT` (the policy addendum: a custom entrypoint broke billing elsewhere).
   - `CLAUDE_CONFIG_DIR` is out of scope; one account per machine in stage A.
 - **The session.**
-  - `initialize` sends `clientCapabilities` `fs: false, terminal: false`. Claude Code uses its own tools; the files are local anyway.
+  - `initialize` sends `clientCapabilities` `fs: false, terminal: false, elicitation: {form: {}}`.
+    - Claude Code uses its own tools, and the files are local anyway.
+    - Without `elicitation.form` the adapter removes Claude's question tool (step 0).
   - `session/new` sends:
     - `cwd` = the task folder;
-    - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`);
-    - `systemPrompt` in append mode with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives.
-    - The exact field shape is confirmed in step 0.
-  - The model, effort and mode the chat had are applied with `session/set_config_option` right after `session/new`.
+    - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`). It is passed explicitly, because the space's hooks do not load in a task folder (4a);
+    - `systemPrompt = {mode: "append", content: [{type: "text", text}]}` with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is sent again on `session/load` and `session/resume`;
+    - no `settingSources` override in stage A (decision 1).
+  - The chat's model, effort and mode are applied with `session/set_config_option` right after `session/new` and `session/load`, before any prompt.
+    - Each response's option list replaces the stored one.
+    - The echoes (`config_option_update`, `current_mode_update`) are hints only; a late echo never overwrites a newer response.
 - **Reopening a closed chat** (idle-closed, after a canvas restart, from history) spawns the adapter and calls `session/load` (v1), which replays the conversation into the event stream.
-  - When the load fails (transcript gone), the chat shows «Розмову вже не відкрити» and offers «Видалити».
+  - When the load fails with `-32002` (transcript gone), the chat shows «Розмову вже не відкрити» and offers «Видалити».
+- **Listing sessions.** Deai lists chats from its own index. Any call to `session/list` always passes `cwd`, because without it the adapter returns every session on the machine.
 - **Limits.** At most 3 live processes; idle close after 15 min without a turn. Both are constants, not settings, in stage A.
 - **Threads.** Runner threads never use the request's thread-local space; space and task are passed explicitly. Server-side waits (SSE) live in request threads; see A5.
 
@@ -193,12 +272,20 @@ The result: a designer leaves agent pins, sends them from the docked composer in
 | «Авто» / Auto | `auto` |
 
   - «Авто» shows a permanent quiet marker on the mode button while it is on.
-- **Deai's policy on `session/request_permission`.** It keys on `kind` and `locations`, not on tool names (spike).
-  - It never auto-allows.
+- **Deai's policy on `session/request_permission`.** It keys on `kind` and `locations`, plus `_meta.claudeCode.toolName` where present (MCP tools only).
+  - It auto-allows only two things. Everything else reaches the designer.
+    1. **The canvas's own read and answer tools.** Requests whose `mcpServer.name` is `deai` and whose tool is one of `state, guide, comments, flow_edits, tasks, pages, shot, comment_reply, comment_resolve, heartbeat, show`.
+       - Without this, «Правки» would ask once per pin answer.
+       - `flow_edit`, `iteration_new`, `shoot`, `sync` and `publish` still ask.
+    2. **The adapter's own images.** A `read` whose locations are all inside the adapter's image folder for this session (where it writes the pin screenshots, 4a).
   - Every request reaches the designer as a permission card: inline in the chat, and above the island when the panel is closed (stage B).
   - The card says what and where in the designer's words: «Змінити файл `styles.css`», «Виконати команду `npm test`», «Відкрити сайт …». Paths are relative to the task, with «поза задачею» when outside it.
   - The buttons map to option **kinds**, not names: «Дозволити» (allow_once), «Завжди для цього» (allow_always), «Відхилити» (reject_once).
   - A pending ask never times out. The pill says «Чекає».
+- **Questions** (`elicitation/create`, 4a) become an ask card with the options. A multi-select question has checkboxes, and «Інше» is a text field.
+  - «Відповісти» sends `{action: "accept", content}`, and «Пропустити» sends `{action: "decline"}`.
+  - The card waits without a timeout, like a permission ask, and the pill says «Чекає».
+- **On cancel,** the runner answers every open request first: permissions with reject, questions with `{action: "cancel"}`. Then it sends `session/cancel`.
 - **Guarding the agent-control routes.** The agent must not approve its own asks or start more agents through Deai's API.
   - Every POST under `/api/agent/` requires a local Origin and `Sec-Fetch-Site: same-origin`.
   - It also requires the header `X-Deai-UI: <token>`. The token is a random 32-byte value per server process, put into the shell HTML at load.
@@ -244,7 +331,7 @@ Never leave a pin without an answer.
 2. …
 ```
 
-  - Each pin's screenshot is added as an image block when the adapter advertises image prompts (step 0). It comes from `.dc-local-shots/`, at most 6 images per turn.
+  - Each pin's screenshot is added as an image block (the adapter supports images, 4a). It comes from `.dc-local-shots/`, at most 6 images per turn.
   - Picked elements (stage B) go into the same message as «Context element» lines with the selector and a trimmed HTML snapshot.
 - **Per-pin results at turn end.** The server reads the pins.
   - Resolved → `done`.
@@ -255,15 +342,23 @@ Never leave a pin without an answer.
   - Stop (cancel) → `cancelled`; unanswered pins go `back`.
 - **A pin edited while its turn runs.** The agent keeps the old text. The row says «змінено після відправки», and the pin joins `pending` again.
 - **A batch has no size cap.** Even a very large batch (over 50 pins) is one turn. This is a default.
-- **Turn end commits the edits.** It runs the space's autosync, the same one the Stop hook calls (`_ai_commit_space`), so the agent's edits are committed as AI edits. If the space's own Stop hook already fired inside the session (step 0, item 11), the second call finds nothing to commit.
+- **Pin answers name the full pin id.**
+  - `bin/inbox.py reply` and `resolve` print ids cut to 8 characters, and `comment_reply` / `comment_resolve` pass that text to the agent. In step 0 the agent doubted it had answered the right pin.
+  - The MCP answers carry the full id and the pin's number. The CLI's own output stays as it is.
+- **Turn end commits the edits.** It runs the space's autosync, the same one the Stop hook calls (`_ai_commit_space`), so the agent's edits are committed as AI edits. The space's own Stop hook does not load in a session started in the task folder (4a), so this call is Deai's only commit. A designer's own user-level Stop hook (for example the dev pipeline's) may also run; the second call then finds nothing to commit.
 
 ### A5. Events, the stream, the island
 
 - **Normalised events**, server to UI. Each has `seq`, `t` and `chat`:
   - turn events: `turn` (`start`/`end` with `stopReason` and `results`), `user` (the designer message with its pin list);
   - content: `text` (agent text, chunk-merged), `thought` (shown only under «Деталі»), `tool` (id, kind, human title, status, task-relative locations, a short output tail), `plan`;
-  - asks: `permission` and `permission.done`, `ask` (questions with options, if Claude's question tool comes through ACP; step 0);
-  - session data: `usage` (used / size, for the stage-C ring), `config` (options), `commands`;
+    - `ToolSearch` calls and the `Read` of the adapter's own images fold into «Деталі»;
+    - base64 and large `rawOutput` are cut before the ring buffer;
+    - after a cancel, a `failed` tool call with `nonExecutionKind: "user-rejected"` shows as «Зупинено», not as an error, and so does the cancelled turn;
+  - asks: `permission` and `permission.done`, `ask` and `ask.done` (from `elicitation/create`, A3);
+  - session data: `usage` (the latest used / size, for the stage-C ring; `_claude/rateLimit` feeds the limit error), `config` (options), `commands`;
+    - `commands` is filtered to an allowlist: `compact`, `autocompact`, `context`. The user's ~250 skills are not listed;
+    - `auth/status_update` notifications are dropped: they carry the account's email;
   - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol`, short text).
 - **The stream route.** `GET /api/agent/events?chat=<id>` with `Last-Event-ID`.
   - It replays from a per-chat ring buffer of 5 000 events, then streams.
@@ -276,7 +371,8 @@ Never leave a pin without an answer.
   - turn end → `done`;
   - error → `blocked`.
   - The pill, the tabs and the 5 s poll need no change.
-  - If the space's own hooks also fire inside the ACP session (step 0 checks), both beats use the same session key, as long as the ACP session id equals Claude Code's session id (step 0 confirms). They then overwrite each other harmlessly; otherwise the runner tells the hook beats of its sessions apart and ignores them.
+  - The space's own hooks do not load in a runner session (4a), so the runner's beats are its sessions' only ones.
+  - If a designer's setup still posts hook beats, the hooks' `session_id` equals the ACP session id (4a). Both then write the same key harmlessly.
 
 ### A6. API
 
@@ -287,7 +383,7 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `GET /api/agent/runtime` | machine | runtime state (A1) |
 | `POST /api/agent/runtime/install` | machine | install or update the adapter; progress through `GET …/runtime` |
 | `GET /api/agent/chats` | task | the task's chats (index) |
-| `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete also calls ACP delete when supported |
+| `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete calls ACP `session/delete`, which removes the transcript for good, so the UI confirms first |
 | `POST /api/agent/send` | task | send the batch and text (A4) |
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
@@ -321,6 +417,8 @@ Errors use the existing `{ok: false, error}` shape with stable codes: `runtime-n
   - the send button with the batch count INSIDE it (owner, 07.12): the round «↑ N» of stage B, rule 1;
   - while running, Stop sits beside send, and send queues the next batch (stage B, rule 5);
   - the mode menu, and the model menu with the thinking level (`effort`) and fast mode as sections, built from the chat's config options. The button shows a clean short name; the menu shows full names.
+    - `agent` and `ultracode` are hidden, and `fast` shows only when the model offers it.
+    - After a change the menus follow the `set_config_option` response, because plan mode can switch the model.
 - **«Зовні»** is today's panel: the cards plus the «Підключити агента» card with the ready prompt. No chat, no composer.
 - **Comment hover popover and addressee.** They stay exactly as in 0.43 (agent / comments). Only what happens after «Додати» on an agent pin changes in «Тут»: the pin joins the batch.
 - **Strings.** Every string goes through `t()` with uk/en keys (the `ag…`/`agx…` prefixes). No captions the owner did not ask for.
@@ -375,7 +473,9 @@ The designer works on several tasks at once, with Claude Code now and other prov
   - «Зовні» → «Тут»: open unsent agent pins join `pending` (A4).
 
 **Settings during a turn.**
-- **Model, thinking level, fast mode and permission mode** changed while a turn runs apply from the next turn. The menu shows the new value marked «з наступного ходу». They are sent with `session/set_config_option` when the turn ends.
+- **Model, thinking level, fast mode and permission mode** changed while a turn runs apply from the next turn. The menu shows the new value marked «з наступного ходу».
+  - The runner holds them and sends them with `session/set_config_option` when the turn ends.
+  - The adapter would accept them at once (4a), and `mode` would then change the permission policy in the middle of a turn.
 - **Provider switch while a turn runs** is not offered: the provider section of the menu is disabled with the tooltip «Зупиніть або дочекайтесь кінця ходу». When idle, it opens a new chat (stage E).
 
 **Canvas lifecycle.**
@@ -391,7 +491,14 @@ The designer works on several tasks at once, with Claude Code now and other prov
   - stream text, tool calls with locations, a permission ask;
   - cancel, crash mid-turn, an auth error, a limit error;
   - usage, config options, `session/load` replay.
-  - Contract fixtures are recorded from the real adapter in step 0, with paths and ids scrubbed. No real `claude` ever runs in tests, and `test_no_network` stays green.
+  - The scenarios replay the shapes recorded in step 0 (4a), including:
+    - `elicitation/create`;
+    - a cancel with `user-rejected`;
+    - `-32002` on load;
+    - a `set_config_option` response that differs from a late echo;
+    - an image `Read` outside the task.
+  - The recordings are scrubbed before they enter the repo: paths become `<TASK>`, ids become fixed UUIDs, `auth/status_update` is dropped, and the command and agent lists are cut.
+  - No real `claude` ever runs in tests, and `test_no_network` stays green.
 - **Python.**
   - ACP framing: partial lines, interleaved responses and notifications, agent→client requests.
   - Runner lifecycle and limits; the clean env (no `ANTHROPIC_*`/`CLAUDE_CODE_*` leak, proxies pass); the stop path, group kill.
@@ -527,13 +634,13 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 
 - **History.** The head's history button lists the task's chats by date (Today / Yesterday / Earlier) with title, time, preview, open and delete (inline confirm).
   - «Нова розмова» starts a new chat; the old one stays in history.
-  - Open uses `session/load`. Delete uses ACP delete when the adapter supports it, and always removes the index entry.
+  - Open uses `session/load`. Delete uses ACP `session/delete`, which removes the transcript for good, and always removes the index entry.
   - Delete is visible on touch.
 - **The context ring** comes from `usage` (used / size), with a hover state and tooltip.
-  - Its popover has «Стиснути зараз», which runs the `/compact` command from `available_commands_update`, and the «Стискати автоматично» toggle, which runs the matching command if the adapter lists one (step 0).
+  - Its popover has «Стиснути зараз», which runs the `/compact` command from `available_commands_update`, and the «Стискати автоматично» toggle, which runs `/autocompact auto` or `/autocompact <tokens>` (4a).
   - A divider marks a compaction in the chat.
 - **Before / after per turn.** Snapshots of the changed pages before and after the turn use the existing shot pipeline. Pages are found from the files that edit tool calls touched. «Було / Стало» is one card, and the default is «Стало».
-- **Ask with options.** It appears if Claude's question tool comes through ACP (step 0); otherwise the agent's question stays text plus a pin reply.
+- **Ask with options** ships in stage A (A3, `elicitation/create`). Stage C only polishes it.
 - **The queue line** «Наступна пачка · N» with ×, polished.
 
 ## 9. Stage D — space context
@@ -562,7 +669,11 @@ The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/
 
 ## 11. Step 0 — live checks before the plan of stage A
 
-These run the real adapter with the owner's own login, as the spike did. They need the owner's «yes», nothing is written into `~/.claude` settings, and the results go into the plan with recorded fixtures.
+**Done 07.12** with the owner's «yes»; every item is answered in 4a.
+- It ran the real adapter with the owner's login. Nothing was written into `~/.claude` settings.
+- 18 transcripts of throwaway sessions stay in `~/.claude/projects`.
+
+The checks were:
 
 1. The adapter's `engines.node`, and its footprint without optional dependencies.
 2. `claude auth status` output, logged in and logged out.
