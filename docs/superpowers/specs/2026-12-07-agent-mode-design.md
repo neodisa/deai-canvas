@@ -456,7 +456,8 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
    - This is the way into the panel, replacing the counter button.
 5. **The agent is busy and the next batch collects.**
    - The end-cap stays the same «↑ N» primary, because it is the same action: the canvas starts the batch after the running turn. Its tooltip reads «Наступна пачка · N — піде після поточної».
-   - A click queues it. The end-cap becomes pressed and dark with a clock, «⏲ N». A second click cancels (`POST /api/agent/queue {cancel}`).
+   - A click queues it. The end-cap becomes **hollow**: no fill, a 1.5 px `--ds-accent` outline, a clock, «⏲ N», `aria-pressed="true"`, and `--ds-hover` on hover. A filled end-cap means «goes now» and a hollow one means «waits», like a hollow pin in the batch. Dark was dropped because it read as disabled (Impeccable critique on the bench; the owner has not seen this yet and may overrule).
+   - A second click cancels (`POST /api/agent/queue {cancel}`).
    - Nothing interrupts the running turn.
    - In the open composer the same applies to its round send. Stop sits beside it while a turn runs.
 6. **Pins on the mockup** use the existing `ds-bubble` tones:
@@ -493,12 +494,15 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 **Accessibility** (the labels are in decision.md):
 - The end-cap's `aria-label` follows its state: send N edits, queue N edits, or queued with `aria-pressed="true"`.
 - The pill's name carries the state («Агент: Працює»). It has `aria-pressed` while the agent is open, and the 0.43 live region.
+  - Its tooltip names the place, with the same text in `aria-description`: «Відкрити агента над острівцем» or «Відкрити агента в панелі», and «Закрити агента» while it is open.
+- The end-cap draws its focus ring **inside**, because the capsule's `overflow: hidden` clips an outer ring, and a light ring on the light end-cap gave 1.52:1. The ring is 2 px with a −4 px offset: `--ds-on-accent` on the filled end-cap, `--ds-focus` on the hollow one.
+- The × on composer chips is 24 px with a 28 px hit area (`::before`, inset −2 px) and the DS focus ring, not the browser's.
 - «Коментарі» has `aria-pressed`. The mode menu has `aria-haspopup="menu"`, and its name includes the «not frozen» dot.
 
 **DS work, done in the DS first and then used** (decision.md, «Пробелы ДС» 1–6):
 1. `ds-island` gets an end-cap option, e.g. `agent.send = {text, kind, pressed, icon, label}`.
    - The capsule clips its children (`overflow: hidden`): the pill is rounded on the left, the end-cap on the right.
-   - States: primary / default / pressed.
+   - States: filled primary / hollow queued (`aria-pressed`) / default.
 2. `ds-island` gets the shimmer on the state word with its ellipsis, as one text inside the width reserve. The prototype chat's separate running dots (`pm-dots`) are not carried over anywhere. Impeccable flags the shimmer as gradient text; that is a known false positive, and the owner chose it.
 3. `ds-island` gets a top section for the composer, with the row centred under it.
 4. An island button+menu group (`isl-group`, `isl-menu` from v5) with no divider. The pressed state of island tools moves to `aria-pressed` (today it is the class `isl-btn--on`).
