@@ -132,6 +132,7 @@ test("0.42: HOST_ARG рамки — live, enterSends, gesture через window.
   assert.match(h, /live: true,/);
   assert.match(h, /enterSends: true,/);
   assert.match(h, /gesture: function \(\) \{[^\n]*window\.parent\.__dcCmtGesture/);
+  assert.match(h, /startAudience: function \(\) \{[^\n]*window\.parent\.__dcCmtStartAud/);
   assert.doesNotMatch(h, /defaultAudience|onAudiencePick|dc-cmt-aud/);
 });
 
