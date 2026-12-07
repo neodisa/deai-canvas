@@ -3,6 +3,20 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [Unreleased]
+
+### Виправлено
+- **The «Агент» pill shows «Працює» while the agent works in the designer's own window.** The pill took its state only from
+  heartbeats of a private mod or the MCP `heartbeat` tool, so an agent connected with «Підключити» never lit it. Now the hooks
+  that «Підключити» already installs write the heartbeat: `prompt` and `start` record «works» for the task open in the tab
+  (else the space's current task; no task, no heartbeat), and the Stop hook records «Чекає» when an open local comment's last
+  reply is the agent's, else «Готово». No new hook and no «потрібно оновити» row: existing connections work as they are. A
+  heartbeat from a hook lives 30 minutes (a mod heartbeat: 3 minutes) because a hook fires once per turn, not per tool call; Stop
+  ends it. Agents with only start/prompt hooks (Gemini, Devin, Cursor, Copilot) have no Stop hook, so the pill stays «Працює» until
+  the next turn or the 30 minutes pass. Heartbeats of the mod and of MCP are unchanged.
+- **Toasts no longer overlap the island.** The design-system toast host sat 24 px from the bottom, under the island (14 px plus
+  its height). In the shell it is raised like the older toast (64 px; plus the chip row when it is shown); the DS gallery is unchanged.
+
 ## [0.43.0] — 07.12.2026
 
 Polish of commenting without a mode, and two cards after an update. The comment field says at its top who gets the comment,

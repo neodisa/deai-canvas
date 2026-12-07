@@ -1450,6 +1450,11 @@ def _content_mtime(d):
 #: між ударами довше, але й вони не вічні: закрита сесія — не «чекає».
 CLAUDE_TTL = {'in_progress': 180, 'waiting': 1800, 'blocked': 1800, 'done': 600}
 _CLAUDE_STATE = {'in_progress': 'working', 'waiting': 'waiting', 'blocked': 'blocked', 'done': 'done'}
+#: Удар, який написав ХУК агента (`source: 'hook'`), «працює» живе довше: хук б'є лише на початку ходу (`prompt`/`start`), а довгий
+#: хід без нових запитів дизайнера триває хвилини. Кінчає його Stop-хук (`waiting`/`done`); не прийшов (сесію закрито) — згасне за це.
+#: Окремого хука на кожен інструмент нема свідомо (curl на кожен виклик, повне тіло відповіді інструмента, нове «потрібно оновити»
+#: в усіх підключених): довший TTL дешевший й той самий результат.
+CLAUDE_HOOK_TTL = 1800
 CLAUDE_PHASES = ('understanding', 'design', 'dev', 'checks', 'fixation')
 #: Удари за сесією (у памʼяті процесу: рестарт сервера = «нічого не знаю», чесно).
 CLAUDE_BEATS = {}
@@ -1491,6 +1496,32 @@ def _local_host(host, port):
 RECENT_PAGE_S = 120
 
 
+def _agent_asked(pin):
+    """Останнім у піні відповів агент (`replies[-1].agent`): питання до дизайнера лишилось без відповіді."""
+    rs = pin.get('replies')
+    return isinstance(rs, list) and bool(rs) and isinstance(rs[-1], dict) and rs[-1].get('agent') is True
+
+
+def _beat_ttl(b):
+    """Скільки живе удар: за статусом; «працює» від хука — довше (`CLAUDE_HOOK_TTL`)."""
+    if b.get('source') == 'hook' and b.get('status') == 'in_progress':
+        return CLAUDE_HOOK_TTL
+    return CLAUDE_TTL.get(b.get('status'), 0)
+
+
+def record_beat(task, phase, status, note='', sess='', source=None):
+    """Єдиний запис серцебиття (мод `pipeline-band`, MCP, хуки агентів): час ставить СЕРВЕР; не більше 50 сесій.
+    Валідацію (типи й довжини) робить викликач; ключ — сесія, а без неї задача."""
+    beat = {'task': task, 'phase': phase, 'status': status, 'note': note, 'session': sess, 'at': time.time()}
+    if source:
+        beat['source'] = source
+    with CLAUDE_LOCK:
+        CLAUDE_BEATS[sess or task] = beat
+        if len(CLAUDE_BEATS) > 50:      # старі сесії не копляться вічно
+            for k in sorted(CLAUDE_BEATS, key=lambda k: CLAUDE_BEATS[k]['at'])[:-50]:
+                CLAUDE_BEATS.pop(k, None)
+
+
 def claude_view(beats, now, task_id, aliases=()):
     """Що показати на канвасі для задачі `task_id`. Чиста функція.
 
@@ -1506,7 +1537,7 @@ def claude_view(beats, now, task_id, aliases=()):
         return {'state': None}
     b = max(mine, key=lambda x: x.get('at') or 0)
     age = max(0, int(now - (b.get('at') or 0)))
-    if age > CLAUDE_TTL.get(b.get('status'), 0):
+    if age > _beat_ttl(b):
         return {'state': None}
     return {'state': _CLAUDE_STATE[b['status']], 'phase': b.get('phase'),
             'note': b.get('note') or '', 'age_s': age}
@@ -9258,12 +9289,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not ok:
             self._send_json({'ok': False, 'error': 'bad heartbeat'}, status=400)
             return
-        with CLAUDE_LOCK:
-            CLAUDE_BEATS[sess or task] = {'task': task, 'phase': phase, 'status': status,
-                                          'note': note, 'session': sess, 'at': time.time()}
-            if len(CLAUDE_BEATS) > 50:      # старі сесії не копляться вічно
-                for k in sorted(CLAUDE_BEATS, key=lambda k: CLAUDE_BEATS[k]['at'])[:-50]:
-                    CLAUDE_BEATS.pop(k, None)
+        record_beat(task, phase, status, note, sess)
         self._send_json({'ok': True})
 
     def _page_restore(self, payload):
@@ -9417,6 +9443,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json({'ok': True, 'changed': False, 'reason': 'no-space', 'ai': None})
                 return
             spaces.set_request_space(sp['id'])
+            self._hook_beat(sp, agent_state.session_of(payload), None)      # Stop: хід скінчено — «чекає» чи «готово»
             ai_tasks = self._ai_commit_space(sp)
             extra = {'ai_tasks': ai_tasks}
         try:
@@ -10218,6 +10245,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             version = updater.current_version(UPDATER_ROOT)
             sess = agent_state.session_of(payload)
+            self._hook_beat(entry, sess, 'in_progress')
             # Гайд — ДО рядків: `build` позначає теми «баченими»; збій гайда (500) не сміє позначити те, чого сесія не отримала.
             guide = agent_guide.render_live(self._live_guide(entry, version, agent_state.file_mark(entry, version))) if event == 'start' else None
             text = agent_state.build(entry, version=version, port=self.server.server_address[1], deai=ROOT, view=VIEWS.latest(),
@@ -10229,6 +10257,25 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({'ok': False, 'error': 'agent-state failed'}, status=500)
             return
         self._send_json(agent_state.hook_output(client, event, text))
+
+    def _hook_beat(self, entry, sess, status):
+        """Удар від хука агента (0.44): пігулка «Агент» показує «працює», поки агент у вікні САМОГО дизайнера працює над задачею
+        (мод pipeline-band — не частина Deai, а MCP `heartbeat` агенти кличуть рідко). Задача — відкрита у вкладці, інакше поточна
+        задача простору (`agent_state.pick_task`); нема задачі — нема й удару. `status` `None` — Stop: «чекає» (відкритий локальний пін,
+        де останнім відповів агент), інакше «готово». Ключ — сесія, без неї простір: `prompt` і Stop сходяться на одному ключі.
+        Хук мовчить, тож збій тут нічого не ламає."""
+        try:
+            tasks, current = agent_state._tasks_of(entry)
+            tid = agent_state.pick_task(VIEWS.latest(), entry['id'], tasks, current)
+            if tid is None:
+                return
+            if status is None:
+                tdir = tasks[tid].get('dir')
+                pins = agent_counts.open_pins(agent_counts.read_local(tasks[tid])) if isinstance(tdir, str) and os.path.isdir(tdir) else []
+                status = 'waiting' if any(_agent_asked(p) for p in pins) else 'done'
+            record_beat(tid, 'dev', status, '', sess or '', source='hook')
+        except Exception as e:  # noqa: BLE001 — хук ніколи не отримує 5xx через статус
+            print(f'hook-beat: {type(e).__name__}', file=sys.stderr)
 
     def _agent_state_get(self):
         """`GET /api/agent-state?path=<тека>|space=<id>[&format=json]` — ті самі три рядки текстом (агент без хука, перевірка руками);

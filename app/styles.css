@@ -246,10 +246,14 @@ body.home-open .ds-island__agent+.ds-island__tools{margin-left:0;padding-left:0;
 /* рядок чипів (`done`) підіймає тост і плашку над собою */
 html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips))}
 html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:calc(106px + var(--ds-h-island-chips))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{bottom:calc(64px + var(--ds-h-island-chips))}
 /* Тост і стійкі плашки піднімаються над острівцем завжди — він видно на кожному екрані, крім чистого перегляду.
    Режими коментатора живуть В острівці (0.27.0), тож піднімати його над смужкою коментатора нема потреби. */
 html:not(.cv-clean) .cv-toast{bottom:64px}
 html:not(.cv-clean) .cv-notice{bottom:106px}
+/* Тости ДС (`.ds-toasts`, 0.44, нотатка a675964c): у галереї ДС вони внизу вікна (24px), а в оболонці там острівець (14px + висота) —
+   піднімаємо на ту саму висоту, що `.cv-toast`; з рядком чипів — вище на його висоту. Галерея (`ds.html`) styles.css не вантажить. */
+html:not(.cv-clean) .ds-toasts{bottom:64px}
 /* «Змінено щойно» в рядках панелі. */
 .row-recent-dot{width:6px;height:6px;border-radius:50%;background:var(--sel);flex:none;margin-left:4px}
 .cv-ctx{position:fixed;z-index:200;background:var(--s1);border:1px solid var(--line2);
