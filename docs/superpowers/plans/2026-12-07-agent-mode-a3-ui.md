@@ -475,7 +475,7 @@ killed      ui-send-ignores-runtime
 killed      ui-batch-pin-counts-waiting
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 8: Commit**
 
@@ -685,7 +685,7 @@ killed      client-never-retries
 killed      client-stream-no-token
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -751,6 +751,7 @@ and replace it with:
   agmAllowAlways: 'Завжди для цього',
   agmReject: 'Відхилити',
   agmOutside: 'Поза межами цієї задачі',
+  agmShowFull: 'Показати всю команду',
   agmDenied: 'Відхилено',
   agmAllowed: 'Дозволено',
   agmAskAccept: 'Відповісти',
@@ -824,6 +825,7 @@ and replace it with:
   agmAllowAlways: 'Always for this',
   agmReject: 'Reject',
   agmOutside: 'Outside this task',
+  agmShowFull: 'Show the full command',
   agmDenied: 'Rejected',
   agmAllowed: 'Allowed',
   agmAskAccept: 'Answer',
@@ -869,7 +871,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (permission and question cards (what the designer is shown and which buttons exist)). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-Pure HTML strings from the design-system builders. Rules enforced by tests: `bypassPermissions` is never offered even if the adapter lists it; a permission card shows only the buttons the adapter actually offered (`allow_once`, `allow_always`, `reject_once`); «Тут» is disabled with a visible reason while the runtime is not ready; a folded service tool is not shown; every agent-provided string is escaped; while a turn runs the primary button is «Стоп». Button actions are `data-agm-act`; `app.js` binds the clicks (Task 7). A class name must not contain the word `pin` (repo guard `principle6`): the chips are `agm-ref`.
+Pure HTML strings from the design-system builders. Rules enforced by tests: `bypassPermissions` is never offered even if the adapter lists it; a permission card shows only the buttons the adapter actually offered (`allow_once`, `allow_always`, `reject_once`); «Тут» is disabled with a visible reason while the runtime is not ready; a folded service tool is not shown; every agent-provided string is escaped; while a turn runs the primary button is «Стоп»; a permission card whose command was cut (`truncated`) shows the whole command (`full`, escaped) under an expander and does NOT offer «Завжди для цього» (`allow_always`). Button actions are `data-agm-act`; `app.js` binds the clicks (Task 7). A class name must not contain the word `pin` (repo guard `principle6`): the chips are `agm-ref`.
 
 **Files:**
 - Create: `app/agent-views.js`
@@ -983,6 +985,22 @@ test("картка дозволу: кнопки лише за видами за�
   assert.match(html, /data-option="reject_once"/);
   assert.doesNotMatch(html, /allow_always|weird/);
   assert.match(html, /data-request="r1"/);
+});
+
+test("картка дозволу: обрізана команда — повний текст під розкривачем (екранований) і без «завжди»", () => {
+  const full = "echo " + "x".repeat(300) + " && rm -rf <build>";
+  const row = { request: "r2", what: "run", target: full.slice(0, 200), truncated: true, full, outside: false,
+    options: [{ optionId: "a", kind: "allow_once" }, { optionId: "b", kind: "allow_always" }, { optionId: "c", kind: "reject_once" }] };
+  const html = permissionCardHTML(row);
+  assert.match(html, /<details class="agm-card__full"><summary>Show the full command<\/summary>/);
+  assert.match(html, /rm -rf &lt;build&gt;/);
+  assert.doesNotMatch(html, /rm -rf <build>/);
+  assert.doesNotMatch(html, /data-option="allow_always"/);
+  assert.match(html, /data-option="allow_once"/);
+  const short = permissionCardHTML(Object.assign({}, row, { truncated: false, full: "ls" }));
+  assert.doesNotMatch(short, /agm-card__full/);
+  assert.match(short, /data-option="allow_always"/);
+  assert.doesNotMatch(permissionCardHTML(Object.assign({}, row, { full: undefined })), /agm-card__full/);
 });
 
 test("картка дозволу: поза задачею — застереження; відповідь замінює кнопки", () => {
@@ -1146,13 +1164,15 @@ export function queueRowHTML(turn) {
 
 /** Картка дозволу: що саме агент хоче зробити (ціль — текстом), поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
 export function permissionCardHTML(row) {
-  const kinds = arr(row.options).map((o) => o && o.kind).filter((k) => k in BUTTON_KINDS);
+  const long = row.truncated === true && typeof row.full === "string";          // команду обрізано в рядку цілі: людина бачить її всю, а «завжди» не пропонуємо
+  const kinds = arr(row.options).map((o) => o && o.kind).filter((k) => k in BUTTON_KINDS && !(long && k === "allow_always"));
   const what = { edit: "agmWhatEdit", run: "agmWhatRun", open: "agmWhatOpen", read: "agmWhatRead", search: "agmWhatSearch" }[row.what] || "agmWhatOther";
   const buttons = row.answered ? `<span class="agm-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`
     : kinds.map((k) => buttonHTML({ label: tr(BUTTON_KINDS[k]), kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
       attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"` })).join("");
   return `<div class="agm-card agm-card--perm" data-request="${esc(row.request)}"><div class="agm-card__head">${esc(tr(what))}</div>`
     + `<code class="agm-card__target">${esc(row.target || "")}</code>`
+    + (long ? `<details class="agm-card__full"><summary>${esc(tr("agmShowFull"))}</summary><code class="agm-card__target">${esc(row.full)}</code></details>` : "")
     + (row.outside ? `<div class="agm-card__warn">${esc(tr("agmOutside"))}</div>` : "")
     + (row.tool ? `<div class="agm-card__tool">${esc(row.tool)}</div>` : "")
     + `<div class="agm-card__acts">${buttons}</div></div>`;
@@ -1209,14 +1229,14 @@ Run:
 node --test tests/agent-views.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 21`, `# fail 0`.
+Expected: `# tests 22`, `# fail 0`.
 
-- [ ] **Step 5: Mutation proof (bypass, unrequested buttons, disabled «Тут», escaping, folded tools, Stop)**
+- [ ] **Step 5: Mutation proof (bypass, unrequested buttons, disabled «Тут», escaping, folded tools, Stop, the full-command expander)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-inside-always-enabled views-ask-label-unescaped views-folded-tool-shown views-user-text-unescaped views-send-while-running
+python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-inside-always-enabled views-ask-label-unescaped views-folded-tool-shown views-user-text-unescaped views-send-while-running views-truncated-offers-always views-full-unescaped views-truncated-no-expander
 ```
 
 Expected: every line starts with `killed`:
@@ -1229,9 +1249,12 @@ killed      views-ask-label-unescaped
 killed      views-folded-tool-shown
 killed      views-user-text-unescaped
 killed      views-send-while-running
+killed      views-truncated-offers-always
+killed      views-full-unescaped
+killed      views-truncated-no-expander
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -1341,6 +1364,7 @@ Create `app/agent-mode.css`:
 .agm-card{display:flex;flex-direction:column;gap:var(--ds-g-3);margin:var(--ds-g-2) var(--ds-g-3);padding:var(--ds-g-3);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);background:var(--ds-bg-raised)}
 .agm-card__head{color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
 .agm-card__target{padding:var(--ds-g-2);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agm-card__full{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agm-card__warn{color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
 .agm-card__tool{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agm-card__acts{display:flex;gap:var(--ds-g-2);flex-wrap:wrap}
@@ -1402,7 +1426,7 @@ killed      css-rule-missing
 killed      css-not-linked
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 7: Commit**
 
@@ -1669,7 +1693,7 @@ killed      mode-dispose-leaks
 killed      mode-perm-wrong-field
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 6: Commit**
 
@@ -1857,7 +1881,7 @@ Expected: every line starts with `killed`:
 killed      ui-asks-include-current
 ```
 
-`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME` and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
 - [ ] **Step 4: Commit**
 
@@ -2042,6 +2066,11 @@ On a real machine, with the pinned adapter installed through the settings row «
 [ ] Restart the canvas: the chat history loads; a stale page recovers its token without a manual reload
 [ ] «Оновити, коли агенти закінчать» waits for the turn, then updates
 [ ] Way «Зовні»: the pins go back to the open list; an external agent works as before
+[ ] A pin with a screenshot is sent and the agent reads the image: no permission card appears for it
+[ ] A personal user hook (add a harmless one that writes a file) does NOT fire inside a canvas chat
+[ ] The agent logs under the data directory contain no account email
+[ ] A bogus `ANTHROPIC_API_KEY` exported in the canvas environment does not turn the runtime row green (the login probe runs in the clean environment)
+[ ] A long command (over 200 characters) shows the expander with the whole command and no «Завжди для цього»
 [ ] No file outside the task directory changed; no stray process after closing the canvas
 ```
 
@@ -2126,8 +2155,11 @@ Save as `$MUT/mutate.py`. Rows are `name: (file, exact fragment, replacement, te
 """Mutation runner (kept OUTSIDE the repo): `python3 -B "$MUT/mutate.py" <name>... | all`, run from the repo root.
 Each mutation replaces ONE fragment, runs the named test command, expects it to go RED, and always restores the file.
 killed = good. SURVIVED = the guard is fictional: add a test, never weaken the mutation. BAD-ANCHOR = the code drifted: fix the anchor."""
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 MUTATIONS = {
     'render-text-unescaped': ('app/agent-render.js', 'return esc(raw).replace(', 'return raw.replace(', ['node', '--test', 'tests/agent-render.test.mjs']),
@@ -2151,6 +2183,9 @@ MUTATIONS = {
     'views-folded-tool-shown': ('app/agent-views.js', 'return row.fold ? null :', 'return false ? null :', ['node', '--test', 'tests/agent-views.test.mjs']),
     'views-user-text-unescaped': ('app/agent-views.js', '<div class="agm-user">${esc(row.text)}</div>', '<div class="agm-user">${row.text}</div>', ['node', '--test', 'tests/agent-views.test.mjs']),
     'views-send-while-running': ('app/agent-views.js', 'const send = running\n', 'const send = false\n', ['node', '--test', 'tests/agent-views.test.mjs']),
+    'views-truncated-offers-always': ('app/agent-views.js', ' && !(long && k === "allow_always"));', ');', ['node', '--test', 'tests/agent-views.test.mjs']),
+    'views-full-unescaped': ('app/agent-views.js', '${esc(row.full)}', '${row.full}', ['node', '--test', 'tests/agent-views.test.mjs']),
+    'views-truncated-no-expander': ('app/agent-views.js', 'const long = row.truncated === true && typeof row.full === "string";', 'const long = false;', ['node', '--test', 'tests/agent-views.test.mjs']),
     'css-literal-color': ('app/agent-mode.css', '.agm-rt__ver{color:var(--ds-fg-3)', '.agm-rt__ver{color:#0a0', ['node', '--test', 'tests/agent-mode-css.test.mjs']),
     'css-rule-missing': ('app/agent-mode.css', '.agm-queue{', '.agm-queu{', ['node', '--test', 'tests/agent-mode-css.test.mjs']),
     'css-not-linked': ('app/index.html', '<link rel="stylesheet" href="agent-mode.css">', '', ['node', '--test', 'tests/agent-mode-css.test.mjs']),
@@ -2171,13 +2206,30 @@ def run_one(name):
     if src.count(old) != 1:
         return 'BAD-ANCHOR'
     open(path, 'w', encoding='utf-8').write(src.replace(old, new))
+    env = dict(os.environ, HOME=tempfile.mkdtemp(prefix='mut-home-'), DEAI_HOME=tempfile.mkdtemp(prefix='mut-deai-'))     # жодна мутація не торкається справжнього дому
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=env)
     except subprocess.TimeoutExpired:
         return 'killed'          # a hang is red too: the mutation broke termination
     finally:
         open(path, 'w', encoding='utf-8').write(src)
+        for k in ('HOME', 'DEAI_HOME'):
+            shutil.rmtree(env[k], ignore_errors=True)
     return 'killed' if r.returncode != 0 else 'SURVIVED'
+
+
+MARKERS = ('fake_agent.py', 'signal.SIG_IGN', 'time.sleep(300)')
+
+
+def orphans():
+    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`."""
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    found = []
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0] != str(os.getpid()) and parts[1].startswith(('python', sys.executable)) and any(m in parts[1] for m in MARKERS):
+            found.append(line.strip())
+    return found
 
 
 if __name__ == '__main__':
@@ -2187,5 +2239,8 @@ if __name__ == '__main__':
         res = run_one(n)
         print(f'{res:11} {n}', flush=True)
         bad += res != 'killed'
-    sys.exit(1 if bad else 0)
+    left = orphans()
+    for line in left:
+        print('ORPHAN      ' + line)
+    sys.exit(1 if bad or left else 0)
 ````
