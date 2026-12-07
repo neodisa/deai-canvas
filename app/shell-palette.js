@@ -174,6 +174,8 @@ function appActions(s) {
     { id: "update-check", group: "gSet", labelKey: "upCheck", icon: "refresh", act: "updatecheck" },
   ];
   if (pillModel(s.update)) out.push({ id: "update-notes", group: "gSet", labelKey: "upWhatsNew", icon: "down", act: "updatenotes" });
+  /* «Що нового в цій версії» (0.42): запис поточної версії з `app/whats-new.json` — лише коли він є (`s.whatsNew`). */
+  if (s.whatsNew === true) out.push({ id: "whats-new", group: "gSet", labelKey: "wnPalette", icon: "help", act: "whatsnew" });
   return out;
 }
 

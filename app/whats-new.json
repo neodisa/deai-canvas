@@ -13,7 +13,7 @@
             },
             {
               "t": "Адресат у полі.",
-              "d": "Агент чи Коментарі — над полем; Tab перемикає, а кнопка каже, куди піде."
+              "d": "Перемикач «Агент / Коментарі» просто в полі коментаря; Tab перемикає."
             },
             {
               "t": "Підключення агентів.",
@@ -30,11 +30,7 @@
           "items": [
             {
               "t": "C і G",
-              "d": "— приціл на один коментар. «+» у панелі «Коментарі» — коментар команді."
-            },
-            {
-              "t": "Курсор",
-              "d": "показує, кому піде коментар: марка Deai — агенту, бульбашка — команді."
+              "d": "— приціл на один коментар."
             },
             {
               "t": "«Агент» на острівці:",
@@ -56,7 +52,7 @@
             },
             {
               "t": "The addressee is in the field.",
-              "d": "Agent or Comments on top of the field; Tab switches, the button says where it goes."
+              "d": "An Agent / Comments switch sits in the comment field; Tab switches it."
             },
             {
               "t": "Connecting agents.",
@@ -73,15 +69,74 @@
           "items": [
             {
               "t": "C and G",
-              "d": "aim for one comment. «+» in the Comments panel starts a comment for the team."
-            },
-            {
-              "t": "The cursor",
-              "d": "shows who gets the comment: the Deai mark for the agent, a bubble for the team."
+              "d": "aim for one comment."
             },
             {
               "t": "«Agent» on the island:",
               "d": "a click on the name comments for the agent, the counter opens the panel."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "0.43.0": {
+    "date": "08.12.2026",
+    "uk": {
+      "lead": "Зрозуміло, кому йде коментар, і що нового після кожного оновлення.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "Адресат угорі поля.",
+              "d": "Кнопка каже, куди піде коментар: «Надіслати агенту» чи «Коментувати»."
+            },
+            {
+              "t": "«+» у панелі «Коментарі».",
+              "d": "Починає коментар для команди одним кліком."
+            },
+            {
+              "t": "Курсор показує адресата.",
+              "d": "Марка Deai — агенту, бульбашка — команді."
+            },
+            {
+              "t": "Підключення агента.",
+              "d": "Знайшли агентів, а жодного не підключено — Deai запропонує підключити їх до простору."
+            },
+            {
+              "t": "«Що нового».",
+              "d": "Після оновлення — коротка картка; ⌘K «Що нового в цій версії» покаже її знову."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "lead": "See who gets a comment at a glance, and what’s new after every update.",
+      "groups": [
+        {
+          "kind": "new",
+          "items": [
+            {
+              "t": "The addressee on top of the field.",
+              "d": "The button says where the comment goes: «Send to agent» or «Comment»."
+            },
+            {
+              "t": "«+» in the Comments panel.",
+              "d": "Starts a comment for the team in one click."
+            },
+            {
+              "t": "The cursor shows the addressee.",
+              "d": "The Deai mark for the agent, a bubble for the team."
+            },
+            {
+              "t": "Connecting an agent.",
+              "d": "Agents found but none connected — Deai offers to connect them to the space."
+            },
+            {
+              "t": "What’s new.",
+              "d": "A short card after an update; ⌘K «What’s new in this version» shows it again."
             }
           ]
         }

@@ -112,7 +112,9 @@ import { mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
-import { agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
+import { agentRows, agentToastKey, otherAgentConfig, runCommand } from './setup-model.js';
+import { SEEN_VER_KEY, SEEN_WN_KEY, agentsOfferKey, agentsOfferWanted, entryFor, localizeEntry, parseVer, whatsNewPlan } from './offers-model.js';
+import { agentsOfferHTML, whatsNewCardHTML } from './offers-view.js';
 import {
   formFields, formPatch, initialForm, isDirty, missingRequired, refusalView, roleCardId, roleHolders,
   verdictText, writePayload,
@@ -1464,24 +1466,27 @@ function paintIsland() {
    показує те, що відбувається (спокій «Агент», «Чекає», «Редагує»), а не «Вимкнено»; справжній стан хука — у «Підключенні».
    Читання лишається до окремого прибирання. Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»),
    але не через `agentsSt`: той перемальовує сторінку «Підключення». */
-const hookSt = { sid: null, state: null, retrySid: null, retryAt: 0 };
+const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 0 };
 const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
 function ensureHookState() {
   const sid = spaceNow()?.id ?? null;
   if (!sid || hookSt.sid === sid) return;
   if (hookSt.retrySid === sid && Date.now() < hookSt.retryAt) return;
-  hookSt.sid = sid; hookSt.state = null;
+  hookSt.sid = sid; hookSt.state = null; hookSt.agents = null;
   api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
     if (hookSt.sid !== sid) return;
     hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
+    hookSt.agents = Array.isArray(r?.agents) ? r.agents : null;   // 0.42: для пропозиції «Підключити агента до простору»
     paintIslandAgent();
+    offersTick();
   }, () => { if (hookSt.sid === sid) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
 }
 /** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
 function adoptHookState(sid, data) {
   hookSt.sid = sid;
   hookSt.state = data?.hook?.state ?? null;
+  hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
   paintIslandAgent();
 }
 /** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
@@ -4528,6 +4533,7 @@ const BAR_ACTIONS = {
   feedback: (val, el) => openFeedback(el?.closest?.('#hud') ? el : null),
   intro: () => openIntro(),
   updatenotes: () => openUpdateDialog(),
+  whatsnew: () => { const e = whatsNewFor(updateInfo?.current); if (e) openWhatsNew([{ version: updateInfo.current, ...e }], false); },   // ⌘K: запис поточної версії завжди, `*-seen` не пише
   updatecheck: () => checkUpdateNow(),
 
   // ── крошка ітерації: дії, яких у старій смузі не було зовсім (лише в
@@ -4792,6 +4798,7 @@ async function pollUpdate() {
   updateMisses = st.misses;
   const changed = JSON.stringify(st.info) !== JSON.stringify(updateInfo);
   updateInfo = st.info;
+  offersCheckWhatsNew();
   tellRestartOnce(next);
   if (changed && barSeeded) paintBar();
   if (changed) repaintSettingsSec('upd');
@@ -4975,6 +4982,114 @@ async function fetchFeedbackPreview(sess) {
 /* ⌘K «Знайомство з канвасом» (0.33.0): картка `askForm` без якоря (модальна, як решта діалогів оболонки). Esc і «Закрити»
    закриває оболонка; клік по підкладці — тут (у загальних діалогах він навмисно НЕ закриває: там бувають руйнівні питання,
    а тут питання нема). «Відкрити демо» — лише коли є поточний простір. */
+/* ===== Діалоги після оновлення (0.42, доводка): «Що нового» і «Підключити агента до простору» =====
+   Спека 2026-12-07, розд. 5–6; правила — `offers-model.js`, розмітка — `offers-view.js`. Черга: спершу «Що нового», потім «Підключити»;
+   ніколи поверх іншого діалогу чи палітри (`shellModalOpen`) — тоді чекаємо (`offersTick` перевіряє раз на 1,5 с, лише поки є що показувати).
+   «Що нового» — раз на версію в цьому браузері (`dc-whatsnew-seen`), «Підключити» — раз на простір на версію (`dc-agents-offer:<id>`). */
+let whatsNewData = null;        // `app/whats-new.json`; `null` — не завантажено / нема
+const offerSt = { wnLoaded: false, wnChecked: false, wnPlan: null, open: false, timer: null };
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* без сховища — лише цей сеанс */ } };
+const whatsNewFor = (v) => (whatsNewData && v ? entryFor(whatsNewData, v) : null);
+async function loadWhatsNew() {
+  try { const r = await fetch('/app/whats-new.json', { cache: 'no-cache' }); whatsNewData = r.ok ? await r.json() : null; }
+  catch (e) { whatsNewData = null; }
+  offerSt.wnLoaded = true;
+  offersCheckWhatsNew();
+}
+/** Один раз після того, як відомі і дані, і поточна версія: що показати з «Що нового». Ключ `dc-version-seen` — завжди поточна версія. */
+function offersCheckWhatsNew() {
+  const cur = updateInfo?.current;
+  if (offerSt.wnChecked || !offerSt.wnLoaded || typeof cur !== 'string' || !cur) return;
+  offerSt.wnChecked = true;
+  const plan = whatsNewPlan({ data: whatsNewData, current: cur, lastUpdate: updateInfo.last_update, seenVer: lsGet(SEEN_VER_KEY), seenWn: lsGet(SEEN_WN_KEY) });
+  if (plan.nextSeenVer) lsSet(SEEN_VER_KEY, plan.nextSeenVer);
+  if (plan.show) offerSt.wnPlan = plan;
+  offersTick();
+}
+/** Агенти поточного простору, яких варто запропонувати підключити (правило — `agentsOfferWanted`); `null` — не зараз. */
+function agentsOfferNow() {
+  const sid = spaceNow()?.id ?? null;
+  const cur = updateInfo?.current;
+  if (!sid || hookSt.sid !== sid || !cur || !offerSt.wnChecked) return null;
+  return agentsOfferWanted(hookSt.agents, { stored: lsGet(agentsOfferKey(sid)), current: cur }) ? { sid, current: cur } : null;
+}
+function offersTick() {
+  if (offerSt.timer) { clearTimeout(offerSt.timer); offerSt.timer = null; }
+  const ao = offerSt.wnPlan ? null : agentsOfferNow();
+  if (!offerSt.wnPlan && !ao) return;
+  if (offerSt.open || shellModalOpen()) { offerSt.timer = setTimeout(offersTick, 1500); return; }
+  if (offerSt.wnPlan) { const p = offerSt.wnPlan; offerSt.wnPlan = null; openWhatsNew(p.entries, true); } else openAgentsOffer(ao.sid, ao.current);
+}
+/** Закрити картку кліком по підкладці (у загальних діалогах це навмисно не діє; тут питання нема, лише повідомлення чи нешкідлива пропозиція). */
+const closeOnScrim = (form, sel) => {
+  const scrim = form.closest('.cv-ask-scrim');
+  scrim?.addEventListener('click', (e) => { if (e.target === scrim) form.querySelector(sel)?.click(); });
+};
+/** «Що нового»: `entries` — записи з версіями (новіші вище). `mark` — закриття пишемо в `dc-whatsnew-seen` (⌘K — ні). */
+async function openWhatsNew(entries, mark) {
+  const cur = updateInfo?.current;
+  if (offerSt.open || !entries?.length || typeof cur !== 'string') return;
+  offerSt.open = true;
+  const lang = getLang();
+  const loc = entries.map((e) => localizeEntry(e, lang)).filter(Boolean).map((e, i) => ({ ...e, version: entries[i].version }));
+  const mm = parseVer(cur)?.slice(0, 2).join('.') ?? cur;
+  try {
+    await askForm(() => whatsNewCardHTML({ title: t('wnTitle', mm), entries: loc, okLabel: t('wnOk'), groupLabel: (k) => t(`wnGroup_${k}`) }),
+      { onMount: (form) => closeOnScrim(form, '[data-a="ok"]') });
+  } finally {
+    offerSt.open = false;
+    if (mark) lsSet(SEEN_WN_KEY, cur);
+    offersTick();
+  }
+}
+/** «Підключити агента до простору»: рядки агентів із відповіді `GET /api/agents-md` (раз на простір, `hookSt`); дії — як у Налаштуваннях
+ *  (`POST /api/agents-md {space, agent, connect}`), але над локальним станом діалогу, а не `agentsSt` (той перемальовує «Підключення»). */
+async function openAgentsOffer(sid, cur) {
+  if (offerSt.open) return;
+  offerSt.open = true;
+  const space = spaceNow();
+  const st = { agents: hookSt.agents ?? [], busy: false };
+  const html = () => {
+    const rows = agentRows(st.agents);
+    return agentsOfferHTML({ title: t('aoTitle', space?.name ?? sid), rows, busy: st.busy, any: rows.some((r) => r.state === 'ok'),
+      laterLabel: t('aoLater'), doneLabel: t('aoDone') });
+  };
+  try {
+    await askForm(html, {
+      onMount(form) {
+        closeOnScrim(form, '[data-a="cancel"], [data-a="ok"]');
+        const repaint = () => {
+          if (!form.isConnected) return;
+          const tpl = document.createElement('template');
+          tpl.innerHTML = html();
+          form.replaceChildren(...tpl.content.firstElementChild.childNodes);
+          form.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
+        };
+        form.addEventListener('click', async (ev) => {
+          const b = ev.target.closest('[data-th="ag"][data-v="agent"]');
+          if (!b || st.busy) return;
+          const id = b.dataset.agent, button = b.dataset.button;
+          const name = st.agents.find((x) => x?.id === id)?.name ?? id;
+          st.busy = true; repaint();
+          let data = null;
+          try { data = await post('/api/agents-md', { space: sid, agent: id, connect: b.dataset.connect === '1' }); } catch (e) { data = null; }
+          st.busy = false;
+          if (data && Array.isArray(data.agents)) { st.agents = data.agents; adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }
+          else toast(t('frAgentFailed', name));
+          repaint();
+        });
+      },
+    });
+  } finally {
+    offerSt.open = false;
+    lsSet(agentsOfferKey(sid), cur);   // закриття будь-яким способом — до наступного оновлення
+    offersTick();
+  }
+}
+/* Для живих тестів: примусове повторне питання про оновлення й нова перевірка «Що нового». */
+window.__dcWhatsNewCheck = async () => { offerSt.wnChecked = false; await pollUpdate(); offersCheckWhatsNew(); };
+
 let introOpen = false;
 async function openIntro() {
   if (introOpen) return;
@@ -9144,6 +9259,7 @@ pollClaude();
 pollClaudeAll();
 /* Оновлення інструмента: перший знімок одразу, ще один — коли сервер вже встиг першу перевірку тегів (вона стартує за кілька секунд
    після запуску; без цього пігулка зʼявилась би лише за півгодини), далі раз на півгодини. Сам remote питає сервер, не вкладка. */
+loadWhatsNew();
 pollUpdate();
 setTimeout(pollUpdate, 20000);
 setInterval(pollUpdate, UPDATE_POLL_MS);
@@ -11577,6 +11693,7 @@ function paletteState() {
     spaceId: st.space?.id ?? null,
     space: st.space ? { id: st.space.id, capabilities: st.space.capabilities, compat: st.space.compat, tools: st.space.tools } : null,
     update: st.update,
+    whatsNew: !!whatsNewFor(updateInfo?.current),   // 0.42: є запис «Що нового» поточної версії
     hasTask: !!st.taskId,
     noTeam: noTeamComments(),
     walkable: mode3() === 'flow' && walkOk(walkFlow()),   // flow-2c: П Т-В11

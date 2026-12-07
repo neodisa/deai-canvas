@@ -29,6 +29,8 @@ test("whats-new.json: ключі — версії, записи мають да�
   }
 });
 
+test("whats-new.json: запис цієї партії (0.43.0) є", () => { assert.ok(DATA["0.43.0"], "нема запису 0.43.0"); });
+
 test("whats-new.json: є запис поточної версії (до релізного бампу — запис 0.42.0)", () => {
   if (cmpVer(VERSION, "0.42.0") >= 0) assert.ok(DATA[VERSION], `нема запису для версії ${VERSION} з package.json`);
   else assert.ok(DATA["0.42.0"], "нема запису 0.42.0 (поки package.json нижчий за реліз)");
