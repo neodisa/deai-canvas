@@ -142,5 +142,52 @@
         }
       ]
     }
+  },
+  "0.43.1": {
+    "date": "07.12.2026",
+    "uk": {
+      "lead": "Пігулка «Агент» показує правду, коли агент працює у вашому вікні.",
+      "groups": [
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "t": "«Працює» з вашого вікна агента.",
+              "d": "Запит агенту запалює «Працює», кінець відповіді — «Готово» чи «Чекає». Підключати заново не треба."
+            },
+            {
+              "t": "Лише задача свого простору.",
+              "d": "Однакові назви задач у різних просторах більше не світяться разом."
+            },
+            {
+              "t": "Сповіщення над острівцем.",
+              "d": "Тости більше не закривають острівець."
+            }
+          ]
+        }
+      ]
+    },
+    "en": {
+      "lead": "The Agent pill tells the truth when the agent works in your own window.",
+      "groups": [
+        {
+          "kind": "fixed",
+          "items": [
+            {
+              "t": "«Working» from your agent window.",
+              "d": "A request to the agent lights «Working»; the end of its reply shows «Done» or «Waiting». No need to reconnect."
+            },
+            {
+              "t": "Only the task of its own space.",
+              "d": "Tasks with the same id in different spaces no longer light up together."
+            },
+            {
+              "t": "Toasts above the island.",
+              "d": "Toasts no longer cover the island."
+            }
+          ]
+        }
+      ]
+    }
   }
 }

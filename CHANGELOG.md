@@ -3,7 +3,10 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
-## [Unreleased]
+## [0.43.1] — 07.12.2026
+
+The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover
+the island.
 
 ### Виправлено
 - **The «Агент» pill shows «Працює» while the agent works in the designer's own window.** The pill took its state only from
