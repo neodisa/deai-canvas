@@ -132,6 +132,35 @@ test("7: не поверх відкритої палітри — чекає її
   await page.waitForSelector(DLG, { timeout: 10000 });
 });
 
+test("9: після збою запису (перемальовка) «Не зараз» і далі закриває діалог й пише версію", async (t) => {
+  const s = await boot(t, [".claude/"]);
+  const page = await open(t, s);
+  await page.waitForSelector(DLG, { timeout: 15000 });
+  await page.route("**/api/agents-md", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : r.continue()));
+  await page.click(`${DLG} [data-agent="claude"] [data-v="agent"]`);
+  await page.waitForFunction(() => /Не вдалося|не вдалося/.test(document.body.innerText) || document.querySelector(".cv-toast, #toast, [role=status]"), null, { timeout: 10000 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(`${DLG} [data-agent="claude"][data-state="missing"]`).count(), 1, "діалог перемальовано, агент не підключений");
+  await page.click(`${DLG} [data-a="cancel"]`);
+  await page.waitForSelector(DLG, { state: "detached", timeout: 5000 });
+  assert.equal(await seen(page), s.current);
+});
+
+test("10: після відповіді без ok (перемальовка) клік по підкладці закриває діалог й пише версію", async (t) => {
+  const s = await boot(t, [".claude/"]);
+  const page = await open(t, s);
+  await page.waitForSelector(DLG, { timeout: 15000 });
+  await page.route("**/api/agents-md", (r) => (r.request().method() === "POST"
+    ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, agents: [{ id: "claude", name: "Claude Code", state: "missing" }], hook: { state: "missing" } }) })
+    : r.continue()));
+  await page.click(`${DLG} [data-agent="claude"] [data-v="agent"]`);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator(DLG).count(), 1, "діалог лишається після невдалого підключення");
+  await page.mouse.click(4, 4);
+  await page.waitForSelector(DLG, { state: "detached", timeout: 5000 });
+  assert.equal(await seen(page), s.current);
+});
+
 test("8: збій запису — тост, діалог лишається", async (t) => {
   const s = await boot(t, [".claude/"]);
   const page = await open(t, s);

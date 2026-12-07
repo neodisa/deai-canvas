@@ -33,3 +33,11 @@ test("«Підключити»: закриття будь-яким способ�
   assert.match(src, /hookSt\.agents = Array\.isArray\(r\?\.agents\)/);
   assert.match(fn("agentsOfferNow"), /offerSt\.wnChecked/, "«Підключити» чекає перевірки «Що нового»");
 });
+
+test("«Підключити»: перемальовка зберігає первинну «Не зараз» (askForm вішає її один раз), під час запиту клік гаситься; hookSt — лише для активного простору", () => {
+  const b = fn("openAgentsOffer");
+  assert.match(b, /const cancel0 = form\.querySelector\('\[data-a="cancel"\]'\)/);
+  assert.match(b, /fresh\.replaceWith\(cancel0\)/);
+  assert.match(b, /st\.busy && ev\.target\.closest\('\[data-a="cancel"\]'\)\) \{ ev\.stopPropagation\(\)/);
+  assert.match(b, /if \(spaceNow\(\)\?\.id === sid\) adoptHookState\(sid, data\)/);
+});

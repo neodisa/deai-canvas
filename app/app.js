@@ -5059,11 +5059,18 @@ async function openAgentsOffer(sid, cur) {
     await askForm(html, {
       onMount(form) {
         closeOnScrim(form, '[data-a="cancel"], [data-a="ok"]');
+        /* `askForm` вішає «Не зараз» один раз на ПЕРВИННУ кнопку; `replaceChildren` її знищив би — тож пересаджуємо первинну на місце
+           нової (мітка та сама), а поки іде запит, клік по ній гасимо ще в захопленні. */
+        const cancel0 = form.querySelector('[data-a="cancel"]');
+        form.addEventListener('click', (ev) => { if (st.busy && ev.target.closest('[data-a="cancel"]')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
         const repaint = () => {
           if (!form.isConnected) return;
           const tpl = document.createElement('template');
           tpl.innerHTML = html();
-          form.replaceChildren(...tpl.content.firstElementChild.childNodes);
+          const next = tpl.content.firstElementChild;
+          const fresh = next.querySelector('[data-a="cancel"]');
+          if (fresh && cancel0) { cancel0.className = fresh.className; cancel0.textContent = fresh.textContent; cancel0.toggleAttribute('data-autofocus', fresh.hasAttribute('data-autofocus')); fresh.replaceWith(cancel0); }
+          form.replaceChildren(...next.childNodes);
           form.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
         };
         form.addEventListener('click', async (ev) => {
@@ -5075,7 +5082,8 @@ async function openAgentsOffer(sid, cur) {
           let data = null;
           try { data = await post('/api/agents-md', { space: sid, agent: id, connect: b.dataset.connect === '1' }); } catch (e) { data = null; }
           st.busy = false;
-          if (data && Array.isArray(data.agents)) { st.agents = data.agents; adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }
+          if (data && Array.isArray(data.agents)) { st.agents = data.agents; if (spaceNow()?.id === sid) adoptHookState(sid, data);   // простір міг змінитись, поки летів запит
+            toast(t(agentToastKey(data, button), name)); }
           else toast(t('frAgentFailed', name));
           repaint();
         });
