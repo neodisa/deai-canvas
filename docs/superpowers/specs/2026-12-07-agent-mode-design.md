@@ -605,7 +605,7 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 3. **The pill is the same as in «Тут»:** Агент / Працює… / Чекає (amber dot) / Готово. In «Зовні» the state comes from the external agent's hooks (the 0.43.1 hook beats).
 4. **In place of the composer, an «agent in your window» card.** It opens where the agent was last opened, above the island or at the bottom of the panel (rule 4). It has no input and no send. It holds:
    - **the status:** a green dot «Підключено · Claude Code», or a grey dot «Очікує підключення»;
-   - **one line:** «Агент працює у вашому вікні. Перейдіть туди й скажіть:». When the agent is not connected: «Ваш агент ще не підключений. Скажіть йому у його вікні:»;
+   - **one line:** «Агент працює у вашому вікні. Перейдіть туди й скажіть:». When the agent is not connected: «Підключіть агента до простору:», followed by the agent rows (below);
    - **the ready prompt** in a field with «Скопіювати».
      - Connected: «Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.»
      - Not connected: no prompt. The card shows the agent rows with «Підключити» from the 0.42 dialog «Підключити агента до простору», because the product already connects an agent in one click.
