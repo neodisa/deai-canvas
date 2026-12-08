@@ -50,7 +50,7 @@ Owner-approved (07.12):
    - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
    - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached.
    - Stage A keeps the skills and plugins, because the designer's skills (for example the design-system builders) are part of the value.
-   - **Hooks and process are the designer's choice per space** (owner, 08.12; A3a). By default the designer's personal hooks are switched off in canvas agents and there is no process. It concerns only «Тут»; «Зовні» stays exactly as in the terminal.
+   - **Hooks and skills are the designer's choice per space** (owner, 08.12; A3a). By default the designer's personal hooks are switched off in canvas agents and no skill is switched on. It concerns only «Тут»; «Зовні» stays exactly as in the terminal.
    - The «lean» option, project settings only, becomes a choice in stage D (space context).
 2. **Batches are native.**
    - A pin to the agent in «Тут» joins the batch. One send means one prompt.
@@ -311,19 +311,19 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   - They are cleaned of control and format characters (Unicode `Cc`/`Cf` except newline, as `deai_modules` already does) and capped at 4 000 characters each.
   - Team comments and file contents stay data, as today.
 
-### A3a. How the agent works (per space)
+### A3a. Hooks and skills (per space)
 
-Owner, 08.12: Deai is a general product, nothing in it is made for one team. The designer chooses per space how the canvas agent works. Approved prototype: «Налаштування › Режим агента» (the controller has it).
+Owner, 08.12: Deai is a general product, nothing in it is made for one team, and the section uses Claude Code's own terms, «Хуки» (Hooks) and «Скіли» (Skills), with no concepts of our own. The designer chooses them per space. Approved prototype: «Налаштування › Режим агента» (the controller has it).
 
-- **Hooks: «Вимкнені» / «Усі».** Default «Вимкнені».
+- **«Хуки»: «Вимкнені» / «Усі».** A segment in the head of the «Хуки» part. Default «Вимкнені».
   - «Вимкнені» sends `disableAllHooks: true` (A2). «Усі» sends nothing about hooks, so every hook the designer's Claude Code would run in the terminal runs: user, project, local and plugin hooks.
   - There is no per-hook choice. Measured live on 08.12 with adapter 0.115.0 and Claude Code 2.1.336: hooks in the SDK `managedSettings` never run; `allowManagedHooksOnly` there blocks every hook including flag-settings hooks; force-enabling a plugin through `managedSettings.enabledPlugins` does not keep its hooks; flag-settings hooks only add to the designer's hooks; `disableAllHooks` stops flag-settings hooks too. Claude Code's documentation says the same: one hook cannot be disabled while the others stay. Per-hook toggles would need Deai's own hook runner inside the adapter process, which the owner declined (fragile against adapter updates).
-  - In «Усі» the section lists «Що запуститься»: the hooks found in the designer's user settings and in the space's project and local settings (event + command), and the enabled plugins that have hooks (plugin id + events). The list is read-only; Deai only reads these files and never changes them.
+  - In «Усі» the part lists what will run: the hooks found in the designer's user settings and in the space's project and local settings (event + command), and the enabled plugins that have hooks (plugin id + events). The list is read-only; Deai only reads these files and never changes them.
   - A hook whose command reaches this canvas's API is marked «Канвас» with a tooltip. The canvas recognizes requests that come from its own agents: the client of the request is a descendant process of an adapter process the canvas started (peer port → pid → parent chain; macOS and Linux; on Windows the same through the process table). Such a request is applied to the agent's task, never to the task open on screen: `/api/autosync` syncs the agent's task (and skips the work when the turn-end sync of A4 already covers it), and a hook beat from an own agent is not taken as an external agent (A8a). This keeps a sync hook from pushing the wrong task without Deai knowing anything about that hook.
-- **Process: «Без процесу» / one or more installed skills.** Default «Без процесу».
-  - «+ Скіл» opens a menu of the skills Claude Code would load for this designer: user skills and the skills of enabled plugins, grouped by source. The chosen skills show as chips with ×.
-  - Deai knows nothing about the skills. It adds one line to the agent-mode text (A4): «Work by the skill(s) X, Y: invoke them before acting». The skill names are cleaned (A3 pin-text rules) and capped.
-- **Storage.** Per space and per machine, in the space's record in `<DEAI_HOME>/spaces.json` next to the way (decision 9): `agentHooks: "off" | "all"`, `agentSkills: [names]`. Each designer has their own; nothing is shared with the team.
+- **«Скіли»: the installed skills, each with a checkbox.** Default: none switched on.
+  - The list holds the skills Claude Code would load for this designer: user skills and the skills of enabled plugins, each with its description and source («Ваш» / «Плагін …»). Switched-on skills come first. A search field in the head of the part filters by name and description; the head shows the number switched on.
+  - A switched-off skill stays available to the agent as in the terminal; the switch only tells the agent what to use. Deai knows nothing about the skills. It adds one line to the agent-mode text (A4): «Use these skills for this work: X, Y.» The skill names are cleaned (A3 pin-text rules) and capped.
+- **Storage.** Per space and per machine, in the space's record in `<DEAI_HOME>/spaces.json` next to the way (decision 9): `agentHooks: "off" | "all"`, `agentSkills: [names]` (the switched-on skills). Each designer has their own; nothing is shared with the team.
 - **When a change applies.** New chats take it at once. An open chat takes it when its process next starts (`session/new` or `session/load`), because hooks and the system prompt are read at session start. A running turn is never restarted for it.
 - **Routes.** `GET /api/agent/behaviour?space=` → `{hooks, skills, found: {hooks:[{source,event,matcher,command,canvas}], plugins:[{id,events}], skills:[{name,source}]}}`; `POST /api/agent/behaviour {space, hooks?, skills?}` → `{hooks, skills}`, under the UI token like every POST (A3). Unknown skill names are refused (`bad-skill`, 400).
 
@@ -533,7 +533,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 
 ### A9. Tests
 
-- **How the agent works (A3a).** «Вимкнені» sends `disableAllHooks`, «Усі» sends nothing about hooks; the skills line reaches the agent-mode text; an `/api/autosync` and a hook beat from a process under an own adapter are applied to the agent's task and not taken as an external agent; the found-hooks list never writes the designer's files; the choice is per space and survives a restart.
+- **Hooks and skills (A3a).** «Вимкнені» sends `disableAllHooks`, «Усі» sends nothing about hooks; the switched-on skills reach the agent-mode text; an `/api/autosync` and a hook beat from a process under an own adapter are applied to the agent's task and not taken as an external agent; the found-hooks list never writes the designer's files; the choice is per space and survives a restart.
 - **A fake ACP agent.** `tests/fixtures/acp/fake_agent.py` (stdlib) plays scripted scenarios:
   - stream text, tool calls with locations, a permission ask;
   - cancel, crash mid-turn, an auth error, a limit error;
