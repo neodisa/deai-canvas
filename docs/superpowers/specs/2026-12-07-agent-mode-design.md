@@ -193,7 +193,7 @@ New modules (stdlib only):
 - `app/agent_runtime.py`: finds `node` (reusing `_node_bin`'s logic), the installed adapter and `claude`; checks login; installs the adapter.
 - `app/agent_runner.py`: chats. Each chat owns a process, the session lifecycle, normalised events, the permission policy, limits and heartbeats.
 - `app/agent_batch.py`: the batch store and the prompt builder.
-- `app/agent-chat-view.js`, `app/agent-composer.js`: pure markup builders, like `flow-edits-view.js`, plus attach functions.
+- `app/agent-views.js`: pure markup builders for the panel (chat, composer, cards, menus), like `flow-edits-view.js`. `app/agent-chat-model.js` turns events into chat rows; `app/agent-client.js` is the token'd client and stream; `app/agent-mode.js` is the controller per task.
 
 ## 6. Stage A — the core (this spec's main part; the first plan)
 
@@ -223,7 +223,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   - It is cached for 60 s, and re-checked when Settings opens and after a failure.
 - **UI.** Settings › AGENTS.md gets a «Режим агента» block above the agent rows. It holds one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / old node / not logged in / error.
   - The row has one action that fits the state: «Встановити», «Оновити», «Повторити» or «Скопіювати команду».
-  - When the runtime is not ready, the panel's «Тут» tab shows the same row as a card. No explanatory captions.
+  - When the runtime is not ready, the panel's «Тут» tab shows the same row as a card. The «Тут» tab stays selectable in every runtime state; choosing it stores the way and shows the card where the chat and composer would be. No explanatory captions.
 
 ### A2. Runner: chats and processes
 
@@ -304,7 +304,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
     - the designer sees the canvas, not a terminal;
     - the canvas's `/api/agent/*` control routes are not for the agent and must never be called.
   - These routes go to the internal list, so the agent guide never documents them.
-  - The token goes into the shell HTML only for a browser navigation (`Sec-Fetch-Dest: document`). A `curl` of `/app/` from the agent gets no token.
+  - The token goes into the shell HTML only for a browser navigation: `Sec-Fetch-Dest: document`, or `Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: empty` (the navigation the PWA service worker `app/sw.js` fetches after the first visit). A `curl` of `/app/` from the agent gets no token; neither does a frame or an embed (`Dest: iframe`, `frame`, `object`, `embed`) nor a page script (`Mode: cors`).
   - The SSE token travels in the URL query, so it is redacted from the access log and from error records.
   - Honest limit: a local program running as the same user can still fetch the shell like a browser does, and same-origin mockup frames can read the parent page. This stops prompt-injected use of the API, not a deliberately malicious local program.
 - **Pin texts in «Тут» are the designer's instructions to their own agent,** so they go into the prompt as requests.
@@ -432,7 +432,7 @@ Errors use the existing `{ok: false, error}` shape with stable codes and HTTP st
   - «Відкриті / В роботі / Готові» are today's cards from `renderAgentPanel`, with all their actions, filtered by state. Nothing is removed.
   - «Чат» exists only in «Тут».
   - The tabs must not be cramped (owner's note on v5).
-- **Chat** (`agent-chat-view.js`):
+- **Chat** (`agent-views.js`):
   - The designer's message shows the numbered pins as rows with their text.
   - Agent text is escaped and rendered minimally.
   - While running, one line «Працює…» with the shimmer (the owner likes it; one shimmer over the word and its ellipsis, as on the island) and the current activity in human words, from the latest tool title.
@@ -440,7 +440,7 @@ Errors use the existing `{ok: false, error}` shape with stable codes and HTTP st
   - The permission card is inline. At turn end comes the per-pin result list with «Повторити» for the pins that came back.
   - Error cards: auth, limit, billing, process.
   - Before/after is stage C.
-- **Docked composer** (`agent-composer.js`), at the bottom of the panel in «Тут»:
+- **Docked composer** (`agent-views.js`), at the bottom of the panel in «Тут»:
   - the batch as numbered chips with ×, and the textarea;
   - the send button with the batch count INSIDE it (owner, 07.12): the round «↑ N» of stage B, rule 1;
   - while running, Stop sits beside send, and send queues the next batch (stage B, rule 5);
