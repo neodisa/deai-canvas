@@ -17,7 +17,7 @@
 1. **Branch and tree.** Work on `feat/agent-mode` (based on 0.43.1) in its worktree. All paths below are repo-relative. This repository is PUBLIC: never write an absolute local path, a user name, a host name or an email address into code, tests, fixtures, comments or commit messages.
 2. **Commit form (exact).** Only your own paths, never `git add -A` or `git add .`, never `git stash`, never push. A new file needs `git add -- <path>` first. Message ends with the trailer, given as a second `-m`:
    `git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "…" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <paths>`
-3. **Strictness: FULL.** Every guard, policy check and limit gets a mutation step: a one-fragment mutation (table in Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation.
+3. **Strictness: FULL.** Every guard, policy check and limit gets a mutation step: a one-fragment mutation (table in Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation. Every shell command block of this plan that uses `$MUT`, `$BASE` or `ptest` re-derives it on its first line (each Bash call is a new shell).
 4. **Dedicated reviewer.** Tasks marked **Dedicated reviewer: yes** touch processes, permissions, the token guard, SSE, the slot queue or the background-shell reaping. After the commit of such a task a second agent reviews that task's diff alone and the plan does not move on until the findings are fixed.
 5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. They use temp dirs, a throwaway `HOME` and `DEAI_HOME` (the `ptest` helper of Task 0), no network, no real `claude`, no real adapter. Run Python tests with `python3 -B` (a stale `.pyc` hides a mutation).
 6. **Language.** Plans and specs in English. Code comments in Ukrainian, like the rest of `app/`. UI strings (plan A3) go through `t()` in `app/i18n.js`.
@@ -51,13 +51,14 @@
 - [ ] **Step 1: Confirm branch, clean tree, version**
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"; mkdir -p "$MUT"
 git rev-parse --abbrev-ref HEAD
 git status --porcelain
 grep '"version"' package.json
-BASE="$(git rev-parse HEAD)"; echo "$BASE"
+git rev-parse HEAD | tee "$MUT/base.sha"
 ```
 
-Expected: `feat/agent-mode`; empty status (untracked files outside your plan are fine, tracked changes are not); `"version": "0.43.1"`; a commit SHA (keep `$BASE` for the hygiene scan of the gate).
+Expected: `feat/agent-mode`; empty status (untracked files outside your plan are fine, tracked changes are not); `"version": "0.43.1"`; a commit SHA, kept in `$MUT/base.sha` (outside the repo) for the hygiene scan of the gate: every later block that needs `$BASE` reads it back from there.
 
 - [ ] **Step 2: Baseline: the whole suite is green BEFORE any change**
 
@@ -77,21 +78,21 @@ node --version
 npm --version
 ```
 
-Expected: `v22.x` or higher. If node is older or missing, stop and tell the controller: Tasks 1–7 still work without it, Task 8 and the hand checklist of plan A3 do not. Do this BEFORE the `ptest` helper below swaps `HOME` (node may be found through `~`).
+Expected: `v22.x` or higher. If node is older or missing, stop and tell the controller: Tasks 1–7 still work without it, Task 8 and the hand checklist of plan A3 do not. Run it as it is: the `ptest` helper below sets `HOME` only for the one command it runs (node may be found through `~`).
 
 - [ ] **Step 4: Create the mutation script outside the repo**
 
-Copy the script of **Appendix A** to a directory outside the repository and remember it:
+Copy the script of **Appendix A** to a fixed directory outside the repository. Its path is derived, not remembered: every block below starts with the same `MUT=` line:
 
 ```bash
-MUT="$(mktemp -d)"
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"; mkdir -p "$MUT"
 # write Appendix A to "$MUT/mutate.py"
 python3 -B -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$MUT/mutate.py" && echo syntax-ok
 ```
 
 Expected: `syntax-ok`.
 
-- [ ] **Step 5: Define the isolated test helper (re-define it in every new shell)**
+- [ ] **Step 5: Define the isolated test helper (every block that runs `ptest` defines it again on its first line)**
 
 ```bash
 ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
@@ -375,6 +376,27 @@ class Abort(unittest.TestCase):
         self.assertTrue(c.closed)
 
 
+class Wedged(unittest.TestCase):
+    def test_close_returns_while_a_write_is_stuck_on_a_full_pipe(self):
+        r, w = os.pipe()                                      # з другого кінця ніхто не читає: труба заповниться, запис застрягне
+        ri, wi = os.pipe()
+        self.addCleanup(os.close, wi)
+        self.addCleanup(os.close, r)                           # виконається першим: запис, що застряг, отримає EPIPE і не лишиться висіти
+        c = acp.Client(os.fdopen(w, 'wb'), io.BufferedReader(os.fdopen(ri, 'rb', buffering=0))).start()
+
+        def big():
+            try:
+                c.start_request('session/prompt', {'prompt': 'x' * (3 * 1024 * 1024)})
+            except (acp.AcpClosed, OSError, ValueError):
+                pass
+        threading.Thread(target=big, daemon=True).start()
+        self.assertTrue(wait_for(lambda: c._wlock.locked()), 'запис мусить застрягти на повній трубі')
+        done = threading.Event()
+        threading.Thread(target=lambda: (c.close(), done.set()), daemon=True).start()
+        self.assertTrue(done.wait(3), 'close() не чекає на запис, що застряг: інакше сигнали групі ніколи б не пішли')
+        self.assertTrue(c.closed)
+
+
 if __name__ == '__main__':
     unittest.main()
 ```
@@ -384,6 +406,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_acp
 ```
 
@@ -415,6 +438,13 @@ class AcpError(Exception):
 
 class AcpClosed(Exception):
     """Зʼєднання закрито (агент завершився чи клієнт закрито), поки запит чекав відповіді."""
+
+
+def _close_quietly(stream):
+    try:
+        stream.close()
+    except (OSError, ValueError):
+        pass
 
 
 class Incoming:
@@ -520,12 +550,10 @@ class Client:
         self._send({'jsonrpc': '2.0', 'method': method, 'params': params if params is not None else {}})
 
     def close(self):
-        """Закрити запис (агент побачить EOF) і розбудити всіх очікувачів."""
+        """Закрити запис (агент побачить EOF) і розбудити всіх очікувачів. Потік закривається окремим потоком: запис, що застряг на повній
+        трубі (адаптер не читає stdin), тримає замок потоку, і `close()` чекав би на нього вічно — а сигнали групі так і не пішли б."""
         self._finish()
-        try:
-            self._out.close()
-        except (OSError, ValueError):
-            pass
+        threading.Thread(target=_close_quietly, args=(self._out,), name='acp-out-close', daemon=True).start()
 
     def abort(self):
         """Процес агента помер, а кінець труби тримає його нащадок (EOF не прийде): розбудити очікувачів і сказати про закриття — один раз."""
@@ -609,17 +637,19 @@ _CLOSED = object()
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_acp
 ```
 
-Expected: `Ran 15 tests` … `OK`.
+Expected: `Ran 16 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (out-of-order responses go to their own request; error responses raise)**
+- [ ] **Step 5: Mutation proof (out-of-order responses go to their own request; error responses raise; no leaked waiter; the line cap; one answer per request; close never waits on a stuck writer)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" acp-no-id-match acp-drops-errors
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" acp-no-id-match acp-drops-errors acp-wait-leaks-the-waiter acp-line-cap-off acp-respond-twice acp-close-waits-on-the-writer
 ```
 
 Expected: every line starts with `killed`:
@@ -627,6 +657,10 @@ Expected: every line starts with `killed`:
 ```text
 killed      acp-no-id-match
 killed      acp-drops-errors
+killed      acp-wait-leaks-the-waiter
+killed      acp-line-cap-off
+killed      acp-respond-twice
+killed      acp-close-waits-on-the-writer
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -645,7 +679,7 @@ The fake agent replays NDJSON scenarios on the shapes of spec §4a (`initialize`
 
 **Files:**
 - Create: `tests/fixtures/acp/fake_agent.py`
-- Create: `tests/fixtures/acp/scenarios/*.ndjson (20 files)`
+- Create: `tests/fixtures/acp/scenarios/*.ndjson (21 files)`
 - Test: `tests/test_fake_agent.py`
 
 - [ ] **Step 1: Write the failing test (shapes + a scrub guard)**
@@ -744,6 +778,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_fake_agent
 ```
 
@@ -920,7 +955,7 @@ if __name__ == '__main__':
 
 - [ ] **Step 4: Create the scenarios**
 
-Create the 20 scenario files. A line is one JSON object; `include`, `on`/`do`, `reply`, `notify`, `request`, `wait`, `sleep`, `crash`, `spawn_bg`, `spawn_hold` and the `<IMGROOT>` placeholder are explained in the docstring of the agent.
+Create the 21 scenario files. A line is one JSON object; `include`, `on`/`do`, `reply`, `notify`, `request`, `wait`, `sleep`, `crash`, `spawn_bg`, `spawn_hold` and the `<IMGROOT>` placeholder are explained in the docstring of the agent.
 
 **`tests/fixtures/acp/scenarios/auth_error.ndjson`**
 
@@ -933,11 +968,11 @@ Create the 20 scenario files. A line is one JSON object; `include`, `on`/`do`, `
 **`tests/fixtures/acp/scenarios/bg_crash.ndjson`**
 
 ```text
-# фонова оболонка в окремій сесії, потім адаптер падає: нащадка знайдуть лише знімки
+# фонова оболонка в окремій сесії, потім адаптер падає: нащадка знайдуть лише знімки (0,8 с: знімки кожні 0,05 с мусять встигнути й під навантаженням)
 {"include": "handshake"}
 {"on": "session/prompt", "do": [
   {"spawn_bg": true},
-  {"sleep": 0.3},
+  {"sleep": 0.8},
   {"crash": 3}
 ]}
 ```
@@ -1158,11 +1193,20 @@ Create the 20 scenario files. A line is one JSON object; `include`, `on`/`do`, `
 ]}
 ```
 
+**`tests/fixtures/acp/scenarios/weird_result.ndjson`**
+
+```text
+# відповідь на session/prompt — рядок, а не словник: хід усе одно мусить закінчитись (чат не лишається «біжучим»)
+{"include": "handshake"}
+{"on": "session/prompt", "do": [{"reply": "oops"}]}
+```
+
 - [ ] **Step 5: Run it green**
 
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_fake_agent
 ```
 
@@ -1173,6 +1217,7 @@ Expected: `Ran 5 tests` … `OK`.
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" fixture-has-email fixture-has-local-path fixture-has-real-uuid fake-agent-ignores-stdin-close
 ```
 
@@ -1451,6 +1496,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_policy
 ```
 
@@ -1675,17 +1721,19 @@ def build_answer(ask, answers):
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_policy
 ```
 
 Expected: `Ran 33 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (each limit of the auto-allow rule, the own-image shape, the full-command card and the answer builder)**
+- [ ] **Step 5: Mutation proof (each limit of the auto-allow rule, the own-image shape, the full-command card, the answer builder, the form parser and the UI modes)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" auto-allows-everything auto-tool-list-widened auto-read-kind-dropped auto-reads-outside-roots inside-no-realpath auto-picks-always own-image-session-ignored own-image-depth-ignored own-image-folder-ignored own-image-ext-ignored own-image-root-not-checked own-image-no-realpath card-truncated-never card-full-dropped answer-accepts-any-value text-keeps-control-chars
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" auto-allows-everything auto-tool-list-widened auto-read-kind-dropped auto-reads-outside-roots inside-no-realpath auto-picks-always own-image-session-ignored own-image-depth-ignored own-image-folder-ignored own-image-ext-ignored own-image-root-not-checked own-image-no-realpath card-truncated-never card-full-dropped answer-accepts-any-value text-keeps-control-chars policy-server-not-checked policy-outside-never policy-selected-kind-unchecked policy-reject-falls-to-allow policy-clean-text-uncapped policy-custom-text-anywhere policy-multi-not-a-list policy-non-form-accepted policy-modes-allow-bypass
 ```
 
 Expected: every line starts with `killed`:
@@ -1707,6 +1755,15 @@ killed      card-truncated-never
 killed      card-full-dropped
 killed      answer-accepts-any-value
 killed      text-keeps-control-chars
+killed      policy-server-not-checked
+killed      policy-outside-never
+killed      policy-selected-kind-unchecked
+killed      policy-reject-falls-to-allow
+killed      policy-clean-text-uncapped
+killed      policy-custom-text-anywhere
+killed      policy-multi-not-a-list
+killed      policy-non-form-accepted
+killed      policy-modes-allow-bypass
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -1835,6 +1892,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_store
 ```
 
@@ -1978,17 +2036,19 @@ class ChatIndex:
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_store
 ```
 
 Expected: `Ran 11 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (validation of defaults and index scoping)**
+- [ ] **Step 5: Mutation proof (validation of defaults, index scoping, file contents never trusted, preview capped)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" default-mode-bypass defaults-accept-any-mode defaults-accept-any-option index-writes-unknown-fields index-list-crosses-tasks
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" default-mode-bypass defaults-accept-any-mode defaults-accept-any-option index-writes-unknown-fields index-list-crosses-tasks store-get-trusts-file-mode store-preview-uncapped
 ```
 
 Expected: every line starts with `killed`:
@@ -1999,6 +2059,8 @@ killed      defaults-accept-any-mode
 killed      defaults-accept-any-option
 killed      index-writes-unknown-fields
 killed      index-list-crosses-tasks
+killed      store-get-trusts-file-mode
+killed      store-preview-uncapped
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -2015,7 +2077,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (processes, environment, SIGKILL, background-shell reaping). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The adapter runs in its own session and process group with an environment built FROM NOTHING (`HOME USER LOGNAME SHELL PATH LANG TMPDIR LC_ALL`, proxy variables, `CLAUDE_CODE_EXECUTABLE`; `TMPDIR` is passed as it is; the directories of node and of `claude` are prepended to `PATH`, without repeats): never `ANTHROPIC_*`, `CLAUDE_CODE_*` or `AI_AGENT` of the parent. Stop = close stdin, SIGTERM to the group, SIGKILL after the grace period. Background shells that left the group are found by a `ps -axo pid=,ppid=,lstart=` snapshot and killed only when pid AND start time still match, so a reused pid is never hit. `stop` must never block on a descendant that still holds a pipe.
+The adapter runs in its own session and process group with an environment built FROM NOTHING (`HOME USER LOGNAME SHELL PATH LANG TMPDIR LC_ALL`, proxy variables, `CLAUDE_CODE_EXECUTABLE`; `TMPDIR` is passed as it is; the directories of node and of `claude` are prepended to `PATH`, without repeats): never `ANTHROPIC_*`, `CLAUDE_CODE_*` or `AI_AGENT` of the parent. Stop = close stdin (in a daemon thread, so a writer stuck on a full pipe cannot keep the signals from going out), SIGTERM to the group, SIGKILL after the grace period. Background shells that left the group are found by a `ps -axo pid=,ppid=,lstart=` snapshot and killed only when pid AND start time still match, so a reused pid is never hit. `stop` must never block on a descendant that still holds a pipe.
 
 **Files:**
 - Create: `app/agent_proc.py`
@@ -2033,6 +2095,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -2152,6 +2215,23 @@ class Process(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 5, 'SIGTERM нащадок ігнорує й тримає трубу: закриття труб не сміє чекати на нього')
         self.assertFalse(p.alive())
 
+    def test_an_adapter_that_does_not_read_stdin_is_still_stopped(self):
+        p = self.proc('import time\ntime.sleep(60)')                # stdin не читає: велика відправка застряє на повній трубі
+        stdin = p.popen.stdin
+
+        def flood():
+            try:
+                stdin.write(b'x' * 3_000_000)
+                stdin.flush()
+            except (OSError, ValueError):
+                pass
+        threading.Thread(target=flood, daemon=True).start()
+        time.sleep(0.3)
+        done = threading.Event()
+        threading.Thread(target=lambda: (p.stop(grace=0.3), done.set()), daemon=True).start()
+        self.assertTrue(done.wait(5), 'stop не чекає на запис, що застряг: SIGTERM і SIGKILL мусять піти')
+        self.assertFalse(p.alive())
+
 
 class Log(unittest.TestCase):
     def test_log_is_capped_and_rotated_once(self):
@@ -2174,6 +2254,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_proc
 ```
 
@@ -2333,10 +2414,9 @@ class Proc:
             self.reaper.remember(self.pid)                 # останній знімок — поки адаптер ще живий
         except Exception:  # noqa: BLE001
             pass
-        try:
-            self.popen.stdin.close()
-        except (OSError, ValueError):
-            pass
+        # stdin закриваємо окремим потоком: адаптер, що не читає stdin, тримає запис на повній трубі (замок потоку), і `close()` чекав би
+        # на нього вічно, так і не дійшовши до сигналів групі.
+        threading.Thread(target=_close, args=(self.popen.stdin,), name='agent-stdin-close', daemon=True).start()
         self._killpg(signal.SIGTERM)
         deadline = time.monotonic() + grace
         while self.alive() and time.monotonic() < deadline:
@@ -2364,17 +2444,19 @@ class Proc:
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_proc
 ```
 
-Expected: `Ran 9 tests` … `OK` (about one second).
+Expected: `Ran 10 tests` … `OK` (about two seconds).
 
-- [ ] **Step 5: Mutation proof (clean env, PATH, SIGKILL, pid+lstart match, reaping, non-blocking pipe close)**
+- [ ] **Step 5: Mutation proof (clean env, PATH, SIGKILL, pid+lstart match, reaping, non-blocking pipe close, stdin closed without blocking, log rotation)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" env-leak-anthropic env-no-claude-exe path-extra-not-deduped stop-no-sigkill reaper-ignores-lstart stop-skips-reap stop-skips-remember close-blocking
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" env-leak-anthropic env-no-claude-exe path-extra-not-deduped stop-no-sigkill reaper-ignores-lstart stop-skips-reap stop-skips-remember close-blocking stop-closes-stdin-inline proc-log-never-rotates
 ```
 
 Expected: every line starts with `killed`:
@@ -2388,6 +2470,8 @@ killed      reaper-ignores-lstart
 killed      stop-skips-reap
 killed      stop-skips-remember
 killed      close-blocking
+killed      stop-closes-stdin-inline
+killed      proc-log-never-rotates
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -2412,7 +2496,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (process lifecycle, permissions, cancel order, background-shell reaping, hooks off). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests; a failed `mode` apply, a missing launcher or any unlisted exception ends in `error` with no adapter left running; a dead channel never leaves a card open; the exit of the adapter closes the channel even when a descendant still holds its stdout): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent, but only once `session/prompt` is on the wire (`Client.start_request` writes under the write lock; `Chat._prompt_gate` orders the two: a stop that comes earlier makes `_run` send no prompt at all and end the turn as cancelled, because the adapter would ignore a cancel that overtook its prompt); `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the chat TMPDIR (`<home>/agent/tmp/<chat>`) is created for the adapter's image folder and removed on close.
+One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests; a failed `mode` apply, a missing launcher or any unlisted exception ends in `error` with no adapter left running; a dead channel never leaves a card open; the exit of the adapter closes the channel even when a descendant still holds its stdout): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent, but only once `session/prompt` is on the wire (`Client.start_request` writes under the write lock; `Chat._prompt_gate` orders the two: a stop that comes earlier makes `_run` send no prompt at all and end the turn as cancelled, because the adapter would ignore a cancel that overtook its prompt); `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the adapter's image folder is Claude's own `/tmp/claude-<uid>` (`Deps.image_root`), not a folder of ours. Three rules of review round 2: a config value is stored in the chat spec ONLY when the adapter confirmed it (an unconfirmed `mode` must never be remembered as applied, or a restart would run in the adapter's `auto`); any exception from the turn thread (for example a `session/prompt` result that is not an object) ends the turn with a `protocol` error, so `on_end` runs and the hub slot is released; a Stop that cannot reach the adapter because the prompt write is stuck on a full pipe (the adapter does not read its stdin) waits at most `CANCEL_WIRE_WAIT_S`, then stops the adapter (the chat goes to `error`, «Перезапустити» reloads the session). Only the prompt can fill the pipe: every other write to the adapter is a few hundred bytes, so `cancel` is the one caller that has to wait behind the prompt write.
 
 **Files:**
 - Create: `app/agent_runner.py`
@@ -2424,6 +2508,8 @@ Create `tests/test_agent_runner.py`. The first class pins the spec update of 8ea
 
 ```python
 """Чат агента (`app/agent_runner.py`) проти фальшивого агента ACP: сесія, налаштування, дозволи, питання, скасування, помилки, процеси."""
+import ast
+import glob
 import json
 import os
 import shutil
@@ -2582,6 +2668,27 @@ class Session(unittest.TestCase):
                 h.chat.run_turn([{'type': 'text', 'text': 'go'}])
             self.assertEqual(h.sent('session/prompt'), [], scenario)
 
+    def test_a_mode_the_adapter_did_not_confirm_is_not_stored_so_a_restart_cannot_run_in_the_adapters_auto(self):
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='acceptEdits')
+        h = Harness(self, 'mode_stale', spec=spec)
+        h.spec.task_dir = h.task
+        h.chat.open()
+        self.assertEqual((h.chat.state, h.spec.mode), ('error', 'acceptEdits'))          # адаптер сказав «ок», але лишив `auto`: у чаті записано не `auto`
+        sc = os.path.join(HERE, 'fixtures', 'acp', 'scenarios', 'load_replay.ndjson')
+        h.deps.launch_argv = lambda: [sys.executable, '-B', FAKE, sc, '--log', h.log, '--bgpid', h.bgpid, '--imgroot', h.imgroot]
+        h.chat.open()                                                                    # «Перезапустити»: справний адаптер
+        self.assertEqual((h.chat.state, h.chat.current('mode')), ('idle', 'acceptEdits'))
+        self.assertEqual(len(h.sent('session/set_config_option')), 2, 'і при перезапуску режим застосовано викликом, а не прийнято за «вже є»')
+
+    def test_a_config_change_the_adapter_ignored_is_not_stored(self):
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='auto')
+        h = Harness(self, 'mode_stale', spec=spec)
+        h.spec.task_dir = h.task
+        h.chat.open()                                                                    # режим уже `auto`: виклику нема, чат вільний
+        self.assertEqual(h.chat.state, 'idle')
+        h.chat.set_config('mode', 'plan')                                                # адаптер каже «ок», але лишає `auto`
+        self.assertEqual((h.chat.current('mode'), h.spec.mode), ('auto', 'auto'), 'записується лише те, що адаптер підтвердив')
+
     def test_a_stored_mode_equal_to_the_adapters_current_one_needs_no_call(self):
         spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='auto')
         h = Harness(self, 'handshake', spec=spec)
@@ -2590,8 +2697,10 @@ class Session(unittest.TestCase):
         self.assertEqual((h.chat.state, h.sent('session/set_config_option')), ('idle', []))
 
     def test_unlisted_failures_of_open_end_in_error_without_a_leaked_adapter(self):
+        homes = []
         for what in ('no_argv', 'bad_launch', 'mcp_raises', 'null_result'):
             h = Harness(self, 'handshake')
+            homes.append(h.home)
             if what == 'no_argv':
                 h.deps.launch_argv = lambda: None
             elif what == 'bad_launch':
@@ -2607,7 +2716,7 @@ class Session(unittest.TestCase):
             self.assertEqual(h.of('error')[0]['kind'], 'process', what)
             if what == 'no_argv':
                 self.assertEqual(h.of('error')[0]['text'], 'adapter not installed')
-        self.assertEqual(alive_fakes(), [], 'адаптер не лишається висіти')
+        self.assertEqual(alive_fakes(homes), [], 'адаптер не лишається висіти')
 
     def test_open_twice_starts_one_adapter(self):
         h = Harness(self, 'handshake')
@@ -2626,11 +2735,13 @@ class Session(unittest.TestCase):
         self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'process'))
 
 
-def alive_fakes():
-    """Живі процеси фальшивого агента (страховка від сиріт; без `pgrep -f`, який збігається сам із собою)."""
+def alive_fakes(homes):
+    """Живі фальшиві агенти ЦИХ чатів (страховка від сиріт; без `pgrep -f`, який збігається сам із собою). Рядок `ps` мусить містити домівку
+    одного з харнесів (`--log <домівка>/fake.log` в argv): фальшиві агенти чужого прогону (паралельний набір, жива суіта) тест не чіпають."""
     import subprocess
     out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
-    return [ln for ln in out.splitlines() if len(ln.split(None, 1)) == 2 and ln.split(None, 1)[1].startswith(('python', sys.executable)) and 'fake_agent.py' in ln]
+    return [ln for ln in out.splitlines() if len(ln.split(None, 1)) == 2 and ln.split(None, 1)[1].startswith(('python', sys.executable))
+            and 'fake_agent.py' in ln and any(h in ln for h in homes)]
 
 
 class Env(unittest.TestCase):
@@ -2775,6 +2886,17 @@ class Turns(unittest.TestCase):
         self.assertEqual(h.chat.state, 'error')
         self.assertEqual(h.of('error')[-1]['kind'], 'process')
         self.assertEqual(h.of('turn_end')[0]['stopReason'], 'error')
+
+    def test_a_result_that_is_not_an_object_still_ends_the_turn_and_frees_the_chat(self):
+        h = Harness(self, 'weird_result')
+        h.chat.open()
+        ended = []
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}], on_end=ended.append)
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: ended))
+        self.assertEqual((h.chat.state, ended), ('idle', ['error']))
+        self.assertEqual(h.of('error')[0]['kind'], 'protocol')
+        self.assertEqual(h.of('turn_end')[0]['error'], 'protocol')
 
     def test_restart_after_crash_loads_the_session(self):
         h = Harness(self, 'crash')
@@ -2957,6 +3079,32 @@ class Asks(unittest.TestCase):
         h.chat.open()
         self.assertFalse(h.chat.cancel())
 
+    def test_a_stop_behind_a_stuck_prompt_write_is_bounded_and_ends_the_adapter(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def stuck(method, params=None):               # запис промпта, що не повертається: адаптер не читає stdin
+            entered.set()
+            release.wait(30)
+            raise ar.acp.AcpClosed()
+        h.chat._client.start_request = stuck
+        old, ar.CANCEL_WIRE_WAIT_S = ar.CANCEL_WIRE_WAIT_S, 0.3
+        self.addCleanup(setattr, ar, 'CANCEL_WIRE_WAIT_S', old)
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(entered.wait(8))
+        box = {}
+        t = threading.Thread(target=lambda: box.update(r=h.chat.cancel()), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive(), '«Стоп» не висить позаду запису, що застряг')
+        self.assertTrue(box.get('r'))
+        self.assertTrue(wait_for(lambda: h.chat._proc is None), 'адаптер, якому «Стоп» не доставити, зупинено')
+        release.set()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.state, 'error')
+
 
 def alive(pid):
     try:
@@ -3043,6 +3191,38 @@ class Privacy(unittest.TestCase):
             self.assertIn(secret, f.read(), 'сам агент текст отримав: інакше перевірка вище порожня')
 
 
+def session_list_calls_without_cwd(source):
+    """Номери рядків, де рядок-метод `session/list` стоїть у виклику без слова `cwd` (спека: список сесій завжди з `cwd`, інакше адаптер
+    віддав би сесії всіх тек). Згадки в коментарях і docstring не рахуються: беремо лише рядок рівно `session/list`."""
+    tree = ast.parse(source)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    bad = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and node.value == 'session/list':
+            call = parents.get(node)
+            while call is not None and not isinstance(call, ast.Call):
+                call = parents.get(call)
+            if call is None or 'cwd' not in (ast.get_source_segment(source, call) or ''):
+                bad.append(node.lineno)
+    return bad
+
+
+class Guards(unittest.TestCase):
+    def test_the_guard_itself(self):
+        self.assertEqual(session_list_calls_without_cwd("c.request('session/list', {'cwd': d})"), [])
+        self.assertEqual(session_list_calls_without_cwd("c.request('session/list', {})"), [1])
+        self.assertEqual(session_list_calls_without_cwd("M = 'session/list'"), [1])
+        self.assertEqual(session_list_calls_without_cwd('"""session/list in a docstring"""\n# session/list in a comment\n'), [])
+
+    def test_no_call_of_session_list_in_app_goes_without_cwd(self):
+        """Сьогодні `session/list` не кличе ніхто, тож тест проходить і порожнім: він стереже майбутній виклик (без `cwd` адаптер віддав би сесії всіх тек)."""
+        bad = []
+        for path in sorted(glob.glob(os.path.join(ROOT, 'app', '*.py'))):
+            with open(path, encoding='utf-8') as f:
+                bad += [(os.path.basename(path), n) for n in session_list_calls_without_cwd(f.read())]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()
 ```
@@ -3052,6 +3232,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_runner
 ```
 
@@ -3081,6 +3262,7 @@ CONFIG_ORDER = ('model', 'effort', 'fast', 'mode')
 INIT_TIMEOUT_S = 30
 SESSION_TIMEOUT_S = 60
 CONFIG_TIMEOUT_S = 30
+CANCEL_WIRE_WAIT_S = 5      # скільки «Стоп» чекає, поки запис промпта звільнить канал; далі адаптер зупиняється (він не читає stdin)
 
 
 class Busy(Exception):
@@ -3274,8 +3456,8 @@ class Chat:
                                    {'sessionId': self.spec.acp_session, 'configId': config_id, 'value': value}, timeout=CONFIG_TIMEOUT_S)
         if isinstance(res, dict) and isinstance(res.get('configOptions'), list):
             self.options = res['configOptions']            # відповідь — істина; луна `config_option_update` її не перекриває
-        if config_id in CONFIG_ORDER:
-            setattr(self.spec, config_id, self.current(config_id))
+        if config_id in CONFIG_ORDER and self.current(config_id) == value:      # у чаті лишається тільки підтверджене адаптером: інакше перезапуск
+            setattr(self.spec, config_id, value)                                 # побачить «вже застосовано» і піде в адаптерному `auto`
         self._emit('config', {'options': self.options, 'held': dict(self.held)})
 
     def set_config(self, config_id, value):
@@ -3463,6 +3645,9 @@ class Chat:
             self._emit('error', {'kind': err_kind, 'text': str(e.message)[:200]})
         except acp.AcpClosed:
             err_kind = 'process'
+        except Exception as e:  # noqa: BLE001 — нестандартна відповідь (не словник тощо) не лишає хід «біжучим»: він усе одно закінчується й звільняє слот
+            err_kind = 'protocol'
+            self._emit('error', {'kind': 'protocol', 'text': type(e).__name__})
         finally:
             stop.set()
         with self._lock:
@@ -3483,16 +3668,25 @@ class Chat:
                 pass
 
     def cancel(self):
-        """Стоп: спершу відповісти на всі відкриті запити, тоді `session/cancel`. → чи було що скасовувати."""
+        """Стоп: спершу відповісти на всі відкриті запити, тоді `session/cancel`. → чи було що скасовувати.
+
+        Позаду запису промпта «Стоп» чекає не довше `CANCEL_WIRE_WAIT_S`: запис великого промпта (зображення) застряє на повній трубі, коли
+        адаптер не читає stdin, і `session/cancel` йому не доставити. Єдине чесне «Стоп» тоді — зупинити адаптер (чат стане `error`, а
+        «Перезапустити» відкриє сесію наново). Решта записів до адаптера малі й відбуваються, поки він читає."""
         with self._lock:
             if self.state not in ('running', 'waiting'):
                 return False
             self._cancelled = True
         self._drop_pending()
         client = self._client
-        with self._prompt_gate:
+        if not self._prompt_gate.acquire(timeout=CANCEL_WIRE_WAIT_S):
+            threading.Thread(target=self._stop_process, name='agent-wedged-stop-' + self.spec.chat_id, daemon=True).start()
+            return True
+        try:
             self._cancelled = True
             on_the_wire = self._prompt_sent
+        finally:
+            self._prompt_gate.release()
         if client is not None and on_the_wire:        # промпт ще не пішов — `_run` побачить прапорець і не відправить його взагалі
             try:
                 client.notify('session/cancel', {'sessionId': self.spec.acp_session})
@@ -3525,8 +3719,9 @@ class Chat:
             self._set_state('error')
 
     def _stop_process(self):
-        c, p = self._client, self._proc
-        self._client = self._proc = None
+        with self._lock:                      # «Стоп» застряглого запису й сам хід можуть зупиняти процес одночасно: другий уже нічого не знайде
+            c, p = self._client, self._proc
+            self._client = self._proc = None
         if c is not None:
             c.close()
         if p is not None:
@@ -3547,16 +3742,18 @@ class Chat:
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_runner
 ```
 
-Expected: `Ran 46 tests` … `OK` (a few seconds).
+Expected: `Ran 52 tests` … `OK` (a few seconds).
 
 - [ ] **Step 5: Mutation proof (the session/new + initialize parameter test (coordinator update))**
 
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" hooks-not-disabled setting-sources-sent no-elicitation-cap
 ```
 
@@ -3575,6 +3772,7 @@ killed      no-elicitation-cap
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" runner-mode-not-last runner-trusts-config-echo runner-cancel-skips-drop-pending runner-held-never-applied runner-bypass-allowed
 ```
 
@@ -3595,6 +3793,7 @@ killed      runner-bypass-allowed
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" apply-mode-failure-ignored open-unlisted-exception-not-caught open-no-argv-check open-reentrancy
 ```
 
@@ -3614,6 +3813,7 @@ killed      open-reentrancy
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" respond-closed-not-swallowed cancel-no-client-guard onclose-ignores-closing no-back-to-running
 ```
 
@@ -3633,6 +3833,7 @@ killed      no-back-to-running
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" runner-auto-reads-everything runner-path-not-extended runner-no-snapshots runner-no-exit-watch acp-abort-silent
 ```
 
@@ -3653,6 +3854,7 @@ killed      acp-abort-silent
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" rate-not-kept rate-not-reset auth-status-not-dropped held-single-pass config-vs-turn-race
 ```
 
@@ -3668,7 +3870,36 @@ killed      config-vs-turn-race
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
 
-- [ ] **Step 11: Commit**
+- [ ] **Step 11: Mutation proof (one turn at a time, stop rules, an odd result, unconfirmed config, privacy, the repo guard)**
+
+From the repo root:
+
+```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" runner-second-turn-allowed runner-cancel-allows runner-cancel-when-idle-true runner-answer-kind-unchecked runner-ignores-a-stop-before-the-prompt runner-marks-the-prompt-sent-before-the-write runner-cancel-is-sent-unconditionally cancel-waits-for-the-wire-forever cancel-wedged-leaves-the-adapter run-unlisted-exception-not-caught config-records-unconfirmed runner-logs-the-prompt session-list-without-cwd
+```
+
+Expected: every line starts with `killed`:
+
+```text
+killed      runner-second-turn-allowed
+killed      runner-cancel-allows
+killed      runner-cancel-when-idle-true
+killed      runner-answer-kind-unchecked
+killed      runner-ignores-a-stop-before-the-prompt
+killed      runner-marks-the-prompt-sent-before-the-write
+killed      runner-cancel-is-sent-unconditionally
+killed      cancel-waits-for-the-wire-forever
+killed      cancel-wedged-leaves-the-adapter
+killed      run-unlisted-exception-not-caught
+killed      config-records-unconfirmed
+killed      runner-logs-the-prompt
+killed      session-list-without-cwd
+```
+
+`SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
+
+- [ ] **Step 12: Commit**
 
 ```bash
 git add -- app/agent_runner.py tests/test_agent_runner.py
@@ -3680,7 +3911,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (runs npm and the login shell). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-Answers «can this machine run agent mode?»: node ≥ 22 (found the way `serve._node_bin` does, passed in as `find_node`), the pinned adapter installed under `<DEAI_HOME>/agents/claude-acp/<version>/` (with a `.lock.sha256` mark: a changed lockfile for the same version means «needs update») with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund` from the repo lockfile, the user's own `claude` (PATH, usual locations, then a login shell), and `claude auth status` (both probes run in the same clean environment as the adapter, so a stray `ANTHROPIC_API_KEY` can never turn the row green). A failed npm run reports one line without npm's «complete log» path. Nothing slow runs twice a minute (60 s cache). Only the account state is kept: never an email. The test seam `DEAI_AGENT_ADAPTER_CMD` (a JSON argv) replaces node plus adapter and is honoured ONLY when `isolation.isolated()` is true.
+Answers «can this machine run agent mode?»: node ≥ 22 (found the way `serve._node_bin` does, passed in as `find_node`), the pinned adapter installed under `<DEAI_HOME>/agents/claude-acp/<version>/` (with a `.lock.sha256` mark: a changed lockfile for the same version means «needs update») with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund` from the repo lockfile, the user's own `claude` (PATH, usual locations, then a login shell), and `claude auth status` (both probes run in the same clean environment as the adapter, so a stray `ANTHROPIC_API_KEY` can never turn the row green). A failed npm run reports one line without npm's «complete log» path. Nothing slow runs twice a minute (60 s cache; the probe runs OUTSIDE the lock, so a slow `zsh -lic` never blocks `install()`; `claude_path()`, asked on every chat open, shares the same 60 s lifetime and `fresh=True` re-checks both; both probes get node's and `claude`'s directories first on `PATH`, like the adapter). Only the account state is kept: never an email. Round 2: `install()` that cannot proceed leaves a visible state (`no-pin` → `adapter.state = 'error'`, `adapter.error = 'no-pin'`); every value `adapter.error` can take is in one constant, `ADAPTER_ERRORS` (stable short codes; the only other value is npm's own last line, `npm_reason`), so plans A3 and A4 can map codes to human text; a same-version reinstall (a lockfile change) is refused while agents work (`install()` → `'busy'`; the `Runtime` gets the sensor as `busy=`, `agent_hub.Hub.busy` in plan A2), and never replaces files under a running adapter, not even when a turn starts while npm is running. The test seam `DEAI_AGENT_ADAPTER_CMD` (a JSON argv) replaces node plus adapter and is honoured ONLY when `isolation.isolated()` is true.
 
 **Files:**
 - Create: `app/agent_runtime.py`
@@ -3692,11 +3923,13 @@ Create `tests/test_agent_runtime.py`:
 
 ```python
 """Середовище режиму агента (`app/agent_runtime.py`): node, `claude`, вхід, адаптер і його встановлення — без мережі й без справжніх програм."""
+import ast
 import json
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -3868,6 +4101,65 @@ class Snapshot(Base):
         self.assertGreater(len(self.calls), n)
         r.snapshot(fresh=True)
 
+    def test_claude_is_looked_up_once_a_minute_and_again_on_fresh(self):
+        t, seen, found = [0], [], ['/c/claude']
+
+        def which(name):
+            seen.append(name)
+            return found[0]
+        r = self.runtime(which=which, clock=lambda: t[0])
+        self.assertEqual((r.claude_path(), r.claude_path()), ('/c/claude', '/c/claude'))
+        self.assertEqual(len(seen), 1, 'кожне відкриття чату не гоняє пошук `claude` (для nvm це login-shell)')
+        t[0] = 30
+        r.claude_path()
+        self.assertEqual(len(seen), 1)
+        t[0] = 61
+        r.claude_path()
+        self.assertEqual(len(seen), 2)
+        found[0] = None
+        self.assertEqual(r.claude_path(), '/c/claude', 'у межах хвилини — з кешу')
+        self.assertIsNone(r.find_claude(fresh=True))
+        self.assertEqual(len(seen), 3)
+
+    def test_a_fresh_snapshot_looks_for_claude_again(self):
+        self.install_adapter()
+        found = ['/c/claude']
+        r = self.runtime(which=lambda n: found[0])
+        self.assertEqual(r.snapshot()['state'], 'ready')
+        found[0] = None
+        self.assertEqual(r.snapshot()['state'], 'ready', 'з кешу')
+        self.assertEqual(r.snapshot(fresh=True)['state'], 'no-claude')
+
+    def test_the_probes_see_the_node_and_claude_dirs_first_on_path(self):
+        self.install_adapter()
+        self.runtime().snapshot()
+        probes = [c for c in self.calls if c[0][0] == '/c/claude']
+        self.assertEqual(len(probes), 2)
+        for argv, env, _cwd in probes:
+            self.assertEqual(env['PATH'], '/n:/c:/usr/bin', argv)
+
+    def test_a_slow_probe_does_not_hold_the_lock_that_install_needs(self):
+        entered, gate = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        real = self.fake_run
+
+        def slow(argv, timeout, env=None, cwd=None):
+            if argv[0] == '/c/claude':
+                entered.set()
+                gate.wait(10)
+            return real(argv, timeout, env=env, cwd=cwd)
+        r = self.runtime(run=slow)
+        probing = threading.Thread(target=r.snapshot, daemon=True)
+        probing.start()
+        self.assertTrue(entered.wait(5))
+        box = []
+        starter = threading.Thread(target=lambda: box.append(r.install()), daemon=True)
+        starter.start()
+        starter.join(3)
+        self.assertEqual(box, ['started'], 'install() не чекає на повільну перевірку')
+        gate.set()
+        probing.join(5)
+
     def test_test_seam_only_in_isolated_runs(self):
         env = {rt.TEST_CMD_ENV: json.dumps(['python3', 'fake.py'])}
         with mock.patch.dict(os.environ, {'DC_NO_OVERVIEW': '1'}):
@@ -3925,7 +4217,70 @@ class Install(Base):
     def test_no_node_or_unpinned_refuses(self):
         self.assertEqual(self.runtime(find_node=lambda n: None).install(), 'no-node')
         write(os.path.join(self.repo, rt.PIN_DIR, 'package.json'), {'dependencies': {PKG: '^1.0.0'}})
-        self.assertEqual(self.runtime().install(), 'no-pin')
+        r = self.runtime()
+        self.assertEqual(r.install(), 'no-pin')
+        snap = r.snapshot()
+        self.assertEqual((snap['state'], snap['adapter']['state'], snap['adapter']['error']), ('error', 'error', 'no-pin'), 'відмова видима, а не мовчазна')
+
+    def test_a_write_failure_is_a_stable_code_not_an_exception_name(self):
+        blocker = os.path.join(self.tmp, 'blocker')
+        write(blocker, 'x')                                          # файл на місці теки домівки: створити теку встановлення неможливо
+        r = self.runtime(home=blocker)
+        r.install()
+        self.assertEqual(r.snapshot()['adapter']['error'], 'write-failed')
+
+    def _lock_changed(self):
+        self.install_adapter('1.2.3')
+        write(os.path.join(self.repo, rt.PIN_DIR, 'package-lock.json'), {'lockfileVersion': 3, 'packages': {'x': 1}})      # той самий адаптер, інший lock
+
+    def test_a_same_version_reinstall_is_refused_while_agents_work(self):
+        self._lock_changed()
+        working = [2]
+        r = self.runtime(busy=lambda: working[0])
+        self.assertEqual(r.install(), 'busy')
+        self.assertFalse([c for c in self.calls if c[0][0].endswith('npm')], 'npm навіть не стартував')
+        adapter = r.snapshot()['adapter']
+        self.assertEqual((adapter['state'], adapter['error']), ('needs-update', 'busy'))
+        self.assertTrue(r.adapter_entry('1.2.3'), 'файли під живими адаптерами на місці')
+        working[0] = 0
+        self.assertEqual(r.install(), 'started')
+        self.assertEqual(r.snapshot()['adapter'], {'state': 'ready', 'version': '1.2.3', 'error': None})
+
+    def test_a_new_version_installs_beside_working_agents(self):
+        self.install_adapter('1.0.0')
+        r = self.runtime(busy=lambda: 3)
+        self.assertEqual(r.install(), 'started')
+        self.assertEqual(r.snapshot()['adapter']['state'], 'ready')
+        self.assertTrue(r.adapter_entry('1.0.0'))
+
+    def test_a_turn_that_starts_while_npm_runs_keeps_the_old_files(self):
+        self._lock_changed()
+        working, real_hook = [0], self.install_hook
+
+        def hook(argv, cwd):
+            real_hook(argv, cwd)
+            working[0] = 1                                           # хід почався, поки npm працював
+        self.install_hook = hook
+        r = self.runtime(busy=lambda: working[0])
+        self.assertEqual(r.install(), 'started')
+        adapter = r.snapshot()['adapter']
+        self.assertEqual((adapter['state'], adapter['error']), ('needs-update', 'busy'))
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'agents', 'claude-acp', '1.2.3.installing')))
+        with open(os.path.join(self.home, 'agents', 'claude-acp', '1.2.3', rt.LOCK_MARK), encoding='utf-8') as f:
+            self.assertNotEqual(f.read().strip(), rt.lock_hash(self.repo), 'стару установку не підмінено')
+
+    def test_every_error_code_in_the_module_is_a_listed_code(self):
+        with open(rt.__file__, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        seen = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == 'err' for x in node.targets) \
+                    and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                seen.add(node.value.value)
+            if isinstance(node, ast.Dict):
+                seen |= {v.value for k, v in zip(node.keys, node.values)
+                         if isinstance(k, ast.Constant) and k.value == 'error' and isinstance(v, ast.Constant) and isinstance(v.value, str)}
+        self.assertEqual(seen, set(rt.ADAPTER_ERRORS), 'код помилки є в модулі, але не в ADAPTER_ERRORS (або навпаки): A3/A4 звіряють людський текст з цим переліком')
 
 
 if __name__ == '__main__':
@@ -3937,6 +4292,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_runtime
 ```
 
@@ -3973,6 +4329,10 @@ LOCK_MARK = '.lock.sha256'      # хеш package-lock.json, з яким адап
 NPM_NOISE = re.compile(r'complete log', re.I)
 NPM_ARGS = ('ci', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund')
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+#: УСІ значення `adapter.error`, крім одного: останнього рядка npm (`npm_reason`, до 200 знаків, без шляху журналу). Це короткі стабільні коди,
+#: людський текст до них підбирають плани A3/A4: `no-pin` (у репозиторії нема точної версії адаптера), `adapter-missing` (npm відпрацював, а файлів
+#: адаптера нема), `write-failed` (не вдалося записати теку встановлення), `busy` (той самий адаптер не оновлюють, поки агенти працюють).
+ADAPTER_ERRORS = ('no-pin', 'adapter-missing', 'write-failed', 'busy')
 #: Шов тестів: JSON-список argv замість node+адаптера. Чинний ЛИШЕ в ізольованому прогоні (`isolation.isolated()`).
 TEST_CMD_ENV = 'DEAI_AGENT_ADAPTER_CMD'
 
@@ -4045,8 +4405,11 @@ def parse_auth(out):
 
 class Runtime:
     def __init__(self, *, home, repo_root, find_node, run=run, environ=None, which=shutil.which, login_shell_cmd=None, claude_candidates=CLAUDE_CANDIDATES, clock=time.monotonic,
-                 spawn=None):
+                 spawn=None, busy=None):
         self.home, self.repo_root, self._find_node, self._run = home, repo_root, find_node, run
+        self._busy = busy or (lambda: 0)        # () -> скільки ходів агентів іде зараз (`agent_hub.Hub.busy`, план A2); типово жодного
+        self._claude_hit = None
+        self._claude_lock = threading.Lock()      # окремий від `_lock`: пошук `claude` не чекає на знімок, і навпаки
         self._environ = environ if environ is not None else os.environ
         self._which = which
         self._login = login_shell_cmd or self._login_shell
@@ -4075,7 +4438,19 @@ class Runtime:
             return None
         return argv if isinstance(argv, list) and argv and all(isinstance(x, str) for x in argv) else None
 
-    def find_claude(self):
+    def find_claude(self, fresh=False):
+        """Шлях до `claude`. Знахідка живе стільки, скільки знімок (`CACHE_S`): шлях питає кожне відкриття чату, а для nvm/volta пошук — це
+        login-shell на секунди. `fresh=True` шукає знову."""
+        with self._claude_lock:
+            hit = self._claude_hit
+            if not fresh and hit is not None and self._clock() - hit[0] <= CACHE_S:
+                return hit[1]
+        p = self._find_claude_now()
+        with self._claude_lock:
+            self._claude_hit = (self._clock(), p)
+        return p
+
+    def _find_claude_now(self):
         p = self._which('claude')
         if p:
             return p
@@ -4115,7 +4490,8 @@ class Runtime:
             have = self._read_mark(ver)
             if want is None or have == want:
                 return {'state': 'ready', 'version': ver, 'error': None}
-            return {'state': 'needs-update', 'version': ver, 'error': None}      # lock у репозиторії змінився за тієї ж версії адаптера
+            # lock у репозиторії змінився за тієї ж версії адаптера; невдале оновлення (`busy`, рядок npm) лишає тут свою причину
+            return {'state': 'needs-update', 'version': ver, 'error': self.job['error'] if self.job['state'] == 'failed' else None}
         if self.job['state'] == 'failed':
             return {'state': 'error', 'version': ver, 'error': self.job['error']}
         base = os.path.join(self.home, 'agents', 'claude-acp')
@@ -4129,17 +4505,20 @@ class Runtime:
         except OSError:
             return None
 
-    def _probe(self):
+    def _probe(self, fresh=False):
         node = self._find_node('node')
         if not node:
             nd = {'state': 'none', 'version': None}
         else:
             major, ver = node_major(self._run([node, '--version'], 10)[1])
             nd = {'state': 'ok' if major is not None and major >= NODE_MIN else 'old', 'version': ver}
-        claude = self.find_claude()
+        claude = self.find_claude(fresh)
         cl, au = {'found': False, 'path': None, 'version': None}, {'state': 'unknown', 'method': None}
         if claude:
-            clean = agent_proc.build_env(self._environ, None)      # той самий чистий конверт, що в адаптера: ключ API з оточення не «залогінює» рядок
+            # той самий чистий конверт, що в адаптера: ключ API з оточення не «залогінює» рядок; і ті самі каталоги node та `claude` першими в PATH:
+            # npm-версія `claude` (`#!/usr/bin/env node`) під nvm, запущена з Finder, інакше не знайшла б node (код 127), а «unknown» вважається готовим
+            extra = [d for d in (os.path.dirname(node) if node else '', os.path.dirname(claude)) if d]
+            clean = agent_proc.build_env(self._environ, None, extra)
             cl = {'found': True, 'path': claude, 'version': (self._run([claude, '--version'], 10, env=clean)[1].strip().split() or [None])[0]}
             rc, out, _e = self._run([claude, 'auth', 'status'], 10, env=clean)
             au = parse_auth(out)
@@ -4154,8 +4533,11 @@ class Runtime:
                     'claude': {'found': True, 'path': None, 'version': 'test'}, 'auth': {'state': 'logged-in', 'method': None}}
         with self._lock:
             hit = self._cache
-            if fresh or hit is None or self._clock() - hit[0] > CACHE_S:
-                hit = self._cache = (self._clock(), self._probe())
+            stale = fresh or hit is None or self._clock() - hit[0] > CACHE_S
+        if stale:                                  # повільна перевірка (до ~45 с) поза замком: `install()` і сусідні виклики не чекають на неї
+            probed = (self._clock(), self._probe(fresh))
+            with self._lock:
+                hit = self._cache = probed
         node, claude, auth = hit[1]
         adapter = self._adapter()
         if node['state'] == 'none':
@@ -4175,17 +4557,26 @@ class Runtime:
     # ---------- встановлення ----------
 
     def install(self):
-        """Встановити (чи оновити) закріплений адаптер за клацанням дизайнера. → `'started' | 'running' | 'no-pin' | 'no-node'`."""
+        """Встановити (чи оновити) закріплений адаптер за клацанням дизайнера. → `'started' | 'running' | 'busy' | 'no-pin' | 'no-node'`.
+        Відмова `no-pin` лишає видимий стан (`adapter.state = 'error'`, `adapter.error = 'no-pin'`), `busy` — `adapter.error = 'busy'`: кнопка не
+        буває мовчазною. Той самий адаптер (зміна lock за тієї ж версії) не підміняють, поки агенти працюють: нова версія йде в нову теку."""
         _n, ver = pin(self.repo_root)
         if ver is None:
+            with self._lock:
+                self.job = {'state': 'failed', 'error': 'no-pin'}
             return 'no-pin'
         node = self._find_node('node')
         npm = self._find_node('npm')
         if not node or not npm:
             return 'no-node'
+        same = bool(self.adapter_entry(ver))
+        busy = same and bool(self._busy())          # поза замком: датчик бере замок вузла агента, а той сам питає `snapshot` (взаємний замок)
         with self._lock:
             if self.job['state'] == 'running':
                 return 'running'
+            if busy:
+                self.job = {'state': 'failed', 'error': 'busy'}
+                return 'busy'
             self.job = {'state': 'running', 'error': None}
         self._spawn(lambda: self._install(ver, node, npm))
         return 'started'
@@ -4212,10 +4603,13 @@ class Runtime:
             else:
                 with open(os.path.join(stage, LOCK_MARK), 'w', encoding='utf-8') as f:
                     f.write(lock_hash(self.repo_root) or '')
-                shutil.rmtree(final, ignore_errors=True)
-                os.replace(stage, final)
-        except (OSError, shutil.Error) as ex:
-            err = f'{type(ex).__name__}'
+                if self.adapter_entry(ver) and self._busy():      # хід почався, поки npm працював: під живим адаптером нічого не підміняємо
+                    err = 'busy'
+                else:
+                    shutil.rmtree(final, ignore_errors=True)
+                    os.replace(stage, final)
+        except (OSError, shutil.Error):
+            err = 'write-failed'
         finally:
             if err:
                 shutil.rmtree(stage, ignore_errors=True)
@@ -4236,17 +4630,19 @@ class Runtime:
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_runtime
 ```
 
-Expected: `Ran 17 tests` … `OK`.
+Expected: `Ran 26 tests` … `OK`.
 
-- [ ] **Step 5: Mutation proof (node floor, hardened npm argv, cache, seam gate, clean probe env, entry bounds, npm reason, lock mark)**
+- [ ] **Step 5: Mutation proof (node floor, hardened npm argv, cache, seam gate, clean probe env with node on PATH, entry bounds, npm reason, lock mark, account data, exact pin, one install job, visible refusals, stable codes, no work under a running adapter, probe outside the lock, claude lookup cache)**
 
 From the repo root:
 
 ```bash
-python3 -B "$MUT/mutate.py" runtime-accepts-node-20 npm-runs-install-scripts npm-installs-optional runtime-cache-forever test-seam-ignores-isolation probe-version-inherits-env probe-auth-inherits-env entry-escape entry-prefix-without-sep npm-reason-keeps-log-line lock-mark-ignored
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" runtime-accepts-node-20 npm-runs-install-scripts npm-installs-optional runtime-cache-forever test-seam-ignores-isolation probe-version-inherits-env probe-auth-inherits-env entry-escape entry-prefix-without-sep npm-reason-keeps-log-line lock-mark-ignored runtime-parse-auth-leaks-email runtime-pin-accepts-range runtime-double-install install-no-pin-silent install-ignores-busy install-replaces-under-a-late-turn needs-update-hides-the-error error-code-not-listed write-failure-code-is-an-exception-name snapshot-probes-under-the-lock claude-path-uncached claude-recheck-ignores-fresh probe-fresh-not-passed probe-env-without-node-dir
 ```
 
 Expected: every line starts with `killed`:
@@ -4263,6 +4659,20 @@ killed      entry-escape
 killed      entry-prefix-without-sep
 killed      npm-reason-keeps-log-line
 killed      lock-mark-ignored
+killed      runtime-parse-auth-leaks-email
+killed      runtime-pin-accepts-range
+killed      runtime-double-install
+killed      install-no-pin-silent
+killed      install-ignores-busy
+killed      install-replaces-under-a-late-turn
+killed      needs-update-hides-the-error
+killed      error-code-not-listed
+killed      write-failure-code-is-an-exception-name
+killed      snapshot-probes-under-the-lock
+killed      claude-path-uncached
+killed      claude-recheck-ignores-fresh
+killed      probe-fresh-not-passed
+killed      probe-env-without-node-dir
 ```
 
 `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -4373,6 +4783,7 @@ if __name__ == '__main__':
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_adapter_pin
 ```
 
@@ -4401,6 +4812,7 @@ The version is exact on purpose (the runtime refuses a range). Bumping it later 
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_adapter_pin 2>&1 | tail -6
 ```
 
@@ -4422,6 +4834,7 @@ Expected: a new `app/agent-runtime/claude/package-lock.json`; no `node_modules` 
 Run:
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_agent_adapter_pin
 ```
 
@@ -4432,6 +4845,7 @@ Expected: `Ran 7 tests` … `OK`.
 From the repo root:
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
 python3 -B "$MUT/mutate.py" pin-is-a-range
 ```
 
@@ -4440,6 +4854,8 @@ Expected: `killed      pin-is-a-range`.
 Then mutate the lockfile by hand (the file is not committed yet, so keep a copy first):
 
 ```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 cp app/agent-runtime/claude/package-lock.json "$MUT/lock.bak"
 sed -i.orig '0,/"integrity": "sha512-/s//"integrity": "sha1-/' app/agent-runtime/claude/package-lock.json
 ptest tests.test_agent_adapter_pin 2>&1 | tail -3
@@ -4472,10 +4888,11 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - [ ] **Step 1: All new tests together, isolated**
 
 ```bash
+ptest() { HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest "$@"; }
 ptest tests.test_acp tests.test_fake_agent tests.test_agent_policy tests.test_agent_store tests.test_agent_proc tests.test_agent_runner tests.test_agent_runtime tests.test_agent_adapter_pin 2>&1 | tail -4
 ```
 
-Expected: `Ran 143 tests` … `OK`.
+Expected: `Ran 160 tests` … `OK`. Until the controller has committed `package-lock.json` (Task 8, Step 5), exactly one test errors: `test_agent_adapter_pin` `test_lock_matches_the_pin_and_hashes_everything` (no lockfile); the other 159 pass.
 
 - [ ] **Step 2: The whole repository suite is still green (guards included)**
 
@@ -4494,15 +4911,26 @@ ls -d "$HOME/.deai/agent" "$HOME/.deai/agents" 2>&1 | head -2
 ps -axo pid,ppid,command | grep -E "fake_agent|signal.SIG_IGN|time.sleep\(300\)" | grep -v grep
 ```
 
-Expected: `No such file or directory` for both directories (a throwaway `HOME` was used) and no leftover process. Port 8765 and 4317 were never opened by these tests.
+Expected: `No such file or directory` for both directories (a throwaway `HOME` was used) and no leftover process. Port 8765 and 4317 were never opened by these tests. A listed process that started before your run (another suite working in parallel) is not yours: compare its PID and start time before you act, and stop only your own by PID.
 
 - [ ] **Step 4: Hygiene scan of what this plan added**
 
 ```bash
+BASE="$(cat "${TMPDIR:-/tmp}/deai-agent-a1-mut/base.sha")"
 git diff --name-only "$BASE" -- app tests | xargs grep -nE "/Us""ers/|/ho""me/|@[A-Za-z0-9-]+\.(com|org|net)" || echo clean
 ```
 
-Expected: `clean` (no absolute local path, no email in anything added). `$BASE` is the commit recorded in Task 0.
+Expected: `clean` (no absolute local path, no email in anything added). `$BASE` is the commit recorded in Task 0 (read back from `$MUT/base.sha`).
+
+- [ ] **Step 5: The whole mutation table, once, on the final tree**
+
+```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a1-mut"
+python3 -B "$MUT/mutate.py" all
+echo "exit: $?"
+```
+
+Expected: every line starts with `killed`; no `SURVIVED`, no `BAD-ANCHOR`, no `ORPHAN` line; `exit: 0`. (It takes a few minutes: one test module per row.) An `ORPHAN` line is a process that was not alive before the run started; check its command line and kill it by PID, never by pattern.
 
 
 ---
@@ -4566,7 +4994,7 @@ MUTATIONS = {
     'open-no-argv-check': ('app/agent_runner.py', '            if not argv:\n', '            if False:\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
     'open-reentrancy': ('app/agent_runner.py', "            if self.state not in ('closed', 'error'):\n                return                        # другий", '            if False:\n                return                        # другий', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Session']),
     'respond-closed-not-swallowed': ('app/agent_runner.py', '        except acp.AcpClosed:\n            pass\n\n    def _done', '        except ZeroDivisionError:\n            pass\n\n    def _done', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
-    'cancel-no-client-guard': ('app/agent_runner.py', '        if client is not None:\n            try:\n                client.notify', '        if True:\n            try:\n                client.notify', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
+    'cancel-no-client-guard': ('app/agent_runner.py', 'if client is not None and on_the_wire:', 'if on_the_wire:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
     'runner-auto-reads-everything': ('app/agent_runner.py', 'own_image=self.is_own_image', 'own_image=lambda p: True', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Asks']),
     'runner-path-not-extended': ('app/agent_runner.py', 'os.environ, claude, extra)', 'os.environ, claude)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Env']),
     'runner-no-snapshots': ('app/agent_runner.py', 'self._proc.reaper.remember(self._proc.pid)', 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Processes']),
@@ -4590,7 +5018,7 @@ MUTATIONS = {
     'runtime-accepts-node-20': ('app/agent_runtime.py', 'NODE_MIN = 22', 'NODE_MIN = 18', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'npm-runs-install-scripts': ('app/agent_runtime.py', "'--omit=optional', '--ignore-scripts', ", "'--omit=optional', ", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'npm-installs-optional': ('app/agent_runtime.py', "'ci', '--omit=optional', ", "'ci', ", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
-    'runtime-cache-forever': ('app/agent_runtime.py', 'or self._clock() - hit[0] > CACHE_S:', 'or False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'runtime-cache-forever': ('app/agent_runtime.py', 'or self._clock() - hit[0] > CACHE_S', 'or False', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'test-seam-ignores-isolation': ('app/agent_runtime.py', 'if not raw or not isolation.isolated():', 'if not raw:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'probe-version-inherits-env': ('app/agent_runtime.py', "self._run([claude, '--version'], 10, env=clean)", "self._run([claude, '--version'], 10)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'probe-auth-inherits-env': ('app/agent_runtime.py', "self._run([claude, 'auth', 'status'], 10, env=clean)", "self._run([claude, 'auth', 'status'], 10)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
@@ -4599,6 +5027,47 @@ MUTATIONS = {
     'npm-reason-keeps-log-line': ('app/agent_runtime.py', "NPM_NOISE = re.compile(r'complete log', re.I)", "NPM_NOISE = re.compile(r'(?!)', re.I)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'lock-mark-ignored': ('app/agent_runtime.py', 'if want is None or have == want:', 'if True:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
     'pin-is-a-range': ('app/agent-runtime/claude/package.json', '"@agentclientprotocol/claude-agent-acp": "0.115.0"', '"@agentclientprotocol/claude-agent-acp": "^0.115.0"', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_adapter_pin.Pin.test_package_json_pins_an_exact_version']),
+    # --- review round 2: guards that had a test but no named mutation, and the new guards of F1, F2, F3, F8, F9, F12, F13 ---
+    'acp-line-cap-off': ('app/acp.py', 'if len(line) > MAX_LINE:             # рядок', 'if False:             # рядок', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
+    'acp-respond-twice': ('app/acp.py', '            if self._done:\n                return False', '            if False:\n                return False', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
+    'policy-server-not-checked': ('app/agent_policy.py', "if allow and server == 'deai' and tool in AUTO_TOOLS:", 'if allow and tool in AUTO_TOOLS:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-outside-never': ('app/agent_policy.py', 'outside = not all(inside(p, task_dir) for p in paths)', 'outside = False', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-selected-kind-unchecked': ('app/agent_policy.py', "    oid = _option(options, kind)\n    if oid is None:\n        raise PolicyError('bad-option')", "    oid = _option(options, kind) or 'x'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-reject-falls-to-allow': ('app/agent_policy.py', "oid = _option(options, 'reject_once')", "oid = _option(options, 'allow_once')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-clean-text-uncapped': ('app/agent_policy.py', "return s if len(s) <= cap else s[:cap - 1] + '…'", 'return s', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-custom-text-anywhere': ('app/agent_policy.py', "if q['custom'] and isinstance(custom, str) and custom.strip():", 'if isinstance(custom, str) and custom.strip():', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-multi-not-a-list': ('app/agent_policy.py', 'if not isinstance(v, list) or not all(isinstance(x, str) and x in allowed for x in v):', 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-non-form-accepted': ('app/agent_policy.py', "if params.get('mode') != 'form' or not isinstance(params.get('requestedSchema'), dict):", 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'policy-modes-allow-bypass': ('app/agent_policy.py', "UI_MODES = {'ask': 'default', 'edits': 'acceptEdits', 'plan': 'plan', 'auto': 'auto'}", "UI_MODES = {'ask': 'default', 'edits': 'acceptEdits', 'plan': 'plan', 'auto': 'auto', 'bypass': 'bypassPermissions'}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_policy']),
+    'store-get-trusts-file-mode': ('app/agent_store.py', "mode = raw.get('mode') if raw.get('mode') in agent_policy.MODE_VALUES else agent_policy.DEFAULT_MODE", "mode = raw.get('mode') or agent_policy.DEFAULT_MODE", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_store']),
+    'store-preview-uncapped': ('app/agent_store.py', "v = agent_policy.clean_text(str(v or ''), PREVIEW_MAX)", "v = str(v or '')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_store']),
+    'proc-log-never-rotates': ('app/agent_proc.py', 'os.path.getsize(self.path) + len(data) > self.cap', 'False', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
+    'runner-cancel-allows': ('app/agent_runner.py', "self._respond(p['inc'], agent_policy.reject_outcome(p['params']))", "self._respond(p['inc'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}})", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-second-turn-allowed': ('app/agent_runner.py', "            if self.state != 'idle':\n                raise Busy(self.state)", '            if False:\n                raise Busy(self.state)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-cancel-when-idle-true': ('app/agent_runner.py', "            if self.state not in ('running', 'waiting'):\n                return False", '            if False:\n                return False', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-answer-kind-unchecked': ('app/agent_runner.py', "resp = agent_policy.selected(p['params'], kind)          # PolicyError — запит лишається відкритим", "resp = {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-logs-the-prompt': ('app/agent_runner.py', "                    waiter = client.start_request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})\n", "                    self._proc.log.write(repr(blocks).encode())\n                    waiter = client.start_request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})\n", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runtime-parse-auth-leaks-email': ('app/agent_runtime.py', "return {'state': 'logged-in' if d['loggedIn'] else 'logged-out', 'method': m if isinstance(m, str) and len(m) <= 40 else None}", "return {'state': 'logged-in' if d['loggedIn'] else 'logged-out', 'method': m, 'email': d.get('email')}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'runtime-pin-accepts-range': ('app/agent_runtime.py', "VERSION_RE = re.compile(r'^\\d+\\.\\d+\\.\\d+$')", "VERSION_RE = re.compile(r'^[\\^~]?\\d+\\.\\d+\\.\\d+$')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'runtime-double-install': ('app/agent_runtime.py', "            if self.job['state'] == 'running':\n                return 'running'", "            if False:\n                return 'running'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'acp-close-waits-on-the-writer': ('app/acp.py', "threading.Thread(target=_close_quietly, args=(self._out,), name='acp-out-close', daemon=True).start()", 'self._out.close()', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
+    'stop-closes-stdin-inline': ('app/agent_proc.py', "        threading.Thread(target=_close, args=(self.popen.stdin,), name='agent-stdin-close', daemon=True).start()\n", '        self.popen.stdin.close()\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_proc']),
+    'config-records-unconfirmed': ('app/agent_runner.py', 'if config_id in CONFIG_ORDER and self.current(config_id) == value:', 'if config_id in CONFIG_ORDER:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'run-unlisted-exception-not-caught': ('app/agent_runner.py', 'except Exception as e:  # noqa: BLE001 — нестандартна відповідь', 'except ZeroDivisionError as e:  # noqa: BLE001 — нестандартна відповідь', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'cancel-waits-for-the-wire-forever': ('app/agent_runner.py', 'self._prompt_gate.acquire(timeout=CANCEL_WIRE_WAIT_S)', 'self._prompt_gate.acquire()', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'cancel-wedged-leaves-the-adapter': ('app/agent_runner.py', "            threading.Thread(target=self._stop_process, name='agent-wedged-stop-' + self.spec.chat_id, daemon=True).start()\n", '            pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'session-list-without-cwd': ('app/agent_runner.py', "self._client.request('session/delete', {'sessionId': self.spec.acp_session}, timeout=CONFIG_TIMEOUT_S)", "self._client.request('session/list', {}, timeout=CONFIG_TIMEOUT_S)", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Guards']),
+    'install-no-pin-silent': ('app/agent_runtime.py', "self.job = {'state': 'failed', 'error': 'no-pin'}", 'pass', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'install-ignores-busy': ('app/agent_runtime.py', '        busy = same and bool(self._busy())', '        busy = False', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'install-replaces-under-a-late-turn': ('app/agent_runtime.py', 'if self.adapter_entry(ver) and self._busy():', 'if False:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'needs-update-hides-the-error': ('app/agent_runtime.py', "'error': self.job['error'] if self.job['state'] == 'failed' else None}", "'error': None}", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'error-code-not-listed': ('app/agent_runtime.py', "ADAPTER_ERRORS = ('no-pin', 'adapter-missing', 'write-failed', 'busy')", "ADAPTER_ERRORS = ('no-pin', 'adapter-missing', 'write-failed')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'write-failure-code-is-an-exception-name': ('app/agent_runtime.py', "err = 'write-failed'", "err = 'OSError'", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'snapshot-probes-under-the-lock': ('app/agent_runtime.py', '        if stale:                                  # повільна перевірка (до ~45 с) поза замком: `install()` і сусідні виклики не чекають на неї\n            probed = (self._clock(), self._probe(fresh))\n            with self._lock:\n                hit = self._cache = probed', '        if stale:                                  # повільна перевірка (до ~45 с) поза замком: `install()` і сусідні виклики не чекають на неї\n            with self._lock:\n                probed = (self._clock(), self._probe(fresh))\n                hit = self._cache = probed', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'claude-path-uncached': ('app/agent_runtime.py', '            if not fresh and hit is not None and self._clock() - hit[0] <= CACHE_S:\n                return hit[1]', '            if False:\n                return hit[1]', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'claude-recheck-ignores-fresh': ('app/agent_runtime.py', 'if not fresh and hit is not None and self._clock() - hit[0] <= CACHE_S:', 'if hit is not None and self._clock() - hit[0] <= CACHE_S:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'probe-fresh-not-passed': ('app/agent_runtime.py', 'claude = self.find_claude(fresh)', 'claude = self.find_claude()', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
+    'probe-env-without-node-dir': ('app/agent_runtime.py', 'agent_proc.build_env(self._environ, None, extra)', 'agent_proc.build_env(self._environ, None)', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runtime']),
 }
 
 
@@ -4624,7 +5093,8 @@ MARKERS = ('fake_agent.py', 'signal.SIG_IGN', 'time.sleep(300)')
 
 
 def orphans():
-    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`."""
+    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`.
+    Машинний перелік: фальшиві агенти ЧУЖОГО паралельного прогону тут теж видно, тому `main` віднімає те, що жило ДО початку."""
     out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
@@ -4636,13 +5106,62 @@ def orphans():
 
 if __name__ == '__main__':
     names = list(MUTATIONS) if sys.argv[1:] == ['all'] else sys.argv[1:]
+    before = {line.split(None, 1)[0] for line in orphans()}          # живі до початку: чужий паралельний прогін, не наш сирота
     bad = 0
     for n in names:
         res = run_one(n)
         print(f'{res:11} {n}', flush=True)
         bad += res != 'killed'
-    left = orphans()
+    left = [line for line in orphans() if line.split(None, 1)[0] not in before]
     for line in left:
         print('ORPHAN      ' + line)
     sys.exit(1 if bad or left else 0)
 ```
+
+### Rows added in review round 2: the test that kills each
+
+(`runtime-cache-forever` keeps its name; only its anchor moved to the new `stale = …` line, killed by `Snapshot.test_probe_is_cached_for_a_minute`. `cancel-no-client-guard` keeps its name; its anchor is now `if client is not None and on_the_wire:`.)
+
+| Row | Killed by (class.test, first two) |
+|---|---|
+| `acp-line-cap-off` | `Closing.test_overlong_line_is_skipped` |
+| `acp-respond-twice` | `AgentRequests.test_request_does_not_block_the_reader_and_is_answered_later` |
+| `acp-close-waits-on-the-writer` | `Wedged.test_close_returns_while_a_write_is_stuck_on_a_full_pipe` |
+| `policy-server-not-checked` | `Auto.test_other_server_with_the_same_tool_name_asks` |
+| `policy-outside-never` | `Card.test_a_symlink_inside_the_task_that_leads_out_is_outside`; `Card.test_edit_outside_is_flagged` |
+| `policy-selected-kind-unchecked` | `Card.test_reject_and_selected` |
+| `policy-reject-falls-to-allow` | `Card.test_reject_and_selected` |
+| `policy-clean-text-uncapped` | `Card.test_long_command_is_flagged_and_kept_in_full`; `Card.test_short_command_is_not_truncated_and_full_is_cleaned_and_capped` |
+| `policy-custom-text-anywhere` | `Questions.test_custom_text_only_where_the_form_has_the_field` |
+| `policy-multi-not-a-list` | `Questions.test_answer_accepts_only_offered_values` |
+| `policy-non-form-accepted` | `Questions.test_not_a_form_is_refused` |
+| `policy-modes-allow-bypass` | `Text.test_modes` |
+| `store-get-trusts-file-mode` | `Defaults.test_junk_in_the_file_falls_back_to_the_default` |
+| `store-preview-uncapped` | `Index.test_title_is_first_line_and_preview_is_capped` |
+| `proc-log-never-rotates` | `Log.test_log_is_capped_and_rotated_once` |
+| `stop-closes-stdin-inline` | `Process.test_an_adapter_that_does_not_read_stdin_is_still_stopped` |
+| `runner-cancel-allows` | `Asks.test_cancel_answers_open_requests_first_then_cancels` |
+| `runner-second-turn-allowed` | `Session.test_mode_the_adapter_cannot_apply_fails_the_chat_instead_of_running_in_auto`; `Turns.test_second_turn_while_running_is_busy` |
+| `runner-cancel-when-idle-true` | `Asks.test_cancel_when_idle_is_a_noop` |
+| `runner-answer-kind-unchecked` | `Asks.test_answer_with_a_kind_the_request_did_not_offer_keeps_it_open`; `Asks.test_permission_policy_auto_and_cards` |
+| `runner-logs-the-prompt` | `Privacy.test_pin_text_never_reaches_the_log_or_events_of_the_runner` |
+| `config-records-unconfirmed` | `Session.test_a_config_change_the_adapter_ignored_is_not_stored` |
+| `run-unlisted-exception-not-caught` | `Turns.test_a_result_that_is_not_an_object_still_ends_the_turn_and_frees_the_chat` |
+| `cancel-waits-for-the-wire-forever` | `Asks.test_a_stop_behind_a_stuck_prompt_write_is_bounded_and_ends_the_adapter` |
+| `cancel-wedged-leaves-the-adapter` | `Asks.test_a_stop_behind_a_stuck_prompt_write_is_bounded_and_ends_the_adapter` |
+| `session-list-without-cwd` | `Guards.test_no_call_of_session_list_in_app_goes_without_cwd` |
+| `cancel-no-client-guard` | `Asks.test_cancel_after_the_process_is_gone_does_not_raise` |
+| `runtime-parse-auth-leaks-email` | `Pieces.test_parse_auth_reads_only_two_fields`; `Snapshot.test_ready_and_no_account_data_in_the_answer` |
+| `runtime-pin-accepts-range` | `Install.test_no_node_or_unpinned_refuses`; `Pieces.test_pin_requires_an_exact_version` |
+| `runtime-double-install` | `Install.test_running_job_is_not_started_twice_and_shows_installing` |
+| `install-no-pin-silent` | `Install.test_every_error_code_in_the_module_is_a_listed_code`; `Install.test_no_node_or_unpinned_refuses` |
+| `install-ignores-busy` | `Install.test_a_same_version_reinstall_is_refused_while_agents_work` |
+| `install-replaces-under-a-late-turn` | `Install.test_a_turn_that_starts_while_npm_runs_keeps_the_old_files` |
+| `needs-update-hides-the-error` | `Install.test_a_same_version_reinstall_is_refused_while_agents_work`; `Install.test_a_turn_that_starts_while_npm_runs_keeps_the_old_files` |
+| `error-code-not-listed` | `Install.test_every_error_code_in_the_module_is_a_listed_code` |
+| `write-failure-code-is-an-exception-name` | `Install.test_a_write_failure_is_a_stable_code_not_an_exception_name`; `Install.test_every_error_code_in_the_module_is_a_listed_code` |
+| `snapshot-probes-under-the-lock` | `Snapshot.test_a_slow_probe_does_not_hold_the_lock_that_install_needs` |
+| `claude-path-uncached` | `Snapshot.test_claude_is_looked_up_once_a_minute_and_again_on_fresh` |
+| `claude-recheck-ignores-fresh` | `Snapshot.test_a_fresh_snapshot_looks_for_claude_again`; `Snapshot.test_claude_is_looked_up_once_a_minute_and_again_on_fresh` |
+| `probe-fresh-not-passed` | `Snapshot.test_a_fresh_snapshot_looks_for_claude_again` |
+| `probe-env-without-node-dir` | `Snapshot.test_the_probes_see_the_node_and_claude_dirs_first_on_path` |
