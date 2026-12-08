@@ -361,7 +361,8 @@ Never leave a pin without an answer.
   - `bin/inbox.py reply` and `resolve` print ids cut to 8 characters, and `comment_reply` / `comment_resolve` pass that text to the agent. In step 0 the agent doubted it had answered the right pin.
   - The MCP answers carry the full id and the pin's number. The CLI's own output stays as it is.
 - **Turn end commits and syncs the edits** for the turn's own task and space, not the one open on screen.
-  - It runs the same steps as `/api/autosync`: the AI commit (`_ai_commit_space`), then the GitLab push when that space's autosync setting is on. These are factored into one helper that the route and the runner share.
+  - It runs the same steps as `/api/autosync`: the AI commit (`_ai_commit_space`), then the GitLab push when that space's autosync setting is on, then the team dashboard update (`_overview_sync`) when the push changed something. These are factored into one helper that the route and the runner share.
+  - The dashboard step targets the turn's space, not the request's or the active one. It keeps every gate of `_overview_sync` (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module in an isolated run) and its one-sync-per-space rule.
   - Hooks are off in canvas agents (decision 1, A2), so this is the only commit and sync after a turn.
   - A failure is logged by exception name, as `_ai_commit_space` does, and never blocks the turn's end.
 
@@ -377,7 +378,9 @@ Never leave a pin without an answer.
   - session data: `usage` (the latest used / size, for the stage-C ring; `_claude/rateLimit` feeds the limit error), `config` (options), `commands`;
     - `commands` is filtered to an allowlist: `compact`, `autocompact`, `context`. The user's ~250 skills are not listed;
     - `auth/status_update` notifications are dropped: they carry the account's email;
-  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol | gone`, short text; `gone` = the transcript is missing on load, `-32002`).
+  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol | gone`, short text; `gone` = the transcript is missing on load, `-32002`), `silent` (no event for N minutes while running);
+  - `history` with `phase: "reload"`: appended before a `session/load` reopen. The UI drops the chat's displayed history; the replay follows.
+  - Stream frame `reset` (not a ring event): sent only to a reconnect whose `Last-Event-ID` the ring has overrun, or that is ahead of the ring (after a canvas restart). The whole ring follows it, and the UI rebuilds the chat from it. A fresh tab without `Last-Event-ID` gets the whole ring and no `reset`.
   - These event kinds describe what happened to a chat. They are separate from the HTTP error codes of the routes (A6).
 - **The stream route.** `GET /api/agent/events?chat=<id>` with `Last-Event-ID`.
   - It replays from a per-chat ring buffer of 5 000 events, then streams.
@@ -404,19 +407,19 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 | `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete calls ACP `session/delete`, which removes the transcript for good, so the UI confirms first |
 | `POST /api/agent/send` | task | send the batch and text (A4) |
 | `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
-| `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn |
+| `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn; returns `back` (its text and pins) so the UI puts them back into the composer |
 | `POST /api/agent/permission` | task | `{chat, request, option}`; `option` is the option **kind** (`allow_once | allow_always | reject_once`), never an adapter option id |
 | `POST /api/agent/answer` | task | `{chat, request, action, answers?}` → the `elicitation/create` response (A3); the server builds `content` from `answers`, accepting only listed option values plus `<key>_custom` free text |
 | `GET /api/agent/asks` | machine | open asks in all tasks and spaces, for the tab dot and the toast (A8a) |
 | `POST /api/agent/update-when-idle` | machine | the updater restarts when no turn runs (A8a) |
-| `POST /api/agent/update-stop` | machine | stop every turn, then update (A8a) |
+| `POST /api/agent/update-stop` | machine | stop every turn, then update (A8a); returns `back`: the queued texts that were dropped, per space and task, for the composers |
 | `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; the chat's value is stored in its index entry, and `mode` / `model` / `effort` / `fast` also become the defaults for new chats in `agent.json` (decision 7) |
 | `GET /api/agent/batch` | task | `pending` and the live turns, for pin states and chips |
 | `POST /api/agent/batch` | task | `{add | remove: [ids]}` |
 | `GET /api/agent/events` | task | SSE (A5) |
 | `POST /api/agent/way` | registry | `{space, way: "inside" | "outside"}` |
 
-Errors use the existing `{ok: false, error}` shape with stable HTTP codes: `runtime-not-ready`, `no-chat`, `busy`, `limit`, `auth`, `not-found`, `foreign-origin`, `ui-token`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
+Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`; 401 `auth`; 403 `ui-token`, `foreign-origin`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
 
 `GET /api/agent/chats` also returns the space's `way`. With no stored value, it is «Тут» when the runtime is ready, otherwise «Зовні» (decision 9).
 
