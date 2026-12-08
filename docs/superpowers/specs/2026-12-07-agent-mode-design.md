@@ -50,7 +50,7 @@ Owner-approved (07.12):
    - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
    - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached.
    - Stage A keeps the skills and plugins, because the designer's skills (for example the design-system builders) are part of the value.
-   - **The designer's personal hooks are switched off in canvas agents** (my default, 07.12, after the owner asked what the question was; the owner can overrule. It concerns only «Тут»; «Зовні» stays exactly as in the terminal). The pipeline's autosync hook syncs the task that is open on screen, not the agent's task, and the canvas already syncs the agent's own task at turn end (A4).
+   - **Hooks and process are the designer's choice per space** (owner, 08.12; A3a). By default the designer's personal hooks are switched off in canvas agents and there is no process. It concerns only «Тут»; «Зовні» stays exactly as in the terminal.
    - The «lean» option, project settings only, becomes a choice in stage D (space context).
 2. **Batches are native.**
    - A pin to the agent in «Тут» joins the batch. One send means one prompt.
@@ -221,7 +221,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   - When the designer is logged out, the card says «Відкрийте термінал і виконайте `claude auth login`» with a copy button.
 - **Status.** `GET /api/agent/runtime` returns `{node, adapter: {state, version}, claude: {path, version}, auth: {state}, ready}`.
   - It is cached for 60 s, and re-checked when Settings opens and after a failure.
-- **UI.** Settings › AGENTS.md gets a «Режим агента» block above the agent rows. It holds one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / old node / not logged in / error.
+- **UI.** Settings gets a section «Режим агента» in the space group («Простір · {імʼя}»), next to AGENTS.md (owner, 08.12). Its first rows are one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / old node / not logged in / error. This row is the same on every space, because the runtime belongs to the machine; the rest of the section belongs to the space (A3a).
   - The row has one action that fits the state: «Встановити», «Оновити», «Повторити» or «Скопіювати команду».
   - When the runtime is not ready, the panel's «Тут» tab shows the same row as a card. The «Тут» tab stays selectable in every runtime state; choosing it stores the way and shows the card where the chat and composer would be. No explanatory captions.
 
@@ -256,7 +256,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
       - Its env also sets `DEAI_AGENT_RUNNER=1`, which makes the `heartbeat` tool a no-op («the canvas reports your state»).
       - Otherwise an own-agent heartbeat would look like an external agent on the same task (A8a);
     - `systemPrompt = {mode: "append", content: [{type: "text", text}]}` with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is sent again on `session/load` and `session/resume`;
-    - `_meta.claudeCode.options.settings = {disableAllHooks: true}`, so no personal or plugin hook runs inside a canvas agent (decision 1). There is no `settingSources` override in stage A.
+    - `_meta.claudeCode.options.settings = {disableAllHooks: true}` when the space's hooks are «Вимкнені» (the default), so no personal or plugin hook runs inside a canvas agent; nothing about hooks when they are «Усі» (A3a). There is no `settingSources` override in stage A.
   - The chat's model, effort and mode are applied with `session/set_config_option` right after `session/new` and `session/load`, before any prompt.
     - Each response's option list replaces the stored one.
     - The echoes (`config_option_update`, `current_mode_update`) are hints only; a late echo never overwrites a newer response.
@@ -310,6 +310,22 @@ The result: a designer leaves agent pins, sends them from the docked composer in
 - **Pin texts in «Тут» are the designer's instructions to their own agent,** so they go into the prompt as requests.
   - They are cleaned of control and format characters (Unicode `Cc`/`Cf` except newline, as `deai_modules` already does) and capped at 4 000 characters each.
   - Team comments and file contents stay data, as today.
+
+### A3a. How the agent works (per space)
+
+Owner, 08.12: Deai is a general product, nothing in it is made for one team. The designer chooses per space how the canvas agent works. Approved prototype: «Налаштування › Режим агента» (the controller has it).
+
+- **Hooks: «Вимкнені» / «Усі».** Default «Вимкнені».
+  - «Вимкнені» sends `disableAllHooks: true` (A2). «Усі» sends nothing about hooks, so every hook the designer's Claude Code would run in the terminal runs: user, project, local and plugin hooks.
+  - There is no per-hook choice. Measured live on 08.12 with adapter 0.115.0 and Claude Code 2.1.336: hooks in the SDK `managedSettings` never run; `allowManagedHooksOnly` there blocks every hook including flag-settings hooks; force-enabling a plugin through `managedSettings.enabledPlugins` does not keep its hooks; flag-settings hooks only add to the designer's hooks; `disableAllHooks` stops flag-settings hooks too. Claude Code's documentation says the same: one hook cannot be disabled while the others stay. Per-hook toggles would need Deai's own hook runner inside the adapter process, which the owner declined (fragile against adapter updates).
+  - In «Усі» the section lists «Що запуститься»: the hooks found in the designer's user settings and in the space's project and local settings (event + command), and the enabled plugins that have hooks (plugin id + events). The list is read-only; Deai only reads these files and never changes them.
+  - A hook whose command reaches this canvas's API is marked «Канвас» with a tooltip. The canvas recognizes requests that come from its own agents: the client of the request is a descendant process of an adapter process the canvas started (peer port → pid → parent chain; macOS and Linux; on Windows the same through the process table). Such a request is applied to the agent's task, never to the task open on screen: `/api/autosync` syncs the agent's task (and skips the work when the turn-end sync of A4 already covers it), and a hook beat from an own agent is not taken as an external agent (A8a). This keeps a sync hook from pushing the wrong task without Deai knowing anything about that hook.
+- **Process: «Без процесу» / one or more installed skills.** Default «Без процесу».
+  - «+ Скіл» opens a menu of the skills Claude Code would load for this designer: user skills and the skills of enabled plugins, grouped by source. The chosen skills show as chips with ×.
+  - Deai knows nothing about the skills. It adds one line to the agent-mode text (A4): «Work by the skill(s) X, Y: invoke them before acting». The skill names are cleaned (A3 pin-text rules) and capped.
+- **Storage.** Per space and per machine, in the space's record in `<DEAI_HOME>/spaces.json` next to the way (decision 9): `agentHooks: "off" | "all"`, `agentSkills: [names]`. Each designer has their own; nothing is shared with the team.
+- **When a change applies.** New chats take it at once. An open chat takes it when its process next starts (`session/new` or `session/load`), because hooks and the system prompt are read at session start. A running turn is never restarted for it.
+- **Routes.** `GET /api/agent/behaviour?space=` → `{hooks, skills, found: {hooks:[{source,event,matcher,command,canvas}], plugins:[{id,events}], skills:[{name,source}]}}`; `POST /api/agent/behaviour {space, hooks?, skills?}` → `{hooks, skills}`, under the UI token like every POST (A3). Unknown skill names are refused (`bad-skill`, 400).
 
 ### A4. Batches
 
@@ -403,6 +419,8 @@ Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Can
 |---|---|---|
 | `GET /api/agent/runtime` | machine | runtime state (A1) |
 | `POST /api/agent/runtime/install` | machine | install or update the adapter; progress through `GET …/runtime` |
+| `GET /api/agent/behaviour?space=` | space | hooks and process of the space, plus what was found on the machine (A3a) |
+| `POST /api/agent/behaviour` | space | `{space, hooks?, skills?}` → `{hooks, skills}`; `bad-skill` 400 (A3a) |
 | `GET /api/agent/chats` | task | the task's chats (index) |
 | `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete calls ACP `session/delete`, which removes the transcript for good, so the UI confirms first |
 | `POST /api/agent/send` | task | send the batch and text (A4) |
@@ -515,6 +533,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 
 ### A9. Tests
 
+- **How the agent works (A3a).** «Вимкнені» sends `disableAllHooks`, «Усі» sends nothing about hooks; the skills line reaches the agent-mode text; an `/api/autosync` and a hook beat from a process under an own adapter are applied to the agent's task and not taken as an external agent; the found-hooks list never writes the designer's files; the choice is per space and survives a restart.
 - **A fake ACP agent.** `tests/fixtures/acp/fake_agent.py` (stdlib) plays scripted scenarios:
   - stream text, tool calls with locations, a permission ask;
   - cancel, crash mid-turn, an auth error, a limit error;
@@ -708,7 +727,7 @@ The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/
 - **The composer's model menu** gets a provider section on top, then the model, thinking level and fast mode.
 - **Switching provider** opens a new chat in the same task. The pending batch, the open page and the space context go with it; the old chat goes to history.
   - Conversations do not transfer between providers. The designer can ask the old chat for a summary and paste it.
-- **The default provider** is set in Settings › AGENTS.md › «Режим агента».
+- **The default provider** is set in Settings › «Режим агента».
 - **Providers differ, and the UI follows what each one offers.**
   - Menus are built from the chat's config options. A provider without a thinking level or fast mode simply has no such section.
   - Permission modes are built from the provider's `mode` option, mapped to the four designer modes where they match. Unmatched modes are shown with the provider's own names.
