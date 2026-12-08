@@ -355,7 +355,7 @@ Never leave a pin without an answer.
   - Pin removed → `deleted`.
   - The turn becomes `done` when every pin is done or answered, otherwise `partial`.
   - Stop (cancel) → `cancelled`; unanswered pins go `back`.
-- **A pin edited while its turn runs.** The agent keeps the old text. The row says «змінено після відправки», and the pin joins `pending` again.
+- **A pin edited while its turn runs.** The agent keeps the old text. The row says «змінено після відправки» while the turn runs, and when that turn ends the pin joins `pending` again instead of counting as done.
 - **A batch has no size cap.** Even a very large batch (over 50 pins) is one turn. This is a default.
 - **Pin answers name the full pin id.**
   - `bin/inbox.py reply` and `resolve` print ids cut to 8 characters, and `comment_reply` / `comment_resolve` pass that text to the agent. In step 0 the agent doubted it had answered the right pin.
@@ -461,7 +461,7 @@ Errors use the existing `{ok: false, error}` shape with stable codes and HTTP st
   - Usage limit or billing error: told apart from other errors, with a card that says to wait or switch account in the terminal. The pins go `back`.
   - The adapter crashes: the turn becomes `failed`, the pins go `back`, and the chat offers «Перезапустити» (`session/load`).
 - **Restarts and parallel windows.**
-  - Canvas restart mid-turn: children are stopped on shutdown. On start, a `running` turn in a batch file becomes `failed` (pins `back`), and its chat reopens with `session/load` on demand.
+  - Canvas restart mid-turn: children are stopped on shutdown. On start, a `running` turn in a batch file becomes `failed` (pins `back`), and its chat reopens with `session/load` on demand: when the designer looks at that chat («Чат» in «Тут»), or sends.
   - Two canvas windows on one task: one chat and one stream for both. Either can send, answer or stop.
   - Switching task while a turn runs: the turn goes on, and the island of the other task shows that task's own state.
 - **Where agent mode is not offered.** Spaces without a folder (implicit), public previews, Overview and Flow get no agent mode in stage A. Comment tools there are unchanged.
@@ -510,7 +510,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 - **Self-update during turns.** The updater does not restart the canvas while any turn runs or is queued.
   - «Оновити» then says «Агенти працюють у N задачах» and offers «Оновити, коли закінчать» (the restart waits for the last turn) or «Зупинити й оновити».
   - Automatic update checks never restart over running turns.
-- **Sleep and wake.** The adapter process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the chat reloads with `session/load`.
+- **Sleep and wake.** The adapter process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the stream sends `reset` and the whole ring (A5); the chat shows what the ring holds, the latest part of the conversation.
 - **A silent agent.** No events for 20 minutes while a turn is `running` (not waiting on an ask) shows «Агент мовчить 20 хв» on the turn with «Зупинити» and «Чекати далі». Nothing is killed automatically.
 
 ### A9. Tests
