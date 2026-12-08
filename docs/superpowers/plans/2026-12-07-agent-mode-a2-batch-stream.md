@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 standard library; the existing `serve.py` handler, `spaces`, `agent_state`, `agent_counts`, `mcp_tools`, `updater`. No new dependency.
 
-**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A4, A5, A6, A8, A8a and the pin-id fix of A4; the spec updates of commits 8ea8a5e3 and 04fdc4bd, and of the three that follow: the UI token only for browser navigations and redacted in logs, the full turn-end sync through a shared helper, the `heartbeat` no-op for the canvas's own agent, and `answers` in the answer route. **Requires:** plan A1 merged on the branch. **Review round 1** (24 findings) is applied.
+**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A4, A5, A6, A8, A8a and the pin-id fix of A4; the spec updates of commits 8ea8a5e3 and 04fdc4bd, and of the three that follow: the UI token only for browser navigations and redacted in logs, the full turn-end sync through a shared helper, the `heartbeat` no-op for the canvas's own agent, and `answers` in the answer route. **Requires:** plan A1 merged on the branch. **Review rounds 1 and 2** (24 + 17 findings, the A3 round-2 notes on the token recovery and on error texts, and the install-vs-running-adapters rule) are applied.
 
 ---
 
@@ -29,7 +29,7 @@
 |---|---|
 | `app/agent_batch.py` | `.dc-agent-batch.json` in the task: `pending` ids, turns (queued/running/done/partial/cancelled/failed, stamped with the owner process), per-pin results (`done`/`question`/`back`/`deleted`), edited-while-running via text hashes taken at turn start, recovery after a restart, `join_open` (adopt once), the prompt builder (cleaned fields, `meta.url` fallback, parser-based selector, 6 existing screenshots) |
 | `app/agent_events.py` | `Normaliser` (chunk merge, flush emitted under the lock, base64 cut, command allowlist, user-rejected → «stopped»), `Ring` (5000 events, growing `seq`, `since` reads only the tail), SSE frames and ping |
-| `app/agent_hub.py` | Chats (session id and preview persisted), send/cancel, machine slot queue (max 3, slots reserved atomically), one running turn per task, turn-end flow (the slot is released even if the end throws), `stop_task`, `close_all`, maintenance thread, open requests index, way of working, update-when-idle |
+| `app/agent_hub.py` | Chats (session id and preview persisted, closed-chat config validated), `live_count` / `close_idle` for the adapter install, `waitingFor` on a queued turn, one `error` event per failed start (real kind, no internals in the text), send/cancel, machine slot queue (max 3, slots reserved atomically), one running turn per task, turn-end flow (the slot is released even if the end throws), `stop_task`, `close_all`, maintenance thread, open requests index, way of working, update-when-idle |
 | `app/agent_routes.py` | UI-token guard (token compared as bytes, port-aware origin), route dispatch to the hub, `Last-Event-ID` parsing, SSE generator with `reset` |
 | `app/agent_host.py` | Bridge to the canvas: task dirs, pins, MCP server record (same `deai` server as «Підключити», `DEAI_AGENT_RUNNER=1`), system prompt with the live guide, beats, turn-end sync, external-agent check, way of working |
 | `app/serve.py` | Glue: `/app/` token injection (browser navigations only) with `no-store` and `X-Frame-Options`, `_agent_get/_post/_events/_update`, machine and registry routes, body cap, `_update_busy` → `agents`, `TASK_IGNORE`, access-log redaction, exit hooks (restart, atexit, SIGTERM), stop on task delete, the shared turn-end sync (`_autosync_ai`/`_autosync_push`/`_autosync_task`, dashboard step `_overview_sync_space`), `_live_guide` |
@@ -105,7 +105,7 @@ Every `ptest tests.test_x` below runs with a throwaway `HOME` and `DEAI_HOME`.
 
 ### Task 1: Pin batch, turns and prompt builder (`app/agent_batch.py`)
 
-The batch is a file in the task (`.dc-agent-batch.json`, git-ignored in Task 6): `pending` pin ids in the order added, the turns list and an `adopted` flag. A pin in a queued or running turn is not in `pending`. `finish()` decides each pin: closed → `done`; the agent answered last → `question`; the pin is gone → `deleted`; otherwise `back` (it returns to `pending`); a pin whose text changed after the turn STARTED is `back` too («змінено після відправки»): the hashes are taken by `mark_running` (which also says `None` when the turn was cancelled meanwhile). `recover()` marks turns that were queued or running before a canvas restart as `failed` and returns their pins to `pending`. Every turn is stamped with the pid and start time of the canvas process that owns it (`ps -o lstart`), so after a crash (before any `recover`) `claimed()` and `edited()` ignore a live turn whose process is gone: a crashed canvas never leaves pins «захопленими». `claimed()` lists the pins the canvas agent owns, for the external-agent guards of Task 8. `join_open()` is the one place where open pins enter the batch from outside (way «Зовні» → «Тут», or the first agent-mode view of a task with `once=True`): a pin that was ever in a turn, including one the agent asked about, never rejoins. The prompt builder cleans every field that reaches the agent: the pin text is one JSON-quoted line, the other fields lose line breaks; the page falls back to `meta.url`; the selector comes from the root tag (`html.parser`); up to 6 EXISTING screenshots are attached. `root_selector` and `_target` mirror `bin/inbox.py` (the canvas process must not import it: it imports `serve`), and a parity test keeps them equal.
+The batch is a file in the task (`.dc-agent-batch.json`, git-ignored in Task 6): `pending` pin ids in the order added, the turns list and an `adopted` flag. A pin in a queued or running turn is not in `pending`. `finish()` decides each pin: closed → `done`; the agent answered last → `question`; the pin is gone → `deleted`; otherwise `back` (it returns to `pending`); a pin whose text changed after the turn STARTED is `back` too («змінено після відправки»): the hashes are taken by `mark_running` (which also says `None` when the turn was cancelled meanwhile). Such a pin is not in `pending` while its turn runs (`send` moved it into the turn); `edited()` is what marks its row in the meantime, and the pin rejoins `pending` only when that turn ENDS (`finish` → `back`), as the spec says (A4, «edited while its turn runs»): `test_pin_edited_while_the_turn_runs_comes_back` pins both halves. `recover()` marks turns that were queued or running before a canvas restart as `failed` and returns their pins to `pending`. Every turn is stamped with the pid and start time of the canvas process that owns it (`ps -o lstart`), so after a crash (before any `recover`) `claimed()` and `edited()` ignore a live turn whose process is gone: a crashed canvas never leaves pins «захопленими». `claimed()` lists the pins the canvas agent owns, for the external-agent guards of Task 8. `join_open()` is the one place where open pins enter the batch from outside (way «Зовні» → «Тут», or the first agent-mode view of a task with `once=True`): a pin that was ever in a turn, including one the agent asked about, never rejoins. The prompt builder cleans every field that reaches the agent: the pin text is one JSON-quoted line, the other fields lose line breaks; the page falls back to `meta.url`; the selector comes from the root tag (`html.parser`); up to 6 EXISTING screenshots are attached. `root_selector` and `_target` mirror `bin/inbox.py` (the canvas process must not import it: it imports `serve`), and a parity test keeps them equal.
 
 **Files:**
 - Create: `app/agent_batch.py`
@@ -260,6 +260,7 @@ class Results(Base):
         t = self.run_turn([pin('c-1', text='old')])
         self.assertEqual(self.s.edited([pin('c-1', text='new')]), ['c-1'])
         self.assertEqual(self.s.edited([pin('c-1', text='old')]), [])
+        self.assertEqual(self.s.snapshot()['pending'], [], 'пін у ході не в пачці, поки хід іде')
         out = self.s.finish(t['id'], [pin('c-1', text='new', agent_last=True)], 'done')
         self.assertEqual(out['results'], {'c-1': 'back'})
         self.assertEqual(self.s.snapshot()['pending'], ['c-1'])
@@ -440,6 +441,10 @@ class Prompt(unittest.TestCase):
         seen = []
         ab.build_prompt('', [pin('../etc/passwd')], shots_dir='/x', read_file=lambda path: seen.append(path))
         self.assertEqual(seen, [])
+
+    def test_a_text_only_send_has_no_batch_block(self):
+        self.assertEqual(ab.build_prompt('make the header bigger', []), [{'type': 'text', 'text': 'make the header bigger'}])
+        self.assertEqual(ab.build_prompt('', []), [], 'ні тексту, ні пінів — нічого відправляти')
 
     def test_no_shots_dir_no_images_and_plural(self):
         blocks = ab.build_prompt('', [pin('c-1'), pin('c-2')])
@@ -892,7 +897,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
     """Блоки контенту ACP: спершу текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами, тоді зображення
     (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). У рядку піна — повний id, щоб агент
     відповідав саме йому. Текст піна — одним рядком у JSON-лапках: перенос рядка в ньому не підробить наступний пункт списку; решта полів
-    піна (версія, тег, id) іде через `one`: без переносів узагалі."""
+    піна (версія, тег, id) іде через `one`: без переносів узагалі. Піни порожні — блоку з пінами нема зовсім (лише текст дизайнера, а без тексту
+    список порожній: `Hub._start` такий хід не відправляє)."""
     blocks = []
     text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
     if text:
@@ -912,7 +918,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
             head.append(el)
         lines.append(' · '.join(head))
         lines.append('   Request: ' + json.dumps(agent_policy.clean_text(pin.get('text') or '', PIN_TEXT_MAX), ensure_ascii=False))
-    blocks.append({'type': 'text', 'text': '\n'.join(lines)})
+    if pins:                  # лише текст дизайнера (чи всі піни видалено після відправки): блоку «Batch of 0 comments» не буде
+        blocks.append({'type': 'text', 'text': '\n'.join(lines)})
     if shots_dir:
         reader, got = read_file or _read_bytes, 0
         for pin in pins:
@@ -944,7 +951,7 @@ Run:
 ptest tests.test_agent_batch
 ```
 
-Expected: `Ran 44 tests` … `OK`.
+Expected: `Ran 45 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (recovery, history cap, edited pins, double-claim, owner stamps, adopt once, prompt cleaning and caps)**
 
@@ -976,6 +983,8 @@ python3 -B "$MUT/mutate.py" batch-recover-skips-save \
   prompt-pin-text-uncapped \
   prompt-user-text-uncapped \
   prompt-fields-keep-newlines \
+  prompt-pin-text-not-cleaned \
+  prompt-batch-block-without-pins \
   prompt-no-meta-url-fallback \
   selector-keeps-comment-layer-classes \
   selector-reads-the-last-tag \
@@ -1733,6 +1742,11 @@ class Base(unittest.TestCase):
     def turn_state(self, space, task, tid):
         return self.hub.store(self.host.task_dir(space, task)).get(tid)['state']
 
+    def finished(self, space, task, tid, timeout=8.0):
+        """Хід закінчився ПОВНІСТЮ: стан у сховищі остаточний (`_finish` пише його ПЕРШИМ), а подія `turn`, серцебиття, `preview` і `_release` уже
+        позаду (`busy()` стає 0 лише після них). Читати кільце, індекс чи серцебиття після самого `turn_state` — гонка."""
+        return wait_for(lambda: self.turn_state(space, task, tid) in ('done', 'partial', 'cancelled', 'failed') and self.hub.busy() == 0, timeout)
+
     def chat_of(self, space, task, chat_id=None):
         chat_id = chat_id or self.hub.current_chat(space, task)
         return self.hub._chat_of(self.hub._entry(space, task, chat_id))
@@ -1755,7 +1769,7 @@ class Send(Base):
         self.host.pins = [pin('c-1')]
         hub.store(self.host.task_dir('s', 't')).add(['c-1'])
         turn = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', turn['id']) in ('done', 'partial')))
+        self.assertTrue(self.finished('s', 't', turn['id']))
         self.assertEqual(self.host.syncs, [('s', 't')])
         self.assertEqual(self.host.reads[-1], 1, 'результати пінів читаються ПІСЛЯ автосинку')
         self.assertEqual(hub.busy(), 0)
@@ -1777,6 +1791,26 @@ class Send(Base):
             hub.send('s', 't', '   ')
         self.assertEqual(c.exception.code, 'empty')
 
+    def test_a_failed_open_shows_one_error_with_its_real_kind_and_no_second_process_card(self):
+        hub = self.make('load_missing')
+        cid = hub.new_chat('s', 't')['id']
+        hub.index.update(cid, acpSession=SID)                       # чат із сесією, транскрипт якої зник (-32002 → `gone`)
+        with mock.patch('sys.stderr', io.StringIO()):
+            t1 = hub.send('s', 't', 'go', cid)
+            self.assertTrue(self.finished('s', 't', t1['id']))
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([e['kind'] for e in evs if e['type'] == 'error'], ['gone'], 'одна картка, а не «gone» і «process»')
+        self.assertEqual([e['error'] for e in evs if e['type'] == 'turn' and e.get('phase') == 'end'], ['gone'])
+        self.assertEqual(self.turn_state('s', 't', t1['id']), 'failed')
+
+    def test_a_turn_with_no_text_and_no_pins_left_is_cancelled_and_never_sent(self):
+        hub = self.make('turn_text', log=True)
+        hub.store(self.host.task_dir('s', 't')).add(['c-1'])        # пін у пачці, але з задачі його вже видалено (`host.pins` порожній)
+        t1 = hub.send('s', 't', '')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertEqual(self.turn_state('s', 't', t1['id']), 'cancelled')
+        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/prompt'], [])
+
     def test_runtime_not_ready_refused(self):
         hub = self.make()
         hub.runtime.ready = False
@@ -1788,7 +1822,7 @@ class Send(Base):
         hub = self.make()
         turn = hub.send('s', 't', 'go')
         chat = hub.current_chat('s', 't')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', turn['id']) == 'done'))
+        self.assertTrue(self.finished('s', 't', turn['id']))
         evs = hub.ring('s', 't', chat).since(0)
         ends = [e for e in evs if e.get('type') == 'turn' and e.get('phase') == 'end']
         self.assertEqual(ends[-1]['state'], 'done')
@@ -1813,7 +1847,7 @@ class Persistence(Base):
     def test_the_acp_session_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_session_load(self):
         hub = self.make('turn_load', log=True)
         t1 = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'done'))
+        self.assertTrue(self.finished('s', 't', t1['id']))
         cid = hub.current_chat('s', 't')
         row = hub.index.get(cid)
         self.assertEqual((row['acpSession'], row['preview']), (SID, 'Done it.'))
@@ -1832,13 +1866,13 @@ class Persistence(Base):
     def test_a_new_chat_without_a_session_gets_no_history_marker(self):
         hub = self.make()
         t1 = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'done'))
+        self.assertTrue(self.finished('s', 't', t1['id']))
         self.assertNotIn('history', [e['type'] for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0)])
 
     def test_preview_is_the_last_agent_text_of_the_turn(self):
         hub = self.make('turn_load')
         t1 = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'done'))
+        self.assertTrue(self.finished('s', 't', t1['id']))
         self.assertEqual(hub.index.get(hub.current_chat('s', 't'))['preview'], 'Done it.')
 
 
@@ -1852,6 +1886,22 @@ class Slots(Base):
         self.assertEqual(hub.batch_view('s', 't')['turns'][-1]['reason'], 'task')
         hub.cancel('s', 't')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled'))
+
+    def test_a_queued_turn_names_the_chat_it_is_waiting_for_and_a_slot_wait_names_nobody(self):
+        hub = self.make('cancel', max_live=2)
+        self.running('s', 't', 'one')
+        first = hub.current_chat('s', 't')
+        hub.index.update(first, title='Fix the header')
+        other = hub.new_chat('s', 't')['id']
+        hub.send('s', 't', 'two', other)
+        turns = hub.batch_view('s', 't')['turns']
+        self.assertEqual([(q['state'], q['reason'], q['waitingFor']) for q in turns],
+                         [('running', None, None), ('queued', 'task', {'chat': first, 'title': 'Fix the header'})])
+        self.running('s', 'u')
+        hub.send('s', 'v', 'go')                                  # дві задачі йдуть, третя чекає слота, а не задачі
+        self.assertEqual(hub.batch_view('s', 'v')['turns'][0]['reason'], 'slot')
+        self.assertIsNone(hub.batch_view('s', 'v')['turns'][0]['waitingFor'])
+        hub.stop_all()
 
     def test_fourth_task_waits_for_slot_and_starts_by_itself(self):
         hub = self.make('cancel', max_live=3)
@@ -2028,7 +2078,8 @@ class Review(Base):
     def test_a_deleted_chat_takes_its_transcript_with_it(self):
         hub = self.make('turn_load', log=True)
         t1 = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'done'))
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         cid = hub.current_chat('s', 't')
         hub.delete_chat('s', 't', cid)
         self.assertIsNone(hub.index.get(cid))
@@ -2064,6 +2115,32 @@ class Review(Base):
         self.assertIs(hub.config('s', 't', cid, 'model', 'sonnet'), False)
         self.assertEqual(hub.index.get(cid)['model'], 'sonnet')
 
+    def test_a_closed_chat_refuses_junk_config_values_before_anything_is_stored(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']                         # адаптер цьому чатові ще нічого не віддавав
+        before = (hub.index.get(cid).get('model'), hub.defaults.get()['providers'])
+        for key, value in (('model', 'x y; rm'), ('model', 'a\nb'), ('model', 'z' * 65), ('model', ''), ('effort', '"><b>'), ('fast', 'maybe'), ('fast', 'ON')):
+            with self.assertRaises(agent_hub.HubError, msg=(key, value)) as c:
+                hub.config('s', 't', cid, key, value)
+            self.assertEqual(c.exception.code, 'bad-config')
+        self.assertEqual((hub.index.get(cid).get('model'), hub.defaults.get()['providers']), before)
+        for key, value in (('fast', 'on'), ('fast', 'off'), ('effort', 'high'), ('model', 'claude-sonnet-5[1m]')):
+            self.assertIs(hub.config('s', 't', cid, key, value), False, (key, value))
+
+    def test_a_closed_chat_that_knows_its_options_takes_only_those_values(self):
+        hub = self.make()
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.close_chat('s', 't', cid)
+        self.assertEqual(self.chat_of('s', 't').state, 'closed')
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.config('s', 't', cid, 'model', 'nope')                # виглядає цілком пристойно, але адаптер такої моделі не називав
+        self.assertEqual(c.exception.code, 'bad-config')
+        self.assertNotEqual(hub.index.get(cid).get('model'), 'nope')
+        self.assertIs(hub.config('s', 't', cid, 'model', 'opus'), False)
+        self.assertEqual(hub.index.get(cid)['model'], 'opus')
+
     def test_a_chat_stuck_in_starting_is_closed_when_the_start_or_the_reopen_fails(self):
         hub = self.make()
         cid = hub.new_chat('s', 't')['id']
@@ -2074,10 +2151,17 @@ class Review(Base):
             chat._set_state('starting')
             raise RuntimeError('boom')
         chat.open = bad_open
-        t1 = hub.send('s', 't', 'go', cid)
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+        e.last_error = {'kind': 'auth', 'text': 'an error of an earlier start'}       # старий `error` не підміняє вид помилки нового ходу
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            t1 = hub.send('s', 't', 'go', cid)
+            self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+            self.assertTrue(wait_for(lambda: hub.busy() == 0))
         self.assertEqual(chat.state, 'closed')
-        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([e_['kind'] for e_ in evs if e_['type'] == 'error'], ['process'])
+        self.assertEqual([e_['error'] for e_ in evs if e_['type'] == 'turn' and e_.get('phase') == 'end'], ['process'])
+        self.assertNotIn('RuntimeError', json.dumps(evs), 'імʼя винятку не йде в потік SSE')
+        self.assertIn('RuntimeError', err.getvalue(), 'воно лишається в журналі')
         chat.spec.acp_session = 'x'
         hub._reopen(e)
         self.assertEqual(chat.state, 'closed')
@@ -2303,6 +2387,42 @@ class Lifecycle(Base):
         self.assertTrue(hub.update_when_idle(done.set))
         self.assertTrue(done.wait(2))
 
+    def test_live_count_sees_idle_chats_and_close_idle_leaves_running_ones(self):
+        hub = self.make('turn_text')
+        self.assertEqual((hub.live_count(), hub.close_idle()), (0, 0))
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        self.assertEqual(hub.live_count(), 1, 'простоюючий відкритий чат теж живий процес')
+        self.assertEqual(hub.close_idle('install'), 1)
+        self.assertEqual((hub.live_count(), self.chat_of('s', 't').state), (0, 'closed'))
+        closed = [e for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'closed']
+        self.assertEqual([e['reason'] for e in closed], ['install'])
+
+    def test_working_lists_each_running_or_queued_task_once(self):
+        hub = self.make('cancel', max_live=1)
+        self.assertEqual(hub.working(), [])
+        self.running('s', 'a')
+        hub.send('s', 'a', 'again')                              # та сама задача: у черзі за своїм ходом
+        hub.send('s', 'b', 'go')                                 # слота нема: лише в черзі
+        self.assertEqual(hub.working(), [{'space': 's', 'task': 'a'}, {'space': 's', 'task': 'b'}])
+        hub.stop_all()
+
+    def test_close_idle_never_touches_a_running_chat_or_one_with_an_assigned_turn(self):
+        hub = self.make('cancel')
+        self.running('s', 't')
+        self.assertEqual((hub.close_idle(), hub.live_count()), (0, 1))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        keep, e.turn_id = e.turn_id, None                         # і сам стан чату береже його, навіть без призначеного ходу
+        self.assertEqual((hub.close_idle(), e.chat.state), (0, 'waiting'))
+        e.turn_id = keep
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0 and self.chat_of('s', 't').state == 'idle'))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        e.turn_id = 't-assigned'
+        self.assertEqual((hub.close_idle(), e.chat.state), (0, 'idle'))
+        e.turn_id = None
+
     def test_unknown_chat_is_refused(self):
         hub = self.make()
         with self.assertRaises(agent_hub.HubError):
@@ -2322,11 +2442,25 @@ class Lifecycle(Base):
     def test_tick_closes_idle_chat(self):
         hub = self.make(idle_close_s=0)
         turn = hub.send('s', 't', 'go')
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', turn['id']) == 'done'))
-        time.sleep(0.05)
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         hub.tick()
         cid = hub.current_chat('s', 't')
         self.assertTrue(wait_for(lambda: hub._entries[cid].chat.state == 'closed'))
+
+
+class TickRace(Base):
+    def test_tick_does_not_close_an_idle_chat_whose_turn_is_already_assigned(self):
+        hub = self.make(idle_close_s=0)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        e.turn_id = 't-assigned'                                 # `_pump` уже призначив хід, потік старту ще не дійшов до `_open`
+        time.sleep(0.05)
+        hub.tick()
+        self.assertEqual(e.chat.state, 'idle', 'інакше `_start` зустрів би закритий чат посеред ходу')
+        e.turn_id = None
 
 
 class Ticks(Base):
@@ -2406,6 +2540,7 @@ Create `app/agent_hub.py`:
 Hub не знає про HTTP і про serve.py: усе, що йому потрібне від канваса (піни, шляхи, серцебиття, автосинк), дає `host`. Один хід на
 задачу; не більше `MAX_LIVE` процесів і ходів на машині — четвертий хід чекає в черзі й стартує сам.
 """
+import re
 import sys
 import threading
 import time
@@ -2424,6 +2559,8 @@ OPEN_WAIT_S = 100.0
 PREVIEW_CHARS = 400
 CONFIG_KEYS = ('model', 'effort', 'fast', 'mode')
 WAYS = ('inside', 'outside')
+#: Значення налаштування закритого чату, коли адаптер ще не називав варіантів: короткий рядок без пробілів і керівних знаків.
+CONFIG_VALUE = re.compile(r'[A-Za-z0-9._:/\[\]-]{1,64}')
 
 
 class HubError(Exception):
@@ -2447,6 +2584,7 @@ class Entry:
         self.cancel_flag = False
         self.last_event = time.monotonic()
         self.silent_told = False
+        self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
         self.last_text, self.last_mid = '', None      # останній текст агента цього ходу: з нього виходить `preview` чату
 
 
@@ -2651,6 +2789,8 @@ class Hub:
     def _sink(self, e, kind, payload):
         e.last_event = self._clock()
         e.silent_told = False
+        if kind == 'error':
+            e.last_error = payload if isinstance(payload, dict) else None
         try:
             self._remember(e)
         except Exception:  # noqa: BLE001 — збій запису індексу не губить подію
@@ -2756,8 +2896,14 @@ class Hub:
             threading.Thread(target=self._start, args=(item,), name='agent-start', daemon=True).start()
 
     def _fail_start(self, e, turn_id, why):
-        e.ring.append({'type': 'error', 'kind': 'process', 'text': why})
-        self._sink(e, 'turn_end', {'stopReason': 'error', 'error': 'process', 'cancelled': False, 'id': turn_id})
+        """Хід не стартував. Причину, коли чат її знає (`gone`, `auth`, …), він уже показав подією `error`: друга картка «process» затьмарила б її, тож
+        своя подія — лише коли чат мовчав, і БЕЗ тексту (імена винятків і внутрішні коди — лише в журнал, не в потік SSE). Вид помилки ходу —
+        справжній: `turn.end.error`."""
+        print(f'agent: start failed ({why})', file=sys.stderr)
+        err = e.last_error if isinstance(e.last_error, dict) else None
+        if not err:
+            e.ring.append({'type': 'error', 'kind': 'process'})
+        self._sink(e, 'turn_end', {'stopReason': 'error', 'error': (err or {}).get('kind') or 'process', 'cancelled': False, 'id': turn_id})
 
     def _abandon(self, item):
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, піни назад у пачку, слот вільний, черга рухається далі."""
@@ -2774,6 +2920,7 @@ class Hub:
             self._abandon(item)
             return
         e.turn_id = item['turn']
+        e.last_error = None
         store = self.store(e.task_dir)
         try:
             chat = self._chat_of(e)
@@ -2791,6 +2938,8 @@ class Hub:
             sent = [pins[i] for i in turn['pins'] if i in pins]
             blocks = agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
                                               shots_dir=self.host.shots_dir(e.space, e.task))
+            if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
+                raise HubError('cancelled')
             e.ring.append({'type': 'user', 'text': turn['text'], 'turn': turn['id'],
                            'pins': [{'id': p['id'], 'n': (p.get('meta') or {}).get('seq'), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]})
             e.ring.append({'type': 'turn', 'phase': 'start', 'id': turn['id']})
@@ -2918,7 +3067,11 @@ class Hub:
         if config_id == 'mode' and value not in agent_policy.MODE_VALUES:
             raise HubError('bad-config')
         try:
-            held = chat.set_config(config_id, value)['held'] if chat.state in ('idle', 'running', 'waiting') else self._set_spec(chat, config_id, value)['held']
+            if chat.state in ('idle', 'running', 'waiting'):
+                held = chat.set_config(config_id, value)['held']
+            else:
+                self._check_closed(chat, config_id, value)
+                held = self._set_spec(chat, config_id, value)['held']
         except ValueError:
             raise HubError('bad-config')
         except Exception:  # noqa: BLE001 — адаптер відхилив чи закрився
@@ -2932,6 +3085,15 @@ class Hub:
         except ValueError:
             pass
         return held
+
+    @staticmethod
+    def _check_closed(chat, config_id, value):
+        """Закритий чат: значення звіряється з варіантами, які адаптер колись віддавав ЦЬОМУ чатові (`chat.options`); їх ще нема (чат у цьому процесі не
+        відкривався) — сувора перевірка виду, а `fast` — лише `on`/`off`. Інакше в індекс і в `agent.json` (умовчання нових чатів) лягло б будь-що."""
+        if chat.options:
+            chat._check_config(config_id, value)                 # `ValueError('bad-config')`
+        elif not (isinstance(value, str) and CONFIG_VALUE.fullmatch(value)) or (config_id == 'fast' and value not in ('on', 'off')):
+            raise ValueError('bad-config')
 
     @staticmethod
     def _set_spec(chat, config_id, value):
@@ -2971,17 +3133,28 @@ class Hub:
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
-        змінені після відправки), `external` (у вікні дизайнера працює зовнішній агент). Перший перегляд задачі в «Тут» один раз бере в пачку
+        змінені після відправки; піни, що лишились у ході, повертаються в `pending` лише з його кінцем), `waitingFor` (у ході з `reason: 'task'`: `{chat, title}` чату, чий хід тримає задачу), `external` (у вікні дизайнера працює зовнішній агент). Перший перегляд задачі в «Тут» один раз бере в пачку
         піни, що вже лежали відкритими, — як і перехід «Зовні» → «Тут»."""
         store = self.store(self._task_dir(space, task))
         pins = self.host.read_pins(space, task)
         if self.way(space) == 'inside':
             store.join_open(pins, once=True)
         snap = store.snapshot()
-        live = [dict(t, reason=self._reason.get(t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
+        live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
         last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE), None)
         return {'pending': snap['pending'], 'turns': live, 'last': last, 'edited': store.edited(pins),
                 'external': bool(self.host.external_working(space, task))}
+
+    def _waiting_for(self, space, task, turn_id):
+        """Рядок черги називає чат, чий хід тримає задачу (`reason: 'task'`): `{chat, title}`. Хід, що чекає вільного слота (`slot`), нікого не називає."""
+        with self._lock:
+            if self._reason.get(turn_id) != 'task':
+                return None
+            running = self._running.get((space, task))
+            e = next((x for x in self._entries.values() if x.turn_id == running and x.space == space and x.task == task), None) if running else None
+        if e is None:
+            return None
+        return {'chat': e.id, 'title': agent_batch.one((self.index.get(e.id) or {}).get('title') or '', 80)}
 
     def asks(self):
         """Відкриті запити до дизайнера на всій машині (для тосту фонової задачі, крапки вкладки, бейджа)."""
@@ -2994,6 +3167,31 @@ class Hub:
     def busy(self):
         with self._lock:
             return len(self._running) + len(self._queue)
+
+    def working(self):
+        """Задачі, де хід іде чи чекає в черзі: `[{space, task}]` (легке читання для діалогу оновлення: без проби node/claude)."""
+        with self._lock:
+            keys = set(self._running) | {(q['space'], q['task']) for q in self._queue}
+        return [{'space': s, 'task': t} for s, t in sorted(keys)]
+
+    def live_count(self):
+        """Скільки процесів адаптера живе, і простоюючих відкритих чатів теж: вони працюють із файлів, які підміняє оновлення адаптера."""
+        with self._lock:
+            return len(self._live())
+
+    def close_idle(self, reason='install'):
+        """Закрити простоюючі відкриті чати (перед оновленням адаптера); чат із призначеним ходом, що ось-ось стартує, лишається. Закритий чат знову
+        відкриється через `session/load`, коли на нього подивляться чи надішлють. → скільки закрито."""
+        with self._lock:
+            victims = [x for x in self._live() if x.chat.state == 'idle' and x.turn_id is None and x.id not in self._reserved and x.id not in self._leaving]
+            self._leaving.update(x.id for x in victims)
+        for x in victims:
+            try:
+                x.chat.close(reason)
+            finally:
+                with self._lock:
+                    self._leaving.discard(x.id)
+        return len(victims)
 
     def update_when_idle(self, cb):
         """«Оновити, коли закінчать»: `cb` піде, щойно не лишиться ні ходу, ні черги (одразу, коли їх нема)."""
@@ -3034,7 +3232,7 @@ class Hub:
             c = e.chat
             if c is None:
                 continue
-            if c.state == 'idle' and now - c.last_active > self.idle_close_s:
+            if c.state == 'idle' and e.turn_id is None and now - c.last_active > self.idle_close_s:      # чат, якому вже призначено хід, не закриваємо
                 c.close('idle')
             elif c.state in ('running', 'waiting'):
                 if now - self._beat_at.get(e.id, 0) >= self.beat_s:
@@ -3063,7 +3261,7 @@ Run:
 for i in 1 2 3; do ptest tests.test_agent_hub 2>&1 | tail -3; done
 ```
 
-Expected: three times `Ran 59 tests` … `OK` (a few seconds each, more on a busy machine).
+Expected: three times `Ran 68 tests` … `OK` (a few seconds each, more on a busy machine).
 
 - [ ] **Step 5: Mutation proof (persistence, slot release, pump, limits and reservation, cancel races, stop_task/stop_all, ownership, ticks, queue, config)**
 
@@ -3125,6 +3323,23 @@ python3 -B "$MUT/mutate.py" hub-session-not-persisted \
   hub-config-accepts-any-key \
   hub-config-accepts-any-mode \
   hub-view-hides-the-external-agent \
+  hub-fail-start-ignores-the-real-error \
+  hub-fail-start-leaks-the-exception-name \
+  hub-stale-error-survives-the-next-start \
+  hub-sink-forgets-the-error \
+  hub-empty-turn-is-sent \
+  hub-tick-closes-a-chat-with-a-turn \
+  hub-queue-names-nobody \
+  hub-slot-wait-names-a-chat \
+  hub-closed-config-skips-the-check \
+  hub-closed-config-ignores-the-cached-options \
+  hub-closed-config-accepts-any-charset \
+  hub-closed-config-fast-any-value \
+  hub-close-idle-closes-nothing \
+  hub-close-idle-closes-running-chats \
+  hub-close-idle-closes-assigned-turns \
+  hub-live-count-ignores-idle-chats \
+  hub-working-forgets-the-queue \
   hub-view-hides-the-queue-reason \
   hub-silent-never-told \
   hub-silent-told-again-and-again \
@@ -3164,7 +3379,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (UI-token guard and SSE generator). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The route table of spec A6, as pure functions. The guard needs all three: a local `Origin` (`http`, a local host AND this canvas's port; or, with no `Origin`, a local `Referer`), `Sec-Fetch-Site: same-origin`, and the per-process UI token (32 random bytes, url-safe; `X-Deai-UI`; for SSE, where `EventSource` cannot set headers, the token is in the query string and the same origin checks apply). The token is compared as bytes, so a non-ASCII value is a refusal, not a crash. Refusals use the stable codes `foreign-origin` and `ui-token`. The body cap constant (`BODY_MAX`, 64 KiB) lives here; `serve.py` refuses a bigger body with 413 BEFORE reading it (Task 6). Route names follow the spec table: `chat {action}`, `queue {cancel:true}`, `permission {chat, request, option}`, `config {chat, configId, value}`, `batch {add|remove}`, `way {space, way}`. `answer` (elicitation) is an addition the table does not list (see the report of gaps). **The stream.** A fresh tab (no `Last-Event-ID`) gets everything the ring holds; a reconnect inside the ring continues after its id; a reconnect the ring has overrun, or a client from the future (the canvas restarted and `seq` began again), gets one `reset` frame (`{seq, type: 'reset', head, last}`) and then the whole ring; an overrun while the stream waits is handled the same way. `last_event_id()` accepts only short ASCII digits.
+The route table of spec A6, as pure functions. The guard needs all three: a local `Origin` (`http`, a local host AND this canvas's port; or, with no `Origin`, a local `Referer`), `Sec-Fetch-Site: same-origin`, and the per-process UI token (32 random bytes, url-safe; `X-Deai-UI`; for SSE, where `EventSource` cannot set headers, the token is in the query string and the same origin checks apply). The token is compared as bytes, so a non-ASCII value is a refusal, not a crash. Refusals use the stable codes `foreign-origin` and `ui-token`. The body cap constant (`BODY_MAX`, 64 KiB) lives here; `serve.py` refuses a bigger body with 413 BEFORE reading it (Task 6). Route names follow the spec table: `chat {action}`, `queue {cancel:true}`, `permission {chat, request, option}`, `config {chat, configId, value}`, `batch {add|remove}`, `way {space, way}`. `answer` (elicitation) is an addition the table does not list (see the report of gaps). **The stream.** A fresh tab (no `Last-Event-ID`) gets everything the ring holds; a reconnect inside the ring continues after its id; a reconnect the ring has overrun, or a client from the future (the canvas restarted and `seq` began again), gets one `reset` frame (`{seq, type: 'reset', head, last}`) and then the whole ring; an overrun while the stream waits is handled the same way. The chat then shows what the ring holds, the latest part of the conversation (spec A8a «sleep and wake»): there is no `session/load` reload for an overrun. The `reset` frame carries `id: head-1`, so a reconnect right after it replays the whole ring. `last_event_id()` accepts only short ASCII digits.
 
 **Files:**
 - Create: `app/agent_routes.py`
@@ -3178,7 +3393,9 @@ Create `tests/test_agent_routes.py`:
 """Маршрути агента (`app/agent_routes.py`): охоронець токена, розбір тіла, коди помилок, SSE-генератор."""
 import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -3187,6 +3404,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
 sys.path.insert(0, HERE)
 import agent_batch  # noqa: E402
+import agent_runtime  # noqa: E402
 import agent_events  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_routes as ar  # noqa: E402
@@ -3324,6 +3542,81 @@ class Routes(Base):
         self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'permission', {'chat': chat, 'request': 'r9', 'option': 'allow_once'})[0], 404)
 
 
+class InstallVsAgents(Base):
+    """`POST runtime/install` і живі адаптери: справжній `Runtime` (з підробленим npm) і справжній hub із фальшивим агентом. Адаптер тієї ж версії
+    (змінився lock) підміняється ЛИШЕ коли немає ні ходів, ні черги, ні живих процесів; простоюючі чати route закриває сам."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='inst-')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo, self.rhome, self.npm_calls, self.during_npm = os.path.join(self.tmp, 'repo'), os.path.join(self.tmp, 'rhome'), [], lambda: None
+        pkg = agent_runtime.PACKAGE.split('/')
+        self.write(os.path.join(self.repo, agent_runtime.PIN_DIR, 'package.json'), json.dumps({'dependencies': {agent_runtime.PACKAGE: '1.2.3'}}))
+        self.write(os.path.join(self.repo, agent_runtime.PIN_DIR, 'package-lock.json'), json.dumps({'lockfileVersion': 3, 'packages': {'x': 1}}))
+        old = os.path.join(self.rhome, 'agents', 'claude-acp', '1.2.3')                       # той самий адаптер, lock змінився
+        self.write(os.path.join(old, 'node_modules', *pkg, 'package.json'), json.dumps({'bin': 'x.js'}))
+        self.write(os.path.join(old, 'node_modules', *pkg, 'x.js'), '//')
+        self.mark = os.path.join(old, agent_runtime.LOCK_MARK)
+        self.write(self.mark, 'old-lock')
+
+    @staticmethod
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def runtime(self, hub):
+        def run(argv, timeout, env=None, cwd=None):
+            if not argv[0].endswith('npm'):
+                return None, '', ''
+            self.npm_calls.append(cwd)
+            self.during_npm()
+            d = os.path.join(cwd, 'node_modules', *agent_runtime.PACKAGE.split('/'))
+            self.write(os.path.join(d, 'package.json'), json.dumps({'bin': {'claude-agent-acp': 'dist/index.js'}}))
+            self.write(os.path.join(d, 'dist', 'index.js'), '// adapter')
+            return 0, '', ''
+        return agent_runtime.Runtime(home=self.rhome, repo_root=self.repo, find_node=lambda n: '/n/' + n, run=run, environ={'PATH': '/usr/bin', 'HOME': self.tmp},
+                                     which=lambda n: None, claude_candidates=(), login_shell_cmd=lambda n: '', spawn=lambda fn: fn(),
+                                     busy=lambda: hub.busy() + hub.live_count())            # так само складає `serve._agent_install_busy`
+
+    def mark_text(self):
+        with open(self.mark, encoding='utf-8') as f:
+            return f.read().strip()
+
+    def test_idle_chats_are_closed_and_then_the_install_goes_through(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        rt = self.runtime(hub)
+        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'started'}))
+        self.assertEqual(self.chat_of('s', 't').state, 'closed')
+        self.assertEqual(self.mark_text(), agent_runtime.lock_hash(self.repo), 'адаптер підмінено')
+        self.assertEqual(rt.job, {'state': 'idle', 'error': None})
+        self.assertEqual([e['reason'] for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'closed'], ['install'])
+
+    def test_a_running_turn_refuses_the_install_as_a_normal_result_and_nothing_is_touched(self):
+        hub = self.make('cancel')
+        self.running('s', 't')
+        rt = self.runtime(hub)
+        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'busy'}))
+        self.assertEqual((self.npm_calls, self.mark_text(), self.chat_of('s', 't').state), ([], 'old-lock', 'waiting'))
+        hub.cancel('s', 't')
+
+    def test_a_chat_opened_while_npm_works_makes_the_final_recheck_refuse(self):
+        hub = self.make('turn_text')
+        rt = self.runtime(hub)
+
+        def open_a_chat():
+            cid = hub.new_chat('s', 't')['id']
+            hub._open(hub._entry('s', 't', cid))
+        self.during_npm = open_a_chat
+        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'started'}))
+        self.assertEqual(rt.job, {'state': 'failed', 'error': 'busy'})
+        self.assertEqual(self.mark_text(), 'old-lock', 'під живим адаптером нічого не підмінено')
+        self.assertFalse(os.path.exists(os.path.join(self.rhome, 'agents', 'claude-acp', '1.2.3.installing')))
+
+
 class Stream(unittest.TestCase):
     def ring(self, n, maxlen=5000):
         r = agent_events.Ring('a-1', maxlen=maxlen)
@@ -3357,6 +3650,16 @@ class Stream(unittest.TestCase):
         self.assertIn(b'event: reset', first)
         self.assertIn(b'"head":4', first)
         self.assertEqual(self.ids([next(g), next(g)]), [4, 5])
+
+    def test_a_reconnect_with_the_id_of_the_reset_frame_replays_the_whole_ring(self):
+        r = self.ring(5, maxlen=2)
+        first = next(ar.stream(r, 1, lambda: False, ping_s=0.2, wait_s=0.1))
+        rid = self.ids([first])[0]                       # саме це число браузер пришле як `Last-Event-ID`
+        self.assertEqual(rid, r.head - 1)
+        g = ar.stream(r, rid, lambda: False, ping_s=0.2, wait_s=0.1)
+        frames = [next(g), next(g)]
+        self.assertEqual(self.ids(frames), [4, 5])
+        self.assertFalse([f for f in frames if b'event: reset' in f], 'вдруге reset не потрібен')
 
     def test_a_reconnect_within_the_ring_gets_no_reset(self):
         r = self.ring(5, maxlen=3)
@@ -3494,7 +3797,8 @@ def post(hub, runtime, space, task, path, body):
 def _post(hub, runtime, space, task, path, b):
     chat = _s(b, 'chat', 64)
     if path == 'runtime/install':
-        return {'result': runtime.install()}
+        hub.close_idle('install')            # простоюючі чати біжать із файлів, які оновлення підміняє: закриваємо їх (відкриються самі через `session/load`)
+        return {'result': runtime.install()}       # `busy` (хід іде чи чекає, чат відкрився посеред npm) — звичайний результат, не помилка HTTP
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None)}
     if path == 'cancel':
@@ -3578,7 +3882,9 @@ def last_event_id(raw):
 
 
 def _reset_frame(ring):
-    return agent_events.sse_frame({'seq': ring.last, 'type': 'reset', 'head': ring.head, 'last': ring.last})
+    """Кадр `reset` несе `id: head-1`, а не `last`: браузер запамʼятовує id останнього кадру, і перепідключення одразу після `reset` продовжило б ПІСЛЯ
+    кінця кільця (чат лишився б порожнім). З `head-1` воно знову отримає все, що тримає кільце."""
+    return agent_events.sse_frame({'seq': ring.head - 1, 'type': 'reset', 'head': ring.head, 'last': ring.last})
 
 
 def stream(ring, last_id, stop, ping_s=None, wait_s=None):
@@ -3617,7 +3923,7 @@ Run:
 ptest tests.test_agent_routes
 ```
 
-Expected: `Ran 33 tests` … `OK`.
+Expected: `Ran 37 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (every part of the guard, the token, error codes, the reset rules of the stream, `Last-Event-ID`)**
 
@@ -3643,6 +3949,8 @@ python3 -B "$MUT/mutate.py" guard-skips-token \
   resume-ignores-a-client-from-the-future \
   resume-never-resets \
   stream-skips-the-reset-frame \
+  reset-frame-id-is-the-last-event \
+  install-skips-closing-idle-chats \
   stream-misses-an-overrun-while-waiting \
   stream-never-pings \
   last-event-id-any-length \
@@ -3755,7 +4063,7 @@ class SystemPrompt(unittest.TestCase):
         h, _ = host_with_task(guide=lambda space: '# Deai Canvas — live agent guide')
         text = h.system_prompt('s-1', 't')
         for must in ('agent mode', 'deai `state` tool', 'comment_resolve', 'comment_reply', 'Never leave a pin without an answer', 'question tool',
-                     'sees the canvas, not a terminal', 'do not call the heartbeat tool'):
+                     'sees the canvas, not a terminal', 'do not call the heartbeat tool', 'Pass task "t" in every deai tool call'):
             self.assertIn(must, text)
         self.assertIn('/api/agent/', text)
         self.assertIn('never call them', text)
@@ -3888,6 +4196,7 @@ SYSTEM_PROMPT = (
     'You are running inside Deai Canvas agent mode, started by the designer from the canvas. Task: {title} ({task}).\n'
     'Start with the deai `state` tool, then work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when '
     'the change is made, or comment_reply with a question when you need the designer. Never leave a pin without an answer.\n'
+    'Pass task "{task}" in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\n'
     'Ask the designer through the question tool, never in a code comment. The designer sees the canvas, not a terminal.\n'
     'The canvas reports your state itself: do not call the heartbeat tool.\n'
     "The canvas's /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")
@@ -4046,6 +4355,7 @@ python3 -B "$MUT/mutate.py" host-mcp-uses-the-bare-python \
   host-prompt-title-unquoted \
   host-prompt-allows-the-control-routes \
   host-prompt-invites-heartbeats \
+  host-prompt-forgets-the-task-argument \
   external-counts-own-beats \
   external-counts-other-space \
   external-ignores-ttl \
@@ -4070,7 +4380,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (UI-token guard over real HTTP, SSE connection, body cap, busy code, process shutdown). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only and its navigations keep `Sec-Fetch-Dest: document`, so after a restart the client re-fetches `/app/` when it gets `ui-token`) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `runtime/install`, `asks`, `update-*`) go to `_MACHINE_ROUTES` and refuse the task prefix; `way` is a registry route. The body cap (64 KiB) is checked BEFORE the body is read. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM into a normal exit, so a killed canvas does not orphan its agents. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, then (only when the push changed something) the team-dashboard sync, for the turn's own task and space; the quiet variant logs only the exception name and never raises. The dashboard step is the body of `Handler._overview_sync` moved into the module function `_overview_sync_space(space_id)` with every gate kept (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module under `isolation.isolated()`, one sync per space in `_overview_launch`): it pins the given space as the request space for the call, so the provider, the sync key and the CLI arguments are the turn's. The method stays on the Handler as a thin wrapper (external handler stubs list it) and the route calls it exactly once. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake agent through the test seam `DEAI_AGENT_ADAPTER_CMD` (valid only in an isolated run), so no `claude` and no adapter is involved; one test starts a real `serve.py` on a free port in a throwaway home.
+A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only and its navigations keep `Sec-Fetch-Dest: document`, so after a restart a page script cannot learn the new token: `fetch` never receives it, and the UI recovers by offering a page reload when it gets `ui-token`, plan A3; no code change here) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `runtime/install`, `asks`, `update-*`) go to `_MACHINE_ROUTES` and refuse the task prefix; `way` is a registry route. The body cap (64 KiB) is checked BEFORE the body is read. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM, and SIGHUP (the terminal window was closed), into a normal exit, so a killed canvas does not orphan its agents; a SIGHUP the process deliberately ignores (`nohup` in `start.command`) stays ignored, and SIGINT stays default (`KeyboardInterrupt` still runs `atexit`). **Adapter install.** `_agent()` builds `Runtime(..., busy=_agent_install_busy)`: running turns, queued turns and LIVE adapter processes (idle open chats too, they run from the files an update replaces). `runtime/install` first closes the idle live chats (reason `install`; they reopen with `session/load` on demand), then calls `install()`; `busy` is a normal `{result}`, not an HTTP error, and a chat opened while npm works makes the final re-check refuse with `busy`. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, then (only when the push changed something) the team-dashboard sync, for the turn's own task and space; the quiet variant logs only the exception name and never raises. The dashboard step is the body of `Handler._overview_sync` moved into the module function `_overview_sync_space(space_id)` with every gate kept (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module under `isolation.isolated()`, one sync per space in `_overview_launch`): it pins the given space as the request space for the call, so the provider, the sync key and the CLI arguments are the turn's. The method stays on the Handler as a thin wrapper (external handler stubs list it) and the route calls it exactly once. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake agent through the test seam `DEAI_AGENT_ADAPTER_CMD` (valid only in an isolated run), so no `claude` and no adapter is involved; one test starts a real `serve.py` on a free port in a throwaway home.
 
 **Files:**
 - Modify: `app/serve.py`
@@ -4114,6 +4424,7 @@ sys.path.insert(0, os.path.join(ROOT, 'app'))
 sys.path.insert(0, HERE)
 import serve  # noqa: E402
 import agent_routes  # noqa: E402
+import agent_runtime  # noqa: E402
 import feedback  # noqa: E402
 import spaces  # noqa: E402
 import spaces_guard  # noqa: E402
@@ -4338,14 +4649,17 @@ class AgentHttp(Http):
     def test_a_closed_tab_ends_the_stream_quietly(self):
         err = Stderr(self)
         chat = self.turn_chat()
+        handlers = lambda: sum(1 for t in threading.enumerate() if 'process_request_thread' in t.name)  # noqa: E731
+        self.assertTrue(wait_for(lambda: handlers() == 0, 5))        # усі попередні запити відпрацювали
         with mock.patch.object(agent_routes, 'SSE_PING_S', 0.05), mock.patch.object(agent_routes, 'SSE_WAIT_S', 0.05):
             s = socket.create_connection(('127.0.0.1', self.port), timeout=5)
             s.sendall((f'GET /t/a/api/agent/events?chat={chat}&token={serve.UI_TOKEN} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n'
                        f'Origin: {self.base}\r\nSec-Fetch-Site: same-origin\r\n\r\n').encode())
             self.assertIn(b'200', s.recv(256))
+            self.assertTrue(wait_for(lambda: handlers() == 1, 5), 'потік тримає один потік-обробник')
             s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b'\x01\x00\x00\x00\x00\x00\x00\x00')      # RST: вкладку «убито», а не закрито чемно
             s.close()
-            time.sleep(0.6)
+            self.assertTrue(wait_for(lambda: handlers() == 0, 5), 'потік-обробник вийшов, а не завис на мертвому сокеті')
         self.assertNotIn('Traceback', err.text())
 
     def test_the_access_log_and_error_ring_never_hold_the_token(self):
@@ -4523,17 +4837,60 @@ class AgentHttp(Http):
             serve._restart_or_flag()
         restart.assert_called_once()
 
-    def test_exit_hooks_close_chats_at_exit_and_turn_sigterm_into_a_normal_exit(self):
-        with mock.patch.object(serve.atexit, 'register') as reg, mock.patch.object(serve.signal, 'signal') as sig:
+    def test_exit_hooks_close_chats_at_exit_and_turn_sigterm_and_sighup_into_a_normal_exit(self):
+        with mock.patch.object(serve.atexit, 'register') as reg, mock.patch.object(serve.signal, 'signal') as sig, \
+                mock.patch.object(serve.signal, 'getsignal', return_value=signal.SIG_DFL):
             serve._install_exit_hooks()
         reg.assert_called_once_with(serve._agent_shutdown)
-        self.assertEqual(sig.call_args.args[0], signal.SIGTERM)
-        with self.assertRaises(SystemExit) as cm:
-            sig.call_args.args[1](signal.SIGTERM, None)
-        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual({c.args[0] for c in sig.call_args_list}, {signal.SIGTERM, signal.SIGHUP})
+        for c in sig.call_args_list:
+            with self.assertRaises(SystemExit) as cm:
+                c.args[1](c.args[0], None)
+            self.assertEqual(cm.exception.code, 0)
         serve._AGENT = mock.Mock()
         serve._agent_shutdown()
         serve._AGENT.shutdown.assert_called_once()
+
+    def test_a_sighup_the_process_ignores_on_purpose_stays_ignored(self):
+        with mock.patch.object(serve.atexit, 'register'), mock.patch.object(serve.signal, 'signal') as sig, \
+                mock.patch.object(serve.signal, 'getsignal', return_value=signal.SIG_IGN):       # `nohup python3 app/serve.py` (start.command)
+            serve._install_exit_hooks()
+        self.assertEqual([c.args[0] for c in sig.call_args_list], [signal.SIGTERM])
+
+    def test_the_runtime_seam_makes_the_runtime_say_a_state_without_probing_but_only_when_isolated(self):
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-installed'
+        self.addCleanup(os.environ.pop, 'DEAI_AGENT_RUNTIME_FAKE', None)
+        serve._AGENT = None
+        snap = self.call('GET', '/api/agent/runtime')[1]
+        self.assertEqual((snap['state'], snap['ready'], snap['adapter']['state']), ('not-installed', False, 'not-installed'))
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-such-state'
+        serve._AGENT = None
+        self.assertTrue(self.call('GET', '/api/agent/runtime')[1]['ready'], 'неназваний стан ігнорується')
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-installed'
+        serve._AGENT = None
+        with mock.patch.object(serve.isolation, 'isolated', return_value=False):
+            self.assertIsInstance(serve._agent().runtime, agent_runtime.Runtime, 'поза ізольованим прогоном змінна не діє')
+
+    def test_the_light_busy_read_does_not_probe_the_runtime(self):
+        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        hub = serve._agent()
+        with mock.patch.object(hub.runtime, 'snapshot', side_effect=AssertionError('probe')):
+            self.assertEqual(self.call('GET', '/api/agent/runtime?busy=1')[1], {'ok': True, 'busy': 0, 'tasks': []})
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        with mock.patch.object(hub.runtime, 'snapshot', side_effect=AssertionError('probe')):
+            d = self.call('GET', '/api/agent/runtime?busy=1')[1]
+        self.assertEqual((d['busy'], [t['task'] for t in d['tasks']]), (1, ['a']))
+        self.call('POST', '/t/a/api/agent/cancel')
+
+    def test_the_install_sensor_counts_idle_chats_and_turns_and_is_what_the_runtime_asks(self):
+        self.assertEqual(serve._agent_install_busy(), 0)         # вузла ще нема
+        chat = self.turn_chat()
+        self.assertTrue(wait_for(lambda: serve._AGENT.busy() == 0 and serve._AGENT.live_count() == 1))
+        self.assertEqual(serve._agent_install_busy(), 1, 'простоюючий відкритий чат — живий процес під файлами адаптера')
+        self.assertEqual(serve._agent().runtime._busy(), 1, 'Runtime питає саме його')
+        serve._AGENT.close_idle('install')
+        self.assertEqual(serve._agent_install_busy(), 0)
 
     def test_exit_hooks_outside_the_main_thread_do_not_raise(self):
         done = []
@@ -4570,9 +4927,10 @@ class AgentHttp(Http):
 
 
 class RealProcess(unittest.TestCase):
-    """Справжній `serve.py` у дочірньому процесі: оболонка з токеном і чистий вихід по SIGTERM. Порт вільний (не 8765 і не 4317), дім і реєстр — свої."""
+    """Справжній `serve.py` у дочірньому процесі: оболонка з токеном і чистий вихід по SIGTERM та SIGHUP. Порт вільний (не 8765 і не 4317), дім і реєстр — свої."""
 
-    def test_the_shell_is_served_and_sigterm_is_a_clean_exit(self):
+    def boot(self, sighup):
+        """Запускає канвас; `sighup` — як процес успадкував SIGHUP (`SIG_DFL` — запуск у вікні термінала, `SIG_IGN` — `nohup`). → `(proc, html)`."""
         import tempfile
         tmp = tempfile.mkdtemp(prefix='agent-proc-')
         self.addCleanup(__import__('shutil').rmtree, tmp, True)
@@ -4581,6 +4939,7 @@ class RealProcess(unittest.TestCase):
         port = s.getsockname()[1]
         s.close()
         proc = subprocess.Popen([sys.executable, '-B', os.path.join(ROOT, 'app', 'serve.py')], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                preexec_fn=lambda: signal.signal(signal.SIGHUP, sighup),
                                 env={**os.environ, 'PORT': str(port), 'HOME': tmp, 'DEAI_HOME': os.path.join(tmp, 'deai'),
                                      'DC_TASKS_FILE': os.path.join(tmp, 'tasks.json'), 'DC_NO_OVERVIEW': '1', 'DEAI_NO_UPDATE_CHECK': '1',
                                      'DEAI_FEEDBACK_URL': '', 'DEAI_FEEDBACK_KEY': ''})
@@ -4595,7 +4954,24 @@ class RealProcess(unittest.TestCase):
                 return None
         html = wait_for(shell, 20)
         self.assertIsNotNone(html, 'сервер не піднявся')
+        return proc, html
+
+    def test_the_shell_is_served_and_sigterm_is_a_clean_exit(self):
+        proc, html = self.boot(signal.SIG_DFL)
         self.assertIn('<meta name="deai-ui" content="', html)
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(timeout=15), 0)
+
+    def test_closing_the_terminal_window_is_a_clean_exit(self):
+        proc, _ = self.boot(signal.SIG_DFL)
+        proc.send_signal(signal.SIGHUP)
+        self.assertEqual(proc.wait(timeout=15), 0)
+
+    def test_a_canvas_started_with_nohup_survives_the_window(self):
+        proc, _ = self.boot(signal.SIG_IGN)
+        proc.send_signal(signal.SIGHUP)
+        time.sleep(1.0)
+        self.assertIsNone(proc.poll(), 'свідомо ігнорований SIGHUP не вбиває канвас')
         proc.send_signal(signal.SIGTERM)
         self.assertEqual(proc.wait(timeout=15), 0)
 
@@ -4762,6 +5138,43 @@ def _agent_guide_text(space):
         return agent_guide.render_live(_live_guide(sp, updater.current_version(UPDATER_ROOT), None))
 
 
+RUNTIME_FAKE_ENV = 'DEAI_AGENT_RUNTIME_FAKE'
+_FAKE_STATES = ('ready', 'no-node', 'old-node', 'not-installed', 'installing', 'needs-update', 'error', 'no-claude', 'not-logged-in')
+
+
+class _FakeStateRuntime:
+    """Шов живих тестів (той самий замок, що й `DEAI_AGENT_ADAPTER_CMD`: лише ізольований прогін): `DEAI_AGENT_RUNTIME_FAKE=<стан>` — рантайм
+    каже цей стан, не запускаючи справжні `node`, `claude` і перевірку входу. Решта (`install`, `launch_argv`, …) — у справжнього рантайму."""
+
+    def __init__(self, inner, state):
+        self._inner, self._state = inner, state
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def snapshot(self, fresh=False):
+        s = self._state
+        return {'state': s, 'ready': s == 'ready',
+                'node': {'state': {'no-node': 'none', 'old-node': 'old'}.get(s, 'ok'), 'version': None},
+                'adapter': {'state': s if s in ('not-installed', 'installing', 'needs-update', 'error') else 'ready', 'version': None, 'error': None},
+                'claude': {'found': s != 'no-claude', 'path': None, 'version': None},
+                'auth': {'state': 'logged-out' if s == 'not-logged-in' else 'logged-in', 'method': None}}
+
+
+def _runtime_seam(rt):
+    state = os.environ.get(RUNTIME_FAKE_ENV)
+    if state in _FAKE_STATES and isolation.isolated():
+        return _FakeStateRuntime(rt, state)
+    return rt
+
+
+def _agent_install_busy():
+    """Датчик `Runtime.install`: ходи, черга й ЖИВІ процеси адаптера (простоюючі відкриті чати теж: вони біжать із файлів, які підміняє оновлення).
+    Вузла ще нема — нічого не біжить."""
+    a = _AGENT
+    return (a.busy() + a.live_count()) if a is not None else 0
+
+
 def _agent(port=None):
     """Вузол агента процесу (ліниво: до першого звернення нічого не стартує)."""
     global _AGENT
@@ -4769,7 +5182,7 @@ def _agent(port=None):
         if _AGENT is None:
             home = spaces.home()
             port = port or int(os.environ.get('PORT', 8765))
-            runtime = agent_runtime.Runtime(home=home, repo_root=ROOT, find_node=_node_bin)
+            runtime = _runtime_seam(agent_runtime.Runtime(home=home, repo_root=ROOT, find_node=_node_bin, busy=_agent_install_busy))
             host = agent_host.CanvasHost(port=port, deai=ROOT, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
@@ -4811,13 +5224,20 @@ def _agent_stop_task(tid):
 
 
 def _install_exit_hooks():
-    """Процеси агентів не мусять пережити канвас: `atexit` гасить чати на нормальному виході, а SIGTERM (kill, перезапуск сервісом) стає нормальним
-    виходом. Не з головного потоку (тести) обробник не ставиться."""
+    """Процеси агентів не мусять пережити канвас: `atexit` гасить чати на нормальному виході, а SIGTERM (kill, перезапуск сервісом) і SIGHUP (закрили
+    вікно термінала) стають нормальним виходом. SIGHUP, який процес свідомо ігнорує (`nohup` у `start.command`), лишається ігнорованим: такий
+    канвас має пережити вікно. SIGINT не чіпаємо: Ctrl+C кидає `KeyboardInterrupt`, і `atexit` після нього спрацьовує. SIGHUP є не на всіх
+    платформах. Не з головного потоку (тести) обробник не ставиться."""
     atexit.register(_agent_shutdown)
-    try:
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    except ValueError:
-        pass
+    for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):
+        if sig is None:
+            continue
+        try:
+            if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:
+                continue
+            signal.signal(sig, lambda *_: sys.exit(0))
+        except ValueError:
+            pass
 
 
 def _update_busy():
@@ -4986,10 +5406,13 @@ and replace it with:
         if not self._agent_guard():
             return
         hub = _agent(self.server.server_address[1])
+        if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби node, claude і входу
+            self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working()})
+            return
         if path in ('runtime', 'asks'):
             st, d = agent_routes.get(hub, hub.runtime, '', '', path, fresh=q.get('fresh', ['0'])[0] == '1')
             if path == 'runtime':
-                d = dict(d, busy=hub.busy())      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
+                d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
         else:
             tid, _task = self._current_task()
             st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
@@ -5358,7 +5781,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 46 tests` … `OK` (the update-deferral tests are added in Task 7).
+Expected: `Ran 52 tests` … `OK` (49 in `AgentHttp` and 3 in `RealProcess`; the update-deferral tests are added in Task 7).
 
 - [ ] **Step 7: The neighbours stay green (coverage guard, serve tests, the `/api/autosync` and live-guide routes the refactor moved)**
 
@@ -5393,6 +5816,22 @@ python3 -B "$MUT/mutate.py" serve-guard-bypassed \
   serve-events-ignore-last-event-id \
   serve-events-ignore-the-hub-stop \
   serve-events-broken-pipe-escapes \
+  serve-events-leak-after-a-closed-tab \
+  serve-sighup-not-handled \
+  serve-sighup-overrides-an-ignore \
+  serve-install-sensor-ignores-live-chats \
+  serve-runtime-without-the-sensor \
+  serve-runtime-seam-ignores-isolation \
+  serve-runtime-seam-never-applies \
+  serve-light-busy-probes-the-runtime \
+  update-precheck-skipped \
+  update-precheck-refuses-agent-busy \
+  update-precheck-ignores-other-busy \
+  update-idle-drops-the-result \
+  update-busy-not-retried \
+  update-retry-unbounded \
+  update-manual-restart-looks-auto \
+  update-state-not-exposed \
   serve-restart-keeps-the-chats \
   serve-a-failing-close-blocks-the-restart \
   serve-delete-keeps-the-agent \
@@ -5456,7 +5895,8 @@ class UpdateDeferral(Http):
 
     def updater_mock(self):
         ups = mock.Mock()
-        ups.apply.return_value = (409, {'ok': False, 'error': 'busy'})          # без перезапуску: тест нічого не оновлює
+        ups.status.return_value = {'available': True, 'blocked': None, 'state': 'ok'}
+        ups.apply.return_value = (409, {'ok': False, 'code': 'isolated'})      # без перезапуску: тест нічого не оновлює
         p = mock.patch.object(serve, '_updater', return_value=ups)
         p.start()
         self.addCleanup(p.stop)
@@ -5497,6 +5937,78 @@ class UpdateDeferral(Http):
         self.call('POST', '/t/a/api/agent/send', {'text': 'second thought'})      # та сама задача: стає в чергу за ходом, що йде
         st, d = self.call('POST', '/api/agent/update-stop')
         self.assertEqual((st, [(b['task'], b['text']) for b in d['back']]), (200, [('a', 'second thought')]))
+
+    def idle_state(self):
+        return self.call('GET', '/api/agent/runtime?busy=0')[1].get('idleUpdate')
+
+    def test_an_update_that_cannot_be_applied_is_refused_before_anything_is_stopped(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        for status, code in (({'available': True, 'blocked': None, 'state': 'offline'}, 'offline'),
+                             ({'available': True, 'blocked': None, 'state': 'disabled'}, 'disabled'),
+                             ({'available': False, 'blocked': None, 'state': 'ok'}, 'nothing-to-update'),
+                             ({'available': True, 'blocked': 'dirty', 'state': 'ok'}, 'dirty'),
+                             ({'available': True, 'blocked': 'detached', 'state': 'ok'}, 'detached')):
+            ups.status.return_value = status
+            for route in ('update-stop', 'update-when-idle'):
+                self.assertEqual(self.call('POST', '/api/agent/' + route), (409, {'ok': False, 'code': code}), (route, code))
+        ups.status.return_value = {'available': True, 'blocked': 'busy', 'state': 'ok'}      # зйомка чи синк, а не агенти
+        with mock.patch.object(serve, '_update_busy', return_value='shooting'):
+            self.assertEqual(self.call('POST', '/api/agent/update-stop'), (409, {'ok': False, 'code': 'busy'}))
+        self.assertEqual(serve._update_busy(), 'agents', 'хід не зупинено')
+        self.assertFalse(ups.apply.called)
+        ups.status.return_value = {'available': True, 'blocked': 'busy', 'state': 'ok'}      # `busy` лише від агентів — не відмова
+        self.assertEqual(self.call('POST', '/api/agent/update-stop')[0], 200)
+        self.assertTrue(wait_for(lambda: ups.apply.called))
+
+    def test_a_failed_apply_is_kept_for_the_watcher_instead_of_being_dropped(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (409, {'ok': False, 'code': 'dirty'})
+        self.call('POST', '/api/agent/update-when-idle')
+        self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'dirty'}))
+
+    def test_a_manual_restart_and_an_auto_restart_are_told_apart(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'manual'})
+        self.call('POST', '/api/agent/update-when-idle')
+        self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'auto'})
+        with mock.patch.object(serve, '_restart_or_flag') as restart:
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: restart.called))
+        self.assertEqual(self.idle_state(), {'state': 'restarting', 'code': None})
+
+    def test_a_turn_that_starts_between_idle_and_apply_makes_the_update_wait_again(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        calls = []
+
+        def apply():
+            calls.append(1)
+            if len(calls) == 1:                                   # хід стартував саме тепер: `apply` відмовляє `busy`
+                self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+                self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+                return 409, {'ok': False, 'code': 'busy'}
+            return 202, {'ok': True, 'restart': 'manual'}
+        ups.apply.side_effect = apply
+        with mock.patch.object(serve, 'IDLE_RETRY_S', 0.01):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'waiting', 'code': None}))
+            time.sleep(0.3)
+            self.assertEqual(len(calls), 1, 'поки агент працює, оновлення чекає, а не губиться')
+            self.call('POST', '/t/a/api/agent/cancel')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+        self.assertEqual(len(calls), 2)
+
+    def test_the_busy_retry_is_bounded_and_ends_as_a_failure_with_the_code(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (409, {'ok': False, 'code': 'busy'})                  # `busy` не від агентів: сам не минеться
+        with mock.patch.object(serve, 'IDLE_RETRY_S', 0.01), mock.patch.object(serve, 'IDLE_RETRY_MAX', 3):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'busy'}))
+        self.assertEqual(ups.apply.call_count, 3)
 
     def test_update_routes_need_the_token_and_refuse_a_task_prefix(self):
         self.updater_mock()
@@ -5541,7 +6053,65 @@ and replace it with:
             tk, _task = self._current_task()
 ```
 
-**Edit 2: `app/serve.py`.** Find this text (it occurs exactly once):
+**Edit 3: `app/serve.py`.** Find this text (it occurs exactly once):
+
+```python
+def _restart_or_flag():
+```
+
+and replace it with:
+
+```python
+#: Стан «оновити, коли агенти закінчать» для `GET /api/agent/runtime` (`idleUpdate`): `none` | `waiting` | `applying` | `restarting` | `manual-restart` |
+#: `failed` (+ `code` відмови). Наглядач в інтерфейсі показує текст коду чи «перезапустіть вручну» і зупиняється, а не гадає про «рестарт загублено».
+_IDLE_UPDATE = {'state': 'none', 'code': None}
+IDLE_RETRY_MAX = 20
+IDLE_RETRY_S = 0.5
+
+
+def _set_idle_update(state, code=None):
+    _IDLE_UPDATE.update(state=state, code=code)
+
+
+def _update_refusal(st):
+    """Код, з яким оновлення зараз ставити не можна (`None` — можна). `busy` через ходи агентів — не відмова (їх чекаємо чи зупиняємо), через зйомку
+    чи синк — відмова."""
+    if st.get('state') in ('offline', 'disabled', 'no-git'):
+        return st['state']
+    if not st.get('available'):
+        return 'nothing-to-update'
+    blocked = st.get('blocked')
+    if blocked == 'busy':
+        return None if _update_busy() in (None, 'agents') else 'busy'
+    return blocked
+
+
+def _idle_update_go(attempt=1):
+    """Хід «вільно»: застосувати оновлення й НЕ втратити результат. `busy` (хід чи зйомка стартували між «вільно» й `apply`) — чекаємо знову, обмежену
+    кількість разів; інша відмова — у `_IDLE_UPDATE`; `202 manual` (Windows) — «перезапустіть вручну»."""
+    _set_idle_update('applying')
+    status, body = _updater().apply()
+    body = body if isinstance(body, dict) else {}
+    if status == 202:
+        if body.get('restart') == 'auto':
+            _set_idle_update('restarting')
+            _restart_or_flag()
+        else:
+            _set_idle_update('manual-restart')
+        return
+    code = body.get('code') or 'error'
+    if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:
+        _set_idle_update('waiting')
+        time.sleep(IDLE_RETRY_S)
+        _AGENT.update_when_idle(_in_space(lambda: _idle_update_go(attempt + 1)))
+        return
+    _set_idle_update('failed', code)
+
+
+def _restart_or_flag():
+```
+
+**Edit 4: `app/serve.py`.** Find this text (it occurs exactly once):
 
 ```python
     def _agent_get(self):
@@ -5554,12 +6124,13 @@ and replace it with:
     def _agent_update(self, hub, stop):
         """«Оновити, коли агенти закінчать» / «Зупинити й оновити»: застосування оновлення чекає, доки не лишиться ходів і черги. Зупинка вертає
         `back` — тексти черги, що не пішли (`[{space, task, text}]`): UI кладе їх назад у поле вводу, нічого не губиться."""
-        def go():
-            status, body = _updater().apply()
-            if status == 202 and body.get('restart') == 'auto':
-                _restart_or_flag()
+        code = _update_refusal(_updater().status())
+        if code:                                   # оновлення зараз неможливе: НІЧОГО не зупиняємо, дизайнер бачить причину
+            self._send_json({'ok': False, 'code': code}, status=409)
+            return
         back = hub.stop_all() if stop else []
-        waiting = not hub.update_when_idle(_in_space(go))
+        _set_idle_update('waiting')
+        waiting = not hub.update_when_idle(_in_space(_idle_update_go))
         self._send_json({'ok': True, 'waiting': waiting, 'back': back})
 
     def _agent_get(self):
@@ -5575,7 +6146,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 45 tests` … `OK`.
+Expected: `Ran 62 tests` … `OK` (49 `AgentHttp`, 10 `UpdateDeferral`, 3 `RealProcess`).
 
 - [ ] **Step 5: Mutation proof (stop-all, the wait, the hub callback)**
 
@@ -6033,6 +6604,8 @@ MUTATIONS = {
     'prompt-pin-text-uncapped': ('app/agent_batch.py', 'PIN_TEXT_MAX = 4000', 'PIN_TEXT_MAX = 4000000', U + ['tests.test_agent_batch']),
     'prompt-user-text-uncapped': ('app/agent_batch.py', 'USER_TEXT_MAX = 20000', 'USER_TEXT_MAX = 20000000', U + ['tests.test_agent_batch']),
     'prompt-fields-keep-newlines': ('app/agent_batch.py', "return ' '.join(agent_policy.clean_text(s, n).split())", 'return agent_policy.clean_text(s, n)', U + ['tests.test_agent_batch']),
+    'prompt-pin-text-not-cleaned': ('app/agent_batch.py', "json.dumps(agent_policy.clean_text(pin.get('text') or '', PIN_TEXT_MAX), ensure_ascii=False)", "json.dumps(str(pin.get('text') or '')[:PIN_TEXT_MAX], ensure_ascii=False)", U + ['tests.test_agent_batch']),
+    'prompt-batch-block-without-pins': ('app/agent_batch.py', "    if pins:                  # лише текст дизайнера", "    if True:                  # лише текст дизайнера", U + ['tests.test_agent_batch']),
     'prompt-no-meta-url-fallback': ('app/agent_batch.py', "q = parse_qs(urlparse(str(m.get('url') or '')).query)", 'q = {}', U + ['tests.test_agent_batch']),
     'selector-keeps-comment-layer-classes': ('app/agent_batch.py', 'if c not in CL_OWN_CLASSES', 'if True', U + ['tests.test_agent_batch']),
     'selector-reads-the-last-tag': ('app/agent_batch.py', 'if self.attrs is None:', 'if True:', U + ['tests.test_agent_batch']),
@@ -6080,7 +6653,7 @@ MUTATIONS = {
     'hub-ignores-slot-limit': ('app/agent_hub.py', 'elif len(self._running) >= self.max_live:', 'elif False:', U + ['tests.test_agent_hub']),
     'hub-ignores-task-limit': ('app/agent_hub.py', 'if key in self._running:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-update-ignores-busy': ('app/agent_hub.py', 'if self._running or self._queue:\n                self._on_idle = cb', 'if False:\n                self._on_idle = cb', U + ['tests.test_agent_hub']),
-    'hub-idle-never-closes': ('app/agent_hub.py', "if c.state == 'idle' and now - c.last_active > self.idle_close_s:", 'if False:', U + ['tests.test_agent_hub']),
+    'hub-idle-never-closes': ('app/agent_hub.py', "if c.state == 'idle' and e.turn_id is None and now - c.last_active > self.idle_close_s:", 'if False:', U + ['tests.test_agent_hub']),
     'hub-cancel-while-starting-lost': ('app/agent_hub.py', '        e.cancel_flag = True            # хід ще стартує', '        pass            # хід ще стартує', U + ['tests.test_agent_hub']),
     'hub-cancel-after-the-last-check-lost': ('app/agent_hub.py', 'if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою', 'if False:           # «Стоп» натиснули між перевіркою й відправкою', U + ['tests.test_agent_hub']),
     'hub-cancelled-queue-entry-crashes-start': ('app/agent_hub.py', 'if turn is None:                   # × на рядку черги встиг раніше: хід скасовано', 'if False:                   # × на рядку черги встиг раніше: хід скасовано', U + ['tests.test_agent_hub']),
@@ -6093,8 +6666,8 @@ MUTATIONS = {
     'hub-no-unstick': ('app/agent_hub.py', "if chat is not None and chat.state == 'starting':", 'if False:', U + ['tests.test_agent_hub']),
     'hub-cached-chat-of-another-task-opens': ('app/agent_hub.py', 'elif e.space != space or e.task != task:', 'elif False:', U + ['tests.test_agent_hub']),
     'hub-chat-of-another-task-opens': ('app/agent_hub.py', "if row is None or row['space'] != space or row['task'] != task:", 'if row is None:', U + ['tests.test_agent_hub']),
-    'hub-room-evicts-busy-chats': ('app/agent_hub.py', "x.chat.state == 'idle' and x.turn_id is None", "x.chat.state != 'closed'", U + ['tests.test_agent_hub']),
-    'hub-room-evicts-chats-with-a-turn': ('app/agent_hub.py', ' and x.turn_id is None', '', U + ['tests.test_agent_hub']),
+    'hub-room-evicts-busy-chats': ('app/agent_hub.py', "x.chat.state == 'idle' and x.turn_id is None\n", "x.chat.state != 'closed'\n", U + ['tests.test_agent_hub']),
+    'hub-room-evicts-chats-with-a-turn': ('app/agent_hub.py', ' and x.turn_id is None\n', '\n', U + ['tests.test_agent_hub']),
     'hub-room-not-reserved': ('app/agent_hub.py', 'self._reserved.add(e.id)', 'pass', U + ['tests.test_agent_hub']),
     'hub-room-ignores-the-limit': ('app/agent_hub.py', 'if len(live | self._reserved) >= self.max_live:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-reservation-leaks': ('app/agent_hub.py', 'self._reserved.discard(e.id)', 'pass', U + ['tests.test_agent_hub']),
@@ -6117,10 +6690,27 @@ MUTATIONS = {
     'hub-config-accepts-any-key': ('app/agent_hub.py', 'if config_id not in CONFIG_KEYS:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-config-accepts-any-mode': ('app/agent_hub.py', "if config_id == 'mode' and value not in agent_policy.MODE_VALUES:", 'if False:', U + ['tests.test_agent_hub']),
     'hub-view-hides-the-external-agent': ('app/agent_hub.py', "'external': bool(self.host.external_working(space, task))", "'external': False", U + ['tests.test_agent_hub']),
-    'hub-view-hides-the-queue-reason': ('app/agent_hub.py', "dict(t, reason=self._reason.get(t['id']))", 'dict(t, reason=None)', U + ['tests.test_agent_hub']),
+    'hub-fail-start-ignores-the-real-error': ('app/agent_hub.py', "err = e.last_error if isinstance(e.last_error, dict) else None", "err = None", U + ['tests.test_agent_hub']),
+    'hub-fail-start-leaks-the-exception-name': ('app/agent_hub.py', "e.ring.append({'type': 'error', 'kind': 'process'})", "e.ring.append({'type': 'error', 'kind': 'process', 'text': why})", U + ['tests.test_agent_hub']),
+    'hub-stale-error-survives-the-next-start': ('app/agent_hub.py', "        e.last_error = None\n        store = self.store(e.task_dir)", "        store = self.store(e.task_dir)", U + ['tests.test_agent_hub']),
+    'hub-sink-forgets-the-error': ('app/agent_hub.py', "e.last_error = payload if isinstance(payload, dict) else None", "pass", U + ['tests.test_agent_hub']),
+    'hub-empty-turn-is-sent': ('app/agent_hub.py', "if not blocks:                     # ні тексту", "if False:                     # ні тексту", U + ['tests.test_agent_hub']),
+    'hub-tick-closes-a-chat-with-a-turn': ('app/agent_hub.py', "if c.state == 'idle' and e.turn_id is None and now", "if c.state == 'idle' and now", U + ['tests.test_agent_hub']),
+    'hub-queue-names-nobody': ('app/agent_hub.py', "waitingFor=self._waiting_for(space, task, t['id'])", "waitingFor=None", U + ['tests.test_agent_hub']),
+    'hub-slot-wait-names-a-chat': ('app/agent_hub.py', "if self._reason.get(turn_id) != 'task':\n                return None", "if False:\n                return None", U + ['tests.test_agent_hub']),
+    'hub-closed-config-skips-the-check': ('app/agent_hub.py', "                self._check_closed(chat, config_id, value)\n", "                pass\n", U + ['tests.test_agent_hub']),
+    'hub-closed-config-ignores-the-cached-options': ('app/agent_hub.py', "        if chat.options:\n            chat._check_config", "        if False:\n            chat._check_config", U + ['tests.test_agent_hub']),
+    'hub-closed-config-accepts-any-charset': ('app/agent_hub.py', "CONFIG_VALUE = re.compile(r'[A-Za-z0-9._:/\\[\\]-]{1,64}')", "CONFIG_VALUE = re.compile(r'.*')", U + ['tests.test_agent_hub']),
+    'hub-closed-config-fast-any-value': ('app/agent_hub.py', "or (config_id == 'fast' and value not in ('on', 'off')):", "or False:", U + ['tests.test_agent_hub']),
+    'hub-close-idle-closes-nothing': ('app/agent_hub.py', "                x.chat.close(reason)", "                pass", U + ['tests.test_agent_hub']),
+    'hub-close-idle-closes-running-chats': ('app/agent_hub.py', "victims = [x for x in self._live() if x.chat.state == 'idle' and", "victims = [x for x in self._live() if x.chat.state != 'closed' and", U + ['tests.test_agent_hub']),
+    'hub-close-idle-closes-assigned-turns': ('app/agent_hub.py', "x.turn_id is None and x.id not in self._reserved and x.id not in self._leaving]", "x.id not in self._reserved and x.id not in self._leaving]", U + ['tests.test_agent_hub']),
+    'hub-live-count-ignores-idle-chats': ('app/agent_hub.py', "        with self._lock:\n            return len(self._live())", "        with self._lock:\n            return len([x for x in self._live() if x.chat.state in ('running', 'waiting')])", U + ['tests.test_agent_hub']),
+    'hub-working-forgets-the-queue': ('app/agent_hub.py', "keys = set(self._running) | {(q['space'], q['task']) for q in self._queue}", "keys = set(self._running)", U + ['tests.test_agent_hub']),
+    'hub-view-hides-the-queue-reason': ('app/agent_hub.py', "dict(t, reason=self._reason.get(t['id']), waitingFor=", 'dict(t, reason=None, waitingFor=', U + ['tests.test_agent_hub']),
     'hub-silent-never-told': ('app/agent_hub.py', "if c.state == 'running' and now - e.last_event > self.silent_s and not e.silent_told:", 'if False:', U + ['tests.test_agent_hub']),
     'hub-silent-told-again-and-again': ('app/agent_hub.py', 'e.silent_told = True', 'pass', U + ['tests.test_agent_hub']),
-    'hub-silent-flag-never-reset': ('app/agent_hub.py', '        e.silent_told = False\n        try:\n            self._remember(e)', '        try:\n            self._remember(e)', U + ['tests.test_agent_hub']),
+    'hub-silent-flag-never-reset': ('app/agent_hub.py', '        e.silent_told = False\n        if kind == \'error\':', '        if kind == \'error\':', U + ['tests.test_agent_hub']),
     'hub-beat-never-repeated': ('app/agent_hub.py', 'if now - self._beat_at.get(e.id, 0) >= self.beat_s:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-beat-on-every-tick': ('app/agent_hub.py', 'if now - self._beat_at.get(e.id, 0) >= self.beat_s:', 'if True:', U + ['tests.test_agent_hub']),
     'way-outside-keeps-pending': ('app/agent_hub.py', '                    store.clear_pending()', '                    pass', U + ['tests.test_agent_hub']),
@@ -6149,6 +6739,8 @@ MUTATIONS = {
     'resume-fresh-tab-gets-a-reset': ('app/agent_routes.py', 'return False, ring.head - 1\n    if last_id > ring.last', 'return True, ring.head - 1\n    if last_id > ring.last', U + ['tests.test_agent_routes']),
     'resume-ignores-a-client-from-the-future': ('app/agent_routes.py', 'if last_id > ring.last or ring.since(last_id) is None:', 'if ring.since(last_id) is None:', U + ['tests.test_agent_routes']),
     'resume-never-resets': ('app/agent_routes.py', 'return True, ring.head - 1', 'return False, ring.head - 1', U + ['tests.test_agent_routes']),
+    'reset-frame-id-is-the-last-event': ('app/agent_routes.py', "'seq': ring.head - 1, 'type': 'reset'", "'seq': ring.last, 'type': 'reset'", U + ['tests.test_agent_routes']),
+    'install-skips-closing-idle-chats': ('app/agent_routes.py', "        hub.close_idle('install')", '        pass', U + ['tests.test_agent_routes']),
     'stream-skips-the-reset-frame': ('app/agent_routes.py', '    if reset:\n        yield _reset_frame(ring)', '    if False:\n        yield _reset_frame(ring)', U + ['tests.test_agent_routes']),
     'stream-misses-an-overrun-while-waiting': ('app/agent_routes.py', 'if evs is None:                          # кільце перекрило клієнта, поки той чекав', 'if False:                          # кільце перекрило клієнта, поки той чекав', U + ['tests.test_agent_routes']),
     'stream-never-pings': ('app/agent_routes.py', 'if time.monotonic() - last_sent >= ping_s:', 'if False:', U + ['tests.test_agent_routes']),
@@ -6161,6 +6753,7 @@ MUTATIONS = {
     'host-prompt-title-unquoted': ('app/agent_host.py', "json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False)", "agent_batch.one(t.get('title') or task, 80)", U + ['tests.test_agent_host']),
     'host-prompt-allows-the-control-routes': ('app/agent_host.py', '    "The canvas\'s /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")', "    '')", U + ['tests.test_agent_host']),
     'host-prompt-invites-heartbeats': ('app/agent_host.py', "    'The canvas reports your state itself: do not call the heartbeat tool.\\n'\n", '', U + ['tests.test_agent_host']),
+    'host-prompt-forgets-the-task-argument': ('app/agent_host.py', "    'Pass task \"{task}\" in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\\n'\n", '', U + ['tests.test_agent_host']),
     'external-counts-own-beats': ('app/agent_host.py', "and b.get('source') != 'runner'", 'and True', U + ['tests.test_agent_host']),
     'external-counts-other-space': ('app/agent_host.py', "b.get('space') in (None, space)", 'True', U + ['tests.test_agent_host']),
     'external-ignores-ttl': ('app/agent_host.py', "now - (b.get('at') or 0) <= self._ttl(b)", 'True', U + ['tests.test_agent_host']),
@@ -6183,14 +6776,30 @@ MUTATIONS = {
     'serve-events-ignore-last-event-id': ('app/serve.py', "last = agent_routes.last_event_id(self.headers.get('Last-Event-ID'))", 'last = None', U + ['tests.test_agent_http']),
     'serve-events-ignore-the-hub-stop': ('app/serve.py', 'agent_routes.stream(ring, last, hub.stopped)', 'agent_routes.stream(ring, last, lambda: False)', U + ['tests.test_agent_http']),
     'serve-events-broken-pipe-escapes': ('app/serve.py', 'except (BrokenPipeError, ConnectionResetError, OSError):\n            pass            # вкладку закрито', 'except KeyError:\n            pass            # вкладку закрито', U + ['tests.test_agent_http']),
+    'serve-events-leak-after-a-closed-tab': ('app/serve.py', "            for frame in agent_routes.stream(ring, last, hub.stopped):\n                self.wfile.write(frame)\n                self.wfile.flush()\n", "            for frame in agent_routes.stream(ring, last, hub.stopped):\n                try:\n                    self.wfile.write(frame)\n                    self.wfile.flush()\n                except OSError:\n                    pass\n", U + ['tests.test_agent_http']),
+    'serve-sighup-not-handled': ('app/serve.py', "for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):", "for sig in (signal.SIGTERM, None):", U + ['tests.test_agent_http']),
+    'serve-sighup-overrides-an-ignore': ('app/serve.py', "if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:", "if False:", U + ['tests.test_agent_http']),
+    'serve-install-sensor-ignores-live-chats': ('app/serve.py', "return (a.busy() + a.live_count()) if a is not None else 0", "return a.busy() if a is not None else 0", U + ['tests.test_agent_http']),
+    'serve-runtime-without-the-sensor': ('app/serve.py', "find_node=_node_bin, busy=_agent_install_busy)", "find_node=_node_bin)", U + ['tests.test_agent_http']),
+    'serve-runtime-seam-ignores-isolation': ('app/serve.py', "if state in _FAKE_STATES and isolation.isolated():", "if state in _FAKE_STATES:", U + ['tests.test_agent_http']),
+    'serve-runtime-seam-never-applies': ('app/serve.py', "if state in _FAKE_STATES and isolation.isolated():", "if False:", U + ['tests.test_agent_http']),
+    'serve-light-busy-probes-the-runtime': ('app/serve.py', "if path == 'runtime' and q.get('busy') == ['1']:", "if False:", U + ['tests.test_agent_http']),
+    'update-precheck-skipped': ('app/serve.py', "        code = _update_refusal(_updater().status())\n", "        code = None\n", U + ['tests.test_agent_http']),
+    'update-precheck-refuses-agent-busy': ('app/serve.py', "return None if _update_busy() in (None, 'agents') else 'busy'", "return 'busy'", U + ['tests.test_agent_http']),
+    'update-precheck-ignores-other-busy': ('app/serve.py', "return None if _update_busy() in (None, 'agents') else 'busy'", "return None", U + ['tests.test_agent_http']),
+    'update-idle-drops-the-result': ('app/serve.py', "    _set_idle_update('failed', code)\n", "    pass\n", U + ['tests.test_agent_http']),
+    'update-busy-not-retried': ('app/serve.py', "if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:", "if False:", U + ['tests.test_agent_http']),
+    'update-retry-unbounded': ('app/serve.py', "if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:", "if code == 'busy' and _AGENT is not None:", U + ['tests.test_agent_http']),
+    'update-manual-restart-looks-auto': ('app/serve.py', "        if body.get('restart') == 'auto':\n            _set_idle_update('restarting')", "        if True:\n            _set_idle_update('restarting')", U + ['tests.test_agent_http']),
+    'update-state-not-exposed': ('app/serve.py', "d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))", "d = dict(d, busy=hub.busy())", U + ['tests.test_agent_http']),
     'serve-restart-keeps-the-chats': ('app/serve.py', "_agent_close_all('restart')", 'pass', U + ['tests.test_agent_http']),
     'serve-a-failing-close-blocks-the-restart': ('app/serve.py', "    except Exception as e:  # noqa: BLE001\n        print('агент: %s не вдалось (%s)'", "    except KeyError as e:  # noqa: BLE001\n        print('агент: %s не вдалось (%s)'", U + ['tests.test_agent_http']),
     'serve-delete-keeps-the-agent': ('app/serve.py', '_agent_stop_task(tid)        # ходи', 'pass        # ходи', U + ['tests.test_agent_http']),
     'serve-delete-stops-the-wrong-space': ('app/serve.py', "a.stop_task(sp['id'], tid)", "a.stop_task('', tid)", U + ['tests.test_agent_http']),
     'serve-no-exit-hooks': ('app/serve.py', '    _install_exit_hooks()\n    srv.serve_forever()', '    srv.serve_forever()', U + ['tests.test_agent_http']),
-    'serve-sigterm-not-handled': ('app/serve.py', 'signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))', 'pass', U + ['tests.test_agent_http']),
+    'serve-sigterm-not-handled': ('app/serve.py', 'signal.signal(sig, lambda *_: sys.exit(0))', 'pass', U + ['tests.test_agent_http']),
     'serve-atexit-not-registered': ('app/serve.py', 'atexit.register(_agent_shutdown)', 'pass', U + ['tests.test_agent_http']),
-    'serve-exit-hooks-crash-off-the-main-thread': ('app/serve.py', 'except ValueError:\n        pass\n\n\ndef _update_busy():', 'except KeyError:\n        pass\n\n\ndef _update_busy():', U + ['tests.test_agent_http']),
+    'serve-exit-hooks-crash-off-the-main-thread': ('app/serve.py', '        except ValueError:\n            pass\n\n\ndef _update_busy():', '        except KeyError:\n            pass\n\n\ndef _update_busy():', U + ['tests.test_agent_http']),
     'serve-guide-text-for-a-ghost-space': ('app/serve.py', "    if sp is None:\n        return ''\n    with spaces.request_space(space):", "    if False:\n        return ''\n    with spaces.request_space(space):", U + ['tests.test_agent_http']),
     'turn-sync-skips-the-dashboard': ('app/serve.py', '                    _overview_sync_space(space)\n', '                    pass\n', U + ['tests.test_agent_http']),
     'turn-sync-dashboard-ignores-changed': ('app/serve.py', "            if out.get('changed'):                                   # як у маршруті", '            if True:                                                 # як у маршруті', U + ['tests.test_agent_http']),
@@ -6207,7 +6816,7 @@ MUTATIONS = {
     'autosync-commit-logs-the-message': ('app/serve.py', "('автосинк: коміт AI не вдався (%s)\\n' % type(e).__name__)", "('автосинк: коміт AI не вдався (%s)\\n' % e)", U + ['tests.test_agent_http']),
     'autosync-step-can-raise': ('app/serve.py', "    except Exception as e:  # noqa: BLE001\n        sys.stderr.write('автосинк: крок кінця ходу", "    except KeyError as e:  # noqa: BLE001\n        sys.stderr.write('автосинк: крок кінця ходу", U + ['tests.test_agent_http']),
     'update-stop-does-not-cancel': ('app/serve.py', 'back = hub.stop_all() if stop else []', 'back = []', U + ['tests.test_agent_http']),
-    'update-never-waits': ('app/serve.py', 'waiting = not hub.update_when_idle(_in_space(go))', 'waiting = False\n        _in_space(go)()', U + ['tests.test_agent_http']),
+    'update-never-waits': ('app/serve.py', 'waiting = not hub.update_when_idle(_in_space(_idle_update_go))', 'waiting = False\n        _in_space(_idle_update_go)()', U + ['tests.test_agent_http']),
     'state-counts-batch-pins': ('app/agent_state.py', "if p.get('id') not in taken]", 'if True]', U + ['tests.test_agent_state']),
     'mcp-inbatch-never-true': ('app/mcp_tools.py', "inBatch=p.get('id') in taken", 'inBatch=False', U + ['tests.test_mcp_tools']),
     'mcp-reply-without-pin-refs': ('app/mcp_tools.py', "return dict(res, pins=self._pin_refs(tid, [str(args.get('id', ''))]))", 'return res', U + ['tests.test_mcp_tools']),
