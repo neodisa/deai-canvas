@@ -243,6 +243,39 @@ class Framing(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             c.request('x', timeout=0.05)
 
+    def test_start_request_has_written_the_frame_before_it_returns_and_wait_collects_the_answer(self):
+        p, c = make()
+        w = c.start_request('session/prompt', {'a': 1})
+        self.assertEqual([(m['method'], m['params']) for m in p.lines()], [('session/prompt', {'a': 1})])        # кадр уже в каналі, відповіді ще нема
+        p.feed(json.dumps({'jsonrpc': '2.0', 'id': w.rid, 'result': {'stopReason': 'end_turn'}}) + '\n')
+        self.assertEqual(c.wait(w, 5), {'stopReason': 'end_turn'})
+        self.assertEqual(c._wait, {})
+
+    def test_wait_forgets_the_waiter_on_timeout_and_a_failed_write_never_registers_one(self):
+        p, c = make()
+        w = c.start_request('x')
+        with self.assertRaises(TimeoutError):
+            c.wait(w, 0.05)
+        self.assertEqual(c._wait, {})
+
+        class Broken:
+            def write(self, data):
+                raise OSError('gone')
+
+            def flush(self):
+                pass
+        q, c2 = make()
+        c2._out = Broken()
+        with self.assertRaises(acp.AcpClosed):
+            c2.start_request('y')
+        self.assertEqual(c2._wait, {})
+
+    def test_start_request_on_a_closed_client_raises(self):
+        p, c = make()
+        c.close()
+        with self.assertRaises(acp.AcpClosed):
+            c.start_request('x')
+
 
 class AgentRequests(unittest.TestCase):
     def test_request_does_not_block_the_reader_and_is_answered_later(self):
@@ -447,26 +480,41 @@ class Client:
             except (OSError, ValueError) as e:       # ValueError: потік уже закрито
                 raise AcpClosed() from e
 
-    def request(self, method, params=None, timeout=None):
+    def start_request(self, method, params=None):
+        """Крок «послати»: id, очікувач і кадр у каналі (запис під `_wlock`). Повертає очікувача для `wait`. Хто має знати, що запит УЖЕ в каналі
+        (скасування ходу не має обганяти `session/prompt`), користується цим кроком окремо від очікування."""
         with self._lock:
             if self._closed:
                 raise AcpClosed()
             self._next += 1
             rid = self._next
             w = self._wait[rid] = _Wait()
+        w.rid, w.method = rid, method
         try:
             self._send({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params if params is not None else {}})
-            if not w.event.wait(timeout):
-                raise TimeoutError(method)
-        finally:
+        except BaseException:
             with self._lock:
                 self._wait.pop(rid, None)
+            raise
+        return w
+
+    def wait(self, w, timeout=None):
+        """Крок «чекати»: відповідь на запит, початий `start_request` (помилка агента → `AcpError`, закриття → `AcpClosed`, час → `TimeoutError`)."""
+        try:
+            if not w.event.wait(timeout):
+                raise TimeoutError(w.method)
+        finally:
+            with self._lock:
+                self._wait.pop(w.rid, None)
         if w.error is not None:
             e = w.error
             raise AcpError(e.get('code', -32603), str(e.get('message', '')), e.get('data'))
         if w.result is _CLOSED:
             raise AcpClosed()
         return w.result
+
+    def request(self, method, params=None, timeout=None):
+        return self.wait(self.start_request(method, params), timeout)
 
     def notify(self, method, params=None):
         self._send({'jsonrpc': '2.0', 'method': method, 'params': params if params is not None else {}})
@@ -564,7 +612,7 @@ Run:
 ptest tests.test_acp
 ```
 
-Expected: `Ran 12 tests` … `OK`.
+Expected: `Ran 15 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (out-of-order responses go to their own request; error responses raise)**
 
@@ -2364,7 +2412,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (process lifecycle, permissions, cancel order, background-shell reaping, hooks off). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests; a failed `mode` apply, a missing launcher or any unlisted exception ends in `error` with no adapter left running; a dead channel never leaves a card open; the exit of the adapter closes the channel even when a descendant still holds its stdout): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent; `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the chat TMPDIR (`<home>/agent/tmp/<chat>`) is created for the adapter's image folder and removed on close.
+One `Chat` owns one adapter process and one ACP session. Contract highlights (all pinned by tests; a failed `mode` apply, a missing launcher or any unlisted exception ends in `error` with no adapter left running; a dead channel never leaves a card open; the exit of the adapter closes the channel even when a descendant still holds its stdout): `initialize` announces `elicitation.form` (without it the adapter removes Claude's question tool); `session/new` and `session/load` send `_meta.claudeCode.options.settings.disableAllHooks = true` and NO `settingSources`; stored model/effort/fast are applied first and `mode` LAST, and the answer of `session/set_config_option` is the truth (echoed `config_option_update` is ignored); a change during a turn is held until the turn ends; on cancel every open request is answered FIRST (permissions rejected, questions cancelled), then `session/cancel` is sent, but only once `session/prompt` is on the wire (`Client.start_request` writes under the write lock; `Chat._prompt_gate` orders the two: a stop that comes earlier makes `_run` send no prompt at all and end the turn as cancelled, because the adapter would ignore a cancel that overtook its prompt); `auth/status_update` payloads (they carry the account email) are dropped; background shells are reaped on close; the chat TMPDIR (`<home>/agent/tmp/<chat>`) is created for the adapter's image folder and removed on close.
 
 **Files:**
 - Create: `app/agent_runner.py`
@@ -2855,6 +2903,47 @@ class Asks(unittest.TestCase):
         self.assertEqual(sorted(done), [('ask.done', 'aask'), ('permission.done', 'apermission'), ('permission.done', 'stale')])
         self.assertEqual(h.chat.pending(), [])
 
+    def test_a_stop_before_the_prompt_is_written_sends_no_prompt_and_ends_the_turn_cancelled(self):
+        h = Harness(self, 'cancel')
+        h.chat.open()
+        reached, release = threading.Event(), threading.Event()
+
+        def held():
+            reached.set()
+            release.wait(8)
+        h.deps.before_prompt = held
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(reached.wait(8))              # потік ходу стоїть ПЕРЕД відправкою промпту
+        self.assertTrue(h.chat.cancel())
+        release.set()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.sent('session/prompt'), [])
+        self.assertEqual(h.sent('session/cancel'), [])
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['cancelled'], te['error']), ('cancelled', True, None))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+
+    def test_a_stop_after_the_prompt_is_on_the_wire_follows_it(self):
+        h = Harness(self, 'cancel')
+        h.chat.open()
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('permission'))
+        self.assertTrue(h.chat.cancel())
+        self.assertTrue(h.wait_kind('turn_end'))
+        methods = [r['msg'].get('method') for r in h.fake_log() if r['kind'] == 'in' and r['msg'].get('method') in ('session/prompt', 'session/cancel')]
+        self.assertEqual(methods, ['session/prompt', 'session/cancel'])
+
+    def test_a_prompt_that_could_not_be_written_is_not_marked_as_sent(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+
+        def broken(method, params=None):
+            raise ar.acp.AcpClosed()
+        h.chat._client.start_request = broken
+        h.chat.run_turn([{'type': 'text', 'text': 'go'}])
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertFalse(h.chat._prompt_sent)
+
     def test_cancel_after_the_process_is_gone_does_not_raise(self):
         h = Harness(self, 'cancel')
         h.chat.open()
@@ -3024,6 +3113,7 @@ class Deps:
     grace_s: float = agent_proc.STOP_GRACE_S
     environ: object = None          # шов тестів; типово os.environ
     image_root: object = None       # корінь тимчасових файлів Claude Code для зображень пінів; типово `/tmp/claude-<uid>`
+    before_prompt: object = None    # шов тестів: () -> None, кличеться в потоці ходу ПЕРЕД відправкою `session/prompt` (детермінований «Стоп» до промпту)
 
 
 def init_params(version):
@@ -3067,6 +3157,8 @@ class Chat:
         self._proc = self._client = None
         self._closing = False
         self._cancelled = False
+        self._prompt_gate = threading.Lock()  # «промпт у каналі» і «Стоп» не обганяють одне одного: `session/cancel` лише після `session/prompt`
+        self._prompt_sent = False
         self._turn = None
         self._applying = 0                    # скільки зміне налаштувань зараз летить: хід не стартує, поки вони не завершаться
         self._cv = threading.Condition(self._lock)
@@ -3332,6 +3424,7 @@ class Chat:
                 raise Busy(self.state)
             self.state = 'running'
             self._cancelled = False
+            self._prompt_sent = False
             self.rate = None                      # ліміт, побачений у попередньому ході, не належить помилці цього
         self._emit('state', {'state': 'running'})
         t = self._turn = threading.Thread(target=self._run, args=(blocks, on_end), name='agent-turn-' + self.spec.chat_id, daemon=True)
@@ -3353,8 +3446,18 @@ class Chat:
         try:
             if client is None:
                 raise acp.AcpClosed()
-            res = client.request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})
-            reason = (res or {}).get('stopReason') or 'end_turn'
+            if self.deps.before_prompt:
+                self.deps.before_prompt()
+            with self._prompt_gate:
+                if self._cancelled:                   # «Стоп» прийшов, поки промпт ще не пішов: адаптер не кличемо, хід закінчується скасованим
+                    waiter = None
+                    reason = 'cancelled'
+                else:
+                    waiter = client.start_request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})
+                    self._prompt_sent = True          # ПІСЛЯ запису: «Стоп», що бачить прапорець, знає, що промпт уже в каналі
+            if waiter is not None:
+                res = client.wait(waiter)
+                reason = (res or {}).get('stopReason') or 'end_turn'
         except acp.AcpError as e:
             err_kind = classify_error(e, self.rate)
             self._emit('error', {'kind': err_kind, 'text': str(e.message)[:200]})
@@ -3387,7 +3490,10 @@ class Chat:
             self._cancelled = True
         self._drop_pending()
         client = self._client
-        if client is not None:
+        with self._prompt_gate:
+            self._cancelled = True
+            on_the_wire = self._prompt_sent
+        if client is not None and on_the_wire:        # промпт ще не пішов — `_run` побачить прапорець і не відправить його взагалі
             try:
                 client.notify('session/cancel', {'sessionId': self.spec.acp_session})
             except acp.AcpClosed:
@@ -3444,7 +3550,7 @@ Run:
 ptest tests.test_agent_runner
 ```
 
-Expected: `Ran 43 tests` … `OK` (a few seconds).
+Expected: `Ran 46 tests` … `OK` (a few seconds).
 
 - [ ] **Step 5: Mutation proof (the session/new + initialize parameter test (coordinator update))**
 
@@ -4369,7 +4475,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ptest tests.test_acp tests.test_fake_agent tests.test_agent_policy tests.test_agent_store tests.test_agent_proc tests.test_agent_runner tests.test_agent_runtime tests.test_agent_adapter_pin 2>&1 | tail -4
 ```
 
-Expected: `Ran 137 tests` … `OK`.
+Expected: `Ran 143 tests` … `OK`.
 
 - [ ] **Step 2: The whole repository suite is still green (guards included)**
 
@@ -4474,6 +4580,10 @@ MUTATIONS = {
     'config-vs-turn-race': ('app/agent_runner.py', '            self._cv.wait_for(lambda: not self._applying, CONFIG_TIMEOUT_S + 5)\n', '            pass\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner.Turns']),
     'runner-mode-not-last': ('app/agent_runner.py', "CONFIG_ORDER = ('model', 'effort', 'fast', 'mode')", "CONFIG_ORDER = ('mode', 'model', 'effort', 'fast')", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runner-trusts-config-echo': ('app/agent_runner.py', "if kind in (None, 'config_option_update', 'current_mode_update'):", 'if kind is None:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-ignores-a-stop-before-the-prompt': ('app/agent_runner.py', '                if self._cancelled:                   # «Стоп» прийшов', '                if False:                             # «Стоп» прийшов', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-marks-the-prompt-sent-before-the-write': ('app/agent_runner.py', "                    waiter = client.start_request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})\n                    self._prompt_sent = True", "                    self._prompt_sent = True\n                    waiter = client.start_request('session/prompt', {'sessionId': self.spec.acp_session, 'prompt': blocks})", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'runner-cancel-is-sent-unconditionally': ('app/agent_runner.py', 'if client is not None and on_the_wire:', 'if client is not None:', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
+    'acp-wait-leaks-the-waiter': ('app/acp.py', '            with self._lock:\n                self._wait.pop(w.rid, None)\n        if w.error is not None:', '            pass\n        if w.error is not None:', ['python3', '-B', '-m', 'unittest', 'tests.test_acp']),
     'runner-cancel-skips-drop-pending': ('app/agent_runner.py', '        self._drop_pending()\n        client = self._client\n', '        client = self._client\n', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runner-held-never-applied': ('app/agent_runner.py', '            self._settle_idle()\n', "            self._set_state('idle')\n", ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
     'runner-bypass-allowed': ('app/agent_runner.py', "or (config_id == 'mode' and value not in agent_policy.MODE_VALUES):", ':', ['python3', '-B', '-m', 'unittest', 'tests.test_agent_runner']),
