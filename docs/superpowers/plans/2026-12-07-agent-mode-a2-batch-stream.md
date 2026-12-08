@@ -32,7 +32,7 @@
 | `app/agent_hub.py` | Chats (session id and preview persisted), send/cancel, machine slot queue (max 3, slots reserved atomically), one running turn per task, turn-end flow (the slot is released even if the end throws), `stop_task`, `close_all`, maintenance thread, open requests index, way of working, update-when-idle |
 | `app/agent_routes.py` | UI-token guard (token compared as bytes, port-aware origin), route dispatch to the hub, `Last-Event-ID` parsing, SSE generator with `reset` |
 | `app/agent_host.py` | Bridge to the canvas: task dirs, pins, MCP server record (same `deai` server as «Підключити», `DEAI_AGENT_RUNNER=1`), system prompt with the live guide, beats, turn-end sync, external-agent check, way of working |
-| `app/serve.py` | Glue: `/app/` token injection (browser navigations only) with `no-store` and `X-Frame-Options`, `_agent_get/_post/_events/_update`, machine and registry routes, body cap, `_update_busy` → `agents`, `TASK_IGNORE`, access-log redaction, exit hooks (restart, atexit, SIGTERM), stop on task delete, the shared turn-end sync (`_autosync_ai`/`_autosync_push`/`_autosync_task`), `_live_guide` |
+| `app/serve.py` | Glue: `/app/` token injection (browser navigations only) with `no-store` and `X-Frame-Options`, `_agent_get/_post/_events/_update`, machine and registry routes, body cap, `_update_busy` → `agents`, `TASK_IGNORE`, access-log redaction, exit hooks (restart, atexit, SIGTERM), stop on task delete, the shared turn-end sync (`_autosync_ai`/`_autosync_push`/`_autosync_task`, dashboard step `_overview_sync_space`), `_live_guide` |
 | `app/spaces.py` | `way_of` / `set_way` (field `way` of the registry record) |
 | `app/agent_state.py`, `app/mcp_tools.py` | Batch pins are not «waiting»; `inBatch` in `comments`; full pin id and number in `comment_reply` / `comment_resolve` answers; `heartbeat` is a no-op for the canvas's own agent |
 | `docs/agents/_internal.txt`, `docs/agents/mcp.md` | Coverage guard line for the route family; MCP docs |
@@ -1877,17 +1877,19 @@ class Slots(Base):
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
 
     def test_a_stop_pressed_while_the_prompt_is_being_sent_still_cancels(self):
-        hub = self.make('cancel')
+        hub = self.make('cancel', log=True)
         real = agent_runner.Chat.run_turn
 
         def sending(chat, blocks):
+            chat.deps.before_prompt = lambda: wait_for(lambda: chat._cancelled)        # потік ходу стоїть ПЕРЕД відправкою промпту, доки не прийде «Стоп»
             t = real(chat, blocks)
-            self.assertTrue(wait_for(lambda: chat.state == 'waiting'))         # запит уже в адаптері (інакше `session/cancel` міг би обігнати його в каналі)
             next(iter(hub._entries.values())).cancel_flag = True               # «Стоп» натиснули вже після останньої перевірки `_start`
             return t
         with mock.patch.object(agent_runner.Chat, 'run_turn', sending):
             t1 = hub.send('s', 't', 'go')
             self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled'))
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/prompt'], [])   # адаптер про цей хід не чув
 
     def test_cancel_queue_returns_pins_and_text_and_forgets_the_reason(self):
         hub = self.make('cancel')
@@ -4068,7 +4070,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (UI-token guard over real HTTP, SSE connection, body cap, busy code, process shutdown). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only and its navigations keep `Sec-Fetch-Dest: document`, so after a restart the client re-fetches `/app/` when it gets `ui-token`) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `runtime/install`, `asks`, `update-*`) go to `_MACHINE_ROUTES` and refuse the task prefix; `way` is a registry route. The body cap (64 KiB) is checked BEFORE the body is read. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM into a normal exit, so a killed canvas does not orphan its agents. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, for the turn's own task and space; the quiet variant logs only the exception name and never raises. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake agent through the test seam `DEAI_AGENT_ADAPTER_CMD` (valid only in an isolated run), so no `claude` and no adapter is involved; one test starts a real `serve.py` on a free port in a throwaway home.
+A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only and its navigations keep `Sec-Fetch-Dest: document`, so after a restart the client re-fetches `/app/` when it gets `ui-token`) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `runtime/install`, `asks`, `update-*`) go to `_MACHINE_ROUTES` and refuse the task prefix; `way` is a registry route. The body cap (64 KiB) is checked BEFORE the body is read. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM into a normal exit, so a killed canvas does not orphan its agents. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, then (only when the push changed something) the team-dashboard sync, for the turn's own task and space; the quiet variant logs only the exception name and never raises. The dashboard step is the body of `Handler._overview_sync` moved into the module function `_overview_sync_space(space_id)` with every gate kept (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module under `isolation.isolated()`, one sync per space in `_overview_launch`): it pins the given space as the request space for the call, so the provider, the sync key and the CLI arguments are the turn's. The method stays on the Handler as a thin wrapper (external handler stubs list it) and the route calls it exactly once. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake agent through the test seam `DEAI_AGENT_ADAPTER_CMD` (valid only in an isolated run), so no `claude` and no adapter is involved; one test starts a real `serve.py` on a free port in a throwaway home.
 
 **Files:**
 - Modify: `app/serve.py`
@@ -4417,6 +4419,77 @@ class AgentHttp(Http):
         self.push_world(over={'vcs_task': mock.Mock(side_effect=spaces.SpacesError('x', 'p'))})
         self.assertIsNone(serve._autosync_task('x', {'dir': self.x_dir}, self.p_id))
         self.assertIn('SpacesError', err.text())
+
+    # ---------- кінець ходу: командний дашборд (останній крок `/api/autosync`) ----------
+
+    def dashboard_world(self, no_overview=False):
+        """Дашборд без Supabase і без процесів: роль `dashboard` «є», запуск синку лише записується (ключ, аргументи CLI)."""
+        calls = []
+        for obj, name, val in ((serve, '_overview_launch', lambda key, target: calls.append((key, target))),
+                               (serve, '_shared_module', lambda sp, prov: False),
+                               (serve.deai_modules, 'provider', lambda role, *a, **k: object())):
+            p = mock.patch.object(obj, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        if no_overview:
+            os.environ['DC_NO_OVERVIEW'] = '1'
+        else:
+            os.environ.pop('DC_NO_OVERVIEW', None)
+        return calls
+
+    def test_turn_end_sync_launches_one_dashboard_sync_for_the_turns_space(self):
+        calls = self.dashboard_world()
+        self.push_world()
+        self.assertIsNone(spaces.request_space_id())                  # на екрані інший простір (чи жодного): синк усе одно ПРОСТОРУ ХОДУ
+        serve._autosync_task('x', {'dir': self.x_dir}, self.p_id)
+        self.assertEqual(calls, [(self.p_id, ['--space', self.p_id])])
+
+    def test_turn_end_sync_launches_no_dashboard_sync_when_nothing_changed_or_it_is_switched_off(self):
+        calls = self.dashboard_world()
+        self.push_world(over={'autosync': mock.Mock(return_value={'ok': True, 'changed': False, 'synced': True})})
+        serve._autosync_task('x', {'dir': self.x_dir}, self.p_id)
+        self.push_world(settings=False)                               # автосинк вимкнено: пушу нема, тож і дашборду нема чого показувати
+        serve._autosync_task('x', {'dir': self.x_dir}, self.p_id)
+        self.assertEqual(calls, [])
+        calls = self.dashboard_world(no_overview=True)                # `DC_NO_OVERVIEW` — тиша, хоч би що змінилось
+        self.push_world()
+        out = serve._autosync_task('x', {'dir': self.x_dir}, self.p_id)
+        self.assertEqual((out['changed'], calls), (True, []))
+
+    def test_a_failing_dashboard_launch_does_not_lose_the_sync_result(self):
+        err = Stderr(self)
+        self.dashboard_world()
+        self.push_world()
+
+        def boom(key, target):
+            raise RuntimeError('boom /secret/path')
+        with mock.patch.object(serve, '_overview_launch', boom):
+            out = serve._autosync_task('x', {'dir': self.x_dir}, self.p_id)
+        self.assertEqual((out['changed'], out['ai']['sha']), (True, 'abc'))
+        self.assertIn('RuntimeError', err.text())
+        self.assertNotIn('secret', err.text())
+
+    def test_the_route_still_syncs_the_dashboard_exactly_once(self):
+        calls = self.dashboard_world()
+        self.push_world()
+        st, body = self.call('POST', '/t/a/api/autosync', {})
+        self.assertEqual((st, body.get('changed')), (200, True))
+        self.assertEqual(len(calls), 1)
+
+    def test_the_dashboard_sync_of_a_given_space_does_not_depend_on_the_request_space(self):
+        calls = self.dashboard_world()
+        self.assertIsNone(spaces.request_space_id())
+        serve._overview_sync_space(self.p_id)
+        self.assertEqual(calls, [(self.p_id, ['--space', self.p_id])])
+        self.assertIsNone(spaces.request_space_id())                  # простір запиту відновлено
+
+    def test_the_handler_method_stays_a_thin_wrapper_that_does_not_need_a_request(self):
+        with mock.patch.object(serve, '_overview_sync_space') as inner:
+            serve.Handler._overview_sync(None)                        # так її кличуть зовнішні заглушки й тести дашборда
+        inner.assert_called_once_with()
 
     # ---------- видалення задачі, перезапуск, вихід ----------
 
@@ -5135,20 +5208,128 @@ def _autosync_push(tid, task, vcs, err, ai, extra, quiet=False):
 
 def _autosync_task(tid, task, space):
     """Кінець ходу агента канваса: коміт правок AI і, коли в модулі простору ввімкнено autosync, пуш — для задачі ЦЬОГО ходу й ЇЇ простору, а не
-    відкритих на екрані. Крок не блокує кінець ходу: ніколи не кидає, у stderr лише імʼя винятку. → тіло кроку чи `None`."""
+    відкритих на екрані. Крок не блокує кінець ходу: ніколи не кидає, у stderr лише імʼя винятку. → тіло кроку чи `None`. Усі кроки `/api/autosync`, включно з дашбордом (`_overview_sync_space`)."""
     try:
         with spaces.request_space(space):
             try:
                 vcs, err = vcs_task(tid, task), None
             except VcsError as e:
                 vcs, err = None, e
-            return _autosync_push(tid, task, vcs, err, _autosync_ai(task, quiet=True), {}, quiet=True)
+            out = _autosync_push(tid, task, vcs, err, _autosync_ai(task, quiet=True), {}, quiet=True)
+            if out.get('changed'):                                   # як у маршруті: командний дашборд — для простору ХОДУ, фоном, без винятків
+                try:
+                    _overview_sync_space(space)
+                except Exception as e:  # noqa: BLE001
+                    sys.stderr.write('автосинк: оновлення дашборда не вдалось (%s)\n' % type(e).__name__)
+            return out
     except Exception as e:  # noqa: BLE001
         sys.stderr.write('автосинк: крок кінця ходу не вдався (%s)\n' % type(e).__name__)
         return None
 
 
 def integrations_off_body(what):
+```
+
+**Edit 20: `app/serve.py`.** Find this text (it occurs exactly once):
+
+```python
+    def _overview_sync(self):
+        """Best-effort: оновити командний дашборд (`bin/overview_push.py sync --space <id>`) після publish/gitlab-sync/autosync.
+        Фоново, не блокує основну дію; помилки ковтаємо. Рішення — за ПОСТАЧАЛЬНИКОМ ролі `dashboard` простору запиту, а не за
+        прапорцем `integrations` (4c-1): звичайний простір із модулем дашборда синкає так само, як ЛІГА.
+
+        Гейти (кожен — тиша, без лога й без `Popen`): `DC_NO_OVERVIEW` — для БУДЬ-ЯКОГО постачальника; нікого немає (`None`,
+        збій реєстру чи рішення ролі); запис `shared_state` (ЛІГА) разом із `DC_TASKS_FILE` — ізольований прогін не має писати в
+        спільний Supabase (закон 03.08.2026; у 0.11.0 цей гейт був лише на читанні, а `Popen` стартував і за `DC_TASKS_FILE` —
+        дірка закрита свідомо). Конфіг дитині НЕ передається (оточенням чи ще
+        чимось): вона читає `install_config` сама. Не більше одного синку на простір одночасно (`_overview_launch`)."""
+        if os.environ.get('DC_NO_OVERVIEW'):
+            # ⛔ Тести й будь-який офлайн-прогін не мають писати в ПРОД-Supabase.
+            # Інцидент 03.08.2026: на командному дашборді (overview_projects)
+            # висіли рядки `fixture` (jira=TEST-1) і `demo2` — приїхали саме
+            # звідси. Прогін tests/test_serve.py тримав підмінений конфіг задач,
+            # а цей Popen успадковував оточення і пушив фікстуру в реальну базу.
+            return
+        try:
+            prov = deai_modules.provider('dashboard')
+        except Exception:  # noqa: BLE001 — реєстр/`space.json` не читаються: пушити нікуди, ніхто не мусить про це знати
+            return
+        if prov is None:
+            return
+        try:
+            space = spaces.active_space()
+            shared = _shared_module(space, prov)
+        except Exception:  # noqa: BLE001 — простір не вирішився: як і вище, пушити нікуди
+            return
+        if shared and isolation.isolated():
+            return                      # ⛔ `shared_state`-модуль (4d-3a): ізольований прогін не пише в спільний стан і за ним
+        key, target = _overview_target()
+        _overview_launch(key, target)
+
+```
+
+and replace it with:
+
+```python
+    def _overview_sync(self):
+        """Тонка обгортка над `_overview_sync_space()` (простір запиту): метод лишається, бо зовнішні заглушки обробника мають лише
+        `_current_task/send_error/_send_json/_overview_sync`."""
+        _overview_sync_space()
+
+```
+
+**Edit 21: `app/serve.py`.** Find this text (it occurs exactly once):
+
+```python
+def _overview_watch(key, p):
+```
+
+and replace it with:
+
+```python
+def _overview_sync_space(space_id=None):
+    """Best-effort: оновити командний дашборд (`bin/overview_push.py sync --space <id>`) після publish/gitlab-sync/autosync.
+    Фоново, не блокує основну дію; помилки ковтаємо. Рішення — за ПОСТАЧАЛЬНИКОМ ролі `dashboard` простору запиту, а не за
+    прапорцем `integrations` (4c-1): звичайний простір із модулем дашборда синкає так само, як ЛІГА.
+
+    Гейти (кожен — тиша, без лога й без `Popen`): `DC_NO_OVERVIEW` — для БУДЬ-ЯКОГО постачальника; нікого немає (`None`,
+    збій реєстру чи рішення ролі); запис `shared_state` (ЛІГА) разом із `DC_TASKS_FILE` — ізольований прогін не має писати в
+    спільний Supabase (закон 03.08.2026; у 0.11.0 цей гейт був лише на читанні, а `Popen` стартував і за `DC_TASKS_FILE` —
+    дірка закрита свідомо). Конфіг дитині НЕ передається (оточенням чи ще
+    чимось): вона читає `install_config` сама. Не більше одного синку на простір одночасно (`_overview_launch`).
+
+    `space_id` — простір, для якого синкати (кінець ходу агента: простір ХОДУ, а не відкритий на екрані): на час виклику він стає
+    простором запиту, тож і постачальник ролі, і ключ синку, і аргументи CLI — його. `None` — простір запиту як є (маршрути; метод
+    `Handler._overview_sync` лишається тонкою обгорткою, бо зовнішні заглушки обробника мають його в списку)."""
+    if space_id:
+        with spaces.request_space(space_id):
+            return _overview_sync_space()
+
+    if os.environ.get('DC_NO_OVERVIEW'):
+        # ⛔ Тести й будь-який офлайн-прогін не мають писати в ПРОД-Supabase.
+        # Інцидент 03.08.2026: на командному дашборді (overview_projects)
+        # висіли рядки `fixture` (jira=TEST-1) і `demo2` — приїхали саме
+        # звідси. Прогін tests/test_serve.py тримав підмінений конфіг задач,
+        # а цей Popen успадковував оточення і пушив фікстуру в реальну базу.
+        return
+    try:
+        prov = deai_modules.provider('dashboard')
+    except Exception:  # noqa: BLE001 — реєстр/`space.json` не читаються: пушити нікуди, ніхто не мусить про це знати
+        return
+    if prov is None:
+        return
+    try:
+        space = spaces.active_space()
+        shared = _shared_module(space, prov)
+    except Exception:  # noqa: BLE001 — простір не вирішився: як і вище, пушити нікуди
+        return
+    if shared and isolation.isolated():
+        return                      # ⛔ `shared_state`-модуль (4d-3a): ізольований прогін не пише в спільний стан і за ним
+    key, target = _overview_target()
+    _overview_launch(key, target)
+
+
+def _overview_watch(key, p):
 ```
 
 
@@ -5177,7 +5358,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 40 tests` … `OK` (the update-deferral tests are added in Task 7).
+Expected: `Ran 46 tests` … `OK` (the update-deferral tests are added in Task 7).
 
 - [ ] **Step 7: The neighbours stay green (coverage guard, serve tests, the `/api/autosync` and live-guide routes the refactor moved)**
 
@@ -5221,6 +5402,14 @@ python3 -B "$MUT/mutate.py" serve-guard-bypassed \
   serve-atexit-not-registered \
   serve-exit-hooks-crash-off-the-main-thread \
   serve-guide-text-for-a-ghost-space \
+  turn-sync-skips-the-dashboard \
+  turn-sync-dashboard-ignores-changed \
+  turn-sync-dashboard-failure-escapes \
+  turn-sync-dashboard-logs-the-message \
+  overview-sync-ignores-the-given-space \
+  overview-sync-ignores-no-overview \
+  overview-wrapper-does-nothing \
+  route-syncs-the-dashboard-twice \
   autosync-pushes-when-the-setting-is-off \
   autosync-skips-the-ai-commit \
   autosync-ignores-the-turns-space \
@@ -6003,6 +6192,14 @@ MUTATIONS = {
     'serve-atexit-not-registered': ('app/serve.py', 'atexit.register(_agent_shutdown)', 'pass', U + ['tests.test_agent_http']),
     'serve-exit-hooks-crash-off-the-main-thread': ('app/serve.py', 'except ValueError:\n        pass\n\n\ndef _update_busy():', 'except KeyError:\n        pass\n\n\ndef _update_busy():', U + ['tests.test_agent_http']),
     'serve-guide-text-for-a-ghost-space': ('app/serve.py', "    if sp is None:\n        return ''\n    with spaces.request_space(space):", "    if False:\n        return ''\n    with spaces.request_space(space):", U + ['tests.test_agent_http']),
+    'turn-sync-skips-the-dashboard': ('app/serve.py', '                    _overview_sync_space(space)\n', '                    pass\n', U + ['tests.test_agent_http']),
+    'turn-sync-dashboard-ignores-changed': ('app/serve.py', "            if out.get('changed'):                                   # як у маршруті", '            if True:                                                 # як у маршруті', U + ['tests.test_agent_http']),
+    'turn-sync-dashboard-failure-escapes': ('app/serve.py', "                except Exception as e:  # noqa: BLE001\n                    sys.stderr.write('автосинк: оновлення дашборда", "                except KeyError as e:  # noqa: BLE001\n                    sys.stderr.write('автосинк: оновлення дашборда", U + ['tests.test_agent_http']),
+    'turn-sync-dashboard-logs-the-message': ('app/serve.py', "('автосинк: оновлення дашборда не вдалось (%s)\\n' % type(e).__name__)", "('автосинк: оновлення дашборда не вдалось (%s)\\n' % e)", U + ['tests.test_agent_http']),
+    'overview-sync-ignores-the-given-space': ('app/serve.py', '        with spaces.request_space(space_id):\n            return _overview_sync_space()', '        if True:\n            return _overview_sync_space()', U + ['tests.test_agent_http']),
+    'overview-sync-ignores-no-overview': ('app/serve.py', "    if os.environ.get('DC_NO_OVERVIEW'):\n        # ⛔ Тести й будь-який офлайн-прогін", '    if False:\n        # ⛔ Тести й будь-який офлайн-прогін', U + ['tests.test_agent_http']),
+    'overview-wrapper-does-nothing': ('app/serve.py', '        _overview_sync_space()\n\n    # ---------- Реестр задач', '        pass\n\n    # ---------- Реестр задач', U + ['tests.test_agent_http']),
+    'route-syncs-the-dashboard-twice': ('app/serve.py', "        out = _autosync_push(tid, task, vcs, err, ai, extra)\n        if out.get('changed'):\n            self._overview_sync()", "        out = _autosync_push(tid, task, vcs, err, ai, extra)\n        if out.get('changed'):\n            self._overview_sync()\n            self._overview_sync()", U + ['tests.test_agent_http']),
     'autosync-pushes-when-the-setting-is-off': ('app/serve.py', "if not (vcs[1].get('settings') or {}).get('autosync'):", 'if False:', U + ['tests.test_agent_http']),
     'autosync-skips-the-ai-commit': ('app/serve.py', 'return ai_commit(task) if task is not None else None', 'return None', U + ['tests.test_agent_http']),
     'autosync-ignores-the-turns-space': ('app/serve.py', '        with spaces.request_space(space):\n            try:\n                vcs, err', '        if True:\n            try:\n                vcs, err', U + ['tests.test_agent_http']),
