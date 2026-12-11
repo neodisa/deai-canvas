@@ -7,12 +7,19 @@
 """
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 SID = '00000000-0000-4000-8000-0000000000a1'
+SIG = 'FAKE-SIGNATURE'                       # підпис блоку thinking: у справжнього довгий base64, тут фіксований
+PERM_TOOL = 'mcp__deai_perm__approve'        # єдине ім'я інструмента дозволів, яке приймає фальшивий (як справжній отримає від бігуна)
+MODES = ('manual', 'acceptEdits', 'plan', 'auto', 'default')
+CAP_S = 120                                  # стеля життя процесу: тест, що забув його зупинити, не лишає сироту надовго
+WRITTEN = '2026-01-01T00:00:00.000Z'
 
 
 class Aborted(Exception):
@@ -38,10 +45,16 @@ class Fake:
         self.sid = self.resume or scenario.get('sid') or SID
         self.rules = set()            # правила сесії від «allow always» (як справжній Claude Code: наступний виклик без запитання)
         self.bridge = None
-        self.mid = 0
+        self.rbuf = b''
+        self.rid = 0                  # id запитів JSON-RPC до моста
+        self.msgn = 0                 # лічильник повідомлень асистента
+        self.uidn = 0                 # лічильник uuid
+        self.msg = None               # відкрите повідомлення асистента: {'id', 'index'}
         self.turn = 0
         self.inited = False
+        self.pre_done = False         # шум до першого init (хуки) грається лише раз
         self.partial = '--include-partial-messages' in flags
+        self.noise = bool(scenario.get('noise'))
 
     def flag(self, name):
         return self.flags[self.flags.index(name) + 1] if name in self.flags and self.flags.index(name) + 1 < len(self.flags) else None
@@ -51,9 +64,19 @@ class Fake:
             with open(self.logpath, 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'kind': kind, 'msg': msg}) + '\n')
 
+    def die(self, why):
+        """Як справжній `claude` на поганих прапорах чи вході: повідомлення в stderr і вихід 1, до будь-якого виводу."""
+        self.log('bad-flag' if why.startswith('flag:') else 'bad-input', why)
+        sys.stderr.write('Error: ' + why + '\n')
+        sys.exit(1)
+
     def emit(self, obj):
         sys.stdout.write(json.dumps(obj) + '\n')
         sys.stdout.flush()
+
+    def uid(self):
+        self.uidn += 1
+        return '00000000-0000-4000-8000-%012x' % (0x1000 + self.uidn)
 
     def sub(self, v):
         if isinstance(v, str):
@@ -64,9 +87,39 @@ class Fake:
             return {k: self.sub(x) for k, x in v.items()}
         return v
 
+    def model_name(self):
+        """Те саме імʼя, що показує `init.model` (і за ним ключ `modelUsage`)."""
+        return (self.sc.get('init') or {}).get('model') or (('claude-' + self.model) if self.model else 'claude-default')
+
+    def hooks_off(self):
+        try:
+            return json.loads(self.flag('--settings') or '{}').get('disableAllHooks') is True
+        except (ValueError, AttributeError):
+            return False
+
     # ---------- рядки ----------
 
+    def sysrow(self, subtype, **kw):
+        obj = {'type': 'system', 'subtype': subtype}
+        obj.update(kw)
+        obj.update({'uuid': self.uid(), 'session_id': self.sid, 'written_at': WRITTEN})
+        self.emit(obj)
+
+    def pre_init_noise(self):
+        """Те, що справжній `claude` друкує до першого `init`: хуки старту й повідомлення плагіна."""
+        ids = [self.uid(), self.uid()]
+        for hid in ids:
+            self.sysrow('hook_started', hook_id=hid, hook_name='SessionStart:startup', hook_event='SessionStart')
+        if not self.hooks_off():
+            for hid in ids:
+                self.sysrow('hook_response', hook_id=hid, hook_name='SessionStart:startup', hook_event='SessionStart', output='', stdout='', stderr='',
+                            exit_code=0, outcome='success')
+        self.sysrow('ui_log', plugin='some-plugin', text='its prompt.context hook was skipped.')
+
     def init(self):
+        if self.noise and not self.pre_done:
+            self.pre_init_noise()
+        self.pre_done = True
         model = self.flag('--model')
         mode = 'default' if self.mode == 'manual' else self.mode
         obj = {'type': 'system', 'subtype': 'init', 'cwd': self.cwd, 'session_id': self.sid, 'tools': ['Read', 'Write', 'Bash', 'AskUserQuestion', 'mcp__deai__state'],
@@ -76,16 +129,52 @@ class Fake:
         obj.update(self.sc.get('init') or {})
         self.emit(obj)
         self.inited = True
+        if self.noise:
+            self.sysrow('status', status='requesting')
+
+    def se(self, event):
+        """`stream_event` (лише з `--include-partial-messages`) у справжній обгортці."""
+        if self.partial:
+            obj = {'type': 'stream_event', 'event': event, 'session_id': self.sid, 'parent_tool_use_id': None, 'uuid': self.uid()}
+            if self.msg:
+                obj['api_message_id'] = self.msg['id']
+            self.emit(obj)
+
+    def usage(self):
+        return {'input_tokens': 4, 'cache_creation_input_tokens': 10, 'cache_read_input_tokens': 20, 'output_tokens': 16}
+
+    def open_msg(self):
+        if self.msg is None:
+            self.msgn += 1
+            self.msg = {'id': f'msg_fake_{self.msgn}', 'index': 0}
+            self.se({'type': 'message_start', 'message': {'model': self.model_name(), 'id': self.msg['id'], 'type': 'message', 'role': 'assistant', 'content': [],
+                                                          'stop_reason': None, 'stop_sequence': None, 'usage': self.usage()}})
+
+    def close_msg(self, stop='end_turn'):
+        if self.msg is not None:
+            self.se({'type': 'message_delta', 'delta': {'stop_reason': stop, 'stop_sequence': None}, 'usage': self.usage()})
+            self.se({'type': 'message_stop'})
+            self.msg = None
 
     def assistant(self, blocks):
-        self.mid += 1
-        self.emit({'type': 'assistant', 'message': {'model': 'claude-x', 'id': f'msg_{self.mid}', 'role': 'assistant', 'content': blocks},
+        self.emit({'type': 'assistant', 'message': {'model': self.model_name(), 'id': self.msg['id'], 'type': 'message', 'role': 'assistant', 'content': blocks},
                    'parent_tool_use_id': None, 'session_id': self.sid})
 
-    def delta(self, kind, key, text):
-        if self.partial:
-            self.emit({'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {'type': kind, key: text}},
-                       'session_id': self.sid, 'parent_tool_use_id': None})
+    def block(self, start, deltas, final):
+        """Один блок повідомлення в порядку справжнього: start, дельти, рядок `assistant`, stop."""
+        self.open_msg()
+        i = self.msg['index']
+        self.msg['index'] += 1
+        self.se({'type': 'content_block_start', 'index': i, 'content_block': start})
+        for d in deltas:
+            self.se({'type': 'content_block_delta', 'index': i, 'delta': d})
+        self.assistant([final])
+        self.se({'type': 'content_block_stop', 'index': i})
+
+    def tool_use(self, tid, name, inp):
+        self.block({'type': 'tool_use', 'id': tid, 'name': name, 'input': {}}, [{'type': 'input_json_delta', 'partial_json': json.dumps(inp)}],
+                   {'type': 'tool_use', 'id': tid, 'name': name, 'input': inp})
+        self.close_msg('tool_use')
 
     def tool_result(self, tid, text, error):
         block = {'type': 'tool_result', 'tool_use_id': tid, 'content': text}
@@ -93,17 +182,32 @@ class Fake:
             block['is_error'] = True
         self.emit({'type': 'user', 'message': {'role': 'user', 'content': [block]}, 'parent_tool_use_id': None, 'session_id': self.sid})
 
+    def rate_event(self, status='allowed'):
+        info = {'status': status, 'resetsAt': 1796985000, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'org_level_disabled',
+                'isUsingOverage': False,
+                'unifiedWindows': {'five_hour': {'utilization': 0.05, 'resetsAt': 1796985000, 'status': status},
+                                   'seven_day': {'utilization': 0.01, 'resetsAt': 1797573600, 'status': 'allowed'}}}
+        self.emit({'type': 'rate_limit_event', 'rate_limit_info': info, 'uuid': self.uid(), 'session_id': self.sid, 'written_at': WRITTEN})
+
     def result(self, abort=False, error=None, text='done'):
-        usage = {'input_tokens': 4, 'cache_creation_input_tokens': 10, 'cache_read_input_tokens': 20, 'output_tokens': 16}
         obj = {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text, 'session_id': self.sid, 'total_cost_usd': 0.0123,
-               'usage': usage, 'permission_denials': ([{'tool_name': 'Write', 'tool_use_id': 'toolu_9', 'tool_input': {'file_path': 'PRIVATE-MARKER', 'content': 'x'}}] if self.sc.get('denials') else []),
-               'modelUsage': {'claude-default': {'inputTokens': 4, 'outputTokens': 16, 'costUSD': 0.0123, 'contextWindow': 200000, 'webSearchRequests': 0}}, 'terminal_reason': 'completed', 'stop_reason': 'end_turn', 'num_turns': 1}
+               'usage': self.usage(), 'permission_denials': ([{'tool_name': 'Write', 'tool_use_id': 'toolu_9', 'tool_input': {'file_path': 'PRIVATE-MARKER', 'content': 'x'}}] if self.sc.get('denials') else []),
+               'modelUsage': {self.model_name(): {'inputTokens': 4, 'outputTokens': 16, 'costUSD': 0.0123, 'contextWindow': 200000, 'webSearchRequests': 0}},
+               'terminal_reason': 'completed', 'stop_reason': 'end_turn', 'num_turns': 1, 'api_error_status': None, 'duration_ms': 1234, 'duration_api_ms': 800,
+               'uuid': self.uid()}
         if abort:
-            obj.update({'subtype': 'error_during_execution', 'is_error': True, 'terminal_reason': 'aborted_streaming', 'stop_reason': None})
+            obj.update({'subtype': 'error_during_execution', 'is_error': True, 'result': None, 'terminal_reason': 'aborted_streaming', 'stop_reason': None})
         elif error:
             obj.update({'is_error': True, 'subtype': 'success', 'result': {'auth': 'Invalid API key · Please run /login', 'limit': '5-hour limit reached ∙ resets 3pm',
                                                                            'billing': 'Credit balance is too low', 'other': 'Something odd happened'}[error]})
         self.emit(obj)
+
+    def abort_turn(self):
+        """SIGINT посеред ходу: рядок «перервано користувачем», закриття відкритого повідомлення, `result` із `aborted_streaming`."""
+        self.emit({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': '[Request interrupted by user]'}]},
+                   'parent_tool_use_id': None, 'session_id': self.sid, 'uuid': self.uid()})
+        self.close_msg(None)
+        self.result(abort=True)
 
     # ---------- міст дозволів ----------
 
@@ -112,41 +216,77 @@ class Fake:
         self.log('perm-tool', self.flag('--permission-prompt-tool'))
         env = dict(os.environ)
         env.update(cfg.get('env') or {})
-        self.bridge = subprocess.Popen([cfg['command']] + cfg['args'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, bufsize=1)
+        self.bridge = subprocess.Popen([cfg['command']] + cfg['args'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, bufsize=0)
         self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'fake', 'version': '0'}})
-        self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) + '\n')
-        self.bridge.stdin.flush()
+        self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}).encode() + b'\n')
         self.rpc('tools/list', {})
 
+    def bridge_line(self):
+        """Рядок від моста з обмеженим очікуванням: щопівсекунди дивиться, чи не осиротіли (батько пішов), щоб не висіти вічно."""
+        fd = self.bridge.stdout.fileno()
+        while b'\n' not in self.rbuf:
+            if os.getppid() == 1:
+                os._exit(96)
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if ready:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    raise RuntimeError('bridge gone')
+                self.rbuf += chunk
+        line, self.rbuf = self.rbuf.split(b'\n', 1)
+        return line.decode('utf-8')
+
     def rpc(self, method, params):
-        self.mid += 1
-        self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': self.mid, 'method': method, 'params': params}) + '\n')
-        self.bridge.stdin.flush()
+        self.rid += 1
+        self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': self.rid, 'method': method, 'params': params}).encode() + b'\n')
         while True:
-            line = self.bridge.stdout.readline()
-            if not line:
-                raise RuntimeError('bridge gone')
-            msg = json.loads(line)
-            if msg.get('id') == self.mid:
+            msg = json.loads(self.bridge_line())
+            if msg.get('id') == self.rid:
                 return msg
 
-    def ask_bridge(self, name, inp, tid):
+    def ask_bridge(self, name, inp, tid, question=False):
+        if self.flag('--permission-prompt-tool') != PERM_TOOL:
+            self.die('flag: --permission-prompt-tool must be ' + PERM_TOOL)
         if self.bridge is None:
             self.start_bridge()
         msg = self.rpc('tools/call', {'name': 'approve', 'arguments': {'tool_name': name, 'input': inp, 'tool_use_id': tid}})
         content = msg['result']['content']
-        self.log('bridge:' + tid, {'blocks': len(content), 'keys': sorted(msg['result']), 'body': json.loads(content[0]['text'])})
-        return json.loads(content[0]['text'])
+        body = json.loads(content[0]['text'])
+        self.log('bridge:' + tid, {'blocks': len(content), 'keys': sorted(msg['result']), 'body': body})
+        if not isinstance(body, dict):
+            bad = True
+        elif body.get('behavior') == 'allow':
+            ui = body.get('updatedInput')
+            bad = not isinstance(ui, dict) or (question and not (isinstance(ui.get('questions'), list) and isinstance(ui.get('answers'), dict)))
+        else:
+            bad = False
+        if bad:                                    # таку відповідь справжній `claude` відхилить, тож вона вийде помилкою інструмента
+            self.log('bridge-bad', body)
+            self.tool_result(tid, 'permission response invalid', True)
+            return None
+        return body
+
+    def stop_bridge(self):
+        if self.bridge is not None:
+            try:
+                self.bridge.stdin.close()
+                self.bridge.wait(2)
+            except Exception:  # noqa: BLE001 — міст не вийшов за EOF: прибираємо свого нащадка
+                try:
+                    self.bridge.kill()
+                except OSError:
+                    pass
 
     # ---------- хід ----------
 
     def op_text(self, op):
-        for c in op['chunks']:
-            self.delta('text_delta', 'text', c)
-        self.assistant([{'type': 'text', 'text': ''.join(op['chunks'])}])
+        self.block({'type': 'text', 'text': ''}, [{'type': 'text_delta', 'text': c} for c in op['chunks']], {'type': 'text', 'text': ''.join(op['chunks'])})
 
     def op_thinking(self, op):
-        self.delta('thinking_delta', 'thinking', op['text'])
+        if self.noise:
+            self.sysrow('thinking_tokens', estimated_tokens=50, estimated_tokens_delta=50)
+        self.block({'type': 'thinking', 'thinking': '', 'signature': ''}, [{'type': 'thinking_delta', 'thinking': op['text']}, {'type': 'signature_delta', 'signature': SIG}],
+                   {'type': 'thinking', 'thinking': '', 'signature': SIG})
 
     def op_sleep(self, op):
         time.sleep(op['s'])
@@ -154,6 +294,8 @@ class Fake:
     def op_wait(self, op):
         while True:
             time.sleep(0.05)
+            if os.getppid() == 1:                  # батько пішов: нікому нас зупиняти
+                os._exit(96)
 
     def op_crash(self, op):
         os._exit(3)
@@ -173,18 +315,19 @@ class Fake:
         self.emit({'type': 'system', 'subtype': 'hook_started', 'hook_name': 'x'})
 
     def op_rate(self, op):
-        self.emit({'type': 'rate_limit_event', 'rate_limit_info': {'status': op.get('status', 'allowed'), 'resetsAt': 1796985000, 'rateLimitType': 'five_hour'}})
+        self.rate_event(op.get('status', 'allowed'))
 
     def op_bgshell(self, op):
         if op.get('hold'):                     # нащадок у своїй сесії, що ігнорує SIGTERM і тримає наш stdout
-            code = 'import signal,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(300)'
+            code = 'import signal,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)'
             p = subprocess.Popen([sys.executable, '-B', '-c', code], start_new_session=True, stdout=sys.stdout.fileno())
         else:
-            p = subprocess.Popen(['sleep', '300'], start_new_session=True, stdout=subprocess.DEVNULL)
+            p = subprocess.Popen(['sleep', '60'], start_new_session=True, stdout=subprocess.DEVNULL)
         if self.bgpid:
             open(self.bgpid, 'w').write(str(p.pid))
 
     def op_result(self, op):
+        self.close_msg()
         self.result(error=op['error'])
         self.skip_result = True
 
@@ -193,9 +336,11 @@ class Fake:
 
     def op_tool(self, op):
         name, inp, tid = op['name'], op['input'], op['id']
-        self.assistant([{'type': 'tool_use', 'id': tid, 'name': name, 'input': inp}])
+        self.tool_use(tid, name, inp)
         if op.get('permission') and name not in self.rules:
             body = self.ask_bridge(name, inp, tid)
+            if body is None:
+                return
             if body['behavior'] == 'deny':
                 self.tool_result(tid, body['message'], True)
                 return
@@ -207,14 +352,19 @@ class Fake:
     def op_ask(self, op):
         tid = op['id']
         inp = {'questions': op['questions']}
-        self.assistant([{'type': 'tool_use', 'id': tid, 'name': 'AskUserQuestion', 'input': inp}])
-        body = self.ask_bridge('AskUserQuestion', inp, tid)
-        self.tool_result(tid, json.dumps(body.get('updatedInput', {}).get('answers')) if body['behavior'] == 'allow' else body['message'], body['behavior'] == 'deny')
+        self.tool_use(tid, 'AskUserQuestion', inp)
+        body = self.ask_bridge('AskUserQuestion', inp, tid, question=True)
+        if body is None:
+            return
+        self.tool_result(tid, json.dumps(body['updatedInput']['answers']) if body['behavior'] == 'allow' else body['message'], body['behavior'] == 'deny')
 
     # ---------- головний цикл ----------
 
     def run(self):
         self.skip_result = False
+        cap = threading.Timer(self.sc.get('cap_s', CAP_S), os._exit, (97,))
+        cap.daemon = True
+        cap.start()
         if self.flags[:1] == ['--version']:
             print(self.sc.get('version', '2.1.336 (Claude Code)'))
             return
@@ -222,14 +372,6 @@ class Fake:
             logged = self.sc.get('logged_in', True)
             print(json.dumps({'loggedIn': logged, 'authMethod': 'claude.ai' if logged else None, 'email': 'ACCOUNT-MARKER@example.invalid'}))
             sys.exit(0 if logged else 1)
-        self.log('argv', self.flags)
-        self.log('env', sorted(os.environ))
-        self.log('path', os.environ.get('PATH', ''))
-        self.log('pid', os.getpid())
-        self.log('cwd', self.cwd)
-        if self.resume and self.sc.get('resume') == 'gone':
-            sys.stderr.write(f'No conversation found with session ID: {self.resume}\n')
-            sys.exit(1)
 
         def on_int(_s, _f):
             if not self.sc.get('ignore_int'):
@@ -241,25 +383,63 @@ class Fake:
             sys.exit(143)
         signal.signal(signal.SIGINT, on_int)
         signal.signal(signal.SIGTERM, signal.SIG_IGN if self.sc.get('ignore_term') else on_term)
+        self.log('ready', os.getpid())
+        try:
+            self.serve()
+        except Aborted:
+            sys.exit(0)                        # SIGINT, коли хід не йде: тихий вихід
+        finally:
+            self.stop_bridge()
+
+    def check_flags(self):
+        for name, want in (('--input-format', 'stream-json'), ('--output-format', 'stream-json')):
+            if self.flag(name) != want:
+                self.die(f'flag: {name} {want} is required')
+        if '--verbose' not in self.flags:
+            self.die('flag: --verbose is required')
+        if self.mode is not None and self.mode not in MODES:
+            self.die('flag: bad --permission-mode ' + self.mode)
+
+    def user_line(self, line):
+        """Рядок із stdin: порожній пропускається (не хід), чужої форми — вихід 1, як справжній на зламаному вході."""
+        if not line.strip():
+            return False
+        try:
+            o = json.loads(line)
+        except ValueError:
+            o = None
+        if not (isinstance(o, dict) and o.get('type') == 'user' and isinstance(o.get('message'), dict) and o['message'].get('role') == 'user'):
+            self.die('input: expected {"type":"user","message":{"role":"user",...}}')
+        return True
+
+    def serve(self):
+        self.log('argv', self.flags)
+        self.log('env', sorted(os.environ))
+        self.log('path', os.environ.get('PATH', ''))
+        self.log('pid', os.getpid())
+        self.log('cwd', self.cwd)
+        self.check_flags()
+        if self.resume and self.sc.get('resume') == 'gone':
+            sys.stderr.write(f'No conversation found with session ID: {self.resume}\n')
+            sys.exit(1)
         if self.sc.get('init_at') == 'start':
             self.init()
         turns = self.sc['turns']
-        try:
-            while True:
-                line = sys.stdin.readline()
-                if not line:
-                    return
-                self.log('user', line.rstrip('\n'))
-                ops = turns[min(self.turn, len(turns) - 1)]
-                self.turn += 1
-                self.skip_result = False
-                try:
-                    self.run_turn_ops(ops)
-                except Aborted:
-                    self.result(abort=True)
-                    sys.exit(0)
-        except Aborted:
-            sys.exit(0)                        # SIGINT, коли хід не йде: тихий вихід
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                return
+            if not self.user_line(line):
+                continue
+            self.log('user', line.rstrip('\n'))
+            ops = turns[min(self.turn, len(turns) - 1)]
+            self.turn += 1
+            self.skip_result = False
+            try:
+                self.run_turn_ops(ops)
+            except Aborted:
+                self.abort_turn()
+                sys.exit(0)
 
     def run_turn_ops(self, ops):
         if self.sc.get('init_at', 'turn') == 'turn':
@@ -268,7 +448,14 @@ class Fake:
             getattr(self, 'op_' + op['op'])(self.sub(op))
             if self.skip_result:
                 return
+        self.close_msg()
+        if self.noise:
+            self.rate_event()
+            self.sysrow('task_summary', detail='Working')
+            self.sysrow('post_turn_summary', summarizes_uuid=self.uid(), status_category='completed', status_detail='done', needs_action='')
         self.result()
+        if self.noise:
+            self.sysrow('task_summary', detail=None)
 
 
 if __name__ == '__main__':

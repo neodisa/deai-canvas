@@ -2,11 +2,13 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -15,6 +17,7 @@ sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
 import scenarios  # noqa: E402
 
 FAKE_DIR = os.path.join(HERE, 'fixtures', 'claude')
+BASE = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
 
 
 class Scrub(unittest.TestCase):
@@ -41,21 +44,61 @@ class Scrub(unittest.TestCase):
                     self.assertIn(op['op'], ops, name)
 
 
+STUB = r"""
+import json, os, sys, time
+body = os.environ.get('STUB_BODY', '{}')
+for line in sys.stdin:
+    m = json.loads(line)
+    if os.environ.get('STUB_HANG'):
+        continue
+    if 'id' not in m:
+        continue
+    if m['method'] == 'initialize':
+        res = {'protocolVersion': '2025-06-18', 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'stub', 'version': '0'}}
+    elif m['method'] == 'tools/list':
+        res = {'tools': [{'name': 'approve', 'inputSchema': {'type': 'object'}}]}
+    else:
+        res = {'content': [{'type': 'text', 'text': body}]}
+    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': res}) + '\n')
+    sys.stdout.flush()
+"""
+
+
 class Run(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         self.log = os.path.join(self.d, 'fake.log')
 
-    def spawn(self, scenario, flags=()):
-        argv = scenarios.seam_argv(scenarios.write_scenario(self.d, scenario), self.log) + list(flags)
-        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.d, text=True, bufsize=1)
+    def argv(self, scenario, flags=(), base=True):
+        return scenarios.seam_argv(scenarios.write_scenario(self.d, scenario), self.log) + (BASE if base else []) + list(flags)
+
+    def spawn(self, scenario, flags=(), base=True):
+        p = subprocess.Popen(self.argv(scenario, flags, base), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.d, text=True, bufsize=1)
         self.addCleanup(lambda: p.poll() is None and p.kill())
         return p
 
-    def turn(self, p, text='go'):
+    def rows(self):
+        with open(self.log) as f:
+            return [json.loads(x) for x in f]
+
+    def wait_ready(self, timeout=5):
+        """Чекає рядок `ready` у журналі (обробники сигналів уже стоять) і повертає pid; без фіксованих пауз."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if os.path.exists(self.log):
+                for r in self.rows():
+                    if r['kind'] == 'ready':
+                        return r['msg']
+            time.sleep(0.01)
+        self.fail('no ready row')
+
+    def send(self, p, text='go'):
         p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': text}}) + '\n')
         p.stdin.flush()
+
+    def turn(self, p, text='go'):
+        self.send(p, text)
         out = []
         while True:
             line = p.stdout.readline()
@@ -70,22 +113,116 @@ class Run(unittest.TestCase):
             if o.get('type') == 'result':
                 return out
 
+    def orphan(self, scenario, flags=(), env=''):
+        """Запускає фальшивого з файлу на stdin у фоні оболонки, що одразу виходить: він осиротів. Повертає pid (зупинка — за ним)."""
+        infile = os.path.join(self.d, 'in.txt')
+        with open(infile, 'w') as f:
+            f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'go'}}) + '\n')
+        cmd = env + shlex.join(self.argv(scenario, flags)) + ' < ' + shlex.quote(infile) + ' > /dev/null 2>&1 &'
+        subprocess.run(['sh', '-c', cmd], cwd=self.d, timeout=10)
+        pid = self.wait_ready()
+        self.addCleanup(self.kill_pid, pid)
+        return pid
+
+    @staticmethod
+    def kill_pid(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    @staticmethod
+    def gone(pid, timeout=8):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def stub_config(self, body=None, hang=False):
+        stub = os.path.join(self.d, 'stub.py')
+        with open(stub, 'w') as f:
+            f.write(STUB)
+        env = {'STUB_BODY': json.dumps(body) if body is not None else '{}'}
+        if hang:
+            env['STUB_HANG'] = '1'
+        cfg = os.path.join(self.d, 'mcp.json')
+        with open(cfg, 'w') as f:
+            json.dump({'mcpServers': {'deai_perm': {'command': sys.executable, 'args': ['-B', stub], 'env': env}}}, f)
+        return ['--mcp-config', cfg, '--permission-prompt-tool', 'mcp__deai_perm__approve']
+
     def test_the_shapes_of_a_plain_turn(self):
-        p = self.spawn('turn_text', ['-p', '--include-partial-messages', '--model', 'haiku', '--permission-mode', 'manual'])
+        p = self.spawn('turn_text', ['--include-partial-messages', '--model', 'haiku', '--permission-mode', 'manual'])
         lines = self.turn(p)
         self.assertEqual([(o['type'], o.get('subtype')) for o in lines if o['type'] != 'stream_event'],
-                         [('system', 'init'), ('assistant', None), ('user', None), ('assistant', None), ('result', 'success')])
+                         [('system', 'init'), ('assistant', None), ('assistant', None), ('user', None), ('assistant', None), ('result', 'success')])
         init = lines[0]
         self.assertEqual((init['model'], init['permissionMode'], init['session_id'], init['claude_code_version']), ('claude-haiku', 'default', scenarios.SID, '2.1.336'))
-        deltas = [o['event']['delta'] for o in lines if o['type'] == 'stream_event']
-        self.assertEqual([d['type'] for d in deltas], ['thinking_delta', 'text_delta', 'text_delta'])
+        deltas = [o['event']['delta'] for o in lines if o['type'] == 'stream_event' and o['event']['type'] == 'content_block_delta']
+        self.assertEqual([d['type'] for d in deltas], ['thinking_delta', 'signature_delta', 'input_json_delta', 'text_delta', 'text_delta'])
         result = lines[-1]
         self.assertEqual((result['is_error'], result['terminal_reason'], result['stop_reason']), (False, 'completed', 'end_turn'))
         p.stdin.close()
         self.assertEqual(p.wait(5), 0)
 
+    def test_the_partial_envelope_follows_the_real_order(self):
+        p = self.spawn('turn_text', ['--include-partial-messages'])
+        lines = self.turn(p)
+
+        def tag(o):
+            if o['type'] == 'stream_event':
+                e = o['event']
+                if e['type'] == 'content_block_start':
+                    return 'start:%d:%s' % (e['index'], e['content_block']['type'])
+                if e['type'] == 'content_block_delta':
+                    return 'delta:%d:%s' % (e['index'], e['delta']['type'])
+                if e['type'] == 'content_block_stop':
+                    return 'stop:%d' % e['index']
+                return e['type']
+            if o['type'] == 'assistant':
+                return 'assistant:' + o['message']['content'][0]['type']
+            return o['type']
+        self.assertEqual([tag(o) for o in lines[1:]], [
+            'message_start', 'start:0:thinking', 'delta:0:thinking_delta', 'delta:0:signature_delta', 'assistant:thinking', 'stop:0',
+            'start:1:tool_use', 'delta:1:input_json_delta', 'assistant:tool_use', 'stop:1', 'message_delta', 'message_stop', 'user',
+            'message_start', 'start:0:text', 'delta:0:text_delta', 'delta:0:text_delta', 'assistant:text', 'stop:0', 'message_delta', 'message_stop', 'result'])
+        events = [o for o in lines if o['type'] == 'stream_event']
+        self.assertEqual(len({o['uuid'] for o in events}), len(events))
+        for o in events:
+            self.assertEqual((o['session_id'], o['parent_tool_use_id']), (scenarios.SID, None))
+            self.assertTrue(o['api_message_id'].startswith('msg_'))
+        deltas = [o['event'] for o in events if o['event']['type'] == 'message_delta']
+        self.assertEqual([(d['delta']['stop_reason'], 'output_tokens' in d['usage']) for d in deltas], [('tool_use', True), ('end_turn', True)])
+        ids = [o['message']['id'] for o in lines if o['type'] == 'assistant']
+        self.assertEqual((ids[0], ids[1] == ids[0], ids[2] != ids[0]), (ids[0], True, True))
+        thinking = [o['message']['content'][0] for o in lines if o['type'] == 'assistant'][0]
+        self.assertEqual((thinking['type'], thinking['thinking'], bool(thinking['signature'])), ('thinking', '', True))
+
+    def test_thinking_gives_an_assistant_line_without_the_partial_flag_too(self):
+        p = self.spawn('turn_text')
+        lines = self.turn(p)
+        self.assertNotIn('stream_event', [o['type'] for o in lines])
+        first = [o for o in lines if o['type'] == 'assistant'][0]['message']['content'][0]
+        self.assertEqual((first['type'], first['thinking'], bool(first['signature'])), ('thinking', '', True))
+
+    def test_result_shapes(self):
+        p = self.spawn('init_other_model', ['--model', 'haiku'])
+        lines = self.turn(p)
+        res = lines[-1]
+        self.assertIsNone(res['api_error_status'])
+        self.assertIsInstance(res['duration_ms'], int)
+        self.assertEqual(res['num_turns'], 1)
+        self.assertEqual(list(res['modelUsage']), [lines[0]['model']])
+        self.assertEqual(list(res['modelUsage']), ['claude-other'])
+        p2 = self.spawn('handshake', ['--model', 'haiku'])
+        l2 = self.turn(p2)
+        self.assertEqual(list(l2[-1]['modelUsage']), ['claude-haiku'])
+
     def test_without_the_partial_flag_there_are_no_stream_events_and_init_comes_with_every_turn(self):
-        p = self.spawn('two_turns', ['-p'])
+        p = self.spawn('two_turns')
         one, two = self.turn(p, 'a'), self.turn(p, 'b')
         for lines in (one, two):
             self.assertNotIn('stream_event', [o['type'] for o in lines])
@@ -102,40 +239,212 @@ class Run(unittest.TestCase):
                              capture_output=True, text=True, timeout=10)
         self.assertEqual((out.returncode, json.loads(out.stdout)['loggedIn']), (1, False))
 
-    def test_sigint_in_a_long_turn_gives_the_aborted_result_and_exit_zero(self):
-        p = self.spawn('long', ['-p'])
-        p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'go'}}) + '\n')
-        p.stdin.flush()
+    def test_sigint_in_a_long_turn_gives_the_interrupted_line_and_the_aborted_result_and_exit_zero(self):
+        p = self.spawn('long')
+        self.send(p)
         while json.loads(p.stdout.readline()).get('type') != 'assistant':
             pass
         p.send_signal(signal.SIGINT)
+        user = json.loads(p.stdout.readline())
+        self.assertEqual((user['type'], user['message']['role'], user['message']['content']), ('user', 'user', [{'type': 'text', 'text': '[Request interrupted by user]'}]))
+        self.assertNotIn('tool_use_id', json.dumps(user['message']))
+        self.assertEqual(user['session_id'], scenarios.SID)
         res = json.loads(p.stdout.readline())
         self.assertEqual((res['type'], res['subtype'], res['is_error'], res['terminal_reason']), ('result', 'error_during_execution', True, 'aborted_streaming'))
+        self.assertIsNone(res['result'])
         self.assertEqual(p.wait(5), 0)
 
-    def test_sigint_while_idle_exits_quietly(self):
-        p = self.spawn('handshake', ['-p'])
-        time.sleep(0.3)
+    def test_sigint_right_after_the_ready_row_exits_quietly(self):
+        p = self.spawn('handshake')
+        self.wait_ready()
         p.send_signal(signal.SIGINT)
         self.assertEqual(p.wait(5), 0)
+        self.assertEqual(p.stderr.read(), '')
+
+    def test_sigterm_right_after_the_ready_row_exits_143_and_is_logged(self):
+        p = self.spawn('handshake')
+        self.wait_ready()
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(5), 143)
+        self.assertEqual([r['kind'] for r in self.rows() if r['kind'] == 'term'], ['term'])
+
+    def test_the_lifetime_cap_ends_a_forgotten_process(self):
+        p = self.spawn({'cap_s': 1, 'turns': [[{'op': 'wait'}]]})
+        self.send(p)
+        self.assertEqual(p.wait(8), 97)
+
+    def test_the_default_cap_is_two_minutes(self):
+        self.assertEqual(__import__('fake_claude').CAP_S, 120)
+
+    def test_an_orphaned_wait_ends_by_itself(self):
+        pid = self.orphan({'turns': [[{'op': 'wait'}]]})
+        self.assertTrue(self.gone(pid), 'the fake outlived its parent')
+
+    def test_an_orphan_waiting_for_the_bridge_ends_by_itself(self):
+        flags = self.stub_config(hang=True)
+        pid = self.orphan('perm_write', flags)
+        self.assertTrue(self.gone(pid), 'the fake waits for the bridge forever')
 
     def test_an_unknown_session_on_resume_prints_the_error_and_exits_before_init(self):
-        p = self.spawn('gone', ['-p', '--resume', 'abc'])
+        p = self.spawn('gone', ['--resume', 'abc'])
         self.assertEqual(p.wait(5), 1)
         self.assertEqual(p.stdout.read(), '')
         self.assertIn('No conversation found', p.stderr.read())
 
     def test_resume_keeps_the_session_id(self):
-        p = self.spawn('handshake', ['-p', '--resume', 'sess-9'])
+        p = self.spawn('handshake', ['--resume', 'sess-9'])
         self.assertEqual(self.turn(p)[0]['session_id'], 'sess-9')
 
-    def test_the_log_records_argv_env_cwd_and_the_user_lines(self):
-        p = self.spawn('handshake', ['-p', '--model', 'x'])
+    def test_the_log_records_ready_first_then_argv_env_cwd_and_the_user_lines(self):
+        p = self.spawn('handshake', ['--model', 'x'])
         self.turn(p, 'ULTRA')
-        rows = [json.loads(x) for x in open(self.log)]
-        self.assertEqual([r['kind'] for r in rows], ['argv', 'env', 'path', 'pid', 'cwd', 'user'])
-        self.assertEqual(rows[0]['msg'], ['-p', '--model', 'x'])
-        self.assertIn('ULTRA', rows[5]['msg'])
+        rows = self.rows()
+        self.assertEqual([r['kind'] for r in rows], ['ready', 'argv', 'env', 'path', 'pid', 'cwd', 'user'])
+        self.assertEqual(rows[0]['msg'], rows[4]['msg'])
+        self.assertEqual(rows[1]['msg'], BASE + ['--model', 'x'])
+        self.assertIn('ULTRA', rows[6]['msg'])
+
+    # ---------- шум, як у справжнього ----------
+
+    def kinds(self, lines):
+        return [(o['type'], o.get('subtype')) for o in lines]
+
+    def test_noise_is_off_by_default(self):
+        p = self.spawn('turn_text')
+        types = {o['type'] for o in self.turn(p)}
+        self.assertEqual(types, {'system', 'assistant', 'user', 'result'})
+
+    def test_noise_replays_the_recorded_order(self):
+        sc = {'noise': True, 'turns': [[{'op': 'thinking', 'text': 'hmm'}, {'op': 'text', 'chunks': ['hi']}], [{'op': 'text', 'chunks': ['two']}]]}
+        p = self.spawn(sc)
+        lines = self.turn(p)
+        # хвостовий task_summary приходить ПІСЛЯ result: читаємо ще один рядок
+        guard = threading.Timer(5, p.kill)                 # рядок, що не прийшов, не повісить тест
+        guard.start()
+        try:
+            lines.append(json.loads(p.stdout.readline()))
+        finally:
+            guard.cancel()
+        self.assertEqual(self.kinds(lines), [
+            ('system', 'hook_started'), ('system', 'hook_started'), ('system', 'hook_response'), ('system', 'hook_response'), ('system', 'ui_log'),
+            ('system', 'init'), ('system', 'status'), ('system', 'thinking_tokens'), ('assistant', None), ('assistant', None),
+            ('rate_limit_event', None), ('system', 'task_summary'), ('system', 'post_turn_summary'), ('result', 'success'), ('system', 'task_summary')])
+        self.assertIsNone(lines[-1]['detail'])
+        self.assertEqual(lines[6]['status'], 'requesting')
+        rl = lines[10]
+        self.assertEqual(sorted(rl), ['rate_limit_info', 'session_id', 'type', 'uuid', 'written_at'])
+        self.assertEqual(sorted(rl['rate_limit_info']), ['isUsingOverage', 'overageDisabledReason', 'overageStatus', 'rateLimitType', 'resetsAt', 'status', 'unifiedWindows'])
+        second = self.turn(p, 'again')
+        self.assertEqual(self.kinds(second)[:2], [('system', 'init'), ('system', 'status')])      # хуки лише до першого init
+
+    def test_noise_without_hooks_has_no_hook_response(self):
+        p = self.spawn({'noise': True, 'turns': [[{'op': 'text', 'chunks': ['hi']}]]}, ['--settings', '{"disableAllHooks":true}'])
+        kinds = self.kinds(self.turn(p))
+        self.assertNotIn(('system', 'hook_response'), kinds)
+        self.assertEqual(kinds.count(('system', 'hook_started')), 2)
+
+    def test_the_rate_op_carries_the_full_real_field_set(self):
+        p = self.spawn('limit_error')
+        lines = self.turn(p)
+        rl = [o for o in lines if o['type'] == 'rate_limit_event'][0]
+        self.assertEqual(rl['rate_limit_info']['status'], 'rejected')
+        self.assertEqual(sorted(rl['rate_limit_info']['unifiedWindows']), ['five_hour', 'seven_day'])
+        self.assertTrue(rl['uuid'] and rl['session_id'])
+
+    # ---------- міст: контракт відповіді ----------
+
+    def tool_results(self, lines):
+        return [b for o in lines if o['type'] == 'user' and isinstance(o['message']['content'], list) for b in o['message']['content'] if b.get('type') == 'tool_result']
+
+    def run_bridge(self, scenario, body):
+        p = self.spawn(scenario, self.stub_config(body))
+        lines = self.turn(p)
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
+        return lines
+
+    def test_a_good_allow_goes_through(self):
+        lines = self.run_bridge('perm_write', {'behavior': 'allow', 'updatedInput': {'file_path': 'a'}})
+        self.assertEqual([r.get('is_error') for r in self.tool_results(lines)], [None])
+        self.assertNotIn('bridge-bad', [r['kind'] for r in self.rows()])
+
+    def test_allow_without_updated_input_is_a_tool_error(self):
+        for body in ({'behavior': 'allow'}, {'behavior': 'allow', 'updatedInput': ['x']}, {'behavior': 'allow', 'updatedInput': None}):
+            os.remove(self.log) if os.path.exists(self.log) else None
+            lines = self.run_bridge('perm_write', body)
+            self.assertEqual([r.get('is_error') for r in self.tool_results(lines)], [True], body)
+            self.assertIn('bridge-bad', [r['kind'] for r in self.rows()], body)
+
+    def test_a_deny_stays_a_deny(self):
+        lines = self.run_bridge('perm_write', {'behavior': 'deny', 'message': 'no'})
+        self.assertEqual([(r.get('is_error'), r['content']) for r in self.tool_results(lines)], [(True, 'no')])
+        self.assertNotIn('bridge-bad', [r['kind'] for r in self.rows()])
+
+    def test_an_answer_needs_questions_and_answers(self):
+        good = {'behavior': 'allow', 'updatedInput': {'questions': scenarios.QUESTIONS, 'answers': {'Which style?': 'accent'}}}
+        lines = self.run_bridge('ask', good)
+        self.assertEqual([r.get('is_error') for r in self.tool_results(lines)], [None])
+        for bad in ({'behavior': 'allow', 'updatedInput': {'questions': scenarios.QUESTIONS}},
+                    {'behavior': 'allow', 'updatedInput': {'answers': {}}},
+                    {'behavior': 'allow', 'updatedInput': {'questions': scenarios.QUESTIONS, 'answers': ['x']}}):
+            os.remove(self.log)
+            lines = self.run_bridge('ask', bad)
+            self.assertEqual([r.get('is_error') for r in self.tool_results(lines)], [True], bad)
+            self.assertIn('bridge-bad', [r['kind'] for r in self.rows()], bad)
+
+    def test_a_wrong_permission_prompt_tool_exits_one_before_the_bridge_starts(self):
+        cfg = self.stub_config({'behavior': 'allow', 'updatedInput': {}})
+        p = self.spawn('perm_write', cfg[:2] + ['--permission-prompt-tool', 'mcp__other__approve'])
+        self.send(p)
+        self.assertEqual(p.wait(10), 1)
+        self.assertIn('--permission-prompt-tool', p.stderr.read())
+        self.assertNotIn('perm-tool', [r['kind'] for r in self.rows()])
+
+    # ---------- вхід і прапори ----------
+
+    def test_blank_lines_are_skipped_and_are_not_a_turn(self):
+        p = self.spawn('two_turns')
+        p.stdin.write('\n   \n')
+        p.stdin.flush()
+        first = self.turn(p, 'a')
+        self.assertEqual([o['message']['content'][0]['text'] for o in first if o['type'] == 'assistant'], ['one'])
+        self.assertEqual([r['kind'] for r in self.rows()].count('user'), 1)
+
+    def test_a_line_of_the_wrong_shape_exits_one(self):
+        for bad in ('not json', '[1]', json.dumps({'type': 'control_request'}), json.dumps({'type': 'user', 'message': 'hi'}),
+                    json.dumps({'type': 'user', 'message': {'role': 'assistant', 'content': 'x'}})):
+            os.path.exists(self.log) and os.remove(self.log)
+            p = self.spawn('handshake')
+            p.stdin.write(bad + '\n')
+            p.stdin.flush()
+            self.assertEqual(p.wait(5), 1, bad)
+            self.assertEqual(p.stdout.read(), '', bad)
+            self.assertIn('input', p.stderr.read(), bad)
+            self.assertIn('bad-input', [r['kind'] for r in self.rows()], bad)
+
+    def test_a_missing_stream_flag_exits_one(self):
+        for gone in ('--input-format', '--output-format'):
+            flags = list(BASE)
+            i = flags.index(gone)
+            del flags[i:i + 2]
+            p = self.spawn('handshake', flags, base=False)
+            self.assertEqual(p.wait(5), 1, gone)
+            self.assertIn(gone, p.stderr.read())
+            self.assertEqual(p.stdout.read(), '')
+        p = self.spawn('handshake', [f for f in BASE if f != '--verbose'], base=False)
+        self.assertEqual(p.wait(5), 1)
+        self.assertIn('--verbose', p.stderr.read())
+
+    def test_only_the_known_permission_modes_start(self):
+        for mode in ('manual', 'acceptEdits', 'plan', 'auto', 'default'):
+            p = self.spawn('handshake', ['--permission-mode', mode])
+            self.assertEqual(self.turn(p)[-1]['type'], 'result', mode)
+            p.stdin.close()
+            self.assertEqual(p.wait(5), 0, mode)
+        for mode in ('bypassPermissions', 'dontAsk', ''):
+            p = self.spawn('handshake', ['--permission-mode', mode])
+            self.assertEqual(p.wait(5), 1, mode)
+            self.assertIn('--permission-mode', p.stderr.read())
 
 
 if __name__ == '__main__':
