@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give the «Агент» panel its «Тут» way: the pin batch as chips with ×, a docked composer on the DS reply field, the chat with «Працює…», «Деталі», permission and question cards, per-pin results with «Повторити», crash and silence cards, the status segment «Чат · Відкриті · В роботі · Готові» next to the ways tabs in the head, and the runtime card — all driven by the A1/A2 back end, fully tested against the fake ACP agent.
+**Goal:** Give the «Агент» panel its «Тут» way: the pin batch as chips with ×, a docked composer on the DS reply field, the chat with «Працює…», «Деталі», permission and question cards, per-pin results with «Повторити», crash and silence cards, the status segment «Чат · Відкриті · В роботі · Готові» next to the ways tabs in the head, and the runtime card — all driven by the A1/A2 back end, fully tested against the fake `claude` of A1 (stream-json).
 
 **Architecture:** Pure modules first (`agent-chat-model`, `agent-render`, `agent-answers`, `agent-views`), then the token'd client with bounded stream recovery, then a controller per task (`agent-mode`) that owns the stream, the batch and every route, then thin glue in `app.js` behind a persistent two-child mount (`.ag-cards` for today's cards, `.agc-host` for chat and composer). Nothing of the 0.43 panel is removed: «Зовні» is today's panel unchanged.
 
-**Tech Stack:** Browser ES modules without a build step; node `--test` for units; Playwright (Chromium) for the live suite against `tests/fixtures/acp/fake_agent.py`; the existing DS builders (`buttonHTML`, `menuHTML`/`attachMenu`, `segmentHTML`/`attachSegment`, `chipHTML`, `bubbleHTML`, `replyFieldHTML`/`attachReplyField`, toast, tooltip) — no new component.
+**Tech Stack:** Browser ES modules without a build step; node `--test` for units; Playwright (Chromium) for the live suite against the fake `claude` of A1 (`tests/fixtures/claude/`, reached through the seam `DEAI_AGENT_CLAUDE_CMD`); the existing DS builders (`buttonHTML`, `menuHTML`/`attachMenu`, `segmentHTML`/`attachSegment`, `chipHTML`, `bubbleHTML`, `replyFieldHTML`/`attachReplyField`, toast, tooltip) — no new component.
 
-**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A4 (batches), A5 (events), A6 (API), A7 (UI), A8, A8a, A9; the A1 and A2 plans (their code is already in the tree when this plan starts); the review findings F1–F25 of round 1 and the controller's decisions (every item of the spec's UI list is done in stage A; the split is A3 = panel, A4 = settings, background ask, update-busy, full live suite, release). The visual reference for cards, turn line, queue line, result list and status segment is the approved v5 prototype (the controller has it; it is never copied into the repo).
+**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A4 (batches), A5 (events), A6 (API), A7 (UI), A8, A8a, A9; the A1 (implemented, head `94b7aa62`) and A2 (plan merged at `6a8c14d5`) — the wire is whatever their code and tests say, and where the spec and A2 disagree on the wire A2 wins while the spec wins on UX (their code is already in the tree when this plan starts); the review findings F1–F25 of round 1 and the controller's decisions (every item of the spec's UI list is done in stage A; the split is A3 = panel, A4 = settings, background ask, update-busy, full live suite, release). The visual reference for cards, turn line, queue line, result list and status segment is the approved v5 prototype (the controller has it; it is never copied into the repo).
 
 ---
 
@@ -19,7 +19,7 @@
    `git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "…" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <paths>`
 3. **Strictness: FULL.** Every guard and route gets a mutation step: a one-fragment mutation (table in Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation.
 4. **Dedicated reviewer.** Tasks marked **Dedicated reviewer: yes** touch the token, the stream, the send path or the controller lifecycle. After the commit of such a task a second agent reviews that task's diff alone, and the plan does not move on until the findings are fixed.
-5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. Live tests use `startServer(…, { spaces })` (temporary `HOME` and `DEAI_HOME`; without `spaces` the seam `DEAI_AGENT_ADAPTER_CMD` is ignored and the real `~/.deai` would be under the test), no network, no real `claude`, no real adapter. Run Python with `python3 -B` (a stale `.pyc` hides a mutation). A2 Task 6 makes the canvas server turn SIGTERM and SIGHUP into a normal exit (children are stopped by `atexit`), and the fake agent also exits when its stdin closes; live tests still assert by parent pid that no `fake_agent.py` child of the canvas pid remains after the server is stopped. Stop processes by PID, never with `pkill` by pattern.
+5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. Live tests use `startServer(…, { spaces })` (temporary `HOME` and `DEAI_HOME`; the seam `DEAI_AGENT_CLAUDE_CMD` is honoured only when `isolation.isolated()` holds, and `DC_TASKS_FILE`/`DC_NO_OVERVIEW` of `startServer` make it hold; the seam `DEAI_AGENT_RUNTIME_FAKE` drives the runtime states `ready`, `no-claude`, `not-logged-in`, `error` under the same lock), no network, no real `claude`. Run Python with `python3 -B` (a stale `.pyc` hides a mutation). A2 Task 6 makes the canvas server turn SIGTERM and SIGHUP into a normal exit (children are stopped by `atexit`), and the fake `claude` also exits (code 96) when its parent changes; live tests still assert by parent pid that no `fake_claude.py` child of the canvas pid remains after the server is stopped. Stop processes by PID, never with `pkill` by pattern.
 6. **Language.** Plans and specs in English. Code comments in Ukrainian, like the rest of `app/`. Every UI string goes through `t()` with uk/en keys (`agm…`). No captions or placeholders the owner did not ask for (`aria-label` only), no raw error codes or tool names in the UI.
 7. **DS only.** Markup is built from the existing DS builders and tokens. CSS has no hex colour, no pixel size other than 1px/2px, no literal duration, no `box-shadow`, no `z-index` (the CSS guard of Task 7 enforces it). Class prefix `agc-` (the old `.agm*` classes belong to the AGENTS.md viewer).
 
@@ -31,8 +31,8 @@
 | `app/agent-client.js` | Token'd client (`X-Deai-UI`; the first `403 ui-token` calls `onStale` once and throws, no second request), task and machine routes, SSE with the token in the query, bounded reconnect that probes the token first (a stale token emits `{type:'stale'}`, no retries), parking of the stream while the tab is hidden; exports `EVENT_TYPES` |
 | `app/agent-render.js` | Minimal safe rendering of agent text (escape, inline code, code blocks, links as text) |
 | `app/agent-answers.js` | Pure `readAnswers(card)`: the `answers` object of the `answer` route (free text goes to `<key>_custom`) |
-| `app/agent-views.js` | Pure markup: ways tabs, status segment, runtime card, config menus, chips, composer, queue row, permission/ask cards, «Працює…», «Деталі», results, silence and crash cards, chat |
-| `app/agent-mode.js` | Controller per task: stream, batch, reconcile of new pins, every route, install polling, external-agent poll, repaint parts |
+| `app/agent-views.js` | Pure markup: ways tabs, status segment, runtime card (claude and login state only), config menus (model table kept in Deai, modes from `agent_policy`), chips, composer, queue row, permission/ask cards, «Працює…», «Деталі», results, silence and crash cards, chat |
+| `app/agent-mode.js` | Controller per task: stream, batch, reconcile of new pins, every route, runtime recheck, external-agent poll, repaint parts |
 | `app/agent-mode.css` | `.agc-*` styles from DS tokens only |
 | `app/flow-edits-view.js`, `app/agent-sources.js` | Panel slots (`lead`, `statusHTML`, `tab`), tab filters and counts; `inBatch` pins are not «waiting» |
 | `app/serve.py` | The shell token also for navigations fetched by the service worker |
@@ -50,11 +50,12 @@ Live port band of this plan: `40000`–`40999`, one `*_PORT_BASE` constant per t
 ```bash
 git rev-parse --abbrev-ref HEAD
 git status --short | head
-ls app/agent_hub.py app/agent_routes.py app/agent_events.py app/agent_batch.py app/agent_host.py app/agent_runtime.py tests/fixtures/acp/fake_agent.py
+git log --oneline -1
+ls app/agent_hub.py app/agent_routes.py app/agent_events.py app/agent_batch.py app/agent_host.py app/agent_runtime.py app/agent_runner.py app/agent_policy.py tests/fixtures/claude/fake_claude.py tests/fixtures/claude/scenarios.py
 grep -c "Sec-Fetch-Dest" app/serve.py
 ```
 
-Expected: `feat/agent-mode`; an empty status for the paths of this plan; all files listed; the last count is `2` on the A1+A2 tree (the shell condition and its comment line in `_app_shell`; re-check the real count and note it: Task 1 changes the condition, not the count).
+Baseline of this plan: A1 at head `94b7aa62` (implemented) and the A2 plan merged at `6a8c14d5` (the A2 code is in the tree when this plan runs; if A2 is not implemented yet, stop). Expected: `feat/agent-mode`; an empty status for the paths of this plan; all files listed; the last count is `2` on the A1+A2 tree (the docstring of `_app_shell` and its condition; A2 adds no further use; measured on the applied tree). Task 1 adds one comment line that names the header, so the count is `3` after Task 1.
 
 - [ ] **Step 2: Baseline is green**
 
@@ -63,7 +64,7 @@ node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 python3 -B -m unittest discover -s tests -p "test_agent_*.py" 2>&1 | tail -3
 ```
 
-Expected: `# fail 0`; the Python run ends with `OK`. If either is red, stop: this plan builds on a green A2.
+Expected: `# fail 0`; the Python run ends with `OK`. If either is red, stop: this plan builds on a green A2. The gate recipe is the per-group one-command recipe of A2 Task 0 (group the suites as that task does and run each group as one command, with `python3 -B`, a throwaway `HOME` and a throwaway `DEAI_HOME`).
 
 - [ ] **Step 3: The DS builders this plan uses exist**
 
@@ -81,15 +82,17 @@ Expected: one hit per name (`replyKey` may be a `const` or a function) and exact
 grep -n "spaces" tests/live/fixture.mjs | head -5
 grep -rn "PORT_BASE = 40[0-9][0-9][0-9]" tests/live | wc -l
 node -e "const {chromium}=require('playwright');chromium.launch().then(b=>b.close()).then(()=>console.log('chromium ok'))" 
+python3 -B -c "import sys; sys.path.insert(0, 'tests/fixtures/claude'); import scenarios; print([n for n in ('turn_text', 'perm_two_writes', 'ask', 'long_perm') if n in scenarios.SCENARIOS])"
+grep -n "'type': 'user', 'text': turn\['text'\]" app/agent_hub.py
 ```
 
-Expected: `startServer` documents the `spaces` option; the count is `0` (the band is free); `chromium ok`. If Chromium is missing, run the unit steps only and report that the live steps were not run.
+Expected: `startServer` documents the `spaces` option; the count is `0` (the band is free); `chromium ok`; the four scenario names this plan's live tests use are all printed; the last grep finds ONE line (carry-over 11: the journal's `user` event carries the designer's own text, `turn['text']`, with the pins as a separate field — the English batch preamble lives only in the prompt, so replayed user rows need no special rendering, and Task 3 pins that). If Chromium is missing, run the unit steps only and report that the live steps were not run.
 
-- [ ] **Step 5: Anchors this plan edits** (line numbers measured on the A1+A2 tree; each find block of Tasks 1, 2, 6, 7, 8 and 10 must match exactly once, and Task 10's blocks are what the stage-A4 plan builds on)
+- [ ] **Step 5: Anchors this plan edits** (line numbers measured on the A1+A2 tree; each find block of Tasks 1, 2, 6, 7, 8, 10 and 11 (Step 0) must match exactly once, and Task 10's blocks are what the stage-A4 plan builds on)
 
 | Edit | File | Line | What is there |
 |---|---|---|---|
-| 1 | `app/serve.py` | 7309 | `_app_shell`: `if self.headers.get('Sec-Fetch-Dest') == 'document':` |
+| 1 | `app/serve.py` | 7315 | `_app_shell`: `if self.headers.get('Sec-Fetch-Dest') == 'document':` |
 | 2, 3 | `app/i18n.js` | 1953, 3753 | the uk and en `agTitle` keys (the `agm*` blocks go before them) |
 | 29, 30 | `app/ds-segment.js` | 7, 19 | the `icons.js` import and the item label line (badge slot) |
 | 4, 5 | `app/index.html` | 30, 11 | `<aside id="agent-panel" …>` and the `styles.css` link |
@@ -106,6 +109,7 @@ Expected: `startServer` documents the `spaces` option; the count is `0` (the ban
 | 28 | `app/app.js` | 9184 | `function paintClaude(force = false)` |
 | 31 | `app/app.js` | 3397 | `openAgent`: `agentOpen = true;` |
 | 32 | `app/app.js` | 3428 | `agentScope`: `if (agentOpen) {…}` |
+| 33 | `tests/live/fixture.mjs` | 184 | `startServer`: the `env` of the spawned server (`DEAI_NO_UPDATE_CHECK` line; Task 11 Step 0) |
 
 Other `app.js` landmarks the glue relies on (not edited): `openPinInAgent` 2826, `agentSeenOpen` 3354, `agentBadges` 3368, `dsToastHost` 9318, `frCopy` 372, the `cmtSnap` assignments (3703, 3708, 3712, 3724, 3743, 3748, 3912) that Task 10 watches through `snapMark`. If a line differs on your tree, the find text is what counts; a find block that matches zero or two times is a stop.
 
@@ -141,6 +145,10 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_agent_http as base  # noqa: E402
+
+# Модульні фікстури A2 (тека сценаріїв підробного `claude`, захист справжнього `~/.deai`) живуть у `test_agent_http`: без них `base.Http.setUp` падає на `scenario()`.
+setUpModule = base.setUpModule
+tearDownModule = base.tearDownModule
 
 
 class ShellServiceWorker(base.Http):
@@ -228,7 +236,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Dedicated reviewer:** no.
 
-The panel's strings come first so every later test can render real text. Names follow `agm…`; the error keys cover the route error codes of A2 (`busy`, `limit`, `empty`, `no-chat`, `not-found`, `runtime-not-ready`, `process`, `auth`, `ui-token`) and everything else falls back to one generic line — a code is never shown. There is no placeholder key: the composer field has an `aria-label` only (F20).
+The panel's strings come first so every later test can render real text. Names follow `agm…`; the error keys cover the route error codes of A2 (`busy`, `limit`, `empty`, `no-chat`, `not-found`, `runtime-not-ready`, `process`, `auth`, `task-missing`, `ui-token`) and every `error.kind` of the stream (A1 `ERROR_KINDS`: `auth`, `limit`, `billing`, `process`, `protocol`, `gone`; A2 adds `task-missing`); everything else falls back to one generic line — a code is never shown. The runtime card has one text per state it can show (claude missing, claude does not start, platform, logged in, logged out, auth unknown, busy line); the adapter, node and install texts of the ACP plan are gone. The model names are product names and stay out of the string table (Task 6 keeps them in one constant). There is no placeholder key: the composer field has an `aria-label` only (F20).
 
 - [ ] **Step 1: Add the keys**
 
@@ -256,23 +264,15 @@ Replace with:
   agmTabDone: 'Готові',
   agmRtTitle: 'Агент у канвасі',
   agmRtReady: 'Готово',
-  agmRtNoNode: 'Потрібен Node.js 22 або новіший',
-  agmRtOldNode: 'Node.js застарий: потрібна версія 22 або новіша',
-  agmRtNotInstalled: 'Адаптер не встановлено',
-  agmRtNeedsUpdate: 'Адаптер потребує оновлення',
-  agmRtInstalling: 'Встановлюю адаптер…',
-  agmRtError: 'Не вдалося встановити адаптер',
   agmRtNoClaude: 'Не знайдено Claude Code',
+  agmRtBadClaude: 'Claude Code не запускається',
+  agmRtPlatform: 'Агент у канвасі поки що недоступний у цій системі',
+  agmRtLoggedIn: 'Claude Code: ви ввійшли',
   agmRtNotLoggedIn: 'Claude Code: увійдіть у свій акаунт',
+  agmRtAuthUnknown: 'Claude Code: вхід не перевірено',
   agmRtUnknown: 'Стан невідомий',
-  agmRtInstall: 'Встановити',
-  agmRtUpdate: 'Оновити',
-  agmRtRetry: 'Повторити',
   agmRtRecheck: 'Перевірити знову',
-  agmRtErrNoPin: 'Ця збірка Deai не знає, яку версію агента ставити. Оновіть Deai.',
-  agmRtErrMissing: 'Встановлення не вдалося: файлів агента немає. Спробуйте ще раз.',
-  agmRtErrWrite: 'Не вдалося записати файли агента на диск.',
-  agmRtErrBusy: 'Агенти зараз працюють. Повторіть, коли вони закінчать.',
+  agmRtBusy: (n) => `Агенти зараз працюють: ${n}`,
   agmRtLoginHow: 'Відкрийте термінал і виконайте',
   agmRtCopyCmd: 'Скопіювати команду',
   agmAfterTurn: 'з наступного ходу',
@@ -284,9 +284,8 @@ Replace with:
   agmModelMenu: 'Модель',
   agmSecModel: 'Модель',
   agmSecEffort: 'Зусилля',
-  agmSecFast: 'Швидкий режим',
   agmModeMenu: 'Режим',
-  agmModeDefault: 'Питати',
+  agmModeManual: 'Питати',
   agmModeAcceptEdits: 'Правки',
   agmModePlan: 'План',
   agmModeAuto: 'Авто',
@@ -318,6 +317,7 @@ Replace with:
   agmReject: 'Відхилити',
   agmOutside: 'Поза межами цієї задачі',
   agmShowFull: 'Показати всю команду',
+  agmShowAll: 'Показати все',
   agmDenied: 'Відхилено',
   agmAllowed: 'Дозволено',
   agmAskAccept: 'Відповісти',
@@ -349,6 +349,13 @@ Replace with:
   agmErrSlots: 'Усі місця зайняті: дочекайтесь, поки закінчить інший агент',
   agmErrEmpty: 'Нічого відправляти',
   agmErrNoChat: 'Розмову не знайдено',
+  agmErrTaskMissing: 'Папку задачі не знайдено',
+  agmErrIncomplete: 'Дайте відповідь на кожне питання',
+  agmEffLow: 'Низьке',
+  agmEffMedium: 'Середнє',
+  agmEffHigh: 'Високе',
+  agmEffXhigh: 'Дуже високе',
+  agmEffMax: 'Максимальне',
   agmDelete: 'Видалити',
   agmDeleteAsk: 'Видалити розмову назавжди? Її не можна буде відновити.',
   agmErrNotReady: 'Агент ще не готовий',
@@ -380,23 +387,15 @@ Replace with:
   agmTabDone: 'Done',
   agmRtTitle: 'Agent in the canvas',
   agmRtReady: 'Ready',
-  agmRtNoNode: 'Node.js 22 or newer is needed',
-  agmRtOldNode: 'Node.js is too old: version 22 or newer is needed',
-  agmRtNotInstalled: 'The adapter is not installed',
-  agmRtNeedsUpdate: 'The adapter needs an update',
-  agmRtInstalling: 'Installing the adapter…',
-  agmRtError: 'Could not install the adapter',
   agmRtNoClaude: 'Claude Code was not found',
+  agmRtBadClaude: 'Claude Code does not start',
+  agmRtPlatform: 'The agent in the canvas is not available on this system yet',
+  agmRtLoggedIn: 'Claude Code: you are signed in',
   agmRtNotLoggedIn: 'Claude Code: sign in to your account',
+  agmRtAuthUnknown: 'Claude Code: sign-in not checked',
   agmRtUnknown: 'State unknown',
-  agmRtInstall: 'Install',
-  agmRtUpdate: 'Update',
-  agmRtRetry: 'Retry',
   agmRtRecheck: 'Check again',
-  agmRtErrNoPin: 'This Deai build does not know which agent version to install. Update Deai.',
-  agmRtErrMissing: 'Installation failed: the agent files are missing. Try again.',
-  agmRtErrWrite: 'Could not write the agent files to disk.',
-  agmRtErrBusy: 'Agents are working right now. Try again when they finish.',
+  agmRtBusy: (n) => `Agents are working right now: ${n}`,
   agmRtLoginHow: 'Open a terminal and run',
   agmRtCopyCmd: 'Copy the command',
   agmAfterTurn: 'from the next turn',
@@ -408,9 +407,8 @@ Replace with:
   agmModelMenu: 'Model',
   agmSecModel: 'Model',
   agmSecEffort: 'Effort',
-  agmSecFast: 'Fast mode',
   agmModeMenu: 'Mode',
-  agmModeDefault: 'Ask',
+  agmModeManual: 'Ask',
   agmModeAcceptEdits: 'Edits',
   agmModePlan: 'Plan',
   agmModeAuto: 'Auto',
@@ -442,6 +440,7 @@ Replace with:
   agmReject: 'Reject',
   agmOutside: 'Outside this task',
   agmShowFull: 'Show the full command',
+  agmShowAll: 'Show all',
   agmDenied: 'Rejected',
   agmAllowed: 'Allowed',
   agmAskAccept: 'Answer',
@@ -473,6 +472,13 @@ Replace with:
   agmErrSlots: 'All slots are taken: wait for another agent to finish',
   agmErrEmpty: 'Nothing to send',
   agmErrNoChat: "The conversation wasn't found",
+  agmErrTaskMissing: 'The task folder was not found',
+  agmErrIncomplete: 'Answer every question',
+  agmEffLow: 'Low',
+  agmEffMedium: 'Medium',
+  agmEffHigh: 'High',
+  agmEffXhigh: 'Extra high',
+  agmEffMax: 'Max',
   agmDelete: 'Delete',
   agmDeleteAsk: 'Delete the conversation for good? It cannot be restored.',
   agmErrNotReady: 'The agent is not ready yet',
@@ -496,7 +502,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 3: Chat model (`app/agent-chat-model.js`)
 
-**Why.** Everything the panel shows about a chat is derived here, without DOM, so it is testable with plain events. F15: `reset` (the stream frame sent to a client the ring has overrun, or ahead of the ring after a canvas restart) wipes the displayed rows but KEEPS the config — the whole ring follows and may no longer contain it; `history{phase:'reload'}` (appended before a `session/load` reopen) drops the displayed history and keeps state, config and usage; `gone` (the conversation's transcript is lost) is not a crash. I3: `partsFor(type)` says which part of the panel an event repaints (`chat`, `composer`): an event that draws nothing (`usage`, `title`, `commands`, `plan`) repaints nothing, so it can no longer wipe a half-answered question card. `markAnswering` marks a permission or ask row pending the moment its button is clicked (I10), the user row keeps its `turn` id (the «змінено після відправки» mark is tied to the running turn), and `resultKey` and `resultCounts` read only OWN keys (a result named `constructor` is not a result).
+**Why.** Everything the panel shows about a chat is derived here, without DOM, so it is testable with plain events. F15: `reset` (the stream frame sent to a client the ring has overrun, or ahead of the ring after a canvas restart) wipes the displayed rows but KEEPS the config — the whole ring follows and may no longer contain it; `history{phase:'reload'}` (appended before the replay of Deai's own journal when a closed chat is reopened) drops the displayed history and keeps state, config and usage, and the events that follow carry `replay: true`; `gone` (the conversation's transcript is lost) is not a crash. I3: `partsFor(type)` says which part of the panel an event repaints (`chat`, `composer`): an event that draws nothing (`usage`, `commands`, `plan`, `closed`) repaints nothing, so it can no longer wipe a half-answered question card. A2 facts the model follows: the stream has no `title` event and no `pending` tool status; `config` is `{sessionId, model, mode, effort, held, pending, tools}` (`tools` is ignored); `usage` is `{used, size, cost?, rate?}`; a `turn` end carries `usage`, `cost`, `denials`, `contextWindow` (stored, never drawn); a replayed `error` is history and never sets `gone`; a standalone `protocol` error is non-fatal and draws no row; the open cards of a reloaded tab come from the chats row's `pending` list through `seedPending`, which is idempotent and never reopens a request that a `.done` already closed. `markAnswering` marks a permission or ask row pending the moment its button is clicked (I10), the user row keeps its `turn` id (the «змінено після відправки» mark is tied to the running turn), and `resultKey` and `resultCounts` read only OWN keys (a result named `constructor` is not a result).
 
 **Files:** Create `app/agent-chat-model.js`, `tests/agent-chat-model.test.mjs`.
 
@@ -511,7 +517,7 @@ Create `tests/agent-chat-model.test.mjs`:
 // Модель чату агента: злиття шматків, картки інструментів, запити, підсумки ходу.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newChat, applyEvent, openAsks, queueKey, resultKey, resultCounts, canSend, notWaiting, asksByTask, dismissSilent, activity, groupRows, crashed, pinResults, partsFor, markAnswering } from "../app/agent-chat-model.js";
+import { newChat, applyEvent, seedPending, openAsks, queueKey, resultKey, resultCounts, canSend, notWaiting, asksByTask, dismissSilent, activity, groupRows, crashed, pinResults, partsFor, markAnswering } from "../app/agent-chat-model.js";
 
 const run = (evs) => evs.reduce((c, e) => applyEvent(c, e), newChat());
 
@@ -526,7 +532,7 @@ test("роздум і текст з одним id — різні рядки", ()
 });
 
 test("картка інструмента оновлюється на місці, не дублюється", () => {
-  const c = run([{ type: "tool", id: "x", kind: "read", title: "Read", status: "pending" }, { type: "tool", id: "x", kind: "read", title: "Read a", status: "completed" }]);
+  const c = run([{ type: "tool", id: "x", kind: "read", title: "Read", status: "in_progress" }, { type: "tool", id: "x", kind: "read", title: "Read a", status: "completed" }]);
   assert.equal(c.rows.length, 1);
   assert.equal(c.rows[0].status, "completed");
   assert.equal(c.rows[0].title, "Read a");
@@ -539,8 +545,31 @@ test("запит відкритий, доки не прийде .done", () => {
   assert.deepEqual(openAsks(c).map((r) => r.request), ["r2"]);
 });
 
-test("done без картки не падає", () => {
+test("done без картки не падає й не створює рядка (запит без живого ходу A2 відхиляє без події: картки й `.done` для нього нема)", () => {
   assert.doesNotThrow(() => run([{ type: "ask.done", request: "nope" }]));
+  for (const t of ["ask.done", "permission.done"]) assert.equal(run([{ type: t, request: "nope", outcome: "cancelled" }]).rows.length, 0, t);
+});
+
+test("запит із тим самим id двічі (подія потоку й рядок `pending` чату) — одна картка; закриту `.done` не відкриває знову", () => {
+  const c = run([{ type: "permission", request: "r1", what: "run", target: "ls" }, { type: "permission", request: "r1", what: "run", target: "ls" }]);
+  assert.equal(c.rows.length, 1);
+  applyEvent(c, { type: "permission.done", request: "r1", outcome: "allow_once" });
+  applyEvent(c, { type: "permission", request: "r1", what: "run", target: "ls" });
+  assert.deepEqual([c.rows.length, c.rows[0].answered], [1, "allow_once"], "повтор події не воскрешає закриту картку");
+});
+
+test("перезавантажена вкладка відновлює відкриті картки з рядка чату (`pending`: ті самі поля, що й подія, + `request` і `type`); повторний засів нічого не дублює", () => {
+  const pending = [{ request: "r1", type: "permission", what: "edit", target: "a.css", outside: false, tool: "Edit", toolUseId: "tu1", truncated: false, options: [] },
+    { request: "q1", type: "ask", questions: [{ key: "question_1", label: "Яку?", options: [{ value: "A", label: "A" }], multi: false, custom: true }] }, { request: "x", type: "nope" }, null];
+  const c = newChat();
+  seedPending(c, pending);
+  seedPending(c, pending);
+  assert.deepEqual(c.rows.map((r) => [r.kind, r.request]), [["permission", "r1"], ["ask", "q1"]]);
+  assert.deepEqual(openAsks(c).map((r) => r.request), ["r1", "q1"]);
+  assert.doesNotThrow(() => seedPending(c, undefined));
+  applyEvent(c, { type: "ask.done", request: "q1", outcome: "accept" });
+  seedPending(c, pending);
+  assert.equal(c.rows.find((r) => r.request === "q1").answered, "accept", "засів не відкриває вже закритий запит");
 });
 
 test("кінець ходу несе результати; start відкриває хід", () => {
@@ -552,26 +581,88 @@ test("кінець ходу несе результати; start відкрив�
 });
 
 test("reset чистить рядки й стан, але лишає налаштування (старе `config` могло випасти з кільця)", () => {
-  const c = run([{ type: "text", id: "m", text: "x" }, { type: "state", state: "running" }, { type: "config", options: [{ id: "model" }], held: { model: "opus" } }]);
+  const c = run([{ type: "text", id: "m", text: "x" }, { type: "state", state: "running" }, { type: "config", sessionId: "s1", model: "sonnet", mode: "plan", effort: "high", held: { model: "opus" }, pending: {}, tools: ["Bash"] }]);
   assert.equal(c.state, "running");
   assert.equal(c.config.held.model, "opus");
   applyEvent(c, { type: "reset" });
   assert.equal(c.rows.length, 0);
   assert.equal(c.state, "closed");
   assert.equal(c.config.held.model, "opus");
+  assert.deepEqual([c.config.model, c.config.mode, c.config.effort, c.config.sessionId], ["sonnet", "plan", "high", "s1"]);
 });
 
 test("history reload: показана історія скидається (рядки, відкритий хід, запити), стан і налаштування лишаються; повтор іде за ним", () => {
   const c = run([{ type: "user", text: "old" }, { type: "turn", phase: "start" }, { type: "permission", request: "r1", what: "run", options: [] },
-    { type: "state", state: "idle" }, { type: "config", options: [{ id: "model" }], held: {} }]);
+    { type: "state", state: "idle" }, { type: "config", model: "sonnet", mode: "manual", effort: null, held: {}, pending: {} }]);
   assert.equal(c.turnOpen, true);
   applyEvent(c, { type: "history", phase: "reload" });
-  assert.deepEqual([c.rows.length, c.turnOpen, openAsks(c).length, c.state, c.config.options.length], [0, false, 0, "idle", 1]);
+  assert.deepEqual([c.rows.length, c.turnOpen, openAsks(c).length, c.state, c.config.model], [0, false, 0, "idle", "sonnet"]);
   applyEvent(c, { type: "user", text: "old", replay: true });
   applyEvent(c, { type: "text", id: "m", text: "again" });
   assert.deepEqual(c.rows.map((r) => r.kind), ["user", "text"]);
   applyEvent(c, { type: "history", phase: "other" });
   assert.equal(c.rows.length, 2, "незнайома фаза нічого не чистить");
+});
+
+test("налаштування чату: модель, режим, зусилля, відкладені `held` і `pending`; `tools` і `options` інтерфейсу не потрібні (A2 їх не шле, `tools` ігноруємо)", () => {
+  const c = run([{ type: "config", sessionId: "s1", model: "opus", mode: "acceptEdits", effort: "max", held: { mode: "plan" }, pending: { model: "haiku" }, tools: ["Bash", "Edit"] }]);
+  assert.deepEqual(c.config, { sessionId: "s1", model: "opus", mode: "acceptEdits", effort: "max", held: { mode: "plan" }, pending: { model: "haiku" } });
+  assert.equal("tools" in c.config, false);
+  const d = run([{ type: "config", held: null, pending: 5 }]);
+  assert.deepEqual([d.config.held, d.config.pending, d.config.model], [{}, {}, null]);
+});
+
+test("`usage` несе {used, size, cost, rate}; кінець ходу — usage, cost, denials, contextWindow: усе зберігається, нічого не малюється", () => {
+  const c = run([{ type: "usage", used: 10, size: 100, cost: { amount: 0.007, currency: "USD" }, rate: { kind: "five_hour" } }, { type: "turn", phase: "start", id: "t1" },
+    { type: "turn", phase: "end", id: "t1", state: "idle", results: {}, usage: { used: 12, size: 100 }, cost: { amount: 0.01, currency: "USD" }, denials: [{ tool: "Bash" }], contextWindow: 200000 }]);
+  assert.deepEqual(c.usage, { used: 10, size: 100, cost: { amount: 0.007, currency: "USD" }, rate: { kind: "five_hour" } });
+  const end = c.rows[0];
+  assert.deepEqual([end.usage, end.cost.amount, end.denials.length, end.contextWindow], [{ used: 12, size: 100 }, 0.01, 1, 200000]);
+  assert.deepEqual(run([{ type: "usage", used: 1, size: 2 }]).usage, { used: 1, size: 2, cost: null, rate: null });
+});
+
+test("`commands` зберігаються (для A4), `closed` пам'ятає причину; `task-moved` — тиха причина без рядка в чаті", () => {
+  const c = run([{ type: "commands", commands: [{ name: "compact", description: "d" }, { nope: 1 }] }, { type: "closed", reason: "task-moved" }]);
+  assert.deepEqual(c.commands, [{ name: "compact", description: "d" }]);
+  assert.deepEqual([c.state, c.closedReason, c.rows.length], ["closed", "task-moved", 0]);
+  applyEvent(c, { type: "state", state: "idle" });
+  assert.equal(c.closedReason, null, "перший живий стан знімає причину");
+});
+
+test("повтор історії: помилка з `replay` — це ІСТОРІЯ, а не стан чату (не `gone`, не збій); жива помилка з тим самим видом — як раніше", () => {
+  const c = run([{ type: "state", state: "error" }, { type: "error", kind: "gone", replay: true }, { type: "error", kind: "process", replay: true }]);
+  assert.equal(c.gone, false, "повтор `gone` не робить розмову втраченою");
+  assert.equal(crashed(c), true, "стан задає лише жива подія `state`, а не повтор помилки");
+  assert.deepEqual(c.rows.map((r) => [r.kind, r.errKind, r.replay]), [["error", "gone", true], ["error", "process", true]]);
+  const live = run([{ type: "state", state: "error" }, { type: "error", kind: "gone" }]);
+  assert.equal(live.gone, true);
+  const inTurn = run([{ type: "turn", phase: "start" }, { type: "error", kind: "limit", replay: true }, { type: "turn", phase: "end", error: "limit", results: {} }]);
+  assert.deepEqual(inTurn.rows.map((r) => r.kind), ["turnEnd"], "повтор у ході теж іде в підсумок ходу");
+});
+
+test("незавершений хід у повторі приходить закритим від хаба: інструмент `stopped`, кінець ходу `failed` з `process` — це історія збою, не відкритий хід", () => {
+  const c = run([{ type: "history", phase: "reload" }, { type: "user", text: "go", turn: "t1", replay: true }, { type: "turn", phase: "start", id: "t1", replay: true },
+    { type: "tool", id: "a", kind: "edit", title: "Edit", status: "in_progress", replay: true }, { type: "tool", id: "a", kind: "edit", title: "Edit", status: "stopped", replay: true },
+    { type: "turn", phase: "end", id: "t1", state: "failed", error: "process", results: {}, replay: true }]);
+  assert.equal(c.turnOpen, false);
+  assert.equal(activity(c), null);
+  assert.deepEqual([c.rows[1].status, c.rows[2].state, c.rows[2].error.errKind], ["stopped", "failed", "process"]);
+});
+
+test("рядок користувача з повтору — це власний текст дизайнера й піни (англійська преамбула пачки живе лише в промпті, у журнал `user` вона не потрапляє)", () => {
+  const c = run([{ type: "user", text: "Збільшити кнопку", turn: "t1", replay: true, pins: [{ id: "c-1", n: 1, text: "a" }] }]);
+  assert.deepEqual([c.rows[0].text, c.rows[0].pins.length, c.rows[0].replay], ["Збільшити кнопку", 1, true]);
+});
+
+test("окрема помилка `protocol` рядка не створює й стану не міняє; `.done` без картки закриває запит наперед: застарілий `pending` його не відкриє", () => {
+  const c = run([{ type: "state", state: "idle" }, { type: "error", kind: "protocol", text: "-32603" }]);
+  assert.deepEqual([c.rows.length, c.state, c.pendingError, c.gone], [0, "idle", null, false]);
+  const d = run([{ type: "turn", phase: "start" }, { type: "error", kind: "protocol" }, { type: "turn", phase: "end", error: "protocol", results: {} }]);
+  assert.equal(d.rows[0].error.errKind, "protocol", "хід, що закінчився помилкою протоколу, її несе сам");
+  const e = newChat();
+  applyEvent(e, { type: "permission.done", request: "r1", outcome: "allow_once" });
+  seedPending(e, [{ request: "r1", type: "permission", what: "run", options: [] }]);
+  assert.equal(e.rows.length, 0, "запит уже закрито: застарілий список його не воскрешає");
 });
 
 test("сміттєві події ігноруються", () => {
@@ -645,7 +736,8 @@ test("«Чекати далі» знімає кнопки картки мовч�
   assert.deepEqual([c.rows.length, c.rows[0].dismissed], [1, true]);
 });
 
-test("активність: останній незавершений інструмент поточного ходу; після кінця ходу — нічого", () => {
+test("активність: останній незавершений (`in_progress`) інструмент поточного ходу; `stopped`, `failed` і кінець ходу — нічого (статусу `pending` нема)", () => {
+  assert.equal(activity(run([{ type: "user", text: "go" }, { type: "tool", id: "a", kind: "edit", status: "stopped" }])), null);
   const c = run([{ type: "user", text: "go" }, { type: "tool", id: "a", kind: "read", title: "Read a.css", status: "completed" },
     { type: "tool", id: "b", kind: "edit", title: "Edit b.css", status: "in_progress", locations: ["b.css"] }]);
   assert.deepEqual(activity(c), { kind: "edit", title: "Edit b.css", where: "b.css" });
@@ -687,7 +779,7 @@ test("рядок користувача лишає id ходу (за ним ка
   assert.deepEqual(c.rows.map((r) => r.turn), ["t7", null]);
 });
 
-test("які частини панелі міняє подія: чат, композер, обидва чи жодної (usage, title, commands, plan — нічого)", () => {
+test("які частини панелі міняє подія: чат, композер, обидва чи жодної (usage, commands, plan, closed — нічого)", () => {
   assert.deepEqual(partsFor("text"), ["chat"]);
   assert.deepEqual(partsFor("tool"), ["chat"]);
   assert.deepEqual(partsFor("permission"), ["chat"]);
@@ -696,7 +788,7 @@ test("які частини панелі міняє подія: чат, комп
   assert.deepEqual(partsFor("state"), ["chat", "composer"]);
   assert.deepEqual(partsFor("user"), ["chat", "composer"]);
   assert.deepEqual(partsFor("config"), ["composer"]);
-  for (const t of ["usage", "title", "commands", "plan", "closed", "nope", undefined, "constructor"]) assert.deepEqual(partsFor(t), [], String(t));
+  for (const t of ["usage", "title", "commands", "plan", "closed", "nope", undefined, "constructor"]) assert.deepEqual(partsFor(t), [], String(t));       // `title` A2 не шле: рядка для нього нема
 });
 
 test("запит «в дорозі»: картка закрита одразу, підсумок приходить подією; невдалий запит повертає її; закриту не чіпаємо", () => {
@@ -727,13 +819,15 @@ Create `app/agent-chat-model.js`:
 
 ```js
 // Модель чату агента: потік подій сервера → список рядків для розмітки. Чиста: ні DOM, ні мережі. Рядків UI тут нема (лише ключі для `t()`).
-// Події: text|thought{id,text} · user{text,turn?,replay?} · tool{id,kind,title,status,fold,tail} · permission|ask{request,…} · permission.done|ask.done{request}
-//       · turn{phase:'start'|'end'} · state{state} · error{kind,text} · config{options,held} · usage · title · silent · history{phase:'reload'} · reset.
-// `history reload` сервер кладе перед `session/load` (відкриття чату наново): показана історія скидається, повтор історії йде за ним. `reset` — кадр потоку:
-// клієнт відстав за кільце, і ВСЕ кільце йде за ним, тож чат перебудовується з нуля.
+// Події (A2): text|thought{id,text} · user{text,turn,pins,replay?} · tool{id,kind,title,status:in_progress|completed|failed|stopped,fold,tail} · plan · permission|ask{request,…}
+//       · permission.done|ask.done{request,outcome} · turn{phase:'start'|'end',id,state,error,results,usage,cost,denials,contextWindow} · state{state} · error{kind,text}
+//       · config{sessionId,model,mode,effort,held,pending,tools} · usage{used,size,cost,rate} · commands · silent · closed{reason} · history{phase:'reload'} · reset.
+// `history reload` хаб кладе перед повтором власного журналу Deai (відкриття закритого чату): показана історія скидається, повтор (`replay:true`) іде за ним. `reset` — кадр потоку:
+// клієнт відстав за кільце, і ВСЕ кільце йде за ним, тож чат перебудовується з нуля. Події `title` у стрімі нема, `think`/`switch_mode` теж, статусу `pending` у інструмента нема.
 const arr = (x) => (Array.isArray(x) ? x : []);
 
-export const newChat = () => ({ rows: [], byId: new Map(), state: "closed", usage: null, config: null, title: "", open: new Set(), turnOpen: false, pendingError: null, gap: false, gone: false });
+export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(), state: "closed", usage: null, config: null, commands: [], closedReason: null, open: new Set(), turnOpen: false, pendingError: null, gap: false, gone: false });
+const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 
 /** Накопичити подію в стані чату (мутує й повертає `chat`). `reset` — чистий аркуш: клієнт відстав за кільце й перечитує потік із нуля. */
 export function applyEvent(chat, ev) {
@@ -759,10 +853,15 @@ export function applyEvent(chat, ev) {
       else chat.byId.set("tool:" + ev.id, push({ kind: "tool", id: ev.id, tool: ev.kind, title: ev.title, status: ev.status, tail: ev.tail, fold: !!ev.fold, locations: arr(ev.locations) }));
       break;
     }
-    case "permission": case "ask": chat.byId.set(ev.type + ":" + ev.request, push(Object.assign({ kind: ev.type, answered: null }, ev))); break;
+    case "permission": case "ask": {
+      if (chat.byId.has(ev.type + ":" + ev.request)) break;          // подія потоку й рядок `pending` чату — одна картка; закриту `.done` не відкриваємо знову
+      chat.byId.set(ev.type + ":" + ev.request, push(Object.assign({ kind: ev.type, answered: null }, ev)));
+      break;
+    }
     case "permission.done": case "ask.done": {
       const row = chat.byId.get(ev.type.split(".")[0] + ":" + ev.request);
       if (row) row.answered = ev.outcome || "done";
+      chat.closedReq.add(String(ev.request));                    // `.done` без картки (запит без живого ходу A2 відхиляє мовчки) рядка не створює, але запит закритий: застарілий `pending` його не відкриє
       break;
     }
     case "turn":
@@ -771,20 +870,26 @@ export function applyEvent(chat, ev) {
         // одна невдача — один рядок: помилка, що прийшла під час ходу, іде в підсумок ходу, а не окремою карткою
         const err = ev.error ? (chat.pendingError || { errKind: String(ev.error), text: "" }) : null;
         chat.pendingError = null;
-        push({ kind: "turnEnd", state: ev.state || null, error: err, cancelled: !!ev.cancelled, results: ev.results || {}, turn: ev.id || null });
+        // `usage`, `cost`, `denials`, `contextWindow` — про хід: зберігаємо (їх читає A4), нічого не малюємо
+        push({ kind: "turnEnd", state: ev.state || null, error: err, cancelled: !!ev.cancelled, results: ev.results || {}, turn: ev.id || null,
+          usage: ev.usage || null, cost: ev.cost || null, denials: arr(ev.denials), contextWindow: ev.contextWindow || null });
       }
       break;
-    case "state": chat.state = String(ev.state || ""); if (chat.state !== "error") chat.gone = false; break;
+    case "state": chat.state = String(ev.state || ""); chat.closedReason = null; if (chat.state !== "error") chat.gone = false; break;
     case "error": {
       const e = { errKind: String(ev.kind || ""), text: String(ev.text || "") };
-      if (e.errKind === "gone") chat.gone = true;                 // розмову вже не відкрити (транскрипт зник): «Перезапустити» не допоможе, лише «Видалити»
+      if (e.errKind === "protocol") break;                       // окрема помилка протоколу не фатальна й нічого не малює (контролер пише `console.warn`); хід, що нею закінчився, несе власний `error` у `turn`
+      // Помилка з повтору журналу — ІСТОРІЯ: вона не робить розмову `gone` і не ставить чат у живий збій (повтор приходить і для давно вирішених невдач).
+      if (e.errKind === "gone" && !ev.replay) chat.gone = true;   // розмову вже не відкрити (транскрипт зник): «Перезапустити» не допоможе, лише «Видалити»
       if (chat.turnOpen) chat.pendingError = e;                 // піде в підсумок ходу
-      else push(Object.assign({ kind: "error" }, e));
+      else push(Object.assign({ kind: "error", replay: !!ev.replay }, e));
       break;
     }
-    case "config": chat.config = { options: arr(ev.options), held: ev.held || {} }; break;
-    case "usage": chat.usage = { used: ev.used, size: ev.size, rate: ev.rate || null }; break;
-    case "title": chat.title = String(ev.title || ""); break;
+    // Налаштування чату (A2: без `options`, без швидкого режиму). `held` — відкладене до наступного ходу, `pending` — запитане й ще не застосоване; `tools` інтерфейсу не потрібні.
+    case "config": chat.config = { sessionId: ev.sessionId || null, model: ev.model || null, mode: ev.mode || null, effort: ev.effort || null, held: obj(ev.held), pending: obj(ev.pending) }; break;
+    case "usage": chat.usage = { used: ev.used, size: ev.size, cost: ev.cost || null, rate: ev.rate || null }; break;
+    case "commands": chat.commands = arr(ev.commands).filter((c) => c && typeof c.name === "string").map((c) => ({ name: c.name, description: String(c.description || "") })); break;
+    case "closed": chat.state = "closed"; chat.closedReason = String(ev.reason || "closed"); break;     // `task-moved` — тихе перевідкриття (рядка в чаті нема)
     case "silent": push({ kind: "silent", minutes: ev.minutes | 0, dismissed: false }); break;
     default: break;
   }
@@ -798,6 +903,15 @@ export function applyEvent(chat, ev) {
 const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset"]);
 const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user"]);
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
+
+/** Відновити відкриті картки з рядка чату (`pending`: поля події + `request` і `type`) — після перезавантаження вкладки, `reset` і `history reload`. Ідемпотентно. */
+export function seedPending(chat, pending) {
+  for (const p of arr(pending)) {
+    if (!p || (p.type !== "permission" && p.type !== "ask") || typeof p.request !== "string" || chat.closedReq.has(p.request)) continue;
+    applyEvent(chat, Object.assign({}, p));
+  }
+  return chat;
+}
 
 /** Картка запиту «в дорозі»: кнопки зникають одразу (другий клік не шле другий запит), підсумок прийде подією `.done`; `on: false` повертає картку, коли запит не вдався. */
 export function markAnswering(chat, type, request, on = true) {
@@ -850,7 +964,7 @@ export function activity(chat) {
   for (let i = chat.rows.length - 1; i >= 0; i--) {
     const r = chat.rows[i];
     if (r.kind === "user" || r.kind === "turnEnd") return null;
-    if (r.kind === "tool" && (r.status === "in_progress" || r.status === "pending")) return { kind: r.tool || "other", title: r.title || "", where: arr(r.locations)[0] || "" };
+    if (r.kind === "tool" && r.status === "in_progress") return { kind: r.tool || "other", title: r.title || "", where: arr(r.locations)[0] || "" };
   }
   return null;
 }
@@ -886,7 +1000,7 @@ Expected: all tests pass, `# fail 0`.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" model-text-not-merged model-tool-duplicates model-ask-never-closes model-send-ignores-runtime model-batch-pin-counts-waiting model-asks-include-current model-error-shown-twice model-silent-not-dismissed model-details-not-merged model-activity-ignores-open-tool model-crash-never model-reset-keeps-rows model-history-reload-ignored model-reset-drops-config model-gone-still-crash model-gone-not-cleared model-user-turn-lost model-parts-all-chat model-parts-no-composer model-result-key-proto model-counts-proto model-answering-not-pending model-answering-never-reverts
+python3 -B "$MUT/mutate.py" model-text-not-merged model-tool-duplicates model-ask-never-closes model-send-ignores-runtime model-batch-pin-counts-waiting model-asks-include-current model-error-shown-twice model-silent-not-dismissed model-details-not-merged model-activity-ignores-open-tool model-crash-never model-reset-keeps-rows model-history-reload-ignored model-reset-drops-config model-gone-still-crash model-gone-not-cleared model-user-turn-lost model-parts-all-chat model-parts-no-composer model-result-key-proto model-counts-proto model-answering-not-pending model-answering-never-reverts model-seed-dupes model-seed-reopens-closed model-done-forgotten model-replay-error-gone model-protocol-row model-closed-reason-lost model-closed-reason-stays model-config-model-lost model-config-held-shared model-usage-cost-lost model-turn-extras-lost model-commands-ignored
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -1145,9 +1259,10 @@ test("закритий потік на видимість не реагує", ()
 test("кожен тип події, який віддає сервер, має слухача EventSource (кадр без слухача браузер мовчки губить)", () => {
   const src = ["agent_hub.py", "agent_events.py", "agent_routes.py"].map((f) => readFileSync(new URL(`../app/${f}`, import.meta.url), "utf8")).join("\n");
   const sent = new Set([...src.matchAll(/'type': '([a-z.]+)'/g)].map((m) => m[1]));
-  for (const t of ["thought", "state", "closed", "permission", "ask", "permission.done", "ask.done"]) sent.add(t);   // ці типи збираються не літералом (`feed`, `_emit`, `typ + '.done'`)
+  for (const t of ["text", "thought", "state", "closed", "permission", "ask", "permission.done", "ask.done"]) sent.add(t);   // ці типи збираються не літералом (`feed`, `_emit`, `typ + '.done'`)
   assert.ok(sent.size >= 15, "розбір джерел знайшов типи: " + [...sent].join());
   assert.deepEqual([...sent].filter((t) => !EVENT_TYPES.includes(t)), []);
+  assert.deepEqual(EVENT_TYPES.filter((t) => !sent.has(t) && t !== "reset"), [], "слухач для типу, якого сервер не шле, — це лишній слух: перевірте A2");
 });
 ```
 
@@ -1177,7 +1292,7 @@ export const MAX_RECONNECTS = 8;
 /** Потік, що пів хвилини лежить у прихованій вкладці, закривається (браузер дає лише 6 зʼєднань на адресу на всі вкладки); видимою вкладка відкриває його знову. */
 export const HIDDEN_PARK_MS = 30000;
 /** Типи подій, на які `EventSource` має слухачів: кадр типу, якого тут нема, браузер мовчки губить (перевіряє тест проти джерел сервера). */
-export const EVENT_TYPES = ["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "config", "usage", "title", "commands", "plan", "silent", "closed", "history", "reset"];
+export const EVENT_TYPES = ["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "config", "usage", "commands", "plan", "silent", "closed", "history", "reset"];   // `title` A2 не шле (назву чату дає хаб рядком чату)
 
 export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = () => {}, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), doc = typeof document !== "undefined" ? document : null }) {
   const token = readToken();
@@ -1288,7 +1403,7 @@ Expected: all tests pass (including the parity test against `agent_hub.py`, `age
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" client-token-not-sent client-never-retries client-stream-no-token client-reconnect-unbounded client-reconnect-no-local-reset client-reconnect-no-backoff-cap client-reconnect-on-connecting client-close-keeps-timer client-history-event-not-listened client-stale-retries client-stale-calls-every-time client-stale-never-calls client-stream-probe-skipped client-stream-stale-silent client-stream-stale-keeps-retrying client-hidden-never-parks client-hidden-parks-at_once client-visible-no-reopen client-visible-no-reset client-visible-keeps-park-timer client-close-keeps-visibility-listener
+python3 -B "$MUT/mutate.py" client-token-not-sent client-never-retries client-stream-no-token client-reconnect-unbounded client-reconnect-no-local-reset client-reconnect-no-backoff-cap client-reconnect-on-connecting client-close-keeps-timer client-history-event-not-listened client-stale-retries client-stale-calls-every-time client-stale-never-calls client-stream-probe-skipped client-stream-stale-silent client-stream-stale-keeps-retrying client-hidden-never-parks client-hidden-parks-at_once client-visible-no-reopen client-visible-no-reset client-visible-keeps-park-timer client-close-keeps-visibility-listener client-title-listened
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -1302,7 +1417,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 5: Agent text rendering and question answers
 
-**Why.** Agent text is untrusted: it is escaped first and only inline code, fenced blocks and links-as-text are recognised (a link is shown as `label (url)`, never an anchor). `readAnswers` is the pure function behind the question card (F4): `build_answer` of A1 accepts only listed values in the main key, so a free-text answer goes to `<key>_custom` and an unselected question is omitted (not sent as an empty string). I3: `snapshotAsks(root)` and `restoreAsks(root, snap)` carry the half-chosen radios, checkboxes and typed custom text across a chat repaint, keyed by request id, question key and value (two cards never share a key).
+**Why.** Agent text is untrusted: it is escaped first and only inline code, fenced blocks and links-as-text are recognised (a link is shown as `label (url)`, never an anchor). `readAnswers` is the pure function behind the question card (F4) and builds `answers` in the exact shape of A1 `agent_policy.build_answers` (the A2 `answer` route hands it through): the keys are `question_0`, `question_1`, … (zero-based), the value of a choice is the option's `value` (the ORIGINAL label that `claude` compares, not the cleaned display label), a free-text «Інше» goes to `<key>_custom`, a single choice carries EXACTLY ONE of the two (a typed text wins over a ticked radio; sending both is `bad-answer`), a multi choice sends the array of values plus an optional custom text, and an unanswered question is omitted — which the server refuses, so `answersComplete` says whether every question has an answer before the request leaves. I3: `snapshotAsks(root)` and `restoreAsks(root, snap)` carry the half-chosen radios, checkboxes and typed custom text across a chat repaint, keyed by request id, question key and value (two cards never share a key).
 
 **Files:** Create `app/agent-render.js`, `app/agent-answers.js`, `tests/agent-render.test.mjs`, `tests/agent-answers.test.mjs`.
 
@@ -1385,12 +1500,31 @@ Create `tests/agent-answers.test.mjs`:
 // Відповіді картки питання: вільний текст у `<ключ>_custom`, невибране не йде, множинний вибір — масивом.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerOf, readAnswers, snapshotAsks, restoreAsks } from "../app/agent-answers.js";
+import { answerOf, answersComplete, readAnswers, snapshotAsks, restoreAsks } from "../app/agent-answers.js";
 
-test("вибір одного: значення з варіантів; власний текст — окреме поле, а не підміна", () => {
+test("вибір одного: РІВНО одне з двох (A1 `build_answers`): значення варіанта або власний текст у `<ключ>_custom`; вписаний текст перемагає позначений радіо", () => {
   assert.deepEqual(answerOf({ key: "q0", multi: false, selected: ["a"], custom: "" }), { q0: "a" });
-  assert.deepEqual(answerOf({ key: "q0", multi: false, selected: ["a"], custom: "  my own " }), { q0: "a", q0_custom: "my own" });
+  assert.deepEqual(answerOf({ key: "q0", multi: false, selected: ["a"], custom: "  my own " }), { q0_custom: "my own" }, "обидва разом сервер відхилив би (`bad-answer`)");
   assert.deepEqual(answerOf({ key: "q0", multi: false, selected: [], custom: "only text" }), { q0_custom: "only text" });
+});
+
+test("множинний вибір: масив значень + власний текст разом (A1 дописує «Інше» до підписів)", () => {
+  assert.deepEqual(answerOf({ key: "question_1", multi: true, selected: ["h", "f"], custom: "ще й це" }), { question_1: ["h", "f"], question_1_custom: "ще й це" });
+  assert.deepEqual(answerOf({ key: "question_1", multi: true, selected: [], custom: "лише своє" }), { question_1_custom: "лише своє" });
+});
+
+test("значення поля — ПЕРВІСНИЙ підпис варіанта (`value`), а не очищений `label`: відповідь іде тим, що звіряє claude", () => {
+  const card = { querySelectorAll: () => [{ dataset: { key: "question_0", multi: "0" }, querySelectorAll: () => [{ value: "Round\u202e (rec.)" }], querySelector: () => null }] };
+  assert.deepEqual(readAnswers(card), { question_0: "Round\u202e (rec.)" });
+});
+
+test("answersComplete: кожне питання має вибір чи власний текст; порожні питання сервер відхилив би", () => {
+  const qs = [{ key: "question_0" }, { key: "question_1" }];
+  assert.equal(answersComplete(qs, { question_0: "a", question_1_custom: "x" }), true);
+  assert.equal(answersComplete(qs, { question_0: "a" }), false);
+  assert.equal(answersComplete(qs, { question_0: "a", question_1: [] }), false, "порожній масив — не відповідь");
+  assert.equal(answersComplete([], {}), false, "питань нема — відповідати нічого");
+  assert.equal(answersComplete(null, {}), false);
 });
 
 test("нічого не вибрано й тексту нема — питання в тілі немає (а не порожній рядок)", () => {
@@ -1412,7 +1546,7 @@ const fs = (key, multi, values, custom) => ({
 
 test("readAnswers збирає всі набори картки", () => {
   const card = { querySelectorAll: () => [fs("question_0", false, ["ghost"], "but round"), fs("question_1", true, ["header"]), fs("question_2", false, [], "")] };
-  assert.deepEqual(readAnswers(card), { question_0: "ghost", question_0_custom: "but round", question_1: ["header"] });
+  assert.deepEqual(readAnswers(card), { question_0_custom: "but round", question_1: ["header"] }, "питання 0: вписаний текст перемагає позначене");
   assert.deepEqual(readAnswers(null), {});
 });
 
@@ -1535,10 +1669,20 @@ const FIELD = "fieldset[data-key]";
 export function answerOf({ key, multi, selected, custom }) {
   const out = {};
   const sel = (selected || []).filter((v) => typeof v === "string" && v !== "");
-  if (sel.length) out[key] = multi ? sel : sel[0];
   const text = typeof custom === "string" ? custom.trim() : "";
+  // одиночний вибір — РІВНО одне з двох (A1 `build_answers`): вписаний текст — явна відповідь, тож він перемагає позначений радіо; багатовибір — обидва
+  if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];
   if (text) out[key + "_custom"] = text;
   return out;
+}
+
+/** Чи кожне питання картки має відповідь (варіант або власний текст): сервер питання без відповіді відхиляє (`bad-answer`), тож без цього запит не йде. */
+export function answersComplete(questions, body) {
+  if (!Array.isArray(questions) || !questions.length || !body) return false;
+  return questions.every((q) => {
+    const v = body[q.key];
+    return (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "") || (typeof body[q.key + "_custom"] === "string" && body[q.key + "_custom"] !== "");
+  });
 }
 
 /** Усі набори картки питання. */
@@ -1595,7 +1739,7 @@ Expected: all tests pass.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" render-text-unescaped render-inline-code-unescaped render-link-becomes-anchor render-block-unescaped answers-custom-into-main-key answers-unselected-sent answers-snapshot-ignores-checked answers-restore-no-custom answers-restore-no-checked answers-snapshot-key-no-request
+python3 -B "$MUT/mutate.py" render-text-unescaped render-inline-code-unescaped render-link-becomes-anchor render-block-unescaped answers-custom-into-main-key answers-single-both answers-multi-no-custom answers-incomplete-ok answers-unselected-sent answers-snapshot-ignores-checked answers-restore-no-custom answers-restore-no-checked answers-snapshot-key-no-request
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -1610,12 +1754,12 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ## Task 6: Views (`app/agent-views.js`)
 
 **Why.** All markup is pure and escapes every datum. What the tests pin down:
-- Config menus are built from the A2 option shape `{id, name, category, current, held, options:[{value,name}]}` (F1); a change that waits for the turn end (`held`) shows the held value; mode labels come from `t()` («Питати / Правки / План / Авто», `bypass` is never offered); the model menu carries `effort` and `fast` as sections and shows `fast` only when the model offers it; `agent` and `ultracode` are hidden.
-- The runtime card maps every A1 state — `ready`, `no-node`, `old-node`, `not-installed`, `needs-update`, `installing`, `error`, `no-claude`, `not-logged-in` — to a string, with one action that fits (`Встановити`, `Оновити`, `Повторити`) and `adapter.error` mapped to a human sentence by its stable code (`no-pin`, `adapter-missing`, `write-failed`, `busy`; any other value is npm's last line, escaped, one line; the code is never printed) (F2, carry-over 3/10). A logged-out state shows the sentence «Відкрийте термінал і виконайте» with `claude auth login` in a code chip and a copy button (I9, spec A1). A failed first read shows its own card with «Перевірити знову» (I11).
-- «Тут» is never disabled (carry-over 1): `waysHTML` has no readiness input; the controller puts the runtime card in place of the chat and the composer. The status segment draws DS badges next to «Відкриті», «В роботі» and «Готові» (I9, spec A7; the segment gained a `badge` item field, zero draws nothing). The «Авто» mode leaves a permanent quiet mark on the mode button (`data-agm-mode="auto"`, I9), a value held for the next turn is marked «з наступного ходу» (I9, spec A8a), the limit and billing errors have their own sentences (I9, spec A8), a queued turn that waits for another chat names it (carry-over 8), and the edited pin's row in a running turn says «змінено після відправки» (carry-over 5).
-- I8: the text of an `error` event is never printed for `process`, `protocol` or `gone`; the sentence stands by the error kind (`own()` lookups: an unknown or prototype key falls back to the generic sentence). A tool called `mcp__…`, `server.tool` or `server-tool` is shown as the action word only. Every radio group has a name unique per card (`agc-q-<request>-<i>`), a chip's text is capped, and a card whose answer is on its way is rendered without buttons.
+- Config menus follow the A2 `config` event `{sessionId, model, mode, effort, held, pending, tools}` — there is no `options` list, no `title` event and no fast mode, and `config.tools` is ignored. The model list is a short table kept in Deai (`MODELS`: the display names of the spec with the `--model` aliases `opus`, `fable`, `sonnet`, `haiku`; no id is invented here — the aliases `sonnet`, `haiku` and `opus` appear in the A1/A2 tests, `fable` is the spec's name and is a hand check of A9's contract test), the effort values are the `--effort` values of the spec (`low`, `medium`, `high`, `xhigh`, `max`; «default» cannot be set through the route, which wants a string value) as their own section, and the modes are the UI modes of `agent_policy` (`manual`, `acceptEdits`, `plan`, `auto`) labelled through `t()` («Питати / Правки / План / Авто»; `bypass` is never offered). A value the user changed during a turn (`held`) or that waits for the next spawn (`pending` different from the applied one) shows as the new value marked «з наступного ходу».
+- The runtime card has only what the stream-json runtime can say: A1 `snapshot` `{state, ready, claude, auth, warning?, reason?, seam?}` plus the A2 fields `busy` (running plus queued turns) and `idleUpdate` (A4's). It shows: `no-claude` (not found), `error` (claude is found but does not start; with `reason: 'platform'` — Windows — its own sentence and no button), the login state (`auth.state`: logged in, logged out with the sentence «Відкрийте термінал і виконайте» + `claude auth login` in a code chip + a copy button, or `unknown` — «not checked», never «not logged in»), and the busy line when `busy` is above zero. `seam: true` (the test seam is active) shows NO text: the card gets `data-seam="1"` and the controller writes one `console.warn` per page load. There is no node, adapter or install row, button or sentence (carry-over 3, 4, 10 are obsolete). A failed first read shows its own card with «Перевірити знову» (I11).
+- «Тут» is never disabled (carry-over 1): `waysHTML` has no readiness input; the controller puts the runtime card in place of the chat and the composer. The status segment draws DS badges next to «Відкриті», «В роботі» and «Готові» (I9, spec A7; the segment gained a `badge` item field, zero draws nothing). The «Авто» mode leaves a permanent quiet mark on the mode button (`data-agm-mode="auto"`, I9), a value held for the next turn is marked «з наступного ходу» (I9, spec A8a), the limit, billing and `task-missing` errors have their own sentences (I9, spec A8), a queued turn that waits for another chat names it (carry-over 8), and the edited pin's row in a running turn says «змінено після відправки» (carry-over 5).
+- I8: the text of an `error` event is never printed for `process`, `protocol` or `gone`; the sentence stands by the error kind (`own()` lookups: an unknown or prototype key falls back to the generic sentence), and every kind of A1 `ERROR_KINDS` plus A2's `task-missing` has one. A standalone `protocol` error is non-fatal: no row (the controller writes a `console.warn`), and a `gone` row that came from the journal replay is history, so it has no «Видалити». A tool called `mcp__…`, `server.tool` or `server-tool` is shown as the action word only. Every radio group has a name unique per card (`agc-q-<request>-<i>`), a chip's text is capped, and a card whose answer is on its way is rendered without buttons.
 - The composer is `replyFieldHTML` (no placeholder, `aria-label` only), the batch as `chipHTML` with × (`data-agm-act="batch-remove"`), the send button with the batch count INSIDE it («↑ N»), Stop beside send while a turn runs, send queues the next batch, and the «Наступна пачка · N» row with × (`queue-cancel`); a hook beat from an external agent adds a tooltip warning, it never blocks.
-- Permission cards show only the buttons the agent offered and hide «завжди» when the command was truncated; `full` is behind a DS expander, escaped (F19). Question cards read through `readAnswers`.
+- Permission cards show only the buttons the card offers (A1 `options` is a list of strings: `allow_once`, `allow_always`, `reject_once` → «Дозволити», «Завжди для цього», «Відхилити»; «Завжди» means every call of that tool and carries no caption about a path scope). «Завжди» is hidden for `ExitPlanMode` (A1 `NEVER_ALWAYS`) and when the human cannot see the whole call (`truncated` or `overflow`). `full` (the command, the address, the input JSON of an `other` tool, or the plan text of `ExitPlanMode`) is behind a DS expander, escaped (F19): «Показати всю команду» for a command or an address, «Показати все» for `other`. Question cards read through `readAnswers` (the option `value` is the original label that `claude` compares) and the card says it is not ready until every question has an answer.
 - «Працює…» with the current activity in words, «Деталі» (tools and thoughts, no raw `server.tool` names), per-pin results as numbered bubbles with «Повторити» only for pins that came back, the silence card («Зупинити» / «Чекати далі»), the crash card («Перезапустити») and, for a conversation that is gone, an error row with «Видалити» instead; one failure renders once.
 
 **Files:** Create `app/agent-views.js`, `tests/agent-views.test.mjs`; Modify `app/ds-segment.js` and `tests/ds-segment.test.mjs` (the `badge` item field, Edits 29 and 30).
@@ -1629,12 +1773,12 @@ Create `tests/agent-views.test.mjs`:
 
 ```js
 // Розмітка режиму агента: екранування, режими без bypass, кнопки дозволів лише за запропонованими видами, композер, черга, середовище,
-// «Працює…», «Деталі», результати по пінах, мовчання, збій. Налаштування — у формі, яку справді віддає сервер (`options_view`: поле `current`).
+// «Працює…», «Деталі», результати по пінах, мовчання, збій. Налаштування — у формі події `config` (A2): {sessionId, model, mode, effort, held, pending}.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
 import {
-  UI_MODES, LOGIN_CMD, errorText, errorLineHTML, runtimeRowHTML, loadFailedHTML, waysHTML, statusHTML, modelMenuHTML, modeMenuHTML, chipsHTML, composerHTML, queueRowHTML,
+  UI_MODES, MODELS, EFFORTS, LOGIN_CMD, errorText, errorLineHTML, runtimeRowHTML, loadFailedHTML, waysHTML, statusHTML, modelMenuHTML, modeMenuHTML, chipsHTML, composerHTML, queueRowHTML,
   permissionCardHTML, askCardHTML, workingHTML, detailsHTML, turnEndHTML, silentCardHTML, crashCardHTML, messageHTML, chatHTML,
 } from "../app/agent-views.js";
 import { newChat, applyEvent } from "../app/agent-chat-model.js";
@@ -1644,52 +1788,62 @@ const EVIL = '<img src=x onerror=alert(1)>"\'';
 const clean = (html) => { assert.doesNotMatch(html, /<img/i); return html; };
 const DISABLED_SEND = /disabled[^>]*data-agm-act="send"|data-agm-act="send"[^>]*disabled/;
 
-// форма A2 `options_view`: {id, name, category, current, held, options:[{value,name}]}
-const CONFIG = {
-  options: [
-    { id: "model", name: "Model", category: "model", current: "opus", held: null, options: [{ value: "opus", name: "Opus" }, { value: "sonnet", name: "Sonnet" }] },
-    { id: "effort", name: "Effort", category: "thought_level", current: "high", held: null, options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
-    { id: "fast", name: "Fast", category: "other", current: "off", held: null, options: [{ value: "off", name: "Off" }, { value: "on", name: "On" }] },
-    { id: "mode", name: "Mode", category: "mode", current: "plan", held: null, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }, { value: "bypassPermissions", name: "Bypass" }, { value: "acceptEdits", name: "Edits" }, { value: "auto", name: "Auto" }] },
-  ],
-  held: {},
-};
+// подія A2 `config`: що застосовано (model, mode, effort), що відкладено на наступний хід (`held`) і що чекає наступного запуску процесу (`pending`)
+const CONFIG = { sessionId: "s1", model: "opus", mode: "plan", effort: "high", held: {}, pending: {}, tools: ["Bash"] };
+const cfg = (patch) => ({ ...CONFIG, ...patch });
 
-test("середовище: кожен стан A1 має підпис і правильну дію", () => {
-  const ok = runtimeRowHTML({ state: "ready", adapter: { version: "0.115.0" } });
-  assert.match(ok, /Ready/); assert.match(ok, /0\.115\.0/); assert.match(ok, /rt-recheck/); assert.doesNotMatch(ok, /rt-install/);
-  const ni = runtimeRowHTML({ state: "not-installed" });
-  assert.match(ni, /not installed/); assert.match(ni, /rt-install/); assert.match(ni, />Install</);
-  const nu = runtimeRowHTML({ state: "needs-update" });
-  assert.match(nu, /needs an update/); assert.match(nu, /rt-install/); assert.match(nu, />Update</);
-  const er = runtimeRowHTML({ state: "error", adapter: { error: "EACCES " + EVIL } });
-  assert.match(er, />Retry</); assert.match(er, /rt-install/); assert.match(er, /EACCES/); clean(er);
-  for (const [s, re] of [["no-node", /Node\.js 22/], ["old-node", /too old/], ["no-claude", /not found/], ["not-logged-in", /sign in/]]) {
-    const h = runtimeRowHTML({ state: s });
-    assert.match(h, re); assert.match(h, /rt-recheck/); assert.doesNotMatch(h, /rt-install/);
+// знімок A1 `Runtime.snapshot()` (+ A2 `busy`): {state, ready, claude:{found,path,version,tested}, auth:{state,method}, reason?, seam?}
+const SNAP = (state, extra = {}) => ({
+  state, ready: state === "ready", claude: { found: state !== "no-claude", path: "/x/claude", version: "2.1.0", tested: "2.1.0" },
+  auth: { state: state === "not-logged-in" ? "logged-out" : "logged-in", method: null }, ...extra,
+});
+
+test("середовище: кожен стан A1 має свій підпис і дію (claude не знайдено, не запускається, платформа, не увійшли, готово)", () => {
+  const ok = runtimeRowHTML(SNAP("ready"));
+  assert.match(ok, /Ready/); assert.match(ok, /2\.1\.0/); assert.match(ok, /you are signed in/); assert.match(ok, /rt-recheck/);
+  const nc = runtimeRowHTML(SNAP("no-claude"));
+  assert.match(nc, /Claude Code was not found/); assert.match(nc, /rt-recheck/);
+  const bad = runtimeRowHTML(SNAP("error"));
+  assert.match(bad, /Claude Code does not start/); assert.match(bad, /rt-recheck/);
+  const win = runtimeRowHTML(SNAP("error", { reason: "platform" }));
+  assert.match(win, /not available on this system/); assert.doesNotMatch(win, /does not start/); assert.doesNotMatch(win, /data-agm-act/, "на цій системі перевіряти знову нічого");
+  assert.match(runtimeRowHTML(SNAP("not-logged-in")), /sign in to your account/);
+});
+
+test("середовище: ні вузла, ні адаптера, ні встановлення (carry-over 3, 4, 10 застаріли): жодного такого рядка, кнопки чи дії", () => {
+  for (const s of ["ready", "no-claude", "error", "not-logged-in", "no-node", "installing", "needs-update", "not-installed"]) {
+    const h = runtimeRowHTML({ ...SNAP(s), adapter: { error: "no-pin", version: "0.1" } });
+    assert.doesNotMatch(h, /rt-install|adapter|Node\.js|Install|Update|Retry|npm/i, s);
   }
 });
 
-test("середовище: коди `adapter.error` — людськими реченнями (і в стані error, і в needs-update); незнайомий код — рядок npm, екранований; сирий код не друкується", () => {
-  const want = [["no-pin", /does not know which agent version/], ["adapter-missing", /agent files are missing/], ["write-failed", /Could not write the agent files/], ["busy", /Agents are working right now/]];
-  for (const state of ["error", "needs-update"]) {
-    for (const [code, re] of want) {
-      const h = runtimeRowHTML({ state, adapter: { error: code } });
-      assert.match(h, re, `${state} ${code}`); assert.doesNotMatch(h, new RegExp(`>${code}<`), `${state}: код ${code} не друкуємо`);
-    }
-    assert.match(runtimeRowHTML({ state, adapter: { error: "npm ERR! 404 " + EVIL } }), /npm ERR! 404 /);
-    clean(runtimeRowHTML({ state, adapter: { error: EVIL } }));
-  }
-  assert.doesNotMatch(runtimeRowHTML({ state: "ready", adapter: { error: "no-pin" } }), /agc-rt__why/, "готове середовище помилки не показує");
+test("середовище: вхід невідомий (`auth.state: unknown`) — «не перевірено», а НЕ «не увійшли»; вхід є — «ви ввійшли»; вийшли — команда з копіюванням", () => {
+  const unknown = runtimeRowHTML(SNAP("ready", { auth: { state: "unknown", method: null } }));
+  assert.match(unknown, /sign-in not checked/); assert.doesNotMatch(unknown, /sign in to your account|rt-copy|claude auth login/);
+  const out = runtimeRowHTML(SNAP("ready", { auth: { state: "logged-out", method: null } }));
+  assert.match(out, /sign in to your account/); assert.match(out, /rt-copy/);
+  assert.doesNotMatch(runtimeRowHTML(SNAP("ready")), /sign-in not checked|rt-copy/);
+});
+
+test("середовище: рядок зайнятості — лише коли ходи йдуть (`busy` > 0); без числа чи з нулем його нема", () => {
+  assert.match(runtimeRowHTML(SNAP("ready", { busy: 2 })), /Agents are working right now: 2/);
+  for (const busy of [0, undefined, null, -1, "x"]) assert.doesNotMatch(runtimeRowHTML(SNAP("ready", { busy })), /working right now|agc-rt__busy/, String(busy));
+});
+
+test("середовище: шов `seam` не має видимого тексту — лише `data-seam` на картці; решта розмітки та сама", () => {
+  const seam = runtimeRowHTML(SNAP("ready", { seam: true }));
+  assert.match(seam, /<div class="agc-rt" data-state="ready" data-seam="1">/);
+  assert.equal(seam.replace(' data-seam="1"', ""), runtimeRowHTML(SNAP("ready")));
+  assert.doesNotMatch(runtimeRowHTML(SNAP("ready")), /data-seam/); assert.doesNotMatch(runtimeRowHTML(SNAP("ready", { seam: false })), /data-seam/);
 });
 
 test("середовище: «не увійшли» — речення з командою `claude auth login` і кнопка «Скопіювати команду»; інші стани її не мають", () => {
-  const h = runtimeRowHTML({ state: "not-logged-in" });
+  const h = runtimeRowHTML(SNAP("not-logged-in"));
   assert.match(h, /Open a terminal and run <code class="agc-code">claude auth login<\/code>/);
   assert.equal(LOGIN_CMD, "claude auth login");
   assert.match(h, /data-agm-act="rt-copy"[^>]*>[^]*Copy the command|Copy the command[^]*data-agm-act="rt-copy"/);
   assert.match(h, /rt-recheck/);
-  for (const s of ["ready", "no-claude", "no-node", "error", "installing"]) assert.doesNotMatch(runtimeRowHTML({ state: s }), /rt-copy|claude auth login/, s);
+  for (const s of ["ready", "no-claude", "error"]) assert.doesNotMatch(runtimeRowHTML(SNAP(s)), /rt-copy|claude auth login/, s);
 });
 
 test("початкове читання не вдалось: один рядок помилки й «Перевірити знову», без сирого коду", () => {
@@ -1697,8 +1851,7 @@ test("початкове читання не вдалось: один рядок
   assert.match(h, /The action failed/); assert.match(h, /data-agm-act="rt-recheck"/); assert.match(h, /role="alert"/);
 });
 
-test("середовище: під час встановлення кнопок нема; невідомий і ворожий стан не падають", () => {
-  assert.doesNotMatch(runtimeRowHTML({ state: "installing" }), /data-agm-act/);
+test("середовище: невідомий і ворожий стан не падають і не друкують себе", () => {
   assert.match(runtimeRowHTML(null), /State unknown/);
   clean(runtimeRowHTML({ state: EVIL }));
   assert.match(runtimeRowHTML({ state: EVIL }), /State unknown/);
@@ -1706,6 +1859,7 @@ test("середовище: під час встановлення кнопок 
     assert.doesNotThrow(() => runtimeRowHTML({ state: k }), k);
     assert.match(runtimeRowHTML({ state: k }), /State unknown/, k);
   }
+  assert.doesNotThrow(() => runtimeRowHTML({ state: "ready", auth: 5, claude: "x" }));
 });
 
 test("вкладки способу: «Тут» обирається завжди (середовище не готове — картка замість чату), без вимкнених пунктів і пояснень", () => {
@@ -1726,43 +1880,64 @@ test("смуга статусів: Чат · Відкриті · В роботі
   assert.match(h, /aria-checked="true"[^>]*data-value="open"/);
 });
 
-test("меню моделі: з форми сервера (current), секції Модель/Зусилля/Швидкий режим, на кнопці коротке імʼя", () => {
+test("таблиця моделей лежить у Deai (не береться з потоку): імена зі спеки, значення — псевдоніми `--model`; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {
+  assert.deepEqual(MODELS.map((m) => m.id), ["opus", "fable", "sonnet", "haiku"]);
+  assert.deepEqual(MODELS.map((m) => m.name), ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]);
+  assert.deepEqual([...EFFORTS], ["low", "medium", "high", "xhigh", "max"]);
+});
+
+test("меню моделі: на кнопці коротке імʼя поточної моделі; усередині секції «Модель» і «Зусилля»; галочки з `config`; швидкого режиму нема", () => {
   const h = modelMenuHTML(CONFIG);
-  assert.match(h, /<span class="ds-btn__label">Opus<\/span>/);
-  assert.match(h, /Model<\/div>/); assert.match(h, /Effort<\/div>/); assert.match(h, /Fast mode<\/div>/);
+  assert.match(h, /<span class="ds-btn__label">Opus 5\.5<\/span>/);
+  assert.match(h, /Model<\/div>/); assert.match(h, /Effort<\/div>/);
   assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="opus"/);
   assert.match(h, /aria-checked="true"[^>]*data-config="effort" data-value="high"/);
   assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="sonnet"/);
-  assert.equal(modelMenuHTML({ options: [] }), "");
+  for (const v of ["fable", "haiku"]) assert.match(h, new RegExp(`data-config="model" data-value="${v}"`));
+  for (const v of ["low", "medium", "xhigh", "max"]) assert.match(h, new RegExp(`data-config="effort" data-value="${v}"`));
+  assert.match(h, />Extra high</);
+  assert.doesNotMatch(h, /Fast|fast|ultracode/i, "швидкого режиму в потоці A2 нема: жодного сліду (рядка, пункту, секції)");
+  assert.doesNotMatch(h, /data-value="default"/, "«default» не можна поставити через маршрут");
 });
 
-test("меню режиму: наші підписи, без bypass і без значень поза UI_MODES, поточний — з current", () => {
+test("меню моделі: повне id моделі з потоку (`claude-sonnet-5-5`) показується назвою з таблиці; зовсім чужа модель — коротким рядком, без галочки; порожня — «Model»", () => {
+  const full = modelMenuHTML(cfg({ model: "claude-sonnet-5-5" }));
+  assert.match(full, /<span class="ds-btn__label">Sonnet 5\.5<\/span>/);
+  assert.match(full, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
+  const odd = modelMenuHTML(cfg({ model: "weird-x" + EVIL }));
+  clean(odd); assert.match(odd, /weird-x/); assert.doesNotMatch(odd, /aria-checked="true"[^>]*data-config="model"/);
+  assert.match(modelMenuHTML(cfg({ model: null })), /<span class="ds-btn__label">Model<\/span>/);
+  assert.equal(modelMenuHTML(null), "");
+});
+
+test("меню режиму: наші підписи, без bypass і без значень поза UI_MODES, поточний — з `config.mode`", () => {
   const h = modeMenuHTML(CONFIG);
   for (const w of ["Ask", "Edits", "Plan", "Auto"]) assert.ok(h.includes(w), w);
-  assert.doesNotMatch(h, /bypassPermissions/); assert.doesNotMatch(h, /Bypass/);
+  assert.doesNotMatch(h, /bypassPermissions/); assert.doesNotMatch(h, /Bypass/); assert.doesNotMatch(h, /data-value="default"/);
   assert.match(h, /aria-checked="true"[^>]*data-value="plan"/);
   assert.match(h, /<span class="ds-btn__label">Plan<\/span>/);
-  assert.deepEqual([...UI_MODES], ["default", "acceptEdits", "plan", "auto"]);
+  assert.deepEqual([...UI_MODES], ["manual", "acceptEdits", "plan", "auto"]);
+  assert.match(modeMenuHTML(cfg({ mode: "bypassPermissions" })), /<span class="ds-btn__label">Ask<\/span>/, "чужий режим показується як «Питати», не як bypass");
+  assert.equal(modeMenuHTML(null), "");
 });
 
 test("режим «Авто»: постійна тиха позначка на кнопці (`data-agm-mode`), `aria-label` називає режим; інші режими позначки не мають", () => {
-  const auto = JSON.parse(JSON.stringify(CONFIG));
-  auto.options[3].current = "auto";
-  const h = modeMenuHTML(auto);
+  const h = modeMenuHTML(cfg({ mode: "auto" }));
   assert.match(h, /data-agm-menu="mode"[^>]*data-agm-mode="auto"/); assert.match(h, /aria-label="Mode: Auto"/);
   assert.match(modeMenuHTML(CONFIG), /data-agm-mode="plan"/); assert.match(modeMenuHTML(CONFIG), /aria-label="Mode: Plan"/);
-  const held = JSON.parse(JSON.stringify(CONFIG));
-  held.options[3].held = "auto";
-  assert.match(modeMenuHTML(held), /data-agm-mode="auto"/, "показаний режим (з наступного ходу) теж позначений");
+  assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-agm-mode="auto"/, "показаний режим (з наступного ходу) теж позначений");
 });
 
-test("відкладене налаштування (held) показано на кнопці й галочці «з наступного ходу»", () => {
-  const cfg = JSON.parse(JSON.stringify(CONFIG));
-  cfg.options[0].held = "sonnet";
-  const h = modelMenuHTML(cfg);
-  assert.match(h, /Sonnet · from the next turn/);
-  assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
-  assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="opus"/);
+test("відкладене (`held`) і чекаюче наступного запуску (`pending`, не те, що застосовано) показано на кнопці й галочці «з наступного ходу»; `pending` рівне застосованому — не показуємо", () => {
+  for (const patch of [{ held: { model: "sonnet" } }, { pending: { model: "sonnet" } }]) {
+    const h = modelMenuHTML(cfg(patch));
+    assert.match(h, /Sonnet 5\.5 · from the next turn/);
+    assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
+    assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="opus"/);
+  }
+  assert.doesNotMatch(modelMenuHTML(cfg({ pending: { model: "opus" } })), /from the next turn/);
+  assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus 5\.5 · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
+  assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /Auto · from the next turn/);
 });
 
 test("композер: поле ДС без плейсхолдера (лише aria-label), меню з налаштувань, чипи пачки", () => {
@@ -1819,14 +1994,17 @@ test("рядок черги: «Наступна пачка · N», причин�
   assert.equal(queueRowHTML(null), "");
 });
 
-const PERM = { request: "r1", what: "run", target: "ls " + EVIL, options: [{ kind: "allow_once" }, { kind: "allow_always" }, { kind: "reject_once" }], tool: "mcp.server.tool_x" };
+// карта A1 `describe()`: `options` — РЯДКИ видів кнопок (не обʼєкти)
+const PERM = { request: "r1", what: "run", target: "ls " + EVIL, options: ["allow_once", "allow_always", "reject_once"], tool: "mcp__server__tool_x" };
 
 test("картка дозволу: лише запропоновані кнопки, ціль екранована, сирих імен інструментів немає", () => {
   const all = permissionCardHTML(PERM);
   clean(all);
   for (const k of ["allow_once", "allow_always", "reject_once"]) assert.match(all, new RegExp(`data-option="${k}"`));
+  for (const w of [">Allow<", ">Always for this<", ">Reject<"]) assert.ok(all.includes(w), w);
   assert.doesNotMatch(all, /tool_x/);
-  const some = permissionCardHTML({ ...PERM, options: [{ kind: "allow_once" }, { kind: "bypass" }] });
+  assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» — кожен виклик цього інструмента, без обіцянки про шлях і без підпису");
+  const some = permissionCardHTML({ ...PERM, options: ["allow_once", "bypass"] });
   assert.match(some, /allow_once/); assert.doesNotMatch(some, /allow_always|reject_once|bypass/);
   assert.match(permissionCardHTML({ ...PERM, answered: "reject_once" }), /Rejected/);
   assert.match(permissionCardHTML({ ...PERM, outside: true }), /Outside this task/);
@@ -1836,8 +2014,8 @@ test("картка дозволу: відповідь «в дорозі» — к
   const h = permissionCardHTML({ ...PERM, answered: "pending" });
   assert.doesNotMatch(h, /data-agm-act="perm"/); assert.doesNotMatch(h, /agc-card__done/);
   for (const k of ["constructor", "__proto__", "toString"]) {
-    assert.doesNotThrow(() => permissionCardHTML({ ...PERM, what: k, options: [{ kind: k }, { kind: "allow_once" }] }), k);
-    const x = permissionCardHTML({ ...PERM, what: k, options: [{ kind: k }, { kind: "allow_once" }] });
+    assert.doesNotThrow(() => permissionCardHTML({ ...PERM, what: k, options: [k, "allow_once"] }), k);
+    const x = permissionCardHTML({ ...PERM, what: k, options: [k, "allow_once"] });
     assert.match(x, /Action/); assert.equal((x.match(/data-agm-act="perm"/g) || []).length, 1, k);
   }
 });
@@ -1851,12 +2029,43 @@ test("картка дозволу з обрізаною командою: пов
   assert.doesNotMatch(permissionCardHTML(PERM), /<details/);
 });
 
+test("`ExitPlanMode`: «Завжди» нема (A1 `NEVER_ALWAYS`), текст плану екранований; довгий план — під «Показати все»", () => {
+  const plan = "1. Fix the header " + EVIL;
+  const h = permissionCardHTML({ ...PERM, what: "other", tool: "ExitPlanMode", target: plan, full: plan, truncated: false });
+  clean(h);
+  assert.doesNotMatch(h, /data-option="allow_always"/); assert.match(h, /data-option="allow_once"/); assert.match(h, /data-option="reject_once"/);
+  assert.match(h, /Fix the header/); assert.doesNotMatch(h, /<details/);
+  const long = permissionCardHTML({ ...PERM, what: "other", tool: "ExitPlanMode", target: "1. Fix", full: "1. Fix the header " + EVIL + " and more", truncated: true });
+  clean(long);
+  assert.match(long, /<details class="agc-card__full"><summary>Show all<\/summary>/); assert.match(long, /and more/);
+  assert.doesNotMatch(long, /data-option="allow_always"/);
+});
+
+test("картка `other` несе `full` (JSON входу) і `truncated`: розгортання «Показати все» (команда й адреса — «Показати всю команду»); «Завжди» зникає, коли людина не бачить усього (`truncated`, `overflow`)", () => {
+  const other = { ...PERM, what: "other", tool: "mcp__mail__send", target: "mcp__mail__send {}", full: '{"to":"x"}', truncated: true };
+  const h = permissionCardHTML(other);
+  assert.match(h, /<summary>Show all<\/summary>/); assert.doesNotMatch(h, /Show the full command/); assert.doesNotMatch(h, /data-option="allow_always"/);
+  assert.match(permissionCardHTML({ ...PERM, truncated: true, full: "x" }), /<summary>Show the full command<\/summary>/);
+  assert.match(permissionCardHTML({ ...other, truncated: false }), /data-option="allow_always"/, "коротке й видиме все — «Завжди» є");
+  assert.doesNotMatch(permissionCardHTML({ ...other, truncated: false, overflow: true }), /data-option="allow_always"/, "довше за ліміт: людина бачить не все");
+  assert.doesNotMatch(permissionCardHTML({ ...other, truncated: false, full: undefined }), /<details/);
+});
+
+test("картка «поза задачею» лишає позначку й для `other` та `ExitPlanMode`", () => {
+  assert.match(permissionCardHTML({ ...PERM, what: "other", outside: true }), /Outside this task/);
+});
+
 test("картка питання: значення лише з варіантів, власна відповідь окремим полем, усе екрановано", () => {
   const h = askCardHTML({ request: "q1", message: EVIL, questions: [{ key: "question_0", label: EVIL, custom: true, options: [{ value: "a", label: EVIL }] }, { key: "question_1", label: "Pick", multi: true, options: [{ value: "x", label: "X" }] }] });
   clean(h);
   assert.match(h, /<fieldset class="agc-q" data-key="question_0" data-multi="0">/); assert.match(h, /type="checkbox"/); assert.match(h, /class="agc-custom"/);
   assert.match(h, /ask-accept/); assert.match(h, /ask-decline/);
   assert.match(askCardHTML({ request: "q", questions: [], answered: "accept" }), /Answer sent/);
+});
+
+test("картка питання: значення поля — ПЕРВІСНИЙ підпис (`value`), показується очищений `label`; багатовибір — прапорці", () => {
+  const h = askCardHTML({ request: "q1", questions: [{ key: "question_0", label: "Pick", multi: true, custom: true, options: [{ value: "Round\u202e (rec.)", label: "Round (rec.)" }] }] });
+  assert.match(h, /type="checkbox"[^>]*value="Round\u202e \(rec\.\)"/); assert.match(h, /<span>Round \(rec\.\)<\/span>/);
 });
 
 test("картка питання: імʼя групи радіо несе id запиту — радіо двох карток не зливаються в одну групу; відповідь «в дорозі» — без кнопок", () => {
@@ -1994,13 +2203,41 @@ test("коди помилок маршрутів → i18n; сирий код н�
   assert.equal(errorText("weird-code"), "The action failed");
   assert.equal(errorText(undefined), "The action failed");
   for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assert.equal(errorText(k), "The action failed", k);   // M1: ім'я з прототипу не ключ
-  assert.match(errorText("install-busy"), /Agents are working right now/);
+  assert.match(errorText("task-missing"), /task folder was not found/); assert.match(errorText("answer-incomplete"), /Answer every question/);
+  assert.equal(errorText("install-busy"), "The action failed", "маршруту встановлення нема: його код — звичайна невідома відмова");
 });
 
 test("рядок помилки дії екранує, а не вирізає символи: апостроф англійського рядка лишається (M2)", () => {
   assert.match(errorLineHTML("no-chat"), /The conversation wasn't found/);
   assert.match(errorLineHTML("no-chat"), /role="alert"/);
   assert.match(errorLineHTML("whatever"), /The action failed/);
+});
+
+test("кожен вид `error.kind` має людське речення без коду й без тексту помилки; `task-missing` — «Папку задачі не знайдено» (дій нема: спека їх не дає)", () => {
+  const user = { kind: "user", pins: [] };
+  const want = { auth: /not signed in/, limit: /usage limit/, billing: /billing problem/, process: /agent stopped/, gone: /can no longer be opened/, "task-missing": /task folder was not found/ };
+  for (const [kind, re] of Object.entries(want)) {
+    const turn = turnEndHTML({ kind: "turnEnd", error: { errKind: kind, text: "RAW-" + kind } }, user);
+    const row = messageHTML({ kind: "error", errKind: kind, text: "RAW-" + kind });
+    for (const h of [turn, row]) { assert.match(h, re, kind); assert.doesNotMatch(h, /RAW-|task-missing|errKind/, kind); }
+  }
+  assert.match(turnEndHTML({ kind: "turnEnd", error: { errKind: "protocol" } }, user), /Communication error/, "хід, що закінчився помилкою протоколу, — речення");
+  assert.doesNotMatch(messageHTML({ kind: "error", errKind: "task-missing" }), /data-agm-act/, "кнопки спека не дає");
+});
+
+test("окрема помилка `protocol` (не завершила хід) нічого не показує; `gone` з повтору журналу — історія, без «Видалити»; жива `gone` — з «Видалити»", () => {
+  assert.equal(messageHTML({ kind: "error", errKind: "protocol", text: "-32603" }), "");
+  const replayed = messageHTML({ kind: "error", errKind: "gone", replay: true });
+  assert.match(replayed, /can no longer be opened/); assert.doesNotMatch(replayed, /chat-delete-ask/);
+  assert.match(messageHTML({ kind: "error", errKind: "gone", replay: false }), /chat-delete-ask/);
+});
+
+test("збій у повторі: хід закрито хабом (`state: failed`, `error: process`) — рядок збою в історії, не «Працює…» і не «Перезапустити»", () => {
+  const c = newChat();
+  for (const ev of [{ type: "history", phase: "reload" }, { type: "user", text: "go", turn: "t1", replay: true, pins: [{ id: "a", n: 1, text: "One" }] }, { type: "turn", phase: "start", id: "t1", replay: true },
+    { type: "tool", id: "x", kind: "edit", title: "Edit", status: "stopped", replay: true }, { type: "turn", phase: "end", id: "t1", state: "failed", error: "process", results: {}, replay: true }]) applyEvent(c, ev);
+  const h = chatHTML(c);
+  assert.match(h, /The agent stopped/); assert.match(h, /stopped<\/span>/); assert.doesNotMatch(h, /Working…|data-agm-act="restart"/);
 });
 
 test("текст ліміту й оплати радить дочекатись або змінити акаунт у терміналі (спека A8)", () => {
@@ -2079,14 +2316,20 @@ import { activity, canSend, crashed, groupRows, queueKey, resultKey } from "./ag
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
-/** Режими, які композер пропонує (`bypassPermissions` не пропонуємо ніколи, навіть коли адаптер його віддав). */
-export const UI_MODES = Object.freeze(["default", "acceptEdits", "plan", "auto"]);
-const MODE_KEYS = Object.freeze({ default: "agmModeDefault", acceptEdits: "agmModeAcceptEdits", plan: "agmModePlan", auto: "agmModeAuto" });
-const SECTIONS = Object.freeze([["model", "agmSecModel"], ["effort", "agmSecEffort"], ["fast", "agmSecFast"]]);
+/** Режими, які композер пропонує: UI-режими `agent_policy` (`UI_MODES`: manual, acceptEdits, plan, auto). `bypassPermissions` не пропонуємо ніколи. */
+export const UI_MODES = Object.freeze(["manual", "acceptEdits", "plan", "auto"]);
+const MODE_KEYS = Object.freeze({ manual: "agmModeManual", acceptEdits: "agmModeAcceptEdits", plan: "agmModePlan", auto: "agmModeAuto" });
+/**
+ * Таблиця моделей лежить тут, а не приходить із потоку (A2 не шле списку варіантів): імена — зі спеки, значення — псевдоніми `--model`.
+ * Єдине місце правди; чи приймає їх справжній `claude`, перевіряє контрактний тест A9 (псевдоніми `opus`, `sonnet`, `haiku` є в тестах A1/A2, `fable` — ім'я зі спеки: звірити руками).
+ */
+export const MODELS = Object.freeze([{ id: "opus", name: "Opus 5.5" }, { id: "fable", name: "Fable 5.2" }, { id: "sonnet", name: "Sonnet 5.5" }, { id: "haiku", name: "Haiku 5.5" }]);
+/** Значення `--effort` зі спеки; «default» маршрут `config` не приймає (значення — рядок), тож його не пропонуємо. */
+export const EFFORTS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
+const EFFORT_KEYS = Object.freeze({ low: "agmEffLow", medium: "agmEffMedium", high: "agmEffHigh", xhigh: "agmEffXhigh", max: "agmEffMax" });
 const BUTTON_KINDS = Object.freeze({ allow_once: "agmAllowOnce", allow_always: "agmAllowAlways", reject_once: "agmReject" });
-const ERROR_KEYS = Object.freeze({ auth: "agmErrAuth", limit: "agmErrLimit", billing: "agmErrBilling", process: "agmErrProcess", gone: "agmErrGone", protocol: "agmErrProtocol" });
-/** Коди `adapter.error` (A1 `ADAPTER_ERRORS`) → речення; будь-що інше — останній рядок npm (екранований, в один рядок). */
-const ADAPTER_ERROR_KEYS = Object.freeze({ "no-pin": "agmRtErrNoPin", "adapter-missing": "agmRtErrMissing", "write-failed": "agmRtErrWrite", busy: "agmRtErrBusy" });
+/** Усі види `error.kind` потоку: A1 `ERROR_KINDS` (`auth`, `limit`, `billing`, `process`, `protocol`, `gone`) і `task-missing` з A2. Текст помилки не друкується для жодного. */
+const ERROR_KEYS = Object.freeze({ auth: "agmErrAuth", limit: "agmErrLimit", billing: "agmErrBilling", process: "agmErrProcess", gone: "agmErrGone", protocol: "agmErrProtocol", "task-missing": "agmErrTaskMissing" });
 /** Власна властивість мапи чи запасне значення: `k in MAP` і `MAP[k]` пускають імена з прототипу (`constructor`), а `t()` на невідомому ключі кидає виняток — один дивний рядок з даних валив би весь чат. */
 const own = (map, key, fallback) => (typeof key === "string" && Object.hasOwn(map, key) ? map[key] : fallback);
 /** Назва інструмента, що виглядає як внутрішня (`mcp__сервер__дія`, `сервер.дія`, `сервер-дія`): людині показуємо слово дії. */
@@ -2095,13 +2338,11 @@ const rawTitle = (t) => RAW_TITLE.test(String(t || "").trim());
 /** Коди відмов маршрутів A2 → ключі рядків (сирий код дизайнерові не показуємо). Решта кодів (`bad-*`, `foreign-origin`, `body-too-large`) — «Не вдалося виконати дію». */
 const ROUTE_ERRORS = Object.freeze({
   busy: "agmErrBusy", limit: "agmErrSlots", empty: "agmErrEmpty", "no-chat": "agmErrNoChat", "not-found": "agmErrNoChat", "runtime-not-ready": "agmErrNotReady",
-  process: "agmErrProcess", auth: "agmErrAuth", "ui-token": "agmErrToken", "install-busy": "agmRtErrBusy",
+  process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
-const RUNTIME_KEYS = Object.freeze({
-  ready: "agmRtReady", "no-node": "agmRtNoNode", "old-node": "agmRtOldNode", "not-installed": "agmRtNotInstalled", "needs-update": "agmRtNeedsUpdate",
-  installing: "agmRtInstalling", error: "agmRtError", "no-claude": "agmRtNoClaude", "not-logged-in": "agmRtNotLoggedIn",
-});
+/** Стан рантайму A1 → ключ рядка (лише те, що вміє стрім-рантайм: ні вузла, ні адаптера, ні встановлення). */
+const RUNTIME_KEYS = Object.freeze({ ready: "agmRtReady", "no-claude": "agmRtNoClaude", error: "agmRtBadClaude", "not-logged-in": "agmRtNotLoggedIn" });
 const arr = (x) => (Array.isArray(x) ? x : []);
 /** Номер піна для бульбашки: ціле ≥ 1, інакше — бульбашка без номера (лише силует агента). */
 const num = (n) => (Number.isInteger(Number(n)) && Number(n) >= 1 ? Number(n) : null);
@@ -2113,21 +2354,25 @@ export const errorText = (code) => tr(own(ROUTE_ERRORS, code, "agmErrGeneric"));
 /** Рядок помилки дії під чатом (екранований: мапа рядків статична, але лапка в майбутньому англійському рядку не мусить зникати). */
 export const errorLineHTML = (code) => `<div class="agc-turn agc-turn--err" role="alert">${esc(errorText(code))}</div>`;
 
-/** Картка «Середовище»: стан простою мовою, один рядок причини з адаптера й дія за станом (встановити / оновити / повторити / перевірити знову). */
+/**
+ * Картка «Середовище» зі знімка A1 `{state, ready, claude, auth, reason?, seam?}` + A2 `busy`: claude не знайдено / не запускається (на Windows — `reason: 'platform'`, без кнопок),
+ * вхід (є / нема з командою й копіюванням / не перевірено — `auth.state: unknown` НЕ «не увійшли») і рядок зайнятості. Шов `seam` тексту не має: лише `data-seam`.
+ */
 export function runtimeRowHTML(snap) {
-  const state = snap && typeof snap.state === "string" && Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown";
-  const key = own(RUNTIME_KEYS, state, "agmRtUnknown");
-  const label = own({ "not-installed": "agmRtInstall", "needs-update": "agmRtUpdate", error: "agmRtRetry" }, state, null);
-  const act = (label ? buttonHTML({ label: tr(label), kind: "primary", size: "sm", attrs: 'data-agm-act="rt-install"' }) : "")
-    + (state === "not-logged-in" ? buttonHTML({ label: tr("agmRtCopyCmd"), kind: "primary", size: "sm", attrs: 'data-agm-act="rt-copy"' }) : "")
-    + (state === "installing" ? "" : buttonHTML({ label: tr("agmRtRecheck"), kind: "line", size: "sm", attrs: 'data-agm-act="rt-recheck"' }));
-  const adapter = (snap && snap.adapter) || {};
-  const why = (state === "error" || state === "needs-update") && typeof adapter.error === "string" && adapter.error
-    ? `<span class="agc-rt__why">${esc(Object.hasOwn(ADAPTER_ERROR_KEYS, adapter.error) ? tr(ADAPTER_ERROR_KEYS[adapter.error]) : short(adapter.error, 160))}</span>` : "";
-  const detail = state === "ready" && adapter.version ? `<span class="agc-rt__ver">${esc(adapter.version)}</span>`
-    : state === "not-logged-in" ? `<span class="agc-rt__why">${esc(tr("agmRtLoginHow"))} <code class="agc-code">${esc(LOGIN_CMD)}</code></span>` : why;
-  return `<div class="agc-rt" data-state="${esc(state)}"><span class="agc-rt__name">${esc(tr("agmRtTitle"))}</span>`
-    + `<span class="agc-rt__state" role="status">${esc(tr(key))}</span>${detail}<span class="agc-rt__acts">${act}</span></div>`;
+  const s = snap && typeof snap === "object" ? snap : {};
+  const state = typeof s.state === "string" && Object.hasOwn(RUNTIME_KEYS, s.state) ? s.state : "unknown";
+  const platform = state === "error" && s.reason === "platform";
+  const auth = s.auth && typeof s.auth.state === "string" ? s.auth.state : "unknown";
+  const loggedOut = state === "not-logged-in" || (state === "ready" && auth === "logged-out");
+  const key = platform ? "agmRtPlatform" : own(RUNTIME_KEYS, state, "agmRtUnknown");
+  const act = (loggedOut ? buttonHTML({ label: tr("agmRtCopyCmd"), kind: "primary", size: "sm", attrs: 'data-agm-act="rt-copy"' }) : "")
+    + (platform ? "" : buttonHTML({ label: tr("agmRtRecheck"), kind: "line", size: "sm", attrs: 'data-agm-act="rt-recheck"' }));
+  const version = s.claude && typeof s.claude.version === "string" ? s.claude.version : "";
+  const detail = loggedOut ? `<span class="agc-rt__why">${esc(tr("agmRtLoginHow"))} <code class="agc-code">${esc(LOGIN_CMD)}</code></span>`
+    : state === "ready" ? `${version ? `<span class="agc-rt__ver">${esc(short(version, 40))}</span>` : ""}<span class="agc-rt__why">${esc(tr(auth === "logged-in" ? "agmRtLoggedIn" : "agmRtAuthUnknown"))}</span>` : "";
+  const busy = Number.isInteger(s.busy) && s.busy > 0 ? `<span class="agc-rt__busy">${esc(tr("agmRtBusy", s.busy))}</span>` : "";
+  return `<div class="agc-rt" data-state="${esc(state)}"${s.seam === true ? ' data-seam="1"' : ""}><span class="agc-rt__name">${esc(tr("agmRtTitle"))}</span>`
+    + `<span class="agc-rt__state" role="status">${esc(tr(loggedOut && state === "ready" ? "agmRtNotLoggedIn" : key))}</span>${detail}${busy}<span class="agc-rt__acts">${act}</span></div>`;
 }
 
 /** Початкове читання (чати, пачка) не вдалося, і це триває: один рядок помилки й «Перевірити знову» (повторює читання). */
@@ -2162,45 +2407,45 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
   });
 }
 
-const heldOf = (opt, held) => (opt.held != null ? opt.held : held && Object.prototype.hasOwnProperty.call(held, opt.id) ? held[opt.id] : null);
-const nameOf = (o) => (o && (o.name || o.value) ? String(o.name || o.value) : "");
-const findOpt = (config, id) => arr(config && config.options).find((o) => o && o.id === id) || null;
+/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване; позначка «з наступного ходу», коли воно не застосоване. */
+function shownOf(config, key) {
+  const cfg = config || {};
+  const held = cfg.held && typeof cfg.held === "object" ? cfg.held[key] : null;
+  const pend = cfg.pending && typeof cfg.pending === "object" ? cfg.pending[key] : null;
+  const cur = cfg[key] ?? null;
+  const value = held ?? pend ?? cur;
+  return { value, later: held != null || (pend != null && pend !== cur) };
+}
+/** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
+const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
-function triggerHTML(id, label, held, extra = "") {
-  return buttonHTML({ label: held ? `${label} · ${tr("agmAfterTurn")}` : label, kind: "ghost", size: "xs", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
+function triggerHTML(id, label, later, extra = "") {
+  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, kind: "ghost", size: "xs", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
 }
 
-/** Меню моделі: на кнопці — коротке імʼя поточної моделі; усередині секції «Модель», «Зусилля», «Швидкий режим» з варіантів адаптера. */
+/** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */
 export function modelMenuHTML(config) {
-  const model = findOpt(config, "model");
-  if (!model) return "";
-  const items = [];
-  let held = false;
-  for (const [id, key] of SECTIONS) {
-    const o = findOpt(config, id);
-    if (!o || !arr(o.options).length) continue;
-    const cur = heldOf(o, config.held) ?? o.current;
-    if (heldOf(o, config.held) != null) held = true;
-    if (items.length) items.push({ type: "sep" });
-    items.push({ type: "header", label: tr(key) });
-    for (const v of o.options) items.push({ type: "check", label: nameOf(v), checked: v.value === cur, attrs: `data-agm-act="config" data-config="${esc(id)}" data-value="${esc(v.value)}"` });
-  }
-  const cur = heldOf(model, config.held) ?? model.current;
-  const curName = nameOf(arr(model.options).find((v) => v.value === cur)) || String(cur ?? "");
-  return triggerHTML("model", curName, held) + menuHTML({ id: "agc-menu-model", label: tr("agmModelMenu"), items });
+  if (!config || typeof config !== "object") return "";
+  const model = shownOf(config, "model");
+  const effort = shownOf(config, "effort");
+  const known = modelOf(model.value);
+  const items = [{ type: "header", label: tr("agmSecModel") }];
+  for (const m of MODELS) items.push({ type: "check", label: m.name, checked: known ? known.id === m.id : false, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.id)}"` });
+  items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });
+  for (const v of EFFORTS) items.push({ type: "check", label: tr(EFFORT_KEYS[v]), checked: v === effort.value, attrs: `data-agm-act="config" data-config="effort" data-value="${esc(v)}"` });
+  const name = known ? known.name : model.value ? short(model.value, 24) : tr("agmModelMenu");
+  return triggerHTML("model", name, model.later || effort.later) + menuHTML({ id: "agc-menu-model", label: tr("agmModelMenu"), items });
 }
 
-/** Меню режиму: «Питати / Правки / План / Авто» (підписи наші, не адаптера); значень поза `UI_MODES` не пропонуємо ніколи. */
+/** Меню режиму: «Питати / Правки / План / Авто» (підписи наші); значень поза `UI_MODES` не пропонуємо ніколи, чужий поточний показуємо як «Питати». */
 export function modeMenuHTML(config) {
-  const mode = findOpt(config, "mode");
-  const vals = arr(mode && mode.options).filter((v) => UI_MODES.includes(v.value));
-  if (!vals.length) return "";
-  const cur = heldOf(mode, config.held) ?? mode.current;
-  const items = vals.map((v) => ({ type: "check", label: tr(MODE_KEYS[v.value]), checked: v.value === cur, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v.value)}"` }));
-  const shown = UI_MODES.includes(cur) ? cur : "default";
+  if (!config || typeof config !== "object") return "";
+  const mode = shownOf(config, "mode");
+  const shown = UI_MODES.includes(mode.value) ? mode.value : "manual";
+  const items = UI_MODES.map((v) => ({ type: "check", label: tr(MODE_KEYS[v]), checked: v === shown, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v)}"` }));
   const name = tr(MODE_KEYS[shown]);
   /* «Авто» (дозволи не питаються) лишає на кнопці постійну тиху позначку: `data-agm-mode="auto"` малює крапку зі стилю, а `aria-label` називає режим словами. */
-  return triggerHTML("mode", name, heldOf(mode, config.held) != null, `data-agm-mode="${esc(shown)}" aria-label="${esc(`${tr("agmModeMenu")}: ${name}`)}"`)
+  return triggerHTML("mode", name, mode.later, `data-agm-mode="${esc(shown)}" aria-label="${esc(`${tr("agmModeMenu")}: ${name}`)}"`)
     + menuHTML({ id: "agc-menu-mode", label: tr("agmModeMenu"), items });
 }
 
@@ -2256,8 +2501,10 @@ export function queueRowHTML(turn, pins = []) {
 
 /** Картка дозволу: що саме агент хоче зробити, поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
 export function permissionCardHTML(row) {
-  const long = row.truncated === true && typeof row.full === "string";          // команду обрізано в рядку цілі: людина бачить її всю, а «завжди» не пропонуємо
-  const kinds = arr(row.options).map((o) => o && o.kind).filter((k) => typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(long && k === "allow_always"));
+  const long = row.truncated === true && typeof row.full === "string";          // ціль обрізано в рядку картки: людина бачить усе під розгортанням
+  /* «Завжди для цього» — кожен виклик цього інструмента. Його нема для виходу з плану (A1 `NEVER_ALWAYS`) і коли людина не бачить виклику цілком (обрізано чи довше за ліміт). `options` — рядки видів (A1 `describe`). */
+  const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;
+  const kinds = arr(row.options).map((o) => (o && typeof o === "object" ? o.kind : o)).filter((k) => typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(noAlways && k === "allow_always"));
   const what = own({ edit: "agmWhatEdit", run: "agmWhatRun", open: "agmWhatOpen", read: "agmWhatRead", search: "agmWhatSearch" }, row.what, "agmWhatOther");
   /* Відповідь вже в дорозі (`pending`): кнопок нема, підсумок покаже подія `.done`; другий клік не шле другий запит. */
   const buttons = row.answered === "pending" ? ""
@@ -2266,7 +2513,7 @@ export function permissionCardHTML(row) {
       attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"` })).join("");
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
-    + (long ? `<details class="agc-card__full"><summary>${esc(tr("agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")
+    + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")
     + (row.outside ? `<div class="agc-card__warn">${esc(tr("agmOutside"))}</div>` : "")
     + `<div class="agc-card__acts">${buttons}</div></div>`;
 }
@@ -2343,8 +2590,10 @@ export function messageHTML(row, ctx = {}) {
     case "permission": return permissionCardHTML(row);
     case "ask": return askCardHTML(row);
     case "turnEnd": return turnEndHTML(row, ctx.userRow);
-    case "error": return `<div class="agc-turn agc-turn--err" role="alert">${esc(tr(own(ERROR_KEYS, row.errKind, "agmErrProtocol")))}`
-      + `${row.errKind === "gone" ? buttonHTML({ label: tr("agmDelete"), kind: "line", size: "sm", attrs: 'data-agm-act="chat-delete-ask"' }) : ""}</div>`;
+    case "error":
+      if (row.errKind === "protocol") return "";                                   // окрема помилка протоколу не завершила хід: нічого не показуємо (контролер пише `console.warn`)
+      return `<div class="agc-turn agc-turn--err" role="alert">${esc(tr(own(ERROR_KEYS, row.errKind, "agmErrProtocol")))}`
+      + `${row.errKind === "gone" && !row.replay ? buttonHTML({ label: tr("agmDelete"), kind: "line", size: "sm", attrs: 'data-agm-act="chat-delete-ask"' }) : ""}</div>`;
     case "silent": return silentCardHTML(row);
     default: return "";
   }
@@ -2421,7 +2670,7 @@ Expected: all tests pass.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-truncated-offers-always views-full-unescaped views-truncated-no-expander views-ask-label-unescaped views-user-text-unescaped views-folded-tool-shown views-stop-missing-while-running views-placeholder-returns views-config-reads-currentValue views-held-ignored views-update-button-missing views-retry-for-every-pin views-silent-buttons-stay views-crash-card-missing views-working-line-missing views-chip-cannot-remove views-queue-count-missing views-runtime-error-line-hidden views-error-codes-unmapped views-gone-no-delete views-user-rows-text-missing views-external-tip-missing views-error-code-proto views-radio-name-shared views-perm-pending-keeps-buttons views-ask-pending-keeps-buttons views-queue-waitingfor-ignored views-chip-text-uncapped views-auto-marker-missing views-held-marker-missing views-raw-title-in-working views-raw-title-in-details views-error-text-shown views-error-kind-proto views-edited-mark-missing views-edited-mark-after-turn views-edited-mark-on-old-messages views-login-copy-missing views-login-command-missing views-loadfailed-no-recheck views-limit-billing-generic views-status-no-badges segment-badge-zero-drawn segment-badge-never
+python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-truncated-offers-always views-full-unescaped views-truncated-no-expander views-ask-label-unescaped views-user-text-unescaped views-folded-tool-shown views-stop-missing-while-running views-placeholder-returns views-config-reads-wrong-field views-held-ignored views-retry-for-every-pin views-silent-buttons-stay views-crash-card-missing views-working-line-missing views-chip-cannot-remove views-queue-count-missing views-error-codes-unmapped views-gone-no-delete views-user-rows-text-missing views-external-tip-missing views-error-code-proto views-radio-name-shared views-perm-pending-keeps-buttons views-ask-pending-keeps-buttons views-queue-waitingfor-ignored views-chip-text-uncapped views-auto-marker-missing views-held-marker-missing views-raw-title-in-working views-raw-title-in-details views-error-text-shown views-error-kind-proto views-edited-mark-missing views-edited-mark-after-turn views-edited-mark-on-old-messages views-login-copy-missing views-login-command-missing views-loadfailed-no-recheck views-limit-billing-generic views-status-no-badges segment-badge-zero-drawn segment-badge-never views-exitplan-offers-always views-overflow-offers-always views-showall-label-missing views-pending-ignored views-pending-equal-marked views-model-fullid-unmatched views-effort-section-missing views-mode-foreign-shown views-runtime-seam-attr-missing views-runtime-auth-unknown-as-logged-out views-runtime-platform-recheck views-runtime-busy-missing views-runtime-bad-claude-as-missing views-protocol-row-shown views-task-missing-unmapped views-ask-value-is-label
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -2524,6 +2773,7 @@ Create `app/agent-mode.css`:
 .agc-rt__state{color:var(--ds-fg-2);font-size:var(--ds-fs-3);flex:1}
 .agc-rt[data-state="ready"] .agc-rt__state{color:var(--ds-ok)}
 .agc-rt__ver{color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+.agc-rt__busy{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-rt__why{flex-basis:100%;color:var(--ds-fg-3);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .agc-rt__acts{display:flex;gap:var(--ds-g-2)}
 
@@ -2947,16 +3197,20 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - First read (I4, I11): the runtime, the chats and the batch are read with one `Promise.allSettled` (a cold runtime probe takes up to 30 s and must not hold the panel); a failed read retries up to `INIT_TRIES` times with `INIT_RETRY_MS` between them, then the panel shows the load-failure card and «Перевірити знову» re-runs the read. `loaded` depends on the chats and the batch only.
 - Not ready (carry-over 1): the body is the runtime card INSTEAD of the chat, the composer is empty, the stream is not opened, and the choice of «Тут» is stored all the same.
 - Stale token (B1): the stream's `{type:'stale'}` event stops the stream and keeps the error `ui-token` (a line, no crash card); the shell shows the toast (Task 10).
-- Closed conversation (carry-over 6): when the panel is shown, the tab is «Чат», the environment is ready, the way is «Тут» and the current chat is `closed` with an `acpSession`, `chat open` is posted once per chat per page load (`openedChats` lives in the shell); the replay arrives by the stream.
+- Closed conversation (carry-over 6, rewritten): when the panel is shown, the tab is «Чат», the environment is ready, the way is «Тут» and the current chat has `live === 'closed'` with a `sessionId`, `chat {action:'open', chat}` is posted once per chat per page load (`openedChats` lives in the shell). The replay comes from Deai's own journal by the stream: `history {phase:'reload'}` first, then the events with `replay: true`. A replayed `error` is history and never puts the chat into a live error state; a replayed turn that was unfinished arrives closed by the hub (running tools `stopped`, a synthetic `turn` end `state: 'failed'`, error `process`) and shows as failed history. A `closed` event with the reason `task-moved` reopens the chat quietly (no text, one reopen per move); other reasons only close it.
+- Open cards after a reload (carry-over of the A2 `pending` list): the chats row carries `pending` (the open permission and question cards, the same fields as the events plus `request` and `type`), so a reloaded tab, a `reset` and a `history reload` rebuild the cards from it (`seedPending`); a request is never shown twice and a request already closed by a `.done` is not reopened by a stale list. A request that was asked with no live turn is denied by the runner without any event, so the UI has no path for it.
 - Cards (I10): a permission or question card is marked pending at once; a second click sends nothing; a failure returns the card; `not-found` counts as success (the request is already closed elsewhere).
 - Edited pins (carry-over 5): `edited` from the batch view is kept and is part of `sigOf`, as is `waitingFor` of a queued turn (carry-over 8).
 - Send: double click is ignored while a request is in flight; the text is cleared only after the server accepted it and only if the field was not edited meanwhile; a failure keeps the text and shows one human line; «Повторити» re-adds the pin and sends.
 - `queue {cancel:true}` answers `{back}`: its text goes into the composer BEFORE what is typed, its pins return to the batch.
-- `config` answers `{held}`: `held: true` shows the value as waiting for the turn end, not as a failure.
-- Install: `runtime/install` only starts a thread; while the state is `installing` the plain `runtime` (no `fresh`: the adapter state is computed outside the cache) is read every 2 s, at most 150 times, then ONE `fresh=1` when it leaves `installing` (I4); the timer is cleared on `dispose` (F9).
+- `config` answers `{held}`: `held: true` shows the value as waiting for the turn end, not as a failure; the next `config` event of the chat is the truth.
+- The runtime is read with the first load and again by «Перевірити знову» (`runtime?fresh=1`); there is no install route, no install polling and no timer (carry-over 3, 4, 10 are obsolete). The test seam (`snapshot.seam`) writes ONE `console.warn` per page load (the set of warned seams is injected, like `openedChats`) and shows no text; a standalone `protocol` error also writes only a `console.warn`.
+- Questions: «Відповісти» sends only when every question has an answer (`answersComplete`); otherwise one human line («Дайте відповідь на кожне питання») and nothing is sent, so the server never has to refuse with `bad-answer`.
 - Reconcile (F13): a pin the designer leaves in «Тут» joins the batch from the SHELL (the commenter iframe has no token). The first live snapshot is the baseline (the server adopted the open pins itself); afterwards every open agent pin not seen before is added once; a pin removed with × stays an open comment and is not re-added; «Зовні» adds nothing; a snapshot that is not live (frame loading, foreign task) decides nothing.
 - External agent: the warning comes from the SERVER flag `external` (a hook or MCP beat of another agent), polled at most every 4 s; the runner's own beats do not count.
 - `history reload` and `reset` re-read the batch and repaint every part; `chat-delete` closes the stream and clears the chat; a way switch posts the machine route with the space and re-baselines.
+
+- Images (change item 9): A3 has no image handling of its own — the pin screenshots reach the agent through A2's prompt builder (`'blocks'`, with the fallback to `'paths'` when a line would break A1's caps: `agent_stream.MAX_IMAGE_B64 = 7_000_000` base64 characters per image and `MAX_IMAGES = 20` per stream line, both checked against the A2 code on 11.12). The composer, the chips and every route body are unchanged by that, so there is nothing to add or test here; a guard would only pin A2's own tests.
 
 **Files:** Create `app/agent-mode.js`, `tests/agent-mode.test.mjs`.
 
@@ -2968,11 +3222,11 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 Create `tests/agent-mode.test.mjs`:
 
 ```js
-// Контролер режиму агента проти підробного клієнта: кожна дія — маршрут і тіло запиту; потік, черга відправки, опитування встановлення, дві фази стану.
+// Контролер режиму агента проти підробного клієнта: кожна дія — маршрут і тіло запиту; потік, черга відправки, перевірка середовища, дві фази стану.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
-import { createAgentMode, isStale, INSTALL_POLL_MAX, INSTALL_POLL_MS, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
+import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
 
@@ -3008,7 +3262,7 @@ test("init: читає середовище, спосіб, чат і пачку;
   assert.equal(c.state.way, "inside");
   assert.equal(c.pendingCount(), 1);
   assert.ok(f.calls.some((x) => x[0] === "stream" && x[1] === "c1"));
-  const g = fake({ runtime: [{ state: "not-installed", ready: false }] });
+  const g = fake({ runtime: [{ state: "no-claude", ready: false }] });
   const d = mk(g);
   await d.init();
   assert.ok(!g.calls.some((x) => x[0] === "stream"), "без готового середовища потоку нема");
@@ -3077,12 +3331,13 @@ test("дії карток: дозвіл, відповідь на питання 
   const f = fake();
   const c = mk(f);
   await c.init();
-  f.emit({ type: "permission", request: "r1", options: [{ kind: "allow_once" }], what: "run", target: "ls" });
+  f.emit({ type: "permission", request: "r1", options: ["allow_once"], what: "run", target: "ls" });
   assert.equal(c.asks(), 1);
   await c.act("perm", { request: "r1", option: "allow_once" });
   assert.deepEqual(f.body("permission"), { chat: "c1", request: "r1", option: "allow_once" });
-  await c.act("ask-accept", { request: "q1", answers: { question_0: "a", question_0_custom: "b" } });
-  assert.deepEqual(f.body("answer"), { chat: "c1", request: "q1", action: "accept", answers: { question_0: "a", question_0_custom: "b" } });
+  f.emit({ type: "ask", request: "q1", questions: [{ key: "question_0", label: "A?", options: [{ value: "a", label: "A" }], multi: false, custom: true }] });
+  await c.act("ask-accept", { request: "q1", answers: { question_0: "a" } });
+  assert.deepEqual(f.body("answer"), { chat: "c1", request: "q1", action: "accept", answers: { question_0: "a" } });
   await c.act("ask-decline", { request: "q2" });
   assert.deepEqual(f.calls.filter((x) => x[0] === "post" && x[1] === "answer").at(-1)[2], { chat: "c1", request: "q2", action: "decline" });
   await c.act("config", { config: "mode", value: "plan" });
@@ -3178,46 +3433,46 @@ test("помилка сервера лишає код і текст з i18n (с�
   assert.equal(c.state.error, null, "успішна дія знімає помилку");
 });
 
-// ── встановлення адаптера: A1 `install()` лише стартує потік, стан треба опитувати ──
-function scheduler() {
-  const jobs = [];
-  return { every: (fn, ms) => { const j = { fn, ms, live: true }; jobs.push(j); return () => { j.live = false; }; }, jobs, run: async (i = jobs.length - 1) => { await jobs[i].fn(); } };
-}
-
-test("rt-install: запускає встановлення й опитує стан кожні 2 с, поки `installing`; потім зупиняється", async () => {
-  const f = fake({ runtime: [{ state: "not-installed", ready: false }, { state: "installing", ready: false }, { state: "installing", ready: false }, { state: "ready", ready: true }] });
-  const s = scheduler();
-  const c = mk(f, { every: s.every });
+// ── середовище: знімок A1 + `busy` A2; шов `seam` — лише `console.warn`; встановлення й опитування нема (carry-over 3, 4, 10 застаріли) ──
+test("середовище: ні `runtime/install`, ні опитування: жодної дії встановлення, жодного таймера; стан `error` (claude не запускається) — картка з «Перевірити знову»", async () => {
+  const f = fake({ runtime: [{ state: "error", ready: false, claude: { found: true } }] });
+  const c = mk(f);
   await c.init();
-  await c.act("rt-install");
-  assert.equal(f.count("mpost", "runtime/install"), 1);
-  assert.equal(s.jobs.length, 1); assert.equal(s.jobs[0].ms, INSTALL_POLL_MS);
-  assert.equal(c.state.runtime.state, "installing");
-  assert.doesNotMatch(c.bodyHTML(), /data-agm-act/ , "під час встановлення кнопок нема");
-  await s.run();
-  assert.equal(s.jobs[0].live, true);
-  assert.equal(f.count("mget", "runtime?fresh=1"), 0, "поки триває встановлення, важкої перевірки (`fresh=1`) нема: лише легке читання");
-  await s.run();
-  assert.equal(c.state.runtime.state, "ready");
-  assert.equal(s.jobs[0].live, false, "готово — опитування зупинене");
-  assert.equal(f.count("mget", "runtime?fresh=1"), 1, "коли стан покинув `installing` — одна перевірка без кешу");
-  assert.ok(f.calls.some((x) => x[0] === "stream"), "середовище стало готовим: потік чату відкрито (історія видна без відправки)");
+  assert.match(c.bodyHTML(), /Claude Code does not start/); assert.match(c.bodyHTML(), /rt-recheck/);
+  assert.equal(f.count("mpost", "runtime/install"), 0);
+  await c.act("rt-install");                                    // чужої дії контролер не знає: нічого не шле
+  assert.equal(f.calls.filter((x) => x[0] === "mpost").length, 0);
+  assert.equal(c.state.error, null);
 });
 
-test("опитування встановлення обмежене (INSTALL_POLL_MAX) і зупиняється на dispose", async () => {
-  const f = fake({ runtime: [{ state: "installing", ready: false }] });
-  const s = scheduler();
-  const c = mk(f, { every: s.every });
-  await c.init();                                               // стан уже `installing` під час завантаження → опитування стартує саме
-  assert.equal(s.jobs.length, 1);
-  for (let i = 0; i < INSTALL_POLL_MAX && s.jobs[0].live; i++) await s.run();
-  assert.equal(s.jobs[0].live, false, "після ліміту опитування зупинене");
-  const g = fake({ runtime: [{ state: "installing", ready: false }] });
-  const s2 = scheduler();
-  const d = mk(g, { every: s2.every });
+test("середовище: рядок зайнятості `busy` із знімка (A2) видно в картці; без нього — нема", async () => {
+  const f = fake({ runtime: [{ state: "no-claude", ready: false, busy: 2 }] });
+  const c = mk(f); await c.init();
+  assert.match(c.bodyHTML(), /Agents are working right now: 2/);
+  const g = fake({ runtime: [{ state: "no-claude", ready: false }] });
+  const d = mk(g); await d.init();
+  assert.doesNotMatch(d.bodyHTML(), /working right now/);
+});
+
+test("шов `seam`: ОДИН `console.warn` на завантаження сторінки (для всіх контролерів і для перевірки знову), на картці лише `data-seam`, жодного видимого тексту", async () => {
+  const warns = [];
+  const warned = new Set();
+  const f = fake({ runtime: [{ state: "no-claude", ready: false }, { state: "no-claude", ready: false, seam: true }] });
+  const c = mk(f, { warn: (...a) => warns.push(a.join(" ")), warned });
+  await c.init();
+  assert.equal(warns.length, 0, "знімок без шва — без попередження");
+  await c.act("rt-recheck");
+  assert.equal(warns.length, 1, "шов зʼявився при «Перевірити знову»: попередження");
+  assert.match(warns[0], /seam/);
+  await c.act("rt-recheck");
+  assert.equal(warns.length, 1, "повторне читання не пише вдруге");
+  const d = mk(fake({ runtime: [{ state: "ready", ready: true, seam: true }] }), { warn: (...a) => warns.push(a.join(" ")), warned });
   await d.init();
-  d.dispose();
-  assert.equal(s2.jobs[0].live, false);
+  assert.equal(warns.length, 1, "новий контролер тієї ж сторінки теж мовчить");
+  assert.match(c.bodyHTML(), /data-seam="1"/); assert.doesNotMatch(c.bodyHTML().replace(/data-seam="1"/, ""), /seam/i);
+  const own = [];
+  await mk(fake({ runtime: [{ state: "ready", ready: true, seam: true }] }), { warn: (...a) => own.push(a.join(" ")), warned: new Set() }).init();
+  assert.equal(own.length, 1, "перше читання теж пише попередження");
 });
 
 test("rt-recheck перечитує без кешу; після dispose зміни більше не малюються, потік закрито", async () => {
@@ -3266,17 +3521,17 @@ test("batchSig міняється з пачкою; canSendNow іде за тек
   assert.equal(d.canSendNow(), false);
 });
 
-test("події, що міняють кнопки й меню (state, config, user, turn), перемальовують композер; текст — лише чат; usage, title, commands, plan — нічого", async () => {
+test("події, що міняють кнопки й меню (state, config, user, turn), перемальовують композер; текст — лише чат; usage, commands, plan, closed — нічого", async () => {
   const f = fake();
   const parts = [];
   const c = mk(f, { onChange: (p) => parts.push(p.join("+")) });
   await c.init();
-  for (const [ev, want] of [[{ type: "state", state: "running" }, "chat+composer"], [{ type: "config", options: [], held: {} }, "composer"],
+  for (const [ev, want] of [[{ type: "state", state: "running" }, "chat+composer"], [{ type: "config", model: "opus", mode: "plan", effort: null, held: {}, pending: {} }, "composer"],
     [{ type: "user", text: "x", pins: [] }, "chat+composer"], [{ type: "text", id: "t", text: "x" }, "chat"], [{ type: "thought", id: "u", text: "x" }, "chat"]]) {
     f.emit(ev);
     assert.equal(parts.at(-1), want, ev.type);
   }
-  for (const ev of [{ type: "usage", used: 1, size: 9 }, { type: "title", title: "T" }, { type: "commands", list: [] }, { type: "plan", entries: [] }]) {
+  for (const ev of [{ type: "usage", used: 1, size: 9 }, { type: "commands", commands: [] }, { type: "plan", entries: [] }]) {
     const n = parts.length;
     f.emit(ev);
     assert.equal(parts.length, n, `${ev.type}: нічого не перемальовується (інакше недообрана картка питання зникала б)`);
@@ -3319,19 +3574,22 @@ test("× на рядку черги: текст знятого ходу пове
   assert.equal(d.state.text, "keep", "нічого не було в черзі — поле не чіпаємо");
 });
 
-test("налаштування під час ходу (held:true): показано як «після ходу», а не як збій; без held — стан не міняється", async () => {
+test("налаштування під час ходу (held:true): показано як «після ходу», а не як збій; без held — стан не міняється; подія `config` — істина", async () => {
   const f = fake({ replies: { config: { held: true } } });
   const c = mk(f); await c.init();
-  f.emit({ type: "config", options: [{ id: "model", current: "opus", options: [{ value: "opus", name: "Opus" }, { value: "sonnet", name: "Sonnet" }] }], held: {} });
+  f.emit({ type: "config", sessionId: "s1", model: "opus", mode: "plan", effort: "high", held: {}, pending: {}, tools: ["Bash"] });
   await c.act("config", { config: "model", value: "sonnet" });
   assert.equal(c.state.error, null);
   assert.equal(c.state.chat.config.held.model, "sonnet");
-  assert.match(c.composerHTML(), /Sonnet · from the next turn/);
+  assert.match(c.composerHTML(), /Sonnet 5\.5 · from the next turn/);
+  f.emit({ type: "config", sessionId: "s1", model: "sonnet", mode: "plan", effort: "high", held: {}, pending: {} });
+  assert.doesNotMatch(c.composerHTML(), /from the next turn/, "сервер застосував: позначки нема");
   const g = fake({ replies: { config: { held: false } } });
   const d = mk(g); await d.init();
-  g.emit({ type: "config", options: [{ id: "model", current: "opus", options: [{ value: "opus", name: "Opus" }] }], held: {} });
+  g.emit({ type: "config", model: "opus", mode: "plan", effort: "high", held: {}, pending: {} });
   await d.act("config", { config: "model", value: "opus" });
   assert.deepEqual(d.state.chat.config.held, {});
+  assert.deepEqual(g.body("config"), { chat: "c1", configId: "model", value: "opus" });
 });
 
 test("чужий агент у вікні дизайнера: прапорець приходить із пачки сервера, опит міняє композер лише коли щось змінилось", async () => {
@@ -3430,7 +3688,7 @@ test("запис про чат на помилці process: рядок «аге�
   const f = fake();
   const c = mk(f); await c.init();
   f.emit({ type: "turn", phase: "start" });
-  f.emit({ type: "error", kind: "process", text: "adapter stopped" });
+  f.emit({ type: "error", kind: "process", text: "claude stopped" });
   f.emit({ type: "turn", phase: "end", error: "process", state: "failed", results: {} });
   f.emit({ type: "state", state: "error" });
   const h = c.bodyHTML();
@@ -3517,7 +3775,7 @@ test("перше читання не вдалось остаточно: повт
 
 // ── «Тут» обирається в будь-якому стані середовища ──
 test("середовище не готове: «Тут» обирається (спосіб запамʼятовується), замість чату — картка, композера нема, потік закрито; готовність відкриває потік", async () => {
-  const f = fake({ way: "outside", runtime: [{ state: "not-installed", ready: false }, { state: "ready", ready: true }] });
+  const f = fake({ way: "outside", runtime: [{ state: "no-claude", ready: false }, { state: "ready", ready: true }] });
   const c = mk(f);
   await c.init();
   await c.act("way", { value: "inside" });
@@ -3532,17 +3790,94 @@ test("середовище не готове: «Тут» обирається (�
   assert.match(c.composerHTML(), /data-agm="composer"/);
 });
 
-test("«Встановити» при `result: busy`: те саме речення, що в рядку середовища; без шуму для інших результатів", async () => {
-  const f = fake({ runtime: [{ state: "needs-update", ready: false }], replies: { "runtime/install": { result: "busy" } } });
-  const c = mk(f);
+test("«Відповісти» без відповіді на кожне питання нічого не шле (сервер відхилив би `bad-answer`): один людський рядок; повна відповідь іде; «Пропустити» не вимагає відповіді", async () => {
+  const f = fake();
+  const c = mk(f); await c.init();
+  f.emit({ type: "ask", request: "q1", questions: [{ key: "question_0", label: "A?", options: [{ value: "x", label: "X" }], multi: false, custom: true }, { key: "question_1", label: "B?", options: [{ value: "y", label: "Y" }], multi: true, custom: true }] });
+  await c.act("ask-accept", { request: "q1", answers: { question_0: "x" } });
+  assert.equal(f.count("post", "answer"), 0); assert.equal(c.state.error, "answer-incomplete");
+  assert.match(c.bodyHTML(), /Answer every question/); assert.match(c.bodyHTML(), /data-agm-act="ask-accept"/, "картка лишилась відкритою");
+  await c.act("ask-accept", { request: "q1", answers: { question_0: "x", question_1: ["y"] } });
+  assert.deepEqual(f.body("answer"), { chat: "c1", request: "q1", action: "accept", answers: { question_0: "x", question_1: ["y"] } });
+  assert.equal(c.state.error, null);
+  f.emit({ type: "ask", request: "q2", questions: [{ key: "question_0", label: "C?", options: [], multi: false, custom: true }] });
+  await c.act("ask-decline", { request: "q2" });
+  assert.deepEqual(f.calls.filter((x) => x[1] === "answer").at(-1)[2], { chat: "c1", request: "q2", action: "decline" });
+});
+
+test("окрема помилка `protocol` (не завершила хід) — лише `console.warn` один раз: ні рядка в чаті, ні перемальовки; повтор журналу не пише нічого", async () => {
+  const warns = [];
+  const f = fake();
+  const parts = [];
+  const c = mk(f, { warn: (...a) => warns.push(a.join(" ")), onChange: (p) => parts.push(p.join("+")) });
   await c.init();
-  await c.act("rt-install");
-  assert.equal(c.state.error, "install-busy");
-  assert.match(c.bodyHTML(), /Agents are working right now/); assert.doesNotMatch(c.bodyHTML(), /install-busy|>busy</);
-  const g = fake({ runtime: [{ state: "not-installed", ready: false }], replies: { "runtime/install": { result: "started" } } });
-  const d = mk(g);
-  await d.init(); await d.act("rt-install");
-  assert.equal(d.state.error, null);
+  const n = parts.length;
+  f.emit({ type: "error", kind: "protocol" });
+  assert.equal(warns.length, 1); assert.match(warns[0], /protocol/);
+  assert.equal(c.state.chat.rows.length, 0); assert.doesNotMatch(c.bodyHTML(), /Communication error/);
+  f.emit({ type: "error", kind: "protocol", replay: true });
+  assert.equal(warns.length, 1, "повтор — історія");
+  assert.equal(parts.length, n, "нічого не перемальовано");
+});
+
+// ── відкриті картки з рядка чату (`pending`), журнал Deai, `closed task-moved` ──
+const PEND = [{ request: "r1", type: "permission", what: "run", target: "ls", options: ["allow_once", "allow_always", "reject_once"], tool: "Bash", outside: false, toolUseId: "tu1", truncated: false },
+  { request: "q1", type: "ask", questions: [{ key: "question_0", label: "A?", options: [{ value: "x", label: "X" }], multi: false, custom: true }], toolUseId: "tu2" }];
+
+test("перезавантажена вкладка: відкриті картки беруться з рядка чату (`pending`); ті самі запити з кільця потоку не дублюють їх", async () => {
+  const f = fake({ chats: [{ id: "c1", sessionId: "s", live: "waiting", pending: PEND }] });
+  const c = mk(f); await c.init();
+  assert.equal(c.asks(), 2);
+  assert.match(c.bodyHTML(), /data-agm-act="perm"/); assert.match(c.bodyHTML(), /data-agm-act="ask-accept"/);
+  f.emit({ type: "permission", request: "r1", what: "run", target: "ls", options: ["allow_once"] });
+  assert.equal(c.asks(), 2, "один запит — одна картка");
+  await c.act("perm", { request: "r1", option: "allow_always" });
+  assert.deepEqual(f.body("permission"), { chat: "c1", request: "r1", option: "allow_always" });
+});
+
+test("`reset` і `history reload` перечитують чати й відновлюють відкриті картки; `.done`, що встиг раніше, їх не воскрешає", async () => {
+  const chats = [{ id: "c1", sessionId: "s", live: "waiting", pending: PEND }];
+  const f = fake({ chats });
+  const c = mk(f); await c.init();
+  const reads = f.count("get", "chats");
+  f.emit({ type: "reset" });
+  assert.equal(c.asks(), 0, "reset стер усе: картки повернуться після читання");
+  await tick();
+  assert.equal(f.count("get", "chats"), reads + 1); assert.equal(c.asks(), 2);
+  f.emit({ type: "history", phase: "reload" }); await tick();
+  assert.equal(c.asks(), 2);
+  f.emit({ type: "reset" });
+  f.emit({ type: "permission.done", request: "r1", outcome: "allow_once" });          // `.done` приходить раніше за відповідь читання, яка ще бачить запит відкритим
+  await tick();
+  assert.deepEqual([c.asks(), c.state.chat.rows.some((r) => r.request === "r1")], [1, false]);
+});
+
+test("повтор журналу: помилка з `replay` — історія (чат не стає «впалим», `gone` не ставиться); незавершений хід приходить закритим хабом і малюється як збій", async () => {
+  const f = fake();
+  const c = mk(f); await c.init();
+  for (const ev of [{ type: "history", phase: "reload" }, { type: "error", kind: "gone", replay: true }, { type: "user", text: "go", turn: "t1", replay: true, pins: [] }, { type: "turn", phase: "start", id: "t1", replay: true },
+    { type: "tool", id: "x", kind: "edit", title: "Edit", status: "stopped", replay: true },
+    { type: "turn", phase: "end", id: "t1", state: "failed", error: "process", results: {}, replay: true }]) f.emit(ev);
+  assert.equal(c.state.chat.gone, false); assert.equal(c.running(), false);
+  assert.doesNotMatch(c.bodyHTML(), /data-agm-act="restart"|chat-delete-ask|Working…/, "ні «Перезапустити», ні «Видалити»: це історія");
+  assert.match(c.bodyHTML(), /The agent stopped/); assert.match(c.bodyHTML(), /can no longer be opened/);
+});
+
+test("`closed` з причиною `task-moved`: чат тихо відкривається наново один раз (без тексту); інша причина — лише закриття, панель мовчить", async () => {
+  const chats = [{ id: "c1", sessionId: "s", live: "idle" }];
+  const f = fake({ chats });
+  const c = mk(f, { openedChats: new Set(["c1"]) });
+  await c.init(); c.setShown(true);
+  f.emit({ type: "closed", reason: "closed" }); await tick();
+  assert.equal(f.count("post", "chat"), 0, "інша причина — не перевідкриваємо");
+  f.emit({ type: "closed", reason: "task-moved" }); await tick();
+  assert.deepEqual(f.body("chat"), { action: "open", chat: "c1" });
+  assert.doesNotMatch(c.bodyHTML(), /moved|task-moved/);
+  assert.equal(c.state.error, null);
+  const g = fake({ chats: [{ id: "c1", sessionId: "s", live: "idle" }], failOn: "chat", failCode: "task-missing" });
+  const d = mk(g, { openedChats: new Set() }); await d.init(); d.setShown(true);
+  g.emit({ type: "closed", reason: "task-moved" }); await tick();
+  assert.equal(d.state.error, "task-missing"); assert.match(d.bodyHTML(), /The task folder was not found/);
 });
 
 // ── картка запиту закривається одразу; повторний клік не шле другого запиту; not-found — успіх ──
@@ -3551,7 +3886,7 @@ test("«Дозволити» двічі: кнопки зникають одра�
   const parts = [];
   const c = mk(f, { onChange: (p) => parts.push(p.join("+")) });
   await c.init();
-  f.emit({ type: "permission", request: "r1", options: [{ kind: "allow_once" }], what: "run", target: "ls" });
+  f.emit({ type: "permission", request: "r1", options: ["allow_once"], what: "run", target: "ls" });
   parts.length = 0;
   const first = c.act("perm", { request: "r1", option: "allow_once" });
   assert.equal(parts[0], "chat", "картку перемальовано ДО відповіді сервера");
@@ -3561,14 +3896,14 @@ test("«Дозволити» двічі: кнопки зникають одра�
   assert.equal(f.count("post", "permission"), 1, "другий клік другого запиту не шле");
   const bad = fake({ failOn: "permission", failCode: "process" });
   const d = mk(bad); await d.init();
-  bad.emit({ type: "permission", request: "r2", options: [{ kind: "allow_once" }], what: "run", target: "ls" });
+  bad.emit({ type: "permission", request: "r2", options: ["allow_once"], what: "run", target: "ls" });
   await d.act("perm", { request: "r2", option: "allow_once" });
   assert.equal(d.state.error, "process");
   assert.match(d.bodyHTML(), /data-agm-act="perm"/, "запит не вдався: кнопки повернулися");
   const gone = fake({ failOn: "answer", failCode: "not-found" });
   const e = mk(gone); await e.init();
-  gone.emit({ type: "ask", request: "q1", questions: [] });
-  await e.act("ask-accept", { request: "q1", answers: {} });
+  gone.emit({ type: "ask", request: "q1", questions: [{ key: "question_0", label: "A?", options: [{ value: "x", label: "X" }], multi: false, custom: true }] });
+  await e.act("ask-accept", { request: "q1", answers: { question_0: "x" } });
   assert.equal(e.state.error, null, "`not-found` для картки — не помилка");
   assert.doesNotMatch(e.bodyHTML(), /data-agm-act="ask-accept"/, "картка лишається закритою до події `.done`");
   gone.emit({ type: "ask.done", request: "q1", outcome: "accept" });
@@ -3625,9 +3960,9 @@ test("потік здався після всіх спроб (локальний
   assert.equal(f.calls.filter((x) => x[0] === "stream").length, 2, "потік відкрито знову");
 });
 
-// ── закрита розмова, на яку дивляться, відкривається наново (session/load) ──
-test("«Чат» у «Тут» дивиться на закриту розмову з сесією: `chat open` один раз на чат за завантаження сторінки; інакше — ні", async () => {
-  const chats = [{ id: "c1", acpSession: "sess", live: "closed" }];
+// ── закрита розмова, на яку дивляться, відкривається наново (власний журнал Deai: `history reload`, далі повтор з `replay:true`) ──
+test("«Чат» у «Тут» дивиться на закриту розмову з `sessionId`: `chat open` один раз на чат за завантаження сторінки; інакше — ні", async () => {
+  const chats = [{ id: "c1", sessionId: "sess", live: "closed" }];
   const opened = new Set();
   const f = fake({ chats });
   const c = mk(f, { openedChats: opened });
@@ -3660,12 +3995,12 @@ test("закриту розмову не відкриваємо: без сесі
     c.setShown(true); await tick();
     return f.count("post", "chat");
   };
-  assert.equal(await none({ f: { chats: [{ id: "c1", acpSession: null, live: "closed" }] } }), 0, "чату ще нема в адаптері: нічого вантажити");
-  assert.equal(await none({ f: { chats: [{ id: "c1", acpSession: "s", live: "idle" }] } }), 0, "чат живий");
-  assert.equal(await none({ f: { chats: [{ id: "c1", acpSession: "s", live: "closed" }] } }, (c) => c.act("tab", { value: "open" })), 0, "дивляться на іншу вкладку, не на «Чат»");
-  assert.equal(await none({ f: { way: "outside", chats: [{ id: "c1", acpSession: "s", live: "closed" }] } }), 0, "«Зовні»");
-  assert.equal(await none({ f: { runtime: [{ state: "no-claude", ready: false }], chats: [{ id: "c1", acpSession: "s", live: "closed" }] } }), 0, "середовище не готове");
-  const f = fake({ chats: [{ id: "c1", acpSession: "s", live: "closed" }] });
+  assert.equal(await none({ f: { chats: [{ id: "c1", sessionId: null, live: "closed" }] } }), 0, "чат ще без розмови (`sessionId` порожній): нічого відкривати");
+  assert.equal(await none({ f: { chats: [{ id: "c1", sessionId: "s", live: "idle" }] } }), 0, "чат живий");
+  assert.equal(await none({ f: { chats: [{ id: "c1", sessionId: "s", live: "closed" }] } }, (c) => c.act("tab", { value: "open" })), 0, "дивляться на іншу вкладку, не на «Чат»");
+  assert.equal(await none({ f: { way: "outside", chats: [{ id: "c1", sessionId: "s", live: "closed" }] } }), 0, "«Зовні»");
+  assert.equal(await none({ f: { runtime: [{ state: "no-claude", ready: false }], chats: [{ id: "c1", sessionId: "s", live: "closed" }] } }), 0, "середовище не готове");
+  const f = fake({ chats: [{ id: "c1", sessionId: "s", live: "closed" }] });
   const c = mk(f); await c.init(); await c.act("tab", { value: "open" });
   c.setShown(true); await tick();
   await c.act("tab", { value: "chat" });
@@ -3723,19 +4058,19 @@ Create `app/agent-mode.js`:
 // Чистий: ні DOM, ні `window`; клієнт, планувальник опитування й довідники пінів приходять ззовні, тому весь потік перевіряється у node.
 // `app.js` лише вставляє частини в панель, передає кліки (`act`) і не лізе в стан. Вихід агента — ненадійний текст: екранує розмітка.
 // Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
-import { newChat, applyEvent, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
+import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
+import { answersComplete } from "./agent-answers.js";
 import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, chatHTML, errorLineHTML } from "./agent-views.js";
 
-export const INSTALL_POLL_MS = 2000;
-export const INSTALL_POLL_MAX = 150;                              // 5 хв: далі стан лишається як є, дизайнер натисне «Перевірити знову»
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
-const defaultEvery = (fn, ms) => { const h = setInterval(fn, ms); return () => clearInterval(h); };
+const SEAM_WARNED = new Set();                                    // шов `DEAI_AGENT_CLAUDE_CMD` попереджає один раз на завантаження сторінки (спільна множина модуля; тести дають свою)
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const POLL_MIN_MS = 4000;                                // `poll()` ходить на сервер не частіше: його кличе таймер острівця
 const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
 const TABS = new Set(["chat", "open", "work", "done"]);
 const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
+const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
 const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), e: b.edited });
 const arr = (x) => (Array.isArray(x) ? x : []);
 
@@ -3743,14 +4078,14 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, pinInfo = () => [], openPins = () => null, snapMark = null, every = defaultEvery, now = () => Date.now(),
-  sleep = defaultSleep, openedChats = new Set(),
+  client, task, space = "", key = "", onChange = () => {}, pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
+  sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: "", error: null, stop: null,
     tab: "chat", counts: {}, sending: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
-  let disposed = false, stopPoll = null;
+  let disposed = false;
   /* Знімок коментарів ОБОЛОНКИ на мить створення контролера міг бути ще від попередньої задачі (він скидається лише коли рамка перезавантажилась): перелік відкритих
      пінів вважаємо живим, лише коли знімок із того часу змінився. Без `snapMark` (тести) — завжди живий. */
   const mark0 = typeof snapMark === "function" ? snapMark() : undefined;
@@ -3761,6 +4096,17 @@ export function createAgentMode({
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; return null; } };
   const baseline = () => { const ids = liveIds(); st.known = Array.isArray(ids) ? new Set(ids) : null; };
+  /** Знімок рантайму з шовом `seam` (тест-режим `DEAI_AGENT_CLAUDE_CMD`): без видимого тексту, лише одне попередження в консолі на завантаження сторінки. */
+  const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
+  const rowOf = () => st.chats.find((c) => c && c.id === st.chatId) || null;
+  /** Відкриті запити чату (рядок чату): після перезавантаження вкладки, `reset` і `history reload` картки відновлюються з нього. */
+  const seed = () => { const r = rowOf(); if (r) seedPending(st.chat, r.pending); };
+  async function reloadChats() {
+    const c = await client.taskGet(task, "chats");
+    if (disposed) return;
+    st.chats = arr(c.chats);
+    seed();
+  }
 
   async function loadBatch() {
     const b = await client.taskGet(task, "batch");
@@ -3770,42 +4116,23 @@ export function createAgentMode({
   function openStream() {
     closeStream();
     st.chat = newChat();
+    seed();
     st.stop = st.chatId ? client.stream(task, st.chatId, (ev) => controller.onEvent(ev)) : null;
   }
   /** Потік чату — лише коли «Тут», середовище готове й чат є (і ще не відкритий): викликається після кожної зміни, що могла це дозволити. */
   function ensureStream() { if (!disposed && st.way === "inside" && ready() && st.chatId && !st.stop) openStream(); }
   /**
-   * «Чат» у «Тут» показує розмову, що закрита (канвас перезапускали, чат закрили на встановленні): її відкриває `session/load` — один раз на чат за завантаження сторінки
-   * (`openedChats` живе в оболонці), коли панель видима, вкладка — «Чат» і середовище готове. Повтор історії приходить потоком (`history reload`, далі повтор).
+   * «Чат» у «Тут» показує розмову, що закрита (канвас перезапускали, чат закрили): її відкриває `chat {action:'open'}` — один раз на чат за завантаження сторінки
+   * (`openedChats` живе в оболонці), коли панель видима, вкладка — «Чат» і середовище готове. Повтор власного журналу Deai приходить потоком (`history reload`, далі події з `replay:true`).
    */
   async function reopenIfClosed() {
     if (disposed || !st.shown || st.way !== "inside" || st.tab !== "chat" || !usable() || !st.chatId) return;
     const row = st.chats.find((c) => c && c.id === st.chatId);
-    if (!row || row.live !== "closed" || !row.acpSession || openedChats.has(row.id)) return;
+    if (!row || row.live !== "closed" || !row.sessionId || openedChats.has(row.id)) return;
     openedChats.add(row.id);
     await guard(async () => { await client.taskPost(task, "chat", { action: "open", chat: row.id }); row.live = "starting"; });
     ensureStream();
     changed(["composer"]);
-  }
-  /** Поки адаптер ставиться (`installing`), стан перечитується кожні 2 с ЛЕГКИМ `runtime` (стан адаптера рахується поза кешем; `fresh=1` кожні 2 с запускав би
-   *  `node`, `claude` і перевірку входу щоразу); коли він його покинув, — ОДНЕ `fresh=1`. Зупинка: інший стан, ліміт або `dispose`. */
-  function pollInstall() {
-    if (stopPoll || disposed) return;
-    let ticks = 0, busy = false;
-    const stop = () => { if (stopPoll) stopPoll(); stopPoll = null; };
-    stopPoll = every(async () => {
-      if (busy || disposed) return;
-      busy = true;
-      try {
-        st.runtime = await client.machineGet("runtime");
-        ticks += 1;
-        const left = !st.runtime || st.runtime.state !== "installing";
-        if (left || ticks >= INSTALL_POLL_MAX) stop();
-        if (left) { try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch { /* лишаємо легке читання */ } }
-        ensureStream();
-        changed(["head", "chat", "composer"]);
-      } catch { ticks += 1; if (ticks >= INSTALL_POLL_MAX) stop(); } finally { busy = false; }
-    }, INSTALL_POLL_MS);
   }
   /**
    * Перше читання: середовище, чати й пачка ПАРАЛЕЛЬНО (холодна проба середовища — до ~30 с — не тримає панель і лічильники острівця). Збій середовища не блокує решту;
@@ -3816,7 +4143,7 @@ export function createAgentMode({
       withRuntime ? client.machineGet("runtime") : Promise.resolve(null), client.taskGet(task, "chats"), client.taskGet(task, "batch"),
     ]);
     if (disposed) return false;
-    if (rt.status === "fulfilled" && rt.value) st.runtime = rt.value;
+    if (rt.status === "fulfilled" && rt.value) { st.runtime = rt.value; noteSeam(); }
     if (chats.status !== "fulfilled" || batch.status !== "fulfilled") return false;
     const c = chats.value, b = batch.value;
     st.way = c.way || "outside";
@@ -3827,7 +4154,7 @@ export function createAgentMode({
     st.loadFailed = false;
     if (st.way === "inside") baseline();                      // що вже лежить відкритим, сервер взяв у пачку сам (перший перегляд у «Тут»)
     ensureStream();
-    if (st.runtime && st.runtime.state === "installing") pollInstall();
+    noteSeam();
     reopenIfClosed();
     return true;
   }
@@ -3856,13 +4183,22 @@ export function createAgentMode({
         st.error = "ui-token"; closeStream(); changed(["chat"]);
         return;
       }
+      if (ev.type === "error" && ev.kind === "protocol") {          // не фатальна: нічого не показуємо й не перемальовуємо (перемальовка стерла б недообрану картку питання), лише консоль
+        if (!ev.replay) warn("agent: protocol error (non-fatal)");
+        return;
+      }
       applyEvent(st.chat, ev);
       if (ev.type === "state" && ev.local === true) closeStream();     // потік здався після всіх спроб: `st.stop` більше не «живий», відправка відкриє його наново
+      if (ev.type === "closed" && ev.reason === "task-moved") {         // задачу перенесли: чат тихо відкривається наново (без тексту), один раз на перенесення
+        const row = rowOf();
+        if (row) { row.live = "closed"; openedChats.delete(row.id); reopenIfClosed(); }
+      }
+      if (RELOAD_CHATS(ev)) reloadChats().then(() => changed(["chat", "composer"]), () => {});
       if (RELOAD_BATCH.has(ev.type)) loadBatch().then(() => changed(["head", "chat", "composer"]), () => {});
       const parts = partsFor(ev.type);
       if (parts.length) changed(parts);
     },
-    dispose() { disposed = true; closeStream(); if (stopPoll) stopPoll(); stopPoll = null; },
+    dispose() { disposed = true; closeStream(); },
     way: () => st.way,
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
     hostWanted: () => st.way === "inside" || (!st.loaded && st.loadFailed),
@@ -3939,6 +4275,11 @@ export function createAgentMode({
       }
       /* Картка дозволу чи питання закривається ОДРАЗУ (кнопки зникають, повторний клік другого запиту не шле); невдалий запит повертає її. */
       const card = Object.hasOwn(CARD_ACTS, name) ? CARD_ACTS[name] : null;
+      if (name === "ask-accept") {                                // сервер відхилив би питання без відповіді (`bad-answer`): не шлемо, картка лишається відкритою
+        const askRow = st.chat.byId.get("ask:" + data.request);
+        if (!askRow || askRow.answered !== null) return;
+        if (!answersComplete(askRow.questions, data.answers)) { st.error = "answer-incomplete"; changed(["chat"]); return; }
+      }
       if (card) {
         const row = st.chat.byId.get(card + ":" + data.request);
         if (row && row.answered !== null) return;
@@ -4008,18 +4349,11 @@ export function createAgentMode({
         await client.taskPost(task, "chat", { action: "delete", chat: st.chatId });
         closeStream(); st.chatId = null; st.chat = newChat();
         break;
-      case "rt-install": {
-        const r = await client.machinePost("runtime/install", {});
-        st.runtime = await client.machineGet("runtime");
-        if (r && r.result === "busy") throw Object.assign(new Error("busy"), { code: "install-busy" });   // агенти ще працюють: те саме речення, що й у рядку середовища
-        if (st.runtime && st.runtime.state === "installing") pollInstall();
-        break;
-      }
       case "rt-recheck": {
         try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch (e) { if (st.loaded) throw e; }
         if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }   // перше читання не вдалось — «Перевірити знову» повторює його
+        noteSeam();
         ensureStream();
-        if (st.runtime && st.runtime.state === "installing") pollInstall();
         break;
       }
       default: break;
@@ -4038,7 +4372,7 @@ Expected: all tests pass.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" mode-streams-while-not-ready mode-send-skips-chat-create mode-chat-id-is-the-row mode-text-not-cleared mode-error-swallowed mode-way-keeps-stream mode-turn-no-reload mode-dispose-leaks-stream mode-dispose-leaks-poll mode-paints-after-dispose mode-perm-wrong-field mode-cansend-ignored mode-install-never-polls mode-poll-unbounded mode-retry-skips-batch-add mode-restart-no-open mode-cancel-wrong-route mode-queue-cancel-payload mode-answers-dropped mode-config-wrong-field mode-batch-remove-ignores-pin mode-way-route-no-space mode-batch-sig-constant mode-send-failure-loses-text mode-double-send mode-queue-back-ignored mode-config-held-ignored mode-poll-unthrottled mode-external-flag-ignored mode-reconcile-readds-removed mode-reconcile-null-snapshot mode-reconcile-adds-in-outside mode-baseline-missing-on-way mode-chat-delete-keeps-stream mode-history-no-reload mode-key-ignored mode-poll-uses-fresh mode-poll-no-final-fresh mode-load-serial mode-clears-text-typed-meanwhile mode-init-no-retry mode-load-failure-not-flagged mode-recheck-no-reload mode-body-chat-when-not-ready mode-composer-when-not-ready mode-load-failed-hidden mode-stale-ignored mode-stale-keeps-stream mode-reopen-never mode-reopen-twice mode-reopen-hidden-panel mode-reopen-other-tab mode-card-not-pending mode-card-double-click mode-card-notfound-failure mode-card-failed-stays-pending mode-reconcile-ignores-snapshot-mark mode-tab-unchecked mode-edited-not-in-sig mode-waitingfor-not-in-sig
+python3 -B "$MUT/mutate.py" mode-streams-while-not-ready mode-send-skips-chat-create mode-chat-id-is-the-row mode-text-not-cleared mode-error-swallowed mode-way-keeps-stream mode-turn-no-reload mode-dispose-leaks-stream mode-paints-after-dispose mode-perm-wrong-field mode-cansend-ignored mode-retry-skips-batch-add mode-restart-no-open mode-cancel-wrong-route mode-queue-cancel-payload mode-answers-dropped mode-config-wrong-field mode-batch-remove-ignores-pin mode-way-route-no-space mode-batch-sig-constant mode-send-failure-loses-text mode-double-send mode-queue-back-ignored mode-config-held-ignored mode-poll-unthrottled mode-external-flag-ignored mode-reconcile-readds-removed mode-reconcile-null-snapshot mode-reconcile-adds-in-outside mode-baseline-missing-on-way mode-chat-delete-keeps-stream mode-history-no-reload mode-key-ignored mode-load-serial mode-clears-text-typed-meanwhile mode-init-no-retry mode-load-failure-not-flagged mode-recheck-no-reload mode-body-chat-when-not-ready mode-composer-when-not-ready mode-load-failed-hidden mode-stale-ignored mode-stale-keeps-stream mode-reopen-never mode-reopen-twice mode-reopen-hidden-panel mode-reopen-other-tab mode-card-not-pending mode-card-double-click mode-card-notfound-failure mode-card-failed-stays-pending mode-reconcile-ignores-snapshot-mark mode-tab-unchecked mode-edited-not-in-sig mode-waitingfor-not-in-sig mode-seam-warns-twice mode-seam-never-warns mode-protocol-repaints mode-protocol-replay-warns mode-seed-never mode-reset-no-chats-reload mode-task-moved-no-reopen mode-task-moved-any-reason mode-answers-incomplete-sent mode-recheck-seam-silent
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -4138,7 +4472,7 @@ const agmClient = createAgentClient({
 let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 const agmParts = new Set();
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
-const agmOpened = new Set();   // чати, які ЦЯ сторінка вже відкривала наново (`session/load`): один раз на чат, поки сторінку не перезавантажили
+const agmOpened = new Set();   // чати, які ЦЯ сторінка вже відкривала наново (`chat open`, повтор журналу): один раз на чат, поки сторінку не перезавантажили
 ```
 
 **Edit 21: `app/app.js`.**
@@ -4501,7 +4835,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 11: Live suite for the panel
 
-**Why.** The fake agent drives the real shell. Every test boots its own isolated machine (`boot` in `_agent-kit.mjs`: `startServer(…, { spaces })`, temporary `HOME` and `DEAI_HOME`, a guard that fails if the real `~/.deai` changed) and waits for the composer (not for an enabled tab: «Тут» is never disabled, carry-over 1) before typing (F24).
+**Why.** The fake `claude` of A1 (`tests/fixtures/claude/`, stream-json) drives the real shell through the seam `DEAI_AGENT_CLAUDE_CMD` (an argv list as JSON, honoured only when `isolation.isolated()` holds); the runtime states come from `DEAI_AGENT_RUNTIME_FAKE` (`ready`, `no-claude`, `not-logged-in`, `error`). No fake ACP agent and no adapter variable exist any more. Every test boots its own isolated machine (`boot` in `_agent-kit.mjs`: `startServer(…, { spaces })`, temporary `HOME` and `DEAI_HOME`, a guard that fails if the real `~/.deai` changed) and waits for the composer (not for an enabled tab: «Тут» is never disabled, carry-over 1) before typing (F24).
 1. A turn: the field has no placeholder, send is disabled without text, «Працює…» then the scenario's answer, tool rows folded into «Деталі».
 2. Permissions: a loop over every card of the scenario — only the offered buttons, each closed, the turn ends.
 3. Question: card, choose, «Відповісти», card closed.
@@ -4514,12 +4848,40 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 10. The environment is not ready (`DEAI_AGENT_RUNTIME_FAKE=not-logged-in`, the A2 seam): «Тут» stays enabled, the runtime card stands in place of chat and composer, the login command is in the card and the copy button puts it on the clipboard, «Перевірити знову» asks the runtime again.
 11. A pin selected in the mockup (the comment layer's own `select` message) switches the status segment to «Відкриті» so its card is visible (I2).
 12. A failed first read of the chats (route aborted) shows the load-failure card with «Перевірити знову» (I11) instead of an empty chat; after the route is restored the button loads the chat.
-Test 8 also asserts the controller key `space|task` (I1) through the `__dcAgm` hook. Tests 11 and 12 reuse bases already owned by this file (one base per file is enough: tests of one file run one after another), because A3's band `40000`–`40999` holds ten hundred-port lanes and all ten are taken.
-13. `agent-shell.test.mjs`: the token survives the service worker (Task 1), and a page-script `fetch('/app/')` still gets no token.
+Test 9 also pins carry-over 14 (the pin marker IS drawn in the frame: the comment layer lives in a shadow root that a page-side `querySelectorAll` cannot see, so it is no gap). Test 8 also asserts the controller key `space|task` (I1) through the `__dcAgm` hook. Tests 11, 12 and 13 reuse bases already owned by this file (one base per file is enough: tests of one file run one after another), because A3's band `40000`–`40999` holds ten hundred-port lanes and all ten are taken.
+13. A reload while a permission card is open (`long_perm`): one card, never two, and it still answers (the stream's ring replays the request, so the `pending` seeding guard is killed by the unit rows `mode-seed-never` and `model-seed-*`, not by this live test).
+14. A page opened WITHOUT `quietAgentsOffer` and without a seam, twice: no offer dialog, no `.claude` and no `.claude.json` in the run's `HOME`, `GET /api/agent/runtime` answers `no-claude` (pins the Task 11 Step 0 fixture default; on a machine without `claude` the `HOME` assertions cannot fail, the dialog and the runtime state still can).
+15. `agent-shell.test.mjs`: the token survives the service worker (Task 1), and a page-script `fetch('/app/')` still gets no token.
 
-**Files:** Create `tests/live/_agent-kit.mjs`, `tests/live/agent-mode.test.mjs`, `tests/live/agent-shell.test.mjs`.
+**Files:** Create `tests/live/_agent-kit.mjs`, `tests/live/agent-mode.test.mjs`, `tests/live/agent-shell.test.mjs`; Modify `tests/live/fixture.mjs` (carry-over 15, Step 0).
 
 **Dedicated reviewer:** no.
+
+- [ ] **Step 0: Keep the existing live suite green (carry-over 15; do this FIRST)**
+
+**Found.** With A1+A2+A3 applied, `tests/live/agent-interaction.test.mjs` failed 8 of its 11 tests, the 20 tests of `canvas.test.mjs` after its first one, and the tests of `autoshoot`, `bar-centre`, `aim-polish`, `agent-task-edit` and `agent-connect` failed too, all with «`<div class="cv-ask-scrim">` intercepts pointer events» or a missing element behind it. The dialog is the 0.42 offer «Підключити агента до простору «…»?» (`.cv-ask-scrim .ao`, the row `data-state="missing"`, the buttons «Підключити» and «Не зараз»). Bisected on 11.12: it is NOT Task 1 (the token) but the A3 page itself. Since A3 the controller reads `GET /api/agent/runtime` on every page load; without a seam the A1 runtime then RUNS the real `claude` (`--version`, the login check), and that program writes `~/.claude` and `~/.claude.json` into the run's `HOME`. The next read of `GET /api/agents-md` sees `~/.claude`, marks Claude Code as `detected`, and the shell opens the offer once per space and version (`dc-agents-offer:<space>`) over the second page of every test. (The probe also breaks the hermetic rule: a fixture started WITHOUT the `spaces` option keeps the developer's own `HOME`, so a real `claude` would touch the developer's real `~/.claude`.) The offer itself is a real feature with its own tests (`agents-offer.test.mjs`); the fault is the shared fixture, which lets a real `claude` run. Fix it in that ONE place, so EVERY live test (existing and new) starts a server that never runs `claude`:
+
+**Edit 33: `tests/live/fixture.mjs`.**
+
+Find (exactly once):
+
+```js
+      DEAI_NO_UPDATE_CHECK: "1", DEAI_FEEDBACK_URL: "", DEAI_FEEDBACK_KEY: "",
+```
+
+Replace with:
+
+```js
+      DEAI_NO_UPDATE_CHECK: "1", DEAI_FEEDBACK_URL: "", DEAI_FEEDBACK_KEY: "",
+      /* ⛔ Справжнього `claude` у живих тестах нема: з A3 кожне завантаження сторінки читає `GET /api/agent/runtime`, а справжній рантайм
+         запускає `claude` (він пише `~/.claude` і `~/.claude.json` у домівку прогону → у просторі зʼявляється «знайдений» Claude Code і
+         діалог «Підключити агента» накриває кожен тест, що його не гасить). Тест, якому потрібен інший стан, шле власний шов у `env`. */
+      ...(env.DEAI_AGENT_CLAUDE_CMD || env.DEAI_AGENT_RUNTIME_FAKE ? {} : { DEAI_AGENT_RUNTIME_FAKE: "no-claude" }),
+```
+
+(`isolation.isolated()` holds in every fixture server because `DC_TASKS_FILE` is always set, so the seam is honoured; a test that sets `DEAI_AGENT_CLAUDE_CMD` gets the runtime of the fake `claude`, a test that sets `DEAI_AGENT_RUNTIME_FAKE` gets that state.)
+
+Run `node --test --import ./tests/live/_env.mjs tests/live/agent-interaction.test.mjs tests/live/canvas.test.mjs tests/live/autoshoot.test.mjs tests/live/bar-centre.test.mjs tests/live/aim-polish.test.mjs tests/live/agent-task-edit.test.mjs tests/live/agent-connect.test.mjs`: `# fail 0`. Then run the WHOLE existing live suite once (`node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/*.test.mjs`, one browser at a time); a failure with another cause is reported, not hidden. Test 14 of `agent-mode.test.mjs` pins this fixture default. `quietAgentsOffer` stays as it is in the files that already use it (they test the offer's neighbours) and in A3's own `boot`.
 
 - [ ] **Step 1: Write the kit and the tests**
 
@@ -4528,11 +4890,13 @@ Create `tests/live/_agent-kit.mjs`:
 
 ```js
 /**
- * Спільне для живих тестів панелі «Агент»: ізольований канвас із ПІДРОБНИМ ACP-агентом (`startServer(…, { spaces })`: тимчасові `HOME` і `DEAI_HOME`;
- * без цього шов `DEAI_AGENT_ADAPTER_CMD` ігнорується, а під ногами був би справжній `~/.deai`), відкриття «Тут», поле й кнопка відправки, пін агента й
- * читання пачки. Номерів портів тут нема: бази стоять у самих файлах (`live-ports.test.mjs` бачить їх лише там).
+ * Спільне для живих тестів панелі «Агент»: ізольований канвас із ПІДРОБНИМ `claude` з A1 (`startServer(…, { spaces })`: тимчасові `HOME` і `DEAI_HOME`;
+ * шов `DEAI_AGENT_CLAUDE_CMD` діє лише в ізольованому прогоні, а під ногами без `spaces` був би справжній `~/.deai`), відкриття «Тут», поле й кнопка відправки,
+ * пін агента й читання пачки. Номерів портів тут нема: бази стоять у самих файлах (`live-ports.test.mjs` бачить їх лише там).
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -4540,27 +4904,37 @@ import { VIEW, stop, waitBarReady, quietAgentsOffer } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const FAKE = (scenario) => JSON.stringify(["python3", "-B", path.join(ROOT, "tests/fixtures/acp/fake_agent.py"), path.join(ROOT, "tests/fixtures/acp/scenarios", `${scenario}.ndjson`)]);
+/**
+ * Значення `DEAI_AGENT_CLAUDE_CMD` для сценарію підробного `claude` (назви — `SCENARIOS` у `tests/fixtures/claude/scenarios.py`): сценарій і журнал лежать у новій тимчасовій теці,
+ * початок команди дає `seam_argv` (бігун дописує прапори `claude` після `--`). Нічого, крім Python з фікстур, не запускається.
+ */
+export function FAKE(scenario) {
+  const dir = mkdtempSync(path.join(tmpdir(), "deai-a3-claude-"));
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], sys.argv[3]), sys.argv[2] + '/claude.log')))";
+  return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, scenario], { encoding: "utf8" }).trim();
+}
 export const MOCKUP = (p) => `<!doctype html><html><body><h1>${p}</h1></body></html>`;
 export const COUNTER = ".ds-island__counter";
 export const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 export const P = "#agent-panel";
 
-/** `scenario` — файл у `tests/fixtures/acp/scenarios`; `null` — без шва адаптера (середовище «не встановлено»). `env` дописується до оточення сервера. */
-export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env = {}) {
+/** `scenario` — назва сценарію підробного `claude` (`SCENARIOS`); `null` — без шва команди (стан рантайму тоді задає `env.DEAI_AGENT_RUNTIME_FAKE`). `env` дописується до оточення сервера. */
+export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env = {}, { quiet = true } = {}) {
   const tasks = Object.fromEntries(taskIds.map((id) => [id, { dir: taskFixture({ html: MOCKUP }).dir, title: `Задача ${id}` }]));
   const server = await startServer(null, {
-    portBase, env: { ...(scenario ? { DEAI_AGENT_ADAPTER_CMD: FAKE(scenario) } : {}), ...env },
+    portBase, env: { ...(scenario ? { DEAI_AGENT_CLAUDE_CMD: FAKE(scenario) } : {}), ...env },
     spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks }],
   });
   t.after(() => stop(server.child));
   assert.ok(path.resolve(server.deaiHome).startsWith(path.resolve(tmpdir())) || path.resolve(server.deaiHome).startsWith("/private" + path.resolve(tmpdir())), "DEAI_HOME ізольований у тимчасовій теці");
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
-  await quietAgentsOffer(context);
+  if (quiet) await quietAgentsOffer(context);       // `quiet: false` — як відкривають сторінку старі тести (тест 14)
   const page = await context.newPage();
   page.__errors = [];
+  page.__warns = [];                               // `console.warn` сторінки: шов `DEAI_AGENT_CLAUDE_CMD` пише одне попередження, а на картці тексту не має
   page.on("pageerror", (e) => page.__errors.push(String(e.message ?? e)));
+  page.on("console", (m) => { if (m.type() === "warning") page.__warns.push(m.text()); });
   await page.goto(`${server.url}/app/`);
   await waitBarReady(page, 15000);
   return { server, page, context, dirs: Object.fromEntries(Object.entries(tasks).map(([id, x]) => [id, x.dir])) };
@@ -4624,11 +4998,11 @@ Create `tests/live/agent-mode.test.mjs`:
 
 ```js
 /**
- * Режим агента «Тут» (A3, панель) проти ПІДРОБНОГО ACP-агента: жодного справжнього `claude`, адаптера чи мережі. Кожен тест піднімає ізольовану
- * машину (`startServer(…, { spaces })`: тимчасові `HOME` і `DEAI_HOME`, інакше шов `DEAI_AGENT_ADAPTER_CMD` ігнорується й під ногами був би справжній
+ * Режим агента «Тут» (A3, панель) проти ПІДРОБНОГО `claude` з A1 (stream-json): жодного справжнього `claude` чи мережі. Кожен тест піднімає ізольовану
+ * машину (`startServer(…, { spaces })`: тимчасові `HOME` і `DEAI_HOME`, інакше шов `DEAI_AGENT_CLAUDE_CMD` ігнорується й під ногами був би справжній
  * `~/.deai`) і відкриває `/app/` звичайного простору з однією задачею.
  *   1 хід: поле без плейсхолдера, «Відправити» вимкнено без тексту → текст → «Працює…» → відповідь сценарію, службові рядки в «Деталях»
- *   2 дозвіл: ЦИКЛ по всіх картках сценарію `permission` (їх кілька підряд): лише запропоновані кнопки, кожну закрито, хід завершено
+ *   2 дозвіл: ЦИКЛ по всіх картках сценарію `perm_two_writes` (їх кілька підряд): лише запропоновані кнопки, кожну закрито, хід завершено
  *   3 питання: картка → вибір варіанта (переживає перемальовку чату) → «Відповісти» → картка закрита
  *   4 спосіб і вкладки: «Зовні» ховає чат, вкладка «Відкриті» показує картки правок, «Чат» повертає; «Огляд» не має способів зовсім
  *   5 токен: КОЖНА відправка отримує `403 ui-token` (page.route) → рівно один запит, один тост «Оновити сторінку», сторінка сама не перезавантажена; після кліку по дії відправка працює
@@ -4637,14 +5011,18 @@ Create `tests/live/agent-mode.test.mjs`:
  *   6 ізоляція: `DEAI_HOME` лежить під тимчасовою теку, жодного нащадка підробного агента після зупинки сервера
  *  10 середовище не готове: «Тут» не вимкнено, картка рантайму замість чату, команда входу копіюється
  *  11 вибір піна в макеті вмикає вкладку статусу; 12 збій читання чатів — картка з «Перевірити знову»
+ *  14 фікстура герметична: справжній `claude` не запускається, діалог «Підключити агента» не накриває сторінку (carry-over 15)
+ *  13 перезавантаження з відкритим запитом: картка лишається одна й відповідь доходить (охоронець засіву `pending` — одиничні тести: потік сам повторює запит із кільця, тож живий тест його не вбиває)
  *   9 пачка: пін, залишений у «Тут», лягає в пачку з ОБОЛОНКИ (рамка коментатора токена не має), чип із ×; × лишає пін відкритим коментарем і вдруге його не додає; пін у пачці не «чекає агента» на острівці
- * Кожен тест чекає готовності середовища до кліку «Тут» (вкладка вимкнена, поки рантайм не `ready`).
+ * Кожен тест чекає поля відправки (вкладка «Тут» не вимикається ніколи). Файл закінчується `guardRealDeai()`: це ОСТАННІЙ тест модуля (carry-over 18).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { guardRealDeai, stop } from "./_spaces-kit.mjs";
+import { guardRealDeai, stop, waitBarReady } from "./_spaces-kit.mjs";
 import { COUNTER, MODE, P, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const TURN_PORT_BASE = 40000;
@@ -4660,7 +5038,6 @@ const CHIPS_PORT_BASE = 40800;
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
-guardRealDeai();
 const boot = (...a) => bootKit(browser, ...a);
 
 test("1: хід — поле без плейсхолдера, «Відправити» вмикається текстом, відповідь сценарію в чаті, службові рядки згорнуті", async (t) => {
@@ -4676,11 +5053,13 @@ test("1: хід — поле без плейсхолдера, «Відправи
   assert.ok((await page.textContent(`${P} .agc-msg--agent`)).trim().length > 0);
   await page.waitForSelector(`${P} .agc-user`);
   assert.equal(await field(page).inputValue(), "", "текст очищено після відправки");
+  assert.equal(page.__warns.filter((w) => /seam/.test(w)).length, 1, "шов тест-режиму: одне попередження в консолі на завантаження сторінки");
+  assert.equal(await page.locator(`${P} .agc-rt`).count(), 0, "готове середовище картки не показує (шов тексту не має)");
   assert.deepEqual(page.__errors, []);
 });
 
 test("2: дозволи — цикл по всіх картках сценарію: лише запропоновані кнопки, кожну закрито, хід завершується", async (t) => {
-  const { page } = await boot(t, PERM_PORT_BASE, "permission");
+  const { page } = await boot(t, PERM_PORT_BASE, "perm_two_writes");
   await openInside(page);
   await field(page).fill("run it");
   await send(page).click();
@@ -4702,8 +5081,8 @@ test("2: дозволи — цикл по всіх картках сценарі
   assert.deepEqual(page.__errors, []);
 });
 
-test("3: питання — картка, вибір варіанта, «Відповісти», картка закрита", async (t) => {
-  const { page } = await boot(t, ASK_PORT_BASE, "question");
+test("3: питання — картка з двома питаннями (одне з вибором, одне з кількома), «Відповісти» не йде, поки не відповіли на обидва; тоді картка закрита", async (t) => {
+  const { page } = await boot(t, ASK_PORT_BASE, "ask");
   await openInside(page);
   await field(page).fill("ask me");
   await send(page).click();
@@ -4712,8 +5091,20 @@ test("3: питання — картка, вибір варіанта, «Від�
   await card.locator('input[type="radio"]').first().check();
   await page.evaluate(() => window.__dcAgmChat());                 // перемальовка чату (так діє будь-яка подія потоку): недообраний варіант її переживає
   assert.equal(await card.locator('input[type="radio"]').first().isChecked(), true, "вибір радіо не зник після перемальовки чату");
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/answer$/.test(new URL(r.url()).pathname)) posts.push(JSON.parse(r.postData())); });
+  await card.locator('[data-agm-act="ask-accept"]').click();       // друге питання без відповіді: сервер відхилив би, тож запит не йде, лишається один рядок
+  await page.waitForTimeout(600);
+  assert.equal(posts.length, 0, "не на всі питання відповіли: запиту нема");
+  assert.match(await page.locator(`${P} .agc-turn--err`).textContent(), /Дайте відповідь на кожне питання/);
+  await card.locator('input[type="checkbox"]').first().check();
   await card.locator('[data-agm-act="ask-accept"]').click();
+  await page.waitForFunction(() => true);
   await card.locator(".agc-card__done").waitFor({ timeout: 10000 });
+  assert.equal(posts.length, 1);
+  assert.deepEqual(Object.keys(posts[0].answers), ["question_0", "question_1"], "ключі як в A1 `build_answers`");
+  assert.equal(posts[0].answers.question_0, "accent", "значення — підпис варіанта");
+  assert.deepEqual(posts[0].answers.question_1, ["header"]);
   assert.deepEqual(page.__errors, []);
 });
 
@@ -4771,7 +5162,7 @@ test("5: застарілий токен — кожна відправка от�
   assert.equal(page.__errors.filter((e) => !/ui-token/.test(e)).length, 0, "інших помилок сторінки нема");
 });
 
-test("6: ізоляція — після зупинки сервера нащадків підробного агента немає", async (t) => {
+test("6: ізоляція — після зупинки сервера нащадків підробного claude немає", async (t) => {
   const { server, page } = await boot(t, ISO_PORT_BASE, "turn_text");
   await openInside(page);
   await field(page).fill("hi");
@@ -4779,17 +5170,17 @@ test("6: ізоляція — після зупинки сервера наща�
   await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 });
   const pid = server.child.pid;
   const kids = () => spawnSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" }).stdout.split("\n")
-    .filter((l) => /fake_agent\.py/.test(l) && new RegExp(`^\\s*\\d+\\s+${pid}\\s`).test(l));
-  assert.ok(kids().length >= 1, "поки сервер живий, підробний агент — його дитина");
-  /* serve.py не має обробника SIGTERM: агент завершується, бо закривається його stdin, — тому чекаємо, а не припускаємо. */
+    .filter((l) => /fake_claude\.py/.test(l) && new RegExp(`^\\s*\\d+\\s+${pid}\\s`).test(l));
+  assert.ok(kids().length >= 1, "поки сервер живий, підробний claude — його дитина");
+  /* A2 Task 6: SIGTERM і SIGHUP — нормальний вихід сервера (дітей зупиняє `atexit`); підробний claude, чий батько зник, виходить сам (код 96) — тому чекаємо, а не припускаємо. */
   await stop(server.child);
   let left = kids();
   for (let i = 0; i < 40 && left.length; i++) { await new Promise((r) => setTimeout(r, 250)); left = kids(); }
-  assert.deepEqual(left, [], "після зупинки сервера нащадків агента не лишилось");
+  assert.deepEqual(left, [], "після зупинки сервера нащадків claude не лишилось");
 });
 
 test("7: меню режиму — пункт шле один запит config, меню закривається, підписи режимів наші (без bypass)", async (t) => {
-  const { page } = await boot(t, MENU_PORT_BASE, "config_echo");
+  const { page } = await boot(t, MENU_PORT_BASE, "turn_text");
   await openInside(page);
   await field(page).fill("hi");
   await send(page).click();
@@ -4835,8 +5226,13 @@ test("9: пін, залишений у «Тут», сам лягає в пачк
   await openInside(page);
   const chips = page.locator(`${P} [data-agm-act="batch-remove"]`);
   assert.equal(await chips.count(), 0, "пачка порожня, чипів нема");
-  await addPin(page, "Перша правка", 60);
+  const box = await page.locator("#frame").boundingBox();
+  const h1 = await page.locator("#frame").contentFrame().locator("h1").boundingBox();
+  await addPin(page, "Перша правка", Math.round(h1.y - box.y + h1.height / 2));      // клік по заголовку макета: пін має елемент, до якого прив'язується
   await chips.first().waitFor({ timeout: 15000 });
+  /* Carry-over 14: маркер піна в рамці є — це НЕ прогалина A3. Шар коментатора живе в shadow-DOM (`[data-comment-layer]`), тому `querySelectorAll` зі сторінки його не бачить, а локатор Playwright бачить.
+     Маркера нема лише в піна, поставленого в порожнє місце сторінки (без елемента, до якого прив'язати), — так само й поза режимом «Тут»; решта цього тесту ставить саме такі піни. */
+  await page.locator("#frame").contentFrame().locator("[data-comment-layer] .pin:not(.draft)").first().waitFor({ state: "attached", timeout: 10000 });
   await addPin(page, "Друга правка", 160);
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
   assert.equal((await batchOf(page)).length, 2, "сервер тримає обидва піни в пачці");
@@ -4871,6 +5267,40 @@ test("9: пін, залишений у «Тут», сам лягає в пачк
   await back.locator('[data-agm-act="retry"]').waitFor();
   assert.equal((await batchOf(page)).length, 1, "повернений пін знову в пачці");
   assert.deepEqual(page.__errors, []);
+});
+
+test("13: сторінку перезавантажили, поки агент чекає дозволу: відкрита картка лишається одна (кільце потоку й рядок чату `pending` її не дублюють); відповідь доходить, хід завершується", async (t) => {
+  const { page } = await boot(t, PERM_PORT_BASE, "long_perm");
+  await openInside(page);
+  await field(page).fill("write it");
+  await send(page).click();
+  const open = `${P} .agc-card--perm:not(:has(.agc-card__done))`;
+  await page.locator(open).first().waitFor({ timeout: 20000 });
+  const request = await page.locator(open).first().getAttribute("data-request");
+  await page.reload();
+  await page.waitForSelector(COUNTER, { timeout: 15000 });
+  await openInside(page);
+  const card = page.locator(`${P} .agc-card--perm[data-request="${request}"]`);
+  await card.waitFor({ timeout: 20000 });
+  assert.equal(await page.locator(`${P} .agc-card--perm`).count(), 1, "одна картка: рядок чату й кільце потоку не дублюють її");
+  await card.locator('[data-option="allow_once"]').click();
+  await card.locator(".agc-card__done").waitFor({ timeout: 10000 });
+  assert.deepEqual(page.__errors, []);
+});
+
+test("14: фікстура герметична: завантаження сторінки не запускає справжній `claude` (домівка прогону без `.claude`), рантайм каже `no-claude`, діалог «Підключити агента» не зʼявляється (carry-over 15)", async (t) => {
+  const { page, server } = await boot(t, WAY_PORT_BASE, null, ["t1"], {}, { quiet: false });   // БЕЗ `quietAgentsOffer` і без шва: так відкривають сторінку всі старі тести
+  await page.reload();                                                    // друге завантаження: саме на ньому спрацьовувала пропозиція
+  await waitBarReady(page, 15000);
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator(".cv-ask-scrim").count(), 0, "пропозиція «Підключити агента» не накриває сторінку");
+  assert.equal(existsSync(path.join(server.home, ".claude")), false, "справжній `claude` не запускався: тека `.claude` у домівці прогону не зʼявилась");
+  assert.equal(existsSync(path.join(server.home, ".claude.json")), false);
+  const state = await page.evaluate(async () => {                         // з сторінки: сервер вимагає `Origin` і токен оболонки
+    const r = await fetch("/api/agent/runtime", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "" } });
+    return (await r.json()).state;
+  });
+  assert.equal(state, "no-claude", "стан задає шов фікстури, а не машина розробника");
 });
 
 test("10: середовище не готове — «Тут» не вимкнено, замість чату й поля стоїть картка рантайму; команда входу лежить у картці й копіюється; «Перевірити знову» перечитує", async (t) => {
@@ -4926,6 +5356,8 @@ test("12: збій завантаження чатів — картка з «П�
   await again.click();
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 });
+
+guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився
 ```
 
 Create `tests/live/agent-shell.test.mjs`:
@@ -4947,7 +5379,6 @@ const SHELL_PORT_BASE = 40900;
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
-guardRealDeai();
 
 const probe = (page) => page.evaluate(async () => {
   const meta = document.querySelector('meta[name="deai-ui"]')?.content ?? null;
@@ -4969,6 +5400,8 @@ test("1: перезавантаження під контролем service work
   assert.equal(viaFetch, false, "скрипт сторінки токена з оболонки не дістає");
   assert.deepEqual(page.__errors, []);
 });
+
+guardRealDeai();                                                   // ОСТАННІЙ тест модуля
 ```
 
 - [ ] **Step 2: Run them**
@@ -4986,7 +5419,7 @@ Expected: both tests pass (the nine `*_PORT_BASE` constants of `agent-mode.test.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" app-menu-fires-twice app-gate-overview-open app-cards-render-wipes-host app-host-visible-on-every-tab app-enter-does-not-send app-send-button-stays-disabled app-controller-survives-task-switch app-reconcile-not-wired app-host-hidden-on-load-failure app-chat-repaint-forgets-answers app-stale-no-toast app-stale-auto-reloads app-focus-no-tab app-login-copy-dead
+python3 -B "$MUT/mutate.py" app-menu-fires-twice app-gate-overview-open app-cards-render-wipes-host app-host-visible-on-every-tab app-enter-does-not-send app-send-button-stays-disabled app-controller-survives-task-switch app-reconcile-not-wired app-host-hidden-on-load-failure app-chat-repaint-forgets-answers app-stale-no-toast app-stale-auto-reloads app-focus-no-tab app-login-copy-dead fixture-runs-real-claude
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -4995,7 +5428,7 @@ Expected: every line says `killed`, the last line reports `not killed: 0, orphan
 
 ```bash
 git add -- tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(agent): live suite for the «Тут» panel against the fake agent" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(agent): live suite for the «Тут» panel against the fake claude" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs tests/live/fixture.mjs
 ```
 
 ## Task 12: All mutations and the gates
@@ -5008,42 +5441,51 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 python3 -B "$MUT/mutate.py" all
 ```
 
-Expected: `190` result lines, all `killed` (no `SURVIVED`, no `BAD-ANCHOR`, no `TIMEOUT`), then `rows: 190, not killed: 0, orphans: 0` (no `serve.py`, `fake_agent.py` or Chromium process left behind by a mutated run; a mutation that hangs is reported as `TIMEOUT`, never as a kill).
+Expected: `226` result lines, all `killed` (no `SURVIVED`, no `BAD-ANCHOR`, no `TIMEOUT`), then `rows: 226, not killed: 0, orphans: 0` (no `serve.py`, `fake_claude.py` or Chromium process left behind by a mutated run; a mutation that hangs is reported as `TIMEOUT`, never as a kill).
 
 - [ ] **Step 2: Gates**
 
 ```bash
 node --check app/app.js
 node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-python3 -B -m unittest discover -s tests -p "test_*.py" 2>&1 | tail -3
+# Python: the per-group recipe of Task 0 (the whole discover takes ~22 minutes; groups under 9 minutes each, plus bin and app), always `python3 -B`, a throwaway HOME and DEAI_HOME
+python3 -B -m unittest tests.test_agent_shell_sw tests.test_agent_http tests.test_agent_routes 2>&1 | tail -3
 node --test --import ./tests/live/_env.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs tests/live/agents-md.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"
 grep -rn "/Users/\|/home/" app/agent-*.js app/agent-mode.css tests/agent-*.test.mjs tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs tests/test_agent_shell_sw.py | wc -l
 git status --short
 ```
 
-Expected: no syntax error; unit `# fail 0`; Python `OK`; live `# fail 0` (`agents-md` is the neighbour that owns the old `.agm` classes and must stay green); the path count is `0`; the status shows only files that are not part of this plan.
+Expected: no syntax error; unit `# fail 0`; Python `OK`; live `# fail 0` for the three named files (`agents-md` is the neighbour that owns the old `.agm` classes and must stay green); the whole live suite has no failure that the baseline (A1+A2 without A3) does not have — measured on 11.12: `aim-polish.test.mjs` test 6 fails on the baseline too (not A3's), run it alone on the baseline before reporting it; the path count is `0`; the status shows only files that are not part of this plan.
 
 - [ ] **Step 3: Hand-off to A4**
 
 Plan A4 starts from this commit. It relies on: the controller without `prefill` (A4 adds it), the `agent-mode.css` queue block, `_agent-kit.mjs` (`boot`, `openInside`, `openInsideRaw`, `addPin`, `persisted`, `batchOf`, `goTask`), the live port band `40000`–`40999` being taken, and the following changes of round 2 (A4 must follow them):
 - the client option `reloadToken` is gone: `createClient({ …, onStale })`; token recovery is a page reload behind the toast «Оновити сторінку» (the shell's `agmStale`), there is no automatic reload and no second request after a `403 ui-token`;
 - `createAgentMode({ …, key, snapMark, openedChats })`: the controller is keyed `space|task` and `init()` is a bounded retry (it resolves after the first successful read or after `INIT_TRIES` failures);
-- the runtime card is the controller's `bodyHTML()` in place of the chat; `runtimeRowHTML(snapshot)` now maps `adapter.error` codes itself and has the buttons `rt-install`, `rt-copy` (login command) and `rt-recheck`; `app.js` handles `rt-copy` with `frCopy`, so A4 reuses that helper and needs no second copy handler for the login command;
+- the runtime card is the controller's `bodyHTML()` in place of the chat; `runtimeRowHTML(snapshot)` takes the A1 snapshot plus the A2 `busy` and has the buttons `rt-copy` (login command) and `rt-recheck` only — there is no `rt-install`, no `runtime/install` route, no install polling, no `every` option of `createAgentMode` and no adapter or node row (carry-over 3, 4, 10 are obsolete, so A4's Settings must not add any); `app.js` handles `rt-copy` with `frCopy`, so A4 reuses that helper and needs no second copy handler for the login command; the card marks the test seam with `data-seam` only;
+- the chat model has no `title` event or field and no `options` list: `chat.config` is `{sessionId, model, mode, effort, held, pending}`; the model table (`MODELS`, `EFFORTS`) and the UI modes (`UI_MODES`: `manual`, `acceptEdits`, `plan`, `auto`) live in `agent-views.js`; there is no fast mode anywhere — A4's Settings defaults come from the same table;
+- `chat.usage` is `{used, size, cost, rate}`, the `turnEnd` row stores `usage`, `cost`, `denials`, `contextWindow` and `chat.commands` holds the command list: all stored, none drawn — A4's context ring and the `/compact` popover read them; `chat.closedReason` and the quiet `task-moved` reopen are in the controller;
+- `createAgentMode` takes `warn` and `warned` (the one `console.warn` per page load for the seam) and keeps the `pending` cards of the chats row (`seedPending`): A4's background ask can read the same list for tasks that are not open;
+- the question card sends `answers` in the A1 `build_answers` shape (`question_N`, `question_N_custom`, original option labels) and `answersComplete` gates the send; the permission card has no «Завжди» for `ExitPlanMode` and when `truncated` or `overflow`;
+- the live suite drives the fake `claude` (`FAKE(scenario)` in `_agent-kit.mjs` builds `DEAI_AGENT_CLAUDE_CMD` from `scenarios.py`), `DEAI_AGENT_RUNTIME_FAKE` drives the runtime state, and `guardRealDeai()` is the LAST test of each A3 live file (A4's files already do this); `fixture.mjs` now starts every live server with `DEAI_AGENT_RUNTIME_FAKE=no-claude` unless the test sets a seam (no real `claude` runs in any live test; without it the offer «Підключити агента» covers existing tests);
 - `triggerHTML(id, label, held, extra)` has a fourth parameter, `waysHTML({ way })` has no readiness input, `statusHTML` takes `counts` for the DS badges.
 
 ## Self-review
 
-**Spec A7 coverage.** Panel head with ways tabs before search and close — Tasks 6, 8, 10. Status segment with DS badges — Tasks 6, 8. Chat (pin rows, minimal rendering, «Працює…» with shimmer and activity, «Деталі», permission card, per-pin results, error cards) — Tasks 3, 5, 6, 7. Docked composer (chips with ×, the DS field, «↑ N» inside the send button, Stop beside send, send queues, config menus from the options, the «Авто» mark, the held value «з наступного ходу») — Tasks 6, 9, 10. «Зовні» unchanged — Tasks 8, 10, live test 4. Hover popover and addressee untouched; «Додати» on an agent pin joins the batch — Tasks 9, 10, live test 9. The runtime card in place of the chat with the login command and its copy button — Tasks 6, 9, live test 10. Strings — Task 2.
+**Spec A7 coverage.** Panel head with ways tabs before search and close — Tasks 6, 8, 10. Status segment with DS badges — Tasks 6, 8. Chat (pin rows, minimal rendering, «Працює…» with shimmer and activity, «Деталі», permission card, per-pin results, error cards) — Tasks 3, 5, 6, 7. Docked composer (chips with ×, the DS field, «↑ N» inside the send button, Stop beside send, send queues, config menus from the `config` event (the Deai-side model table, UI modes and efforts), the «Авто» mark, the held value «з наступного ходу») — Tasks 6, 9, 10. «Зовні» unchanged — Tasks 8, 10, live test 4. Hover popover and addressee untouched; «Додати» on an agent pin joins the batch — Tasks 9, 10, live test 9. The runtime card in place of the chat with the login command and its copy button — Tasks 6, 9, live test 10. Strings — Task 2.
 
 **Review findings, round 1.** F1 Task 6 (option shape in the view and in the fixture) · F2 Task 6 · F3 Task 9 · F4 Task 5 · F5 Task 7 (`agc-`) · F6 Task 11 (`boot`) · F7 Tasks 7, 10 · F8 Task 10 · F9 Task 9 · F12 Task 10, live test 7 · F13 Tasks 3, 6, 8, 9, 10 · F15 Tasks 3, 4, 9 · F16 superseded by B1 · F18 Task 9 (a unit test and a mutation row per route) · F19 Task 6 · F20 Tasks 2, 6, 10 · F22 live test 6 · F23 the nine constants · F24 `openInside`. Settings (F10), background ask (F11), update-busy (F14), the full live suite (F17), the release (F21) and the port band of A4 are in plan A4.
 
 **Review findings, round 2.** B1 Tasks 4, 9, 10, live test 5 (`onStale`, the toast, no auto-reload, rows `client-stale-*`, `mode-stale-*`, `app-stale-*`) · I1 Tasks 9, 10, live test 8 (`space|task`) · I2 Tasks 8, 10, live test 11 (`tabOfKey`, `agmFocusTab`) · I3 Tasks 3, 5, 10 (`partsFor`, unique radio names, snapshot and restore, live test 3) · I4 Task 9 (plain `runtime` polling plus one `fresh=1`, `Promise.allSettled` first read) · I5–I7 the validation (`TIMEOUT` is not a kill, own-group kill, orphan report, restore at exit) · I8 Tasks 6, 3 (no `error.text`, raw titles, `own()` lookups, negative assertions) · I9 Tasks 6, 8, 10 (Авто mark, login card and copy button, badges, limit and billing text, held mark) · I10 Tasks 3, 9 · I11 Tasks 6, 9, live tests 10 and 12 · M1–M5 accepted and done where they touch this plan · M6 is a hand check of A4 · M7 Task 4 (parking of the stream) · carry-over 1–6 and 8–10 as noted in Tasks 0, 1, 6, 9.
 
+**Review round 3 (11.12): adjustment to the implemented stream-json A1 (94b7aa62) and the A2 plan (6a8c14d5).** The ACP adapter, node and install rows are gone; the runtime card reads the A1 snapshot plus `busy`; the menus follow the A2 `config` event; permission cards use the A1 option strings and `full`/`truncated`/`overflow`; question cards send `answers` in the A1 shape; the chat is rebuilt from the A2 journal and the `pending` list of the chats row; all A1 error kinds plus `task-missing` have human sentences; `closed task-moved` reopens quietly; the fake `claude` and the two seams replace the fake ACP agent; the live suite (carry-over 15) first stops the shared fixture from running a real `claude`, then runs against the fake one. Where A2 and the spec differ on the wire A2 wins; on UX the spec wins (rows in Appendix A: every new guard has one).
+
 **Spec deviations.** The spec names `agent-chat-view.js` and `agent-composer.js`; this plan keeps one pure `agent-views.js` because the chat, the composer and the cards share their helpers. The spec's «send button beside a badge» in the prototype notes is superseded by the spec text: the count is INSIDE the button. One guard has two protectors by design: the task switch drops the controller explicitly (`resetPerTaskState`) AND `agmEnsure` drops one whose key differs; the row `app-controller-survives-task-switch` removes both together (either alone is invisible to the user).
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim) and run it from the repository root. It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill, I7; `HANG_IS_RED` is the explicit, normally empty, exception list). At the end it lists the orphaned (parent pid 1) `serve.py`, `fake_agent.py`, Chromium and SIGTERM-ignoring processes that appeared during the run. The live rows (`app-*`, the CSS host rules) need Chromium and take up to a minute each. No pattern kill is ever used.
+Save the block below as `$MUT/mutate.py` (copy it verbatim) and run it from the repository root. The table after the block is generated from it (226 rows). It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill, I7; `HANG_IS_RED` is the explicit, normally empty, exception list). At the end it lists the orphaned (parent pid 1) `serve.py`, `fake_claude.py`, Chromium and SIGTERM-ignoring processes that appeared during the run. The live rows (`app-*`, the CSS host rules) need Chromium and take up to a minute each. No pattern kill is ever used.
 
 ````python
 """Мутаційний прогін плану A3 (поза деревом репо): `python3 -B mutate.py <імʼя…|all>`, з кореня зібраного дерева. Кожна мутація ЗАМІНЮЄ один фрагмент у файлі, ганяє вказаний тест,
@@ -5081,11 +5523,11 @@ MUTATIONS = {
     'model-error-shown-twice': ('app/agent-chat-model.js', 'if (chat.turnOpen) chat.pendingError = e;', 'if (false) chat.pendingError = e;', U('agent-chat-model')),
     'model-silent-not-dismissed': ('app/agent-chat-model.js', 'r.dismissed = true;', '', U('agent-chat-model')),
     'model-details-not-merged': ('app/agent-chat-model.js', 'if (last && last.kind === "details") last.rows.push(r);', 'if (false) last.rows.push(r);', U('agent-chat-model')),
-    'model-activity-ignores-open-tool': ('app/agent-chat-model.js', 'r.status === "in_progress" || r.status === "pending"', 'false', U('agent-chat-model')),
+    'model-activity-ignores-open-tool': ('app/agent-chat-model.js', 'if (r.kind === "tool" && r.status === "in_progress") return', 'if (r.kind === "tool" && false) return', U('agent-chat-model')),
     'model-crash-never': ('app/agent-chat-model.js', 'chat.state === "error"', 'false', U('agent-chat-model')),
     'model-reset-keeps-rows': ('app/agent-chat-model.js', 'Object.assign(chat, newChat(), { gap: true, config: chat.config })', 'chat', U('agent-chat-model')),
     'answers-custom-into-main-key': ('app/agent-answers.js', 'if (text) out[key + "_custom"] = text;', 'if (text) out[key] = text;', U('agent-answers')),
-    'answers-unselected-sent': ('app/agent-answers.js', 'if (sel.length) out[key]', 'out[key]', U('agent-answers')),
+    'answers-unselected-sent': ('app/agent-answers.js', 'if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];', 'out[key] = multi ? sel : sel[0];', U('agent-answers')),
     'client-token-not-sent': ('app/agent-client.js', 'const headers = { "X-Deai-UI": token || "" };', 'const headers = {};', U('agent-client')),
     'client-never-retries': ('app/agent-client.js', 'if (res.status === 403 && data && data.error === "ui-token") {', 'if (false) {', U('agent-client')),
     'client-stream-no-token': ('app/agent-client.js', '&token=${encodeURIComponent(token || "")}', '', U('agent-client')),
@@ -5094,9 +5536,9 @@ MUTATIONS = {
     'client-reconnect-no-backoff-cap': ('app/agent-client.js', 'Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** tries)', 'BACKOFF_BASE_MS * 2 ** tries', U('agent-client')),
     'client-reconnect-on-connecting': ('app/agent-client.js', 'if (closed || es.readyState !== 2) return;', 'if (closed) return;', U('agent-client')),
     'client-close-keeps-timer': ('app/agent-client.js', 'if (timer != null) clearTimer(timer);', '', U('agent-client')),
-    'views-bypass-offered': ('app/agent-views.js', '.filter((v) => UI_MODES.includes(v.value));', '.filter(() => true);', U('agent-views')),
-    'views-perm-offers-unrequested': ('app/agent-views.js', 'typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(long', 'typeof k === "string" && true && !(long', U('agent-views')),
-    'views-truncated-offers-always': ('app/agent-views.js', ' && !(long && k === "allow_always"));', ');', U('agent-views')),
+    'views-bypass-offered': ('app/agent-views.js', 'Object.freeze(["manual", "acceptEdits", "plan", "auto"]);', 'Object.freeze(["manual", "acceptEdits", "plan", "auto", "bypassPermissions"]);', U('agent-views')),
+    'views-perm-offers-unrequested': ('app/agent-views.js', 'typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(noAlways', 'typeof k === "string" && true && !(noAlways', U('agent-views')),
+    'views-truncated-offers-always': ('app/agent-views.js', 'const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;', 'const noAlways = row.tool === "ExitPlanMode" || row.overflow === true;', U('agent-views')),
     'views-full-unescaped': ('app/agent-views.js', '${esc(row.full)}', '${row.full}', U('agent-views')),
     'views-truncated-no-expander': ('app/agent-views.js', 'const long = row.truncated === true && typeof row.full === "string";', 'const long = false;', U('agent-views')),
     'views-ask-label-unescaped': ('app/agent-views.js', '<legend>${esc(q.label)}</legend>', '<legend>${q.label}</legend>', U('agent-views')),
@@ -5104,16 +5546,14 @@ MUTATIONS = {
     'views-folded-tool-shown': ('app/agent-views.js', 'filter((r) => !(r.kind === "tool" && r.fold))', 'filter(() => true)', U('agent-views')),
     'views-stop-missing-while-running': ('app/agent-views.js', 'const stop = running ?', 'const stop = false ?', U('agent-views')),
     'views-placeholder-returns': ('app/agent-views.js', '\n    .replace(` placeholder="${esc(label)}"`, "");', ';', U('agent-views')),
-    'views-config-reads-currentValue': ('app/agent-views.js', 'const cur = heldOf(o, config.held) ?? o.current;', 'const cur = heldOf(o, config.held) ?? o.currentValue;', U('agent-views')),
-    'views-held-ignored': ('app/agent-views.js', 'const heldOf = (opt, held) => (opt.held != null ?', 'const heldOf = (opt, held) => (false ?', U('agent-views')),
-    'views-update-button-missing': ('app/agent-views.js', '"needs-update": "agmRtUpdate", ', '', U('agent-views')),
+    'views-config-reads-wrong-field': ('app/agent-views.js', 'const cur = cfg[key] ?? null;', 'const cur = cfg[key + "X"] ?? null;', U('agent-views')),
+    'views-held-ignored': ('app/agent-views.js', 'const value = held ?? pend ?? cur;', 'const value = pend ?? cur;', U('agent-views')),
     'views-retry-for-every-pin': ('app/agent-views.js', 'const again = r === "back" ?', 'const again = r ?', U('agent-views')),
     'views-silent-buttons-stay': ('app/agent-views.js', 'const acts = row.dismissed ? ""', 'const acts = false ? ""', U('agent-views')),
     'views-crash-card-missing': ('app/agent-views.js', 'if (crashed(chat)) out.push(crashCardHTML());', '', U('agent-views')),
     'views-working-line-missing': ('app/agent-views.js', 'if (chat.turnOpen) out.push(workingHTML(activity(chat)));', '', U('agent-views')),
     'views-chip-cannot-remove': ('app/agent-views.js', 'data-agm-act="batch-remove"', 'data-agm-act="noop"', U('agent-views')),
     'views-queue-count-missing': ('app/agent-views.js', '${esc(tr("agmQueueNext", n))}', '', U('agent-views')),
-    'views-runtime-error-line-hidden': ('app/agent-views.js', 'const why = (state === "error" || state === "needs-update") &&', 'const why = false &&', U('agent-views')),
     'css-literal-color': ('app/agent-mode.css', '.agc-rt__ver{color:var(--ds-fg-3)', '.agc-rt__ver{color:#0a0', U('agent-mode-css')),
     'css-rule-missing': ('app/agent-mode.css', '.agc-q-row{', '.agc-q-rowx{', U('agent-mode-css')),
     'css-not-linked': ('app/index.html', '<link rel="stylesheet" href="agent-mode.css">', '', U('agent-mode-css')),
@@ -5126,12 +5566,9 @@ MUTATIONS = {
     'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
     'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
     'mode-dispose-leaks-stream': ('app/agent-mode.js', 'dispose() { disposed = true; closeStream();', 'dispose() { disposed = true;', U('agent-mode')),
-    'mode-dispose-leaks-poll': ('app/agent-mode.js', 'closeStream(); if (stopPoll) stopPoll(); stopPoll = null; },', 'closeStream(); },', U('agent-mode')),
     'mode-paints-after-dispose': ('app/agent-mode.js', 'if (!disposed) { try { onChange(parts); }', 'if (true) { try { onChange(parts); }', U('agent-mode')),
     'mode-perm-wrong-field': ('app/agent-mode.js', 'option: data.option }', 'option: data.request }', U('agent-mode')),
     'mode-cansend-ignored': ('app/agent-mode.js', 'if (name === "send" && !canSend(', 'if (false && !canSend(', U('agent-mode')),
-    'mode-install-never-polls': ('app/agent-mode.js', '        if (st.runtime && st.runtime.state === "installing") pollInstall();\n        break;\n      }\n      case "rt-recheck": {', '        break;\n      }\n      case "rt-recheck": {', U('agent-mode')),
-    'mode-poll-unbounded': ('app/agent-mode.js', 'if (left || ticks >= INSTALL_POLL_MAX) stop();', 'if (left) stop();', U('agent-mode')),
     'mode-retry-skips-batch-add': ('app/agent-mode.js', 'if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });', '', U('agent-mode')),
     'mode-restart-no-open': ('app/agent-mode.js', 'case "restart": openedChats.add(st.chatId); await client.taskPost(task, "chat", { action: "open", chat: st.chatId }); openStream(); break;', 'case "restart": openedChats.add(st.chatId); openStream(); break;', U('agent-mode')),
     'mode-cancel-wrong-route': ('app/agent-mode.js', 'case "cancel": await client.taskPost(task, "cancel", {});', 'case "cancel": await client.taskPost(task, "queue", {});', U('agent-mode')),
@@ -5162,7 +5599,7 @@ MUTATIONS = {
     'model-gone-not-cleared': ('app/agent-chat-model.js', 'if (chat.state !== "error") chat.gone = false;', '', U('agent-chat-model')),
     'client-history-event-not-listened': ('app/agent-client.js', '"closed", "history", "reset"]', '"closed", "reset"]', U('agent-client')),
     'views-error-codes-unmapped': ('app/agent-views.js', 'own(ROUTE_ERRORS, code, "agmErrGeneric")', '(ROUTE_ERRORS[code] ?? code)', U('agent-views')),
-    'views-gone-no-delete': ('app/agent-views.js', '${row.errKind === "gone" ?', '${false ?', U('agent-views')),
+    'views-gone-no-delete': ('app/agent-views.js', '${row.errKind === "gone" && !row.replay ?', '${false ?', U('agent-views')),
     'views-user-rows-text-missing': ('app/agent-views.js', '<span class="agc-ubr__t">${esc(p.text || "")}</span>', '', U('agent-views')),
     'views-external-tip-missing': ('app/agent-views.js', 'data-tip="${esc(warn || sendLabel)}"', 'data-tip="${esc(sendLabel)}"', U('agent-views')),
     'mode-send-failure-loses-text': ('app/agent-mode.js', '        const text = name === "send" ? st.text : "";\n        await client.taskPost(task, "send", { text, chat: st.chatId });\n        if (name === "send" && st.text === text) st.text = "";', '        const text = name === "send" ? st.text : "";\n        st.text = "";\n        await client.taskPost(task, "send", { text, chat: st.chatId });', U('agent-mode')),
@@ -5209,7 +5646,7 @@ MUTATIONS = {
     'views-queue-waitingfor-ignored': ('app/agent-views.js', 'key === "agmQueueTask" && wf ?', 'false ?', U('agent-views')),
     'views-chip-text-uncapped': ('app/agent-views.js', '${short(p.text, 24)}`.trim()', '${p.text}`.trim()', U('agent-views')),
     'views-auto-marker-missing': ('app/agent-views.js', '`data-agm-mode="${esc(shown)}" aria-label=', '`aria-label=', U('agent-views')),
-    'views-held-marker-missing': ('app/agent-views.js', 'label: held ? `${label} · ${tr("agmAfterTurn")}` : label,', 'label,', U('agent-views')),
+    'views-held-marker-missing': ('app/agent-views.js', 'label: later ? `${label} · ${tr("agmAfterTurn")}` : label,', 'label,', U('agent-views')),
     'views-raw-title-in-working': ('app/agent-views.js', 'rawTitle(act.title) ? "" : act.title', 'act.title', U('agent-views')),
     'views-raw-title-in-details': ('app/agent-views.js', 'rawTitle(r.title) || !r.title ?', '!r.title ?', U('agent-views')),
     'views-error-text-shown': ('app/agent-views.js', 'esc(tr(own(ERROR_KEYS, row.error.errKind, "agmErrProtocol")))', 'esc(row.error.text || tr(own(ERROR_KEYS, row.error.errKind, "agmErrProtocol")))', U('agent-views')),
@@ -5217,7 +5654,7 @@ MUTATIONS = {
     'views-edited-mark-missing': ('app/agent-views.js', '${ctx.edited && ctx.edited.has(p.id) ?', '${false ?', U('agent-views')),
     'views-edited-mark-after-turn': ('app/agent-views.js', 'const mark = chat.turnOpen && edited.length ?', 'const mark = edited.length ?', U('agent-views')),
     'views-edited-mark-on-old-messages': ('app/agent-views.js', 'edited: b === lastUser ? mark : null', 'edited: mark', U('agent-views')),
-    'views-login-copy-missing': ('app/agent-views.js', 'state === "not-logged-in" ? buttonHTML({ label: tr("agmRtCopyCmd")', 'false ? buttonHTML({ label: tr("agmRtCopyCmd")', U('agent-views')),
+    'views-login-copy-missing': ('app/agent-views.js', 'const act = (loggedOut ? buttonHTML({ label: tr("agmRtCopyCmd")', 'const act = (false ? buttonHTML({ label: tr("agmRtCopyCmd")', U('agent-views')),
     'views-login-command-missing': ('app/agent-views.js', ' <code class="agc-code">${esc(LOGIN_CMD)}</code>', '', U('agent-views')),
     'views-loadfailed-no-recheck': ('app/agent-views.js', '    + `<div class="agc-card__acts">${buttonHTML({ label: tr("agmRtRecheck"), kind: "line", size: "sm", attrs: \'data-agm-act="rt-recheck"\' })}</div></div>`;\n}', '    + `</div>`;\n}', U('agent-views')),
     'views-limit-billing-generic': ('app/agent-views.js', 'limit: "agmErrLimit", billing: "agmErrBilling",', 'limit: "agmErrProtocol", billing: "agmErrProtocol",', U('agent-views')),
@@ -5225,8 +5662,6 @@ MUTATIONS = {
     'segment-badge-zero-drawn': ('app/ds-segment.js', '(it.badge ? badgeHTML', '(it.badge != null ? badgeHTML', U('ds-segment')),
     'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
     'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
-    'mode-poll-uses-fresh': ('app/agent-mode.js', 'st.runtime = await client.machineGet("runtime");\n        ticks += 1;', 'st.runtime = await client.machineGet("runtime?fresh=1");\n        ticks += 1;', U('agent-mode')),
-    'mode-poll-no-final-fresh': ('app/agent-mode.js', 'if (left) { try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch { /* лишаємо легке читання */ } }', '', U('agent-mode')),
     'mode-load-serial': ('app/agent-mode.js', '    const [rt, chats, batch] = await Promise.allSettled([\n      withRuntime ? client.machineGet("runtime") : Promise.resolve(null), client.taskGet(task, "chats"), client.taskGet(task, "batch"),\n    ]);', '    const rt = (await Promise.allSettled([withRuntime ? client.machineGet("runtime") : Promise.resolve(null)]))[0];\n    const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', U('agent-mode')),
     'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'if (name === "send" && st.text === text) st.text = "";', 'if (name === "send") st.text = "";', U('agent-mode')),
     'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
@@ -5237,7 +5672,7 @@ MUTATIONS = {
     'mode-load-failed-hidden': ('app/agent-mode.js', '      if (!st.loaded && st.loadFailed) return loadFailedHTML();', '', U('agent-mode')),
     'mode-stale-ignored': ('app/agent-mode.js', 'if (ev.type === "stale") {', 'if (false) {', U('agent-mode')),
     'mode-stale-keeps-stream': ('app/agent-mode.js', 'st.error = "ui-token"; closeStream(); changed(["chat"]);', 'st.error = "ui-token"; changed(["chat"]);', U('agent-mode')),
-    'mode-reopen-never': ('app/agent-mode.js', 'if (!row || row.live !== "closed" || !row.acpSession || openedChats.has(row.id)) return;', 'return;', U('agent-mode')),
+    'mode-reopen-never': ('app/agent-mode.js', 'if (!row || row.live !== "closed" || !row.sessionId || openedChats.has(row.id)) return;', 'return;', U('agent-mode')),
     'mode-reopen-twice': ('app/agent-mode.js', '    openedChats.add(row.id);\n', '', U('agent-mode')),
     'mode-reopen-hidden-panel': ('app/agent-mode.js', 'if (disposed || !st.shown || st.way !== "inside"', 'if (disposed || st.way !== "inside"', U('agent-mode')),
     'mode-reopen-other-tab': ('app/agent-mode.js', 'st.tab !== "chat" || !usable()', '!usable()', U('agent-mode')),
@@ -5255,9 +5690,52 @@ MUTATIONS = {
     'app-stale-no-toast': ('app/app.js', 'onAction: () => location.reload(),', 'onAction: () => {},', L('5')),
     'app-stale-auto-reloads': ('app/app.js', 'function agmStale() {', 'function agmStale() { setTimeout(() => location.reload(), 300);', L('5')),
     'app-focus-no-tab': ('app/app.js', '  agmFocusTab(focus, scope);   // «Тут»: картка фокусу чи скоупу лежить під вкладкою смуги статусів — перемикаємо на неї, щоб її було видно\n', '', L('11')),
+    'fixture-runs-real-claude': ('tests/live/fixture.mjs', 'env.DEAI_AGENT_CLAUDE_CMD || env.DEAI_AGENT_RUNTIME_FAKE ? {} : { DEAI_AGENT_RUNTIME_FAKE: "no-claude" }', 'true ? {} : { DEAI_AGENT_RUNTIME_FAKE: "no-claude" }', L('14')),
     'app-login-copy-dead': ('app/app.js', "if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }", "if (el.dataset.agmAct === 'rt-copy') { return; }", L('10')),
     'panel-tab-of-key-working': ('app/flow-edits-view.js', 'if (q) return q.state === "working" ? "work" : "open";', 'if (q) return "open";', U('flow-edits-view')),
     'panel-tab-of-key-done': ('app/flow-edits-view.js', 'return s.done.some((i) => i.key === key) ? "done" : null;', 'return "open";', U('flow-edits-view')),
+    'views-exitplan-offers-always': ('app/agent-views.js', 'const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;', 'const noAlways = long || row.overflow === true;', U('agent-views')),
+    'views-overflow-offers-always': ('app/agent-views.js', 'const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;', 'const noAlways = row.tool === "ExitPlanMode" || long;', U('agent-views')),
+    'views-showall-label-missing': ('app/agent-views.js', 'row.what === "other" ? "agmShowAll" : "agmShowFull"', '"agmShowFull"', U('agent-views')),
+    'views-pending-ignored': ('app/agent-views.js', 'const value = held ?? pend ?? cur;', 'const value = held ?? cur;', U('agent-views')),
+    'views-pending-equal-marked': ('app/agent-views.js', 'pend != null && pend !== cur', 'pend != null', U('agent-views')),
+    'views-model-fullid-unmatched': ('app/agent-views.js', 'MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id))', 'null', U('agent-views')),
+    'views-effort-section-missing': ('app/agent-views.js', 'items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });', '', U('agent-views')),
+    'views-mode-foreign-shown': ('app/agent-views.js', 'const shown = UI_MODES.includes(mode.value) ? mode.value : "manual";', 'const shown = mode.value ?? "manual";', U('agent-views')),
+    'views-runtime-seam-attr-missing': ('app/agent-views.js', '${s.seam === true ? \' data-seam="1"\' : ""}', '', U('agent-views')),
+    'views-runtime-auth-unknown-as-logged-out': ('app/agent-views.js', '(state === "ready" && auth === "logged-out")', '(state === "ready" && auth !== "logged-in")', U('agent-views')),
+    'views-runtime-platform-recheck': ('app/agent-views.js', '(platform ? "" : buttonHTML({ label: tr("agmRtRecheck")', '(false ? "" : buttonHTML({ label: tr("agmRtRecheck")', U('agent-views')),
+    'views-runtime-busy-missing': ('app/agent-views.js', 'const busy = Number.isInteger(s.busy) && s.busy > 0 ?', 'const busy = false ?', U('agent-views')),
+    'views-runtime-bad-claude-as-missing': ('app/agent-views.js', 'error: "agmRtBadClaude"', 'error: "agmRtNoClaude"', U('agent-views')),
+    'views-protocol-row-shown': ('app/agent-views.js', 'if (row.errKind === "protocol") return "";', '', U('agent-views')),
+    'views-task-missing-unmapped': ('app/agent-views.js', 'protocol: "agmErrProtocol", "task-missing": "agmErrTaskMissing" });', 'protocol: "agmErrProtocol" });', U('agent-views')),
+    'views-ask-value-is-label': ('app/agent-views.js', 'value="${esc(o.value)}"><span>', 'value="${esc(o.label)}"><span>', U('agent-views')),
+    'model-seed-dupes': ('app/agent-chat-model.js', 'if (chat.byId.has(ev.type + ":" + ev.request)) break;', '', U('agent-chat-model')),
+    'model-seed-reopens-closed': ('app/agent-chat-model.js', 'typeof p.request !== "string" || chat.closedReq.has(p.request)) continue;', 'typeof p.request !== "string") continue;', U('agent-chat-model')),
+    'model-done-forgotten': ('app/agent-chat-model.js', 'chat.closedReq.add(String(ev.request));', '', U('agent-chat-model')),
+    'model-replay-error-gone': ('app/agent-chat-model.js', 'if (e.errKind === "gone" && !ev.replay) chat.gone = true;', 'if (e.errKind === "gone") chat.gone = true;', U('agent-chat-model')),
+    'model-protocol-row': ('app/agent-chat-model.js', 'if (e.errKind === "protocol") break;', '', U('agent-chat-model')),
+    'model-closed-reason-lost': ('app/agent-chat-model.js', 'chat.closedReason = String(ev.reason || "closed"); break;', 'break;', U('agent-chat-model')),
+    'model-closed-reason-stays': ('app/agent-chat-model.js', 'chat.state = String(ev.state || ""); chat.closedReason = null;', 'chat.state = String(ev.state || "");', U('agent-chat-model')),
+    'model-config-model-lost': ('app/agent-chat-model.js', 'model: ev.model || null, mode: ev.mode || null', 'model: null, mode: ev.mode || null', U('agent-chat-model')),
+    'model-config-held-shared': ('app/agent-chat-model.js', 'held: obj(ev.held), pending: obj(ev.pending) }; break;', 'held: ev.held, pending: ev.pending }; break;', U('agent-chat-model')),
+    'model-usage-cost-lost': ('app/agent-chat-model.js', 'chat.usage = { used: ev.used, size: ev.size, cost: ev.cost || null,', 'chat.usage = { used: ev.used, size: ev.size, cost: null,', U('agent-chat-model')),
+    'model-turn-extras-lost': ('app/agent-chat-model.js', 'usage: ev.usage || null, cost: ev.cost || null, denials: arr(ev.denials), contextWindow: ev.contextWindow || null });', '});', U('agent-chat-model')),
+    'model-commands-ignored': ('app/agent-chat-model.js', 'case "commands": chat.commands = arr(ev.commands)', 'case "commands": chat.commands = arr([])', U('agent-chat-model')),
+    'answers-single-both': ('app/agent-answers.js', 'if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];', 'if (sel.length) out[key] = multi ? sel : sel[0];', U('agent-answers')),
+    'answers-multi-no-custom': ('app/agent-answers.js', 'if (text) out[key + "_custom"] = text;', 'if (text && !multi) out[key + "_custom"] = text;', U('agent-answers')),
+    'answers-incomplete-ok': ('app/agent-answers.js', 'return questions.every((q) => {', 'return questions.some((q) => {', U('agent-answers')),
+    'mode-seam-warns-twice': ('app/agent-mode.js', '!warned.has("seam")', 'true', U('agent-mode')),
+    'mode-seam-never-warns': ('app/agent-mode.js', 'warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)");', '', U('agent-mode')),
+    'mode-protocol-repaints': ('app/agent-mode.js', '        if (!ev.replay) warn("agent: protocol error (non-fatal)");\n        return;', '        if (!ev.replay) warn("agent: protocol error (non-fatal)");', U('agent-mode')),
+    'mode-protocol-replay-warns': ('app/agent-mode.js', 'if (!ev.replay) warn("agent: protocol', 'if (true) warn("agent: protocol', U('agent-mode')),
+    'mode-seed-never': ('app/agent-mode.js', '    seed();\n    st.stop = st.chatId', '    st.stop = st.chatId', U('agent-mode')),
+    'mode-reset-no-chats-reload': ('app/agent-mode.js', 'if (RELOAD_CHATS(ev)) reloadChats()', 'if (false) reloadChats()', U('agent-mode')),
+    'mode-task-moved-no-reopen': ('app/agent-mode.js', 'openedChats.delete(row.id); reopenIfClosed(); }', 'openedChats.delete(row.id); }', U('agent-mode')),
+    'mode-task-moved-any-reason': ('app/agent-mode.js', 'ev.type === "closed" && ev.reason === "task-moved"', 'ev.type === "closed"', U('agent-mode')),
+    'mode-answers-incomplete-sent': ('app/agent-mode.js', 'if (!answersComplete(askRow.questions, data.answers)) {', 'if (false) {', U('agent-mode')),
+    'mode-recheck-seam-silent': ('app/agent-mode.js', '        noteSeam();\n        ensureStream();\n        break;', '        ensureStream();\n        break;', U('agent-mode')),
+    'client-title-listened': ('app/agent-client.js', '"config", "usage", "commands", "plan"', '"config", "usage", "title", "commands", "plan"', U('agent-client')),
 }
 
 
@@ -5309,7 +5787,7 @@ def run_one(name):
     return res
 
 
-MARKERS = ('serve.py', 'fake_agent.py', 'chrom', 'headless_shell', 'signal.SIG_IGN', 'time.sleep(300)')
+MARKERS = ('serve.py', 'fake_claude.py', 'chrom', 'headless_shell', 'signal.SIG_IGN', 'time.sleep(300)')
 
 
 def orphans():
@@ -5342,8 +5820,8 @@ if __name__ == '__main__':
 |---|---|---|---|
 | `render-text-unescaped` | `app/agent-render.js` | `return esc(raw).replace(` | `agent-render.test.mjs` |
 | `render-inline-code-unescaped` | `app/agent-render.js` | `<code class="agc-code">${esc(raw.slice(tick + 1, end))}</code>` | `agent-render.test.mjs` |
-| `render-link-becomes-anchor` | `app/agent-render.js` | `=> '${label} (${url})'` | `agent-render.test.mjs` |
-| `render-block-unescaped` | `app/agent-render.js` | `<pre class="agc-pre"><code>${esc(m ? m[1] : block.replace(/^'''//'''$/g…` | `agent-render.test.mjs` |
+| `render-link-becomes-anchor` | `app/agent-render.js` | `=> `${label} (${url})`` | `agent-render.test.mjs` |
+| `render-block-unescaped` | `app/agent-render.js` | `<pre class="agc-pre"><code>${esc(m ? m[1] : block.replace(/^```//```$/g…` | `agent-render.test.mjs` |
 | `model-text-not-merged` | `app/agent-chat-model.js` | `last.id === ev.id && ev.id` | `agent-chat-model.test.mjs` |
 | `model-tool-duplicates` | `app/agent-chat-model.js` | `if (row) Object.assign` | `agent-chat-model.test.mjs` |
 | `model-ask-never-closes` | `app/agent-chat-model.js` | `if (row) row.answered` | `agent-chat-model.test.mjs` |
@@ -5353,57 +5831,52 @@ if __name__ == '__main__':
 | `model-error-shown-twice` | `app/agent-chat-model.js` | `if (chat.turnOpen) chat.pendingError = e;` | `agent-chat-model.test.mjs` |
 | `model-silent-not-dismissed` | `app/agent-chat-model.js` | `r.dismissed = true;` | `agent-chat-model.test.mjs` |
 | `model-details-not-merged` | `app/agent-chat-model.js` | `if (last && last.kind === "details") last.rows.push(r);` | `agent-chat-model.test.mjs` |
-| `model-activity-ignores-open-tool` | `app/agent-chat-model.js` | `r.status === "in_progress" //// r.status === "pending"` | `agent-chat-model.test.mjs` |
+| `model-activity-ignores-open-tool` | `app/agent-chat-model.js` | `if (r.kind === "tool" && r.status === "in_progress") return` | `agent-chat-model.test.mjs` |
 | `model-crash-never` | `app/agent-chat-model.js` | `chat.state === "error"` | `agent-chat-model.test.mjs` |
 | `model-reset-keeps-rows` | `app/agent-chat-model.js` | `Object.assign(chat, newChat(), { gap: true, config: chat.config })` | `agent-chat-model.test.mjs` |
 | `answers-custom-into-main-key` | `app/agent-answers.js` | `if (text) out[key + "_custom"] = text;` | `agent-answers.test.mjs` |
-| `answers-unselected-sent` | `app/agent-answers.js` | `if (sel.length) out[key]` | `agent-answers.test.mjs` |
+| `answers-unselected-sent` | `app/agent-answers.js` | `if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];` | `agent-answers.test.mjs` |
 | `client-token-not-sent` | `app/agent-client.js` | `const headers = { "X-Deai-UI": token //// "" };` | `agent-client.test.mjs` |
 | `client-never-retries` | `app/agent-client.js` | `if (res.status === 403 && data && data.error === "ui-token") {` | `agent-client.test.mjs` |
 | `client-stream-no-token` | `app/agent-client.js` | `&token=${encodeURIComponent(token //// "")}` | `agent-client.test.mjs` |
 | `client-reconnect-unbounded` | `app/agent-client.js` | `if (tries >= MAX_RECONNECTS) {` | `agent-client.test.mjs` |
-| `client-reconnect-no-local-reset` | `app/agent-client.js` | `emit({ type: "reset", local: true }); open(); }, delay);` | `agent-client.test.mjs` |
+| `client-reconnect-no-local-reset` | `app/agent-client.js` | `          emit({ type: "reset", local: true });           open();      …` | `agent-client.test.mjs` |
 | `client-reconnect-no-backoff-cap` | `app/agent-client.js` | `Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** tries)` | `agent-client.test.mjs` |
 | `client-reconnect-on-connecting` | `app/agent-client.js` | `if (closed //// es.readyState !== 2) return;` | `agent-client.test.mjs` |
 | `client-close-keeps-timer` | `app/agent-client.js` | `if (timer != null) clearTimer(timer);` | `agent-client.test.mjs` |
-| `views-bypass-offered` | `app/agent-views.js` | `.filter((v) => UI_MODES.includes(v.value));` | `agent-views.test.mjs` |
-| `views-perm-offers-unrequested` | `app/agent-views.js` | `typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(long` | `agent-views.test.mjs` |
-| `views-truncated-offers-always` | `app/agent-views.js` | `&& !(long && k === "allow_always"));` | `agent-views.test.mjs` |
+| `views-bypass-offered` | `app/agent-views.js` | `Object.freeze(["manual", "acceptEdits", "plan", "auto"]);` | `agent-views.test.mjs` |
+| `views-perm-offers-unrequested` | `app/agent-views.js` | `typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(noAlways` | `agent-views.test.mjs` |
+| `views-truncated-offers-always` | `app/agent-views.js` | `const noAlways = row.tool === "ExitPlanMode" //// long //// row.overflo…` | `agent-views.test.mjs` |
 | `views-full-unescaped` | `app/agent-views.js` | `${esc(row.full)}` | `agent-views.test.mjs` |
 | `views-truncated-no-expander` | `app/agent-views.js` | `const long = row.truncated === true && typeof row.full === "string";` | `agent-views.test.mjs` |
 | `views-ask-label-unescaped` | `app/agent-views.js` | `<legend>${esc(q.label)}</legend>` | `agent-views.test.mjs` |
 | `views-user-text-unescaped` | `app/agent-views.js` | `<div class="agc-user">${esc(row.text)}</div>` | `agent-views.test.mjs` |
 | `views-folded-tool-shown` | `app/agent-views.js` | `filter((r) => !(r.kind === "tool" && r.fold))` | `agent-views.test.mjs` |
 | `views-stop-missing-while-running` | `app/agent-views.js` | `const stop = running ?` | `agent-views.test.mjs` |
-| `views-placeholder-returns` | `app/agent-views.js` | `.replace(' placeholder="${esc(label)}"', "");` | `agent-views.test.mjs` |
-| `views-config-reads-currentValue` | `app/agent-views.js` | `const cur = heldOf(o, config.held) ?? o.current;` | `agent-views.test.mjs` |
-| `views-held-ignored` | `app/agent-views.js` | `const heldOf = (opt, held) => (opt.held != null ?` | `agent-views.test.mjs` |
-| `views-update-button-missing` | `app/agent-views.js` | `"needs-update": "agmRtUpdate",` | `agent-views.test.mjs` |
+| `views-placeholder-returns` | `app/agent-views.js` | `     .replace(` placeholder="${esc(label)}"`, "");` | `agent-views.test.mjs` |
+| `views-config-reads-wrong-field` | `app/agent-views.js` | `const cur = cfg[key] ?? null;` | `agent-views.test.mjs` |
+| `views-held-ignored` | `app/agent-views.js` | `const value = held ?? pend ?? cur;` | `agent-views.test.mjs` |
 | `views-retry-for-every-pin` | `app/agent-views.js` | `const again = r === "back" ?` | `agent-views.test.mjs` |
 | `views-silent-buttons-stay` | `app/agent-views.js` | `const acts = row.dismissed ? ""` | `agent-views.test.mjs` |
 | `views-crash-card-missing` | `app/agent-views.js` | `if (crashed(chat)) out.push(crashCardHTML());` | `agent-views.test.mjs` |
 | `views-working-line-missing` | `app/agent-views.js` | `if (chat.turnOpen) out.push(workingHTML(activity(chat)));` | `agent-views.test.mjs` |
 | `views-chip-cannot-remove` | `app/agent-views.js` | `data-agm-act="batch-remove"` | `agent-views.test.mjs` |
 | `views-queue-count-missing` | `app/agent-views.js` | `${esc(tr("agmQueueNext", n))}` | `agent-views.test.mjs` |
-| `views-runtime-error-line-hidden` | `app/agent-views.js` | `const why = (state === "error" //// state === "needs-update") &&` | `agent-views.test.mjs` |
 | `css-literal-color` | `app/agent-mode.css` | `.agc-rt__ver{color:var(--ds-fg-3)` | `agent-mode-css.test.mjs` |
 | `css-rule-missing` | `app/agent-mode.css` | `.agc-q-row{` | `agent-mode-css.test.mjs` |
 | `css-not-linked` | `app/index.html` | `<link rel="stylesheet" href="agent-mode.css">` | `agent-mode-css.test.mjs` |
 | `css-motion-literal` | `app/agent-mode.css` | `animation:agc-shimmer calc(var(--ds-d-4)*5) linear infinite` | `agent-mode-css.test.mjs` |
 | `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop) openStream(); }` | `agent-mode.test.mjs` |
-| `mode-send-skips-chat-create` | `app/agent-mode.js` | `if (!st.chatId) st.chatId =` | `agent-mode.test.mjs` |
+| `mode-send-skips-chat-create` | `app/agent-mode.js` | `if (!st.chatId) st.chatId = ` | `agent-mode.test.mjs` |
 | `mode-chat-id-is-the-row` | `app/agent-mode.js` | `{ action: "new" })).chat.id;` | `agent-mode.test.mjs` |
 | `mode-text-not-cleared` | `app/agent-mode.js` | `if (name === "send" && st.text === text) st.text = "";` | `agent-mode.test.mjs` |
 | `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
 | `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
 | `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
 | `mode-dispose-leaks-stream` | `app/agent-mode.js` | `dispose() { disposed = true; closeStream();` | `agent-mode.test.mjs` |
-| `mode-dispose-leaks-poll` | `app/agent-mode.js` | `closeStream(); if (stopPoll) stopPoll(); stopPoll = null; },` | `agent-mode.test.mjs` |
 | `mode-paints-after-dispose` | `app/agent-mode.js` | `if (!disposed) { try { onChange(parts); }` | `agent-mode.test.mjs` |
 | `mode-perm-wrong-field` | `app/agent-mode.js` | `option: data.option }` | `agent-mode.test.mjs` |
 | `mode-cansend-ignored` | `app/agent-mode.js` | `if (name === "send" && !canSend(` | `agent-mode.test.mjs` |
-| `mode-install-never-polls` | `app/agent-mode.js` | `if (st.runtime && st.runtime.state === "installing") pollInstall(); bre…` | `agent-mode.test.mjs` |
-| `mode-poll-unbounded` | `app/agent-mode.js` | `if (left //// ticks >= INSTALL_POLL_MAX) stop();` | `agent-mode.test.mjs` |
 | `mode-retry-skips-batch-add` | `app/agent-mode.js` | `if (name === "retry") await client.taskPost(task, "batch", { add: [data…` | `agent-mode.test.mjs` |
 | `mode-restart-no-open` | `app/agent-mode.js` | `case "restart": openedChats.add(st.chatId); await client.taskPost(task,…` | `agent-mode.test.mjs` |
 | `mode-cancel-wrong-route` | `app/agent-mode.js` | `case "cancel": await client.taskPost(task, "cancel", {});` | `agent-mode.test.mjs` |
@@ -5427,31 +5900,31 @@ if __name__ == '__main__':
 | `app-host-visible-on-every-tab` | `app/agent-mode.css` | `.insp.ag:not([data-agc-tab="chat"]):not([data-agc-fail]) .agc-host{disp…` | live `agent-mode.test.mjs` (`^4:`) |
 | `app-enter-does-not-send` | `app/app.js` | `if (replyKey(e, { enterSends: true }) === 'send') { e.preventDefault();…` | live `agent-mode.test.mjs` (`^9:`) |
 | `app-send-button-stays-disabled` | `app/app.js` | `if (b && agm) b.disabled = !agm.canSendNow();` | live `agent-mode.test.mjs` (`^1:`) |
-| `app-controller-survives-task-switch` | `app/app.js` | `agmDrop(); // «Тут»: контролер, потік і піни пачки — про попередню зада…` | live `agent-mode.test.mjs` (`^8:`) |
+| `app-controller-survives-task-switch` | `app/app.js` | `  agmDrop();   // «Тут»: контролер, потік і піни пачки — про попередню …` | live `agent-mode.test.mjs` (`^8:`) |
 | `model-history-reload-ignored` | `app/agent-chat-model.js` | `if (ev.phase === "reload") Object.assign` | `agent-chat-model.test.mjs` |
 | `model-reset-drops-config` | `app/agent-chat-model.js` | `, config: chat.config });` | `agent-chat-model.test.mjs` |
 | `model-gone-still-crash` | `app/agent-chat-model.js` | `export const crashed = (chat) => chat.state === "error" && !chat.gone;` | `agent-chat-model.test.mjs` |
 | `model-gone-not-cleared` | `app/agent-chat-model.js` | `if (chat.state !== "error") chat.gone = false;` | `agent-chat-model.test.mjs` |
 | `client-history-event-not-listened` | `app/agent-client.js` | `"closed", "history", "reset"]` | `agent-client.test.mjs` |
 | `views-error-codes-unmapped` | `app/agent-views.js` | `own(ROUTE_ERRORS, code, "agmErrGeneric")` | `agent-views.test.mjs` |
-| `views-gone-no-delete` | `app/agent-views.js` | `${row.errKind === "gone" ?` | `agent-views.test.mjs` |
+| `views-gone-no-delete` | `app/agent-views.js` | `${row.errKind === "gone" && !row.replay ?` | `agent-views.test.mjs` |
 | `views-user-rows-text-missing` | `app/agent-views.js` | `<span class="agc-ubr__t">${esc(p.text //// "")}</span>` | `agent-views.test.mjs` |
 | `views-external-tip-missing` | `app/agent-views.js` | `data-tip="${esc(warn //// sendLabel)}"` | `agent-views.test.mjs` |
-| `mode-send-failure-loses-text` | `app/agent-mode.js` | `const text = name === "send" ? st.text : ""; await client.taskPost(task…` | `agent-mode.test.mjs` |
-| `mode-double-send` | `app/agent-mode.js` | `if (st.sending) return; //` | `agent-mode.test.mjs` |
+| `mode-send-failure-loses-text` | `app/agent-mode.js` | `        const text = name === "send" ? st.text : "";         await clie…` | `agent-mode.test.mjs` |
+| `mode-double-send` | `app/agent-mode.js` | `        if (st.sending) return;                                  //` | `agent-mode.test.mjs` |
 | `mode-queue-back-ignored` | `app/agent-mode.js` | `if (back && typeof back.text === "string" && back.text.trim())` | `agent-mode.test.mjs` |
 | `mode-config-held-ignored` | `app/agent-mode.js` | `if (r && r.held === true && st.chat.config) {` | `agent-mode.test.mjs` |
-| `mode-poll-unthrottled` | `app/agent-mode.js` | `//// now() - st.polledAt < POLL_MIN_MS) return;` | `agent-mode.test.mjs` |
+| `mode-poll-unthrottled` | `app/agent-mode.js` | ` //// now() - st.polledAt < POLL_MIN_MS) return;` | `agent-mode.test.mjs` |
 | `mode-external-flag-ignored` | `app/agent-mode.js` | `else if (st.batch.external !== ext) changed(["composer"]);` | `agent-mode.test.mjs` |
-| `mode-reconcile-readds-removed` | `app/agent-mode.js` | `st.known = new Set(ids); if (fresh.length)` | `agent-mode.test.mjs` |
-| `mode-reconcile-null-snapshot` | `app/agent-mode.js` | `if (!Array.isArray(ids)) return;` | `agent-mode.test.mjs` |
-| `mode-reconcile-adds-in-outside` | `app/agent-mode.js` | `if (disposed //// st.way !== "inside" //// !st.loaded) return; const ids` | `agent-mode.test.mjs` |
+| `mode-reconcile-readds-removed` | `app/agent-mode.js` | `      st.known = new Set(ids);       if (fresh.length)` | `agent-mode.test.mjs` |
+| `mode-reconcile-null-snapshot` | `app/agent-mode.js` | `      if (!Array.isArray(ids)) return;` | `agent-mode.test.mjs` |
+| `mode-reconcile-adds-in-outside` | `app/agent-mode.js` | `if (disposed //// st.way !== "inside" //// !st.loaded) return;       co…` | `agent-mode.test.mjs` |
 | `mode-baseline-missing-on-way` | `app/agent-mode.js` | `if (st.way === "inside") baseline(); else st.known = null;` | `agent-mode.test.mjs` |
 | `mode-chat-delete-keeps-stream` | `app/agent-mode.js` | `closeStream(); st.chatId = null; st.chat = newChat();` | `agent-mode.test.mjs` |
 | `mode-history-no-reload` | `app/agent-mode.js` | `const RELOAD_BATCH = new Set(["turn", "reset", "history"]);` | `agent-mode.test.mjs` |
-| `app-reconcile-not-wired` | `app/app.js` | `agmReconcile(); // «Тут»: новий пін агента після перемикання лягає в па…` | live `agent-mode.test.mjs` (`^9:`) |
-| `shell-token-only-for-document` | `app/serve.py` | `or (self.headers.get('Sec-Fetch-Mode') == 'navigate' and self.headers.g…` | `test_agent_shell_sw.py` |
-| `client-stale-retries` | `app/agent-client.js` | `throw new AgentError(res.status, "ui-token", data);` | `agent-client.test.mjs` |
+| `app-reconcile-not-wired` | `app/app.js` | `  agmReconcile();   // «Тут»: новий пін агента після перемикання лягає …` | live `agent-mode.test.mjs` (`^9:`) |
+| `shell-token-only-for-document` | `app/serve.py` | ` or (self.headers.get('Sec-Fetch-Mode') == 'navigate' and self.headers.…` | `test_agent_shell_sw.py` |
+| `client-stale-retries` | `app/agent-client.js` | `      throw new AgentError(res.status, "ui-token", data);` | `agent-client.test.mjs` |
 | `client-stale-calls-every-time` | `app/agent-client.js` | `if (!stale) { stale = true;` | `agent-client.test.mjs` |
 | `client-stale-never-calls` | `app/agent-client.js` | `try { onStale(); }` | `agent-client.test.mjs` |
 | `client-stream-probe-skipped` | `app/agent-client.js` | `try { await call("GET", machineUrl("runtime?busy=1")); }` | `agent-client.test.mjs` |
@@ -5462,26 +5935,26 @@ if __name__ == '__main__':
 | `client-visible-no-reopen` | `app/agent-client.js` | `if (parked) { parked = false; tries = 0; emit({ type: "reset", local: t…` | `agent-client.test.mjs` |
 | `client-visible-no-reset` | `app/agent-client.js` | `if (parked) { parked = false; tries = 0; emit({ type: "reset", local: t…` | `agent-client.test.mjs` |
 | `client-visible-keeps-park-timer` | `app/agent-client.js` | `if (hiddenTimer != null) { clearTimer(hiddenTimer); hiddenTimer = null;…` | `agent-client.test.mjs` |
-| `client-close-keeps-visibility-listener` | `app/agent-client.js` | `if (doc) doc.removeEventListener("visibilitychange", onVisibility);` | `agent-client.test.mjs` |
+| `client-close-keeps-visibility-listener` | `app/agent-client.js` | `        if (doc) doc.removeEventListener("visibilitychange", onVisibili…` | `agent-client.test.mjs` |
 | `model-user-turn-lost` | `app/agent-chat-model.js` | `replay: !!ev.replay, turn: ev.turn //// null }` | `agent-chat-model.test.mjs` |
 | `model-parts-all-chat` | `app/agent-chat-model.js` | `CHAT_EVENTS.has(type) ? ["chat"] : []` | `agent-chat-model.test.mjs` |
 | `model-parts-no-composer` | `app/agent-chat-model.js` | `COMPOSER_EVENTS.has(type) ? ["composer"] : []` | `agent-chat-model.test.mjs` |
 | `model-result-key-proto` | `app/agent-chat-model.js` | `Object.hasOwn(RESULT_KEYS, r) ? RESULT_KEYS[r] : null` | `agent-chat-model.test.mjs` |
 | `model-counts-proto` | `app/agent-chat-model.js` | `if (Object.hasOwn(out, v)) out[v] += 1;` | `agent-chat-model.test.mjs` |
 | `model-answering-not-pending` | `app/agent-chat-model.js` | `if (row.answered !== null) return false; row.answered = "pending"; }` | `agent-chat-model.test.mjs` |
-| `model-answering-never-reverts` | `app/agent-chat-model.js` | `else if (row.answered === "pending") row.answered = null;` | `agent-chat-model.test.mjs` |
+| `model-answering-never-reverts` | `app/agent-chat-model.js` | `  else if (row.answered === "pending") row.answered = null; ` | `agent-chat-model.test.mjs` |
 | `answers-snapshot-ignores-checked` | `app/agent-answers.js` | `if (i.checked) snap[` | `agent-answers.test.mjs` |
-| `answers-restore-no-custom` | `app/agent-answers.js` | `if (c && typeof snap['${base}//c'] === "string") c.value = snap['${base…` | `agent-answers.test.mjs` |
-| `answers-restore-no-checked` | `app/agent-answers.js` | `if (snap['${base}//v//${i.value}'] === true) i.checked = true;` | `agent-answers.test.mjs` |
-| `answers-snapshot-key-no-request` | `app/agent-answers.js` | `for (const fs of card.querySelectorAll(FIELD)) { const base = '${card.d…` | `agent-answers.test.mjs` |
+| `answers-restore-no-custom` | `app/agent-answers.js` | `if (c && typeof snap[`${base}//c`] === "string") c.value = snap[`${base…` | `agent-answers.test.mjs` |
+| `answers-restore-no-checked` | `app/agent-answers.js` | `if (snap[`${base}//v//${i.value}`] === true) i.checked = true;` | `agent-answers.test.mjs` |
+| `answers-snapshot-key-no-request` | `app/agent-answers.js` | `for (const fs of card.querySelectorAll(FIELD)) {       const base = `${…` | `agent-answers.test.mjs` |
 | `views-error-code-proto` | `app/agent-views.js` | `own(ROUTE_ERRORS, code, "agmErrGeneric")` | `agent-views.test.mjs` |
 | `views-radio-name-shared` | `app/agent-views.js` | `name="agc-q-${esc(row.request)}-${i}"` | `agent-views.test.mjs` |
 | `views-perm-pending-keeps-buttons` | `app/agent-views.js` | `const buttons = row.answered === "pending" ? ""` | `agent-views.test.mjs` |
 | `views-ask-pending-keeps-buttons` | `app/agent-views.js` | `const acts = row.answered === "pending" ? "" : row.answered ?` | `agent-views.test.mjs` |
 | `views-queue-waitingfor-ignored` | `app/agent-views.js` | `key === "agmQueueTask" && wf ?` | `agent-views.test.mjs` |
-| `views-chip-text-uncapped` | `app/agent-views.js` | `${short(p.text, 24)}'.trim()` | `agent-views.test.mjs` |
-| `views-auto-marker-missing` | `app/agent-views.js` | `'data-agm-mode="${esc(shown)}" aria-label=` | `agent-views.test.mjs` |
-| `views-held-marker-missing` | `app/agent-views.js` | `label: held ? '${label} · ${tr("agmAfterTurn")}' : label,` | `agent-views.test.mjs` |
+| `views-chip-text-uncapped` | `app/agent-views.js` | `${short(p.text, 24)}`.trim()` | `agent-views.test.mjs` |
+| `views-auto-marker-missing` | `app/agent-views.js` | ``data-agm-mode="${esc(shown)}" aria-label=` | `agent-views.test.mjs` |
+| `views-held-marker-missing` | `app/agent-views.js` | `label: later ? `${label} · ${tr("agmAfterTurn")}` : label,` | `agent-views.test.mjs` |
 | `views-raw-title-in-working` | `app/agent-views.js` | `rawTitle(act.title) ? "" : act.title` | `agent-views.test.mjs` |
 | `views-raw-title-in-details` | `app/agent-views.js` | `rawTitle(r.title) //// !r.title ?` | `agent-views.test.mjs` |
 | `views-error-text-shown` | `app/agent-views.js` | `esc(tr(own(ERROR_KEYS, row.error.errKind, "agmErrProtocol")))` | `agent-views.test.mjs` |
@@ -5489,44 +5962,85 @@ if __name__ == '__main__':
 | `views-edited-mark-missing` | `app/agent-views.js` | `${ctx.edited && ctx.edited.has(p.id) ?` | `agent-views.test.mjs` |
 | `views-edited-mark-after-turn` | `app/agent-views.js` | `const mark = chat.turnOpen && edited.length ?` | `agent-views.test.mjs` |
 | `views-edited-mark-on-old-messages` | `app/agent-views.js` | `edited: b === lastUser ? mark : null` | `agent-views.test.mjs` |
-| `views-login-copy-missing` | `app/agent-views.js` | `state === "not-logged-in" ? buttonHTML({ label: tr("agmRtCopyCmd")` | `agent-views.test.mjs` |
-| `views-login-command-missing` | `app/agent-views.js` | `<code class="agc-code">${esc(LOGIN_CMD)}</code>` | `agent-views.test.mjs` |
-| `views-loadfailed-no-recheck` | `app/agent-views.js` | `+ '<div class="agc-card__acts">${buttonHTML({ label: tr("agmRtRecheck")…` | `agent-views.test.mjs` |
+| `views-login-copy-missing` | `app/agent-views.js` | `const act = (loggedOut ? buttonHTML({ label: tr("agmRtCopyCmd")` | `agent-views.test.mjs` |
+| `views-login-command-missing` | `app/agent-views.js` | ` <code class="agc-code">${esc(LOGIN_CMD)}</code>` | `agent-views.test.mjs` |
+| `views-loadfailed-no-recheck` | `app/agent-views.js` | `    + `<div class="agc-card__acts">${buttonHTML({ label: tr("agmRtReche…` | `agent-views.test.mjs` |
 | `views-limit-billing-generic` | `app/agent-views.js` | `limit: "agmErrLimit", billing: "agmErrBilling",` | `agent-views.test.mjs` |
 | `views-status-no-badges` | `app/agent-views.js` | `{ value: "open", label: tr("agmTabOpen"), badge: counts.open // 0 }` | `agent-views.test.mjs` |
 | `segment-badge-zero-drawn` | `app/ds-segment.js` | `(it.badge ? badgeHTML` | `ds-segment.test.mjs` |
 | `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
 | `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
-| `mode-poll-uses-fresh` | `app/agent-mode.js` | `st.runtime = await client.machineGet("runtime"); ticks += 1;` | `agent-mode.test.mjs` |
-| `mode-poll-no-final-fresh` | `app/agent-mode.js` | `if (left) { try { st.runtime = await client.machineGet("runtime?fresh=1…` | `agent-mode.test.mjs` |
-| `mode-load-serial` | `app/agent-mode.js` | `const [rt, chats, batch] = await Promise.allSettled([ withRuntime ? cli…` | `agent-mode.test.mjs` |
+| `mode-load-serial` | `app/agent-mode.js` | `    const [rt, chats, batch] = await Promise.allSettled([       withRun…` | `agent-mode.test.mjs` |
 | `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `if (name === "send" && st.text === text) st.text = "";` | `agent-mode.test.mjs` |
 | `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
-| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `st.loadFailed = true; changed();` | `agent-mode.test.mjs` |
+| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
 | `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
-| `mode-body-chat-when-not-ready` | `app/agent-mode.js` | `if (!ready()) return (st.runtime //// st.loaded ? runtimeRowHTML(st.run…` | `agent-mode.test.mjs` |
+| `mode-body-chat-when-not-ready` | `app/agent-mode.js` | `      if (!ready()) return (st.runtime //// st.loaded ? runtimeRowHTML(…` | `agent-mode.test.mjs` |
 | `mode-composer-when-not-ready` | `app/agent-mode.js` | `if (st.way !== "inside" //// !usable()) return "";` | `agent-mode.test.mjs` |
-| `mode-load-failed-hidden` | `app/agent-mode.js` | `if (!st.loaded && st.loadFailed) return loadFailedHTML();` | `agent-mode.test.mjs` |
+| `mode-load-failed-hidden` | `app/agent-mode.js` | `      if (!st.loaded && st.loadFailed) return loadFailedHTML();` | `agent-mode.test.mjs` |
 | `mode-stale-ignored` | `app/agent-mode.js` | `if (ev.type === "stale") {` | `agent-mode.test.mjs` |
 | `mode-stale-keeps-stream` | `app/agent-mode.js` | `st.error = "ui-token"; closeStream(); changed(["chat"]);` | `agent-mode.test.mjs` |
-| `mode-reopen-never` | `app/agent-mode.js` | `if (!row //// row.live !== "closed" //// !row.acpSession //// openedCha…` | `agent-mode.test.mjs` |
-| `mode-reopen-twice` | `app/agent-mode.js` | `openedChats.add(row.id);` | `agent-mode.test.mjs` |
+| `mode-reopen-never` | `app/agent-mode.js` | `if (!row //// row.live !== "closed" //// !row.sessionId //// openedChat…` | `agent-mode.test.mjs` |
+| `mode-reopen-twice` | `app/agent-mode.js` | `    openedChats.add(row.id); ` | `agent-mode.test.mjs` |
 | `mode-reopen-hidden-panel` | `app/agent-mode.js` | `if (disposed //// !st.shown //// st.way !== "inside"` | `agent-mode.test.mjs` |
 | `mode-reopen-other-tab` | `app/agent-mode.js` | `st.tab !== "chat" //// !usable()` | `agent-mode.test.mjs` |
-| `mode-card-not-pending` | `app/agent-mode.js` | `markAnswering(st.chat, card, data.request); changed(["chat"]);` | `agent-mode.test.mjs` |
-| `mode-card-double-click` | `app/agent-mode.js` | `if (row && row.answered !== null) return;` | `agent-mode.test.mjs` |
+| `mode-card-not-pending` | `app/agent-mode.js` | `        markAnswering(st.chat, card, data.request);         changed(["c…` | `agent-mode.test.mjs` |
+| `mode-card-double-click` | `app/agent-mode.js` | `        if (row && row.answered !== null) return; ` | `agent-mode.test.mjs` |
 | `mode-card-notfound-failure` | `app/agent-mode.js` | `if (card && e && e.code === "not-found") return;` | `agent-mode.test.mjs` |
-| `mode-card-failed-stays-pending` | `app/agent-mode.js` | `if (card && failed) markAnswering(st.chat, card, data.request, false);` | `agent-mode.test.mjs` |
+| `mode-card-failed-stays-pending` | `app/agent-mode.js` | `      if (card && failed) markAnswering(st.chat, card, data.request, fa…` | `agent-mode.test.mjs` |
 | `mode-reconcile-ignores-snapshot-mark` | `app/agent-mode.js` | `(typeof snapMark === "function" && snapMark() === mark0 ? null : openPi…` | `agent-mode.test.mjs` |
 | `mode-tab-unchecked` | `app/agent-mode.js` | `TABS.has(data.value) ? data.value : "chat"` | `agent-mode.test.mjs` |
 | `mode-edited-not-in-sig` | `app/agent-mode.js` | `, e: b.edited }` | `agent-mode.test.mjs` |
 | `mode-waitingfor-not-in-sig` | `app/agent-mode.js` | `, x.waitingFor //// null]` | `agent-mode.test.mjs` |
-| `shell-token-for-any-navigate` | `app/serve.py` | `and self.headers.get('Sec-Fetch-Dest') == 'empty'):` | `test_agent_shell_sw.py` |
+| `shell-token-for-any-navigate` | `app/serve.py` | ` and self.headers.get('Sec-Fetch-Dest') == 'empty'):` | `test_agent_shell_sw.py` |
 | `app-host-hidden-on-load-failure` | `app/agent-mode.css` | `:not([data-agc-tab="chat"]):not([data-agc-fail]) .agc-host{display:none}` | live `agent-mode.test.mjs` (`^12:`) |
-| `app-chat-repaint-forgets-answers` | `app/app.js` | `restoreAsks(el, picked);` | live `agent-mode.test.mjs` (`^3:`) |
+| `app-chat-repaint-forgets-answers` | `app/app.js` | `  restoreAsks(el, picked); ` | live `agent-mode.test.mjs` (`^3:`) |
 | `app-stale-no-toast` | `app/app.js` | `onAction: () => location.reload(),` | live `agent-mode.test.mjs` (`^5:`) |
 | `app-stale-auto-reloads` | `app/app.js` | `function agmStale() {` | live `agent-mode.test.mjs` (`^5:`) |
-| `app-focus-no-tab` | `app/app.js` | `agmFocusTab(focus, scope); // «Тут»: картка фокусу чи скоупу лежить під…` | live `agent-mode.test.mjs` (`^11:`) |
+| `app-focus-no-tab` | `app/app.js` | `  agmFocusTab(focus, scope);   // «Тут»: картка фокусу чи скоупу лежить…` | live `agent-mode.test.mjs` (`^11:`) |
+| `fixture-runs-real-claude` | `tests/live/fixture.mjs` | `env.DEAI_AGENT_CLAUDE_CMD //// env.DEAI_AGENT_RUNTIME_FAKE ? {} : { DEA…` | live `agent-mode.test.mjs` (`^14:`) |
 | `app-login-copy-dead` | `app/app.js` | `if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); r…` | live `agent-mode.test.mjs` (`^10:`) |
 | `panel-tab-of-key-working` | `app/flow-edits-view.js` | `if (q) return q.state === "working" ? "work" : "open";` | `flow-edits-view.test.mjs` |
 | `panel-tab-of-key-done` | `app/flow-edits-view.js` | `return s.done.some((i) => i.key === key) ? "done" : null;` | `flow-edits-view.test.mjs` |
+| `views-exitplan-offers-always` | `app/agent-views.js` | `const noAlways = row.tool === "ExitPlanMode" //// long //// row.overflo…` | `agent-views.test.mjs` |
+| `views-overflow-offers-always` | `app/agent-views.js` | `const noAlways = row.tool === "ExitPlanMode" //// long //// row.overflo…` | `agent-views.test.mjs` |
+| `views-showall-label-missing` | `app/agent-views.js` | `row.what === "other" ? "agmShowAll" : "agmShowFull"` | `agent-views.test.mjs` |
+| `views-pending-ignored` | `app/agent-views.js` | `const value = held ?? pend ?? cur;` | `agent-views.test.mjs` |
+| `views-pending-equal-marked` | `app/agent-views.js` | `pend != null && pend !== cur` | `agent-views.test.mjs` |
+| `views-model-fullid-unmatched` | `app/agent-views.js` | `MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.…` | `agent-views.test.mjs` |
+| `views-effort-section-missing` | `app/agent-views.js` | `items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort")…` | `agent-views.test.mjs` |
+| `views-mode-foreign-shown` | `app/agent-views.js` | `const shown = UI_MODES.includes(mode.value) ? mode.value : "manual";` | `agent-views.test.mjs` |
+| `views-runtime-seam-attr-missing` | `app/agent-views.js` | `${s.seam === true ? ' data-seam="1"' : ""}` | `agent-views.test.mjs` |
+| `views-runtime-auth-unknown-as-logged-out` | `app/agent-views.js` | `(state === "ready" && auth === "logged-out")` | `agent-views.test.mjs` |
+| `views-runtime-platform-recheck` | `app/agent-views.js` | `(platform ? "" : buttonHTML({ label: tr("agmRtRecheck")` | `agent-views.test.mjs` |
+| `views-runtime-busy-missing` | `app/agent-views.js` | `const busy = Number.isInteger(s.busy) && s.busy > 0 ?` | `agent-views.test.mjs` |
+| `views-runtime-bad-claude-as-missing` | `app/agent-views.js` | `error: "agmRtBadClaude"` | `agent-views.test.mjs` |
+| `views-protocol-row-shown` | `app/agent-views.js` | `if (row.errKind === "protocol") return "";` | `agent-views.test.mjs` |
+| `views-task-missing-unmapped` | `app/agent-views.js` | `protocol: "agmErrProtocol", "task-missing": "agmErrTaskMissing" });` | `agent-views.test.mjs` |
+| `views-ask-value-is-label` | `app/agent-views.js` | `value="${esc(o.value)}"><span>` | `agent-views.test.mjs` |
+| `model-seed-dupes` | `app/agent-chat-model.js` | `if (chat.byId.has(ev.type + ":" + ev.request)) break;` | `agent-chat-model.test.mjs` |
+| `model-seed-reopens-closed` | `app/agent-chat-model.js` | `typeof p.request !== "string" //// chat.closedReq.has(p.request)) conti…` | `agent-chat-model.test.mjs` |
+| `model-done-forgotten` | `app/agent-chat-model.js` | `chat.closedReq.add(String(ev.request));` | `agent-chat-model.test.mjs` |
+| `model-replay-error-gone` | `app/agent-chat-model.js` | `if (e.errKind === "gone" && !ev.replay) chat.gone = true;` | `agent-chat-model.test.mjs` |
+| `model-protocol-row` | `app/agent-chat-model.js` | `if (e.errKind === "protocol") break;` | `agent-chat-model.test.mjs` |
+| `model-closed-reason-lost` | `app/agent-chat-model.js` | `chat.closedReason = String(ev.reason //// "closed"); break;` | `agent-chat-model.test.mjs` |
+| `model-closed-reason-stays` | `app/agent-chat-model.js` | `chat.state = String(ev.state //// ""); chat.closedReason = null;` | `agent-chat-model.test.mjs` |
+| `model-config-model-lost` | `app/agent-chat-model.js` | `model: ev.model //// null, mode: ev.mode //// null` | `agent-chat-model.test.mjs` |
+| `model-config-held-shared` | `app/agent-chat-model.js` | `held: obj(ev.held), pending: obj(ev.pending) }; break;` | `agent-chat-model.test.mjs` |
+| `model-usage-cost-lost` | `app/agent-chat-model.js` | `chat.usage = { used: ev.used, size: ev.size, cost: ev.cost //// null,` | `agent-chat-model.test.mjs` |
+| `model-turn-extras-lost` | `app/agent-chat-model.js` | `usage: ev.usage //// null, cost: ev.cost //// null, denials: arr(ev.den…` | `agent-chat-model.test.mjs` |
+| `model-commands-ignored` | `app/agent-chat-model.js` | `case "commands": chat.commands = arr(ev.commands)` | `agent-chat-model.test.mjs` |
+| `answers-single-both` | `app/agent-answers.js` | `if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];` | `agent-answers.test.mjs` |
+| `answers-multi-no-custom` | `app/agent-answers.js` | `if (text) out[key + "_custom"] = text;` | `agent-answers.test.mjs` |
+| `answers-incomplete-ok` | `app/agent-answers.js` | `return questions.every((q) => {` | `agent-answers.test.mjs` |
+| `mode-seam-warns-twice` | `app/agent-mode.js` | `!warned.has("seam")` | `agent-mode.test.mjs` |
+| `mode-seam-never-warns` | `app/agent-mode.js` | `warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)");` | `agent-mode.test.mjs` |
+| `mode-protocol-repaints` | `app/agent-mode.js` | `        if (!ev.replay) warn("agent: protocol error (non-fatal)");     …` | `agent-mode.test.mjs` |
+| `mode-protocol-replay-warns` | `app/agent-mode.js` | `if (!ev.replay) warn("agent: protocol` | `agent-mode.test.mjs` |
+| `mode-seed-never` | `app/agent-mode.js` | `    seed();     st.stop = st.chatId` | `agent-mode.test.mjs` |
+| `mode-reset-no-chats-reload` | `app/agent-mode.js` | `if (RELOAD_CHATS(ev)) reloadChats()` | `agent-mode.test.mjs` |
+| `mode-task-moved-no-reopen` | `app/agent-mode.js` | `openedChats.delete(row.id); reopenIfClosed(); }` | `agent-mode.test.mjs` |
+| `mode-task-moved-any-reason` | `app/agent-mode.js` | `ev.type === "closed" && ev.reason === "task-moved"` | `agent-mode.test.mjs` |
+| `mode-answers-incomplete-sent` | `app/agent-mode.js` | `if (!answersComplete(askRow.questions, data.answers)) {` | `agent-mode.test.mjs` |
+| `mode-recheck-seam-silent` | `app/agent-mode.js` | `        noteSeam();         ensureStream();         break;` | `agent-mode.test.mjs` |
+| `client-title-listened` | `app/agent-client.js` | `"config", "usage", "commands", "plan"` | `agent-client.test.mjs` |
