@@ -80,7 +80,7 @@ Where A2 differs from the A1 plan text, A2 follows these decisions; each line na
 | `config` | `{sessionId, model, mode, effort, held, pending, tools?}` (values only: there is no list of options any more; `tools` is the list of tool names of the `system/init` line, at most 200, each matching `agent_policy.TOOL_NAME_RE`, and the normaliser repeats `config` when the init line arrives after it) |
 | `usage` | `{used, size, cost?: {amount, currency: 'USD'}, rate?: {status, resetsAt, type}}` (`used` and `size` are `null` until known) |
 | `commands` | `{commands: [{name, description: ''}]}` (only `compact`, `autocompact`, `context`) |
-| `state`, `closed`, `error`, `silent`, `history`, `reset` | as before: `{state}`, `{reason}`, `{kind, text?}`, `{minutes}`, `{phase: 'reload'}`, `{head, last}` |
+| `state`, `closed`, `error`, `silent`, `history`, `reset` | as before: `{state}`, `{reason}`, `{kind, text?}`, `{minutes}`, `{phase: 'reload'}`, `{head, last}`. `closed.reason` values include `task-moved` (the task folder changed, the process was stopped to restart there); `error.kind` values include `task-missing` (the task folder is gone, the turn fails without a process) and `protocol` (a line of a known type lacked a field: skipped, ONE per chat, no CLI text); an `error` replayed from the journal is history, not live state |
 | `turn` | start `{phase: 'start', id}`; end `{phase: 'end', id, stopReason, error, cancelled, state, results, usage?, cost?, denials?, contextWindow?}` |
 
 No longer filled: the `title` event (the title is the first line of the first message, in the chat row), `config.options`, `tool.kind` values `think`/`switch_mode`, the `pending` tool status, descriptions of slash commands, and `usage` before the first message of a turn.
@@ -114,18 +114,28 @@ Expected: `feat/agent-mode`; empty status (untracked files outside your plan are
 - [ ] **Step 2: Baseline: the whole suite is green BEFORE any change**
 
 ```bash
-GATE="$(mktemp -d)"
+GATE="${TMPDIR:-/tmp}/a2-gate"; mkdir -p "$GATE"
 ls tests/test_*.py > "$GATE/all.txt"
 split -l 29 "$GATE/all.txt" "$GATE/grp."          # groups well under the 9-minute limit of one command
-for g in "$GATE"/grp.*; do
-  HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$g") 2>&1 | tail -4
-done
+ls "$GATE"/grp.*                                  # the list of groups: one command per name below
+```
+
+Run ONE command per group (a single tool call times out at 10 minutes, so never loop over the groups in one call). For every `grp.XX` that `ls` printed (`grp.aa`, `grp.ab`, …):
+
+```bash
+GATE="${TMPDIR:-/tmp}/a2-gate"
+HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$GATE/grp.aa") 2>&1 | tail -4
+```
+
+Then the rest, each as its own call:
+
+```bash
 python3 -B -m unittest discover -s bin -p 'test_*.py' 2>&1 | tail -3
 python3 -B -m unittest discover -s app -p 'test_*.py' 2>&1 | tail -3
 node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-`discover -s tests` in one command does not finish inside the time limit of a single run, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
+`discover -s tests` in one command does not finish inside the time limit of a single run, a loop over the groups does not either, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
 
 Expected: every group ends with `OK`, apart from the failures that exist WITHOUT plan A1 and A2 and count as green: the `tearDownModule` errors of `tests.test_legacy_comments` and `tests.test_supabase_comments`, and `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config`. Anything else red is a real failure: compare it with `$BASE` in a clean worktree before you call it known. Node shows `# fail 0`. Write the counts down. A red baseline (beyond the known three) stops the plan: report it to the controller.
 
@@ -1128,7 +1138,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 > **Dedicated reviewer: yes** (SSE framing, the ring overrun contract, the stream-json mapping and the journal's cap and path rules). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The normaliser turns the events of an A1 chat into UI events. Its input is the sink event `line` (a cleaned stream-json object) and the state-like events of the chat. `system/init` gives `commands` (only the allowlisted slash commands `compact`, `autocompact`, `context`); `stream_event` text and thinking deltas merge into `text` / `thought` events (flush at 400 chars or 100 ms; the flush EMITS inside the lock that takes the buffer, so a timer flush cannot be overtaken by the next event), and the full `assistant` block that follows its own deltas is not shown twice; an `assistant` `tool_use` makes a `tool` card (kind from the Claude tool name, a one-line title without file contents, paths relative to the task, `TodoWrite` becomes a `plan` and `AskUserQuestion` has no card: the `ask` card shows it); a `user` `tool_result` completes the card (an error result is `failed`, a refusal of the designer is `stopped`; base64 payloads are cut by the known prefixes `data:`, `/9j/`, `iVBOR` and by size; the tail is the last 300 characters); `result` gives `usage` (context used from the last message, the window from `modelUsage`, the cost in USD) and `rate_limit_event` a `usage` with the `rate`; `turn_end` becomes the `turn` end event with `stopReason`, `error`, `cancelled` and the extras `usage`, `cost`, `denials`, `contextWindow`, and a tool that never got a result shows as «stopped» when the turn was stopped. A line of an unknown type is counted (`unknown`) and ignored, never fatal (no event). A line of a KNOWN type that lacks a field the normaliser needs is skipped and counted as `drift`, and the first one of a chat emits ONE non-fatal `error` event with `kind: 'protocol'` and no CLI text (the turn goes on); a line with a string `parent_tool_use_id` is subagent traffic: it produces no text, thought or tool event and is counted as `subagent`, so only the parent `Task` card shows. No event carries a home-absolute path (`title`, `locations`, `tail`): paths are relative to the task inside it and start with `~` for other paths under the home of the user (the home is read once from `os.path.expanduser('~')` when the normaliser is built), also when they are embedded in a command or in a result text. The ring keeps 5000 events with a `seq` that only grows; `since(n)` reads only the tail (`seq` is the index) and returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line. **The journal** (`agent_journal.Journal`) writes the normalised events that restore a conversation (`user`, `turn`, `text`, `thought`, `tool`, `plan`, `usage`, `config`, `error`, `silent`; never states, cards or `history`) to `<DEAI_HOME>/agent/journal-<chat>.jsonl` (the file is `0600` and the `agent/` directory `0700`, also when the directory or the compaction temp file existed with looser rights; the chat id must match `agent_store.CHAT_ID_RE`), at most 5 MB per chat (the oldest lines go first), and replays them; it is the only source of history (claude's own transcripts are never read, and deleting a chat does not touch them).
+The normaliser turns the events of an A1 chat into UI events. Its input is the sink event `line` (a cleaned stream-json object) and the state-like events of the chat. `system/init` gives `commands` (only the allowlisted slash commands `compact`, `autocompact`, `context`); `stream_event` text and thinking deltas merge into `text` / `thought` events (flush at 400 chars or 100 ms; the flush EMITS inside the lock that takes the buffer, so a timer flush cannot be overtaken by the next event), and the full `assistant` block that follows its own deltas is not shown twice; an `assistant` `tool_use` makes a `tool` card (kind from the Claude tool name, a one-line title without file contents, paths relative to the task, `TodoWrite` becomes a `plan` and `AskUserQuestion` has no card: the `ask` card shows it); a `user` `tool_result` completes the card (an error result is `failed`, a refusal of the designer is `stopped`; base64 payloads are cut by the known prefixes `data:`, `/9j/`, `iVBOR` and by size; the tail is the last 300 characters); `result` gives `usage` (context used from the last message, the window from `modelUsage`, the cost in USD) and `rate_limit_event` a `usage` with the `rate`; `turn_end` becomes the `turn` end event with `stopReason`, `error`, `cancelled` and the extras `usage`, `cost`, `denials`, `contextWindow`, and a tool that never got a result shows as «stopped» when the turn was stopped. A line of an unknown type is counted (`unknown`) and ignored, never fatal (no event). A line of a KNOWN type that lacks a field the normaliser needs is skipped and counted as `drift`, and the first one of a chat emits ONE non-fatal `error` event with `kind: 'protocol'` and no CLI text (the turn goes on); a line with a string `parent_tool_use_id` is subagent traffic: it produces no text, thought or tool event and is counted as `subagent`, so only the parent `Task` card shows. No event carries a home-absolute path (`title`, `locations`, `tail`): paths are relative to the task inside it and start with `~` for other paths under the home of the user (the home is read once from `os.path.expanduser('~')` when the normaliser is built), also when they are embedded in a command or in a result text. The ring keeps 5000 events with a `seq` that only grows; `since(n)` reads only the tail (`seq` is the index) and returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line. Replayed `error` events are history, not live state: after a reload the UI shows them as past events and never as a failure that is happening now (the live state comes from `state` and `config`). **The journal** (`agent_journal.Journal`) writes the normalised events that restore a conversation (`user`, `turn`, `text`, `thought`, `tool`, `plan`, `usage`, `config`, `error`, `silent`; never states, cards or `history`) to `<DEAI_HOME>/agent/journal-<chat>.jsonl` (the file is `0600` and the `agent/` directory `0700`, also when the directory or the compaction temp file existed with looser rights; the chat id must match `agent_store.CHAT_ID_RE`), at most 5 MB per chat (the oldest lines go first), and replays them; it is the only source of history (claude's own transcripts are never read, and deleting a chat does not touch them).
 
 **Files:**
 - Create: `app/agent_events.py`, `app/agent_journal.py`
@@ -1457,6 +1467,42 @@ class Paths(unittest.TestCase):
         n, out = norm(link, NO_HOME)
         n.feed(*tool_use('t1', 'Bash', command=f'ls {link}/a {real}/b'))
         self.assertEqual(out[0]['title'], 'ls a b')
+
+    def linked(self):
+        base = os.path.realpath(tempfile.mkdtemp(prefix='ev-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        real, link = os.path.join(base, 'real-home'), os.path.join(base, 'link-home')
+        os.makedirs(os.path.join(real, 'Documents'))
+        os.symlink(real, link)
+        return real, link
+
+    def test_a_home_reached_through_a_symlink_is_hidden_whichever_way_the_path_is_written(self):
+        real, link = self.linked()
+        for home, path in ((link, real), (real, link), (link, link), (real, real)):
+            n, out = norm(TASK, home)
+            n.feed(*tool_use('t1', 'Read', file_path=path + '/Documents/notes.txt'))
+            n.feed(*tool_use('t2', 'Bash', command=f'cat {path}/Documents/notes.txt'))
+            self.assertEqual(out[0]['locations'], ['~/Documents/notes.txt'], (home, path))
+            if (home, path) != (real, link):          # у ТЕКСТІ шлях симлінка, якого нормалізатор не знає (домашня тека задана справжньою), не вгадати; шлях інструмента (`locations`) звіряється за справжнім
+                self.assertEqual(out[1]['title'], 'cat ~/Documents/notes.txt', (home, path))
+
+    def test_a_path_in_the_task_is_relative_when_the_task_and_the_path_are_written_differently(self):
+        base = os.path.realpath(tempfile.mkdtemp(prefix='ev-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        real, link = os.path.join(base, 'real-task'), os.path.join(base, 'link-task')
+        os.makedirs(os.path.join(real, 'a'))
+        os.symlink(real, link)
+        for task, path in ((real, link), (link, real), (real, real), (link, link)):
+            n, out = norm(task, NO_HOME)
+            n.feed(*tool_use('t1', 'Read', file_path=path + '/a/index.html'))
+            self.assertEqual(out[0]['locations'], ['a/index.html'], (task, path))
+
+    def test_a_file_url_in_a_command_or_a_result_is_hidden_too(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Bash', command=f'open file://{PROJ}/a.html file://{HOME_DIR}/x.txt'))
+        n.feed(*tool_result('t1', f'see file://{PROJ}/a.html and file://{HOME_DIR}/x.txt'))
+        self.assertEqual(out[0]['title'], 'open file://a.html file://~/x.txt')
+        self.assertEqual(out[-1]['tail'], 'see file://a.html and file://~/x.txt')
 
     def test_a_home_of_just_a_slash_hides_nothing(self):
         n, out = norm(PROJ, '/')
@@ -1799,15 +1845,18 @@ KINDS = {'Read': 'read', 'NotebookRead': 'read', 'LS': 'read', 'Edit': 'edit', '
 STOPPED_TEXTS = (agent_policy.STOP_MESSAGE, agent_policy.DECLINE_MESSAGE, agent_policy.SKIP_MESSAGE)
 
 
-def rel(path, task_dir, home=None):
-    """Шлях відносно задачі; поза нею, але під домашньою текою, — з `~` (подія не знає імені користувача); решта — як є (UI підпише «поза задачею»)."""
+def rel(path, task_dir, home=None, homes=None):
+    """Шлях відносно задачі; поза нею, але під домашньою текою, — з `~` (подія не знає імені користувача); решта — як є (UI підпише «поза задачею»).
+    «У задачі» рахує `agent_policy.inside` за справжніми шляхами, тож і відносний шлях — від справжніх (лексичний `relpath` дав би `../../…`). Домашніх
+    тек може бути кілька (шлях як заданий і справжній: тека під симлінком): шлях звіряється з кожною, у лексичному й справжньому вигляді."""
     if not isinstance(path, str):
         return ''
     if agent_policy.inside(path, task_dir):
-        return os.path.relpath(path, task_dir)
-    p = os.path.normpath(path)
-    if home and os.path.isabs(p) and (p == home or p.startswith(home + os.sep)):
-        return '~' + p[len(home):]
+        return os.path.relpath(os.path.realpath(path), os.path.realpath(task_dir))
+    for h in (homes or ({home} if home else ())):
+        for p in (os.path.normpath(path), os.path.realpath(path)):
+            if os.path.isabs(p) and (p == h or p.startswith(h + os.sep)):
+                return '~' + p[len(h):]
     return path
 
 
@@ -1826,7 +1875,7 @@ def scrub(text, roots):
     """Абсолютні шляхи в тексті події (`title`, `tail`): у теці задачі — відносно неї, під домашньою текою — з `~`. Префікс стоїть на початку шляху й
     закінчується межею: корінь `<root>/ab` не чіпає ні `<root>/abc`, ні `x<root>/ab`."""
     for root, short in roots:
-        head = r'(?<![\w.~/-])' + re.escape(root)
+        head = r'(?:(?<=file://)|(?<![\w.~/-]))' + re.escape(root)         # `file:///…` теж шлях: перед коренем стоїть `/`, але це частина схеми
         text = re.sub(head + '/', (short + '/') if short else '', text)
         text = re.sub(head + r'(?![\w./-])', short or '.', text)
     return text
@@ -1886,6 +1935,7 @@ class Normaliser:
     def __init__(self, emit, task_dir, timer=None, home=None):
         self._emit = emit
         self.home = os.path.normpath(home or os.path.expanduser('~'))        # домашню теку беремо ОДИН раз, а не на кожну подію
+        self.homes = {self.home, os.path.realpath(self.home)}                # як задана і справжня (тека під симлінком)
         self.set_task_dir(task_dir)
         self._buf = None                    # [тип, id повідомлення, список шматків]
         self._tools = {}
@@ -2071,7 +2121,7 @@ class Normaliser:
         if name == agent_policy.QUESTION_TOOL:            # питання дизайнерові показує картка `ask`, не рядок інструмента
             return
         raw = _paths(inp)
-        locs = [rel(p, self.task_dir, self.home) for p in raw]
+        locs = [rel(p, self.task_dir, homes=self.homes) for p in raw]
         st = {'id': tid, 'kind': KINDS.get(name, 'other'), 'title': agent_policy.clean_text(scrub(_title(name, inp, locs), self._roots), 160), 'status': 'in_progress',
               'locations': locs, 'fold': name in FOLD_TOOLS or (name == 'Read' and bool(locs) and all(x.startswith(SHOTS_DIR + os.sep) for x in locs))}
         with self._lock:
@@ -2265,7 +2315,7 @@ Run:
 ptest tests.test_agent_events
 ```
 
-Expected: `Ran 67 tests` … `OK` (54 in `test_agent_events`, 13 in `test_agent_journal`).
+Expected: `Ran 70 tests` … `OK` (57 in `test_agent_events`, 13 in `test_agent_journal`).
 
 - [ ] **Step 5: Mutation proof (the shots-folder fold, flush under the lock, caps, allowlists, duplicate text, unknown lines, usage, overrun reset, SSE id, tail prefixes, the journal: kept types, cap, path, damaged lines, delete)**
 
@@ -2348,7 +2398,11 @@ python3 -B "$MUT/mutate.py" events-fold-any-read \
   journal-accepts-any-short-id \
   journal-file-not-private \
   journal-folder-stays-loose \
-  journal-compacted-file-not-private
+  journal-compacted-file-not-private \
+  events-rel-ignores-the-real-home \
+  events-rel-lexical-relpath \
+  events-homes-without-the-real-path \
+  events-scrub-file-url
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -2369,6 +2423,7 @@ The hub has no idea about HTTP. A `host` object (stub in tests, `agent_host.Canv
 
 **Files:**
 - Create: `app/agent_hub.py`
+- Modify: `app/agent_runner.py` (one public method, `secret_ok`)
 - Test: `tests/test_agent_hub.py`
 
 - [ ] **Step 1: Write the failing test**
@@ -2973,6 +3028,12 @@ class Review(Base):
             hub.delete_chat('s', 't', cid)
         self.assertEqual(c.exception.code, 'busy')
         self.assertIsNotNone(hub.index.get(cid))
+        entry = hub._entries[cid]
+        booked, entry.turn_id = entry.turn_id, None                  # процес іде, а хід ще не записано в запис: стан чату сам каже «зайнятий»
+        with self.assertRaises(agent_hub.HubError) as c2:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual(c2.exception.code, 'busy')
+        entry.turn_id = booked
         hub.cancel('s', 't')
 
     def test_a_deleted_chat_takes_its_journal_and_its_process_log_but_never_asks_claude_to_delete_a_transcript(self):
@@ -3433,7 +3494,7 @@ class Stops(Base):
         self.assertEqual([t.name for t in threading.enumerate() if t.name == 'agent-start'], [])
         self.assertEqual(hub.store(d).get(t2['id'])['state'], 'queued')
 
-    def test_deleting_a_chat_waits_for_the_turn_end_sync_that_is_still_running(self):
+    def test_a_chat_whose_turn_end_sync_is_still_running_is_not_deleted_until_the_turn_is_over(self):
         hub = self.make('turn_text')
         gate = threading.Event()
         self.host.sync_gate = gate
@@ -3442,10 +3503,63 @@ class Stops(Base):
         self.assertTrue(wait_for(lambda: len(self.host.syncs) == 1), 'синк кінця ходу почався й стоїть на воротах')
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         cid = hub.current_chat('s', 't')
-        threading.Timer(0.3, gate.set).start()
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual(c.exception.code, 'busy', 'хід ще не віддав слот')
+        gate.set()
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
         hub.delete_chat('s', 't', cid)
-        self.assertEqual(self.host.sync_ends, [('s', 't')], 'видалення дочекалось синку, що вже йшов')
+        self.assertEqual(self.host.sync_ends, [('s', 't')], 'синк дійшов до кінця раніше за видалення')
         self.assertIsNone(hub.index.get(cid))
+
+    def test_a_chat_deleted_while_its_turn_is_starting_is_refused_and_the_slot_is_not_leaked(self):
+        hub = self.make('turn_text')
+        gate, inside = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        real = hub._open
+
+        def held(entry):
+            inside.set()
+            gate.wait(5)
+            return real(entry)
+        hub._open = held
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(inside.wait(5), 'процес ще відкривається, слот зайнятий')
+        cid = hub.current_chat('s', 't')
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual((c.exception.code, hub.busy()), ('busy', 1))
+        gate.set()
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertEqual(hub.busy(), 0)
+        hub.delete_chat('s', 't', cid)
+
+    def test_the_turn_end_of_a_stopped_chat_that_nobody_will_process_still_frees_the_slot(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        with hub._lock:
+            hub._running[('s', 't')] = 'T1'
+        e.turn_id = 'T1'
+        self.assertEqual(hub.busy(), 1)
+        hub._stop_worker(e)
+        hub._sink(e, 'turn_end', {'stopReason': 'error', 'error': 'process', 'cancelled': False, 'id': 'T1'})
+        self.assertTrue(wait_for(lambda: hub.busy() == 0), 'слот віддано без `_finish` і без синку')
+        self.assertEqual((e.turn_id, self.host.syncs, e.dropped), (None, [], 1))
+
+    def test_a_late_dropped_turn_end_does_not_free_the_slot_of_a_newer_turn(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        with hub._lock:
+            hub._running[('s', 't')] = 'T2'                           # слот уже взяв інший хід
+        e.turn_id = 'T1'
+        hub._stop_worker(e)
+        hub._sink(e, 'turn_end', {'stopReason': 'error', 'error': 'process', 'cancelled': False, 'id': 'T1'})
+        time.sleep(0.3)
+        self.assertEqual(hub.busy(), 1)
+        with hub._lock:
+            hub._running.pop(('s', 't'), None)
 
     def test_close_all_returns_only_after_the_closing_events_reached_the_ring(self):
         hub = self.make('turn_text')
@@ -3503,6 +3617,18 @@ class Stops(Base):
             done.start()
             agent_hub.Hub._joined(done, 1.0)                                  # потік, що вже закінчився, мовчить
         self.assertEqual(err.getvalue(), 'agent: a worker thread did not finish in time\n')
+
+
+class SecretCheck(Base):
+    def test_the_chat_answers_the_secret_check_with_a_plain_yes_or_no(self):
+        hub = self.make()
+        chat = hub._chat_of(hub._entry('s', 't', hub.new_chat('s', 't')['id']))
+        secret = chat._secret.new()
+        self.assertIs(chat.secret_ok(secret), True)
+        for bad in ('wrong', '', None, 5):
+            self.assertIs(chat.secret_ok(bad), False, bad)
+        chat._secret.revoke()
+        self.assertIs(chat.secret_ok(secret), False, 'секрет зупиненого процесу вже не чинний')
 
 
 class Entries(Base):
@@ -3584,6 +3710,25 @@ class TaskMove(Base):
         hub.open_chat('s', 't', hub.current_chat('s', 't'))
         self.assertTrue(wait_for(lambda: len(self.cwds()) == 2))
         self.assertEqual(self.cwds()[1], os.path.realpath(new))
+
+    def test_two_threads_that_follow_the_same_moved_task_close_the_chat_once(self):
+        hub = self.make('turn_text')
+        old, new = self.one_turn_then_rename(hub)
+        e = hub._entries[hub.current_chat('s', 't')]
+        closes, real = [], hub._close
+
+        def slow(chat, reason):
+            closes.append(reason)
+            time.sleep(0.2)
+            return real(chat, reason)
+        hub._close = slow
+        threads = [threading.Thread(target=hub._follow_task, args=(e,)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(closes, ['task-moved'])
+        self.assertEqual(e.task_dir, new)
 
     def test_an_unmoved_task_keeps_its_process_between_turns(self):
         hub = self.make('turn_text')
@@ -4145,6 +4290,7 @@ class Entry:
         self._worker = None
         self.stopped = False                          # чат видалено чи хаб вимкнено: нові події відкидаються, потік не стартує
         self.dropped = 0                              # скільки подій відкинуто після зупинки
+        self._follow = threading.Lock()               # `_follow_task` одного чату йде по одному: два потоки не збирають два `Chat`
 
     def put(self, ev):
         """Подія в кільце і (якщо з неї відновлюється розмова) в журнал: усі події чату, і нормалізатора, і самого вузла, йдуть цим одним шляхом.
@@ -4318,17 +4464,18 @@ class Hub:
         """Задачу перейменували чи перенесли, поки чат жив (спека A8a: «чат відкривається в новій теці»): теку беремо в канваса ЗАНОВО, поза замком
         хаба (файлова система). Теки вже нема — `HubError('task-missing')`. Інакше процес чату зупиняється звичайним обмеженим шляхом, запис і
         нормалізатор переходять на нову теку, а `Chat` збирається наново (нова тека + збережена сесія): наступне відкриття піде з `--resume`."""
-        d = self.host.task_dir(e.space, e.task)
-        if not d:
-            raise HubError('task-missing')
-        if d == e.task_dir:
-            return
-        if e.chat is not None:
-            self._close(e.chat, 'task-moved')
-        with self._lock:
-            e.task_dir = d
-            e.norm.set_task_dir(d)
-            e.chat = None                          # `_chat_of` збере новий `ChatSpec` із новою текою
+        with e._follow:                            # по одному на чат: другий потік побачить уже нову теку й нічого не зробить
+            d = self.host.task_dir(e.space, e.task)
+            if not d:
+                raise HubError('task-missing')
+            if d == e.task_dir:
+                return
+            if e.chat is not None:
+                self._close(e.chat, 'task-moved')
+            with self._lock:
+                e.task_dir = d
+                e.norm.set_task_dir(d)
+                e.chat = None                      # `_chat_of` збере новий `ChatSpec` із новою текою
 
     def _close_unfinished_turn(self, e, saved):
         """Канвас упав посеред ходу: останній `turn` журналу — початок без кінця. Дописуємо інструменти, що не отримали результату, як «зупинені», і
@@ -4390,6 +4537,8 @@ class Hub:
         chat = self._chat_of(e)
         if chat.state in ('running', 'waiting'):
             raise HubError('busy')
+        if e.turn_id is not None:
+            raise HubError('busy')                                     # хід призначено (старт іде, чи кінець ще не віддав слот): видалення зараз лишило б слот зайнятим
         self._close(chat, 'deleted')
         self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
         self.index.delete(chat_id)
@@ -4463,6 +4612,8 @@ class Hub:
         with e._wlock:
             if e.stopped:                             # чат видалено чи хаб вимкнено: пізня подія не будить потік і нічого не пише
                 e.dropped += 1
+                if kind == 'turn_end':                # але кінець ходу, що ніхто не обробить, не лишає слот зайнятим (без `_finish` і синку)
+                    threading.Thread(target=self._release_dropped, args=(e,), name='agent-release', daemon=True).start()
                 return
             e.q.put((kind, payload))
             if e._worker is None or not e._worker.is_alive():
@@ -4721,6 +4872,14 @@ class Hub:
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {})
 
+    def _release_dropped(self, e):
+        """Кінець ходу чату, що вже зупинений, відкинуто (`_sink`), тож `_finish` не прийде: слот задачі віддаємо тут, і лише якщо він ще ЦЬОГО ходу (пізній
+        потік не звільняє слот, який уже взяв інший хід). Без `_finish` і без синку: хід не стартував чи чат видалено."""
+        with self._lock:
+            mine = e.turn_id is not None and self._running.get((e.space, e.task)) == e.turn_id
+        if mine:
+            self._release(e.space, e.task, e)
+
     def _release(self, space, task, e):
         """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого."""
         with self._lock:
@@ -4803,7 +4962,7 @@ class Hub:
         with self._lock:
             e = self._entries.get(chat_id) if isinstance(chat_id, str) else None
         chat = e.chat if e is not None else None
-        return chat is not None and chat._secret.check(secret)        # A1 не дає відкритого методу перевірки: беремо реєстр секрету чату
+        return chat is not None and chat.secret_ok(secret)
 
     def bridge_ask(self, chat_id, secret, payload):
         """Запит мосту дозволів від процесу чату (`POST /api/agent/bridge`). Чат за id (міст не знає ні простору, ні задачі); невідомий чат і хибний секрет
@@ -4993,6 +5152,26 @@ class Hub:
             self._stop_worker(e, max(0.1, end - time.monotonic()))
 ```
 
+The hub asks the chat whether a bridge secret is valid BEFORE the route reads the body, and A1 has no public method for that. Add one to A1's runner (a public wrapper of `Secret.check`, nothing else changes):
+
+**Edit 1: `app/agent_runner.py`.** Find this text (it occurs exactly once):
+
+```python
+    def pid(self):
+        """pid живого процесу `claude` чату або `None` (процес вийшов чи ще не запущено)."""
+```
+
+and replace it with:
+
+```python
+    def secret_ok(self, secret):
+        """Чи секрет мосту чинний цього разу (сталий час, `Secret.check`): для перевірки заголовків ДО читання тіла `POST /api/agent/bridge`."""
+        return self._secret.check(secret)
+
+    def pid(self):
+        """pid живого процесу `claude` чату або `None` (процес вийшов чи ще не запущено)."""
+```
+
 - [ ] **Step 4: Run it green (three times: threads must not make it flaky)**
 
 Run:
@@ -5001,7 +5180,7 @@ Run:
 for i in 1 2 3; do ptest tests.test_agent_hub 2>&1 | tail -3; done
 ```
 
-Expected: three times `Ran 119 tests` … `OK` (about 20 seconds each, more on a busy machine).
+Expected: three times `Ran 124 tests` … `OK` (about 20 seconds each, more on a busy machine).
 
 - [ ] **Step 5: Mutation proof (persistence and restore of session and rules, journal replay and delete, the wait for idle, skills line and shot fallback, bridge lookup, own processes, slot release, pump, limits and reservation, cancel races, stop_task/stop_all, ownership, ticks and the silent rule, queue, config)**
 
@@ -5142,7 +5321,12 @@ python3 -B "$MUT/mutate.py" hub-session-not-persisted \
   hub-bridge-authorized-reads-the-wrong-entry \
   hub-hooks-off-ignores-the-space \
   hub-tick-closes-a-chat-of-a-booked-task \
-  hub-tick-skips-the-recheck
+  hub-tick-skips-the-recheck \
+  hub-delete-allowed-during-start \
+  hub-stopped-turn-end-keeps-the-slot \
+  hub-dropped-turn-end-frees-a-foreign-slot \
+  hub-follow-task-unserialised \
+  runner-secret-ok-always-true
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -5167,8 +5351,8 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -- app/agent_hub.py tests/test_agent_hub.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hub with slot queue, turn flow, persisted sessions and way of working" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_hub.py tests/test_agent_hub.py
+git add -- app/agent_hub.py app/agent_runner.py tests/test_agent_hub.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hub with slot queue, turn flow, persisted sessions and way of working" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_hub.py app/agent_runner.py tests/test_agent_hub.py
 ```
 
 
@@ -5297,20 +5481,23 @@ class Routes(Base):
             self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'batch', body), (400, {'error': 'bad-request', 'detail': ''}), body)
         self.assertEqual(ar.get(hub, hub.runtime, 's', 't', 'batch')[1]['pending'], ['c-1'], 'відмова нічого не змінила')
 
-    def test_an_unexpected_failure_is_a_json_500_and_only_the_exception_type_is_logged(self):
+    def test_a_failure_that_is_not_a_hub_error_passes_through_untouched(self):
+        """Центральні відповіді `serve.py` (`SpacesError`, `NoTask`, …) знають свої коди: маршрути їх не ковтають; «500» для решти ставить `serve.py`."""
         class Boom:
             def send(self, *a):
-                raise RuntimeError('SECRET-TEXT /some/path')
+                raise RuntimeError('x')
 
             def set_way(self, *a):
-                raise OSError('SECRET-TEXT')
+                raise OSError('x')
 
             def chats(self, *a):
-                raise ValueError('SECRET-TEXT')
-        with mock.patch('sys.stderr', io.StringIO()) as err:
-            got = [ar.post(Boom(), None, 's', 't', 'send', {'text': 'go'}), ar.post_way(Boom(), {'space': 's', 'way': 'inside'}), ar.get(Boom(), None, 's', 't', 'chats')]
-        self.assertEqual(got, [(500, {'error': 'agent-error', 'detail': ''})] * 3)
-        self.assertEqual(err.getvalue(), 'agent: route failed (RuntimeError)\nagent: route failed (OSError)\nagent: route failed (ValueError)\n')
+                raise ValueError('x')
+        with self.assertRaises(RuntimeError):
+            ar.post(Boom(), None, 's', 't', 'send', {'text': 'go'})
+        with self.assertRaises(OSError):
+            ar.post_way(Boom(), {'space': 's', 'way': 'inside'})
+        with self.assertRaises(ValueError):
+            ar.get(Boom(), None, 's', 't', 'chats')
 
     def test_config_rejects_unknown_option_and_bypass(self):
         hub = self.make()
@@ -5596,12 +5783,6 @@ CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 4
          'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'process': 502, 'auth': 401}
 
 
-def _unexpected(e):
-    """Несподіваний збій обробника маршруту — не обірване зʼєднання, а JSON 500 зі сталим кодом; у stderr лише імʼя винятку (текст міг би нести шляхи)."""
-    print(f'agent: route failed ({type(e).__name__})', file=sys.stderr)
-    return 500, {'error': 'agent-error', 'detail': ''}
-
-
 def new_token():
     """32 випадкові байти (спека A3), у url-safe тексті."""
     return secrets.token_urlsafe(32)
@@ -5648,8 +5829,6 @@ def post(hub, runtime, space, task, path, body):
         return 200, _post(hub, runtime, space, task, path, body)
     except agent_hub.HubError as e:
         return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
-    except Exception as e:  # noqa: BLE001 — JSON-відповідь, а не обірване зʼєднання
-        return _unexpected(e)
 
 
 def _post(hub, runtime, space, task, path, b):
@@ -5727,8 +5906,6 @@ def post_way(hub, body):
         return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}
     except agent_hub.HubError as e:
         return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
-    except Exception as e:  # noqa: BLE001 — те саме для `way`
-        return _unexpected(e)
 
 
 def get(hub, runtime, space, task, path, fresh=False):
@@ -5744,8 +5921,6 @@ def get(hub, runtime, space, task, path, fresh=False):
             return 200, {'asks': hub.asks()}
     except agent_hub.HubError as e:
         return CODES.get(e.code, 500), {'error': e.code}
-    except Exception as e:  # noqa: BLE001 — те саме для читань
-        return _unexpected(e)
     return 404, {'error': 'not-found'}
 
 
@@ -5849,14 +6024,12 @@ python3 -B "$MUT/mutate.py" guard-skips-token \
   routes-bridge-unexpected-error-escapes \
   routes-bridge-error-is-a-200 \
   routes-bridge-error-logs-the-message \
-  routes-post-lets-an-unexpected-error-escape \
-  routes-way-lets-an-unexpected-error-escape \
-  routes-get-lets-an-unexpected-error-escape \
-  routes-unexpected-error-logs-the-message \
-  routes-unexpected-error-is-a-200 \
   routes-batch-accepts-junk \
   routes-bridge-authorized-ignores-the-secret-header \
-  routes-bridge-authorized-ignores-the-chat-header
+  routes-bridge-authorized-ignores-the-chat-header \
+  routes-post-swallows-a-failure \
+  routes-way-swallows-a-failure \
+  routes-get-swallows-a-failure
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -6408,7 +6581,7 @@ class Http(base.Fixture):
     def _reset(self):
         hub = serve._AGENT
         real = hub is not None and not isinstance(hub, mock.Mock)
-        mine = {'agent-events-' + i for i in hub._entries} if real else set()
+        mine = {'agent-events-' + i for i in hub._entries} | {'agent-release'} if real else set()
         if real:
             hub.shutdown()
         serve._AGENT = None
@@ -6535,6 +6708,18 @@ class AgentHttp(Http):
         self.assertEqual((st, d['error']), (500, 'agent-error'))
         self.assertIn('route failed (RuntimeError)', err.text())
         self.assertNotIn('SECRET-TEXT', err.text())
+        with mock.patch.object(serve.agent_hub.Hub, 'asks', side_effect=RuntimeError('SECRET-TEXT')):
+            st, d = self.call('GET', '/api/agent/asks')                      # читання теж: JSON, а не обірване зʼєднання
+        self.assertEqual((st, d['error']), (500, 'agent-error'))
+        self.assertNotIn('SECRET-TEXT', err.text())
+
+    def test_a_registry_failure_keeps_its_central_code_and_other_failures_are_a_500(self):
+        err = spaces.SpacesError('spaces-unreadable', '/x/y')
+        with mock.patch.object(serve.agent_host.CanvasHost, 'task_dir', side_effect=err):
+            st, d = self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+            st2, d2 = self.call('GET', '/t/a/api/agent/batch')
+        self.assertEqual((st, d['code']), (503, 'spaces-unreadable'))
+        self.assertEqual((st2, d2['code']), (503, 'spaces-unreadable'))
 
     def test_runtime_is_ready_through_the_test_seam(self):
         st, d = self.call('GET', '/api/agent/runtime')
@@ -7142,6 +7327,10 @@ and replace it with:
 ```python
 # ---------- Режим агента (0.44) ----------
 AGENT_BODY_MAX = agent_routes.BODY_MAX
+#: Винятки, на які `_guarded` відповідає ЦЕНТРАЛЬНО (`no-task`, `space-unavailable`, `spaces-*`, `ambiguous-task`, коди модулів) і обрив зʼєднання клієнтом:
+#: «500» маршрутів агента їх не ковтає.
+_AGENT_CENTRAL = (spaces.NoTask, SpaceUnavailable, spaces.SpacesError, spaces.AmbiguousTask, deai_modules.ModuleError,
+                  BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 #: Токен UI процесу: лягає в `<meta name="deai-ui">` оболонки (`/app/`, лише навігації браузера) і йде заголовком `X-Deai-UI` (SSE — у рядку запиту).
 UI_TOKEN = agent_routes.new_token()
 _AGENT = None
@@ -7478,6 +7667,20 @@ and replace it with:
             st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
         self._send_json(dict(d, ok=st == 200), status=st)
 
+    def _agent_safe(self, run):
+        """Маршрут `/api/agent/*`: несподіваний збій — JSON `500 agent-error` (у stderr лише імʼя винятку: текст міг би нести шляхи), а не обірване зʼєднання.
+        Центральні винятки (`_AGENT_CENTRAL`) іду далі до `_guarded` зі своїми кодами. Відповідь уже почата (потік подій) — другої не шлемо."""
+        try:
+            run()
+        except _AGENT_CENTRAL:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f'agent: route failed ({type(e).__name__})', file=sys.stderr)
+            if self._resp_started:
+                self.close_connection = True
+                return
+            self._send_json({'ok': False, 'error': 'agent-error'}, status=500)
+
     def _agent_events(self, chat):
         hub = _agent(self.server.server_address[1])
         tid, _task = self._current_task()
@@ -7505,7 +7708,7 @@ and replace it with:
             self._app_shell()
             return
         if self.path.startswith('/api/agent/'):
-            self._agent_get()
+            self._agent_safe(self._agent_get)
             return
         if self.path.split('?')[0] == '/api/update':
             self._send_json(_updater().status())
@@ -7553,7 +7756,7 @@ and replace it with:
 
 ```python
         if self.path.startswith('/api/agent/'):
-            self._agent_post(payload)
+            self._agent_safe(lambda: self._agent_post(payload))
         elif self.path == '/api/iteration':
             self._new_iteration(payload)
 ```
@@ -7858,7 +8061,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 65 tests` … `OK` (51 in `AgentHttp`, 11 in `Bridge` and 3 in `RealProcess`; the update-deferral tests are added in Task 7).
+Expected: `Ran 66 tests` … `OK` (52 in `AgentHttp`, 11 in `Bridge` and 3 in `RealProcess`; the update-deferral tests are added in Task 7).
 
 - [ ] **Step 7: The neighbours stay green (coverage guard, serve tests, the `/api/autosync` and live-guide routes the refactor moved)**
 
@@ -7943,7 +8146,10 @@ python3 -B "$MUT/mutate.py" serve-guard-bypassed \
   serve-bridge-precheck-opens-without-a-hub \
   serve-bridge-is-not-a-machine-route \
   serve-fake-runtime-hides-the-seam \
-  serve-fake-runtime-always-shows-a-seam
+  serve-fake-runtime-always-shows-a-seam \
+  serve-agent-post-has-no-500 \
+  serve-agent-get-has-no-500 \
+  serve-agent-500-swallows-central-codes
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -8233,7 +8439,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 75 tests` … `OK` (51 `AgentHttp`, 11 `Bridge`, 10 `UpdateDeferral`, 3 `RealProcess`).
+Expected: `Ran 76 tests` … `OK` (52 `AgentHttp`, 11 `Bridge`, 10 `UpdateDeferral`, 3 `RealProcess`).
 
 - [ ] **Step 5: Mutation proof (stop-all, the wait, the hub callback)**
 
@@ -8650,23 +8856,33 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ptest tests.test_agent_batch tests.test_agent_events tests.test_agent_journal tests.test_agent_hub tests.test_agent_routes tests.test_agent_host tests.test_agent_http tests.test_spaces tests.test_agent_state tests.test_mcp_tools tests.test_deai_mcp tests.test_originals_gone tests.test_agent_guide_coverage 2>&1 | tail -4
 ```
 
-Expected: `OK` (704 tests at the time of writing). A2 owns no browser suite: it has no UI. Its end-to-end coverage is `tests.test_agent_http` (the real bridge script talking to the real route, and one real `serve.py` process), driven by the fake `claude` of A1; the browser suites come with plan A3.
+Expected: `OK` (713 tests at the time of writing). A2 owns no browser suite: it has no UI. Its end-to-end coverage is `tests.test_agent_http` (the real bridge script talking to the real route, and one real `serve.py` process), driven by the fake `claude` of A1; the browser suites come with plan A3.
 
 - [ ] **Step 2: The whole repository suite is still green (guards included)**
 
 ```bash
-GATE="$(mktemp -d)"
+GATE="${TMPDIR:-/tmp}/a2-gate"; mkdir -p "$GATE"
 ls tests/test_*.py > "$GATE/all.txt"
 split -l 29 "$GATE/all.txt" "$GATE/grp."          # groups well under the 9-minute limit of one command
-for g in "$GATE"/grp.*; do
-  HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$g") 2>&1 | tail -4
-done
+ls "$GATE"/grp.*                                  # the list of groups: one command per name below
+```
+
+Run ONE command per group (a single tool call times out at 10 minutes, so never loop over the groups in one call). For every `grp.XX` that `ls` printed (`grp.aa`, `grp.ab`, …):
+
+```bash
+GATE="${TMPDIR:-/tmp}/a2-gate"
+HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$GATE/grp.aa") 2>&1 | tail -4
+```
+
+Then the rest, each as its own call:
+
+```bash
 python3 -B -m unittest discover -s bin -p 'test_*.py' 2>&1 | tail -3
 python3 -B -m unittest discover -s app -p 'test_*.py' 2>&1 | tail -3
 node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-`discover -s tests` in one command does not finish inside the time limit of a single run, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
+`discover -s tests` in one command does not finish inside the time limit of a single run, a loop over the groups does not either, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
 
 Expected: every group ends with `OK`, apart from the failures that exist WITHOUT plan A1 and A2 and count as green: the `tearDownModule` errors of `tests.test_legacy_comments` and `tests.test_supabase_comments`, and `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config`. Anything else red is a real failure: compare it with `$BASE` in a clean worktree before you call it known. Node shows `# fail 0`.
 
@@ -9047,11 +9263,11 @@ MUTATIONS = {
     'hub-fail-start-skips-the-drain': ('app/agent_hub.py', '        self._drained(e)                                  # `error` чату', '        pass                                  # `error` чату', U + ['tests.test_agent_hub']),
     'hub-delete-leaves-the-worker': ('app/agent_hub.py', '        self._stop_worker(e)                                           # черга подій', '        pass                                           # черга подій', U + ['tests.test_agent_hub']),
     'hub-drain-never-waits': ('app/agent_hub.py', '        while e.q.unfinished_tasks and time.monotonic() < end:', '        while False:', U + ['tests.test_agent_hub']),
-    'events-location-leaks-the-home': ('app/agent_events.py', "return '~' + p[len(home):]", 'return path', U + ['tests.test_agent_events']),
+    'events-location-leaks-the-home': ('app/agent_events.py', "return '~' + p[len(h):]", 'return path', U + ['tests.test_agent_events']),
     'events-title-leaks-paths': ('app/agent_events.py', 'scrub(_title(name, inp, locs), self._roots)', '_title(name, inp, locs)', U + ['tests.test_agent_events']),
     'events-tail-leaks-paths': ('app/agent_events.py', 'return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)[-TAIL_MAX:]', 'return agent_policy.clean_text(txt, 100_000)[-TAIL_MAX:]', U + ['tests.test_agent_events']),
     'events-tail-scrubs-only-the-window-it-keeps': ('app/agent_events.py', '[-TAIL_MAX * 4:], roots)', '[-TAIL_MAX:], roots)', U + ['tests.test_agent_events']),
-    'events-scrub-ignores-the-start-boundary': ('app/agent_events.py', "head = r'(?<![\\w.~/-])' + re.escape(root)", 'head = re.escape(root)', U + ['tests.test_agent_events']),
+    'events-scrub-ignores-the-start-boundary': ('app/agent_events.py', "head = r'(?:(?<=file://)|(?<![\\w.~/-]))' + re.escape(root)", 'head = re.escape(root)', U + ['tests.test_agent_events']),
     'events-scrub-ignores-the-end-boundary': ('app/agent_events.py', "text = re.sub(head + r'(?![\\w./-])', short or '.', text)", "text = re.sub(head, short or '.', text)", U + ['tests.test_agent_events']),
     'events-scrub-exact-root-kept': ('app/agent_events.py', "        text = re.sub(head + r'(?![\\w./-])', short or '.', text)\n", '        pass\n', U + ['tests.test_agent_events']),
     'events-scrub-home-before-task': ('app/agent_events.py', 'return sorted(out, key=lambda x: -len(x[0]))', 'return sorted(out, key=lambda x: len(x[0]))', U + ['tests.test_agent_events']),
@@ -9102,16 +9318,16 @@ MUTATIONS = {
     'hub-replay-end-is-not-failed': ('app/agent_hub.py', "'state': 'failed', 'results': {}})", "'state': 'done', 'results': {}})", U + ['tests.test_agent_hub']),
     'hub-start-ignores-a-moved-task': ('app/agent_hub.py', 'self._follow_task(e)               # задачу могли', 'pass                               # задачу могли', U + ['tests.test_agent_hub']),
     'hub-reopen-ignores-a-moved-task': ('app/agent_hub.py', '            self._follow_task(e)\n            self._open(e)', '            self._open(e)', U + ['tests.test_agent_hub']),
-    'hub-moved-task-keeps-the-old-chat': ('app/agent_hub.py', '            e.chat = None                          # `_chat_of` збере', '            pass                                   # `_chat_of` збере', U + ['tests.test_agent_hub']),
+    'hub-moved-task-keeps-the-old-chat': ('app/agent_hub.py', '                e.chat = None                      # `_chat_of` збере', '                pass                               # `_chat_of` збере', U + ['tests.test_agent_hub']),
     'hub-moved-task-keeps-the-old-normaliser-dir': ('app/agent_hub.py', 'e.norm.set_task_dir(d)', 'pass', U + ['tests.test_agent_hub']),
     'hub-moved-task-keeps-the-old-entry-dir': ('app/agent_hub.py', '            e.task_dir = d\n', '            pass\n', U + ['tests.test_agent_hub']),
-    'hub-missing-task-starts-anyway': ('app/agent_hub.py', "raise HubError('task-missing')\n        if d == e.task_dir:", 'return\n        if d == e.task_dir:', U + ['tests.test_agent_hub']),
-    'hub-task-move-restarts-an-unmoved-chat': ('app/agent_hub.py', '        if d == e.task_dir:\n            return\n', '        if False:\n            return\n', U + ['tests.test_agent_hub']),
+    'hub-missing-task-starts-anyway': ('app/agent_hub.py', "raise HubError('task-missing')\n            if d == e.task_dir:", 'return\n            if d == e.task_dir:', U + ['tests.test_agent_hub']),
+    'hub-task-move-restarts-an-unmoved-chat': ('app/agent_hub.py', '            if d == e.task_dir:\n                return\n', '            if False:\n                return\n', U + ['tests.test_agent_hub']),
     'hub-missing-task-error-kind-lost': ('app/agent_hub.py', "'task-missing' if ex.code == 'task-missing' else 'process')", "'process')", U + ['tests.test_agent_hub']),
     'hub-entry-overwrites-a-racing-entry': ('app/agent_hub.py', 'e = self._entries.setdefault(chat_id, fresh)', 'e = self._entries[chat_id] = fresh', U + ['tests.test_agent_hub']),
     'hub-entry-resolves-the-folder-under-the-lock': ('app/agent_hub.py', '            fresh = Entry(row, space, task, self._task_dir(space, task), self.journal)        # файлова система — поза замком хаба\n            with self._lock:\n                e = self._entries.setdefault(chat_id, fresh)', '            with self._lock:\n                e = self._entries.setdefault(chat_id, Entry(row, space, task, self._task_dir(space, task), self.journal))', U + ['tests.test_agent_hub']),
-    'hub-bridge-authorized-accepts-an-unknown-chat': ('app/agent_hub.py', 'return chat is not None and chat._secret.check(secret)', 'return chat is None or chat._secret.check(secret)', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
-    'hub-bridge-authorized-skips-the-secret': ('app/agent_hub.py', 'return chat is not None and chat._secret.check(secret)', 'return chat is not None', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-bridge-authorized-accepts-an-unknown-chat': ('app/agent_hub.py', 'return chat is not None and chat.secret_ok(secret)', 'return chat is None or chat.secret_ok(secret)', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-bridge-authorized-skips-the-secret': ('app/agent_hub.py', 'return chat is not None and chat.secret_ok(secret)', 'return chat is not None', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
     'hub-bridge-authorized-reads-the-wrong-entry': ('app/agent_hub.py', 'e = self._entries.get(chat_id) if isinstance(chat_id, str) else None\n        chat = e.chat if e is not None else None', 'e = next(iter(self._entries.values()), None)\n        chat = e.chat if e is not None else None', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
     'hub-hooks-off-ignores-the-space': ('app/agent_hub.py', 'hooks_off=lambda: self.hooks_off(e.space)', 'hooks_off=lambda: self.hooks_off(None)', U + ['tests.test_agent_hub']),
     'hub-tick-closes-a-chat-of-a-booked-task': ('app/agent_hub.py', 'booked = (e.space, e.task) in self._running or e.turn_id is not None', 'booked = e.turn_id is not None', U + ['tests.test_agent_hub']),
@@ -9119,11 +9335,6 @@ MUTATIONS = {
     'routes-bridge-unexpected-error-escapes': ('app/agent_routes.py', '    except Exception as e:  # noqa: BLE001 — НЕ дозвіл', '    except KeyError as e:  # noqa: BLE001 — НЕ дозвіл', U + ['tests.test_agent_routes']),
     'routes-bridge-error-is-a-200': ('app/agent_routes.py', "return 500, {'error': 'bridge-error'}", "return 200, {'error': 'bridge-error'}", U + ['tests.test_agent_routes']),
     'routes-bridge-error-logs-the-message': ('app/agent_routes.py', "print(f'agent: bridge failed ({type(e).__name__})', file=sys.stderr)", "print(f'agent: bridge failed ({e})', file=sys.stderr)", U + ['tests.test_agent_routes']),
-    'routes-post-lets-an-unexpected-error-escape': ('app/agent_routes.py', '    except Exception as e:  # noqa: BLE001 — JSON-відповідь, а не обірване зʼєднання', '    except KeyError as e:  # noqa: BLE001 — JSON-відповідь, а не обірване зʼєднання', U + ['tests.test_agent_routes']),
-    'routes-way-lets-an-unexpected-error-escape': ('app/agent_routes.py', '    except Exception as e:  # noqa: BLE001 — те саме для `way`', '    except KeyError as e:  # noqa: BLE001 — те саме для `way`', U + ['tests.test_agent_routes']),
-    'routes-get-lets-an-unexpected-error-escape': ('app/agent_routes.py', '    except Exception as e:  # noqa: BLE001 — те саме для читань', '    except KeyError as e:  # noqa: BLE001 — те саме для читань', U + ['tests.test_agent_routes']),
-    'routes-unexpected-error-logs-the-message': ('app/agent_routes.py', "print(f'agent: route failed ({type(e).__name__})', file=sys.stderr)", "print(f'agent: route failed ({e})', file=sys.stderr)", U + ['tests.test_agent_routes']),
-    'routes-unexpected-error-is-a-200': ('app/agent_routes.py', "return 500, {'error': 'agent-error', 'detail': ''}", "return 200, {'error': 'agent-error', 'detail': ''}", U + ['tests.test_agent_routes']),
     'routes-batch-accepts-junk': ('app/agent_routes.py', 'if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):', 'if False:', U + ['tests.test_agent_routes']),
     'routes-bridge-authorized-ignores-the-secret-header': ('app/agent_routes.py', "hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret'))", "hub.bridge_authorized(get('X-Deai-Chat'), '')", U + ['tests.test_agent_routes']),
     'routes-bridge-authorized-ignores-the-chat-header': ('app/agent_routes.py', "hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret'))", "hub.bridge_authorized('', get('X-Deai-Bridge-Secret'))", U + ['tests.test_agent_routes']),
@@ -9132,6 +9343,21 @@ MUTATIONS = {
     'serve-bridge-is-not-a-machine-route': ('app/serve.py', "'/api/agent/update-stop', '/api/agent/bridge')", "'/api/agent/update-stop')", U + ['tests.test_agent_http']),
     'serve-fake-runtime-hides-the-seam': ('app/serve.py', 'if self._inner.test_cmd():', 'if False:', U + ['tests.test_agent_http']),
     'serve-fake-runtime-always-shows-a-seam': ('app/serve.py', 'if self._inner.test_cmd():', 'if True:', U + ['tests.test_agent_http']),
+    'hub-delete-allowed-during-start': ('app/agent_hub.py', "        if e.turn_id is not None:\n            raise HubError('busy')", "        if False:\n            raise HubError('busy')", U + ['tests.test_agent_hub']),
+    'hub-stopped-turn-end-keeps-the-slot': ('app/agent_hub.py', "                if kind == 'turn_end':", '                if False:', U + ['tests.test_agent_hub']),
+    'hub-dropped-turn-end-frees-a-foreign-slot': ('app/agent_hub.py', 'mine = e.turn_id is not None and self._running.get((e.space, e.task)) == e.turn_id', 'mine = True', U + ['tests.test_agent_hub']),
+    'hub-follow-task-unserialised': ('app/agent_hub.py', '        with e._follow:  ', '        if True:  ', U + ['tests.test_agent_hub']),
+    'runner-secret-ok-always-true': ('app/agent_runner.py', '        return self._secret.check(secret)\n\n    def pid(self):', '        return True\n\n    def pid(self):', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'events-rel-ignores-the-real-home': ('app/agent_events.py', '        for p in (os.path.normpath(path), os.path.realpath(path)):', '        for p in (os.path.normpath(path),):', U + ['tests.test_agent_events']),
+    'events-rel-lexical-relpath': ('app/agent_events.py', 'return os.path.relpath(os.path.realpath(path), os.path.realpath(task_dir))', 'return os.path.relpath(path, task_dir)', U + ['tests.test_agent_events']),
+    'events-homes-without-the-real-path': ('app/agent_events.py', 'self.homes = {self.home, os.path.realpath(self.home)}', 'self.homes = {self.home}', U + ['tests.test_agent_events']),
+    'events-scrub-file-url': ('app/agent_events.py', "head = r'(?:(?<=file://)|(?<![\\w.~/-]))' + re.escape(root)", "head = r'(?<![\\w.~/-])' + re.escape(root)", U + ['tests.test_agent_events']),
+    'routes-post-swallows-a-failure': ('app/agent_routes.py', '        return 200, _post(hub, runtime, space, task, path, body)\n    except agent_hub.HubError as e:', "        return 200, _post(hub, runtime, space, task, path, body)\n    except RuntimeError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'routes-way-swallows-a-failure': ('app/agent_routes.py', "        return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}\n    except agent_hub.HubError as e:", "        return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}\n    except OSError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'routes-get-swallows-a-failure': ('app/agent_routes.py', "            return 200, {'asks': hub.asks()}\n    except agent_hub.HubError as e:", "            return 200, {'asks': hub.asks()}\n    except ValueError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'serve-agent-post-has-no-500': ('app/serve.py', '            self._agent_safe(lambda: self._agent_post(payload))', '            self._agent_post(payload)', U + ['tests.test_agent_http']),
+    'serve-agent-get-has-no-500': ('app/serve.py', '            self._agent_safe(self._agent_get)', '            self._agent_get()', U + ['tests.test_agent_http']),
+    'serve-agent-500-swallows-central-codes': ('app/serve.py', '        except _AGENT_CENTRAL:\n            raise\n', '', U + ['tests.test_agent_http']),
 }
 
 
