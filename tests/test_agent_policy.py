@@ -79,8 +79,8 @@ class RoutesReview(Base):
         self.assertEqual(self.d(req('Write', {'file_path': 5}), always={'Write'})['route'], 'card')
         self.assertEqual(self.d(req('Write', {'file_path': ''}), always={'Write'})['route'], 'auto')
 
-    def test_a_glob_or_grep_pattern_that_leaves_the_task_counts_as_outside(self):
-        for tool in ('Glob', 'Grep'):
+    def test_a_glob_pattern_that_leaves_the_task_counts_as_outside(self):
+        for tool in ('Glob',):
             for pat in ('/etc/*', '~/x', '../x', 'a/../b', 'a\\..\\b'):
                 d = self.d(req(tool, {'pattern': pat}), always={tool})
                 self.assertEqual(d['route'], 'card', (tool, pat))
@@ -88,6 +88,13 @@ class RoutesReview(Base):
             for pat in ('**/*.css', 'a..b', 'src/*.js'):
                 self.assertEqual(self.d(req(tool, {'pattern': pat}), always={tool})['route'], 'auto', (tool, pat))
         self.assertEqual(self.d(req('Write', {'pattern': '/etc/*'}), always={'Write'})['route'], 'auto')
+
+    def test_a_grep_pattern_is_content_not_a_location(self):
+        inside_dir = os.path.join(self.task, 'src')
+        for pat in ('/api/', '~x', '../y', '/etc/*'):
+            self.assertEqual(self.d(req('Grep', {'pattern': pat, 'path': inside_dir}), always={'Grep'})['route'], 'auto', pat)
+            self.assertFalse(self.d(req('Grep', {'pattern': pat, 'path': inside_dir}))['card']['outside'], pat)
+        self.assertEqual(self.d(req('Grep', {'pattern': 'x', 'path': '/etc'}), always={'Grep'})['route'], 'card')
 
     def test_a_sibling_directory_that_shares_the_prefix_is_outside(self):
         sibling = self.task + '2'

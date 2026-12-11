@@ -79,7 +79,7 @@ def resolve_path(path, task_dir):
 
 
 PATH_KEYS = ('file_path', 'notebook_path', 'path')
-PATTERN_TOOLS = frozenset({'Glob', 'Grep'})
+PATTERN_TOOLS = frozenset({'Glob'})      # у `Grep` `pattern` — регулярка по ВМІСТУ, а не місце: місце в `path`
 
 
 def _paths(req):
@@ -89,7 +89,7 @@ def _paths(req):
 
 
 def _odd_outside(req):
-    """Значення, яке не вдається звести до шляху в задачі: шлях не рядком, або `pattern` у `Glob`/`Grep` (абсолютний, з `~` чи з сегментом `..`).
+    """Значення, яке не вдається звести до шляху в задачі: шлях не рядком, або `pattern` у `Glob` (абсолютний, з `~` чи з сегментом `..`).
     Повертає те, що показати на картці, або `None`."""
     inp = req['input']
     for k in PATH_KEYS:
