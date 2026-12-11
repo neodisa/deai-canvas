@@ -6507,6 +6507,9 @@ _AGENT_DOWN = False
 #: Стан «оновити, коли агенти закінчать» для `GET /api/agent/runtime` (`idleUpdate`): `none` | `waiting` | `applying` | `restarting` | `manual-restart` |
 #: `failed` (+ `code` відмови). Наглядач в інтерфейсі показує текст коду чи «перезапустіть вручну» і зупиняється, а не гадає про «рестарт загублено».
 _IDLE_UPDATE = {'state': 'none', 'code': None}
+_IDLE_LOCK = threading.Lock()                     # одне відкладене оновлення за раз: друге звернення не стартує другий `apply`
+#: Стани, коли оновлення вже відкладено чи йде: нове звернення нічого не реєструє й не затирає результат першого.
+_IDLE_ACTIVE = ('waiting', 'applying', 'restarting', 'manual-restart')
 #: Маршрути МАШИНИ режиму агента: без простору й задачі (префікс `/t/<id>/` відхиляється). Міст дозволів теж: чат він знаходить за id, а не за задачею, і мусить
 #: відповідати навіть тоді, коли реєстр чи `tasks.json` зламано (інакше агент, що вже працює, отримав би відмову на кожен дозвіл).
 _AGENT_MACHINE = ('/api/agent/runtime', '/api/agent/asks', '/api/agent/update-when-idle', '/api/agent/update-stop', '/api/agent/bridge')
@@ -6702,25 +6705,42 @@ def _update_refusal(st):
 
 
 def _idle_update_go(attempt=1):
-    """Хід «вільно»: застосувати оновлення й НЕ втратити результат. `busy` (хід чи зйомка стартували між «вільно» й `apply`) — чекаємо знову, обмежену
-    кількість разів; інша відмова — у `_IDLE_UPDATE`; `202 manual` (Windows) — «перезапустіть вручну»."""
-    _set_idle_update('applying')
-    status, body = _updater().apply()
-    body = body if isinstance(body, dict) else {}
-    if status == 202:
-        if body.get('restart') == 'auto':
-            _set_idle_update('restarting')
-            _restart_or_flag()
+    """Хід «вільно»: застосувати оновлення й НЕ втратити результат. Поки оновлення застосовується, хаб нових ходів не стартує (`begin_update`). `busy` (хід чи
+    зйомка стартували між «вільно» й `apply`) — чекаємо знову, обмежену кількість разів; інша відмова — у `_IDLE_UPDATE`; `202 manual` (Windows) —
+    «перезапустіть вручну»; `202 auto` — прапорець лишається до `execv`, щоб між закриттям процесів і перезапуском не зʼявився новий."""
+    hub = _AGENT
+    if hub is not None:
+        hub.begin_update()
+    keep = False                                   # прапорець `updating` лишається лише тоді, коли перезапуск справді передано
+    retry = False
+    try:
+        _set_idle_update('applying')
+        status, body = _updater().apply()
+        body = body if isinstance(body, dict) else {}
+        if status == 202:
+            if body.get('restart') == 'auto':
+                _set_idle_update('restarting')
+                keep = _restart_or_flag()
+                if not keep:
+                    _set_idle_update('failed', 'restart-failed')
+            else:
+                _set_idle_update('manual-restart')
+            return
+        code = body.get('code') or 'error'
+        if code == 'busy' and attempt < IDLE_RETRY_MAX and hub is not None:
+            _set_idle_update('waiting')
+            retry = True
         else:
-            _set_idle_update('manual-restart')
-        return
-    code = body.get('code') or 'error'
-    if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:
-        _set_idle_update('waiting')
+            _set_idle_update('failed', code)
+    except Exception as e:  # noqa: BLE001 — збій `apply` не лишає стан «applying» назавжди (він блокує нові звернення)
+        print('оновлення: збій застосування (%s)' % type(e).__name__, file=sys.stderr)
+        _set_idle_update('failed', 'error')
+    finally:
+        if hub is not None and not keep:
+            hub.end_update()
+    if retry:
         time.sleep(IDLE_RETRY_S)
-        _AGENT.update_when_idle(_in_space(lambda: _idle_update_go(attempt + 1)))
-        return
-    _set_idle_update('failed', code)
+        hub.update_when_idle(_in_space(lambda: _idle_update_go(attempt + 1)))
 
 
 def _restart_or_flag():
@@ -6738,6 +6758,8 @@ def _restart_or_flag():
             _updater().mark_restart_failed()
         except Exception:  # noqa: BLE001
             pass
+        return False
+    return True
 
 
 def _updater():
@@ -7369,13 +7391,18 @@ class Handler(SimpleHTTPRequestHandler):
     def _agent_update(self, hub, stop):
         """«Оновити, коли агенти закінчать» / «Зупинити й оновити»: застосування оновлення чекає, доки не лишиться ходів і черги. Зупинка вертає
         `back` — тексти черги, що не пішли (`[{space, task, text}]`): UI кладе їх назад у поле вводу, нічого не губиться."""
-        code = _update_refusal(_updater().status())
-        if code:                                   # оновлення зараз неможливе: НІЧОГО не зупиняємо, дизайнер бачить причину
-            self._send_json({'ok': False, 'code': code}, status=409)
-            return
-        back = hub.stop_all() if stop else []
-        _set_idle_update('waiting')
-        waiting = not hub.update_when_idle(_in_space(_idle_update_go))
+        with _IDLE_LOCK:
+            if _IDLE_UPDATE['state'] in _IDLE_ACTIVE:    # оновлення вже відкладено чи йде: другого зворотного виклику не реєструємо, результат першого не затираємо
+                back = hub.stop_all() if stop else []     # «чекати» можна змінити на «зупинити»: відкладений виклик піде, щойно ходів не стане
+                self._send_json({'ok': True, 'waiting': _IDLE_UPDATE['state'] == 'waiting', 'back': back})
+                return
+            code = _update_refusal(_updater().status())
+            if code:                                   # оновлення зараз неможливе: НІЧОГО не зупиняємо, дизайнер бачить причину
+                self._send_json({'ok': False, 'code': code}, status=409)
+                return
+            back = hub.stop_all() if stop else []
+            _set_idle_update('waiting')
+            waiting = not hub.update_when_idle(_in_space(_idle_update_go))
         self._send_json({'ok': True, 'waiting': waiting, 'back': back})
 
     def _agent_get(self):

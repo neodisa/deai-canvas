@@ -1385,6 +1385,102 @@ class Way(Base):
             hub.set_way('s', 'sideways')
 
 
+class UpdateFlag(Base):
+    """`begin_update`/`end_update`: поки оновлення застосовується, хаб нічого нового не стартує."""
+
+    def test_a_send_during_an_update_is_refused_and_works_again_after_it(self):
+        hub = self.make()
+        hub.begin_update()
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.send('s', 't', 'go')
+        self.assertEqual(c.exception.code, 'updating')
+        self.assertEqual(hub.busy(), 0, 'відмовлена відправка не лишила ходу')
+        hub.end_update()
+        t = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t['id']))
+
+    def test_a_queued_turn_is_not_started_while_the_update_applies_and_starts_after_it(self):
+        hub = self.make('long_perm')
+        t1 = self.running('s', 't', 'one')
+        t2 = hub.send('s', 't', 'two')
+        hub.begin_update()
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled' and ('s', 't') not in hub._running))
+        hub._pump()                                                   # явний підйом черги: без прапорця він призначив би слот ходу `two`
+        self.assertEqual(hub._running, {})
+        self.assertEqual(self.turn_state('s', 't', t2['id']), 'queued')
+        hub.end_update()
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t2['id']) == 'running'))
+        hub.cancel('s', 't')
+
+    def test_a_start_in_flight_when_the_update_begins_spawns_no_process(self):
+        hub = self.make('turn_text', log=True)
+        cid = hub.new_chat('s', 't')['id']
+        turn = hub.store(self.host.task_dir('s', 't')).queue(cid, 'go')
+        item = {'turn': turn['id'], 'space': 's', 'task': 't', 'chat': cid, 'at': 0}
+        hub._running[('s', 't')] = turn['id']                         # слот узято, потік старту вже йде
+        hub.begin_update()
+        hub._start(item)
+        self.assertEqual(self.turn_state('s', 't', turn['id']), 'cancelled')
+        self.assertEqual(hub._running, {}, 'слот вільний')
+        self.assertEqual(self.log_lines(), [], 'процес `claude` не запускався')
+
+
+class StopAll(Base):
+    def test_a_turn_that_ends_inside_the_stop_hands_its_slot_to_a_queued_one_and_that_one_is_stopped_too(self):
+        hub = self.make('long_perm', max_live=1)
+        a = self.running('s', 'a', 'one')
+        b = hub.send('s', 'b', 'two')                                 # чекає слота: `a` його тримає
+        self.assertEqual(self.turn_state('s', 'b', b['id']), 'queued')
+        real, seen = hub.cancel_queue, []
+
+        def racing(space, task):
+            if task == 'b' and not seen:
+                seen.append(1)
+                hub.cancel('s', 'a')                                  # хід `a` закінчується САМЕ тепер, до того, як рядок `b` знято
+                self.assertTrue(wait_for(lambda: self.turn_state('s', 'a', a['id']) == 'cancelled' and ('s', 'a') not in hub._running))
+                self.assertTrue(wait_for(lambda: self.turn_state('s', 'b', b['id']) == 'running'))
+            return real(space, task)
+        hub.cancel_queue = racing
+        with mock.patch.object(agent_hub, 'STOP_ALL_ROUNDS', 1):     # одне коло: порядок «спершу черга, потім ходи» тримає зупинку сам, без повторів
+            hub.stop_all()
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 'b', b['id']) == 'cancelled'))
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+
+    def test_a_send_that_arrives_during_the_stop_is_stopped_by_the_next_round(self):
+        hub = self.make('long_perm', max_live=1)
+        a = self.running('s', 'a', 'one')
+        b = hub.send('s', 'b', 'two')
+        real, seen = hub.cancel_queue, []
+
+        def late(space, task):
+            got = real(space, task)
+            if not seen:
+                seen.append(hub.send('s', 'c', 'late'))               # нова відправка, поки зупинка йде: слот ще тримає `a`
+            return got
+        hub.cancel_queue = late
+        hub.stop_all()
+        def stopped(task, turn):                                      # рядок черги, знятий до старту, зі сховища зникає; хід, що вже йшов, лишається `cancelled`
+            got = hub.store(self.host.task_dir('s', task)).get(turn['id'])
+            return got is None or got['state'] == 'cancelled'
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertTrue(stopped('c', seen[0]) and stopped('b', b) and stopped('a', a))
+
+    def test_a_task_whose_folder_vanished_does_not_abort_the_stop(self):
+        hub = self.make('long_perm', max_live=3)
+        firsts = {n: self.running('s', n, 'first ' + n) for n in 'abc'}
+        for n in 'abc':
+            hub.send('s', n, 'draft ' + n)
+        self.host.gone.add('b')                                       # теку задачі `b` прибрано: її рядок черги зняти нічим
+        with mock.patch('sys.stderr', io.StringIO()):
+            back = hub.stop_all()
+            self.assertEqual(sorted((x['task'], x['text']) for x in back), [('a', 'draft a'), ('c', 'draft c')])
+            for n in 'ac':
+                self.assertTrue(wait_for(lambda n=n: self.turn_state('s', n, firsts[n]['id']) == 'cancelled'))
+            self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertEqual(hub._running, {})
+
+
 class Lifecycle(Base):
     def test_update_when_idle_waits_for_turn(self):
         hub = self.make('long_perm')

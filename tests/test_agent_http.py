@@ -100,6 +100,7 @@ class Http(base.Fixture):
             hub.shutdown()
         serve._AGENT = None
         serve._AGENT_DOWN = False
+        serve._IDLE_UPDATE.update(state='none', code=None)      # стан відкладеного оновлення — модульна змінна: наступний тест починає з чистого
         os.environ.pop('DEAI_AGENT_CLAUDE_CMD', None)
         if real:         # пізня подія чату не має пережити тест: вона нарахувала б синк (і зламала б підміни) вже в наступному
             self.assertTrue(wait_for(lambda: not [t for t in threading.enumerate() if t.name in mine or t.name == 'agent-start' or t is maint], 5), 'потоки хабу пережили вимкнення')
@@ -852,6 +853,7 @@ class UpdateDeferral(Http):
         ups.apply.return_value = (202, {'ok': True, 'restart': 'manual'})
         self.call('POST', '/api/agent/update-when-idle')
         self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+        serve._IDLE_UPDATE.update(state='none', code=None)      # «перезапустіть вручну» — стан активний (друге звернення нічого не стартує): тест скидає його сам
         ups.apply.return_value = (202, {'ok': True, 'restart': 'auto'})
         with mock.patch.object(serve, '_restart_or_flag') as restart:
             self.call('POST', '/api/agent/update-when-idle')
@@ -865,7 +867,8 @@ class UpdateDeferral(Http):
 
         def apply():
             calls.append(1)
-            if len(calls) == 1:                                   # хід стартував саме тепер: `apply` відмовляє `busy`
+            if len(calls) == 1:                                   # хід стартував ДО прапорця `updating` (в щілині між «вільно» й `begin_update`): `apply` відмовляє `busy`
+                serve._AGENT.end_update()                         # прапорець, що його вже поставив `_idle_update_go`, імітує «хід устиг раніше»
                 self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
                 self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
                 return 409, {'ok': False, 'code': 'busy'}
@@ -893,6 +896,110 @@ class UpdateDeferral(Http):
         h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
         self.assertEqual(self.call('POST', '/api/agent/update-stop', headers=h)[0], 403)
         self.assertEqual(self.call('POST', '/t/a/api/agent/update-when-idle')[0], 400)
+
+    # ---------- після рев'ю: одне відкладене оновлення, жодного нового ходу під час застосування, збій перезапуску ----------
+
+    def agent_update_threads_gone(self):
+        return wait_for(lambda: not [t for t in threading.enumerate() if t.name == 'agent-update'], 5)
+
+    def test_a_second_call_while_the_update_is_applying_starts_no_second_apply_and_keeps_the_result(self):
+        ups = self.updater_mock()
+        entered, release, calls = threading.Event(), threading.Event(), []
+        flight = threading.Lock()
+
+        def apply():
+            calls.append(1)
+            if not flight.acquire(blocking=False):        # справжній `apply` відмовляє другому одночасному: `busy`
+                return 409, {'ok': False, 'code': 'busy'}
+            try:
+                entered.set()
+                release.wait(5)
+                return 202, {'ok': True, 'restart': 'manual'}
+            finally:
+                flight.release()
+        ups.apply.side_effect = apply
+        with mock.patch.object(serve, 'IDLE_RETRY_S', 0.01):
+            self.assertEqual(self.call('POST', '/api/agent/update-when-idle')[1]['waiting'], False)
+            self.assertTrue(entered.wait(5))
+            st, d = self.call('POST', '/api/agent/update-when-idle')          # перше оновлення ще застосовується
+            self.assertEqual((st, d['ok'], d['back']), (200, True, []))
+            release.set()
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+            self.assertTrue(self.agent_update_threads_gone())
+        self.assertEqual(len(calls), 1, 'другий `apply` не стартував')
+        self.assertEqual(self.idle_state(), {'state': 'manual-restart', 'code': None})
+
+    def test_stop_after_wait_stops_the_agents_and_registers_no_second_callback(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        hub = serve._AGENT
+        with mock.patch.object(hub, 'stop_all', wraps=hub.stop_all) as stop_all, mock.patch.object(hub, 'update_when_idle', wraps=hub.update_when_idle) as when_idle:
+            self.assertTrue(self.call('POST', '/api/agent/update-when-idle')[1]['waiting'])
+            st, d = self.call('POST', '/api/agent/update-stop')
+            self.assertEqual((st, d['ok'], d['waiting']), (200, True, True))
+            stop_all.assert_called_once()
+            self.assertTrue(wait_for(lambda: ups.apply.called))
+            self.assertTrue(self.agent_update_threads_gone())
+            self.assertEqual(when_idle.call_count, 1, 'відкладений виклик один: «зупинити» його не дублює')
+        self.assertEqual(ups.apply.call_count, 1)
+
+    def hold_apply(self, ups, outcome):
+        """`apply`, що стоїть на події, поки тест не відпустить: вікно, в якому оновлення застосовується."""
+        entered, release = threading.Event(), threading.Event()
+
+        def apply():
+            entered.set()
+            release.wait(5)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        ups.apply.side_effect = apply
+        return entered, release
+
+    def test_no_turn_starts_while_the_update_is_applying_and_sends_work_again_after_a_failure(self):
+        ups = self.updater_mock()
+        entered, release = self.hold_apply(ups, (409, {'ok': False, 'code': 'dirty'}))
+        self.call('POST', '/api/agent/update-when-idle')
+        self.assertTrue(entered.wait(5))
+        st, d = self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertEqual((st, d['error']), (409, 'updating'))
+        release.set()
+        self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'dirty'}))
+        self.assertTrue(self.agent_update_threads_gone())
+        self.assertEqual(self.call('POST', '/t/a/api/agent/send', {'text': 'go'})[0], 200, 'після відмови нові ходи знову стартують')
+
+    def test_an_apply_that_raises_ends_as_a_failure_and_unblocks_sends(self):
+        ups = self.updater_mock()
+        entered, release = self.hold_apply(ups, RuntimeError('boom'))
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(entered.wait(5))
+            release.set()
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'error'}))
+            self.assertTrue(self.agent_update_threads_gone())
+        self.assertEqual(self.call('POST', '/t/a/api/agent/send', {'text': 'go'})[0], 200)
+
+    def test_a_failed_restart_ends_as_a_failure_not_as_restarting_forever(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'auto'})
+        with mock.patch.object(serve, '_restart', return_value=False), mock.patch('sys.stderr', io.StringIO()):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'restart-failed'}))
+            self.assertTrue(self.agent_update_threads_gone())
+        self.assertEqual(self.call('POST', '/t/a/api/agent/send', {'text': 'go'})[0], 200, 'процес лишився старим: ходи знову стартують')
+        ups.mark_restart_failed.assert_called_once()
+
+    def test_a_restart_that_was_handed_over_keeps_the_hub_closed_to_new_turns(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'auto'})
+        with mock.patch.object(serve, '_restart', return_value=True):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'restarting', 'code': None}))
+            self.assertTrue(self.agent_update_threads_gone())
+            st, d = self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertEqual((st, d['error']), (409, 'updating'), 'між закриттям процесів і `execv` нового `claude` не зʼявиться')
 
 
 class RealProcess(unittest.TestCase):

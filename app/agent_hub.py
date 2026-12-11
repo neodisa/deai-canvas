@@ -27,6 +27,7 @@ OPEN_WAIT_S = 100.0
 #: `turn_end` чату йде РАНІШЕ за повернення чату в `idle`: наступний хід того ж чату чекає цього переходу, а не падає на «чат зайнятий».
 SETTLE_S = 5.0
 STOP_JOIN_S = 12.0              # скільки чекаємо робочий потік зупинки процесу (`Chat.close` не блокує й віддає його)
+STOP_ALL_ROUNDS = 3             # «Зупинити й оновити»: скільки разів перечитуємо чергу й ходи, доки вони не стихнуть
 DRAIN_S = 3.0                   # скільки чекаємо, поки робочий потік чату розбере прийняті події
 PREVIEW_CHARS = 400
 WAYS = ('inside', 'outside')
@@ -102,6 +103,7 @@ class Hub:
         self._reserved = set()          # чати, що зараз відкриваються: слот зарезервовано, поки `open` не повернувся
         self._starters = set()          # потоки `agent-start` і `agent-open`: `shutdown` чекає їх, щоб процес не стартував після вимкнення
         self._on_idle = None
+        self._updating = False          # оновлення застосовується: нових ходів і процесів хаб не стартує (`begin_update`/`end_update`)
         self._cv = threading.Condition(self._lock)       # хід закінчився (`stop_task` чекає на це)
         self._stop = threading.Event()
         self._beat_at = {}
@@ -245,7 +247,7 @@ class Hub:
         t.start()
 
     def _halted(self, e):
-        return self._stop.is_set() or e.stopped
+        return self._stop.is_set() or e.stopped or self._updating
 
     def _reopen(self, e):
         try:
@@ -526,6 +528,8 @@ class Hub:
 
     def send(self, space, task, text='', chat_id=None):
         """Відправити пачку й текст. → хід (стан `queued` чи `running`). `HubError`: `runtime-not-ready`, `empty`, `no-chat`, `limit`."""
+        if self._updating:                            # оновлення застосовується: нова відправка не стартує процес, дизайнер бачить причину
+            raise HubError('updating')
         task_dir = self._task_dir(space, task)
         store = self.store(task_dir)
         snap = store.snapshot()
@@ -552,6 +556,8 @@ class Hub:
             return
         started = []
         with self._lock:
+            if self._updating:                        # оновлення застосовується: черга лишається, її підніме `end_update`
+                return
             for item in list(self._queue):
                 key = (item['space'], item['task'])
                 if key in self._running:
@@ -923,19 +929,41 @@ class Hub:
         threading.Thread(target=cb, name='agent-update', daemon=True).start()
         return True
 
+    def begin_update(self):
+        """Оновлення починає застосовуватись: поки `end_update` не знято прапорець, хаб нічого не стартує (`send` → `updating`, `_pump` мовчить, старт, що
+        вже йде, скасовується як при вимкненні)."""
+        with self._lock:
+            self._updating = True
+
+    def end_update(self):
+        """Оновлення не відбулось чи не потребує закриття процесу: прапорець знято, черга, що чекала, рушає."""
+        with self._lock:
+            self._updating = False
+        self._pump()
+
     def stop_all(self):
         """«Зупинити й оновити»: усі ходи скасувати, чергу зняти. Піни черги вертаються в пачку; ТЕКСТ черги не губиться — він іде назад
-        викликачеві: `[{'space', 'task', 'text'}]` (UI кладе його в поле вводу)."""
-        with self._lock:
-            keys = list(self._running)
-            queued = list(self._queue)
+        викликачеві: `[{'space', 'task', 'text'}]` (UI кладе його в поле вводу). Спершу ЧЕРГА, потім те, що йде: хід, що закінчився посеред роботи, віддає слот
+        рядкові черги, і якби ходи зчитали раніше, цей рядок пережив би зупинку. Не більше `STOP_ALL_ROUNDS` кіл: черга, що з'явилась під час зупинки, теж знімається."""
         back = []
-        for sp, tk in sorted({(q['space'], q['task']) for q in queued}):
-            got = self.cancel_queue(sp, tk)
-            if got and got['text']:
-                back.append({'space': sp, 'task': tk, 'text': got['text']})
-        for sp, tk in keys:
-            self.cancel(sp, tk)
+        for _ in range(STOP_ALL_ROUNDS):
+            with self._lock:
+                queued = sorted({(q['space'], q['task']) for q in self._queue})
+            for sp, tk in queued:
+                try:
+                    got = self.cancel_queue(sp, tk)
+                except HubError:                      # теку задачі прибрано: її рядок зняти нічим, решту зупинки це не зупиняє
+                    continue
+                if got and got['text']:
+                    back.append({'space': sp, 'task': tk, 'text': got['text']})
+            with self._lock:
+                keys = list(self._running)
+            for sp, tk in keys:
+                self.cancel(sp, tk)
+            with self._lock:
+                settled = not self._queue and set(self._running) <= set(keys)
+            if settled:
+                break
         return back
 
     # ---------- службовий потік ----------

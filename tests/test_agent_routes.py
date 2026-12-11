@@ -154,7 +154,7 @@ class Routes(Base):
             def send(self, *a):
                 raise agent_hub.HubError(self.code, 'why')
         for code, status in (('no-chat', 404), ('not-found', 404), ('busy', 409), ('limit', 429), ('empty', 400), ('bad-config', 400), ('bad-option', 400),
-                             ('bad-answer', 400), ('bad-way', 400), ('bad-request', 400), ('runtime-not-ready', 409), ('process', 502), ('auth', 401), ('never-heard-of-it', 500)):
+                             ('bad-answer', 400), ('bad-way', 400), ('bad-request', 400), ('runtime-not-ready', 409), ('updating', 409), ('process', 502), ('auth', 401), ('never-heard-of-it', 500)):
             self.assertEqual(ar.post(Stub(code), None, 's', 't', 'send', {'text': 'go'}), (status, {'error': code, 'detail': 'why'}), code)
 
     def test_the_text_of_a_send_is_capped(self):
