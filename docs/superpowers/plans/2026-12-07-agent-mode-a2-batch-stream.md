@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Turn the A1 core into a working back end for «Тут»: the pin batch and its per-pin results, the event stream (normaliser, ring, SSE), the hub with its machine-wide slot queue and one-turn-per-task rule (chat sessions persisted across a canvas restart), the `/api/agent/*` routes behind the UI-token guard, the turn-end sync and beats, update deferral while agents work, the stop of an agent when its task is deleted, clean shutdown of the agent processes (restart and SIGTERM), and the full-pin-id fix. After this plan the whole flow runs over HTTP against the fake agent, with no UI yet.
+**Goal:** Turn the A1 core into a working back end for «Тут»: the pin batch and its per-pin results, the event stream (the normaliser of the `claude` stream-json lines, the ring, SSE) with its on-disk event journal, the hub with its machine-wide slot queue and one-turn-per-task rule (the session id and the chat's «Завжди» rules are persisted: a restart resumes the chat with `--resume` and replays its history from the journal), the `/api/agent/*` routes behind the UI-token guard plus the one route that the permission bridge of the agent process calls (`POST /api/agent/bridge`, guarded by the chat secret instead of the token), the turn-end sync and beats, update deferral while agents work, the stop of an agent when its task is deleted, clean shutdown of the agent processes (restart and SIGTERM), and the full-pin-id fix. After this plan the whole flow runs over HTTP against the fake `claude` of A1, with no UI yet.
 
-**Architecture:** Pure modules first (`agent_batch`, `agent_events`), then `agent_hub` (threads, queue, no HTTP), then `agent_routes` (guard, SSE generator, still no sockets), then a thin glue in `serve.py` (`_agent*` handlers, token injection into `/app/`, machine routes, body cap, busy code, exit hooks, the shared turn-end sync). `agent_host` is the only bridge between the hub and the canvas functions (`record_beat`, the turn-end sync, task lookup, the live guide), so the hub stays testable with a stub. Hooks are off in canvas agents (`disableAllHooks`, plan A1), so the runner's turn-end sync and its beats are the ONLY sync and the ONLY beats of its sessions; the `deai` MCP server given to a canvas agent carries `DEAI_AGENT_RUNNER=1`, which makes its `heartbeat` a no-op, so no heartbeat of the same session ever reaches the canvas.
+**Architecture:** Transport (decision of 11.12): the canvas drives the designer's own `claude -p --input-format stream-json --output-format stream-json` directly, one process per chat, through plan A1 (`agent_runner.Chat`); there is no ACP adapter and no Node in stage A. Pure modules first (`agent_batch`, `agent_events` with the normaliser of the cleaned stream-json lines, `agent_journal`), then `agent_hub` (threads, queue, no HTTP), then `agent_routes` (guard, the bridge route, SSE generator, still no sockets), then a thin glue in `serve.py` (`_agent*` handlers, token injection into `/app/`, machine routes, body cap, busy code, exit hooks, the shared turn-end sync). `agent_host` is the only bridge between the hub and the canvas functions (`record_beat`, the turn-end sync, task lookup, the live guide), so the hub stays testable with a stub. Hooks are off in canvas agents (`--settings '{"disableAllHooks":true}'`, A1; `Hub.hooks_off(space)` answers `True` by default and plan A5 overrides that method per space; the hub gives A1's `Deps` a callable that asks it with the space of the chat), so the runner's turn-end sync and its beats are the ONLY sync and the ONLY beats of its sessions; the `deai` MCP server given to a canvas agent carries `DEAI_AGENT_RUNNER=1` (the process environment of `bin/deai-mcp.py` is read by `mcp_tools.Tools`), which makes its `heartbeat` a no-op, so no heartbeat of the same session ever reaches the canvas.
 
 **Tech Stack:** Python 3 standard library; the existing `serve.py` handler, `spaces`, `agent_state`, `agent_counts`, `mcp_tools`, `updater`. No new dependency.
 
-**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A4, A5, A6, A8, A8a and the pin-id fix of A4; the spec updates of commits 8ea8a5e3 and 04fdc4bd, and of the three that follow: the UI token only for browser navigations and redacted in logs, the full turn-end sync through a shared helper, the `heartbeat` no-op for the canvas's own agent, and `answers` in the answer route. **Requires:** plan A1 merged on the branch. **Review rounds 1 and 2** (24 + 17 findings, the A3 round-2 notes on the token recovery and on error texts, and the install-vs-running-adapters rule) are applied.
+**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A2 (the runner), A4, A5 (the normaliser: the spec puts it in `agent_stream.py`, this plan keeps it in `agent_events.py`, see the report of gaps), A6, A8, A8a and the pin-id fix of A4; the spec updates of commits 8ea8a5e3 and 04fdc4bd, and of the three that follow: the UI token only for browser navigations and redacted in logs, the full turn-end sync through a shared helper, the `heartbeat` no-op for the canvas's own agent, and `answers` in the answer route. **Requires:** plan A1 (the stream-json rewrite, implemented head `94b7aa62` or later, see «A1 contract this plan relies on») merged on the branch. The transport change of 11.12 (stream-json, no adapter) replaced the ACP parts of this plan; the A1 review decisions assigned to A2 are applied. **Review rounds 1 and 2** (24 + 17 findings, the A3 round-2 notes on the token recovery and on error texts, and the busy rule of the update dialog) are applied; the install-vs-running-adapters rule is gone with the adapter.
 
 ---
 
@@ -19,27 +19,75 @@
    `git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "…" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <paths>`
 3. **Strictness: FULL.** Every guard, policy check and limit gets a mutation step: a one-fragment mutation (table in this plan's Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation.
 4. **Dedicated reviewer.** Tasks marked **Dedicated reviewer: yes** touch processes, permissions, the token guard, SSE, the slot queue or the background-shell reaping. After the commit of such a task a second agent reviews that task's diff alone, and the plan does not move on until the findings are fixed.
-5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. They use temp dirs, a throwaway `HOME` and `DEAI_HOME` (the `ptest` helper of Task 0), no network, no real `claude`, no real adapter. Run Python tests with `python3 -B` (a stale `.pyc` hides a mutation).
+5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. They use temp dirs, a throwaway `HOME` and `DEAI_HOME` (the `ptest` helper of Task 0), no network, no real `claude`: the seam `DEAI_AGENT_CLAUDE_CMD` (a JSON argv, honoured only when `isolation.isolated()`) points at the fake `claude` of A1. Run Python tests with `python3 -B` (a stale `.pyc` hides a mutation).
 6. **Language.** Plans and specs in English. Code comments in Ukrainian, like the rest of `app/`. UI strings (plan A3) go through `t()` in `app/i18n.js`.
-7. **Reference recordings.** The controller provides the path to the step-0 recordings of the real adapter for reference. They are read-only guidance for the shapes in spec §4a. Never copy a recording into the repo.
+7. **Reference recordings.** The controller provides the path to the recordings of the real `claude` stream-json (the spike of 11.12) for reference. They are read-only guidance for the shapes in spec §4b. Never copy a recording into the repo.
 
 ## File map (plan A2)
 
 | File | Responsibility |
 |---|---|
 | `app/agent_batch.py` | `.dc-agent-batch.json` in the task: `pending` ids, turns (queued/running/done/partial/cancelled/failed, stamped with the owner process), per-pin results (`done`/`question`/`back`/`deleted`), edited-while-running via text hashes taken at turn start, recovery after a restart, `join_open` (adopt once), the prompt builder (cleaned fields, `meta.url` fallback, parser-based selector, 6 existing screenshots) |
-| `app/agent_events.py` | `Normaliser` (chunk merge, flush emitted under the lock, base64 cut, command allowlist, user-rejected → «stopped»), `Ring` (5000 events, growing `seq`, `since` reads only the tail), SSE frames and ping |
-| `app/agent_hub.py` | Chats (session id and preview persisted, closed-chat config validated), `live_count` / `close_idle` for the adapter install, `waitingFor` on a queued turn, one `error` event per failed start (real kind, no internals in the text), send/cancel, machine slot queue (max 3, slots reserved atomically), one running turn per task, turn-end flow (the slot is released even if the end throws), `stop_task`, `close_all`, maintenance thread, open requests index, way of working, update-when-idle |
-| `app/agent_routes.py` | UI-token guard (token compared as bytes, port-aware origin), route dispatch to the hub, `Last-Event-ID` parsing, SSE generator with `reset` |
-| `app/agent_host.py` | Bridge to the canvas: task dirs, pins, MCP server record (same `deai` server as «Підключити», `DEAI_AGENT_RUNNER=1`), system prompt with the live guide, beats, turn-end sync, external-agent check, way of working |
-| `app/serve.py` | Glue: `/app/` token injection (browser navigations only) with `no-store` and `X-Frame-Options`, `_agent_get/_post/_events/_update`, machine and registry routes, body cap, `_update_busy` → `agents`, `TASK_IGNORE`, access-log redaction, exit hooks (restart, atexit, SIGTERM), stop on task delete, the shared turn-end sync (`_autosync_ai`/`_autosync_push`/`_autosync_task`, dashboard step `_overview_sync_space`), `_live_guide` |
+| `app/agent_events.py` | `Normaliser` (maps A1's cleaned stream-json lines to UI events: text/thought delta merge with a flush emitted under the lock, tool cards with kind/title/relative paths/result tail, `TodoWrite` → `plan`, `usage` with context window and cost, `rate_limit_event`, base64 cut, command allowlist, a refusal of the designer → «stopped»; unknown line types are counted and ignored), `Ring` (5000 events, growing `seq`, `since` reads only the tail), SSE frames and ping |
+| `app/agent_journal.py` | Per-chat event journal `<DEAI_HOME>/agent/journal-<chat>.jsonl` (5 MB cap, newest kept): the only source of history; claude's own transcripts are never read or deleted |
+| `app/agent_hub.py` | Chats (session id and «Завжди» rules persisted, config through `Chat.set_config`), journal replay into the ring on the first open (`history reload`, events marked `replay`), `Deps` wiring (`canvas_port`, `hooks_off` through the method `Hub.hooks_off(space)`, `interrupt_wait_s`, `bridge_script`), `bridge_ask`, `own_processes()`, `chats` rows with the open cards (`pending`), `waitingFor` on a queued turn, one `error` event per failed start (real kind, no internals in the text), the wait for `idle` after a `turn_end`, send/cancel, machine slot queue (max 3, slots reserved atomically), one running turn per task, turn-end flow (the slot is released even if the end throws), `stop_task`, parallel `close_all`, maintenance thread (idle close 15 min, silent 20 min reading `Chat.last_event_at()`), open requests index, way of working, update-when-idle |
+| `app/agent_routes.py` | UI-token guard (token compared as bytes, port-aware origin), route dispatch to the hub, the bridge route function `bridge()` (chat secret, error mapping) with its 20 MiB body ceiling, `Last-Event-ID` parsing, SSE generator with `reset` |
+| `app/agent_host.py` | Bridge to the canvas: task dirs, pins, MCP server record (same `deai` server as «Підключити», `DEAI_AGENT_RUNNER=1`), system prompt with the live guide, the `skills_line(space)` seam (empty here; plan A5 fills it), beats, turn-end sync, external-agent check, way of working |
+| `app/serve.py` | Glue: `/app/` token injection (browser navigations only) with `no-store` and `X-Frame-Options`, `_agent_get/_post/_events/_update`, the bridge handler (the ONE exception of the UI-token guard, with its own body ceiling), machine and registry routes, body cap, `_update_busy` → `agents`, `TASK_IGNORE`, access-log redaction, exit hooks (restart, atexit, SIGTERM), stop on task delete, the A1 `Runtime` with the `DEAI_AGENT_RUNTIME_FAKE` seam, the shared turn-end sync (`_autosync_ai`/`_autosync_push`/`_autosync_task`, dashboard step `_overview_sync_space`), `_live_guide`; `idleUpdate` also in the light `runtime?busy=1` read |
 | `app/spaces.py` | `way_of` / `set_way` (field `way` of the registry record) |
 | `app/agent_state.py`, `app/mcp_tools.py` | Batch pins are not «waiting»; `inBatch` in `comments`; full pin id and number in `comment_reply` / `comment_resolve` answers; `heartbeat` is a no-op for the canvas's own agent |
 | `docs/agents/_internal.txt`, `docs/agents/mcp.md` | Coverage guard line for the route family; MCP docs |
-| `tests/fixtures/acp/scenarios/` | New scenarios for the hub tests: `quiet`, `turn_load`, `slow_open` |
-| tests | `test_agent_batch.py`, `test_agent_events.py`, `test_agent_hub.py`, `test_agent_routes.py`, `test_agent_host.py`, `test_agent_http.py`; additions to `test_spaces.py`, `test_agent_state.py`, `test_mcp_tools.py` |
+| `bin/deai-mcp.py` (no change), `tests/test_deai_mcp.py` | A process-level test: `DEAI_AGENT_RUNNER=1` in the environment makes the real MCP server's `heartbeat` a no-op |
+| tests | `test_agent_batch.py`, `test_agent_events.py`, `test_agent_journal.py`, `test_agent_hub.py`, `test_agent_routes.py`, `test_agent_host.py`, `test_agent_http.py`; additions to `test_spaces.py`, `test_agent_state.py`, `test_mcp_tools.py`, `test_deai_mcp.py`, `test_originals_gone.py`. No new fixtures: the tests use the fake `claude` and the scenarios of A1 (`tests/fixtures/claude/`) |
 
 **Deviation from the spec text, on purpose:** the spec lists a new blocked code «agents» for the updater. The updater already maps ANY truthy `busy()` to its `busy` code, so no change to `app/updater.py` or `app/update-model.js` is needed: `_update_busy()` returns `'agents'` and the client learns that agents are the reason from `busy` in `GET /api/agent/runtime`.
+
+## A1 contract this plan relies on (final A1, head 94b7aa62 and the Task 8 fix round)
+
+Where A2 differs from the A1 plan text, A2 follows these decisions; each line names the place that depends on it.
+
+| A1 fact | A2 relies on it in |
+|---|---|
+| The runner holds a REENTRANT event lock across every sink call (`open`, `run_turn`, state changes, the exit handler). | Task 3: `Hub._sink` is only an unbounded `queue.Queue.put` (no disk, no network, no waiting on another chat's thread) and one worker thread per chat does the real work (`_sink_now`: ring, journal, index, beats, the turn-end sync) in order; `_drained` is the barrier for readers that must see earlier events (`_fail_start`, `delete_chat`, `shutdown`, tests). Rows `hub-sink-runs-inline`, `hub-fail-start-skips-the-drain`, `hub-delete-leaves-the-worker`, `hub-drain-never-waits`; tests `test_the_sink_only_queues…`, `test_a_stuck_chat_does_not_hold…`. |
+| A permission or question ask that arrives when the chat has no live turn is denied by the runner itself (text «No active turn in Deai: ask again during the next turn.»), with no card and no `waiting` state. | Tasks 2 and 3: nothing to do: no `permission`/`ask` event, no `asks()` entry, no `pending` row; plan A3 shows no card for it. This is the one case where Deai denies on its own. |
+| No public `Chat` call blocks the caller. `open()` returns its worker thread (or `None` in the current code) at once; the outcome arrives as `state` events (`idle` or `error`). `close()` returns the stop worker thread or `None`. | Task 3: `Hub._joined` joins what `open()`/`close()` return (reservation of the slot is held until the open ended; `stop_task`, `close_chat`, `delete_chat`, eviction, the idle close and `close_all` wait for the process to be gone, with a bound). Rows `hub-stop-task-leaves-the-process`, `hub-stop-task-does-not-wait-for-the-process`, `hub-close-all-closes-nothing`. |
+| `cancel`, `run_turn`, `set_config`, `answer_*` are non-blocking. | Task 3 `_start` (send, then the cancel flag check) and the settle wait for `idle` after `turn_end`. |
+| The bridge registry lives for one process: exit or stop denies every wait (`close=True`) and revokes the secret; the next spawn reopens it. Exactly one `error` per chat. | Task 3 `bridge_ask` lookup (an unknown chat is a bad secret), the bridge tests with the REAL bridge script, `_fail_start` (the real error kind, no second `process` card; row `hub-fail-start-ignores-the-real-error`). |
+| `clean_line` drops every `system` line except `init`; `rate_limit_event`, `assistant`, `user`, `stream_event`, `result` reach the sink as `line`. | Task 2 normaliser: it never sees `hook_*`, `status`, `thinking_tokens`, `task_summary`; an unknown type is still counted and ignored. |
+| `--system-prompt-snapshot` is on: the `--append-system-prompt` text of the first request is reused on every `--resume`. Deai does not emit the flag. | Task 5 `host.system_prompt`: the text is fixed for the whole conversation (frame, canvas-reports-state line, no-control-routes line, live guide of the space at the first spawn). Anything that must change between turns goes into the user line: the skills line (`host.skills_line`, Task 5) is the seam, A4/A5 use it for the mode and the live state. Risk: the live guide in the append text can be stale after a resume. |
+| `agent_store`: rows normalised on read; `create` raises `ValueError` on a bad mode/model/effort; `update(mode=<invalid>)` SKIPS silently; `always` goes through `clean_always` (tool names start with a letter). | Task 3 `config`: the value is validated by `Chat.set_config` BEFORE `index.update`, so an invalid mode is `bad-config` (400), never a silent skip; `_remember` persists `always` and `sessionId`. |
+| `user_line` raises `ValueError`: `too-large` (`MAX_LINE_BYTES` 30 MB, text weighted x6), `empty` (image-only is allowed), `bad-content`. | Task 3 `_start`: the image blocks fall back to path lines on `too-large` and `bad-content` ONLY (row `hub-resend-on-any-refusal`); `empty` fails the start. Task 4/6: the ordinary body cap (64 KiB) and the bridge ceiling (20 MiB + 4 KiB) are both below the line cap. |
+| `build_flags`/`mcp_config` raise `bad-config`; exit info gains `late` and `handler_errors`. | Task 3 `_fail_start` maps any start exception to a one-line `process` error; nothing from the exception reaches SSE. |
+| `auth.state` can be `unknown` while `ready` is true; `launch_argv()`/`claude_path()` are `None` on Windows. | Task 3 refuses `send` when `ready` is false (`runtime-not-ready`, Windows `reason: 'platform'` included); Task 6 `runtime` read passes A1's snapshot through unchanged: plan A3 must show «unknown» for `auth.state == 'unknown'`, not «logged in». |
+| Hub start sweeps `<home>/agent/run/*.mcp.json` (files of a crashed canvas; their secrets are dead). | Task 3 `Hub._sweep_run` (rows `hub-sweep-skipped`, `hub-sweep-removes-every-file`). |
+| Fake `claude`: needs `-p`, both stream-json flags, `--verbose`, a valid `--permission-mode`, `--permission-prompt-tool mcp__deai_perm__approve` with the bridge; a bad stdin line exits 1; first log row is `ready`; cap 120 s (exit 97), orphan exit 96; SIGUSR1 dumps stacks; `noise` is off by default. | All A2 tests that start a chat (Tasks 3 and 6): they only read `argv`, `user`, `env`, `pid`, `bridge:<id>` rows, and wait for a process to end with a polling predicate after any signal. |
+| Policy: card options carry `value` (original label) and `label` (cleaned); `overflow` is set on cards with `full`; `PATTERN_TOOLS = {'Glob'}`; the answer builder is `agent_policy.answer_body`. | Task 2 passes `permission`/`ask` cards through untouched; Task 3 `pending()` rows carry the same card payloads; the `answer` route calls `Chat.answer_question` (unchanged name). Plan A3 builds `answers` from the `value` of the options. |
+| Bridge: an allow without a dict `updatedInput` becomes a deny. | Task 6 `Bridge` tests (`perm_write` round trip) use the real policy answers; the hub never builds an allow body itself. |
+
+## Interfaces the later plans consume (A3–A5)
+
+**Chat rows** (`GET /api/agent/chats`): `{id, space, task, provider, sessionId, title, createdAt, updatedAt, preview, model, effort, mode, always, live, current, pending}`. `sessionId` replaces `acpSession`; `fast` is gone; `live` is the state of the process (`closed`, `starting`, `idle`, `running`, `waiting`, `error`); `pending` is the list of open cards, each the same payload its `permission`/`ask` event carried, plus `request` and `type` (a reloaded tab rebuilds its cards from it).
+
+**UI events** (SSE `event:` = `type`, every event has `seq`, `t`, `chat`; an event replayed from the journal also has `replay: true`):
+
+| `type` | payload |
+|---|---|
+| `user` | `{text, turn?, pins: [{id, n, text}]}` |
+| `text`, `thought` | `{id, text}` (merged deltas) |
+| `tool` | `{id, kind: read|edit|execute|search|fetch|other, title, status: in_progress|completed|failed|stopped, locations, fold, tail}` |
+| `plan` | `{entries: [{content, status}]}` (from `TodoWrite`, ≤ 30) |
+| `permission`, `ask` | the card of A1 plus `request`; `permission.done`, `ask.done`: `{request, outcome}` |
+| `config` | `{sessionId, model, mode, effort, held, pending, tools?}` (values only: there is no list of options any more; `tools` is the list of tool names of the `system/init` line, at most 200, each matching `agent_policy.TOOL_NAME_RE`, and the normaliser repeats `config` when the init line arrives after it) |
+| `usage` | `{used, size, cost?: {amount, currency: 'USD'}, rate?: {status, resetsAt, type}}` (`used` and `size` are `null` until known) |
+| `commands` | `{commands: [{name, description: ''}]}` (only `compact`, `autocompact`, `context`) |
+| `state`, `closed`, `error`, `silent`, `history`, `reset` | as before: `{state}`, `{reason}`, `{kind, text?}`, `{minutes}`, `{phase: 'reload'}`, `{head, last}`. `closed.reason` values include `task-moved` (the task folder changed, the process was stopped to restart there); `error.kind` values include `task-missing` (the task folder is gone, the turn fails without a process) and `protocol` (a line of a known type lacked a field: skipped, ONE per chat, no CLI text); an `error` replayed from the journal is history, not live state |
+| `turn` | start `{phase: 'start', id}`; end `{phase: 'end', id, stopReason, error, cancelled, state, results, usage?, cost?, denials?, contextWindow?}` |
+
+No longer filled: the `title` event (the title is the first line of the first message, in the chat row), `config.options`, `tool.kind` values `think`/`switch_mode`, the `pending` tool status, descriptions of slash commands, and `usage` before the first message of a turn.
+
+**Routes:** `POST /api/agent/bridge` (chat secret, no UI token); no `runtime/install`; `GET /api/agent/runtime` answers A1's `{state, ready, claude, auth, warning?}` (+ `busy`, `idleUpdate`); `runtime?busy=1` answers `{busy, tasks, idleUpdate}`; `config` takes `configId` in `model`, `effort`, `mode`.
+
+**Seams:** `Hub(..., canvas_port, interrupt_wait_s, bridge_script, settle_s, drain_s)`; `Hub.hooks_off(space)` → `True` (a method, not a constructor argument: A5 overrides it per space); `Hub.bridge_authorized(chat, secret)` → `bool` (constant-time check for the route, no side effects); `Hub.own_processes()` → `{pid: {space, task, running}}` (fresh on every call; replaces A5's `own_adapters`); `Hub.bridge_ask(chat, secret, payload)`; `host.skills_line(space)` → `''` (A5 fills it); test seams `DEAI_AGENT_CLAUDE_CMD` and `DEAI_AGENT_RUNTIME_FAKE` (`ready`, `no-claude`, `not-logged-in`, `error`).
 
 ---
 
@@ -61,26 +109,43 @@ grep '"version"' package.json
 BASE="$(git rev-parse HEAD)"; echo "$BASE"
 ```
 
-Expected: `feat/agent-mode`; empty status (untracked files outside your plan are fine, tracked changes are not); `"version": "0.43.1"` (the release task of plan A3 bumps it); a commit SHA, kept as `$BASE` for the hygiene scan of the gate. Plan A1 must already be committed: `ls app/acp.py app/agent_runner.py tests/fixtures/acp/fake_agent.py` lists all three.
+Expected: `feat/agent-mode`; empty status (untracked files outside your plan are fine, tracked changes are not); `"version": "0.43.1"` (the release task of plan A3 bumps it); a commit SHA, kept as `$BASE` for the hygiene scan of the gate. Plan A1 must already be committed: `ls app/agent_stream.py app/agent_runner.py app/agent_bridge.py bin/deai-permission-mcp.py tests/fixtures/claude/fake_claude.py` lists all five.
 
 - [ ] **Step 2: Baseline: the whole suite is green BEFORE any change**
 
 ```bash
-python3 -B -m unittest discover -s tests 2>&1 | tail -4
+GATE="${TMPDIR:-/tmp}/a2-gate"; mkdir -p "$GATE"
+ls tests/test_*.py > "$GATE/all.txt"
+split -l 29 "$GATE/all.txt" "$GATE/grp."          # groups well under the 9-minute limit of one command
+ls "$GATE"/grp.*                                  # the list of groups: one command per name below
+```
+
+Run ONE command per group (a single tool call times out at 10 minutes, so never loop over the groups in one call). For every `grp.XX` that `ls` printed (`grp.aa`, `grp.ab`, …):
+
+```bash
+GATE="${TMPDIR:-/tmp}/a2-gate"
+HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$GATE/grp.aa") 2>&1 | tail -4
+```
+
+Then the rest, each as its own call:
+
+```bash
 python3 -B -m unittest discover -s bin -p 'test_*.py' 2>&1 | tail -3
 python3 -B -m unittest discover -s app -p 'test_*.py' 2>&1 | tail -3
 node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: every Python run ends with `OK`; node shows `# fail 0`. Write the counts down. A red baseline stops the plan: report it to the controller.
+`discover -s tests` in one command does not finish inside the time limit of a single run, a loop over the groups does not either, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
+
+Expected: every group ends with `OK`, apart from the failures that exist WITHOUT plan A1 and A2 and count as green: the `tearDownModule` errors of `tests.test_legacy_comments` and `tests.test_supabase_comments`, and `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config`. Anything else red is a real failure: compare it with `$BASE` in a clean worktree before you call it known. Node shows `# fail 0`. Write the counts down. A red baseline (beyond the known three) stops the plan: report it to the controller.
 
 - [ ] **Step 3: A1 modules are green on this branch**
 
 ```bash
-ptest tests.test_acp tests.test_fake_agent tests.test_agent_policy tests.test_agent_store tests.test_agent_proc tests.test_agent_runner tests.test_agent_runtime tests.test_agent_adapter_pin 2>&1 | tail -3
+ptest tests.test_agent_proc tests.test_agent_stream tests.test_fake_claude tests.test_agent_policy tests.test_agent_bridge tests.test_permission_mcp tests.test_agent_store tests.test_agent_runtime tests.test_agent_runner 2>&1 | tail -3
 ```
 
-Expected: `OK`. Define `ptest` (last step of this task) first if you run this in a new shell.
+Expected: `OK` (350 tests at the time of writing). Define `ptest` (last step of this task) first if you run this in a new shell.
 
 - [ ] **Step 4: Create the mutation script outside the repo**
 
@@ -105,7 +170,7 @@ Every `ptest tests.test_x` below runs with a throwaway `HOME` and `DEAI_HOME`.
 
 ### Task 1: Pin batch, turns and prompt builder (`app/agent_batch.py`)
 
-The batch is a file in the task (`.dc-agent-batch.json`, git-ignored in Task 6): `pending` pin ids in the order added, the turns list and an `adopted` flag. A pin in a queued or running turn is not in `pending`. `finish()` decides each pin: closed → `done`; the agent answered last → `question`; the pin is gone → `deleted`; otherwise `back` (it returns to `pending`); a pin whose text changed after the turn STARTED is `back` too («змінено після відправки»): the hashes are taken by `mark_running` (which also says `None` when the turn was cancelled meanwhile). Such a pin is not in `pending` while its turn runs (`send` moved it into the turn); `edited()` is what marks its row in the meantime, and the pin rejoins `pending` only when that turn ENDS (`finish` → `back`), as the spec says (A4, «edited while its turn runs»): `test_pin_edited_while_the_turn_runs_comes_back` pins both halves. `recover()` marks turns that were queued or running before a canvas restart as `failed` and returns their pins to `pending`. Every turn is stamped with the pid and start time of the canvas process that owns it (`ps -o lstart`), so after a crash (before any `recover`) `claimed()` and `edited()` ignore a live turn whose process is gone: a crashed canvas never leaves pins «захопленими». `claimed()` lists the pins the canvas agent owns, for the external-agent guards of Task 8. `join_open()` is the one place where open pins enter the batch from outside (way «Зовні» → «Тут», or the first agent-mode view of a task with `once=True`): a pin that was ever in a turn, including one the agent asked about, never rejoins. The prompt builder cleans every field that reaches the agent: the pin text is one JSON-quoted line, the other fields lose line breaks; the page falls back to `meta.url`; the selector comes from the root tag (`html.parser`); up to 6 EXISTING screenshots are attached. `root_selector` and `_target` mirror `bin/inbox.py` (the canvas process must not import it: it imports `serve`), and a parity test keeps them equal.
+The batch is a file in the task (`.dc-agent-batch.json`, git-ignored in Task 6): `pending` pin ids in the order added, the turns list and an `adopted` flag. A pin in a queued or running turn is not in `pending`. `finish()` decides each pin: closed → `done`; the agent answered last → `question`; the pin is gone → `deleted`; otherwise `back` (it returns to `pending`); a pin whose text changed after the turn STARTED is `back` too («змінено після відправки»): the hashes are taken by `mark_running` (which also says `None` when the turn was cancelled meanwhile). Such a pin is not in `pending` while its turn runs (`send` moved it into the turn); `edited()` is what marks its row in the meantime, and the pin rejoins `pending` only when that turn ENDS (`finish` → `back`), as the spec says (A4, «edited while its turn runs»): `test_pin_edited_while_the_turn_runs_comes_back` pins both halves. `recover()` marks turns that were queued or running before a canvas restart as `failed` and returns their pins to `pending`. Every turn is stamped with the pid and start time of the canvas process that owns it (`ps -o lstart`), so after a crash (before any `recover`) `claimed()` and `edited()` ignore a live turn whose process is gone: a crashed canvas never leaves pins «захопленими». `claimed()` lists the pins the canvas agent owns, for the external-agent guards of Task 8. `join_open()` is the one place where open pins enter the batch from outside (way «Зовні» → «Тут», or the first agent-mode view of a task with `once=True`): a pin that was ever in a turn, including one the agent asked about, never rejoins. The prompt builder cleans every field that reaches the agent: the pin text is one JSON-quoted line, the other fields lose line breaks; the page falls back to `meta.url`; the selector comes from the root tag (`html.parser`); up to 6 EXISTING screenshots are attached. The result is the content of ONE stream-json user line (`Chat.run_turn(content)`): `text` blocks and base64 `image` blocks in A1's shape (`{type: 'image', source: {type: 'base64', media_type, data}}`, ≤ 2 MiB per shot); when the blocks are refused by `agent_stream.user_line` (size or type limits) the hub builds the prompt again with `shots='paths'`: the shot stays a file in the task folder and the pin line names its path. An optional skills line of the space is the FIRST text block of every turn (the seam of plan A5: `host.skills_line(space)`, empty here); a skills line alone is not a turn. `root_selector` and `_target` mirror `bin/inbox.py` (the canvas process must not import it: it imports `serve`), and a parity test keeps them equal.
 
 **Files:**
 - Create: `app/agent_batch.py`
@@ -154,6 +219,12 @@ class Pending(Base):
     def test_order_dedupe_and_junk(self):
         self.assertEqual(self.s.add(['c-1', 'c-2', 'c-1', '../x', 5, 'a b']), ['c-1', 'c-2'])
         self.assertEqual(self.s.remove(['c-1']), ['c-2'])
+
+    def test_remove_skips_what_is_not_a_name_instead_of_crashing(self):
+        self.s.add(['c-1', 'c-2'])
+        for junk in ([{}], [['x']], [5, None, {'a': 1}], 'c-1', None, {'c-1': 1}):
+            self.assertEqual(self.s.remove(junk), ['c-1', 'c-2'], junk)
+        self.assertEqual(self.s.remove([{}, 'c-1', ['c-2']]), ['c-2'], 'імена в тому ж списку все ж працюють')
 
     def test_file_is_atomic_and_named(self):
         self.s.add(['c-1'])
@@ -432,10 +503,37 @@ class Prompt(unittest.TestCase):
         blocks = ab.build_prompt('', pins, shots_dir='/x', read_file=reader)
         images = [b for b in blocks if b['type'] == 'image']
         self.assertEqual(len(images), 6)                          # завеликий пропущено, шість інших узято
-        self.assertTrue(all(len(base64.b64decode(b['data'])) <= ab.SHOT_BYTES_MAX for b in images))
-        self.assertEqual(images[0]['mimeType'], 'image/jpeg')
+        self.assertTrue(all(len(base64.b64decode(b['source']['data'])) <= ab.SHOT_BYTES_MAX for b in images))
+        self.assertEqual((images[0]['source']['type'], images[0]['source']['media_type']), ('base64', 'image/jpeg'))
         one_more = lambda path: b'x' * ab.SHOT_BYTES_MAX  # noqa: E731
         self.assertEqual(len([b for b in ab.build_prompt('', pins[:1], shots_dir='/x', read_file=one_more) if b['type'] == 'image']), 1, 'рівно на межі — ще можна')
+
+    def test_the_blocks_are_what_the_stream_driver_accepts(self):
+        import agent_stream
+        blocks = ab.build_prompt('look', [pin('c-1')], shots_dir='/x', read_file=lambda path: b'jpg', skills='Use these skills for this work: a.')
+        line = json.loads(agent_stream.user_line(blocks))
+        self.assertEqual([b['type'] for b in line['message']['content']], ['text', 'text', 'text', 'image'])
+
+    def test_the_skills_line_is_the_first_block_one_line_and_capped(self):
+        blocks = ab.build_prompt('go', [pin('c-1')], skills='Use these skills: a,\nb ' + 'x' * 500)
+        self.assertEqual(blocks[0]['type'], 'text')
+        self.assertTrue(blocks[0]['text'].startswith('Use these skills: a, b'))
+        self.assertNotIn('\n', blocks[0]['text'])
+        self.assertLessEqual(len(blocks[0]['text']), ab.SKILLS_LINE_MAX)
+        self.assertEqual(blocks[1]['text'], 'go')
+
+    def test_no_skills_line_when_it_is_empty_and_a_skills_line_alone_is_no_turn(self):
+        self.assertEqual([b['text'] for b in ab.build_prompt('go', [])], ['go'])
+        self.assertEqual(ab.build_prompt('', [], skills='Use these skills: a.'), [])
+        self.assertEqual(ab.build_prompt('   ', [], skills='Use these skills: a.'), [])
+
+    def test_paths_mode_names_the_file_in_the_pin_line_and_sends_no_image(self):
+        pins = [pin('c-1'), pin('c-2')]
+        have = {'c-2'}
+        blocks = ab.build_prompt('', pins, shots_dir='/x', read_file=lambda path: b'jpg' if os.path.basename(path)[:-4] in have else None, shots='paths')
+        self.assertEqual([b['type'] for b in blocks], ['text'])
+        lines = blocks[0]['text'].splitlines()
+        self.assertEqual([ln.strip() for ln in lines if 'Screenshot' in ln], ['Screenshot: .dc-local-shots/c-2.jpg'])
 
     def test_a_shot_of_a_pin_with_an_unsafe_id_is_never_read(self):
         seen = []
@@ -553,6 +651,8 @@ PIN_TEXT_MAX = 4000
 USER_TEXT_MAX = 20000
 SHOTS_MAX = 6
 SHOT_BYTES_MAX = 2 * 1024 * 1024
+SKILLS_LINE_MAX = 300
+SHOTS_DIR_NAME = '.dc-local-shots'
 SHOTS_DIR = '.dc-local-shots'
 ID_RE = re.compile(r'[\w.-]{1,64}')
 STATES = ('queued', 'running', 'done', 'partial', 'cancelled', 'failed')
@@ -663,9 +763,11 @@ class BatchStore:
             return list(d['pending'])
 
     def remove(self, ids):
+        """Прибрати піни з пачки. Те, що не є імʼям (`{}`, `[]`, число), пропускається, а не валить виклик: множину імен збираємо один раз, до циклу."""
         with self._lock:
             d = self._load()
-            d['pending'] = [i for i in d['pending'] if i not in set(ids if isinstance(ids, list) else ())]
+            gone = {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+            d['pending'] = [i for i in d['pending'] if i not in gone]
             self._save(d)
             return list(d['pending'])
 
@@ -893,16 +995,24 @@ HEADER = ('Batch of {n} comment{s} from the designer. Do each one, then answer o
           'Never leave a pin without an answer.')
 
 
-def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None):
-    """Блоки контенту ACP: спершу текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами, тоді зображення
-    (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). У рядку піна — повний id, щоб агент
-    відповідав саме йому. Текст піна — одним рядком у JSON-лапках: перенос рядка в ньому не підробить наступний пункт списку; решта полів
-    піна (версія, тег, id) іде через `one`: без переносів узагалі. Піни порожні — блоку з пінами нема зовсім (лише текст дизайнера, а без тексту
-    список порожній: `Hub._start` такий хід не відправляє)."""
-    blocks = []
+def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks'):
+    """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
+    ходу (шов A5: `host.skills_line`; у A2 порожній), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
+    тоді зображення (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). `shots='blocks'` — base64-блоки
+    `image`; `shots='paths'` (запас, коли блоки не пройшли перевірку розміру й виду) — файл лишається в теці задачі, а в рядку піна стоїть шлях.
+    У рядку піна — повний id, щоб агент відповідав саме йому. Текст піна — одним рядком у JSON-лапках: перенос рядка в ньому не підробить
+    наступний пункт списку; решта полів піна (версія, тег, id) іде через `one`: без переносів узагалі. Ні тексту, ні пінів — `[]`
+    (`Hub._start` такий хід не відправляє; один рядок навичок хід не робить)."""
     text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
+    if not text and not pins:
+        return []
+    blocks = []
+    skills = one(skills or '', SKILLS_LINE_MAX)
+    if skills:
+        blocks.append({'type': 'text', 'text': skills})
     if text:
         blocks.append({'type': 'text', 'text': text})
+    shot_of = _shots(pins, shots_dir, read_file or _read_bytes)
     lines = [HEADER.format(n=len(pins), s='' if len(pins) == 1 else 's'), '']
     for i, pin in enumerate(pins, 1):
         meta = pin.get('meta') if isinstance(pin.get('meta'), dict) else {}
@@ -918,21 +1028,33 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
             head.append(el)
         lines.append(' · '.join(head))
         lines.append('   Request: ' + json.dumps(agent_policy.clean_text(pin.get('text') or '', PIN_TEXT_MAX), ensure_ascii=False))
+        if shots == 'paths' and pin.get('id') in shot_of:
+            lines.append(f'   Screenshot: {SHOTS_DIR_NAME}/{pin["id"]}.jpg')
     if pins:                  # лише текст дизайнера (чи всі піни видалено після відправки): блоку «Batch of 0 comments» не буде
         blocks.append({'type': 'text', 'text': '\n'.join(lines)})
-    if shots_dir:
-        reader, got = read_file or _read_bytes, 0
+    if shots == 'blocks':
         for pin in pins:
-            pid = pin.get('id')
-            if got >= SHOTS_MAX:
-                break
-            if not (isinstance(pid, str) and ID_RE.fullmatch(pid)):
-                continue
-            raw = reader(os.path.join(shots_dir, pid + '.jpg'))
-            if raw and len(raw) <= SHOT_BYTES_MAX:
-                blocks.append({'type': 'image', 'mimeType': 'image/jpeg', 'data': base64.b64encode(raw).decode('ascii')})
-                got += 1
+            raw = shot_of.get(pin.get('id'))
+            if raw is not None:
+                blocks.append({'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(raw).decode('ascii')}})
     return blocks
+
+
+def _shots(pins, shots_dir, reader):
+    """`{id піна: байти}` для перших `SHOTS_MAX` пінів, чий знімок існує й не більший за `SHOT_BYTES_MAX` (порядок пінів зберігається)."""
+    out = {}
+    if not shots_dir:
+        return out
+    for pin in pins:
+        pid = pin.get('id')
+        if len(out) >= SHOTS_MAX:
+            break
+        if not (isinstance(pid, str) and ID_RE.fullmatch(pid)):
+            continue
+        raw = reader(os.path.join(shots_dir, pid + '.jpg'))
+        if raw and len(raw) <= SHOT_BYTES_MAX:
+            out[pid] = raw
+    return out
 
 
 def _read_bytes(path):
@@ -951,7 +1073,7 @@ Run:
 ptest tests.test_agent_batch
 ```
 
-Expected: `Ran 45 tests` … `OK`.
+Expected: `Ran 50 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (recovery, history cap, edited pins, double-claim, owner stamps, adopt once, prompt cleaning and caps)**
 
@@ -992,7 +1114,14 @@ python3 -B "$MUT/mutate.py" batch-recover-skips-save \
   shots-uncapped \
   shots-count-pins-not-files \
   shot-size-unchecked \
-  shot-path-unchecked
+  shot-path-unchecked \
+  prompt-skills-line-uncleaned \
+  prompt-skills-line-never-first \
+  prompt-skills-line-alone-is-a-turn \
+  prompt-paths-mode-lists-no-path \
+  prompt-blocks-mode-in-paths-mode \
+  prompt-image-block-shape-old \
+  batch-remove-crashes-on-unhashable-items
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -1005,179 +1134,452 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ```
 
 
-### Task 2: Event normaliser, ring and SSE frames (`app/agent_events.py`)
+### Task 2: Event normaliser, ring, SSE frames and the event journal (`app/agent_events.py`, `app/agent_journal.py`)
 
-> **Dedicated reviewer: yes** (SSE framing and the ring overrun contract). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
+> **Dedicated reviewer: yes** (SSE framing, the ring overrun contract, the stream-json mapping and the journal's cap and path rules). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The normaliser turns runner events into UI events: text and thought chunks merge (flush at 400 chars or 100 ms; the flush EMITS inside the lock that takes the buffer, so a timer flush cannot be overtaken by the next event), base64 payloads are cut (by the known prefixes `data:`, `/9j/`, `iVBOR` and by size), only the allowlisted slash commands (`compact`, `autocompact`, `context`) are offered, a tool the designer rejected shows as «stopped», not «failed», and a `read` whose every location is an image of THIS chat (`chat.is_own_image`, plan A1) is folded away, so a pin screenshot never clutters the chat. The ring keeps 5000 events with a `seq` that only grows; `since(n)` reads only the tail (`seq` is the index) and returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line.
+The normaliser turns the events of an A1 chat into UI events. Its input is the sink event `line` (a cleaned stream-json object) and the state-like events of the chat. `system/init` gives `commands` (only the allowlisted slash commands `compact`, `autocompact`, `context`); `stream_event` text and thinking deltas merge into `text` / `thought` events (flush at 400 chars or 100 ms; the flush EMITS inside the lock that takes the buffer, so a timer flush cannot be overtaken by the next event), and the full `assistant` block that follows its own deltas is not shown twice; an `assistant` `tool_use` makes a `tool` card (kind from the Claude tool name, a one-line title without file contents, paths relative to the task, `TodoWrite` becomes a `plan` and `AskUserQuestion` has no card: the `ask` card shows it); a `user` `tool_result` completes the card (an error result is `failed`, a refusal of the designer is `stopped`; base64 payloads are cut by the known prefixes `data:`, `/9j/`, `iVBOR` and by size; the tail is the last 300 characters); `result` gives `usage` (context used from the last message, the window from `modelUsage`, the cost in USD) and `rate_limit_event` a `usage` with the `rate`; `turn_end` becomes the `turn` end event with `stopReason`, `error`, `cancelled` and the extras `usage`, `cost`, `denials`, `contextWindow`, and a tool that never got a result shows as «stopped» when the turn was stopped. A line of an unknown type is counted (`unknown`) and ignored, never fatal (no event). A line of a KNOWN type that lacks a field the normaliser needs is skipped and counted as `drift`, and the first one of a chat emits ONE non-fatal `error` event with `kind: 'protocol'` and no CLI text (the turn goes on); a line with a string `parent_tool_use_id` is subagent traffic: it produces no text, thought or tool event and is counted as `subagent`, so only the parent `Task` card shows. No event carries a home-absolute path (`title`, `locations`, `tail`): paths are relative to the task inside it and start with `~` for other paths under the home of the user (the home is read once from `os.path.expanduser('~')` when the normaliser is built), also when they are embedded in a command or in a result text. The ring keeps 5000 events with a `seq` that only grows; `since(n)` reads only the tail (`seq` is the index) and returns `None` when the client fell behind the buffer, and the stream then sends `reset`. An SSE frame has `id` (= `seq`), `event` and a one-line JSON `data`; the idle ping is a comment line. Replayed `error` events are history, not live state: after a reload the UI shows them as past events and never as a failure that is happening now (the live state comes from `state` and `config`). **The journal** (`agent_journal.Journal`) writes the normalised events that restore a conversation (`user`, `turn`, `text`, `thought`, `tool`, `plan`, `usage`, `config`, `error`, `silent`; never states, cards or `history`) to `<DEAI_HOME>/agent/journal-<chat>.jsonl` (the file is `0600` and the `agent/` directory `0700`, also when the directory or the compaction temp file existed with looser rights; the chat id must match `agent_store.CHAT_ID_RE`), at most 5 MB per chat (the oldest lines go first), and replays them; it is the only source of history (claude's own transcripts are never read, and deleting a chat does not touch them).
 
 **Files:**
-- Create: `app/agent_events.py`
-- Test: `tests/test_agent_events.py`
+- Create: `app/agent_events.py`, `app/agent_journal.py`
+- Test: `tests/test_agent_events.py`, `tests/test_agent_journal.py`
 
 - [ ] **Step 1: Write the failing test**
 
 Create `tests/test_agent_events.py`:
 
 ```python
-"""Нормалізатор подій, кільце й кадри SSE (`app/agent_events.py`)."""
+"""Нормалізатор рядків stream-json, кільце й кадри SSE (`app/agent_events.py`)."""
 import collections
 import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 import agent_events as ev  # noqa: E402
+import agent_policy  # noqa: E402
 
 TASK = os.path.realpath('/tmp')
+NO_HOME = '/nonexistent/home-of-nobody'                  # домашня тека, якої в жодного шляху тестів немає
+HOME_DIR = os.path.join(TASK, 'home-dir')                # «домашня тека» тестів шляхів: задача лежить НИЖЧЕ, як у житті
+PROJ = os.path.join(HOME_DIR, 'Projects', 'site')
 
 
-def norm():
+def norm(task=TASK, home=NO_HOME):
     out = []
-    return ev.Normaliser(out.append, TASK, timer=lambda fn: type('T', (), {'cancel': lambda s: None})()), out
+    return ev.Normaliser(out.append, task, timer=lambda fn: type('T', (), {'cancel': lambda s: None})(), home=home), out
 
 
-def chunk(text, mid='m1', kind='agent_message_chunk'):
-    return ('update', {'kind': kind, 'update': {'sessionUpdate': kind, 'content': {'type': 'text', 'text': text}, 'messageId': mid}})
+def delta(kind, text, mid='m1'):
+    key = 'text' if kind == 'text_delta' else 'thinking'
+    return ('line', {'type': 'stream_event', 'event': {'type': 'content_block_delta', 'index': 0, 'delta': {'type': kind, key: text}}, 'api_message_id': mid})
+
+
+def assistant(*blocks, mid='m1', usage=None):
+    m = {'id': mid, 'role': 'assistant', 'content': list(blocks)}
+    if usage:
+        m['usage'] = usage
+    return ('line', {'type': 'assistant', 'message': m})
+
+
+def tool_use(tid, name, **inp):
+    return assistant({'type': 'tool_use', 'id': tid, 'name': name, 'input': inp})
+
+
+def tool_result(tid, content, error=False):
+    b = {'type': 'tool_result', 'tool_use_id': tid, 'content': content}
+    if error:
+        b['is_error'] = True
+    return ('line', {'type': 'user', 'message': {'role': 'user', 'content': [b]}})
 
 
 class Text(unittest.TestCase):
-    def test_chunks_merge_until_another_event(self):
+    def test_deltas_merge_until_another_event(self):
         n, out = norm()
         for c in ('He', 'llo ', 'world'):
-            n.feed(*chunk(c))
+            n.feed(*delta('text_delta', c))
         self.assertEqual(out, [])
         n.feed('state', {'state': 'idle'})
         self.assertEqual([(e['type'], e.get('text')) for e in out], [('text', 'Hello world'), ('state', None)])
 
-    def test_new_message_id_starts_a_new_event(self):
+    def test_a_new_message_id_starts_a_new_event(self):
         n, out = norm()
-        n.feed(*chunk('a', 'm1'))
-        n.feed(*chunk('b', 'm2'))
+        n.feed(*delta('text_delta', 'a', 'm1'))
+        n.feed(*delta('text_delta', 'b', 'm2'))
         n.flush()
         self.assertEqual([e['text'] for e in out], ['a', 'b'])
 
-    def test_thoughts_are_separate_and_long_text_flushes_by_size(self):
+    def test_thinking_is_separate_and_long_text_flushes_by_size(self):
         n, out = norm()
-        n.feed(*chunk('t', kind='agent_thought_chunk'))
-        n.feed(*chunk('x' * ev.TEXT_FLUSH_CHARS))
-        self.assertEqual([e['type'] for e in out], ['thought', 'text'])       # без `flush()`: сам розмір скидає буфер
-        n.feed(*chunk('y' * (ev.TEXT_FLUSH_CHARS - 1)))
-        self.assertEqual(len(out), 2)
+        n.feed(*delta('thinking_delta', 'hmm'))
+        n.feed(*delta('text_delta', 'x' * ev.TEXT_FLUSH_CHARS))
+        self.assertEqual([e['type'] for e in out], ['thought', 'text'])
 
-    def test_replay_user_message(self):
+    def test_empty_thinking_deltas_make_no_event(self):
         n, out = norm()
-        n.feed(*chunk('Make it accent', kind='user_message_chunk'))
-        self.assertEqual(out, [{'type': 'user', 'text': 'Make it accent', 'replay': True}])
+        n.feed(*delta('thinking_delta', ''))
+        n.flush()
+        self.assertEqual(out, [])
+
+    def test_the_full_assistant_block_after_deltas_is_not_shown_twice(self):
+        n, out = norm()
+        n.feed(*delta('text_delta', 'Hello'))
+        n.feed(*assistant({'type': 'text', 'text': 'Hello'}))
+        n.flush()
+        self.assertEqual([e['text'] for e in out if e['type'] == 'text'], ['Hello'])
+
+    def test_without_partial_messages_the_assistant_block_is_the_text(self):
+        n, out = norm()
+        n.feed(*assistant({'type': 'text', 'text': 'Whole'}))
+        n.feed(*assistant({'type': 'thinking', 'thinking': 'Why', 'signature': 'S'}, mid='m2'))
+        self.assertEqual([(e['type'], e['text']) for e in out], [('text', 'Whole'), ('thought', 'Why')])
+
+    def test_the_second_message_after_a_streamed_one_is_shown(self):
+        n, out = norm()
+        n.feed(*delta('text_delta', 'A'))
+        n.feed(*assistant({'type': 'text', 'text': 'A'}))
+        n.feed(*assistant({'type': 'text', 'text': 'B'}, mid='m2'))
+        n.flush()
+        self.assertEqual([e['text'] for e in out if e['type'] == 'text'], ['A', 'B'])
 
 
 class Tools(unittest.TestCase):
-    def call(self, **u):
-        return ('update', {'kind': u.pop('k', 'tool_call'), 'update': u})
-
-    def test_tool_merges_updates_and_makes_paths_relative(self):
+    def test_a_tool_has_a_kind_a_title_relative_paths_and_a_result(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t1', title='Edit styles.css', kind='edit', status='pending', locations=[{'path': TASK + '/it1/a.css'}, {'path': '/etc/hosts'}]))
-        n.feed(*self.call(k='tool_call_update', toolCallId='t1', status='completed'))
-        self.assertEqual((out[1]['title'], out[1]['status'], out[1]['locations']), ('Edit styles.css', 'completed', ['it1/a.css', '/etc/hosts']))
+        n.feed(*tool_use('t1', 'Edit', file_path=TASK + '/a/index.html', old_string='SECRET-OLD', new_string='SECRET-NEW'))
+        n.feed(*tool_result('t1', 'The file was updated'))
+        self.assertEqual([(e['status'], e['kind'], e['title'], e['locations']) for e in out],
+                         [('in_progress', 'edit', 'Edit a/index.html', ['a/index.html']), ('completed', 'edit', 'Edit a/index.html', ['a/index.html'])])
+        self.assertNotIn('SECRET', json.dumps(out), 'старий і новий вміст файла в подію не йде')
 
-    def test_user_rejected_shows_as_stopped_not_error(self):
+    def test_a_path_outside_the_task_is_kept_as_is(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t1', status='failed', _meta={'claudeCode': {'nonExecutionKind': 'user-rejected'}}))
-        self.assertEqual(out[0]['status'], 'stopped')
+        n.feed(*tool_use('t1', 'Read', file_path='/etc/hosts'))
+        self.assertEqual(out[0]['locations'], ['/etc/hosts'])
 
-    def test_toolsearch_folds(self):
+    def test_kinds_by_tool_name(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t1', title='ToolSearch', _meta={'claudeCode': {'toolName': 'ToolSearch'}}))
-        self.assertTrue(out[0]['fold'])
+        for i, name in enumerate(('Read', 'Write', 'Bash', 'Grep', 'Glob', 'WebFetch', 'mcp__deai__state', 'Weird')):
+            n.feed(*tool_use(f't{i}', name, command='ls\nrm -rf x', pattern='p', url='u'))
+        self.assertEqual([e['kind'] for e in out], ['read', 'edit', 'execute', 'search', 'search', 'fetch', 'other', 'other'])
+        self.assertEqual(out[2]['title'], 'ls', 'у підписі лише перший рядок команди')
+        self.assertEqual(out[6]['title'], 'deai: state')
 
-    def test_reading_the_chats_own_pin_image_folds_but_nothing_else_does(self):
-        out = []
-        own = lambda p: p == '/img/mine.png'  # noqa: E731
-        n = ev.Normaliser(out.append, TASK, timer=lambda fn: type('T', (), {'cancel': lambda s: None})(), own_image=own)
-        n.feed(*self.call(toolCallId='a', kind='read', title='Read mine.png', locations=[{'path': '/img/mine.png'}]))
-        n.feed(*self.call(toolCallId='b', kind='read', title='Read other.png', locations=[{'path': '/img/other.png'}]))
-        n.feed(*self.call(toolCallId='c', kind='read', title='Read both', locations=[{'path': '/img/mine.png'}, {'path': '/etc/hosts'}]))
-        n.feed(*self.call(toolCallId='d', kind='edit', title='Edit mine.png', locations=[{'path': '/img/mine.png'}]))
-        n.feed(*self.call(toolCallId='e', kind='read', title='Read no path'))
-        n.feed(*self.call(k='tool_call_update', toolCallId='a', status='completed'))        # поновлення без `locations` не скидає згортання
-        self.assertEqual([(e['id'], e['fold']) for e in out], [('a', True), ('b', False), ('c', False), ('d', False), ('e', False), ('a', True)])
-        n2, out2 = norm()                                                                    # без перевірки власності не згортається нічого
-        n2.feed(*self.call(toolCallId='a', kind='read', locations=[{'path': '/img/mine.png'}]))
-        self.assertFalse(out2[0]['fold'])
+    def test_an_error_result_is_a_failure(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'Bash', command='false'))
+        n.feed(*tool_result('t1', 'exit 1', error=True))
+        self.assertEqual(out[-1]['status'], 'failed')
+
+    def test_a_refusal_of_the_designer_shows_as_stopped_not_error(self):
+        n, out = norm()
+        for tid, msg in (('a', agent_policy.DECLINE_MESSAGE), ('b', agent_policy.STOP_MESSAGE)):
+            n.feed(*tool_use(tid, 'Write', file_path=TASK + '/x'))
+            n.feed(*tool_result(tid, msg, error=True))
+        self.assertEqual([e['status'] for e in out if e['status'] != 'in_progress'], ['stopped', 'stopped'])
+
+    def test_result_blocks_may_be_a_list_of_text_blocks(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'Bash', command='x'))
+        n.feed(*tool_result('t1', [{'type': 'text', 'text': 'out-1 '}, {'type': 'image', 'source': {'data': 'AAAA'}}, {'type': 'text', 'text': 'out-2'}]))
+        self.assertEqual(out[-1]['tail'], 'out-1 out-2')
+
+    def test_toolsearch_and_the_pin_shots_folder_fold(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'ToolSearch', query='x'))
+        n.feed(*tool_use('t2', 'Read', file_path=TASK + '/.dc-local-shots/c-1.jpg'))
+        n.feed(*tool_use('t3', 'Read', file_path=TASK + '/index.html'))
+        n.feed(*tool_use('t4', 'Edit', file_path=TASK + '/.dc-local-shots/c-1.jpg'))
+        self.assertEqual([e['fold'] for e in out], [True, True, False, False])
 
     def test_base64_and_huge_output_are_cut(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t1', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'data:image/png;base64,' + 'A' * 200000}}]))
-        n.feed(*self.call(toolCallId='t2', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'line\n' * 1000}}]))
-        self.assertEqual(out[0]['tail'], '')
-        self.assertLessEqual(len(out[1]['tail']), ev.TAIL_MAX)
-        self.assertLess(len(json.dumps(out)), 2000)
-
-    def test_a_huge_blob_without_spaces_is_cut_even_without_a_known_prefix(self):
-        n, out = norm()
-        n.feed(*self.call(toolCallId='t1', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'A' * 200000}}]))
-        self.assertEqual(out[0]['tail'], '')
-
-    def test_the_tool_table_is_bounded(self):
-        n, out = norm()
-        for i in range(600):
-            n.feed(*self.call(toolCallId=f't{i}', title='x'))
-        self.assertLessEqual(len(n._tools), 500)
-
-    def test_a_plan_keeps_thirty_entries(self):
-        n, out = norm()
-        n.feed('update', {'kind': 'plan', 'update': {'entries': [{'content': f'step {i}', 'status': 'pending'} for i in range(40)]}})
-        self.assertEqual(len(out[0]['entries']), 30)
+        for i, txt in enumerate(('data:image/png;base64,' + 'A' * 5000, 'x' * 200_000, '/9j/' + 'B' * 80, 'iVBORw0KGgo' + 'C' * 50)):
+            n.feed(*tool_use(f't{i}', 'Bash', command='x'))
+            n.feed(*tool_result(f't{i}', txt))
+        self.assertEqual([e['tail'] for e in out if e['status'] == 'completed'], ['', '', '', ''])
 
     def test_tail_is_exactly_the_cap_and_comes_from_the_end(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t1', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'head ' + 'x' * 1000 + ' END'}}]))
-        self.assertEqual(len(out[0]['tail']), 300)
-        self.assertTrue(out[0]['tail'].endswith(' END'))
+        n.feed(*tool_use('t1', 'Bash', command='x'))
+        n.feed(*tool_result('t1', 'a' * 100 + 'b ' * ev.TAIL_MAX))
+        tail = out[-1]['tail']
+        self.assertEqual(len(tail), ev.TAIL_MAX)
+        self.assertTrue(tail.endswith('b '))
 
-    def test_short_base64_payloads_are_cut_too_by_their_prefix(self):
-        """Не лише гігантські: картинка в виводі інструмента може бути й кілька КБ — перевіряємо ПРЕФІКС, а не лише розмір."""
-        for prefix in ('data:image/png;base64,', '/9j/', 'iVBOR', '  data:image/jpeg;base64,'):
-            n, out = norm()
-            n.feed(*self.call(toolCallId='t1', content=[{'type': 'content', 'content': {'type': 'text', 'text': prefix + 'A' * 5000}}]))
-            self.assertEqual(out[0]['tail'], '', prefix)
+    def test_the_tool_table_is_bounded(self):
         n, out = norm()
-        n.feed(*self.call(toolCallId='t2', rawOutput='data:image/png;base64,' + 'A' * 5000))
-        self.assertEqual(out[0]['tail'], '', 'rawOutput без content')
-        n.feed(*self.call(toolCallId='t3', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'plain output'}}]))
-        self.assertEqual(out[1]['tail'], 'plain output')
+        for i in range(ev.TOOLS_MAX + 20):
+            n.feed(*tool_use(f't{i}', 'Bash', command='x'))
+        self.assertEqual(len(n._tools), ev.TOOLS_MAX)
+        n.feed(*tool_result('t0', 'late'))
+        self.assertEqual(len(out), ev.TOOLS_MAX + 20, 'результат витісненого виклику — без події')
+
+    def test_a_result_for_an_unknown_call_is_ignored(self):
+        n, out = norm()
+        n.feed(*tool_result('ghost', 'x'))
+        self.assertEqual(out, [])
+
+    def test_todowrite_becomes_a_plan_with_thirty_entries_and_no_tool_card(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'TodoWrite', todos=[{'content': f'step {i}', 'status': 'pending'} for i in range(40)]))
+        self.assertEqual([e['type'] for e in out], ['plan'])
+        self.assertEqual(len(out[0]['entries']), ev.PLAN_MAX)
+
+    def test_the_question_tool_has_no_card_of_its_own(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'AskUserQuestion', questions=[]))
+        n.feed(*tool_result('t1', 'x'))
+        self.assertEqual(out, [])
+
+    def test_a_stopped_turn_marks_running_tools_as_stopped(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'Bash', command='sleep 99'))
+        n.feed('turn_end', {'stopReason': 'aborted_streaming', 'error': None, 'cancelled': True})
+        self.assertEqual([(e['type'], e.get('status')) for e in out], [('tool', 'in_progress'), ('tool', 'stopped'), ('turn', None)])
 
 
 class Session(unittest.TestCase):
-    def test_commands_are_allowlisted(self):
+    def test_init_gives_only_allowlisted_commands(self):
         n, out = norm()
-        n.feed('update', {'kind': 'available_commands_update', 'update': {'availableCommands': [{'name': 'ab-testing', 'description': 'x'}, {'name': 'compact', 'description': 'c'}]}})
-        self.assertEqual([c['name'] for c in out[0]['commands']], ['compact'])
+        n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': ['ab-testing', 'compact', 'context'], 'tools': []})
+        self.assertEqual(out, [{'type': 'commands', 'commands': [{'name': 'compact', 'description': ''}, {'name': 'context', 'description': ''}]}])
 
-    def test_usage_keeps_only_known_fields(self):
+    def test_usage_comes_from_the_last_message_the_window_and_the_cost(self):
         n, out = norm()
-        n.feed('update', {'kind': 'usage_update', 'update': {'used': 5, 'size': 9, 'cost': {'amount': 0.007, 'currency': 'USD'},
-                                                             '_meta': {'_claude/model': 'm', '_claude/rateLimit': {'status': 'allowed', 'resetsAt': 1, 'rateLimitType': 'five_hour', 'x': 1}}}})
-        self.assertEqual(out[0], {'type': 'usage', 'used': 5, 'size': 9, 'cost': {'amount': 0.007, 'currency': 'USD'}, 'rate': {'status': 'allowed', 'resetsAt': 1, 'type': 'five_hour'}})
+        n.feed(*assistant({'type': 'text', 'text': 'x'}, usage={'input_tokens': 4, 'cache_creation_input_tokens': 10, 'cache_read_input_tokens': 20, 'output_tokens': 99}))
+        n.feed('line', {'type': 'result', 'total_cost_usd': 0.0123, 'modelUsage': {'contextWindow': 200000}})
+        self.assertEqual(out[-1], {'type': 'usage', 'used': 34, 'size': 200000, 'cost': {'amount': 0.0123, 'currency': 'USD'}})
 
-    def test_config_hides_agent_and_ultracode(self):
+    def test_message_start_usage_counts_too(self):
         n, out = norm()
-        opts = [{'id': i, 'name': i, 'category': 'x', 'currentValue': 'a', 'options': [{'value': 'a', 'name': 'A'}]} for i in ('model', 'agent', 'ultracode', 'mode')]
-        n.feed('config', {'options': opts, 'held': {'mode': 'plan'}})
-        self.assertEqual([o['id'] for o in out[0]['options']], ['model', 'mode'])
-        self.assertEqual(out[0]['held'], {'mode': 'plan'})
+        n.feed('line', {'type': 'stream_event', 'event': {'type': 'message_start', 'message': {'usage': {'input_tokens': 2, 'cache_creation_input_tokens': 55250, 'cache_read_input_tokens': 0}}}})
+        n.feed('line', {'type': 'result'})
+        self.assertEqual(out[-1]['used'], 55252)
 
-    def test_turn_end_and_cards_pass_through(self):
+    def test_a_rate_limit_event_makes_a_usage_event_with_the_rate_only(self):
+        n, out = norm()
+        n.feed('line', {'type': 'rate_limit_event', 'rate_limit_info': {'status': 'allowed', 'resetsAt': 5, 'rateLimitType': 'five_hour', 'unifiedWindows': {'x': 1}}})
+        self.assertEqual(out, [{'type': 'usage', 'used': None, 'size': None, 'rate': {'status': 'allowed', 'resetsAt': 5, 'type': 'five_hour'}}])
+
+    def test_unknown_lines_are_counted_and_ignored(self):
+        n, out = norm()
+        for obj in ({'type': 'brand_new'}, {'type': 'system', 'subtype': 'whatever'}, {}):
+            n.feed('line', obj)
+        n.feed('line', {'type': 'user', 'message': {'content': 'text only'}})
+        self.assertEqual((out, n.unknown, n.drift), ([], 3, 0), 'невідомий тип — без події; звичайний текст користувача — не дрейф')
+
+    def test_the_config_event_has_the_values_and_no_option_lists(self):
+        n, out = norm()
+        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'junk': 1})
+        self.assertEqual(out, [{'type': 'config', 'sessionId': 's', 'model': 'm', 'mode': 'plan', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'tools': []}])
+
+    def test_the_init_line_adds_the_tool_names_to_a_repeated_config_event(self):
+        n, out = norm()
+        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {}, 'pending': {}})
+        n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': [], 'tools': ['mcp__deai__state', 'mcp__deai__comments', 'bad name', '', 5, '9bad', 'x' * 201]})
+        configs = [e for e in out if e['type'] == 'config']
+        self.assertEqual([c['tools'] for c in configs], [[], ['mcp__deai__state', 'mcp__deai__comments']], 'у перелік іде лише те, що схоже на імʼя інструмента')
+        self.assertEqual({k: configs[1][k] for k in ('sessionId', 'mode', 'model')}, {'sessionId': 's', 'mode': 'plan', 'model': 'm'})
+
+    def test_the_tool_list_is_capped(self):
+        n, out = norm()
+        n.feed('config', {'held': {}, 'pending': {}})
+        n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': [], 'tools': [f'mcp__deai__t{i}' for i in range(ev.INIT_TOOLS_MAX + 50)]})
+        self.assertEqual(len(out[-1]['tools']), ev.INIT_TOOLS_MAX)
+
+    def test_an_init_line_before_any_config_event_makes_no_config_event(self):
+        n, out = norm()
+        n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': [], 'tools': ['mcp__deai__state']})
+        self.assertEqual([e['type'] for e in out], ['commands'])
+
+    def test_turn_end_carries_usage_cost_denials_and_the_window(self):
         n, out = norm()
         n.feed('permission', {'request': '3', 'what': 'edit'})
-        n.feed('turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True})
+        n.feed('turn_end', {'stopReason': 'end_turn', 'error': None, 'cancelled': False, 'usage': {'output_tokens': 3}, 'cost': 0.5, 'denials': 1, 'contextWindow': 200000, 'id': 't-1'})
         self.assertEqual([e['type'] for e in out], ['permission', 'turn'])
-        self.assertEqual(out[1]['stopReason'], 'cancelled')
+        self.assertEqual({k: out[1][k] for k in ('stopReason', 'usage', 'cost', 'denials', 'contextWindow', 'id')},
+                         {'stopReason': 'end_turn', 'usage': {'output_tokens': 3}, 'cost': 0.5, 'denials': 1, 'contextWindow': 200000, 'id': 't-1'})
+
+    def test_state_error_closed_and_cards_pass_through_with_their_type(self):
+        n, out = norm()
+        for kind, p in (('state', {'state': 'idle'}), ('error', {'kind': 'auth', 'text': 'x'}), ('closed', {'reason': 'idle'}), ('ask.done', {'request': '1', 'outcome': 'answered'})):
+            n.feed(kind, p)
+        self.assertEqual([e['type'] for e in out], ['state', 'error', 'closed', 'ask.done'])
+
+
+class Paths(unittest.TestCase):
+    """Подія `tool` не несе ні абсолютного шляху, ні імені користувача: у задачі — відносно неї, під домашньою текою — з `~`."""
+
+    def test_a_location_under_the_home_but_outside_the_task_shows_a_tilde(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Read', file_path=HOME_DIR + '/Documents/notes.txt'))
+        n.feed(*tool_use('t2', 'Read', file_path=PROJ + '/a/index.html'))
+        n.feed(*tool_use('t3', 'Read', file_path='/etc/hosts'))
+        n.feed(*tool_use('t4', 'Read', file_path=HOME_DIR + '2/other.txt'))                  # той самий початок, але ІНШЕ імʼя теки
+        self.assertEqual([e['locations'] for e in out], [['~/Documents/notes.txt'], ['a/index.html'], ['/etc/hosts'], [HOME_DIR + '2/other.txt']])
+        self.assertEqual(out[0]['title'], 'Read ~/Documents/notes.txt')
+
+    def test_a_command_title_and_a_result_tail_hide_the_task_and_the_home(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Bash', command=f'cat {HOME_DIR}/secret.env && ls {PROJ}/a && ls {PROJ}'))
+        n.feed(*tool_result('t1', f'wrote {PROJ}/out.txt, {HOME_DIR}/x.log and {PROJ}'))
+        self.assertEqual(out[0]['title'], 'cat ~/secret.env && ls a && ls .')
+        self.assertEqual(out[-1]['tail'], 'wrote out.txt, ~/x.log and .')
+
+    def test_a_neighbour_folder_and_a_longer_path_that_merely_contains_the_prefix_are_left_alone(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Bash', command=f'ls {HOME_DIR}2/keep /mnt{HOME_DIR}/keep {PROJ}-copy/a'))
+        self.assertEqual(out[0]['title'], f'ls {HOME_DIR}2/keep /mnt{HOME_DIR}/keep ~/Projects/site-copy/a', 'сусід задачі за префіксом — не «в задачі», а лише під домашньою текою')
+
+    def test_the_real_write_result_line_names_the_file_not_the_path(self):
+        """Рядок результату `Write` зі спайка (запис `r2`): шлях у ньому абсолютний."""
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Write', file_path=PROJ + '/allowed.txt', content='hello'))
+        n.feed(*tool_result('t1', f'File created successfully at: {PROJ}/allowed.txt (file state is current in your context — no need to Read it back)'))
+        self.assertEqual(out[-1]['tail'], 'File created successfully at: allowed.txt (file state is current in your context — no need to Read it back)')
+        self.assertEqual(out[0]['title'], 'Write allowed.txt')
+
+    def test_a_path_cut_by_the_start_of_the_tail_does_not_leak_its_end(self):
+        """Хвіст — останні `TAIL_MAX` знаків; шлях, якого початок припав би на межу, ховається ДО обрізання (інакше лишився б хвіст імені теки)."""
+        n, out = norm(PROJ, HOME_DIR)
+        path = f'{HOME_DIR}/Documents/a.txt'
+        n.feed(*tool_use('t1', 'Bash', command='x'))
+        n.feed(*tool_result('t1', 'z' * 50 + ' ' + path + ' ' + 'y' * (ev.TAIL_MAX + 10 - len(path) - 1)))        # межа хвоста приходиться на 10-й знак шляху
+        tail = out[-1]['tail']
+        self.assertEqual(len(tail), ev.TAIL_MAX)
+        self.assertIn('~/Documents/a.txt', tail)
+        self.assertNotIn('dir', tail)
+
+    def test_the_real_path_of_a_linked_task_is_hidden_too(self):
+        base = os.path.realpath(tempfile.mkdtemp(prefix='ev-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        real, link = os.path.join(base, 'real'), os.path.join(base, 'link')
+        os.mkdir(real)
+        os.symlink(real, link)
+        n, out = norm(link, NO_HOME)
+        n.feed(*tool_use('t1', 'Bash', command=f'ls {link}/a {real}/b'))
+        self.assertEqual(out[0]['title'], 'ls a b')
+
+    def linked(self):
+        base = os.path.realpath(tempfile.mkdtemp(prefix='ev-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        real, link = os.path.join(base, 'real-home'), os.path.join(base, 'link-home')
+        os.makedirs(os.path.join(real, 'Documents'))
+        os.symlink(real, link)
+        return real, link
+
+    def test_a_home_reached_through_a_symlink_is_hidden_whichever_way_the_path_is_written(self):
+        real, link = self.linked()
+        for home, path in ((link, real), (real, link), (link, link), (real, real)):
+            n, out = norm(TASK, home)
+            n.feed(*tool_use('t1', 'Read', file_path=path + '/Documents/notes.txt'))
+            n.feed(*tool_use('t2', 'Bash', command=f'cat {path}/Documents/notes.txt'))
+            self.assertEqual(out[0]['locations'], ['~/Documents/notes.txt'], (home, path))
+            if (home, path) != (real, link):          # у ТЕКСТІ шлях симлінка, якого нормалізатор не знає (домашня тека задана справжньою), не вгадати; шлях інструмента (`locations`) звіряється за справжнім
+                self.assertEqual(out[1]['title'], 'cat ~/Documents/notes.txt', (home, path))
+
+    def test_a_path_in_the_task_is_relative_when_the_task_and_the_path_are_written_differently(self):
+        base = os.path.realpath(tempfile.mkdtemp(prefix='ev-'))
+        self.addCleanup(shutil.rmtree, base, True)
+        real, link = os.path.join(base, 'real-task'), os.path.join(base, 'link-task')
+        os.makedirs(os.path.join(real, 'a'))
+        os.symlink(real, link)
+        for task, path in ((real, link), (link, real), (real, real), (link, link)):
+            n, out = norm(task, NO_HOME)
+            n.feed(*tool_use('t1', 'Read', file_path=path + '/a/index.html'))
+            self.assertEqual(out[0]['locations'], ['a/index.html'], (task, path))
+
+    def test_a_file_url_in_a_command_or_a_result_is_hidden_too(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Bash', command=f'open file://{PROJ}/a.html file://{HOME_DIR}/x.txt'))
+        n.feed(*tool_result('t1', f'see file://{PROJ}/a.html and file://{HOME_DIR}/x.txt'))
+        self.assertEqual(out[0]['title'], 'open file://a.html file://~/x.txt')
+        self.assertEqual(out[-1]['tail'], 'see file://a.html and file://~/x.txt')
+
+    def test_a_home_of_just_a_slash_hides_nothing(self):
+        n, out = norm(PROJ, '/')
+        n.feed(*tool_use('t1', 'Bash', command='ls /etc /usr'))
+        n.feed(*tool_use('t2', 'Read', file_path='/etc/hosts'))
+        self.assertEqual((out[0]['title'], out[1]['locations']), ('ls /etc /usr', ['/etc/hosts']))
+
+    def test_the_home_directory_is_read_once_from_the_environment(self):
+        with mock.patch.dict(os.environ, {'HOME': HOME_DIR}):
+            out = []
+            n = ev.Normaliser(out.append, PROJ, timer=lambda fn: type('T', (), {'cancel': lambda s: None})())
+        with mock.patch.dict(os.environ, {'HOME': '/nonexistent/other'}):
+            n.feed(*tool_use('t1', 'Read', file_path=HOME_DIR + '/Documents/notes.txt'))
+        self.assertEqual(out[0]['locations'], ['~/Documents/notes.txt'])
+
+    def test_a_moved_task_changes_what_is_relative(self):
+        n, out = norm(PROJ, HOME_DIR)
+        moved = os.path.join(HOME_DIR, 'Projects', 'renamed')
+        n.set_task_dir(moved)
+        n.feed(*tool_use('t1', 'Bash', command=f'ls {moved}/a {PROJ}/a'))
+        n.feed(*tool_use('t2', 'Read', file_path=moved + '/b.html'))
+        self.assertEqual(out[0]['title'], 'ls a ~/Projects/site/a')
+        self.assertEqual(out[1]['locations'], ['b.html'])
+
+
+class Drift(unittest.TestCase):
+    """Відомий тип рядка без поля, яке нам потрібне (нова версія `claude`): пропуск, лік і одна картка `protocol` на чат; хід триває."""
+    LINES = (('stream_event', {'type': 'stream_event'}), ('assistant', {'type': 'assistant'}), ('assistant-content', {'type': 'assistant', 'message': {'id': 'm'}}),
+             ('user', {'type': 'user'}), ('rate-limit', {'type': 'rate_limit_event'}), ('init', {'type': 'system', 'subtype': 'init', 'tools': []}),
+             ('init-tools', {'type': 'system', 'subtype': 'init', 'slash_commands': []}))
+
+    def test_every_known_type_without_its_needed_field_is_skipped_counted_and_reported_once_without_claude_text(self):
+        n, out = norm()
+        for i, (name, obj) in enumerate(self.LINES, 1):
+            with self.subTest(name):
+                n.feed('line', obj)
+                self.assertEqual((n.drift, n.unknown), (i, 0))
+        self.assertEqual(out, [{'type': 'error', 'kind': 'protocol'}], 'одна подія на чат; у ній нічого від claude')
+
+    def test_the_report_flushes_the_pending_text_first_and_the_turn_goes_on(self):
+        n, out = norm()
+        n.feed(*delta('text_delta', 'partial'))
+        n.feed('line', {'type': 'stream_event'})
+        n.feed(*tool_use('t1', 'Bash', command='ls'))
+        n.feed('turn_end', {'stopReason': 'end_turn', 'error': None, 'cancelled': False})
+        self.assertEqual([(e['type'], e.get('text') or e.get('title') or e.get('kind')) for e in out], [('text', 'partial'), ('error', 'protocol'), ('tool', 'ls'), ('turn', None)])
+
+    def test_unknown_types_and_plain_user_text_are_never_a_drift(self):
+        n, out = norm()
+        n.feed('line', {'type': 'brand_new'})
+        n.feed('line', {'type': 'user', 'message': {'content': 'text only'}})
+        n.feed('line', {'type': 'stream_event', 'event': {'type': 'message_delta'}})
+        n.feed('line', {'type': 'result'})
+        self.assertEqual((n.drift, [e['type'] for e in out]), (0, ['usage']))
+
+
+class Subagents(unittest.TestCase):
+    def test_the_lines_of_a_subagent_make_no_text_thought_or_tool_events_and_the_parent_card_stays(self):
+        n, out = norm()
+        n.feed(*tool_use('P', 'Task', description='explore', prompt='SECRET-PROMPT'))
+        n.feed('line', {'type': 'stream_event', 'parent_tool_use_id': 'P', 'api_message_id': 'in1', 'event': {'type': 'message_start', 'message': {'usage': {'input_tokens': 9000}}}})
+        n.feed('line', dict(delta('text_delta', 'inner words')[1], parent_tool_use_id='P'))
+        n.feed('line', {'type': 'assistant', 'parent_tool_use_id': 'P', 'message': {'id': 'in1', 'content': [
+            {'type': 'text', 'text': 'inner text'}, {'type': 'thinking', 'thinking': 'inner thought'}, {'type': 'tool_use', 'id': 'Q', 'name': 'Read', 'input': {'file_path': TASK + '/x'}}]}})
+        n.feed('line', {'type': 'user', 'parent_tool_use_id': 'P', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'Q', 'content': 'inner result'}]}})
+        n.feed('line', dict(tool_result('P', 'the answer')[1], parent_tool_use_id=None))           # результат самого `Task` — рядок батька (`null`)
+        n.feed('line', {'type': 'result'})
+        self.assertEqual([(e['type'], e.get('status'), e.get('title')) for e in out],
+                         [('tool', 'in_progress', 'Task'), ('tool', 'completed', 'Task'), ('usage', None, None)])
+        self.assertEqual(out[-1]['used'], None, 'токени підагента не рахуються як контекст чату')
+        self.assertNotIn('inner', json.dumps(out))
+        self.assertEqual(n.subagent, 4)
+
+    def test_a_null_parent_is_an_ordinary_line(self):
+        n, out = norm()
+        n.feed('line', {'type': 'assistant', 'parent_tool_use_id': None, 'message': {'id': 'm', 'content': [{'type': 'text', 'text': 'hi'}]}})
+        self.assertEqual(([e['text'] for e in out], n.subagent), (['hi'], 0))
 
 
 class Order(unittest.TestCase):
@@ -1191,11 +1593,11 @@ class Order(unittest.TestCase):
                 time.sleep(0.15)                      # повільне кільце
             order.append(e['type'])
         n = ev.Normaliser(emit, TASK, timer=lambda fn: type('T', (), {'cancel': lambda s: None})())
-        n.feed(*chunk('hello'))
+        n.feed(*delta('text_delta', 'hello'))
         t = threading.Thread(target=n.flush)
         t.start()
         self.assertTrue(started.wait(2))
-        n.feed('update', {'kind': 'tool_call', 'update': {'toolCallId': 't1', 'title': 'x', 'kind': 'other', 'status': 'pending'}})
+        n.feed(*tool_use('t1', 'Bash', command='x'))
         t.join()
         self.assertEqual(order, ['text', 'tool'])
 
@@ -1272,6 +1674,126 @@ if __name__ == '__main__':
     unittest.main()
 ```
 
+Create `tests/test_agent_journal.py`:
+
+```python
+"""Журнал подій чату (`app/agent_journal.py`): запис, відтворення, ліміт, видалення."""
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'app'))
+import agent_journal as aj  # noqa: E402
+
+CHAT, CHAT2 = 'a-0123456789ab', 'a-ba9876543210'            # той вигляд id, який дає `ChatIndex.create`
+
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+class J(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix='journal-')
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.j = aj.Journal(self.home)
+
+    def test_kept_events_come_back_in_order_without_the_ring_fields(self):
+        for ev in ({'type': 'user', 'text': 'hi', 'seq': 1, 'chat': CHAT}, {'type': 'text', 'text': 'yo', 'seq': 2}, {'type': 'turn', 'phase': 'end', 'seq': 3}):
+            self.assertTrue(self.j.append(CHAT, ev))
+        self.assertEqual(self.j.replay(CHAT), [{'type': 'user', 'text': 'hi'}, {'type': 'text', 'text': 'yo'}, {'type': 'turn', 'phase': 'end'}])
+
+    def test_live_only_events_are_not_written(self):
+        for typ in ('state', 'permission', 'permission.done', 'ask', 'ask.done', 'history', 'closed', 'commands'):
+            self.assertFalse(self.j.append(CHAT, {'type': typ}), typ)
+        self.assertEqual(self.j.replay(CHAT), [])
+        self.assertFalse(os.path.exists(self.j.path(CHAT)))
+
+    def test_a_replayed_event_is_not_written_a_second_time(self):
+        self.assertFalse(self.j.append(CHAT, {'type': 'text', 'text': 'x', 'replay': True}))
+
+    def test_a_damaged_line_is_skipped_and_the_rest_survives(self):
+        self.j.append(CHAT, {'type': 'text', 'text': 'one'})
+        with open(self.j.path(CHAT), 'a', encoding='utf-8') as f:
+            f.write('{"type": "text", "te\n[1,2]\n{"type":"evil"}\n')
+        self.j.append(CHAT, {'type': 'text', 'text': 'two'})
+        self.assertEqual([e['text'] for e in self.j.replay(CHAT)], ['one', 'two'])
+
+    def test_the_cap_drops_the_oldest_events_and_keeps_the_newest(self):
+        j = aj.Journal(self.home, cap=4000)
+        for i in range(200):
+            j.append(CHAT, {'type': 'text', 'text': f'event-{i:03d}-' + 'x' * 30})
+        size = os.path.getsize(j.path(CHAT))
+        self.assertLessEqual(size, 4000)
+        got = [e['text'] for e in j.replay(CHAT)]
+        self.assertTrue(got[-1].startswith('event-199-'))
+        self.assertNotIn('event-000-' + 'x' * 30, got)
+        self.assertEqual(got, sorted(got), 'порядок збережено')
+
+    def test_a_chat_id_cannot_leave_the_journal_folder(self):
+        for bad in ('../x', 'a/b', '', 'a' * 65, None, 'a b'):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.j.path(bad)
+
+    def test_only_the_shape_of_a_real_chat_id_is_a_journal_name(self):
+        """Те саме правило, що в `agent_store` і `Chat`: `a-` і дванадцять малих hex-цифр; будь-яке інше «безпечне» імʼя — відмова."""
+        for bad in ('a-1', 'b-0123456789ab', 'a-0123456789AB', 'a-0123456789abc', 'a-0123456789a', 'journal', 'a_0123456789ab', 'a-0123456789ab\n'):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.j.path(bad)
+        self.assertTrue(self.j.path(CHAT).endswith(f'journal-{CHAT}.jsonl'))
+
+    def test_delete_removes_the_file_and_is_quiet_when_there_is_none(self):
+        self.j.append(CHAT, {'type': 'text', 'text': 'x'})
+        self.j.delete(CHAT)
+        self.assertFalse(os.path.exists(self.j.path(CHAT)))
+        self.j.delete(CHAT)
+        self.j.delete('a-000000000000')
+
+    def test_chats_do_not_share_a_file(self):
+        self.j.append(CHAT, {'type': 'text', 'text': 'one'})
+        self.j.append(CHAT2, {'type': 'text', 'text': 'two'})
+        self.assertEqual([e['text'] for e in self.j.replay(CHAT2)], ['two'])
+
+    def test_a_new_journal_is_private_even_under_a_loose_umask(self):
+        old = os.umask(0o022)
+        try:
+            self.assertTrue(self.j.append(CHAT, {'type': 'text', 'text': 'x'}))
+        finally:
+            os.umask(old)
+        self.assertEqual((mode(self.j.path(CHAT)), mode(self.j.dir)), (0o600, 0o700))
+
+    def test_an_existing_loose_folder_becomes_private_on_the_first_write(self):
+        os.makedirs(self.j.dir)
+        os.chmod(self.j.dir, 0o755)
+        self.assertTrue(self.j.append(CHAT, {'type': 'text', 'text': 'x'}))
+        self.assertEqual(mode(self.j.dir), 0o700)
+
+    def test_a_compacted_journal_is_private_and_leaves_no_temp_file(self):
+        j = aj.Journal(self.home, cap=4000)
+        old = os.umask(0o022)
+        try:
+            for i in range(200):
+                j.append(CHAT, {'type': 'text', 'text': f'event-{i:03d}-' + 'x' * 30})
+        finally:
+            os.umask(old)
+        self.assertLess(os.path.getsize(j.path(CHAT)), 4000)            # ущільнення справді було
+        self.assertEqual(mode(j.path(CHAT)), 0o600)
+        self.assertFalse(os.path.exists(j.path(CHAT) + '.tmp'))
+
+    def test_a_disk_failure_is_not_an_exception(self):
+        open(os.path.join(self.home, 'agent'), 'w').close()            # на місці каталогу — файл
+        self.assertFalse(self.j.append(CHAT, {'type': 'text', 'text': 'x'}))
+
+
+if __name__ == '__main__':
+    unittest.main()
+```
+
 - [ ] **Step 2: Run it and watch it fail**
 
 Run:
@@ -1280,22 +1802,26 @@ Run:
 ptest tests.test_agent_events
 ```
 
-Expected: `ModuleNotFoundError: No module named 'agent_events'`.
+Expected: `ModuleNotFoundError: No module named 'agent_events'` (and `'agent_journal'` for the journal test).
 
 - [ ] **Step 3: Implement the module**
 
 Create `app/agent_events.py`:
 
 ```python
-"""Події чату для UI (спека A5): нормалізація подій адаптера, кільцевий буфер із `seq`, кадри SSE. stdlib.
+"""Події чату для UI (спека A5): нормалізація рядків stream-json, кільцевий буфер із `seq`, кадри SSE. stdlib.
 
-Нормалізатор не віддає назовні нічого, чого UI не потрібно: base64 і великі `rawOutput` ріжуться, команди навичок (їх сотні)
-фільтруються списком дозволених, `auth/status_update` сюди навіть не доходить (рання відсічка в `agent_runner`).
+Нормалізатор бере рядки, які `agent_runner.clean_line` уже очистив (`system/init` без плагінів і шляхів, `result` без тексту й `tool_input`), і не
+віддає назовні нічого зайвого: base64 і великі виводи ріжуться, команди навичок фільтруються списком дозволених, дані акаунта сюди не доходять.
+Невідомий тип рядка не помилка: він лічиться (`unknown`) і ігнорується, щоб нова версія `claude` не клала чат. Відомий тип без поля, яке нам потрібне
+(дрейф формату), теж не валить чат: рядок пропускається, лічиться (`drift`), а дизайнер бачить одну картку `protocol` без тексту `claude`. Шляхи в
+подіях `tool` — відносно задачі чи з `~` (ні теки домашнього каталогу, ні імені користувача в потік не йдуть). Рядки підагентів (`Task`) у чат не йдуть.
 """
 import collections
 import itertools
 import json
 import os
+import re
 import threading
 import time
 
@@ -1304,61 +1830,133 @@ import agent_policy
 RING_MAX = 5000
 TAIL_MAX = 300
 TEXT_FLUSH_CHARS = 400
+TOOLS_MAX = 500
+PLAN_MAX = 30
+INIT_TOOLS_MAX = 200
 COMMANDS_ALLOWED = ('compact', 'autocompact', 'context')
 #: Виклики, що не мають займати чат: ховаємо під «Деталі» (`fold`).
 FOLD_TOOLS = ('ToolSearch',)
+#: Теку з пінових скриншотів (запасний шлях промпту) агент читає `Read`-ом: це не робота дизайнера, а подробиця.
+SHOTS_DIR = '.dc-local-shots'
+#: Ім'я інструмента Claude → вид картки UI (`kind`).
+KINDS = {'Read': 'read', 'NotebookRead': 'read', 'LS': 'read', 'Edit': 'edit', 'MultiEdit': 'edit', 'Write': 'edit', 'NotebookEdit': 'edit',
+         'Bash': 'execute', 'BashOutput': 'execute', 'KillShell': 'execute', 'Grep': 'search', 'Glob': 'search',
+         'WebFetch': 'fetch', 'WebSearch': 'fetch'}
+STOPPED_TEXTS = (agent_policy.STOP_MESSAGE, agent_policy.DECLINE_MESSAGE, agent_policy.SKIP_MESSAGE)
 
 
-def rel(path, task_dir):
-    """Шлях відносно задачі; поза нею — як є (UI підпише «поза задачею»)."""
+def rel(path, task_dir, home=None, homes=None):
+    """Шлях відносно задачі; поза нею, але під домашньою текою, — з `~` (подія не знає імені користувача); решта — як є (UI підпише «поза задачею»).
+    «У задачі» рахує `agent_policy.inside` за справжніми шляхами, тож і відносний шлях — від справжніх (лексичний `relpath` дав би `../../…`). Домашніх
+    тек може бути кілька (шлях як заданий і справжній: тека під симлінком): шлях звіряється з кожною, у лексичному й справжньому вигляді."""
     if not isinstance(path, str):
         return ''
-    return os.path.relpath(path, task_dir) if agent_policy.inside(path, task_dir) else path
+    if agent_policy.inside(path, task_dir):
+        return os.path.relpath(os.path.realpath(path), os.path.realpath(task_dir))
+    for h in (homes or ({home} if home else ())):
+        for p in (os.path.normpath(path), os.path.realpath(path)):
+            if os.path.isabs(p) and (p == h or p.startswith(h + os.sep)):
+                return '~' + p[len(h):]
+    return path
 
 
-def _text_of(content):
+def _roots(task_dir, home):
+    """Префікси, що ховаються в тексті подій: `(префікс, що замість нього)`. Довший першим: задача зазвичай лежить у домашній теці, і її шлях має
+    стати відносним, а не `~/…/задача/…`."""
+    out = []
+    for root, short in ((task_dir, ''), (home, '~')):
+        if isinstance(root, str) and root not in ('', '.', os.sep):
+            for r in {root.rstrip(os.sep), os.path.realpath(root).rstrip(os.sep)}:
+                out.append((r, short))
+    return sorted(out, key=lambda x: -len(x[0]))
+
+
+def scrub(text, roots):
+    """Абсолютні шляхи в тексті події (`title`, `tail`): у теці задачі — відносно неї, під домашньою текою — з `~`. Префікс стоїть на початку шляху й
+    закінчується межею: корінь `<root>/ab` не чіпає ні `<root>/abc`, ні `x<root>/ab`."""
+    for root, short in roots:
+        head = r'(?:(?<=file://)|(?<![\w.~/-]))' + re.escape(root)         # `file:///…` теж шлях: перед коренем стоїть `/`, але це частина схеми
+        text = re.sub(head + '/', (short + '/') if short else '', text)
+        text = re.sub(head + r'(?![\w./-])', short or '.', text)
+    return text
+
+
+def _result_text(content):
+    """Текст результату інструмента: рядок чи блоки `text` (зображення й решта відкидаються)."""
+    if isinstance(content, str):
+        return content
     out = []
     for c in content if isinstance(content, list) else ():
-        inner = c.get('content') if isinstance(c, dict) else None
-        if isinstance(inner, dict) and inner.get('type') == 'text' and isinstance(inner.get('text'), str):
-            out.append(inner['text'])
+        if isinstance(c, dict) and c.get('type') == 'text' and isinstance(c.get('text'), str):
+            out.append(c['text'])
     return ''.join(out)
 
 
-def _tail(update):
-    """Хвіст виводу інструмента: текст із `content`, без base64, ≤ `TAIL_MAX`."""
-    txt = _text_of(update.get('content'))
-    if not txt and isinstance(update.get('rawOutput'), str):
-        txt = update['rawOutput']
+def _tail(txt, roots=()):
+    """Хвіст виводу інструмента: без base64 і величезних шматків без пробілів, без абсолютних шляхів, ≤ `TAIL_MAX`. Шляхи ховаються у вікні ширшому за хвіст:
+    інакше початок хвоста міг би розрізати шлях, і його кінець (імʼя користувача) витік би."""
     if txt.lstrip().startswith(('data:', '/9j/', 'iVBOR')) or len(txt) > 100_000 and ' ' not in txt[:200]:
         return ''
-    txt = agent_policy.clean_text(txt, 100_000)
-    return txt[-TAIL_MAX:]
+    return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)[-TAIL_MAX:]
 
 
-def options_view(options, held):
-    """Налаштування для UI: лише `id, name, category, current, options[{value,name}]`; `agent` і `ultracode` приховано (спека A7)."""
+def _paths(inp):
     out = []
-    for o in options if isinstance(options, list) else ():
-        if not isinstance(o, dict) or o.get('id') in ('agent', 'ultracode'):
-            continue
-        out.append({'id': o.get('id'), 'name': str(o.get('name') or '')[:60], 'category': o.get('category'), 'current': o.get('currentValue'),
-                    'held': (held or {}).get(o.get('id')),
-                    'options': [{'value': v.get('value'), 'name': str(v.get('name') or '')[:60]} for v in o.get('options') or [] if isinstance(v, dict)]})
-    return out
+    for key in ('file_path', 'path', 'notebook_path'):
+        v = inp.get(key)
+        if isinstance(v, str) and v:
+            out.append(v)
+    return out[:5]
+
+
+def _title(name, inp, locs):
+    """Підпис картки: що саме робить інструмент, без вмісту файлів."""
+    first = locs[0] if locs else ''
+    if name in ('Read', 'NotebookRead', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'):
+        return f'{name} {first}'.strip()
+    if name == 'Bash':
+        return agent_policy.clean_text(str(inp.get('command') or '').strip().splitlines()[0] if str(inp.get('command') or '').strip() else 'Bash', 160)
+    if name in ('Grep', 'Glob'):
+        return f'{name} {inp.get("pattern") or ""}'.strip()
+    if name == 'WebFetch':
+        return f'Fetch {inp.get("url") or ""}'.strip()
+    if name == 'WebSearch':
+        return f'Search {inp.get("query") or ""}'.strip()
+    server, tool = agent_policy.tool_parts(name)
+    if server:
+        return f'{server}: {tool}'
+    return str(name or 'tool')
 
 
 class Normaliser:
-    """Подія адаптера → події UI. Текст агента й роздуми збираються шматками (≤ `TEXT_FLUSH_CHARS` чи до іншої події), щоб кільце не
-    забивалось сотнями однобуквених подій. `emit(dict)` — куди віддавати; `flush()` — скинути буфер (хід закінчується, таймер)."""
+    """Рядок stream-json (і подія чату) → події UI. Текст агента й роздуми збираються шматками (≤ `TEXT_FLUSH_CHARS` чи до іншої події), щоб кільце
+    не забивалось сотнями однобуквених подій. `emit(dict)` — куди віддавати; `flush()` — скинути буфер (хід закінчується, таймер)."""
 
-    def __init__(self, emit, task_dir, timer=None, own_image=None):
-        self._emit, self.task_dir, self.own_image = emit, task_dir, own_image      # `own_image(шлях) -> bool`: чи це зображення піна ЦЬОГО чату
+    def __init__(self, emit, task_dir, timer=None, home=None):
+        self._emit = emit
+        self.home = os.path.normpath(home or os.path.expanduser('~'))        # домашню теку беремо ОДИН раз, а не на кожну подію
+        self.homes = {self.home, os.path.realpath(self.home)}                # як задана і справжня (тека під симлінком)
+        self.set_task_dir(task_dir)
         self._buf = None                    # [тип, id повідомлення, список шматків]
         self._tools = {}
+        self._streamed = {'text': False, 'thought': False}      # дельти цього виду вже показано: повний блок `assistant` не дублюємо
+        self._used = None                   # токенів у контексті за останнім повідомленням агента
+        self._size = None
+        self._rate = None
+        self.unknown = 0                    # рядків невідомого типу (їх ігноровано)
+        self.drift = 0                      # рядків відомого типу без потрібного поля (пропущено; одна картка `protocol` на чат)
+        self.subagent = 0                   # рядків підагентів (`parent_tool_use_id`): у чат не йдуть
+        self._drift_told = False
+        self._tools_seen = []               # імена інструментів із `system/init`
+        self._config = None                 # останній `config` чату: рядок init доповнює його переліком інструментів
         self._lock = threading.RLock()
         self._timer_factory = timer or (lambda fn: _after(0.1, fn))
         self._timer = None
+
+    def set_task_dir(self, task_dir):
+        """Теку задачі змінено (задачу перейменовано чи перенесено): шляхи подій рахуються від нової."""
+        self.task_dir = task_dir
+        self._roots = _roots(task_dir, self.home)
 
     def flush(self):
         """Скинути накопичений текст. Подія йде В ТОМУ Ж замку, що й забір буфера: потік таймера, що забрав буфер, а відправити не встиг, не дасть
@@ -1385,83 +1983,178 @@ class Normaliser:
     def feed(self, kind, payload):
         """Подія `sink(kind, payload)` чату → нуль чи більше подій UI."""
         p = payload if isinstance(payload, dict) else {}
-        if kind == 'update':
-            return self._update(p.get('kind'), p.get('update') if isinstance(p.get('update'), dict) else {})
+        if kind == 'line':
+            return self._line(p)
         self.flush()
-        if kind in ('state', 'error', 'closed'):
-            self._emit(dict(p, type=kind))
-        elif kind in ('permission', 'ask'):
-            self._emit(dict(p, type=kind))
-        elif kind in ('permission.done', 'ask.done'):
+        if kind in ('state', 'error', 'closed', 'permission', 'ask', 'permission.done', 'ask.done'):
             self._emit(dict(p, type=kind))
         elif kind == 'config':
-            self._emit({'type': 'config', 'options': options_view(p.get('options'), p.get('held')), 'held': dict(p.get('held') or {})})
+            self._config = {'type': 'config', 'sessionId': p.get('sessionId'), 'model': p.get('model'), 'mode': p.get('mode'), 'effort': p.get('effort'),
+                            'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})}
+            self._emit_config()
         elif kind == 'turn_end':
-            self._emit({'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
-                        'id': p.get('id'), 'state': p.get('state'), 'results': p.get('results') or {}})
+            self._turn_end(p)
 
-    def _update(self, kind, u):
-        if kind in ('agent_message_chunk', 'agent_thought_chunk', 'user_message_chunk'):
-            c = u.get('content') if isinstance(u.get('content'), dict) else {}
-            text = c.get('text') if c.get('type') == 'text' and isinstance(c.get('text'), str) else ''
-            if not text:
-                return
-            if kind == 'user_message_chunk':
-                self.flush()
-                self._emit({'type': 'user', 'text': agent_policy.clean_text(text, 20000), 'replay': True})
-            else:
-                self._chunk('text' if kind == 'agent_message_chunk' else 'thought', u.get('messageId'), text)
+    def _emit_config(self):
+        self._emit(dict(self._config, held=dict(self._config['held']), pending=dict(self._config['pending']), tools=list(self._tools_seen)))
+
+    def _drifted(self):
+        """Рядок відомого типу без поля, яке нам потрібне (нова версія `claude`): його пропущено й пораховано, а дизайнер раз на чат бачить картку
+        `protocol` БЕЗ тексту `claude`. Хід триває."""
+        self.drift += 1
+        if not self._drift_told:
+            self._drift_told = True
+            self.flush()
+            self._emit({'type': 'error', 'kind': 'protocol'})
+
+    def _turn_end(self, p):
+        if p.get('cancelled') or p.get('stopReason') == 'aborted_streaming':
+            for st in list(self._tools.values()):                # хід зупинено: інструмент без результату показується «зупинено», а не крутиться вічно
+                if st['status'] in ('pending', 'in_progress'):
+                    st['status'] = 'stopped'
+                    self._emit_tool(st, '')
+        ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
+              'id': p.get('id'), 'state': p.get('state'), 'results': p.get('results') or {}}
+        for k in ('usage', 'cost', 'denials', 'contextWindow'):
+            if k in p:
+                ev[k] = p[k]
+        self._emit(ev)
+
+    # ---------- рядки stream-json ----------
+
+    def _line(self, o):
+        t = o.get('type')
+        if isinstance(o.get('parent_tool_use_id'), str):
+            self.subagent += 1             # нутрощі підагента (`Task`): картка батьківського виклику лишається, а його текст, роздуми й інструменти чат не засмічують
+            return
+        if t == 'stream_event':
+            if not isinstance(o.get('event'), dict):
+                return self._drifted()
+            self._stream_event(o)
             return
         self.flush()
-        if kind in ('tool_call', 'tool_call_update'):
-            self._tool(kind, u)
-        elif kind == 'plan':
-            ents = [{'content': agent_policy.clean_text(e.get('content', ''), 200), 'status': e.get('status')} for e in u.get('entries') or [] if isinstance(e, dict)]
-            self._emit({'type': 'plan', 'entries': ents[:30]})
-        elif kind == 'usage_update':
-            meta = u.get('_meta') if isinstance(u.get('_meta'), dict) else {}
-            rl = meta.get('_claude/rateLimit') if isinstance(meta.get('_claude/rateLimit'), dict) else None
-            ev = {'type': 'usage', 'used': u.get('used'), 'size': u.get('size')}
-            if isinstance(u.get('cost'), dict):
-                ev['cost'] = {'amount': u['cost'].get('amount'), 'currency': u['cost'].get('currency')}
-            if rl:
-                ev['rate'] = {'status': rl.get('status'), 'resetsAt': rl.get('resetsAt'), 'type': rl.get('rateLimitType')}
-            self._emit(ev)
-        elif kind == 'session_info_update':
-            if isinstance(u.get('title'), str):
-                self._emit({'type': 'title', 'title': agent_policy.clean_text(u['title'], 120)})
-        elif kind == 'available_commands_update':
-            cmds = [{'name': c['name'], 'description': agent_policy.clean_text(c.get('description', ''), 160)} for c in u.get('availableCommands') or []
-                    if isinstance(c, dict) and c.get('name') in COMMANDS_ALLOWED]
+        if t == 'system' and o.get('subtype') == 'init':
+            if not (isinstance(o.get('slash_commands'), list) and isinstance(o.get('tools'), list)):
+                return self._drifted()
+            cmds = [{'name': n, 'description': ''} for n in o.get('slash_commands') or [] if n in COMMANDS_ALLOWED]
             self._emit({'type': 'commands', 'commands': cmds})
+            self._tools_seen = [n for n in o.get('tools') or [] if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)][:INIT_TOOLS_MAX]
+            if self._config is not None:
+                self._emit_config()        # `config` чату прийшов ще до цього рядка: повторюємо його вже з переліком інструментів
+        elif t == 'assistant':
+            m = o.get('message')
+            if not (isinstance(m, dict) and isinstance(m.get('content'), list)):
+                return self._drifted()
+            self._assistant(o)
+        elif t == 'user':
+            if not isinstance(o.get('message'), dict):
+                return self._drifted()
+            self._user(o)
+        elif t == 'result':
+            self._result(o)
+        elif t == 'rate_limit_event':
+            if not isinstance(o.get('rate_limit_info'), dict):
+                return self._drifted()
+            info = o['rate_limit_info']
+            self._rate = {'status': info.get('status'), 'resetsAt': info.get('resetsAt'), 'type': info.get('rateLimitType')}
+            self._emit_usage(None)
+        else:
+            self.unknown += 1
 
-    def _tool(self, kind, u):
-        tid = u.get('toolCallId')
-        if not isinstance(tid, str):
+    def _note_usage(self, usage):
+        if isinstance(usage, dict):
+            n = [usage.get(k) for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens')]
+            if all(isinstance(x, int) and not isinstance(x, bool) for x in n if x is not None) and any(x is not None for x in n):
+                self._used = sum(x or 0 for x in n)
+
+    def _emit_usage(self, cost):
+        ev = {'type': 'usage', 'used': self._used, 'size': self._size}
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            ev['cost'] = {'amount': cost, 'currency': 'USD'}
+        if self._rate:
+            ev['rate'] = dict(self._rate)
+        self._emit(ev)
+
+    def _stream_event(self, o):
+        e = o.get('event') if isinstance(o.get('event'), dict) else {}
+        mid = o.get('api_message_id') if isinstance(o.get('api_message_id'), str) else None
+        if e.get('type') == 'message_start':
+            self._note_usage((e.get('message') or {}).get('usage') if isinstance(e.get('message'), dict) else None)
+        elif e.get('type') == 'content_block_delta':
+            d = e.get('delta') if isinstance(e.get('delta'), dict) else {}
+            if d.get('type') == 'text_delta':
+                self._streamed['text'] = True
+                if isinstance(d.get('text'), str) and d['text']:
+                    self._chunk('text', mid, d['text'])
+            elif d.get('type') == 'thinking_delta':
+                self._streamed['thought'] = True
+                if isinstance(d.get('thinking'), str) and d['thinking']:
+                    self._chunk('thought', mid, d['thinking'])
+
+    def _assistant(self, o):
+        m = o.get('message') if isinstance(o.get('message'), dict) else {}
+        mid = m.get('id') if isinstance(m.get('id'), str) else None
+        self._note_usage(m.get('usage'))
+        for b in m.get('content') if isinstance(m.get('content'), list) else ():
+            if not isinstance(b, dict):
+                continue
+            if b.get('type') in ('text', 'thinking'):
+                kind = 'text' if b['type'] == 'text' else 'thought'
+                body = b.get('text') if kind == 'text' else b.get('thinking')
+                if self._streamed[kind]:
+                    self._streamed[kind] = False             # блок уже показано дельтами
+                elif isinstance(body, str) and body:
+                    self._emit({'type': kind, 'id': mid, 'text': body})
+            elif b.get('type') == 'tool_use':
+                self._tool_use(b)
+
+    def _tool_use(self, b):
+        tid, name = b.get('id'), b.get('name')
+        if not isinstance(tid, str) or not isinstance(name, str):
             return
+        inp = b.get('input') if isinstance(b.get('input'), dict) else {}
+        if name == 'TodoWrite':
+            todos = [{'content': agent_policy.clean_text(str(t.get('content') or t.get('subject') or ''), 200), 'status': t.get('status')}
+                     for t in inp.get('todos') or [] if isinstance(t, dict)]
+            self._emit({'type': 'plan', 'entries': todos[:PLAN_MAX]})
+            return
+        if name == agent_policy.QUESTION_TOOL:            # питання дизайнерові показує картка `ask`, не рядок інструмента
+            return
+        raw = _paths(inp)
+        locs = [rel(p, self.task_dir, homes=self.homes) for p in raw]
+        st = {'id': tid, 'kind': KINDS.get(name, 'other'), 'title': agent_policy.clean_text(scrub(_title(name, inp, locs), self._roots), 160), 'status': 'in_progress',
+              'locations': locs, 'fold': name in FOLD_TOOLS or (name == 'Read' and bool(locs) and all(x.startswith(SHOTS_DIR + os.sep) for x in locs))}
         with self._lock:
-            st = self._tools.setdefault(tid, {'id': tid, 'kind': 'other', 'title': '', 'status': 'pending', 'locations': [], 'raw': [], 'fold': False})
-            if len(self._tools) > 500:
+            self._tools[tid] = st
+            while len(self._tools) > TOOLS_MAX:
                 self._tools.pop(next(iter(self._tools)))
-        if u.get('kind'):
-            st['kind'] = u['kind']
-        if u.get('title'):
-            st['title'] = agent_policy.clean_text(u['title'], 160)
-        if u.get('status'):
-            st['status'] = u['status']
-        if isinstance(u.get('locations'), list):
-            st['raw'] = [x['path'] for x in u['locations'] if isinstance(x, dict) and isinstance(x.get('path'), str) and x['path']][:5]
-            st['locations'] = [rel(x.get('path'), self.task_dir) for x in u['locations'] if isinstance(x, dict) and x.get('path')][:5]
-        meta = (u.get('_meta') or {}).get('claudeCode') if isinstance(u.get('_meta'), dict) else None
-        meta = meta if isinstance(meta, dict) else {}
-        name = meta.get('toolName') or u.get('name') or ''
-        if name in FOLD_TOOLS or (st['kind'] == 'read' and st['raw'] and self.own_image and all(self.own_image(p) for p in st['raw'])):      # читання власного зображення піна
-            st['fold'] = True
-        if st['status'] == 'failed' and meta.get('nonExecutionKind') == 'user-rejected':
-            st['status'] = 'stopped'
-        tail = _tail(u)
-        self._emit({'type': 'tool', 'id': tid, 'kind': st['kind'], 'title': st['title'], 'status': st['status'], 'locations': st['locations'],
+        self._emit_tool(st, '')
+
+    def _emit_tool(self, st, tail):
+        self._emit({'type': 'tool', 'id': st['id'], 'kind': st['kind'], 'title': st['title'], 'status': st['status'], 'locations': list(st['locations']),
                     'fold': st['fold'], 'tail': tail})
+
+    def _user(self, o):
+        m = o.get('message') if isinstance(o.get('message'), dict) else {}
+        for b in m.get('content') if isinstance(m.get('content'), list) else ():
+            if not isinstance(b, dict) or b.get('type') != 'tool_result':
+                continue
+            st = self._tools.get(b.get('tool_use_id'))
+            if st is None:
+                continue
+            txt = _result_text(b.get('content'))
+            if b.get('is_error'):
+                st['status'] = 'stopped' if txt.strip().startswith(STOPPED_TEXTS) else 'failed'     # відмова дизайнера — не помилка інструмента
+            else:
+                st['status'] = 'completed'
+            self._emit_tool(st, _tail(txt, self._roots))
+
+    def _result(self, o):
+        mu = o.get('modelUsage') if isinstance(o.get('modelUsage'), dict) else {}
+        cw = mu.get('contextWindow')
+        if isinstance(cw, int) and not isinstance(cw, bool):
+            self._size = cw
+        self._emit_usage(o.get('total_cost_usd'))
 
 
 def _after(sec, fn):
@@ -1519,6 +2212,101 @@ def sse_frame(ev):
 PING = b': ping\n\n'
 ```
 
+Create `app/agent_journal.py` (the event journal: the only source of history):
+
+```python
+"""Журнал подій чату (спека A5): нормалізовані події UI на диск, щоб історія пережила рестарт канваса й не залежала від транскриптів `claude`. stdlib.
+
+Файл `<DEAI_HOME>/agent/journal-<чат>.jsonl`: по рядку JSON на подію. Пишуться лише події, з яких UI відновлює розмову (`KEPT`); стани, картки
+дозволів, службові `history`/`closed` — ні (вони живі лише поки живий процес). Не більше `CAP` байт на чат: понад ліміт найстаріші рядки
+відкидаються. Історія береться ТІЛЬКИ звідси: транскрипти `claude` (`~/.claude`) канвас не читає й не видаляє. У журналі розмова з агентом, шляхи й
+тексти пінів, тож файл `0600` у теці `0700` (`umask` цього не послаблює).
+"""
+import json
+import os
+import threading
+
+import agent_store
+
+CAP = 5 * 1024 * 1024
+#: Події, що йдуть у журнал.
+KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent'})
+#: Службові поля кільця: у журнал не йдуть (на відтворенні кільце видасть свої).
+DROP = ('seq', 'chat', 'replay')
+
+
+class Journal:
+    def __init__(self, home, cap=CAP):
+        self.dir, self.cap = os.path.join(home, 'agent'), cap
+        self._lock = threading.Lock()
+
+    def path(self, chat):
+        if not (isinstance(chat, str) and agent_store.CHAT_ID_RE.fullmatch(chat)):
+            raise ValueError('bad-chat')              # id чату стає частиною імені файла: рівно той вигляд, що дає `ChatIndex.create` (жодних `/` і `..`)
+        return os.path.join(self.dir, f'journal-{chat}.jsonl')
+
+    def _open_private(self, p):
+        """Файл журналу для дописування: створюється `0600`, тека — `0700` (вона могла вже існувати вільнішою)."""
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        os.chmod(self.dir, 0o700)
+        return os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+
+    def append(self, chat, ev):
+        """Дописати подію (лише `KEPT`). Збій диска не валить чат."""
+        if ev.get('type') not in KEPT or ev.get('replay'):
+            return False
+        line = json.dumps({k: v for k, v in ev.items() if k not in DROP}, ensure_ascii=False, separators=(',', ':')) + '\n'
+        p = self.path(chat)
+        with self._lock:
+            try:
+                with os.fdopen(self._open_private(p), 'a', encoding='utf-8') as f:
+                    f.write(line)
+                if os.path.getsize(p) > self.cap:
+                    self._compact(p)
+            except OSError:
+                return False
+        return True
+
+    def _compact(self, p):
+        """Лишити найновіші рядки, що вміщуються в 3/4 ліміту (запас, щоб не перепаковувати кожен рядок)."""
+        with open(p, 'rb') as f:
+            lines = f.read().splitlines(keepends=True)
+        keep, size = [], 0
+        for ln in reversed(lines):
+            if size + len(ln) > self.cap * 3 // 4:
+                break
+            keep.append(ln)
+            size += len(ln)
+        tmp = p + '.tmp'
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'wb') as f:
+            f.write(b''.join(reversed(keep)))
+        os.replace(tmp, p)
+
+    def replay(self, chat):
+        """Події чату від найстарішої; зіпсований рядок (обрив запису) пропускається."""
+        out = []
+        try:
+            with open(self.path(chat), encoding='utf-8') as f:
+                for ln in f:
+                    try:
+                        ev = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if isinstance(ev, dict) and ev.get('type') in KEPT:
+                        out.append(ev)
+        except OSError:
+            pass
+        return out
+
+    def delete(self, chat):
+        with self._lock:
+            for p in (self.path(chat), self.path(chat) + '.tmp'):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+```
+
 - [ ] **Step 4: Run it green**
 
 Run:
@@ -1527,15 +2315,14 @@ Run:
 ptest tests.test_agent_events
 ```
 
-Expected: `Ran 26 tests` … `OK`.
+Expected: `Ran 70 tests` … `OK` (57 in `test_agent_events`, 13 in `test_agent_journal`).
 
-- [ ] **Step 5: Mutation proof (the own-image fold, flush under the lock, caps, allowlists, overrun reset, SSE id, tail prefixes)**
+- [ ] **Step 5: Mutation proof (the shots-folder fold, flush under the lock, caps, allowlists, duplicate text, unknown lines, usage, overrun reset, SSE id, tail prefixes, the journal: kept types, cap, path, damaged lines, delete)**
 
 From the repo root:
 
 ```bash
 python3 -B "$MUT/mutate.py" events-fold-any-read \
-  events-fold-ignores-own-image \
   events-fold-never \
   events-user-rejected-failed \
   events-flush-emits-outside-the-lock \
@@ -1544,8 +2331,6 @@ python3 -B "$MUT/mutate.py" events-fold-any-read \
   events-tool-table-unbounded \
   events-plan-uncapped \
   events-commands-unfiltered \
-  events-agent-option-shown \
-  events-ultracode-option-shown \
   events-tail-keeps-data-urls \
   events-tail-keeps-jpeg-base64 \
   events-tail-keeps-png-base64 \
@@ -1554,7 +2339,70 @@ python3 -B "$MUT/mutate.py" events-fold-any-read \
   ring-no-overrun-reset \
   ring-small \
   ring-since-scans-the-whole-deque \
-  sse-no-id
+  sse-no-id \
+  events-fold-ignores-the-shots-folder \
+  events-assistant-block-shown-twice \
+  events-streamed-flag-never-cleared \
+  events-unknown-line-is-fatal \
+  events-unknown-line-not-counted \
+  events-todowrite-gets-a-card \
+  events-question-tool-gets-a-card \
+  events-error-result-completes \
+  events-turn-end-drops-the-extras \
+  events-usage-ignores-message-start \
+  events-usage-ignores-the-window \
+  events-rate-limit-dropped \
+  events-tool-title-carries-the-input \
+  events-stopped-turn-keeps-running-tools \
+  events-result-blocks-keep-images \
+  events-init-commands-unfiltered \
+  journal-keeps-live-only-events \
+  journal-uncapped \
+  journal-keeps-the-oldest \
+  journal-path-traversal \
+  journal-trusts-damaged-lines \
+  journal-writes-replayed-events \
+  journal-keeps-ring-fields \
+  journal-delete-leaves-the-file \
+  journal-cap-compact-keeps-all \
+  events-location-leaks-the-home \
+  events-title-leaks-paths \
+  events-tail-leaks-paths \
+  events-tail-scrubs-only-the-window-it-keeps \
+  events-scrub-ignores-the-start-boundary \
+  events-scrub-ignores-the-end-boundary \
+  events-scrub-exact-root-kept \
+  events-scrub-home-before-task \
+  events-scrub-forgets-the-real-path \
+  events-scrub-slash-home-hides-every-path \
+  events-home-not-from-the-environment \
+  events-task-move-keeps-the-old-folder \
+  events-drift-not-counted \
+  events-drift-reported-every-time \
+  events-drift-never-reported \
+  events-drift-report-carries-text \
+  events-drift-report-skips-the-flush \
+  events-unknown-line-is-reported-as-drift \
+  events-stream-event-drift-ignored \
+  events-assistant-drift-ignored \
+  events-user-drift-ignored \
+  events-rate-limit-drift-ignored \
+  events-init-drift-ignored \
+  events-init-tools-uncapped \
+  events-init-tools-unfiltered \
+  events-config-has-no-tools \
+  events-init-does-not-repeat-the-config \
+  events-subagent-lines-shown \
+  events-subagent-check-hides-every-line \
+  events-subagent-not-counted \
+  journal-accepts-any-short-id \
+  journal-file-not-private \
+  journal-folder-stays-loose \
+  journal-compacted-file-not-private \
+  events-rel-ignores-the-real-home \
+  events-rel-lexical-relpath \
+  events-homes-without-the-real-path \
+  events-scrub-file-url
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -1562,57 +2410,27 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- app/agent_events.py tests/test_agent_events.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): event normaliser, ring buffer and SSE frames" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_events.py tests/test_agent_events.py
+git add -- app/agent_events.py app/agent_journal.py tests/test_agent_events.py tests/test_agent_journal.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): stream-json event normaliser, ring buffer, SSE frames and event journal" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_events.py app/agent_journal.py tests/test_agent_events.py tests/test_agent_journal.py
 ```
 
 
 ### Task 3: Hub: chats, slot queue, turn flow (`app/agent_hub.py`)
 
-> **Dedicated reviewer: yes** (slot queue, one turn per task, cancel while starting, update deferral, autosync order). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
+> **Dedicated reviewer: yes** (slot queue, one turn per task, the wait for `idle` after `turn_end`, cancel while starting, the bridge lookup, update deferral, autosync order). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The hub has no idea about HTTP. A `host` object (stub in tests, `agent_host.CanvasHost` in Task 5) gives it task directories, pins, beats, the turn-end sync and MCP server records. Rules pinned by tests: at most 3 turns run on the machine (`max_live`), the 4th waits with reason `slot` and starts by itself when a slot frees; at most one turn per task, a second waits with reason `task` (A8a); a process slot is RESERVED under the lock before `chat.open()` (two starters cannot exceed 3 processes) and the oldest IDLE chat without an assigned turn is evicted to make room, never a running one; a chat that is `starting` in another thread is waited for, not closed as failed; a chat stuck in `starting` after a failed start or reopen is closed (no slot is held by a zombie); open asks are dropped from the machine list when the turn ends, the chat closes or fails; `config` on a closed chat answers `held: false` (a plain bool); the turn end runs in a fixed order: the sync BEFORE the pin results are decided, then the beat, then the next queued turn starts, and the slot is released EVEN IF the end throws; the ACP session id and the `preview` are written to the chat index (a restart can reopen the chat with `session/load`, preceded by a `history/reload` event; `delete` removes the transcript); the hashes of edited pins are taken when the turn STARTS; «Stop» pressed between `_pump` and `_start`, or while the process is still starting, is not lost; a merged send moves the queue entry to the new chat; `stop_task` (task deleted) cancels, waits and closes the task's chats; `stop_all` returns the queued texts; `close_all` closes every process (restart); an idle chat closes after 15 minutes; a silent running chat gets one `silent` event after 20 minutes and a running chat beats every minute; `update_when_idle(cb)` runs `cb` the moment no turn or queue is left; the way of working («Тут»/«Зовні») dissolves or fills the pending batch (A4): `inside` adds only pins that never ran in a turn (`join_open`), and the first agent-mode view of a task adopts the old open pins once.
+The hub has no idea about HTTP. A `host` object (stub in tests, `agent_host.CanvasHost` in Task 5) gives it task directories, pins, beats, the turn-end sync, MCP server records and the skills line of a space. Rules pinned by tests: at most 3 turns run on the machine (`max_live`), the 4th waits with reason `slot` and starts by itself when a slot frees; at most one turn per task, a second waits with reason `task` (A8a); a process slot is RESERVED under the lock before `chat.open()` (two starters cannot exceed 3 processes) and the oldest IDLE chat without an assigned turn is evicted to make room, never a running one; a chat that is `starting` in another thread is waited for, not closed as failed; a chat stuck in `starting` after a failed start or reopen is closed (no slot is held by a zombie); open asks are dropped from the machine list when the turn ends, the chat closes or fails, and `chats` rows carry the open cards (`pending`, the same payloads the events carried) so a reloaded tab rebuilds them; **the stream-json driver emits `turn_end` BEFORE the chat is `idle` again, so a turn that starts from the slot release waits (bounded, `SETTLE_S`) for that transition instead of failing as «chat busy»**; `config` goes to `Chat.set_config` (a running turn holds it to the end; otherwise it applies when the process starts next with `--resume`, only when a value really changed; `fast` is gone) and answers `held`; the turn end runs in a fixed order: the sync BEFORE the pin results are decided, then the beat, then the next queued turn starts, and the slot is released EVEN IF the end throws; the session id and the chat's «Завжди для цього» rules (`Chat.always()`) are written to the chat index (a restart resumes the chat with `--resume`; the `ChatSpec` gets `session_id` and `always` back); **history is replayed from the event journal, never from claude's transcripts**: the first open of a chat whose ring is empty appends `history reload` and the journaled events marked `replay`; `delete` removes the journal and the process log (`logs/agent-<chat>.log`), not claude's transcript; **a chat that stopped takes no more events**: `_stop_worker` sets `Entry.stopped`, queues the end marker and joins the worker (bounded by `STOP_JOIN_S`), and `_sink` drops the events of a stopped entry (counted, never a new worker or journal), so a late `error` after `delete_chat` or a `turn_end` after `shutdown` changes nothing; `shutdown` joins every worker, and `delete_chat`, `close_all` and a restart wait (bounded by `drain_s`, a quiet log line without paths when it runs out) for the events already queued; **a journal that ends inside a turn is closed on replay**: running tools get a `stopped` event and a `turn` end with `stopReason: 'error'`, `error: 'process'`, `cancelled: False`, `state: 'failed'`, written to the journal too, so the next replay agrees; **a task that was renamed or moved** (`host.task_dir` differs from the entry's) makes the next turn stop the old process, follow the new folder (the entry, the normaliser and a rebuilt `ChatSpec`) and start with `--resume` there, and a task whose folder is gone fails the turn with the stable error kind `task-missing`; the idle close never touches a chat whose task has a turn booked (the check is repeated under the hub lock); **the hub's sink is non-blocking** (the runner calls it under its reentrant event lock): it only puts the event into a per-chat unbounded queue, and one worker thread per chat does the ring, journal, index, beat and turn-end work in order; the hub builds A1's `Deps` with `canvas_port`, `hooks_off` (a callable that asks the method `Hub.hooks_off(space)` with the space of the chat; it answers «hooks off» until plan A5 overrides it), `interrupt_wait_s` and `bridge_script`; `bridge_ask(chat, secret, payload)` finds the chat by id (an unknown chat is a bad secret: nothing leaks) and blocks until the designer answers; `bridge_authorized(chat, secret)` is the side-effect-free yes/no the route asks BEFORE it reads the body; `own_processes()` returns, fresh on every call, `{pid: {space, task, running}}` of the LIVE `claude` processes this canvas started (plan A5 uses it; `Chat.pid()` is `None` once a process exited); the hashes of edited pins are taken when the turn STARTS; «Stop» pressed between `_pump` and `_start`, or while the process is still starting, is not lost; a merged send moves the queue entry to the new chat; `stop_task` (task deleted) cancels, waits and closes the task's chats; `stop_all` returns the queued texts; `close_all` closes every process, in parallel (restart; `close()` can take seconds per chat); an idle chat closes after 15 minutes; a silent running chat gets one `silent` event after 20 minutes (the last line of the process counts: `Chat.last_event_at()`) and a running chat beats every minute; `update_when_idle(cb)` runs `cb` the moment no turn or queue is left; the way of working («Тут»/«Зовні») dissolves or fills the pending batch (A4): `inside` adds only pins that never ran in a turn (`join_open`), and the first agent-mode view of a task adopts the old open pins once. A runtime that is not ready (including `{state: 'error', reason: 'platform'}` on Windows) refuses `send` with `runtime-not-ready`.
 
 **Files:**
 - Create: `app/agent_hub.py`
+- Modify: `app/agent_runner.py` (one public method, `secret_ok`)
 - Test: `tests/test_agent_hub.py`
 
 - [ ] **Step 1: Write the failing test**
 
-Create the three scenarios the hub tests need (hand-written, like every scenario of A1). `quiet` is a turn that never ends on its own; `turn_load` answers `session/load` with a replay and then runs `turn_text`; `slow_open` answers `initialize` late (the open of a chat takes a while).
+No new fixtures: the hub tests drive the fake `claude` of A1 (`tests/fixtures/claude/`). `long_perm` is a turn that asks the designer for a permission and then waits (state `waiting`), `long` a turn that never ends on its own (state `running`), `turn_text`, `two_turns`, `perm_write`, `perm_two_writes`, `denials`, `gone` and `init_start` are the other scenarios used; a one-off scenario is a dict given to `write_scenario`. The permission bridge is REAL (the fake `claude` starts `bin/deai-permission-mcp.py`): the tests start a tiny HTTP server on a free port that hands each bridge POST to `hub.bridge_ask` and maps the errors like the route does (`BadSecret` → 403, `PolicyError` → 400); `Deps.canvas_port` points the bridge at it.
 
-Create `tests/fixtures/acp/scenarios/quiet.ndjson`:
-
-```text
-# хід мовчить, доки клієнт не скасує (сповіщень нема: чат у стані running, не waiting)
-{"include": "handshake"}
-{"on": "session/prompt", "do": [
-  {"wait": "session/cancel"},
-  {"reply": {"stopReason": "cancelled"}}
-]}
-```
-
-Create `tests/fixtures/acp/scenarios/turn_load.ndjson`:
-
-```text
-# хід з текстом (як turn_text) і `session/load`, що відтворює розмову в потік (user + agent чанки) — для відкриття чату після рестарту
-{"include": "turn_text"}
-{"on": "session/load", "do": [
-  {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Make it accent"}}}}},
-  {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done."}, "messageId": "msg_00"}}}},
-  {"reply": {"configOptions": [{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [{"value": "default", "name": "Ask"}, {"value": "acceptEdits", "name": "Edits"}, {"value": "plan", "name": "Plan"}, {"value": "auto", "name": "Auto"}]}]}}
-]}
-```
-
-Create `tests/fixtures/acp/scenarios/slow_open.ndjson`:
-
-```text
-# адаптер відповідає на `initialize` із запізненням: чат довго лишається в `starting`
-{"on": "initialize", "do": [{"sleep": 0.6}, {"reply": {"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": true, "embeddedContext": true}, "mcpCapabilities": {"http": true, "sse": true, "acp": true}, "loadSession": true, "sessionCapabilities": {"list": {}, "delete": {}, "resume": {}, "close": {}, "title": {}}}, "agentInfo": {"name": "fake-agent", "title": "Fake Agent", "version": "0.0.0"}, "authMethods": []}}]}
-{"include": "turn_text"}
-```
-
-Create `tests/test_agent_hub.py` (it needs the fixtures of A1, a stub host and the fake agent):
+Create `tests/test_agent_hub.py` (it needs the fixtures of A1 and a stub host):
 
 ```python
 """Вузол агента (`app/agent_hub.py`): черга слотів, один хід на задачу, пачка → хід → результати, автосинк, відкриті запити, ліміти."""
@@ -1625,19 +2443,24 @@ import tempfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'app'))
+sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
 import agent_batch  # noqa: E402
 import agent_events  # noqa: E402
+import agent_journal  # noqa: E402
+import agent_routes  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
+import agent_stream  # noqa: E402
+import scenarios  # noqa: E402
 
-FAKE = os.path.join(HERE, 'fixtures', 'acp', 'fake_agent.py')
-SID = '00000000-0000-4000-8000-0000000000a1'
+SID = scenarios.SID
 
 
 def wait_for(pred, timeout=8.0):
@@ -1655,15 +2478,18 @@ def pin(i, text='fix', status='open', agent_last=False):
 
 
 class Runtime:
-    def __init__(self, scenario, ready=True, log=None):
-        self.scenario, self.ready, self.log = scenario, ready, log
+    """Рантайм у формі A1 (`snapshot`: `{state, ready, claude, auth}`), що запускає фальшивий `claude` сценарію через шов `launch_argv`."""
+
+    def __init__(self, scenario, home, ready=True):
+        self.scenario, self.ready, self.home = scenario, ready, home
+        self.log = os.path.join(home, 'fake.log')
+        self.sc = scenarios.write_scenario(home, scenario)
 
     def snapshot(self):
-        return {'ready': self.ready}
+        return {'state': 'ready' if self.ready else 'no-claude', 'ready': self.ready, 'claude': {'found': self.ready}, 'auth': {'state': 'logged-in'}}
 
     def launch_argv(self):
-        sc = os.path.join(HERE, 'fixtures', 'acp', 'scenarios', self.scenario + '.ndjson')
-        return [sys.executable, '-B', FAKE, sc] + (['--log', self.log] if self.log else [])
+        return scenarios.seam_argv(self.sc, self.log)
 
     def claude_path(self):
         return '/usr/bin/claude'
@@ -1675,12 +2501,18 @@ class Host:
     def __init__(self, root):
         self.root, self.pins, self.beats, self.syncs, self.reads = root, [], [], [], []
         self.sync_error = None
+        self.sync_gate = None                           # `Event`: синк кінця ходу стоїть на ньому (довгий синк)
+        self.sync_ends = []
         self.lock = threading.Lock()
         self.ways = {}
         self.external = False
+        self.renames = {}                               # задача → нова назва теки (імітація перейменування)
+        self.gone = set()                               # задачі, теки яких уже нема
 
     def task_dir(self, space, task):
-        d = os.path.join(self.root, space, task)
+        if task in self.gone:
+            return None
+        d = os.path.join(self.root, space, self.renames.get(task, task))
         os.makedirs(d, exist_ok=True)
         return d
 
@@ -1693,6 +2525,9 @@ class Host:
 
     def system_prompt(self, space, task):
         return 'agent mode'
+
+    def skills_line(self, space):
+        return ''
 
     def page_name(self, space, task, it, page):
         return None
@@ -1723,8 +2558,40 @@ class Host:
     def autosync(self, space, task):
         with self.lock:
             self.syncs.append((space, task))
+        if self.sync_gate is not None:
+            self.sync_gate.wait(5)
+        with self.lock:
+            self.sync_ends.append((space, task))
         if self.sync_error:
             raise self.sync_error
+
+
+class BridgeServer:
+    """Канвас для моста дозволів у тестах: слухає на вільному порту й віддає запит НАСПРАВДІ `agent_routes.bridge` (як `serve.py`)."""
+
+    def __init__(self, hub_getter):
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+                st, out = agent_routes.bridge(hub_getter(), self.headers, body)
+                data = json.dumps(out).encode()
+                self.send_response(st)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), H)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, args=(0.01,), daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
 
 
 class Base(unittest.TestCase):
@@ -1732,10 +2599,13 @@ class Base(unittest.TestCase):
         home = tempfile.mkdtemp(prefix='hub-')
         self.addCleanup(shutil.rmtree, home, True)
         self.home = home
-        self.log = os.path.join(home, 'fake.log') if log else None
         self.host = Host(home)
-        self.hub = agent_hub.Hub(home=home, runtime=Runtime(scenario, log=self.log), host=self.host, index=agent_store.ChatIndex(home),
-                                 defaults=agent_store.Defaults(home), **dict({'tick_s': 3600}, **kw))
+        self.runtime = Runtime(scenario, home)
+        self.log = self.runtime.log
+        self.bridge = BridgeServer(lambda: self.hub)
+        self.addCleanup(self.bridge.stop)
+        self.hub = agent_hub.Hub(home=home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(home),
+                                 defaults=agent_store.Defaults(home), **dict({'tick_s': 3600, 'canvas_port': lambda: self.bridge.port}, **kw))
         self.addCleanup(self.hub.shutdown)
         return self.hub
 
@@ -1759,8 +2629,11 @@ class Base(unittest.TestCase):
         return t
 
     def log_lines(self):
-        with open(self.log, encoding='utf-8') as f:
-            return [json.loads(ln) for ln in f if ln.strip()]
+        try:
+            with open(self.log, encoding='utf-8') as f:
+                return [json.loads(ln) for ln in f if ln.strip()]
+        except FileNotFoundError:                          # ні один процес не запускався
+            return []
 
 
 class Send(Base):
@@ -1792,9 +2665,9 @@ class Send(Base):
         self.assertEqual(c.exception.code, 'empty')
 
     def test_a_failed_open_shows_one_error_with_its_real_kind_and_no_second_process_card(self):
-        hub = self.make('load_missing')
+        hub = self.make('gone')
         cid = hub.new_chat('s', 't')['id']
-        hub.index.update(cid, acpSession=SID)                       # чат із сесією, транскрипт якої зник (-32002 → `gone`)
+        hub.index.update(cid, sessionId=SID)                        # чат із сесією, якої `claude` більше не має (`--resume` → «No conversation found» → `gone`)
         with mock.patch('sys.stderr', io.StringIO()):
             t1 = hub.send('s', 't', 'go', cid)
             self.assertTrue(self.finished('s', 't', t1['id']))
@@ -1809,7 +2682,7 @@ class Send(Base):
         t1 = hub.send('s', 't', '')
         self.assertTrue(self.finished('s', 't', t1['id']))
         self.assertEqual(self.turn_state('s', 't', t1['id']), 'cancelled')
-        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/prompt'], [])
+        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'user'], [])           # процес про цей хід не чув
 
     def test_runtime_not_ready_refused(self):
         hub = self.make()
@@ -1828,7 +2701,7 @@ class Send(Base):
         self.assertEqual(ends[-1]['state'], 'done')
 
     def test_pins_are_hashed_when_the_turn_starts_not_when_it_is_sent(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.host.pins = [pin('c-9', text='first')]
         self.running('s', 't', 'one')
         hub.store(self.host.task_dir('s', 't')).add(['c-9'])
@@ -1844,24 +2717,107 @@ class Send(Base):
 
 
 class Persistence(Base):
-    def test_the_acp_session_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_session_load(self):
-        hub = self.make('turn_load', log=True)
+    def test_the_session_id_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_resume_and_the_journal(self):
+        hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
         cid = hub.current_chat('s', 't')
         row = hub.index.get(cid)
-        self.assertEqual((row['acpSession'], row['preview']), (SID, 'Done it.'))
+        self.assertEqual((row['sessionId'], row['preview']), (SID, 'Done it'))
         hub.shutdown()
         hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home),
-                             defaults=hub.defaults, tick_s=3600)
+                             defaults=hub.defaults, tick_s=3600, canvas_port=lambda: self.bridge.port)
         self.addCleanup(hub2.shutdown)
         hub2.open_chat('s', 't', cid)
         self.assertTrue(wait_for(lambda: hub2._entries[cid].chat is not None and hub2._entries[cid].chat.state == 'idle'))
-        loads = [m['msg'] for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/load']
-        self.assertEqual([m['params']['sessionId'] for m in loads], [SID])
-        types = [e['type'] for e in hub2.ring('s', 't', cid).since(0)]
-        self.assertEqual(types[0], 'history', 'UI скидає показане ДО відтворення розмови')
-        self.assertIn('user', types[1:])
+        self.assertTrue(wait_for(lambda: len([m for m in self.log_lines() if m['kind'] == 'argv']) == 2))     # процес записує свої прапори вже після запуску
+        argvs = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        self.assertNotIn('--resume', argvs[0])
+        self.assertEqual(argvs[-1][argvs[-1].index('--resume') + 1], SID)
+        evs = hub2.ring('s', 't', cid).since(0)
+        self.assertEqual(evs[0]['type'], 'history', 'UI скидає показане ДО відтворення розмови')
+        self.assertEqual(evs[0]['phase'], 'reload')
+        replayed = [e for e in evs[1:] if e.get('replay')]
+        self.assertTrue(replayed and all(e.get('replay') for e in evs[1:] if e['type'] in ('user', 'text', 'tool', 'turn')))
+        self.assertIn('user', [e['type'] for e in replayed])
+        self.assertEqual([e['text'] for e in replayed if e['type'] == 'text'], ['Done it'])
+
+    def test_opening_a_closed_chat_without_a_session_still_shows_its_journal(self):
+        """Процес не піднімається (нема сесії для `--resume`), але історія з журналу вже в кільці: показує її `open_chat`, а не відкриття процесу."""
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.shutdown()
+        index = agent_store.ChatIndex(self.home)
+        index.update(cid, sessionId=None)
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=index, defaults=hub.defaults, tick_s=3600,
+                             canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        hub2.open_chat('s', 't', cid)
+        evs = hub2.ring('s', 't', cid).since(0)
+        self.assertEqual(evs[0]['type'], 'history')
+        self.assertIn('user', [e['type'] for e in evs])
+
+    def test_the_history_comes_from_the_journal_not_from_claude_and_is_replayed_once(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        saved = hub.journal.replay(cid)
+        self.assertIn('user', [e['type'] for e in saved])
+        self.assertNotIn('state', [e['type'] for e in saved], 'стани й картки живуть лише з процесом')
+        hub.open_chat('s', 't', cid)                                  # кільце не порожнє: історія вже в ньому, друге відтворення дало б дублі
+        self.assertEqual([e['type'] for e in hub.ring('s', 't', cid).since(0)].count('history'), 0)
+
+    def seed(self, hub, events):
+        cid = hub.new_chat('s', 't')['id']
+        for ev in events:
+            hub.journal.append(cid, ev)
+        return cid
+
+    USER = {'type': 'user', 'text': 'go', 'turn': 't-1', 'pins': []}
+    START = {'type': 'turn', 'phase': 'start', 'id': 't-1'}
+
+    def test_a_journal_that_ends_inside_a_turn_is_closed_when_it_is_replayed_and_the_next_replay_agrees(self):
+        """Канвас упав посеред ходу: у журналі початок без кінця. Чат не лишається «в роботі» назавжди: хід `failed`, інструменти «зупинені»."""
+        hub = self.make()
+        tool = {'type': 'tool', 'kind': 'read', 'title': 'Read a', 'locations': ['a'], 'fold': False}
+        cid = self.seed(hub, [self.USER, self.START, dict(tool, id='x1', status='in_progress', tail='', kind='execute', title='sleep 99', locations=[]),
+                              dict(tool, id='x2', status='in_progress', tail=''), dict(tool, id='x2', status='completed', tail='ok')])
+        hub.open_chat('s', 't', cid)
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([(x['type'], x.get('id'), x.get('status') or x.get('state')) for x in evs[-2:]], [('tool', 'x1', 'stopped'), ('turn', 't-1', 'failed')])
+        self.assertEqual(evs[-2]['title'], 'sleep 99', 'закритий виклик лишається тією ж карткою')
+        end = evs[-1]
+        self.assertEqual((end['phase'], end['stopReason'], end['error'], end['cancelled'], end['replay']), ('end', 'error', 'process', False, True))
+        self.assertEqual([x['status'] for x in evs if x['type'] == 'tool' and x['id'] == 'x2'], ['in_progress', 'completed'], 'виклик із результатом не чіпаємо')
+        saved = hub.journal.replay(cid)
+        self.assertEqual([(x['type'], x.get('status') or x.get('phase')) for x in saved[-2:]], [('tool', 'stopped'), ('turn', 'end')], 'журнал теж дописано')
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home), defaults=hub.defaults,
+                             tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        hub2.open_chat('s', 't', cid)
+        self.assertEqual(len(hub.journal.replay(cid)), len(saved), 'друге відтворення нічого не додає')
+        self.assertEqual([x['phase'] for x in hub2.ring('s', 't', cid).since(0) if x['type'] == 'turn'], ['start', 'end'])
+
+    def test_a_journal_whose_last_turn_ended_or_that_has_no_turn_gets_nothing_added(self):
+        hub = self.make()
+        done = self.seed(hub, [self.USER, self.START, {'type': 'turn', 'phase': 'end', 'id': 't-1', 'state': 'done'}])
+        hub.open_chat('s', 't', done)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', done).since(0)], ['history', 'user', 'turn', 'turn'])
+        hub.journal.delete(done)
+        hub.index.delete(done)
+        bare = self.seed(hub, [self.USER])
+        hub.open_chat('s', 't', bare)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', bare).since(0)], ['history', 'user'])
+        self.assertEqual(len(hub.journal.replay(bare)), 1)
+
+    def test_a_chat_without_a_session_gets_no_history_marker_after_a_restart(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        hub.open_chat('s', 't', cid)
+        self.assertEqual(hub.ring('s', 't', cid).since(0), [])
 
     def test_a_new_chat_without_a_session_gets_no_history_marker(self):
         hub = self.make()
@@ -1870,15 +2826,15 @@ class Persistence(Base):
         self.assertNotIn('history', [e['type'] for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0)])
 
     def test_preview_is_the_last_agent_text_of_the_turn(self):
-        hub = self.make('turn_load')
+        hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        self.assertEqual(hub.index.get(hub.current_chat('s', 't'))['preview'], 'Done it.')
+        self.assertEqual(hub.index.get(hub.current_chat('s', 't'))['preview'], 'Done it')
 
 
 class Slots(Base):
     def test_second_turn_on_same_task_waits_for_task(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         t1 = hub.send('s', 't', 'one')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
         t2 = hub.send('s', 't', 'two')
@@ -1888,10 +2844,9 @@ class Slots(Base):
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled'))
 
     def test_a_queued_turn_names_the_chat_it_is_waiting_for_and_a_slot_wait_names_nobody(self):
-        hub = self.make('cancel', max_live=2)
-        self.running('s', 't', 'one')
+        hub = self.make('long_perm', max_live=2)
+        self.running('s', 't', 'Fix the header')
         first = hub.current_chat('s', 't')
-        hub.index.update(first, title='Fix the header')
         other = hub.new_chat('s', 't')['id']
         hub.send('s', 't', 'two', other)
         turns = hub.batch_view('s', 't')['turns']
@@ -1904,7 +2859,7 @@ class Slots(Base):
         hub.stop_all()
 
     def test_fourth_task_waits_for_slot_and_starts_by_itself(self):
-        hub = self.make('cancel', max_live=3)
+        hub = self.make('long_perm', max_live=3)
         tids = {}
         for n in 'abc':
             tids[n] = hub.send('s', n, 'go')['id']
@@ -1918,7 +2873,7 @@ class Slots(Base):
 
     def test_cancel_right_after_send_still_stops_the_turn(self):
         """Хід уже взято з черги (`_pump`), але потік старту ще нічого не зробив: «Стоп» знаходить хід і не губиться."""
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         real = hub._start
         hub._start = lambda item: (time.sleep(0.4), real(item))
         t1 = hub.send('s', 't', 'go')
@@ -1927,22 +2882,20 @@ class Slots(Base):
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
 
     def test_a_stop_pressed_while_the_prompt_is_being_sent_still_cancels(self):
-        hub = self.make('cancel', log=True)
+        hub = self.make('long_perm')
         real = agent_runner.Chat.run_turn
 
-        def sending(chat, blocks):
-            chat.deps.before_prompt = lambda: wait_for(lambda: chat._cancelled)        # потік ходу стоїть ПЕРЕД відправкою промпту, доки не прийде «Стоп»
-            t = real(chat, blocks)
+        def sending(chat, blocks, on_end=None):
+            t = real(chat, blocks, on_end)
             next(iter(hub._entries.values())).cancel_flag = True               # «Стоп» натиснули вже після останньої перевірки `_start`
             return t
         with mock.patch.object(agent_runner.Chat, 'run_turn', sending):
             t1 = hub.send('s', 't', 'go')
             self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'cancelled'))
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
-        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/prompt'], [])   # адаптер про цей хід не чув
 
     def test_cancel_queue_returns_pins_and_text_and_forgets_the_reason(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 't', 'one')
         self.host.pins = [pin('c-9')]
         hub.store(self.host.task_dir('s', 't')).add(['c-9'])
@@ -1955,7 +2908,7 @@ class Slots(Base):
         hub.cancel('s', 't')
 
     def test_a_merged_send_from_another_chat_moves_the_queued_turn_to_that_chat(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 't', 'one')
         first = hub.current_chat('s', 't')
         other = hub.new_chat('s', 't')['id']
@@ -1967,7 +2920,7 @@ class Slots(Base):
         hub.cancel('s', 't')
 
     def test_a_queue_cancelled_while_the_turn_is_starting_ends_as_cancelled_without_a_crash(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         real = hub._start
         hub._start = lambda item: (time.sleep(0.4), real(item))
         self.host.pins = [pin('c-9')]
@@ -1981,7 +2934,7 @@ class Slots(Base):
         self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-9'])
 
     def test_a_chat_deleted_while_its_turn_waits_fails_the_turn_and_frees_the_slot(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 't', 'one')
         other = hub.new_chat('s', 't')['id']
         self.host.pins = [pin('c-9')]
@@ -1994,7 +2947,7 @@ class Slots(Base):
         self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-9'])
 
     def test_stop_all_returns_the_queued_text_and_cancels_the_running_turn(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         t1 = self.running('s', 't', 'one')
         hub.send('s', 't', 'the draft')
         back = hub.stop_all()
@@ -2005,11 +2958,11 @@ class Slots(Base):
 
 class StopTask(Base):
     def test_stop_task_cancels_the_turn_clears_the_queue_and_stops_the_process(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         t1 = self.running('s', 't', 'one')
         hub.send('s', 't', 'queued')
         chat = self.chat_of('s', 't')
-        pid = chat._proc.pid
+        pid = chat.pid()
         self.assertTrue(hub.stop_task('s', 't', wait_s=8))
         self.assertEqual(self.turn_state('s', 't', t1['id']), 'cancelled')
         self.assertEqual(chat.state, 'closed')
@@ -2018,14 +2971,14 @@ class StopTask(Base):
             os.kill(pid, 0)
 
     def test_stop_task_returns_when_the_turn_has_ended_not_after_the_whole_budget(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 't', 'one')
         t0 = time.monotonic()
         self.assertTrue(hub.stop_task('s', 't', wait_s=30))
         self.assertLess(time.monotonic() - t0, 15)
 
     def test_stop_task_leaves_other_tasks_alone(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 'a')
         tb = self.running('s', 'b')
         hub.stop_task('s', 'a', wait_s=8)
@@ -2033,7 +2986,7 @@ class StopTask(Base):
         hub.cancel('s', 'b')
 
     def test_a_turn_that_does_not_end_in_time_is_cut_by_closing_the_chat(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         t1 = self.running('s', 't', 'one')
         chat = self.chat_of('s', 't')
         hub.cancel = lambda space, task: True                   # агент «не чує» скасування
@@ -2050,7 +3003,7 @@ class StopTask(Base):
 
 class Review(Base):
     def test_open_asks_are_dropped_when_the_turn_ends_the_chat_closes_or_fails(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(wait_for(lambda: len(hub.asks()) == 1))
         hub.cancel('s', 't')
@@ -2060,31 +3013,45 @@ class Review(Base):
         for kind, payload in (('closed', {}), ('state', {'state': 'error'}), ('error', {'kind': 'process', 'text': 'x'})):
             e.asks['q'] = {'type': 'permission', 'title': 't'}
             hub._sink(e, kind, payload)
+            self.assertTrue(hub._drained(e))
             self.assertEqual(e.asks, {}, kind)
         e.asks['q'] = {'type': 'permission', 'title': 't'}
         hub._sink(e, 'state', {'state': 'running'})
+        self.assertTrue(hub._drained(e))
         self.assertEqual(len(e.asks), 1, 'звичайна зміна стану картку не знімає')
 
     def test_a_chat_with_a_turn_in_progress_cannot_be_deleted(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         self.running('s', 't', 'go')
         cid = hub.current_chat('s', 't')
         with self.assertRaises(agent_hub.HubError) as c:
             hub.delete_chat('s', 't', cid)
         self.assertEqual(c.exception.code, 'busy')
         self.assertIsNotNone(hub.index.get(cid))
+        entry = hub._entries[cid]
+        booked, entry.turn_id = entry.turn_id, None                  # процес іде, а хід ще не записано в запис: стан чату сам каже «зайнятий»
+        with self.assertRaises(agent_hub.HubError) as c2:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual(c2.exception.code, 'busy')
+        entry.turn_id = booked
         hub.cancel('s', 't')
 
-    def test_a_deleted_chat_takes_its_transcript_with_it(self):
-        hub = self.make('turn_load', log=True)
+    def test_a_deleted_chat_takes_its_journal_and_its_process_log_but_never_asks_claude_to_delete_a_transcript(self):
+        hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         cid = hub.current_chat('s', 't')
+        log = os.path.join(self.home, 'logs', f'agent-{cid}.log')
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        for p in (log, log + '.1'):
+            open(p, 'w').close()
+        self.assertTrue(os.path.exists(hub.journal.path(cid)))
         hub.delete_chat('s', 't', cid)
         self.assertIsNone(hub.index.get(cid))
-        sent = [m['msg']['params']['sessionId'] for m in self.log_lines() if m['kind'] == 'in' and m['msg'].get('method') == 'session/delete']
-        self.assertEqual(sent, [SID])
+        self.assertFalse(os.path.exists(hub.journal.path(cid)))
+        self.assertFalse(os.path.exists(log) or os.path.exists(log + '.1'))
+        self.assertFalse(hasattr(agent_runner.Chat, 'delete_session'), 'транскрипт `claude` не наш: його канвас не видаляє')
 
     def test_mode_outside_the_known_values_is_refused_even_on_a_closed_chat(self):
         hub = self.make()
@@ -2117,29 +3084,166 @@ class Review(Base):
 
     def test_a_closed_chat_refuses_junk_config_values_before_anything_is_stored(self):
         hub = self.make()
-        cid = hub.new_chat('s', 't')['id']                         # адаптер цьому чатові ще нічого не віддавав
+        cid = hub.new_chat('s', 't')['id']
         before = (hub.index.get(cid).get('model'), hub.defaults.get()['providers'])
-        for key, value in (('model', 'x y; rm'), ('model', 'a\nb'), ('model', 'z' * 65), ('model', ''), ('effort', '"><b>'), ('fast', 'maybe'), ('fast', 'ON')):
+        for key, value in (('model', 'x y; rm'), ('model', 'a\nb'), ('model', 'z' * 65), ('model', ''), ('effort', '"><b>'), ('model', '--dangerous'), ('model', None)):
             with self.assertRaises(agent_hub.HubError, msg=(key, value)) as c:
                 hub.config('s', 't', cid, key, value)
             self.assertEqual(c.exception.code, 'bad-config')
         self.assertEqual((hub.index.get(cid).get('model'), hub.defaults.get()['providers']), before)
-        for key, value in (('fast', 'on'), ('fast', 'off'), ('effort', 'high'), ('model', 'claude-sonnet-5[1m]')):
+        for key, value in (('effort', 'high'), ('model', 'claude-sonnet-5[1m]'), ('mode', 'plan')):
             self.assertIs(hub.config('s', 't', cid, key, value), False, (key, value))
 
-    def test_a_closed_chat_that_knows_its_options_takes_only_those_values(self):
+    def test_fast_is_not_a_setting_any_more(self):
         hub = self.make()
-        t1 = hub.send('s', 't', 'go')
+        cid = hub.new_chat('s', 't')['id']
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.config('s', 't', cid, 'fast', 'on')
+        self.assertEqual(c.exception.code, 'bad-config')
+
+    def test_a_setting_changed_between_turns_reaches_the_next_process_as_a_flag(self):
+        hub = self.make('two_turns')
+        t1 = hub.send('s', 't', 'one')
         self.assertTrue(self.finished('s', 't', t1['id']))
         cid = hub.current_chat('s', 't')
-        hub.close_chat('s', 't', cid)
-        self.assertEqual(self.chat_of('s', 't').state, 'closed')
-        with self.assertRaises(agent_hub.HubError) as c:
-            hub.config('s', 't', cid, 'model', 'nope')                # виглядає цілком пристойно, але адаптер такої моделі не називав
-        self.assertEqual(c.exception.code, 'bad-config')
-        self.assertNotEqual(hub.index.get(cid).get('model'), 'nope')
         self.assertIs(hub.config('s', 't', cid, 'model', 'opus'), False)
-        self.assertEqual(hub.index.get(cid)['model'], 'opus')
+        t2 = hub.send('s', 't', 'two')
+        self.assertTrue(self.finished('s', 't', t2['id']))
+        argvs = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        self.assertEqual(len(argvs), 2, 'процес перезапущено лише тому, що значення змінилось')
+        self.assertEqual(argvs[1][argvs[1].index('--model') + 1], 'opus')
+        self.assertEqual(argvs[1][argvs[1].index('--resume') + 1], SID)
+
+    def test_an_unchanged_setting_does_not_restart_the_process(self):
+        hub = self.make('two_turns')
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.config('s', 't', cid, 'mode', hub.index.get(cid)['mode'])
+        t2 = hub.send('s', 't', 'two')
+        self.assertTrue(self.finished('s', 't', t2['id']))
+        self.assertEqual(len([m for m in self.log_lines() if m['kind'] == 'argv']), 1)
+
+    def test_the_hub_start_sweeps_the_mcp_configs_a_crashed_canvas_left_behind(self):
+        home = tempfile.mkdtemp(prefix='hub-')
+        self.addCleanup(shutil.rmtree, home, True)
+        run = os.path.join(home, 'agent', 'run')
+        os.makedirs(run)
+        for name in ('a-dead1.mcp.json', 'a-dead2.mcp.json', 'keep.txt'):
+            with open(os.path.join(run, name), 'w', encoding='utf-8') as f:
+                f.write('{}')
+        hub = agent_hub.Hub(home=home, runtime=Runtime('turn_text', home), host=Host(home), index=agent_store.ChatIndex(home),
+                            defaults=agent_store.Defaults(home), tick_s=3600)
+        self.addCleanup(hub.shutdown)
+        self.assertEqual(sorted(os.listdir(run)), ['keep.txt'])
+
+    def test_the_sink_only_queues_so_the_runner_lock_is_never_held_across_slow_work(self):
+        """Runner зве приймач під своїм замком подій: приймач миттєвий навіть тоді, коли журнал, індекс і синк застрягли; подій не губить, порядок зберігає."""
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        gate = threading.Event()
+        seen = []
+        real = hub._sink_now
+
+        def slow(entry, kind, payload):
+            gate.wait(5)
+            seen.append(kind)
+            return real(entry, kind, payload)
+        hub._sink_now = slow
+        t0 = time.monotonic()
+        for kind in ('state', 'commands', 'state'):
+            hub._sink(e, kind, {'state': 'idle', 'commands': []})
+        self.assertLess(time.monotonic() - t0, 0.5, 'приймач не чекає обробки')
+        self.assertEqual(seen, [])
+        gate.set()
+        self.assertTrue(hub._drained(e))
+        self.assertEqual(seen, ['state', 'commands', 'state'])
+
+    def test_a_stuck_chat_does_not_hold_the_events_of_another_chat(self):
+        hub = self.make()
+        a = hub._entry('s', 't', hub.new_chat('s', 't')['id'])
+        b = hub._entry('s', 'u', hub.new_chat('s', 'u')['id'])
+        gate = threading.Event()
+        real = hub._sink_now
+
+        def slow(entry, kind, payload):
+            if entry is a:
+                gate.wait(5)
+            return real(entry, kind, payload)
+        hub._sink_now = slow
+        hub._sink(a, 'state', {'state': 'idle'})
+        hub._sink(b, 'state', {'state': 'idle'})
+        self.assertTrue(hub._drained(b))
+        self.assertFalse(hub._drained(a, 0.1))
+        gate.set()
+        self.assertTrue(hub._drained(a))
+
+    def test_deleting_a_chat_waits_for_its_queued_events_so_the_journal_does_not_come_back(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        real = hub._sink_now
+
+        def slow(entry, kind, payload):
+            time.sleep(0.3)
+            return real(entry, kind, payload)
+        hub._sink_now = slow
+        hub._sink(e, 'error', {'kind': 'process', 'text': 'x'})
+        hub.delete_chat('s', 't', cid)
+        time.sleep(0.6)
+        self.assertFalse(os.path.exists(hub.journal.path(cid)))
+
+    def test_a_failed_start_waits_for_the_queued_error_of_the_chat_before_it_picks_the_kind(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        real = hub._sink_now
+
+        def slow(entry, kind, payload):
+            time.sleep(0.2)
+            return real(entry, kind, payload)
+        hub._sink_now = slow
+        hub._sink(e, 'error', {'kind': 'auth', 'text': 'x'})
+        with mock.patch('sys.stderr', io.StringIO()):
+            hub._fail_start(e, 'turn-1', 'boom')
+        hub._drained(e)
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([x['kind'] for x in evs if x['type'] == 'error'], ['auth'])
+
+    def test_two_threads_asking_for_the_chat_of_an_entry_get_the_same_object(self):
+        """Гонка «перевірити-створити»: старт ходу й міст дозволів питають чат одночасно; два екземпляри = секрет моста в одному, процес в іншому (403)."""
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        real = hub.index.get
+        hub.index.get = lambda i: (time.sleep(0.05), real(i))[1]
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(hub._chat_of(e))) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len({id(c) for c in got}), 1)
+
+    def test_a_start_that_fails_after_the_chat_reported_a_real_error_keeps_its_kind(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        chat = hub._chat_of(e)
+
+        def bad_open():
+            chat._set_state('starting')
+            hub._sink(e, 'error', {'kind': 'auth', 'text': 'x'})        # чат сам показав причину, а відкриття все одно впало
+            raise RuntimeError('boom')
+        chat.open = bad_open
+        with mock.patch('sys.stderr', io.StringIO()):
+            t1 = hub.send('s', 't', 'go', cid)
+            self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+            self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([x['kind'] for x in evs if x['type'] == 'error'], ['auth'], 'друга картка «process» не затьмарює справжню причину')
+        self.assertEqual([x['error'] for x in evs if x['type'] == 'turn' and x.get('phase') == 'end'], ['auth'])
 
     def test_a_chat_stuck_in_starting_is_closed_when_the_start_or_the_reopen_fails(self):
         hub = self.make()
@@ -2162,7 +3266,7 @@ class Review(Base):
         self.assertEqual([e_['error'] for e_ in evs if e_['type'] == 'turn' and e_.get('phase') == 'end'], ['process'])
         self.assertNotIn('RuntimeError', json.dumps(evs), 'імʼя винятку не йде в потік SSE')
         self.assertIn('RuntimeError', err.getvalue(), 'воно лишається в журналі')
-        chat.spec.acp_session = 'x'
+        chat.spec.session_id = 'x'
         hub._reopen(e)
         self.assertEqual(chat.state, 'closed')
 
@@ -2211,17 +3315,20 @@ class Review(Base):
     def test_the_preview_keeps_only_the_first_four_hundred_characters_of_the_last_message(self):
         hub = self.make()
         e = hub._entries[hub.new_chat('s', 't')['id']]
-        chunk = lambda text, mid: {'kind': 'agent_message_chunk', 'update': {'content': {'type': 'text', 'text': text}, 'messageId': mid}}  # noqa: E731
-        hub._note_update(e, chunk('x' * 300, 'm1'))
-        hub._note_update(e, chunk('y' * 300, 'm1'))
+        line = lambda text, mid: {'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'text', 'text': text}]}}  # noqa: E731
+        hub._note_line(e, line('x' * 300, 'm1'))
+        hub._note_line(e, line('y' * 300, 'm1'))
         self.assertEqual(e.last_text, ('x' * 300 + 'y' * 300)[:agent_hub.PREVIEW_CHARS])
-        hub._note_update(e, chunk('z', 'm2'))
+        hub._note_line(e, line('z', 'm2'))
+        self.assertEqual(e.last_text, 'z')
+        hub._note_line(e, {'type': 'user', 'message': {'content': [{'type': 'text', 'text': 'no'}]}})
+        hub._note_line(e, {'type': 'assistant', 'message': 'broken'})
         self.assertEqual(e.last_text, 'z')
 
 
 class Rooms(Base):
     def test_room_comes_from_the_oldest_idle_chat_never_from_a_running_one(self):
-        hub = self.make('cancel', max_live=2)
+        hub = self.make('long_perm', max_live=2)
         ta = self.running('s', 'a')
         tb = self.running('s', 'b')
         hub.cancel('s', 'b')
@@ -2235,7 +3342,7 @@ class Rooms(Base):
         hub.stop_all()
 
     def test_all_slots_busy_refuses_with_limit_and_touches_nobody(self):
-        hub = self.make('cancel', max_live=1)
+        hub = self.make('long_perm', max_live=1)
         self.running('s', 'a')
         cb = hub.new_chat('s', 'b')['id']
         with self.assertRaises(agent_hub.HubError) as c:
@@ -2280,10 +3387,18 @@ class Rooms(Base):
         self.assertEqual(len(hub._live()), 1)
 
     def test_a_start_on_a_chat_that_is_still_opening_waits_instead_of_closing_it(self):
-        hub = self.make('slow_open')
+        hub = self.make('init_start')
         cid = hub.new_chat('s', 't')['id']
         e = hub._entry('s', 't', cid)
         chat = hub._chat_of(e)
+        real_open = chat.open
+
+        def slow_open():
+            chat.state = 'starting'                                 # процес ще підіймається: чат «відкривається» в іншому потоці
+            time.sleep(0.6)
+            chat.state = 'closed'
+            real_open()
+        chat.open = slow_open
         th = threading.Thread(target=hub._reopen, args=(e,))
         th.start()
         self.assertTrue(wait_for(lambda: chat.state == 'starting'))
@@ -2293,7 +3408,7 @@ class Rooms(Base):
         self.assertEqual(chat.state, 'idle')
 
     def test_close_all_stops_every_process_but_the_hub_keeps_working(self):
-        hub = self.make('turn_load')
+        hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'one')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'done'))
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
@@ -2305,6 +3420,338 @@ class Rooms(Base):
         hub.shutdown()
         self.assertTrue(hub.stopped())
         self.assertEqual(self.chat_of('s', 't').state, 'closed')
+
+
+class Stops(Base):
+    """Зупинка чату чи хабу: пізня подія нічого не пише й не будить потік, робочі потоки закінчуються, кожне очікування обмежене (рядок у stderr без
+    шляхів і секретів, коли ліміт вичерпано)."""
+
+    def events_threads(self):
+        return [t.name for t in threading.enumerate() if t.name.startswith('agent-events-')]
+
+    def test_a_turn_end_after_shutdown_changes_nothing(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        e = hub._entries[cid]
+        hub.shutdown()
+        before = (len(self.host.syncs), e.ring.last, hub.journal.replay(cid))
+        hub._sink(e, 'turn_end', {'stopReason': 'end_turn', 'error': None, 'cancelled': False, 'id': 'late'})
+        time.sleep(0.2)
+        self.assertEqual((len(self.host.syncs), e.ring.last, hub.journal.replay(cid)), before, 'ні синку, ні запису в журнал, ні події в кільці')
+        self.assertEqual((e.dropped, self.events_threads()), (1, []), 'подію пораховано, потік не стартував')
+
+    def test_a_second_shutdown_is_quick_and_quiet(self):
+        """Зупинка чату, якому не було кого зупиняти (потоку подій не було), не лишає маркера в черзі: друге вимкнення не чекає його даремно."""
+        hub = self.make()
+        hub.new_chat('s', 't')
+        hub.shutdown()
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            t0 = time.monotonic()
+            hub.shutdown()
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertEqual(err.getvalue(), '')
+
+    def test_a_late_event_of_a_deleted_chat_does_not_recreate_its_journal(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        hub._sink(e, 'error', {'kind': 'process', 'text': 'x'})
+        hub.delete_chat('s', 't', cid)
+        path = hub.journal.path(cid)
+        self.assertFalse(os.path.exists(path))
+        hub._sink(e, 'error', {'kind': 'auth', 'text': 'late'})            # пізня подія чату, якого вже нема
+        e.put({'type': 'error', 'kind': 'process'})                         # і пряме дописування (старт ходу, що ще не знав про видалення)
+        time.sleep(0.2)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual((e.dropped, self.events_threads()), (1, []))
+
+    def test_shutdown_waits_for_every_events_worker_to_exit(self):
+        hub = self.make()
+        e = hub._entry('s', 't', hub.new_chat('s', 't')['id'])
+        real = hub._work
+
+        def slow_exit(entry):
+            real(entry)
+            time.sleep(0.3)                          # потік ще «живий» після маркера зупинки
+        hub._work = slow_exit
+        hub._sink(e, 'state', {'state': 'idle'})
+        self.assertEqual(len(self.events_threads()), 1)
+        hub.shutdown()
+        self.assertEqual(self.events_threads(), [])
+
+    def test_a_turn_that_ends_while_the_hub_shuts_down_does_not_start_the_queued_one(self):
+        hub = self.make('long')
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        d = self.host.task_dir('s', 't')
+        self.assertTrue(wait_for(lambda: len([m for m in self.log_lines() if m['kind'] == 'argv']) == 1))        # процес записує прапори вже після запуску
+        t2 = hub.send('s', 't', 'two')                               # чекає задачу
+        hub.shutdown()
+        time.sleep(0.5)
+        self.assertEqual(len([m for m in self.log_lines() if m['kind'] == 'argv']), 1, 'другий процес після вимкнення не стартував')
+        self.assertEqual([t.name for t in threading.enumerate() if t.name == 'agent-start'], [])
+        self.assertEqual(hub.store(d).get(t2['id'])['state'], 'queued')
+
+    def test_a_chat_whose_turn_end_sync_is_still_running_is_not_deleted_until_the_turn_is_over(self):
+        hub = self.make('turn_text')
+        gate = threading.Event()
+        self.host.sync_gate = gate
+        self.addCleanup(gate.set)
+        hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: len(self.host.syncs) == 1), 'синк кінця ходу почався й стоїть на воротах')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        cid = hub.current_chat('s', 't')
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual(c.exception.code, 'busy', 'хід ще не віддав слот')
+        gate.set()
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        hub.delete_chat('s', 't', cid)
+        self.assertEqual(self.host.sync_ends, [('s', 't')], 'синк дійшов до кінця раніше за видалення')
+        self.assertIsNone(hub.index.get(cid))
+
+    def test_a_chat_deleted_while_its_turn_is_starting_is_refused_and_the_slot_is_not_leaked(self):
+        hub = self.make('turn_text')
+        gate, inside = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        real = hub._open
+
+        def held(entry):
+            inside.set()
+            gate.wait(5)
+            return real(entry)
+        hub._open = held
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(inside.wait(5), 'процес ще відкривається, слот зайнятий')
+        cid = hub.current_chat('s', 't')
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.delete_chat('s', 't', cid)
+        self.assertEqual((c.exception.code, hub.busy()), ('busy', 1))
+        gate.set()
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertEqual(hub.busy(), 0)
+        hub.delete_chat('s', 't', cid)
+
+    def test_the_turn_end_of_a_stopped_chat_that_nobody_will_process_still_frees_the_slot(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        with hub._lock:
+            hub._running[('s', 't')] = 'T1'
+        e.turn_id = 'T1'
+        self.assertEqual(hub.busy(), 1)
+        hub._stop_worker(e)
+        hub._sink(e, 'turn_end', {'stopReason': 'error', 'error': 'process', 'cancelled': False, 'id': 'T1'})
+        self.assertTrue(wait_for(lambda: hub.busy() == 0), 'слот віддано без `_finish` і без синку')
+        self.assertEqual((e.turn_id, self.host.syncs, e.dropped), (None, [], 1))
+
+    def test_a_late_dropped_turn_end_does_not_free_the_slot_of_a_newer_turn(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        with hub._lock:
+            hub._running[('s', 't')] = 'T2'                           # слот уже взяв інший хід
+        e.turn_id = 'T1'
+        hub._stop_worker(e)
+        hub._sink(e, 'turn_end', {'stopReason': 'error', 'error': 'process', 'cancelled': False, 'id': 'T1'})
+        time.sleep(0.3)
+        self.assertEqual(hub.busy(), 1)
+        with hub._lock:
+            hub._running.pop(('s', 't'), None)
+
+    def test_close_all_returns_only_after_the_closing_events_reached_the_ring(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        real = hub._sink_now
+
+        def slow(entry, kind, payload):
+            time.sleep(0.3)
+            return real(entry, kind, payload)
+        hub._sink_now = slow
+        hub.close_all('restart')
+        evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
+        self.assertIn(('closed', 'restart'), [(x['type'], x.get('reason')) for x in evs])
+
+    def test_close_all_gives_up_with_a_quiet_line_when_the_events_do_not_drain(self):
+        hub = self.make('turn_text', drain_s=0.2)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        real = hub._sink_now
+        hub._sink_now = lambda entry, kind, payload: (gate.wait(5), real(entry, kind, payload))[1]
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            t0 = time.monotonic()
+            hub.close_all('restart')
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertEqual(err.getvalue(), 'agent: some chat events were not processed in time\n')
+
+    def test_a_stuck_events_worker_does_not_hold_the_stop_beyond_its_budget(self):
+        hub = self.make()
+        e = hub._entry('s', 't', hub.new_chat('s', 't')['id'])
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        real = hub._sink_now
+        hub._sink_now = lambda entry, kind, payload: (gate.wait(5), real(entry, kind, payload))[1]
+        hub._sink(e, 'state', {'state': 'idle'})
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            t0 = time.monotonic()
+            hub._stop_worker(e, 0.2)
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertEqual(err.getvalue(), 'agent: the events worker of a chat did not stop in time\n')
+
+    def test_a_thread_that_will_not_end_in_time_is_logged_without_details(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        t = threading.Thread(target=gate.wait, args=(5,), daemon=True)
+        t.start()
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            agent_hub.Hub._joined(t, 0.05)
+            agent_hub.Hub._joined(None, 0.05)
+            done = threading.Thread(target=lambda: None)
+            done.start()
+            agent_hub.Hub._joined(done, 1.0)                                  # потік, що вже закінчився, мовчить
+        self.assertEqual(err.getvalue(), 'agent: a worker thread did not finish in time\n')
+
+
+class SecretCheck(Base):
+    def test_the_chat_answers_the_secret_check_with_a_plain_yes_or_no(self):
+        hub = self.make()
+        chat = hub._chat_of(hub._entry('s', 't', hub.new_chat('s', 't')['id']))
+        secret = chat._secret.new()
+        self.assertIs(chat.secret_ok(secret), True)
+        for bad in ('wrong', '', None, 5):
+            self.assertIs(chat.secret_ok(bad), False, bad)
+        chat._secret.revoke()
+        self.assertIs(chat.secret_ok(secret), False, 'секрет зупиненого процесу вже не чинний')
+
+
+class Entries(Base):
+    def test_two_threads_asking_for_an_entry_that_is_not_in_memory_get_one_object(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        hub._entries.clear()
+        real = self.host.task_dir
+        self.host.task_dir = lambda s, t: (time.sleep(0.05), real(s, t))[1]
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(hub._entry('s', 't', cid))) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len({id(x) for x in got}), 1)
+        self.assertIs(hub._entries[cid], got[0])
+
+    def test_the_hub_lock_is_not_held_while_the_task_folder_is_resolved(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        hub._entries.clear()
+        real, free = self.host.task_dir, []
+
+        def probe(space, task):
+            got = []
+            t = threading.Thread(target=lambda: (hub._lock.acquire(), got.append(1), hub._lock.release()))
+            t.start()
+            t.join(1.0)
+            free.append(bool(got))
+            return real(space, task)
+        self.host.task_dir = probe
+        hub._entry('s', 't', cid)
+        self.assertEqual(free, [True], 'інший потік бере замок хабу, поки тека вирішується')
+
+
+class TaskMove(Base):
+    """Задачу перейменували чи перенесли, поки чат жив (спека A8a): наступний хід чату йде в НОВІЙ теці з `--resume`."""
+
+    def cwds(self):
+        return [os.path.realpath(m['msg']) for m in self.log_lines() if m['kind'] == 'cwd']
+
+    def argvs(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+
+    def one_turn_then_rename(self, hub):
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        old = self.host.task_dir('s', 't')
+        new = os.path.join(self.host.root, 's', 't-renamed')
+        os.rename(old, new)
+        self.host.renames['t'] = 't-renamed'
+        return old, new
+
+    def test_a_renamed_task_folder_reopens_the_chat_there_with_resume(self):
+        hub = self.make('turn_text')
+        old, new = self.one_turn_then_rename(hub)
+        t2 = hub.send('s', 't', 'two')
+        self.assertTrue(self.finished('s', 't', t2['id']))
+        self.assertEqual(self.turn_state('s', 't', t2['id']), 'done')
+        self.assertTrue(wait_for(lambda: len(self.cwds()) == 2))
+        self.assertEqual(self.cwds(), [os.path.realpath(old), os.path.realpath(new)])
+        argvs = self.argvs()
+        self.assertNotIn('--resume', argvs[0])
+        self.assertEqual(argvs[1][argvs[1].index('--resume') + 1], SID)
+        e = hub._entries[hub.current_chat('s', 't')]
+        self.assertEqual(e.task_dir, new)
+        self.assertTrue(os.path.exists(os.path.join(new, '.dc-agent-batch.json')), 'пачка й ходи — у новій теці')
+        hub._sink(e, 'line', {'type': 'assistant', 'message': {'id': 'm9', 'content': [{'type': 'tool_use', 'id': 'r1', 'name': 'Read', 'input': {'file_path': new + '/a.html'}}]}})
+        self.assertTrue(hub._drained(e))
+        self.assertEqual([x['locations'] for x in hub.ring('s', 't', e.id).since(0) if x['type'] == 'tool' and x['id'] == 'r1'], [['a.html']],
+                         'шляхи подій рахуються від нової теки')
+
+    def test_opening_a_closed_chat_after_a_rename_uses_the_new_folder(self):
+        hub = self.make('turn_text')
+        old, new = self.one_turn_then_rename(hub)
+        hub.close_all('restart')
+        hub.open_chat('s', 't', hub.current_chat('s', 't'))
+        self.assertTrue(wait_for(lambda: len(self.cwds()) == 2))
+        self.assertEqual(self.cwds()[1], os.path.realpath(new))
+
+    def test_two_threads_that_follow_the_same_moved_task_close_the_chat_once(self):
+        hub = self.make('turn_text')
+        old, new = self.one_turn_then_rename(hub)
+        e = hub._entries[hub.current_chat('s', 't')]
+        closes, real = [], hub._close
+
+        def slow(chat, reason):
+            closes.append(reason)
+            time.sleep(0.2)
+            return real(chat, reason)
+        hub._close = slow
+        threads = [threading.Thread(target=hub._follow_task, args=(e,)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(closes, ['task-moved'])
+        self.assertEqual(e.task_dir, new)
+
+    def test_an_unmoved_task_keeps_its_process_between_turns(self):
+        hub = self.make('turn_text')
+        for text in ('one', 'two'):
+            t = hub.send('s', 't', text)
+            self.assertTrue(self.finished('s', 't', t['id']))
+            self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        self.assertEqual((len(self.argvs()), len(self.cwds())), (1, 1))
+
+    def test_a_task_whose_folder_is_gone_when_its_turn_starts_fails_the_turn_with_a_stable_code(self):
+        hub = self.make('long')
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        d = self.host.task_dir('s', 't')
+        t2 = hub.send('s', 't', 'two')                                   # чекає задачу
+        self.host.gone.add('t')                                          # теку задачі прибрано, поки хід чекав
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.store(d).get(t2['id'])['state'] == 'failed'))
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
+        self.assertEqual([x['kind'] for x in evs if x['type'] == 'error'], ['task-missing'])
+        self.assertEqual([x['error'] for x in evs if x['type'] == 'turn' and x.get('phase') == 'end'][-1], 'task-missing')
+        self.assertEqual(len(self.argvs()), 1, 'процес у теці, якої нема, не запускався')
 
 
 class Way(Base):
@@ -2372,7 +3819,7 @@ class Way(Base):
 
 class Lifecycle(Base):
     def test_update_when_idle_waits_for_turn(self):
-        hub = self.make('cancel')
+        hub = self.make('long_perm')
         hub.send('s', 't', 'go')
         self.assertTrue(wait_for(lambda: hub.busy() == 1))
         done = threading.Event()
@@ -2387,41 +3834,44 @@ class Lifecycle(Base):
         self.assertTrue(hub.update_when_idle(done.set))
         self.assertTrue(done.wait(2))
 
-    def test_live_count_sees_idle_chats_and_close_idle_leaves_running_ones(self):
-        hub = self.make('turn_text')
-        self.assertEqual((hub.live_count(), hub.close_idle()), (0, 0))
+    def test_own_processes_lists_the_live_claude_processes_by_pid_and_never_a_cached_pid(self):
+        hub = self.make('long_perm')
+        self.assertEqual(hub.own_processes(), {})
+        self.running('s', 't')
+        chat = self.chat_of('s', 't')
+        pid = chat.pid()
+        self.assertTrue(pid)
+        self.assertEqual(hub.own_processes(), {pid: {'space': 's', 'task': 't', 'running': True}})
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertTrue(wait_for(lambda: chat.pid() is None and hub.own_processes() == {}), 'процес вийшов (SIGINT): карта порожня')
+
+    def test_two_tasks_give_two_entries_each_with_its_own_task(self):
+        hub = self.make('long')
+        for task in ('t', 'u'):
+            t = hub.send('s', task, 'go')
+            self.assertTrue(wait_for(lambda: self.turn_state('s', task, t['id']) == 'running'))
+        self.assertEqual(sorted(v['task'] for v in hub.own_processes().values()), ['t', 'u'])
+        hub.stop_all()
+
+    def test_a_closed_chat_and_a_chat_that_never_started_are_not_listed(self):
+        hub = self.make()
+        hub.new_chat('s', 't')
+        self.assertEqual(hub.own_processes(), {})
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
-        self.assertEqual(hub.live_count(), 1, 'простоюючий відкритий чат теж живий процес')
-        self.assertEqual(hub.close_idle('install'), 1)
-        self.assertEqual((hub.live_count(), self.chat_of('s', 't').state), (0, 'closed'))
-        closed = [e for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'closed']
-        self.assertEqual([e['reason'] for e in closed], ['install'])
+        self.assertEqual(len(hub.own_processes()), 1)
+        hub.close_chat('s', 't', hub.current_chat('s', 't'))
+        self.assertEqual(hub.own_processes(), {})
 
     def test_working_lists_each_running_or_queued_task_once(self):
-        hub = self.make('cancel', max_live=1)
+        hub = self.make('long_perm', max_live=1)
         self.assertEqual(hub.working(), [])
         self.running('s', 'a')
         hub.send('s', 'a', 'again')                              # та сама задача: у черзі за своїм ходом
         hub.send('s', 'b', 'go')                                 # слота нема: лише в черзі
         self.assertEqual(hub.working(), [{'space': 's', 'task': 'a'}, {'space': 's', 'task': 'b'}])
         hub.stop_all()
-
-    def test_close_idle_never_touches_a_running_chat_or_one_with_an_assigned_turn(self):
-        hub = self.make('cancel')
-        self.running('s', 't')
-        self.assertEqual((hub.close_idle(), hub.live_count()), (0, 1))
-        e = hub._entry('s', 't', hub.current_chat('s', 't'))
-        keep, e.turn_id = e.turn_id, None                         # і сам стан чату береже його, навіть без призначеного ходу
-        self.assertEqual((hub.close_idle(), e.chat.state), (0, 'waiting'))
-        e.turn_id = keep
-        hub.cancel('s', 't')
-        self.assertTrue(wait_for(lambda: hub.busy() == 0 and self.chat_of('s', 't').state == 'idle'))
-        e = hub._entry('s', 't', hub.current_chat('s', 't'))
-        e.turn_id = 't-assigned'
-        self.assertEqual((hub.close_idle(), e.chat.state), (0, 'idle'))
-        e.turn_id = None
 
     def test_unknown_chat_is_refused(self):
         hub = self.make()
@@ -2462,13 +3912,39 @@ class TickRace(Base):
         self.assertEqual(e.chat.state, 'idle', 'інакше `_start` зустрів би закритий чат посеред ходу')
         e.turn_id = None
 
+    def idle_chat(self, hub):
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        return hub._entry('s', 't', hub.current_chat('s', 't'))
+
+    def test_tick_does_not_close_an_idle_chat_of_a_task_that_has_a_turn_booked(self):
+        hub = self.make(idle_close_s=0)
+        e = self.idle_chat(hub)
+        with hub._lock:
+            hub._running[('s', 't')] = 't-booked'                    # хід задачі призначено (чекає чат чи йде), а в запису `turn_id` ще нема
+        time.sleep(0.05)
+        hub.tick()
+        self.assertEqual(e.chat.state, 'idle')
+        with hub._lock:
+            hub._running.pop(('s', 't'), None)
+
+    def test_tick_rechecks_the_turn_under_the_lock_right_before_it_closes(self):
+        hub = self.make(idle_close_s=0)
+        e = self.idle_chat(hub)
+        with mock.patch.object(agent_runner.Chat, 'last_active', new_callable=mock.PropertyMock, create=True) as p:
+            p.side_effect = lambda: (setattr(e, 'turn_id', 't-late'), 0.0)[1]          # `_pump` призначає хід саме тоді, коли тік уже все перевірив
+            hub.tick()
+        e.turn_id = None
+        self.assertEqual(e.chat.state, 'idle')
+
 
 class Ticks(Base):
     """Серцебиття раз на хвилину й «Агент мовчить» (спека A5, A8a): годинник підроблений, `tick()` викликаємо руками."""
 
     def make_quiet(self, **kw):
-        self.now = [1000.0]
-        hub = self.make('quiet', clock=lambda: self.now[0], **kw)
+        self.now = [0.0]                                  # зсув годинника: канвас бачить час `monotonic() + зсув`, а рядки процесу — справжній
+        hub = self.make('long', clock=lambda: time.monotonic() + self.now[0], **kw)
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'running'))
@@ -2500,20 +3976,237 @@ class Ticks(Base):
         hub.tick()
         hub.tick()
         self.assertEqual([e['minutes'] for e in self.silent(hub)], [21])
-        hub._sink(hub._entries[hub.current_chat('s', 't')], 'update', {'kind': 'agent_message_chunk', 'update': {'content': {'type': 'text', 'text': 'x'}}})
+        hub._sink(hub._entries[hub.current_chat('s', 't')], 'line', {'type': 'assistant', 'message': {'id': 'm9', 'content': [{'type': 'text', 'text': 'x'}]}})
         self.now[0] += 1300
         hub.tick()
         self.assertEqual(len(self.silent(hub)), 2, 'агент озвався і замовк знову — нове попередження')
         hub.cancel('s', 't')
 
     def test_a_chat_waiting_for_the_designer_is_never_called_silent(self):
-        self.now = [1000.0]
-        hub = self.make('cancel', clock=lambda: self.now[0], silent_s=60)
+        self.now = [0.0]
+        hub = self.make('long_perm', clock=lambda: time.monotonic() + self.now[0], silent_s=60)
         self.running('s', 't')
         self.now[0] += 600
         hub.tick()
         self.assertEqual(self.silent(hub), [])
         hub.cancel('s', 't')
+
+
+class StreamJson(Base):
+    """Особливості транспорту stream-json: кінець ходу й `idle`, поля `turn`, журнал, правила «Завжди», навички, знімки, рантайм."""
+
+    def users(self):
+        return [json.loads(m['msg']) for m in self.log_lines() if m['kind'] == 'user']
+
+    def test_the_next_turn_of_the_same_chat_waits_for_idle_instead_of_failing(self):
+        """`turn_end` чату іде РАНІШЕ за його `idle`: хід, що стартує з `_release`, бачить `running` і мусить зачекати, а не впасти на «чат зайнятий»."""
+        hub = self.make({'turns': [[scenarios.text('one'), {'op': 'sleep', 's': 0.4}], [scenarios.text('two')]]})
+        real = agent_runner.Chat._settle_idle
+
+        def slow(chat):
+            time.sleep(0.3)
+            return real(chat)
+        with mock.patch.object(agent_runner.Chat, '_settle_idle', slow):
+            t1 = hub.send('s', 't', 'one')
+            self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+            t2 = hub.send('s', 't', 'two')                         # та сама задача: у черзі за першим (а не зливається з ним: той уже йде)
+            self.assertNotEqual(t1['id'], t2['id'])
+            self.assertTrue(self.finished('s', 't', t2['id'], 20))
+        self.assertEqual((self.turn_state('s', 't', t1['id']), self.turn_state('s', 't', t2['id'])), ('done', 'done'))
+
+    def test_a_chat_that_never_leaves_running_fails_the_next_turn_after_the_settle_wait(self):
+        hub = self.make('two_turns', settle_s=0.2)
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        chat = hub._chat_of(e)
+        chat.open()
+        chat.state = 'running'                                      # завис: `turn_end` був, а `idle` не настав
+        with mock.patch('sys.stderr', io.StringIO()):
+            t1 = hub.send('s', 't', 'go', cid)
+            self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+        chat.state = 'idle'
+
+    def test_the_turn_event_carries_the_stop_reason_the_usage_the_cost_the_denials_and_the_window(self):
+        hub = self.make('denials')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        end = [e for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'turn' and e.get('phase') == 'end'][-1]
+        self.assertEqual((end['stopReason'], end['error'], end['cancelled'], end['denials'], end['contextWindow']), ('completed', None, False, 1, 200000))
+        self.assertEqual((end['cost'], end['usage']['output_tokens']), (0.0123, 16))
+        self.assertNotIn('PRIVATE-MARKER', json.dumps(hub.ring('s', 't', hub.current_chat('s', 't')).since(0)), 'вміст відмовленого виклику в події не йде')
+
+    def test_the_journal_has_the_user_text_and_the_turn_but_no_state_or_card(self):
+        hub = self.make('perm_write')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'waiting'))
+        cid = hub.current_chat('s', 't')
+        pend = hub.chats('s', 't')[0]['pending']
+        hub.answer_permission('s', 't', cid, pend[0]['request'], 'allow_once')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        types = [e['type'] for e in hub.journal.replay(cid)]
+        self.assertIn('user', types)
+        self.assertIn('turn', types)
+        self.assertTrue({'state', 'permission', 'permission.done'}.isdisjoint(types))
+
+    def test_a_reloaded_tab_rebuilds_the_open_cards_from_the_chat_list(self):
+        hub = self.make('long_perm')
+        self.running('s', 't')
+        row = hub.chats('s', 't')[0]
+        self.assertEqual(row['live'], 'waiting')
+        self.assertEqual([(p['type'], p['target'] if 'target' in p else None) for p in row['pending']][0][0], 'permission')
+        evs = [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
+        self.assertEqual(row['pending'][0]['request'], evs[0]['request'], 'тіло картки те саме, що несла подія')
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertEqual(hub.chats('s', 't')[0]['pending'], [])
+
+    def test_allow_always_is_kept_in_the_chat_index_and_comes_back_after_a_restart(self):
+        hub = self.make('perm_two_writes')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'waiting'))
+        cid = hub.current_chat('s', 't')
+        hub.answer_permission('s', 't', cid, hub.chats('s', 't')[0]['pending'][0]['request'], 'allow_always')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertEqual(hub.index.get(cid)['always'], ['Write'])
+        hub.shutdown()
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home), defaults=hub.defaults, tick_s=3600)
+        self.addCleanup(hub2.shutdown)
+        self.assertEqual(hub2._chat_of(hub2._entry('s', 't', cid)).always(), ['Write'])
+
+    def test_the_skills_line_is_the_first_text_of_every_turn_and_absent_when_empty(self):
+        hub = self.make('two_turns')
+        self.host.skills_line = lambda space: 'Use these skills for this work: a, b.'
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.host.skills_line = lambda space: ''
+        t2 = hub.send('s', 't', 'two')
+        self.assertTrue(self.finished('s', 't', t2['id']))
+        first, second = [u['message']['content'] for u in self.users()]
+        self.assertEqual([b['text'] for b in first], ['Use these skills for this work: a, b.', 'one'])
+        self.assertEqual([b['text'] for b in second], ['two'])
+
+    def test_a_skills_seam_that_raises_does_not_stop_the_turn(self):
+        hub = self.make()
+        self.host.skills_line = lambda space: 1 / 0
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        self.assertEqual(self.turn_state('s', 't', t1['id']), 'done')
+
+    def shots(self, hub):
+        d = os.path.join(self.home, 'shots')
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'c-1.jpg'), 'wb') as f:
+            f.write(b'\xff\xd8jpeg')
+        self.host.shots_dir = lambda space, task: d
+        self.host.pins = [pin('c-1')]
+        hub.store(self.host.task_dir('s', 't')).add(['c-1'])
+
+    def test_a_pin_screenshot_goes_as_a_base64_image_block(self):
+        hub = self.make()
+        self.shots(hub)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        blocks = self.users()[0]['message']['content']
+        self.assertEqual([b['type'] for b in blocks], ['text', 'text', 'image'])
+        self.assertEqual((blocks[2]['source']['type'], blocks[2]['source']['media_type']), ('base64', 'image/jpeg'))
+
+    def test_when_the_image_blocks_are_refused_the_shot_stays_a_file_and_the_text_names_its_path(self):
+        hub = self.make()
+        self.shots(hub)
+        with mock.patch.object(agent_stream, 'MAX_IMAGE_B64', 4):
+            t1 = hub.send('s', 't', 'go')
+            self.assertTrue(self.finished('s', 't', t1['id']))
+        blocks = self.users()[0]['message']['content']
+        self.assertEqual([b['type'] for b in blocks], ['text', 'text'])
+        self.assertIn('Screenshot: .dc-local-shots/c-1.jpg', blocks[1]['text'])
+        self.assertIn(self.turn_state('s', 't', t1['id']), ('done', 'partial'))
+
+    def test_a_refusal_that_is_not_about_the_blocks_fails_the_start_instead_of_resending(self):
+        hub = self.make()
+        self.shots(hub)
+        calls = []
+
+        def refuse(chat, content, on_end=None):
+            calls.append(content)
+            raise ValueError('empty')
+        with mock.patch.object(agent_runner.Chat, 'run_turn', refuse), mock.patch('sys.stderr', io.StringIO()):
+            t1 = hub.send('s', 't', 'go')
+            self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'failed'))
+        self.assertEqual(len(calls), 1)
+
+    def test_the_canvas_agent_runs_with_the_hooks_off_by_default_and_the_hub_passes_its_port_and_script(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        self.assertEqual(argv[argv.index('--settings') + 1], agent_stream.HOOKS_OFF)
+        deps = hub._chat_of(hub._entry('s', 't', hub.current_chat('s', 't'))).deps
+        self.assertEqual((deps.canvas_port(), deps.hooks_off()), (self.bridge.port, True))
+
+    def test_hooks_can_be_switched_on_for_a_later_stage_and_the_space_of_the_chat_reaches_the_seam(self):
+        hub = self.make('turn_text')
+        seen = []
+        hub.hooks_off = lambda space: seen.append(space) or False                 # шов плану A5: метод перевизначається (за простором)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        self.assertNotIn('--settings', argv)
+        self.assertEqual(set(seen), {'s'}, 'шов отримує простір чату, а не нічого')
+
+    def test_a_windows_runtime_is_not_ready(self):
+        hub = self.make()
+        hub.runtime.snapshot = lambda: {'state': 'error', 'ready': False, 'reason': 'platform', 'claude': {'found': False}, 'auth': {'state': 'unknown'}}
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.send('s', 't', 'go')
+        self.assertEqual(c.exception.code, 'runtime-not-ready')
+        self.assertEqual(hub.way('s'), 'outside')
+
+    def test_the_silent_rule_reads_the_last_line_of_the_process(self):
+        self.now = [0.0]
+        hub = self.make('long', clock=lambda: time.monotonic() + self.now[0], silent_s=60)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'running'))
+        cid = hub.current_chat('s', 't')
+        e = hub._entries[cid]
+        e.last_event = hub._clock() - 600                          # вузол давно нічого не чув...
+        e.chat._last_event = time.monotonic()                      # ...але процес щойно писав: це не мовчання
+        hub.tick()
+        self.assertEqual([x for x in hub.ring('s', 't', cid).since(0) if x['type'] == 'silent'], [])
+        e.chat._last_event = time.monotonic() - 600
+        hub.tick()
+        self.assertEqual(len([x for x in hub.ring('s', 't', cid).since(0) if x['type'] == 'silent']), 1)
+        hub.cancel('s', 't')
+
+    def test_close_all_stops_the_chats_in_parallel(self):
+        hub = self.make('long')
+        for task in ('a', 'b', 'c'):
+            t = hub.send('s', task, 'go')
+            self.assertTrue(wait_for(lambda: self.turn_state('s', task, t['id']) == 'running'))
+        real = agent_runner.Chat.close
+
+        def slow(chat, reason='closed'):
+            time.sleep(0.5)
+            return real(chat, reason)
+        with mock.patch.object(agent_runner.Chat, 'close', slow):
+            t0 = time.monotonic()
+            hub.close_all('shutdown')
+        self.assertLess(time.monotonic() - t0, 1.2, 'три чати по 0,5 с — разом, а не по черзі')
+
+    def test_a_cancel_releases_the_bridge_request_that_waits_for_the_designer(self):
+        hub = self.make('long_perm')
+        self.running('s', 't')
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertEqual(self.chat_of('s', 't').pending(), [])
+
+    def test_deleting_a_chat_releases_a_waiting_bridge_request(self):
+        hub = self.make('long_perm')
+        self.running('s', 't')
+        cid = hub.current_chat('s', 't')
+        hub.cancel('s', 't')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0 and self.chat_of('s', 't').state == 'idle'))
+        hub.delete_chat('s', 't', cid)
+        self.assertEqual(hub.own_processes(), {})
 
 
 if __name__ == '__main__':
@@ -2535,32 +4228,38 @@ Expected: `ModuleNotFoundError: No module named 'agent_hub'`.
 Create `app/agent_hub.py`:
 
 ```python
-"""Вузол режиму агента: чати, пачки, черга слотів, події, серцебиття (спека A4, A5, A8, A8a). stdlib.
+"""Вузол режиму агента: чати, пачки, черга слотів, події, журнал, серцебиття (спека A4, A5, A8, A8a). stdlib.
 
 Hub не знає про HTTP і про serve.py: усе, що йому потрібне від канваса (піни, шляхи, серцебиття, автосинк), дає `host`. Один хід на
-задачу; не більше `MAX_LIVE` процесів і ходів на машині — четвертий хід чекає в черзі й стартує сам.
+задачу; не більше `MAX_LIVE` процесів і ходів на машині — четвертий хід чекає в черзі й стартує сам. Кожен чат — один процес `claude`
+(`agent_runner.Chat`); події чату нормалізуються в `agent_events`, пишуться в кільце й у журнал (`agent_journal`).
 """
-import re
+import os
+import queue
 import sys
 import threading
 import time
 
 import agent_batch
+import agent_bridge
 import agent_events
+import agent_journal
 import agent_policy
 import agent_runner
+import agent_stream
 
 MAX_LIVE = 3
 IDLE_CLOSE_S = 15 * 60
 SILENT_S = 20 * 60
 BEAT_S = 60
-#: Скільки чекаємо чат, що вже відкривається в іншому потоці (`session/new`/`session/load` тримають до 60 с).
+#: Скільки чекаємо чат, що вже відкривається в іншому потоці (запуск процесу з `--resume`).
 OPEN_WAIT_S = 100.0
+#: `turn_end` чату йде РАНІШЕ за повернення чату в `idle`: наступний хід того ж чату чекає цього переходу, а не падає на «чат зайнятий».
+SETTLE_S = 5.0
+STOP_JOIN_S = 12.0              # скільки чекаємо робочий потік зупинки процесу (`Chat.close` не блокує й віддає його)
+DRAIN_S = 3.0                   # скільки чекаємо, поки робочий потік чату розбере прийняті події
 PREVIEW_CHARS = 400
-CONFIG_KEYS = ('model', 'effort', 'fast', 'mode')
 WAYS = ('inside', 'outside')
-#: Значення налаштування закритого чату, коли адаптер ще не називав варіантів: короткий рядок без пробілів і керівних знаків.
-CONFIG_VALUE = re.compile(r'[A-Za-z0-9._:/\[\]-]{1,64}')
 
 
 class HubError(Exception):
@@ -2572,12 +4271,12 @@ class HubError(Exception):
 class Entry:
     """Чат у памʼяті: процес-обгортка, кільце подій, нормалізатор, відкриті запити до дизайнера."""
 
-    def __init__(self, row, space, task, task_dir):
+    def __init__(self, row, space, task, task_dir, journal):
         self.row, self.space, self.task, self.task_dir = row, space, task, task_dir
         self.id = row['id']
+        self.journal = journal
         self.ring = agent_events.Ring(row['id'])
-        # згортання читання власних зображень пінів: чат ще може бути не створений, тож перевірка бере його в момент події
-        self.norm = agent_events.Normaliser(self.ring.append, task_dir, own_image=lambda p: self.chat is not None and self.chat.is_own_image(p))
+        self.norm = agent_events.Normaliser(self.put, task_dir)
         self.chat = None
         self.asks = {}
         self.turn_id = None
@@ -2586,15 +4285,33 @@ class Entry:
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
         self.last_text, self.last_mid = '', None      # останній текст агента цього ходу: з нього виходить `preview` чату
+        self.q = queue.Queue()                        # події чату від runner-а: черга без межі, її розбирає ЄДИНИЙ робочий потік цього чату
+        self._wlock = threading.Lock()                # лише створення потоку й прапорець зупинки; нічого блокуючого під ним
+        self._worker = None
+        self.stopped = False                          # чат видалено чи хаб вимкнено: нові події відкидаються, потік не стартує
+        self.dropped = 0                              # скільки подій відкинуто після зупинки
+        self._follow = threading.Lock()               # `_follow_task` одного чату йде по одному: два потоки не збирають два `Chat`
+
+    def put(self, ev):
+        """Подія в кільце і (якщо з неї відновлюється розмова) в журнал: усі події чату, і нормалізатора, і самого вузла, йдуть цим одним шляхом.
+        Після зупинки журнал не пишеться: інакше пізня подія створила б файл видаленого чату наново."""
+        out = self.ring.append(ev)
+        if not self.stopped:
+            self.journal.append(self.id, out)
+        return out
 
 
 class Hub:
     def __init__(self, *, home, runtime, host, index, defaults, version='0', clock=time.monotonic, tick_s=5.0, max_live=MAX_LIVE,
-                 idle_close_s=IDLE_CLOSE_S, silent_s=SILENT_S, beat_s=BEAT_S, snapshot_s=5.0, grace_s=5.0):
+                 idle_close_s=IDLE_CLOSE_S, silent_s=SILENT_S, beat_s=BEAT_S, snapshot_s=5.0, grace_s=5.0, journal=None,
+                 canvas_port=lambda: 0, interrupt_wait_s=None, bridge_script=None, settle_s=SETTLE_S, drain_s=DRAIN_S):
         self.home, self.runtime, self.host, self.index, self.defaults = home, runtime, host, index, defaults
         self.version, self._clock = version, clock
         self.max_live, self.idle_close_s, self.silent_s, self.beat_s = max_live, idle_close_s, silent_s, beat_s
-        self.snapshot_s, self.grace_s = snapshot_s, grace_s
+        self.snapshot_s, self.grace_s, self.settle_s, self.drain_s = snapshot_s, grace_s, settle_s, drain_s
+        self.journal = journal or agent_journal.Journal(home)
+        self._sweep_run()
+        self.canvas_port, self.interrupt_wait_s, self.bridge_script = canvas_port, interrupt_wait_s, bridge_script
         self._lock = threading.RLock()
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
@@ -2628,29 +4345,71 @@ class Hub:
             raise HubError('not-found')
         return d
 
+    def hooks_off(self, space):
+        """Хуки `claude` у агентах канваса вимкнено (A1: `--settings '{"disableAllHooks":true}'`): синк і серцебиття сесії — лише ті, що дає
+        runner. Шов плану A5: він перевизначає цей метод (за простором); тут завжди так."""
+        return True                  # хуки агента канваса вимкнено (шов A5)
+
     # ---------- чати ----------
 
     def _entry(self, space, task, chat_id):
+        """Запис чату в памʼяті. Файлова система (`chats.json`, тека задачі) читається ПОЗА замком хаба: повільний диск одного чату не гальмує решту.
+        Два потоки можуть зібрати по запису; у словник потрапляє перший (`setdefault`), обидва отримують його."""
         with self._lock:
             e = self._entries.get(chat_id)
-            if e is None:
-                row = self.index.get(chat_id)
-                if row is None or row['space'] != space or row['task'] != task:
-                    raise HubError('no-chat')
-                e = self._entries[chat_id] = Entry(row, space, task, self._task_dir(space, task))
-            elif e.space != space or e.task != task:      # чат ЧУЖОЇ задачі не відкривається через адресу цієї, навіть коли він уже в памʼяті
+        if e is None:
+            row = self.index.get(chat_id)
+            if row is None or row['space'] != space or row['task'] != task:
                 raise HubError('no-chat')
-            return e
+            fresh = Entry(row, space, task, self._task_dir(space, task), self.journal)        # файлова система — поза замком хаба
+            with self._lock:
+                e = self._entries.setdefault(chat_id, fresh)
+        if e.space != space or e.task != task:            # чат ЧУЖОЇ задачі не відкривається через адресу цієї, навіть коли він уже в памʼяті
+            raise HubError('no-chat')
+        return e
+
+    def _sweep_run(self):
+        """Файли `agent/run/*.mcp.json` (конфіг MCP із секретом мосту) лишає канвас, що впав: їхні секрети вже мертві, а файли — ні. Чистимо на старті."""
+        run = os.path.join(self.home, 'agent', 'run')
+        try:
+            names = os.listdir(run)
+        except OSError:
+            return
+        for name in names:
+            if name.endswith('.mcp.json'):
+                try:
+                    os.remove(os.path.join(run, name))
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _joined(t, timeout=STOP_JOIN_S):
+        """`Chat.open()` і `Chat.close()` не блокують і віддають робочий потік (або `None`): хто мусить дочекатись, `join` робить тут."""
+        if t is not None and hasattr(t, 'join'):
+            t.join(timeout)
+            if t.is_alive():
+                print('agent: a worker thread did not finish in time', file=sys.stderr)       # без шляхів і секретів: лише факт
+
+    def _close(self, chat, reason):
+        self._joined(chat.close(reason))
 
     def _chat_of(self, e):
+        """Єдиний `Chat` запису. Створення під замком: два потоки (старт ходу й міст дозволів) не мають зробити по екземпляру — секрет мосту й процес
+        жили б у різних, і чесний запит моста дістав би 403."""
+        with self._lock:
+            return self._chat_of_locked(e)
+
+    def _chat_of_locked(self, e):
         if e.chat is None:
             row = self.index.get(e.id) or e.row
-            spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, acp_session=row.get('acpSession'),
+            spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, session_id=row.get('sessionId'),
                                          mode=row.get('mode') or agent_policy.DEFAULT_MODE, model=row.get('model'), effort=row.get('effort'),
-                                         fast=row.get('fast'))
+                                         always=tuple(row.get('always') or ()))
+            extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
-                                     version=self.version, snapshot_s=self.snapshot_s, grace_s=self.grace_s)
+                                     canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), version=self.version, snapshot_s=self.snapshot_s,
+                                     grace_s=self.grace_s, **extra)
             e.chat = agent_runner.Chat(spec, deps, lambda kind, payload: self._sink(e, kind, payload))
         return e.chat
 
@@ -2658,7 +4417,9 @@ class Hub:
         out = []
         for row in self.index.list(space, task):
             e = self._entries.get(row['id'])
-            out.append(dict(row, live=(e.chat.state if e and e.chat else 'closed'), current=self._current.get((space, task)) == row['id']))
+            live = e.chat.state if e and e.chat else 'closed'
+            # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
+            out.append(dict(row, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else []))
         return out
 
     def new_chat(self, space, task):
@@ -2666,8 +4427,6 @@ class Hub:
         d = self.defaults.get()
         prov = d['providers'].get('claude', {})
         row = self.index.create(space, task, 'claude', mode=d['mode'], model=prov.get('model'), effort=prov.get('effort'))
-        if prov.get('fast'):
-            row = self.index.update(row['id'], fast=prov['fast']) or row
         with self._lock:
             self._current[(space, task)] = row['id']
         self._entry(space, task, row['id'])
@@ -2682,34 +4441,83 @@ class Hub:
         return rows[0]['id'] if rows else None
 
     def open_chat(self, space, task, chat_id):
-        """Зробити чат поточним; закритий — підняти й `session/load` у фоні (історія піде в потік подій)."""
+        """Зробити чат поточним; закритий з історією — підняти з `--resume` у фоні (історія вже в кільці: з журналу)."""
         e = self._entry(space, task, chat_id)
         with self._lock:
             self._current[(space, task)] = chat_id
         chat = self._chat_of(e)
-        if chat.state in ('closed', 'error') and chat.spec.acp_session:
+        self._replay(e)
+        if chat.state in ('closed', 'error') and chat.spec.session_id:
             threading.Thread(target=self._reopen, args=(e,), name='agent-open', daemon=True).start()
         return e.row
 
     def _reopen(self, e):
         try:
+            self._follow_task(e)
             self._open(e)
         except HubError:
             pass
         except Exception:  # noqa: BLE001 — збій відкриття не лишає чат у «starting»
             self._unstick(e.chat)
 
+    def _follow_task(self, e):
+        """Задачу перейменували чи перенесли, поки чат жив (спека A8a: «чат відкривається в новій теці»): теку беремо в канваса ЗАНОВО, поза замком
+        хаба (файлова система). Теки вже нема — `HubError('task-missing')`. Інакше процес чату зупиняється звичайним обмеженим шляхом, запис і
+        нормалізатор переходять на нову теку, а `Chat` збирається наново (нова тека + збережена сесія): наступне відкриття піде з `--resume`."""
+        with e._follow:                            # по одному на чат: другий потік побачить уже нову теку й нічого не зробить
+            d = self.host.task_dir(e.space, e.task)
+            if not d:
+                raise HubError('task-missing')
+            if d == e.task_dir:
+                return
+            if e.chat is not None:
+                self._close(e.chat, 'task-moved')
+            with self._lock:
+                e.task_dir = d
+                e.norm.set_task_dir(d)
+                e.chat = None                      # `_chat_of` збере новий `ChatSpec` із новою текою
+
+    def _close_unfinished_turn(self, e, saved):
+        """Канвас упав посеред ходу: останній `turn` журналу — початок без кінця. Дописуємо інструменти, що не отримали результату, як «зупинені», і
+        кінець `failed` (`error: process`) — це збігається зі `store.recover`, що вже перевів хід пачки в `failed`. І в журнал теж, щоб наступне
+        відтворення збіглося. → дописані події (у порядку журналу)."""
+        turns = [ev for ev in saved if ev.get('type') == 'turn']
+        if not turns or turns[-1].get('phase') != 'start':
+            return []
+        tools = {}
+        for ev in saved:
+            if ev.get('type') == 'tool' and isinstance(ev.get('id'), str):
+                tools[ev['id']] = ev               # останній стан кожного виклику
+        extra = [dict(ev, status='stopped', tail='') for ev in tools.values() if ev.get('status') == 'in_progress']
+        extra.append({'type': 'turn', 'phase': 'end', 'id': turns[-1].get('id'), 'stopReason': 'error', 'error': 'process', 'cancelled': False,
+                      'state': 'failed', 'results': {}})
+        for ev in extra:
+            self.journal.append(e.id, ev)
+        return extra
+
+    def _replay(self, e):
+        """Історія чату — З ЖУРНАЛУ канваса (транскрипти `claude` ми не читаємо): коли кільце порожнє (чат відкривають уперше після рестарту), у нього
+        йде `history reload` і збережені події з позначкою `replay`. UI скидає показане й приймає їх заново. Кільце, де вже є події, не чіпається."""
+        with self._lock:
+            if e.ring.last:
+                return
+            saved = self.journal.replay(e.id)
+            if not saved:
+                return
+            extra = self._close_unfinished_turn(e, saved)
+            e.ring.append({'type': 'history', 'phase': 'reload'})
+            for ev in saved + extra:
+                e.ring.append(dict(ev, replay=True))
+
     def _open(self, e):
-        """Слот під процес чату (резервується) і його відкриття. Закритий чат із сесією ACP відкривається через `session/load`, що відтворює
-        розмову в потік, — тож перед цим у потік іде `history/reload`: UI скидає те, що показував, і приймає відтворення заново. Чат, що вже
+        """Слот під процес чату (резервується) і його відкриття (`claude --resume`, коли є сесія). Історія вже в кільці (`_replay`). Чат, що вже
         відкривається в іншому потоці (`_reopen` з історії), чекаємо, а не закриваємо як «невдалий»."""
         chat = self._chat_of(e)
         if chat.state in ('closed', 'error'):
             self._make_room(e)
             try:
-                if chat.spec.acp_session:
-                    e.ring.append({'type': 'history', 'phase': 'reload'})
-                chat.open()
+                self._replay(e)
+                self._joined(chat.open(), OPEN_WAIT_S)       # слот зарезервовано, доки процес не запущено (чи не провалився)
             finally:
                 with self._lock:
                     self._reserved.discard(e.id)
@@ -2722,23 +4530,24 @@ class Hub:
         if e.chat and e.chat.state in ('running', 'waiting'):
             raise HubError('busy')
         if e.chat:
-            e.chat.close('closed')
+            self._close(e.chat, 'closed')
 
     def delete_chat(self, space, task, chat_id):
         e = self._entry(space, task, chat_id)
         chat = self._chat_of(e)
         if chat.state in ('running', 'waiting'):
             raise HubError('busy')
-        sess = self.index.get(chat_id).get('acpSession')
-        if sess:
-            try:
-                if chat.state in ('closed', 'error'):
-                    self._open(e)
-                chat.delete_session()
-            except HubError:
-                pass
-        chat.close('deleted')
+        if e.turn_id is not None:
+            raise HubError('busy')                                     # хід призначено (старт іде, чи кінець ще не віддав слот): видалення зараз лишило б слот зайнятим
+        self._close(chat, 'deleted')
+        self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
         self.index.delete(chat_id)
+        self.journal.delete(chat_id)                                   # журнал і журнал stderr процесу — наші; транскрипт `claude` не наш і лишається
+        for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):
+            try:
+                os.remove(os.path.join(self.home, 'logs', name))
+            except OSError:
+                pass
         with self._lock:
             self._entries.pop(chat_id, None)
             if self._current.get((space, task)) == chat_id:
@@ -2765,7 +4574,7 @@ class Hub:
             self._reserved.add(e.id)
         if victim is not None:
             try:
-                victim.chat.close('idle')
+                self._close(victim.chat, 'idle')
             finally:
                 with self._lock:
                     self._leaving.discard(victim.id)
@@ -2780,15 +4589,71 @@ class Hub:
         return self._stop.is_set()
 
     def _remember(self, e):
-        """Id сесії ACP і «preview» — у індекс чатів (`chats.json`): без id чат після рестарту не відкрити, а `Видалити` не зніме транскрипт."""
-        sess = e.chat.spec.acp_session if e.chat else None
-        if sess and e.row.get('acpSession') != sess:
-            e.row['acpSession'] = sess
-            self.index.update(e.id, acpSession=sess)
+        """Id сесії `claude` і правила «Завжди для цього» — у індекс чатів (`chats.json`): без id чат після рестарту не відкрити з `--resume`, без
+        правил — дизайнера питали б знову те, що він уже дозволив."""
+        if e.chat is None:
+            return
+        sess = e.chat.spec.session_id
+        if sess and e.row.get('sessionId') != sess:
+            e.row['sessionId'] = sess
+            self.index.update(e.id, sessionId=sess)
+        always = e.chat.always()
+        if always != sorted(e.row.get('always') or []):
+            e.row['always'] = always
+            self.index.update(e.id, always=always)
 
     def _sink(self, e, kind, payload):
-        e.last_event = self._clock()
+        """Приймач подій `Chat`. Runner викликає його ПІД своїм реентерабельним замком подій (`open`, `run_turn`, зміни стану, обробник виходу), тож він
+        нічого не робить, крім кладення в НЕОБМЕЖЕНУ чергу: ні запису на диск, ні мережі, ні очікування іншого потоку чату. Решту (кільце, журнал,
+        індекс, серцебиття, синк кінця ходу) робить робочий потік чату по черзі: порядок подій зберігається, а повільний синк одного чату не гальмує
+        інші."""
+        e.last_event = self._clock()                  # правило «мовчить» бачить подію одразу
         e.silent_told = False
+        with e._wlock:
+            if e.stopped:                             # чат видалено чи хаб вимкнено: пізня подія не будить потік і нічого не пише
+                e.dropped += 1
+                if kind == 'turn_end':                # але кінець ходу, що ніхто не обробить, не лишає слот зайнятим (без `_finish` і синку)
+                    threading.Thread(target=self._release_dropped, args=(e,), name='agent-release', daemon=True).start()
+                return
+            e.q.put((kind, payload))
+            if e._worker is None or not e._worker.is_alive():
+                e._worker = threading.Thread(target=self._work, args=(e,), name='agent-events-' + e.id, daemon=True)
+                e._worker.start()
+
+    def _work(self, e):
+        while True:
+            item = e.q.get()
+            try:
+                if item is None:
+                    return
+                self._sink_now(e, *item)
+            except Exception:  # noqa: BLE001 — одна зламана подія не зупиняє решту
+                pass
+            finally:
+                e.q.task_done()
+
+    def _drained(self, e, timeout=None):
+        """Усі події, прийняті ДО цього виклику, оброблено (читач `last_error`, кільця чи журналу не випереджає їх)."""
+        end = time.monotonic() + (self.drain_s if timeout is None else timeout)
+        while e.q.unfinished_tasks and time.monotonic() < end:
+            time.sleep(0.005)
+        return not e.q.unfinished_tasks
+
+    def _stop_worker(self, e, budget=STOP_JOIN_S):
+        """Чат зупиняється остаточно (видалення, вимкнення хабу): подальші події відкидаються, робочий потік дорозбирає прийняте (маркер стоїть у черзі
+        ПІСЛЯ нього) і закінчується; чекаємо його не довше `budget`. Пізня подія тоді не стартує потік наново й не пише журнал чату, якого вже нема."""
+        with e._wlock:
+            e.stopped = True
+            worker = e._worker
+            if worker is not None and worker.is_alive():
+                e.q.put(None)                          # потоку, якого нема (чат без подій чи вже зупинений), маркер ні до чого: він лишився б у черзі навічно
+        if worker is not None:
+            worker.join(budget)
+            if worker.is_alive():
+                print('agent: the events worker of a chat did not stop in time', file=sys.stderr)
+
+    def _sink_now(self, e, kind, payload):
+        e.last_event = max(e.last_event, self._clock())
         if kind == 'error':
             e.last_error = payload if isinstance(payload, dict) else None
         try:
@@ -2806,20 +4671,21 @@ class Hub:
             e.asks[payload['request']] = {'type': kind, 'title': payload.get('target') or payload.get('message') or ''}
         elif kind in ('permission.done', 'ask.done'):
             e.asks.pop(payload.get('request'), None)
-        elif kind == 'update':
-            self._note_update(e, payload)
+        elif kind == 'line':
+            self._note_line(e, payload)
         e.norm.feed(kind, payload)
 
-    def _note_update(self, e, payload):
-        u = payload.get('update') if isinstance(payload.get('update'), dict) else {}
-        if payload.get('kind') == 'session_info_update' and u.get('title'):
-            self.index.update(e.id, title=u['title'])
-        elif payload.get('kind') == 'agent_message_chunk':
-            c = u.get('content') if isinstance(u.get('content'), dict) else {}
-            if c.get('type') == 'text' and isinstance(c.get('text'), str):
-                if u.get('messageId') != e.last_mid:
-                    e.last_mid, e.last_text = u.get('messageId'), ''
-                e.last_text = (e.last_text + c['text'])[:PREVIEW_CHARS]
+    @staticmethod
+    def _note_line(e, line):
+        """Останній текст агента цього ходу (з нього — `preview` чату): повні блоки `text` рядків `assistant`."""
+        if line.get('type') != 'assistant' or not isinstance(line.get('message'), dict):
+            return
+        for b in line['message'].get('content') or []:
+            if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str):
+                mid = line['message'].get('id')
+                if mid != e.last_mid:
+                    e.last_mid, e.last_text = mid, ''
+                e.last_text = (e.last_text + b['text'])[:PREVIEW_CHARS]
 
     def _end_turn(self, e, payload):
         """Кінець ходу. Слот звільняється ЗАВЖДИ: збій запису результату (диск, `store.finish`) чи подачі події не лишає `busy()` вічно
@@ -2846,7 +4712,7 @@ class Hub:
 
     def _beat(self, e, status):
         try:
-            self.host.beat(e.space, e.task, status, (e.chat.spec.acp_session if e.chat else '') or '')
+            self.host.beat(e.space, e.task, status, (e.chat.spec.session_id if e.chat else '') or '')
         except Exception:  # noqa: BLE001 — серцебиття не валить чат
             pass
 
@@ -2876,6 +4742,8 @@ class Hub:
         return store.get(turn['id'])
 
     def _pump(self):
+        if self._stop.is_set():                       # хаб вимкнено: черга нових процесів не запускає
+            return
         started = []
         with self._lock:
             for item in list(self._queue):
@@ -2895,15 +4763,16 @@ class Hub:
         for item in started:
             threading.Thread(target=self._start, args=(item,), name='agent-start', daemon=True).start()
 
-    def _fail_start(self, e, turn_id, why):
+    def _fail_start(self, e, turn_id, why, kind='process'):
         """Хід не стартував. Причину, коли чат її знає (`gone`, `auth`, …), він уже показав подією `error`: друга картка «process» затьмарила б її, тож
         своя подія — лише коли чат мовчав, і БЕЗ тексту (імена винятків і внутрішні коди — лише в журнал, не в потік SSE). Вид помилки ходу —
         справжній: `turn.end.error`."""
         print(f'agent: start failed ({why})', file=sys.stderr)
+        self._drained(e)                                  # `error` чату, що вже в черзі, має встигнути в `last_error`
         err = e.last_error if isinstance(e.last_error, dict) else None
         if not err:
-            e.ring.append({'type': 'error', 'kind': 'process'})
-        self._sink(e, 'turn_end', {'stopReason': 'error', 'error': (err or {}).get('kind') or 'process', 'cancelled': False, 'id': turn_id})
+            e.put({'type': 'error', 'kind': kind})
+        self._sink(e, 'turn_end', {'stopReason': 'error', 'error': (err or {}).get('kind') or kind, 'cancelled': False, 'id': turn_id})
 
     def _abandon(self, item):
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, піни назад у пачку, слот вільний, черга рухається далі."""
@@ -2921,12 +4790,14 @@ class Hub:
             return
         e.turn_id = item['turn']
         e.last_error = None
-        store = self.store(e.task_dir)
         try:
+            self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
+            store = self.store(e.task_dir)
             chat = self._chat_of(e)
             if e.cancel_flag:
                 raise HubError('cancelled')
             self._open(e)
+            self._settle(e, chat)
             if e.cancel_flag:
                 raise HubError('cancelled')
             if chat.state != 'idle':
@@ -2936,17 +4807,21 @@ class Hub:
             if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
                 raise HubError('cancelled')
             sent = [pins[i] for i in turn['pins'] if i in pins]
-            blocks = agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
-                                              shots_dir=self.host.shots_dir(e.space, e.task))
+            blocks = self._prompt(e, turn, sent, 'blocks')
             if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
                 raise HubError('cancelled')
-            e.ring.append({'type': 'user', 'text': turn['text'], 'turn': turn['id'],
+            e.put({'type': 'user', 'text': turn['text'], 'turn': turn['id'],
                            'pins': [{'id': p['id'], 'n': (p.get('meta') or {}).get('seq'), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]})
-            e.ring.append({'type': 'turn', 'phase': 'start', 'id': turn['id']})
+            e.put({'type': 'turn', 'phase': 'start', 'id': turn['id']})
             e.last_text, e.last_mid = '', None
             if not (self.index.get(e.id) or {}).get('title'):
                 self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
-            chat.run_turn(blocks)
+            try:
+                chat.run_turn(blocks)
+            except ValueError as bad:          # base64-блоки не пройшли перевірку виду чи розміру: знімки лишаються файлами в теці задачі, у тексті — шляхи
+                if str(bad) not in ('too-large', 'bad-content'):
+                    raise                      # `empty` і чужі помилки — не привід слати інший текст
+                chat.run_turn(self._prompt(e, turn, sent, 'paths'))
             if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою
                 chat.cancel()
         except HubError as ex:
@@ -2954,16 +4829,32 @@ class Hub:
                 self._sink(e, 'turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True, 'id': item['turn']})
             else:
                 self._unstick(e.chat)
-                self._fail_start(e, item['turn'], ex.detail or ex.code)
+                self._fail_start(e, item['turn'], ex.detail or ex.code, 'task-missing' if ex.code == 'task-missing' else 'process')
         except Exception as ex:  # noqa: BLE001
             self._unstick(e.chat)
             self._fail_start(e, item['turn'], type(ex).__name__)
+
+    def _prompt(self, e, turn, sent, shots):
+        """Вміст рядка користувача: рядок навичок простору (шов A5; у A2 порожній) першим блоком, текст, пронумеровані піни, знімки."""
+        try:
+            skills = self.host.skills_line(e.space) or ''
+        except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
+            skills = ''
+        return agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
+                                        shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots)
+
+    def _settle(self, e, chat):
+        """`turn_end` чату йде РАНІШЕ за його перехід у `idle` (інакше `running` нового ходу обігнав би кінець старого): хід того самого чату, що
+        стартує з `_release`, коротко чекає цього переходу, а не падає на «чат зайнятий»."""
+        end = time.monotonic() + self.settle_s
+        while chat.state in ('running', 'waiting') and time.monotonic() < end and not e.cancel_flag:
+            time.sleep(0.005)
 
     @staticmethod
     def _unstick(chat):
         """Чат, що завис у `starting` після збою відкриття, закривається: інакше слот зайнятий, а нове відкриття відмовляє."""
         if chat is not None and chat.state == 'starting':
-            chat.close('failed')
+            Hub._joined(chat.close('failed'))
 
     def _finish(self, e, payload):
         """Кінець ходу, ДО події `turn`: коміт і синк правок AI, результати пінів, серцебиття."""
@@ -2980,6 +4871,14 @@ class Hub:
         turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {})
+
+    def _release_dropped(self, e):
+        """Кінець ходу чату, що вже зупинений, відкинуто (`_sink`), тож `_finish` не прийде: слот задачі віддаємо тут, і лише якщо він ще ЦЬОГО ходу (пізній
+        потік не звільняє слот, який уже взяв інший хід). Без `_finish` і без синку: хід не стартував чи чат видалено."""
+        with self._lock:
+            mine = e.turn_id is not None and self._running.get((e.space, e.task)) == e.turn_id
+        if mine:
+            self._release(e.space, e.task, e)
 
     def _release(self, space, task, e):
         """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого."""
@@ -3033,7 +4932,7 @@ class Hub:
             ended = self._cv.wait_for(lambda: (space, task) not in self._running, wait_s)
         for e in [x for x in list(self._entries.values()) if x.space == space and x.task == task]:
             if e.chat:
-                e.chat.close('task-removed')
+                self._close(e.chat, 'task-removed')
         return ended
 
     def answer_permission(self, space, task, chat_id, request, kind):
@@ -3058,24 +4957,31 @@ class Hub:
         except agent_policy.PolicyError:
             raise HubError('bad-answer')
 
+    def bridge_authorized(self, chat_id, secret):
+        """Секрет мосту підходить цьому чату? Для маршруту мосту ДО читання тіла (порівняння сталого часу — реєстр секрету A1). Невідомий чат — `False`."""
+        with self._lock:
+            e = self._entries.get(chat_id) if isinstance(chat_id, str) else None
+        chat = e.chat if e is not None else None
+        return chat is not None and chat.secret_ok(secret)
+
+    def bridge_ask(self, chat_id, secret, payload):
+        """Запит мосту дозволів від процесу чату (`POST /api/agent/bridge`). Чат за id (міст не знає ні простору, ні задачі); невідомий чат і хибний секрет
+        однаково `BadSecret` (403): за відповіддю не видно, які чати існують. Блокує потік запиту, доки дизайнер не відповість."""
+        with self._lock:
+            e = self._entries.get(chat_id) if isinstance(chat_id, str) else None
+        if e is None or e.chat is None:
+            raise agent_bridge.BadSecret()
+        return e.chat.bridge_ask(secret, payload)
+
     def config(self, space, task, chat_id, config_id, value):
-        """Налаштування чату: сам чат (з наступного ходу, коли йде хід) + умовчання нових чатів. → `held`: `True`, коли значення чекає кінця ходу."""
-        if config_id not in CONFIG_KEYS:
-            raise HubError('bad-config')
+        """Налаштування чату: сам чат (`Chat.set_config`: під час ходу чекає його кінця, інакше застосується при наступному запуску процесу з
+        `--resume`, і лише коли значення справді змінилось) + умовчання нових чатів. → `held`: `True`, коли значення чекає кінця ходу."""
         e = self._entry(space, task, chat_id)
         chat = self._chat_of(e)
-        if config_id == 'mode' and value not in agent_policy.MODE_VALUES:
-            raise HubError('bad-config')
         try:
-            if chat.state in ('idle', 'running', 'waiting'):
-                held = chat.set_config(config_id, value)['held']
-            else:
-                self._check_closed(chat, config_id, value)
-                held = self._set_spec(chat, config_id, value)['held']
+            held = chat.set_config(config_id, value)['held']
         except ValueError:
             raise HubError('bad-config')
-        except Exception:  # noqa: BLE001 — адаптер відхилив чи закрився
-            raise HubError('process')
         self.index.update(chat_id, **{config_id: value})
         try:
             if config_id == 'mode':
@@ -3085,20 +4991,6 @@ class Hub:
         except ValueError:
             pass
         return held
-
-    @staticmethod
-    def _check_closed(chat, config_id, value):
-        """Закритий чат: значення звіряється з варіантами, які адаптер колись віддавав ЦЬОМУ чатові (`chat.options`); їх ще нема (чат у цьому процесі не
-        відкривався) — сувора перевірка виду, а `fast` — лише `on`/`off`. Інакше в індекс і в `agent.json` (умовчання нових чатів) лягло б будь-що."""
-        if chat.options:
-            chat._check_config(config_id, value)                 # `ValueError('bad-config')`
-        elif not (isinstance(value, str) and CONFIG_VALUE.fullmatch(value)) or (config_id == 'fast' and value not in ('on', 'off')):
-            raise ValueError('bad-config')
-
-    @staticmethod
-    def _set_spec(chat, config_id, value):
-        setattr(chat.spec, config_id, value)
-        return {'held': False}
 
     # ---------- спосіб роботи ----------
 
@@ -3174,24 +5066,16 @@ class Hub:
             keys = set(self._running) | {(q['space'], q['task']) for q in self._queue}
         return [{'space': s, 'task': t} for s, t in sorted(keys)]
 
-    def live_count(self):
-        """Скільки процесів адаптера живе, і простоюючих відкритих чатів теж: вони працюють із файлів, які підміняє оновлення адаптера."""
+    def own_processes(self):
+        """Живі процеси `claude`, які запустив цей канвас: `{pid: {space, task, running}}`, щоразу ЗАНОВО (pid живе доти, доки живий процес; у кеші
+        лишився б чужий pid). `running` — у задачі йде хід. Для упізнавання власного агента за процесом клієнта (план A5)."""
         with self._lock:
-            return len(self._live())
-
-    def close_idle(self, reason='install'):
-        """Закрити простоюючі відкриті чати (перед оновленням адаптера); чат із призначеним ходом, що ось-ось стартує, лишається. Закритий чат знову
-        відкриється через `session/load`, коли на нього подивляться чи надішлють. → скільки закрито."""
-        with self._lock:
-            victims = [x for x in self._live() if x.chat.state == 'idle' and x.turn_id is None and x.id not in self._reserved and x.id not in self._leaving]
-            self._leaving.update(x.id for x in victims)
-        for x in victims:
-            try:
-                x.chat.close(reason)
-            finally:
-                with self._lock:
-                    self._leaving.discard(x.id)
-        return len(victims)
+            out = {}
+            for e in self._entries.values():
+                pid = e.chat.pid() if e.chat is not None else None
+                if pid:
+                    out[pid] = {'space': e.space, 'task': e.task, 'running': (e.space, e.task) in self._running}
+            return out
 
     def update_when_idle(self, cb):
         """«Оновити, коли закінчать»: `cb` піде, щойно не лишиться ні ходу, ні черги (одразу, коли їх нема)."""
@@ -3232,25 +5116,60 @@ class Hub:
             c = e.chat
             if c is None:
                 continue
-            if c.state == 'idle' and e.turn_id is None and now - c.last_active > self.idle_close_s:      # чат, якому вже призначено хід, не закриваємо
-                c.close('idle')
+            if c.state == 'idle' and now - c.last_active > self.idle_close_s:
+                with self._lock:                               # чат, якому призначено хід, не закриваємо
+                    booked = (e.space, e.task) in self._running or e.turn_id is not None       # `_pump` міг призначити хід, поки тік дивився
+                if not booked:
+                    self._close(c, 'idle')
             elif c.state in ('running', 'waiting'):
                 if now - self._beat_at.get(e.id, 0) >= self.beat_s:
                     self._beat_at[e.id] = now
                     self._beat(e, 'in_progress' if c.state == 'running' else 'waiting')
-                if c.state == 'running' and now - e.last_event > self.silent_s and not e.silent_told:
+                last = max(e.last_event, c.last_event_at())       # останній рядок від процесу теж рахується: довгий інструмент без подій — не мовчання
+                if c.state == 'running' and now - last > self.silent_s and not e.silent_told:
                     e.silent_told = True
-                    e.ring.append({'type': 'silent', 'minutes': int((now - e.last_event) // 60)})
+                    e.put({'type': 'silent', 'minutes': int((now - last) // 60)})
 
     def close_all(self, reason='shutdown'):
         """Усі процеси чатів — зупинити (перед перезапуском канваса: `execv` лишив би їх сиротами). Hub лишається робочим: чат відкриється знову."""
-        for e in list(self._entries.values()):
-            if e.chat:
-                e.chat.close(reason)
+        entries = list(self._entries.values())
+        chats = [x.chat for x in entries if x.chat]
+        threads = [threading.Thread(target=self._close, args=(c, reason), name='agent-close', daemon=True) for c in chats]      # `close` до ~7 с на чат: паралельно
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()                                   # `_close` сам обмежений (`_joined`)
+        end = time.monotonic() + self.drain_s
+        late = [x for x in entries if not self._drained(x, max(0.0, end - time.monotonic()))]      # `closed` і стани закриття дійшли до кільця й журналу ДО повернення
+        if late:
+            print('agent: some chat events were not processed in time', file=sys.stderr)
 
     def shutdown(self):
         self._stop.set()
         self.close_all('shutdown')
+        end = time.monotonic() + STOP_JOIN_S
+        for e in list(self._entries.values()):
+            self._stop_worker(e, max(0.1, end - time.monotonic()))
+```
+
+The hub asks the chat whether a bridge secret is valid BEFORE the route reads the body, and A1 has no public method for that. Add one to A1's runner (a public wrapper of `Secret.check`, nothing else changes):
+
+**Edit 1: `app/agent_runner.py`.** Find this text (it occurs exactly once):
+
+```python
+    def pid(self):
+        """pid живого процесу `claude` чату або `None` (процес вийшов чи ще не запущено)."""
+```
+
+and replace it with:
+
+```python
+    def secret_ok(self, secret):
+        """Чи секрет мосту чинний цього разу (сталий час, `Secret.check`): для перевірки заголовків ДО читання тіла `POST /api/agent/bridge`."""
+        return self._secret.check(secret)
+
+    def pid(self):
+        """pid живого процесу `claude` чату або `None` (процес вийшов чи ще не запущено)."""
 ```
 
 - [ ] **Step 4: Run it green (three times: threads must not make it flaky)**
@@ -3261,9 +5180,9 @@ Run:
 for i in 1 2 3; do ptest tests.test_agent_hub 2>&1 | tail -3; done
 ```
 
-Expected: three times `Ran 68 tests` … `OK` (a few seconds each, more on a busy machine).
+Expected: three times `Ran 124 tests` … `OK` (about 20 seconds each, more on a busy machine).
 
-- [ ] **Step 5: Mutation proof (persistence, slot release, pump, limits and reservation, cancel races, stop_task/stop_all, ownership, ticks, queue, config)**
+- [ ] **Step 5: Mutation proof (persistence and restore of session and rules, journal replay and delete, the wait for idle, skills line and shot fallback, bridge lookup, own processes, slot release, pump, limits and reservation, cancel races, stop_task/stop_all, ownership, ticks and the silent rule, queue, config)**
 
 From the repo root:
 
@@ -3273,7 +5192,6 @@ python3 -B "$MUT/mutate.py" hub-session-not-persisted \
   hub-preview-uncapped \
   hub-preview-merges-messages \
   hub-no-history-marker \
-  hub-history-marker-on-a-fresh-chat \
   hub-slot-leaks-when-the-turn-end-throws \
   hub-finish-failure-escapes \
   hub-sync-failure-hides-the-result \
@@ -3314,14 +5232,11 @@ python3 -B "$MUT/mutate.py" hub-session-not-persisted \
   hub-stop-all-does-not-cancel \
   hub-close-all-closes-nothing \
   hub-shutdown-leaves-the-chats \
-  hub-delete-keeps-the-transcript \
   hub-delete-of-a-running-chat \
   hub-abandoned-turn-keeps-the-slot \
   hub-first-store-skips-recover \
   hub-send-without-anything \
   hub-send-without-a-runtime \
-  hub-config-accepts-any-key \
-  hub-config-accepts-any-mode \
   hub-view-hides-the-external-agent \
   hub-fail-start-ignores-the-real-error \
   hub-fail-start-leaks-the-exception-name \
@@ -3331,21 +5246,87 @@ python3 -B "$MUT/mutate.py" hub-session-not-persisted \
   hub-tick-closes-a-chat-with-a-turn \
   hub-queue-names-nobody \
   hub-slot-wait-names-a-chat \
-  hub-closed-config-skips-the-check \
-  hub-closed-config-ignores-the-cached-options \
-  hub-closed-config-accepts-any-charset \
-  hub-closed-config-fast-any-value \
-  hub-close-idle-closes-nothing \
-  hub-close-idle-closes-running-chats \
-  hub-close-idle-closes-assigned-turns \
-  hub-live-count-ignores-idle-chats \
   hub-working-forgets-the-queue \
   hub-view-hides-the-queue-reason \
   hub-silent-never-told \
   hub-silent-told-again-and-again \
   hub-silent-flag-never-reset \
   hub-beat-never-repeated \
-  hub-beat-on-every-tick
+  hub-beat-on-every-tick \
+  hub-close-all-is-serial \
+  hub-silent-ignores-the-process-lines \
+  hub-config-value-error-escapes \
+  hub-replay-every-time \
+  hub-replay-without-a-journal-marks-history \
+  hub-replay-events-not-marked \
+  hub-journal-not-written \
+  hub-delete-keeps-the-journal \
+  hub-delete-keeps-the-process-log \
+  hub-open-does-not-replay \
+  hub-own-processes-lists-dead-chats \
+  hub-own-processes-forgets-the-run-state \
+  hub-settle-does-not-wait \
+  hub-settle-waits-forever \
+  hub-prompt-drops-the-skills-line \
+  hub-skills-failure-stops-the-turn \
+  hub-no-path-fallback-for-shots \
+  hub-always-not-persisted \
+  hub-always-not-restored \
+  hub-session-not-restored \
+  hub-chat-list-has-no-pending \
+  hub-canvas-port-not-passed \
+  hub-hooks-on-by-default \
+  hub-bridge-accepts-an-unknown-chat \
+  hub-bridge-reads-the-wrong-entry \
+  hub-send-ignores-the-platform-runtime \
+  hub-chat-of-unlocked \
+  hub-resend-on-any-refusal \
+  hub-sweep-skipped \
+  hub-sweep-removes-every-file \
+  hub-stop-task-does-not-wait-for-the-process \
+  hub-sink-runs-inline \
+  hub-fail-start-skips-the-drain \
+  hub-delete-leaves-the-worker \
+  hub-drain-never-waits \
+  hub-sink-after-stop-restarts-worker \
+  hub-sink-after-stop-not-counted \
+  hub-put-after-stop-writes-the-journal \
+  hub-stop-worker-does-not-join \
+  hub-stop-worker-gives-up-silently \
+  hub-stop-worker-queues-a-marker-for-nobody \
+  hub-shutdown-does-not-stop-the-workers \
+  hub-pump-runs-after-shutdown \
+  hub-close-all-does-not-drain \
+  hub-close-all-gives-up-silently \
+  hub-joined-gives-up-silently \
+  hub-replay-leaves-an-unfinished-turn \
+  hub-replay-end-not-journaled \
+  hub-replay-keeps-running-tools \
+  hub-replay-stops-completed-tools-too \
+  hub-replay-reads-the-first-state-of-a-tool \
+  hub-replay-closes-a-finished-turn \
+  hub-replay-end-is-not-failed \
+  hub-start-ignores-a-moved-task \
+  hub-reopen-ignores-a-moved-task \
+  hub-moved-task-keeps-the-old-chat \
+  hub-moved-task-keeps-the-old-normaliser-dir \
+  hub-moved-task-keeps-the-old-entry-dir \
+  hub-missing-task-starts-anyway \
+  hub-task-move-restarts-an-unmoved-chat \
+  hub-missing-task-error-kind-lost \
+  hub-entry-overwrites-a-racing-entry \
+  hub-entry-resolves-the-folder-under-the-lock \
+  hub-bridge-authorized-accepts-an-unknown-chat \
+  hub-bridge-authorized-skips-the-secret \
+  hub-bridge-authorized-reads-the-wrong-entry \
+  hub-hooks-off-ignores-the-space \
+  hub-tick-closes-a-chat-of-a-booked-task \
+  hub-tick-skips-the-recheck \
+  hub-delete-allowed-during-start \
+  hub-stopped-turn-end-keeps-the-slot \
+  hub-dropped-turn-end-frees-a-foreign-slot \
+  hub-follow-task-unserialised \
+  runner-secret-ok-always-true
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -3370,16 +5351,16 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -- app/agent_hub.py tests/test_agent_hub.py tests/fixtures/acp/scenarios/quiet.ndjson tests/fixtures/acp/scenarios/turn_load.ndjson tests/fixtures/acp/scenarios/slow_open.ndjson
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hub with slot queue, turn flow, persisted sessions and way of working" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_hub.py tests/test_agent_hub.py tests/fixtures/acp/scenarios/quiet.ndjson tests/fixtures/acp/scenarios/turn_load.ndjson tests/fixtures/acp/scenarios/slow_open.ndjson
+git add -- app/agent_hub.py app/agent_runner.py tests/test_agent_hub.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hub with slot queue, turn flow, persisted sessions and way of working" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_hub.py app/agent_runner.py tests/test_agent_hub.py
 ```
 
 
 ### Task 4: Routes without sockets: guard, body, dispatch, SSE (`app/agent_routes.py`)
 
-> **Dedicated reviewer: yes** (UI-token guard and SSE generator). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
+> **Dedicated reviewer: yes** (UI-token guard, the bridge route function and SSE generator). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-The route table of spec A6, as pure functions. The guard needs all three: a local `Origin` (`http`, a local host AND this canvas's port; or, with no `Origin`, a local `Referer`), `Sec-Fetch-Site: same-origin`, and the per-process UI token (32 random bytes, url-safe; `X-Deai-UI`; for SSE, where `EventSource` cannot set headers, the token is in the query string and the same origin checks apply). The token is compared as bytes, so a non-ASCII value is a refusal, not a crash. Refusals use the stable codes `foreign-origin` and `ui-token`. The body cap constant (`BODY_MAX`, 64 KiB) lives here; `serve.py` refuses a bigger body with 413 BEFORE reading it (Task 6). Route names follow the spec table: `chat {action}`, `queue {cancel:true}`, `permission {chat, request, option}`, `config {chat, configId, value}`, `batch {add|remove}`, `way {space, way}`. `answer` (elicitation) is an addition the table does not list (see the report of gaps). **The stream.** A fresh tab (no `Last-Event-ID`) gets everything the ring holds; a reconnect inside the ring continues after its id; a reconnect the ring has overrun, or a client from the future (the canvas restarted and `seq` began again), gets one `reset` frame (`{seq, type: 'reset', head, last}`) and then the whole ring; an overrun while the stream waits is handled the same way. The chat then shows what the ring holds, the latest part of the conversation (spec A8a «sleep and wake»): there is no `session/load` reload for an overrun. The `reset` frame carries `id: head-1`, so a reconnect right after it replays the whole ring. `last_event_id()` accepts only short ASCII digits.
+The route table of spec A6, as pure functions, plus the bridge route function. **The bridge.** `bridge(hub, headers, body)` is the function behind `POST /api/agent/bridge`, the one route that is called by the permission bridge of the agent process (`bin/deai-permission-mcp.py`), not by a browser. It takes `X-Deai-Chat` and `X-Deai-Bridge-Secret`, calls `hub.bridge_ask` and returns the body of the chat's answer as `(200, {behavior: …})`; a bad secret or an unknown chat is `(403, {error: 'bridge-secret'})`, a malformed request `(400, {error: 'bad-request'})`; any other exception is NOT turned into an allowance: it is a JSON `(500, {error: 'bridge-error'})` whose log line names only the exception type, and the bridge script reads a non-200 as «deny». `bridge_authorized(hub, headers)` reads the same two headers and asks `Hub.bridge_authorized`; `serve.py` calls it BEFORE it reads the body. Every other route function turns an unexpected exception into `(500, {error: 'agent-error'})` (log: the type only), and a `batch` body that is not a list of strings is `400` `bad-request`. Its body ceiling `BRIDGE_BODY_MAX` is just above the 20 MiB the bridge script itself allows (a 413 would make the bridge deny an honest request); every other route keeps `BODY_MAX`. The secret is never echoed and never logged. There is no `runtime/install` route any more (no adapter).  The guard needs all three: a local `Origin` (`http`, a local host AND this canvas's port; or, with no `Origin`, a local `Referer`), `Sec-Fetch-Site: same-origin`, and the per-process UI token (32 random bytes, url-safe; `X-Deai-UI`; for SSE, where `EventSource` cannot set headers, the token is in the query string and the same origin checks apply). The token is compared as bytes, so a non-ASCII value is a refusal, not a crash. Refusals use the stable codes `foreign-origin` and `ui-token`. The body cap constant (`BODY_MAX`, 64 KiB) lives here; `serve.py` refuses a bigger body with 413 BEFORE reading it (Task 6). Route names follow the spec table: `chat {action}`, `queue {cancel:true}`, `permission {chat, request, option}`, `config {chat, configId, value}`, `batch {add|remove}`, `way {space, way}`. `answer` (elicitation) is an addition the table does not list (see the report of gaps). **The stream.** A fresh tab (no `Last-Event-ID`) gets everything the ring holds; a reconnect inside the ring continues after its id; a reconnect the ring has overrun, or a client from the future (the canvas restarted and `seq` began again), gets one `reset` frame (`{seq, type: 'reset', head, last}`) and then the whole ring; an overrun while the stream waits is handled the same way. The chat then shows what the ring holds, the latest part of the conversation (spec A8a «sleep and wake»): there is no `session/load` reload for an overrun. The `reset` frame carries `id: head-1`, so a reconnect right after it replays the whole ring. `last_event_id()` accepts only short ASCII digits.
 
 **Files:**
 - Create: `app/agent_routes.py`
@@ -3391,6 +5372,7 @@ Create `tests/test_agent_routes.py`:
 
 ```python
 """Маршрути агента (`app/agent_routes.py`): охоронець токена, розбір тіла, коди помилок, SSE-генератор."""
+import io
 import json
 import os
 import shutil
@@ -3404,7 +5386,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
 sys.path.insert(0, HERE)
 import agent_batch  # noqa: E402
-import agent_runtime  # noqa: E402
+import agent_bridge  # noqa: E402
+import agent_policy  # noqa: E402
 import agent_events  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_routes as ar  # noqa: E402
@@ -3491,6 +5474,31 @@ class Routes(Base):
         self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'batch', {'remove': ['c-1']})[1]['pending'], ['c-2'])
         self.assertEqual(ar.get(hub, hub.runtime, 's', 't', 'batch')[1]['pending'], ['c-2'])
 
+    def test_a_batch_body_that_is_not_a_list_of_names_is_a_400_never_a_crash(self):
+        hub = self.make()
+        ar.post(hub, hub.runtime, 's', 't', 'batch', {'add': ['c-1']})
+        for body in ({'remove': [{}]}, {'remove': [['x']]}, {'remove': 'c-1'}, {'remove': None}, {'remove': {'c-1': 1}}, {'add': [5]}, {'add': 'c-2'}, {'add': [None]}):
+            self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'batch', body), (400, {'error': 'bad-request', 'detail': ''}), body)
+        self.assertEqual(ar.get(hub, hub.runtime, 's', 't', 'batch')[1]['pending'], ['c-1'], 'відмова нічого не змінила')
+
+    def test_a_failure_that_is_not_a_hub_error_passes_through_untouched(self):
+        """Центральні відповіді `serve.py` (`SpacesError`, `NoTask`, …) знають свої коди: маршрути їх не ковтають; «500» для решти ставить `serve.py`."""
+        class Boom:
+            def send(self, *a):
+                raise RuntimeError('x')
+
+            def set_way(self, *a):
+                raise OSError('x')
+
+            def chats(self, *a):
+                raise ValueError('x')
+        with self.assertRaises(RuntimeError):
+            ar.post(Boom(), None, 's', 't', 'send', {'text': 'go'})
+        with self.assertRaises(OSError):
+            ar.post_way(Boom(), {'space': 's', 'way': 'inside'})
+        with self.assertRaises(ValueError):
+            ar.get(Boom(), None, 's', 't', 'chats')
+
     def test_config_rejects_unknown_option_and_bypass(self):
         hub = self.make()
         chat = ar.post(hub, hub.runtime, 's', 't', 'chat', {'action': 'new'})[1]['chat']['id']
@@ -3519,7 +5527,7 @@ class Routes(Base):
             def send(self, *a):
                 raise agent_hub.HubError(self.code, 'why')
         for code, status in (('no-chat', 404), ('not-found', 404), ('busy', 409), ('limit', 429), ('empty', 400), ('bad-config', 400), ('bad-option', 400),
-                             ('bad-answer', 400), ('bad-way', 400), ('runtime-not-ready', 409), ('process', 502), ('auth', 401), ('never-heard-of-it', 500)):
+                             ('bad-answer', 400), ('bad-way', 400), ('bad-request', 400), ('runtime-not-ready', 409), ('process', 502), ('auth', 401), ('never-heard-of-it', 500)):
             self.assertEqual(ar.post(Stub(code), None, 's', 't', 'send', {'text': 'go'}), (status, {'error': code, 'detail': 'why'}), code)
 
     def test_the_text_of_a_send_is_capped(self):
@@ -3542,79 +5550,95 @@ class Routes(Base):
         self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'permission', {'chat': chat, 'request': 'r9', 'option': 'allow_once'})[0], 404)
 
 
-class InstallVsAgents(Base):
-    """`POST runtime/install` і живі адаптери: справжній `Runtime` (з підробленим npm) і справжній hub із фальшивим агентом. Адаптер тієї ж версії
-    (змінився lock) підміняється ЛИШЕ коли немає ні ходів, ні черги, ні живих процесів; простоюючі чати route закриває сам."""
+class Bridge(unittest.TestCase):
+    """`POST /api/agent/bridge`: вхід моста дозволів (процес `claude`, не браузер) без охоронця UI-токена; автентифікація — секрет чату."""
+    H = {'X-Deai-Chat': 'a-1', 'X-Deai-Bridge-Secret': 'sekret-value'}
 
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix='inst-')
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.repo, self.rhome, self.npm_calls, self.during_npm = os.path.join(self.tmp, 'repo'), os.path.join(self.tmp, 'rhome'), [], lambda: None
-        pkg = agent_runtime.PACKAGE.split('/')
-        self.write(os.path.join(self.repo, agent_runtime.PIN_DIR, 'package.json'), json.dumps({'dependencies': {agent_runtime.PACKAGE: '1.2.3'}}))
-        self.write(os.path.join(self.repo, agent_runtime.PIN_DIR, 'package-lock.json'), json.dumps({'lockfileVersion': 3, 'packages': {'x': 1}}))
-        old = os.path.join(self.rhome, 'agents', 'claude-acp', '1.2.3')                       # той самий адаптер, lock змінився
-        self.write(os.path.join(old, 'node_modules', *pkg, 'package.json'), json.dumps({'bin': 'x.js'}))
-        self.write(os.path.join(old, 'node_modules', *pkg, 'x.js'), '//')
-        self.mark = os.path.join(old, agent_runtime.LOCK_MARK)
-        self.write(self.mark, 'old-lock')
+    class Hub:
+        def __init__(self, exc=None):
+            self.exc, self.seen = exc, []
 
-    @staticmethod
-    def write(path, text):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(text)
+        def bridge_ask(self, chat_id, secret, payload):
+            self.seen.append((chat_id, secret, payload))
+            if self.exc:
+                raise self.exc
+            return {'behavior': 'allow', 'updatedInput': payload.get('input')}
 
-    def runtime(self, hub):
-        def run(argv, timeout, env=None, cwd=None):
-            if not argv[0].endswith('npm'):
-                return None, '', ''
-            self.npm_calls.append(cwd)
-            self.during_npm()
-            d = os.path.join(cwd, 'node_modules', *agent_runtime.PACKAGE.split('/'))
-            self.write(os.path.join(d, 'package.json'), json.dumps({'bin': {'claude-agent-acp': 'dist/index.js'}}))
-            self.write(os.path.join(d, 'dist', 'index.js'), '// adapter')
-            return 0, '', ''
-        return agent_runtime.Runtime(home=self.rhome, repo_root=self.repo, find_node=lambda n: '/n/' + n, run=run, environ={'PATH': '/usr/bin', 'HOME': self.tmp},
-                                     which=lambda n: None, claude_candidates=(), login_shell_cmd=lambda n: '', spawn=lambda fn: fn(),
-                                     busy=lambda: hub.busy() + hub.live_count())            # так само складає `serve._agent_install_busy`
+    def test_the_body_of_the_chat_answer_is_returned_as_is_with_200(self):
+        hub = self.Hub()
+        st, body = ar.bridge(hub, self.H, {'tool_name': 'Write', 'input': {'x': 1}})
+        self.assertEqual((st, body), (200, {'behavior': 'allow', 'updatedInput': {'x': 1}}))
+        self.assertEqual(hub.seen, [('a-1', 'sekret-value', {'tool_name': 'Write', 'input': {'x': 1}})])
 
-    def mark_text(self):
-        with open(self.mark, encoding='utf-8') as f:
-            return f.read().strip()
+    def test_a_bad_secret_is_403_with_a_stable_code_that_never_echoes_the_secret(self):
+        st, body = ar.bridge(self.Hub(agent_bridge.BadSecret()), self.H, {})
+        self.assertEqual((st, body), (403, {'error': 'bridge-secret'}))
+        self.assertNotIn('sekret', json.dumps(body))
 
-    def test_idle_chats_are_closed_and_then_the_install_goes_through(self):
-        hub = self.make('turn_text')
-        t1 = hub.send('s', 't', 'go')
-        self.assertTrue(self.finished('s', 't', t1['id']))
-        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
-        rt = self.runtime(hub)
-        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'started'}))
-        self.assertEqual(self.chat_of('s', 't').state, 'closed')
-        self.assertEqual(self.mark_text(), agent_runtime.lock_hash(self.repo), 'адаптер підмінено')
-        self.assertEqual(rt.job, {'state': 'idle', 'error': None})
-        self.assertEqual([e['reason'] for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'closed'], ['install'])
+    def test_a_malformed_request_is_400(self):
+        st, body = ar.bridge(self.Hub(agent_policy.PolicyError('bad-request')), self.H, {})
+        self.assertEqual((st, body), (400, {'error': 'bad-request'}))
 
-    def test_a_running_turn_refuses_the_install_as_a_normal_result_and_nothing_is_touched(self):
-        hub = self.make('cancel')
-        self.running('s', 't')
-        rt = self.runtime(hub)
-        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'busy'}))
-        self.assertEqual((self.npm_calls, self.mark_text(), self.chat_of('s', 't').state), ([], 'old-lock', 'waiting'))
-        hub.cancel('s', 't')
+    def test_any_other_error_is_a_500_that_is_not_an_allow_and_only_its_type_is_logged(self):
+        with mock.patch('sys.stderr', io.StringIO()) as err:
+            st, body = ar.bridge(self.Hub(RuntimeError('boom SECRET-TEXT /some/path')), self.H, {})
+        self.assertEqual((st, body), (500, {'error': 'bridge-error'}))
+        self.assertEqual(err.getvalue(), 'agent: bridge failed (RuntimeError)\n')
 
-    def test_a_chat_opened_while_npm_works_makes_the_final_recheck_refuse(self):
-        hub = self.make('turn_text')
-        rt = self.runtime(hub)
+    def test_the_headers_are_found_in_any_case_and_missing_ones_are_empty_strings(self):
+        hub = self.Hub()
+        ar.bridge(hub, {'x-deai-chat': 'a-2', 'x-deai-bridge-secret': 's'}, {})
+        ar.bridge(hub, {}, {})
+        self.assertEqual([(c, s) for c, s, _ in hub.seen], [('a-2', 's'), ('', '')])
 
-        def open_a_chat():
-            cid = hub.new_chat('s', 't')['id']
-            hub._open(hub._entry('s', 't', cid))
-        self.during_npm = open_a_chat
-        self.assertEqual(ar.post(hub, rt, '', '', 'runtime/install', {}), (200, {'result': 'started'}))
-        self.assertEqual(rt.job, {'state': 'failed', 'error': 'busy'})
-        self.assertEqual(self.mark_text(), 'old-lock', 'під живим адаптером нічого не підмінено')
-        self.assertFalse(os.path.exists(os.path.join(self.rhome, 'agents', 'claude-acp', '1.2.3.installing')))
+    def test_the_body_ceiling_covers_the_twenty_megabytes_of_the_bridge_script(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('permission_mcp', os.path.join(os.path.dirname(HERE), 'bin', 'deai-permission-mcp.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertGreaterEqual(ar.BRIDGE_BODY_MAX, mod.MAX)
+        self.assertEqual(ar.BRIDGE_PATH, '/api/agent/bridge')
+
+
+class BridgeThroughTheHub(Base):
+    def test_an_unknown_chat_and_a_wrong_secret_look_the_same(self):
+        hub = self.make()
+        chat = hub.new_chat('s', 't')['id']
+        hub._chat_of(hub._entry('s', 't', chat))
+        for cid in ('a-nope', chat, None, 5):
+            with self.assertRaises(agent_bridge.BadSecret, msg=repr(cid)):
+                hub.bridge_ask(cid, 'wrong', {'tool_name': 'Write', 'input': {}})
+
+
+class BridgeSecretBeforeTheBody(Base):
+    def test_the_secret_check_knows_the_secret_of_the_chat_and_nobody_else(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        secret = hub._chat_of(hub._entry('s', 't', cid))._secret.new()
+        self.assertTrue(hub.bridge_authorized(cid, secret))
+        for chat_id, given in ((cid, 'wrong'), (cid, ''), (cid, None), ('a-ffffffffffff', secret), (None, secret), (5, secret)):
+            self.assertFalse(hub.bridge_authorized(chat_id, given), (chat_id, given))
+        hub._chat_of(hub._entry('s', 't', cid))._secret.revoke()
+        self.assertFalse(hub.bridge_authorized(cid, secret), 'секрет зупиненого процесу вже не чинний')
+
+    def test_the_route_helper_reads_the_two_headers_in_any_case(self):
+        class Hub:
+            def bridge_authorized(self, chat_id, secret):
+                return (chat_id, secret) == ('a-1', 's')
+        self.assertTrue(ar.bridge_authorized(Hub(), {'X-Deai-Chat': 'a-1', 'X-Deai-Bridge-Secret': 's'}))
+        self.assertTrue(ar.bridge_authorized(Hub(), {'x-deai-chat': 'a-1', 'x-deai-bridge-secret': 's'}))
+        self.assertFalse(ar.bridge_authorized(Hub(), {}))
+        self.assertFalse(ar.bridge_authorized(Hub(), {'X-Deai-Chat': 'a-1'}))
+
+
+def limit(polls=40):
+    """`stop()` для генератора потоку: після `polls` перевірок потік закінчується, тож зламаний потік дає падіння тесту, а не вічне очікування."""
+    n = [0]
+
+    def stop():
+        n[0] += 1
+        return n[0] > polls
+    return stop
 
 
 class Stream(unittest.TestCase):
@@ -3629,23 +5653,29 @@ class Stream(unittest.TestCase):
 
     def test_replays_after_last_id_then_pings(self):
         r = self.ring(3)
-        g = ar.stream(r, 1, lambda: False, ping_s=0.2, wait_s=0.1)
+        polls = [0]
+
+        def stop():                                    # потік без пінгів не висить, а закінчується: тест падає, а не чекає вічно
+            polls[0] += 1
+            return polls[0] > 20
+
+        g = ar.stream(r, 1, stop, ping_s=0.2, wait_s=0.1)
         frames = [next(g), next(g)]
         self.assertTrue(frames[0].startswith(b'id: 2\n'))
         self.assertTrue(frames[1].startswith(b'id: 3\n'))
-        self.assertEqual(next(g), agent_events.PING)
+        self.assertEqual(next(g, None), agent_events.PING)
 
     def test_a_fresh_tab_gets_everything_the_ring_holds_and_no_reset_even_when_it_was_overrun(self):
         r = self.ring(5, maxlen=2)
-        g = ar.stream(r, 0, lambda: False, ping_s=0.2, wait_s=0.1)
+        g = ar.stream(r, 0, limit(), ping_s=0.2, wait_s=0.1)
         self.assertEqual(self.ids([next(g), next(g)]), [4, 5])
         self.assertEqual(next(g), agent_events.PING)
-        g = ar.stream(r, None, lambda: False, ping_s=0.2, wait_s=0.1)
+        g = ar.stream(r, None, limit(), ping_s=0.2, wait_s=0.1)
         self.assertEqual(self.ids([next(g), next(g)]), [4, 5])
 
     def test_a_reconnect_the_ring_has_overrun_gets_reset_then_the_whole_ring(self):
         r = self.ring(5, maxlen=2)
-        g = ar.stream(r, 1, lambda: False, ping_s=0.2, wait_s=0.1)
+        g = ar.stream(r, 1, limit(), ping_s=0.2, wait_s=0.1)
         first = next(g)
         self.assertIn(b'event: reset', first)
         self.assertIn(b'"head":4', first)
@@ -3653,28 +5683,28 @@ class Stream(unittest.TestCase):
 
     def test_a_reconnect_with_the_id_of_the_reset_frame_replays_the_whole_ring(self):
         r = self.ring(5, maxlen=2)
-        first = next(ar.stream(r, 1, lambda: False, ping_s=0.2, wait_s=0.1))
+        first = next(ar.stream(r, 1, limit(), ping_s=0.2, wait_s=0.1))
         rid = self.ids([first])[0]                       # саме це число браузер пришле як `Last-Event-ID`
         self.assertEqual(rid, r.head - 1)
-        g = ar.stream(r, rid, lambda: False, ping_s=0.2, wait_s=0.1)
+        g = ar.stream(r, rid, limit(), ping_s=0.2, wait_s=0.1)
         frames = [next(g), next(g)]
         self.assertEqual(self.ids(frames), [4, 5])
         self.assertFalse([f for f in frames if b'event: reset' in f], 'вдруге reset не потрібен')
 
     def test_a_reconnect_within_the_ring_gets_no_reset(self):
         r = self.ring(5, maxlen=3)
-        g = ar.stream(r, 3, lambda: False, ping_s=0.2, wait_s=0.1)
+        g = ar.stream(r, 3, limit(), ping_s=0.2, wait_s=0.1)
         self.assertEqual(self.ids([next(g), next(g)]), [4, 5])
 
     def test_a_client_from_before_a_canvas_restart_gets_reset_not_silence(self):
         r = self.ring(2)
-        g = ar.stream(r, 4000, lambda: False, ping_s=0.2, wait_s=0.1)       # `Last-Event-ID` більший за весь `seq` нового кільця
+        g = ar.stream(r, 4000, limit(), ping_s=0.2, wait_s=0.1)       # `Last-Event-ID` більший за весь `seq` нового кільця
         self.assertIn(b'event: reset', next(g))
         self.assertEqual(self.ids([next(g), next(g)]), [1, 2])
 
     def test_a_client_overrun_while_waiting_gets_reset_then_the_ring(self):
         r = self.ring(2, maxlen=2)
-        g = ar.stream(r, 2, lambda: False, ping_s=5, wait_s=0.5)
+        g = ar.stream(r, 2, limit(), ping_s=5, wait_s=0.5)
 
         def flood():
             for i in range(5):
@@ -3685,14 +5715,14 @@ class Stream(unittest.TestCase):
 
     def test_live_event_wakes_the_stream(self):
         r = self.ring(0)
-        g = ar.stream(r, 0, lambda: False, ping_s=5, wait_s=0.5)
+        g = ar.stream(r, 0, limit(), ping_s=5, wait_s=0.5)
         threading.Timer(0.1, lambda: r.append({'type': 'agent_text', 'text': 'x'})).start()
         self.assertIn(b'event: agent_text', next(g))
 
     def test_the_defaults_come_from_the_module_constants_at_call_time(self):
         r = self.ring(0)
         with mock.patch.object(ar, 'SSE_PING_S', 0.1), mock.patch.object(ar, 'SSE_WAIT_S', 0.05):
-            self.assertEqual(next(ar.stream(r, 0, lambda: False)), agent_events.PING)
+            self.assertEqual(next(ar.stream(r, 0, limit())), agent_events.PING)
 
     def test_stop_ends_the_stream(self):
         r = self.ring(0)
@@ -3729,21 +5759,28 @@ Create `app/agent_routes.py`:
 """Маршрути режиму агента `/api/agent/*` без HTTP-обгортки: охоронець, розбір тіла, виклики hub. serve.py лише звʼязує їх із сокетом (спека A4/A5/A8a). stdlib."""
 import hmac
 import secrets
+import sys
 import time
 from urllib.parse import urlsplit
 
 import agent_batch
+import agent_bridge
 import agent_events
 import agent_hub
+import agent_policy
 
 #: Стеля тіла `POST /api/agent/*`: `serve.py` відмовляє 413 ДО читання тіла (`Content-Length`), тож тут лише число.
 BODY_MAX = 64 * 1024
+#: Стеля тіла `POST /api/agent/bridge`: міст дозволів (`bin/deai-permission-mcp.py`) сам обмежує рядок 20 МіБ, тож канвас приймає хоч стільки (413 тут
+#: дав би мосту «відмова» на великий, але чесний запит). Лише цей маршрут; решта `/api/agent/*` — `BODY_MAX`.
+BRIDGE_BODY_MAX = 20 * 1024 * 1024 + 4096
+BRIDGE_PATH = '/api/agent/bridge'
 LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
 #: Модульні змінні, а не значення за замовчуванням аргументів: тест SSE скорочує їх, не чекаючи 15 с.
 SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
-         'bad-way': 400, 'runtime-not-ready': 409, 'process': 502, 'auth': 401}
+         'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'process': 502, 'auth': 401}
 
 
 def new_token():
@@ -3796,9 +5833,6 @@ def post(hub, runtime, space, task, path, body):
 
 def _post(hub, runtime, space, task, path, b):
     chat = _s(b, 'chat', 64)
-    if path == 'runtime/install':
-        hub.close_idle('install')            # простоюючі чати біжать із файлів, які оновлення підміняє: закриваємо їх (відкриються самі через `session/load`)
-        return {'result': runtime.install()}       # `busy` (хід іде чи чекає, чат відкрився посеред npm) — звичайний результат, не помилка HTTP
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None)}
     if path == 'cancel':
@@ -3808,12 +5842,14 @@ def _post(hub, runtime, space, task, path, b):
             raise agent_hub.HubError('not-found')
         return {'back': hub.cancel_queue(space, task)}
     if path == 'batch':
-        ids = lambda k: b.get(k) if isinstance(b.get(k), list) else []  # noqa: E731
+        for key in ('add', 'remove'):
+            if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):
+                raise agent_hub.HubError('bad-request')              # не список імен пінів: 400, а не збій
         st = hub.store(hub._task_dir(space, task))
         if 'add' in b:
-            return {'pending': st.add(ids('add'))}
+            return {'pending': st.add(b['add'])}
         if 'remove' in b:
-            return {'pending': st.remove(ids('remove'))}
+            return {'pending': st.remove(b['remove'])}
         raise agent_hub.HubError('not-found')
     if path == 'chat':
         action = _s(b, 'action', 16)
@@ -3837,6 +5873,31 @@ def _post(hub, runtime, space, task, path, b):
         hub.answer_question(space, task, chat, _s(b, 'request', 64), _s(b, 'action', 16), b.get('answers') if isinstance(b.get('answers'), dict) else None)
         return {}
     raise agent_hub.HubError('not-found')
+
+
+def bridge(hub, headers, body):
+    """`POST /api/agent/bridge` → `(status, dict)`. Кличе міст дозволів процесу `claude` (НЕ браузер): тому охоронець UI-токена цей маршрут не стосується, а
+    автентифікація — секрет чату (`X-Deai-Bridge-Secret`) і id чату (`X-Deai-Chat`). Запит блокується, доки дизайнер не відповість; «Стоп», закриття чату,
+    вихід процесу й видалення чату його відпускають (`Chat`). Секрет не потрапляє ні в тіло відповіді, ні в журнал."""
+    get = lambda k: headers.get(k) or headers.get(k.lower()) or ''  # noqa: E731
+    chat_id = get('X-Deai-Chat')
+    secret = get('X-Deai-Bridge-Secret')
+    try:
+        return 200, hub.bridge_ask(chat_id, secret, body)
+    except agent_bridge.BadSecret:
+        return 403, {'error': 'bridge-secret'}
+    except agent_policy.PolicyError:
+        return 400, {'error': 'bad-request'}
+    except Exception as e:  # noqa: BLE001 — НЕ дозвіл: відповідь не 200, і міст трактує її як «відмову»; у журнал лише імʼя винятку
+        print(f'agent: bridge failed ({type(e).__name__})', file=sys.stderr)
+        return 500, {'error': 'bridge-error'}
+
+
+def bridge_authorized(hub, headers):
+    """Секрет мосту з двох заголовків підходить чату? `serve.py` питає це ДО читання тіла `POST /api/agent/bridge`: невпізнаний виклик не змушує канвас
+    вичитувати до 20 МіБ. Саме рішення про запит лишається за `bridge()` (він перевіряє секрет ще раз)."""
+    get = lambda k: headers.get(k) or headers.get(k.lower()) or ''  # noqa: E731
+    return bool(hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret')))
 
 
 def post_way(hub, body):
@@ -3923,7 +5984,7 @@ Run:
 ptest tests.test_agent_routes
 ```
 
-Expected: `Ran 37 tests` … `OK`.
+Expected: `Ran 45 tests` … `OK`.
 
 - [ ] **Step 5: Mutation proof (every part of the guard, the token, error codes, the reset rules of the stream, `Last-Event-ID`)**
 
@@ -3950,11 +6011,25 @@ python3 -B "$MUT/mutate.py" guard-skips-token \
   resume-never-resets \
   stream-skips-the-reset-frame \
   reset-frame-id-is-the-last-event \
-  install-skips-closing-idle-chats \
   stream-misses-an-overrun-while-waiting \
   stream-never-pings \
   last-event-id-any-length \
-  last-event-id-any-digit
+  last-event-id-any-digit \
+  routes-bridge-bad-secret-is-ok \
+  routes-bridge-bad-request-is-ok \
+  routes-bridge-ignores-the-secret-header \
+  routes-bridge-ignores-the-chat-header \
+  routes-bridge-ceiling-small \
+  routes-bridge-swallows-other-errors \
+  routes-bridge-unexpected-error-escapes \
+  routes-bridge-error-is-a-200 \
+  routes-bridge-error-logs-the-message \
+  routes-batch-accepts-junk \
+  routes-bridge-authorized-ignores-the-secret-header \
+  routes-bridge-authorized-ignores-the-chat-header \
+  routes-post-swallows-a-failure \
+  routes-way-swallows-a-failure \
+  routes-get-swallows-a-failure
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -3963,13 +6038,13 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 
 ```bash
 git add -- app/agent_routes.py tests/test_agent_routes.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): route table, UI-token guard and SSE generator" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_routes.py tests/test_agent_routes.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): route table, UI-token guard, bridge route and SSE generator" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_routes.py tests/test_agent_routes.py
 ```
 
 
 ### Task 5: Canvas bridge and way of working (`app/agent_host.py`, `app/spaces.py`)
 
-`CanvasHost` is the only place where the hub touches canvas internals: it resolves a task directory from the space registry, reads local pins (`agent_counts.read_local`), builds the `deai` MCP server record for the agent (the SAME server «Підключити» writes: `agent_clients.PYTHON` and `server_args`, plus `DEAI_PORT` and `DEAI_AGENT_RUNNER=1`, which makes `heartbeat` a no-op, Task 8), builds the system prompt (the frame, a line that the canvas reports the state itself, a line that the `/api/agent/*` control routes are never to be called, and the live guide of the space appended), records beats with `source="runner"` (as the spec says; the runner is the only beat source of a canvas chat because personal hooks are off), runs the turn-end sync for the TURN's task and space (`sync(task_id, task_row, space)` is `serve._autosync_task`, Task 6), and tells whether an EXTERNAL agent works on the same task (a fresh «working» beat that is not ours; beats of another space with the same task id never count). `spaces.way_of` / `set_way` keep the way of working in the space record of `<DEAI_HOME>/spaces.json` (decision 9); an unset way means «Тут» when the runtime is ready, otherwise «Зовні» (decided by the hub).
+`CanvasHost` is the only place where the hub touches canvas internals: it resolves a task directory from the space registry, reads local pins (`agent_counts.read_local`), builds the `deai` MCP server record for the agent (the SAME server «Підключити» writes: `agent_clients.PYTHON` and `server_args`, plus `DEAI_PORT` and `DEAI_AGENT_RUNNER=1`, which makes `heartbeat` a no-op, Task 8), builds the system prompt (the frame, a line that the canvas reports the state itself, a line that the `/api/agent/*` control routes are never to be called, and the live guide of the space appended), records beats with `source="runner"` (as the spec says; the runner is the only beat source of a canvas chat because personal hooks are off), runs the turn-end sync for the TURN's task and space (`sync(task_id, task_row, space)` is `serve._autosync_task`, Task 6), and tells whether an EXTERNAL agent works on the same task (a fresh «working» beat that is not ours; beats of another space with the same task id never count). `spaces.way_of` / `set_way` keep the way of working in the space record of `<DEAI_HOME>/spaces.json` (decision 9); an unset way means «Тут» when the runtime is ready, otherwise «Зовні» (decided by the hub). `skills_line(space)` is the seam of plan A5: the hub puts its result first in every turn; here it returns an empty string.
 
 **Files:**
 - Create: `app/agent_host.py`
@@ -4056,6 +6131,11 @@ class McpRecord(unittest.TestCase):
     def test_a_bad_space_id_is_refused(self):
         with self.assertRaises(ValueError):
             host({}).mcp_servers('bad id; rm')
+
+
+class SkillsSeam(unittest.TestCase):
+    def test_the_skills_line_is_empty_in_this_plan_and_takes_the_space(self):
+        self.assertEqual(host({}).skills_line('s-1'), '')
 
 
 class SystemPrompt(unittest.TestCase):
@@ -4248,6 +6328,10 @@ class CanvasHost:
         text = SYSTEM_PROMPT.format(title=title, task=agent_batch.one(task, 64))
         return text + ('\n\n' + guide if guide else '')
 
+    def skills_line(self, space):
+        """Рядок навичок простору — початок тексту КОЖНОГО ходу (шов: його заповнює план A5, `agent_behaviour.skills_line`); у цьому плані порожній."""
+        return ''
+
     def page_name(self, space, task, it, page):
         t = self.task(space, task)
         return agent_state._page_name(t, it, page) if t else None
@@ -4363,7 +6447,8 @@ python3 -B "$MUT/mutate.py" host-mcp-uses-the-bare-python \
   host-sync-for-the-wrong-space \
   host-sync-for-the-wrong-task \
   way-set-accepts-any \
-  way-of-trusts-garbage
+  way-of-trusts-garbage \
+  host-skills-line-not-empty
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -4378,9 +6463,9 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ### Task 6: Canvas integration in `serve.py`: token, guard, routes, SSE, shutdown, turn-end sync
 
-> **Dedicated reviewer: yes** (UI-token guard over real HTTP, SSE connection, body cap, busy code, process shutdown). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
+> **Dedicated reviewer: yes** (UI-token guard over real HTTP, the bridge exception and its body ceiling, SSE connection, body cap, busy code, process shutdown). After the task commit, a second agent reviews the diff of this task only, before the next task starts.
 
-A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only and its navigations keep `Sec-Fetch-Dest: document`, so after a restart a page script cannot learn the new token: `fetch` never receives it, and the UI recovers by offering a page reload when it gets `ui-token`, plan A3; no code change here) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `runtime/install`, `asks`, `update-*`) go to `_MACHINE_ROUTES` and refuse the task prefix; `way` is a registry route. The body cap (64 KiB) is checked BEFORE the body is read. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM, and SIGHUP (the terminal window was closed), into a normal exit, so a killed canvas does not orphan its agents; a SIGHUP the process deliberately ignores (`nohup` in `start.command`) stays ignored, and SIGINT stays default (`KeyboardInterrupt` still runs `atexit`). **Adapter install.** `_agent()` builds `Runtime(..., busy=_agent_install_busy)`: running turns, queued turns and LIVE adapter processes (idle open chats too, they run from the files an update replaces). `runtime/install` first closes the idle live chats (reason `install`; they reopen with `session/load` on demand), then calls `install()`; `busy` is a normal `{result}`, not an HTTP error, and a chat opened while npm works makes the final re-check refuse with `busy`. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, then (only when the push changed something) the team-dashboard sync, for the turn's own task and space; the quiet variant logs only the exception name and never raises. The dashboard step is the body of `Handler._overview_sync` moved into the module function `_overview_sync_space(space_id)` with every gate kept (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module under `isolation.isolated()`, one sync per space in `_overview_launch`): it pins the given space as the request space for the call, so the provider, the sync key and the CLI arguments are the turn's. The method stays on the Handler as a thin wrapper (external handler stubs list it) and the route calls it exactly once. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake agent through the test seam `DEAI_AGENT_ADAPTER_CMD` (valid only in an isolated run), so no `claude` and no adapter is involved; one test starts a real `serve.py` on a free port in a throwaway home.
+A thin layer plus four small helpers. **Shell.** `GET /app/` and `/app/index.html` carry the per-process token in `<meta name="deai-ui">` only when the request is a browser navigation (`Sec-Fetch-Dest: document`); `curl`, `fetch` and an agent script that downloads the page get no token. The response is never cached (the service worker is network-only, but navigations that go through a service worker do NOT reliably keep `Sec-Fetch-Dest: document`: plan A3 measured `navigate` with an empty destination, and spec A3 requires the token there. The A2 code below stays as it is (a plain `fetch` never receives the token, which is the point); plan A3 changes the shell rule to accept what a service-worker navigation sends and re-tests it, and the UI recovers after a restart by offering a page reload when it gets `ui-token`) and carries `X-Frame-Options: DENY`: step 1 re-checks that nothing in the repo frames `/app/` (at the time of writing only `/commented`, `/it-assets` and module UIs are framed). `/app` without the slash is not the shell. **Routes.** Task-scoped routes take the task from `/t/<task>/api/agent/…` or the `X-Canvas-Task` header (the SSE route needs the prefix: `EventSource` cannot send headers). Machine routes (`runtime`, `asks`, `update-*` and `bridge`) go to `_MACHINE_ROUTES` and refuse the task prefix (the bridge finds its chat by id, never by task); `way` is a registry route. The body cap (64 KiB; 20 MiB for the bridge route only) is checked BEFORE the body is read, and so is the chat secret of the bridge route (`agent_routes.bridge_authorized` on the two headers; a miss is `403` `bridge-secret` through `_refuse_unread`), so an unknown caller cannot make the canvas read 20 MiB. **The bridge exception.** `POST /api/agent/bridge` is handled BEFORE the UI-token guard, by exact path: the agent process has no UI token, and the chat secret (`X-Deai-Bridge-Secret`, checked by `Chat.bridge_ask`) authenticates it. It is the ONLY exception: the central foreign-`Origin` check of `do_POST` still applies (a bridge call carries no `Origin`, a web page does), every other `/api/agent/…` path (also `/api/agent/bridge/more`) still needs the token, and the handler thread blocks until the designer answers (a stop, a close, the exit of the process and the deletion of the chat all release it). Mutation rows pin that the exception cannot widen. A foreign `Origin` on any `/api/agent/` POST is refused by the central check of `do_POST` with the stable code `foreign-origin` (other routes keep their old text). `_update_busy()` returns `agents` while a turn runs or waits. `.dc-agent-batch.json` never enters task commits (`TASK_IGNORE`). **Log.** The SSE query string carries the token, so `Handler.log_message` redacts `token=` (the error ring keeps only `feedback.route_of`, which already drops the query: a test pins that). **Shutdown.** `os.execv` does not run `atexit`, so `_restart_or_flag` closes the chats first; `_install_exit_hooks` registers `atexit` and turns SIGTERM, and SIGHUP (the terminal window was closed), into a normal exit, so a killed canvas does not orphan its agents; a SIGHUP the process deliberately ignores (`nohup` in `start.command`) stays ignored, and SIGINT stays default (`KeyboardInterrupt` still runs `atexit`). **Runtime and test seams.** `_agent()` builds A1's `Runtime(busy=_agent_busy)` (running and queued turns). Test seams, both valid only in an isolated run: `DEAI_AGENT_CLAUDE_CMD` (a JSON argv of the fake `claude`; `Runtime.launch_argv()` returns it) and `DEAI_AGENT_RUNTIME_FAKE=<state>` (`ready`, `no-claude`, `not-logged-in`, `error`; the snapshot has A1's shape `{state, ready, claude, auth}`: no `node`, `adapter`, `job`). The light read `GET /api/agent/runtime?busy=1` (no probe of `claude`) answers `{busy, tasks, idleUpdate}`: the update dialog reads `idleUpdate` there too. **Task delete.** `_task_delete` stops the task's agent (cancel, wait, close chats) BEFORE the trash move (spec A8a). **Turn-end sync.** The body of `POST /api/autosync` becomes three module functions (`_autosync_ai`, `_autosync_push`, `_autosync_task`) that the route and `agent_host` share: AI commit, then the GitLab push when the space's autosync setting is on, then (only when the push changed something) the team-dashboard sync, for the turn's own task and space; the quiet variant logs only the exception name and never raises. The dashboard step is the body of `Handler._overview_sync` moved into the module function `_overview_sync_space(space_id)` with every gate kept (`DC_NO_OVERVIEW`, no `dashboard` provider, a shared module under `isolation.isolated()`, one sync per space in `_overview_launch`): it pins the given space as the request space for the call, so the provider, the sync key and the CLI arguments are the turn's. The method stays on the Handler as a thin wrapper (external handler stubs list it) and the route calls it exactly once. **Guide.** `_live_guide` becomes the module function `_live_guide` (the name stays: a repo guard allows `space_current_task` only inside a function of that name) (the method stays as a wrapper) so the host can append the live guide to the agent's system prompt. Real HTTP tests run the fake `claude` through the test seam `DEAI_AGENT_CLAUDE_CMD`, so no real `claude` is involved and the permission bridge is the real script talking to the real route; one test class starts a real `serve.py` on a free port in a throwaway home. The audit `tests/test_originals_gone.py` pins the one `provider('dashboard')` call without a space: its key moves from `Handler._overview_sync` to `_overview_sync_space` (the dashboard step is a module function now).
 
 **Files:**
 - Modify: `app/serve.py`
@@ -4401,8 +6486,8 @@ Create `tests/test_agent_http.py`:
 
 ```python
 """Режим агента по HTTP: токен UI в оболонці, охоронець маршрутів, відправка пачки → хід → результат, SSE, журнал без токена, стеля тіла, кінець
-ходу, зупинка при видаленні задачі, перезапуск і SIGTERM. Справжнього `claude` і адаптера нема: `DEAI_AGENT_ADAPTER_CMD` (лише в ізольованому
-прогоні) веде на фальшивого агента з `tests/fixtures/acp/`."""
+ходу, міст дозволів, зупинка при видаленні задачі, перезапуск і SIGTERM. Справжнього `claude` нема: `DEAI_AGENT_CLAUDE_CMD` (JSON-argv, лише в
+ізольованому прогоні) веде на фальшивого `claude` з `tests/fixtures/claude/`."""
 import http.client
 import io
 import json
@@ -4410,7 +6495,9 @@ import os
 import signal
 import socket
 import subprocess
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -4422,30 +6509,35 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
 import serve  # noqa: E402
 import agent_routes  # noqa: E402
 import agent_runtime  # noqa: E402
 import feedback  # noqa: E402
+import scenarios  # noqa: E402
 import spaces  # noqa: E402
 import spaces_guard  # noqa: E402
 import task_trash  # noqa: E402
 import test_spaces_serve as base  # noqa: E402  (модуль, не клас: його тести тут не збираються вдруге)
 
-FAKE = os.path.join(HERE, 'fixtures', 'acp', 'fake_agent.py')
 _REAL = None
+_SC = None
 
 
 def setUpModule():
-    global _REAL
+    global _REAL, _SC
     _REAL = spaces_guard.snapshot()
+    _SC = tempfile.mkdtemp(prefix='agent-http-sc-')
 
 
 def tearDownModule():
+    shutil.rmtree(_SC, True)
     spaces_guard.assert_untouched(_REAL)
 
 
 def scenario(name):
-    return json.dumps([sys.executable, '-B', FAKE, os.path.join(HERE, 'fixtures', 'acp', 'scenarios', name + '.ndjson')])
+    """Значення `DEAI_AGENT_CLAUDE_CMD`: фальшивий `claude` із цим сценарієм (A1: `scenarios.seam_argv`; прапори `claude` дописує бігун)."""
+    return json.dumps(scenarios.seam_argv(scenarios.write_scenario(_SC, name), os.path.join(_SC, name + '.log')))
 
 
 def wait_for(pred, timeout=10.0):
@@ -4477,7 +6569,7 @@ class Http(base.Fixture):
     def setUp(self):
         super().setUp()
         self.addCleanup(self._reset)
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('turn_text')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('turn_text')
         serve._AGENT = None
         for f in (os.path.join(self.a_dir, '.dc-agent-batch.json'), os.path.join(self.x_dir, '.dc-agent-batch.json'),
                   os.path.join(spaces.home(), 'agent', 'chats.json')):      # теки класу спільні для тестів: кожен тест починає з чистої пачки й списку чатів
@@ -4487,10 +6579,15 @@ class Http(base.Fixture):
         self.document = {'Sec-Fetch-Dest': 'document'}
 
     def _reset(self):
-        if serve._AGENT is not None and not isinstance(serve._AGENT, mock.Mock):
-            serve._AGENT.shutdown()
+        hub = serve._AGENT
+        real = hub is not None and not isinstance(hub, mock.Mock)
+        mine = {'agent-events-' + i for i in hub._entries} | {'agent-release'} if real else set()
+        if real:
+            hub.shutdown()
         serve._AGENT = None
-        os.environ.pop('DEAI_AGENT_ADAPTER_CMD', None)
+        os.environ.pop('DEAI_AGENT_CLAUDE_CMD', None)
+        if real:         # пізня подія чату не має пережити тест: вона нарахувала б синк (і зламала б підміни) вже в наступному
+            self.assertTrue(wait_for(lambda: not [t for t in threading.enumerate() if t.name in mine or t.name == 'agent-start'], 5), 'потоки хабу пережили вимкнення')
 
     def call(self, method, path, body=None, headers=None):
         h = dict(self.hdr if headers is None else headers)
@@ -4576,7 +6673,7 @@ class AgentHttp(Http):
         self.assertEqual((r.status, json.loads(r.read())['error']), (403, 'ui-token'))
 
     def test_post_from_foreign_origin_is_403_with_the_stable_code(self):
-        for path in ('/t/a/api/agent/batch', '/api/agent/way', '/api/agent/runtime/install'):
+        for path in ('/t/a/api/agent/batch', '/api/agent/way', '/api/agent/bridge'):
             self.assertEqual(self.call('POST', path, {}, dict(self.hdr, Origin='https://evil.example')), (403, {'ok': False, 'error': 'foreign-origin'}), path)
         self.assertEqual(self.call('POST', '/api/task-switch', {}, dict(self.hdr, Origin='https://evil.example'))[1]['error'], 'foreign origin')   # решта — як досі
 
@@ -4597,6 +6694,32 @@ class AgentHttp(Http):
         self.assertEqual(conn.getresponse().status, 413)
 
     # ---------- пачка й хід ----------
+
+    def test_a_batch_body_with_junk_is_a_json_400_not_a_dropped_connection(self):
+        for body in ({'remove': [{}]}, {'remove': [['x']]}, {'remove': 'c-1'}, {'add': [1]}):
+            st, d = self.call('POST', '/t/a/api/agent/batch', body)
+            self.assertEqual((st, d['error']), (400, 'bad-request'), body)
+        self.assertEqual(self.call('POST', '/t/a/api/agent/batch', {'add': ['c-1']})[1]['pending'], ['c-1'])
+
+    def test_an_unexpected_failure_in_a_route_is_a_json_500_and_only_its_type_is_logged(self):
+        err = Stderr(self)
+        with mock.patch.object(serve.agent_hub.Hub, 'send', side_effect=RuntimeError('SECRET-TEXT')):
+            st, d = self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertEqual((st, d['error']), (500, 'agent-error'))
+        self.assertIn('route failed (RuntimeError)', err.text())
+        self.assertNotIn('SECRET-TEXT', err.text())
+        with mock.patch.object(serve.agent_hub.Hub, 'asks', side_effect=RuntimeError('SECRET-TEXT')):
+            st, d = self.call('GET', '/api/agent/asks')                      # читання теж: JSON, а не обірване зʼєднання
+        self.assertEqual((st, d['error']), (500, 'agent-error'))
+        self.assertNotIn('SECRET-TEXT', err.text())
+
+    def test_a_registry_failure_keeps_its_central_code_and_other_failures_are_a_500(self):
+        err = spaces.SpacesError('spaces-unreadable', '/x/y')
+        with mock.patch.object(serve.agent_host.CanvasHost, 'task_dir', side_effect=err):
+            st, d = self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+            st2, d2 = self.call('GET', '/t/a/api/agent/batch')
+        self.assertEqual((st, d['code']), (503, 'spaces-unreadable'))
+        self.assertEqual((st2, d2['code']), (503, 'spaces-unreadable'))
 
     def test_runtime_is_ready_through_the_test_seam(self):
         st, d = self.call('GET', '/api/agent/runtime')
@@ -4649,8 +6772,10 @@ class AgentHttp(Http):
     def test_a_closed_tab_ends_the_stream_quietly(self):
         err = Stderr(self)
         chat = self.turn_chat()
-        handlers = lambda: sum(1 for t in threading.enumerate() if 'process_request_thread' in t.name)  # noqa: E731
-        self.assertTrue(wait_for(lambda: handlers() == 0, 5))        # усі попередні запити відпрацювали
+        # чужі потоки-обробники (сервери інших тестів цього процесу) не рахуємо: лише ті, що зʼявилися після цієї точки
+        before = [t for t in threading.enumerate() if 'process_request_thread' in t.name]       # самі обʼєкти: ідентифікатор потоку може повторитись
+        handlers = lambda: sum(1 for t in threading.enumerate() if 'process_request_thread' in t.name and t not in before)  # noqa: E731
+        self.assertTrue(wait_for(lambda: handlers() == 0, 5))        # усі попередні запити цього сервера відпрацювали
         with mock.patch.object(agent_routes, 'SSE_PING_S', 0.05), mock.patch.object(agent_routes, 'SSE_WAIT_S', 0.05):
             s = socket.create_connection(('127.0.0.1', self.port), timeout=5)
             s.sendall((f'GET /t/a/api/agent/events?chat={chat}&token={serve.UI_TOKEN} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n'
@@ -4858,24 +6983,33 @@ class AgentHttp(Http):
         self.assertEqual([c.args[0] for c in sig.call_args_list], [signal.SIGTERM])
 
     def test_the_runtime_seam_makes_the_runtime_say_a_state_without_probing_but_only_when_isolated(self):
-        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-installed'
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-claude'
         self.addCleanup(os.environ.pop, 'DEAI_AGENT_RUNTIME_FAKE', None)
         serve._AGENT = None
         snap = self.call('GET', '/api/agent/runtime')[1]
-        self.assertEqual((snap['state'], snap['ready'], snap['adapter']['state']), ('not-installed', False, 'not-installed'))
+        self.assertEqual((snap['state'], snap['ready'], snap['claude']['found']), ('no-claude', False, False))
+        self.assertEqual(set(snap) - {'ok', 'busy', 'idleUpdate'}, {'state', 'ready', 'claude', 'auth', 'seam'}, 'форма A1: без `node`, `adapter`, `job`; шов `DEAI_AGENT_CLAUDE_CMD` видно')
+        self.assertIs(snap['seam'], True)
+        os.environ.pop('DEAI_AGENT_CLAUDE_CMD')
+        serve._AGENT = None
+        self.assertNotIn('seam', self.call('GET', '/api/agent/runtime')[1], 'без шва `claude` ключа нема')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('turn_text')
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-logged-in'
+        serve._AGENT = None
+        self.assertEqual(self.call('GET', '/api/agent/runtime')[1]['auth']['state'], 'logged-out')
         os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-such-state'
         serve._AGENT = None
         self.assertTrue(self.call('GET', '/api/agent/runtime')[1]['ready'], 'неназваний стан ігнорується')
-        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-installed'
+        os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-claude'
         serve._AGENT = None
         with mock.patch.object(serve.isolation, 'isolated', return_value=False):
             self.assertIsInstance(serve._agent().runtime, agent_runtime.Runtime, 'поза ізольованим прогоном змінна не діє')
 
     def test_the_light_busy_read_does_not_probe_the_runtime(self):
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         hub = serve._agent()
         with mock.patch.object(hub.runtime, 'snapshot', side_effect=AssertionError('probe')):
-            self.assertEqual(self.call('GET', '/api/agent/runtime?busy=1')[1], {'ok': True, 'busy': 0, 'tasks': []})
+            self.assertEqual(self.call('GET', '/api/agent/runtime?busy=1')[1], {'ok': True, 'busy': 0, 'tasks': [], 'idleUpdate': {'state': 'none', 'code': None}})
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
         with mock.patch.object(hub.runtime, 'snapshot', side_effect=AssertionError('probe')):
@@ -4883,14 +7017,12 @@ class AgentHttp(Http):
         self.assertEqual((d['busy'], [t['task'] for t in d['tasks']]), (1, ['a']))
         self.call('POST', '/t/a/api/agent/cancel')
 
-    def test_the_install_sensor_counts_idle_chats_and_turns_and_is_what_the_runtime_asks(self):
-        self.assertEqual(serve._agent_install_busy(), 0)         # вузла ще нема
-        chat = self.turn_chat()
-        self.assertTrue(wait_for(lambda: serve._AGENT.busy() == 0 and serve._AGENT.live_count() == 1))
-        self.assertEqual(serve._agent_install_busy(), 1, 'простоюючий відкритий чат — живий процес під файлами адаптера')
-        self.assertEqual(serve._agent().runtime._busy(), 1, 'Runtime питає саме його')
-        serve._AGENT.close_idle('install')
-        self.assertEqual(serve._agent_install_busy(), 0)
+    def test_the_runtime_asks_the_agent_busy_sensor(self):
+        self.assertEqual(serve._agent_busy(), 0)                 # вузла ще нема
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._agent_busy() == 1))
+        self.assertEqual(serve._agent().runtime.busy(), 1, 'Runtime питає саме його')
+        self.call('POST', '/t/a/api/agent/cancel')
 
     def test_exit_hooks_outside_the_main_thread_do_not_raise(self):
         done = []
@@ -4919,11 +7051,116 @@ class AgentHttp(Http):
         self.assertEqual(self.call('GET', '/t/a/api/agent/runtime')[0], 400)
 
     def test_update_is_busy_while_a_turn_runs_and_free_after_cancel(self):
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
         self.call('POST', '/t/a/api/agent/cancel')
         self.assertTrue(wait_for(lambda: serve._update_busy() is None))
+
+
+class Bridge(Http):
+    """`POST /api/agent/bridge` по HTTP: міст дозволів справжнього процесу (фальшивий `claude` кличе справжній `bin/deai-permission-mcp.py`)."""
+
+    def bridge_call(self, body=None, headers=None, length=None):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        data = json.dumps(body if body is not None else {'tool_name': 'Write', 'input': {'file_path': '/x'}}).encode()
+        h = {'Content-Type': 'application/json', 'Content-Length': str(len(data) if length is None else length)}
+        h.update(headers or {})
+        conn.putrequest('POST', '/api/agent/bridge', skip_accept_encoding=True)
+        for k, v in h.items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        if length is None:
+            try:
+                conn.send(data)
+            except (ConnectionResetError, BrokenPipeError):
+                pass                              # відмову ДО читання тіла сервер шле й закриває зʼєднання: велике тіло клієнт ще дописує, а відповідь уже чекає
+        r = conn.getresponse()
+        out = r.read().decode()
+        conn.close()
+        return r.status, (json.loads(out) if out else {})
+
+    def waiting(self):
+        rows = self.call('GET', '/t/a/api/agent/chats')[1].get('chats') or []
+        return rows[0] if rows and rows[0]['live'] == 'waiting' else None
+
+    def test_a_real_permission_request_goes_through_the_bridge_to_the_designer_and_back(self):
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('perm_write')
+        self.assertEqual(self.call('POST', '/t/a/api/agent/send', {'text': 'go'})[0], 200)
+        row = wait_for(self.waiting)
+        self.assertIsNotNone(row, 'міст дістався канваса, чат чекає дизайнера')
+        self.assertEqual([p['type'] for p in row['pending']], ['permission'])
+        st, _d = self.call('POST', '/t/a/api/agent/permission', {'chat': row['id'], 'request': row['pending'][0]['request'], 'option': 'allow_once'})
+        self.assertEqual(st, 200)
+        last = wait_for(self.last)
+        self.assertIsNotNone(last)
+        self.assertIn(last['state'], ('done', 'partial'))
+        log = [json.loads(ln) for ln in open(os.path.join(_SC, 'perm_write.log'), encoding='utf-8')]
+        self.assertEqual([m['msg']['body']['behavior'] for m in log if m['kind'].startswith('bridge:')], ['allow'])
+
+    def test_a_stop_releases_the_waiting_bridge_request_with_a_denial(self):
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertIsNotNone(wait_for(self.waiting))
+        self.call('POST', '/t/a/api/agent/cancel')
+        self.assertIsNotNone(wait_for(self.last))
+        self.assertEqual(self.last()['state'], 'cancelled')
+        log = [json.loads(ln) for ln in open(os.path.join(_SC, 'long_perm.log'), encoding='utf-8')]
+        self.assertEqual([m['msg']['body']['behavior'] for m in log if m['kind'].startswith('bridge:')], ['deny'])
+
+    def test_the_route_needs_no_ui_token_but_needs_the_chat_secret(self):
+        for headers in ({}, {'X-Deai-Chat': 'a-nope', 'X-Deai-Bridge-Secret': 'x'}, {'X-Deai-Chat': 'a-nope'}):
+            st, d = self.bridge_call(headers=headers)
+            self.assertEqual((st, d['error']), (403, 'bridge-secret'), headers)
+
+    def test_a_wrong_secret_is_refused_before_the_body_is_read(self):
+        """Тіло заявлене в 5 МіБ і не надіслане: сервер, що спробував би його вичитати, чекав би (таймаут сокета тесту), а не відповів."""
+        st, d = self.bridge_call(length=5 * 1024 * 1024, headers={'X-Deai-Chat': 'a-000000000000', 'X-Deai-Bridge-Secret': 'wrong'})
+        self.assertEqual((st, d['error']), (403, 'bridge-secret'))
+
+    def test_the_bridge_is_a_machine_route_that_refuses_the_task_prefix(self):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.request('POST', '/t/a/api/agent/bridge', b'{}', {'Content-Type': 'application/json', 'X-Deai-Chat': 'a-000000000000', 'X-Deai-Bridge-Secret': 'x'})
+        r = conn.getresponse()
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.bridge_call(headers={'X-Deai-Chat': 'a-000000000000', 'X-Deai-Bridge-Secret': 'x'})[0], 403, 'без префікса маршрут є')
+
+    def test_an_unexpected_failure_in_the_bridge_is_a_json_500_that_is_not_an_allow(self):
+        serve._agent(self.port)
+        err = Stderr(self)
+        with mock.patch.object(serve.agent_hub.Hub, 'bridge_authorized', return_value=True), \
+                mock.patch.object(serve.agent_hub.Hub, 'bridge_ask', side_effect=RuntimeError('SECRET-TEXT')):
+            st, d = self.bridge_call(headers={'X-Deai-Chat': 'a-000000000000', 'X-Deai-Bridge-Secret': 'x'})
+        self.assertEqual((st, d), (500, {'error': 'bridge-error'}))
+        self.assertIn('bridge failed (RuntimeError)', err.text())
+        self.assertNotIn('SECRET-TEXT', err.text())
+
+    def test_a_malformed_request_with_a_good_secret_would_be_400_but_a_wrong_secret_is_checked_first(self):
+        self.assertEqual(self.bridge_call({'nope': 1})[0], 403)
+
+    def test_a_web_page_cannot_reach_the_bridge(self):
+        st, d = self.bridge_call(headers={'Origin': 'https://evil.example', 'X-Deai-Chat': 'a-1', 'X-Deai-Bridge-Secret': 'x'})
+        self.assertEqual((st, d['error']), (403, 'foreign-origin'))
+
+    def test_the_exception_does_not_widen_to_other_agent_routes(self):
+        h = {'X-Deai-Chat': 'a-1', 'X-Deai-Bridge-Secret': 'x', 'Origin': self.base, 'Sec-Fetch-Site': 'same-origin'}      # браузерні заголовки є, UI-токена нема
+        for path in ('/t/a/api/agent/send', '/api/agent/way', '/api/agent/bridge/more', '/api/agent/bridges', '/api/agent/cancel'):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            conn.request('POST', path, b'{}', dict(h, **{'Content-Type': 'application/json'}))
+            r = conn.getresponse()
+            self.assertEqual((r.status, json.loads(r.read())['error']), (403, 'ui-token'), path)
+
+    def test_the_body_ceiling_of_the_bridge_is_twenty_megabytes_not_sixty_four_kib(self):
+        big = {'tool_name': 'Write', 'input': {'content': 'x' * (agent_routes.BODY_MAX * 4)}}
+        self.assertEqual(self.bridge_call(big)[0], 403, 'тіло в 4 рази більше за стелю решти маршрутів не дістає 413 (секрет перевіряється й без його читання)')
+        st, d = self.bridge_call(length=agent_routes.BRIDGE_BODY_MAX + 1)
+        self.assertEqual((st, d['code']), (413, 'body-too-large'))
+        self.assertEqual(self.call('POST', '/t/a/api/agent/send', {'text': 'x' * (serve.AGENT_BODY_MAX + 10)})[0], 413, 'решта маршрутів лишається при 64 КіБ')
+
+    def test_the_secret_never_reaches_the_log_or_the_answer(self):
+        err = Stderr(self)
+        st, d = self.bridge_call(headers={'X-Deai-Chat': 'a-1', 'X-Deai-Bridge-Secret': 'SECRET-VALUE-123'})
+        self.assertNotIn('SECRET-VALUE-123', json.dumps(d) + err.text())
 
 
 class RealProcess(unittest.TestCase):
@@ -4988,7 +7225,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -6
 ```
 
-Expected: errors: `serve` has no `UI_TOKEN`, `_autosync_task`, `_install_exit_hooks`; `/app/` has no meta tag; `/api/agent/…` answers 404 or 400.
+Expected: errors: `serve` has no `UI_TOKEN`, `_autosync_task`, `_install_exit_hooks`, `_agent_busy`; `/app/` has no meta tag; `/api/agent/…` answers 404 or 400; the bridge route does not exist.
 
 - [ ] **Step 4: Wire the canvas: the edits of `app/serve.py`**
 
@@ -5018,10 +7255,10 @@ import agent_show  #
 and replace it with:
 
 ```python
-import agent_hub  # режим агента: чати ACP, пачки пінів, черга слотів (0.44)
+import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
 import agent_routes  # маршрути `/api/agent/*`: охоронець токена, розбір тіла, SSE
-import agent_runtime  # середовище агента: node, адаптер, claude, вхід
+import agent_runtime  # середовище агента: `claude` (знахідка, версія, вхід)
 import agent_store  # умовчання й індекс чатів агента
 import agent_show  #
 ```
@@ -5090,11 +7327,17 @@ and replace it with:
 ```python
 # ---------- Режим агента (0.44) ----------
 AGENT_BODY_MAX = agent_routes.BODY_MAX
+#: Винятки, на які `_guarded` відповідає ЦЕНТРАЛЬНО (`no-task`, `space-unavailable`, `spaces-*`, `ambiguous-task`, коди модулів) і обрив зʼєднання клієнтом:
+#: «500» маршрутів агента їх не ковтає.
+_AGENT_CENTRAL = (spaces.NoTask, SpaceUnavailable, spaces.SpacesError, spaces.AmbiguousTask, deai_modules.ModuleError,
+                  BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 #: Токен UI процесу: лягає в `<meta name="deai-ui">` оболонки (`/app/`, лише навігації браузера) і йде заголовком `X-Deai-UI` (SSE — у рядку запиту).
 UI_TOKEN = agent_routes.new_token()
 _AGENT = None
 _AGENT_LOCK = threading.Lock()
-_AGENT_MACHINE = ('/api/agent/runtime', '/api/agent/runtime/install', '/api/agent/asks', '/api/agent/update-when-idle', '/api/agent/update-stop')
+#: Маршрути МАШИНИ режиму агента: без простору й задачі (префікс `/t/<id>/` відхиляється). Міст дозволів теж: чат він знаходить за id, а не за задачею, і мусить
+#: відповідати навіть тоді, коли реєстр чи `tasks.json` зламано (інакше агент, що вже працює, отримав би відмову на кожен дозвіл).
+_AGENT_MACHINE = ('/api/agent/runtime', '/api/agent/asks', '/api/agent/update-when-idle', '/api/agent/update-stop', '/api/agent/bridge')
 #: Маршрути режиму агента з префіксом задачі чи без (`do_POST` дивиться на шлях ДО `_take_task`).
 _AGENT_PATH = re.compile(r'(?:/t/[^/]+)?/api/agent/')
 #: Токен в рядку запиту SSE не сміє потрапити в журнал доступу.
@@ -5139,12 +7382,12 @@ def _agent_guide_text(space):
 
 
 RUNTIME_FAKE_ENV = 'DEAI_AGENT_RUNTIME_FAKE'
-_FAKE_STATES = ('ready', 'no-node', 'old-node', 'not-installed', 'installing', 'needs-update', 'error', 'no-claude', 'not-logged-in')
+_FAKE_STATES = ('ready', 'no-claude', 'not-logged-in', 'error')
 
 
 class _FakeStateRuntime:
-    """Шов живих тестів (той самий замок, що й `DEAI_AGENT_ADAPTER_CMD`: лише ізольований прогін): `DEAI_AGENT_RUNTIME_FAKE=<стан>` — рантайм
-    каже цей стан, не запускаючи справжні `node`, `claude` і перевірку входу. Решта (`install`, `launch_argv`, …) — у справжнього рантайму."""
+    """Шов живих тестів (той самий замок, що й `DEAI_AGENT_CLAUDE_CMD`: лише ізольований прогін): `DEAI_AGENT_RUNTIME_FAKE=<стан>` — рантайм каже
+    цей стан у формі `agent_runtime.Runtime.snapshot`, не запускаючи справжній `claude` і перевірку входу. Решта (`launch_argv`, …) — у справжнього."""
 
     def __init__(self, inner, state):
         self._inner, self._state = inner, state
@@ -5154,11 +7397,12 @@ class _FakeStateRuntime:
 
     def snapshot(self, fresh=False):
         s = self._state
-        return {'state': s, 'ready': s == 'ready',
-                'node': {'state': {'no-node': 'none', 'old-node': 'old'}.get(s, 'ok'), 'version': None},
-                'adapter': {'state': s if s in ('not-installed', 'installing', 'needs-update', 'error') else 'ready', 'version': None, 'error': None},
-                'claude': {'found': s != 'no-claude', 'path': None, 'version': None},
-                'auth': {'state': 'logged-out' if s == 'not-logged-in' else 'logged-in', 'method': None}}
+        out = {'state': s, 'ready': s == 'ready',
+               'claude': {'found': s != 'no-claude', 'path': None, 'version': None, 'tested': agent_runtime.TESTED_VERSION},
+               'auth': {'state': 'logged-out' if s == 'not-logged-in' else 'logged-in', 'method': None}}
+        if self._inner.test_cmd():
+            out['seam'] = True                 # шов `DEAI_AGENT_CLAUDE_CMD` видно, як у знімка справжнього рантайму (A1): «готово» не від справжнього `claude`
+        return out
 
 
 def _runtime_seam(rt):
@@ -5168,11 +7412,10 @@ def _runtime_seam(rt):
     return rt
 
 
-def _agent_install_busy():
-    """Датчик `Runtime.install`: ходи, черга й ЖИВІ процеси адаптера (простоюючі відкриті чати теж: вони біжать із файлів, які підміняє оновлення).
-    Вузла ще нема — нічого не біжить."""
+def _agent_busy():
+    """Скільки ходів агентів іде чи чекає (так питає `Runtime`; вузла ще нема — нічого не біжить)."""
     a = _AGENT
-    return (a.busy() + a.live_count()) if a is not None else 0
+    return a.busy() if a is not None else 0
 
 
 def _agent(port=None):
@@ -5182,11 +7425,11 @@ def _agent(port=None):
         if _AGENT is None:
             home = spaces.home()
             port = port or int(os.environ.get('PORT', 8765))
-            runtime = _runtime_seam(agent_runtime.Runtime(home=home, repo_root=ROOT, find_node=_node_bin, busy=_agent_install_busy))
+            runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
             host = agent_host.CanvasHost(port=port, deai=ROOT, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
-                                   version=updater.current_version(UPDATER_ROOT))
+                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
         return _AGENT
 
 
@@ -5378,7 +7621,16 @@ and replace it with:
             self._send_json({'ok': False, 'error': why}, status=403)
         return ok
 
+    def _agent_bridge(self, payload):
+        """`POST /api/agent/bridge`: сюди приходить міст дозволів процесу `claude` (`bin/deai-permission-mcp.py`), не браузер. Блокує потік запиту, доки
+        дизайнер не відповість. Секрет чату (`X-Deai-Bridge-Secret`) не потрапляє ні в журнал, ні у відповідь."""
+        st, d = agent_routes.bridge(_agent(self.server.server_address[1]), self.headers, payload)
+        self._send_json(d, status=st)
+
     def _agent_post(self, payload):
+        if self.path == agent_routes.BRIDGE_PATH:      # ЄДИНИЙ виняток з охоронця UI-токена: токена в процесу `claude` нема, його автентифікує секрет чату
+            self._agent_bridge(payload)
+            return
         if not self._agent_guard():
             return
         hub = _agent(self.server.server_address[1])
@@ -5387,11 +7639,8 @@ and replace it with:
             st, d = agent_routes.post_way(hub, payload)
             self._send_json(dict(d, ok=st == 200), status=st)
             return
-        if path.startswith('runtime'):
-            sp, tk = '', ''
-        else:
-            tk, _task = self._current_task()
-            sp = spaces.request_space_id() or ''
+        tk, _task = self._current_task()
+        sp = spaces.request_space_id() or ''
         st, d = agent_routes.post(hub, hub.runtime, sp, tk, path, payload)
         self._send_json(dict(d, ok=st == 200), status=st)
 
@@ -5406,8 +7655,8 @@ and replace it with:
         if not self._agent_guard():
             return
         hub = _agent(self.server.server_address[1])
-        if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби node, claude і входу
-            self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working()})
+        if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби `claude` і входу
+            self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working(), 'idleUpdate': dict(_IDLE_UPDATE)})
             return
         if path in ('runtime', 'asks'):
             st, d = agent_routes.get(hub, hub.runtime, '', '', path, fresh=q.get('fresh', ['0'])[0] == '1')
@@ -5417,6 +7666,20 @@ and replace it with:
             tid, _task = self._current_task()
             st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
         self._send_json(dict(d, ok=st == 200), status=st)
+
+    def _agent_safe(self, run):
+        """Маршрут `/api/agent/*`: несподіваний збій — JSON `500 agent-error` (у stderr лише імʼя винятку: текст міг би нести шляхи), а не обірване зʼєднання.
+        Центральні винятки (`_AGENT_CENTRAL`) іду далі до `_guarded` зі своїми кодами. Відповідь уже почата (потік подій) — другої не шлемо."""
+        try:
+            run()
+        except _AGENT_CENTRAL:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f'agent: route failed ({type(e).__name__})', file=sys.stderr)
+            if self._resp_started:
+                self.close_connection = True
+                return
+            self._send_json({'ok': False, 'error': 'agent-error'}, status=500)
 
     def _agent_events(self, chat):
         hub = _agent(self.server.server_address[1])
@@ -5445,7 +7708,7 @@ and replace it with:
             self._app_shell()
             return
         if self.path.startswith('/api/agent/'):
-            self._agent_get()
+            self._agent_safe(self._agent_get)
             return
         if self.path.split('?')[0] == '/api/update':
             self._send_json(_updater().status())
@@ -5461,8 +7724,11 @@ and replace it with:
 and replace it with:
 
 ```python
-            if length > AGENT_BODY_MAX and self.path.startswith('/api/agent/'):      # ДО читання: стеля тіла режиму агента
+            if length > (agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ
                 self._refuse_unread(413, 'body-too-large', 'agent body is too large')
+                return
+            if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):
+                self._refuse_unread(403, 'bridge-secret', 'bridge-secret')        # секрет чату — ДО читання тіла: невпізнаний виклик не змушує вичитувати до 20 МіБ
                 return
             if length > AGENT_STATE_BODY_MAX and self.path.startswith('/api/agent-state/'):
 ```
@@ -5490,7 +7756,7 @@ and replace it with:
 
 ```python
         if self.path.startswith('/api/agent/'):
-            self._agent_post(payload)
+            self._agent_safe(lambda: self._agent_post(payload))
         elif self.path == '/api/iteration':
             self._new_iteration(payload)
 ```
@@ -5756,6 +8022,20 @@ def _overview_watch(key, p):
 ```
 
 
+**Edit 22: `tests/test_originals_gone.py`.** Find this text (it occurs exactly once):
+
+```python
+        ('app/serve.py', 'Handler._overview_sync', 'provider', 'dashboard', 'absent'): 1,
+```
+
+and replace it with:
+
+```python
+        ('app/serve.py', '_overview_sync_space', 'provider', 'dashboard', 'absent'): 1,
+```
+
+The audit keys each space-less `provider(...)` call by the function that holds it. Edit 21 moved the dashboard step into the module function, so the key moves with it; the call itself is unchanged (it still pins the space of the turn through `_overview_sync_space`).
+
 - [ ] **Step 5: Describe the route family for the coverage guard**
 
 The guard `tests/test_agent_guide_coverage.py` requires every `/api/…` route family to be described for agents or listed as internal; these routes are for the designer's UI only. Add one line after the `/api/view-state` line of `docs/agents/_internal.txt`:
@@ -5770,7 +8050,7 @@ and replace it with:
 
 ```text
 /api/view-state — what a canvas tab has open, reported by the canvas page itself (kept in memory for /api/agent-state)
-/api/agent — designer-only routes of the in-canvas agent mode, guarded by a per-process UI token; agents work through the deai MCP tools instead
+/api/agent — designer-only routes of the in-canvas agent mode, guarded by a per-process UI token (only /api/agent/bridge, the permission bridge of the canvas's own claude process, takes a per-chat secret instead); agents work through the deai MCP tools instead
 ```
 
 - [ ] **Step 6: Run it green**
@@ -5781,14 +8061,14 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 52 tests` … `OK` (49 in `AgentHttp` and 3 in `RealProcess`; the update-deferral tests are added in Task 7).
+Expected: `Ran 66 tests` … `OK` (52 in `AgentHttp`, 11 in `Bridge` and 3 in `RealProcess`; the update-deferral tests are added in Task 7).
 
 - [ ] **Step 7: The neighbours stay green (coverage guard, serve tests, the `/api/autosync` and live-guide routes the refactor moved)**
 
 Run:
 
 ```bash
-ptest tests.test_agent_guide_coverage tests.test_spaces_serve tests.test_serve tests.test_agent_state_serve tests.test_agent_guide tests.test_agents_md \
+ptest tests.test_originals_gone tests.test_agent_guide_coverage tests.test_spaces_serve tests.test_serve tests.test_agent_state_serve tests.test_agent_guide tests.test_agents_md \
   tests.test_autosync_path tests.test_claude_hook tests.test_claude_hook_e2e tests.test_hook_beats tests.test_gitlab_sync tests.test_integrations_off \
   tests.test_iter_history tests.test_iteration_api tests.test_vcs_core 2>&1 | tail -4
 ```
@@ -5819,7 +8099,6 @@ python3 -B "$MUT/mutate.py" serve-guard-bypassed \
   serve-events-leak-after-a-closed-tab \
   serve-sighup-not-handled \
   serve-sighup-overrides-an-ignore \
-  serve-install-sensor-ignores-live-chats \
   serve-runtime-without-the-sensor \
   serve-runtime-seam-ignores-isolation \
   serve-runtime-seam-never-applies \
@@ -5854,7 +8133,23 @@ python3 -B "$MUT/mutate.py" serve-guard-bypassed \
   autosync-ignores-the-turns-space \
   autosync-push-logs-the-message \
   autosync-commit-logs-the-message \
-  autosync-step-can-raise
+  autosync-step-can-raise \
+  serve-bridge-cap-for-every-route \
+  serve-bridge-cap-forgotten \
+  serve-bridge-exception-widens \
+  serve-bridge-needs-the-ui-token \
+  serve-bridge-skips-the-hub \
+  serve-light-runtime-read-without-idle-update \
+  serve-busy-sensor-always-zero \
+  serve-fake-runtime-keeps-the-old-shape \
+  serve-bridge-reads-the-body-before-the-secret \
+  serve-bridge-precheck-opens-without-a-hub \
+  serve-bridge-is-not-a-machine-route \
+  serve-fake-runtime-hides-the-seam \
+  serve-fake-runtime-always-shows-a-seam \
+  serve-agent-post-has-no-500 \
+  serve-agent-get-has-no-500 \
+  serve-agent-500-swallows-central-codes
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -5863,7 +8158,7 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 
 ```bash
 git add -- tests/test_agent_http.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): /api/agent routes, UI token, SSE, shutdown and turn-end sync in serve.py" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/serve.py docs/agents/_internal.txt tests/test_agent_http.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): /api/agent routes, UI token, SSE, shutdown and turn-end sync in serve.py" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/serve.py docs/agents/_internal.txt tests/test_agent_http.py tests/test_originals_gone.py
 ```
 
 
@@ -5910,7 +8205,7 @@ class UpdateDeferral(Http):
 
     def test_update_when_idle_waits_for_a_running_turn(self):
         ups = self.updater_mock()
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
         st, d = self.call('POST', '/api/agent/update-when-idle')
@@ -5922,7 +8217,7 @@ class UpdateDeferral(Http):
 
     def test_update_stop_cancels_the_turn_then_applies(self):
         ups = self.updater_mock()
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
         self.assertEqual(self.call('POST', '/api/agent/update-stop')[0], 200)
@@ -5931,7 +8226,7 @@ class UpdateDeferral(Http):
 
     def test_update_stop_gives_back_the_text_of_a_send_that_was_still_queued(self):
         self.updater_mock()
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: [c for c in self.call('GET', '/t/a/api/agent/chats')[1]['chats'] if c['live'] in ('running', 'waiting')]))
         self.call('POST', '/t/a/api/agent/send', {'text': 'second thought'})      # та сама задача: стає в чергу за ходом, що йде
@@ -5943,7 +8238,7 @@ class UpdateDeferral(Http):
 
     def test_an_update_that_cannot_be_applied_is_refused_before_anything_is_stopped(self):
         ups = self.updater_mock()
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
         for status, code in (({'available': True, 'blocked': None, 'state': 'offline'}, 'offline'),
@@ -5982,7 +8277,7 @@ class UpdateDeferral(Http):
 
     def test_a_turn_that_starts_between_idle_and_apply_makes_the_update_wait_again(self):
         ups = self.updater_mock()
-        os.environ['DEAI_AGENT_ADAPTER_CMD'] = scenario('cancel')
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
         calls = []
 
         def apply():
@@ -6032,13 +8327,12 @@ Expected: `FAILED`: the new routes answer 404 (`not-found`).
 
 - [ ] **Step 3: Add the update handler and the dispatch lines**
 
-**Edit 1: `app/serve.py`.** Find this text (it occurs exactly once):
+**Edit 2: `app/serve.py`.** Find this text (it occurs exactly once):
 
 ```python
-        if path.startswith('runtime'):
-            sp, tk = '', ''
-        else:
-            tk, _task = self._current_task()
+        tk, _task = self._current_task()
+        sp = spaces.request_space_id() or ''
+        st, d = agent_routes.post(hub, hub.runtime, sp, tk, path, payload)
 ```
 
 and replace it with:
@@ -6047,10 +8341,9 @@ and replace it with:
         if path in ('update-when-idle', 'update-stop'):
             self._agent_update(hub, stop=path == 'update-stop')
             return
-        if path.startswith('runtime'):
-            sp, tk = '', ''
-        else:
-            tk, _task = self._current_task()
+        tk, _task = self._current_task()
+        sp = spaces.request_space_id() or ''
+        st, d = agent_routes.post(hub, hub.runtime, sp, tk, path, payload)
 ```
 
 **Edit 3: `app/serve.py`.** Find this text (it occurs exactly once):
@@ -6146,7 +8439,7 @@ Run:
 ptest tests.test_agent_http 2>&1 | tail -4
 ```
 
-Expected: `Ran 62 tests` … `OK` (49 `AgentHttp`, 10 `UpdateDeferral`, 3 `RealProcess`).
+Expected: `Ran 76 tests` … `OK` (52 `AgentHttp`, 11 `Bridge`, 10 `UpdateDeferral`, 3 `RealProcess`).
 
 - [ ] **Step 5: Mutation proof (stop-all, the wait, the hub callback)**
 
@@ -6281,12 +8574,62 @@ and replace it with:
     def test_write_errors(self):
 ```
 
+**Edit 3: `tests/test_deai_mcp.py`.** Find this text (it occurs exactly once):
+
+```python
+    def run_server(self, text, *args):
+        home = tempfile.mkdtemp(prefix='deai-mcp-')
+        env = dict(os.environ, HOME=home, DEAI_HOME=os.path.join(home, 'deai'), DEAI_PORT=str(free_port()))
+```
+
+and replace it with:
+
+```python
+    def run_server(self, text, *args, **extra_env):
+        home = tempfile.mkdtemp(prefix='deai-mcp-')
+        env = dict(os.environ, HOME=home, DEAI_HOME=os.path.join(home, 'deai'), DEAI_PORT=str(free_port()), **extra_env)
+        if 'DEAI_AGENT_RUNNER' not in extra_env:
+            env.pop('DEAI_AGENT_RUNNER', None)                # прапор процесу-батька не просочується в сервер
+```
+
+**Edit 4: `tests/test_deai_mcp.py`.** Find this text (it occurs exactly once):
+
+```python
+    def test_help_and_empty_input(self):
+```
+
+and replace it with:
+
+```python
+    def heartbeat(self, **env):
+        r = self.run_server(lines(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+             'params': {'name': 'heartbeat', 'arguments': {'task': 'x', 'status': 'in_progress', 'note': 'n'}}}), '--space', 'p', **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [json.loads(x) for x in r.stdout.splitlines()][-1]['result']
+
+    def test_the_runner_flag_of_the_process_environment_makes_the_heartbeat_a_noop(self):
+        """Канвас дає СВОЄМУ агентові сервер `deai` із `DEAI_AGENT_RUNNER=1` (план A2): справжній процес сервера його читає, і удар нічого не шле (канвас тут навіть не запущено)."""
+        flagged = self.heartbeat(DEAI_AGENT_RUNNER='1')
+        self.assertFalse(flagged.get('isError'))
+        self.assertIn('the canvas reports your state', flagged['content'][0]['text'])
+        plain = self.heartbeat()
+        self.assertTrue(plain['isError'], 'без прапора удар іде в канвас, якого нема')
+        self.assertIn('(canvas-down)', plain['content'][0]['text'])
+
+    def test_help_and_empty_input(self):
+```
+
+This is the check the review asked for: `bin/deai-mcp.py` builds `mcp_tools.Tools` without an `env`, so the flag comes from the process environment of the server, which is exactly where the host puts it (`mcp_servers` env). No change to `bin/deai-mcp.py` is needed.
+
 - [ ] **Step 3: Run them and watch them fail**
 
 Run:
 
 ```bash
-ptest tests.test_agent_state.Collect tests.test_mcp_tools.Live 2>&1 | tail -8
+ptest tests.test_agent_state.Collect tests.test_mcp_tools.Live tests.test_deai_mcp 2>&1 | tail -8
 ```
 
 Expected: `FAILED`: `waiting.local` counts the batch pins; `inBatch` is missing; `pins` is missing from the answers; `Tools` takes no `env`.
@@ -6473,7 +8816,7 @@ and replace it with:
 Run:
 
 ```bash
-ptest tests.test_agent_state tests.test_agent_counts tests.test_mcp_tools tests.test_agent_guide_coverage 2>&1 | tail -4
+ptest tests.test_agent_state tests.test_agent_counts tests.test_mcp_tools tests.test_deai_mcp tests.test_agent_guide_coverage 2>&1 | tail -4
 ```
 
 Expected: `OK`. If an old test compares the whole pin dict, extend it with `inBatch: False` rather than loosening the new assertion.
@@ -6489,7 +8832,8 @@ python3 -B "$MUT/mutate.py" state-counts-batch-pins \
   mcp-resolve-without-pin-refs \
   mcp-pin-refs-guess-on-ambiguity \
   mcp-heartbeat-always-forwards \
-  mcp-heartbeat-never-forwards
+  mcp-heartbeat-never-forwards \
+  mcp-runner-flag-ignored
 ```
 
 Expected: one line per row, every line starting with `killed`, and no `ORPHAN` line. `SURVIVED` means the guard is fictional: write the missing test, never weaken the mutation. `BAD-ANCHOR` means the code drifted from the plan: fix the anchor in `$MUT/mutate.py`. The runner gives every mutation a throwaway `HOME` and `DEAI_HOME`, stops at the first red test, and ends with an orphan check: an `ORPHAN` line is a process a mutated run left alive; kill it by PID (never by pattern) and fix the test that let it live. Afterwards `git diff --stat` must show only your own work (the runner restores files).
@@ -6497,7 +8841,7 @@ Expected: one line per row, every line starting with `killed`, and no `ORPHAN` l
 - [ ] **Step 9: Commit**
 
 ```bash
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): batch pins leave the waiting counts, MCP names full pin ids, heartbeat no-op for the canvas agent" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_state.py app/mcp_tools.py docs/agents/mcp.md tests/test_agent_state.py tests/test_mcp_tools.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): batch pins leave the waiting counts, MCP names full pin ids, heartbeat no-op for the canvas agent" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent_state.py app/mcp_tools.py docs/agents/mcp.md tests/test_agent_state.py tests/test_mcp_tools.py tests/test_deai_mcp.py
 ```
 
 
@@ -6509,45 +8853,70 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - [ ] **Step 1: All new and touched tests together, isolated**
 
 ```bash
-ptest tests.test_agent_batch tests.test_agent_events tests.test_agent_hub tests.test_agent_routes tests.test_agent_host tests.test_agent_http tests.test_spaces tests.test_agent_state tests.test_mcp_tools 2>&1 | tail -4
+ptest tests.test_agent_batch tests.test_agent_events tests.test_agent_journal tests.test_agent_hub tests.test_agent_routes tests.test_agent_host tests.test_agent_http tests.test_spaces tests.test_agent_state tests.test_mcp_tools tests.test_deai_mcp tests.test_originals_gone tests.test_agent_guide_coverage 2>&1 | tail -4
 ```
 
-Expected: `OK`.
+Expected: `OK` (713 tests at the time of writing). A2 owns no browser suite: it has no UI. Its end-to-end coverage is `tests.test_agent_http` (the real bridge script talking to the real route, and one real `serve.py` process), driven by the fake `claude` of A1; the browser suites come with plan A3.
 
 - [ ] **Step 2: The whole repository suite is still green (guards included)**
 
 ```bash
-python3 -B -m unittest discover -s tests 2>&1 | tail -4
+GATE="${TMPDIR:-/tmp}/a2-gate"; mkdir -p "$GATE"
+ls tests/test_*.py > "$GATE/all.txt"
+split -l 29 "$GATE/all.txt" "$GATE/grp."          # groups well under the 9-minute limit of one command
+ls "$GATE"/grp.*                                  # the list of groups: one command per name below
+```
+
+Run ONE command per group (a single tool call times out at 10 minutes, so never loop over the groups in one call). For every `grp.XX` that `ls` printed (`grp.aa`, `grp.ab`, …):
+
+```bash
+GATE="${TMPDIR:-/tmp}/a2-gate"
+HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" python3 -B -m unittest $(sed 's#/#.#;s#\.py$##' "$GATE/grp.aa") 2>&1 | tail -4
+```
+
+Then the rest, each as its own call:
+
+```bash
+python3 -B -m unittest discover -s bin -p 'test_*.py' 2>&1 | tail -3
 python3 -B -m unittest discover -s app -p 'test_*.py' 2>&1 | tail -3
 node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `OK` and `# fail 0`; counts = baseline + new tests. A red repo guard (coverage, `_in_space` thread guard, no-network guard) is fixed in the new code, never in the guard. Note: the hub starts its own threads in `agent_hub.py`; they take the space through `agent_host` (`spaces.request_space`) and the turn-end sync (`serve._autosync_task`) sets it itself, so the `_in_space` guard on `serve.py` has nothing to add.
+`discover -s tests` in one command does not finish inside the time limit of a single run, a loop over the groups does not either, and a run without a throwaway `HOME` and `DEAI_HOME` touches the real ones; this recipe (the one A1 used) keeps both rules. The `HOME`/`DEAI_HOME` directories are throwaway: leave them to the temp cleaner.
+
+Expected: every group ends with `OK`, apart from the failures that exist WITHOUT plan A1 and A2 and count as green: the `tearDownModule` errors of `tests.test_legacy_comments` and `tests.test_supabase_comments`, and `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config`. Anything else red is a real failure: compare it with `$BASE` in a clean worktree before you call it known. Node shows `# fail 0`.
+
+Counts = baseline + new tests (the node suites are not touched by A2: `# fail 0` is the same as the baseline). A red repo guard (coverage, `_in_space` thread guard, no-network guard) is fixed in the new code, never in the guard. Note: the hub starts its own threads in `agent_hub.py`; they take the space through `agent_host` (`spaces.request_space`) and the turn-end sync (`serve._autosync_task`) sets it itself, so the `_in_space` guard on `serve.py` has nothing to add.
 
 - [ ] **Step 3: A real process serves the shell, and SIGTERM is a clean exit**
 
 Start a throwaway canvas on a free port and fetch the shell the way a browser navigation does:
 
 ```bash
-PORT=18765 HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" DC_TASKS_FILE="$(mktemp -d)/tasks.json" DC_NO_OVERVIEW=1 DEAI_NO_UPDATE_CHECK=1 python3 -B app/serve.py &
+PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"   # a free port, picked the way the tests pick it
+export PORT
+HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" DC_TASKS_FILE="$(mktemp -d)/tasks.json" DC_NO_OVERVIEW=1 DEAI_NO_UPDATE_CHECK=1 python3 -B app/serve.py &
 SERVER=$!
-sleep 2
-curl -s -H 'Sec-Fetch-Dest: document' http://127.0.0.1:18765/app/ | grep -o 'name="deai-ui" content="[^"]*"'
-curl -s http://127.0.0.1:18765/app/ | grep -c 'deai-ui'
+sleep 3
+curl -s -H 'Sec-Fetch-Dest: document' "http://127.0.0.1:$PORT/app/" | grep -o 'name="deai-ui" content="[^"]*"'
+curl -s "http://127.0.0.1:$PORT/app/" | grep -c 'deai-ui'
+curl -s -X POST -H 'Content-Type: application/json' -H "Origin: http://127.0.0.1:$PORT" -H 'Sec-Fetch-Site: same-origin' -d '{}' "http://127.0.0.1:$PORT/api/agent/send"; echo
+curl -s -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/api/agent/bridge"; echo
 kill -TERM $SERVER; wait $SERVER; echo "exit $?"
 ```
 
-Expected: one `name="deai-ui" content="…"` line; then `0` (a plain request gets no token); then `exit 0`. A POST to `/api/agent/send` without the token answers `403` with `"error": "ui-token"` or `"foreign-origin"`. (The unit suite covers the full flow; this is a smoke check that a real process serves the shell and exits cleanly. Never use port 8765 or 4317. Kill by the PID in `$SERVER`, never by pattern.)
+Expected, in this order: one `name="deai-ui" content="…"` line; `0` (a plain request gets no token); `{"ok": false, "error": "ui-token"}` (the first POST has a same-origin `Origin` and no token; without those two headers it is `foreign-origin`); `{"ok": false, "code": "bridge-secret", "error": "bridge-secret"}`; then `exit 0`. (The unit suite covers the full flow; this is a smoke check that a real process serves the shell and exits cleanly. Never use port 8765 or 4317. Kill by the PID in `$SERVER`, never by pattern.)
 
 - [ ] **Step 4: Every mutation row, once more, against the finished code**
 
 Later tasks change code earlier rows anchor to, so run the whole table at the end (it takes a while: start it in the background and wait for it):
 
 ```bash
+python3 -B "$MUT/mutate.py" --anchors
 python3 -B "$MUT/mutate.py" all
 ```
 
-Expected: every line starts with `killed`; no `ORPHAN` line; exit code 0. Then `git status --porcelain` shows nothing the plan did not commit.
+Expected: the first command (no test runs) ends with `0 bad anchors`; then every line starts with `killed`; no `ORPHAN` line; exit code 0. Then `git status --porcelain` shows nothing the plan did not commit.
 
 - [ ] **Step 5: Hygiene scan of what this plan added**
 
@@ -6566,9 +8935,11 @@ Expected: `clean`.
 Save as `$MUT/mutate.py`. Rows are `name: (file, exact fragment, replacement, test command)`; `U` is the shared start of every test command.
 
 ```python
-"""Mutation runner (kept OUTSIDE the repo): `python3 -B "$MUT/mutate.py" <name>... | all`, run from the repo root.
+"""Mutation runner (kept OUTSIDE the repo): `python3 -B "$MUT/mutate.py" <name>... | all | --anchors`, run from the repo root.
+`--anchors` runs no test: it only checks that every row's fragment occurs exactly once in its file (the gate runs it once the whole plan is in).
 Each mutation replaces ONE fragment, runs the named test command (stopping at its first failure), expects it to go RED, and always restores the file.
-killed = good. SURVIVED = the guard is fictional: add a test, never weaken the mutation. BAD-ANCHOR = the code drifted: fix the anchor.
+killed = good. SURVIVED = the guard is fictional: add a test, never weaken the mutation. BAD-ANCHOR = the code drifted (or the file is missing): fix the anchor.
+TIMEOUT = the run did not finish: that is NOT a kill (a hang proves nothing about the guard): make the test fail fast instead.
 Run it to the end: a run that is interrupted (SIGKILL) can leave a file mutated, and `git diff` shows it."""
 import os
 import shutil
@@ -6577,6 +8948,7 @@ import sys
 import tempfile
 
 U = ['python3', '-B', '-m', 'unittest']
+TIMEOUT_S = 300
 
 MUTATIONS = {
     'batch-recover-skips-save': ('app/agent_batch.py', '            if changed:\n', '            if False:\n', U + ['tests.test_agent_batch', 'tests.test_agent_hub']),
@@ -6605,42 +8977,38 @@ MUTATIONS = {
     'prompt-user-text-uncapped': ('app/agent_batch.py', 'USER_TEXT_MAX = 20000', 'USER_TEXT_MAX = 20000000', U + ['tests.test_agent_batch']),
     'prompt-fields-keep-newlines': ('app/agent_batch.py', "return ' '.join(agent_policy.clean_text(s, n).split())", 'return agent_policy.clean_text(s, n)', U + ['tests.test_agent_batch']),
     'prompt-pin-text-not-cleaned': ('app/agent_batch.py', "json.dumps(agent_policy.clean_text(pin.get('text') or '', PIN_TEXT_MAX), ensure_ascii=False)", "json.dumps(str(pin.get('text') or '')[:PIN_TEXT_MAX], ensure_ascii=False)", U + ['tests.test_agent_batch']),
-    'prompt-batch-block-without-pins': ('app/agent_batch.py', "    if pins:                  # лише текст дизайнера", "    if True:                  # лише текст дизайнера", U + ['tests.test_agent_batch']),
+    'prompt-batch-block-without-pins': ('app/agent_batch.py', '    if pins:                  # лише текст дизайнера', '    if True:                  # лише текст дизайнера', U + ['tests.test_agent_batch']),
     'prompt-no-meta-url-fallback': ('app/agent_batch.py', "q = parse_qs(urlparse(str(m.get('url') or '')).query)", 'q = {}', U + ['tests.test_agent_batch']),
     'selector-keeps-comment-layer-classes': ('app/agent_batch.py', 'if c not in CL_OWN_CLASSES', 'if True', U + ['tests.test_agent_batch']),
     'selector-reads-the-last-tag': ('app/agent_batch.py', 'if self.attrs is None:', 'if True:', U + ['tests.test_agent_batch']),
     'selector-uncapped': ('app/agent_batch.py', 'if c][:6]', 'if c]', U + ['tests.test_agent_batch']),
-    'shots-uncapped': ('app/agent_batch.py', 'if got >= SHOTS_MAX:', 'if False:', U + ['tests.test_agent_batch']),
-    'shots-count-pins-not-files': ('app/agent_batch.py', 'if got >= SHOTS_MAX:', 'if pins.index(pin) >= SHOTS_MAX:', U + ['tests.test_agent_batch']),
+    'shots-uncapped': ('app/agent_batch.py', 'if len(out) >= SHOTS_MAX:', 'if False:', U + ['tests.test_agent_batch']),
+    'shots-count-pins-not-files': ('app/agent_batch.py', 'if len(out) >= SHOTS_MAX:', 'if pins.index(pin) >= SHOTS_MAX:', U + ['tests.test_agent_batch']),
     'shot-size-unchecked': ('app/agent_batch.py', 'if raw and len(raw) <= SHOT_BYTES_MAX:', 'if raw:', U + ['tests.test_agent_batch']),
     'shot-path-unchecked': ('app/agent_batch.py', 'if not (isinstance(pid, str) and ID_RE.fullmatch(pid)):', 'if False:', U + ['tests.test_agent_batch']),
-    'events-fold-any-read': ('app/agent_events.py', "st['kind'] == 'read' and st['raw'] and", "st['raw'] and", U + ['tests.test_agent_events']),
-    'events-fold-ignores-own-image': ('app/agent_events.py', "all(self.own_image(p) for p in st['raw'])", 'True', U + ['tests.test_agent_events']),
-    'events-fold-never': ('app/agent_events.py', 'if name in FOLD_TOOLS or', 'if False or', U + ['tests.test_agent_events']),
-    'events-user-rejected-failed': ('app/agent_events.py', "st['status'] = 'stopped'", 'pass', U + ['tests.test_agent_events']),
+    'events-fold-any-read': ('app/agent_events.py', "(name == 'Read' and bool(locs) and all(", '(bool(locs) and all(', U + ['tests.test_agent_events']),
+    'events-fold-never': ('app/agent_events.py', 'name in FOLD_TOOLS or', 'False or', U + ['tests.test_agent_events']),
+    'events-user-rejected-failed': ('app/agent_events.py', "'stopped' if txt.strip().startswith(STOPPED_TEXTS) else 'failed'", "'failed'", U + ['tests.test_agent_events']),
     'events-flush-emits-outside-the-lock': ('app/agent_events.py', "            if b and ''.join(b[2]):\n                self._emit({'type': b[0], 'id': b[1], 'text': ''.join(b[2])})", "        if b and ''.join(b[2]):\n            self._emit({'type': b[0], 'id': b[1], 'text': ''.join(b[2])})", U + ['tests.test_agent_events']),
     'events-text-never-flushes-by-size': ('app/agent_events.py', 'if sum(len(x) for x in self._buf[2]) >= TEXT_FLUSH_CHARS:', 'if False:', U + ['tests.test_agent_events']),
     'events-other-message-merges': ('app/agent_events.py', 'if self._buf and (self._buf[0] != typ or self._buf[1] != mid):', 'if False:', U + ['tests.test_agent_events']),
-    'events-tool-table-unbounded': ('app/agent_events.py', 'if len(self._tools) > 500:', 'if False:', U + ['tests.test_agent_events']),
-    'events-plan-uncapped': ('app/agent_events.py', 'ents[:30]', 'ents', U + ['tests.test_agent_events']),
-    'events-commands-unfiltered': ('app/agent_events.py', "c.get('name') in COMMANDS_ALLOWED", 'True', U + ['tests.test_agent_events']),
-    'events-agent-option-shown': ('app/agent_events.py', "o.get('id') in ('agent', 'ultracode')", "o.get('id') == 'ultracode'", U + ['tests.test_agent_events']),
-    'events-ultracode-option-shown': ('app/agent_events.py', "o.get('id') in ('agent', 'ultracode')", "o.get('id') == 'agent'", U + ['tests.test_agent_events']),
+    'events-tool-table-unbounded': ('app/agent_events.py', 'while len(self._tools) > TOOLS_MAX:', 'while False:', U + ['tests.test_agent_events']),
+    'events-plan-uncapped': ('app/agent_events.py', 'todos[:PLAN_MAX]', 'todos', U + ['tests.test_agent_events']),
+    'events-commands-unfiltered': ('app/agent_events.py', "for n in o.get('slash_commands') or [] if n in COMMANDS_ALLOWED]", "for n in o.get('slash_commands') or []]", U + ['tests.test_agent_events']),
     'events-tail-keeps-data-urls': ('app/agent_events.py', "('data:', '/9j/', 'iVBOR')", "('/9j/', 'iVBOR')", U + ['tests.test_agent_events']),
     'events-tail-keeps-jpeg-base64': ('app/agent_events.py', "('data:', '/9j/', 'iVBOR')", "('data:', 'iVBOR')", U + ['tests.test_agent_events']),
     'events-tail-keeps-png-base64': ('app/agent_events.py', "('data:', '/9j/', 'iVBOR')", "('data:', '/9j/')", U + ['tests.test_agent_events']),
     'events-tail-keeps-huge-blobs': ('app/agent_events.py', "len(txt) > 100_000 and ' ' not in txt[:200]", 'False', U + ['tests.test_agent_events']),
-    'events-tail-uncapped': ('app/agent_events.py', 'return txt[-TAIL_MAX:]', 'return txt', U + ['tests.test_agent_events']),
+    'events-tail-uncapped': ('app/agent_events.py', 'return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)[-TAIL_MAX:]', 'return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)', U + ['tests.test_agent_events']),
     'ring-no-overrun-reset': ('app/agent_events.py', "if self._dq and after < self._dq[0]['seq'] - 1:", 'if False:', U + ['tests.test_agent_events', 'tests.test_agent_routes']),
     'ring-small': ('app/agent_events.py', 'RING_MAX = 5000', 'RING_MAX = 50', U + ['tests.test_agent_events']),
     'ring-since-scans-the-whole-deque': ('app/agent_events.py', 'return list(itertools.islice(reversed(self._dq), n))[::-1] if n > 0 else []', "return [e for e in self._dq if e['seq'] > after]", U + ['tests.test_agent_events']),
     'sse-no-id': ('app/agent_events.py', 'f\'id: {ev["seq"]}\\nevent:', "f'event:", U + ['tests.test_agent_events', 'tests.test_agent_routes']),
-    'hub-session-not-persisted': ('app/agent_hub.py', 'self.index.update(e.id, acpSession=sess)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-session-not-persisted': ('app/agent_hub.py', 'self.index.update(e.id, sessionId=sess)', 'pass', U + ['tests.test_agent_hub']),
     'hub-preview-not-saved': ('app/agent_hub.py', 'self.index.update(e.id, preview=e.last_text)', 'pass', U + ['tests.test_agent_hub']),
-    'hub-preview-uncapped': ('app/agent_hub.py', "e.last_text = (e.last_text + c['text'])[:PREVIEW_CHARS]", "e.last_text = e.last_text + c['text']", U + ['tests.test_agent_hub']),
-    'hub-preview-merges-messages': ('app/agent_hub.py', "if u.get('messageId') != e.last_mid:", 'if False:', U + ['tests.test_agent_hub']),
+    'hub-preview-uncapped': ('app/agent_hub.py', "e.last_text = (e.last_text + b['text'])[:PREVIEW_CHARS]", "e.last_text = e.last_text + b['text']", U + ['tests.test_agent_hub']),
+    'hub-preview-merges-messages': ('app/agent_hub.py', 'if mid != e.last_mid:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-no-history-marker': ('app/agent_hub.py', "e.ring.append({'type': 'history', 'phase': 'reload'})", 'pass', U + ['tests.test_agent_hub']),
-    'hub-history-marker-on-a-fresh-chat': ('app/agent_hub.py', 'if chat.spec.acp_session:\n                    e.ring.append', 'if True:\n                    e.ring.append', U + ['tests.test_agent_hub']),
     'hub-slot-leaks-when-the-turn-end-throws': ('app/agent_hub.py', '        finally:\n            self._release(e.space, e.task, e)', '        finally:\n            pass', U + ['tests.test_agent_hub']),
     'hub-finish-failure-escapes': ('app/agent_hub.py', 'except Exception:  # noqa: BLE001 — результат не записано', 'except KeyError:  # noqa: BLE001 — результат не записано', U + ['tests.test_agent_hub']),
     'hub-sync-failure-hides-the-result': ('app/agent_hub.py', 'except Exception as ex:  # noqa: BLE001 — збій коміту чи пушу', 'except KeyError as ex:  # noqa: BLE001 — збій коміту чи пушу', U + ['tests.test_agent_hub']),
@@ -6653,7 +9021,7 @@ MUTATIONS = {
     'hub-ignores-slot-limit': ('app/agent_hub.py', 'elif len(self._running) >= self.max_live:', 'elif False:', U + ['tests.test_agent_hub']),
     'hub-ignores-task-limit': ('app/agent_hub.py', 'if key in self._running:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-update-ignores-busy': ('app/agent_hub.py', 'if self._running or self._queue:\n                self._on_idle = cb', 'if False:\n                self._on_idle = cb', U + ['tests.test_agent_hub']),
-    'hub-idle-never-closes': ('app/agent_hub.py', "if c.state == 'idle' and e.turn_id is None and now - c.last_active > self.idle_close_s:", 'if False:', U + ['tests.test_agent_hub']),
+    'hub-idle-never-closes': ('app/agent_hub.py', "if c.state == 'idle' and now - c.last_active > self.idle_close_s:", 'if False:', U + ['tests.test_agent_hub']),
     'hub-cancel-while-starting-lost': ('app/agent_hub.py', '        e.cancel_flag = True            # хід ще стартує', '        pass            # хід ще стартує', U + ['tests.test_agent_hub']),
     'hub-cancel-after-the-last-check-lost': ('app/agent_hub.py', 'if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою', 'if False:           # «Стоп» натиснули між перевіркою й відправкою', U + ['tests.test_agent_hub']),
     'hub-cancelled-queue-entry-crashes-start': ('app/agent_hub.py', 'if turn is None:                   # × на рядку черги встиг раніше: хід скасовано', 'if False:                   # × на рядку черги встиг раніше: хід скасовано', U + ['tests.test_agent_hub']),
@@ -6662,9 +9030,9 @@ MUTATIONS = {
     'hub-reason-leaks-after-cancel': ('app/agent_hub.py', "self._reason.pop(got['id'], None)", 'pass', U + ['tests.test_agent_hub']),
     'hub-reason-leaks-after-start': ('app/agent_hub.py', "self._reason.pop(item['turn'], None)", 'pass', U + ['tests.test_agent_hub']),
     'hub-merged-send-keeps-the-old-chat': ('app/agent_hub.py', "waiting['chat'] = chat_id", 'pass', U + ['tests.test_agent_hub']),
-    'hub-config-held-dict': ('app/agent_hub.py', "self._set_spec(chat, config_id, value)['held']", 'self._set_spec(chat, config_id, value)', U + ['tests.test_agent_hub']),
+    'hub-config-held-dict': ('app/agent_hub.py', "held = chat.set_config(config_id, value)['held']", 'held = chat.set_config(config_id, value)', U + ['tests.test_agent_hub']),
     'hub-no-unstick': ('app/agent_hub.py', "if chat is not None and chat.state == 'starting':", 'if False:', U + ['tests.test_agent_hub']),
-    'hub-cached-chat-of-another-task-opens': ('app/agent_hub.py', 'elif e.space != space or e.task != task:', 'elif False:', U + ['tests.test_agent_hub']),
+    'hub-cached-chat-of-another-task-opens': ('app/agent_hub.py', 'if e.space != space or e.task != task:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-chat-of-another-task-opens': ('app/agent_hub.py', "if row is None or row['space'] != space or row['task'] != task:", 'if row is None:', U + ['tests.test_agent_hub']),
     'hub-room-evicts-busy-chats': ('app/agent_hub.py', "x.chat.state == 'idle' and x.turn_id is None\n", "x.chat.state != 'closed'\n", U + ['tests.test_agent_hub']),
     'hub-room-evicts-chats-with-a-turn': ('app/agent_hub.py', ' and x.turn_id is None\n', '\n', U + ['tests.test_agent_hub']),
@@ -6675,42 +9043,31 @@ MUTATIONS = {
     'hub-stop-task-keeps-the-queue': ('app/agent_hub.py', '            self.cancel_queue(space, task)\n        except HubError:', '            pass\n        except HubError:', U + ['tests.test_agent_hub']),
     'hub-stop-task-does-not-cancel': ('app/agent_hub.py', '        self.cancel(space, task)\n        with self._cv:', '        with self._cv:', U + ['tests.test_agent_hub']),
     'hub-stop-task-does-not-wait': ('app/agent_hub.py', 'ended = self._cv.wait_for(lambda: (space, task) not in self._running, wait_s)', 'ended = True', U + ['tests.test_agent_hub']),
-    'hub-stop-task-leaves-the-process': ('app/agent_hub.py', "e.chat.close('task-removed')", 'pass', U + ['tests.test_agent_hub']),
+    'hub-stop-task-leaves-the-process': ('app/agent_hub.py', "self._close(e.chat, 'task-removed')", 'pass', U + ['tests.test_agent_hub']),
     'hub-stop-all-loses-the-queued-text': ('app/agent_hub.py', "back.append({'space': sp, 'task': tk, 'text': got['text']})", 'pass', U + ['tests.test_agent_hub']),
     'hub-stop-all-keeps-the-queue': ('app/agent_hub.py', 'got = self.cancel_queue(sp, tk)', 'got = None', U + ['tests.test_agent_hub']),
     'hub-stop-all-does-not-cancel': ('app/agent_hub.py', '        for sp, tk in keys:\n            self.cancel(sp, tk)', '        for sp, tk in keys:\n            pass', U + ['tests.test_agent_hub']),
-    'hub-close-all-closes-nothing': ('app/agent_hub.py', 'e.chat.close(reason)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-close-all-closes-nothing': ('app/agent_hub.py', 'target=self._close, args=(c, reason)', 'target=lambda *a: None, args=(c, reason)', U + ['tests.test_agent_hub']),
     'hub-shutdown-leaves-the-chats': ('app/agent_hub.py', "        self._stop.set()\n        self.close_all('shutdown')", '        self._stop.set()', U + ['tests.test_agent_hub']),
-    'hub-delete-keeps-the-transcript': ('app/agent_hub.py', 'chat.delete_session()', 'pass', U + ['tests.test_agent_hub']),
     'hub-delete-of-a-running-chat': ('app/agent_hub.py', "        if chat.state in ('running', 'waiting'):\n            raise HubError('busy')", "        if False:\n            raise HubError('busy')", U + ['tests.test_agent_hub']),
     'hub-abandoned-turn-keeps-the-slot': ('app/agent_hub.py', "self._release(item['space'], item['task'], None)", 'pass', U + ['tests.test_agent_hub']),
     'hub-first-store-skips-recover': ('app/agent_hub.py', 's.recover()                  # хід', 'pass                  # хід', U + ['tests.test_agent_hub']),
     'hub-send-without-anything': ('app/agent_hub.py', "if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' for t in snap['turns']):", 'if False:', U + ['tests.test_agent_hub']),
     'hub-send-without-a-runtime': ('app/agent_hub.py', "if not self.runtime.snapshot()['ready']:\n            raise HubError('runtime-not-ready')", "if False:\n            raise HubError('runtime-not-ready')", U + ['tests.test_agent_hub']),
-    'hub-config-accepts-any-key': ('app/agent_hub.py', 'if config_id not in CONFIG_KEYS:', 'if False:', U + ['tests.test_agent_hub']),
-    'hub-config-accepts-any-mode': ('app/agent_hub.py', "if config_id == 'mode' and value not in agent_policy.MODE_VALUES:", 'if False:', U + ['tests.test_agent_hub']),
     'hub-view-hides-the-external-agent': ('app/agent_hub.py', "'external': bool(self.host.external_working(space, task))", "'external': False", U + ['tests.test_agent_hub']),
-    'hub-fail-start-ignores-the-real-error': ('app/agent_hub.py', "err = e.last_error if isinstance(e.last_error, dict) else None", "err = None", U + ['tests.test_agent_hub']),
-    'hub-fail-start-leaks-the-exception-name': ('app/agent_hub.py', "e.ring.append({'type': 'error', 'kind': 'process'})", "e.ring.append({'type': 'error', 'kind': 'process', 'text': why})", U + ['tests.test_agent_hub']),
-    'hub-stale-error-survives-the-next-start': ('app/agent_hub.py', "        e.last_error = None\n        store = self.store(e.task_dir)", "        store = self.store(e.task_dir)", U + ['tests.test_agent_hub']),
-    'hub-sink-forgets-the-error': ('app/agent_hub.py', "e.last_error = payload if isinstance(payload, dict) else None", "pass", U + ['tests.test_agent_hub']),
-    'hub-empty-turn-is-sent': ('app/agent_hub.py', "if not blocks:                     # ні тексту", "if False:                     # ні тексту", U + ['tests.test_agent_hub']),
-    'hub-tick-closes-a-chat-with-a-turn': ('app/agent_hub.py', "if c.state == 'idle' and e.turn_id is None and now", "if c.state == 'idle' and now", U + ['tests.test_agent_hub']),
-    'hub-queue-names-nobody': ('app/agent_hub.py', "waitingFor=self._waiting_for(space, task, t['id'])", "waitingFor=None", U + ['tests.test_agent_hub']),
-    'hub-slot-wait-names-a-chat': ('app/agent_hub.py', "if self._reason.get(turn_id) != 'task':\n                return None", "if False:\n                return None", U + ['tests.test_agent_hub']),
-    'hub-closed-config-skips-the-check': ('app/agent_hub.py', "                self._check_closed(chat, config_id, value)\n", "                pass\n", U + ['tests.test_agent_hub']),
-    'hub-closed-config-ignores-the-cached-options': ('app/agent_hub.py', "        if chat.options:\n            chat._check_config", "        if False:\n            chat._check_config", U + ['tests.test_agent_hub']),
-    'hub-closed-config-accepts-any-charset': ('app/agent_hub.py', "CONFIG_VALUE = re.compile(r'[A-Za-z0-9._:/\\[\\]-]{1,64}')", "CONFIG_VALUE = re.compile(r'.*')", U + ['tests.test_agent_hub']),
-    'hub-closed-config-fast-any-value': ('app/agent_hub.py', "or (config_id == 'fast' and value not in ('on', 'off')):", "or False:", U + ['tests.test_agent_hub']),
-    'hub-close-idle-closes-nothing': ('app/agent_hub.py', "                x.chat.close(reason)", "                pass", U + ['tests.test_agent_hub']),
-    'hub-close-idle-closes-running-chats': ('app/agent_hub.py', "victims = [x for x in self._live() if x.chat.state == 'idle' and", "victims = [x for x in self._live() if x.chat.state != 'closed' and", U + ['tests.test_agent_hub']),
-    'hub-close-idle-closes-assigned-turns': ('app/agent_hub.py', "x.turn_id is None and x.id not in self._reserved and x.id not in self._leaving]", "x.id not in self._reserved and x.id not in self._leaving]", U + ['tests.test_agent_hub']),
-    'hub-live-count-ignores-idle-chats': ('app/agent_hub.py', "        with self._lock:\n            return len(self._live())", "        with self._lock:\n            return len([x for x in self._live() if x.chat.state in ('running', 'waiting')])", U + ['tests.test_agent_hub']),
-    'hub-working-forgets-the-queue': ('app/agent_hub.py', "keys = set(self._running) | {(q['space'], q['task']) for q in self._queue}", "keys = set(self._running)", U + ['tests.test_agent_hub']),
+    'hub-fail-start-ignores-the-real-error': ('app/agent_hub.py', 'err = e.last_error if isinstance(e.last_error, dict) else None', 'err = None', U + ['tests.test_agent_hub']),
+    'hub-fail-start-leaks-the-exception-name': ('app/agent_hub.py', "e.put({'type': 'error', 'kind': kind})", "e.put({'type': 'error', 'kind': kind, 'text': why})", U + ['tests.test_agent_hub']),
+    'hub-stale-error-survives-the-next-start': ('app/agent_hub.py', '        e.last_error = None\n        try:', '        try:', U + ['tests.test_agent_hub']),
+    'hub-sink-forgets-the-error': ('app/agent_hub.py', 'e.last_error = payload if isinstance(payload, dict) else None', 'pass', U + ['tests.test_agent_hub']),
+    'hub-empty-turn-is-sent': ('app/agent_hub.py', 'if not blocks:                     # ні тексту', 'if False:                     # ні тексту', U + ['tests.test_agent_hub']),
+    'hub-tick-closes-a-chat-with-a-turn': ('app/agent_hub.py', 'booked = (e.space, e.task) in self._running or e.turn_id is not None', 'booked = False', U + ['tests.test_agent_hub']),
+    'hub-queue-names-nobody': ('app/agent_hub.py', "waitingFor=self._waiting_for(space, task, t['id'])", 'waitingFor=None', U + ['tests.test_agent_hub']),
+    'hub-slot-wait-names-a-chat': ('app/agent_hub.py', "if self._reason.get(turn_id) != 'task':\n                return None", 'if False:\n                return None', U + ['tests.test_agent_hub']),
+    'hub-working-forgets-the-queue': ('app/agent_hub.py', "keys = set(self._running) | {(q['space'], q['task']) for q in self._queue}", 'keys = set(self._running)', U + ['tests.test_agent_hub']),
     'hub-view-hides-the-queue-reason': ('app/agent_hub.py', "dict(t, reason=self._reason.get(t['id']), waitingFor=", 'dict(t, reason=None, waitingFor=', U + ['tests.test_agent_hub']),
-    'hub-silent-never-told': ('app/agent_hub.py', "if c.state == 'running' and now - e.last_event > self.silent_s and not e.silent_told:", 'if False:', U + ['tests.test_agent_hub']),
+    'hub-silent-never-told': ('app/agent_hub.py', "e.put({'type': 'silent', 'minutes': int((now - last) // 60)})", 'pass', U + ['tests.test_agent_hub']),
     'hub-silent-told-again-and-again': ('app/agent_hub.py', 'e.silent_told = True', 'pass', U + ['tests.test_agent_hub']),
-    'hub-silent-flag-never-reset': ('app/agent_hub.py', '        e.silent_told = False\n        if kind == \'error\':', '        if kind == \'error\':', U + ['tests.test_agent_hub']),
+    'hub-silent-flag-never-reset': ('app/agent_hub.py', '        e.silent_told = False\n        with e._wlock:', '        with e._wlock:', U + ['tests.test_agent_hub']),
     'hub-beat-never-repeated': ('app/agent_hub.py', 'if now - self._beat_at.get(e.id, 0) >= self.beat_s:', 'if False:', U + ['tests.test_agent_hub']),
     'hub-beat-on-every-tick': ('app/agent_hub.py', 'if now - self._beat_at.get(e.id, 0) >= self.beat_s:', 'if True:', U + ['tests.test_agent_hub']),
     'way-outside-keeps-pending': ('app/agent_hub.py', '                    store.clear_pending()', '                    pass', U + ['tests.test_agent_hub']),
@@ -6740,7 +9097,6 @@ MUTATIONS = {
     'resume-ignores-a-client-from-the-future': ('app/agent_routes.py', 'if last_id > ring.last or ring.since(last_id) is None:', 'if ring.since(last_id) is None:', U + ['tests.test_agent_routes']),
     'resume-never-resets': ('app/agent_routes.py', 'return True, ring.head - 1', 'return False, ring.head - 1', U + ['tests.test_agent_routes']),
     'reset-frame-id-is-the-last-event': ('app/agent_routes.py', "'seq': ring.head - 1, 'type': 'reset'", "'seq': ring.last, 'type': 'reset'", U + ['tests.test_agent_routes']),
-    'install-skips-closing-idle-chats': ('app/agent_routes.py', "        hub.close_idle('install')", '        pass', U + ['tests.test_agent_routes']),
     'stream-skips-the-reset-frame': ('app/agent_routes.py', '    if reset:\n        yield _reset_frame(ring)', '    if False:\n        yield _reset_frame(ring)', U + ['tests.test_agent_routes']),
     'stream-misses-an-overrun-while-waiting': ('app/agent_routes.py', 'if evs is None:                          # кільце перекрило клієнта, поки той чекав', 'if False:                          # кільце перекрило клієнта, поки той чекав', U + ['tests.test_agent_routes']),
     'stream-never-pings': ('app/agent_routes.py', 'if time.monotonic() - last_sent >= ping_s:', 'if False:', U + ['tests.test_agent_routes']),
@@ -6753,7 +9109,7 @@ MUTATIONS = {
     'host-prompt-title-unquoted': ('app/agent_host.py', "json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False)", "agent_batch.one(t.get('title') or task, 80)", U + ['tests.test_agent_host']),
     'host-prompt-allows-the-control-routes': ('app/agent_host.py', '    "The canvas\'s /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")', "    '')", U + ['tests.test_agent_host']),
     'host-prompt-invites-heartbeats': ('app/agent_host.py', "    'The canvas reports your state itself: do not call the heartbeat tool.\\n'\n", '', U + ['tests.test_agent_host']),
-    'host-prompt-forgets-the-task-argument': ('app/agent_host.py', "    'Pass task \"{task}\" in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\\n'\n", '', U + ['tests.test_agent_host']),
+    'host-prompt-forgets-the-task-argument': ('app/agent_host.py', '    \'Pass task "{task}" in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\\n\'\n', '', U + ['tests.test_agent_host']),
     'external-counts-own-beats': ('app/agent_host.py', "and b.get('source') != 'runner'", 'and True', U + ['tests.test_agent_host']),
     'external-counts-other-space': ('app/agent_host.py', "b.get('space') in (None, space)", 'True', U + ['tests.test_agent_host']),
     'external-ignores-ttl': ('app/agent_host.py', "now - (b.get('at') or 0) <= self._ttl(b)", 'True', U + ['tests.test_agent_host']),
@@ -6766,7 +9122,7 @@ MUTATIONS = {
     'serve-shell-cacheable': ('app/serve.py', "        self.send_header('Cache-Control', 'no-store')\n        self.send_header('X-Frame-Options', 'DENY')", "        self.send_header('X-Frame-Options', 'DENY')", U + ['tests.test_agent_http']),
     'serve-shell-frameable': ('app/serve.py', "self.send_header('X-Frame-Options', 'DENY')", 'pass', U + ['tests.test_agent_http']),
     'serve-app-without-slash-is-the-shell': ('app/serve.py', "in ('/app/', '/app/index.html'):", "in ('/app/', '/app', '/app/index.html'):", U + ['tests.test_agent_http']),
-    'serve-body-cap-removed': ('app/serve.py', "if length > AGENT_BODY_MAX and self.path.startswith('/api/agent/'):", 'if False:', U + ['tests.test_agent_http']),
+    'serve-body-cap-removed': ('app/serve.py', "if length > (agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):", 'if False:', U + ['tests.test_agent_http']),
     'serve-update-ignores-agents': ('app/serve.py', 'if _AGENT is not None and _AGENT.busy():', 'if False:', U + ['tests.test_agent_http']),
     'serve-batch-file-not-ignored': ('app/serve.py', "'.dc-agent-batch.json')", ')', U + ['tests.test_agent_http']),
     'serve-foreign-origin-has-no-stable-code': ('app/serve.py', "'foreign-origin' if _AGENT_PATH.match(self.path) else 'foreign origin'", "'foreign origin'", U + ['tests.test_agent_http']),
@@ -6776,22 +9132,21 @@ MUTATIONS = {
     'serve-events-ignore-last-event-id': ('app/serve.py', "last = agent_routes.last_event_id(self.headers.get('Last-Event-ID'))", 'last = None', U + ['tests.test_agent_http']),
     'serve-events-ignore-the-hub-stop': ('app/serve.py', 'agent_routes.stream(ring, last, hub.stopped)', 'agent_routes.stream(ring, last, lambda: False)', U + ['tests.test_agent_http']),
     'serve-events-broken-pipe-escapes': ('app/serve.py', 'except (BrokenPipeError, ConnectionResetError, OSError):\n            pass            # вкладку закрито', 'except KeyError:\n            pass            # вкладку закрито', U + ['tests.test_agent_http']),
-    'serve-events-leak-after-a-closed-tab': ('app/serve.py', "            for frame in agent_routes.stream(ring, last, hub.stopped):\n                self.wfile.write(frame)\n                self.wfile.flush()\n", "            for frame in agent_routes.stream(ring, last, hub.stopped):\n                try:\n                    self.wfile.write(frame)\n                    self.wfile.flush()\n                except OSError:\n                    pass\n", U + ['tests.test_agent_http']),
-    'serve-sighup-not-handled': ('app/serve.py', "for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):", "for sig in (signal.SIGTERM, None):", U + ['tests.test_agent_http']),
-    'serve-sighup-overrides-an-ignore': ('app/serve.py', "if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:", "if False:", U + ['tests.test_agent_http']),
-    'serve-install-sensor-ignores-live-chats': ('app/serve.py', "return (a.busy() + a.live_count()) if a is not None else 0", "return a.busy() if a is not None else 0", U + ['tests.test_agent_http']),
-    'serve-runtime-without-the-sensor': ('app/serve.py', "find_node=_node_bin, busy=_agent_install_busy)", "find_node=_node_bin)", U + ['tests.test_agent_http']),
-    'serve-runtime-seam-ignores-isolation': ('app/serve.py', "if state in _FAKE_STATES and isolation.isolated():", "if state in _FAKE_STATES:", U + ['tests.test_agent_http']),
-    'serve-runtime-seam-never-applies': ('app/serve.py', "if state in _FAKE_STATES and isolation.isolated():", "if False:", U + ['tests.test_agent_http']),
-    'serve-light-busy-probes-the-runtime': ('app/serve.py', "if path == 'runtime' and q.get('busy') == ['1']:", "if False:", U + ['tests.test_agent_http']),
-    'update-precheck-skipped': ('app/serve.py', "        code = _update_refusal(_updater().status())\n", "        code = None\n", U + ['tests.test_agent_http']),
+    'serve-events-leak-after-a-closed-tab': ('app/serve.py', '            for frame in agent_routes.stream(ring, last, hub.stopped):\n                self.wfile.write(frame)\n                self.wfile.flush()\n', '            for frame in agent_routes.stream(ring, last, hub.stopped):\n                try:\n                    self.wfile.write(frame)\n                    self.wfile.flush()\n                except OSError:\n                    pass\n', U + ['tests.test_agent_http']),
+    'serve-sighup-not-handled': ('app/serve.py', "for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):", 'for sig in (signal.SIGTERM, None):', U + ['tests.test_agent_http']),
+    'serve-sighup-overrides-an-ignore': ('app/serve.py', 'if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:', 'if False:', U + ['tests.test_agent_http']),
+    'serve-runtime-without-the-sensor': ('app/serve.py', 'agent_runtime.Runtime(busy=_agent_busy)', 'agent_runtime.Runtime()', U + ['tests.test_agent_http']),
+    'serve-runtime-seam-ignores-isolation': ('app/serve.py', 'if state in _FAKE_STATES and isolation.isolated():', 'if state in _FAKE_STATES:', U + ['tests.test_agent_http']),
+    'serve-runtime-seam-never-applies': ('app/serve.py', 'if state in _FAKE_STATES and isolation.isolated():', 'if False:', U + ['tests.test_agent_http']),
+    'serve-light-busy-probes-the-runtime': ('app/serve.py', "if path == 'runtime' and q.get('busy') == ['1']:", 'if False:', U + ['tests.test_agent_http']),
+    'update-precheck-skipped': ('app/serve.py', '        code = _update_refusal(_updater().status())\n', '        code = None\n', U + ['tests.test_agent_http']),
     'update-precheck-refuses-agent-busy': ('app/serve.py', "return None if _update_busy() in (None, 'agents') else 'busy'", "return 'busy'", U + ['tests.test_agent_http']),
-    'update-precheck-ignores-other-busy': ('app/serve.py', "return None if _update_busy() in (None, 'agents') else 'busy'", "return None", U + ['tests.test_agent_http']),
-    'update-idle-drops-the-result': ('app/serve.py', "    _set_idle_update('failed', code)\n", "    pass\n", U + ['tests.test_agent_http']),
-    'update-busy-not-retried': ('app/serve.py', "if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:", "if False:", U + ['tests.test_agent_http']),
+    'update-precheck-ignores-other-busy': ('app/serve.py', "return None if _update_busy() in (None, 'agents') else 'busy'", 'return None', U + ['tests.test_agent_http']),
+    'update-idle-drops-the-result': ('app/serve.py', "    _set_idle_update('failed', code)\n", '    pass\n', U + ['tests.test_agent_http']),
+    'update-busy-not-retried': ('app/serve.py', "if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:", 'if False:', U + ['tests.test_agent_http']),
     'update-retry-unbounded': ('app/serve.py', "if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:", "if code == 'busy' and _AGENT is not None:", U + ['tests.test_agent_http']),
     'update-manual-restart-looks-auto': ('app/serve.py', "        if body.get('restart') == 'auto':\n            _set_idle_update('restarting')", "        if True:\n            _set_idle_update('restarting')", U + ['tests.test_agent_http']),
-    'update-state-not-exposed': ('app/serve.py', "d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))", "d = dict(d, busy=hub.busy())", U + ['tests.test_agent_http']),
+    'update-state-not-exposed': ('app/serve.py', 'd = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))', 'd = dict(d, busy=hub.busy())', U + ['tests.test_agent_http']),
     'serve-restart-keeps-the-chats': ('app/serve.py', "_agent_close_all('restart')", 'pass', U + ['tests.test_agent_http']),
     'serve-a-failing-close-blocks-the-restart': ('app/serve.py', "    except Exception as e:  # noqa: BLE001\n        print('агент: %s не вдалось (%s)'", "    except KeyError as e:  # noqa: BLE001\n        print('агент: %s не вдалось (%s)'", U + ['tests.test_agent_http']),
     'serve-delete-keeps-the-agent': ('app/serve.py', '_agent_stop_task(tid)        # ходи', 'pass        # ходи', U + ['tests.test_agent_http']),
@@ -6826,20 +9181,199 @@ MUTATIONS = {
     'mcp-heartbeat-never-forwards': ('app/mcp_tools.py', "if self.env.get('DEAI_AGENT_RUNNER') == '1':", 'if True:', U + ['tests.test_mcp_tools']),
     'way-set-accepts-any': ('app/spaces.py', "    if way not in WAYS:\n        raise InputError('bad-way')", "    if False:\n        raise InputError('bad-way')", U + ['tests.test_spaces.Way']),
     'way-of-trusts-garbage': ('app/spaces.py', 'return way if way in WAYS else None', 'return way', U + ['tests.test_spaces.Way']),
+    'events-fold-ignores-the-shots-folder': ('app/agent_events.py', 'all(x.startswith(SHOTS_DIR + os.sep) for x in locs)', 'True', U + ['tests.test_agent_events']),
+    'events-assistant-block-shown-twice': ('app/agent_events.py', 'if self._streamed[kind]:', 'if False:', U + ['tests.test_agent_events']),
+    'events-streamed-flag-never-cleared': ('app/agent_events.py', 'self._streamed[kind] = False             # блок уже показано дельтами', 'pass', U + ['tests.test_agent_events']),
+    'events-unknown-line-is-fatal': ('app/agent_events.py', 'self.unknown += 1', 'raise ValueError(t)', U + ['tests.test_agent_events']),
+    'events-unknown-line-not-counted': ('app/agent_events.py', 'self.unknown += 1', 'pass', U + ['tests.test_agent_events']),
+    'events-todowrite-gets-a-card': ('app/agent_events.py', "if name == 'TodoWrite':", 'if False:', U + ['tests.test_agent_events']),
+    'events-question-tool-gets-a-card': ('app/agent_events.py', 'if name == agent_policy.QUESTION_TOOL:', 'if False:', U + ['tests.test_agent_events']),
+    'events-error-result-completes': ('app/agent_events.py', "if b.get('is_error'):", 'if False:', U + ['tests.test_agent_events']),
+    'events-turn-end-drops-the-extras': ('app/agent_events.py', "for k in ('usage', 'cost', 'denials', 'contextWindow'):", 'for k in ():', U + ['tests.test_agent_events']),
+    'events-usage-ignores-message-start': ('app/agent_events.py', "if e.get('type') == 'message_start':", 'if False:', U + ['tests.test_agent_events']),
+    'events-usage-ignores-the-window': ('app/agent_events.py', '            self._size = cw\n', '            pass\n', U + ['tests.test_agent_events']),
+    'events-rate-limit-dropped': ('app/agent_events.py', "self._rate = {'status': info.get('status')", "self._rate = None and {'status': info.get('status')", U + ['tests.test_agent_events']),
+    'events-tool-title-carries-the-input': ('app/agent_events.py', "return f'{name} {first}'.strip()", "return f'{name} {first} {inp}'.strip()", U + ['tests.test_agent_events']),
+    'events-stopped-turn-keeps-running-tools': ('app/agent_events.py', "if p.get('cancelled') or p.get('stopReason') == 'aborted_streaming':", 'if False:', U + ['tests.test_agent_events']),
+    'events-result-blocks-keep-images': ('app/agent_events.py', "if isinstance(c, dict) and c.get('type') == 'text' and isinstance(c.get('text'), str):", 'if isinstance(c, dict):', U + ['tests.test_agent_events']),
+    'events-init-commands-unfiltered': ('app/agent_events.py', "cmds = [{'name': n, 'description': ''} for n in o.get('slash_commands') or [] if n in COMMANDS_ALLOWED]", "cmds = [{'name': n, 'description': ''} for n in o.get('slash_commands') or []]", U + ['tests.test_agent_events']),
+    'hub-close-all-is-serial': ('app/agent_hub.py', '        for t in threads:\n            t.start()\n        for t in threads:\n            t.join()', '        for t in threads:\n            t.start()\n            t.join()', U + ['tests.test_agent_hub']),
+    'hub-silent-ignores-the-process-lines': ('app/agent_hub.py', 'last = max(e.last_event, c.last_event_at())', 'last = e.last_event', U + ['tests.test_agent_hub']),
+    'hub-config-value-error-escapes': ('app/agent_hub.py', "except ValueError:\n            raise HubError('bad-config')\n        self.index.update", "except KeyError:\n            raise HubError('bad-config')\n        self.index.update", U + ['tests.test_agent_hub']),
+    'hub-replay-every-time': ('app/agent_hub.py', '            if e.ring.last:\n                return', '            if False:\n                return', U + ['tests.test_agent_hub']),
+    'hub-replay-without-a-journal-marks-history': ('app/agent_hub.py', '            if not saved:\n                return', '            if False:\n                return', U + ['tests.test_agent_hub']),
+    'hub-replay-events-not-marked': ('app/agent_hub.py', 'e.ring.append(dict(ev, replay=True))', 'e.ring.append(ev)', U + ['tests.test_agent_hub']),
+    'hub-journal-not-written': ('app/agent_hub.py', 'self.journal.append(self.id, out)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-delete-keeps-the-journal': ('app/agent_hub.py', 'self.journal.delete(chat_id)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-delete-keeps-the-process-log': ('app/agent_hub.py', "for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):", 'for name in ():', U + ['tests.test_agent_hub']),
+    'hub-open-does-not-replay': ('app/agent_hub.py', '        self._replay(e)\n        if chat.state in', '        if chat.state in', U + ['tests.test_agent_hub']),
+    'hub-own-processes-lists-dead-chats': ('app/agent_hub.py', '                if pid:\n                    out[pid]', '                if True:\n                    out[pid]', U + ['tests.test_agent_hub']),
+    'hub-own-processes-forgets-the-run-state': ('app/agent_hub.py', "'running': (e.space, e.task) in self._running}", "'running': False}", U + ['tests.test_agent_hub']),
+    'hub-settle-does-not-wait': ('app/agent_hub.py', "while chat.state in ('running', 'waiting') and time.monotonic() < end and not e.cancel_flag:", 'while False:', U + ['tests.test_agent_hub']),
+    'hub-settle-waits-forever': ('app/agent_hub.py', "while chat.state in ('running', 'waiting') and time.monotonic() < end and not e.cancel_flag:", "while chat.state in ('running', 'waiting') and not e.cancel_flag:", U + ['tests.test_agent_hub']),
+    'hub-prompt-drops-the-skills-line': ('app/agent_hub.py', 'shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots)', "shots_dir=self.host.shots_dir(e.space, e.task), skills='', shots=shots)", U + ['tests.test_agent_hub']),
+    'hub-skills-failure-stops-the-turn': ('app/agent_hub.py', "except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде", "except KeyError:  # noqa: BLE001 — навички не обов'язкові: без них хід іде", U + ['tests.test_agent_hub']),
+    'hub-no-path-fallback-for-shots': ('app/agent_hub.py', 'except ValueError as bad:          # base64-блоки', 'except KeyError as bad:          # base64-блоки', U + ['tests.test_agent_hub']),
+    'hub-always-not-persisted': ('app/agent_hub.py', 'self.index.update(e.id, always=always)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-always-not-restored': ('app/agent_hub.py', "always=tuple(row.get('always') or ()))", 'always=())', U + ['tests.test_agent_hub']),
+    'hub-session-not-restored': ('app/agent_hub.py', "session_id=row.get('sessionId'),", 'session_id=None,', U + ['tests.test_agent_hub']),
+    'hub-chat-list-has-no-pending': ('app/agent_hub.py', 'pending=e.chat.pending() if e and e.chat else [])', 'pending=[])', U + ['tests.test_agent_hub']),
+    'hub-canvas-port-not-passed': ('app/agent_hub.py', 'canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space),', 'canvas_port=lambda: 0, hooks_off=lambda: self.hooks_off(e.space),', U + ['tests.test_agent_hub']),
+    'hub-hooks-on-by-default': ('app/agent_hub.py', '        return True                  # хуки агента канваса вимкнено (шов A5)', '        return False                 # хуки агента канваса вимкнено (шов A5)', U + ['tests.test_agent_hub']),
+    'hub-bridge-accepts-an-unknown-chat': ('app/agent_hub.py', 'if e is None or e.chat is None:\n            raise agent_bridge.BadSecret()', 'if False:\n            raise agent_bridge.BadSecret()', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-bridge-reads-the-wrong-entry': ('app/agent_hub.py', 'e = self._entries.get(chat_id) if isinstance(chat_id, str) else None\n        if e is None or e.chat is None:', 'e = next(iter(self._entries.values()), None)\n        if e is None or e.chat is None:', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-send-ignores-the-platform-runtime': ('app/agent_hub.py', "if not self.runtime.snapshot()['ready']:\n            raise HubError('runtime-not-ready')", "if False:\n            raise HubError('runtime-not-ready')", U + ['tests.test_agent_hub']),
+    'journal-keeps-live-only-events': ('app/agent_journal.py', "KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent'})", "KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent', 'state', 'permission'})", U + ['tests.test_agent_journal', 'tests.test_agent_hub']),
+    'journal-uncapped': ('app/agent_journal.py', 'if os.path.getsize(p) > self.cap:', 'if False:', U + ['tests.test_agent_journal']),
+    'journal-keeps-the-oldest': ('app/agent_journal.py', 'for ln in reversed(lines):', 'for ln in lines:', U + ['tests.test_agent_journal']),
+    'journal-path-traversal': ('app/agent_journal.py', 'if not (isinstance(chat, str) and agent_store.CHAT_ID_RE.fullmatch(chat)):', 'if False:', U + ['tests.test_agent_journal']),
+    'journal-trusts-damaged-lines': ('app/agent_journal.py', '                    except ValueError:\n                        continue', '                    except KeyError:\n                        continue', U + ['tests.test_agent_journal']),
+    'journal-writes-replayed-events': ('app/agent_journal.py', "if ev.get('type') not in KEPT or ev.get('replay'):", "if ev.get('type') not in KEPT:", U + ['tests.test_agent_journal']),
+    'journal-keeps-ring-fields': ('app/agent_journal.py', "DROP = ('seq', 'chat', 'replay')", 'DROP = ()', U + ['tests.test_agent_journal']),
+    'journal-delete-leaves-the-file': ('app/agent_journal.py', '                    os.remove(p)', '                    pass', U + ['tests.test_agent_journal']),
+    'journal-cap-compact-keeps-all': ('app/agent_journal.py', 'if size + len(ln) > self.cap * 3 // 4:', 'if False:', U + ['tests.test_agent_journal']),
+    'prompt-skills-line-uncleaned': ('app/agent_batch.py', "skills = one(skills or '', SKILLS_LINE_MAX)", "skills = skills or ''", U + ['tests.test_agent_batch']),
+    'prompt-skills-line-never-first': ('app/agent_batch.py', "    if skills:\n        blocks.append({'type': 'text', 'text': skills})\n    if text:\n        blocks.append({'type': 'text', 'text': text})", "    if text:\n        blocks.append({'type': 'text', 'text': text})\n    if skills:\n        blocks.append({'type': 'text', 'text': skills})", U + ['tests.test_agent_batch']),
+    'prompt-skills-line-alone-is-a-turn': ('app/agent_batch.py', '    if not text and not pins:\n        return []', '    if False:\n        return []', U + ['tests.test_agent_batch']),
+    'prompt-paths-mode-lists-no-path': ('app/agent_batch.py', "if shots == 'paths' and pin.get('id') in shot_of:", 'if False:', U + ['tests.test_agent_batch']),
+    'prompt-blocks-mode-in-paths-mode': ('app/agent_batch.py', "    if shots == 'blocks':\n        for pin in pins:", '    if True:\n        for pin in pins:', U + ['tests.test_agent_batch']),
+    'prompt-image-block-shape-old': ('app/agent_batch.py', "{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(raw).decode('ascii')}}", "{'type': 'image', 'mimeType': 'image/jpeg', 'data': base64.b64encode(raw).decode('ascii')}", U + ['tests.test_agent_batch']),
+    'host-skills-line-not-empty': ('app/agent_host.py', "        return ''\n\n    def page_name", "        return 'Use these skills: x.'\n\n    def page_name", U + ['tests.test_agent_host']),
+    'routes-bridge-bad-secret-is-ok': ('app/agent_routes.py', "return 403, {'error': 'bridge-secret'}", "return 200, {'error': 'bridge-secret'}", U + ['tests.test_agent_routes']),
+    'routes-bridge-bad-request-is-ok': ('app/agent_routes.py', "return 400, {'error': 'bad-request'}", "return 200, {'error': 'bad-request'}", U + ['tests.test_agent_routes']),
+    'routes-bridge-ignores-the-secret-header': ('app/agent_routes.py', "secret = get('X-Deai-Bridge-Secret')", "secret = ''", U + ['tests.test_agent_routes']),
+    'routes-bridge-ignores-the-chat-header': ('app/agent_routes.py', "chat_id = get('X-Deai-Chat')", "chat_id = ''", U + ['tests.test_agent_routes']),
+    'routes-bridge-ceiling-small': ('app/agent_routes.py', 'BRIDGE_BODY_MAX = 20 * 1024 * 1024 + 4096', 'BRIDGE_BODY_MAX = 64 * 1024', U + ['tests.test_agent_routes', 'tests.test_agent_http']),
+    'routes-bridge-swallows-other-errors': ('app/agent_routes.py', "    except agent_policy.PolicyError:\n        return 400, {'error': 'bad-request'}", "    except Exception:\n        return 400, {'error': 'bad-request'}", U + ['tests.test_agent_routes']),
+    'serve-bridge-cap-for-every-route': ('app/serve.py', 'agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX', 'agent_routes.BRIDGE_BODY_MAX', U + ['tests.test_agent_http']),
+    'serve-bridge-cap-forgotten': ('app/serve.py', 'agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX', 'AGENT_BODY_MAX', U + ['tests.test_agent_http']),
+    'serve-bridge-exception-widens': ('app/serve.py', 'if self.path == agent_routes.BRIDGE_PATH:      # ЄДИНИЙ виняток', "if self.path.startswith('/api/agent/'):      # ЄДИНИЙ виняток", U + ['tests.test_agent_http']),
+    'serve-bridge-needs-the-ui-token': ('app/serve.py', 'if self.path == agent_routes.BRIDGE_PATH:      # ЄДИНИЙ виняток', 'if False:      # ЄДИНИЙ виняток', U + ['tests.test_agent_http']),
+    'serve-bridge-skips-the-hub': ('app/serve.py', 'st, d = agent_routes.bridge(_agent(self.server.server_address[1]), self.headers, payload)\n        self._send_json(d, status=st)', "st, d = 200, {'behavior': 'allow', 'updatedInput': payload.get('input')}\n        self._send_json(d, status=st)", U + ['tests.test_agent_http']),
+    'serve-light-runtime-read-without-idle-update': ('app/serve.py', "'tasks': hub.working(), 'idleUpdate': dict(_IDLE_UPDATE)})", "'tasks': hub.working()})", U + ['tests.test_agent_http']),
+    'serve-busy-sensor-always-zero': ('app/serve.py', 'return a.busy() if a is not None else 0', 'return 0', U + ['tests.test_agent_http']),
+    'serve-fake-runtime-keeps-the-old-shape': ('app/serve.py', "'claude': {'found': s != 'no-claude', 'path': None, 'version': None, 'tested': agent_runtime.TESTED_VERSION},", "'claude': {'found': s != 'no-claude', 'path': None, 'version': None, 'tested': agent_runtime.TESTED_VERSION}, 'adapter': {'state': 'ready'},", U + ['tests.test_agent_http']),
+    'mcp-runner-flag-ignored': ('app/mcp_tools.py', 'self.env = os.environ if env is None else env', 'self.env = {} if env is None else env', U + ['tests.test_deai_mcp', 'tests.test_mcp_tools']),
+    'hub-chat-of-unlocked': ('app/agent_hub.py', '        with self._lock:\n            return self._chat_of_locked(e)', '        return self._chat_of_locked(e)', U + ['tests.test_agent_hub']),
+    'hub-resend-on-any-refusal': ('app/agent_hub.py', "                if str(bad) not in ('too-large', 'bad-content'):\n                    raise", '                if False:\n                    raise', U + ['tests.test_agent_hub']),
+    'hub-sweep-skipped': ('app/agent_hub.py', '        self._sweep_run()\n        self.canvas_port', '        self.canvas_port', U + ['tests.test_agent_hub']),
+    'hub-sweep-removes-every-file': ('app/agent_hub.py', "if name.endswith('.mcp.json'):", 'if True:', U + ['tests.test_agent_hub']),
+    'hub-stop-task-does-not-wait-for-the-process': ('app/agent_hub.py', 'self._joined(chat.close(reason))', 'chat.close(reason)', U + ['tests.test_agent_hub']),
+    'hub-sink-runs-inline': ('app/agent_hub.py', '            e.q.put((kind, payload))\n            if e._worker is None or not e._worker.is_alive():', '            self._sink_now(e, kind, payload)\n            return\n            e.q.put((kind, payload))\n            if e._worker is None or not e._worker.is_alive():', U + ['tests.test_agent_hub']),
+    'hub-fail-start-skips-the-drain': ('app/agent_hub.py', '        self._drained(e)                                  # `error` чату', '        pass                                  # `error` чату', U + ['tests.test_agent_hub']),
+    'hub-delete-leaves-the-worker': ('app/agent_hub.py', '        self._stop_worker(e)                                           # черга подій', '        pass                                           # черга подій', U + ['tests.test_agent_hub']),
+    'hub-drain-never-waits': ('app/agent_hub.py', '        while e.q.unfinished_tasks and time.monotonic() < end:', '        while False:', U + ['tests.test_agent_hub']),
+    'events-location-leaks-the-home': ('app/agent_events.py', "return '~' + p[len(h):]", 'return path', U + ['tests.test_agent_events']),
+    'events-title-leaks-paths': ('app/agent_events.py', 'scrub(_title(name, inp, locs), self._roots)', '_title(name, inp, locs)', U + ['tests.test_agent_events']),
+    'events-tail-leaks-paths': ('app/agent_events.py', 'return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)[-TAIL_MAX:]', 'return agent_policy.clean_text(txt, 100_000)[-TAIL_MAX:]', U + ['tests.test_agent_events']),
+    'events-tail-scrubs-only-the-window-it-keeps': ('app/agent_events.py', '[-TAIL_MAX * 4:], roots)', '[-TAIL_MAX:], roots)', U + ['tests.test_agent_events']),
+    'events-scrub-ignores-the-start-boundary': ('app/agent_events.py', "head = r'(?:(?<=file://)|(?<![\\w.~/-]))' + re.escape(root)", 'head = re.escape(root)', U + ['tests.test_agent_events']),
+    'events-scrub-ignores-the-end-boundary': ('app/agent_events.py', "text = re.sub(head + r'(?![\\w./-])', short or '.', text)", "text = re.sub(head, short or '.', text)", U + ['tests.test_agent_events']),
+    'events-scrub-exact-root-kept': ('app/agent_events.py', "        text = re.sub(head + r'(?![\\w./-])', short or '.', text)\n", '        pass\n', U + ['tests.test_agent_events']),
+    'events-scrub-home-before-task': ('app/agent_events.py', 'return sorted(out, key=lambda x: -len(x[0]))', 'return sorted(out, key=lambda x: len(x[0]))', U + ['tests.test_agent_events']),
+    'events-scrub-forgets-the-real-path': ('app/agent_events.py', 'for r in {root.rstrip(os.sep), os.path.realpath(root).rstrip(os.sep)}:', 'for r in {root.rstrip(os.sep)}:', U + ['tests.test_agent_events']),
+    'events-scrub-slash-home-hides-every-path': ('app/agent_events.py', "if isinstance(root, str) and root not in ('', '.', os.sep):", 'if isinstance(root, str):', U + ['tests.test_agent_events']),
+    'events-home-not-from-the-environment': ('app/agent_events.py', "self.home = os.path.normpath(home or os.path.expanduser('~'))", "self.home = os.path.normpath(home or '/')", U + ['tests.test_agent_events']),
+    'events-task-move-keeps-the-old-folder': ('app/agent_events.py', '        self.task_dir = task_dir\n        self._roots = _roots(task_dir, self.home)', "        self.task_dir = getattr(self, 'task_dir', None) or task_dir\n        self._roots = getattr(self, '_roots', None) or _roots(task_dir, self.home)", U + ['tests.test_agent_events']),
+    'events-drift-not-counted': ('app/agent_events.py', 'self.drift += 1', 'pass', U + ['tests.test_agent_events']),
+    'events-drift-reported-every-time': ('app/agent_events.py', 'if not self._drift_told:', 'if True:', U + ['tests.test_agent_events']),
+    'events-drift-never-reported': ('app/agent_events.py', "self._emit({'type': 'error', 'kind': 'protocol'})", 'pass', U + ['tests.test_agent_events']),
+    'events-drift-report-carries-text': ('app/agent_events.py', "self._emit({'type': 'error', 'kind': 'protocol'})", "self._emit({'type': 'error', 'kind': 'protocol', 'text': 'bad line'})", U + ['tests.test_agent_events']),
+    'events-drift-report-skips-the-flush': ('app/agent_events.py', "            self.flush()\n            self._emit({'type': 'error', 'kind': 'protocol'})", "            self._emit({'type': 'error', 'kind': 'protocol'})", U + ['tests.test_agent_events']),
+    'events-unknown-line-is-reported-as-drift': ('app/agent_events.py', 'self.unknown += 1', 'self._drifted()', U + ['tests.test_agent_events']),
+    'events-stream-event-drift-ignored': ('app/agent_events.py', "if not isinstance(o.get('event'), dict):", 'if False:', U + ['tests.test_agent_events']),
+    'events-assistant-drift-ignored': ('app/agent_events.py', "if not (isinstance(m, dict) and isinstance(m.get('content'), list)):", 'if False:', U + ['tests.test_agent_events']),
+    'events-user-drift-ignored': ('app/agent_events.py', "if not isinstance(o.get('message'), dict):", 'if False:', U + ['tests.test_agent_events']),
+    'events-rate-limit-drift-ignored': ('app/agent_events.py', "if not isinstance(o.get('rate_limit_info'), dict):", 'if False:', U + ['tests.test_agent_events']),
+    'events-init-drift-ignored': ('app/agent_events.py', "if not (isinstance(o.get('slash_commands'), list) and isinstance(o.get('tools'), list)):", 'if False:', U + ['tests.test_agent_events']),
+    'events-init-tools-uncapped': ('app/agent_events.py', 'if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)][:INIT_TOOLS_MAX]', 'if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)]', U + ['tests.test_agent_events']),
+    'events-init-tools-unfiltered': ('app/agent_events.py', 'if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)][:INIT_TOOLS_MAX]', 'if isinstance(n, str)][:INIT_TOOLS_MAX]', U + ['tests.test_agent_events']),
+    'events-config-has-no-tools': ('app/agent_events.py', 'tools=list(self._tools_seen)))', 'tools=[]))', U + ['tests.test_agent_events']),
+    'events-init-does-not-repeat-the-config': ('app/agent_events.py', 'if self._config is not None:', 'if False:', U + ['tests.test_agent_events']),
+    'events-subagent-lines-shown': ('app/agent_events.py', "if isinstance(o.get('parent_tool_use_id'), str):", 'if False:', U + ['tests.test_agent_events']),
+    'events-subagent-check-hides-every-line': ('app/agent_events.py', "if isinstance(o.get('parent_tool_use_id'), str):", 'if True:', U + ['tests.test_agent_events']),
+    'events-subagent-not-counted': ('app/agent_events.py', 'self.subagent += 1', 'pass', U + ['tests.test_agent_events']),
+    'journal-accepts-any-short-id': ('app/agent_journal.py', 'agent_store.CHAT_ID_RE.fullmatch(chat)', 'chat', U + ['tests.test_agent_journal']),
+    'journal-file-not-private': ('app/agent_journal.py', 'return os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)', 'return os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)', U + ['tests.test_agent_journal']),
+    'journal-folder-stays-loose': ('app/agent_journal.py', '        os.chmod(self.dir, 0o700)\n', '', U + ['tests.test_agent_journal']),
+    'journal-compacted-file-not-private': ('app/agent_journal.py', 'os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)', 'os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)', U + ['tests.test_agent_journal']),
+    'batch-remove-crashes-on-unhashable-items': ('app/agent_batch.py', 'gone = {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()', 'gone = set(ids) if isinstance(ids, list) else set()', U + ['tests.test_agent_batch']),
+    'hub-sink-after-stop-restarts-worker': ('app/agent_hub.py', 'if e.stopped:                             # чат видалено чи хаб вимкнено', 'if False:                             # чат видалено чи хаб вимкнено', U + ['tests.test_agent_hub']),
+    'hub-sink-after-stop-not-counted': ('app/agent_hub.py', 'e.dropped += 1', 'pass', U + ['tests.test_agent_hub']),
+    'hub-put-after-stop-writes-the-journal': ('app/agent_hub.py', 'if not self.stopped:', 'if True:', U + ['tests.test_agent_hub']),
+    'hub-stop-worker-does-not-join': ('app/agent_hub.py', 'worker.join(budget)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-stop-worker-gives-up-silently': ('app/agent_hub.py', '            if worker.is_alive():', '            if False:', U + ['tests.test_agent_hub']),
+    'hub-stop-worker-queues-a-marker-for-nobody': ('app/agent_hub.py', 'if worker is not None and worker.is_alive():\n                e.q.put(None)', 'if True:\n                e.q.put(None)', U + ['tests.test_agent_hub']),
+    'hub-shutdown-does-not-stop-the-workers': ('app/agent_hub.py', '        for e in list(self._entries.values()):\n            self._stop_worker(e, max(0.1, end - time.monotonic()))', '        pass', U + ['tests.test_agent_hub']),
+    'hub-pump-runs-after-shutdown': ('app/agent_hub.py', '        if self._stop.is_set():                       # хаб вимкнено: черга нових процесів не запускає\n            return\n        started = []', '        started = []', U + ['tests.test_agent_hub']),
+    'hub-close-all-does-not-drain': ('app/agent_hub.py', 'late = [x for x in entries if not self._drained(x, max(0.0, end - time.monotonic()))]', 'late = []', U + ['tests.test_agent_hub']),
+    'hub-close-all-gives-up-silently': ('app/agent_hub.py', '        if late:\n', '        if False:\n', U + ['tests.test_agent_hub']),
+    'hub-joined-gives-up-silently': ('app/agent_hub.py', '            if t.is_alive():', '            if False:', U + ['tests.test_agent_hub']),
+    'hub-replay-leaves-an-unfinished-turn': ('app/agent_hub.py', 'extra = self._close_unfinished_turn(e, saved)', 'extra = []', U + ['tests.test_agent_hub']),
+    'hub-replay-end-not-journaled': ('app/agent_hub.py', '        for ev in extra:\n            self.journal.append(e.id, ev)\n', '        for ev in extra:\n            pass\n', U + ['tests.test_agent_hub']),
+    'hub-replay-keeps-running-tools': ('app/agent_hub.py', "extra = [dict(ev, status='stopped', tail='') for ev in tools.values() if ev.get('status') == 'in_progress']", 'extra = []', U + ['tests.test_agent_hub']),
+    'hub-replay-stops-completed-tools-too': ('app/agent_hub.py', "for ev in tools.values() if ev.get('status') == 'in_progress']", 'for ev in tools.values()]', U + ['tests.test_agent_hub']),
+    'hub-replay-reads-the-first-state-of-a-tool': ('app/agent_hub.py', "tools[ev['id']] = ev", "tools.setdefault(ev['id'], ev)", U + ['tests.test_agent_hub']),
+    'hub-replay-closes-a-finished-turn': ('app/agent_hub.py', "if not turns or turns[-1].get('phase') != 'start':", 'if not turns:', U + ['tests.test_agent_hub']),
+    'hub-replay-end-is-not-failed': ('app/agent_hub.py', "'state': 'failed', 'results': {}})", "'state': 'done', 'results': {}})", U + ['tests.test_agent_hub']),
+    'hub-start-ignores-a-moved-task': ('app/agent_hub.py', 'self._follow_task(e)               # задачу могли', 'pass                               # задачу могли', U + ['tests.test_agent_hub']),
+    'hub-reopen-ignores-a-moved-task': ('app/agent_hub.py', '            self._follow_task(e)\n            self._open(e)', '            self._open(e)', U + ['tests.test_agent_hub']),
+    'hub-moved-task-keeps-the-old-chat': ('app/agent_hub.py', '                e.chat = None                      # `_chat_of` збере', '                pass                               # `_chat_of` збере', U + ['tests.test_agent_hub']),
+    'hub-moved-task-keeps-the-old-normaliser-dir': ('app/agent_hub.py', 'e.norm.set_task_dir(d)', 'pass', U + ['tests.test_agent_hub']),
+    'hub-moved-task-keeps-the-old-entry-dir': ('app/agent_hub.py', '            e.task_dir = d\n', '            pass\n', U + ['tests.test_agent_hub']),
+    'hub-missing-task-starts-anyway': ('app/agent_hub.py', "raise HubError('task-missing')\n            if d == e.task_dir:", 'return\n            if d == e.task_dir:', U + ['tests.test_agent_hub']),
+    'hub-task-move-restarts-an-unmoved-chat': ('app/agent_hub.py', '            if d == e.task_dir:\n                return\n', '            if False:\n                return\n', U + ['tests.test_agent_hub']),
+    'hub-missing-task-error-kind-lost': ('app/agent_hub.py', "'task-missing' if ex.code == 'task-missing' else 'process')", "'process')", U + ['tests.test_agent_hub']),
+    'hub-entry-overwrites-a-racing-entry': ('app/agent_hub.py', 'e = self._entries.setdefault(chat_id, fresh)', 'e = self._entries[chat_id] = fresh', U + ['tests.test_agent_hub']),
+    'hub-entry-resolves-the-folder-under-the-lock': ('app/agent_hub.py', '            fresh = Entry(row, space, task, self._task_dir(space, task), self.journal)        # файлова система — поза замком хаба\n            with self._lock:\n                e = self._entries.setdefault(chat_id, fresh)', '            with self._lock:\n                e = self._entries.setdefault(chat_id, Entry(row, space, task, self._task_dir(space, task), self.journal))', U + ['tests.test_agent_hub']),
+    'hub-bridge-authorized-accepts-an-unknown-chat': ('app/agent_hub.py', 'return chat is not None and chat.secret_ok(secret)', 'return chat is None or chat.secret_ok(secret)', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-bridge-authorized-skips-the-secret': ('app/agent_hub.py', 'return chat is not None and chat.secret_ok(secret)', 'return chat is not None', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-bridge-authorized-reads-the-wrong-entry': ('app/agent_hub.py', 'e = self._entries.get(chat_id) if isinstance(chat_id, str) else None\n        chat = e.chat if e is not None else None', 'e = next(iter(self._entries.values()), None)\n        chat = e.chat if e is not None else None', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'hub-hooks-off-ignores-the-space': ('app/agent_hub.py', 'hooks_off=lambda: self.hooks_off(e.space)', 'hooks_off=lambda: self.hooks_off(None)', U + ['tests.test_agent_hub']),
+    'hub-tick-closes-a-chat-of-a-booked-task': ('app/agent_hub.py', 'booked = (e.space, e.task) in self._running or e.turn_id is not None', 'booked = e.turn_id is not None', U + ['tests.test_agent_hub']),
+    'hub-tick-skips-the-recheck': ('app/agent_hub.py', 'booked = (e.space, e.task) in self._running or e.turn_id is not None', 'booked = (e.space, e.task) in self._running', U + ['tests.test_agent_hub']),
+    'routes-bridge-unexpected-error-escapes': ('app/agent_routes.py', '    except Exception as e:  # noqa: BLE001 — НЕ дозвіл', '    except KeyError as e:  # noqa: BLE001 — НЕ дозвіл', U + ['tests.test_agent_routes']),
+    'routes-bridge-error-is-a-200': ('app/agent_routes.py', "return 500, {'error': 'bridge-error'}", "return 200, {'error': 'bridge-error'}", U + ['tests.test_agent_routes']),
+    'routes-bridge-error-logs-the-message': ('app/agent_routes.py', "print(f'agent: bridge failed ({type(e).__name__})', file=sys.stderr)", "print(f'agent: bridge failed ({e})', file=sys.stderr)", U + ['tests.test_agent_routes']),
+    'routes-batch-accepts-junk': ('app/agent_routes.py', 'if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):', 'if False:', U + ['tests.test_agent_routes']),
+    'routes-bridge-authorized-ignores-the-secret-header': ('app/agent_routes.py', "hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret'))", "hub.bridge_authorized(get('X-Deai-Chat'), '')", U + ['tests.test_agent_routes']),
+    'routes-bridge-authorized-ignores-the-chat-header': ('app/agent_routes.py', "hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret'))", "hub.bridge_authorized('', get('X-Deai-Bridge-Secret'))", U + ['tests.test_agent_routes']),
+    'serve-bridge-reads-the-body-before-the-secret': ('app/serve.py', "            if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):\n                self._refuse_unread(403, 'bridge-secret', 'bridge-secret')        # секрет чату — ДО читання тіла: невпізнаний виклик не змушує вичитувати до 20 МіБ\n                return\n", '', U + ['tests.test_agent_http']),
+    'serve-bridge-precheck-opens-without-a-hub': ('app/serve.py', 'not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers))', 'not (_AGENT is None or agent_routes.bridge_authorized(_AGENT, self.headers))', U + ['tests.test_agent_http']),
+    'serve-bridge-is-not-a-machine-route': ('app/serve.py', "'/api/agent/update-stop', '/api/agent/bridge')", "'/api/agent/update-stop')", U + ['tests.test_agent_http']),
+    'serve-fake-runtime-hides-the-seam': ('app/serve.py', 'if self._inner.test_cmd():', 'if False:', U + ['tests.test_agent_http']),
+    'serve-fake-runtime-always-shows-a-seam': ('app/serve.py', 'if self._inner.test_cmd():', 'if True:', U + ['tests.test_agent_http']),
+    'hub-delete-allowed-during-start': ('app/agent_hub.py', "        if e.turn_id is not None:\n            raise HubError('busy')", "        if False:\n            raise HubError('busy')", U + ['tests.test_agent_hub']),
+    'hub-stopped-turn-end-keeps-the-slot': ('app/agent_hub.py', "                if kind == 'turn_end':", '                if False:', U + ['tests.test_agent_hub']),
+    'hub-dropped-turn-end-frees-a-foreign-slot': ('app/agent_hub.py', 'mine = e.turn_id is not None and self._running.get((e.space, e.task)) == e.turn_id', 'mine = True', U + ['tests.test_agent_hub']),
+    'hub-follow-task-unserialised': ('app/agent_hub.py', '        with e._follow:  ', '        if True:  ', U + ['tests.test_agent_hub']),
+    'runner-secret-ok-always-true': ('app/agent_runner.py', '        return self._secret.check(secret)\n\n    def pid(self):', '        return True\n\n    def pid(self):', U + ['tests.test_agent_hub', 'tests.test_agent_routes']),
+    'events-rel-ignores-the-real-home': ('app/agent_events.py', '        for p in (os.path.normpath(path), os.path.realpath(path)):', '        for p in (os.path.normpath(path),):', U + ['tests.test_agent_events']),
+    'events-rel-lexical-relpath': ('app/agent_events.py', 'return os.path.relpath(os.path.realpath(path), os.path.realpath(task_dir))', 'return os.path.relpath(path, task_dir)', U + ['tests.test_agent_events']),
+    'events-homes-without-the-real-path': ('app/agent_events.py', 'self.homes = {self.home, os.path.realpath(self.home)}', 'self.homes = {self.home}', U + ['tests.test_agent_events']),
+    'events-scrub-file-url': ('app/agent_events.py', "head = r'(?:(?<=file://)|(?<![\\w.~/-]))' + re.escape(root)", "head = r'(?<![\\w.~/-])' + re.escape(root)", U + ['tests.test_agent_events']),
+    'routes-post-swallows-a-failure': ('app/agent_routes.py', '        return 200, _post(hub, runtime, space, task, path, body)\n    except agent_hub.HubError as e:', "        return 200, _post(hub, runtime, space, task, path, body)\n    except RuntimeError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'routes-way-swallows-a-failure': ('app/agent_routes.py', "        return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}\n    except agent_hub.HubError as e:", "        return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}\n    except OSError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'routes-get-swallows-a-failure': ('app/agent_routes.py', "            return 200, {'asks': hub.asks()}\n    except agent_hub.HubError as e:", "            return 200, {'asks': hub.asks()}\n    except ValueError:\n        return 500, {'error': 'agent-error'}\n    except agent_hub.HubError as e:", U + ['tests.test_agent_routes']),
+    'serve-agent-post-has-no-500': ('app/serve.py', '            self._agent_safe(lambda: self._agent_post(payload))', '            self._agent_post(payload)', U + ['tests.test_agent_http']),
+    'serve-agent-get-has-no-500': ('app/serve.py', '            self._agent_safe(self._agent_get)', '            self._agent_get()', U + ['tests.test_agent_http']),
+    'serve-agent-500-swallows-central-codes': ('app/serve.py', '        except _AGENT_CENTRAL:\n            raise\n', '', U + ['tests.test_agent_http']),
 }
 
 
 def run_one(name):
     path, old, new, cmd = MUTATIONS[name]
+    if not os.path.isfile(path):
+        return 'BAD-ANCHOR'                  # a file that is not there is a drifted anchor, not a crash
     src = open(path, encoding='utf-8').read()
     if src.count(old) != 1:
         return 'BAD-ANCHOR'
     open(path, 'w', encoding='utf-8').write(src.replace(old, new))
     env = dict(os.environ, HOME=tempfile.mkdtemp(prefix='mut-home-'), DEAI_HOME=tempfile.mkdtemp(prefix='mut-deai-'))     # жодна мутація не торкається справжнього дому
     try:
-        r = subprocess.run(cmd[:4] + ['-f'] + cmd[4:], capture_output=True, text=True, timeout=120, env=env)
+        r = subprocess.run(cmd[:4] + ['-f'] + cmd[4:], capture_output=True, text=True, timeout=TIMEOUT_S, env=env)
     except subprocess.TimeoutExpired:
-        return 'killed'          # a hang is red too: the mutation broke termination
+        return 'TIMEOUT'                     # not a kill
     finally:
         open(path, 'w', encoding='utf-8').write(src)
         for k in ('HOME', 'DEAI_HOME'):
@@ -6847,21 +9381,34 @@ def run_one(name):
     return 'killed' if r.returncode != 0 else 'SURVIVED'
 
 
-MARKERS = ('fake_agent.py', 'signal.SIG_IGN', 'time.sleep(300)')
+MARKERS = ('fake_claude.py', 'deai-permission-mcp.py', 'signal.SIG_IGN', 'time.sleep(300)')
 
 
 def orphans():
-    """Процеси, які мутований код міг лишити живими (фальшиві агенти, нащадки, що ігнорують SIGTERM). Збіг лише за початком команди `python`."""
-    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    """Процеси, які мутований код міг лишити живими: фальшиві `claude` і їхній міст дозволів (за шляхом цього репозиторію в команді), нащадки, що ігнорують
+    SIGTERM, і фонова `sleep 300` (їх батько вже вмер: `ppid` = 1). Чужі прогони на цій машині не рахуються."""
+    out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout
+    root = os.getcwd()
     found = []
     for line in out.splitlines():
-        parts = line.split(None, 1)
-        if len(parts) == 2 and parts[0] != str(os.getpid()) and parts[1].startswith(('python', sys.executable)) and any(m in parts[1] for m in MARKERS):
+        parts = line.split(None, 2)
+        if len(parts) != 3 or parts[0] == str(os.getpid()):
+            continue
+        pid, ppid, cmd = parts[0], parts[1], parts[2].strip()
+        mine = root in cmd and any(m in cmd for m in MARKERS[:2])
+        lost = ppid == '1' and (cmd == 'sleep 300' or (cmd.startswith(('python', sys.executable)) and any(m in cmd for m in MARKERS[2:])))
+        if mine or lost:
             found.append(line.strip())
     return found
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--anchors']:
+        drifted = [n for n, (path, old, _new, _cmd) in MUTATIONS.items() if not os.path.isfile(path) or open(path, encoding='utf-8').read().count(old) != 1]
+        for n in drifted:
+            print('BAD-ANCHOR  ' + n)
+        print(f'{len(MUTATIONS)} rows, {len(drifted)} bad anchors')
+        sys.exit(1 if drifted else 0)
     names = list(MUTATIONS) if sys.argv[1:] == ['all'] else sys.argv[1:]
     bad = 0
     for n in names:
