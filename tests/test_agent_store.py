@@ -4,11 +4,14 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 import agent_store as st  # noqa: E402
+import atomic_io  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -57,8 +60,25 @@ class Defaults(Base):
                 d.set_option(*args)
 
     def test_file_is_written_atomically_no_tmp_left(self):
-        st.Defaults(self.home).set_mode('auto')
-        self.assertEqual(os.listdir(self.home), ['agent.json'])
+        calls = []
+
+        def spy(path, data, *a, **k):
+            calls.append(path)
+            return atomic_io.atomic_write_json(path, data, *a, **k)
+        with mock.patch.object(st, 'atomic_write_json', spy):
+            st.Defaults(self.home).set_mode('auto')
+            st.ChatIndex(self.home).create('s', 't', 'claude', mode='plan')
+        self.assertEqual(len(calls), 2)                                  # обидва сховища пишуть лише через atomic_write_json
+        self.assertEqual(sorted(os.listdir(self.home)), ['agent', 'agent.json'])
+        self.assertEqual(os.listdir(os.path.join(self.home, 'agent')), ['chats.json'])
+
+    def test_an_unhashable_mode_is_not_a_crash(self):
+        for bad in ([], {}):
+            with open(os.path.join(self.home, 'agent.json'), 'w') as f:
+                json.dump({'mode': bad}, f)
+            self.assertEqual(st.Defaults(self.home).get()['mode'], 'acceptEdits')
+            with self.assertRaises(ValueError):
+                st.Defaults(self.home).set_mode(bad)
 
 
 class Index(Base):
@@ -106,6 +126,77 @@ class Index(Base):
         self.assertEqual(ix.update(a['id'], always='Write')['always'], [])
         self.assertEqual(st.ChatIndex(self.home).get(a['id'])['always'], [])
 
+    def _write_index(self, rows):
+        ix = st.ChatIndex(self.home)
+        os.makedirs(os.path.dirname(ix.path), exist_ok=True)
+        with open(ix.path, 'w') as f:
+            json.dump({'version': 1, 'chats': rows}, f)
+        return ix
+
+    def test_every_row_is_normalised_on_read_and_never_written_back_dirty(self):
+        good = {'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 50}
+        bad = {'id': 'b', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 'x', 'createdAt': True, 'mode': 'bypassPermissions',
+               'model': '--x', 'effort': 5, 'sessionId': '--print', 'always': 'Write', 'title': 7, 'preview': ['p'], 'bogus': 'y'}
+        ix = self._write_index([good, bad, {'id': 'c', 'space': ['x'], 'task': 't', 'provider': 'claude'}, {'id': 'd', 'space': 's', 'task': 't'},
+                                {'id': 5, 'space': 's', 'task': 't', 'provider': 'claude'}, 'junk', {'space': 's'}])
+        self.assertEqual([r['id'] for r in ix.list('s', 't')], ['g', 'b'])                  # рядки без валідних space/task/provider/id відкинуті; сортування не падає
+        row = ix.get('b')
+        self.assertEqual((row['updatedAt'], row['createdAt'], row['mode'], row['model'], row['effort'], row['sessionId'], row['always'], row['title'], row['preview']),
+                         (0, 0, 'acceptEdits', None, None, None, [], '', ''))
+        self.assertNotIn('bogus', row)
+        self.assertEqual(ix.update('b', preview='ok')['mode'], 'acceptEdits')
+        with open(ix.path) as f:
+            saved = json.load(f)['chats']
+        self.assertEqual([r['id'] for r in saved], ['g', 'b'])
+        self.assertTrue(all('bogus' not in r and r['mode'] in ('acceptEdits',) and r['model'] is None for r in saved))
+
+    def test_create_validates_its_arguments(self):
+        ix = st.ChatIndex(self.home)
+        for kw in ({'space': ['s']}, {'task': 5}, {'provider': None}, {'mode': 'bypassPermissions'}, {'mode': []}, {'mode': {}}, {'mode': None},
+                   {'model': '--x'}, {'effort': 'a b'}, {'model': 5}):
+            args = {'space': 's', 'task': 't', 'provider': 'claude', 'mode': 'plan'}
+            args.update(kw)
+            with self.assertRaises(ValueError, msg=str(kw)):
+                ix.create(args.pop('space'), args.pop('task'), args.pop('provider'), **args)
+        self.assertEqual(ix.list('s', 't'), [])
+        row = ix.create('s', 't', 'claude', mode='manual', model='sonnet', effort='high')
+        self.assertEqual((row['mode'], row['model'], row['effort']), ('manual', 'sonnet', 'high'))
+
+    def test_an_unhashable_mode_is_refused_by_update(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        for bad in ([], {}):
+            self.assertEqual(ix.update(a['id'], mode=bad)['mode'], 'plan')          # як і будь-який чужий режим: поле пропущено
+
+    def test_two_instances_on_one_home_lose_no_row(self):
+        barrier = threading.Barrier(2)
+
+        def work(n):
+            ix = st.ChatIndex(self.home)
+            barrier.wait()
+            for _ in range(40):
+                ix.create('s', 't%d' % n, 'claude', mode='plan')
+        ts = [threading.Thread(target=work, args=(n,)) for n in (0, 1)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        ix = st.ChatIndex(self.home)
+        self.assertEqual((len(ix.list('s', 't0')), len(ix.list('s', 't1'))), (40, 40))
+
+    def test_the_title_is_set_once(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        self.assertEqual(ix.update(a['id'], title='A')['title'], 'A')
+        self.assertEqual(ix.update(a['id'], title='B')['title'], 'A')
+        self.assertEqual(ix.update(a['id'], preview='p')['title'], 'A')
+
+    def test_a_loose_existing_directory_is_tightened(self):
+        os.makedirs(os.path.join(self.home, 'agent'))
+        os.chmod(os.path.join(self.home, 'agent'), 0o755)
+        st.ChatIndex(self.home).create('s', 't', 'claude', mode='plan')
+        self.assertEqual(oct(os.stat(os.path.join(self.home, 'agent')).st_mode & 0o777), '0o700')
+
     def test_delete_and_unknown(self):
         ix = st.ChatIndex(self.home)
         a = ix.create('s', 't', 'claude', mode='plan')
@@ -123,7 +214,8 @@ class Index(Base):
     def test_corrupt_file_reads_as_empty(self):
         ix = st.ChatIndex(self.home)
         os.makedirs(os.path.dirname(ix.path))
-        open(ix.path, 'w').write('{not json')
+        with open(ix.path, 'w') as f:
+            f.write('{not json')
         self.assertEqual(ix.list('s', 't'), [])
         self.assertEqual(ix.create('s', 't', 'claude', mode='plan')['space'], 's')
 
