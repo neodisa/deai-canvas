@@ -29,3 +29,4 @@ bin/migrate_liga.py — one-off migration of a legacy space, run by a person
 bin/registry.py — legacy task registry of one team, run by a person
 bin/roots.py — legacy work roots of one team, run by a person
 bin/overview_push.py — background push of task cards to the team dashboard
+bin/deai-permission-mcp.py — the stdio permission bridge that `claude` itself starts from the agent-mode MCP config (not a tool for agents or people)
