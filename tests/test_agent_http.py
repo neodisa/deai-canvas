@@ -99,9 +99,17 @@ class Http(base.Fixture):
         if real:
             hub.shutdown()
         serve._AGENT = None
+        serve._AGENT_DOWN = False
         os.environ.pop('DEAI_AGENT_CLAUDE_CMD', None)
         if real:         # пізня подія чату не має пережити тест: вона нарахувала б синк (і зламала б підміни) вже в наступному
             self.assertTrue(wait_for(lambda: not [t for t in threading.enumerate() if t.name in mine or t.name == 'agent-start' or t is maint], 5), 'потоки хабу пережили вимкнення')
+
+    def _drop_hub(self):
+        """Підміна вузла посеред тесту: справжній поточний хаб спершу вимикається (інакше його потік обслуговування й процеси лишились б жити), потім `None`."""
+        hub = serve._AGENT
+        if hub is not None and not isinstance(hub, mock.Mock):
+            hub.shutdown()
+        serve._AGENT = None
 
     def call(self, method, path, body=None, headers=None):
         h = dict(self.hdr if headers is None else headers)
@@ -521,23 +529,23 @@ class AgentHttp(Http):
     def test_the_runtime_seam_makes_the_runtime_say_a_state_without_probing_but_only_when_isolated(self):
         os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-claude'
         self.addCleanup(os.environ.pop, 'DEAI_AGENT_RUNTIME_FAKE', None)
-        serve._AGENT = None
+        self._drop_hub()
         snap = self.call('GET', '/api/agent/runtime')[1]
         self.assertEqual((snap['state'], snap['ready'], snap['claude']['found']), ('no-claude', False, False))
         self.assertEqual(set(snap) - {'ok', 'busy', 'idleUpdate'}, {'state', 'ready', 'claude', 'auth', 'seam'}, 'форма A1: без `node`, `adapter`, `job`; шов `DEAI_AGENT_CLAUDE_CMD` видно')
         self.assertIs(snap['seam'], True)
         os.environ.pop('DEAI_AGENT_CLAUDE_CMD')
-        serve._AGENT = None
+        self._drop_hub()
         self.assertNotIn('seam', self.call('GET', '/api/agent/runtime')[1], 'без шва `claude` ключа нема')
         os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('turn_text')
         os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'not-logged-in'
-        serve._AGENT = None
+        self._drop_hub()
         self.assertEqual(self.call('GET', '/api/agent/runtime')[1]['auth']['state'], 'logged-out')
         os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-such-state'
-        serve._AGENT = None
+        self._drop_hub()
         self.assertTrue(self.call('GET', '/api/agent/runtime')[1]['ready'], 'неназваний стан ігнорується')
         os.environ['DEAI_AGENT_RUNTIME_FAKE'] = 'no-claude'
-        serve._AGENT = None
+        self._drop_hub()
         with mock.patch.object(serve.isolation, 'isolated', return_value=False):
             self.assertIsInstance(serve._agent().runtime, agent_runtime.Runtime, 'поза ізольованим прогоном змінна не діє')
 
@@ -567,6 +575,50 @@ class AgentHttp(Http):
             t.start()
             t.join(5)
         self.assertEqual(done, [1])
+
+    def test_the_installed_term_and_hup_handlers_ignore_a_second_signal_while_exiting(self):
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+
+        def restore():
+            for sig, h in saved.items():
+                signal.signal(sig, h)
+        self.addCleanup(restore)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)               # хук ставить SIGHUP лише коли той не ігнорується свідомо
+        with mock.patch.object(serve.atexit, 'register'):
+            serve._install_exit_hooks()
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            handler = signal.getsignal(sig)
+            self.assertTrue(callable(handler), sig)
+            with self.assertRaises(SystemExit) as cm:
+                handler(sig, None)
+            self.assertEqual(cm.exception.code, 0)
+            self.assertIs(signal.getsignal(sig), signal.SIG_IGN, 'друга TERM/HUP під час виходу не обриває закриття чатів')
+
+    def test_a_bad_content_length_on_an_agent_route_is_a_400_at_once(self):
+        for value in ('-5', 'abc'):
+            s = socket.create_connection(('127.0.0.1', self.port), timeout=3)
+            self.addCleanup(s.close)
+            s.sendall((f'POST /api/agent/way HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {self.base}\r\nSec-Fetch-Site: same-origin\r\n'
+                       f'X-Deai-UI: {serve.UI_TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {value}\r\n\r\n').encode())
+            raw = s.recv(4096).decode()
+            self.assertRegex(raw.split('\r\n')[0], r'^HTTP/1\.[01] 400 ', value)
+            self.assertIn('"bad-request"', raw, value)
+
+    def test_the_canvas_host_gets_the_beats_and_the_ttl_of_the_canvas(self):
+        self.addCleanup(serve.CLAUDE_BEATS.clear)
+        host = serve._agent(self.port).host
+        serve.record_beat('x', 'p', 'in_progress', '', None, source='mcp', space=self.p_id)
+        self.assertTrue(host.external_working(self.p_id, 'x'))
+        serve.CLAUDE_BEATS.clear()
+        serve.record_beat('x', 'p', 'in_progress', '', None, source='runner', space=self.p_id)
+        self.assertFalse(host.external_working(self.p_id, 'x'), 'удар самого бігуна — не зовнішній агент')
+
+    def test_no_hub_is_created_after_the_shutdown(self):
+        self.assertIsNone(serve._AGENT)
+        serve._agent_shutdown()
+        with self.assertRaises(RuntimeError):
+            serve._agent(self.port)
+        self.assertIsNone(serve._AGENT)
 
     # ---------- спосіб роботи ----------
 

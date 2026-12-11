@@ -6503,6 +6503,7 @@ _AGENT_CENTRAL = (spaces.NoTask, SpaceUnavailable, spaces.SpacesError, spaces.Am
 UI_TOKEN = agent_routes.new_token()
 _AGENT = None
 _AGENT_LOCK = threading.Lock()
+_AGENT_DOWN = False
 #: Стан «оновити, коли агенти закінчать» для `GET /api/agent/runtime` (`idleUpdate`): `none` | `waiting` | `applying` | `restarting` | `manual-restart` |
 #: `failed` (+ `code` відмови). Наглядач в інтерфейсі показує текст коду чи «перезапустіть вручну» і зупиняється, а не гадає про «рестарт загублено».
 _IDLE_UPDATE = {'state': 'none', 'code': None}
@@ -6593,6 +6594,8 @@ def _agent(port=None):
     """Вузол агента процесу (ліниво: до першого звернення нічого не стартує)."""
     global _AGENT
     with _AGENT_LOCK:
+        if _AGENT_DOWN:
+            raise RuntimeError('agent-down')      # канвас виходить: новий хаб (з новими процесами) уже не створюється
         if _AGENT is None:
             home = spaces.home()
             port = port or int(os.environ.get('PORT', 8765))
@@ -6621,6 +6624,9 @@ def _agent_close_all(reason):
 
 
 def _agent_shutdown():
+    global _AGENT_DOWN
+    with _AGENT_LOCK:
+        _AGENT_DOWN = True
     _agent_call(lambda a: a.shutdown(), 'вимкнення')
 
 
@@ -6637,6 +6643,11 @@ def _agent_stop_task(tid):
         _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
 
 
+def _term(signum, _frame):
+    signal.signal(signum, signal.SIG_IGN)      # друга TERM/HUP під час виходу не обриває закриття чатів (atexit)
+    sys.exit(0)
+
+
 def _install_exit_hooks():
     """Процеси агентів не мусять пережити канвас: `atexit` гасить чати на нормальному виході, а SIGTERM (kill, перезапуск сервісом) і SIGHUP (закрили
     вікно термінала) стають нормальним виходом. SIGHUP, який процес свідомо ігнорує (`nohup` у `start.command`), лишається ігнорованим: такий
@@ -6649,7 +6660,7 @@ def _install_exit_hooks():
         try:
             if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:
                 continue
-            signal.signal(sig, lambda *_: sys.exit(0))
+            signal.signal(sig, _term)
         except ValueError:
             pass
 
