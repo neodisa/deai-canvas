@@ -6680,6 +6680,49 @@ def _update_busy():
     return None
 
 
+IDLE_RETRY_MAX = 20
+IDLE_RETRY_S = 0.5
+
+
+def _set_idle_update(state, code=None):
+    _IDLE_UPDATE.update(state=state, code=code)
+
+
+def _update_refusal(st):
+    """Код, з яким оновлення зараз ставити не можна (`None` — можна). `busy` через ходи агентів — не відмова (їх чекаємо чи зупиняємо), через зйомку
+    чи синк — відмова."""
+    if st.get('state') in ('offline', 'disabled', 'no-git'):
+        return st['state']
+    if not st.get('available'):
+        return 'nothing-to-update'
+    blocked = st.get('blocked')
+    if blocked == 'busy':
+        return None if _update_busy() in (None, 'agents') else 'busy'
+    return blocked
+
+
+def _idle_update_go(attempt=1):
+    """Хід «вільно»: застосувати оновлення й НЕ втратити результат. `busy` (хід чи зйомка стартували між «вільно» й `apply`) — чекаємо знову, обмежену
+    кількість разів; інша відмова — у `_IDLE_UPDATE`; `202 manual` (Windows) — «перезапустіть вручну»."""
+    _set_idle_update('applying')
+    status, body = _updater().apply()
+    body = body if isinstance(body, dict) else {}
+    if status == 202:
+        if body.get('restart') == 'auto':
+            _set_idle_update('restarting')
+            _restart_or_flag()
+        else:
+            _set_idle_update('manual-restart')
+        return
+    code = body.get('code') or 'error'
+    if code == 'busy' and attempt < IDLE_RETRY_MAX and _AGENT is not None:
+        _set_idle_update('waiting')
+        time.sleep(IDLE_RETRY_S)
+        _AGENT.update_when_idle(_in_space(lambda: _idle_update_go(attempt + 1)))
+        return
+    _set_idle_update('failed', code)
+
+
 def _restart_or_flag():
     """Перезапуск після оновлення. Успішний `execv` не повертається; `False` чи виняток — лишаємось на старому процесі: один рядок у
     stderr (лише код) і прапорець у стані (`GET /api/update` → `restart_failed`), щоб інтерфейс попросив перезапустити канвас вручну."""
@@ -7315,10 +7358,25 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.post_way(hub, payload)
             self._send_json(dict(d, ok=st == 200), status=st)
             return
+        if path in ('update-when-idle', 'update-stop'):
+            self._agent_update(hub, stop=path == 'update-stop')
+            return
         tk, _task = self._current_task()
         sp = spaces.request_space_id() or ''
         st, d = agent_routes.post(hub, hub.runtime, sp, tk, path, payload)
         self._send_json(dict(d, ok=st == 200), status=st)
+
+    def _agent_update(self, hub, stop):
+        """«Оновити, коли агенти закінчать» / «Зупинити й оновити»: застосування оновлення чекає, доки не лишиться ходів і черги. Зупинка вертає
+        `back` — тексти черги, що не пішли (`[{space, task, text}]`): UI кладе їх назад у поле вводу, нічого не губиться."""
+        code = _update_refusal(_updater().status())
+        if code:                                   # оновлення зараз неможливе: НІЧОГО не зупиняємо, дизайнер бачить причину
+            self._send_json({'ok': False, 'code': code}, status=409)
+            return
+        back = hub.stop_all() if stop else []
+        _set_idle_update('waiting')
+        waiting = not hub.update_when_idle(_in_space(_idle_update_go))
+        self._send_json({'ok': True, 'waiting': waiting, 'back': back})
 
     def _agent_get(self):
         q = parse_qs(urlparse(self.path).query)

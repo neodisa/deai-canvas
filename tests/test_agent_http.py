@@ -768,6 +768,133 @@ class Bridge(Http):
         self.assertNotIn('SECRET-VALUE-123', json.dumps(d) + err.text())
 
 
+class UpdateDeferral(Http):
+    # ---------- «Оновити, коли агенти закінчать» ----------
+
+    def updater_mock(self):
+        ups = mock.Mock()
+        ups.status.return_value = {'available': True, 'blocked': None, 'state': 'ok'}
+        ups.apply.return_value = (409, {'ok': False, 'code': 'isolated'})      # без перезапуску: тест нічого не оновлює
+        p = mock.patch.object(serve, '_updater', return_value=ups)
+        p.start()
+        self.addCleanup(p.stop)
+        return ups
+
+    def test_update_when_idle_applies_at_once_when_nothing_runs(self):
+        ups = self.updater_mock()
+        st, d = self.call('POST', '/api/agent/update-when-idle')
+        self.assertEqual((st, d['waiting'], d['back']), (200, False, []))
+        self.assertTrue(wait_for(lambda: ups.apply.called))
+
+    def test_update_when_idle_waits_for_a_running_turn(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        st, d = self.call('POST', '/api/agent/update-when-idle')
+        self.assertEqual((st, d['waiting'], d['back']), (200, True, []))
+        time.sleep(0.3)
+        self.assertFalse(ups.apply.called, 'оновлення не сміє піти, поки агент працює')
+        self.call('POST', '/t/a/api/agent/cancel')
+        self.assertTrue(wait_for(lambda: ups.apply.called))
+
+    def test_update_stop_cancels_the_turn_then_applies(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        self.assertEqual(self.call('POST', '/api/agent/update-stop')[0], 200)
+        self.assertTrue(wait_for(lambda: ups.apply.called))
+        self.assertIsNone(serve._update_busy())
+
+    def test_update_stop_gives_back_the_text_of_a_send_that_was_still_queued(self):
+        self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: [c for c in self.call('GET', '/t/a/api/agent/chats')[1]['chats'] if c['live'] in ('running', 'waiting')]))
+        self.call('POST', '/t/a/api/agent/send', {'text': 'second thought'})      # та сама задача: стає в чергу за ходом, що йде
+        st, d = self.call('POST', '/api/agent/update-stop')
+        self.assertEqual((st, [(b['task'], b['text']) for b in d['back']]), (200, [('a', 'second thought')]))
+
+    def idle_state(self):
+        return self.call('GET', '/api/agent/runtime?busy=0')[1].get('idleUpdate')
+
+    def test_an_update_that_cannot_be_applied_is_refused_before_anything_is_stopped(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        for status, code in (({'available': True, 'blocked': None, 'state': 'offline'}, 'offline'),
+                             ({'available': True, 'blocked': None, 'state': 'disabled'}, 'disabled'),
+                             ({'available': False, 'blocked': None, 'state': 'ok'}, 'nothing-to-update'),
+                             ({'available': True, 'blocked': 'dirty', 'state': 'ok'}, 'dirty'),
+                             ({'available': True, 'blocked': 'detached', 'state': 'ok'}, 'detached')):
+            ups.status.return_value = status
+            for route in ('update-stop', 'update-when-idle'):
+                self.assertEqual(self.call('POST', '/api/agent/' + route), (409, {'ok': False, 'code': code}), (route, code))
+        ups.status.return_value = {'available': True, 'blocked': 'busy', 'state': 'ok'}      # зйомка чи синк, а не агенти
+        with mock.patch.object(serve, '_update_busy', return_value='shooting'):
+            self.assertEqual(self.call('POST', '/api/agent/update-stop'), (409, {'ok': False, 'code': 'busy'}))
+        self.assertEqual(serve._update_busy(), 'agents', 'хід не зупинено')
+        self.assertFalse(ups.apply.called)
+        ups.status.return_value = {'available': True, 'blocked': 'busy', 'state': 'ok'}      # `busy` лише від агентів — не відмова
+        self.assertEqual(self.call('POST', '/api/agent/update-stop')[0], 200)
+        self.assertTrue(wait_for(lambda: ups.apply.called))
+
+    def test_a_failed_apply_is_kept_for_the_watcher_instead_of_being_dropped(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (409, {'ok': False, 'code': 'dirty'})
+        self.call('POST', '/api/agent/update-when-idle')
+        self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'dirty'}))
+
+    def test_a_manual_restart_and_an_auto_restart_are_told_apart(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'manual'})
+        self.call('POST', '/api/agent/update-when-idle')
+        self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+        ups.apply.return_value = (202, {'ok': True, 'restart': 'auto'})
+        with mock.patch.object(serve, '_restart_or_flag') as restart:
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: restart.called))
+        self.assertEqual(self.idle_state(), {'state': 'restarting', 'code': None})
+
+    def test_a_turn_that_starts_between_idle_and_apply_makes_the_update_wait_again(self):
+        ups = self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        calls = []
+
+        def apply():
+            calls.append(1)
+            if len(calls) == 1:                                   # хід стартував саме тепер: `apply` відмовляє `busy`
+                self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+                self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+                return 409, {'ok': False, 'code': 'busy'}
+            return 202, {'ok': True, 'restart': 'manual'}
+        ups.apply.side_effect = apply
+        with mock.patch.object(serve, 'IDLE_RETRY_S', 0.01):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'waiting', 'code': None}))
+            time.sleep(0.3)
+            self.assertEqual(len(calls), 1, 'поки агент працює, оновлення чекає, а не губиться')
+            self.call('POST', '/t/a/api/agent/cancel')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'manual-restart', 'code': None}))
+        self.assertEqual(len(calls), 2)
+
+    def test_the_busy_retry_is_bounded_and_ends_as_a_failure_with_the_code(self):
+        ups = self.updater_mock()
+        ups.apply.return_value = (409, {'ok': False, 'code': 'busy'})                  # `busy` не від агентів: сам не минеться
+        with mock.patch.object(serve, 'IDLE_RETRY_S', 0.01), mock.patch.object(serve, 'IDLE_RETRY_MAX', 3):
+            self.call('POST', '/api/agent/update-when-idle')
+            self.assertTrue(wait_for(lambda: self.idle_state() == {'state': 'failed', 'code': 'busy'}))
+        self.assertEqual(ups.apply.call_count, 3)
+
+    def test_update_routes_need_the_token_and_refuse_a_task_prefix(self):
+        self.updater_mock()
+        h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
+        self.assertEqual(self.call('POST', '/api/agent/update-stop', headers=h)[0], 403)
+        self.assertEqual(self.call('POST', '/t/a/api/agent/update-when-idle')[0], 400)
+
+
 class RealProcess(unittest.TestCase):
     """Справжній `serve.py` у дочірньому процесі: оболонка з токеном і чистий вихід по SIGTERM та SIGHUP. Порт вільний (не 8765 і не 4317), дім і реєстр — свої."""
 
