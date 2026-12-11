@@ -12,6 +12,7 @@ import threading
 import time
 import unicodedata
 
+import agent_batch
 import agent_counts
 import agent_seen
 import agents_md
@@ -235,7 +236,8 @@ def _page_name(task, it, page):
 
 def counts(task, team):
     """Що чекає в задачі (ті самі числа, що `inbox.py`): локальні відкриті, командні (`team`), правки флоу."""
-    local = len(agent_counts.open_pins(agent_counts.read_local(task)))
+    taken = agent_batch.claimed(task['dir'])      # піни, що веде агент канваса: зовнішній не бере їх вдруге (0.44)
+    local = len([p for p in agent_counts.open_pins(agent_counts.read_local(task)) if p.get('id') not in taken])
     try:
         edits = agent_counts.edits_waiting(task, agent_counts.iterations_of(task))
     except (OSError, ValueError, RecursionError):

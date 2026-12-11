@@ -266,6 +266,21 @@ class Collect(SpaceCase):
         self.assertIsNone(d['open'])
         self.assertEqual(d['designer'], 'the canvas is not open')
 
+    def test_pins_of_the_canvas_agent_batch_do_not_count_as_waiting(self):
+        _write(os.path.join(self.task_dir, '.dc-local-comments.json'),
+               [{'id': 'a1', 'status': 'open', 'text': 'x'}, {'id': 'b2', 'status': 'open', 'text': 'y'}, {'id': 'c3', 'status': 'open', 'text': 'z'}])
+        _write(os.path.join(self.task_dir, '.dc-agent-batch.json'),
+               {'v': 1, 'pending': ['a1'], 'turns': [{'id': 't-1', 'chat': 'a-1', 'pins': ['b2'], 'text': '', 'at': 1, 'state': 'running', 'results': {}, 'hashes': {}}]})
+        d = st.collect(self.entry, version='0.44.0', view=None, team=self.team)
+        self.assertEqual(d['waiting']['local'], 1)             # лишився лише c3: a1 у пачці, b2 у ході, що йде
+
+    def test_pins_of_a_finished_turn_count_again(self):
+        _write(os.path.join(self.task_dir, '.dc-local-comments.json'), [{'id': 'a1', 'status': 'open', 'text': 'x'}])
+        _write(os.path.join(self.task_dir, '.dc-agent-batch.json'),
+               {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'pins': ['a1'], 'text': '', 'at': 1, 'state': 'done', 'results': {'a1': 'back'}, 'hashes': {}}]})
+        d = st.collect(self.entry, version='0.44.0', view=None, team=self.team)
+        self.assertEqual(d['waiting']['local'], 1)
+
 
 class Team(unittest.TestCase):
     def setUp(self):

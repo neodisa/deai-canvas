@@ -388,9 +388,9 @@ class Live(base.Fixture):
         self.addCleanup(lambda: os.path.exists(self.local_file) and os.remove(self.local_file))
         self.tools = self.make()
 
-    def make(self, space='', cwd=None):
+    def make(self, space='', cwd=None, env=None):
         return mt.Tools(mt.Canvas(lambda: self.port), lambda: importlib.import_module('inbox'),
-                        space=self.p_id if space == '' else space, cwd=cwd)
+                        space=self.p_id if space == '' else space, cwd=cwd, env={} if env is None else env)
 
     def call(self, name, tools=None, **args):
         out = io.StringIO()
@@ -488,6 +488,39 @@ class Live(base.Fixture):
         pin = json.loads(_read(self.local_file))[0]
         self.assertEqual((pin['status'], pin['resolveReason']), ('resolved', 'кнопку перенесено в шапку'))
         self.assertEqual(self.ok('comments')['comments'], [])
+
+    def test_comments_mark_the_pins_of_the_canvas_agent_batch(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        _write(os.path.join(self.x_dir, '.dc-agent-batch.json'), {'v': 1, 'pending': ['aaaaaaaa-1'], 'turns': []})
+        got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
+        self.assertEqual(got, {'aaaaaaaa-1': True, 'bbbbbbbb-2': False})
+
+    def test_reply_and_resolve_answers_name_the_full_pin_id_and_number(self):
+        pin = self.pin('cccccccc-3-long-tail')
+        pin['meta']['seq'] = 7
+        self.pins(pin)
+        r = self.ok('comment_reply', id='cccccccc', text='Це про кнопку?')
+        self.assertEqual(r['pins'], [{'id': 'cccccccc-3-long-tail', 'n': 7}])
+        r = self.ok('comment_resolve', ids=['cccccccc'], reason='готово')
+        self.assertEqual(r['pins'], [{'id': 'cccccccc-3-long-tail', 'n': 7}])
+
+    def test_an_ambiguous_prefix_names_no_pin(self):
+        self.pins(self.pin('dddddddd-1'), self.pin('dddddddd-2'))
+        res, err = self.call('comment_reply', id='dddddddd', text='?')
+        self.assertTrue(err)                                  # inbox.py відмовляє; повного id MCP не вигадує
+        refs = self.tools._pin_refs('x', ['dddddddd', 'dddddddd-1', 'zzzz'])
+        self.assertEqual([r['id'] for r in refs], ['dddddddd-1'])      # неоднозначний і невідомий префікси пропущено, однозначний названо
+
+    def test_heartbeat_is_a_noop_for_the_agent_the_canvas_runs(self):
+        saved = dict(serve.CLAUDE_BEATS)
+        serve.CLAUDE_BEATS.clear()
+        self.addCleanup(lambda: (serve.CLAUDE_BEATS.clear(), serve.CLAUDE_BEATS.update(saved)))
+        runner = self.make(env={'DEAI_AGENT_RUNNER': '1'})
+        res = self.ok('heartbeat', tools=runner, status='in_progress', note='x')
+        self.assertEqual((res['ok'], res['task'], res['noop']), (True, 'x', 'the canvas reports your state'))
+        self.assertEqual(dict(serve.CLAUDE_BEATS), {})         # удару не записано: канвас не бачить «зовнішнього» агента там, де працює його власний
+        self.assertEqual(self.ok('heartbeat', tools=self.make(env={}), status='in_progress', note='x'), {'ok': True, 'task': 'x'})
+        self.assertTrue(serve.CLAUDE_BEATS)                    # а звичайний агент удар лишає
 
     def test_write_errors(self):
         self.pins(self.pin('dddddddd-4'))

@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import agent_batch
 import agent_counts
 import flow_edits as fe
 import pages_model as pm
@@ -227,11 +228,12 @@ class Tools:
     """Реєстр для `mcp_proto.Server`: `list()` і `call(name, args)`. `canvas` — `Canvas`; `inbox()` — модуль `bin/inbox.py` (ледачий
     імпорт: він тягне `serve`); `space` — id з `--space` чи `None` (тоді простір — за `cwd`)."""
 
-    def __init__(self, canvas, inbox, space=None, cwd=None):
+    def __init__(self, canvas, inbox, space=None, cwd=None, env=None):
         self.canvas = canvas
         self.inbox = inbox
         self.space = space
         self.cwd = cwd or os.getcwd()
+        self.env = os.environ if env is None else env       # шов тестів: `DEAI_AGENT_RUNNER` читається звідси
 
     def list(self):
         return tool_list()
@@ -354,7 +356,8 @@ class Tools:
         tid = self._task(args)
         ib, task = self._local_task(tid)
         try:
-            local = [_pin(p, 'local', ib) for p in agent_counts.open_pins(agent_counts.read_local(task))]
+            taken = agent_batch.claimed(task['dir'])          # піни пачки веде агент канваса: зовнішній їх лишає (`inBatch`)
+            local = [dict(_pin(p, 'local', ib), inBatch=p.get('id') in taken) for p in agent_counts.open_pins(agent_counts.read_local(task))]
             team, note = [], None
             try:
                 with self._quiet():
@@ -442,15 +445,33 @@ class Tools:
 
     # ---------- запис ----------
 
+    def _pin_refs(self, tid, prefixes):
+        """Повні id й номери локальних пінів за префіксами: `bin/inbox.py` друкує id урізаним до 8 знаків, і агент сумнівався, чи відповів
+        на той пін (крок 0). Відповідь MCP називає пін повністю. Неоднозначний чи невідомий префікс — пропуск (відмову дає сам inbox)."""
+        ib, task = self._local_task(tid)
+        try:
+            pins = agent_counts.read_local(task)
+        finally:
+            ib.spaces.clear_request_space()
+        out = []
+        for pre in prefixes:
+            hit = [p for p in pins if isinstance(p.get('id'), str) and pre and p['id'].startswith(pre)]
+            if len(hit) == 1:
+                seq = (hit[0].get('meta') or {}).get('seq')
+                out.append({'id': hit[0]['id'], 'n': seq if isinstance(seq, (int, str)) else None})
+        return out
+
     def t_comment_reply(self, args):
         tid = self._task(args)
-        return self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'])
+        res = self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'])
+        return dict(res, pins=self._pin_refs(tid, [str(args.get('id', ''))]))
 
     def t_comment_resolve(self, args):
         tid, ids = self._task(args), args.get('ids')
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise ToolError('ids must be a list of pin ids', 'bad-ids', 'comments')
-        return self._inbox_run(['--task', tid, 'resolve', *ids, f'--reason={args.get("reason", "")}'])
+        res = self._inbox_run(['--task', tid, 'resolve', *ids, f'--reason={args.get("reason", "")}'])
+        return dict(res, pins=self._pin_refs(tid, ids))
 
     def t_flow_edit(self, args):
         tid, eid, action, text = self._task(args), str(args.get('id', '')), args.get('action'), args.get('text', '')
@@ -503,6 +524,9 @@ class Tools:
 
     def t_heartbeat(self, args):
         tid = self._task(args)
+        if self.env.get('DEAI_AGENT_RUNNER') == '1':      # агент, якого веде сам канвас: його стан показує канвас, і власний удар виглядав би як зовнішній агент
+            return {'ok': True, 'task': tid, 'noop': 'the canvas reports your state'}
+
         body = {'task': tid, 'status': args.get('status'), 'phase': args.get('phase', 'design'), 'note': _cut(args.get('note', ''), 200)}
         st, d = self.canvas.call('POST', '/api/claude-status', body, task=tid)
         self._check(st, d, 'hooks')

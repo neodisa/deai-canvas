@@ -19,16 +19,16 @@ only Python 3.9. A client may ask the person to allow the server first: that is 
 |---|---|
 | `state` | the lines of `GET /api/agent-state` and the same as data: space, task, what the designer has open, what waits for you |
 | `guide` | the live guide of the space, or one topic (`topic`) |
-| `comments` | open comments for you: local pins and team pins assigned to you (`all`: every open team pin), with replies |
+| `comments` | open comments for you: local pins and team pins assigned to you (`all`: every open team pin), with replies; a local pin with `inBatch: true` is being handled by the canvas agent: leave it alone |
 | `flow_edits` | flow edits `new` and `working` that are in the flow, with target, why and replies |
 | `tasks` | the tasks of the space and the iterations of one task |
 | `pages` | the page tree of an iteration with the absolute path of each `index.html`: edit those files |
 | `shot` | the screenshot of a page (`webp`, at most 1 MB) with `stale` and `stable` |
-| `comment_reply`, `comment_resolve`, `flow_edit` | what `bin/inbox.py` `reply`, `resolve` and `take` do, through the same code |
+| `comment_reply`, `comment_resolve`, `flow_edit` | what `bin/inbox.py` `reply`, `resolve` and `take` do, through the same code; the answers of the first two name each pin by its full `id` and number in `pins` |
 | `iteration_new` | `POST /api/iteration` |
 | `shoot` | `POST /api/shoot`; waits up to 50 s, then says it is running: call it again to keep waiting (it joins the run) |
 | `sync` | `POST /api/autosync`: records your edits as an AI edit (for clients without the Stop hook) |
-| `heartbeat` | `POST /api/claude-status` |
+| `heartbeat` | `POST /api/claude-status`; a no-op (`noop`) in the agent the canvas itself runs (`DEAI_AGENT_RUNNER=1`): the canvas reports that state |
 | `show` | asks the canvas to show the designer a place (below) |
 | `publish` | `POST /api/publish`: only when the designer asked for it in this chat |
 
