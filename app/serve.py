@@ -5,6 +5,7 @@
 Ядро: итерации (замороженные копии), публикация на Vercel со свитчером,
 comment-layer с каналами: internal (локально, для Claude) / external (Vercel).
 """
+import atexit
 import base64
 import binascii
 import collections
@@ -50,6 +51,11 @@ import agent_clients  # «Підключити» агентів: пакет ху
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
+import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
+import agent_host  # міст канваса для вузла агента
+import agent_routes  # маршрути `/api/agent/*`: охоронець токена, розбір тіла, SSE
+import agent_runtime  # середовище агента: `claude` (знахідка, версія, вхід)
+import agent_store  # умовчання й індекс чатів агента
 import agent_show  # «показати дизайнерові місце» (`/api/agent-show`, план Б): прохання агента, тост на вкладці
 import canvas_info  # `<DEAI_HOME>/canvas.json`: порт цього канваса для сервера MCP (план Б)
 import updater  # оновлення інструмента (0.23.0): перевірка тегів у remote, `update.json`, `GET /api/update`
@@ -226,7 +232,9 @@ TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                '.vercel/', '.dc-tuner.json', '.dc-local-comments.json',
                '.pages.lock', '.dc-local-shots/', '.trash/',
                # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
-               'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*')
+               'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*',
+               # пачка й ходи режиму агента — робоче листування з агентом (0.44)
+               '.dc-agent-batch.json')
 
 
 def ensure_task_gitignore(task_dir):
@@ -2980,6 +2988,60 @@ def _vcs_failure(e):
     """Тіло відмови маршрутів `vcs-*` і автосинку: `{ok: false, error, code?}`. Текст — крізь `_mask_repo` (виняток нижче по
     стеку чи чужий модуль міг понести адресу з токеном), `code` — лише у `VcsError`."""
     return {'ok': False, 'error': _mask_repo(str(e))[:300], **({'code': e.code} if isinstance(e, VcsError) else {})}
+
+
+def _autosync_ai(task, quiet=False):
+    """Коміт правок AI (`ai_commit`, фаза И) для кроку автосинку: збій локальний і не валить крок. `quiet` — у stderr лише імʼя винятку."""
+    try:
+        return ai_commit(task) if task is not None else None
+    except Exception as e:  # noqa: BLE001 — локальний збій коміту AI не валить ні хук, ні кінець ходу: історія просто без цього запису
+        sys.stderr.write(('автосинк: коміт AI не вдався (%s)\n' % type(e).__name__) if quiet else _mask_repo(traceback.format_exc()))
+        return None
+
+
+def _autosync_push(tid, task, vcs, err, ai, extra, quiet=False):
+    """Крок відправки автосинку (спільний для `/api/autosync` і кінця ходу агента): `vcs`/`err` — з `vcs_task`; → тіло відповіді. Без ролі чи цілі —
+    `no-gitlab`, `autosync` вимкнений у модулі — `autosync-off` (ніякої відправки); збій відправки — `offline`/`error` і ніколи виняток, окрім
+    центральних станів простору (їх знає `_guarded`). `quiet` — у stderr лише імʼя винятку, без трасування."""
+    if err is not None or vcs is None or vcs[3] is None:
+        out = {'ok': True, 'changed': False, 'reason': 'no-gitlab', 'ai': ai, **extra}
+        return {**out, 'code': err.code} if err is not None else out
+    if not (vcs[1].get('settings') or {}).get('autosync'):
+        return {'ok': True, 'changed': False, 'reason': 'autosync-off', 'ai': ai, **extra}
+    try:
+        r = autosync(tid, task, vcs[3], vcs=vcs[:3])
+    except (SpaceUnavailable, spaces.NoTask, spaces.SpacesError, spaces.AmbiguousTask):
+        raise
+    except Exception as e:  # noqa: BLE001 — Stop-хук не мусить отримати 5xx: див. докстрінг `_autosync`
+        if isinstance(e, deai_modules.ModuleError):
+            e = VcsError(e.code, _frame_reason(e))                # відмова каркаса — як відмова ролі: тиха, з кодом
+        offline = isinstance(e, VcsError)
+        if not offline:
+            # Причину бачить той, хто дивиться в лог сервера: у відповіді хука лише короткий `error`.
+            sys.stderr.write(('автосинк: відправка не вдалась (%s)\n' % type(e).__name__) if quiet else _mask_repo(traceback.format_exc()))
+        return {**_vcs_failure(e), 'synced': False, 'changed': False, 'reason': 'offline' if offline else 'error', 'ai': ai, **extra}
+    return {**r, 'ai': ai, **extra}
+
+
+def _autosync_task(tid, task, space):
+    """Кінець ходу агента канваса: коміт правок AI і, коли в модулі простору ввімкнено autosync, пуш — для задачі ЦЬОГО ходу й ЇЇ простору, а не
+    відкритих на екрані. Крок не блокує кінець ходу: ніколи не кидає, у stderr лише імʼя винятку. → тіло кроку чи `None`. Усі кроки `/api/autosync`, включно з дашбордом (`_overview_sync_space`)."""
+    try:
+        with spaces.request_space(space):
+            try:
+                vcs, err = vcs_task(tid, task), None
+            except VcsError as e:
+                vcs, err = None, e
+            out = _autosync_push(tid, task, vcs, err, _autosync_ai(task, quiet=True), {}, quiet=True)
+            if out.get('changed'):                                   # як у маршруті: командний дашборд — для простору ХОДУ, фоном, без винятків
+                try:
+                    _overview_sync_space(space)
+                except Exception as e:  # noqa: BLE001
+                    sys.stderr.write('автосинк: оновлення дашборда не вдалось (%s)\n' % type(e).__name__)
+            return out
+    except Exception as e:  # noqa: BLE001
+        sys.stderr.write('автосинк: крок кінця ходу не вдався (%s)\n' % type(e).__name__)
+        return None
 
 
 def integrations_off_body(what):
@@ -6431,11 +6493,174 @@ _UPDATER = None
 _UPDATER_LOCK = threading.Lock()
 
 
+# ---------- Режим агента (0.44) ----------
+AGENT_BODY_MAX = agent_routes.BODY_MAX
+#: Винятки, на які `_guarded` відповідає ЦЕНТРАЛЬНО (`no-task`, `space-unavailable`, `spaces-*`, `ambiguous-task`, коди модулів) і обрив зʼєднання клієнтом:
+#: «500» маршрутів агента їх не ковтає.
+_AGENT_CENTRAL = (spaces.NoTask, SpaceUnavailable, spaces.SpacesError, spaces.AmbiguousTask, deai_modules.ModuleError,
+                  BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+#: Токен UI процесу: лягає в `<meta name="deai-ui">` оболонки (`/app/`, лише навігації браузера) і йде заголовком `X-Deai-UI` (SSE — у рядку запиту).
+UI_TOKEN = agent_routes.new_token()
+_AGENT = None
+_AGENT_LOCK = threading.Lock()
+#: Стан «оновити, коли агенти закінчать» для `GET /api/agent/runtime` (`idleUpdate`): `none` | `waiting` | `applying` | `restarting` | `manual-restart` |
+#: `failed` (+ `code` відмови). Наглядач в інтерфейсі показує текст коду чи «перезапустіть вручну» і зупиняється, а не гадає про «рестарт загублено».
+_IDLE_UPDATE = {'state': 'none', 'code': None}
+#: Маршрути МАШИНИ режиму агента: без простору й задачі (префікс `/t/<id>/` відхиляється). Міст дозволів теж: чат він знаходить за id, а не за задачею, і мусить
+#: відповідати навіть тоді, коли реєстр чи `tasks.json` зламано (інакше агент, що вже працює, отримав би відмову на кожен дозвіл).
+_AGENT_MACHINE = ('/api/agent/runtime', '/api/agent/asks', '/api/agent/update-when-idle', '/api/agent/update-stop', '/api/agent/bridge')
+#: Маршрути режиму агента з префіксом задачі чи без (`do_POST` дивиться на шлях ДО `_take_task`).
+_AGENT_PATH = re.compile(r'(?:/t/[^/]+)?/api/agent/')
+#: Токен в рядку запиту SSE не сміє потрапити в журнал доступу.
+_TOKEN_QUERY = re.compile(r'([?&]token=)[^&\s"]*')
+
+
+def _live_guide(sp, version, have):
+    """Обʼєкт живого гайда (`agent_guide.live`) для запису реєстру `sp` (`None` — поза простором): спільний для
+    `GET /api/agent-guide`, старту сесії в `POST /api/agent-state/…/start` і системного промпту агента канваса."""
+    space = task = None
+    modules, own = [], []
+    if sp is not None and not spaces._is_implicit(sp):
+        folder = sp.get('path') or ''
+        name, _ = spaces.space_meta(sp)
+        space = {'id': sp['id'], 'name': name,
+                 'file': agent_guide.file_state(folder, version) if folder and os.path.isdir(folder) else None}
+        tid = spaces.space_current_task(sp['id'])
+        if tid:
+            row = spaces._space_tasks(sp).get(tid)
+            task = {'id': tid, 'title': str((row or {}).get('title') or tid)}
+        try:
+            entries = module_list(sp)
+        except Exception:  # noqa: BLE001 — гайд відповідає й без модулів; модуль не валить відповідь
+            entries, modules = [], None
+        if modules is not None:
+            modules = [{'id': e['id'], 'roles': list(e['roles'])} for e in entries if e.get('enabled')]
+        for e in entries:
+            if e.get('custom'):
+                doc = f"modules/{e['id']}/agent.md"
+                own.append({'id': e['id'], 'trust': e.get('trust'),
+                            'doc': doc if os.path.isfile(os.path.join(folder, 'modules', e['id'], 'agent.md')) else None})
+    return agent_guide.live(version=version, have=have, space=space, task=task, modules=modules, own=own, docs=agents_md.DOCS)
+
+
+def _agent_guide_text(space):
+    """Живий гайд простору `space` (id) текстом — для системного промпту агента канваса; простору нема — порожньо."""
+    sp = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space), None)
+    if sp is None:
+        return ''
+    with spaces.request_space(space):
+        return agent_guide.render_live(_live_guide(sp, updater.current_version(UPDATER_ROOT), None))
+
+
+RUNTIME_FAKE_ENV = 'DEAI_AGENT_RUNTIME_FAKE'
+_FAKE_STATES = ('ready', 'no-claude', 'not-logged-in', 'error')
+
+
+class _FakeStateRuntime:
+    """Шов живих тестів (той самий замок, що й `DEAI_AGENT_CLAUDE_CMD`: лише ізольований прогін): `DEAI_AGENT_RUNTIME_FAKE=<стан>` — рантайм каже
+    цей стан у формі `agent_runtime.Runtime.snapshot`, не запускаючи справжній `claude` і перевірку входу. Решта (`launch_argv`, …) — у справжнього."""
+
+    def __init__(self, inner, state):
+        self._inner, self._state = inner, state
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def snapshot(self, fresh=False):
+        s = self._state
+        out = {'state': s, 'ready': s == 'ready',
+               'claude': {'found': s != 'no-claude', 'path': None, 'version': None, 'tested': agent_runtime.TESTED_VERSION},
+               'auth': {'state': 'logged-out' if s == 'not-logged-in' else 'logged-in', 'method': None}}
+        if self._inner.test_cmd():
+            out['seam'] = True                 # шов `DEAI_AGENT_CLAUDE_CMD` видно, як у знімка справжнього рантайму (A1): «готово» не від справжнього `claude`
+        return out
+
+
+def _runtime_seam(rt):
+    state = os.environ.get(RUNTIME_FAKE_ENV)
+    if state in _FAKE_STATES and isolation.isolated():
+        return _FakeStateRuntime(rt, state)
+    return rt
+
+
+def _agent_busy():
+    """Скільки ходів агентів іде чи чекає (так питає `Runtime`; вузла ще нема — нічого не біжить)."""
+    a = _AGENT
+    return a.busy() if a is not None else 0
+
+
+def _agent(port=None):
+    """Вузол агента процесу (ліниво: до першого звернення нічого не стартує)."""
+    global _AGENT
+    with _AGENT_LOCK:
+        if _AGENT is None:
+            home = spaces.home()
+            port = port or int(os.environ.get('PORT', 8765))
+            runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
+            host = agent_host.CanvasHost(port=port, deai=ROOT, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
+                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
+            _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
+                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
+        return _AGENT
+
+
+def _agent_call(fn, what):
+    """Крок над вузлом агента, що не сміє валити канвас: збій — один рядок у stderr (лише імʼя винятку)."""
+    if _AGENT is None:
+        return None
+    try:
+        return fn(_AGENT)
+    except Exception as e:  # noqa: BLE001
+        print('агент: %s не вдалось (%s)' % (what, type(e).__name__), file=sys.stderr)
+        return None
+
+
+def _agent_close_all(reason):
+    """Усі процеси чатів — вимкнути ПЕРЕД перезапуском (`os.execv` не викликає `atexit` і лишив би їх сиротами)."""
+    _agent_call(lambda a: a.close_all(reason), 'зупинка чатів')
+
+
+def _agent_shutdown():
+    _agent_call(lambda a: a.shutdown(), 'вимкнення')
+
+
+def _agent_stop_task(tid):
+    """Задачу видаляють: її ходи й чати зупиняються ДО того, як тека піде в кошик."""
+    if _AGENT is None or not isinstance(tid, str) or not tid:
+        return
+    sp = None
+    try:
+        sp = spaces.find_task(tid)
+    except Exception:  # noqa: BLE001 — дубль id чи збій реєстру: видалення скаже своє
+        return
+    if sp is not None:
+        _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
+
+
+def _install_exit_hooks():
+    """Процеси агентів не мусять пережити канвас: `atexit` гасить чати на нормальному виході, а SIGTERM (kill, перезапуск сервісом) і SIGHUP (закрили
+    вікно термінала) стають нормальним виходом. SIGHUP, який процес свідомо ігнорує (`nohup` у `start.command`), лишається ігнорованим: такий
+    канвас має пережити вікно. SIGINT не чіпаємо: Ctrl+C кидає `KeyboardInterrupt`, і `atexit` після нього спрацьовує. SIGHUP є не на всіх
+    платформах. Не з головного потоку (тести) обробник не ставиться."""
+    atexit.register(_agent_shutdown)
+    for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):
+        if sig is None:
+            continue
+        try:
+            if sig != signal.SIGTERM and signal.getsignal(sig) == signal.SIG_IGN:
+                continue
+            signal.signal(sig, lambda *_: sys.exit(0))
+        except ValueError:
+            pass
+
+
 def _update_busy():
     """Чому зараз не можна міняти код під ногами (`None` — можна): триває зʼємка чи живий процес синку дашборда."""
     with _SHOOTS_LOCK:
         if _SHOOTS:
             return 'shooting'
+    if _AGENT is not None and _AGENT.busy():
+        return 'agents'      # ходи агента й черга: оновлення чекає (`/api/agent/update-when-idle`) чи зупиняє їх (`/api/agent/update-stop`)
     with _SYNC_LOCK:
         for run in list(_SYNC_RUNS.values()):
             p = run.get('popen')
@@ -6447,6 +6672,7 @@ def _update_busy():
 def _restart_or_flag():
     """Перезапуск після оновлення. Успішний `execv` не повертається; `False` чи виняток — лишаємось на старому процесі: один рядок у
     stderr (лише код) і прапорець у стані (`GET /api/update` → `restart_failed`), щоб інтерфейс попросив перезапустити канвас вручну."""
+    _agent_close_all('restart')                # процеси агентів — до `execv`: він не викликає `atexit`
     try:
         ok = _restart()
         code = 'refused'
@@ -6562,6 +6788,48 @@ def _overview_launch(key, target):
     threading.Thread(target=_in_space(lambda: _overview_watch(key, p)), name=f'overview-sync-{key}', daemon=True).start()
 
 
+def _overview_sync_space(space_id=None):
+    """Best-effort: оновити командний дашборд (`bin/overview_push.py sync --space <id>`) після publish/gitlab-sync/autosync.
+    Фоново, не блокує основну дію; помилки ковтаємо. Рішення — за ПОСТАЧАЛЬНИКОМ ролі `dashboard` простору запиту, а не за
+    прапорцем `integrations` (4c-1): звичайний простір із модулем дашборда синкає так само, як ЛІГА.
+
+    Гейти (кожен — тиша, без лога й без `Popen`): `DC_NO_OVERVIEW` — для БУДЬ-ЯКОГО постачальника; нікого немає (`None`,
+    збій реєстру чи рішення ролі); запис `shared_state` (ЛІГА) разом із `DC_TASKS_FILE` — ізольований прогін не має писати в
+    спільний Supabase (закон 03.08.2026; у 0.11.0 цей гейт був лише на читанні, а `Popen` стартував і за `DC_TASKS_FILE` —
+    дірка закрита свідомо). Конфіг дитині НЕ передається (оточенням чи ще
+    чимось): вона читає `install_config` сама. Не більше одного синку на простір одночасно (`_overview_launch`).
+
+    `space_id` — простір, для якого синкати (кінець ходу агента: простір ХОДУ, а не відкритий на екрані): на час виклику він стає
+    простором запиту, тож і постачальник ролі, і ключ синку, і аргументи CLI — його. `None` — простір запиту як є (маршрути; метод
+    `Handler._overview_sync` лишається тонкою обгорткою, бо зовнішні заглушки обробника мають його в списку)."""
+    if space_id:
+        with spaces.request_space(space_id):
+            return _overview_sync_space()
+
+    if os.environ.get('DC_NO_OVERVIEW'):
+        # ⛔ Тести й будь-який офлайн-прогін не мають писати в ПРОД-Supabase.
+        # Інцидент 03.08.2026: на командному дашборді (overview_projects)
+        # висіли рядки `fixture` (jira=TEST-1) і `demo2` — приїхали саме
+        # звідси. Прогін tests/test_serve.py тримав підмінений конфіг задач,
+        # а цей Popen успадковував оточення і пушив фікстуру в реальну базу.
+        return
+    try:
+        prov = deai_modules.provider('dashboard')
+    except Exception:  # noqa: BLE001 — реєстр/`space.json` не читаються: пушити нікуди, ніхто не мусить про це знати
+        return
+    if prov is None:
+        return
+    try:
+        space = spaces.active_space()
+        shared = _shared_module(space, prov)
+    except Exception:  # noqa: BLE001 — простір не вирішився: як і вище, пушити нікуди
+        return
+    if shared and isolation.isolated():
+        return                      # ⛔ `shared_state`-модуль (4d-3a): ізольований прогін не пише в спільний стан і за ним
+    key, target = _overview_target()
+    _overview_launch(key, target)
+
+
 def _overview_watch(key, p):
     """Чекає дитину `p`; була позначка «ще раз» — стартує рівно одну нову й чекає вже її. Запис простору зник чи належить іншій
     дитині (новий тригер встиг стартувати, коли `p` вже скінчилась, чи перервав її за дедлайном) — виходить: ту дитину веде свій
@@ -6608,6 +6876,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({'ok': False, 'error': 'bad-host'}, 403)
             return False
         return True
+
+    def log_message(self, format, *args):
+        """Журнал доступу без токена UI: SSE-запит несе його в рядку запиту (`EventSource` не вміє заголовків)."""
+        sys.stderr.write('%s - - [%s] %s\n' % (self.address_string(), self.log_date_time_string(), _TOKEN_QUERY.sub(r'\1REDACTED', format % args)))
 
     def end_headers(self):
         if self._successor:                                  # 4d-4c: псевдонім `/api/gitlab-*` живе до 1.0
@@ -6849,7 +7121,7 @@ class Handler(SimpleHTTPRequestHandler):
     _REGISTRY_ROUTES = ('/api/task-new', '/api/task-switch', '/api/task-tags', '/api/task-rename', '/api/task-delete',
                         '/api/task-restore', '/api/task-purge', '/api/spaces',
                         '/api/space-peek', '/api/space-new', '/api/space-update', '/api/space-tool',
-                        '/api/space-switch',
+                        '/api/space-switch', '/api/agent/way',
                         '/api/modules', '/api/module-ext', '/api/module-enable', '/api/module-disable',
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
@@ -6861,7 +7133,7 @@ class Handler(SimpleHTTPRequestHandler):
     #: Обробники самі й тотально збирають контекст (простір, задача). Точна відповідність (шлях без query), кожен маршрут окремо.
     _MACHINE_ROUTES = ('/api/update', '/api/update-check', '/api/update-apply', '/api/update-notes',
                        '/api/feedback', '/api/feedback-preview', '/api/claude-statuses', '/api/setup',
-                       '/api/view-state')
+                       '/api/view-state') + _AGENT_MACHINE
 
     def _pin_current_space(self):
         """Не названа задача: простір запиту — поточний простір машини НА ВХОДІ. Запит дочитує
@@ -6991,7 +7263,118 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- GET ----------
 
+    def _app_shell(self):
+        """`/app/` — HTML оболонки. Токен UI процесу лягає в `<meta name="deai-ui">` ЛИШЕ навігації браузера (`Sec-Fetch-Dest: document`): `curl`
+        і скрипт, що тягнуть сторінку, токена не отримують. Відповідь не кешується (токен міняється з кожним стартом) і не вбудовується в чужу рамку
+        (оболонку не вбудовує ніхто в цьому репо: рамки лише `/commented`, `/it-assets` і UI модулів)."""
+        with open(os.path.join(APP_DIR, 'index.html'), encoding='utf-8') as f:
+            html = f.read()
+        if self.headers.get('Sec-Fetch-Dest') == 'document':
+            html = html.replace('</head>', f'<meta name="deai-ui" content="{UI_TOKEN}">\n</head>', 1)
+        body = html.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _agent_guard(self, stream=False, token=None):
+        ok, why = agent_routes.guard(self.headers, UI_TOKEN, self.server.server_address[1], stream=stream, query_token=token)
+        if not ok:      # тіло POST до цього місця вже вичитане `do_POST`, GET тіла не має: `_drain_body` тут завис би
+            self._send_json({'ok': False, 'error': why}, status=403)
+        return ok
+
+    def _agent_bridge(self, payload):
+        """`POST /api/agent/bridge`: сюди приходить міст дозволів процесу `claude` (`bin/deai-permission-mcp.py`), не браузер. Блокує потік запиту, доки
+        дизайнер не відповість. Секрет чату (`X-Deai-Bridge-Secret`) не потрапляє ні в журнал, ні у відповідь."""
+        st, d = agent_routes.bridge(_agent(self.server.server_address[1]), self.headers, payload)
+        self._send_json(d, status=st)
+
+    def _agent_post(self, payload):
+        if self.path == agent_routes.BRIDGE_PATH:      # ЄДИНИЙ виняток з охоронця UI-токена: токена в процесу `claude` нема, його автентифікує секрет чату
+            self._agent_bridge(payload)
+            return
+        if not self._agent_guard():
+            return
+        hub = _agent(self.server.server_address[1])
+        path = self.path[len('/api/agent/'):]
+        if path == 'way':
+            st, d = agent_routes.post_way(hub, payload)
+            self._send_json(dict(d, ok=st == 200), status=st)
+            return
+        tk, _task = self._current_task()
+        sp = spaces.request_space_id() or ''
+        st, d = agent_routes.post(hub, hub.runtime, sp, tk, path, payload)
+        self._send_json(dict(d, ok=st == 200), status=st)
+
+    def _agent_get(self):
+        q = parse_qs(urlparse(self.path).query)
+        path = self.path.split('?')[0][len('/api/agent/'):]
+        if path == 'events':
+            if not self._agent_guard(stream=True, token=(q.get('token') or [None])[0]):
+                return
+            self._agent_events((q.get('chat') or [''])[0])
+            return
+        if not self._agent_guard():
+            return
+        hub = _agent(self.server.server_address[1])
+        if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби `claude` і входу
+            self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working(), 'idleUpdate': dict(_IDLE_UPDATE)})
+            return
+        if path in ('runtime', 'asks'):
+            st, d = agent_routes.get(hub, hub.runtime, '', '', path, fresh=q.get('fresh', ['0'])[0] == '1')
+            if path == 'runtime':
+                d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
+        else:
+            tid, _task = self._current_task()
+            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
+        self._send_json(dict(d, ok=st == 200), status=st)
+
+    def _agent_safe(self, run):
+        """Маршрут `/api/agent/*`: несподіваний збій — JSON `500 agent-error` (у stderr лише імʼя винятку: текст міг би нести шляхи), а не обірване зʼєднання.
+        Центральні винятки (`_AGENT_CENTRAL`) іду далі до `_guarded` зі своїми кодами. Відповідь уже почата (потік подій) — другої не шлемо."""
+        try:
+            run()
+        except _AGENT_CENTRAL:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f'agent: route failed ({type(e).__name__})', file=sys.stderr)
+            if self._resp_started:
+                self.close_connection = True
+                return
+            self._send_json({'ok': False, 'error': 'agent-error'}, status=500)
+
+    def _agent_events(self, chat):
+        hub = _agent(self.server.server_address[1])
+        tid, _task = self._current_task()
+        try:
+            ring = hub.ring(spaces.request_space_id() or '', tid, chat)
+        except agent_hub.HubError:
+            self._send_json({'ok': False, 'error': 'no-chat'}, status=404)
+            return
+        last = agent_routes.last_event_id(self.headers.get('Last-Event-ID'))
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Accel-Buffering', 'no')
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for frame in agent_routes.stream(ring, last, hub.stopped):
+                self.wfile.write(frame)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass            # вкладку закрито: потік закінчується, потік-обробник звільняється
+
     def do_GET(self):
+        if self.path.split('?')[0] in ('/app/', '/app/index.html'):
+            self._app_shell()
+            return
+        if self.path.startswith('/api/agent/'):
+            self._agent_safe(self._agent_get)
+            return
         if self.path.split('?')[0] == '/api/update':
             self._send_json(_updater().status())
             return
@@ -8553,13 +8936,14 @@ class Handler(SimpleHTTPRequestHandler):
         # Обробникові перевірки лишено — вони нешкідливі й дублюють це.
         if not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
             self._drain_body()
-            self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
+            # Режим агента віддає СТАБІЛЬНИЙ код (його читає UI), решта — текст як досі.
+            self._send_json({'ok': False, 'error': 'foreign-origin' if _AGENT_PATH.match(self.path) else 'foreign origin'}, status=403)
             return
         if not self._take_task():
             return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
-                             '/api/view-state', '/api/agent-show') or self.path.startswith('/api/agent-state/'):
+                             '/api/view-state', '/api/agent-show') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -8589,6 +8973,12 @@ class Handler(SimpleHTTPRequestHandler):
             if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
                 return
+            if length > (agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ
+                self._refuse_unread(413, 'body-too-large', 'agent body is too large')
+                return
+            if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):
+                self._refuse_unread(403, 'bridge-secret', 'bridge-secret')        # секрет чату — ДО читання тіла: невпізнаний виклик не змушує вичитувати до 20 МіБ
+                return
             if length > AGENT_STATE_BODY_MAX and self.path.startswith('/api/agent-state/'):   # хук шле весь JSON події: ДО читання
                 self._refuse_unread(413, 'body-too-large', 'agent-state body is too large')
                 return
@@ -8612,9 +9002,14 @@ class Handler(SimpleHTTPRequestHandler):
         # починає з `payload.get(...)` і впав би AttributeError — зʼєднання рвалось
         # без відповіді. Одна перевірка тут, а не в кожному обробнику.
         if not isinstance(payload, dict):
-            self._tree_error(pm.TreeError('bad-body', 'body must be a JSON object'))
+            if self.path.startswith('/api/agent/'):       # режим агента: стабільний код для UI, і до жодного обробника (міст дозволів теж)
+                self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
+            else:
+                self._tree_error(pm.TreeError('bad-body', 'body must be a JSON object'))
             return
-        if self.path == '/api/iteration':
+        if self.path.startswith('/api/agent/'):
+            self._agent_safe(lambda: self._agent_post(payload))
+        elif self.path == '/api/iteration':
             self._new_iteration(payload)
         elif self.path == '/api/iteration-rename':
             self._iteration_rename(payload)
@@ -9479,37 +9874,11 @@ class Handler(SimpleHTTPRequestHandler):
                 raise
             self._send_json({'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, **extra})
             return
-        if by_path:
-            ai = ai_tasks.get(tid)              # уже закомічено вище, для ВСІХ задач; тут лише результат поточної (сумісність)
-        else:
-            try:
-                ai = ai_commit(task) if task is not None else None
-            except Exception:  # noqa: BLE001 — локальний збій коміту AI не валить хук: історія просто без цього запису
-                sys.stderr.write(_mask_repo(traceback.format_exc()))
-                ai = None
-        if err is not None or vcs is None or vcs[3] is None:
-            out = {'ok': True, 'changed': False, 'reason': 'no-gitlab', 'ai': ai, **extra}
-            self._send_json({**out, 'code': err.code} if err is not None else out)
-            return
-        if not (vcs[1].get('settings') or {}).get('autosync'):
-            self._send_json({'ok': True, 'changed': False, 'reason': 'autosync-off', 'ai': ai, **extra})
-            return
-        try:
-            r = autosync(tid, task, vcs[3], vcs=vcs[:3])
-        except (SpaceUnavailable, spaces.NoTask, spaces.SpacesError, spaces.AmbiguousTask):
-            raise
-        except Exception as e:  # noqa: BLE001 — Stop-хук не мусить отримати 5xx: див. докстрінг
-            if isinstance(e, deai_modules.ModuleError):
-                e = VcsError(e.code, _frame_reason(e))                # відмова каркаса — як відмова ролі: тиха, з кодом
-            offline = isinstance(e, VcsError)
-            if not offline:
-                # Причину бачить той, хто дивиться в лог сервера: у відповіді хука лише короткий `error`.
-                sys.stderr.write(_mask_repo(traceback.format_exc()))
-            self._send_json({**_vcs_failure(e), 'synced': False, 'changed': False, 'reason': 'offline' if offline else 'error', 'ai': ai, **extra})
-            return
-        if r.get('changed'):
+        ai = ai_tasks.get(tid) if by_path else _autosync_ai(task)      # по шляху: уже закомічено вище для ВСІХ задач; тут лише результат поточної
+        out = _autosync_push(tid, task, vcs, err, ai, extra)
+        if out.get('changed'):
             self._overview_sync()
-        self._send_json({**r, 'ai': ai, **extra})
+        self._send_json(out)
 
     def _ai_commit_space(self, sp):
         """Режим «за шляхом» `/api/autosync`: `ai_commit` для КОЖНОЇ задачі простору `sp` (її тека є на цій машині); задача без `.git`
@@ -9544,37 +9913,9 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(_vcs_failure(e))
 
     def _overview_sync(self):
-        """Best-effort: оновити командний дашборд (`bin/overview_push.py sync --space <id>`) після publish/gitlab-sync/autosync.
-        Фоново, не блокує основну дію; помилки ковтаємо. Рішення — за ПОСТАЧАЛЬНИКОМ ролі `dashboard` простору запиту, а не за
-        прапорцем `integrations` (4c-1): звичайний простір із модулем дашборда синкає так само, як ЛІГА.
-
-        Гейти (кожен — тиша, без лога й без `Popen`): `DC_NO_OVERVIEW` — для БУДЬ-ЯКОГО постачальника; нікого немає (`None`,
-        збій реєстру чи рішення ролі); запис `shared_state` (ЛІГА) разом із `DC_TASKS_FILE` — ізольований прогін не має писати в
-        спільний Supabase (закон 03.08.2026; у 0.11.0 цей гейт був лише на читанні, а `Popen` стартував і за `DC_TASKS_FILE` —
-        дірка закрита свідомо). Конфіг дитині НЕ передається (оточенням чи ще
-        чимось): вона читає `install_config` сама. Не більше одного синку на простір одночасно (`_overview_launch`)."""
-        if os.environ.get('DC_NO_OVERVIEW'):
-            # ⛔ Тести й будь-який офлайн-прогін не мають писати в ПРОД-Supabase.
-            # Інцидент 03.08.2026: на командному дашборді (overview_projects)
-            # висіли рядки `fixture` (jira=TEST-1) і `demo2` — приїхали саме
-            # звідси. Прогін tests/test_serve.py тримав підмінений конфіг задач,
-            # а цей Popen успадковував оточення і пушив фікстуру в реальну базу.
-            return
-        try:
-            prov = deai_modules.provider('dashboard')
-        except Exception:  # noqa: BLE001 — реєстр/`space.json` не читаються: пушити нікуди, ніхто не мусить про це знати
-            return
-        if prov is None:
-            return
-        try:
-            space = spaces.active_space()
-            shared = _shared_module(space, prov)
-        except Exception:  # noqa: BLE001 — простір не вирішився: як і вище, пушити нікуди
-            return
-        if shared and isolation.isolated():
-            return                      # ⛔ `shared_state`-модуль (4d-3a): ізольований прогін не пише в спільний стан і за ним
-        key, target = _overview_target()
-        _overview_launch(key, target)
+        """Тонка обгортка над `_overview_sync_space()` (простір запиту): метод лишається, бо зовнішні заглушки обробника мають лише
+        `_current_task/send_error/_send_json/_overview_sync`."""
+        _overview_sync_space()
 
     # ---------- Реестр задач (интеграция dev-pipeline) ----------
 
@@ -9689,6 +10030,7 @@ class Handler(SimpleHTTPRequestHandler):
         Видалена поточна — `current` переходить на найсвіжішу іншу (його й віддаємо: екран оновлює «відкриту зараз»).
         Живий запис кошика з тим самим id — 409 `task-in-trash`."""
         tid = payload.get('id', '')
+        _agent_stop_task(tid)        # ходи й чати агента — ДО кошика: інакше процес пише в теку, що переїжджає (A8a)
         with TASK_CRUD_LOCK:
             cfg = self._find_task_cfg(tid)
             if cfg is None:
@@ -10228,31 +10570,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_text(agent_guide.render_live(d))
 
     def _live_guide(self, sp, version, have):
-        """Обʼєкт живого гайда (`agent_guide.live`) для запису реєстру `sp` (`None` — поза простором): спільний для
-        `GET /api/agent-guide` і старту сесії в `POST /api/agent-state/…/start`."""
-        space = task = None
-        modules, own = [], []
-        if sp is not None and not spaces._is_implicit(sp):
-            folder = sp.get('path') or ''
-            name, _ = spaces.space_meta(sp)
-            space = {'id': sp['id'], 'name': name,
-                     'file': agent_guide.file_state(folder, version) if folder and os.path.isdir(folder) else None}
-            tid = spaces.space_current_task(sp['id'])
-            if tid:
-                row = spaces._space_tasks(sp).get(tid)
-                task = {'id': tid, 'title': str((row or {}).get('title') or tid)}
-            try:
-                entries = module_list(sp)
-            except Exception:  # noqa: BLE001 — гайд відповідає й без модулів; модуль не валить відповідь
-                entries, modules = [], None
-            if modules is not None:
-                modules = [{'id': e['id'], 'roles': list(e['roles'])} for e in entries if e.get('enabled')]
-            for e in entries:
-                if e.get('custom'):
-                    doc = f"modules/{e['id']}/agent.md"
-                    own.append({'id': e['id'], 'trust': e.get('trust'),
-                                'doc': doc if os.path.isfile(os.path.join(folder, 'modules', e['id'], 'agent.md')) else None})
-        return agent_guide.live(version=version, have=have, space=space, task=task, modules=modules, own=own, docs=agents_md.DOCS)
+        """Обгортка над модульною `_live_guide` (модульна функція: її кличе й вузол агента)."""
+        return _live_guide(sp, version, have)
 
     def _agent_state_post(self, payload):
         """`POST /api/agent-state/<клієнт>/<подія>/<space-id>` — хук клієнта агента (спека «Маршрут стану»): три рядки стану у форматі
@@ -11699,6 +12018,7 @@ def serve_main(port):
         feedback.start_background()                    # дочищення черги відгуків: лише з налаштованим приймачем і не в ізольованому прогоні
     except Exception as e:  # noqa: BLE001
         print('відгук: фонову чергу не запущено (%s)' % type(e).__name__, file=sys.stderr)
+    _install_exit_hooks()
     srv.serve_forever()
 
 

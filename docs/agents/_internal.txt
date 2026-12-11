@@ -18,6 +18,7 @@
 /api/module-ui — the panel of a module's tool, loaded by the canvas into a sandboxed frame (served by prefix)
 /api/module-ui-kit — `kit.css` and `bridge.js` the canvas adds to every tool panel (served by prefix)
 /api/view-state — what a canvas tab has open, reported by the canvas page itself (kept in memory for /api/agent-state)
+/api/agent — designer-only routes of the in-canvas agent mode, guarded by a per-process UI token (only /api/agent/bridge, the permission bridge of the canvas's own claude process, takes a per-chat secret instead); agents work through the deai MCP tools instead
 bin/shots-geo.mjs — helper of bin/shoot.mjs
 bin/shots-manifest.mjs — helper of bin/shoot.mjs
 bin/shots-progress.mjs — helper of bin/shoot.mjs
