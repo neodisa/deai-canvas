@@ -9,6 +9,7 @@
 import collections
 import itertools
 import json
+import math
 import os
 import re
 import threading
@@ -64,10 +65,23 @@ def scrub(text, roots):
     """Абсолютні шляхи в тексті події (`title`, `tail`): у теці задачі — відносно неї, під домашньою текою — з `~`. Префікс стоїть на початку шляху й
     закінчується межею: корінь `<root>/ab` не чіпає ні `<root>/abc`, ні `x<root>/ab`."""
     for root, short in roots:
-        head = r'(?:(?<=file://)|(?<![\w.~/-]))' + re.escape(root)         # `file:///…` теж шлях: перед коренем стоїть `/`, але це частина схеми
+        head = r'(?:(?<=file://)|(?<=-[A-Za-z])|(?<![\w.~/-]))' + re.escape(root)         # `file:///…` теж шлях (перед коренем `/` схеми); `-I/шлях`, `-o/шлях` — прапорець, склеєний зі шляхом
         text = re.sub(head + '/', (short + '/') if short else '', text)
-        text = re.sub(head + r'(?![\w./-])', short or '.', text)
+        text = re.sub(head + r'(?![\w/-]|\.\w)', short or '.', text)
     return text
+
+
+def _finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _copy_results(v):
+    """Копія `results` для події: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці."""
+    if isinstance(v, dict):
+        return dict(v)
+    if isinstance(v, list):
+        return [dict(x) if isinstance(x, dict) else x for x in v]
+    return {}
 
 
 def _result_text(content):
@@ -86,7 +100,7 @@ def _tail(txt, roots=()):
     інакше початок хвоста міг би розрізати шлях, і його кінець (імʼя користувача) витік би."""
     if txt.lstrip().startswith(('data:', '/9j/', 'iVBOR')) or len(txt) > 100_000 and ' ' not in txt[:200]:
         return ''
-    return scrub(agent_policy.clean_text(txt, 100_000)[-TAIL_MAX * 4:], roots)[-TAIL_MAX:]
+    return scrub(agent_policy.clean_text(txt[-TAIL_MAX * 4:], 100_000), roots)[-TAIL_MAX:]
 
 
 def _paths(inp):
@@ -104,7 +118,7 @@ def _title(name, inp, locs):
     if name in ('Read', 'NotebookRead', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'):
         return f'{name} {first}'.strip()
     if name == 'Bash':
-        return agent_policy.clean_text(str(inp.get('command') or '').strip().splitlines()[0] if str(inp.get('command') or '').strip() else 'Bash', 160)
+        return agent_policy.clean_text(str(inp.get('command') or '').strip().splitlines()[0] if str(inp.get('command') or '').strip() else 'Bash', 4000)      # ріжеться до 160 ПІСЛЯ `scrub`: інакше межа розрізала б шлях
     if name in ('Grep', 'Glob'):
         return f'{name} {inp.get("pattern") or ""}'.strip()
     if name == 'WebFetch':
@@ -203,7 +217,7 @@ class Normaliser:
                     st['status'] = 'stopped'
                     self._emit_tool(st, '')
         ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
-              'id': p.get('id'), 'state': p.get('state'), 'results': p.get('results') or {}}
+              'id': p.get('id'), 'state': p.get('state'), 'results': _copy_results(p.get('results'))}
         for k in ('usage', 'cost', 'denials', 'contextWindow'):
             if k in p:
                 ev[k] = p[k]
@@ -257,8 +271,8 @@ class Normaliser:
                 self._used = sum(x or 0 for x in n)
 
     def _emit_usage(self, cost):
-        ev = {'type': 'usage', 'used': self._used, 'size': self._size}
-        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+        ev = {'type': 'usage', 'used': self._used if _finite(self._used) else None, 'size': self._size if _finite(self._size) else None}
+        if _finite(cost):
             ev['cost'] = {'amount': cost, 'currency': 'USD'}
         if self._rate:
             ev['rate'] = dict(self._rate)
@@ -393,9 +407,16 @@ class Ring:
             return self._seq > after
 
 
+TYPE_RE = re.compile(r'[a-z][a-z._-]{0,31}')
+
+
 def sse_frame(ev):
-    """Кадр SSE: `id` (= seq), `event` (= тип), `data` (JSON без переносів рядка)."""
-    return f'id: {ev["seq"]}\nevent: {ev["type"]}\ndata: {json.dumps(ev, ensure_ascii=False, separators=(",", ":"))}\n\n'.encode('utf-8')
+    """Кадр SSE: `id` (= seq), `event` (= тип), `data` (JSON без переносів рядка). Тип і `seq` лягають у заголовки кадру, тож їх вигляд перевіряється
+    (перенос рядка в них був би підробкою чужого поля); `NaN`/`Infinity` — не JSON: `ValueError`."""
+    t, seq = ev.get('type'), ev.get('seq')
+    if not (isinstance(t, str) and TYPE_RE.fullmatch(t)) or not (isinstance(seq, int) and not isinstance(seq, bool)):
+        raise ValueError('bad-event')
+    return f'id: {ev["seq"]}\nevent: {ev["type"]}\ndata: {json.dumps(ev, ensure_ascii=False, separators=(",", ":"), allow_nan=False)}\n\n'.encode('utf-8')
 
 
 PING = b': ping\n\n'

@@ -519,5 +519,63 @@ class RingCapacity(unittest.TestCase):
         self.assertEqual(len(r.since(1)), 5000)
 
 
+class Hardening(unittest.TestCase):
+    """Правки після ревʼю: підпис команди ріжеться ПІСЛЯ ховання шляхів, прилиплі прапорці й крапка, хвіст величезного виводу, скінченні числа, поля кадру, копія `results`."""
+
+    def test_a_home_path_straddling_the_title_cut_leaks_no_prefix(self):
+        for k in range(4):
+            n, out = norm(PROJ, HOME_DIR)
+            n.feed(*tool_use('t1', 'Bash', command='a' * (153 + k) + ' ' + HOME_DIR + '/z'))
+            title = out[0]['title']
+            self.assertFalse(any(HOME_DIR[:i] in title for i in range(4, len(HOME_DIR) + 1)), (k, title))
+            self.assertIn('~/z', title)
+
+    def test_a_flag_glued_to_a_path_and_a_final_dot_are_scrubbed(self):
+        n, out = norm(PROJ, HOME_DIR)
+        n.feed(*tool_use('t1', 'Bash', command=f'gcc -I{HOME_DIR}/inc -L{HOME_DIR}/lib -o{HOME_DIR}/out'))
+        n.feed(*tool_use('t2', 'Bash', command=f'cd {HOME_DIR}.'))
+        n.feed(*tool_use('t3', 'Bash', command=f'ls {HOME_DIR}.bak {HOME_DIR}/a.txt'))
+        self.assertEqual([e['title'] for e in out], ['gcc -I~/inc -L~/lib -o~/out', 'cd ~.', f'ls {HOME_DIR}.bak ~/a.txt'])
+
+    def test_the_tail_of_a_huge_output_is_its_real_end(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'Bash', command='x'))
+        n.feed(*tool_result('t1', 'x ' * 60000 + 'THE-END'))
+        self.assertTrue(out[-1]['tail'].endswith('THE-END'), out[-1]['tail'][-20:])
+
+    def test_non_finite_numbers_never_reach_a_usage_event(self):
+        n, out = norm()
+        n._used, n._size = float('nan'), float('inf')
+        n.feed('line', {'type': 'result', 'total_cost_usd': float('nan')})
+        n.feed('line', {'type': 'result', 'total_cost_usd': float('inf')})
+        self.assertEqual(out, [{'type': 'usage', 'used': None, 'size': None}] * 2)
+
+    def test_a_non_finite_value_makes_no_frame(self):
+        for bad in (float('nan'), float('inf'), float('-inf')):
+            with self.assertRaises(ValueError):
+                ev.sse_frame({'seq': 1, 'type': 'usage', 'cost': bad})
+
+    def test_a_frame_needs_a_clean_type_and_an_integer_seq(self):
+        for bad in ({'seq': 1, 'type': 'text\ndata: evil'}, {'seq': 1, 'type': 'Text'}, {'seq': 1, 'type': ''}, {'seq': 1, 'type': 'a' * 33},
+                    {'seq': 1, 'type': 'x\n'}, {'seq': 1, 'type': 5}, {'seq': '1\nevent: x', 'type': 'text'}, {'seq': True, 'type': 'text'},
+                    {'seq': 1.0, 'type': 'text'}, {'type': 'text'}, {'seq': 1}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ev.sse_frame(bad)
+        for good in ('a' * 32, 'permission.done', 'ask.done', 'x'):
+            self.assertTrue(ev.sse_frame({'seq': 1, 'type': good}).startswith(b'id: 1\n'))
+
+    def test_the_turn_end_event_does_not_share_results_with_its_source(self):
+        n, out = norm()
+        src = {'c-1': 'done'}
+        n.feed('turn_end', {'stopReason': 'end_turn', 'results': src})
+        src['c-2'] = 'back'
+        lst = [{'pin': 'c-1', 'r': 'done'}]
+        n.feed('turn_end', {'stopReason': 'end_turn', 'results': lst})
+        lst[0]['r'] = 'back'
+        lst.append({'pin': 'c-9'})
+        self.assertEqual(out[0]['results'], {'c-1': 'done'})
+        self.assertEqual(out[1]['results'], [{'pin': 'c-1', 'r': 'done'}])
+
+
 if __name__ == '__main__':
     unittest.main()
