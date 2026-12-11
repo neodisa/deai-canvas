@@ -351,7 +351,7 @@ class Limits(unittest.TestCase):
             self.mod.main()
         finally:
             self.mod.sys.stdin, self.mod.sys.stdout = old_in, old_out
-        self.assertEqual(calls, {'in': {'encoding': 'utf-8', 'errors': 'strict'}, 'out': {'encoding': 'utf-8', 'newline': '\n'}})
+        self.assertEqual(calls, {'in': {'encoding': 'utf-8', 'errors': 'replace'}, 'out': {'encoding': 'utf-8', 'newline': '\n'}})
 
     def test_a_write_to_a_gone_client_is_swallowed(self):
         def broken(obj):
@@ -416,6 +416,20 @@ class Process(unittest.TestCase):
 
 
 class Utf8Stdio(unittest.TestCase):
+    def test_a_malformed_stdin_byte_does_not_end_the_bridge(self):
+        c = Canvas()
+        self.addCleanup(c.stop)
+        s = Server(self, c.port)
+        bad = b'{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "approve", "arguments": {"tool_name": "Write", "input": {"t": "a\xffb"}}}}\n'
+        s.p.stdin.write(bad)
+        s.p.stdin.flush()
+        r = s.read()
+        self.assertEqual(r['id'], 4)
+        self.assertEqual(json.loads(r['result']['content'][0]['text'])['updatedInput'], {'t': 'a\ufffdb'})
+        s.send('ping')
+        self.assertEqual(s.read()['result'], {})
+        self.assertIsNone(s.p.poll(), 'міст живий')
+
     def test_non_ascii_round_trips_under_the_c_locale(self):
         text = 'Запис «ґанок» ✓ — тест'
         c = Canvas()

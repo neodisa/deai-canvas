@@ -102,7 +102,7 @@ def too_long(head, tail):
 
 
 def main():
-    for stream, opts in ((sys.stdin, {'encoding': 'utf-8', 'errors': 'strict'}), (sys.stdout, {'encoding': 'utf-8', 'newline': '\n'})):
+    for stream, opts in ((sys.stdin, {'encoding': 'utf-8', 'errors': 'replace'}), (sys.stdout, {'encoding': 'utf-8', 'newline': '\n'})):
         if hasattr(stream, 'reconfigure'):    # Windows і C-локаль: інакше не-ASCII ламає протокол
             stream.reconfigure(**opts)
     while True:
