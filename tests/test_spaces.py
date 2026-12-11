@@ -1809,5 +1809,52 @@ class UpdateSwitch(Env):
             spaces.update_space('ghost', name='X')
 
 
+class Way(Env):
+    """Спосіб роботи з агентом (0.44): поле `way` запису реєстру; нема запису — `None`, і діє типовий («Тут», коли агент готовий)."""
+
+    def make(self):
+        return spaces.create_space('P', 'space-2', os.path.join(self.home, 'deai-work', 'p'))
+
+    def test_unset_is_none_then_set_persists_in_the_registry(self):
+        sid = self.make()
+        self.assertIsNone(spaces.way_of(sid))
+        spaces.set_way(sid, 'outside')
+        self.assertEqual(spaces.way_of(sid), 'outside')
+        rec = next(s for s in _read(spaces.registry_path())['spaces'] if s['id'] == sid)
+        self.assertEqual(rec['way'], 'outside')
+
+    def test_bad_way_is_refused_and_writes_nothing(self):
+        sid = self.make()
+        before = _bytes(spaces.registry_path())
+        with self.assertRaises(spaces.InputError) as c:
+            spaces.set_way(sid, 'sideways')
+        self.assertEqual(c.exception.code, 'bad-way')
+        self.assertEqual(_bytes(spaces.registry_path()), before)
+
+    def test_unknown_space_is_an_input_error(self):
+        self.make()
+        with self.assertRaises(spaces.InputError) as c:
+            spaces.set_way('ghost', 'inside')
+        self.assertEqual(c.exception.code, 'unknown-space')
+
+    def test_garbage_way_in_the_registry_reads_as_unset(self):
+        sid = self.make()
+        reg = _read(spaces.registry_path())
+        next(s for s in reg['spaces'] if s['id'] == sid)['way'] = 'sideways'
+        _write(spaces.registry_path(), reg)
+        self.assertIsNone(spaces.way_of(sid))
+
+    def test_the_registry_still_validates_with_a_way_key(self):
+        sid = self.make()
+        spaces.set_way(sid, 'inside')
+        self.assertIn(sid, [s['id'] for s in spaces.read_registry()['spaces']])
+
+    def test_layer_off_is_a_noop(self):
+        sid = self.make()
+        del os.environ['DEAI_HOME']                      # `DC_TASKS_FILE` без `DEAI_HOME` вимикає шар
+        self.assertIsNone(spaces.way_of(sid))
+        spaces.set_way(sid, 'outside')                   # не пише й не падає
+
+
 if __name__ == '__main__':
     unittest.main()

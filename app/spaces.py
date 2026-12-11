@@ -944,6 +944,39 @@ def switch_space(sid):
             _write_locked(reg)
 
 
+#: Спосіб роботи з агентом (0.44): `inside` — «Тут» (агент у канвасі), `outside` — «Зовні» (власне вікно агента). Поле запису реєстру `<DEAI_HOME>/spaces.json`.
+WAYS = ('inside', 'outside')
+
+
+def way_of(sid):
+    """Збережений спосіб простору чи `None` (запису нема, шар вимкнено, реєстр нечитний): тоді діє типовий — «Тут», коли агент готовий."""
+    if not layer_on():
+        return None
+    try:
+        sp = next((s for s in _read_registry()['spaces'] if s.get('id') == sid), None)
+    except SpacesError:
+        return None
+    way = sp.get('way') if sp else None
+    return way if way in WAYS else None
+
+
+def set_way(sid, way):
+    """Записати спосіб роботи простору. Невідомий спосіб — `InputError('bad-way')`; шар вимкнено — no-op (як `switch_space`)."""
+    if way not in WAYS:
+        raise InputError('bad-way')
+    if not layer_on():
+        return
+    with WRITE_LOCK:
+        reg = _read_registry()
+        try:
+            sp = _space(reg, sid)
+        except KeyError:
+            raise InputError('unknown-space')
+        if sp.get('way') != way:
+            sp['way'] = way
+            _write_locked(reg)
+
+
 def default_new_task_space():
     """Простір для `task-new` без `space`: перший запис із `legacy: true` (простір ЛІГА), інакше поточний."""
     if not layer_on():
