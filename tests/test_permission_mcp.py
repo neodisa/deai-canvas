@@ -1,5 +1,6 @@
 """Міст дозволів `bin/deai-permission-mcp.py`: справжній процес stdio MCP проти заглушки канваса (`POST /api/agent/bridge`)."""
 import importlib.util
+import http.client
 import io
 import json
 import os
@@ -8,10 +9,17 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(os.path.dirname(HERE), 'bin', 'deai-permission-mcp.py')
+_HTTP_CONNECTION = None
+
+
+def setUpModule():
+    global _HTTP_CONNECTION
+    _HTTP_CONNECTION = http.client.HTTPConnection
 
 
 class Canvas:
@@ -185,9 +193,15 @@ class Limits(unittest.TestCase):
     """Верхні межі читання й тайм-аут зʼєднання перевіряються на самому модулі: 20 МБ у процес не тягнемо."""
 
     def setUp(self):
+        self.addCleanup(self._http_connection_untouched)      # реєструється ПЕРШИМ: очищення йдуть у зворотному порядку, тож цей іде ОСТАННІМ, після власних очищень тесту
         self.mod = load_script()
         self.sent = []
         self.mod.send = self.sent.append
+
+    def _http_connection_untouched(self):
+        leaked = http.client.HTTPConnection is not _HTTP_CONNECTION
+        http.client.HTTPConnection = _HTTP_CONNECTION          # спершу повертаємо: одна витічка не ламає наступні модулі
+        self.assertFalse(leaked, 'тест залишив http.client.HTTPConnection підміненим: наступні модулі з реальними HTTP-запитами падали б')
 
     def test_an_overlong_stdin_line_is_skipped_and_its_call_is_denied_while_the_next_is_served(self):
         self.mod.MAX = 200
@@ -261,8 +275,9 @@ class Limits(unittest.TestCase):
 
             def close(self):
                 seen['closed'] = seen.get('closed', 0) + 1
-        self.mod.http.client.HTTPConnection = Conn
-        self.addCleanup(setattr, self.mod.http.client, 'HTTPConnection', __import__('http.client').client.HTTPConnection)
+        patch = mock.patch.object(self.mod.http.client, 'HTTPConnection', Conn)
+        patch.start()
+        self.addCleanup(patch.stop)
         with mock_env(DEAI_PORT='1', DEAI_CHAT='a', DEAI_BRIDGE_SECRET='s'):
             self.mod.ask_canvas({'tool_name': 'Write', 'input': {}})
         self.assertEqual((seen['timeout'], seen['after'], seen['read']), (self.mod.CONNECT_TIMEOUT_S, None, self.mod.MAX + 1))
@@ -289,8 +304,9 @@ class Limits(unittest.TestCase):
 
             def close(self):
                 closed.append(1)
-        self.mod.http.client.HTTPConnection = Conn
-        self.addCleanup(setattr, self.mod.http.client, 'HTTPConnection', __import__('http.client').client.HTTPConnection)
+        patch = mock.patch.object(self.mod.http.client, 'HTTPConnection', Conn)
+        patch.start()
+        self.addCleanup(patch.stop)
         with mock_env(DEAI_PORT='1', DEAI_CHAT='a', DEAI_BRIDGE_SECRET='s'):
             self.mod.ask_canvas({'tool_name': 'Write', 'input': {}})
             Conn.fail = True
