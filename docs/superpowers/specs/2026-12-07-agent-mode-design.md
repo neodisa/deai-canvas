@@ -2,6 +2,8 @@
 
 Date: 07.12.2026. Status: **reviewed by the owner 07.12** («Остальное почитал, вроде бы окей»); his answers to the open questions are in decision 7 and A2.
 
+**Transport decision, 11.12.2026 (owner-approved rule, spike passed):** stage A drives the designer's own `claude` CLI directly in headless stream-json mode. The ACP adapter is dropped from stage A (no Node.js 22, no npm install, no adapter update flow). ACP stays an option for stage E (other providers), decided per provider then. The evidence is the stream-json spike (11.12), §4b. §4 and §4a describe the dropped ACP path and stay as history.
+
 The design is approved through prototypes outside the repository:
 - `refs/deai-agent-mode-v5-2026-12-07/` (93 states, UA/EN; the map is `ia.md`);
 - earlier v2–v4 next to it;
@@ -39,16 +41,17 @@ Related:
 - **The server.** `serve.py` is a stdlib `ThreadingHTTPServer`. It has no streaming route yet, and the UI polls (island 5 s, iteration stamp 2 s).
   - Child processes follow one precedent: `Popen(start_new_session=True)`, a watchdog `SIGTERM` to the group, then `SIGKILL` (`_killpg`, `_arm_hard_kill`).
   - `node` is found by `_node_bin`. The `claude` binary is never located today.
-- **Agent mode has no code.** The ACP spike (07.12, outside the repo) proved the protocol path with Claude Code; see §4.
+- **Agent mode has no code.** The ACP spike (07.12, outside the repo) proved one protocol path with Claude Code (§4, dropped on 11.12). The stream-json spike (11.12) proved the path stage A uses (§4b).
 
 ## 3. Decisions
 
 Owner-approved (07.12):
 
-1. **Agent mode runs through ACP**, the Agent Client Protocol: JSON-RPC over stdio.
-   - Claude Code is reached through the adapter `@agentclientprotocol/claude-agent-acp` (Apache-2.0).
-   - The adapter drives the user's own installed `claude` binary (`CLAUDE_CODE_EXECUTABLE`), so the version, login, skills and plugins are the ones the designer has in the terminal.
-   - Step 0 measured what this costs: the default `settingSources` loads the designer's whole setup (4a), about 1 GB of memory per running agent, and about 35k tokens at the start of a conversation, mostly cached.
+1. **Agent mode drives the designer's own `claude` directly in stream-json** (owner-approved rule, spike passed 11.12; this replaces the ACP decision of 07.12).
+   - One `claude -p --input-format stream-json --output-format stream-json` process per chat, started by the canvas server (A2). Only documented flags and formats are used. Stage A uses no undocumented stdin control message.
+   - It is the designer's own installed `claude`, so the version, login, skills and plugins are the ones the designer has in the terminal. There is no adapter, no Node.js requirement, no npm install and no adapter update flow in stage A.
+   - ACP stays an option for stage E (other providers), decided per provider then.
+   - The cost of the designer's full setup is in §4b: about 3–4 s from start to the first text, and about 55k cache-creation tokens per fresh process.
    - Stage A keeps the skills and plugins, because the designer's skills (for example the design-system builders) are part of the value.
    - **Hooks and skills are the designer's choice per space** (owner, 08.12; A3a). By default the designer's personal hooks are switched off in canvas agents and no skill is switched on. It concerns only «Тут»; «Зовні» stays exactly as in the terminal.
    - The «lean» option, project settings only, becomes a choice in stage D (space context).
@@ -69,16 +72,18 @@ Defaults I take (the owner can overturn any):
    - Changing the mode in a chat changes that chat (from its next turn) and the default. Chats that already exist keep their own mode, shown in their composer and changed there with one click. So switching to «Авто» for one quick task never makes agents in other tasks or spaces start running commands without asking.
    - The first value on a new machine is «Правки» (Claude Code `acceptEdits`): edits inside the working folders are accepted; commands and anything outside the task ask.
    - The designer can pick «Питати» (manual), «Правки», «План» or «Авто». `bypassPermissions` is not offered.
-   - The adapter's own default is `auto`. So the runner sets the chat's mode with `session/set_config_option` right after `session/new` and `session/load`, before any prompt. A chat stores its mode in its index entry.
-   - **Model, thinking level and fast mode work the same way:** the last choice per provider becomes the default for new chats, and an existing chat keeps its own.
-8. **Process limits.** One adapter process per chat. At most 3 turns run at once on the machine; a 4th waits in a machine queue (A8a). Idle processes close after 15 minutes, or earlier when a waiting turn needs the slot (oldest idle first); a closed chat reopens with `session/load`.
+   - The runner never relies on the CLI's own default mode: it passes `--permission-mode` with the chat's mode on every spawn (A2). A chat stores its mode in its index entry.
+   - **Model and thinking level work the same way** (and fast mode, if the installed `claude` offers it as a flag; the plan checks): the last choice per provider becomes the default for new chats, and an existing chat keeps its own.
+8. **Process limits.** One `claude` process per chat. At most 3 turns run at once on the machine; a 4th waits in a machine queue (A8a). Idle processes close after 15 minutes, or earlier when a waiting turn needs the slot (oldest idle first); a closed chat reopens with `--resume <session id>` (A2).
 9. **The way of working is per space and per machine,** in the space's record in `<DEAI_HOME>/spaces.json`. A new space starts in «Тут» when agent mode is ready on this machine, otherwise in «Зовні».
-10. **Deai keeps no transcript of its own.** Claude Code keeps it (`~/.claude/projects/…`), and ACP `session/load` replays it. Deai keeps only a small chat index (title, time, preview).
+10. **Deai keeps its own event journal per chat, and a small chat index** (title, time, preview). The journal is what the UI shows when a closed chat reopens. The agent's own memory comes from `claude --resume <session id>`. Deai never reads Claude Code's transcript files (`~/.claude/projects/…`), whose format is not a contract.
 11. **Agent output is untrusted text.** It is always escaped and rendered by a minimal in-house renderer (paragraphs, lists, inline and block code, links as text). Markdown libraries are not vendored in stage A.
 
 ## 4. Facts from the ACP spike (07.12)
 
-These are the facts the design rests on. Step 0 (§11) re-checks the open ones before the plan.
+*This section describes the ACP path, dropped on 11.12 (see §4b). It stays as history.*
+
+These were the facts the ACP design rested on. Step 0 (§11) re-checked the open ones before the plan.
 
 - **The flow.**
   1. `initialize` (protocolVersion 1). The answer includes `loadSession: true`, MCP capabilities http/sse/acp and `authMethods: []`.
@@ -106,6 +111,8 @@ These are the facts the design rests on. Step 0 (§11) re-checks the open ones b
 - **Transcripts.** Claude Code writes each session to `~/.claude/projects/<cwd>/`. `cleanupPeriodDays` (30 by default) deletes old ones. The UI says nothing about that.
 
 ### 4a. Facts from step 0 (07.12)
+
+*This section describes the ACP path, dropped on 11.12 (see §4b). It stays as history.*
 
 Adapter 0.115.0, Claude Code 2.1.336, node 22, the owner's login, Haiku. The recordings are kept outside the repo, because they hold paths, session ids and the account's email.
 
@@ -174,24 +181,71 @@ Adapter 0.115.0, Claude Code 2.1.336, node 22, the owner's login, Haiku. The rec
   - 3 at once are safe on a 24 GB Mac: about 3.5 GB at peak with the full setup, about 1.3 GB lean.
   - An idle adapter still holds about 0.95 GB (lean: about 0.4 GB).
 
+### 4b. Facts from the stream-json spike (11.12)
+
+The facts stage A rests on. The stream-json spike (11.12) ran 12 real `claude` runs on Claude Code 2.1.336 (Haiku; one resumed on Sonnet). The recordings stay outside the repo, because they hold paths, session ids and the account's email. The rule agreed with the owner: switch only if every item works on documented flags and formats. Verdict: viable.
+
+| Item | Result | Basis |
+|---|---|---|
+| Several turns in one process | works; `session_id` on every event; cost and usage on `result` | documented (`--input-format stream-json`) |
+| Permission prompts through `--permission-prompt-tool` | allow after a 20 s wait wrote the file; deny with a message reached the agent as an error tool result; a policy deny outside the project folder was refused | documented |
+| Stop through SIGINT | `result` in 0.03 s with `terminal_reason: aborted_streaming`, exit 0, session resumable; SIGTERM gives no `result` and exit 143 | documented |
+| Stop through `priority: "now"` | aborts, but not cleanly (`subtype: success`, partial text) | documented, not used for stop |
+| Stop through a stdin `control_request` | works | **wire format undocumented: not used** |
+| `--resume <session id>` | recalled earlier context, also after a SIGINT-stopped turn; same session id | documented |
+| Mode and model between turns | a respawn with `--resume` and new `--permission-mode` / `--model` showed in `system/init` | flags documented |
+| Hooks off: `--settings '{"disableAllHooks":true}'` | project hook did not run; no hook events, user SessionStart hooks off too; skills and plugins still loaded | documented |
+| Skills line in `--append-system-prompt` | reached the model verbatim | documented |
+| Our MCP in `--mcp-config` | non-strict: ours plus the designer's 41 other servers; strict (`--strict-mcp-config`): only ours | documented |
+| «Allow always» through `updatedPermissions` | a session-scoped rule: the second Write skipped the prompt tool | shape documented for hooks; inferred for this tool; harmless fallback: the tool is asked again |
+| `AskUserQuestion` | arrives at the prompt tool as `tool_name: "AskUserQuestion"`; the answer returns through `updatedInput` | documented |
+| Image input | a base64 image block in the user line was read | `SDKUserMessage.message` is a `MessageParam`; no CLI example; fallback: the file's path in the text |
+
+**Timing and cost.**
+- With the designer's full setup: about 3.2 s to `system/init` and about 4.4 s to the first text; a resumed turn about 2.3 s.
+- With hooks off and strict MCP: about 0.4 s to `init`, about 3.5 s to the first text.
+- About 55k cache-creation tokens per fresh process with a full setup.
+- Not verified in the spike: slash commands (`/compact`, `/autocompact`) in a stream-json user line, the context window size for the ring, background shell tasks after SIGINT, whether a session-scoped «allow always» survives a respawn, multi-select answers.
+
+**Formats.**
+- Command, one process per chat:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+  --model M --permission-mode P [--resume SID]
+  --mcp-config <deai mcp json> --permission-prompt-tool mcp__<deai server>__<tool>
+  [--settings '{"disableAllHooks":true}'] [--append-system-prompt "<text>"]
+```
+
+- `--permission-mode` choices in `claude --help` today: `manual`, `acceptEdits`, `plan`, `auto` (also `dontAsk` and `bypassPermissions`, which are not offered).
+- Text line on stdin: `{"type":"user","message":{"role":"user","content":"text"}}`.
+- Image line: `{"type":"user","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"…"}},{"type":"text","text":"…"}]}}`.
+- Prompt tool request (the MCP `tools/call` arguments): `{"tool_name":"Write","input":{…},"tool_use_id":"toolu_…"}`.
+- Prompt tool response: exactly ONE MCP text block, no `structuredContent`, whose text is JSON:
+  - allow: `{"behavior":"allow","updatedInput":{…}}`;
+  - allow always: the same plus `"updatedPermissions":[{"type":"addRules","rules":[{"toolName":"Write"}],"behavior":"allow","destination":"session"}]`. Only `destination: "session"` is ever used: other destinations write the designer's settings files. Without `ruleContent` the rule covers every call of that tool in the session; a path-scoped rule was not tested;
+  - deny: `{"behavior":"deny","message":"…"}`.
+- Question request: `{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"…","header":"…","options":[{"label":"…","description":"…"}],"multiSelect":false}]},"tool_use_id":"toolu_…"}`. Response: `{"behavior":"allow","updatedInput":{"questions":[…as received…],"answers":{"<question text>":"<label>"}}}`.
+- Stream line types used: `system/init` (session id, model, permission mode, tools), `stream_event` (text and thinking deltas), `assistant` (`tool_use`), `user` (`tool_result`), `result` (`usage`, `total_cost_usd`, `terminal_reason`, `permission_denials`), `rate_limit_event`.
+
 ## 5. Architecture
 
 ```
- UI (app/*.js)                         serve.py (stdlib)                       per chat
- ─────────────                         ─────────────────                       ────────
- composer / panel ──POST /api/agent/*──▶ agent routes ──▶ agent_runner.Chat ──stdio──▶ node claude-agent-acp
-   ▲   island pill                        (UI token,        │  acp.Client           │
-   │   tab dots   ◀──GET /api/claude-status (beats) ◀───────┤  event ring buffer    ▼
-   └── SSE ◀──────────GET /api/agent/events ◀──────────────┘  batch store     user's `claude` (unchanged)
-                                                                                  │ MCP stdio
-                                                                                  ▼
-                                                                          bin/deai-mcp.py (comment_reply, show…)
+ UI (app/*.js)                    serve.py (stdlib)                                per chat
+ ─────────────                    ─────────────────                                ────────
+ composer / panel ─POST /api/agent/*─▶ agent routes ─▶ agent_runner.Chat ─stdin/stdout─▶ user's `claude -p` (stream-json)
+   ▲  island pill                     (UI token,          │  normaliser                      │ MCP stdio          │ MCP stdio
+   │  tab dots ◀─GET /api/claude-status (beats) ◀─────────┤  event ring buffer + journal     ▼                    ▼
+   └─ SSE ◀──────GET /api/agent/events ◀──────────────────┘  batch store              bin/deai-mcp.py   bin/deai-permission-mcp.py
+                                                     ▲                                (comment_reply…)   (blocks until the designer answers)
+                                                     └────── POST /api/agent/bridge (per-chat secret) ◀─────────────┘
 ```
 
 New modules (stdlib only):
-- `app/acp.py`: a generic ACP client. It frames NDJSON over stdio, matches request ids and dispatches notifications and agent→client requests. It knows nothing about Deai.
-- `app/agent_runtime.py`: finds `node` (reusing `_node_bin`'s logic), the installed adapter and `claude`; checks login; installs the adapter.
-- `app/agent_runner.py`: chats. Each chat owns a process, the session lifecycle, normalised events, the permission policy, limits and heartbeats.
+- `app/agent_stream.py`: runs one `claude` process: builds the command, writes user lines to its stdin, reads stdout line by line, sends SIGINT. It holds the **normaliser**, which maps stream lines to the events of A5 and ignores unknown types. It knows nothing about Deai's batches.
+- `bin/deai-permission-mcp.py`: the small stdio MCP server used as `--permission-prompt-tool` (A3).
+- `app/agent_runtime.py`: finds `claude`, reads its version, checks login.
+- `app/agent_runner.py`: chats. Each chat owns a process, its respawns, normalised events, the event journal, the permission policy, limits and heartbeats.
 - `app/agent_batch.py`: the batch store and the prompt builder.
 - `app/agent-views.js`: pure markup builders for the panel (chat, composer, cards, menus), like `flow-edits-view.js`. `app/agent-chat-model.js` turns events into chat rows; `app/agent-client.js` is the token'd client and stream; `app/agent-mode.js` is the controller per task.
 
@@ -199,102 +253,106 @@ New modules (stdlib only):
 
 The result: a designer leaves agent pins, sends them from the docked composer in the right panel, and watches the agent work. They answer permission asks, can stop the agent, and see a result per pin. The island pill tells the truth. The floating island unit is stage B.
 
-### A1. Runtime: node, adapter, claude, login
+### A1. Runtime: claude and login
 
-- **Node.** Found the way `_node_bin` does: `shutil.which`, brew/volta/nvm locations, then `zsh -lic 'command -v node'` with a 15 s timeout.
-  - The minimum is node 22, the adapter's `engines.node`. An older node gives the runtime state «old node», and the row says «Потрібен Node.js 22 або новіший». Overview snapshots need only node 20, so this check is agent mode's own.
-- **The adapter.**
-  - The exact version is pinned with a lockfile in the repo: `app/agent-runtime/claude/package.json` and `package-lock.json`, with integrity hashes.
-  - It installs into `<DEAI_HOME>/agents/claude-acp/<version>/` with `npm ci --omit=optional --ignore-scripts --no-audit --no-fund --cache <DEAI_HOME>/cache/npm`.
-  - Nothing is installed globally, and nothing is downloaded without the designer's click.
-  - The licence (Apache-2.0) goes into the README's third-party list.
-  - **Updating the adapter** means a new lockfile in a Deai release. The runtime row then says «потрібно оновити».
 - **`claude`.** Found by a new `_claude_bin`:
   1. `shutil.which('claude')`;
   2. `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`;
   3. `zsh -lic 'command -v claude'` with a 15 s timeout.
   - The version comes from `claude --version` with a 10 s timeout.
+  - **Tested version:** 2.1.336. A contract test (A9) runs against the installed version. An unknown newer version shows a warning on the row, and does not block.
+  - Nothing else is needed: no Node.js, no adapter, no install step, nothing downloaded.
 - **Login.** Checked with `claude auth status` (10 s timeout). Exit 0 with `loggedIn: true` means logged in; exit 1 or `loggedIn: false` means logged out.
   - Only `loggedIn` and `authMethod` are read. The account email and organisation in that JSON are never shown, logged or stored.
-  - Deai never calls the adapter's `logout`.
+  - Deai never calls `claude auth logout`.
   - Deai never shows a login form, never reads or stores tokens, and never reads Keychain or `~/.claude` credentials.
   - When the designer is logged out, the card says «Відкрийте термінал і виконайте `claude auth login`» with a copy button.
-- **Status.** `GET /api/agent/runtime` returns `{node, adapter: {state, version}, claude: {path, version}, auth: {state}, ready}`.
+- **Status.** `GET /api/agent/runtime` returns `{claude: {path, version, tested}, auth: {state}, ready, warning?}`.
   - It is cached for 60 s, and re-checked when Settings opens and after a failure.
-- **UI.** Settings gets a section «Режим агента» in the space group («Простір · {імʼя}»), next to AGENTS.md (owner, 08.12). Its first rows are one row per provider (stage A: Claude Code) with the state: ready / not installed / installing / needs update / no `claude` / old node / not logged in / error. This row is the same on every space, because the runtime belongs to the machine; the rest of the section belongs to the space (A3a).
-  - The row has one action that fits the state: «Встановити», «Оновити», «Повторити» or «Скопіювати команду».
+- **UI.** Settings gets a section «Режим агента» in the space group («Простір · {імʼя}»), next to AGENTS.md (owner, 08.12). Its first rows are, for the provider (stage A: Claude Code), two states: «Claude Code found» with its version, and «login». This row is the same on every space, because the runtime belongs to the machine; the rest of the section belongs to the space (A3a).
+  - The row states are ready / no `claude` / not logged in / error. There is no node row, no adapter row and no install button.
+  - The row has one action that fits the state: «Повторити» or «Скопіювати команду».
   - When the runtime is not ready, the panel's «Тут» tab shows the same row as a card. The «Тут» tab stays selectable in every runtime state; choosing it stores the way and shows the card where the chat and composer would be. No explanatory captions.
 
 ### A2. Runner: chats and processes
 
-- **A chat** belongs to one task: `{id, space, task, provider, acpSession, title, createdAt, updatedAt, preview, model, effort, mode}`.
+- **A chat** belongs to one task: `{id, space, task, provider, sessionId, title, createdAt, updatedAt, preview, model, effort, mode}`.
   - The index lives in `<DEAI_HOME>/agent/chats.json`. It is machine-local and written atomically under a lock; it never goes to `space.json` or git.
-  - `title` is the first line of the first designer message, until ACP `session_info_update` gives a title. `preview` is the last agent text, 120 characters.
-- **The process.** One `node <adapter>` per chat: `Popen(..., stdin/stdout PIPE, stderr to a log, start_new_session=True)`.
-  - A reader thread parses NDJSON. A writer lock serialises requests.
-  - Stopping: close stdin, `SIGTERM` the group, `SIGKILL` after 5 s (the `_killpg` precedent).
-  - **Background shells.** A background shell task the agent starts survives `session/cancel` and the adapter's stop (step 0).
-    - While a turn runs, the runner snapshots the adapter's descendants every 5 s, recording each PID with its start time.
+  - `title` is the first line of the first designer message. `preview` is the last agent text, 120 characters.
+  - **The journal.** Each chat also has its own event journal in `<DEAI_HOME>/agent/`, the normalised events of A5 as the UI saw them, with base64 and large outputs already cut. It is what the UI shows when a closed chat reopens. It holds no account data, and pin texts only as the chat shows them.
+- **The process.** One `claude` per chat, started by the canvas server: `Popen(..., cwd=<task folder>, stdin/stdout PIPE, stderr to a log, start_new_session=True)`:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+  --model M --permission-mode P [--effort E] [--resume SID]
+  --mcp-config <deai mcp json> --permission-prompt-tool mcp__deai_perm__approve
+  [--settings '{"disableAllHooks":true}'] [--append-system-prompt "<agent-mode text + skills line>"]
+```
+
+  - MCP is **not strict**: the designer's own MCP servers keep loading, as decision 1 says the designer's own setup loads. A strict mode would cut the cold start (§4b) and stays an option.
+  - The mode `P` is one of `manual`, `acceptEdits`, `plan`, `auto` (A3). `--effort` is in `claude --help`; the contract test checks it.
+  - A reader thread parses one JSON object per line. A writer lock serialises stdin. A user line is written only when no turn runs; queuing is Deai's (A4).
+  - **Stop** is SIGINT to the chat's process. The turn ends with `terminal_reason: aborted_streaming` and the process exits 0. The next message respawns with `--resume`. If the process is still alive 5 s after SIGINT, the runner sends `SIGTERM` to the group and `SIGKILL` after 5 s more (the `_killpg` precedent). `priority: "now"` is not used for stop, and the undocumented stdin `control_request` messages are never used.
+  - **Close** (idle, or on shutdown): `SIGTERM` to the group, `SIGKILL` after 5 s.
+  - **Background shells.** In the ACP spike a background shell task the agent started survived cancel and stop; stream-json was not checked (§4b).
+    - While a turn runs, the runner snapshots the process's descendants every 5 s, recording each PID with its start time.
     - On stop and on close, it sends `SIGTERM` to every recorded descendant that is still alive with the same start time. Matching the start time means a reused PID is never hit.
   - On server shutdown every chat process is stopped.
-  - The adapter's stderr goes to `<DEAI_HOME>/logs/agent-<chat>.log`, capped at 1 MB and rotated once. Pin texts are never logged.
+  - The process's stderr goes to `<DEAI_HOME>/logs/agent-<chat>.log`, capped at 1 MB and rotated once. Pin texts are never logged.
 - **Clean environment.** The env is built from nothing, not copied and scrubbed:
   - passed: `HOME USER LOGNAME SHELL PATH LANG TMPDIR`, and `LC_ALL` if set;
-  - passed: proxy variables (`HTTP(S)_PROXY`, `NO_PROXY`, lowercase too), because corporate networks need them;
-  - set: `CLAUDE_CODE_EXECUTABLE=<claude>`.
+  - passed: proxy variables (`HTTP(S)_PROXY`, `NO_PROXY`, lowercase too), because corporate networks need them.
   - **Never passed:**
     - `ANTHROPIC_*`: an inherited API key silently switches billing from the subscription to the key;
-    - `CLAUDE_CODE_*` other than ours, `AI_AGENT`, `CLAUDE_*` from the canvas's own launcher. We do not set our own `CLAUDE_CODE_ENTRYPOINT` (the policy addendum: a custom entrypoint broke billing elsewhere).
+    - `CLAUDE_CODE_*`, `AI_AGENT`, `CLAUDE_*` from the canvas's own launcher. We never set our own `CLAUDE_CODE_ENTRYPOINT` (the policy addendum: a custom entrypoint broke billing elsewhere).
   - `CLAUDE_CONFIG_DIR` is out of scope; one account per machine in stage A.
-- **The session.**
-  - `initialize` sends `clientCapabilities` `fs: false, terminal: false, elicitation: {form: {}}`.
-    - Claude Code uses its own tools, and the files are local anyway.
-    - Without `elicitation.form` the adapter removes Claude's question tool (step 0).
-  - `session/new` sends:
-    - `cwd` = the task folder;
-    - `mcpServers` = the same `deai` stdio server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`), passed explicitly because the space's hooks do not load in a task folder (4a).
-      - Its env also sets `DEAI_AGENT_RUNNER=1`, which makes the `heartbeat` tool a no-op («the canvas reports your state»).
-      - Otherwise an own-agent heartbeat would look like an external agent on the same task (A8a);
-    - `systemPrompt = {mode: "append", content: [{type: "text", text}]}` with the agent-mode text (A4) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is sent again on `session/load` and `session/resume`;
-    - `_meta.claudeCode.options.settings = {disableAllHooks: true}` when the space's hooks are «Вимкнені» (the default), so no personal or plugin hook runs inside a canvas agent; nothing about hooks when they are «Усі» (A3a). There is no `settingSources` override in stage A.
-  - The chat's model, effort and mode are applied with `session/set_config_option` right after `session/new` and `session/load`, before any prompt.
-    - Each response's option list replaces the stored one.
-    - The echoes (`config_option_update`, `current_mode_update`) are hints only; a late echo never overwrites a newer response.
-- **Reopening a closed chat** (idle-closed, after a canvas restart, from history) spawns the adapter and calls `session/load` (v1), which replays the conversation into the event stream.
-  - When the load fails with `-32002` (transcript gone), the chat shows «Розмову вже не відкрити» and offers «Видалити».
-- **Listing sessions.** Deai lists chats from its own index. Any call to `session/list` always passes `cwd`, because without it the adapter returns every session on the machine.
+- **The session.** There is no handshake: the first stdout line is `system/init`, with the session id, model, permission mode and tools. The runner stores the session id in the chat and turns the init into a `config` event.
+  - `--mcp-config` carries two stdio servers:
+    - `deai`: the same server «Підключити» writes (`bin/deai-mcp.py --space <id>`, env `DEAI_PORT`), passed explicitly because the space's hooks do not load in a task folder. Its env also sets `DEAI_AGENT_RUNNER=1`, which makes the `heartbeat` tool a no-op («the canvas reports your state»); otherwise an own-agent heartbeat would look like an external agent on the same task (A8a);
+    - `deai_perm`: the permission bridge (A3). Its env carries the canvas port, the chat id and a per-chat secret, new on every spawn.
+  - `--append-system-prompt` carries the agent-mode text (A4), the skills line (A3a) and the live guide (`agent_guide.render_live`), the same the SessionStart hook gives. It is passed on every spawn, `--resume` included.
+  - `--settings '{"disableAllHooks":true}'` is passed when the space's hooks are «Вимкнені» (the default), so no personal or plugin hook runs inside a canvas agent; no flag when they are «Усі» (A3a).
+  - The chat's mode, model and effort are flags of every spawn.
+- **Changing mode, model or effort.** The new value applies at the next turn: the runner stops the idle process and respawns it with `--resume` and the new flags (A8a). It respawns only when a value actually changed. A respawn costs about 3 s and fresh cache tokens (§4b).
+- **Reopening a closed chat** (idle-closed, after a canvas restart, from history) spawns `claude --resume <session id>` for the agent, and replays the chat's own journal into the event stream for the UI (A5).
+  - When the process exits before `system/init` because the session is gone, the chat shows «Розмову вже не відкрити» and offers «Видалити». The exact exit is pinned by the contract test.
+- **Listing sessions.** Deai lists chats from its own index only.
 - **Limits.** At most 3 live processes; idle close after 15 min without a turn. Both are constants, not settings, in stage A.
-- **Threads.** Runner threads never use the request's thread-local space; space and task are passed explicitly. Server-side waits (SSE) live in request threads; see A5.
+- **Threads.** Runner threads never use the request's thread-local space; space and task are passed explicitly. Server-side waits (SSE, the bridge route) live in request threads; see A5.
 
 ### A3. Permissions and safety
 
-- **Modes in the composer**, mapped to the `mode` config option:
+- **Modes in the composer**, mapped to `--permission-mode`:
 
-| UI (uk / en) | ACP value |
+| UI (uk / en) | `--permission-mode` |
 |---|---|
-| «Питати» / Ask | `default` |
+| «Питати» / Ask | `manual` |
 | «Правки» / Edits | `acceptEdits` (default) |
 | «План» / Plan | `plan` |
 | «Авто» / Auto | `auto` |
 
   - «Авто» shows a permanent quiet marker on the mode button while it is on.
-- **Deai's policy on `session/request_permission`.** It keys on `kind` and `locations`, plus `_meta.claudeCode.toolName` where present (MCP tools only).
-  - It auto-allows only two things. Everything else reaches the designer.
-    1. **The canvas's own read and answer tools.** Requests whose `mcpServer.name` is `deai` and whose tool is one of `state, guide, comments, flow_edits, tasks, pages, shot, comment_reply, comment_resolve, heartbeat, show`.
-       - Without this, «Правки» would ask once per pin answer.
-       - `flow_edit`, `iteration_new`, `shoot`, `sync` and `publish` still ask.
-    2. **The adapter's own images.** A `read` whose locations are all inside the adapter's image folder for this session (where it writes the pin screenshots, 4a).
-  - Every request reaches the designer as a permission card: inline in the chat, and above the island when the panel is closed (stage B).
-  - The card says what and where in the designer's words: «Змінити файл `styles.css`», «Виконати команду `npm test`», «Відкрити сайт …». Paths are relative to the task, with «поза задачею» when outside it.
-  - The buttons map to option **kinds**, not names: «Дозволити» (allow_once), «Завжди для цього» (allow_always), «Відхилити» (reject_once).
+- **The permission bridge.** Deai ships `bin/deai-permission-mcp.py`, a small stdio MCP server (Python stdlib). It is named in `--mcp-config` and given to `--permission-prompt-tool` as `mcp__deai_perm__approve`.
+  - Each call `{tool_name, input, tool_use_id}` is forwarded to the canvas server, `POST /api/agent/bridge`, local, authenticated by the per-chat secret in the bridge's env (A2). The call blocks until the designer answers the card. The bridge has no timeout of its own (a 20 s wait was proven, §4b).
+  - That route can only create an ask and wait for its answer. It can never answer one, so the agent cannot approve its own asks through it (see the guard below).
+  - The answer is exactly ONE MCP text block, no `structuredContent`, with the JSON of 4b: allow `{"behavior":"allow","updatedInput":{…}}`; deny `{"behavior":"deny","message":"…"}`.
+  - **Allow always** adds `"updatedPermissions":[{"type":"addRules","rules":[{"toolName":"…"}],"behavior":"allow","destination":"session"}]`. Only `destination: "session"` is ever sent: any other destination writes the designer's settings files. Whether the rule survives a respawn is not verified; if it does not, the tool is simply asked again.
+- **Deai's policy** keys on `tool_name` and `input` (file tools carry their path in `input`). It is decided in the bridge, before any card.
+  - **Deny by default outside the task's folders:** a request whose paths lie outside them is denied with a message, and no card is shown.
+  - **Auto-allowed:** only the canvas's own read and answer tools, `mcp__deai__<tool>` for `state, guide, comments, flow_edits, tasks, pages, shot, comment_reply, comment_resolve, heartbeat, show`.
+    - Without this, «Правки» would ask once per pin answer.
+    - `flow_edit`, `iteration_new`, `shoot`, `sync` and `publish` still ask.
+  - Everything else reaches the designer as a permission card: inline in the chat, and above the island when the panel is closed (stage B).
+  - The card says what and where in the designer's words: «Змінити файл `styles.css`», «Виконати команду `npm test`», «Відкрити сайт …». Paths are relative to the task.
+  - The buttons: «Дозволити» (allow), «Завжди для цього» (allow always, for the session), «Відхилити» (deny with a message the agent reads in its tool result).
   - A pending ask never times out. The pill says «Чекає».
-- **Questions** (`elicitation/create`, 4a) become an ask card with the options. A multi-select question has checkboxes, and «Інше» is a text field.
-  - «Відповісти» sends `{action: "accept", content}`, and «Пропустити» sends `{action: "decline"}`.
+- **Questions.** `AskUserQuestion` arrives through the same tool, and the bridge routes it to a question card, never through the file policy. The card shows the options. A multi-select question has checkboxes, and «Інше» is a text field.
+  - «Відповісти» answers allow with `updatedInput {questions, answers: {"<question text>": "<label>"}}`, with the free text of «Інше» as the answer string. «Пропустити» answers deny with the message «The designer skipped the question.» The multi-select and «Інше» formats are pinned by the contract test (A9).
   - The card waits without a timeout, like a permission ask, and the pill says «Чекає».
-- **On cancel,** the runner answers every open request first: permissions with reject, questions with `{action: "cancel"}`. Then it sends `session/cancel`.
+- **On cancel,** the runner answers every open bridge call with deny (message «Stopped by the designer»), then sends SIGINT to the process (A2).
 - **Guarding the agent-control routes.** The agent must not approve its own asks or start more agents through Deai's API.
   - Every POST under `/api/agent/` requires a local Origin and `Sec-Fetch-Site: same-origin`.
-  - It also requires the header `X-Deai-UI: <token>`. The token is a random 32-byte value per server process, put into the shell HTML at load.
+  - It also requires the header `X-Deai-UI: <token>`. The token is a random 32-byte value per server process, put into the shell HTML at load. The one exception is `POST /api/agent/bridge`, which the Python permission bridge calls with its per-chat secret instead of the browser headers.
   - The MCP server never gets the token, and the agent-mode text tells the agent the control API is not for it.
   - **The agent-mode text** (the system-prompt append) says, in English:
     - this is Deai Canvas agent mode, started by the designer, in task «…»;
@@ -316,15 +374,15 @@ The result: a designer leaves agent pins, sends them from the docked composer in
 Owner, 08.12: Deai is a general product, nothing in it is made for one team, and the section uses Claude Code's own terms, «Хуки» (Hooks) and «Скіли» (Skills), with no concepts of our own. The designer chooses them per space. Approved prototype: «Налаштування › Режим агента» (the controller has it).
 
 - **«Хуки»: «Вимкнені» / «Усі».** A segment in the head of the «Хуки» part. Default «Вимкнені».
-  - «Вимкнені» sends `disableAllHooks: true` (A2). «Усі» sends nothing about hooks, so every hook the designer's Claude Code would run in the terminal runs: user, project, local and plugin hooks.
-  - There is no per-hook choice. Measured live on 08.12 with adapter 0.115.0 and Claude Code 2.1.336: hooks in the SDK `managedSettings` never run; `allowManagedHooksOnly` there blocks every hook including flag-settings hooks; force-enabling a plugin through `managedSettings.enabledPlugins` does not keep its hooks; flag-settings hooks only add to the designer's hooks; `disableAllHooks` stops flag-settings hooks too. Claude Code's documentation says the same: one hook cannot be disabled while the others stay. Per-hook toggles would need Deai's own hook runner inside the adapter process, which the owner declined (fragile against adapter updates).
+  - «Вимкнені» passes `--settings '{"disableAllHooks":true}'` (A2). «Усі» passes no flag, so every hook the designer's Claude Code would run in the terminal runs: user, project, local and plugin hooks.
+  - There is no per-hook choice. Measured live on 08.12 on the ACP path (adapter 0.115.0, Claude Code 2.1.336); the stream-json spike (11.12) confirmed that `disableAllHooks` through `--settings` stops project and user hooks while skills and plugins still load: hooks in the SDK `managedSettings` never run; `allowManagedHooksOnly` there blocks every hook including flag-settings hooks; force-enabling a plugin through `managedSettings.enabledPlugins` does not keep its hooks; flag-settings hooks only add to the designer's hooks; `disableAllHooks` stops flag-settings hooks too. Claude Code's documentation says the same: one hook cannot be disabled while the others stay. Per-hook toggles would need Deai's own hook runner inside the agent process, which the owner declined (fragile against `claude` updates).
   - In «Усі» the part lists what will run: the hooks found in the designer's user settings and in the space's project and local settings (event + command), and the enabled plugins that have hooks (plugin id + events). The list is read-only; Deai only reads these files and never changes them.
-  - A hook whose command reaches this canvas's API is marked «Канвас» with a tooltip. The canvas recognizes requests that come from its own agents: the client of the request is a descendant process of an adapter process the canvas started (peer port → pid → parent chain; macOS and Linux; on Windows the same through the process table). Such a request is applied to the agent's task, never to the task open on screen: `/api/autosync` syncs the agent's task (and skips the work when the turn-end sync of A4 already covers it), and a hook beat from an own agent is not taken as an external agent (A8a). This keeps a sync hook from pushing the wrong task without Deai knowing anything about that hook.
+  - A hook whose command reaches this canvas's API is marked «Канвас» with a tooltip. The canvas recognizes requests that come from its own agents: the client of the request is a descendant process of a `claude` process the canvas started (peer port → pid → parent chain; macOS and Linux; on Windows the same through the process table). Such a request is applied to the agent's task, never to the task open on screen: `/api/autosync` syncs the agent's task (and skips the work when the turn-end sync of A4 already covers it), and a hook beat from an own agent is not taken as an external agent (A8a). This keeps a sync hook from pushing the wrong task without Deai knowing anything about that hook.
 - **«Скіли»: the installed skills, each with a checkbox.** Default: none switched on.
   - The list holds the skills Claude Code would load for this designer: user skills and the skills of enabled plugins, each with its description and source («Ваш» / «Плагін …»). Switched-on skills come first. A search field in the head of the part filters by name and description; the head shows the number switched on.
-  - A switched-off skill stays available to the agent as in the terminal; the switch only tells the agent what to use. Deai knows nothing about the skills. It adds one line to the agent-mode text (A4): «Use these skills for this work: X, Y.» The skill names are cleaned (A3 pin-text rules) and capped.
+  - A switched-off skill stays available to the agent as in the terminal; the switch only tells the agent what to use. Deai knows nothing about the skills. It adds one line to the `--append-system-prompt` text (A4): «Use these skills for this work: X, Y.» The skill names are cleaned (A3 pin-text rules) and capped.
 - **Storage.** Per space and per machine, in the space's record in `<DEAI_HOME>/spaces.json` next to the way (decision 9): `agentHooks: "off" | "all"`, `agentSkills: [names]` (the switched-on skills). Each designer has their own; nothing is shared with the team.
-- **When a change applies.** New chats take it at once. An open chat takes it when its process next starts (`session/new` or `session/load`), because hooks and the system prompt are read at session start. A running turn is never restarted for it.
+- **When a change applies.** New chats take it at once. An open chat takes it when its process next starts (a spawn or a respawn with `--resume`), because hooks and the system prompt are set by flags at process start. A running turn is never restarted for it.
 - **Routes.** `GET /api/agent/behaviour?space=` → `{hooks, skills, found: {hooks:[{source,event,matcher,command,canvas}], plugins:[{id,events}], skills:[{name,source}]}}`; `POST /api/agent/behaviour {space, hooks?, skills?}` → `{hooks, skills}`, under the UI token like every POST (A3). Unknown skill names are refused (`bad-skill`, 400).
 
 ### A4. Batches
@@ -350,7 +408,7 @@ Owner, 08.12: Deai is a general product, nothing in it is made for one team, and
   - Running chat: it becomes the one `queued` turn and starts when the running turn ends. Further sends merge into that queued turn.
   - × on the queue line cancels the queued turn, and its pins return to `pending`.
   - No chat yet: send creates one.
-- **The prompt** is ACP content blocks: the designer's text first (if any), then one text block in English:
+- **The prompt** is one stream-json user line whose content is a list of blocks: the designer's text first (if any), then one text block in English:
 
 ```
 Batch of 3 comments from the designer. Do each one, then answer on its pin:
@@ -362,7 +420,7 @@ Never leave a pin without an answer.
 2. …
 ```
 
-  - Each pin's screenshot is added as an image block (the adapter supports images, 4a). It comes from `.dc-local-shots/`, at most 6 images per turn.
+  - Each pin's screenshot is added as a base64 image block in the same user line (4b). It comes from `.dc-local-shots/`, at most 6 images per turn. If the installed `claude` refuses image blocks, the fallback is to name the screenshot's path in the text: the file already sits in the task folder, and the agent reads it with `Read`.
   - Picked elements (stage B) go into the same message as «Context element» lines with the selector and a trimmed HTML snapshot.
 - **Per-pin results at turn end.** The server reads the pins.
   - Resolved → `done`.
@@ -384,18 +442,24 @@ Never leave a pin without an answer.
 
 ### A5. Events, the stream, the island
 
+- **The normaliser** (`app/agent_stream.py`) maps stdout lines to the events below. Unknown line types and fields are ignored.
+  - `system/init` → `config` (session id, model, permission mode, tool names) and the chat's `sessionId`. Other `system` subtypes (hook events and the like) are ignored, and account data is never copied.
+  - `stream_event` text and thinking deltas → `text` and `thought`.
+  - `assistant` `tool_use` → `tool` pending; `user` `tool_result` → the same tool completed or failed (`is_error`).
+  - `result` → `turn` end, with `stopReason` = `terminal_reason`, plus `usage` (`usage`, `total_cost_usd`) and `permission_denials`.
+  - `rate_limit_event` → the limit data of `usage`, and the `limit` error.
 - **Normalised events**, server to UI. Each has `seq`, `t` and `chat`:
   - turn events: `turn` (`start`/`end` with `stopReason` and `results`), `user` (the designer message with its pin list);
-  - content: `text` (agent text, chunk-merged), `thought` (shown only under «Деталі»), `tool` (id, kind, human title, status, task-relative locations, a short output tail), `plan`;
-    - `ToolSearch` calls and the `Read` of the adapter's own images fold into «Деталі»;
-    - base64 and large `rawOutput` are cut before the ring buffer;
-    - after a cancel, a `failed` tool call with `nonExecutionKind: "user-rejected"` shows as «Зупинено», not as an error, and so does the cancelled turn;
-  - asks: `permission` and `permission.done`, `ask` and `ask.done` (from `elicitation/create`, A3);
-  - session data: `usage` (the latest used / size, for the stage-C ring; `_claude/rateLimit` feeds the limit error), `config` (options), `commands`;
-    - `commands` is filtered to an allowlist: `compact`, `autocompact`, `context`. The user's ~250 skills are not listed;
-    - `auth/status_update` notifications are dropped: they carry the account's email;
-  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol | gone`, short text; `gone` = the transcript is missing on load, `-32002`), `silent` (no event for N minutes while running);
-  - `history` with `phase: "reload"`: appended before a `session/load` reopen. The UI drops the chat's displayed history; the replay follows.
+  - content: `text` (agent text, chunk-merged), `thought` (shown only under «Деталі»), `tool` (id, kind, human title, status, task-relative locations from the tool's input, a short output tail), `plan` (from the agent's todo tool call; the contract test pins it);
+    - `ToolSearch` calls fold into «Деталі»;
+    - base64 and large tool results are cut before the ring buffer and the journal;
+    - a turn that ends `aborted_streaming` shows as «Зупинено», not as an error, and so does a tool call left without a result;
+  - asks: `permission` and `permission.done`, `ask` and `ask.done` (from the permission bridge, A3);
+  - session data: `usage` (the latest used / size, for the stage-C ring; the limit data feeds the limit error), `config` (the chat's model, mode and effort from `system/init`), `commands`;
+    - `commands` is filtered to an allowlist: `compact`, `autocompact`, `context`, when `system/init` lists them (stage C). The user's skills are not listed;
+    - account data, in `claude auth status` output or anywhere in the stream, is dropped: it carries the email;
+  - lifecycle: `state` (`starting | idle | running | waiting | error | closed`), `error` (kind `auth | limit | billing | process | protocol | gone`, short text; `gone` = the session is missing on `--resume`), `silent` (no event for N minutes while running);
+  - `history` with `phase: "reload"`: appended before a reopen. The UI drops the chat's displayed history; the replay of the chat's journal follows.
   - Stream frame `reset` (not a ring event): sent only to a reconnect whose `Last-Event-ID` the ring has overrun, or that is ahead of the ring (after a canvas restart). The whole ring follows it, and the UI rebuilds the chat from it. A fresh tab without `Last-Event-ID` gets the whole ring and no `reset`.
   - These event kinds describe what happened to a chat. They are separate from the HTTP error codes of the routes (A6).
 - **The stream route.** `GET /api/agent/events?chat=<id>` with `Last-Event-ID`.
@@ -403,41 +467,41 @@ Never leave a pin without an answer.
   - Keepalive `: ping` every 15 s. Headers: `Content-Type: text/event-stream`, `Cache-Control: no-store`, no `Content-Length`.
   - The handler waits on the chat's condition with a timeout and never holds a runner lock while writing to the socket. A broken pipe ends it.
   - This is serve.py's first streaming route. The browser's `EventSource` reconnects by itself.
-- **Island and tab dots** stay on the existing heartbeat pipe. The runner calls `record_beat(task, phase, status, sess=<ACP session id>, source='runner', space=<id>)`:
+- **Island and tab dots** stay on the existing heartbeat pipe. The runner calls `record_beat(task, phase, status, sess=<session id from system/init>, source='runner', space=<id>)`:
   - running → `in_progress`, re-recorded every 60 s while running;
   - waiting for permission or an answer → `waiting`;
   - turn end → `done`;
   - error → `blocked`.
   - The pill, the tabs and the 5 s poll need no change.
-  - Hooks are off in runner sessions (A2), so the runner's beats are its sessions' only ones.
+  - Hooks are off in runner sessions by default (A2), so the runner's beats are then its sessions' only ones.
 
 ### A6. API
 
-Every POST needs the UI token (A3). Task-scoped routes take the task from `X-Canvas-Task`; machine routes go to `_MACHINE_ROUTES`.
+Every POST needs the UI token (A3), except the bridge route (per-chat secret, A3). Task-scoped routes take the task from `X-Canvas-Task`; machine routes go to `_MACHINE_ROUTES`.
 
 | Route | Scope | What |
 |---|---|---|
 | `GET /api/agent/runtime` | machine | runtime state (A1) |
-| `POST /api/agent/runtime/install` | machine | install or update the adapter; progress through `GET …/runtime` |
 | `GET /api/agent/behaviour?space=` | space | hooks and process of the space, plus what was found on the machine (A3a) |
 | `POST /api/agent/behaviour` | space | `{space, hooks?, skills?}` → `{hooks, skills}`; `bad-skill` 400 (A3a) |
 | `GET /api/agent/chats` | task | the task's chats (index) |
-| `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete calls ACP `session/delete`, which removes the transcript for good, so the UI confirms first |
+| `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete removes the chat's journal and index entry (Claude Code's own transcript stays), so the UI confirms first |
 | `POST /api/agent/send` | task | send the batch and text (A4) |
-| `POST /api/agent/cancel` | task | `session/cancel` for the running turn |
+| `POST /api/agent/cancel` | task | SIGINT to the chat's process for the running turn (A2) |
 | `POST /api/agent/queue` | task | `{cancel: true}` drops the queued turn; returns `back` (its text and pins) so the UI puts them back into the composer |
-| `POST /api/agent/permission` | task | `{chat, request, option}`; `option` is the option **kind** (`allow_once | allow_always | reject_once`), never an adapter option id |
-| `POST /api/agent/answer` | task | `{chat, request, action, answers?}` → the `elicitation/create` response (A3); the server builds `content` from `answers`, accepting only listed option values plus `<key>_custom` free text |
+| `POST /api/agent/permission` | task | `{chat, request, option}`; `option` is the option **kind** (`allow_once | allow_always | reject_once`), mapped by the runner to the bridge's allow, allow-always (session rule) and deny answers |
+| `POST /api/agent/answer` | task | `{chat, request, action, answers?}` → the bridge's answer for `AskUserQuestion` (A3); the server builds `answers` from the question's listed labels, plus free text for «Інше» |
+| `POST /api/agent/bridge` | chat | called by the permission bridge only, with the per-chat secret: creates an ask and blocks until it is answered (A3) |
 | `GET /api/agent/asks` | machine | open asks in all tasks and spaces, for the tab dot and the toast (A8a) |
 | `POST /api/agent/update-when-idle` | machine | the updater restarts when no turn runs (A8a) |
 | `POST /api/agent/update-stop` | machine | stop every turn, then update (A8a); returns `back`: the queued texts that were dropped, per space and task, for the composers |
-| `POST /api/agent/config` | task | `{chat, configId, value}` → `session/set_config_option`; the chat's value is stored in its index entry, and `mode` / `model` / `effort` / `fast` also become the defaults for new chats in `agent.json` (decision 7) |
+| `POST /api/agent/config` | task | `{chat, configId, value}` for `mode`, `model`, `effort`: stored in the chat's index entry, applied at the next turn by a respawn with `--resume` (A2); the value also becomes the default for new chats in `agent.json` (decision 7) |
 | `GET /api/agent/batch` | task | `pending` and the live turns, for pin states and chips |
 | `POST /api/agent/batch` | task | `{add | remove: [ids]}` |
 | `GET /api/agent/events` | task | SSE (A5) |
 | `POST /api/agent/way` | registry | `{space, way: "inside" | "outside"}` |
 
-Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`; 401 `auth`; 403 `ui-token`, `foreign-origin`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
+Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`; 401 `auth`; 403 `ui-token`, `foreign-origin`, `bridge-secret`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
 
 `GET /api/agent/chats` also returns the space's `way`. With no stored value, it is «Тут» when the runtime is ready, otherwise «Зовні» (decision 9).
 
@@ -462,9 +526,8 @@ Errors use the existing `{ok: false, error}` shape with stable codes and HTTP st
   - the batch as numbered chips with ×, and the textarea;
   - the send button with the batch count INSIDE it (owner, 07.12): the round «↑ N» of stage B, rule 1;
   - while running, Stop sits beside send, and send queues the next batch (stage B, rule 5);
-  - the mode menu, and the model menu with the thinking level (`effort`) and fast mode as sections, built from the chat's config options. The button shows a clean short name; the menu shows full names.
-    - `agent` and `ultracode` are hidden, and `fast` shows only when the model offers it.
-    - After a change the menus follow the `set_config_option` response, because plan mode can switch the model.
+  - the mode menu, and the model menu with the thinking level (`effort`) as a section, and fast mode only when the installed `claude` offers it. The model list is a short table in Deai of what `--model` accepts, checked by the contract test (A9). The button shows a clean short name; the menu shows full names.
+    - While a turn runs, a changed value shows marked «з наступного ходу» (A8a). After the respawn the menus follow the new `system/init`, which is the truth.
 - **«Зовні»** is today's panel: the cards plus the «Підключити агента» card with the ready prompt. No chat, no composer. Stage B adds the «agent in your window» card at the panel's bottom and the counter end-cap on the island (stage B, «Зовні»).
 - **Comment hover popover and addressee.** They stay exactly as in 0.43 (agent / comments). Only what happens after «Додати» on an agent pin changes in «Тут»: the pin joins the batch.
 - **Strings.** Every string goes through `t()` with uk/en keys (the `ag…`/`agx…` prefixes). No captions the owner did not ask for.
@@ -472,14 +535,18 @@ Errors use the existing `{ok: false, error}` shape with stable codes and HTTP st
 ### A8. Edge cases
 
 - **Missing runtime parts.**
-  - No node / no adapter / no `claude` / logged out: the runtime card. Send is disabled and its tooltip names the reason.
-  - Install fails (offline, proxy, registry): an error row with «Повторити» and the npm exit reason in one line. The full output goes to the log.
+  - No `claude` / logged out: the runtime card. Send is disabled and its tooltip names the reason. There is no install flow.
+  - A `claude` version newer than the tested one: a quiet warning on the runtime row. Send stays enabled.
+  - `claude` missing from its path after it was ready (for example uninstalled): the spawn fails, an error row with «Повторити».
 - **Errors during a turn.**
   - Logged out mid-session (auth error): an error card. The turn becomes `failed` and its pins go `back`.
   - Usage limit or billing error: told apart from other errors, with a card that says to wait or switch account in the terminal. The pins go `back`.
-  - The adapter crashes: the turn becomes `failed`, the pins go `back`, and the chat offers «Перезапустити» (`session/load`).
+  - The `claude` process exits without a `result` (crash, SIGKILL): the turn becomes `failed`, the pins go `back`, and the chat offers «Перезапустити» (a respawn with `--resume`).
+  - **Stop.** SIGINT ends the turn with `aborted_streaming` and the process exits. The next message, or the queued turn, respawns with `--resume` and takes about 3 s (A2).
+  - **Stream schema drift.** An unknown line type is ignored. A missing field that the normaliser needs raises a `protocol` error with a one-line cause. The contract test (A9) is the guard when `claude` updates.
+  - **The permission bridge cannot reach the canvas** (restart, stale secret): it answers deny with the message «Deai could not ask the designer», never allow. The turn goes on with that denial, and the chat shows it.
 - **Restarts and parallel windows.**
-  - Canvas restart mid-turn: children are stopped on shutdown. On start, a `running` turn in a batch file becomes `failed` (pins `back`), and its chat reopens with `session/load` on demand: when the designer looks at that chat («Чат» in «Тут»), or sends.
+  - Canvas restart mid-turn: children are stopped on shutdown. On start, a `running` turn in a batch file becomes `failed` (pins `back`), and its chat reopens with `claude --resume` on demand: when the designer looks at that chat («Чат» in «Тут»), or sends.
   - Two canvas windows on one task: one chat and one stream for both. Either can send, answer or stop.
   - Switching task while a turn runs: the turn goes on, and the island of the other task shows that task's own state.
 - **Where agent mode is not offered.** Spaces without a folder (implicit), public previews, Overview and Flow get no agent mode in stage A. Comment tools there are unchanged.
@@ -492,7 +559,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 **Across tasks (the normal case).**
 - Each task has its own chat, batch and turn. Up to 3 turns run at once on the machine, in any tasks and any spaces, with any providers.
 - **The 4th turn waits.** A send beyond the limit does not fail: the turn becomes `queued` with the reason `slot`. It starts by itself when a running turn ends, in send order. Its island and tab show «Чекає черги»; × on the queue line cancels it.
-- **Memory.** Running turns count toward the limit; idle processes do not, but they are closed first, oldest idle first, when a waiting turn needs room. The limit is a constant, kept low because each turn runs node plus `claude`.
+- **Memory.** Running turns count toward the limit; idle processes do not, but they are closed first, oldest idle first, when a waiting turn needs room. The limit is a constant, kept low because each running turn is a `claude` process tree with the designer's full setup.
 - **Every task shows its own state.** The tab dots and the «Задачі» cards already show it, and with space-scoped beats (0.43.1) the same task id in two spaces does not cross-light.
 - **Background asks.** A permission or question ask in a task the designer is not looking at:
   - the tab dot turns «Чекає»;
@@ -520,42 +587,37 @@ The designer works on several tasks at once, with Claude Code now and other prov
 
 **Settings during a turn.**
 - **Model, thinking level, fast mode and permission mode** changed while a turn runs apply from the next turn. The menu shows the new value marked «з наступного ходу».
-  - The runner holds them and sends them with `session/set_config_option` when the turn ends.
-  - The adapter would accept them at once (4a), and `mode` would then change the permission policy in the middle of a turn.
+  - The runner holds them. When the turn ends it respawns the process with `--resume` and the new flags (A2).
+  - Changing the permission mode in the middle of a turn would change the policy under a running turn, so it never does.
 - **Provider switch while a turn runs** is not offered: the provider section of the menu is disabled with the tooltip «Зупиніть або дочекайтесь кінця ходу». When idle, it opens a new chat (stage E).
 
 **Canvas lifecycle.**
 - **Self-update during turns.** The updater does not restart the canvas while any turn runs or is queued.
   - «Оновити» then says «Агенти працюють у N задачах» and offers «Оновити, коли закінчать» (the restart waits for the last turn) or «Зупинити й оновити».
   - Automatic update checks never restart over running turns.
-- **Sleep and wake.** The adapter process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the stream sends `reset` and the whole ring (A5); the chat shows what the ring holds, the latest part of the conversation.
+- **Sleep and wake.** The `claude` process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the stream sends `reset` and the whole ring (A5); the chat shows what the ring holds, the latest part of the conversation.
 - **A silent agent.** No events for 20 minutes while a turn is `running` (not waiting on an ask) shows «Агент мовчить 20 хв» on the turn with «Зупинити» and «Чекати далі». Nothing is killed automatically.
 
 ### A9. Tests
 
-- **Hooks and skills (A3a).** «Вимкнені» sends `disableAllHooks`, «Усі» sends nothing about hooks; the switched-on skills reach the agent-mode text; an `/api/autosync` and a hook beat from a process under an own adapter are applied to the agent's task and not taken as an external agent; the found-hooks list never writes the designer's files; the choice is per space and survives a restart.
-- **A fake ACP agent.** `tests/fixtures/acp/fake_agent.py` (stdlib) plays scripted scenarios:
-  - stream text, tool calls with locations, a permission ask;
-  - cancel, crash mid-turn, an auth error, a limit error;
-  - usage, config options, `session/load` replay.
-  - The scenarios replay the shapes recorded in step 0 (4a), including:
-    - `elicitation/create`;
-    - a cancel with `user-rejected`;
-    - `-32002` on load;
-    - a `set_config_option` response that differs from a late echo;
-    - an image `Read` outside the task.
-  - The recordings are scrubbed before they enter the repo: paths become `<TASK>`, ids become fixed UUIDs, `auth/status_update` is dropped, and the command and agent lists are cut.
-  - No real `claude` ever runs in tests, and `test_no_network` stays green.
+- **Hooks and skills (A3a).** «Вимкнені» passes `--settings '{"disableAllHooks":true}'`, «Усі» passes no such flag; the switched-on skills reach the `--append-system-prompt` text; an `/api/autosync` and a hook beat from a process under an own `claude` are applied to the agent's task and not taken as an external agent; the found-hooks list never writes the designer's files; the choice is per space and survives a restart.
+- **A fake `claude`.** `tests/fixtures/claude/claude` (a Python stdlib script) goes first on `PATH` in temp `HOME`s and replaces the fake adapter. It speaks stream-json: it reads user lines, plays scripted scenarios, and starts the permission-bridge server named in `--mcp-config` and calls it, so the real bridge and the canvas route are exercised. Scenarios:
+  - stream text deltas, tool use and results with paths, a permission ask (allow, allow always, deny), an `AskUserQuestion`;
+  - SIGINT (a `result` with `aborted_streaming`, exit 0), a crash mid-turn, an auth error, a limit error (`rate_limit_event`);
+  - `--resume` of a known session, a session that is gone, an unknown line type (ignored), an image block in the user line.
+  - The scenarios replay the shapes recorded in the spike (4b). The recordings are scrubbed before they enter the repo: paths become `<TASK>`, ids become fixed UUIDs, and account data is dropped.
+  - `DEAI_AGENT_RUNTIME_FAKE` keeps working. No real `claude` ever runs in CI, and `test_no_network` stays green.
 - **Python.**
-  - ACP framing: partial lines, interleaved responses and notifications, agent→client requests.
-  - Runner lifecycle and limits; the clean env (no `ANTHROPIC_*`/`CLAUDE_CODE_*` leak, proxies pass); the stop path, group kill.
-  - Policy mapping by kind; the batch store (locks, transitions, `back`, queue merge, edit-while-running).
+  - Stream framing: partial lines, interleaved event types. The normaliser: every mapping of A5, unknown types ignored.
+  - Runner lifecycle and limits; the clean env (no `ANTHROPIC_*`/`CLAUDE_CODE_*` leak, proxies pass); the stop path (SIGINT, respawn with `--resume`, group kill after 5 s); a respawn only when a mode, model or effort value changed.
+  - The permission bridge: the answer is one text block with no `structuredContent`; allow always carries only `destination: "session"`; deny carries its message; outside-the-task paths are denied before any card; an unreachable canvas gives deny; a wrong or missing secret gets 403.
+  - Policy by `tool_name` and `input`; the batch store (locks, transitions, `back`, queue merge, edit-while-running); the journal (write, cut, replay on reopen).
   - The prompt builder (numbering, sanitising, caps); SSE (replay from `Last-Event-ID`, keepalive, broken pipe).
   - Route guards: foreign origin 403, no UI token 403, curl without `Sec-Fetch-Site` 403. Beats from the runner.
 - **Node.** The pure views (chat, composer, result list, runtime card), segment wiring, i18n parity and keys.
-- **Live** (fake agent, temp `HOME`/`DEAI_HOME`, never ports 8765/4317):
+- **Live** (fake `claude`, temp `HOME`/`DEAI_HOME`, never ports 8765/4317):
   - a batch of 3 → send → stream → allow → turn end → results → pins resolved on the mockup;
-  - stop; crash; runtime-missing card; queue; two windows.
+  - stop and the respawn after it; crash; runtime-missing card; queue; two windows.
   - Parallel work (A8a):
     - three tasks running and a 4th waiting for a slot, starting by itself;
     - a background ask raising the tab dot and one toast;
@@ -566,11 +628,11 @@ The designer works on several tasks at once, with Claude Code now and other prov
     - switching the way of working mid-turn;
     - deleting a task with a running turn.
 - **Proof.** Every guard and policy check gets a mutation that turns a test red, run with `python3 -B`.
-- **The real adapter** is checked by hand on release, as a checklist item, not in CI.
+- **The real `claude`: an optional manual contract test**, a script run on release against the installed version, not in CI. It checks the `init` and `result` fields, the permission-tool formats (allow, allow always, deny, `AskUserQuestion`), SIGINT and `--resume`, an image block, `--effort`, and the `/compact` commands of stage C. A version outside the tested one shows the warning of A1.
 
 ### A10. Strictness and release
 
-Stage A is the **full** level: processes, a network install, permissions and a new security token. The plan gets 2 review rounds, there is a reviewer per risky task, and live runs happen at the end.
+Stage A is the **full** level: processes, permissions and a new security token (since 11.12 there is no network install). The plan gets 2 review rounds, there is a reviewer per risky task, and live runs happen at the end.
 
 A and B ship together as one minor release (≈0.44.0), because the owner's value is the island send flow. C, D and E follow as their own releases.
 
@@ -705,25 +767,25 @@ The source is the owner's choice of variant B «Зрощена», 07.12. The ful
 
 - **History.** The head's history button lists the task's chats by date (Today / Yesterday / Earlier) with title, time, preview, open and delete (inline confirm).
   - «Нова розмова» starts a new chat; the old one stays in history.
-  - Open uses `session/load`. Delete uses ACP `session/delete`, which removes the transcript for good, and always removes the index entry.
+  - Open reopens the chat: `claude --resume <session id>` for the agent, and the chat's own journal for the UI history. Delete removes the chat's journal and index entry; Claude Code's own transcript is not touched (`cleanupPeriodDays` expires it).
   - Delete is visible on touch.
 - **The context ring** comes from `usage` (used / size), with a hover state and tooltip.
-  - Its popover has «Стиснути зараз», which runs the `/compact` command from `available_commands_update`, and the «Стискати автоматично» toggle, which runs `/autocompact auto` or `/autocompact <tokens>` (4a).
+  - Its popover has «Стиснути зараз», which runs `/compact`, and the «Стискати автоматично» toggle, which runs `/autocompact auto` or `/autocompact <tokens>` (4a). **To verify in stream-json:** the spike did not check that slash commands work in a stream-json user line, nor which of them `system/init` lists, nor where the context window size for the ring comes from.
   - A divider marks a compaction in the chat.
 - **Before / after per turn.** Snapshots of the changed pages before and after the turn use the existing shot pipeline. Pages are found from the files that edit tool calls touched. «Було / Стало» is one card, and the default is «Стало».
-- **Ask with options** ships in stage A (A3, `elicitation/create`). Stage C only polishes it.
+- **Ask with options** ships in stage A (A3, `AskUserQuestion` through the permission bridge). Stage C only polishes it.
 - **The queue line** «Наступна пачка · N» with ×, polished.
 
 ## 9. Stage D — space context
 
 The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/2026-12-07-space-context-design.md`, with research). It gets committed and planned at this stage, with the owner's two answers applied:
-- **Project folders are read-only.** «Тут» gets deny rules `Edit(//<folder>/**)` and `Write(//<folder>/**)` in the session options. «Зовні» gets them in `permissions.deny` of `.claude/settings.local.json`. Bash is not limited by this, which the spec says plainly.
+- **Project folders are read-only.** «Тут» gets deny rules `Edit(//<folder>/**)` and `Write(//<folder>/**)` in the process's flag settings (`--settings`; the exact flag is verified when the stage starts). «Зовні» gets them in `permissions.deny` of `.claude/settings.local.json`. Bash is not limited by this, which the spec says plainly.
 - **Selected skills mean «work with these»;** the rest stay available.
-- Folders go to `session/new.additionalDirectories` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`. The context block is appended to the agent-mode system prompt. The head's «Контекст» button is the same in both ways, with a new icon.
+- Folders go to the `claude` command as `--add-dir` (a flag in `claude --help`), with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` if it is still needed. The context block is appended to the agent-mode system prompt. The head's «Контекст» button is the same in both ways, with a new icon.
 
 ## 10. Stage E — other providers
 
-- **ACP makes the runner provider-agnostic.** Each provider is a runtime row and an adapter command. Candidates: Codex through its ACP adapter, Gemini CLI through its own ACP mode. Exact packages and flags are verified when the stage starts; nothing is assumed here.
+- **Claude Code uses stream-json in stage A (decision 1). ACP is an option for the other providers,** decided per provider when the stage starts. The runner talks to a provider through a transport; each provider is a runtime row and a command. Candidates: Codex through its ACP adapter, Gemini CLI through its own ACP mode. Exact packages and flags are verified when the stage starts; nothing is assumed here.
 - **The composer's model menu** gets a provider section on top, then the model, thinking level and fast mode.
 - **Switching provider** opens a new chat in the same task. The pending batch, the open page and the space context go with it; the old chat goes to history.
   - Conversations do not transfer between providers. The designer can ask the old chat for a summary and paste it.
@@ -732,7 +794,7 @@ The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/
   - Menus are built from the chat's config options. A provider without a thinking level or fast mode simply has no such section.
   - Permission modes are built from the provider's `mode` option, mapped to the four designer modes where they match. Unmatched modes are shown with the provider's own names.
   - Pin screenshots are sent only to providers that accept image prompts.
-  - Errors are normalised per adapter into the same kinds (`auth | limit | billing | process | protocol`).
+  - Errors are normalised per provider into the same kinds (`auth | limit | billing | process | protocol`).
 - **One provider hits a limit.** The error card offers «Нова розмова з іншим провайдером» when another provider is ready. The batch moves with it; the stuck chat stays in history.
 - **Parallel work mixes providers freely:** Claude Code in one task, Codex in another. The machine limit counts turns, not providers.
 - **History shows each chat's provider** (icon and name), and reopening a chat uses its own provider. If that provider's runtime is gone, the chat opens read-only from the canvas's index and says what is missing.
@@ -740,7 +802,7 @@ The draft spec waits outside the repo (`refs/deai-space-context-2026-12-07/docs/
 
 ## 11. Step 0 — live checks before the plan of stage A
 
-**Done 07.12** with the owner's «yes»; every item is answered in 4a.
+**Superseded 11.12.** Step 0 ran on the ACP path on 07.12 (with the owner's «yes»), and every item is answered in 4a. Stage A now uses stream-json, so the checks that count are those of the stream-json spike (4b). The list below stays as history: items about the adapter, `session/*` and ACP config options no longer apply.
 - It ran the real adapter with the owner's login. Nothing was written into `~/.claude` settings.
 - 18 transcripts of throwaway sessions stay in `~/.claude/projects`.
 
@@ -785,11 +847,13 @@ The task moves the shell's surfaces to the DS surface tokens. It starts with bef
 - Agent mode in Overview, Flow and public previews.
 - Installing skills or plugins from Deai.
 - The Flow tool row overflowing a narrow window (already so in 0.43).
+- ACP for Claude Code, the adapter, a Node.js requirement and an npm install in stage A (dropped 11.12; ACP only for stage E providers).
+- The undocumented stdin control messages of `claude` (`control_request` and the like): stop and changes are done with SIGINT and a respawn.
 
 ## 15. Answered questions (owner, 07.12)
 
 1. **The default permission mode** → the designer's last choice becomes the default for new chats; existing chats keep their own (decision 7). «Правки» is only the first value on a new machine.
-2. **The npm registry on designers' machines** → the owner could not say. My default:
+2. **The npm registry on designers' machines** → the owner could not say. **Superseded 11.12:** stage A installs nothing from npm, so no registry is needed. The earlier default, for the record:
    - Install from the public npm registry on the designer's click (A1).
    - Deai's own Overview snapshots already need `npm ci` from the same registry, so a designer whose snapshots work can reach it. The owner's machine reached it in the spike.
    - If the install fails, the runtime card says so in plain words, with «Повторити» and the error under «Деталі».
