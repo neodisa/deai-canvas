@@ -35,6 +35,10 @@ class Busy(Exception):
     pass
 
 
+class Superseded(Exception):
+    """Запуск чи хід, чий `close`/`open` відбувся, поки він чекав: він нічого не реєструє й нічого не чіпає в чаті."""
+
+
 class SpawnFail(Exception):
     def __init__(self, kind):
         super().__init__(kind)
@@ -140,6 +144,9 @@ class Chat:
         self._closing = False
         self._cancelled = False
         self._turn = None
+        self._elock = threading.RLock()       # зміни стану + їх події: беруться ДО `_lock`, ніколи під ним (слухач подій може звертатись до чату)
+        self._spawn_lock = threading.Lock()   # одночасно виконується один запуск процесу
+        self._epoch = 0                       # +1 на кожен `close` і `open`: запуск чи хід із давнішою епохою нічого не реєструє
         self._stoppers = []                   # потоки, що зупиняють процеси цього чату (`Proc.stop` блокує): новий запуск чекає на них
         self._last_event = time.monotonic()    # коли від процесу востаннє надійшов рядок (правило «агент мовчить», спека A8a)
 
@@ -152,11 +159,37 @@ class Chat:
             pass
 
     def _set_state(self, state):
-        with self._lock:
-            if self.state == state:
-                return
-            self.state = state
-        self._emit('state', {'state': state})
+        with self._elock:
+            with self._lock:
+                if self.state == state:
+                    return
+                self.state = state
+            self._emit('state', {'state': state})
+
+    def _cas_state(self, expected, new, guard=None):
+        """Перевірка й зміна стану під одним замком (подія — у порядку змін). `expected` — стан чи кортеж станів; `guard()` кличеться під замком чату.
+        → чи стан тепер `new` саме через цю зміну чи вже був ним; `False`, коли умова не виконана."""
+        if isinstance(expected, str):
+            expected = (expected,)
+        with self._elock:
+            with self._lock:
+                if self.state not in expected or (guard is not None and not guard()):
+                    return False
+                if self.state == new:
+                    return True
+                self.state = new
+            self._emit('state', {'state': new})
+        return True
+
+    def _to_error(self, kind):
+        """Стан `error` з ОДНІЄЮ подією помилки на чат: чат, що вже в `error`, не повідомляє про другу."""
+        with self._elock:
+            with self._lock:
+                first = self.state != 'error'
+                self.state = 'error'
+            if first:
+                self._emit('error', {'kind': kind, 'text': ERROR_TEXT[kind]})
+                self._emit('state', {'state': 'error'})
 
     def current(self, config_id):
         """Підтверджене значення налаштування (`model`, `effort`, `mode`): записується в чат лише після `system/init` процесу, запущеного з ним."""
@@ -165,44 +198,64 @@ class Chat:
     # ---------- запуск ----------
 
     def open(self):
-        """Запустити процес (`claude`, з `--resume`, коли є id сесії). Хід може почати лише чат у стані `idle`."""
-        with self._lock:
-            if self.state not in ('closed', 'error'):
-                return                        # другий `open` не запускає другий процес
-            self._closing = False
-            self._bridge.reopen()
-            self.state = 'starting'           # у тому ж замку: два одночасні `open` не пройдуть обидва
-        self._emit('state', {'state': 'starting'})
+        """Запустити процес (`claude`, з `--resume`, коли є id сесії). НЕ блокує: стан `starting` виставлено одразу, пошук зупинки попереднього
+        процесу й сам запуск ідуть у робочому потоці, який і повертаємо (`None`, коли чат уже запущено); результат — подія стану (`idle` чи
+        `error`). Хід може почати лише чат у стані `idle`. Жоден публічний виклик `Chat` не блокує: кому потрібно дочекатись (`open`, `close`),
+        робить `.join()` повернутого потоку."""
+        with self._elock:
+            with self._lock:
+                if self.state not in ('closed', 'error'):
+                    return None               # другий `open` не запускає другий процес
+                self._closing = False
+                self._epoch += 1
+                epoch = self._epoch
+                self._bridge.reopen()
+                self.state = 'starting'       # у тому ж замку: два одночасні `open` не пройдуть обидва
+            self._emit('state', {'state': 'starting'})
+        return self._worker(lambda: self._open_run(epoch), 'agent-open-' + self.spec.chat_id)
+
+    def _open_run(self, epoch):
         try:
-            self._spawn()
+            self._spawn(epoch)
+        except Superseded:
+            return                            # `close`/`open` відбулися, поки ми чекали: чат уже не наш
         except SpawnFail as e:
             if not self._closing:             # `close` встиг раніше за запуск: це не збій, чат закрито
-                self._fail(e.kind)
+                self._fail(e.kind, epoch)
             return
         except Exception:  # noqa: BLE001 — будь-який інший збій запуску (немає claude, сервер MCP упав): процес не лишаємо, текст не віддаємо
             if not self._closing:
-                self._fail('process')
+                self._fail('process', epoch)
             return
         self.last_active = time.monotonic()
-        with self._lock:
-            ok = self.state == 'starting'     # процес міг уже вийти (немає сесії): тоді стан виставив обробник виходу
-        if ok:
-            self._set_state('idle')
+        # процес міг уже вийти (немає сесії): тоді стан виставив обробник виходу; `close` теж не має бути перекритим
+        if self._cas_state('starting', 'idle', guard=lambda: not self._closing and self._epoch == epoch):
             self._apply_held()
 
     def _flags_for(self):
         eff = {k: self._want.get(k, getattr(self.spec, k)) for k in CONFIG_KEYS}
         return eff
 
-    def _spawn(self):
+    def _spawn(self, epoch=None):
+        """Запустити процес і зареєструвати його; → потік. Епоха, що змінилась (`close`/`open`), — `Superseded`, `close` — `SpawnFail`."""
         with self._lock:
-            pending, self._stoppers = list(self._stoppers), []
+            if epoch is None:
+                epoch = self._epoch
+        with self._spawn_lock:                # один запуск за раз: застарілий не псує файл і секрет наступного
+            return self._spawn_locked(epoch)
+
+    def _spawn_locked(self, epoch):
+        with self._lock:
+            pending = list(self._stoppers)
         for t in pending:                     # попередній процес (`--resume` читає сесію, яку він ще дописує) мусить піти до запуску нового
             t.join(self.deps.grace_s + 15.0)
         with self._lock:
             if self._closing:                 # `close` вже пройшов: нового процесу не буде
                 raise SpawnFail('process')
-            self._bridge.reopen()             # новий процес — нове життя реєстру (його закривають вихід і зупинка попереднього); `close` ставить `_closing` у цьому ж замку
+            if epoch != self._epoch:          # `close` + `open` відбулися, поки ми чекали: процес запускає вже `open`
+                raise Superseded()
+            self._stoppers = [x for x in self._stoppers if x.is_alive()]
+            self._bridge.reopen()             # новий процес — нове життя реєстру (його закривають вихід і зупинка попереднього)
         argv = self.deps.launch_argv()
         if not argv:
             raise SpawnFail('process')
@@ -231,9 +284,12 @@ class Chat:
             with self._lock:
                 if self._closing:             # `close` пройшов між запуском і записом потоку
                     raise SpawnFail('process')
+                if epoch != self._epoch:
+                    raise Superseded()
                 self._stream, self._used = stream, used
                 self._last_event = time.monotonic()
             stream.start()
+            return stream
         except BaseException:
             self._secret.revoke()
             self._drop_cfg()
@@ -244,11 +300,10 @@ class Chat:
                 self._stop_in_worker(stream)  # процес уже міг стартувати: не лишаємо живого `claude` без власника
             raise
 
-    def _fail(self, kind):
-        self._stop_process()
-        self._deny_all(agent_policy.STOP_MESSAGE)
-        self._emit('error', {'kind': kind, 'text': ERROR_TEXT[kind]})
-        self._set_state('error')
+    def _fail(self, kind, epoch=None):
+        if self._stop_process(epoch=epoch) is False:
+            return                            # чат уже не той, що запускався
+        self._to_error(kind)
 
     def _worker(self, fn, name):
         """`Proc.interrupt()` і `Proc.stop()` блокують (сигнали з очікуванням): ніколи не на потоці виклику (потік запиту, потік під замком чату)."""
@@ -262,16 +317,19 @@ class Chat:
             self._stoppers = [x for x in self._stoppers if x.is_alive()] + [t]
         return t
 
-    def _stop_process(self):
-        """Зупинити поточний процес і закрити міст: секрет відкликано, відкриті запити відхилено, реєстр закрито, файл із секретом прибрано.
-        Сама зупинка (SIGTERM, пільга, SIGKILL) іде в робочому потоці; його й повертаємо (`None`, коли зупиняти нічого)."""
+    def _stop_process(self, epoch=None, only=None):
+        """Зупинити поточний процес і закрити міст: секрет відкликано, відкриті запити відхилено, реєстр закрито, файл із секретом прибрано (усе під
+        одним замком із відчепленням потоку). Сама зупинка (SIGTERM, пільга, SIGKILL) іде в робочому потоці; його й повертаємо (`None`, коли
+        зупиняти нічого). `epoch`/`only`: зупиняти лише коли чат ще тієї епохи / процес ще той самий (інакше `False`, нічого не чіпаємо)."""
         with self._lock:                      # «Стоп», хід і закриття можуть зупиняти процес одночасно: другий уже нічого не знайде
+            if (epoch is not None and epoch != self._epoch) or (only is not None and self._stream is not only):
+                return False
             s, self._stream = self._stream, None
-        self._secret.revoke()
-        self._deny_all(agent_policy.STOP_MESSAGE, close=True)       # жодне очікування мосту (потік маршруту + картка) не переживає процес
-        t = self._stop_in_worker(s) if s is not None else None
-        self._drop_cfg()
-        return t
+            self._secret.revoke()
+            items = self._bridge.cancel_all(agent_policy.deny(agent_policy.STOP_MESSAGE), close=True)      # жодне очікування мосту не переживає процес
+            self._drop_cfg()
+        self._announce(items)
+        return self._stop_in_worker(s) if s is not None else None
 
     def _drop_cfg(self):
         p, self._cfg_path = self._cfg_path, None
@@ -317,9 +375,10 @@ class Chat:
     def _restart_if_changed(self):
         """Простій процес із чужими прапорами зупиняється; новий запуститься з `--resume` на наступному ході."""
         with self._lock:
-            stale = self._stream is not None and self._changed() and self.state == 'idle'
+            s = self._stream
+            stale = s is not None and self._changed() and self.state == 'idle'
         if stale:
-            self._stop_process()
+            self._stop_process(only=s)
 
     def _apply_held(self):
         with self._lock:
@@ -383,61 +442,68 @@ class Chat:
         self._finish_turn(reason, error=kind, result=obj)
 
     def _on_exit(self, stream, info):
-        with self._lock:
-            current = stream is self._stream
-        if current:
-            self._secret.revoke()
-            self._deny_all(agent_policy.STOP_MESSAGE, close=True)       # очікування мосту не переживає процес (наступний запуск відкриє реєстр наново)
+        """Вихід процесу. Чи він ще поточний, вирішується в ОДНОМУ замку з усім, чим він володів (потік, секрет, реєстр, файл, стан): застарілий вихід
+        (чат уже має наступний процес чи закритий) не чіпає нічого, окрім прибирання власних нащадків."""
+        turn = kind = None
+        items = []
+        with self._elock:
+            with self._lock:
+                current = stream is self._stream
+                if current:
+                    self._stream = None
+                    self._secret.revoke()
+                    items = self._bridge.cancel_all(agent_policy.deny(agent_policy.STOP_MESSAGE), close=True)   # очікування мосту не переживає процес
+                    self._drop_cfg()
+                    t = self._turn
+                    turn = t if t is not None and not t['done'] and t.get('sent') is stream else None      # хід, що ніс саме цей процес
+                    cancelled = self._cancelled
+                    gone = stream.resumed and not info['saw_init'] and not info['stopping']
+                    if turn is not None:
+                        kind = None if cancelled else ('gone' if gone else 'process')       # «Стоп» до відповіді `claude` — не збій
+                    elif gone:
+                        kind = 'gone'
+                    elif info['code'] not in (0, None) and not info['stopping']:
+                        kind = 'process'
+                    if kind is not None:
+                        first = self.state != 'error'                          # чат, що вже повідомив про помилку, не повідомляє про другу
+                        self.state = 'error'
+            if current:
+                self._announce(items)
+                if kind is not None and first:
+                    self._emit('error', {'kind': kind, 'text': ERROR_TEXT[kind]})
+                    self._emit('state', {'state': 'error'})
         try:
             stream.proc.reaper.reap()         # фонові оболонки, що пережили `claude`, знайшли знімки
         except Exception:  # noqa: BLE001
             pass
-        if not current or self._closing:
-            return
-        with self._lock:
-            t = self._turn
-            turn = t if t is not None and not t['done'] and t.get('sent') is stream else None      # хід, що ніс саме цей процес
-            self._stream = None
-        self._drop_cfg()
-        gone = stream.resumed and not info['saw_init'] and not info['stopping']
         if turn is not None:
-            if self._cancelled:               # «Стоп» до того, як `claude` устиг відповісти: хід закінчується скасованим, не збоєм
+            if kind is None:
                 self._finish_turn('aborted_streaming', cancelled=True)
-                return
-            kind = 'gone' if gone else 'process'
-            if self.state != 'error':             # чат, що вже повідомив про помилку, не повідомляє про другу
-                self._emit('error', {'kind': kind, 'text': ERROR_TEXT[kind]})
-            self._set_state('error')
-            self._finish_turn('error', error=kind, crashed=True)
-        elif gone:
-            if self.state != 'error':
-                self._emit('error', {'kind': 'gone', 'text': ERROR_TEXT['gone']})
-            self._set_state('error')
-        elif info['code'] not in (0, None) and not info['stopping']:
-            if self.state != 'error':
-                self._emit('error', {'kind': 'process', 'text': ERROR_TEXT['process']})
-            self._set_state('error')
+            else:
+                self._finish_turn('error', error=kind, crashed=True)
 
     # ---------- хід ----------
 
     def run_turn(self, content, on_end=None):
         """Почати хід у фоні. `content` — текст чи блоки `text`/`image` (base64). `Busy`, коли чат не вільний. `on_end(stopReason)` — по завершенні."""
         agent_stream.user_line(content)       # хибний вміст — `ValueError` ДО зміни стану
-        with self._lock:
-            if self.state != 'idle':
-                raise Busy(self.state)
-            self.state = 'running'
-            self._cancelled = False
-            self.rate = None                  # ліміт, побачений у попередньому ході, не належить помилці цього
-            self._turn = {'done': False, 'on_end': on_end, 'stop': threading.Event()}
-            turn = self._turn
-        self._emit('state', {'state': 'running'})
+        with self._elock:
+            with self._lock:
+                if self.state != 'idle':
+                    raise Busy(self.state)
+                self.state = 'running'
+                self._cancelled = False
+                self.rate = None              # ліміт, побачений у попередньому ході, не належить помилці цього
+                self._turn = {'done': False, 'on_end': on_end, 'stop': threading.Event()}
+                turn = self._turn
+            self._emit('state', {'state': 'running'})
         t = threading.Thread(target=self._send_turn, args=(content, turn), name='agent-turn-' + self.spec.chat_id, daemon=True)
         t.start()
         return t
 
     def _ensure_stream(self):
         with self._lock:
+            epoch = self._epoch
             s = self._stream
             if s is not None and s.alive() and not s.stopping:
                 return s
@@ -445,12 +511,13 @@ class Chat:
             deadline = time.monotonic() + self.deps.interrupt_wait_s
             while s.alive() and time.monotonic() < deadline:
                 time.sleep(0.02)
-            self._stop_process()
-        self._spawn()
-        return self._stream
+            self._stop_process(epoch=epoch, only=s)
+        return self._spawn(epoch)
 
     def _snapshots(self, stop, stream):
         while not stop.wait(self.deps.snapshot_s):
+            if not stream.alive():            # pid завершеного процесу міг дістатись чужому: знімків після його кінця не робимо
+                return
             try:
                 stream.proc.reaper.remember(stream.pid)
             except Exception:  # noqa: BLE001
@@ -464,22 +531,30 @@ class Chat:
             self._finish_turn('error', error='protocol')
             return
         kind = None
+        with self._lock:
+            epoch = self._epoch
         try:
             stream = self._ensure_stream()
+        except Superseded:                    # `close`/`open` відбулися, поки ми чекали запуск: хід скасовано, нічого не пишемо
+            self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
+            return
         except SpawnFail as e:
             kind = e.kind
         except Exception:  # noqa: BLE001 — будь-який збій запуску: так само, як у `open` (рядок помилки з «Повторити»), без тексту причини
             kind = 'process'
         if kind is not None:
-            if self._closing:
+            if self._closing or self._epoch != epoch:
                 self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
             else:
-                self._fail(kind)
+                self._fail(kind, epoch)
                 self._finish_turn('error', error=kind, crashed=True)
             return
         try:
             with self._lock:
                 cancelled, closing = self._cancelled, self._closing
+                live = turn is self._turn and not turn['done']
+            if not live:                      # хід уже закінчено (`close`, а то й `open` після нього): ніщо не пишеться, процес належить чату
+                return
             if closing:                       # `close` пройшов, поки ми запускали процес: ніхто його вже не зупинить — зупиняємо тут
                 self._stop_process()
                 self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
@@ -497,11 +572,7 @@ class Chat:
             elif self._cancelled:
                 self._finish_turn('aborted_streaming', cancelled=True)
             else:
-                with self._lock:
-                    reported = self.state == 'error'
-                if not reported:
-                    self._emit('error', {'kind': 'process', 'text': ERROR_TEXT['process']})
-                    self._set_state('error')
+                self._to_error('process')
                 self._finish_turn('error', error='process', crashed=True)
         except Exception:  # noqa: BLE001 — будь-яка інша збійна відповідь не лишає хід «біжучим»: він усе одно закінчується й звільняє слот
             self._emit('error', {'kind': 'protocol', 'text': ERROR_TEXT['protocol']})
@@ -535,10 +606,11 @@ class Chat:
 
     def _settle_idle(self):
         """Кінець ходу: чат вільний, і відкладені налаштування діють (простій процес із чужими прапорами зупиняється)."""
-        with self._lock:
-            if self.state in ('running', 'waiting'):
-                self.state = 'idle'
-        self._emit('state', {'state': 'idle'})
+        with self._elock:
+            with self._lock:
+                if self.state in ('running', 'waiting'):
+                    self.state = 'idle'
+            self._emit('state', {'state': 'idle'})
         self._apply_held()
 
     def cancel(self):
@@ -574,11 +646,15 @@ class Chat:
         card = d['card'] if kind == 'permission' else {'questions': d['ask']['questions'], 'toolUseId': req['tool_use_id']}
         w = self._bridge.open(kind, {'req': req, 'ask': d.get('ask'), 'payload': card}, agent_policy.deny(agent_policy.STOP_MESSAGE))
         if w.body is None:
-            with self._lock:
-                was = self.state
-            if was == 'running':
-                self._set_state('waiting')
+            def turn_live():
+                t = self._turn
+                return t is not None and not t['done']
+            if not self._cas_state(('running', 'waiting'), 'waiting', guard=turn_live):
+                self._bridge.answer(w.key, agent_policy.deny(agent_policy.STOP_MESSAGE))      # хід уже скінчився: картка нікому не потрібна
+                return w.wait()
             self._emit(kind, dict(card, request=w.key))
+            if w.body is not None:            # відповідь (скасування) прийшла між перевіркою й карткою: картка не лишається без закриття
+                self._emit(kind + '.done', {'request': w.key, 'outcome': 'cancelled'})
         return w.wait()
 
     def pending(self):
@@ -602,12 +678,8 @@ class Chat:
             return sorted(self._always)
 
     def _done(self, key, typ, outcome):
-        with self._lock:
-            empty = not self._bridge.pending()
-            waiting = self.state == 'waiting'
         self._emit(typ + '.done', {'request': key, 'outcome': outcome})
-        if empty and waiting:
-            self._set_state('running')
+        self._cas_state('waiting', 'running', guard=lambda: not self._bridge.pending())
 
     def answer_permission(self, key, kind):
         """`kind`: `allow_once | allow_always | reject_once`. Невідомий вид — `PolicyError('bad-option')`, запит лишається відкритим."""
@@ -617,16 +689,19 @@ class Chat:
         if w is None:
             raise KeyError(key)
         req = w.meta['req']
+        if kind == 'allow_always' and not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']):
+            kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило; інакше — дозвіл на раз
         if kind == 'allow_once':
             body = agent_policy.allow(req['input'])
         elif kind == 'allow_always':
             body = agent_policy.allow_always(req['input'], req['tool_name'])
-            with self._lock:
-                self._always.add(req['tool_name'])
         else:
             body = agent_policy.deny(agent_policy.DECLINE_MESSAGE)
         if not self._bridge.answer(key, body):
             raise KeyError(key)
+        if kind == 'allow_always':
+            with self._lock:
+                self._always.add(req['tool_name'])        # правило — лише після того, як відповідь справді прийнято
         self._done(key, 'permission', kind)
 
     def answer_question(self, key, action, answers=None):
@@ -641,14 +716,15 @@ class Chat:
             raise KeyError(key)
         self._done(key, 'ask', action)
 
-    def _deny_all(self, message, close=False):
-        """Відповісти відмовою на ВСІ відкриті запити мосту (скасування, кінець ходу, вихід процесу, закриття)."""
-        for w in self._bridge.cancel_all(agent_policy.deny(message), close=close):
+    def _announce(self, items):
+        """Закрити картки запитів, на які мост уже відповів скасуванням; чат, що чекав, знову «працює»."""
+        for w in items:
             self._emit(w.kind + '.done', {'request': w.key, 'outcome': 'cancelled'})
-        with self._lock:
-            waiting = self.state == 'waiting'
-        if waiting:
-            self._set_state('running')
+        self._cas_state('waiting', 'running')
+
+    def _deny_all(self, message, close=False):
+        """Відповісти відмовою на ВСІ відкриті запити мосту (скасування, кінець ходу, закриття)."""
+        self._announce(self._bridge.cancel_all(agent_policy.deny(message), close=close))
 
     # ---------- закриття ----------
 
@@ -657,6 +733,7 @@ class Chat:
         потоці, який і повертаємо (`None`, коли процесу не було): кому потрібно дочекатись, робить `.join()`."""
         with self._lock:
             self._closing = True
+            self._epoch += 1
         stopper = self._stop_process()            # відкриті запити мосту відхиляє й реєстр закриває вона (секрет, картки, потоки маршруту)
         self._finish_turn('aborted_streaming', cancelled=True, crashed=True)      # хід, що йшов, закінчується скасованим: `on_end` звільняє слот
         self._set_state('closed')

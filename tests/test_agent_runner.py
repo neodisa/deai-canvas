@@ -99,6 +99,13 @@ class Harness:
         self.chat = ar.Chat(self.spec, self.deps, self.sink)
         tc.addCleanup(self._close)
 
+    def open(self):
+        """`Chat.open` не блокує: тест чекає на потік запуску, а далі перевіряє стан."""
+        t = self.chat.open()
+        if t is not None:
+            t.join(20)
+        return t
+
     def _close(self):
         t = self.chat.close()                                          # зупинка процесу йде в робочому потоці: тест чекає на нього, а не лишає його напризволяще
         if t is not None:
@@ -179,7 +186,7 @@ def bounded_ask(h, secret, payload):
 class Spawn(unittest.TestCase):
     def test_flags_env_and_mcp_config_of_a_new_chat(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         self.assertEqual(h.chat.state, 'idle')
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
@@ -204,14 +211,14 @@ class Spawn(unittest.TestCase):
 
     def test_hooks_all_passes_no_settings_flag(self):
         h = Harness(self, 'handshake', hooks_off=False)
-        h.chat.open()
+        h.open()
         self.assertTrue(wait_for(lambda: h.argvs()))
         self.assertNotIn('--settings', h.argvs()[0])
 
     def test_stored_model_and_effort_become_flags_and_are_confirmed_by_init(self):
         spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='plan', model='sonnet', effort='high')
         h = Harness(self, 'handshake', spec=spec)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.flag('--model'), h.flag('--effort'), h.flag('--permission-mode')), ('sonnet', 'high', 'plan'))
@@ -219,7 +226,7 @@ class Spawn(unittest.TestCase):
 
     def test_the_process_gets_the_clean_env(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         keys = h.records('env')[0]['msg']
@@ -230,19 +237,19 @@ class Spawn(unittest.TestCase):
     def test_the_directory_of_claude_is_first_on_the_path_of_the_process(self):
         h = Harness(self, 'handshake')
         h.deps.claude_path = lambda: '/opt/zz-claude-bin/claude'
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.records('path')[0]['msg'].split(':')[0], '/opt/zz-claude-bin')
 
     def test_open_twice_starts_one_process(self):
         h = Harness(self, 'handshake')
-        ts = [threading.Thread(target=h.chat.open) for _ in range(3)]
+        ts = [threading.Thread(target=h.open) for _ in range(3)]
         for t in ts:
             t.start()
         for t in ts:
             t.join(10)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.chat.state, len(h.argvs())), ('idle', 1))
@@ -258,7 +265,7 @@ class Spawn(unittest.TestCase):
                 h.deps.mcp_servers = lambda: 1 / 0
             else:
                 h.spec.model = '--dangerously-skip-permissions'
-            h.chat.open()
+            h.open()
             self.assertEqual(h.chat.state, 'error', what)
             self.assertIsNone(h.chat._stream, what)
             err = h.of('error')[0]
@@ -269,7 +276,7 @@ class Spawn(unittest.TestCase):
     def test_init_may_come_at_process_start_or_with_the_turn(self):
         for name in ('init_start', 'handshake'):
             h = Harness(self, name)
-            h.chat.open()
+            h.open()
             h.go()
             self.assertTrue(h.wait_kind('turn_end'), name)
             self.assertEqual(h.spec.session_id, SID, name)
@@ -280,7 +287,7 @@ class Spawn(unittest.TestCase):
 class Turns(unittest.TestCase):
     def test_turn_streams_cleaned_lines_and_ends(self):
         h = Harness(self, 'turn_text')
-        h.chat.open()
+        h.open()
         ended = []
         h.go('hello', on_end=ended.append)
         self.assertTrue(h.wait_kind('turn_end'))
@@ -298,7 +305,7 @@ class Turns(unittest.TestCase):
 
     def test_noise_unknown_types_and_account_data_never_reach_the_stream(self):
         h = Harness(self, 'noise')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         blob = json.dumps(h.events)
@@ -313,7 +320,7 @@ class Turns(unittest.TestCase):
 
     def test_a_second_turn_while_running_is_busy_and_a_bad_content_changes_nothing(self):
         h = Harness(self, 'long')
-        h.chat.open()
+        h.open()
         with self.assertRaises(ValueError):
             h.chat.run_turn([{'type': 'document'}])
         self.assertEqual(h.chat.state, 'idle')
@@ -323,7 +330,7 @@ class Turns(unittest.TestCase):
 
     def test_second_turn_reuses_the_process(self):
         h = Harness(self, 'two_turns')
-        h.chat.open()
+        h.open()
         h.go('one')
         self.assertTrue(h.wait_kind('turn_end'))
         h.go('two')
@@ -333,7 +340,7 @@ class Turns(unittest.TestCase):
 
     def test_image_blocks_reach_the_process_as_base64(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         png = 'iVBORw0KGgo='
         h.go([{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': png}}, {'type': 'text', 'text': 'look'}])
         self.assertTrue(h.wait_kind('turn_end'))
@@ -344,7 +351,7 @@ class Turns(unittest.TestCase):
     def test_error_kinds_are_told_apart_and_text_is_fixed(self):
         for scenario, kind in (('auth_error', 'auth'), ('limit_error', 'limit'), ('billing_error', 'billing'), ('odd_error', 'protocol'), ('rate_other', 'limit')):
             h = Harness(self, scenario)
-            h.chat.open()
+            h.open()
             h.go()
             self.assertTrue(h.wait_kind('turn_end'), scenario)
             err = h.of('error')[0]
@@ -354,7 +361,7 @@ class Turns(unittest.TestCase):
 
     def test_a_limit_from_the_rate_event_marks_a_bland_error_but_only_for_its_own_turn(self):
         h = Harness(self, 'rate_then_odd')
-        h.chat.open()
+        h.open()
         h.go('one')
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.chat.rate['status'], 'rejected')
@@ -376,20 +383,20 @@ class Turns(unittest.TestCase):
 
     def test_crash_mid_turn(self):
         h = Harness(self, 'crash')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.chat.state, 'error')
         self.assertEqual(h.of('error')[-1]['kind'], 'process')
         self.assertEqual((h.of('turn_end')[0]['stopReason'], h.of('turn_end')[0]['error']), ('error', 'process'))
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
-        h.chat.open()                                             # «Перезапустити»: `--resume` тієї ж сесії
+        h.open()                                             # «Перезапустити»: `--resume` тієї ж сесії
         self.assertTrue(wait_for(lambda: len(h.argvs()) == 2))
         self.assertEqual((h.chat.state, h.flag('--resume')), ('idle', SID))
 
     def test_an_exit_during_the_write_belongs_to_the_turn_being_written(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         stream = h.chat._stream
 
         def send(line):
@@ -402,7 +409,7 @@ class Turns(unittest.TestCase):
 
     def test_an_exit_that_lands_right_after_a_successful_write_is_still_this_turns(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         stream = h.chat._stream
 
         def send(line):                                                  # запис удався, а процес зник до того, як `send` повернувся
@@ -414,26 +421,26 @@ class Turns(unittest.TestCase):
 
     def test_exit_without_a_result_is_a_process_error(self):
         h = Harness(self, 'no_result')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'process'))
 
     def test_a_resume_that_exits_before_init_is_gone(self):
         h = Harness(self, 'gone', session_id=SID)
-        h.chat.open()
+        h.open()
         self.assertTrue(h.wait_kind('error'))
         self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'gone'))
         self.assertEqual(h.flag('--resume'), SID)
         h2 = Harness(self, 'crash')
-        h2.chat.open()
+        h2.open()
         h2.go()
         self.assertTrue(h2.wait_kind('turn_end'))
         self.assertEqual(h2.of('error')[0]['kind'], 'process', 'без --resume це не `gone`')
 
     def test_a_resumed_chat_works_and_keeps_its_session(self):
         h = Harness(self, 'handshake', session_id=SID)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.flag('--resume'), h.spec.session_id, h.chat.state), (SID, SID, 'idle'))
@@ -442,7 +449,7 @@ class Turns(unittest.TestCase):
 class Config(unittest.TestCase):
     def test_a_changed_value_respawns_with_resume_and_new_flags_only_when_it_changed(self):
         h = Harness(self, 'two_turns')
-        h.chat.open()
+        h.open()
         h.go('one')
         self.assertTrue(h.wait_kind('turn_end'))
         pid = h.chat._stream.pid
@@ -462,7 +469,7 @@ class Config(unittest.TestCase):
 
     def test_a_change_during_a_turn_is_held_until_it_ends(self):
         h = Harness(self, 'long')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('line', 3))
         pid = h.chat._stream.pid
@@ -479,7 +486,7 @@ class Config(unittest.TestCase):
 
     def test_bad_values_are_refused(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         for cid, v in (('mode', 'bypassPermissions'), ('mode', 'dontAsk'), ('mode', 'default'), ('model', '--dangerously'), ('model', ''), ('model', 5),
                        ('effort', 'a b'), ('fast', 'on'), ('nope', 'x')):
             with self.assertRaises(ValueError, msg=(cid, v)):
@@ -487,7 +494,7 @@ class Config(unittest.TestCase):
 
     def test_a_model_the_init_does_not_confirm_is_not_stored(self):
         h = Harness(self, 'init_other_model')
-        h.chat.open()
+        h.open()
         h.chat.set_config('model', 'sonnet')
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
@@ -496,7 +503,7 @@ class Config(unittest.TestCase):
 
     def test_a_mode_the_init_does_not_confirm_fails_the_chat(self):
         h = Harness(self, 'init_other_mode')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'protocol'))
@@ -505,7 +512,7 @@ class Config(unittest.TestCase):
     def test_the_cli_default_mode_name_is_accepted_for_manual(self):
         spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='manual')
         h = Harness(self, 'handshake', spec=spec)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual((h.flag('--permission-mode'), h.chat.state, h.chat.current('mode')), ('manual', 'idle', 'manual'))
@@ -513,7 +520,7 @@ class Config(unittest.TestCase):
 
 def start_turn(tc, scenario, **kw):
     h = Harness(tc, scenario, **kw)
-    h.chat.open()
+    h.open()
     h.go()
     return h
 
@@ -659,7 +666,7 @@ class Asks(unittest.TestCase):
 
     def test_a_wrong_secret_and_a_bad_request_are_refused(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         secret = h.chat._secret._value
         for given in (None, '', 'x', secret + 'x', secret[:-1]):
             self.refused(h, given, {'tool_name': 'Write', 'input': {}}, agent_bridge.BadSecret, given)
@@ -714,7 +721,7 @@ class Cancel(unittest.TestCase):
 
     def test_cancel_before_the_line_is_written_writes_nothing(self):
         h = Harness(self, 'long')
-        h.chat.open()
+        h.open()
         gate = threading.Event()
         real = h.chat._ensure_stream
         h.chat._ensure_stream = lambda: (gate.wait(8), real())[1]
@@ -729,7 +736,7 @@ class Cancel(unittest.TestCase):
 
     def test_cancel_when_idle_or_after_the_process_is_gone_is_a_noop_or_safe(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         self.assertFalse(h.chat.cancel())
         h2 = start_turn(self, 'long')
         self.assertTrue(h2.wait_kind('line', 3))
@@ -738,7 +745,7 @@ class Cancel(unittest.TestCase):
 
     def test_a_process_that_ignores_sigint_is_terminated_after_the_wait(self):
         h = Harness(self, 'ignore_int', interrupt_wait_s=0.3, grace_s=0.5)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(wait_for(lambda: h.records('user')))
         pid = h.chat._stream.pid
@@ -752,7 +759,7 @@ class Cancel(unittest.TestCase):
 
     def test_a_process_that_ignores_sigint_and_sigterm_is_killed(self):
         h = Harness(self, 'ignore_both', interrupt_wait_s=0.2, grace_s=0.3)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(wait_for(lambda: h.records('user')))
         pid = h.chat._stream.pid
@@ -762,7 +769,7 @@ class Cancel(unittest.TestCase):
 
 class Processes(unittest.TestCase):
     def _start_bg(self, h):
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(wait_for(lambda: os.path.exists(h.bgpid) and open(h.bgpid).read().strip()))
         pid = int(open(h.bgpid).read())
@@ -772,7 +779,7 @@ class Processes(unittest.TestCase):
     def test_a_background_shell_is_reaped_on_stop_and_on_close(self):
         h = Harness(self, 'bg_shell')
         pid = self._start_bg(h)
-        time.sleep(0.3)                                  # знімок нащадків (кожні 0,05 с у тесті)
+        self.assertTrue(wait_for(lambda: pid in h.chat._stream.proc.reaper._seen), 'знімок нащадків зроблено')
         h.chat.cancel()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertTrue(wait_for(lambda: not alive(pid)), 'нащадок мусить померти разом зі зупинкою ходу')
@@ -787,7 +794,7 @@ class Processes(unittest.TestCase):
     def test_close_does_not_wait_for_a_shell_that_ignores_sigterm_and_holds_the_pipe(self):
         h = Harness(self, 'bg_hold', grace_s=0.5)
         pid = self._start_bg(h)
-        time.sleep(0.3)
+        self.assertTrue(wait_for(lambda: pid in h.chat._stream.proc.reaper._seen), 'знімок нащадків зроблено')
         t0 = time.monotonic()
         h.chat.close()
         self.assertLess(time.monotonic() - t0, 5)
@@ -795,7 +802,7 @@ class Processes(unittest.TestCase):
 
     def test_our_own_stop_is_not_reported_as_a_crash_and_close_ends_a_running_turn(self):
         h = Harness(self, 'long')
-        h.chat.open()
+        h.open()
         ended = []
         h.go(on_end=ended.append)
         self.assertTrue(h.wait_kind('line', 3))
@@ -828,7 +835,7 @@ class Internals(unittest.TestCase):
 
     def test_the_exit_of_an_old_process_does_not_fail_a_turn_that_was_never_sent_to_it(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         old = h.chat._stream
         h.chat._turn = {'done': False, 'on_end': None, 'stop': threading.Event()}        # хід ще чекає запуску нового процесу
         h.chat.state = 'running'
@@ -838,7 +845,7 @@ class Internals(unittest.TestCase):
 
     def test_a_stopped_process_that_is_still_dying_is_not_reused_for_the_next_turn(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         old = h.chat._stream
         stopped = []
         real_stop = old.stop
@@ -850,7 +857,7 @@ class Internals(unittest.TestCase):
 
     def test_a_held_change_stops_an_idle_process_when_the_turn_ends_normally(self):
         h = Harness(self, 'slow_turn')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('line', 3))
         pid = h.chat._stream.pid
@@ -864,7 +871,7 @@ class Internals(unittest.TestCase):
         h.chat.state = 'starting'
         self.assertEqual(h.chat.set_config('effort', 'low'), {'held': True})
         h.chat.state = 'closed'
-        h.chat.open()
+        h.open()
         self.assertEqual((h.chat.state, h.chat.held), ('idle', {}))
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
@@ -879,7 +886,7 @@ class Review(unittest.TestCase):
 
     def test_close_during_a_respawn_leaves_no_process_and_no_user_line(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         self.assertTrue(wait_for(lambda: h.argvs()))
         built = []
         real_init = agent_stream.Stream.__init__
@@ -895,7 +902,7 @@ class Review(unittest.TestCase):
         self.assertTrue(h.wait_kind('turn_end', 1, 5))
         te = h.of('turn_end')[0]
         self.assertEqual((te['stopReason'], te['cancelled']), ('aborted_streaming', True))
-        time.sleep(0.3)
+        time.sleep(0.15)
         self.assertEqual((built, len(h.argvs())), ([], 1), 'після закриття другий процес навіть не запускали')
         self.assertEqual(h.records('user'), [])
         self.assertEqual((h.chat.state, h.of('error')), ('closed', []))
@@ -903,7 +910,7 @@ class Review(unittest.TestCase):
 
     def test_a_closing_chat_stops_the_process_it_just_obtained_and_writes_nothing(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         pid = h.chat.pid()
         gate = threading.Event()
         real = h.chat._ensure_stream
@@ -928,8 +935,7 @@ class Review(unittest.TestCase):
             gate.wait(8)
             return real()
         h.deps.launch_argv = slow_argv
-        th = threading.Thread(target=h.chat.open, daemon=True)
-        th.start()
+        th = h.chat.open()
         self.assertTrue(wait_for(lambda: h.chat.state == 'starting'))
         h.chat.close()
         gate.set()
@@ -939,7 +945,7 @@ class Review(unittest.TestCase):
 
     def test_a_process_that_dies_before_the_line_is_written_still_ends_the_turn(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         ended = []
         real = h.chat._ensure_stream
 
@@ -958,7 +964,7 @@ class Review(unittest.TestCase):
 
     def test_a_spawn_failure_in_a_turn_is_a_process_error_like_in_open(self):
         h = Harness(self, 'handshake')
-        h.chat.open()
+        h.open()
         h.chat._stop_process()
         h.deps.launch_argv = lambda: ['/nonexistent/claude-SECRET-DETAIL']
         ended = []
@@ -972,12 +978,12 @@ class Review(unittest.TestCase):
     def test_the_config_file_with_the_secret_is_removed_when_the_start_fails_and_when_the_process_exits(self):
         h = Harness(self, 'handshake')
         h.deps.launch_argv = lambda: ['/nonexistent/claude-x']
-        h.chat.open()
+        h.open()
         self.assertEqual(h.chat.state, 'error')
         self.assertFalse(os.path.exists(self.cfg(h)))
         self.assertIsNone(h.chat._secret._value)
         h2 = Harness(self, 'crash')
-        h2.chat.open()
+        h2.open()
         self.assertTrue(os.path.exists(self.cfg(h2)))
         h2.go()
         self.assertTrue(h2.wait_kind('turn_end'))
@@ -991,17 +997,20 @@ class Review(unittest.TestCase):
             raise RuntimeError('boom')
         agent_stream.Stream.start = boom
         self.addCleanup(setattr, agent_stream.Stream, 'start', real)
-        h.chat.open()
+        pids, real_init = [], agent_stream.Stream.__init__
+        agent_stream.Stream.__init__ = lambda self, *a, **k: (real_init(self, *a, **k), pids.append(self.proc.pid))[0]
+        self.addCleanup(setattr, agent_stream.Stream, '__init__', real_init)
+        h.open()
         self.assertEqual(h.chat.state, 'error')
         self.assertFalse(os.path.exists(self.cfg(h)))
         self.assertIsNone(h.chat._secret._value)
         self.assertEqual([e['kind'] for e in h.of('error')], ['process'])
-        time.sleep(1.0)                                                # процес стартував (Popen вдався), читача нема: живим він лишатися не має
-        self.assertEqual([p for p in (int(r['msg']) for r in h.records('pid')) if alive(p)], [])
+        self.assertEqual(len(pids), 1)                                 # процес стартував (Popen вдався), читача нема: живим він лишатися не має
+        self.assertTrue(wait_for(lambda: not alive(pids[0]), 8))
 
     def test_init_and_result_lines_carry_only_what_the_ui_needs(self):
         h = Harness(self, 'denials')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         lines = h.of('line')
@@ -1021,7 +1030,7 @@ class Review(unittest.TestCase):
 
     def test_turn_end_comes_before_the_chat_is_idle_again(self):
         h = Harness(self, 'turn_text')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
         with h.lock:
@@ -1042,7 +1051,7 @@ class Review(unittest.TestCase):
 
     def test_a_process_that_was_interrupted_gets_time_to_leave_on_its_own(self):
         h = Harness(self, 'slow_abort')
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('line', 2))
         self.assertTrue(h.chat.cancel())
@@ -1054,7 +1063,7 @@ class Review(unittest.TestCase):
     def test_pid_is_the_live_process_or_none(self):
         h = Harness(self, 'handshake')
         self.assertIsNone(h.chat.pid())
-        h.chat.open()
+        h.open()
         pid = h.chat.pid()
         self.assertTrue(isinstance(pid, int) and alive(pid))
         self.assertTrue(wait_for(lambda: h.records('pid')))
@@ -1071,7 +1080,7 @@ class Review(unittest.TestCase):
         h = Harness(self, 'two_turns')
         t0 = time.monotonic()
         self.assertLessEqual(h.chat.last_event_at(), t0)
-        h.chat.open()
+        h.open()
         opened = h.chat.last_event_at()
         self.assertGreaterEqual(opened, t0)
         time.sleep(0.05)
@@ -1082,12 +1091,12 @@ class Review(unittest.TestCase):
     def test_always_is_readable_seeded_and_survives_a_new_chat_object(self):
         h = Harness(self, 'perm_write', spec=ar.ChatSpec(chat_id='a-seed', space='s', task='t', task_dir='x', always=('Write',)))
         self.assertEqual(h.chat.always(), ['Write'])
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.of('permission'), [], 'правило з ChatSpec.always діє з першого запиту')
         h2 = Harness(self, 'perm_write')
-        h2.chat.open()
+        h2.open()
         h2.go()
         c = card(h2)
         self.assertEqual(h2.chat.always(), [])
@@ -1136,7 +1145,7 @@ class Additions(unittest.TestCase):
         for branch in ('turn', 'gone', 'code'):
             for already in (False, True):
                 h = Harness(self, 'handshake', session_id=SID if branch == 'gone' else None)
-                h.chat.open()
+                h.open()
                 stream = h.chat._stream
                 if branch == 'turn':
                     h.chat._turn = {'done': False, 'on_end': None, 'stop': threading.Event(), 'sent': stream}
@@ -1157,7 +1166,7 @@ class Additions(unittest.TestCase):
     def test_the_noise_of_the_real_claude_does_not_break_a_turn_the_state_or_the_turn_end(self):
         sc = {'noise': True, 'turns': [[{'op': 'thinking', 'text': 'hmm'}, {'op': 'text', 'chunks': ['hi']}], [{'op': 'text', 'chunks': ['two']}]]}
         h = Harness(self, sc)
-        h.chat.open()
+        h.open()
         h.go('one')
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
@@ -1221,7 +1230,7 @@ class Additions(unittest.TestCase):
 
     def test_a_process_that_ignores_sigint_does_not_hold_the_cancel_call(self):
         h = Harness(self, 'ignore_int', interrupt_wait_s=1.0, grace_s=0.5)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(wait_for(lambda: h.records('user')))
         pid = h.chat._stream.pid
@@ -1278,7 +1287,7 @@ class Additions(unittest.TestCase):
         self.addCleanup(setattr, agent_stream.Stream, 'start', real_start)
         self.addCleanup(setattr, agent_stream.Stream, 'stop', real_stop)
         t0 = time.monotonic()
-        h.chat.open()
+        h.open()
         self.assertLess(time.monotonic() - t0, 0.4)
         self.assertEqual(h.chat.state, 'error')
         self.assertTrue(wait_for(lambda: seen))
@@ -1339,6 +1348,18 @@ class Additions(unittest.TestCase):
         self._bridge_is_dead(h, secret, th, box, requests)
         worker.join(10)
 
+    def test_an_exit_without_a_turn_still_releases_the_waits_and_closes_the_registry(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        stream = h.chat._stream
+        w = h.chat._bridge.open('permission', {'req': {}, 'ask': None, 'payload': {}}, agent_policy.deny(agent_policy.STOP_MESSAGE))
+        h.chat._on_exit(stream, {'code': 0, 'signal': None, 'saw_init': True, 'saw_result': True, 'stopping': True, 'malformed': 0, 'oversized': 0})
+        self.assertEqual(w.wait(3), {'behavior': 'deny', 'message': agent_policy.STOP_MESSAGE})
+        self.assertTrue(h.chat._bridge._closed)
+        self.assertIsNone(h.chat._secret._value)
+        self.assertEqual(h.of('permission.done')[0]['request'], w.key)
+        stream.stop()
+
     def test_the_next_spawn_opens_the_registry_again(self):
         h = start_turn(self, 'perm_write')
         c = card(h)
@@ -1364,8 +1385,8 @@ class Additions(unittest.TestCase):
         self.assertNotIn('updatedPermissions', src)
 
     def test_every_allow_body_of_every_route_carries_a_dict_updated_input(self):
-        h = Harness(self, 'handshake')
-        h.chat.open()
+        h = start_turn(self, 'long')                                   # запит поза ходом — відмова, тож хід має йти
+        self.assertTrue(h.wait_kind('line', 2))
         secret = h.chat._secret._value
         auto = bounded_ask(h, secret, {'tool_name': 'mcp__deai__state'})  # noqa
         self.assertEqual(auto, {'behavior': 'allow', 'updatedInput': {}}, 'без input теж є updatedInput')
@@ -1394,7 +1415,7 @@ class Additions(unittest.TestCase):
         names = ('Write', 'Bash', 'mcp__deai__flow_edit')
         spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', always=names)
         h = Harness(self, 'perm_write', spec=spec)
-        h.chat.open()
+        h.open()
         h.go()
         self.assertTrue(h.wait_kind('turn_end'))
         self.assertEqual(h.of('permission'), [], 'правило діє: Write у межах задачі не питає')
@@ -1410,10 +1431,264 @@ class Additions(unittest.TestCase):
         self.assertEqual(h.chat.always(), sorted(names))
 
 
+def live_fakes(h):
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    return [int(line.split(None, 1)[0]) for line in out.splitlines() if h.home in line and 'fake_claude.py' in line]
+
+
+class ReviewFixes(unittest.TestCase):
+    """Правки за рецензією завдання 8: застарілий вихід, один процес на чат крізь `close`+`open`, атомарні зміни стану, `open` не блокує, дрібниці."""
+
+    def hold_stop(self):
+        """`Stream.stop` чекає на подію: зупинка попереднього процесу «ще триває»."""
+        release = threading.Event()
+        real = agent_stream.Stream.stop
+        agent_stream.Stream.stop = lambda self: (release.wait(20), real(self))[1]
+        self.addCleanup(setattr, agent_stream.Stream, 'stop', real)
+        self.addCleanup(release.set)
+        return release
+
+    # ---------- 1. застарілий вихід ----------
+
+    def test_a_stale_exit_never_touches_the_next_process(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        a = h.chat._stream
+        entered, gate, finished = threading.Event(), threading.Event(), threading.Event()
+        real = a.proc.reaper.reap
+        a.proc.reaper.reap = lambda *x, **k: (entered.set(), gate.wait(15), real(*x, **k), finished.set())[2]
+        self.addCleanup(gate.set)
+        os.kill(a.pid, signal.SIGKILL)
+        self.assertTrue(entered.wait(8), 'вихід A дійшов до зачистки нащадків')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'error'), 'стан виставлено ДО зачистки, а не після неї')
+        h.open()                                                       # наступний процес B, поки вихід A ще завис у зачистці
+        self.assertEqual(h.chat.state, 'idle')
+        b, secret = h.chat.pid(), h.chat._secret._value
+        self.assertTrue(b and secret)
+        gate.set()
+        self.assertTrue(finished.wait(8))
+        time.sleep(0.1)
+        self.assertEqual((h.chat.pid(), h.chat._secret._value, h.chat.state), (b, secret, 'idle'))
+        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')), 'файл B на місці')
+        self.assertFalse(h.chat._bridge._closed, 'реєстр B відкритий')
+        self.assertEqual([e['kind'] for e in h.of('error')], ['process'], 'одна помилка, від A')
+
+    def test_a_stale_exit_of_a_process_that_is_not_current_touches_nothing(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        old = h.chat._stream
+        h.chat._stop_process().join(10)                                # A відчеплено, чат запускає B
+        h.chat._ensure_stream()
+        b, secret = h.chat.pid(), h.chat._secret._value
+        h.chat._on_exit(old, {'code': 1, 'signal': None, 'saw_init': True, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0})
+        self.assertEqual((h.chat.pid(), h.chat._secret._value, h.chat.state, h.chat._bridge._closed), (b, secret, 'idle', False))
+        self.assertEqual(h.of('error'), [])
+        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')))
+
+    # ---------- 2. один процес на чат крізь close + open ----------
+
+    def test_close_then_open_during_a_pending_spawn_leaves_one_process_and_writes_nothing_for_the_cancelled_turn(self):
+        h = Harness(self, {'turns': [[scenarios.text('x')], [scenarios.text('y')]]}, grace_s=3.0)
+        h.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        release = self.hold_stop()
+        built, real_init = [], agent_stream.Stream.__init__
+        agent_stream.Stream.__init__ = lambda self, *a, **k: (built.append(1), real_init(self, *a, **k))[1]
+        self.addCleanup(setattr, agent_stream.Stream, '__init__', real_init)
+        h.chat.set_config('effort', 'high')                            # простій процес із чужими прапорами: його зупинка висить
+        h.chat.run_turn('t2')                                          # хід чекає в запуску, поки A піде
+        self.assertTrue(wait_for(lambda: h.chat._spawn_lock.locked()))
+        h.chat.close()
+        w = h.chat.open()
+        time.sleep(0.2)
+        self.assertEqual((len(h.argvs()), h.chat.state), (1, 'starting'), 'поки попередній процес іде, нового нема')
+        release.set()
+        w.join(20)
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle', 10))
+        self.assertTrue(wait_for(lambda: len(live_fakes(h)) == 1, 10), live_fakes(h))
+        self.assertEqual((len(built), len(h.argvs())), (1, 2), 'запуск лише один: від open, застарілий хід навіть не стартував процес')
+        self.assertEqual(len(h.records('user')), 1, 'скасований хід не записано жодному процесові')
+        self.assertEqual(h.of('error'), [])
+
+    def test_a_turn_that_was_closed_is_never_written_even_when_a_fresh_process_is_there(self):
+        h = Harness(self, 'two_turns')
+        h.open()
+        gate = threading.Event()
+        real = h.chat._ensure_stream
+        h.chat._ensure_stream = lambda: (gate.wait(10), real())[1]
+        h.chat.run_turn('lost')
+        h.chat.close()
+        h.open()
+        gate.set()
+        self.assertTrue(h.wait_kind('turn_end', 1, 8))
+        time.sleep(0.2)
+        self.assertEqual(h.records('user'), [])
+        self.assertEqual((h.chat.state, len(live_fakes(h))), ('idle', 1))
+
+    def test_a_spawn_that_was_superseded_while_it_launched_registers_nothing(self):
+        h = Harness(self, 'handshake')
+        gate = threading.Event()
+        real = h.deps.launch_argv
+        h.deps.launch_argv = lambda: (gate.wait(10), real())[1]
+        a = h.chat.open()                                              # запуск завис у `launch_argv`
+        self.assertTrue(wait_for(lambda: h.chat._spawn_lock.locked()))
+        h.chat.close()
+        b = h.chat.open()                                              # чекає на замок запуску
+        gate.set()
+        a.join(20)
+        b.join(20)
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle', 10))
+        self.assertTrue(wait_for(lambda: len(live_fakes(h)) == 1, 10), live_fakes(h))
+        self.assertEqual(h.chat.pid(), live_fakes(h)[0])
+        self.assertEqual(h.of('error'), [])
+
+    def test_stop_and_fail_leave_a_chat_alone_when_it_is_no_longer_the_one_that_asked(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        pid, epoch = h.chat.pid(), h.chat._epoch
+        self.assertIs(h.chat._stop_process(only=object()), False)
+        self.assertIs(h.chat._stop_process(epoch=epoch - 1), False)
+        h.chat._fail('process', epoch=epoch - 1)
+        self.assertEqual((h.chat.pid(), h.chat.state, h.of('error')), (pid, 'idle', []))
+        self.assertTrue(h.chat._secret._value)
+
+    # ---------- 3. зміни стану атомарні ----------
+
+    def test_close_or_an_exit_between_the_spawn_and_the_idle_keeps_their_state(self):
+        for what in ('close', 'error'):
+            h = Harness(self, 'handshake')
+            real = h.chat._spawn
+
+            def spawn(epoch=None, real=real, what=what, h=h):
+                s = real(epoch)
+                h.chat.close() if what == 'close' else h.chat._to_error('process')
+                return s
+            h.chat._spawn = spawn
+            h.open()
+            self.assertEqual(h.chat.state, {'close': 'closed', 'error': 'error'}[what], what)
+
+    def test_an_ask_after_its_turn_ended_gets_no_card_and_no_waiting(self):
+        h = start_turn(self, 'handshake')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        secret = h.chat._secret._value
+        self.assertEqual(bounded_ask(h, secret, WRITE_IN_TASK(h))['behavior'], 'deny')
+        self.assertEqual((h.of('permission'), h.chat.pending(), h.chat.state), ([], [], 'idle'))
+        h2 = start_turn(self, 'long')                                  # стан ще `running`, а хід уже закінчено
+        self.assertTrue(h2.wait_kind('line', 2))
+        secret2 = h2.chat._secret._value
+        h2.chat._turn['done'] = True
+        self.assertEqual(bounded_ask(h2, secret2, WRITE_IN_TASK(h2))['behavior'], 'deny')
+        self.assertEqual((h2.of('permission'), h2.chat.pending(), h2.chat.state), ([], [], 'running'))
+
+    # ---------- 4. open не блокує ----------
+
+    def test_open_returns_at_once_while_a_previous_stop_is_still_running(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 3))
+        release = self.hold_stop()
+        h.chat.close()
+        t0 = time.monotonic()
+        w = h.chat.open()
+        self.assertLess(time.monotonic() - t0, 0.4)
+        self.assertIsInstance(w, threading.Thread)
+        self.assertEqual(h.chat.state, 'starting')
+        self.assertIsNone(h.chat.open(), 'другий open: нічого запускати')
+        release.set()
+        w.join(20)
+        self.assertEqual(h.chat.state, 'idle')
+
+    # ---------- 5. дрібниці ----------
+
+    def test_ensure_stream_returns_the_stream_that_spawn_created(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        h.chat._stop_process().join(10)
+        real = h.chat._spawn
+        box = []
+        h.chat._spawn = lambda epoch=None: (box.append(real(epoch)), h.chat._stop_process(), box[-1])[2]
+        self.assertIs(h.chat._ensure_stream(), box[0])
+
+    def test_fail_and_a_mode_mismatch_report_one_error_per_chat(self):
+        h = Harness(self, 'handshake')
+        h.open()
+        h.chat._mode_mismatch()
+        h.chat._mode_mismatch()
+        h.chat._fail('process')
+        self.assertEqual([e['kind'] for e in h.of('error')], ['protocol'])
+        self.assertEqual(h.chat.state, 'error')
+
+    # ---------- 6. «Завжди» ----------
+
+    def test_always_only_for_a_name_that_fits_a_rule_and_only_after_the_answer_was_taken(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        th, box = ask_async(h, secret, {'tool_name': '-x--evil', 'input': {}})
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+        th.join(3)
+        self.assertEqual(box['r'], {'behavior': 'allow', 'updatedInput': {}}, 'без updatedPermissions')
+        self.assertEqual(h.chat.always(), [])
+        self.assertEqual(h.of('permission.done')[-1]['outcome'], 'allow_once')
+        th, box = ask_async(h, secret, {'tool_name': 'Fancy_Tool-1', 'input': {}})
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        key = h.chat.pending()[0]['request']
+        real = h.chat._bridge.answer
+        h.chat._bridge.answer = lambda k, b: False                     # відповідь не прийнято (вже скасовано)
+        with self.assertRaises(KeyError):
+            h.chat.answer_permission(key, 'allow_always')
+        self.assertEqual(h.chat.always(), [], 'правило не з’являється, коли відповідь не прийнято')
+        h.chat._bridge.answer = real
+        h.chat.answer_permission(key, 'allow_always')
+        th.join(3)
+        self.assertEqual(h.chat.always(), ['Fancy_Tool-1'])
+
+    # ---------- 7. картка після власного .done ----------
+
+    def test_a_card_whose_wait_was_answered_before_it_was_emitted_is_closed_again(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        real = h.chat._emit
+
+        def emit(kind, payload=None):
+            if kind == 'permission':
+                h.chat._deny_all('cancel in the gap')                  # скасування між перевіркою й подією картки
+            return real(kind, payload)
+        h.chat._emit = emit
+        th, box = ask_async(h, secret, WRITE_IN_TASK(h))
+        th.join(5)
+        self.assertFalse(th.is_alive())
+        with h.lock:
+            seq = [(k, p.get('request')) for k, p in h.events if k in ('permission', 'permission.done')]
+        self.assertEqual([k for k, _ in seq], ['permission.done', 'permission', 'permission.done'], 'картка завершується після появи')
+        self.assertEqual(len({r for _, r in seq}), 1)
+
+    # ---------- 8. знімки мертвого pid ----------
+
+    def test_snapshots_stop_when_the_process_is_gone(self):
+        h = Harness(self, 'long', snapshot_s=0.02)
+        h.open()
+        stream = h.chat._stream
+        calls = []
+        real = stream.proc.reaper.remember
+        stream.proc.reaper.remember = lambda pid: (calls.append(pid), real(pid))[1]
+        h.go()
+        self.assertTrue(wait_for(lambda: len(calls) >= 2, 5))
+        stream.alive = lambda: False                                   # процес «щойно завершився»
+        time.sleep(0.1)                                                # (один можливий знімок у польоті)
+        n = len(calls)
+        time.sleep(0.25)
+        self.assertEqual(len(calls), n, 'після кінця процесу знімків нема')
+
+
 class Privacy(unittest.TestCase):
     def test_pin_text_never_reaches_the_log_or_events_of_the_runner(self):
         h = Harness(self, 'turn_text')
-        h.chat.open()
+        h.open()
         secret = 'ULTRA-SECRET-PIN-TEXT'
         h.go(secret)
         self.assertTrue(h.wait_kind('turn_end'))
@@ -1427,7 +1702,7 @@ class Privacy(unittest.TestCase):
     def test_the_cause_of_a_failed_launch_is_never_logged_or_sent(self):
         h = Harness(self, 'handshake')
         h.deps.launch_argv = lambda: ['/nonexistent/claude-SECRET-DETAIL']
-        h.chat.open()
+        h.open()
         self.assertNotIn('SECRET-DETAIL', json.dumps(h.events))
 
 
@@ -1453,7 +1728,7 @@ class Install(unittest.TestCase):
         chat = ar.Chat(spec, ar.Deps(home=d, launch_argv=rt.launch_argv, claude_path=rt.claude_path, mcp_servers=lambda: [], system_prompt=lambda: 'p',
                                      canvas_port=lambda: canvas.port, environ=env), lambda k, p: events.append(k))
         self.addCleanup(chat.close)
-        chat.open()
+        chat.open().join(20)
         chat.run_turn('hi')
         self.assertTrue(wait_for(lambda: 'turn_end' in events))
         self.assertEqual(spec.session_id, SID)
