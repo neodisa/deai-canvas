@@ -61,6 +61,8 @@ for line in sys.stdin:
         res = {'content': [{'type': 'text', 'text': body}]}
     sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': res}) + '\n')
     sys.stdout.flush()
+if os.environ.get('STUB_NOEOF'):
+    time.sleep(30)
 """
 
 
@@ -100,6 +102,9 @@ class Run(unittest.TestCase):
     def turn(self, p, text='go'):
         self.send(p, text)
         out = []
+        guard = threading.Timer(20, p.kill)                # хід, що завис, не вішає тест
+        guard.start()
+        self.addCleanup(guard.cancel)
         while True:
             line = p.stdout.readline()
             if not line:
@@ -114,11 +119,13 @@ class Run(unittest.TestCase):
                 return out
 
     def orphan(self, scenario, flags=(), env=''):
-        """Запускає фальшивого з файлу на stdin у фоні оболонки, що одразу виходить: він осиротів. Повертає pid (зупинка — за ним)."""
+        """Запускає фальшивого з файлу на stdin у фоні оболонки, що виходить після його `ready`: він осиротів. Повертає pid (зупинка — за ним)."""
         infile = os.path.join(self.d, 'in.txt')
         with open(infile, 'w') as f:
             f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'go'}}) + '\n')
-        cmd = env + shlex.join(self.argv(scenario, flags)) + ' < ' + shlex.quote(infile) + ' > /dev/null 2>&1 &'
+        # оболонка живе, доки фальшивий не запише `ready` (тоді він уже запамʼятав свого батька), і лише тоді виходить: він осиротів
+        cmd = (env + shlex.join(self.argv(scenario, flags)) + ' < ' + shlex.quote(infile) + ' > /dev/null 2>&1 & i=0; while [ ! -s ' + shlex.quote(self.log)
+               + ' ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done')
         subprocess.run(['sh', '-c', cmd], cwd=self.d, timeout=10)
         pid = self.wait_ready()
         self.addCleanup(self.kill_pid, pid)
@@ -142,13 +149,15 @@ class Run(unittest.TestCase):
             time.sleep(0.05)
         return False
 
-    def stub_config(self, body=None, hang=False):
+    def stub_config(self, body=None, hang=False, noeof=False):
         stub = os.path.join(self.d, 'stub.py')
         with open(stub, 'w') as f:
             f.write(STUB)
         env = {'STUB_BODY': json.dumps(body) if body is not None else '{}'}
         if hang:
             env['STUB_HANG'] = '1'
+        if noeof:
+            env['STUB_NOEOF'] = '1'
         cfg = os.path.join(self.d, 'mcp.json')
         with open(cfg, 'w') as f:
             json.dump({'mcpServers': {'deai_perm': {'command': sys.executable, 'args': ['-B', stub], 'env': env}}}, f)
@@ -375,6 +384,19 @@ class Run(unittest.TestCase):
             self.assertEqual([r.get('is_error') for r in self.tool_results(lines)], [True], body)
             self.assertIn('bridge-bad', [r['kind'] for r in self.rows()], body)
 
+    def test_a_bridge_that_ignores_eof_is_logged_and_killed(self):
+        p = self.spawn('perm_write', self.stub_config({'behavior': 'allow', 'updatedInput': {'file_path': 'a'}}, noeof=True))
+        self.turn(p)
+        p.stdin.close()
+        self.assertEqual(p.wait(15), 0)
+        rows = [r for r in self.rows() if r['kind'] == 'bridge-no-eof']
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(self.gone(rows[0]['msg'], 3), 'the stuck bridge was left alive')
+
+    def test_a_bridge_that_exits_on_eof_is_not_logged(self):
+        self.run_bridge('perm_write', {'behavior': 'allow', 'updatedInput': {'file_path': 'a'}})
+        self.assertNotIn('bridge-no-eof', [r['kind'] for r in self.rows()])
+
     def test_a_deny_stays_a_deny(self):
         lines = self.run_bridge('perm_write', {'behavior': 'deny', 'message': 'no'})
         self.assertEqual([(r.get('is_error'), r['content']) for r in self.tool_results(lines)], [(True, 'no')])
@@ -421,6 +443,12 @@ class Run(unittest.TestCase):
             self.assertEqual(p.stdout.read(), '', bad)
             self.assertIn('input', p.stderr.read(), bad)
             self.assertIn('bad-input', [r['kind'] for r in self.rows()], bad)
+
+    def test_the_print_flag_is_required(self):
+        p = self.spawn('handshake', [f for f in BASE if f != '-p'], base=False)
+        self.assertEqual(p.wait(5), 1)
+        self.assertIn('-p', p.stderr.read())
+        self.assertEqual(p.stdout.read(), '')
 
     def test_a_missing_stream_flag_exits_one(self):
         for gone in ('--input-format', '--output-format'):

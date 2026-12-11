@@ -17,6 +17,7 @@ import time
 SID = '00000000-0000-4000-8000-0000000000a1'
 SIG = 'FAKE-SIGNATURE'                       # підпис блоку thinking: у справжнього довгий base64, тут фіксований
 PERM_TOOL = 'mcp__deai_perm__approve'        # єдине ім'я інструмента дозволів, яке приймає фальшивий (як справжній отримає від бігуна)
+# Припущення (перевірити вручну на справжньому CLI): ці п'ять значень — допустимі режими; `manual` і `auto` у справжнього не підтверджені.
 MODES = ('manual', 'acceptEdits', 'plan', 'auto', 'default')
 CAP_S = 120                                  # стеля життя процесу: тест, що забув його зупинити, не лишає сироту надовго
 WRITTEN = '2026-01-01T00:00:00.000Z'
@@ -39,6 +40,7 @@ class Fake:
     def __init__(self, scenario, flags, log, bgpid):
         self.sc, self.flags, self.logpath, self.bgpid = scenario, flags, log, bgpid
         self.cwd = os.getcwd()
+        self.ppid0 = os.getppid()     # батько на старті: зміна батька = осиротіли (на macOS і Linux це reparent)
         self.model = self.flag('--model')
         self.mode = self.flag('--permission-mode')
         self.resume = self.flag('--resume')
@@ -65,7 +67,7 @@ class Fake:
                 f.write(json.dumps({'kind': kind, 'msg': msg}) + '\n')
 
     def die(self, why):
-        """Як справжній `claude` на поганих прапорах чи вході: повідомлення в stderr і вихід 1, до будь-якого виводу."""
+        """Повідомлення в stderr і вихід 1, до будь-якого виводу. Для поганого рядка stdin це припущення (перевірити вручну на справжньому CLI); для прапорів — типова поведінка."""
         self.log('bad-flag' if why.startswith('flag:') else 'bad-input', why)
         sys.stderr.write('Error: ' + why + '\n')
         sys.exit(1)
@@ -110,7 +112,7 @@ class Fake:
         ids = [self.uid(), self.uid()]
         for hid in ids:
             self.sysrow('hook_started', hook_id=hid, hook_name='SessionStart:startup', hook_event='SessionStart')
-        if not self.hooks_off():
+        if not self.hooks_off():                   # припущення (перевірити вручну на справжньому CLI): з вимкненими хуками `hook_response` немає
             for hid in ids:
                 self.sysrow('hook_response', hook_id=hid, hook_name='SessionStart:startup', hook_event='SessionStart', output='', stdout='', stderr='',
                             exit_code=0, outcome='success')
@@ -216,16 +218,17 @@ class Fake:
         self.log('perm-tool', self.flag('--permission-prompt-tool'))
         env = dict(os.environ)
         env.update(cfg.get('env') or {})
-        self.bridge = subprocess.Popen([cfg['command']] + cfg['args'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, bufsize=0)
+        self.bridge = subprocess.Popen([cfg['command']] + cfg['args'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'fake', 'version': '0'}})
         self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}).encode() + b'\n')
+        self.bridge.stdin.flush()
         self.rpc('tools/list', {})
 
     def bridge_line(self):
         """Рядок від моста з обмеженим очікуванням: щопівсекунди дивиться, чи не осиротіли (батько пішов), щоб не висіти вічно."""
         fd = self.bridge.stdout.fileno()
         while b'\n' not in self.rbuf:
-            if os.getppid() == 1:
+            if os.getppid() != self.ppid0:
                 os._exit(96)
             ready, _, _ = select.select([fd], [], [], 0.5)
             if ready:
@@ -239,6 +242,7 @@ class Fake:
     def rpc(self, method, params):
         self.rid += 1
         self.bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': self.rid, 'method': method, 'params': params}).encode() + b'\n')
+        self.bridge.stdin.flush()
         while True:
             msg = json.loads(self.bridge_line())
             if msg.get('id') == self.rid:
@@ -270,12 +274,14 @@ class Fake:
         if self.bridge is not None:
             try:
                 self.bridge.stdin.close()
+            except OSError:
+                pass
+            try:
                 self.bridge.wait(2)
-            except Exception:  # noqa: BLE001 — міст не вийшов за EOF: прибираємо свого нащадка
-                try:
-                    self.bridge.kill()
-                except OSError:
-                    pass
+            except subprocess.TimeoutExpired:      # міст не вийшов за EOF: прибираємо свого нащадка
+                self.log('bridge-no-eof', self.bridge.pid)
+                self.bridge.kill()
+                self.bridge.wait(1)
 
     # ---------- хід ----------
 
@@ -294,7 +300,7 @@ class Fake:
     def op_wait(self, op):
         while True:
             time.sleep(0.05)
-            if os.getppid() == 1:                  # батько пішов: нікому нас зупиняти
+            if os.getppid() != self.ppid0:         # батько пішов: нікому нас зупиняти
                 os._exit(96)
 
     def op_crash(self, op):
@@ -392,6 +398,8 @@ class Fake:
             self.stop_bridge()
 
     def check_flags(self):
+        if '-p' not in self.flags:
+            self.die('flag: -p is required')
         for name, want in (('--input-format', 'stream-json'), ('--output-format', 'stream-json')):
             if self.flag(name) != want:
                 self.die(f'flag: {name} {want} is required')
@@ -401,7 +409,7 @@ class Fake:
             self.die('flag: bad --permission-mode ' + self.mode)
 
     def user_line(self, line):
-        """Рядок із stdin: порожній пропускається (не хід), чужої форми — вихід 1, як справжній на зламаному вході."""
+        """Рядок із stdin: порожній пропускається (не хід), чужої форми — вихід 1: це припущення (перевірити вручну на справжньому CLI)."""
         if not line.strip():
             return False
         try:
