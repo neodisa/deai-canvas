@@ -450,12 +450,12 @@ class Tools:
         на той пін (крок 0). Відповідь MCP називає пін повністю. Неоднозначний чи невідомий префікс — пропуск (відмову дає сам inbox)."""
         ib, task = self._local_task(tid)
         try:
-            pins = agent_counts.read_local(task)
+            pins = [p for p in agent_counts.read_local(task) if isinstance(p, dict) and isinstance(p.get('id'), str)]
         finally:
             ib.spaces.clear_request_space()
         out = []
         for pre in prefixes:
-            hit = [p for p in pins if isinstance(p.get('id'), str) and pre and p['id'].startswith(pre)]
+            hit = [p for p in ib._match(pins, pre.strip().lower()) if ib._is_open(p)]     # той самий добір, що в inbox: регістр, MIN_PREFIX, лише відкриті
             if len(hit) == 1:
                 seq = (hit[0].get('meta') or {}).get('seq')
                 out.append({'id': hit[0]['id'], 'n': seq if isinstance(seq, (int, str)) else None})
@@ -463,15 +463,17 @@ class Tools:
 
     def t_comment_reply(self, args):
         tid = self._task(args)
+        refs = self._pin_refs(tid, [str(args.get('id', ''))])      # до виклику: після нього пін уже може бути закритий
         res = self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'])
-        return dict(res, pins=self._pin_refs(tid, [str(args.get('id', ''))]))
+        return dict(res, pins=refs)
 
     def t_comment_resolve(self, args):
         tid, ids = self._task(args), args.get('ids')
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise ToolError('ids must be a list of pin ids', 'bad-ids', 'comments')
+        refs = self._pin_refs(tid, ids)                            # до виклику: після нього піни вже закриті
         res = self._inbox_run(['--task', tid, 'resolve', *ids, f'--reason={args.get("reason", "")}'])
-        return dict(res, pins=self._pin_refs(tid, ids))
+        return dict(res, pins=refs)
 
     def t_flow_edit(self, args):
         tid, eid, action, text = self._task(args), str(args.get('id', '')), args.get('action'), args.get('text', '')

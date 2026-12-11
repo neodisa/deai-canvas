@@ -274,6 +274,21 @@ class Collect(SpaceCase):
         d = st.collect(self.entry, version='0.44.0', view=None, team=self.team)
         self.assertEqual(d['waiting']['local'], 1)             # лишився лише c3: a1 у пачці, b2 у ході, що йде
 
+    def test_a_missing_broken_or_malformed_batch_file_changes_nothing(self):
+        _write(os.path.join(self.task_dir, '.dc-local-comments.json'), [{'id': 'a1', 'status': 'open', 'text': 'x'}, {'id': 'b2', 'status': 'open', 'text': 'y'}])
+        path = os.path.join(self.task_dir, '.dc-agent-batch.json')
+        for name, content in (('missing', None), ('not json', '{nope'),
+                              ('no pins', {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running'}]}),
+                              ('int pins', {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running', 'pins': 5}]})):
+            with self.subTest(name):
+                if content is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    _write(path, content)
+                d = st.collect(self.entry, version='0.44.0', view=None, team=self.team)
+                self.assertEqual(d['waiting']['local'], 2)
+
     def test_pins_of_a_finished_turn_count_again(self):
         _write(os.path.join(self.task_dir, '.dc-local-comments.json'), [{'id': 'a1', 'status': 'open', 'text': 'x'}])
         _write(os.path.join(self.task_dir, '.dc-agent-batch.json'),

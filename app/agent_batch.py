@@ -104,6 +104,8 @@ class BatchStore:
         d = d if isinstance(d, dict) else {}
         pend = [i for i in d.get('pending', []) if isinstance(i, str) and ID_RE.fullmatch(i)] if isinstance(d.get('pending'), list) else []
         turns = [t for t in d.get('turns', []) if isinstance(t, dict) and t.get('state') in STATES] if isinstance(d.get('turns'), list) else []
+        # `pins` ходу — список імен: усе інше (нема, число, рядок) читається як `[]`, зайве в списку відкидається; файл на диску не чіпаємо
+        turns = [dict(t, pins=[p for p in t['pins'] if isinstance(p, str)] if isinstance(t.get('pins'), list) else []) for t in turns]
         return {'v': 1, 'pending': list(dict.fromkeys(pend)), 'turns': turns, 'adopted': d.get('adopted') is True}
 
     def _save(self, d):

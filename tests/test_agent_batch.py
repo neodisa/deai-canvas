@@ -422,6 +422,24 @@ class Claimed(unittest.TestCase):
     def test_no_file_means_nothing_claimed(self):
         self.assertEqual(ab.claimed(tempfile.mkdtemp()), set())
 
+    def _turn(self, tid, **kw):
+        return dict({'id': tid, 'chat': 'a-1', 'text': '', 'at': 1, 'state': 'running', 'results': {}, 'hashes': {}}, **kw)
+
+    def test_a_malformed_turn_record_is_read_safely_and_the_others_stay(self):
+        good = self._turn('t-good', pins=['c-9'])
+        for name, bad in (('no pins', self._turn('t-bad')), ('int', self._turn('t-bad', pins=5)),
+                          ('string', self._turn('t-bad', pins='abc')), ('nested', self._turn('t-bad', pins=[[1], 'c-1']))):
+            with self.subTest(name):
+                with open(os.path.join(self.d, ab.BATCH_FILE), 'w', encoding='utf-8') as f:
+                    json.dump({'v': 1, 'pending': [], 'turns': [bad, good]}, f)
+                want = {'c-1', 'c-9'} if name == 'nested' else {'c-9'}
+                self.assertEqual(ab.claimed(self.d, alive=ALIVE), want)
+                self.assertEqual([t['id'] for t in self.s.snapshot()['turns']], ['t-bad', 't-good'])
+                self.assertEqual(self.s.snapshot()['turns'][1]['pins'], ['c-9'])
+                self.assertEqual(self.s.snapshot()['turns'][0]['pins'], ['c-1'] if name == 'nested' else [])
+                self.assertEqual(self.s.add(['c-7']), ['c-7'])       # писач теж не падає на такому записі
+                self.s.remove(['c-7'])
+
 
 if __name__ == '__main__':
     unittest.main()

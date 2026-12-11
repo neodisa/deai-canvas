@@ -495,6 +495,27 @@ class Live(base.Fixture):
         got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
         self.assertEqual(got, {'aaaaaaaa-1': True, 'bbbbbbbb-2': False})
 
+    def test_comments_survive_a_malformed_batch_file(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        path = os.path.join(self.x_dir, '.dc-agent-batch.json')
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        for content in ('{nope', {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running'}]},
+                        {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running', 'pins': 5}]}):
+            _write(path, content)
+            got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
+            self.assertEqual(got, {'aaaaaaaa-1': False, 'bbbbbbbb-2': False})
+            self.assertEqual(self.ok('state')['waiting']['local'], 2)
+
+    def test_pin_refs_match_the_way_inbox_does(self):
+        self.pins(self.pin('cccccc-open-1'), self.pin('cccccc-shut-2', status='resolved'), self.pin('ab-1'), self.pin('ab-2'))
+        refs = lambda *p: [r['id'] for r in self.tools._pin_refs('x', list(p))]       # noqa: E731
+        self.assertEqual(refs('cccccc'), ['cccccc-open-1'], 'a closed sibling does not make the prefix ambiguous')
+        self.assertEqual(refs('CCCCCC'), ['cccccc-open-1'], 'the prefix is case-insensitive, like inbox')
+        self.assertEqual(refs('ab'), [], 'below MIN_PREFIX only a full id matches')
+        self.assertEqual(refs('ab-1'), ['ab-1'])
+        r = self.ok('comment_reply', id='CCCCCC', text='Це про кнопку?')
+        self.assertEqual([p['id'] for p in r['pins']], ['cccccc-open-1'])
+
     def test_reply_and_resolve_answers_name_the_full_pin_id_and_number(self):
         pin = self.pin('cccccccc-3-long-tail')
         pin['meta']['seq'] = 7
