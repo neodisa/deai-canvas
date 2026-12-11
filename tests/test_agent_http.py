@@ -600,7 +600,13 @@ class AgentHttp(Http):
             self.addCleanup(s.close)
             s.sendall((f'POST /api/agent/way HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {self.base}\r\nSec-Fetch-Site: same-origin\r\n'
                        f'X-Deai-UI: {serve.UI_TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {value}\r\n\r\n').encode())
-            raw = s.recv(4096).decode()
+            chunks = []
+            while True:                      # заголовки й тіло відмови — два окремі записи: читаємо, доки сервер не закриє зʼєднання (`Connection: close`)
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            raw = b''.join(chunks).decode()
             self.assertRegex(raw.split('\r\n')[0], r'^HTTP/1\.[01] 400 ', value)
             self.assertIn('"bad-request"', raw, value)
 
