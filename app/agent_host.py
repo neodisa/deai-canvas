@@ -15,7 +15,7 @@ SYSTEM_PROMPT = (
     'You are running inside Deai Canvas agent mode, started by the designer from the canvas. Task: {title} ({task}).\n'
     'Start with the deai `state` tool, then work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when '
     'the change is made, or comment_reply with a question when you need the designer. Never leave a pin without an answer.\n'
-    'Pass task "{task}" in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\n'
+    'Pass task {task} in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\n'
     'Ask the designer through the question tool, never in a code comment. The designer sees the canvas, not a terminal.\n'
     'The canvas reports your state itself: do not call the heartbeat tool.\n'
     "The canvas's /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")
@@ -30,7 +30,10 @@ class CanvasHost:
         self._beat, self._sync, self._tasks_of = beat, sync, tasks_of
 
     def _entry(self, space):
-        return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+        try:
+            return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+        except spaces.SpacesError:  # реєстр нечитний — «такого простору нема», а не виняток
+            return None
 
     def task(self, space, task):
         entry = self._entry(space)
@@ -59,12 +62,14 @@ class CanvasHost:
     def system_prompt(self, space, task):
         t = self.task(space, task) or {}
         title = json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False)
+        tj = json.dumps(agent_batch.one(task, 64), ensure_ascii=False)
         guide = ''
         try:
-            guide = self._guide(space)
+            g = self._guide(space)
+            guide = g if isinstance(g, str) else ''
         except Exception:  # noqa: BLE001 — без гайда агент працює: гайд доступний йому й через інструмент `guide`
             pass
-        text = SYSTEM_PROMPT.format(title=title, task=agent_batch.one(task, 64))
+        text = SYSTEM_PROMPT.format(title=title, task=tj)
         return text + ('\n\n' + guide if guide else '')
 
     def skills_line(self, space):
@@ -83,8 +88,10 @@ class CanvasHost:
         """Чи працює зараз ЗОВНІШНІЙ агент над задачею: свіже «працює» не від нашого чату (хук чи MCP у вікні дизайнера). Удар іншого простору
         не рахується (з 0.43.1 удари прив'язані до простору); удар без простору (мод) — рахується. Канвас такий хід не блокує, лише попереджає."""
         now = time.time()
+        # ключі задачі: її id і ключ Jira з рядка задачі (як `serve.claude_view`): зовнішній агент б'є під тим, що йому дали
+        keys = {k for k in (task, (self.task(space, task) or {}).get('jira')) if k and isinstance(k, str)}
         for b in list(self._beats().values()):
-            if (b.get('task') == task and b.get('space') in (None, space) and b.get('source') != 'runner'
+            if (b.get('task') in keys and b.get('space') in (None, space) and b.get('source') != 'runner'
                     and b.get('status') == 'in_progress' and now - (b.get('at') or 0) <= self._ttl(b)):
                 return True
         return False
