@@ -577,5 +577,48 @@ class Hardening(unittest.TestCase):
         self.assertEqual(out[1]['results'], [{'pin': 'c-1', 'r': 'done'}])
 
 
+class FiniteNumbers(unittest.TestCase):
+    """Число з рядка `claude`, що не є скінченним (`NaN`, `Infinity` дозволяє розбір JSON у Python), не доходить до події: поле відкидається, кадр SSE не падає."""
+    NAN, INF = float('nan'), float('inf')
+
+    def frame_ok(self, events):
+        for e in events:
+            ev.sse_frame(dict(e, seq=1))
+
+    def test_a_rate_event_loses_only_its_non_finite_fields(self):
+        n, out = norm()
+        n.feed('line', {'type': 'rate_limit_event', 'rate_limit_info': {'status': 'allowed', 'resetsAt': self.NAN, 'rateLimitType': self.INF, 'utilization': self.INF}})
+        n.feed('line', {'type': 'rate_limit_event', 'rate_limit_info': {'status': {'x': self.INF, 'y': 1}, 'resetsAt': 7, 'rateLimitType': 'five_hour'}})
+        self.assertEqual([e['rate'] for e in out], [{'status': 'allowed'}, {'status': {'y': 1}, 'resetsAt': 7, 'type': 'five_hour'}])
+        self.frame_ok(out)
+
+    def test_a_turn_end_loses_non_finite_extras_and_keeps_the_rest(self):
+        n, out = norm()
+        n.feed('turn_end', {'stopReason': 'end_turn', 'error': None, 'cancelled': False, 'usage': {'output_tokens': self.NAN, 'input_tokens': 3, 'deep': [1, self.INF]},
+                            'cost': self.NAN, 'denials': self.INF, 'contextWindow': -self.INF})
+        e = out[0]
+        self.assertEqual((e['usage'], 'cost' in e, 'denials' in e, 'contextWindow' in e, e['stopReason']), ({'input_tokens': 3, 'deep': [1]}, False, False, False, 'end_turn'))
+        self.frame_ok(out)
+
+    def test_cards_and_states_that_pass_through_are_cleaned(self):
+        n, out = norm()
+        n.feed('permission', {'request': '1', 'input': {'a': self.NAN, 'b': 'ok'}})
+        n.feed('state', {'state': 'idle', 'x': [self.INF]})
+        self.assertEqual((out[0]['input'], out[1]['x']), ({'b': 'ok'}, []))
+        self.frame_ok(out)
+
+    def test_a_config_event_is_cleaned(self):
+        n, out = norm()
+        n.feed('config', {'sessionId': 's', 'model': self.NAN, 'mode': 'plan', 'effort': None, 'held': {'a': self.INF, 'b': 1}, 'pending': {}})
+        self.assertEqual((out[0]['held'], 'model' in out[0], out[0]['mode']), ({'b': 1}, False, 'plan'))
+        self.frame_ok(out)
+
+    def test_a_plan_entry_status_is_cleaned(self):
+        n, out = norm()
+        n.feed(*tool_use('t1', 'TodoWrite', todos=[{'content': 'a', 'status': self.NAN}, {'content': 'b', 'status': 'done'}]))
+        self.assertEqual(out[0]['entries'], [{'content': 'a', 'status': None}, {'content': 'b', 'status': 'done'}])
+        self.frame_ok(out)
+
+
 if __name__ == '__main__':
     unittest.main()

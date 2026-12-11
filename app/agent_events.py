@@ -75,6 +75,21 @@ def _finite(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+_DROP = object()
+
+
+def _clean(v):
+    """Копія значення з рядка `claude` без нескінченних і `NaN` чисел (Python-розбір JSON їх приймає, а `sse_frame` і журнал — ні): у словнику й списку такі
+    значення відкидаються, а голе число дає `_DROP`."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return _DROP
+    if isinstance(v, dict):
+        return {k: c for k, x in v.items() if (c := _clean(x)) is not _DROP}
+    if isinstance(v, (list, tuple)):
+        return [c for x in v if (c := _clean(x)) is not _DROP]
+    return v
+
+
 def _copy_results(v):
     """Копія `results` для події: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці."""
     if isinstance(v, dict):
@@ -190,10 +205,10 @@ class Normaliser:
             return self._line(p)
         self.flush()
         if kind in ('state', 'error', 'closed', 'permission', 'ask', 'permission.done', 'ask.done'):
-            self._emit(dict(p, type=kind))
+            self._emit(_clean(dict(p, type=kind)))
         elif kind == 'config':
-            self._config = {'type': 'config', 'sessionId': p.get('sessionId'), 'model': p.get('model'), 'mode': p.get('mode'), 'effort': p.get('effort'),
-                            'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})}
+            self._config = _clean({'type': 'config', 'sessionId': p.get('sessionId'), 'model': p.get('model'), 'mode': p.get('mode'), 'effort': p.get('effort'),
+                                   'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})})
             self._emit_config()
         elif kind == 'turn_end':
             self._turn_end(p)
@@ -221,7 +236,7 @@ class Normaliser:
         for k in ('usage', 'cost', 'denials', 'contextWindow'):
             if k in p:
                 ev[k] = p[k]
-        self._emit(ev)
+        self._emit(_clean(ev))
 
     # ---------- рядки stream-json ----------
 
@@ -259,7 +274,11 @@ class Normaliser:
             if not isinstance(o.get('rate_limit_info'), dict):
                 return self._drifted()
             info = o['rate_limit_info']
-            self._rate = {'status': info.get('status'), 'resetsAt': info.get('resetsAt'), 'type': info.get('rateLimitType')}
+            self._rate = {}
+            for k, src in (('status', 'status'), ('resetsAt', 'resetsAt'), ('type', 'rateLimitType')):
+                c = _clean(info.get(src))
+                if c is not _DROP:
+                    self._rate[k] = c
             self._emit_usage(None)
         else:
             self.unknown += 1
@@ -317,7 +336,7 @@ class Normaliser:
             return
         inp = b.get('input') if isinstance(b.get('input'), dict) else {}
         if name == 'TodoWrite':
-            todos = [{'content': agent_policy.clean_text(str(t.get('content') or t.get('subject') or ''), 200), 'status': t.get('status')}
+            todos = [{'content': agent_policy.clean_text(str(t.get('content') or t.get('subject') or ''), 200), 'status': None if (st := _clean(t.get('status'))) is _DROP else st}
                      for t in inp.get('todos') or [] if isinstance(t, dict)]
             self._emit({'type': 'plan', 'entries': todos[:PLAN_MAX]})
             return
