@@ -446,6 +446,13 @@ class Proc(unittest.TestCase):
         self.assertEqual(([o['type'] for o in self.lines], s.late), (['a'], 1))
         self.assertEqual(self.exits[0]['late'], 0)
 
+    def test_a_late_init_line_changes_nothing(self):
+        s = self.stream('import sys\nsys.stdout.write(\'{"type":"a"}\\n\')')
+        self.assertTrue(wait_for(lambda: self.exits))
+        s._dispatch(b'{"type":"system","subtype":"init","session_id":"late-id"}\n')
+        s._dispatch(b'{"type":"result"}\n')
+        self.assertEqual((s.saw_init, s.saw_result, s.session_id, s.late), (False, False, None, 2))
+
     def test_deep_nesting_is_one_malformed_line_and_the_reader_goes_on(self):
         s = self.stream('import sys\nsys.stdout.write("[" * 200000 + "\\n" + \'{"type":"good"}\\n\')')
         self.assertTrue(wait_for(lambda: self.exits))

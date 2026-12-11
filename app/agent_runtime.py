@@ -199,7 +199,7 @@ class Runtime:
                     'auth': {'state': 'unknown', 'method': None}}
         if self.test_cmd():
             return {'state': 'ready', 'ready': True, 'claude': {'found': True, 'path': None, 'version': 'test', 'tested': TESTED_VERSION},
-                    'auth': {'state': 'logged-in', 'method': None}}
+                    'auth': {'state': 'logged-in', 'method': None}, 'seam': True}      # шов видно: «готово» тут не від справжнього `claude`
         with self._lock:
             hit = self._cache
             stale = fresh or hit is None or self._clock() - hit[0] > CACHE_S

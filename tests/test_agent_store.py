@@ -134,26 +134,26 @@ class Index(Base):
         return ix
 
     def test_a_stored_title_keeps_only_its_first_line(self):
-        ix = self._write_index([{'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'title': 'first\nsecond\nthird'}])
-        self.assertEqual(ix.get('g')['title'], 'first')
-        ix = self._write_index([{'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'title': '\n\n  \nlast'}])
-        self.assertEqual(ix.get('g')['title'].strip(), 'last')
+        ix = self._write_index([{'id': 'a-0000000000a1', 'space': 's', 'task': 't', 'provider': 'claude', 'title': 'first\nsecond\nthird'}])
+        self.assertEqual(ix.get('a-0000000000a1')['title'], 'first')
+        ix = self._write_index([{'id': 'a-0000000000a1', 'space': 's', 'task': 't', 'provider': 'claude', 'title': '\n\n  \nlast'}])
+        self.assertEqual(ix.get('a-0000000000a1')['title'].strip(), 'last')
 
     def test_every_row_is_normalised_on_read_and_never_written_back_dirty(self):
-        good = {'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 50}
-        bad = {'id': 'b', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 'x', 'createdAt': True, 'mode': 'bypassPermissions',
+        good = {'id': 'a-0000000000a1', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 50}
+        bad = {'id': 'a-0000000000b1', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 'x', 'createdAt': True, 'mode': 'bypassPermissions',
                'model': '--x', 'effort': 5, 'sessionId': '--print', 'always': 'Write', 'title': 7, 'preview': ['p'], 'bogus': 'y'}
-        ix = self._write_index([good, bad, {'id': 'c', 'space': ['x'], 'task': 't', 'provider': 'claude'}, {'id': 'd', 'space': 's', 'task': 't'},
+        ix = self._write_index([good, bad, {'id': 'a-0000000000c1', 'space': ['x'], 'task': 't', 'provider': 'claude'}, {'id': 'a-0000000000d1', 'space': 's', 'task': 't'},
                                 {'id': 5, 'space': 's', 'task': 't', 'provider': 'claude'}, 'junk', {'space': 's'}])
-        self.assertEqual([r['id'] for r in ix.list('s', 't')], ['g', 'b'])                  # рядки без валідних space/task/provider/id відкинуті; сортування не падає
-        row = ix.get('b')
+        self.assertEqual([r['id'] for r in ix.list('s', 't')], ['a-0000000000a1', 'a-0000000000b1'])                  # рядки без валідних space/task/provider/id відкинуті; сортування не падає
+        row = ix.get('a-0000000000b1')
         self.assertEqual((row['updatedAt'], row['createdAt'], row['mode'], row['model'], row['effort'], row['sessionId'], row['always'], row['title'], row['preview']),
                          (0, 0, 'acceptEdits', None, None, None, [], '', ''))
         self.assertNotIn('bogus', row)
-        self.assertEqual(ix.update('b', preview='ok')['mode'], 'acceptEdits')
+        self.assertEqual(ix.update('a-0000000000b1', preview='ok')['mode'], 'acceptEdits')
         with open(ix.path) as f:
             saved = json.load(f)['chats']
-        self.assertEqual([r['id'] for r in saved], ['g', 'b'])
+        self.assertEqual([r['id'] for r in saved], ['a-0000000000a1', 'a-0000000000b1'])
         self.assertTrue(all('bogus' not in r and r['mode'] in ('acceptEdits',) and r['model'] is None for r in saved))
 
     def test_create_validates_its_arguments(self):
@@ -224,6 +224,21 @@ class Index(Base):
             f.write('{not json')
         self.assertEqual(ix.list('s', 't'), [])
         self.assertEqual(ix.create('s', 't', 'claude', mode='plan')['space'], 's')
+
+
+class ChatIdShape(Base):
+    def test_created_ids_match_the_shape_and_other_ids_are_dropped_on_read(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        self.assertTrue(st.CHAT_ID_RE.fullmatch(a['id']), a['id'])
+        self.assertEqual(st.CHAT_ID_RE.pattern, 'a-[0-9a-f]{12}')
+        rows = json.load(open(ix.path))['chats']
+        for bad in ('../x', 'a-test', 'a-' + 'G' * 12, ''):
+            rows.append(dict(a, id=bad))
+        with open(ix.path, 'w') as f:
+            json.dump({'version': 1, 'chats': rows}, f)
+        self.assertEqual([r['id'] for r in ix.list('s', 't')], [a['id']])
+        self.assertIsNone(ix.get('../x'))
 
 
 if __name__ == '__main__':

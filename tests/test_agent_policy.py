@@ -332,5 +332,33 @@ class Questions(unittest.TestCase):
         self.assertEqual(len(out), 4000)
 
 
+class PlanReviewPins(unittest.TestCase):
+    def test_the_bridge_script_and_the_policy_say_the_same_thing(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('deai_permission_mcp_pin', os.path.join(ROOT, 'bin', 'deai-permission-mcp.py'))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        self.assertEqual(script.DENY_TEXT, ap.UNREACHABLE_MESSAGE)
+        body = json.loads(script.deny_text())
+        self.assertEqual(body, ap.deny(ap.UNREACHABLE_MESSAGE))
+        sent = []
+        script.send = sent.append
+        script.ask_canvas = lambda args: script.deny_text()
+        script.call(7, {'arguments': {}})
+        self.assertEqual(sent, [{'jsonrpc': '2.0', 'id': 7, 'result': ap.mcp_result(body)}])
+
+    def test_exit_plan_mode_never_gets_an_always_rule(self):
+        self.assertEqual(ap.NEVER_ALWAYS, frozenset({'ExitPlanMode'}))
+
+    def test_cleaning_a_huge_text_is_bounded(self):
+        import time
+        t0 = time.monotonic()
+        out = ap.clean_text('x' * 15_000_000)
+        self.assertEqual((len(out), out[-1]), (ap.TEXT_MAX, '…'))
+        card = ap.describe(req('Bash', {'command': 'y' * 15_000_000}), '/tmp')
+        self.assertEqual((card['overflow'], card['truncated'], len(card['full'])), (True, True, ap.TEXT_MAX))
+        self.assertLess(time.monotonic() - t0, 0.2)
+
+
 if __name__ == '__main__':
     unittest.main()

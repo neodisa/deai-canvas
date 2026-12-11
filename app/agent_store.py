@@ -4,6 +4,7 @@
 """
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -15,6 +16,7 @@ from atomic_io import atomic_write_json
 PROVIDERS = ('claude',)
 OPTION_KEYS = ('model', 'effort')
 PREVIEW_MAX = 120
+CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
 ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
 TITLE_MAX = 80
 _LOCK = threading.Lock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
@@ -99,7 +101,7 @@ class ChatIndex:
     @staticmethod
     def _norm(r):
         """Рядок індексу з диска не довіряємо: перебудований лише зі знайомих ключів; без валідних id/space/task/provider — відкинуто."""
-        if not isinstance(r, dict) or any(not isinstance(r.get(k), str) for k in ('id', 'space', 'task', 'provider')):
+        if not isinstance(r, dict) or any(not isinstance(r.get(k), str) for k in ('id', 'space', 'task', 'provider')) or not CHAT_ID_RE.fullmatch(r['id']):
             return None
         num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else 0  # noqa: E731
         return {'id': r['id'], 'space': r['space'], 'task': r['task'], 'provider': r['provider'],

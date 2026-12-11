@@ -278,16 +278,16 @@ class Stream:
         if not isinstance(obj, dict):
             self.malformed += 1
             return
+        with self._glock:
+            if self._exited:
+                self.late += 1
+                return
         if obj.get('type') == 'system' and obj.get('subtype') == 'init':
             self.saw_init = True
             if isinstance(obj.get('session_id'), str):
                 self.session_id = obj['session_id']
         elif obj.get('type') == 'result':
             self.saw_result = True
-        with self._glock:
-            if self._exited:
-                self.late += 1
-                return
         try:
             self._on_line(obj)
         except Exception:  # noqa: BLE001 — обробник не валить читача

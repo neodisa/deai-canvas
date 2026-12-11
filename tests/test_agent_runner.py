@@ -93,7 +93,7 @@ class Harness:
                             interrupt_wait_s=interrupt_wait_s,
                             environ={'HOME': self.home, 'PATH': os.environ.get('PATH', ''), 'ANTHROPIC_API_KEY': 'sk-x', 'CLAUDE_CODE_ENTRYPOINT': 'x',
                                      'CLAUDE_FOO': '1', 'AI_AGENT': 'a', 'HTTPS_PROXY': 'http://proxy.example:3128'})
-        self.spec = spec or ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir=self.task, session_id=session_id)
+        self.spec = spec or ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir=self.task, session_id=session_id)
         self.spec.task_dir = self.task
         tc.addCleanup(self._reap)                                    # виконається ПІСЛЯ chat.close: те, що тест навмисно зламав (підмінений вихід), не лишається жити
         self.chat = ar.Chat(self.spec, self.deps, self.sink)
@@ -216,7 +216,7 @@ class Spawn(unittest.TestCase):
         self.assertNotIn('--settings', h.argvs()[0])
 
     def test_stored_model_and_effort_become_flags_and_are_confirmed_by_init(self):
-        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='plan', model='sonnet', effort='high')
+        spec = ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', mode='plan', model='sonnet', effort='high')
         h = Harness(self, 'handshake', spec=spec)
         h.open()
         h.go()
@@ -489,7 +489,7 @@ class Config(unittest.TestCase):
         h = Harness(self, 'handshake')
         h.open()
         for cid, v in (('mode', 'bypassPermissions'), ('mode', 'dontAsk'), ('mode', 'default'), ('model', '--dangerously'), ('model', ''), ('model', 5),
-                       ('effort', 'a b'), ('fast', 'on'), ('nope', 'x')):
+                       ('effort', 'a b'), ('fast', 'on'), ('nope', 'x'), ('mode', []), ('mode', {})):
             with self.assertRaises(ValueError, msg=(cid, v)):
                 h.chat.set_config(cid, v)
 
@@ -511,7 +511,7 @@ class Config(unittest.TestCase):
         self.assertIsNone(h.chat._stream)
 
     def test_the_cli_default_mode_name_is_accepted_for_manual(self):
-        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='manual')
+        spec = ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', mode='manual')
         h = Harness(self, 'handshake', spec=spec)
         h.open()
         h.go()
@@ -812,7 +812,7 @@ class Processes(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not alive(pid), 6), 'close не блокує: процес іде в робочому потоці')
         self.assertEqual((h.chat.state, h.of('error'), ended), ('closed', [], ['aborted_streaming']))
         self.assertEqual(h.of('turn_end')[0]['cancelled'], True)
-        self.assertFalse(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')))
+        self.assertFalse(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-00000000000a.mcp.json')))
 
     def test_close_denies_open_asks_and_a_late_ask_gets_a_denial_not_a_card(self):
         h = start_turn(self, 'perm_write')
@@ -1090,7 +1090,7 @@ class Review(unittest.TestCase):
         self.assertGreater(h.chat.last_event_at(), opened)
 
     def test_always_is_readable_seeded_and_survives_a_new_chat_object(self):
-        h = Harness(self, 'perm_write', spec=ar.ChatSpec(chat_id='a-seed', space='s', task='t', task_dir='x', always=('Write',)))
+        h = Harness(self, 'perm_write', spec=ar.ChatSpec(chat_id='a-00000000000b', space='s', task='t', task_dir='x', always=('Write',)))
         self.assertEqual(h.chat.always(), ['Write'])
         h.open()
         h.go()
@@ -1414,7 +1414,7 @@ class Additions(unittest.TestCase):
 
     def test_always_entries_never_reach_the_command_line_or_the_config_file(self):
         names = ('Write', 'Bash', 'mcp__deai__flow_edit')
-        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', always=names)
+        spec = ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', always=names)
         h = Harness(self, 'perm_write', spec=spec)
         h.open()
         h.go()
@@ -1470,7 +1470,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertTrue(finished.wait(8))
         time.sleep(0.1)
         self.assertEqual((h.chat.pid(), h.chat._secret._value, h.chat.state), (b, secret, 'idle'))
-        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')), 'файл B на місці')
+        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-00000000000a.mcp.json')), 'файл B на місці')
         self.assertFalse(h.chat._bridge._closed, 'реєстр B відкритий')
         self.assertEqual([e['kind'] for e in h.of('error')], ['process'], 'одна помилка, від A')
 
@@ -1484,7 +1484,7 @@ class ReviewFixes(unittest.TestCase):
         h.chat._on_exit(old, {'code': 1, 'signal': None, 'saw_init': True, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0})
         self.assertEqual((h.chat.pid(), h.chat._secret._value, h.chat.state, h.chat._bridge._closed), (b, secret, 'idle', False))
         self.assertEqual(h.of('error'), [])
-        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')))
+        self.assertTrue(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-00000000000a.mcp.json')))
 
     # ---------- 2. один процес на чат крізь close + open ----------
 
@@ -1822,7 +1822,7 @@ class Install(unittest.TestCase):
         events = []
         canvas = CanvasStub(lambda: chat)
         self.addCleanup(canvas.stop)
-        spec = ar.ChatSpec(chat_id='a-x', space='s', task='t', task_dir=task)
+        spec = ar.ChatSpec(chat_id='a-00000000000c', space='s', task='t', task_dir=task)
         chat = ar.Chat(spec, ar.Deps(home=d, launch_argv=rt.launch_argv, claude_path=rt.claude_path, mcp_servers=lambda: [], system_prompt=lambda: 'p',
                                      canvas_port=lambda: canvas.port, environ=env), lambda k, p: events.append(k))
         self.addCleanup(chat.close)
@@ -1830,6 +1830,59 @@ class Install(unittest.TestCase):
         chat.run_turn('hi')
         self.assertTrue(wait_for(lambda: 'turn_end' in events))
         self.assertEqual(spec.session_id, SID)
+
+
+class PlanReviewFixes(unittest.TestCase):
+    """Правки плану-огляду A1: сесія лише з валідного init, «Завжди» не для виходу з плану, `gone` лише після збійного виходу, форма id чату."""
+
+    def test_an_init_with_a_session_id_that_could_pass_for_a_flag_does_not_replace_a_good_one(self):
+        for bad in ('-x', 'a b', '', 5):
+            sc = {'init': {'session_id': bad}, 'turns': [[{'op': 'text', 'chunks': ['hi']}], [{'op': 'text', 'chunks': ['two']}]]}
+            h = Harness(self, sc, session_id=SID)
+            h.open()
+            h.go('one')
+            self.assertTrue(h.wait_kind('turn_end'), bad)
+            self.assertEqual(h.spec.session_id, SID, bad)
+            h.chat.set_config('mode', 'plan')
+            self.assertTrue(wait_for(lambda: h.chat._stream is None))
+            h.go('two')
+            self.assertTrue(h.wait_kind('turn_end', 2), bad)
+            self.assertEqual(h.flag('--resume'), SID, bad)
+
+    def test_always_on_exit_plan_mode_is_an_allow_once(self):
+        sc = {'turns': [[{'op': 'tool', 'id': 'toolu_p', 'name': 'ExitPlanMode', 'input': {'plan': 'p'}, 'permission': True, 'result': 'ok'},
+                         {'op': 'text', 'chunks': ['ok']}]]}
+        h = start_turn(self, sc)
+        c = card(h)
+        self.assertEqual(c['tool'], 'ExitPlanMode')
+        h.chat.answer_permission(c['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        body = fake_bridge_answers(h)['toolu_p']['body']
+        self.assertEqual(body['behavior'], 'allow')
+        self.assertNotIn('updatedPermissions', body)
+        self.assertEqual(h.chat.always(), [])
+        self.assertEqual(h.of('permission.done')[0]['outcome'], 'allow_once')
+
+    def test_a_pre_init_exit_with_code_zero_is_a_process_error_not_gone(self):
+        h = Harness(self, 'handshake', session_id=SID)
+        h.open()
+        stream = h.chat._stream
+        h.chat._turn = {'done': False, 'on_end': None, 'stop': threading.Event(), 'sent': stream}
+        h.chat.state = 'running'
+        h.chat._on_exit(stream, {'code': 0, 'signal': None, 'saw_init': False, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0})
+        self.assertEqual([e['kind'] for e in h.of('error')], ['process'])
+        stream.stop()
+
+    def test_a_chat_id_outside_the_index_shape_is_refused(self):
+        for bad in ('../x', 'a-test', 'a-' + '0' * 11, 'a-' + '0' * 13, 'A-' + '0' * 12, ''):
+            with self.assertRaises(ValueError, msg=bad) as cm:
+                ar.Chat(ar.ChatSpec(chat_id=bad, space='s', task='t', task_dir='x'), ar.Deps(home='h', launch_argv=lambda: None, claude_path=lambda: None,
+                        mcp_servers=lambda: [], system_prompt=lambda: '', canvas_port=lambda: 1), lambda k, p: None)
+            self.assertEqual(str(cm.exception), 'bad-chat')
+
+    def test_the_mode_sets_agree(self):
+        self.assertEqual(set(agent_stream.MODES), set(agent_policy.MODE_VALUES))
+        self.assertEqual(set(ar.MODE_INIT), set(agent_policy.MODE_VALUES))
 
 
 if __name__ == '__main__':

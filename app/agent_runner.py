@@ -14,6 +14,7 @@ import time
 import agent_bridge
 import agent_policy
 import agent_proc
+import agent_store
 import agent_stream
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -130,6 +131,8 @@ def clean_line(obj):
 
 class Chat:
     def __init__(self, spec, deps, sink):
+        if not (isinstance(spec.chat_id, str) and agent_store.CHAT_ID_RE.fullmatch(spec.chat_id)):
+            raise ValueError('bad-chat')       # id іде в імена файлів і логів
         self.spec, self.deps, self.sink = spec, deps, sink
         self.state = 'closed'
         self.held = {}                        # налаштування, змінені під час ходу: застосуємо після нього
@@ -349,7 +352,7 @@ class Chat:
         if config_id not in CONFIG_KEYS:
             raise ValueError('bad-config')
         if config_id == 'mode':
-            ok = value in agent_policy.MODE_VALUES
+            ok = isinstance(value, str) and value in agent_policy.MODE_VALUES        # нехешоване значення (`[]`, `{}`) — відмова, не TypeError
         else:
             ok = isinstance(value, str) and bool(agent_stream.VALUE_RE.fullmatch(value))
         if not ok:
@@ -423,8 +426,9 @@ class Chat:
             return False
         model = obj.get('model')
         with self._lock:
-            if isinstance(obj.get('session_id'), str):
-                self.spec.session_id = obj['session_id']
+            sid = obj.get('session_id')
+            if isinstance(sid, str) and agent_stream.VALUE_RE.fullmatch(sid):        # id, що став би прапором чи пробілом, не замінює добрий
+                self.spec.session_id = sid
             self.spec.mode = used['mode']
             if used.get('model') and isinstance(model, str) and used['model'] in model:      # записуємо лише підтверджене
                 self.spec.model = used['model']
@@ -468,7 +472,7 @@ class Chat:
                     t = self._turn
                     turn = t if t is not None and not t['done'] and t.get('sent') is stream else None      # хід, що ніс саме цей процес
                     cancelled = self._cancelled
-                    gone = stream.resumed and not info['saw_init'] and not info['stopping']
+                    gone = stream.resumed and not info['saw_init'] and not info['stopping'] and info['code'] != 0     # вихід із кодом 0 до init — не «сесію втрачено»
                     if turn is not None:
                         kind = None if cancelled else ('gone' if gone else 'process')       # «Стоп» до відповіді `claude` — не збій
                     elif gone:
@@ -706,8 +710,8 @@ class Chat:
         if w is None:
             raise KeyError(key)
         req = w.meta['req']
-        if kind == 'allow_always' and not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']):
-            kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило; інакше — дозвіл на раз
+        if kind == 'allow_always' and (not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
+            kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило й не є виходом з плану; інакше — дозвіл на раз
         if kind == 'allow_once':
             body = agent_policy.allow(req['input'])
         elif kind == 'allow_always':

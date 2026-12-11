@@ -21,6 +21,8 @@ AUTO_SERVER = 'deai'
 TOOL_NAME_RE = re.compile(r'[A-Za-z][A-Za-z0-9_.:-]{0,199}')
 TOOL_RE = re.compile(r'mcp__([A-Za-z0-9_-]+?)__([A-Za-z0-9_]+)')
 BUTTON_KINDS = ('allow_once', 'allow_always', 'reject_once')
+#: Інструменти, для яких «Завжди для цього» стає дозволом на раз: вихід з плану щоразу вирішує людина.
+NEVER_ALWAYS = frozenset({'ExitPlanMode'})
 EDIT_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
 READ_TOOLS = frozenset({'Read', 'Glob', 'Grep', 'LS', 'NotebookRead'})
 RUN_TOOLS = frozenset({'Bash', 'BashOutput', 'KillShell'})
@@ -40,7 +42,7 @@ class PolicyError(ValueError):
 
 def clean_text(s, cap=TEXT_MAX):
     """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка й табуляції), не довше `cap`."""
-    s = ''.join(ch for ch in str(s if s is not None else '') if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
+    s = ''.join(ch for ch in str(s if s is not None else '')[:cap * 2] if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
     return s if len(s) <= cap else s[:cap - 1] + '…'
 
 

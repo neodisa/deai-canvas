@@ -264,6 +264,14 @@ class Seam(Base):
             for bad in ('not json', '[]', '[1]', '"x"', '{}'):
                 self.assertEqual(self.runtime(environ={rt.TEST_CMD_ENV: bad}).launch_argv(), [self.claude], bad)
 
+    def test_the_snapshot_shows_when_the_seam_is_in_effect(self):
+        env = {'PATH': '/usr/bin', rt.TEST_CMD_ENV: self.FAKE}
+        with mock.patch.dict(os.environ, {'DC_NO_OVERVIEW': '1'}):
+            self.assertIs(self.runtime(environ=env).snapshot().get('seam'), True)
+            self.assertNotIn('seam', self.runtime(environ={'PATH': '/usr/bin'}).snapshot())
+        with mock.patch.dict(os.environ, {'DC_NO_OVERVIEW': '', 'DC_TASKS_FILE': ''}):
+            self.assertNotIn('seam', self.runtime(environ=env).snapshot())
+
 
 class DefaultRun(unittest.TestCase):
     def test_the_child_gets_a_closed_stdin(self):
