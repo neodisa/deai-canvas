@@ -110,15 +110,21 @@ def mcp_config(servers, perm):
 
 def write_private_json(path, doc):
     """Файл конфігу лише для власника (у ньому секрет мосту): пишеться в унікальний тимчасовий файл (0600, O_EXCL, без переходу за посиланням)
-    у тій самій теці й підміняє `path` атомарно; наявний файл чи символічне посилання на місці `path` замінюються, а не відкриваються."""
+    у тій самій теці й підміняє `path` атомарно; наявний файл чи символічне посилання на місці `path` замінюються, а не відкриваються.
+    Тека — приватна тека запусків викликача: її права звужуються до 0700."""
     d = os.path.dirname(path)
     os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(d, 0o700)
     tmp = os.path.join(d, '.%s.%d.%s.tmp' % (os.path.basename(path), os.getpid(), os.urandom(4).hex()))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        try:
+            os.fchmod(fd, 0o600)
+            f = os.fdopen(fd, 'w', encoding='utf-8')
+        except BaseException:
+            os.close(fd)                              # fdopen ще не став власником дескриптора
+            raise
+        with f:
             json.dump(doc, f)
             f.flush()
             os.fsync(f.fileno())
@@ -135,7 +141,7 @@ def user_line(content):
     """Рядок stdin (без кінцевого `\\n`): `content` — текст або список блоків `{"type":"text"}` / `{"type":"image","source":{base64…}}`.
     Інші блоки й чужі типи зображень — `ValueError('bad-content')`: у процес іде тільки те, що задокументовано."""
     if isinstance(content, str):
-        blocks, size = content, len(content)
+        blocks, size = content, 6 * len(content)
         if size == 0:
             raise ValueError('empty')
     else:
@@ -143,7 +149,7 @@ def user_line(content):
         for b in content if isinstance(content, list) else ():
             if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str):
                 blocks.append({'type': 'text', 'text': b['text']})
-                size += len(b['text'])
+                size += 6 * len(b['text'])                 # найгірший випадок екранування в ASCII: `\\uXXXX`
                 text_len += len(b['text'])
             elif isinstance(b, dict) and b.get('type') == 'image' and _image_ok(b.get('source')):
                 images += 1
@@ -158,7 +164,7 @@ def user_line(content):
         if text_len == 0 and images == 0:
             raise ValueError('empty')
     if size > MAX_LINE_BYTES:
-        raise ValueError('too-large')                 # до json.dumps: рядок не збираємо в памʼяті, якщо він однаково задовгий
+        raise ValueError('too-large')                 # верхня межа розміру ASCII-рядка (текст — по 6 за знак), до json.dumps: задовгий рядок не збираємо
     # ASCII-рядок: самотній сурогат, U+2028/U+2029/U+0085 стають коректними екранованими послідовностями; у stdin йдуть лише ASCII-байти
     return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': blocks}}, ensure_ascii=True)
 
@@ -177,7 +183,8 @@ class Stream:
     поки читач усередині `on_line`, чекаємо далі, не довше `EXIT_BUSY_MAX_S`).
 
     Контракт: жоден виклик `on_line` не починається після того, як викликано `on_exit`; рядки, що надійшли пізніше, відкидаються й
-    рахуються в `late`. Винятки обробників не валять читача, їх лічить `handler_errors`."""
+    рахуються в `late`. Винятки обробників не валять читача, їх лічить `handler_errors`; виняток з `on_exit` лічиться вже після того, як
+    інформацію про вихід зібрано, тож у цій інформації його немає."""
 
     def __init__(self, argv, env, cwd, log_path, on_line, on_exit, name='agent', interrupt_wait=agent_proc.INTERRUPT_WAIT_S,
                  grace=agent_proc.STOP_GRACE_S):
@@ -242,15 +249,20 @@ class Stream:
                 line = stream.readline(MAX_LINE + 1)
                 if not line:
                     break
-                if len(line) > MAX_LINE:             # рядок задовгий: вичитуємо до кінця й пропускаємо
-                    self.oversized += 1
-                    while line and not line.endswith(b'\n'):
-                        line = stream.readline(MAX_LINE)
-                    continue
+                with self._glock:
+                    self._busy = True                # розбір і обробка рядка: вихід чекає, поки читач їх закінчить
                 try:
-                    self._dispatch(line)
-                except Exception:  # noqa: BLE001 — один дивний рядок не зупиняє читача
-                    self.malformed += 1
+                    if len(line) > MAX_LINE:         # рядок задовгий: вичитуємо до кінця й пропускаємо
+                        self.oversized += 1
+                        while line and not line.endswith(b'\n'):
+                            line = stream.readline(MAX_LINE)
+                        continue
+                    try:
+                        self._dispatch(line)
+                    except Exception:  # noqa: BLE001 — один дивний рядок не зупиняє читача
+                        self.malformed += 1
+                finally:
+                    self._busy = False
         except (OSError, ValueError):
             pass
         finally:
@@ -276,13 +288,10 @@ class Stream:
             if self._exited:
                 self.late += 1
                 return
-            self._busy = True
         try:
             self._on_line(obj)
         except Exception:  # noqa: BLE001 — обробник не валить читача
             self.handler_errors += 1
-        finally:
-            self._busy = False
 
     def _watch(self):
         """Процес завершився — навіть коли фоновий нащадок тримає його stdout (тоді читач EOF не побачив би ніколи)."""

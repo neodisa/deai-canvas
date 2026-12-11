@@ -154,6 +154,31 @@ class Flags(unittest.TestCase):
         st.write_private_json(os.path.join(sub, 'c.json'), {})
         self.assertEqual(oct(os.stat(sub).st_mode & 0o777), '0o700')
 
+    def test_a_failed_fchmod_leaks_no_descriptor_and_no_temp_file(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, 'c.json')
+        fds = []
+        real_open, real_fchmod = os.open, os.fchmod
+
+        def spy(*a, **k):
+            fd = real_open(*a, **k)
+            fds.append(fd)
+            return fd
+
+        def boom(fd, mode):
+            raise OSError('boom')
+        os.open, os.fchmod = spy, boom
+        try:
+            with self.assertRaises(OSError):
+                st.write_private_json(p, {'a': 1})
+        finally:
+            os.open, os.fchmod = real_open, real_fchmod
+        self.assertEqual(len(fds), 1)
+        with self.assertRaises(OSError):
+            os.fstat(fds[0])                                   # descriptor закрито
+        self.assertEqual(os.listdir(d), [])
+
     def test_a_failed_write_leaves_no_temp_file_and_the_old_content(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
@@ -230,6 +255,21 @@ class UserLine(unittest.TestCase):
         with self.assertRaises(ValueError) as c:
             st.user_line([img] * 4 + [{'type': 'text', 'text': 'y' * (st.MAX_LINE_BYTES - 4 * st.MAX_IMAGE_B64 + 1)}])
         self.assertEqual(str(c.exception), 'too-large')
+
+    def test_the_cap_counts_the_escaped_size_of_text(self):
+        for text in ('ж' * 6_000_000, '\ud800' * 6_000_000):            # кожен знак стає шестизнаковою послідовністю `\\uXXXX`
+            with self.assertRaises(ValueError, msg=text[:1]) as c:
+                st.user_line(text)
+            self.assertEqual(str(c.exception), 'too-large')
+        with self.assertRaises(ValueError) as c:
+            st.user_line([{'type': 'text', 'text': 'ж' * 6_000_000}])
+        self.assertEqual(str(c.exception), 'too-large')
+        edge = st.user_line('a' * (st.MAX_LINE_BYTES // 6))
+        self.assertLessEqual(len(edge), st.MAX_LINE_BYTES)
+        with self.assertRaises(ValueError):
+            st.user_line('a' * (st.MAX_LINE_BYTES // 6 + 1))
+        worst = st.user_line('ж' * (st.MAX_LINE_BYTES // 6))
+        self.assertLessEqual(len(worst), st.MAX_LINE_BYTES + 100)       # межа — на вміст; обгортка `{"type":"user",…}` додає кілька десятків байтів
 
     def test_a_message_with_no_text_and_no_image_is_empty(self):
         for bad in ('', [{'type': 'text', 'text': ''}], [{'type': 'text', 'text': ''}, {'type': 'text', 'text': ''}]):
@@ -376,6 +416,28 @@ class Proc(unittest.TestCase):
         release.set()
         self.assertTrue(wait_for(lambda: self.exits))
         self.assertEqual(([o['type'] for o in self.lines], self.lines_at_exit), (['a', 'result'], [2]))
+
+    def test_a_line_still_being_parsed_when_the_drain_expires_is_delivered(self):
+        old = st.EXIT_DRAIN_S
+        st.EXIT_DRAIN_S = 0.05
+        self.addCleanup(setattr, st, 'EXIT_DRAIN_S', old)
+        entered, release = threading.Event(), threading.Event()
+        real = st.json.loads
+
+        def slow(line, *a, **k):
+            if b'"slow"' in line:
+                entered.set()
+                release.wait(8)
+            return real(line, *a, **k)
+        st.json.loads = slow
+        self.addCleanup(setattr, st.json, 'loads', real)
+        s = self.stream('import sys\nsys.stdout.write(\'{"type":"slow"}\\n\')')
+        self.assertTrue(entered.wait(8))
+        time.sleep(0.4)
+        self.assertEqual(self.exits, [], 'розбір рядка ще триває: вихід не сповіщено')
+        release.set()
+        self.assertTrue(wait_for(lambda: self.exits))
+        self.assertEqual(([o['type'] for o in self.lines], s.late, self.lines_at_exit), (['slow'], 0, [1]))
 
     def test_no_line_is_delivered_after_the_exit(self):
         s = self.stream('import sys\nsys.stdout.write(\'{"type":"a"}\\n\')')
