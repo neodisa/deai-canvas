@@ -61,13 +61,23 @@ class Entry:
         self.stopped = False                          # чат видалено чи хаб вимкнено: нові події відкидаються, потік не стартує
         self.dropped = 0                              # скільки подій відкинуто після зупинки
         self._follow = threading.Lock()               # `_follow_task` одного чату йде по одному: два потоки не збирають два `Chat`
+        self._putlock = threading.Lock()              # кільце й журнал пишуться РАЗОМ: порядок журналу збігається з порядком `seq`
+        self._replaylock = threading.Lock()           # відтворення журналу в кільце: по одному на чат, читання файлу — поза замком хаба
+        self.deleting = False                         # чат видаляється: черга його ходу не призначає
+        self.leaving = False                          # чат вибрано на закриття (вільне місце, простій): хід у ньому не стартує, доки закриття не скінчилось
 
     def put(self, ev):
         """Подія в кільце і (якщо з неї відновлюється розмова) в журнал: усі події чату, і нормалізатора, і самого вузла, йдуть цим одним шляхом.
         Після зупинки журнал не пишеться: інакше пізня подія створила б файл видаленого чату наново."""
-        out = self.ring.append(ev)
-        if not self.stopped:
-            self.journal.append(self.id, out)
+        ev = agent_events._clean(ev)                  # `NaN`/`Infinity` не доходять ні до SSE, ні до журналу
+        try:
+            agent_events.sse_frame(dict(ev, seq=1))   # вигляд події перевіряється ДО кільця: одна зіпсована подія не отруює потік
+        except (ValueError, TypeError):
+            ev = {'type': 'error', 'kind': 'protocol'}
+        with self._putlock:                           # кільце й журнал — одним кроком: журнал у порядку `seq`
+            out = self.ring.append(ev)
+            if not self.stopped:
+                self.journal.append(self.id, out)
         return out
 
 
@@ -90,7 +100,7 @@ class Hub:
         self._running = {}              # (space, task) → turn id
         self._recovered = set()
         self._reserved = set()          # чати, що зараз відкриваються: слот зарезервовано, поки `open` не повернувся
-        self._leaving = set()           # простоюючі чати, які вже вибрано на закриття (слот вважається вільним)
+        self._starters = set()          # потоки `agent-start` і `agent-open`: `shutdown` чекає їх, щоб процес не стартував після вимкнення
         self._on_idle = None
         self._cv = threading.Condition(self._lock)       # хід закінчився (`stop_task` чекає на це)
         self._stop = threading.Event()
@@ -217,12 +227,30 @@ class Hub:
             self._current[(space, task)] = chat_id
         chat = self._chat_of(e)
         self._replay(e)
-        if chat.state in ('closed', 'error') and chat.spec.session_id:
-            threading.Thread(target=self._reopen, args=(e,), name='agent-open', daemon=True).start()
+        if chat.state in ('closed', 'error') and chat.spec.session_id and not self._stop.is_set():
+            self._spawn(self._reopen, (e,), 'agent-open')
         return e.row
+
+    def _spawn(self, target, args, name):
+        """Потік запуску процесу: його знає хаб (`_starters`), тож `shutdown` дочекається його, а не залишить процес після вимкнення."""
+        def run():
+            try:
+                target(*args)
+            finally:
+                with self._lock:
+                    self._starters.discard(threading.current_thread())
+        t = threading.Thread(target=run, name=name, daemon=True)
+        with self._lock:
+            self._starters.add(t)
+        t.start()
+
+    def _halted(self, e):
+        return self._stop.is_set() or e.stopped
 
     def _reopen(self, e):
         try:
+            if self._halted(e):
+                raise HubError('cancelled')
             self._follow_task(e)
             self._open(e)
         except HubError:
@@ -268,31 +296,38 @@ class Hub:
     def _replay(self, e):
         """Історія чату — З ЖУРНАЛУ канваса (транскрипти `claude` ми не читаємо): коли кільце порожнє (чат відкривають уперше після рестарту), у нього
         йде `history reload` і збережені події з позначкою `replay`. UI скидає показане й приймає їх заново. Кільце, де вже є події, не чіпається."""
-        with self._lock:
+        with e._replaylock:                           # файл журналу читається поза замком хаба: повільний диск одного чату не гальмує решту
             if e.ring.last:
                 return
             saved = self.journal.replay(e.id)
             if not saved:
                 return
-            extra = self._close_unfinished_turn(e, saved)
-            e.ring.append({'type': 'history', 'phase': 'reload'})
-            for ev in saved + extra:
-                e.ring.append(dict(ev, replay=True))
+            with e._putlock:
+                if e.ring.last:                       # поки читали файл, у кільце вже лягли живі події: історія їх не перебиває
+                    return
+                extra = self._close_unfinished_turn(e, saved)
+                e.ring.append({'type': 'history', 'phase': 'reload'})
+                for ev in saved + extra:
+                    e.ring.append(dict(ev, replay=True))
 
     def _open(self, e):
         """Слот під процес чату (резервується) і його відкриття (`claude --resume`, коли є сесія). Історія вже в кільці (`_replay`). Чат, що вже
         відкривається в іншому потоці (`_reopen` з історії), чекаємо, а не закриваємо як «невдалий»."""
+        if self._halted(e):
+            raise HubError('cancelled')
         chat = self._chat_of(e)
         if chat.state in ('closed', 'error'):
             self._make_room(e)
             try:
                 self._replay(e)
+                if self._halted(e):                          # вимкнення чи видалення, поки чекали місце: процес уже не стартує
+                    raise HubError('cancelled')
                 self._joined(chat.open(), OPEN_WAIT_S)       # слот зарезервовано, доки процес не запущено (чи не провалився)
             finally:
                 with self._lock:
                     self._reserved.discard(e.id)
         end = time.monotonic() + OPEN_WAIT_S
-        while chat.state == 'starting' and time.monotonic() < end and not e.cancel_flag:
+        while chat.state == 'starting' and time.monotonic() < end and not e.cancel_flag and not self._stop.is_set():
             time.sleep(0.02)
 
     def close_chat(self, space, task, chat_id):
@@ -305,10 +340,10 @@ class Hub:
     def delete_chat(self, space, task, chat_id):
         e = self._entry(space, task, chat_id)
         chat = self._chat_of(e)
-        if chat.state in ('running', 'waiting'):
-            raise HubError('busy')
-        if e.turn_id is not None:
-            raise HubError('busy')                                     # хід призначено (старт іде, чи кінець ще не віддав слот): видалення зараз лишило б слот зайнятим
+        with self._lock:                                               # перевірка й позначка — одним кроком із `_pump`: хід не призначається чату, що видаляється
+            if chat.state in ('running', 'waiting') or e.turn_id is not None or any(q['chat'] == chat_id for q in self._queue):
+                raise HubError('busy')                                 # хід призначено чи чекає в черзі: видалення зараз лишило б слот зайнятим чи запустило б процес мертвого чату
+            e.deleting = True
         self._close(chat, 'deleted')
         self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
         self.index.delete(chat_id)
@@ -331,23 +366,23 @@ class Hub:
         Найстаріший ПРОСТОЮЧИЙ чат без призначеного ходу закривається першим; усе зайнято ходами — `HubError('limit')`."""
         victim = None
         with self._lock:
-            live = {x.id for x in self._live()} - self._leaving
+            live = {x.id for x in self._live() if not x.leaving}
             if e.id in live or e.id in self._reserved:
                 return
             if len(live | self._reserved) >= self.max_live:
                 idle = sorted((x for x in self._live() if x.chat.state == 'idle' and x.turn_id is None
-                               and x.id not in self._reserved and x.id not in self._leaving), key=lambda x: x.chat.last_active)
+                               and x.id not in self._reserved and not x.leaving), key=lambda x: x.chat.last_active)
                 if not idle:
                     raise HubError('limit')
                 victim = idle[0]
-                self._leaving.add(victim.id)
+                victim.leaving = True                    # під замком: `_pump` не призначає ходу чату, який закривається
             self._reserved.add(e.id)
         if victim is not None:
             try:
                 self._close(victim.chat, 'idle')
             finally:
-                with self._lock:
-                    self._leaving.discard(victim.id)
+                victim.leaving = False
+                self._pump()                             # хід, що чекав цього чату, стартує тепер
 
     # ---------- події ----------
 
@@ -460,6 +495,7 @@ class Hub:
     def _end_turn(self, e, payload):
         """Кінець ходу. Слот звільняється ЗАВЖДИ: збій запису результату (диск, `store.finish`) чи подачі події не лишає `busy()` вічно
         одиничкою (оновлення без кінця чекало б) і не залишає чергу без `_pump`."""
+        tid = e.turn_id                       # хід, що закінчується: `_release` не чіпає новішого ходу цього чату
         try:
             try:
                 payload = self._finish(e, payload)
@@ -473,7 +509,7 @@ class Hub:
                 pass
             e.norm.feed('turn_end', payload)
         finally:
-            self._release(e.space, e.task, e)
+            self._release(e.space, e.task, e, tid)
 
     def _beat_for_state(self, e, state):
         status = {'running': 'in_progress', 'waiting': 'waiting', 'error': 'blocked'}.get(state)
@@ -523,15 +559,17 @@ class Hub:
                 elif len(self._running) >= self.max_live:
                     self._reason[item['turn']] = 'slot'
                 else:
+                    e = self._entries.get(item['chat'])
+                    if e is not None and e.leaving:
+                        continue                       # чат закривається: хід лишається в черзі, його підніме `_pump` після закриття
                     self._running[key] = item['turn']
                     self._queue.remove(item)
                     self._reason.pop(item['turn'], None)
-                    e = self._entries.get(item['chat'])
-                    if e is not None:
+                    if e is not None and not (e.deleting or e.stopped):
                         e.turn_id = item['turn']       # ТУТ, під замком: «Стоп», що прийшов до старту потоку, знаходить хід і не губиться
                     started.append(item)
         for item in started:
-            threading.Thread(target=self._start, args=(item,), name='agent-start', daemon=True).start()
+            self._spawn(self._start, (item,), 'agent-start')
 
     def _fail_start(self, e, turn_id, why, kind='process'):
         """Хід не стартував. Причину, коли чат її знає (`gone`, `auth`, …), він уже показав подією `error`: друга картка «process» затьмарила б її, тож
@@ -558,6 +596,12 @@ class Hub:
         except HubError:
             self._abandon(item)
             return
+        if e.deleting:                         # чат видаляють: хід не стартує, слот вільний (як для чату, якого вже нема)
+            self._abandon(item)
+            return
+        if self._halted(e):                    # хаб вимкнено чи чат зупинено: процес не стартує, синку нема
+            self._cancel_unstarted(e, item)
+            return
         e.turn_id = item['turn']
         e.last_error = None
         try:
@@ -580,12 +624,16 @@ class Hub:
             blocks = self._prompt(e, turn, sent, 'blocks')
             if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
                 raise HubError('cancelled')
+            if self._halted(e):
+                raise HubError('cancelled')
             e.put({'type': 'user', 'text': turn['text'], 'turn': turn['id'],
-                           'pins': [{'id': p['id'], 'n': (p.get('meta') or {}).get('seq'), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]})
+                           'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]})
             e.put({'type': 'turn', 'phase': 'start', 'id': turn['id']})
             e.last_text, e.last_mid = '', None
             if not (self.index.get(e.id) or {}).get('title'):
                 self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
+            if self._halted(e):                # останній шлагбаум перед відправкою
+                raise HubError('cancelled')
             try:
                 chat.run_turn(blocks)
             except ValueError as bad:          # base64-блоки не пройшли перевірку виду чи розміру: знімки лишаються файлами в теці задачі, у тексті — шляхи
@@ -595,7 +643,9 @@ class Hub:
             if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою
                 chat.cancel()
         except HubError as ex:
-            if ex.code == 'cancelled':
+            if ex.code == 'cancelled' and self._halted(e):
+                self._cancel_unstarted(e, item)
+            elif ex.code == 'cancelled':
                 self._sink(e, 'turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True, 'id': item['turn']})
             else:
                 self._unstick(e.chat)
@@ -603,6 +653,20 @@ class Hub:
         except Exception as ex:  # noqa: BLE001
             self._unstick(e.chat)
             self._fail_start(e, item['turn'], type(ex).__name__)
+
+    @staticmethod
+    def _pin_n(p):
+        """Номер піна для картки `user`: лише справжнє ціле (не `bool`, не `NaN`): значення з файлу піна не доходить до потоку SSE сирим."""
+        n = (p.get('meta') or {}).get('seq')
+        return n if isinstance(n, int) and not isinstance(n, bool) else None
+
+    def _cancel_unstarted(self, e, item):
+        """Хід не стартував, бо хаб вимкнено чи чат зупинено: `cancelled`, піни назад у пачку, слот вільний. Без синку й без події в потік — процес не запускався."""
+        try:
+            self.store(self._task_dir(item['space'], item['task'])).finish(item['turn'], self.host.read_pins(item['space'], item['task']), 'cancelled')
+        except Exception:  # noqa: BLE001
+            pass
+        self._release(item['space'], item['task'], e, item['turn'])
 
     def _prompt(self, e, turn, sent, shots):
         """Вміст рядка користувача: рядок навичок простору (шов A5; у A2 порожній) першим блоком, текст, пронумеровані піни, знімки."""
@@ -617,7 +681,7 @@ class Hub:
         """`turn_end` чату йде РАНІШЕ за його перехід у `idle` (інакше `running` нового ходу обігнав би кінець старого): хід того самого чату, що
         стартує з `_release`, коротко чекає цього переходу, а не падає на «чат зайнятий»."""
         end = time.monotonic() + self.settle_s
-        while chat.state in ('running', 'waiting') and time.monotonic() < end and not e.cancel_flag:
+        while chat.state in ('running', 'waiting') and time.monotonic() < end and not e.cancel_flag and not self._stop.is_set():
             time.sleep(0.005)
 
     @staticmethod
@@ -646,22 +710,25 @@ class Hub:
         """Кінець ходу чату, що вже зупинений, відкинуто (`_sink`), тож `_finish` не прийде: слот задачі віддаємо тут, і лише якщо він ще ЦЬОГО ходу (пізній
         потік не звільняє слот, який уже взяв інший хід). Без `_finish` і без синку: хід не стартував чи чат видалено."""
         with self._lock:
-            mine = e.turn_id is not None and self._running.get((e.space, e.task)) == e.turn_id
+            tid = e.turn_id
+            mine = tid is not None and self._running.get((e.space, e.task)) == tid
         if mine:
-            self._release(e.space, e.task, e)
+            self._release(e.space, e.task, e, tid)
 
-    def _release(self, space, task, e):
-        """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого."""
+    def _release(self, space, task, e, finished_turn=None):
+        """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого. `finished_turn` — хід, що
+        закінчився: слот і ознаки чату знімаються лише за ним (новіший хід, якого `_pump` встиг призначити, не зачіпається), і ВСЕ під одним замком."""
         with self._lock:
-            self._running.pop((space, task), None)
+            if finished_turn is None or self._running.get((space, task)) == finished_turn:
+                self._running.pop((space, task), None)
+            if e is not None and e.turn_id == finished_turn:
+                e.turn_id = None
+                e.cancel_flag = False
             idle = not self._running and not self._queue
             cb = self._on_idle if idle else None
             if cb:
                 self._on_idle = None
             self._cv.notify_all()
-        if e is not None:
-            e.turn_id = None
-            e.cancel_flag = False
         self._pump()
         if cb:
             threading.Thread(target=cb, name='agent-update', daemon=True).start()
@@ -889,8 +956,14 @@ class Hub:
             if c.state == 'idle' and now - c.last_active > self.idle_close_s:
                 with self._lock:                               # чат, якому призначено хід, не закриваємо
                     booked = (e.space, e.task) in self._running or e.turn_id is not None       # `_pump` міг призначити хід, поки тік дивився
+                    if not booked:
+                        e.leaving = True               # чат вибрано на закриття: `_pump` не призначає йому ходу
                 if not booked:
-                    self._close(c, 'idle')
+                    try:
+                        self._close(c, 'idle')
+                    finally:
+                        e.leaving = False
+                        self._pump()
             elif c.state in ('running', 'waiting'):
                 if now - self._beat_at.get(e.id, 0) >= self.beat_s:
                     self._beat_at[e.id] = now
@@ -915,8 +988,18 @@ class Hub:
             print('agent: some chat events were not processed in time', file=sys.stderr)
 
     def shutdown(self):
+        """Вимкнення: нові процеси не стартують (`_stop`), потоки запуску, що вже йдуть, дочекано, ПОТІМ закрито чати, і ще раз — усе, що встигло ожити."""
         self._stop.set()
-        self.close_all('shutdown')
         end = time.monotonic() + STOP_JOIN_S
+        with self._lock:
+            starters = list(self._starters)
+        for t in starters:
+            t.join(max(0.1, end - time.monotonic()))
+        self.close_all('shutdown')
+        for x in list(self._entries.values()):         # останній прохід: чат, що ожив, поки йшло закриття
+            if x.chat is not None and x.chat.pid() is not None:
+                self._close(x.chat, 'shutdown')
         for e in list(self._entries.values()):
             self._stop_worker(e, max(0.1, end - time.monotonic()))
+        if self._maint is not threading.current_thread():
+            self._maint.join(max(0.1, end - time.monotonic()))

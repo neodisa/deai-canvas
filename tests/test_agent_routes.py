@@ -356,6 +356,35 @@ class Stream(unittest.TestCase):
         self.assertEqual(list(ar.stream(r, 0, lambda: True)), [])
 
 
+class PoisonedRing(unittest.TestCase):
+    """Подія, що не вкладається в кадр SSE, лежить у кільці (запис в обхід хаба): потік її пропускає, а не вмирає назавжди."""
+
+    def ring(self):
+        r = agent_events.Ring('a-1')
+        r.append({'type': 'text', 'x': 1})
+        r.append({'type': 'text', 'x': float('nan')})
+        r.append({'type': 'text', 'x': 3})
+        return r
+
+    def test_the_stream_skips_the_bad_event_and_delivers_both_good_ones(self):
+        g = ar.stream(self.ring(), None, limit(), ping_s=0.2, wait_s=0.05)
+        frames = [next(g), next(g), next(g)]
+        self.assertEqual([f.split(b'\n', 1)[0] for f in frames], [b'id: 1', b': skipped', b'id: 3'])
+
+    def test_a_reconnect_after_the_first_event_does_not_raise_and_the_cursor_moves_past_the_bad_one(self):
+        r = self.ring()
+        g = ar.stream(r, 1, limit(), ping_s=0.05, wait_s=0.02)
+        frames = [next(g), next(g), next(g)]
+        self.assertEqual([f.split(b'\n', 1)[0] for f in frames], [b': skipped', b'id: 3', agent_events.PING.rstrip(b'\n')])
+        r.append({'type': 'text', 'x': 4})
+        self.assertTrue(next(g).startswith(b'id: 4\n'), 'курсор не застряг на зіпсованій події')
+
+    def test_a_reset_frame_that_cannot_be_built_is_skipped_too(self):
+        r = self.ring()
+        with mock.patch.object(agent_events, 'sse_frame', side_effect=ValueError('bad')):
+            self.assertEqual(ar._reset_frame(r), b': skipped\n\n')
+
+
 class LastEventId(unittest.TestCase):
     def test_digits_only_and_short(self):
         self.assertEqual(ar.last_event_id('42'), 42)

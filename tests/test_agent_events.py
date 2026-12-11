@@ -620,5 +620,17 @@ class FiniteNumbers(unittest.TestCase):
         self.frame_ok(out)
 
 
+class TaskDirLock(unittest.TestCase):
+    def test_switching_the_task_dir_waits_for_a_feed_in_flight(self):
+        n, out = norm()
+        done = threading.Event()
+        with n._lock:                                    # `feed` іншого потоку тримає замок нормалізатора
+            th = threading.Thread(target=lambda: (n.set_task_dir(os.path.realpath('/var')), done.set()), daemon=True)
+            th.start()
+            self.assertFalse(done.wait(0.3), 'зміна теки не пролазить крізь замок')
+        self.assertTrue(done.wait(5))
+        self.assertEqual(n.task_dir, os.path.realpath('/var'))
+
+
 if __name__ == '__main__':
     unittest.main()

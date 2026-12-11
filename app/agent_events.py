@@ -154,6 +154,7 @@ class Normaliser:
         self._emit = emit
         self.home = os.path.normpath(home or os.path.expanduser('~'))        # домашню теку беремо ОДИН раз, а не на кожну подію
         self.homes = {self.home, os.path.realpath(self.home)}                # як задана і справжня (тека під симлінком)
+        self._lock = threading.RLock()
         self.set_task_dir(task_dir)
         self._buf = None                    # [тип, id повідомлення, список шматків]
         self._tools = {}
@@ -167,14 +168,14 @@ class Normaliser:
         self._drift_told = False
         self._tools_seen = []               # імена інструментів із `system/init`
         self._config = None                 # останній `config` чату: рядок init доповнює його переліком інструментів
-        self._lock = threading.RLock()
         self._timer_factory = timer or (lambda fn: _after(0.1, fn))
         self._timer = None
 
     def set_task_dir(self, task_dir):
         """Теку задачі змінено (задачу перейменовано чи перенесено): шляхи подій рахуються від нової."""
-        self.task_dir = task_dir
-        self._roots = _roots(task_dir, self.home)
+        with self._lock:                        # `feed` іншого потоку не бачить теку без коренів (і навпаки)
+            self.task_dir = task_dir
+            self._roots = _roots(task_dir, self.home)
 
     def flush(self):
         """Скинути накопичений текст. Подія йде В ТОМУ Ж замку, що й забір буфера: потік таймера, що забрав буфер, а відправити не встиг, не дасть

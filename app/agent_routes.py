@@ -184,10 +184,16 @@ def last_event_id(raw):
     return None
 
 
+SKIPPED = b': skipped\n\n'
+
+
 def _reset_frame(ring):
     """Кадр `reset` несе `id: head-1`, а не `last`: браузер запамʼятовує id останнього кадру, і перепідключення одразу після `reset` продовжило б ПІСЛЯ
     кінця кільця (чат лишився б порожнім). З `head-1` воно знову отримає все, що тримає кільце."""
-    return agent_events.sse_frame({'seq': ring.head - 1, 'type': 'reset', 'head': ring.head, 'last': ring.last})
+    try:
+        return agent_events.sse_frame({'seq': ring.head - 1, 'type': 'reset', 'head': ring.head, 'last': ring.last})
+    except (ValueError, TypeError):
+        return SKIPPED
 
 
 def stream(ring, last_id, stop, ping_s=None, wait_s=None):
@@ -203,7 +209,11 @@ def stream(ring, last_id, stop, ping_s=None, wait_s=None):
     while not stop():
         for ev in evs:
             after = ev['seq']
-            yield agent_events.sse_frame(ev)
+            try:
+                frame = agent_events.sse_frame(ev)
+            except (ValueError, TypeError):            # зіпсована подія в кільці пропускається, потік живе далі
+                frame = SKIPPED
+            yield frame
             last_sent = time.monotonic()
         if ring.wait(after, wait_s):
             evs = ring.since(after)

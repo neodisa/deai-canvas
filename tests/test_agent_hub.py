@@ -505,7 +505,10 @@ class Slots(Base):
         self.host.pins = [pin('c-9')]
         hub.store(self.host.task_dir('s', 't')).add(['c-9'])
         second = hub.send('s', 't', 'two', other)
-        hub.delete_chat('s', 't', other)
+        with self.assertRaises(agent_hub.HubError) as refused:
+            hub.delete_chat('s', 't', other)                      # у черзі є хід цього чату: видалення відмовляє
+        self.assertEqual(refused.exception.code, 'busy')
+        hub._entry('s', 't', other).deleting = True               # а чат, що ВСЕ ЖЕ видаляється (мітку ставить `delete_chat`), ходу не отримує
         hub.cancel('s', 't')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', second['id']) == 'failed'))
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
@@ -1772,6 +1775,384 @@ class StreamJson(Base):
         self.assertTrue(wait_for(lambda: hub.busy() == 0 and self.chat_of('s', 't').state == 'idle'))
         hub.delete_chat('s', 't', cid)
         self.assertEqual(hub.own_processes(), {})
+
+
+class AfterReview(Base):
+    """Виправлення за незалежним рев'ю: ні старту після вимкнення, ні отруєної події, ні затертого нового ходу, ні видалення посеред черги."""
+
+    def logged_pids(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'pid']
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def reap(self):
+        """Процеси, які запустив ТЕСТ: зупиняються за pid із журналу фальшивого `claude`, нічого за шаблоном."""
+        for pid in self.logged_pids():
+            if self.alive(pid):
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+
+    # ----- 1. старт після вимкнення -----
+
+    def test_a_process_never_starts_after_shutdown_while_its_open_is_in_flight(self):
+        hub = self.make('long')
+        self.addCleanup(self.reap)
+        real, gate = agent_runner.Chat.open, threading.Event()
+
+        def slow(chat):
+            gate.wait(5)
+            return real(chat)
+        with mock.patch.object(agent_runner.Chat, 'open', slow):
+            hub.send('s', 't', 'go')
+            time.sleep(0.3)                                       # потік запуску вже стоїть усередині `Chat.open`
+            th = threading.Thread(target=hub.shutdown, daemon=True)
+            th.start()
+            time.sleep(0.3)
+            gate.set()
+            th.join(25)
+        self.assertFalse(th.is_alive())
+        time.sleep(1.5)                                           # запуск, що пішов би ПІСЛЯ вимкнення, встиг би з'явитись
+        self.assertEqual(hub.own_processes(), {})
+        self.assertTrue(wait_for(lambda: not any(self.alive(p) for p in self.logged_pids())), 'жоден фальшивий claude не живий після вимкнення')
+
+    def test_a_start_that_waits_for_a_room_is_cancelled_by_shutdown_without_a_process_or_a_sync(self):
+        hub = self.make('long')
+        self.addCleanup(self.reap)
+        gate, real, opened = threading.Event(), hub._make_room, []
+        hub._make_room = lambda e: (gate.wait(5), real(e))[1]
+        real_open = agent_runner.Chat.open
+        with mock.patch.object(agent_runner.Chat, 'open', lambda chat: (opened.append(1), real_open(chat))[1]):
+            t1 = hub.send('s', 't', 'go')
+            time.sleep(0.3)
+            th = threading.Thread(target=hub.shutdown, daemon=True)
+            th.start()
+            time.sleep(0.3)
+            gate.set()
+            th.join(25)
+        self.assertFalse(th.is_alive())
+        self.assertEqual(opened, [], 'Chat.open не викликався: процес не стартував (навіть на мить)')
+        self.assertEqual(self.host.syncs, [], 'без синку')
+        self.assertEqual(hub.store(self.host.task_dir('s', 't')).get(t1['id'])['state'], 'cancelled')
+        self.assertEqual(hub.busy(), 0, 'слот вільний')
+
+    def test_a_chat_reopen_in_flight_does_not_survive_shutdown(self):
+        hub = self.make('turn_text')
+        self.addCleanup(self.reap)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.close_chat('s', 't', cid)
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'closed'))
+        real, gate = agent_runner.Chat.open, threading.Event()
+
+        def slow(chat):
+            gate.wait(5)
+            return real(chat)
+        with mock.patch.object(agent_runner.Chat, 'open', slow):
+            hub.open_chat('s', 't', cid)                          # `agent-open` стоїть у `Chat.open`
+            time.sleep(0.3)
+            th = threading.Thread(target=hub.shutdown, daemon=True)
+            th.start()
+            time.sleep(0.3)
+            gate.set()
+            th.join(25)
+        time.sleep(1.5)
+        self.assertEqual(hub.own_processes(), {})
+        self.assertTrue(wait_for(lambda: not any(self.alive(p) for p in self.logged_pids())))
+
+    def test_a_chat_that_comes_alive_during_close_all_is_closed_by_the_final_pass(self):
+        hub = self.make('turn_text')
+        self.addCleanup(self.reap)
+        cid = hub.new_chat('s', 't')['id']
+        chat = hub._chat_of(hub._entry('s', 't', cid))
+        real = hub.close_all
+
+        def late(reason='shutdown'):
+            real(reason)
+            agent_hub.Hub._joined(chat.open(), 10)                 # чат ожив уже після закриття всіх: «ще один прохід» його закриває
+        hub.close_all = late
+        hub.shutdown()
+        self.assertEqual(hub.own_processes(), {})
+        self.assertTrue(wait_for(lambda: not any(self.alive(p) for p in self.logged_pids())))
+
+    # ----- 2. отруєна подія -----
+
+    def test_a_pin_with_a_nan_or_boolean_number_does_not_poison_the_ring(self):
+        hub = self.make('turn_text')
+        bad = pin('c-1')
+        bad['meta']['seq'] = float('nan')
+        ok = pin('c-2')
+        ok['meta']['seq'] = True
+        self.host.pins = [bad, ok]
+        hub.store(self.host.task_dir('s', 't')).add(['c-1', 'c-2'])
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
+        user = next(e for e in evs if e['type'] == 'user')
+        self.assertEqual([p['n'] for p in user['pins']], [None, None])
+        for e in evs:
+            agent_events.sse_frame(e)                             # жодна подія кільця не ламає кадр
+
+    def test_put_drops_non_finite_numbers_from_the_ring_and_the_journal(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        out = e.put({'type': 'text', 'id': 'm', 'text': 'x', 'n': float('nan'), 'deep': {'v': [1, float('inf'), 2]}})
+        self.assertNotIn('n', out)
+        self.assertEqual(out['deep'], {'v': [1, 2]})
+        saved = hub.journal.replay(cid)
+        self.assertEqual([ev['type'] for ev in saved], ['text'])
+        self.assertNotIn('n', saved[0])
+
+    def test_put_replaces_an_event_that_cannot_be_framed_by_a_protocol_error_in_the_same_seq_slot(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        e.put({'type': 'text', 'id': 'm', 'text': 'a'})
+        bad = e.put({'type': 'Bad Type!', 'x': 1})
+        e.put({'type': 'text', 'id': 'm', 'text': 'b'})
+        self.assertEqual((bad['type'], bad['kind'], bad['seq']), ('error', 'protocol', 2))
+        self.assertEqual([ev['seq'] for ev in e.ring.since(0)], [1, 2, 3])
+        self.assertEqual([ev['type'] for ev in hub.journal.replay(cid)], ['text', 'error', 'text'])
+        for ev in e.ring.since(0):
+            agent_events.sse_frame(ev)
+
+    # ----- 3. `_release` не затирає новий хід -----
+
+    def test_the_release_of_a_finished_turn_keeps_a_newer_turn_of_the_same_chat(self):
+        hub = self.make('turn_text')
+        t = hub.send('s', 't', 'a')
+        self.assertTrue(self.finished('s', 't', t['id']))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        with hub._lock:
+            hub._running[('s', 't')] = 'B'                        # `_pump` уже призначив новий хід B, поки кінець A ще не віддав слот
+            e.turn_id = 'B'
+        hub._release('s', 't', e, 'A')
+        self.assertEqual(e.turn_id, 'B')
+        self.assertEqual(hub._running.get(('s', 't')), 'B', 'слот B не знято')
+        self.assertTrue(hub.cancel('s', 't'), '«Стоп» знаходить хід B')
+        self.assertTrue(e.cancel_flag)
+        hub._release('s', 't', e, 'B')
+        self.assertEqual((e.turn_id, e.cancel_flag), (None, False))
+        self.assertEqual(hub.busy(), 0)
+
+    # ----- 4. видалення атомарне з чергою -----
+
+    def test_a_chat_with_a_queued_turn_cannot_be_deleted_and_no_process_starts_for_it(self):
+        hub = self.make('long')
+        self.addCleanup(self.reap)
+        t1 = hub.send('s', 't', 'one')
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        c2 = hub.new_chat('s', 't')['id']
+        hub.send('s', 't', 'two', c2)
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.delete_chat('s', 't', c2)
+        self.assertEqual(c.exception.code, 'busy')
+        self.assertIn(c2, [r['id'] for r in hub.chats('s', 't')])
+        hub.cancel('s', 't')                                      # слот вільний: хід на c2 стартує як належить
+        self.assertTrue(wait_for(lambda: hub._entries[c2].chat is not None and hub._entries[c2].chat.state in ('running', 'idle', 'waiting')))
+        hub.cancel('s', 't')
+
+    def test_a_chat_that_is_being_deleted_is_not_given_a_turn_by_the_queue(self):
+        hub = self.make('turn_text')
+        self.addCleanup(self.reap)
+        cid = hub.new_chat('s', 't')['id']
+        gate, real = threading.Event(), hub._close
+        hub._close = lambda chat, reason: (gate.wait(5), real(chat, reason))[1] if reason == 'deleted' else real(chat, reason)
+        th = threading.Thread(target=hub.delete_chat, args=('s', 't', cid), daemon=True)
+        th.start()
+        self.assertTrue(wait_for(lambda: hub._entries[cid].deleting))
+        self.host.pins = [pin('c-9')]
+        hub.store(self.host.task_dir('s', 't')).add(['c-9'])
+        t2 = hub.send('s', 't', 'late', cid)                      # це пізня відправка в чат, що видаляється
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t2['id']) == 'failed'))
+        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'argv'], [], 'процес мертвого чату не стартував')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.assertIsNone(hub._entries[cid].turn_id, 'чату, що видаляється, хід не призначено')
+        gate.set()
+        th.join(10)
+
+    # ----- 5. вибраний на закриття чат -----
+
+    def test_a_victim_is_marked_leaving_while_it_is_closed_and_unmarked_after(self):
+        hub = self.make('turn_text', max_live=1)
+        t1 = hub.send('s', 't1', 'go')
+        self.assertTrue(self.finished('s', 't1', t1['id']))
+        victim = hub._entry('s', 't1', hub.current_chat('s', 't1'))
+        seen, real = [], hub._close
+
+        def spy(chat, reason):
+            if chat is victim.chat:
+                seen.append((reason, victim.leaving))
+            return real(chat, reason)
+        hub._close = spy
+        t2 = hub.send('s', 't2', 'go')
+        self.assertTrue(self.finished('s', 't2', t2['id']))
+        self.assertEqual(seen, [('idle', True)])
+        self.assertFalse(victim.leaving)
+
+    def test_tick_marks_the_chat_it_closes_as_leaving(self):
+        hub = self.make('turn_text', idle_close_s=0)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        self.assertTrue(wait_for(lambda: e.chat.state == 'idle'))
+        seen, real = [], hub._close
+        hub._close = lambda chat, reason: (seen.append(e.leaving), real(chat, reason))[1]
+        hub.tick()
+        self.assertEqual(seen, [True])
+        self.assertFalse(e.leaving)
+
+    def test_the_queue_keeps_the_turn_of_a_leaving_chat_until_it_is_closed(self):
+        hub = self.make('turn_text')
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        e.leaving = True
+        hub._queue.append({'turn': 'T', 'space': 's', 'task': 't', 'chat': cid, 'at': 0})
+        hub._pump()
+        self.assertEqual([q['turn'] for q in hub._queue], ['T'])
+        self.assertEqual(hub._running, {})
+        self.assertIsNone(e.turn_id)
+        with hub._lock:
+            hub._queue.clear()
+
+    def test_two_starters_never_put_more_processes_on_the_machine_than_the_limit(self):
+        hub = self.make('turn_text', max_live=2)
+        self.addCleanup(self.reap)
+        for task in ('t1', 't2'):
+            t = hub.send('s', task, 'go')
+            self.assertTrue(self.finished('s', task, t['id']))
+        peak, stop = [0], threading.Event()
+
+        def sample():
+            while not stop.is_set():
+                peak[0] = max(peak[0], len(hub.own_processes()))
+                time.sleep(0.002)
+        sampler = threading.Thread(target=sample, daemon=True)
+        sampler.start()
+        try:
+            ts = [hub.send('s', task, 'go') for task in ('t3', 't4')]
+            for task, t in zip(('t3', 't4'), ts):
+                self.assertTrue(self.finished('s', task, t['id']))
+        finally:
+            stop.set()
+            sampler.join(5)
+        self.assertLessEqual(peak[0], 2)
+
+    # ----- 7. відтворення журналу -----
+
+    def test_the_journal_is_read_outside_the_hub_lock(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.shutdown()
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home), defaults=hub.defaults,
+                             tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        e = hub2._entry('s', 't', cid)
+        gate, entered, real = threading.Event(), threading.Event(), hub2.journal.replay
+
+        def slow(chat_id):
+            entered.set()
+            gate.wait(5)
+            return real(chat_id)
+        hub2.journal.replay = slow
+        th = threading.Thread(target=hub2._replay, args=(e,), daemon=True)
+        th.start()
+        self.assertTrue(entered.wait(5))
+        got = hub2._lock.acquire(timeout=1.0)                     # повільний диск одного чату не тримає замок хаба
+        if got:
+            hub2._lock.release()
+        gate.set()
+        th.join(10)
+        self.assertTrue(got)
+
+    def test_a_ring_that_already_has_events_does_not_read_the_journal_again(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        e = hub._entry('s', 't', hub.current_chat('s', 't'))
+        self.assertTrue(e.ring.last)
+        reads, real = [], hub.journal.replay
+        hub.journal.replay = lambda chat_id: (reads.append(chat_id), real(chat_id))[1]
+        hub._replay(e)
+        self.assertEqual(reads, [], 'кільце не порожнє: файл журналу не читається')
+
+    def test_a_live_event_that_arrives_while_the_journal_is_read_is_not_overwritten_by_the_history(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.shutdown()
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home), defaults=hub.defaults,
+                             tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        e = hub2._entry('s', 't', cid)
+        gate, entered, real = threading.Event(), threading.Event(), hub2.journal.replay
+
+        def slow(chat_id):
+            got = real(chat_id)
+            entered.set()
+            gate.wait(5)
+            return got
+        hub2.journal.replay = slow
+        th = threading.Thread(target=hub2._replay, args=(e,), daemon=True)
+        th.start()
+        self.assertTrue(entered.wait(5))
+        e.put({'type': 'text', 'id': 'live', 'text': 'live'})
+        gate.set()
+        th.join(10)
+        self.assertEqual([ev['type'] for ev in e.ring.since(0)], ['text'], 'історія не лягла поверх живої події')
+
+    # ----- 8. журнал у порядку seq -----
+
+    def test_the_journal_order_equals_the_ring_order_under_concurrent_puts(self):
+        hub = self.make()
+        cid = hub.new_chat('s', 't')['id']
+        e = hub._entry('s', 't', cid)
+        real = e.journal.append
+
+        def slow(chat_id, ev):
+            if ev.get('text') == 'A':
+                time.sleep(0.3)                                    # A затримано на диску: без спільного замка B обігнав би її в журналі
+            return real(chat_id, ev)
+        e.journal.append = slow
+        a = threading.Thread(target=e.put, args=({'type': 'text', 'id': 'm', 'text': 'A'},), daemon=True)
+        a.start()
+        time.sleep(0.1)
+        b = threading.Thread(target=e.put, args=({'type': 'text', 'id': 'm', 'text': 'B'},), daemon=True)
+        b.start()
+        a.join(5)
+        b.join(5)
+        self.assertEqual([ev['text'] for ev in e.ring.since(0)], ['A', 'B'])
+        self.assertEqual([ev['text'] for ev in hub.journal.replay(cid)], ['A', 'B'])
+
+    # ----- 10. потоки після вимкнення -----
+
+    def test_no_agent_thread_is_alive_after_shutdown(self):
+        before = set(threading.enumerate())                        # потоки інших тестів цього процесу не рахуються
+        hub = self.make('turn_text', tick_s=0.01)
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        inside = threading.Event()
+
+        def slow_tick():
+            inside.set()
+            time.sleep(0.6)                                        # службовий потік у середині тіку, коли хаб вимикають
+        hub.tick = slow_tick
+        self.assertTrue(inside.wait(5))
+        hub.shutdown()
+        self.assertFalse(hub._maint.is_alive(), 'shutdown дочекався службового потоку')
+        mine = lambda: [x.name for x in threading.enumerate() if x not in before and x.name.startswith('agent-') and x.is_alive()]  # noqa: E731
+        self.assertTrue(wait_for(lambda: not mine(), 5), mine())
 
 
 if __name__ == '__main__':
