@@ -80,7 +80,7 @@ def clean_always(names):
     """Правила «Завжди для цього» (імена інструментів): лише коректні імена, без повторів, не більше `ALWAYS_MAX`; решта відкидається."""
     out = []
     for n in names if isinstance(names, (list, tuple)) else ():
-        if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n) and n not in out:
+        if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n) and n not in agent_policy.NEVER_ALWAYS and n not in out:
             out.append(n)
     return out[:ALWAYS_MAX]
 

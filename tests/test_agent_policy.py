@@ -332,6 +332,25 @@ class Questions(unittest.TestCase):
         self.assertEqual(len(out), 4000)
 
 
+class PostGate(Base):
+    def test_always_never_covers_the_plan_exit_even_when_the_list_says_so(self):
+        d = self.d(req('ExitPlanMode', {'plan': 'p'}), always=('ExitPlanMode', 'Write'))
+        self.assertEqual(d['route'], 'card')
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a.css'), 'content': 'x'}), always=('ExitPlanMode', 'Write'))['route'], 'auto')
+
+    def test_allow_always_refuses_a_name_that_never_gets_a_rule(self):
+        with self.assertRaises(ValueError) as cm:
+            ap.allow_always({}, 'ExitPlanMode')
+        self.assertEqual(str(cm.exception), 'bad-request')
+        self.assertEqual(ap.allow_always({}, 'Write')['updatedPermissions'][0]['rules'], [{'toolName': 'Write'}])
+
+    def test_the_ellipsis_marks_a_text_cut_before_filtering_even_when_it_then_fits(self):
+        out = ap.clean_text('\x00' * 5000 + 'x' * 4000)
+        self.assertEqual(out, 'x' * 3000 + '…')
+        self.assertEqual(ap.clean_text('\x00' * 100 + 'x' * 10), 'x' * 10)         # не обрізано: без знака
+        self.assertEqual(ap.clean_text('x' * 4000), 'x' * 4000)
+
+
 class PlanReviewPins(unittest.TestCase):
     def test_the_bridge_script_and_the_policy_say_the_same_thing(self):
         import importlib.util

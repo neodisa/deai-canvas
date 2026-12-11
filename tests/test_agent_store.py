@@ -241,5 +241,18 @@ class ChatIdShape(Base):
         self.assertIsNone(ix.get('../x'))
 
 
+class NeverAlways(Base):
+    def test_the_plan_exit_is_cleaned_out_of_any_always_list(self):
+        self.assertEqual(st.clean_always(['ExitPlanMode', 'Write', 'ExitPlanMode']), ['Write'])
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        rows = json.load(open(ix.path))['chats']
+        rows[0]['always'] = ['ExitPlanMode', 'Bash']
+        with open(ix.path, 'w') as f:
+            json.dump({'version': 1, 'chats': rows}, f)
+        self.assertEqual(ix.get(a['id'])['always'], ['Bash'])
+        self.assertEqual(ix.update(a['id'], always=['ExitPlanMode', 'Edit'])['always'], ['Edit'])
+
+
 if __name__ == '__main__':
     unittest.main()

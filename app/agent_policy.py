@@ -42,8 +42,10 @@ class PolicyError(ValueError):
 
 def clean_text(s, cap=TEXT_MAX):
     """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка й табуляції), не довше `cap`."""
-    s = ''.join(ch for ch in str(s if s is not None else '')[:cap * 2] if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
-    return s if len(s) <= cap else s[:cap - 1] + '…'
+    raw = str(s if s is not None else '')
+    cut = len(raw) > cap * 2                  # відрізано ще до фільтра: знак «…» лишається, навіть коли відфільтроване вже вміщується
+    s = ''.join(ch for ch in raw[:cap * 2] if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
+    return s if len(s) <= cap and not cut else s[:cap - 1] + '…'
 
 
 def tool_parts(name):
@@ -182,7 +184,7 @@ def decide(req, *, task_dir, always=()):
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
-    if name in always and not is_outside(req, task_dir):
+    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir):
         return {'route': 'auto', 'why': 'always'}
     return {'route': 'card', 'card': describe(req, task_dir)}
 
@@ -195,6 +197,8 @@ def allow(updated_input):
 
 def allow_always(updated_input, tool_name):
     """Дозволити й додати правило сесії для інструмента. Лише `destination: "session"`: інші місця пишуть у файли налаштувань дизайнера."""
+    if tool_name in NEVER_ALWAYS:
+        raise PolicyError('bad-request')
     body = allow(updated_input)
     body['updatedPermissions'] = [{'type': 'addRules', 'rules': [{'toolName': tool_name}], 'behavior': 'allow', 'destination': 'session'}]
     return body

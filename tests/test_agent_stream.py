@@ -372,6 +372,42 @@ class Proc(unittest.TestCase):
         time.sleep(0.3)
         self.assertEqual((len(self.exits), self.lines, self.lines_at_exit), (1, [{'type': 'result'}], [1]), 'останній рядок вичитано до сповіщення про вихід')
 
+    def test_the_exit_waits_for_the_reader_to_drain_the_tail_of_a_process_that_already_exited(self):
+        """Дітвора вийшла, а читача тримає затвор: без очікування вичитки `_exited` ставиться раніше, ніж читач бодай торкнувся хвоста."""
+        old = st.EXIT_DRAIN_S
+        st.EXIT_DRAIN_S = 5.0
+        self.addCleanup(setattr, st, 'EXIT_DRAIN_S', old)
+        gate, waited = threading.Event(), threading.Event()
+
+        class GatedOut:
+            def __init__(self, real):
+                self.real = real
+
+            def readline(self, *a):
+                gate.wait(10)
+                return self.real.readline(*a)
+
+            def __getattr__(self, name):
+                return getattr(self.real, name)
+
+        class SpyDrained(threading.Event):
+            def wait(self, timeout=None):
+                waited.set()                                # спостерігач виходу дійшов до очікування вичитки
+                return super().wait(timeout)
+
+        s = st.Stream([sys.executable, '-B', '-c', 'import sys\nsys.stdout.write(\'{"type":"result"}\\n\')'], {'PATH': os.environ['PATH']}, self.d,
+                      os.path.join(self.d, 'k.log'), self.lines.append, lambda info: (self.lines_at_exit.append(len(self.lines)), self.exits.append(info)), name='t')
+        self.addCleanup(self._kill, s)
+        self.addCleanup(gate.set)
+        s.proc.popen.stdout = GatedOut(s.proc.popen.stdout)
+        s._drained = SpyDrained()
+        s.start()
+        self.assertTrue(wait_for(lambda: s.proc.popen.poll() is not None, 10), 'процес вийшов, хвіст ще в трубі')
+        self.assertTrue(wait_for(lambda: waited.is_set() or s._exited, 10), 'спостерігач виходу дійшов до рішення')
+        gate.set()
+        self.assertTrue(wait_for(lambda: self.exits, 10))
+        self.assertEqual((self.lines, self.lines_at_exit, s.late, self.exits[0]['late']), ([{'type': 'result'}], [1], 0, 0))
+
     def test_the_exit_waits_for_a_reader_that_is_still_busy_with_the_last_line(self):
         old = st.EXIT_DRAIN_S
         st.EXIT_DRAIN_S = 0.05
