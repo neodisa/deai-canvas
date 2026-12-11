@@ -133,6 +133,12 @@ class Index(Base):
             json.dump({'version': 1, 'chats': rows}, f)
         return ix
 
+    def test_a_stored_title_keeps_only_its_first_line(self):
+        ix = self._write_index([{'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'title': 'first\nsecond\nthird'}])
+        self.assertEqual(ix.get('g')['title'], 'first')
+        ix = self._write_index([{'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'title': '\n\n  \nlast'}])
+        self.assertEqual(ix.get('g')['title'].strip(), 'last')
+
     def test_every_row_is_normalised_on_read_and_never_written_back_dirty(self):
         good = {'id': 'g', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 50}
         bad = {'id': 'b', 'space': 's', 'task': 't', 'provider': 'claude', 'updatedAt': 'x', 'createdAt': True, 'mode': 'bypassPermissions',

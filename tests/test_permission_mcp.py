@@ -336,6 +336,14 @@ class Limits(unittest.TestCase):
         self._run(tail_nested + '\n')
         self.assertEqual(self.sent, [], 'id у кінці, але вкладений: не відповідаємо')
 
+    def test_a_nested_object_ending_in_an_id_does_not_steal_the_deny_of_an_overlong_call(self):
+        self.mod.MAX = 200
+        line = ('{"method": "tools/call", "jsonrpc": "2.0", "params": {"name": "approve", "arguments": {"input": {"x": "' + 'y' * 700 + '", "id": 99}}}, "id": 9}')
+        self.assertTrue(line.endswith('"id": 99}}}, "id": 9}'))
+        self._run(line + '\n')
+        self.assertEqual([m['id'] for m in self.sent], [9])
+        self.assertEqual(json.loads(self.sent[0]['result']['content'][0]['text'])['behavior'], 'deny')
+
     def test_stdio_is_switched_to_utf8_with_unix_newlines(self):
         calls = {}
 
@@ -359,6 +367,13 @@ class Limits(unittest.TestCase):
         self.mod.send = broken
         self.mod.ask_canvas = lambda a: self.mod.deny_text()
         self.mod.call(1, {'arguments': {}})                # не кидає: інакше потік-демон падає з трасуванням
+
+    def test_a_write_after_stdout_was_closed_is_swallowed(self):
+        def closed(obj):
+            raise ValueError('I/O operation on closed file')
+        self.mod.send = closed
+        self.mod.ask_canvas = lambda a: self.mod.deny_text()
+        self.mod.call(1, {'arguments': {}})
 
     def test_an_allow_without_a_dict_updated_input_is_a_denial(self):
         for body in ({'behavior': 'allow'}, {'behavior': 'allow', 'updatedInput': None}, {'behavior': 'allow', 'updatedInput': 'x'}):

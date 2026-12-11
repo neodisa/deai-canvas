@@ -104,7 +104,7 @@ class ChatIndex:
         num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else 0  # noqa: E731
         return {'id': r['id'], 'space': r['space'], 'task': r['task'], 'provider': r['provider'],
                 'sessionId': r['sessionId'] if _value_ok(r.get('sessionId')) else None,
-                'title': agent_policy.clean_text(r['title'], TITLE_MAX) if isinstance(r.get('title'), str) else '',
+                'title': agent_policy.clean_text(r['title'].strip().splitlines()[0] if r['title'].strip() else '', TITLE_MAX) if isinstance(r.get('title'), str) else '',
                 'createdAt': num(r.get('createdAt')), 'updatedAt': num(r.get('updatedAt')),
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,

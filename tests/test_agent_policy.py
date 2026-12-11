@@ -222,6 +222,18 @@ class Cards(Base):
                 ap.parse_request(bad)
 
 
+class ToolNames(unittest.TestCase):
+    def test_a_tool_name_starts_with_a_letter(self):
+        for ok in ('Write', 'Bash', 'Glob', 'mcp__deai__page_open', 'mcp__server__tool', 'a', 'Read.v2'):
+            self.assertTrue(ap.TOOL_NAME_RE.fullmatch(ok), ok)
+        for bad in ('--x', '_x', '-', '1x', '.x', ':x', '', 'a b', 'a' * 201):
+            self.assertIsNone(ap.TOOL_NAME_RE.fullmatch(bad), bad)
+
+    def test_clean_always_drops_names_that_could_pass_for_a_flag(self):
+        import agent_store
+        self.assertEqual(agent_store.clean_always(['--x', 'Write', '_x']), ['Write'])
+
+
 class Responses(unittest.TestCase):
     def test_allow_deny_and_always_shapes(self):
         self.assertEqual(ap.allow({'a': 1}), {'behavior': 'allow', 'updatedInput': {'a': 1}})

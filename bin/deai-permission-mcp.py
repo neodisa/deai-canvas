@@ -70,7 +70,7 @@ def call(mid, params):
     args = params.get('arguments') if isinstance(params, dict) and isinstance(params.get('arguments'), dict) else {}
     try:
         send({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': ask_canvas(args)}]}})
-    except OSError:                           # `claude` уже пішов (розірваний канал): відповідати нікому
+    except (OSError, ValueError):             # `claude` уже пішов (розірваний канал чи закритий stdout при завершенні): відповідати нікому
         pass
 
 
