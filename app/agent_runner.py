@@ -23,6 +23,8 @@ ERROR_KINDS = ('auth', 'limit', 'billing', 'process', 'protocol', 'gone')
 #: Текст помилки в подіях — завжди з цієї таблиці: ні клас винятку, ні його текст, ні текст відповіді `claude` у UI не потрапляють.
 ERROR_TEXT = {'auth': 'Not logged in to Claude Code', 'limit': 'Usage limit reached', 'billing': 'Billing problem with the Claude account',
               'process': 'claude stopped', 'protocol': 'Unexpected answer from claude', 'gone': 'The conversation is gone'}
+#: Відповідь мосту на запит поза живим ходом (картки нікому не потрібні).
+NO_TURN_MESSAGE = 'No active turn in Deai: ask again during the next turn.'
 #: Що `system/init` каже про режим, який ми просили прапором (`manual` Claude Code може назвати `default`).
 MODE_INIT = {'manual': ('manual', 'default'), 'acceptEdits': ('acceptEdits',), 'plan': ('plan',), 'auto': ('auto',)}
 PASS_TYPES = ('stream_event', 'assistant', 'user', 'rate_limit_event')
@@ -286,8 +288,10 @@ class Chat:
                     raise SpawnFail('process')
                 if epoch != self._epoch:
                     raise Superseded()
-                self._stream, self._used = stream, used
+                old, self._stream, self._used = self._stream, stream, used
                 self._last_event = time.monotonic()
+            if old is not None:               # процес, якого ніхто вже не веде, не лишаємо жити
+                self._stop_in_worker(old)
             stream.start()
             return stream
         except BaseException:
@@ -400,7 +404,7 @@ class Chat:
         self._last_event = time.monotonic()
         t = obj.get('type')
         if t == 'system' and obj.get('subtype') == 'init':
-            if not self._on_init(obj):
+            if not self._on_init(obj, stream):
                 return
         elif t == 'rate_limit_event' and isinstance(obj.get('rate_limit_info'), dict):
             info = obj['rate_limit_info']
@@ -411,11 +415,11 @@ class Chat:
         if t == 'result':
             self._on_result(obj)
 
-    def _on_init(self, obj):
+    def _on_init(self, obj, stream):
         """`system/init` підтверджує, з чим процес запустився. Режим, якого ми не просили, — чат не працює в ньому: процес зупиняється, помилка."""
         used = self._used
         if obj.get('permissionMode') not in MODE_INIT.get(used.get('mode'), ()):
-            threading.Thread(target=self._mode_mismatch, name='agent-mode-fail', daemon=True).start()
+            threading.Thread(target=self._mode_mismatch, args=(stream,), name='agent-mode-fail', daemon=True).start()
             return False
         model = obj.get('model')
         with self._lock:
@@ -430,9 +434,16 @@ class Chat:
         self._emit('config', dict(self._config_payload(), actual={'model': model, 'mode': obj.get('permissionMode')}))
         return True
 
-    def _mode_mismatch(self):
-        self._fail('protocol')
-        self._finish_turn('error', error='protocol', crashed=True)
+    def _mode_mismatch(self, stream):
+        """Лише для процесу, що ще поточний: init замінного процесу не чіпає ні нового процесу, ні нового ходу."""
+        if self._stop_process(only=stream) is False:
+            return
+        self._to_error('protocol')
+        with self._lock:
+            t = self._turn
+            mine = t is not None and not t['done'] and t.get('sent') is stream
+        if mine:
+            self._finish_turn('error', error='protocol', crashed=True)
 
     def _on_result(self, obj):
         kind = classify_result(obj, self.rate)
@@ -501,9 +512,11 @@ class Chat:
         t.start()
         return t
 
-    def _ensure_stream(self):
+    def _ensure_stream(self, epoch=None):
+        """Живий процес чату або новий. `epoch` — епоха, яку вхопив хід (`None`: поточна)."""
         with self._lock:
-            epoch = self._epoch
+            if epoch is None:
+                epoch = self._epoch
             s = self._stream
             if s is not None and s.alive() and not s.stopping:
                 return s
@@ -511,7 +524,11 @@ class Chat:
             deadline = time.monotonic() + self.deps.interrupt_wait_s
             while s.alive() and time.monotonic() < deadline:
                 time.sleep(0.02)
-            self._stop_process(epoch=epoch, only=s)
+            if self._stop_process(epoch=epoch, only=s) is False:
+                with self._lock:
+                    moved = self._epoch != epoch
+                if moved:                 # (інакше процес просто вже пішов сам)
+                    raise Superseded()    # чат уже не той, для якого хід запускає процес
         return self._spawn(epoch)
 
     def _snapshots(self, stop, stream):
@@ -534,7 +551,7 @@ class Chat:
         with self._lock:
             epoch = self._epoch
         try:
-            stream = self._ensure_stream()
+            stream = self._ensure_stream(epoch)
         except Superseded:                    # `close`/`open` відбулися, поки ми чекали запуск: хід скасовано, нічого не пишемо
             self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
             return
@@ -650,7 +667,7 @@ class Chat:
                 t = self._turn
                 return t is not None and not t['done']
             if not self._cas_state(('running', 'waiting'), 'waiting', guard=turn_live):
-                self._bridge.answer(w.key, agent_policy.deny(agent_policy.STOP_MESSAGE))      # хід уже скінчився: картка нікому не потрібна
+                self._bridge.answer(w.key, agent_policy.deny(NO_TURN_MESSAGE))      # хід уже скінчився: картка нікому не потрібна
                 return w.wait()
             self._emit(kind, dict(card, request=w.key))
             if w.body is not None:            # відповідь (скасування) прийшла між перевіркою й карткою: картка не лишається без закриття
@@ -734,8 +751,9 @@ class Chat:
         with self._lock:
             self._closing = True
             self._epoch += 1
-        stopper = self._stop_process()            # відкриті запити мосту відхиляє й реєстр закриває вона (секрет, картки, потоки маршруту)
+            epoch = self._epoch
+        stopper = self._stop_process(epoch=epoch) or None      # відкриті запити мосту відхиляє й реєстр закриває вона (секрет, картки, потоки маршруту)
         self._finish_turn('aborted_streaming', cancelled=True, crashed=True)      # хід, що йшов, закінчується скасованим: `on_end` звільняє слот
-        self._set_state('closed')
-        self._emit('closed', {'reason': reason})
+        if self._cas_state(('closed', 'starting', 'idle', 'running', 'waiting', 'error'), 'closed', guard=lambda: self._epoch == epoch):
+            self._emit('closed', {'reason': reason})          # `open` між нашим кроком і цим не перекривається: тоді чат уже не закритий
         return stopper
