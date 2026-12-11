@@ -1,0 +1,438 @@
+"""Пачки коментарів агентові (спека A4): сховище `<тека задачі>/.dc-agent-batch.json` і збирач промпта. stdlib.
+
+Сервер — єдиний писар: один замок на файл, запис атомарний. Файл у `TASK_IGNORE` (не їде в git). Тексти пінів — інструкції
+дизайнера його власному агентові, тому йдуть у промпт як прохання, але очищені й обмежені (`agent_policy.clean_text`).
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import uuid
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlparse
+
+import agent_policy
+from atomic_io import atomic_write_json
+
+BATCH_FILE = '.dc-agent-batch.json'
+TURNS_KEPT = 50
+PIN_TEXT_MAX = 4000
+USER_TEXT_MAX = 20000
+SHOTS_MAX = 6
+SHOT_BYTES_MAX = 2 * 1024 * 1024
+SKILLS_LINE_MAX = 300
+SHOTS_DIR_NAME = '.dc-local-shots'
+SHOTS_DIR = '.dc-local-shots'
+ID_RE = re.compile(r'[\w.-]{1,64}')
+STATES = ('queued', 'running', 'done', 'partial', 'cancelled', 'failed')
+LIVE = ('queued', 'running')
+HTML_MAX = 20000
+#: Класи, які comment-layer САМ вішає на елементи сторінки (дзеркало `CL_OWN_CLASSES` з `bin/inbox.py`): у селектор для агента не йдуть.
+CL_OWN_CLASSES = frozenset({'cl-hl', 'cl-msel', 'cl-el-flash'})
+
+_LOCKS = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(path):
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(os.path.realpath(path), threading.RLock())
+
+
+def text_hash(text):
+    return hashlib.sha1(str(text or '').encode('utf-8', 'surrogatepass')).hexdigest()[:12]
+
+
+def is_resolved(pin):
+    return pin.get('status') == 'resolved'
+
+
+def last_reply_is_agent(pin):
+    rs = pin.get('replies')
+    return isinstance(rs, list) and bool(rs) and isinstance(rs[-1], dict) and rs[-1].get('agent') is True
+
+
+def _lstart(pid):
+    """Час старту процесу рядком (`ps`); `''` — процесу нема. Пара (pid, lstart) не збігається з перевживаним pid."""
+    try:
+        out = subprocess.run(['ps', '-o', 'lstart=', '-p', str(int(pid))], capture_output=True, text=True, timeout=5,
+                             env=dict(os.environ, LC_ALL='C')).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ''
+    return ' '.join(out.split())
+
+
+_OWN = []
+
+
+def own_stamp():
+    """`(pid, lstart)` ЦЬОГО процесу (`ps` один раз): ним штампуються ходи, щоб після аварії канваса чужі читачі відрізнили живий хід від мертвого."""
+    if not _OWN:
+        _OWN.append((os.getpid(), _lstart(os.getpid())))
+    return _OWN[0]
+
+
+def process_alive(pid, started):
+    """Чи живий процес, що поставив штамп. Нема штампа (старий файл) — вважаємо живим, не вгадуємо; інакше pid мусить існувати з тим самим часом старту."""
+    if isinstance(pid, bool) or not isinstance(pid, int):
+        return True
+    if (pid, started) == own_stamp() or (pid == os.getpid() and not started):
+        return True
+    now = _lstart(pid)
+    return bool(now) and (not started or now == started)
+
+
+class BatchStore:
+    def __init__(self, task_dir, clock=time.time, stamp=own_stamp, alive=process_alive):
+        self.path = os.path.join(task_dir, BATCH_FILE)
+        self.task_dir = task_dir
+        self._lock = _lock_for(self.path)
+        self._clock, self._stamp, self._alive = clock, stamp, alive
+
+    # ---------- файл ----------
+
+    def _load(self):
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                d = json.load(f)
+        except (OSError, ValueError, RecursionError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        pend = [i for i in d.get('pending', []) if isinstance(i, str) and ID_RE.fullmatch(i)] if isinstance(d.get('pending'), list) else []
+        turns = [t for t in d.get('turns', []) if isinstance(t, dict) and t.get('state') in STATES] if isinstance(d.get('turns'), list) else []
+        return {'v': 1, 'pending': list(dict.fromkeys(pend)), 'turns': turns, 'adopted': d.get('adopted') is True}
+
+    def _save(self, d):
+        d['turns'] = d['turns'][-TURNS_KEPT:]
+        atomic_write_json(self.path, d, indent=1)
+
+    def snapshot(self):
+        with self._lock:
+            return self._load()
+
+    def _live_turns(self, d):
+        """Живі ходи ЦЬОГО канваса: хід, штампований процесом, якого вже нема (аварія без `recover`), не рахується."""
+        return [t for t in d['turns'] if t['state'] in LIVE and self._alive(t.get('pid'), t.get('pstart'))]
+
+    def _taken(self, d):
+        """Піни, що вже в живому ходу (чекає чи йде): вони не в `pending`."""
+        return {p for t in d['turns'] if t['state'] in LIVE for p in t.get('pins', [])}
+
+    # ---------- пачка ----------
+
+    def add(self, ids):
+        """Додати піни в пачку (порядок додавання); недійсні id, дублі й піни живого ходу — пропуск. → поточний `pending`."""
+        with self._lock:
+            d = self._load()
+            taken = self._taken(d)
+            for i in ids if isinstance(ids, list) else ():
+                if isinstance(i, str) and ID_RE.fullmatch(i) and i not in d['pending'] and i not in taken:
+                    d['pending'].append(i)
+            self._save(d)
+            return list(d['pending'])
+
+    def remove(self, ids):
+        """Прибрати піни з пачки. Те, що не є імʼям (`{}`, `[]`, число), пропускається, а не валить виклик: множину імен збираємо один раз, до циклу."""
+        with self._lock:
+            d = self._load()
+            gone = {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+            d['pending'] = [i for i in d['pending'] if i not in gone]
+            self._save(d)
+            return list(d['pending'])
+
+    def clear_pending(self):
+        """Пачка розчиняється (перехід «Тут» → «Зовні»): піни лишаються звичайними відкритими. → скільки було."""
+        with self._lock:
+            d = self._load()
+            n, d['pending'] = len(d['pending']), []
+            self._save(d)
+            return n
+
+    # ---------- ходи ----------
+
+    def queue(self, chat, text):
+        """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в нього (і хід переходить до цього
+        чату). Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
+        піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія)."""
+        text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
+        with self._lock:
+            d = self._load()
+            pins, d['pending'] = list(d['pending']), []
+            q = next((t for t in d['turns'] if t['state'] == 'queued'), None)
+            if q is None:
+                pid, started = self._stamp()
+                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'pins': [], 'text': '', 'at': int(self._clock()), 'state': 'queued',
+                     'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
+                d['turns'].append(q)
+            else:
+                q['chat'] = chat
+            q['pins'] += [p for p in pins if p not in q['pins']]
+            q['text'] = (q['text'] + '\n\n' + text).strip() if q['text'] and text else (q['text'] or text)
+            self._save(d)
+            return dict(q)
+
+    def cancel_queued(self):
+        """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. → `{'id', 'text', 'pins'}` | `None`."""
+        with self._lock:
+            d = self._load()
+            q = next((t for t in d['turns'] if t['state'] == 'queued'), None)
+            if q is None:
+                return None
+            d['turns'].remove(q)
+            d['pending'] = [p for p in q['pins'] if p not in d['pending']] + d['pending']
+            self._save(d)
+            return {'id': q['id'], 'text': q['text'], 'pins': list(q['pins'])}
+
+    def _turn(self, d, tid):
+        return next((t for t in d['turns'] if t['id'] == tid), None)
+
+    def mark_running(self, tid, pin_texts=None):
+        """Хід стартує: `queued` → `running`, піни, яких агент нині отримає, хешуються (`pin_texts` — `{id: текст}`) для «змінено після
+        відправки». → хід (копія) | `None`, коли його вже нема (× на черзі встиг раніше: хід скасовано)."""
+        with self._lock:
+            d = self._load()
+            t = self._turn(d, tid)
+            if t is not None and t['state'] == 'queued':
+                t['state'] = 'running'
+                t['hashes'] = {p: text_hash(pin_texts[p]) for p in t['pins'] if isinstance(pin_texts, dict) and p in pin_texts}
+                t['pid'], t['pstart'] = self._stamp()
+                self._save(d)
+            return dict(t) if t else None
+
+    def get(self, tid):
+        with self._lock:
+            t = self._turn(self._load(), tid)
+            return dict(t) if t else None
+
+    def finish(self, tid, pins, outcome):
+        """Кінець ходу. `pins` — поточні піни задачі (список обʼєктів); `outcome` — `done | cancelled | failed`. Результат на пін:
+        закритий — `done`; останньою відповів агент — `question`; піна вже нема — `deleted`; інакше `back` (пін іде в пачку).
+        Пін, текст якого змінили після відправки, — теж `back`. → хід (копія) з `state` і `results`."""
+        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+        with self._lock:
+            d = self._load()
+            t = self._turn(d, tid)
+            if t is None:
+                return None
+            res = {}
+            for pid in t['pins']:
+                pin = by_id.get(pid)
+                if pin is None:
+                    res[pid] = 'deleted'
+                elif is_resolved(pin):
+                    res[pid] = 'done'
+                elif outcome == 'failed':
+                    res[pid] = 'back'
+                elif pid in t.get('hashes', {}) and t['hashes'][pid] != text_hash(pin.get('text')):
+                    res[pid] = 'back'
+                elif last_reply_is_agent(pin):
+                    res[pid] = 'question'
+                else:
+                    res[pid] = 'back'
+            t['results'] = res
+            if outcome == 'failed':
+                t['state'] = 'failed'
+            elif outcome == 'cancelled':
+                t['state'] = 'cancelled'
+            else:
+                t['state'] = 'done' if all(v in ('done', 'question', 'deleted') for v in res.values()) else 'partial'
+            back = [p for p, v in res.items() if v == 'back']
+            d['pending'] = back + [p for p in d['pending'] if p not in back]
+            self._save(d)
+            return dict(t)
+
+    def recover(self):
+        """Старт канваса: ходи, що були `running` чи `queued`, — `failed`, піни — назад у пачку (процесів уже нема)."""
+        with self._lock:
+            d = self._load()
+            back, changed = [], False
+            for t in d['turns']:
+                if t['state'] in LIVE:
+                    t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
+                    back += t['pins']
+                    changed = True
+            if changed:
+                d['pending'] = list(dict.fromkeys(back + d['pending']))
+                self._save(d)
+            return len(back)
+
+    def edited(self, pins):
+        """Піни живого ходу, текст яких змінили після відправки: `[id]`. Вони знову йдуть у пачку (хід лишає старий текст)."""
+        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+        with self._lock:
+            d = self._load()
+            out = []
+            for t in self._live_turns(d):
+                out += [i for i, h in t.get('hashes', {}).items() if i in by_id and h != text_hash(by_id[i].get('text'))]
+            return out
+
+    def join_open(self, pins, *, once=False):
+        """Перехід «Зовні» → «Тут» (чи перший вхід в «Тут» у задачі): відкриті піни агента, що ще не йшли ніяким ходом (піни, про які агент уже
+        питав, теж), — у пачку. З `once` — лише коли задачу ще не «усиновлено» (`adopted` у файлі): × на чипі потім не повертає піни при кожному
+        старті. → скільки додано."""
+        with self._lock:
+            d = self._load()
+            if once and d['adopted']:
+                return 0
+            before = len(d['pending'])
+            ever = {p for t in d['turns'] for p in t.get('pins', [])}
+            taken = self._taken(d)
+            for p in pins if isinstance(pins, list) else ():
+                i = p.get('id') if isinstance(p, dict) else None
+                if isinstance(i, str) and ID_RE.fullmatch(i) and not is_resolved(p) and i not in ever and i not in taken and i not in d['pending']:
+                    d['pending'].append(i)
+            d['adopted'] = True
+            self._save(d)
+            return len(d['pending']) - before
+
+
+# ---------- промпт ----------
+
+def claimed(task_dir, alive=process_alive):
+    """Піни, що вже веде агент канваса: у пачці чи в ході, що чекає або йде. Зовнішній агент їх не чіпає (`inBatch`), а три рядки стану
+    не рахують їх «очікує». Лише читання файла (без `recover`). Хід, штампований процесом, якого вже нема (канвас упав), не тримає піни:
+    інакше вони висіли б «захопленими» до наступного старту канваса."""
+    store = BatchStore(task_dir, alive=alive)
+    d = store.snapshot()
+    ids = set(d['pending'])
+    for t in store._live_turns(d):
+        ids.update(t['pins'])
+    return ids
+
+
+def one(s, n):
+    """Очищений рядок без жодного переносу: поле з файла піна (версія, тег, id) не підробить наступний пункт списку в промпті."""
+    return ' '.join(agent_policy.clean_text(s, n).split())
+
+
+def _target(pin):
+    """`(itN, сторінка)` піна: з `meta.version` «15/me--welcome», інакше з `meta.url` (дзеркало `inbox.pin_target`); нема — `(None, None)`."""
+    m = pin.get('meta') if isinstance(pin.get('meta'), dict) else {}
+    v = str(m.get('version') or '')
+    if '/' in v:
+        n, page = v.split('/', 1)
+        if n.isdigit():
+            return f'it{n}', page
+    try:
+        q = parse_qs(urlparse(str(m.get('url') or '')).query)
+    except ValueError:
+        return None, None
+    if q.get('it'):
+        return q['it'][0], (q.get('page') or [''])[0]
+    return None, None
+
+
+class _FirstTag(HTMLParser):
+    """Лише ПЕРШИЙ відкривальний тег: решта outerHTML — нащадки, не корінь (дзеркало `_FirstTag` з `bin/inbox.py`)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.attrs = None
+
+    def handle_starttag(self, tag, attrs):
+        if self.attrs is None:
+            self.attrs = attrs
+
+
+def root_selector(html):
+    """Селектор кореневого елемента піна (`.a.b`) з `class` ПЕРШОГО тегу (дзеркало `inbox.root_selector`: розбір `html.parser`, а не регекс —
+    значення атрибута в лапках може містити `>` чи `class=`)."""
+    if not html or not isinstance(html, str):
+        return ''
+    parser = _FirstTag()
+    try:
+        parser.feed(html[:HTML_MAX])
+    except Exception:  # noqa: BLE001 — зіпсований знімок не валить промпт
+        return ''
+    cls = next((v for k, v in (parser.attrs or []) if k == 'class'), None) or ''
+    return ''.join('.' + c for c in cls.split() if c not in CL_OWN_CLASSES)
+
+
+def _element(pin):
+    fp = pin.get('fp') if isinstance(pin.get('fp'), dict) else {}
+    tag, text = one(fp.get('tag') or '', 40), one(fp.get('text') or '', 60)
+    snap = pin.get('htmlSnapshot') if isinstance(pin.get('htmlSnapshot'), dict) else {}
+    classes = [c for c in root_selector(snap.get('outerHTML')).split('.') if c][:6]
+    sel = ''.join('.' + c for c in classes if re.fullmatch(r'[\w:/-]{1,40}', c))
+    if not tag and not text:
+        return ''
+    return 'element: ' + (tag or '?') + (f' "{text}"' if text else '') + (f' (selector {sel})' if sel else '')
+
+
+HEADER = ('Batch of {n} comment{s} from the designer. Do each one, then answer on its pin:\n'
+          'call comment_resolve with a one-line summary when it is done, or comment_reply with a question when you need the designer.\n'
+          'Never leave a pin without an answer.')
+
+
+def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks'):
+    """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
+    ходу (шов A5: `host.skills_line`; у A2 порожній), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
+    тоді зображення (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). `shots='blocks'` — base64-блоки
+    `image`; `shots='paths'` (запас, коли блоки не пройшли перевірку розміру й виду) — файл лишається в теці задачі, а в рядку піна стоїть шлях.
+    У рядку піна — повний id, щоб агент відповідав саме йому. Текст піна — одним рядком у JSON-лапках: перенос рядка в ньому не підробить
+    наступний пункт списку; решта полів піна (версія, тег, id) іде через `one`: без переносів узагалі. Ні тексту, ні пінів — `[]`
+    (`Hub._start` такий хід не відправляє; один рядок навичок хід не робить)."""
+    text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
+    if not text and not pins:
+        return []
+    blocks = []
+    skills = one(skills or '', SKILLS_LINE_MAX)
+    if skills:
+        blocks.append({'type': 'text', 'text': skills})
+    if text:
+        blocks.append({'type': 'text', 'text': text})
+    shot_of = _shots(pins, shots_dir, read_file or _read_bytes)
+    lines = [HEADER.format(n=len(pins), s='' if len(pins) == 1 else 's'), '']
+    for i, pin in enumerate(pins, 1):
+        meta = pin.get('meta') if isinstance(pin.get('meta'), dict) else {}
+        seq = meta.get('seq')
+        it, page = _target(pin)
+        head = [f'{i}. Pin L{seq if isinstance(seq, (int, str)) and str(seq).isdigit() else "?"} (id {one(pin.get("id") or "", 64)})']
+        if it:
+            title = page_name(it, page)
+            head.append(f'page {json.dumps(one(title, 80), ensure_ascii=False)} ({one(it, 20)} / {one(page, 80)})' if title
+                        else f'page {one(it, 20)} / {one(page, 80)}')
+        el = _element(pin)
+        if el:
+            head.append(el)
+        lines.append(' · '.join(head))
+        lines.append('   Request: ' + json.dumps(agent_policy.clean_text(pin.get('text') or '', PIN_TEXT_MAX), ensure_ascii=False))
+        if shots == 'paths' and pin.get('id') in shot_of:
+            lines.append(f'   Screenshot: {SHOTS_DIR_NAME}/{pin["id"]}.jpg')
+    if pins:                  # лише текст дизайнера (чи всі піни видалено після відправки): блоку «Batch of 0 comments» не буде
+        blocks.append({'type': 'text', 'text': '\n'.join(lines)})
+    if shots == 'blocks':
+        for pin in pins:
+            raw = shot_of.get(pin.get('id'))
+            if raw is not None:
+                blocks.append({'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(raw).decode('ascii')}})
+    return blocks
+
+
+def _shots(pins, shots_dir, reader):
+    """`{id піна: байти}` для перших `SHOTS_MAX` пінів, чий знімок існує й не більший за `SHOT_BYTES_MAX` (порядок пінів зберігається)."""
+    out = {}
+    if not shots_dir:
+        return out
+    for pin in pins:
+        pid = pin.get('id')
+        if len(out) >= SHOTS_MAX:
+            break
+        if not (isinstance(pid, str) and ID_RE.fullmatch(pid)):
+            continue
+        raw = reader(os.path.join(shots_dir, pid + '.jpg'))
+        if raw and len(raw) <= SHOT_BYTES_MAX:
+            out[pid] = raw
+    return out
+
+
+def _read_bytes(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read(SHOT_BYTES_MAX + 1)
+    except OSError:
+        return None
