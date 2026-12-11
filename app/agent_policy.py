@@ -18,7 +18,7 @@ AUTO_TOOLS = frozenset({'state', 'guide', 'comments', 'flow_edits', 'tasks', 'pa
                         'heartbeat', 'show'})
 AUTO_SERVER = 'deai'
 #: Імʼя інструмента в правилі «Завжди для цього» (звичайні й `mcp__сервер__інструмент`).
-TOOL_NAME_RE = re.compile(r'[A-Za-z0-9_.:-]{1,200}')
+TOOL_NAME_RE = re.compile(r'[A-Za-z][A-Za-z0-9_.:-]{0,199}')
 TOOL_RE = re.compile(r'mcp__([A-Za-z0-9_-]+?)__([A-Za-z0-9_]+)')
 BUTTON_KINDS = ('allow_once', 'allow_always', 'reject_once')
 EDIT_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
