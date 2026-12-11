@@ -1,0 +1,1463 @@
+"""Чат агента (`app/agent_runner.py`) проти фальшивого `claude`: запуск, прапори, налаштування, хід, помилки, міст дозволів, скасування, процеси."""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, 'app'))
+sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
+import agent_bridge  # noqa: E402
+import agent_policy  # noqa: E402
+import agent_runner as ar  # noqa: E402
+import agent_stream  # noqa: E402
+import scenarios  # noqa: E402
+
+SID = scenarios.SID
+
+
+def wait_for(pred, timeout=10.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class CanvasStub:
+    """Те, що робитиме `POST /api/agent/bridge` плану A2: секрет у заголовку → `chat.bridge_ask` → тіло відповіді."""
+
+    def __init__(self, chat_getter):
+        stub = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+                stub.seen.append((self.path, self.headers.get('X-Deai-Chat'), body))
+                try:
+                    out, code = chat_getter().bridge_ask(self.headers.get('X-Deai-Bridge-Secret'), body), 200
+                except agent_bridge.BadSecret:
+                    out, code = {'ok': False, 'error': 'bridge-secret'}, 403
+                except agent_policy.PolicyError:
+                    out, code = {'ok': False, 'error': 'bad-request'}, 400
+                data = json.dumps(out).encode()
+                self.send_response(code)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        self.seen = []
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), H)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, args=(0.01,), daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class Harness:
+    def __init__(self, tc, scenario, *, session_id=None, spec=None, snapshot_s=0.05, grace_s=2.0, interrupt_wait_s=2.0, hooks_off=True, prompt='agent mode text'):
+        self.home = tempfile.mkdtemp(prefix='agent-home-')
+        self.task = os.path.join(self.home, 'task')
+        os.makedirs(self.task)
+        tc.addCleanup(shutil.rmtree, self.home, True)
+        self.log, self.bgpid = os.path.join(self.home, 'fake.log'), os.path.join(self.home, 'bg.pid')
+        self.events, self.lock = [], threading.Lock()
+        self.scenario_path = scenarios.write_scenario(self.home, scenario)
+        self.canvas = CanvasStub(lambda: self.chat)
+        tc.addCleanup(self.canvas.stop)
+        self.deps = ar.Deps(home=self.home, launch_argv=lambda: scenarios.seam_argv(self.scenario_path, self.log, self.bgpid), claude_path=lambda: '/usr/bin/claude',
+                            mcp_servers=lambda: [{'name': 'deai', 'command': 'python3', 'args': ['x'], 'env': [{'name': 'DEAI_PORT', 'value': '1'}]}],
+                            system_prompt=lambda: prompt, canvas_port=lambda: self.canvas.port, hooks_off=lambda: hooks_off, snapshot_s=snapshot_s, grace_s=grace_s,
+                            interrupt_wait_s=interrupt_wait_s,
+                            environ={'HOME': self.home, 'PATH': os.environ.get('PATH', ''), 'ANTHROPIC_API_KEY': 'sk-x', 'CLAUDE_CODE_ENTRYPOINT': 'x',
+                                     'CLAUDE_FOO': '1', 'AI_AGENT': 'a', 'HTTPS_PROXY': 'http://proxy.example:3128'})
+        self.spec = spec or ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir=self.task, session_id=session_id)
+        self.spec.task_dir = self.task
+        tc.addCleanup(self._reap)                                    # виконається ПІСЛЯ chat.close: те, що тест навмисно зламав (підмінений вихід), не лишається жити
+        self.chat = ar.Chat(self.spec, self.deps, self.sink)
+        tc.addCleanup(self._close)
+
+    def _close(self):
+        t = self.chat.close()                                          # зупинка процесу йде в робочому потоці: тест чекає на нього, а не лишає його напризволяще
+        if t is not None:
+            t.join(15)
+
+    def _reap(self):
+        """Страховка тестів: фальшиві `claude` цього тесту (за каталогом, що належить лише йому) і фонова оболонка добиваються за PID."""
+        out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+        pids = [int(line.split(None, 1)[0]) for line in out.splitlines() if self.home in line and 'fake_claude.py' in line]
+        try:
+            with open(self.bgpid, encoding='utf-8') as f:
+                pids.append(int(f.read().strip()))
+        except (OSError, ValueError):
+            pass
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def sink(self, kind, payload):
+        with self.lock:
+            self.events.append((kind, payload))
+
+    def kinds(self):
+        with self.lock:
+            return [k for k, _ in self.events]
+
+    def of(self, kind):
+        with self.lock:
+            return [p for k, p in self.events if k == kind]
+
+    def wait_kind(self, kind, n=1, timeout=10.0):
+        return wait_for(lambda: len(self.of(kind)) >= n, timeout)
+
+    def records(self, kind=None):
+        try:
+            with open(self.log, encoding='utf-8') as f:
+                rows = [json.loads(x) for x in f if x.strip()]
+        except OSError:
+            return []
+        return [r for r in rows if kind is None or r['kind'] == kind]
+
+    def argvs(self):
+        return [r['msg'] for r in self.records('argv')]
+
+    def flag(self, name, n=-1):
+        a = self.argvs()[n]
+        return a[a.index(name) + 1] if name in a else None
+
+    def go(self, text='go', on_end=None):
+        # `turn_end` виходить ПЕРЕД «вільний» (state idle): наступний хід починаємо, коли чат уже вільний
+        wait_for(lambda: self.chat.state not in ('running', 'waiting', 'starting'), 5)
+        self.chat.run_turn(text, on_end=on_end)
+
+
+def bounded_ask(h, secret, payload):
+    """`bridge_ask` у потоці: або тіло відповіді, або виняток; застряг (чекає людину) — `TimeoutError`, а не зависання тесту."""
+    box = {}
+
+    def call():
+        try:
+            box['r'] = h.chat.bridge_ask(secret, payload)
+        except BaseException as e:  # noqa: BLE001
+            box['e'] = e
+    th = threading.Thread(target=call, daemon=True)
+    th.start()
+    th.join(2)
+    if th.is_alive():
+        h.chat._deny_all('test cleanup')
+        th.join(2)
+        raise TimeoutError('bridge_ask чекає людину')
+    if 'e' in box:
+        raise box['e']
+    return box['r']
+
+
+class Spawn(unittest.TestCase):
+    def test_flags_env_and_mcp_config_of_a_new_chat(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        self.assertEqual(h.chat.state, 'idle')
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        a = h.argvs()[0]
+        for pair in (('--input-format', 'stream-json'), ('--output-format', 'stream-json'), ('--permission-mode', 'acceptEdits'),
+                     ('--permission-prompt-tool', 'mcp__deai_perm__approve'), ('--settings', '{"disableAllHooks":true}'), ('--append-system-prompt', 'agent mode text')):
+            self.assertEqual(a[a.index(pair[0]) + 1], pair[1], pair[0])
+        for flag in ('-p', '--verbose', '--include-partial-messages'):
+            self.assertIn(flag, a)
+        for flag in ('--resume', '--model', '--effort', '--strict-mcp-config'):
+            self.assertNotIn(flag, a, flag)
+        cfg_path = a[a.index('--mcp-config') + 1]
+        self.assertEqual(oct(os.stat(cfg_path).st_mode & 0o777), '0o600')
+        with open(cfg_path) as f:
+            cfg = json.load(f)['mcpServers']
+        self.assertEqual(sorted(cfg), ['deai', 'deai_perm'])
+        self.assertEqual(cfg['deai']['env'], {'DEAI_PORT': '1'})
+        self.assertEqual(sorted(cfg['deai_perm']['env']), ['DEAI_BRIDGE_SECRET', 'DEAI_CHAT', 'DEAI_PORT'])
+        self.assertEqual(cfg['deai_perm']['env']['DEAI_PORT'], str(h.canvas.port))
+        self.assertTrue(cfg['deai_perm']['args'][-1].endswith(os.path.join('bin', 'deai-permission-mcp.py')))
+        self.assertEqual(h.records('cwd')[0]['msg'], os.path.realpath(h.task))
+
+    def test_hooks_all_passes_no_settings_flag(self):
+        h = Harness(self, 'handshake', hooks_off=False)
+        h.chat.open()
+        self.assertTrue(wait_for(lambda: h.argvs()))
+        self.assertNotIn('--settings', h.argvs()[0])
+
+    def test_stored_model_and_effort_become_flags_and_are_confirmed_by_init(self):
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='plan', model='sonnet', effort='high')
+        h = Harness(self, 'handshake', spec=spec)
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.flag('--model'), h.flag('--effort'), h.flag('--permission-mode')), ('sonnet', 'high', 'plan'))
+        self.assertEqual((h.chat.current('model'), h.chat.current('effort'), h.chat.current('mode')), ('sonnet', 'high', 'plan'))
+
+    def test_the_process_gets_the_clean_env(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        keys = h.records('env')[0]['msg']
+        for k in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_FOO', 'AI_AGENT', 'CLAUDE_CODE_EXECUTABLE'):
+            self.assertNotIn(k, keys, k)
+        self.assertIn('HTTPS_PROXY', keys)
+
+    def test_the_directory_of_claude_is_first_on_the_path_of_the_process(self):
+        h = Harness(self, 'handshake')
+        h.deps.claude_path = lambda: '/opt/zz-claude-bin/claude'
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.records('path')[0]['msg'].split(':')[0], '/opt/zz-claude-bin')
+
+    def test_open_twice_starts_one_process(self):
+        h = Harness(self, 'handshake')
+        ts = [threading.Thread(target=h.chat.open) for _ in range(3)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.chat.state, len(h.argvs())), ('idle', 1))
+
+    def test_failures_of_open_end_in_error_without_leaking_the_cause(self):
+        for what in ('no_argv', 'bad_launch', 'mcp_raises', 'bad_value'):
+            h = Harness(self, 'handshake')
+            if what == 'no_argv':
+                h.deps.launch_argv = lambda: None
+            elif what == 'bad_launch':
+                h.deps.launch_argv = lambda: ['/nonexistent/claude-SECRET-DETAIL']
+            elif what == 'mcp_raises':
+                h.deps.mcp_servers = lambda: 1 / 0
+            else:
+                h.spec.model = '--dangerously-skip-permissions'
+            h.chat.open()
+            self.assertEqual(h.chat.state, 'error', what)
+            self.assertIsNone(h.chat._stream, what)
+            err = h.of('error')[0]
+            self.assertEqual((err['kind'], err['text']), ('process', ar.ERROR_TEXT['process']), what)
+            self.assertNotIn('SECRET-DETAIL', json.dumps(h.events), what)
+            self.assertNotIn('ZeroDivisionError', json.dumps(h.events), what)
+
+    def test_init_may_come_at_process_start_or_with_the_turn(self):
+        for name in ('init_start', 'handshake'):
+            h = Harness(self, name)
+            h.chat.open()
+            h.go()
+            self.assertTrue(h.wait_kind('turn_end'), name)
+            self.assertEqual(h.spec.session_id, SID, name)
+            self.assertEqual([p['model'] for p in h.of('line') if p.get('subtype') == 'init'], ['claude-default'], name)
+
+
+
+class Turns(unittest.TestCase):
+    def test_turn_streams_cleaned_lines_and_ends(self):
+        h = Harness(self, 'turn_text')
+        h.chat.open()
+        ended = []
+        h.go('hello', on_end=ended.append)
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle' and ended))
+        self.assertEqual(ended, ['completed'])
+        types = [(p['type'], p.get('subtype')) for p in h.of('line')]
+        self.assertEqual(types[0], ('system', 'init'))
+        self.assertEqual(types[-1], ('result', 'success'))
+        self.assertEqual({t for t, _ in types}, {'system', 'stream_event', 'assistant', 'user', 'result'})
+        init = h.of('line')[0]
+        self.assertEqual(sorted(init), ['model', 'permissionMode', 'session_id', 'slash_commands', 'subtype', 'toolCount', 'tools', 'type'])
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['error'], te['cancelled'], te['cost'], te['usage']['output_tokens']), ('completed', None, False, 0.0123, 16))
+        self.assertEqual(h.of('config')[0]['sessionId'], SID)
+
+    def test_noise_unknown_types_and_account_data_never_reach_the_stream(self):
+        h = Harness(self, 'noise')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        blob = json.dumps(h.events)
+        self.assertNotIn('ACCOUNT', blob)
+        self.assertNotIn('hook_started', blob)
+        self.assertNotIn('zzz', blob)
+        self.assertEqual(h.of('turn_end')[0]['error'], None)
+        s = h.chat._stream
+        self.assertEqual((s.malformed, s.oversized), (2, 0))
+        systems = [l for l in h.of('line') if l.get('type') == 'system']
+        self.assertEqual([l.get('subtype') for l in systems], ['init'], 'з рядків system доходить лише init: акаунт, хуки та інше відкинуті')
+
+    def test_a_second_turn_while_running_is_busy_and_a_bad_content_changes_nothing(self):
+        h = Harness(self, 'long')
+        h.chat.open()
+        with self.assertRaises(ValueError):
+            h.chat.run_turn([{'type': 'document'}])
+        self.assertEqual(h.chat.state, 'idle')
+        h.go()
+        with self.assertRaises(ar.Busy):
+            h.go('again')
+
+    def test_second_turn_reuses_the_process(self):
+        h = Harness(self, 'two_turns')
+        h.chat.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(len(h.argvs()), 1)
+        self.assertEqual(len(h.records('user')), 2)
+
+    def test_image_blocks_reach_the_process_as_base64(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        png = 'iVBORw0KGgo='
+        h.go([{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': png}}, {'type': 'text', 'text': 'look'}])
+        self.assertTrue(h.wait_kind('turn_end'))
+        line = json.loads(h.records('user')[0]['msg'])
+        self.assertEqual(line['message']['content'][0]['source']['data'], png)
+        self.assertEqual(line['message']['content'][1], {'type': 'text', 'text': 'look'})
+
+    def test_error_kinds_are_told_apart_and_text_is_fixed(self):
+        for scenario, kind in (('auth_error', 'auth'), ('limit_error', 'limit'), ('billing_error', 'billing'), ('odd_error', 'protocol'), ('rate_other', 'limit')):
+            h = Harness(self, scenario)
+            h.chat.open()
+            h.go()
+            self.assertTrue(h.wait_kind('turn_end'), scenario)
+            err = h.of('error')[0]
+            self.assertEqual((err['kind'], err['text']), (kind, ar.ERROR_TEXT[kind]), scenario)
+            self.assertEqual((h.chat.state, h.of('turn_end')[0]['error']), ('idle', kind), scenario)
+            self.assertNotIn('Invalid API key', json.dumps(h.events), scenario)
+
+    def test_a_limit_from_the_rate_event_marks_a_bland_error_but_only_for_its_own_turn(self):
+        h = Harness(self, 'rate_then_odd')
+        h.chat.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.rate['status'], 'rejected')
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.of('error')[0]['kind'], 'protocol', 'ліміт попереднього ходу не належить цій помилці')
+
+    def test_classify_result_table(self):
+        c = ar.classify_result
+        self.assertIsNone(c({'is_error': False, 'result': 'Invalid API key'}))
+        self.assertIsNone(c({'is_error': True, 'terminal_reason': 'aborted_streaming', 'result': 'x'}))
+        self.assertEqual(c({'is_error': True, 'result': 'Credit balance is too low'}), 'billing')
+        self.assertEqual(c({'is_error': True, 'result': 'boom'}, {'status': 'rejected'}), 'limit')
+        self.assertEqual(c({'is_error': True, 'result': '5-hour limit reached'}), 'limit')
+        self.assertEqual(c({'is_error': True, 'result': 'x', 'api_error_status': 401}), 'auth')
+        self.assertEqual(c({'is_error': True, 'result': 'Please run /login'}), 'auth')
+        self.assertEqual(c({'is_error': True, 'result': 'boom'}), 'protocol')
+        self.assertTrue(set(ar.ERROR_TEXT) == set(ar.ERROR_KINDS))
+
+    def test_crash_mid_turn(self):
+        h = Harness(self, 'crash')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.state, 'error')
+        self.assertEqual(h.of('error')[-1]['kind'], 'process')
+        self.assertEqual((h.of('turn_end')[0]['stopReason'], h.of('turn_end')[0]['error']), ('error', 'process'))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat.open()                                             # «Перезапустити»: `--resume` тієї ж сесії
+        self.assertTrue(wait_for(lambda: len(h.argvs()) == 2))
+        self.assertEqual((h.chat.state, h.flag('--resume')), ('idle', SID))
+
+    def test_an_exit_during_the_write_belongs_to_the_turn_being_written(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        stream = h.chat._stream
+
+        def send(line):
+            h.chat._on_exit(stream, {'code': 1, 'signal': None, 'saw_init': True, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0})
+            raise agent_stream.StreamClosed()
+        stream.send = send
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end', 1, 3))
+        self.assertEqual(h.of('turn_end')[0]['error'], 'process')
+
+    def test_an_exit_that_lands_right_after_a_successful_write_is_still_this_turns(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        stream = h.chat._stream
+
+        def send(line):                                                  # запис удався, а процес зник до того, як `send` повернувся
+            h.chat._on_exit(stream, {'code': 1, 'signal': None, 'saw_init': True, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0})
+        stream.send = send
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end', 1, 3))
+        self.assertEqual(h.of('turn_end')[0]['error'], 'process')
+
+    def test_exit_without_a_result_is_a_process_error(self):
+        h = Harness(self, 'no_result')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'process'))
+
+    def test_a_resume_that_exits_before_init_is_gone(self):
+        h = Harness(self, 'gone', session_id=SID)
+        h.chat.open()
+        self.assertTrue(h.wait_kind('error'))
+        self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'gone'))
+        self.assertEqual(h.flag('--resume'), SID)
+        h2 = Harness(self, 'crash')
+        h2.chat.open()
+        h2.go()
+        self.assertTrue(h2.wait_kind('turn_end'))
+        self.assertEqual(h2.of('error')[0]['kind'], 'process', 'без --resume це не `gone`')
+
+    def test_a_resumed_chat_works_and_keeps_its_session(self):
+        h = Harness(self, 'handshake', session_id=SID)
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.flag('--resume'), h.spec.session_id, h.chat.state), (SID, SID, 'idle'))
+
+
+class Config(unittest.TestCase):
+    def test_a_changed_value_respawns_with_resume_and_new_flags_only_when_it_changed(self):
+        h = Harness(self, 'two_turns')
+        h.chat.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        pid = h.chat._stream.pid
+        self.assertEqual(h.chat.set_config('mode', 'acceptEdits'), {'held': False})       # те саме значення: процес не чіпаємо
+        self.assertEqual(h.chat._stream.pid, pid)
+        self.assertEqual(h.chat.set_config('mode', 'plan'), {'held': False})
+        self.assertTrue(wait_for(lambda: not alive(pid)))
+        self.assertEqual(h.chat.current('mode'), 'acceptEdits', 'записується лише те, що процес підтвердив')
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--permission-mode'), h.flag('--resume')), (2, 'plan', SID))
+        self.assertEqual(h.chat.current('mode'), 'plan')
+        self.assertEqual(h.chat.set_config('model', 'haiku'), {'held': False})
+        h.go('three')
+        self.assertTrue(h.wait_kind('turn_end', 3))
+        self.assertEqual((h.flag('--model'), h.chat.current('model')), ('haiku', 'haiku'))
+
+    def test_a_change_during_a_turn_is_held_until_it_ends(self):
+        h = Harness(self, 'long')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        self.assertEqual(h.chat.set_config('effort', 'high'), {'held': True})
+        self.assertEqual(h.chat.held, {'effort': 'high'})
+        self.assertTrue(alive(pid))
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.chat.held, h.chat.state), ({}, 'idle'))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.flag('--effort'), 'high')
+
+    def test_bad_values_are_refused(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        for cid, v in (('mode', 'bypassPermissions'), ('mode', 'dontAsk'), ('mode', 'default'), ('model', '--dangerously'), ('model', ''), ('model', 5),
+                       ('effort', 'a b'), ('fast', 'on'), ('nope', 'x')):
+            with self.assertRaises(ValueError, msg=(cid, v)):
+                h.chat.set_config(cid, v)
+
+    def test_a_model_the_init_does_not_confirm_is_not_stored(self):
+        h = Harness(self, 'init_other_model')
+        h.chat.open()
+        h.chat.set_config('model', 'sonnet')
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertIsNone(h.spec.model)
+        self.assertEqual(h.of('config')[-1]['actual']['model'], 'claude-other')
+
+    def test_a_mode_the_init_does_not_confirm_fails_the_chat(self):
+        h = Harness(self, 'init_other_mode')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.chat.state, h.of('error')[0]['kind']), ('error', 'protocol'))
+        self.assertIsNone(h.chat._stream)
+
+    def test_the_cli_default_mode_name_is_accepted_for_manual(self):
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', mode='manual')
+        h = Harness(self, 'handshake', spec=spec)
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual((h.flag('--permission-mode'), h.chat.state, h.chat.current('mode')), ('manual', 'idle', 'manual'))
+
+
+def start_turn(tc, scenario, **kw):
+    h = Harness(tc, scenario, **kw)
+    h.chat.open()
+    h.go()
+    return h
+
+
+def card(h, n=1):
+    tc_ok = h.wait_kind('permission', n)
+    return h.of('permission')[n - 1] if tc_ok else None
+
+
+def fake_bridge_answers(h):
+    return {r['kind'].split(':', 1)[1]: r['msg'] for r in h.records() if r['kind'].startswith('bridge:')}
+
+
+class Asks(unittest.TestCase):
+    def test_a_write_in_the_task_reaches_the_designer_and_allow_once_reaches_the_agent(self):
+        h = start_turn(self, 'perm_write')
+        c = card(h)
+        self.assertEqual((c['what'], c['target'], c['outside'], c['options']), ('edit', 'a.css', False, ['allow_once', 'allow_always', 'reject_once']))
+        self.assertEqual(h.chat.state, 'waiting')
+        self.assertEqual(h.chat.pending(), [dict(c, type='permission')])
+        h.chat.answer_permission(c['request'], 'allow_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        got = fake_bridge_answers(h)['toolu_1']
+        self.assertEqual((got['blocks'], got['keys']), (1, ['content']))
+        self.assertEqual(got['body'], {'behavior': 'allow', 'updatedInput': {'file_path': os.path.realpath(h.task) + '/a.css', 'content': 'x'}})
+        self.assertEqual(h.of('permission.done')[0]['outcome'], 'allow_once')
+        self.assertEqual(h.chat.pending(), [])
+
+    def test_deai_read_and_answer_tools_are_allowed_without_a_card_and_the_others_ask(self):
+        h = start_turn(self, 'perm_deai')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('permission'), [])
+        self.assertEqual(fake_bridge_answers(h)['toolu_d']['body']['behavior'], 'allow')
+        h2 = start_turn(self, 'perm_flow_edit')
+        self.assertIsNotNone(card(h2))
+        self.assertEqual(card(h2)['what'], 'other')
+
+    def test_a_path_outside_the_task_is_a_card_marked_outside_and_is_never_denied_by_the_bridge(self):
+        h = start_turn(self, 'perm_outside')
+        c = card(h)
+        self.assertEqual((c['outside'], c['target']), (True, os.path.realpath('/etc/deai-outside.txt')))
+        h.chat.answer_permission(c['request'], 'reject_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(fake_bridge_answers(h)['toolu_1']['body'], {'behavior': 'deny', 'message': agent_policy.DECLINE_MESSAGE})
+
+    def test_allow_always_adds_only_a_session_rule_and_survives_a_respawn(self):
+        h = start_turn(self, 'perm_two_writes')
+        c = card(h)
+        h.chat.answer_permission(c['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        body = fake_bridge_answers(h)['toolu_1']['body']
+        self.assertEqual(body['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
+        self.assertEqual(len(h.of('permission')), 1, 'другий Write пішов за правилом сесії, не питаючи')
+        h.chat.set_config('mode', 'plan')                                   # перезапуск процесу: правило сесії Claude Code зникло, правило моста лишилось
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(len(h.of('permission')), 1, '«Завжди для цього» тримає міст у межах чату')
+        self.assertEqual(fake_bridge_answers(h)['toolu_1']['body']['behavior'], 'allow')
+
+    def test_allow_always_does_not_cover_a_path_outside_the_task(self):
+        h = start_turn(self, 'perm_write')
+        h.chat.answer_permission(card(h)['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_outside'), h.log)
+        h.chat.set_config('mode', 'plan')
+        h.go('again')
+        c = card(h, 2)
+        self.assertEqual(c['outside'], True)
+
+    def test_an_answer_with_an_unoffered_kind_keeps_the_ask_open_and_an_unknown_one_is_a_keyerror(self):
+        h = start_turn(self, 'perm_write')
+        c = card(h)
+        with self.assertRaises(agent_policy.PolicyError):
+            h.chat.answer_permission(c['request'], 'reject_always')
+        with self.assertRaises(KeyError):
+            h.chat.answer_permission('nope', 'allow_once')
+        with self.assertRaises(KeyError):
+            h.chat.answer_question(c['request'], 'accept', {})
+        self.assertEqual(h.chat.state, 'waiting')
+        h.chat.answer_permission(c['request'], 'reject_once')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'running' or h.of('turn_end')), 'відповів на останній запит — знову «працює», а не вічне «чекає»')
+        with self.assertRaises(KeyError):
+            h.chat.answer_permission(c['request'], 'allow_once')
+
+    def test_a_permission_key_is_not_a_question_key_and_back(self):
+        h = start_turn(self, 'ask')
+        self.assertTrue(h.wait_kind('ask'))
+        with self.assertRaises(KeyError):
+            h.chat.answer_permission(h.of('ask')[0]['request'], 'allow_once')
+        self.assertEqual(h.chat.state, 'waiting')
+
+    def test_after_the_last_answer_the_state_is_running_again_while_the_turn_goes_on(self):
+        h = start_turn(self, 'perm_slow')
+        c = card(h)
+        self.assertEqual(h.chat.state, 'waiting')
+        h.chat.answer_permission(c['request'], 'allow_once')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'running', 1.0))
+        self.assertTrue(h.wait_kind('turn_end', 1, 6))
+
+    def test_question_card_answer_and_validation(self):
+        h = start_turn(self, 'ask')
+        self.assertTrue(h.wait_kind('ask'))
+        ask = h.of('ask')[0]
+        self.assertEqual([(q['key'], q['label'], q['multi'], q['custom'], [o['value'] for o in q['options']]) for q in ask['questions']],
+                         [('question_0', 'Which style?', False, True, ['accent', 'ghost']), ('question_1', 'Where?', True, True, ['header', 'footer'])])
+        for bad in ({'question_0': 'neon', 'question_1': ['header']}, {'question_0': 'accent'}, {'question_0': 'accent', 'question_0_custom': 'x', 'question_1': ['header']}):
+            with self.assertRaises(agent_policy.PolicyError, msg=bad):
+                h.chat.answer_question(ask['request'], 'accept', bad)
+        self.assertEqual(h.chat.state, 'waiting')
+        h.chat.answer_question(ask['request'], 'accept', {'question_0_custom': 'round ghost', 'question_1': ['header', 'footer']})
+        self.assertTrue(h.wait_kind('turn_end'))
+        body = fake_bridge_answers(h)['toolu_q']['body']
+        self.assertEqual(body['behavior'], 'allow')
+        self.assertEqual(body['updatedInput']['answers'], {'Which style?': 'round ghost', 'Where?': 'header, footer'})
+        self.assertEqual(body['updatedInput']['questions'], scenarios.QUESTIONS)
+
+    def test_skipping_a_question_denies_with_the_message(self):
+        h = start_turn(self, 'ask')
+        self.assertTrue(h.wait_kind('ask'))
+        h.chat.answer_question(h.of('ask')[0]['request'], 'decline')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(fake_bridge_answers(h)['toolu_q']['body'], {'behavior': 'deny', 'message': agent_policy.SKIP_MESSAGE})
+
+    def refused(self, h, given, payload, exc, msg=None):
+        """`bridge_ask` має відмовити одразу; якщо він застряг (чекає людину), це збій тесту, а не зависання."""
+        box = {}
+
+        def call():
+            try:
+                box['r'] = h.chat.bridge_ask(given, payload)
+            except BaseException as e:  # noqa: BLE001
+                box['e'] = e
+        th = threading.Thread(target=call, daemon=True)
+        th.start()
+        th.join(2)
+        if th.is_alive():
+            h.chat._deny_all('test cleanup')
+            th.join(2)
+            self.fail(f'bridge_ask чекає людину замість відмови: {msg}')
+        self.assertIsInstance(box.get('e'), exc, msg)
+
+    def test_a_wrong_secret_and_a_bad_request_are_refused(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        secret = h.chat._secret._value
+        for given in (None, '', 'x', secret + 'x', secret[:-1]):
+            self.refused(h, given, {'tool_name': 'Write', 'input': {}}, agent_bridge.BadSecret, given)
+        for bad in (None, [], {}, {'tool_name': 5}, {'tool_name': 'Write', 'input': 'x'}):
+            self.refused(h, secret, bad, agent_policy.PolicyError, bad)
+        self.assertEqual(h.chat.pending(), [])
+
+    def test_the_secret_is_new_on_every_spawn_and_dead_after_the_process_is_gone(self):
+        h = start_turn(self, 'handshake')
+        self.assertTrue(h.wait_kind('turn_end'))
+        first = h.chat._secret._value
+        self.assertTrue(first)
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        self.assertIsNone(h.chat._secret._value)
+        self.refused(h, first, {'tool_name': 'Write', 'input': {}}, agent_bridge.BadSecret)
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertNotEqual(h.chat._secret._value, first)
+
+
+class Cancel(unittest.TestCase):
+    def test_a_long_turn_stops_with_sigint_and_the_next_turn_resumes(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        self.assertTrue(h.chat.cancel())
+        self.assertTrue(h.wait_kind('turn_end'))
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['cancelled'], te['error']), ('aborted_streaming', True, None))
+        self.assertEqual((h.chat.state, h.of('error')), ('idle', []))
+        self.assertTrue(wait_for(lambda: not alive(pid)))
+        self.assertTrue(wait_for(lambda: h.chat._secret._value is None), 'секрет мосту не чинний, щойно процес пішов')
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.go('after')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--resume'), h.of('turn_end')[1]['stopReason']), (2, SID, 'completed'))
+
+    def test_cancel_denies_every_open_ask_before_it_interrupts(self):
+        h = start_turn(self, 'long_perm')
+        c = card(h)
+        order = []
+        real = h.chat._stream.interrupt
+        h.chat._stream.interrupt = lambda: (order.append(('interrupt', len(h.chat.pending()))), real())
+        self.assertTrue(h.chat.cancel())
+        self.assertTrue(h.wait_kind('turn_end'))
+        done = h.of('permission.done')
+        self.assertEqual((len(done), done[0]['request'], done[0]['outcome']), (1, c['request'], 'cancelled'))
+        self.assertEqual(fake_bridge_answers(h)['toolu_1']['body'], {'behavior': 'deny', 'message': agent_policy.STOP_MESSAGE})
+        self.assertEqual(order, [('interrupt', 0)], 'до SIGINT усі запити вже відхилено')
+        self.assertEqual(h.chat.pending(), [])
+
+    def test_cancel_before_the_line_is_written_writes_nothing(self):
+        h = Harness(self, 'long')
+        h.chat.open()
+        gate = threading.Event()
+        real = h.chat._ensure_stream
+        h.chat._ensure_stream = lambda: (gate.wait(8), real())[1]
+        h.go()
+        self.assertTrue(h.chat.cancel())
+        gate.set()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.records('user'), [])
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['cancelled']), ('aborted_streaming', True))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+
+    def test_cancel_when_idle_or_after_the_process_is_gone_is_a_noop_or_safe(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        self.assertFalse(h.chat.cancel())
+        h2 = start_turn(self, 'long')
+        self.assertTrue(h2.wait_kind('line', 3))
+        h2.chat._stream = None
+        self.assertTrue(h2.chat.cancel())
+
+    def test_a_process_that_ignores_sigint_is_terminated_after_the_wait(self):
+        h = Harness(self, 'ignore_int', interrupt_wait_s=0.3, grace_s=0.5)
+        h.chat.open()
+        h.go()
+        self.assertTrue(wait_for(lambda: h.records('user')))
+        pid = h.chat._stream.pid
+        t0 = time.monotonic()
+        h.chat.cancel()
+        self.assertTrue(wait_for(lambda: not alive(pid), 6))
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertLess(time.monotonic() - t0, 6)
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['cancelled'], te['error'], h.of('error')), ('aborted_streaming', True, None, []), 'вихід після «Стоп» — не збій')
+
+    def test_a_process_that_ignores_sigint_and_sigterm_is_killed(self):
+        h = Harness(self, 'ignore_both', interrupt_wait_s=0.2, grace_s=0.3)
+        h.chat.open()
+        h.go()
+        self.assertTrue(wait_for(lambda: h.records('user')))
+        pid = h.chat._stream.pid
+        h.chat.cancel()
+        self.assertTrue(wait_for(lambda: not alive(pid), 6))
+
+
+class Processes(unittest.TestCase):
+    def _start_bg(self, h):
+        h.chat.open()
+        h.go()
+        self.assertTrue(wait_for(lambda: os.path.exists(h.bgpid) and open(h.bgpid).read().strip()))
+        pid = int(open(h.bgpid).read())
+        self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+        return pid
+
+    def test_a_background_shell_is_reaped_on_stop_and_on_close(self):
+        h = Harness(self, 'bg_shell')
+        pid = self._start_bg(h)
+        time.sleep(0.3)                                  # знімок нащадків (кожні 0,05 с у тесті)
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: not alive(pid)), 'нащадок мусить померти разом зі зупинкою ходу')
+
+    def test_snapshots_find_a_shell_that_outlives_a_crashed_process(self):
+        h = Harness(self, 'bg_crash', snapshot_s=0.05)
+        pid = self._start_bg(h)
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.chat.state, 'error')
+        self.assertTrue(wait_for(lambda: not alive(pid)), 'оболонку, що пережила `claude`, знайшли знімки')
+
+    def test_close_does_not_wait_for_a_shell_that_ignores_sigterm_and_holds_the_pipe(self):
+        h = Harness(self, 'bg_hold', grace_s=0.5)
+        pid = self._start_bg(h)
+        time.sleep(0.3)
+        t0 = time.monotonic()
+        h.chat.close()
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(h.chat.state, 'closed')
+
+    def test_our_own_stop_is_not_reported_as_a_crash_and_close_ends_a_running_turn(self):
+        h = Harness(self, 'long')
+        h.chat.open()
+        ended = []
+        h.go(on_end=ended.append)
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        h.chat.close()
+        self.assertTrue(wait_for(lambda: not alive(pid), 6), 'close не блокує: процес іде в робочому потоці')
+        self.assertEqual((h.chat.state, h.of('error'), ended), ('closed', [], ['aborted_streaming']))
+        self.assertEqual(h.of('turn_end')[0]['cancelled'], True)
+        self.assertFalse(os.path.exists(os.path.join(h.home, 'agent', 'run', 'a-test.mcp.json')))
+
+    def test_close_denies_open_asks_and_a_late_ask_gets_a_denial_not_a_card(self):
+        h = start_turn(self, 'perm_write')
+        c = card(h)
+        secret = h.chat._secret._value
+        h.chat.close()
+        self.assertEqual(h.of('permission.done')[0]['request'], c['request'])
+        self.assertEqual(h.chat.pending(), [])
+        h.chat._secret._value = secret                       # секрет уже відкликано; перевіряємо саме закритий реєстр
+        box = {}
+        th = threading.Thread(target=lambda: box.update(b=h.chat.bridge_ask(secret, {'tool_name': 'Write', 'input': {'file_path': 'a'}})), daemon=True)
+        th.start()
+        th.join(3)
+        self.assertFalse(th.is_alive(), 'запит до закритого чату не чекає людину')
+        self.assertEqual(box['b']['behavior'], 'deny')
+        self.assertEqual(len(h.of('permission')), 1)
+
+
+class Internals(unittest.TestCase):
+    """Гонки, які важко відтворити процесом: перевіряємо їх напряму."""
+
+    def test_the_exit_of_an_old_process_does_not_fail_a_turn_that_was_never_sent_to_it(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        old = h.chat._stream
+        h.chat._turn = {'done': False, 'on_end': None, 'stop': threading.Event()}        # хід ще чекає запуску нового процесу
+        h.chat.state = 'running'
+        h.chat._on_exit(old, {'code': 0, 'saw_init': True, 'saw_result': True, 'stopping': True, 'malformed': 0, 'oversized': 0})
+        self.assertEqual(([k for k in h.kinds() if k in ('error', 'turn_end')], h.chat._stream), ([], None))
+        self.assertFalse(h.chat._turn['done'])
+
+    def test_a_stopped_process_that_is_still_dying_is_not_reused_for_the_next_turn(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        old = h.chat._stream
+        stopped = []
+        real_stop = old.stop
+        old.stopping = True                                                            # SIGINT уже надіслано, процес ще живий
+        old.stop = lambda: (stopped.append(1), real_stop())
+        fresh = h.chat._ensure_stream()
+        self.assertEqual((stopped, fresh is old), ([1], False))
+        self.assertTrue(fresh.alive())
+
+    def test_a_held_change_stops_an_idle_process_when_the_turn_ends_normally(self):
+        h = Harness(self, 'slow_turn')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        self.assertEqual(h.chat.set_config('model', 'haiku'), {'held': True})
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: not alive(pid)), 'простій процес із чужими прапорами зупинено; новий запуститься з --resume')
+        self.assertEqual((h.chat.state, h.chat.held), ('idle', {}))
+
+    def test_a_config_change_while_starting_is_held_and_applied_after_open(self):
+        h = Harness(self, 'handshake')
+        h.chat.state = 'starting'
+        self.assertEqual(h.chat.set_config('effort', 'low'), {'held': True})
+        h.chat.state = 'closed'
+        h.chat.open()
+        self.assertEqual((h.chat.state, h.chat.held), ('idle', {}))
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.flag('--effort'), 'low')
+
+
+class Review(unittest.TestCase):
+    """Правки за рецензією: гонки закриття й запуску, збої запуску, зовнішні поля подій, порядок кінця ходу."""
+
+    def cfg(self, h):
+        return os.path.join(h.home, 'agent', 'run', h.spec.chat_id + '.mcp.json')
+
+    def test_close_during_a_respawn_leaves_no_process_and_no_user_line(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        self.assertTrue(wait_for(lambda: h.argvs()))
+        built = []
+        real_init = agent_stream.Stream.__init__
+        agent_stream.Stream.__init__ = lambda self, *a, **k: (built.append(1), real_init(self, *a, **k))[1]
+        self.addCleanup(setattr, agent_stream.Stream, '__init__', real_init)
+        h.chat._stop_process()                                         # наступний хід мусить запускати процес наново
+        gate = threading.Event()
+        real = h.chat._ensure_stream
+        h.chat._ensure_stream = lambda: (gate.wait(8), real())[1]
+        h.go()
+        h.chat.close()
+        gate.set()
+        self.assertTrue(h.wait_kind('turn_end', 1, 5))
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['cancelled']), ('aborted_streaming', True))
+        time.sleep(0.3)
+        self.assertEqual((built, len(h.argvs())), ([], 1), 'після закриття другий процес навіть не запускали')
+        self.assertEqual(h.records('user'), [])
+        self.assertEqual((h.chat.state, h.of('error')), ('closed', []))
+        self.assertFalse(os.path.exists(self.cfg(h)))
+
+    def test_a_closing_chat_stops_the_process_it_just_obtained_and_writes_nothing(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        pid = h.chat.pid()
+        gate = threading.Event()
+        real = h.chat._ensure_stream
+
+        def ensure():
+            s = real()
+            h.chat._closing = True                                     # `close` пройшов між запуском і записом (імітуємо, не зупиняючи процес)
+            return s
+        h.chat._ensure_stream = ensure
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end', 1, 5))
+        self.assertEqual(h.records('user'), [])
+        self.assertTrue(wait_for(lambda: not alive(pid)))
+        gate.set()
+
+    def test_open_racing_with_close_does_not_leave_a_process(self):
+        h = Harness(self, 'handshake')
+        gate = threading.Event()
+        real = h.deps.launch_argv
+
+        def slow_argv():
+            gate.wait(8)
+            return real()
+        h.deps.launch_argv = slow_argv
+        th = threading.Thread(target=h.chat.open, daemon=True)
+        th.start()
+        self.assertTrue(wait_for(lambda: h.chat.state == 'starting'))
+        h.chat.close()
+        gate.set()
+        th.join(5)
+        self.assertEqual((h.chat.state, h.argvs(), h.of('error')), ('closed', [], []))
+        self.assertFalse(os.path.exists(self.cfg(h)))
+
+    def test_a_process_that_dies_before_the_line_is_written_still_ends_the_turn(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        ended = []
+        real = h.chat._ensure_stream
+
+        def ensure():
+            s = real()
+            os.kill(s.pid, signal.SIGKILL)
+            wait_for(lambda: h.chat._stream is None, 5)                # обробник виходу вже відпрацював і хід ще не бачив
+            return s
+        h.chat._ensure_stream = ensure
+        h.go(on_end=ended.append)
+        self.assertTrue(h.wait_kind('turn_end', 1, 5))
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['error']), ('error', 'process'))
+        self.assertEqual((ended, h.chat.state), (['error'], 'error'))
+        self.assertEqual([e['kind'] for e in h.of('error')], ['process'], 'помилка одна, не дві')
+
+    def test_a_spawn_failure_in_a_turn_is_a_process_error_like_in_open(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        h.chat._stop_process()
+        h.deps.launch_argv = lambda: ['/nonexistent/claude-SECRET-DETAIL']
+        ended = []
+        h.go(on_end=ended.append)
+        self.assertTrue(h.wait_kind('turn_end', 1, 5))
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['stopReason'], te['error']), ('error', 'process'))
+        self.assertEqual((h.chat.state, ended, [e['kind'] for e in h.of('error')]), ('error', ['error'], ['process']))
+        self.assertNotIn('SECRET-DETAIL', json.dumps(h.events))
+
+    def test_the_config_file_with_the_secret_is_removed_when_the_start_fails_and_when_the_process_exits(self):
+        h = Harness(self, 'handshake')
+        h.deps.launch_argv = lambda: ['/nonexistent/claude-x']
+        h.chat.open()
+        self.assertEqual(h.chat.state, 'error')
+        self.assertFalse(os.path.exists(self.cfg(h)))
+        self.assertIsNone(h.chat._secret._value)
+        h2 = Harness(self, 'crash')
+        h2.chat.open()
+        self.assertTrue(os.path.exists(self.cfg(h2)))
+        h2.go()
+        self.assertTrue(h2.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: not os.path.exists(self.cfg(h2))), 'процес вийшов: файл із секретом прибрано')
+
+    def test_a_failure_after_the_process_started_stops_it(self):
+        h = Harness(self, 'handshake')
+        real = agent_stream.Stream.start
+
+        def boom(self):
+            raise RuntimeError('boom')
+        agent_stream.Stream.start = boom
+        self.addCleanup(setattr, agent_stream.Stream, 'start', real)
+        h.chat.open()
+        self.assertEqual(h.chat.state, 'error')
+        self.assertFalse(os.path.exists(self.cfg(h)))
+        self.assertIsNone(h.chat._secret._value)
+        self.assertEqual([e['kind'] for e in h.of('error')], ['process'])
+        time.sleep(1.0)                                                # процес стартував (Popen вдався), читача нема: живим він лишатися не має
+        self.assertEqual([p for p in (int(r['msg']) for r in h.records('pid')) if alive(p)], [])
+
+    def test_init_and_result_lines_carry_only_what_the_ui_needs(self):
+        h = Harness(self, 'denials')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        lines = h.of('line')
+        init = lines[0]
+        self.assertEqual((init['tools'], init['toolCount'], init['slash_commands']), (['mcp__deai__state'], 5, ['compact', 'context']))
+        res = lines[-1]
+        self.assertEqual(res['permission_denials'], [{'tool_name': 'Write', 'tool_use_id': 'toolu_9'}])
+        self.assertEqual(res['modelUsage'], {'contextWindow': 200000})
+        self.assertNotIn('PRIVATE-MARKER', json.dumps(h.events))
+        te = h.of('turn_end')[0]
+        self.assertEqual((te['contextWindow'], te['denials']), (200000, 1))
+
+    def test_a_context_window_that_is_not_a_number_is_dropped(self):
+        self.assertIsNone(ar.context_window({}))
+        self.assertIsNone(ar.context_window({'modelUsage': {'m': {'contextWindow': '200000'}, 'n': {'contextWindow': True}, 'o': 5}}))
+        self.assertEqual(ar.context_window({'modelUsage': {'a': {'contextWindow': 200000}, 'b': {'contextWindow': 1000000}}}), 1000000)
+
+    def test_turn_end_comes_before_the_chat_is_idle_again(self):
+        h = Harness(self, 'turn_text')
+        h.chat.open()
+        h.go()
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        with h.lock:
+            seq = [(k, p.get('state') if k == 'state' else None) for k, p in h.events]
+        self.assertLess(seq.index(('turn_end', None)), len(seq) - 1 - seq[::-1].index(('state', 'idle')))
+        i_end = seq.index(('turn_end', None))
+        self.assertNotIn(('state', 'idle'), seq[:i_end][seq.index(('state', 'running')):], 'до turn_end цього ходу «idle» не видно')
+
+    def test_an_ask_in_the_gap_after_stop_is_denied_at_once(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        h.chat._stream.interrupt = lambda: None                        # SIGINT «ще в дорозі»
+        self.assertTrue(h.chat.cancel())
+        body = bounded_ask(h, secret, {'tool_name': 'Write', 'input': {'file_path': os.path.join(h.task, 'a.css')}})
+        self.assertEqual(body['behavior'], 'deny')
+        self.assertEqual((h.of('permission'), h.chat.pending()), ([], []))
+
+    def test_a_process_that_was_interrupted_gets_time_to_leave_on_its_own(self):
+        h = Harness(self, 'slow_abort')
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('line', 2))
+        self.assertTrue(h.chat.cancel())
+        fresh = h.chat._ensure_stream()
+        self.assertTrue(wait_for(lambda: len(h.argvs()) == 2))
+        self.assertEqual(h.records('term'), [], 'SIGTERM не посланий: процес вийшов сам, скинувши сесію')
+        self.assertTrue(fresh.alive())
+
+    def test_pid_is_the_live_process_or_none(self):
+        h = Harness(self, 'handshake')
+        self.assertIsNone(h.chat.pid())
+        h.chat.open()
+        pid = h.chat.pid()
+        self.assertTrue(isinstance(pid, int) and alive(pid))
+        self.assertTrue(wait_for(lambda: h.records('pid')))
+        self.assertEqual(pid, int(h.records('pid')[0]['msg']))
+        real = h.chat._stream.alive
+        h.chat._stream.alive = lambda: False                           # процес уже мертвий, а потік ще не прибрано
+        self.assertIsNone(h.chat.pid())
+        h.chat._stream.alive = real
+        h.chat._stream.stop()
+        self.assertTrue(wait_for(lambda: h.chat.pid() is None))
+        self.assertFalse(alive(pid))
+
+    def test_last_event_at_moves_with_every_line(self):
+        h = Harness(self, 'two_turns')
+        t0 = time.monotonic()
+        self.assertLessEqual(h.chat.last_event_at(), t0)
+        h.chat.open()
+        opened = h.chat.last_event_at()
+        self.assertGreaterEqual(opened, t0)
+        time.sleep(0.05)
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertGreater(h.chat.last_event_at(), opened)
+
+    def test_always_is_readable_seeded_and_survives_a_new_chat_object(self):
+        h = Harness(self, 'perm_write', spec=ar.ChatSpec(chat_id='a-seed', space='s', task='t', task_dir='x', always=('Write',)))
+        self.assertEqual(h.chat.always(), ['Write'])
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('permission'), [], 'правило з ChatSpec.always діє з першого запиту')
+        h2 = Harness(self, 'perm_write')
+        h2.chat.open()
+        h2.go()
+        c = card(h2)
+        self.assertEqual(h2.chat.always(), [])
+        h2.chat.answer_permission(c['request'], 'allow_always')
+        self.assertEqual(h2.chat.always(), ['Write'])
+        self.assertTrue(h2.wait_kind('turn_end'))
+
+    def test_pending_returns_the_card_payloads_of_both_kinds(self):
+        h = start_turn(self, 'perm_write')
+        c = card(h)
+        self.assertEqual(h.chat.pending(), [dict(c, type='permission')])
+        h.chat.answer_permission(c['request'], 'allow_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h2 = start_turn(self, 'ask')
+        self.assertTrue(h2.wait_kind('ask'))
+        a = h2.of('ask')[0]
+        p = h2.chat.pending()
+        self.assertEqual(p, [dict(a, type='ask')])
+        self.assertEqual(p[0]['questions'][0]['key'], 'question_0')
+
+
+def ask_async(h, secret, payload):
+    """`bridge_ask` у потоці, що чекає людину: `(потік, коробка)`; відповідь чи виняток потрапляє в коробку."""
+    box = {}
+
+    def call():
+        try:
+            box['r'] = h.chat.bridge_ask(secret, payload)
+        except BaseException as e:  # noqa: BLE001
+            box['e'] = e
+    th = threading.Thread(target=call, daemon=True)
+    th.start()
+    return th, box
+
+
+WRITE_IN_TASK = lambda h: {'tool_name': 'Write', 'input': {'file_path': os.path.join(h.task, 'a.css'), 'content': 'x'}}  # noqa: E731
+
+
+class Additions(unittest.TestCase):
+    """Додатки контролера до завдання 8: одна помилка на чат, шум справжнього `claude`, сигнали не на потоці виклику, міст не переживає процес,
+    `allow` лише з політики, `always` не потрапляє в argv."""
+
+    # ---------- 1. чат, що вже повідомив про помилку, не повідомляє про другу ----------
+
+    def test_an_exit_in_a_chat_that_already_reported_an_error_reports_no_second_one(self):
+        for branch in ('turn', 'gone', 'code'):
+            for already in (False, True):
+                h = Harness(self, 'handshake', session_id=SID if branch == 'gone' else None)
+                h.chat.open()
+                stream = h.chat._stream
+                if branch == 'turn':
+                    h.chat._turn = {'done': False, 'on_end': None, 'stop': threading.Event(), 'sent': stream}
+                    h.chat.state = 'error' if already else 'running'
+                else:
+                    h.chat.state = 'error' if already else 'idle'
+                info = {'code': 1, 'signal': None, 'saw_init': branch != 'gone', 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0}
+                h.chat._on_exit(stream, info)
+                want = [] if already else [{'turn': 'process', 'gone': 'gone', 'code': 'process'}[branch]]
+                self.assertEqual([e['kind'] for e in h.of('error')], want, (branch, already))
+                self.assertEqual(h.chat.state, 'error', (branch, already))
+                if branch == 'turn':
+                    self.assertEqual(h.of('turn_end')[0]['error'], 'process', 'хід усе одно закінчується')
+                stream.stop()
+
+    # ---------- 2. шум справжнього claude ----------
+
+    def test_the_noise_of_the_real_claude_does_not_break_a_turn_the_state_or_the_turn_end(self):
+        sc = {'noise': True, 'turns': [[{'op': 'thinking', 'text': 'hmm'}, {'op': 'text', 'chunks': ['hi']}], [{'op': 'text', 'chunks': ['two']}]]}
+        h = Harness(self, sc)
+        h.chat.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        self.assertEqual(h.of('error'), [])
+        self.assertEqual([(t['stopReason'], t['error'], t['cancelled']) for t in h.of('turn_end')], [('completed', None, False)] * 2)
+        self.assertEqual([(t['cost'], t['usage']['output_tokens']) for t in h.of('turn_end')], [(0.0123, 16)] * 2, 'хід закінчує рядок result, а не рядок шуму')
+        with h.lock:
+            order = [k if k == 'turn_end' else (p['type'], p.get('subtype')) for k, p in h.events if k == 'turn_end' or (k == 'line' and p['type'] == 'result')]
+        self.assertEqual(order, [('result', 'success'), 'turn_end'] * 2)
+        with h.lock:
+            seq = [(k, p.get('state') if k == 'state' else None) for k, p in h.events]
+        self.assertEqual(seq.count(('turn_end', None)), 2)
+        self.assertEqual([x for x in seq if x[0] == 'state'], [('state', 'starting'), ('state', 'idle'), ('state', 'running'), ('state', 'idle'), ('state', 'running'), ('state', 'idle')])
+        kinds = [(p['type'], p.get('subtype')) for p in h.of('line')]
+        self.assertEqual(kinds.count(('system', 'init')), 2)
+        self.assertEqual(kinds.count(('result', 'success')), 2)
+        self.assertIn(('rate_limit_event', None), kinds, 'ліміт доходить до слухача')
+        self.assertEqual({t for t, _ in kinds}, {'system', 'stream_event', 'assistant', 'result', 'rate_limit_event'})
+        blob = json.dumps(h.events)
+        for dropped in ('hook_started', 'hook_response', 'ui_log', 'task_summary', 'post_turn_summary', 'thinking_tokens', 'requesting'):
+            self.assertNotIn(dropped, blob, dropped)
+        s = h.chat._stream
+        self.assertEqual((s.malformed, s.oversized, s.handler_errors), (0, 0, 0))
+
+    # ---------- 3. interrupt / stop / close — не на потоці виклику ----------
+
+    def slow(self, obj, name, seen, delay=0.8):
+        real = getattr(obj, name)
+
+        def wrapped(*a, **k):
+            seen.append(threading.current_thread())
+            time.sleep(delay)
+            return real(*a, **k)
+        setattr(obj, name, wrapped)
+
+    def test_cancel_never_signals_on_the_calling_thread(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 3))
+        pid, seen = h.chat._stream.pid, []
+        self.slow(h.chat._stream, 'interrupt', seen)
+        t0 = time.monotonic()
+        self.assertTrue(h.chat.cancel())
+        self.assertLess(time.monotonic() - t0, 0.4, 'cancel повертається одразу')
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertIsNot(seen[0], threading.current_thread())
+        self.assertTrue(h.wait_kind('turn_end', 1, 10))
+        self.assertTrue(wait_for(lambda: not alive(pid), 6))
+
+    def test_a_cancelled_process_is_marked_stopping_before_the_worker_signals_it(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 3))
+        stream, seen = h.chat._stream, []
+        self.slow(stream, 'interrupt', seen)
+        self.assertTrue(h.chat.cancel())
+        self.assertTrue(stream.stopping, 'наступний хід не бере цей процес, хоч сигнал іще в дорозі')
+        self.assertFalse(h.chat._ensure_stream() is stream)
+        self.assertTrue(h.wait_kind('turn_end', 1, 10))
+
+    def test_a_process_that_ignores_sigint_does_not_hold_the_cancel_call(self):
+        h = Harness(self, 'ignore_int', interrupt_wait_s=1.0, grace_s=0.5)
+        h.chat.open()
+        h.go()
+        self.assertTrue(wait_for(lambda: h.records('user')))
+        pid = h.chat._stream.pid
+        t0 = time.monotonic()
+        self.assertTrue(h.chat.cancel())
+        self.assertLess(time.monotonic() - t0, 0.4)
+        self.assertTrue(alive(pid), 'SIGINT проігноровано, ескалація ще попереду: її веде робочий потік')
+        self.assertTrue(wait_for(lambda: not alive(pid), 8))
+        self.assertTrue(h.wait_kind('turn_end', 1, 8))
+        self.assertEqual(h.of('error'), [])
+
+    def test_close_never_stops_the_process_on_the_calling_thread_and_hands_back_the_worker(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 3))
+        pid, seen = h.chat._stream.pid, []
+        self.slow(h.chat._stream, 'stop', seen)
+        t0 = time.monotonic()
+        worker = h.chat.close()
+        self.assertLess(time.monotonic() - t0, 0.4, 'close повертається одразу')
+        self.assertEqual(h.chat.state, 'closed')
+        self.assertIsInstance(worker, threading.Thread)
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertIsNot(seen[0], threading.current_thread())
+        worker.join(10)
+        self.assertFalse(alive(pid))
+        self.assertIsNone(h.chat.close(), 'другий close: зупиняти нічого')
+
+    def test_a_config_restart_never_stops_the_process_on_the_calling_thread(self):
+        h = start_turn(self, 'two_turns')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        pid, seen = h.chat._stream.pid, []
+        self.slow(h.chat._stream, 'stop', seen)
+        t0 = time.monotonic()
+        self.assertEqual(h.chat.set_config('mode', 'plan'), {'held': False})
+        self.assertLess(time.monotonic() - t0, 0.4)
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertIsNot(seen[0], threading.current_thread())
+        self.assertTrue(wait_for(lambda: not alive(pid), 6))
+
+    def test_a_failed_start_after_the_process_began_stops_it_off_the_calling_thread(self):
+        h = Harness(self, 'handshake')
+        seen = []
+        real_start, real_stop = agent_stream.Stream.start, agent_stream.Stream.stop
+
+        def boom(self):
+            raise RuntimeError('boom')
+
+        def slow_stop(self):
+            seen.append(threading.current_thread())
+            time.sleep(0.6)
+            return real_stop(self)
+        agent_stream.Stream.start, agent_stream.Stream.stop = boom, slow_stop
+        self.addCleanup(setattr, agent_stream.Stream, 'start', real_start)
+        self.addCleanup(setattr, agent_stream.Stream, 'stop', real_stop)
+        t0 = time.monotonic()
+        h.chat.open()
+        self.assertLess(time.monotonic() - t0, 0.4)
+        self.assertEqual(h.chat.state, 'error')
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertIsNot(seen[0], threading.current_thread())
+        self.assertTrue(wait_for(lambda: [p for p in (int(r['msg']) for r in h.records('pid')) if alive(p)] == [], 8))
+
+    def test_a_new_process_is_not_started_while_the_old_one_is_still_being_stopped(self):
+        h = start_turn(self, 'two_turns')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        done, seen = threading.Event(), []
+        real_stop = h.chat._stream.stop
+        h.chat._stream.stop = lambda: (time.sleep(0.8), real_stop(), done.set())
+        real_init = agent_stream.Stream.__init__
+        agent_stream.Stream.__init__ = lambda self, *a, **k: (seen.append(done.is_set()), real_init(self, *a, **k))[1]
+        self.addCleanup(setattr, agent_stream.Stream, '__init__', real_init)
+        h.chat.set_config('mode', 'plan')
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2, 10))
+        self.assertEqual(seen, [True], 'новий процес запущено лише після того, як старий пішов')
+
+    # ---------- 4. міст не переживає процес ----------
+
+    def _two_open_asks(self, h):
+        secret = h.chat._secret._value
+        card(h)                                                        # справжній запит фальшивого `claude`: картка + потік маршруту
+        th, box = ask_async(h, secret, WRITE_IN_TASK(h))
+        self.assertTrue(wait_for(lambda: len(h.chat.pending()) == 2))
+        return secret, [p['request'] for p in h.chat.pending()], th, box
+
+    def _bridge_is_dead(self, h, secret, th, box, requests):
+        th.join(5)
+        self.assertFalse(th.is_alive(), 'потік маршруту не чекає людину, коли процесу вже нема')
+        self.assertEqual(box['r'], {'behavior': 'deny', 'message': agent_policy.STOP_MESSAGE})
+        self.assertEqual(sorted(d['request'] for d in h.of('permission.done')), sorted(requests))
+        self.assertEqual({d['outcome'] for d in h.of('permission.done')}, {'cancelled'})
+        self.assertEqual(h.chat.pending(), [])
+        self.assertIsNone(h.chat._secret._value)
+        before = len(h.of('permission'))
+        h.chat._secret._value = secret                                 # секрет відкликано; перевіряємо саме закритий реєстр
+        late, lbox = ask_async(h, secret, WRITE_IN_TASK(h))
+        late.join(3)
+        self.assertFalse(late.is_alive(), 'запит до закритого реєстру не чекає людину')
+        self.assertEqual(lbox['r']['behavior'], 'deny')
+        self.assertEqual(len(h.of('permission')), before, 'нова картка не з’явилась')
+
+    def test_a_process_exit_releases_every_bridge_wait_and_closes_the_registry(self):
+        h = start_turn(self, 'perm_write')
+        secret, requests, th, box = self._two_open_asks(h)
+        os.kill(h.chat.pid(), signal.SIGKILL)
+        self.assertTrue(h.wait_kind('turn_end', 1, 8))
+        self._bridge_is_dead(h, secret, th, box, requests)
+
+    def test_stopping_the_process_releases_every_bridge_wait_and_closes_the_registry(self):
+        h = start_turn(self, 'perm_write')
+        secret, requests, th, box = self._two_open_asks(h)
+        worker = h.chat._stop_process()
+        self._bridge_is_dead(h, secret, th, box, requests)
+        worker.join(10)
+
+    def test_the_next_spawn_opens_the_registry_again(self):
+        h = start_turn(self, 'perm_write')
+        c = card(h)
+        h.chat.answer_permission(c['request'], 'reject_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        h.chat.set_config('mode', 'plan')                              # остановка закрила реєстр
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
+        h.go('again')
+        c2 = card(h, 2)
+        self.assertIsNotNone(c2, 'другий процес — знову справжня картка, а не миттєва відмова зачиненого реєстру')
+        h.chat.answer_permission(c2['request'], 'allow_once')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+
+    # ---------- 5. allow — лише з політики ----------
+
+    def test_the_runner_never_builds_an_allow_body_by_hand(self):
+        with open(ar.__file__, encoding='utf-8') as f:
+            src = f.read()
+        self.assertNotIn('behavior', src)
+        self.assertNotIn('updatedInput', src)
+        self.assertNotIn('updatedPermissions', src)
+
+    def test_every_allow_body_of_every_route_carries_a_dict_updated_input(self):
+        h = Harness(self, 'handshake')
+        h.chat.open()
+        secret = h.chat._secret._value
+        auto = bounded_ask(h, secret, {'tool_name': 'mcp__deai__state'})  # noqa
+        self.assertEqual(auto, {'behavior': 'allow', 'updatedInput': {}}, 'без input теж є updatedInput')
+        self.assertEqual(bounded_ask(h, secret, {'tool_name': 'mcp__deai__state', 'input': {'a': 1}}), {'behavior': 'allow', 'updatedInput': {'a': 1}})
+        for kind in ('allow_once', 'allow_always'):
+            th, box = ask_async(h, secret, WRITE_IN_TASK(h))
+            self.assertTrue(wait_for(lambda: h.chat.pending()))
+            h.chat.answer_permission(h.chat.pending()[0]['request'], kind)
+            th.join(3)
+            self.assertIsInstance(box['r'].get('updatedInput'), dict, kind)
+            self.assertEqual(box['r']['behavior'], 'allow', kind)
+        th, box = ask_async(h, secret, {'tool_name': agent_policy.QUESTION_TOOL, 'input': {'questions': scenarios.QUESTIONS}})
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_question(h.chat.pending()[0]['request'], 'accept', {'question_0': 'accent', 'question_1': ['header']})
+        th.join(3)
+        self.assertEqual(box['r']['behavior'], 'allow')
+        self.assertIsInstance(box['r']['updatedInput'], dict)
+        self.assertEqual(box['r']['updatedInput']['answers'], {'Which style?': 'accent', 'Where?': 'header'})
+        self.assertEqual(h.chat.always(), ['Write'])
+        again = bounded_ask(h, secret, WRITE_IN_TASK(h))                                        # правило «Завжди»: auto-маршрут теж через політику
+        self.assertEqual(again, agent_policy.allow(WRITE_IN_TASK(h)['input']))
+
+    # ---------- 6. always не потрапляє в argv ----------
+
+    def test_always_entries_never_reach_the_command_line_or_the_config_file(self):
+        names = ('Write', 'Bash', 'mcp__deai__flow_edit')
+        spec = ar.ChatSpec(chat_id='a-test', space='s1', task='t1', task_dir='x', always=names)
+        h = Harness(self, 'perm_write', spec=spec)
+        h.chat.open()
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('permission'), [], 'правило діє: Write у межах задачі не питає')
+        a = h.argvs()[0]
+        for flag in ('--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--tools'):
+            self.assertNotIn(flag, a, flag)
+        for name in names:
+            self.assertFalse([x for x in a if name in x], name)
+        with open(a[a.index('--mcp-config') + 1]) as f:
+            cfg = f.read()
+        for name in names:
+            self.assertNotIn(name, cfg, name)
+        self.assertEqual(h.chat.always(), sorted(names))
+
+
+class Privacy(unittest.TestCase):
+    def test_pin_text_never_reaches_the_log_or_events_of_the_runner(self):
+        h = Harness(self, 'turn_text')
+        h.chat.open()
+        secret = 'ULTRA-SECRET-PIN-TEXT'
+        h.go(secret)
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.chat.close()
+        log_dir = os.path.join(h.home, 'logs')
+        blob = ''.join(open(os.path.join(log_dir, n), errors='replace').read() for n in os.listdir(log_dir)) if os.path.isdir(log_dir) else ''
+        self.assertNotIn(secret, blob)
+        self.assertNotIn(secret, json.dumps(h.events))
+        self.assertIn(secret, json.dumps(h.records('user')), 'сам агент текст отримав: інакше перевірка вище порожня')
+
+    def test_the_cause_of_a_failed_launch_is_never_logged_or_sent(self):
+        h = Harness(self, 'handshake')
+        h.deps.launch_argv = lambda: ['/nonexistent/claude-SECRET-DETAIL']
+        h.chat.open()
+        self.assertNotIn('SECRET-DETAIL', json.dumps(h.events))
+
+
+class Install(unittest.TestCase):
+    def test_the_real_lookup_finds_a_claude_on_path_and_the_runner_drives_it(self):
+        """Фальшивий `claude` у PATH (обгортка): справжнє знаходження, `--version`, `auth status` і ціле коло ходу — без шва."""
+        import agent_runtime
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        log = os.path.join(d, 'fake.log')
+        scenarios.install(os.path.join(d, 'bin'), scenarios.write_scenario(d, 'handshake'), log)
+        env = {'HOME': d, 'PATH': os.path.join(d, 'bin') + ':' + os.environ['PATH']}
+        rt = agent_runtime.Runtime(environ=env, which=lambda n, path=None: shutil.which(n, path=path or env['PATH']))
+        snap = rt.snapshot()
+        self.assertEqual((snap['state'], snap['claude']['version'], snap['auth']['state']), ('ready', '2.1.336', 'logged-in'))
+        self.assertNotIn('ACCOUNT-MARKER', json.dumps(snap))
+        task = os.path.join(d, 'task')
+        os.makedirs(task)
+        events = []
+        canvas = CanvasStub(lambda: chat)
+        self.addCleanup(canvas.stop)
+        spec = ar.ChatSpec(chat_id='a-x', space='s', task='t', task_dir=task)
+        chat = ar.Chat(spec, ar.Deps(home=d, launch_argv=rt.launch_argv, claude_path=rt.claude_path, mcp_servers=lambda: [], system_prompt=lambda: 'p',
+                                     canvas_port=lambda: canvas.port, environ=env), lambda k, p: events.append(k))
+        self.addCleanup(chat.close)
+        chat.open()
+        chat.run_turn('hi')
+        self.assertTrue(wait_for(lambda: 'turn_end' in events))
+        self.assertEqual(spec.session_id, SID)
+
+
+if __name__ == '__main__':
+    unittest.main()
