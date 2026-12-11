@@ -39,8 +39,8 @@ class PolicyError(ValueError):
 
 
 def clean_text(s, cap=TEXT_MAX):
-    """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка), не довше `cap`."""
-    s = ''.join(ch for ch in str(s if s is not None else '') if ch == '\n' or unicodedata.category(ch) not in ('Cc', 'Cf'))
+    """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка й табуляції), не довше `cap`."""
+    s = ''.join(ch for ch in str(s if s is not None else '') if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
     return s if len(s) <= cap else s[:cap - 1] + '…'
 
 
@@ -78,28 +78,59 @@ def resolve_path(path, task_dir):
     return p if os.path.isabs(p) else os.path.join(task_dir, p)
 
 
+PATH_KEYS = ('file_path', 'notebook_path', 'path')
+PATTERN_TOOLS = frozenset({'Glob', 'Grep'})
+
+
 def _paths(req):
     inp = req['input']
-    out = [inp[k] for k in ('file_path', 'notebook_path', 'path') if isinstance(inp.get(k), str) and inp[k]]
+    out = [inp[k] for k in PATH_KEYS if isinstance(inp.get(k), str) and inp[k]]
     return out
 
 
+def _odd_outside(req):
+    """Значення, яке не вдається звести до шляху в задачі: шлях не рядком, або `pattern` у `Glob`/`Grep` (абсолютний, з `~` чи з сегментом `..`).
+    Повертає те, що показати на картці, або `None`."""
+    inp = req['input']
+    for k in PATH_KEYS:
+        v = inp.get(k)
+        if v and not isinstance(v, str):
+            return str(v)
+    pat = inp.get('pattern')
+    if req['tool_name'] in PATTERN_TOOLS and isinstance(pat, str) and pat \
+            and (os.path.isabs(pat) or pat.startswith('~') or '..' in re.split(r'[\\/]', pat)):
+        return pat
+    return None
+
+
+def _real(path):
+    """`realpath`, що не падає на дивному шляху (NUL тощо): тоді шлях як є."""
+    try:
+        return os.path.realpath(path)
+    except (ValueError, OSError):
+        return path
+
+
+def _outside_paths(req, task_dir):
+    return [p for p in _paths(req) if not inside(resolve_path(p, task_dir), task_dir)]
+
+
 def is_outside(req, task_dir):
-    """Хоч один шлях виклику лежить поза задачею."""
-    return any(not inside(resolve_path(p, task_dir), task_dir) for p in _paths(req))
+    """Хоч один шлях виклику лежить поза задачею (або не зводиться до шляху: див. `_odd_outside`)."""
+    return bool(_outside_paths(req, task_dir)) or _odd_outside(req) is not None
 
 
 def _other_text(name, inp):
-    """Інструмент без файлу й команди (`mcp__пошта__send`, `ExitPlanMode`, `Task`): людина бачить, ЩО йому передали. → (коротка ціль, повний текст)."""
+    """Інструмент без файлу й команди (`mcp__пошта__send`, `ExitPlanMode`, `Task`): людина бачить, ЩО йому передали. → (коротка ціль, повний текст, довжина сирого тексту)."""
     if not inp:
-        return name, name
+        return name, name, len(name)
     if name == 'ExitPlanMode' and isinstance(inp.get('plan'), str):
-        return inp['plan'], clean_text(inp['plan'], TEXT_MAX)
+        return inp['plan'], clean_text(inp['plan'], TEXT_MAX), len(inp['plan'])
     try:
         body = json.dumps(inp, ensure_ascii=False)
     except (TypeError, ValueError):
         body = str(inp)
-    return f'{name} {body}', clean_text(body, TEXT_MAX)
+    return f'{name} {body}', clean_text(body, TEXT_MAX), len(body)
 
 
 def describe(req, task_dir):
@@ -108,31 +139,41 @@ def describe(req, task_dir):
     server, tool = tool_parts(name)
     what = ('edit' if name in EDIT_TOOLS else 'read' if name in READ_TOOLS else 'run' if name in RUN_TOOLS
             else 'open' if name in OPEN_TOOLS else 'other')
-    paths, outside = _paths(req), False
-    if what in ('edit', 'read') and paths:
-        outside = is_outside(req, task_dir)
-        first = resolve_path(paths[0], task_dir)
-        target = first if outside else os.path.relpath(os.path.realpath(first), os.path.realpath(task_dir))
+    paths, outside, raw_len = _paths(req), False, 0
+    if what in ('edit', 'read'):
+        outs, odd = _outside_paths(req, task_dir), _odd_outside(req)
+        outside = bool(outs) or odd is not None
+    if what in ('edit', 'read') and (paths or outside):
+        if outs:
+            target = _real(resolve_path(outs[0], task_dir))     # справжній шлях першого виходу за межі, не сирий рядок
+        elif outside:
+            target = odd
+        else:
+            target = os.path.relpath(os.path.realpath(resolve_path(paths[0], task_dir)), os.path.realpath(task_dir))
     elif what == 'run':
         target = inp.get('command') if isinstance(inp.get('command'), str) else name
+        raw_len = len(target)
     elif what == 'open':
         target = inp.get('url') if isinstance(inp.get('url'), str) else inp.get('query') if isinstance(inp.get('query'), str) else name
+        raw_len = len(target)
     elif what in ('edit', 'read'):
         target = '.'
     else:
-        target, full_other = _other_text(name, inp)
+        target, full_other, raw_len = _other_text(name, inp)
     full = clean_text(target or '', TEXT_MAX) if what != 'other' else full_other
     card = {'what': what, 'target': clean_text(target or '', TARGET_MAX), 'outside': outside, 'tool': name,
             'server': server, 'toolUseId': req['tool_use_id'], 'truncated': what in ('run', 'open', 'other') and len(full) > TARGET_MAX,
             'options': list(BUTTON_KINDS)}
     if what in ('run', 'open') or (what == 'other' and inp):
         card['full'] = full               # людина мусить бачити ВСЮ команду, перш ніж дозволити (до 4000 знаків)
+        card['overflow'] = raw_len > TEXT_MAX   # довше за ліміт: людина бачить НЕ все, інтерфейс мусить це позначити
     return card
 
 
 def decide(req, *, task_dir, always=()):
     """`{'route': 'auto'|'question'|'card', …}`. Міст не відмовляє: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
     (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
+    always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
     name = req['tool_name']
     if name == QUESTION_TOOL:
         return {'route': 'question', 'ask': parse_ask(req['input'])}
@@ -170,19 +211,21 @@ def mcp_result(body):
 
 def parse_ask(inp):
     """`input` питання → `{'raw': [питання як отримані], 'questions': [{key, label, header, options:[{value, label, description}], multi, custom}]}`.
-    Значення варіанта — його підпис: відповідь `answers` іде підписами. «Інше» (`custom`) є завжди."""
+    Значення варіанта — його ПЕРВІСНИЙ підпис (його claude звіряє): відповідь `answers` іде підписами; чистий `label` лише для показу. «Інше» (`custom`) є завжди."""
     raw = inp.get('questions') if isinstance(inp, dict) else None
     if not isinstance(raw, list) or not raw:
         raise PolicyError('not-a-question')
-    qs = []
+    qs, seen = [], set()
     for n, q in enumerate(raw):
         if not isinstance(q, dict) or not isinstance(q.get('question'), str):
             raise PolicyError('not-a-question')
+        if q['question'] in seen:
+            raise PolicyError('bad-request')       # два питання з однаковим текстом злилися б у `answers`
+        seen.add(q['question'])
         opts = []
         for o in q.get('options') if isinstance(q.get('options'), list) else ():
             if isinstance(o, dict) and isinstance(o.get('label'), str):
-                label = clean_text(o['label'], 200)
-                opts.append({'value': label, 'label': label, 'description': clean_text(o.get('description', ''), 500)})
+                opts.append({'value': o['label'], 'label': clean_text(o['label'], 200), 'description': clean_text(o.get('description', ''), 500)})
         qs.append({'key': f'question_{n}', 'label': clean_text(q['question'], 500), 'header': clean_text(q.get('header', ''), 60),
                    'options': opts, 'multi': q.get('multiSelect') is True, 'custom': True})
     return {'raw': raw, 'questions': qs}
@@ -198,7 +241,12 @@ def build_answers(ask, answers):
     for q, rawq in zip(ask['questions'], ask['raw']):
         key, allowed = q['key'], {o['value'] for o in q['options']}
         v, custom = answers.get(key), answers.get(f'{key}_custom')
-        custom = clean_text(custom.strip(), TEXT_MAX) if isinstance(custom, str) and custom.strip() else None
+        if isinstance(custom, str) and custom.strip():
+            custom = clean_text(custom.strip(), TEXT_MAX)
+            if not custom.strip():
+                raise PolicyError('bad-answer')    # лишилися самі керівні знаки: порожнє «Інше»
+        else:
+            custom = None
         if q['multi']:
             labels = [] if v is None else v
             if not isinstance(labels, list) or not all(isinstance(x, str) and x in allowed for x in labels):

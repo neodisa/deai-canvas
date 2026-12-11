@@ -67,6 +67,40 @@ class Routes(Base):
             self.d(req('AskUserQuestion', {'questions': [{'options': []}]}))
 
 
+class RoutesReview(Base):
+    def test_always_given_as_a_str_is_not_a_substring_test(self):
+        self.assertNotEqual(self.d(req('Wr'), always='Write')['route'], 'auto')
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a')}), always='Write')['route'], 'card')
+
+    def test_a_non_string_path_counts_as_outside(self):
+        self.assertEqual(self.d(req('Write', {'file_path': ['/etc']}), always={'Write'})['route'], 'card')
+        c = self.d(req('Write', {'file_path': ['/etc']}))['card']
+        self.assertTrue(c['outside'])
+        self.assertEqual(self.d(req('Write', {'file_path': 5}), always={'Write'})['route'], 'card')
+        self.assertEqual(self.d(req('Write', {'file_path': ''}), always={'Write'})['route'], 'auto')
+
+    def test_a_glob_or_grep_pattern_that_leaves_the_task_counts_as_outside(self):
+        for tool in ('Glob', 'Grep'):
+            for pat in ('/etc/*', '~/x', '../x', 'a/../b', 'a\\..\\b'):
+                d = self.d(req(tool, {'pattern': pat}), always={tool})
+                self.assertEqual(d['route'], 'card', (tool, pat))
+                self.assertTrue(d['card']['outside'], (tool, pat))
+            for pat in ('**/*.css', 'a..b', 'src/*.js'):
+                self.assertEqual(self.d(req(tool, {'pattern': pat}), always={tool})['route'], 'auto', (tool, pat))
+        self.assertEqual(self.d(req('Write', {'pattern': '/etc/*'}), always={'Write'})['route'], 'auto')
+
+    def test_a_sibling_directory_that_shares_the_prefix_is_outside(self):
+        sibling = self.task + '2'
+        os.mkdir(sibling)
+        self.addCleanup(shutil.rmtree, sibling, True)
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(sibling, 'x')}), always={'Write'})['route'], 'card')
+        self.assertTrue(self.d(req('Write', {'file_path': os.path.join(sibling, 'x')}))['card']['outside'])
+
+    def test_a_nul_byte_in_a_path_is_a_card(self):
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a\x00b')}), always={'Write'})['route'], 'card')
+        self.assertFalse(ap.inside(os.path.join(self.task, 'a\x00b'), self.task))
+
+
 class Cards(Base):
     def card(self, r):
         return self.d(r)['card']
@@ -75,7 +109,7 @@ class Cards(Base):
         c = self.card(req('Edit', {'file_path': os.path.join(self.task, 'iterations', 'it1', 'styles.css')}))
         self.assertEqual((c['what'], c['target'], c['outside']), ('edit', os.path.join('iterations', 'it1', 'styles.css'), False))
         c = self.card(req('Write', {'file_path': '/etc/hosts'}))
-        self.assertEqual((c['target'], c['outside']), ('/etc/hosts', True))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/hosts'), True))
         c = self.card(req('Write', {'file_path': 'rel/a.css'}))
         self.assertEqual((c['target'], c['outside']), (os.path.join('rel', 'a.css'), False))
         self.assertTrue(self.card(req('Write', {'file_path': '../x.css'}))['outside'])
@@ -114,10 +148,35 @@ class Cards(Base):
     def test_a_tilde_path_is_expanded_before_the_inside_check(self):
         home = os.path.expanduser('~')
         c = self.card(req('Write', {'file_path': '~/.zshrc'}))
-        self.assertEqual((c['outside'], c['target']), (True, os.path.join(home, '.zshrc')))
+        self.assertEqual((c['outside'], c['target']), (True, os.path.realpath(os.path.join(home, '.zshrc'))))
         self.assertEqual(self.d(req('Write', {'file_path': '~/.zshrc'}), always={'Write'})['route'], 'card')
         self.assertEqual(self.card(req('Read', {'file_path': '~'}))['outside'], True)
         self.assertEqual(self.card(req('Write', {'file_path': 'sub/~/a.css'}))['outside'], False)
+
+    def test_the_card_shows_the_real_path_of_the_first_outside_path(self):
+        c = self.card(req('Edit', {'file_path': 'a', 'path': '/etc/x'}))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/x'), True))
+        c = self.card(req('Write', {'file_path': os.path.join(self.task, '..', 'etc')}))
+        self.assertEqual((c['target'], c['outside']), (os.path.join(os.path.dirname(self.task), 'etc'), True))
+        os.symlink('/etc', os.path.join(self.task, 'ln'))
+        c = self.card(req('Write', {'file_path': os.path.join(self.task, 'ln', 'hosts')}))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/hosts'), True))
+        c = self.card(req('Glob', {'pattern': '/etc/*'}))
+        self.assertEqual((c['target'], c['outside']), ('/etc/*', True))
+
+    def test_a_tab_in_a_command_is_kept(self):
+        self.assertEqual(ap.clean_text('curl\thttp://x'), 'curl\thttp://x')
+        self.assertEqual(self.card(req('Bash', {'command': 'curl\thttp://x\r\nrm'}))['full'], 'curl\thttp://x\nrm')
+
+    def test_overflow_marks_a_command_longer_than_the_cap(self):
+        self.assertFalse(self.card(req('Bash', {'command': 'x' * ap.TEXT_MAX}))['overflow'])
+        self.assertTrue(self.card(req('Bash', {'command': 'x' * (ap.TEXT_MAX + 1)}))['overflow'])
+        self.assertTrue(self.card(req('WebFetch', {'url': 'u' * (ap.TEXT_MAX + 1)}))['overflow'])
+        self.assertTrue(self.card(req('Task', {'prompt': 'p' * 5000}))['overflow'])
+        self.assertTrue(self.card(req('ExitPlanMode', {'plan': 'p' * 5000}))['overflow'])
+        self.assertFalse(self.card(req('Task', {'prompt': 'p'}))['overflow'])
+        self.assertNotIn('overflow', self.card(req('Write', {'file_path': '/etc/hosts'})))
+        self.assertNotIn('overflow', self.card(req('Whatever')))
 
     def test_buttons_are_the_three_kinds_only(self):
         self.assertEqual(self.card(req('Write'))['options'], ['allow_once', 'allow_always', 'reject_once'])
@@ -221,6 +280,32 @@ class Questions(unittest.TestCase):
     def test_the_allow_body_carries_the_questions_as_received_and_the_answers(self):
         body = ap.answer_body(self.ask, {'question_0': 'a', 'question_1': ['f']})
         self.assertEqual(body, {'behavior': 'allow', 'updatedInput': {'questions': QS['questions'], 'answers': {'Style?': 'a', 'Where?': 'f'}}})
+
+    def test_the_option_value_is_the_original_label_and_only_the_display_is_cleaned(self):
+        ask = ap.parse_ask({'questions': [{'question': 'Q', 'options': [{'label': 'a\u200bb'}, {'label': 'x' * 300}]}]})
+        o = ask['questions'][0]['options']
+        self.assertEqual((o[0]['value'], o[0]['label']), ('a\u200bb', 'ab'))
+        self.assertEqual((len(o[1]['value']), len(o[1]['label'])), (300, 200))
+        self.assertEqual(ap.build_answers(ask, {'question_0': 'a\u200bb'}), {'Q': 'a\u200bb'})
+        self.assertEqual(ap.build_answers(ask, {'question_0': 'x' * 300}), {'Q': 'x' * 300})
+        for bad in ('ab', 'x' * 200):
+            with self.assertRaises(ap.PolicyError, msg=bad):
+                ap.build_answers(ask, {'question_0': bad})
+
+    def test_two_questions_with_the_same_text_are_refused(self):
+        with self.assertRaises(ap.PolicyError) as cm:
+            ap.parse_ask({'questions': [{'question': 'Q', 'options': [{'label': 'a'}]}, {'question': 'Q', 'options': [{'label': 'b'}]}]})
+        self.assertEqual(str(cm.exception), 'bad-request')
+
+    def test_a_custom_text_that_is_empty_after_cleaning_is_refused(self):
+        with self.assertRaises(ap.PolicyError, msg='single'):
+            ap.build_answers(self.ask, {'question_0_custom': '\x00', 'question_1': ['h']})
+        with self.assertRaises(ap.PolicyError, msg='single with option'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_0_custom': '\x00', 'question_1': ['h']})
+        with self.assertRaises(ap.PolicyError, msg='multi'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_1': ['h'], 'question_1_custom': '\u200b\x00'})
+        with self.assertRaises(ap.PolicyError, msg='multi only'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_1_custom': '\x00'})
 
     def test_other_text_is_cleaned_and_capped(self):
         out = ap.build_answers(self.ask, {'question_0_custom': 'a\x00b' + 'x' * 5000, 'question_1': ['h']})['Style?']
