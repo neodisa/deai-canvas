@@ -35,11 +35,13 @@ import test_spaces_serve as base  # noqa: E402  (модуль, не клас: й
 
 _REAL = None
 _SC = None
+_SIGNALS = {}
 
 
 def setUpModule():
     global _REAL, _SC
     _REAL = spaces_guard.snapshot()
+    _SIGNALS.update({sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)})
     _SC = tempfile.mkdtemp(prefix='agent-http-sc-')
 
 
@@ -92,6 +94,9 @@ class Http(base.Fixture):
         self.document = {'Sec-Fetch-Dest': 'document'}
 
     def _reset(self):
+        leaked = {sig: signal.getsignal(sig) for sig in _SIGNALS if signal.getsignal(sig) != _SIGNALS[sig]}
+        for sig in leaked:
+            signal.signal(sig, _SIGNALS[sig])          # спершу повертаємо: одна витічка не тягне наступні тести
         hub = serve._AGENT
         real = hub is not None and not isinstance(hub, mock.Mock)
         mine = {'agent-events-' + i for i in hub._entries} | {'agent-release', 'agent-open'} if real else set()
@@ -104,6 +109,7 @@ class Http(base.Fixture):
         os.environ.pop('DEAI_AGENT_CLAUDE_CMD', None)
         if real:         # пізня подія чату не має пережити тест: вона нарахувала б синк (і зламала б підміни) вже в наступному
             self.assertTrue(wait_for(lambda: not [t for t in threading.enumerate() if t.name in mine or t.name == 'agent-start' or t is maint], 5), 'потоки хабу пережили вимкнення')
+        self.assertFalse(leaked, 'тест залишив SIGTERM/SIGHUP зміненими: діти наступних тестів успадкували б SIG_IGN')
 
     def _drop_hub(self):
         """Підміна вузла посеред тесту: справжній поточний хаб спершу вимикається (інакше його потік обслуговування й процеси лишились б жити), потім `None`."""
@@ -508,6 +514,8 @@ class AgentHttp(Http):
         restart.assert_called_once()
 
     def test_exit_hooks_close_chats_at_exit_and_turn_sigterm_and_sighup_into_a_normal_exit(self):
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}      # `_term` ставить СПРАВЖНІЙ `SIG_IGN` (підміна `signal.signal` діє лише в блоці `with`)
+        self.addCleanup(lambda: [signal.signal(sig, h) for sig, h in saved.items()])  # restore-sigs
         with mock.patch.object(serve.atexit, 'register') as reg, mock.patch.object(serve.signal, 'signal') as sig, \
                 mock.patch.object(serve.signal, 'getsignal', return_value=signal.SIG_DFL):
             serve._install_exit_hooks()
