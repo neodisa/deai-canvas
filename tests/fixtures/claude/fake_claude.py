@@ -5,6 +5,7 @@
 `claude` (воно записується в журнал: тести перевіряють прапори, оточення й промпт). Через PATH його викликає обгортка `install()` з `scenarios.py`.
 Форми рядків — записані в спайку 11.12 (`system/init`, `stream_event`, `assistant`, `user`, `result`, `rate_limit_event`). Сценарій — див. `scenarios.py`.
 """
+import faulthandler
 import json
 import os
 import select
@@ -389,6 +390,7 @@ class Fake:
             sys.exit(143)
         signal.signal(signal.SIGINT, on_int)
         signal.signal(signal.SIGTERM, signal.SIG_IGN if self.sc.get('ignore_term') else on_term)
+        faulthandler.register(signal.SIGUSR1, all_threads=True)       # діагностика: SIGUSR1 друкує стеки всіх потоків у stderr (вивід у stdout не міняє)
         self.log('ready', os.getpid())
         try:
             self.serve()

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import select
 import shutil
 import signal
 import subprocess
@@ -94,6 +95,34 @@ class Run(unittest.TestCase):
                         return r['msg']
             time.sleep(0.01)
         self.fail('no ready row')
+
+    def wait_exit(self, p, timeout):
+        """`p.wait` після сигналу. Якщо фальшивий не вийшов: SIGUSR1 (стеки з faulthandler), стек і останні рядки журналу в повідомленні, вбивство за pid."""
+        try:
+            return p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            pass
+        pid = p.pid
+        p.send_signal(signal.SIGUSR1)
+        fd = p.stderr.fileno()
+        dump, end = b'', time.monotonic() + 2
+        while time.monotonic() < end:
+            ready, _, _ = select.select([fd], [], [], 0.1)
+            if ready:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                dump += chunk
+        try:
+            rows = [json.dumps(r) for r in self.rows()][-20:]
+        except (OSError, ValueError):
+            rows = ['(no log)']
+        self.kill_pid(pid)
+        try:
+            p.wait(2)
+        except subprocess.TimeoutExpired:
+            pass
+        self.fail('the fake is still alive %s s after the signal\n--- stacks (SIGUSR1) ---\n%s\n--- last log rows ---\n%s' % (timeout, dump.decode('utf-8', 'replace'), '\n'.join(rows)))
 
     def send(self, p, text='go'):
         p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': text}}) + '\n')
@@ -261,20 +290,30 @@ class Run(unittest.TestCase):
         res = json.loads(p.stdout.readline())
         self.assertEqual((res['type'], res['subtype'], res['is_error'], res['terminal_reason']), ('result', 'error_during_execution', True, 'aborted_streaming'))
         self.assertIsNone(res['result'])
-        self.assertEqual(p.wait(5), 0)
+        self.assertEqual(self.wait_exit(p, 5), 0)
 
     def test_sigint_right_after_the_ready_row_exits_quietly(self):
         p = self.spawn('handshake')
         self.wait_ready()
         p.send_signal(signal.SIGINT)
-        self.assertEqual(p.wait(5), 0)
+        self.assertEqual(self.wait_exit(p, 5), 0)
         self.assertEqual(p.stderr.read(), '')
+
+    def test_wait_exit_reports_the_stack_of_a_fake_that_does_not_exit(self):
+        p = self.spawn({'turns': [[{'op': 'wait'}]]})
+        self.wait_ready()
+        self.send(p)
+        with self.assertRaises(AssertionError) as cm:
+            self.wait_exit(p, 0.3)
+        self.assertIn('op_wait', str(cm.exception))
+        self.assertIn('"kind": "user"', str(cm.exception))
+        self.assertIsNotNone(p.poll())
 
     def test_sigterm_right_after_the_ready_row_exits_143_and_is_logged(self):
         p = self.spawn('handshake')
         self.wait_ready()
         p.send_signal(signal.SIGTERM)
-        self.assertEqual(p.wait(5), 143)
+        self.assertEqual(self.wait_exit(p, 5), 143)
         self.assertEqual([r['kind'] for r in self.rows() if r['kind'] == 'term'], ['term'])
 
     def test_the_lifetime_cap_ends_a_forgotten_process(self):
