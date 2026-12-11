@@ -683,6 +683,10 @@ class Chat:
         вкладка відновила картки."""
         return [dict(w.meta['payload'], request=w.key, type=w.kind) for w in self._bridge.pending()]
 
+    def secret_ok(self, secret):
+        """Чи секрет мосту чинний цього разу (сталий час, `Secret.check`): для перевірки заголовків ДО читання тіла `POST /api/agent/bridge`."""
+        return self._secret.check(secret)
+
     def pid(self):
         """pid живого процесу `claude` чату або `None` (процес вийшов чи ще не запущено)."""
         with self._lock:

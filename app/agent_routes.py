@@ -1,0 +1,218 @@
+"""Маршрути режиму агента `/api/agent/*` без HTTP-обгортки: охоронець, розбір тіла, виклики hub. serve.py лише звʼязує їх із сокетом (спека A4/A5/A8a). stdlib."""
+import hmac
+import secrets
+import sys
+import time
+from urllib.parse import urlsplit
+
+import agent_batch
+import agent_bridge
+import agent_events
+import agent_hub
+import agent_policy
+
+#: Стеля тіла `POST /api/agent/*`: `serve.py` відмовляє 413 ДО читання тіла (`Content-Length`), тож тут лише число.
+BODY_MAX = 64 * 1024
+#: Стеля тіла `POST /api/agent/bridge`: міст дозволів (`bin/deai-permission-mcp.py`) сам обмежує рядок 20 МіБ, тож канвас приймає хоч стільки (413 тут
+#: дав би мосту «відмова» на великий, але чесний запит). Лише цей маршрут; решта `/api/agent/*` — `BODY_MAX`.
+BRIDGE_BODY_MAX = 20 * 1024 * 1024 + 4096
+BRIDGE_PATH = '/api/agent/bridge'
+LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
+#: Модульні змінні, а не значення за замовчуванням аргументів: тест SSE скорочує їх, не чекаючи 15 с.
+SSE_PING_S = 15.0
+SSE_WAIT_S = 1.0
+CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
+         'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'process': 502, 'auth': 401}
+
+
+def new_token():
+    """32 випадкові байти (спека A3), у url-safe тексті."""
+    return secrets.token_urlsafe(32)
+
+
+def local_origin(value, port):
+    """`Origin` чи `Referer` — лише `http://<локальний хост>:<порт цього канваса>` (як `_local_origin` у `serve.py`): сторінка з іншого локального
+    порту, інша схема чи порожнє значення — ні."""
+    if not value:
+        return False
+    try:
+        u = urlsplit(value)
+        return u.scheme == 'http' and (u.hostname or '').lower() in LOCAL_HOSTS and u.port == port
+    except ValueError:
+        return False
+
+
+def guard(headers, token, port, *, stream=False, query_token=None):
+    """Охоронець (A3, A8a): локальний Origin (чи, без нього, локальний Referer) + `Sec-Fetch-Site: same-origin` + `X-Deai-UI` = токен процесу.
+    → `(True, None)` | `(False, код)`; коди — `foreign-origin` і `ui-token` (спека A6). Токен порівнюється як байти: не-ASCII значення не кидає
+    винятку, а відмовляє. SSE (`EventSource`) не вміє заголовків: там токен іде в рядку запиту, решта перевірок ті самі."""
+    get = lambda k: headers.get(k) or headers.get(k.lower()) or ''  # noqa: E731
+    origin = get('Origin')
+    if origin and not local_origin(origin, port):
+        return False, 'foreign-origin'
+    if not origin and not stream and not local_origin(get('Referer'), port):
+        return False, 'foreign-origin'
+    if get('Sec-Fetch-Site') != 'same-origin':
+        return False, 'foreign-origin'
+    given = query_token if stream else get('X-Deai-UI')
+    if not given or not hmac.compare_digest(str(given).encode('utf-8', 'surrogatepass'), token.encode('utf-8')):
+        return False, 'ui-token'
+    return True, None
+
+
+def _s(d, k, n=200):
+    v = d.get(k)
+    return v[:n] if isinstance(v, str) else ''
+
+
+def post(hub, runtime, space, task, path, body):
+    """POST `/api/agent/<path>` → `(status, dict)`. `HubError` → код стану."""
+    try:
+        return 200, _post(hub, runtime, space, task, path, body)
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
+
+
+def _post(hub, runtime, space, task, path, b):
+    chat = _s(b, 'chat', 64)
+    if path == 'send':
+        return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None)}
+    if path == 'cancel':
+        return {'cancelled': hub.cancel(space, task)}
+    if path == 'queue':
+        if b.get('cancel') is not True:
+            raise agent_hub.HubError('not-found')
+        return {'back': hub.cancel_queue(space, task)}
+    if path == 'batch':
+        for key in ('add', 'remove'):
+            if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):
+                raise agent_hub.HubError('bad-request')              # не список імен пінів: 400, а не збій
+        st = hub.store(hub._task_dir(space, task))
+        if 'add' in b:
+            return {'pending': st.add(b['add'])}
+        if 'remove' in b:
+            return {'pending': st.remove(b['remove'])}
+        raise agent_hub.HubError('not-found')
+    if path == 'chat':
+        action = _s(b, 'action', 16)
+        if action == 'new':
+            return {'chat': hub.new_chat(space, task)}
+        if action == 'open':
+            return {'chat': hub.open_chat(space, task, chat)}
+        if action == 'close':
+            hub.close_chat(space, task, chat)
+            return {}
+        if action == 'delete':
+            hub.delete_chat(space, task, chat)
+            return {}
+        raise agent_hub.HubError('not-found')
+    if path == 'config':
+        return {'held': hub.config(space, task, chat, _s(b, 'configId', 32), _s(b, 'value', 64))}
+    if path == 'permission':
+        hub.answer_permission(space, task, chat, _s(b, 'request', 64), _s(b, 'option', 32))
+        return {}
+    if path == 'answer':
+        hub.answer_question(space, task, chat, _s(b, 'request', 64), _s(b, 'action', 16), b.get('answers') if isinstance(b.get('answers'), dict) else None)
+        return {}
+    raise agent_hub.HubError('not-found')
+
+
+def bridge(hub, headers, body):
+    """`POST /api/agent/bridge` → `(status, dict)`. Кличе міст дозволів процесу `claude` (НЕ браузер): тому охоронець UI-токена цей маршрут не стосується, а
+    автентифікація — секрет чату (`X-Deai-Bridge-Secret`) і id чату (`X-Deai-Chat`). Запит блокується, доки дизайнер не відповість; «Стоп», закриття чату,
+    вихід процесу й видалення чату його відпускають (`Chat`). Секрет не потрапляє ні в тіло відповіді, ні в журнал."""
+    get = lambda k: headers.get(k) or headers.get(k.lower()) or ''  # noqa: E731
+    chat_id = get('X-Deai-Chat')
+    secret = get('X-Deai-Bridge-Secret')
+    try:
+        return 200, hub.bridge_ask(chat_id, secret, body)
+    except agent_bridge.BadSecret:
+        return 403, {'error': 'bridge-secret'}
+    except agent_policy.PolicyError:
+        return 400, {'error': 'bad-request'}
+    except Exception as e:  # noqa: BLE001 — НЕ дозвіл: відповідь не 200, і міст трактує її як «відмову»; у журнал лише імʼя винятку
+        print(f'agent: bridge failed ({type(e).__name__})', file=sys.stderr)
+        return 500, {'error': 'bridge-error'}
+
+
+def bridge_authorized(hub, headers):
+    """Секрет мосту з двох заголовків підходить чату? `serve.py` питає це ДО читання тіла `POST /api/agent/bridge`: невпізнаний виклик не змушує канвас
+    вичитувати до 20 МіБ. Саме рішення про запит лишається за `bridge()` (він перевіряє секрет ще раз)."""
+    get = lambda k: headers.get(k) or headers.get(k.lower()) or ''  # noqa: E731
+    return bool(hub.bridge_authorized(get('X-Deai-Chat'), get('X-Deai-Bridge-Secret')))
+
+
+def post_way(hub, body):
+    """`POST /api/agent/way {space, way}` (реєстр, без задачі) → `(status, dict)`."""
+    try:
+        return 200, {'way': hub.set_way(_s(body, 'space', 64), _s(body, 'way', 16))}
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
+
+
+def get(hub, runtime, space, task, path, fresh=False):
+    """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
+    try:
+        if path == 'runtime':
+            return 200, runtime.snapshot(fresh=fresh)
+        if path == 'chats':
+            return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space)}
+        if path == 'batch':
+            return 200, hub.batch_view(space, task)
+        if path == 'asks':
+            return 200, {'asks': hub.asks()}
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code}
+    return 404, {'error': 'not-found'}
+
+
+def _resume(ring, last_id):
+    """Звідки продовжувати потік. `last_id` > 0 — перепідключення (`Last-Event-ID`); `None`/0 — свіжа вкладка. → `(reset, after)`.
+    Свіжа вкладка отримує все, що тримає кільце. Перепідключення, яке кільце вже перекрило (чи клієнт «з майбутнього»: канвас перезапущено,
+    і `seq` почався заново), — `reset`: UI скидає показане, далі те саме — усе, що тримає кільце."""
+    if not (isinstance(last_id, int) and last_id > 0):
+        return False, ring.head - 1
+    if last_id > ring.last or ring.since(last_id) is None:
+        return True, ring.head - 1
+    return False, last_id
+
+
+def last_event_id(raw):
+    """`Last-Event-ID` → число чи `None`: лише ASCII-цифри, не довше 12 знаків (довге число й `²` не мусять ні падати, ні рахуватись)."""
+    if isinstance(raw, str) and 0 < len(raw) <= 12 and raw.isascii() and raw.isdigit():
+        return int(raw)
+    return None
+
+
+def _reset_frame(ring):
+    """Кадр `reset` несе `id: head-1`, а не `last`: браузер запамʼятовує id останнього кадру, і перепідключення одразу після `reset` продовжило б ПІСЛЯ
+    кінця кільця (чат лишився б порожнім). З `head-1` воно знову отримає все, що тримає кільце."""
+    return agent_events.sse_frame({'seq': ring.head - 1, 'type': 'reset', 'head': ring.head, 'last': ring.last})
+
+
+def stream(ring, last_id, stop, ping_s=None, wait_s=None):
+    """Генератор байтів SSE. `reset` (див. `_resume`) — лише перепідключенню, що відстало; потім усе, що тримає кільце, і живий потік.
+    `stop()` обриває цикл; `: ping` — коли `ping_s` (типово `SSE_PING_S`) нічого не надсилалось."""
+    ping_s = SSE_PING_S if ping_s is None else ping_s
+    wait_s = SSE_WAIT_S if wait_s is None else wait_s
+    reset, after = _resume(ring, last_id)
+    if reset:
+        yield _reset_frame(ring)
+    evs = ring.since(after) or []
+    last_sent = time.monotonic()
+    while not stop():
+        for ev in evs:
+            after = ev['seq']
+            yield agent_events.sse_frame(ev)
+            last_sent = time.monotonic()
+        if ring.wait(after, wait_s):
+            evs = ring.since(after)
+            if evs is None:                          # кільце перекрило клієнта, поки той чекав
+                yield _reset_frame(ring)
+                after = ring.head - 1
+                evs = ring.since(after) or []
+            continue
+        evs = []
+        if time.monotonic() - last_sent >= ping_s:
+            last_sent = time.monotonic()
+            yield agent_events.PING
