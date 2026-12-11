@@ -18,6 +18,7 @@ import isolation
 
 CACHE_S = 60
 TESTED_VERSION = '2.1.336'
+KILL_WAIT_S = 5                              # скільки чекати на кінець каналів після SIGKILL групи
 CLAUDE_CANDIDATES = ('~/.local/bin/claude', '~/.claude/local/claude', '/opt/homebrew/bin/claude', '/usr/local/bin/claude')
 VERSION_RE = re.compile(r'^(\d+)\.(\d+)\.(\d+)')
 #: Шов тестів: JSON-список argv замість `claude` (`[python, fake_claude.py, сценарій, …, '--']`); прапори `claude` дописує бігун. Чинний ЛИШЕ в
@@ -29,7 +30,7 @@ def run(argv, timeout, env=None, cwd=None):
     """`(код, stdout, stderr)`; не запустилось чи тайм-аут — `(None, '', '')`."""
     # stdin закритий (дитина не читає з терміналу сервера); власна сесія: на тайм-аут вбивається ВСЯ група (login-shell породжує процеси з .zshrc)
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd,
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', env=env, cwd=cwd,
                                 start_new_session=True)
     except (OSError, subprocess.SubprocessError):
         return None, '', ''
@@ -39,10 +40,21 @@ def run(argv, timeout, env=None, cwd=None):
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):     # macOS: група вийшлого, ще не прибраного лідера дає PermissionError
             pass
         try:
-            proc.communicate(timeout=5)
+            proc.communicate(timeout=KILL_WAIT_S)
+        except subprocess.TimeoutExpired:                 # канал тримає нащадок поза групою (setsid): лідера все одно прибираємо
+            proc.kill()
+            for f in (proc.stdout, proc.stderr):
+                try:
+                    f.close()
+                except OSError:
+                    pass
+            try:
+                proc.wait(2)
+            except subprocess.TimeoutExpired:
+                pass
         except (OSError, subprocess.SubprocessError):
             pass
         return None, '', ''

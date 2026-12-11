@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -299,6 +300,46 @@ class DefaultRun(unittest.TestCase):
         if still:
             os.kill(pid, 9)                                          # прибрати залишок за PID (мутант)
         self.assertFalse(still, 'онук, що його породила оболонка, лишився жити')
+
+
+    def test_undecodable_output_is_replaced_not_raised(self):
+        rc, out, _e = rt.run([sys.executable, '-c', 'import sys; sys.stdout.buffer.write(b"a\\xffb")'], 5)
+        self.assertEqual((rc, out), (0, 'a\ufffdb'))
+
+    def test_a_permission_error_from_killpg_is_swallowed(self):
+        real = os.killpg
+
+        def killpg(pid, sig):
+            real(pid, sig)
+            raise PermissionError('group of an exited, unreaped leader')
+        with mock.patch.object(rt.os, 'killpg', killpg):
+            self.assertEqual(rt.run(['sleep', '20'], 0.5), (None, '', ''))
+
+    def test_a_pipe_holder_outside_the_group_does_not_leave_the_leader_unreaped(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        pidfile = os.path.join(d, 'pid')
+        code = ('import os, subprocess, sys, time\n'
+                'g = subprocess.Popen([sys.executable, "-c", "import os, time; os.setsid(); time.sleep(20)"])\n'
+                f'open({pidfile!r}, "w").write(str(g.pid))\n'
+                'time.sleep(20)\n')
+        made = []
+        real = subprocess.Popen
+
+        def popen(*a, **k):
+            made.append(real(*a, **k))
+            return made[-1]
+        with mock.patch.object(rt, 'KILL_WAIT_S', 0.5), mock.patch.object(rt.subprocess, 'Popen', popen):
+            t0 = time.monotonic()
+            try:
+                self.assertEqual(rt.run([sys.executable, '-c', code], 1.5), (None, '', ''))
+            finally:
+                try:
+                    os.kill(int(open(pidfile).read()), 9)            # онук поза групою: прибрати за PID
+                except (OSError, ValueError):
+                    pass
+        self.assertLess(time.monotonic() - t0, 10)
+        self.assertIsNotNone(made[0].returncode, 'лідер не прибраний (зомбі)')
 
 
 if __name__ == '__main__':
