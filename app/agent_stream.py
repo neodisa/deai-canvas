@@ -8,11 +8,14 @@ import json
 import os
 import re
 import threading
+import time
 
 import agent_proc
 
 MAX_LINE = 16 * 1024 * 1024        # один рядок stdout (інструмент може повернути великий результат)
 APPEND_PROMPT_MAX = 24000          # байтів у `--append-system-prompt`: нижче за найтісніший ліміт ОС (Windows — 32 767 знаків на всю команду)
+EXIT_BUSY_MAX_S = 30.0             # скільки найдовше чекаємо вихід, поки читач ще всередині `on_line`
+MAX_LINE_BYTES = 30_000_000        # весь рядок користувача: сума довжин тексту й base64 усіх зображень (до будь-якого json.dumps)
 EXIT_DRAIN_S = 1.0                 # скільки після виходу процесу чекаємо, поки читач вичитає останні рядки (там `result`)
 PERM_SERVER = 'deai_perm'          # імʼя сервера мосту дозволів у `--mcp-config`
 PERM_TOOL = 'approve'
@@ -33,6 +36,7 @@ class StreamClosed(Exception):
 def cap_prompt(text, limit=APPEND_PROMPT_MAX):
     """Текст для `--append-system-prompt` не довший за `limit` байтів UTF-8 (обрізання по межі знака, мітка в кінці)."""
     text = text if isinstance(text, str) else ''
+    text = text.replace('\0', '').encode('utf-8', 'replace').decode('utf-8')     # без NUL (argv) і самотніх сурогатів
     raw = text.encode('utf-8')
     if len(raw) <= limit:
         return text
@@ -44,8 +48,13 @@ def cap_prompt(text, limit=APPEND_PROMPT_MAX):
 def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, append_prompt=None):
     """Прапори `claude` після імені програми. Режим, модель і рівень міркування — прапори КОЖНОГО запуску (спека A2): чат не покладається
     на режим CLI за замовчуванням. Значення перевіряються: рядок, що починається з `-`, не став би прапором."""
+    # `--system-prompt-snapshot` (типово ввімкнений у claude 2.1.336) запамʼятовує системний промпт разом з `--append-system-prompt` на першому запиті
+    # розмови й повторює його при кожному наступному запиті й `--resume`, хоч би наступний запуск передав інший текст: доданий текст фіксований
+    # на розмову. Прапор не передаємо (старіший CLI відхилив би невідому опцію).
     if mode not in MODES:
         raise ValueError('bad-mode')
+    if not (isinstance(mcp_config, str) and os.path.isabs(mcp_config) and not mcp_config.startswith('-')):
+        raise ValueError('bad-config')
     for v in (model, effort):
         if v is not None and not (isinstance(v, str) and VALUE_RE.fullmatch(v)):
             raise ValueError('bad-value')
@@ -67,45 +76,91 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
     return flags
 
 
+def _strs(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _server(command, args, env):
+    if not (isinstance(command, str) and command):
+        raise ValueError('bad-config')
+    if args is not None and not _strs(args):
+        raise ValueError('bad-config')
+    return {'command': command, 'args': list(args or []), 'env': env}
+
+
 def mcp_config(servers, perm):
     """Вміст `--mcp-config`: сервери Deai (`[{name, command, args, env:[{name, value}]}]`) і міст дозволів `perm = {command, args, env:{…}}`.
-    Не `--strict-mcp-config`: власні сервери дизайнера вантажаться, як у терміналі."""
+    Не `--strict-mcp-config`: власні сервери дизайнера вантажаться, як у терміналі. Хибна форма запису — `ValueError('bad-config')`."""
     out = {}
     for s in servers or ():
-        out[s['name']] = {'command': s['command'], 'args': list(s.get('args') or []),
-                          'env': {e['name']: e['value'] for e in s.get('env') or [] if isinstance(e, dict) and 'name' in e}}
-    out[PERM_SERVER] = {'command': perm['command'], 'args': list(perm.get('args') or []), 'env': dict(perm.get('env') or {})}
+        if not (isinstance(s, dict) and isinstance(s.get('name'), str) and s['name']):
+            raise ValueError('bad-config')
+        env = s.get('env') or []
+        if not (isinstance(env, list) and all(isinstance(e, dict) and isinstance(e.get('name'), str) and isinstance(e.get('value'), str) for e in env)):
+            raise ValueError('bad-config')
+        out[s['name']] = _server(s.get('command'), s.get('args'), {e['name']: e['value'] for e in env})
+    if not isinstance(perm, dict):
+        raise ValueError('bad-config')
+    penv = perm.get('env') or {}
+    if not (isinstance(penv, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in penv.items())):
+        raise ValueError('bad-config')
+    out[PERM_SERVER] = _server(perm.get('command'), perm.get('args'), dict(penv))
     return {'mcpServers': out}
 
 
 def write_private_json(path, doc):
-    """Файл конфігу лише для власника (у ньому секрет мосту): створюється одразу з правами 0600."""
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        json.dump(doc, f)
+    """Файл конфігу лише для власника (у ньому секрет мосту): пишеться в унікальний тимчасовий файл (0600, O_EXCL, без переходу за посиланням)
+    у тій самій теці й підміняє `path` атомарно; наявний файл чи символічне посилання на місці `path` замінюються, а не відкриваються."""
+    d = os.path.dirname(path)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    tmp = os.path.join(d, '.%s.%d.%s.tmp' % (os.path.basename(path), os.getpid(), os.urandom(4).hex()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(doc, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def user_line(content):
     """Рядок stdin (без кінцевого `\\n`): `content` — текст або список блоків `{"type":"text"}` / `{"type":"image","source":{base64…}}`.
     Інші блоки й чужі типи зображень — `ValueError('bad-content')`: у процес іде тільки те, що задокументовано."""
     if isinstance(content, str):
-        blocks = content
+        blocks, size = content, len(content)
+        if size == 0:
+            raise ValueError('empty')
     else:
-        blocks, images = [], 0
+        blocks, images, size, text_len = [], 0, 0, 0
         for b in content if isinstance(content, list) else ():
             if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str):
                 blocks.append({'type': 'text', 'text': b['text']})
+                size += len(b['text'])
+                text_len += len(b['text'])
             elif isinstance(b, dict) and b.get('type') == 'image' and _image_ok(b.get('source')):
                 images += 1
                 if images > MAX_IMAGES:
                     raise ValueError('bad-content')
+                size += len(b['source']['data'])
                 blocks.append({'type': 'image', 'source': {'type': 'base64', 'media_type': b['source']['media_type'], 'data': b['source']['data']}})
             else:
                 raise ValueError('bad-content')
         if not blocks:
             raise ValueError('bad-content')
-    return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': blocks}}, ensure_ascii=False)
+        if text_len == 0 and images == 0:
+            raise ValueError('empty')
+    if size > MAX_LINE_BYTES:
+        raise ValueError('too-large')                 # до json.dumps: рядок не збираємо в памʼяті, якщо він однаково задовгий
+    # ASCII-рядок: самотній сурогат, U+2028/U+2029/U+0085 стають коректними екранованими послідовностями; у stdin йдуть лише ASCII-байти
+    return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': blocks}}, ensure_ascii=True)
 
 
 def _image_ok(src):
@@ -118,7 +173,11 @@ def _image_ok(src):
 
 class Stream:
     """Процес + читач stdout + писар stdin. `on_line(obj)` кличеться з потоку читача для кожного розібраного JSON-обʼєкта; `on_exit(info)` — один
-    раз, коли процес завершився (після того, як читач устиг вичитати хвіст, але не довше `EXIT_DRAIN_S`: нащадок може тримати кінець труби)."""
+    раз, коли процес завершився (після того, як читач устиг вичитати хвіст, але не довше `EXIT_DRAIN_S`: нащадок може тримати кінець труби;
+    поки читач усередині `on_line`, чекаємо далі, не довше `EXIT_BUSY_MAX_S`).
+
+    Контракт: жоден виклик `on_line` не починається після того, як викликано `on_exit`; рядки, що надійшли пізніше, відкидаються й
+    рахуються в `late`. Винятки обробників не валять читача, їх лічить `handler_errors`."""
 
     def __init__(self, argv, env, cwd, log_path, on_line, on_exit, name='agent', interrupt_wait=agent_proc.INTERRUPT_WAIT_S,
                  grace=agent_proc.STOP_GRACE_S):
@@ -129,6 +188,11 @@ class Stream:
         self.saw_result = False
         self.malformed = 0
         self.oversized = 0
+        self.late = 0                               # рядки, що надійшли після сповіщення про вихід (відкинуті)
+        self.handler_errors = 0                     # винятки з `on_line` / `on_exit`
+        self._glock = threading.Lock()
+        self._busy = False                          # читач усередині `on_line`
+        self._exited = False                        # `on_exit` уже ось-ось буде викликано: нові рядки не віддаємо
         self.stopping = False                       # зупинку ініціювали ми (SIGINT чи закриття): вихід не збій
         self._wlock = threading.Lock()
         self._drained = threading.Event()
@@ -183,7 +247,10 @@ class Stream:
                     while line and not line.endswith(b'\n'):
                         line = stream.readline(MAX_LINE)
                     continue
-                self._dispatch(line)
+                try:
+                    self._dispatch(line)
+                except Exception:  # noqa: BLE001 — один дивний рядок не зупиняє читача
+                    self.malformed += 1
         except (OSError, ValueError):
             pass
         finally:
@@ -193,8 +260,8 @@ class Stream:
     def _dispatch(self, line):
         try:
             obj = json.loads(line)
-        except ValueError:
-            self.malformed += 1                       # не JSON (шум у stdout): рахуємо, не падаємо
+        except (ValueError, RecursionError, MemoryError):
+            self.malformed += 1                       # не JSON (чи вкладеність/розмір, яких розбір не витримав) (шум у stdout): рахуємо, не падаємо
             return
         if not isinstance(obj, dict):
             self.malformed += 1
@@ -205,19 +272,33 @@ class Stream:
                 self.session_id = obj['session_id']
         elif obj.get('type') == 'result':
             self.saw_result = True
+        with self._glock:
+            if self._exited:
+                self.late += 1
+                return
+            self._busy = True
         try:
             self._on_line(obj)
         except Exception:  # noqa: BLE001 — обробник не валить читача
-            pass
+            self.handler_errors += 1
+        finally:
+            self._busy = False
 
     def _watch(self):
         """Процес завершився — навіть коли фоновий нащадок тримає його stdout (тоді читач EOF не побачив би ніколи)."""
         rc = self.proc.popen.wait()
         threading.Thread(target=agent_proc._close, args=(self.proc.popen.stdin,), name='agent-stdin-close', daemon=True).start()
-        self._drained.wait(EXIT_DRAIN_S)
+        deadline = time.monotonic() + EXIT_BUSY_MAX_S
+        while True:                                   # читач ще всередині `on_line`: його рядок (і хвіст за ним) віддаємо раніше за вихід
+            self._drained.wait(EXIT_DRAIN_S)
+            with self._glock:
+                if not self._busy or time.monotonic() >= deadline:
+                    self._exited = True
+                    break
         info = {'code': rc, 'signal': -rc if rc < 0 else None, 'saw_init': self.saw_init, 'saw_result': self.saw_result,
-                'stopping': self.stopping, 'malformed': self.malformed, 'oversized': self.oversized}
+                'stopping': self.stopping, 'malformed': self.malformed, 'oversized': self.oversized, 'late': self.late,
+                'handler_errors': self.handler_errors}
         try:
             self._on_exit(info)
         except Exception:  # noqa: BLE001
-            pass
+            self.handler_errors += 1
