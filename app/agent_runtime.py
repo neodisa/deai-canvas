@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -26,11 +27,31 @@ TEST_CMD_ENV = 'DEAI_AGENT_CLAUDE_CMD'
 
 def run(argv, timeout, env=None, cwd=None):
     """`(код, stdout, stderr)`; не запустилось чи тайм-аут — `(None, '', '')`."""
+    # stdin закритий (дитина не читає з терміналу сервера); власна сесія: на тайм-аут вбивається ВСЯ група (login-shell породжує процеси з .zshrc)
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
-        return r.returncode, r.stdout, r.stderr
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd,
+                                start_new_session=True)
     except (OSError, subprocess.SubprocessError):
         return None, '', ''
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.communicate(timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return None, '', ''
+    except OSError:
+        return None, '', ''
+
+
+def _windows():
+    return sys.platform.startswith('win')
 
 
 def parse_version(text):
@@ -113,18 +134,20 @@ class Runtime:
         return p
 
     def _find_claude_now(self):
-        p = self._which('claude')
-        if p:
+        p = self._which('claude', path=self._environ.get('PATH'))
+        if p and os.path.isabs(p) and os.path.isfile(p) and os.access(p, os.X_OK):   # відносний збіг (`.` чи порожній елемент PATH) не запускаємо
             return p
         for c in self._candidates:
             c = os.path.expanduser(c)
             if os.path.isfile(c) and os.access(c, os.X_OK):
                 return c
         p = self._login('claude')
-        return p if p and os.path.isabs(p) and os.access(p, os.X_OK) else None
+        return p if p and os.path.isabs(p) and os.path.isfile(p) and os.access(p, os.X_OK) else None
 
     def launch_argv(self):
         """Початок команди запуску: `[claude]`; у тестах — шов. `None`, коли `claude` не знайдено."""
+        if _windows():
+            return None
         t = self.test_cmd()
         if t:
             return t
@@ -132,6 +155,8 @@ class Runtime:
         return [p] if p else None
 
     def claude_path(self):
+        if _windows():
+            return None
         return None if self.test_cmd() else self.find_claude()
 
     # ---------- стан ----------
@@ -148,6 +173,8 @@ class Runtime:
             ok = ver is not None
             rc, out, _e = self._run([claude, 'auth', 'status'], 10, env=clean)
             au = parse_auth(out)
+            # не змогли розібрати відповідь (не JSON, тайм-аут): `auth.state` лишається 'unknown', а стан — `ready`: помилку покаже сам хід `claude`;
+            # інтерфейс (A3) показує 'unknown' як є, не як «залогінений»
             if au['state'] == 'unknown' and rc == 1 and not out.strip():
                 au = {'state': 'logged-out', 'method': None}
         return cl, au, ok
@@ -164,6 +191,8 @@ class Runtime:
         with self._lock:
             hit = self._cache
             stale = fresh or hit is None or self._clock() - hit[0] > CACHE_S
+        # Без single-flight: паралельні читачі протухлого кешу можуть пробувати кожен (обмежено 10 с на пробу, не під замком; пізніший результат
+        # замінює ранній). Хаб (A2) викликає `snapshot()` рідко.
         if stale:                                  # повільна перевірка (до ~25 с) поза замком: сусідні виклики не чекають на неї
             probed = (self._clock(), self._probe(fresh))
             with self._lock:
@@ -177,7 +206,7 @@ class Runtime:
             state = 'not-logged-in'
         else:
             state = 'ready'
-        out = {'state': state, 'ready': state == 'ready', 'claude': dict(claude, tested=TESTED_VERSION), 'auth': auth}
+        out = {'state': state, 'ready': state == 'ready', 'claude': dict(claude, tested=TESTED_VERSION), 'auth': dict(auth)}
         warn = version_warning(parse_version(claude['version'])) if ok else None
         if warn:
             out['warning'] = warn
