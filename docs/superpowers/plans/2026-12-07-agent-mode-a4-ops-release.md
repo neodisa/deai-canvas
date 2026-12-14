@@ -178,8 +178,8 @@ Replace with:
   upIdleLate: 'Оновлення ще чекає на агентів: воно почнеться, щойно вони закінчать.',
   upIdleRestarting: 'Оновлення встановлено, Deai Canvas перезапускається…',
   upIdleFailed: 'Оновлення не вдалося. Спробуйте ще раз пізніше.',
-  agmRtWarnNewer: (v, tested) => `Claude Code ${v || 'новішої версії'} новіший за перевірений${tested ? ` (${tested})` : ''}. Агент працює, але може поводитись інакше.`,
-  agmRtWarnOlder: (v, tested) => `Claude Code ${v || 'старішої версії'} старіший за перевірений${tested ? ` (${tested})` : ''}. Агент може працювати не повністю.`,
+  agmRtWarnNewer: (v, tested) => `Claude Code${v ? ` ${v}` : ''} новіший за перевірений${tested ? ` (${tested})` : ''}. Агент працює, але може поводитись інакше.`,
+  agmRtWarnOlder: (v, tested) => `Claude Code${v ? ` ${v}` : ''} старіший за перевірений${tested ? ` (${tested})` : ''}. Агент може працювати не повністю.`,
 ```
 
 **Edit 2: `app/i18n.js`.** English.
@@ -208,8 +208,8 @@ Replace with:
   upIdleLate: 'The update is still waiting for the agents: it starts as soon as they finish.',
   upIdleRestarting: 'The update is installed, Deai Canvas is restarting…',
   upIdleFailed: 'The update failed. Try again later.',
-  agmRtWarnNewer: (v, tested) => `Claude Code ${v || 'a newer version'} is newer than the tested one${tested ? ` (${tested})` : ''}. The agent works, but may behave differently.`,
-  agmRtWarnOlder: (v, tested) => `Claude Code ${v || 'an older version'} is older than the tested one${tested ? ` (${tested})` : ''}. The agent may not work fully.`,
+  agmRtWarnNewer: (v, tested) => `Claude Code${v ? ` ${v}` : ''} is newer than the tested one${tested ? ` (${tested})` : ''}. The agent works, but may behave differently.`,
+  agmRtWarnOlder: (v, tested) => `Claude Code${v ? ` ${v}` : ''} is older than the tested one${tested ? ` (${tested})` : ''}. The agent may not work fully.`,
 ```
 
 - [ ] **Step 2: Run the parity guards**
@@ -229,7 +229,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Why.** Settings is a SCREEN opened on «Домі», where no task and therefore no controller exists, so the runtime snapshot is kept in a machine-level holder in `app.js` (`agmRt`). Per the owner (spec A1 and A3a) the section lives in the SPACE group («Простір · {імʼя}») next to AGENTS.md; its first row is the runtime row, which belongs to the machine and looks the same in every space. The per-space parts of A3a («Хуки», «Скіли») are plan A5's: this task renders the section body as a list of parts (`AGENT_SECTION_PARTS`, one function per part, the first is the runtime row) so A5 appends below without touching the runtime row, and it implements none of them.
 
-The runtime `warning` (A1 `version_warning`: `newer` or `older` than the tested version, present only when `claude` was found and runs; spec: a newer version gives a quiet warning on the runtime row and send stays enabled) has its home HERE, because A3's panel shows the runtime card only while the environment is not ready: `settingsAgentHTML` adds one quiet line under the card (`.agc-rt__warn`, `role="note"`, grey text, no buttons, no red), only for state `ready` and only for the two known values, with the installed and tested versions from the snapshot (escaped); the repaint signature `rtSig` needs no new field, because the warning is a function of the version it already holds. The fake runtime seam (`DEAI_AGENT_RUNTIME_FAKE`) has four states and cannot carry `warning`, so the live check is test 18, which stubs the runtime route with a snapshot that has it.
+The runtime `warning` (A1 `version_warning`: `newer` or `older` than the tested version, present only when `claude` was found and runs; spec: a newer version gives a quiet warning on the runtime row and send stays enabled) has its home HERE, because A3's panel shows the runtime card only while the environment is not ready: `settingsAgentHTML` adds one quiet line under the card (`.agc-rt__warn`, `role="note"`, grey text, no buttons, no red), only for state `ready` and only for the two known values, with the installed and tested versions from the snapshot (escaped); the repaint signature `rtSig` needs no new field, because the warning is a function of the version it already holds. Two decisions: the spec defines only `newer`, so the `older` text («може працювати не повністю») is a judgement this plan adds (A1 reports `older` too, and a silent mismatch would be worse); and the warning is hidden in `not-logged-in` and every other state but `ready`, although A1 sets it there too: the login card has priority, one thing to do at a time. The fake runtime seam (`DEAI_AGENT_RUNTIME_FAKE`) has four states and cannot carry `warning`, so the live check is test 18, which stubs the runtime route with a snapshot that has it.
 
 The row is the card of plan A3 and nothing else: `settingsAgentHTML(snapshot)` puts `runtimeRowHTML(snapshot)` (the A1 snapshot plus the A2 `busy`) into the `.set-rows` / `.set-row` shell of the other sections, so the states, the sentences, the `auth.state == 'unknown'` reading «вхід не перевірено» (never «не увійшли»), the login command and the buttons are the same as in the panel by construction: `rt-copy` («Скопіювати команду», only when the login is missing) and `rt-recheck` («Перевірити знову», not on Windows), both `data-agm-act`. There is no node row, no adapter row, no install, no update-adapter, no model, thinking-level or mode default and no fast mode: the defaults are written by the composer's `config` route (it needs a chat) and no route of A2 reads or sets them without one, so Settings has nothing to show (a guard test keeps it that way). While nothing is read yet the row says «Перевіряю середовище…» (no buttons); when the first read failed it shows the card in the state «невідомо» with «Перевірити знову». The state is re-read at every entry into Settings (also when the remembered section is already `agent`) and on a click on the section; concurrent reads are ordered by a sequence number, so a slower older answer never overwrites a newer one, and the screen repaints only when what the card shows changed. There is nothing to poll: the state changes only when the designer acts. The clicks are handled where the other Settings buttons are (the delegated click of the home screen): `rt-copy` calls the SAME `frCopy(LOGIN_CMD, 'upCopied')` as the panel (no second clipboard code), `rt-recheck` reads the runtime again. Two older guards that pin the section list and the `csec` line are updated in the same commit.
 
@@ -1443,7 +1443,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ## Task 5: `app.js` glue for the ask toast, the Dock badge, the update dialog and the returned texts
 
 **Why.** Everything here has a pure rule from Tasks 3–4; the glue is thin:
-- `pollAgentAsks` runs on the island's 5 s interval, once at start-up and on `visibilitychange`, whenever the spaces layer is on (the ONE gate, the first line of the function, so every call site is covered: the layer is not known to be `off` (`spacesResp?.off`) and a space is known (`spaceNow()`: a page opened straight on a task has `spacesResp` still empty but the task carries its space, so `spacesResp` alone would silence every poll); the implicit space has no agent chat, `agmAllowed()` needs a space path, and A3 live test 28 forbids every `/api/agent/` request there), ALWAYS otherwise (also in a hidden window, and with one tab: a turn keeps running after its tab is closed, and an ask can sit in another space; `GET asks` is the hub's cheap machine-wide list, built from the same events that fill each chat's `pending` cards, so there is no guard to hide behind). It stores the asks total for the single badge function `paintBadge` (the Dock badge is looked at exactly when the window is hidden, see the ⛔ comment at `paintClaude`'s polls), and ONLY the toast part is gated by visibility. Out-of-order answers are dropped by a sequence number; the poll stops for good on `ui-token` (the one «Оновити сторінку» toast is A3's `onStale`, which never reloads by itself), and the same dead token zeroes the asks total and repaints the badge at once (`agmUiDead`: a poll that will never run again must not leave the last number in the Dock). It dedupes with `askToasts` and passes the open task as `current` ONLY while its card is in front of the designer (`agmCardVisible`: the panel is open on «Тут» of this task); with the panel closed, on «Зовні», on «Задачі», in «Огляд» or «Флоу» it passes `null`, so the designer gets the toast for the open task too. It takes the task title from the open tabs, the task list of the current space or the «Задачі» cards (never a raw id), and shows ONE DS toast (`showToast(dsToastHost(), …)` like `pollAgentShow`, 10 minutes) with «Відкрити» (`BAR_ACTIONS.tab`) only for a task of the current space. The toast's request id is the id of the card that the panel of that task seeds from the chats row (`seedPending`); a live test compares the two.
+- `pollAgentAsks` runs on the island's 5 s interval, once as soon as the space is known (`agmAsksFirstPoll`, right after the first `render()` of the page, when the task or the space is stored: a call at module start-up would always be a no-op, because `spacesResp` and `curTask` are still empty, and the Dock badge would lag by up to 5 s) and on `visibilitychange`, whenever the spaces layer is on (the ONE gate, the first line of the function, so every call site is covered: the layer is not known to be `off` (`spacesResp?.off`) and a space is known (`spaceNow()`: a page opened straight on a task has `spacesResp` still empty but the task carries its space, so `spacesResp` alone would silence every poll); the implicit space has no agent chat, `agmAllowed()` needs a space path, and A3 live test 28 forbids every `/api/agent/` request there), ALWAYS otherwise (also in a hidden window, and with one tab: a turn keeps running after its tab is closed, and an ask can sit in another space; `GET asks` is the hub's cheap machine-wide list, built from the same events that fill each chat's `pending` cards, so there is no guard to hide behind). It stores the asks total for the single badge function `paintBadge` (the Dock badge is looked at exactly when the window is hidden, see the ⛔ comment at `paintClaude`'s polls), and ONLY the toast part is gated by visibility. Out-of-order answers are dropped by a sequence number; the poll stops for good on `ui-token` (the one «Оновити сторінку» toast is A3's `onStale`, which never reloads by itself), and the same dead token zeroes the asks total and repaints the badge at once (`agmUiDead`: a poll that will never run again must not leave the last number in the Dock). It dedupes with `askToasts` and passes the open task as `current` ONLY while its card is in front of the designer (`agmCardVisible`: the panel is open on «Тут» of this task); with the panel closed, on «Зовні», on «Задачі», in «Огляд» or «Флоу» it passes `null`, so the designer gets the toast for the open task too. It takes the task title from the open tabs, the task list of the current space or the «Задачі» cards (never a raw id), and shows ONE DS toast (`showToast(dsToastHost(), …)` like `pollAgentShow`, 10 minutes) with «Відкрити» (`BAR_ACTIONS.tab`) only for a task of the current space. The toast's request id is the id of the card that the panel of that task seeds from the chats row (`seedPending`); a live test compares the two.
 - The update dialog asks the LIGHT `runtime?busy=1` when the answer is a bare `busy`, shows the two actions, and on a click runs `agentsUpdate`: a fresh boot id first (no request without it), then the route. `409` means the update cannot apply and NOTHING was stopped (A2's pre-check): the dialog stays open with the human text of the code (`idleErrText`: a known code has its sentence, anything else the one generic sentence, never the raw code). A command that the sentence points at (`git stash`, `git merge v…`) is NEVER glued into the sentence: `idleErrCmd` gives it and `idleCmdShow` draws it as its own `.up-cmd` element under the error line (the same code-and-«Копіювати» element the reason block of the dialog uses); a background toast carries the sentence only, and the dialog opened again shows the reason with its command. Otherwise one watcher (`idleLoop`) follows the SERVER's word (`idleUpdate`, read from the same light answer) and the boot id: in the open dialog every second (60 s), in the background every 3 s (30 minutes). Outcomes: a new process (the dialog may reload, the user is waiting; in the background there is NO automatic reload: the composer may hold text, so the same «Оновити сторінку» toast as A3), `refused` (the sentence of the code), `manual` (`manual-restart` and `restart-failed`: the sentence `upRestartManual`, the dialog hides its actions), the phase `restarting` (the sentence `upIdleRestarting` in the dialog status, once as a toast in the background), the 30-minute give-up (its own wording: the update is still waiting; there is no way to cancel `update-when-idle`, a restart can come hours later). For `stop` the returned texts go to the store and, at once, into the composer of the live controller; they stay in the store only while a reload is coming (the dialog waits for a new process), and are dropped from it as soon as it is clear the page stays. Sending while the update applies is refused by the hub with `409 updating` and A3 says so in the composer; this dialog never offers a send.
 - `agmEnsure` applies the stored text of the task being opened right after `init`, by the controller's own key.
 
@@ -1536,6 +1536,10 @@ test("проводка в app.js: застарілий токен знімає �
 test("проводка в app.js: тост про запит ВІДКРИТОЇ задачі глушиться лише коли її картка видна: панель відкрита на «Тут» цієї задачі", () => {
   const poll = /async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0];
   assert.match(poll, /^async function pollAgentAsks\(\) \{\n  if \(spacesResp\?\.off \|\| !spaceNow\(\)\) return;/, "опит питає, лише коли шар просторів не вимкнено й простір відомий: перший рядок тіла");
+  const first = /function agmAsksFirstPoll[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(first, /agmAsksFirst \|\| spacesResp\?\.off \|\| !spaceNow\(\)/);
+  assert.match(first, /agmAsksFirst = true;\n  pollAgentAsks\(\);/, "один раз, одразу");
+  assert.match(appJs, /applyBootPlace\(loc\);\n    await render\(\);\n    agmAsksFirstPoll\(\);/, "перший опит — одразу після першого render() сторінки");
   assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agm\.state\.chatId \|\| '' \} : null/);
   const vis = /function agmCardVisible[^\n]*\n/.exec(appJs)[0];
   assert.match(vis, /agentOpen/);
@@ -1597,8 +1601,8 @@ Replace with:
 ```js
 const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
-   `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається). */
-let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0;
+   `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається), `agmAsksFirst` — перший опит уже пішов (`agmAsksFirstPoll`). */
+let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0, agmAsksFirst = false;
 ```
 
 **Edit 34: `app/app.js`.** ONE function for the badge, from both inputs.
@@ -1669,7 +1673,30 @@ async function pollAgentAsks() {
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
   if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => BAR_ACTIONS.tab(plan.go), ASK_TOAST_MS);
 }
+/** ПЕРШИЙ опит — щойно простір відомий, а не за п'ять секунд. Виклик на старті модуля нічого не знає (`spacesResp` і `curTask` ще порожні, шлюз `pollAgentAsks` його завжди відкидає), тож перша правда — одразу після першого `render()` сторінки (ланцюг старту). Один раз; потім — інтервал і `visibilitychange`. Дві відповіді поспіль не дублюють тост: номер опиту відкидає ту, що спізнилась, а `askToasts` знає вже показане. */
+function agmAsksFirstPoll() {
+  if (agmAsksFirst || spacesResp?.off || !spaceNow()) return;
+  agmAsksFirst = true;
+  pollAgentAsks();
+}
 /* Нові командні на ІНШИХ вкладках (поправка 17)
+```
+
+**Edit 35b: `app/app.js`.** The first poll right after the first `render()` of the page (the task, or the space read by `loadSpaces` on a screen without a task, is stored by then). It sits in the start-up chain and not inside `render()` or `loadSpaces`, whose source the existing wiring tests slice and run.
+
+Find (exactly once):
+
+```js
+    applyBootPlace(loc);
+    await render();
+```
+
+Replace with:
+
+```js
+    applyBootPlace(loc);
+    await render();
+    agmAsksFirstPoll();
 ```
 
 **Edit 36: `app/app.js`.**
@@ -2369,8 +2396,8 @@ test("7: кілька свіжих запитів — ОДИН тост із ч�
 test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима (панель відкрита, «Тут», цей чат)", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
   const shown = (await api(page, "t1", "POST", "chat", { action: "new" })).chat.id;                // чат, який покаже панель: його запити — «картка перед очима»
-  await page.reload();                                                                             // контролер читає чати при завантаженні: перечитати, щоб панель показала цей чат
-  await waitBarReady(page, 15000);
+  const firstPoll = page.waitForRequest((r) => /\/api\/agent\/asks$/.test(r.url()), { timeout: 4000 });   // перший опит іде, щойно простір відомий, а не з інтервалом у 5 с
+  await Promise.all([firstPoll, (async () => { await page.reload(); await waitBarReady(page, 15000); })()]);   // контролер читає чати при завантаженні: перечитати, щоб панель показала цей чат
   await spyBadge(page);
   let asksNow = [askStub("other-space", "t9", "r9")];
   await page.route(/\/api\/agent\/asks$/, (route) => route.fulfill({ json: { ok: true, asks: asksNow } }));
@@ -3343,6 +3370,7 @@ MUTATIONS = {
     'app-ask-current-excluded-when-hidden': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", L(8)),
     'app-settings-warning-missing': ('app/agent-views.js', '${inner}${rtWarnHTML(snap, state)}', '${inner}', L(18)),
     'app-asks-poll-without-spaces': ('app/app.js', 'async function pollAgentAsks() {\n  if (spacesResp?.off || !spaceNow()) return;', 'async function pollAgentAsks() {', LM(28)),
+    'app-asks-first-poll-missing': ('app/app.js', '    await render();\n    agmAsksFirstPoll();', '    await render();', L(8)),
     'app-ask-never-suppressed': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", 'null', U(UPD)),
     'app-ask-card-visible-ignores-chat': ('app/app.js', "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", '{ space: sp, task: currentTaskId }', L(8)),
     'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
@@ -3587,6 +3615,7 @@ if __name__ == '__main__':
 | `app-ask-current-excluded-when-hidden` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-flows.test.mjs` (live test 8) |
 | `app-settings-warning-missing` | `app/agent-views.js` | `${inner}${rtWarnHTML(snap, state)}` | `agent-flows.test.mjs` (live test 18) |
 | `app-asks-poll-without-spaces` | `app/app.js` | `async function pollAgentAsks() { if (spacesResp?.off \|\| !spaceNow())…` | `agent-mode.test.mjs` (live test 28) |
+| `app-asks-first-poll-missing` | `app/app.js` | `await render(); agmAsksFirstPoll();` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-never-suppressed` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-update-busy.test.mjs` |
 | `app-ask-card-visible-ignores-chat` | `app/app.js` | `{ space: sp, task: currentTaskId, chat: agm.state.chatId \|\| '' }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-flows.test.mjs` (live test 8) |
