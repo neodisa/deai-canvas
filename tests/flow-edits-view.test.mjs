@@ -9,7 +9,7 @@ import { t, DICT, setLang } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
   panelModel, summaryOf, summaryOfSources, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
-  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
+  routePanelEvent, toastKeyFor, tabCounts, tabOfKey, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
 } from "../app/flow-edits-view.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -898,4 +898,61 @@ test("bind: Зберегти — порожнє лишає поле; без зм
   const n = r.renders();
   r.click({ ".ag-editing": ed, ".ag-hd": {}, ".ag-it[data-key]": { dataset: { key: "pin:p1" } } });
   assert.deepEqual([r.ui.editing, r.ui.open, r.renders(), r.events.length], ["pin:p1", null, n, 1]);
+});
+
+/* ═══ Режим «Тут»: слоти шапки, смуга статусів і фільтр секцій (панель без слотів — як була) ═══ */
+const ALL = () => M([E("e1", { status: "new" }), E("e2", { status: "done" }), E("e3", { status: "done" }), E("e4", { status: "new", replies: [AGENT()] }), E("e5", { status: "working" })]);
+
+test("слоти «Тут»: без lead, statusHTML і tab розмітка не змінюється", () => {
+  const m = ALL();
+  const base = HT(m);
+  assert.doesNotMatch(base, /agc-statusbar|data-agm=/);
+  assert.equal(HT(m, Object.assign(newUiState(), { lead: "", statusHTML: "", tab: undefined })), base);
+  assert.equal(HT(m, Object.assign(newUiState(), { tab: "chat" })), base, "вкладка «Чат» секцій не фільтрує (їх ховає стиль)");
+});
+
+test("слоти «Тут»: lead стоїть у шапці перед пошуком і закриттям, смуга — під шапкою й перед тілом", () => {
+  const ui = Object.assign(newUiState(), { lead: '<i id="LEAD"></i>', statusHTML: '<i id="STAT"></i>' });
+  const html = HT(ALL(), ui);
+  const at = (needle) => html.indexOf(needle);
+  assert.ok(at('id="LEAD"') > at('class="ag-title"'));
+  assert.ok(at('id="LEAD"') < at('data-ag="search"'));
+  assert.ok(at('data-ag="search"') < at('data-ag="close"'));
+  assert.ok(at('class="agc-statusbar"') > at('data-ag="close"') && at('id="STAT"') < at('class="ag-body"'));
+  assert.doesNotMatch(HT(ALL(), Object.assign(newUiState(), { lead: 5, statusHTML: null })), /LEAD|agc-statusbar/, "не рядок — слот ігнорується");
+});
+
+test("вкладки: відкриті — нові й ті, що чекають; в роботі — лише працює; готові — лише готові (розгорнуті); порожня — «нічого»", () => {
+  const m = ALL();
+  const open = HT(m, Object.assign(newUiState(), { tab: "open" }));
+  assert.match(open, /data-it="e1"/); assert.match(open, /data-it="e4"/); assert.doesNotMatch(open, /data-it="e2"/); assert.doesNotMatch(open, /data-it="e5"/, "працює — не «відкрита»");
+  const done = HT(m, Object.assign(newUiState(), { tab: "done" }));
+  assert.match(done, /data-it="e2"/); assert.match(done, /data-it="e3"/); assert.doesNotMatch(done, /data-it="e1"/);
+  const work = HT(m, Object.assign(newUiState(), { tab: "work" }));
+  assert.match(work, /data-it="e5"/); assert.doesNotMatch(work, /data-it="e1"|data-it="e4"|data-it="e2"/);
+  const none = HT(M([E("e1", { status: "new" })]), Object.assign(newUiState(), { tab: "work" }));
+  assert.doesNotMatch(none, /data-it=/);
+  assert.match(none, new RegExp(t("agNone")));
+});
+
+test("лічильники смуги: відкриті, в роботі, готові", () => {
+  assert.deepEqual(tabCounts(ALL()), { open: 2, work: 1, done: 2 });
+});
+
+test("вкладка картки: нові й ті, що чекають, — «відкриті»; працює — «в роботі»; закриті — «готові»; чужий ключ — null", () => {
+  const m = ALL();
+  assert.deepEqual(["flow:e1", "flow:e4", "flow:e5", "flow:e2", "flow:e3", "flow:nope", "nope"].map((k) => tabOfKey(m, k)), ["open", "open", "work", "done", "done", null, null]);
+});
+
+test("пін у пачці «Тут» не рахується «очікує агента» (острівець), але лишається в списку й не дає «чисто»", () => {
+  const item = (id, inBatch) => ({ key: "pin:" + id, source: "pin", id, n: 1, at: 1, type: "pin", state: "new", title: "T", where: "", flow: "", nodes: [], edge: null, diff: null,
+    thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canEdit: true, canClose: true, canReopen: false, canTakeBack: false, canReset: false,
+    overridden: false, edit: null, page: "", inBatch, haystack: "t" });
+  const mk = (...items) => panelModel({ sources: [{ source: "pin", items }], checks: [], lookup: L, me: "Я" });
+  const m = mk(item("a", true), item("b", false));
+  assert.equal(m.counts.open, 1); assert.equal(m.counts.shown, 2);
+  assert.equal(m.sections.queue.length, 2, "обидва видно в списку");
+  const only = mk(item("a", true));
+  assert.equal(only.counts.open, 0); assert.equal(only.empty, null, "є що показати — «чисто» не пишемо");
+  assert.equal(summaryOfSources([{ source: "pin", items: [item("a", true)] }], [], null, L, t).open, 0);
 });
