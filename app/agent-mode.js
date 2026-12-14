@@ -1,0 +1,364 @@
+// Контролер режиму агента («Тут»): тримає стан (середовище, спосіб, чат, пачка, текст композера), ходить у сервер через клієнт і віддає
+// розмітку ЧАСТИНАМИ (шапка, тіло чату, композер) — кожна перемальовується окремо, щоб потік SSE не знищував меню, IME й прокрутку.
+// Чистий: ні DOM, ні `window`; клієнт, планувальник опитування й довідники пінів приходять ззовні, тому весь потік перевіряється у node.
+// `app.js` лише вставляє частини в панель, передає кліки (`act`) і не лізе в стан. Вихід агента — ненадійний текст: екранує розмітка.
+// Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
+import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
+import { answersComplete } from "./agent-answers.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, chatHTML, errorLineHTML } from "./agent-views.js";
+
+export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
+export const INIT_RETRY_MS = 2000;
+const SEAM_WARNED = new Set();                                    // шов `DEAI_AGENT_CLAUDE_CMD` попереджає один раз на завантаження сторінки (спільна множина модуля; тести дають свою)
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const POLL_MIN_MS = 4000;                                // `poll()` ходить на сервер не частіше: його кличе таймер острівця
+const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
+const TABS = new Set(["chat", "open", "work", "done"]);
+const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // дії, чий `not-found` означає «чату вже нема» (а не «запиту вже нема»)
+const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
+const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), e: b.edited });
+const arr = (x) => (Array.isArray(x) ? x : []);
+
+/** Контролер, створений для іншої задачі чи простору, не годиться: ключ `простір|задача` не збігається (`resetPerTaskState` мовчить про `currentTaskId` до кінця читань). */
+export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
+
+export function createAgentMode({
+  client, task, space = "", key = "", onChange = () => {}, pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
+  sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+}) {
+  const st = {
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: "", error: null, stop: null,
+    tab: "chat", counts: {}, sending: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
+  };
+  let disposed = false;
+  /* Знімок коментарів ОБОЛОНКИ на мить створення контролера міг бути ще від попередньої задачі (він скидається лише коли рамка перезавантажилась): перелік відкритих
+     пінів вважаємо живим, лише коли знімок із того часу змінився. Без `snapMark` (тести) — завжди живий. */
+  const mark0 = typeof snapMark === "function" ? snapMark() : undefined;
+  const liveIds = () => (typeof snapMark === "function" && snapMark() === mark0 ? null : openPins());
+  const ready = () => !!(st.runtime && st.runtime.ready);
+  const usable = () => ready() && st.loaded;
+  const queued = () => st.batch.turns.find((t) => t.state === "queued") || null;
+  const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
+  const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; return null; } };
+  const baseline = () => { const ids = liveIds(); st.known = Array.isArray(ids) ? new Set(ids) : null; };
+  /** Знімок рантайму з шовом `seam` (тест-режим `DEAI_AGENT_CLAUDE_CMD`): без видимого тексту, лише одне попередження в консолі на завантаження сторінки. */
+  const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
+  const rowOf = () => st.chats.find((c) => c && c.id === st.chatId) || null;
+  /** Відкриті запити чату (рядок чату): після перезавантаження вкладки, `reset` і `history reload` картки відновлюються з нього. */
+  const seed = () => {
+    const r = rowOf();
+    if (!r) return;
+    // Меню налаштувань видно ДО першої події `config`: беремо значення з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Подія `config` пізніше замінить це.
+    if (!st.chat.config) st.chat.config = { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, held: {}, pending: {} };
+    seedPending(st.chat, r.pending);
+  };
+  const EMPTY_CONFIG = Object.freeze({ sessionId: null, model: null, mode: null, effort: null, held: {}, pending: {} });   // чату ще нема: меню видно, значень нема
+  let creating = null;
+  /** Чат задачі створюється, коли дизайнер уперше відкриває меню налаштувань чи відправляє: `chat {action:'new'}` лише пише рядок із типовими значеннями хаба (процес не стартує). */
+  const ensureChat = () => (st.chatId ? Promise.resolve() : (creating ||= (async () => {
+    try {
+      const r = await client.taskPost(task, "chat", { action: "new" });
+      st.chatId = r.chat.id;
+      st.chats = [...st.chats.filter((c) => c && c.id !== r.chat.id), r.chat];
+      seed();
+    } finally { creating = null; }
+  })()));
+  /** Чат зник (`no-chat`, `not-found` на маршруті чату): панель не лишається з мертвим `chatId` і відкритим потоком. */
+  async function lostChat() {
+    closeStream(); st.chatId = null; st.chat = newChat();
+    try { await reloadChats(); } catch { /* список перечитається згодом */ }
+    st.error = null;
+  }
+  let batchBusy = false, batchAgain = false;
+  /** Перечитування пачки зливається: один запит у польоті й один відкладений прапорець (сотня подій поспіль не дає сотні запитів). */
+  function reloadBatch() {
+    if (batchBusy) { batchAgain = true; return; }
+    batchBusy = true;
+    loadBatch().then(() => changed(["head", "chat", "composer"]), () => {}).finally(() => { batchBusy = false; if (batchAgain) { batchAgain = false; reloadBatch(); } });
+  }
+  async function reloadChats() {
+    const c = await client.taskGet(task, "chats");
+    if (disposed) return;
+    st.chats = arr(c.chats);
+    seed();
+  }
+
+  async function loadBatch() {
+    const b = await client.taskGet(task, "batch");
+    if (!disposed) st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+  }
+  function closeStream() { if (st.stop) st.stop(); st.stop = null; }
+  /** `fresh` — перечитати чати ПЕРЕД засівом: рядок чату в пам'яті міг застаріти (відкриті картки й налаштування беремо зі свіжого). Перше читання (`load`) щойно прочитало чати: `fresh: false`. */
+  async function openStream(fresh = true) {
+    if (st.opening) return;
+    st.opening = true;
+    try {
+      closeStream();
+      st.chat = newChat();
+      if (fresh) { try { await reloadChats(); } catch { /* лишаємо те, що є */ } }
+      if (disposed) return;
+      seed();
+      st.stop = st.chatId ? client.stream(task, st.chatId, (ev) => controller.onEvent(ev)) : null;
+    } finally { st.opening = false; }
+  }
+  /** Потік чату — лише коли «Тут», середовище готове й чат є (і ще не відкритий): викликається після кожної зміни, що могла це дозволити. */
+  function ensureStream(fresh = true) { if (!disposed && st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }
+  /**
+   * «Чат» у «Тут» показує розмову, що закрита (канвас перезапускали, чат закрили): її відкриває `chat {action:'open'}` — один раз на чат за завантаження сторінки
+   * (`openedChats` живе в оболонці), коли панель видима, вкладка — «Чат» і середовище готове. Повтор власного журналу Deai приходить потоком (`history reload`, далі події з `replay:true`).
+   */
+  const opening = new Set();                                      // чати, чий `open` ще в дорозі (подвійний виклик не шле другий запит)
+  async function reopenIfClosed() {
+    if (disposed || !st.shown || st.way !== "inside" || st.tab !== "chat" || !usable() || !st.chatId) return;
+    const row = st.chats.find((c) => c && c.id === st.chatId);
+    if (!row || row.live !== "closed" || !row.sessionId || openedChats.has(row.id)) return;
+    if (opening.has(row.id)) return;
+    opening.add(row.id);
+    let ok = false;
+    // У `openedChats` чат потрапляє ЛИШЕ після успішного `open`: невдалий (мережа, `busy`) повторюється при наступному показі панелі чи вкладки.
+    try { await guard(async () => { await client.taskPost(task, "chat", { action: "open", chat: row.id }); row.live = "starting"; ok = true; }); } finally { opening.delete(row.id); }
+    if (ok) openedChats.add(row.id);
+    ensureStream();
+    changed(["composer"]);
+  }
+  /**
+   * Перше читання: середовище, чати й пачка ПАРАЛЕЛЬНО (холодна проба середовища — до ~30 с — не тримає панель і лічильники острівця). Збій середовища не блокує решту;
+   * `loaded` дають лише чати й пачка. → `true`, коли їх прочитано.
+   */
+  async function load(withRuntime = true) {
+    const [rt, chats, batch] = await Promise.allSettled([
+      withRuntime ? client.machineGet("runtime") : Promise.resolve(null), client.taskGet(task, "chats"), client.taskGet(task, "batch"),
+    ]);
+    if (disposed) return false;
+    if (rt.status === "fulfilled" && rt.value) { st.runtime = rt.value; noteSeam(); }
+    if (chats.status !== "fulfilled" || batch.status !== "fulfilled") return false;
+    const c = chats.value, b = batch.value;
+    st.way = c.way || "outside";
+    st.chatId = c.current || null;
+    st.chats = arr(c.chats);
+    st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    st.loaded = true;
+    st.loadFailed = false;
+    if (st.way === "inside") baseline();                      // що вже лежить відкритим, сервер взяв у пачку сам (перший перегляд у «Тут»)
+    ensureStream(false);
+    noteSeam();
+    reopenIfClosed();
+    return true;
+  }
+
+  const controller = {
+    state: st,
+    key,
+    /** Перше читання з обмеженим повтором (`INIT_TRIES` спроб, `INIT_RETRY_MS` між ними); до успіху панель показує рядок помилки й «Перевірити знову». */
+    async init() {
+      if (st.loading) return;
+      st.loading = true;
+      try {
+        for (let i = 0; i < INIT_TRIES && !disposed; i++) {
+          if (await load(!st.runtime)) break;
+          st.loadFailed = true;
+          changed();
+          if (i < INIT_TRIES - 1) await sleep(INIT_RETRY_MS);
+        }
+      } finally { st.loading = false; }
+      changed();
+    },
+    /** Подія SSE → модель чату. `turn`, `reset` і `history` перечитують пачку: хід міг закінчитися, поки клієнт відставав. Перемальовується лише те, що подія міняє. */
+    onEvent(ev) {
+      if (disposed || !ev || typeof ev !== "object") return;
+      if (ev.type === "stale") {                                  // токен застарів: нове з'єднання знову дістало б 403, лише перезавантаження сторінки допоможе (тост — в оболонці)
+        st.error = "ui-token"; closeStream(); changed(["chat"]);
+        return;
+      }
+      if (ev.type === "error" && ev.kind === "protocol") {          // не фатальна: нічого не показуємо й не перемальовуємо (перемальовка стерла б недообрану картку питання), лише консоль
+        if (!ev.replay) warn("agent: protocol error (non-fatal)");
+        return;
+      }
+      applyEvent(st.chat, ev);
+      if (ev.type === "state" && ev.local === true) closeStream();     // потік здався після всіх спроб: `st.stop` більше не «живий», відправка відкриє його наново
+      if (ev.type === "closed" && ev.reason === "task-moved") {         // задачу перенесли: чат тихо відкривається наново (без тексту), один раз на перенесення
+        const row = rowOf();
+        if (row) { row.live = "closed"; openedChats.delete(row.id); reopenIfClosed(); }
+      }
+      if (ev.type === "closed" && ev.reason === "deleted" && !ev.replay) {   // чат видалили (інше вікно): та сама дорога, що й «чат зник» (F-3), без жодного тексту
+        lostChat().then(() => changed(["chat", "composer"]), () => {});
+        return;
+      }
+      // Повтор журналу (`replay`) не перечитує нічого: сто повторених ходів не дають сотні запитів; живі події зливаються в один запит.
+      if (!ev.replay && RELOAD_CHATS(ev)) reloadChats().then(() => changed(["chat", "composer"]), () => {});
+      if (!ev.replay && RELOAD_BATCH.has(ev.type)) reloadBatch();
+      const parts = partsFor(ev.type);
+      if (parts.length) changed(parts);
+    },
+    dispose() { disposed = true; closeStream(); },
+    way: () => st.way,
+    /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
+    hostWanted: () => st.way === "inside" || (!st.loaded && st.loadFailed),
+    loadFailed: () => !st.loaded && st.loadFailed,
+    running: () => st.chat.turnOpen,
+    pendingCount: () => st.batch.pending.length,
+    /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
+    batchSig: () => sigOf(st.batch),
+    /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
+    canSendNow: () => !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() }),
+    asks: () => openAsks(st.chat).length,
+    inBatch: (pinId) => notWaiting(pinId, st.batch),
+    setText(v) { st.text = String(v || ""); },
+    setCounts(c) { st.counts = c || {}; },
+    /** Панель видима? Закрита панель не відкриває закриті чати (їх дивляться, а не фонові). */
+    setShown(on) { const v = !!on; if (st.shown === v) return; st.shown = v; reopenIfClosed(); },
+    tab: () => st.tab,
+    ready,
+    loaded: () => st.loaded,
+    external: () => st.batch.external,
+
+    /** Опит «чужий агент у вікні дизайнера й пачка з іншого вікна»: перечитує пачку, перемальовує лише коли щось змінилось. */
+    async poll() {
+      if (disposed || st.way !== "inside" || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
+      st.polledAt = now();
+      const before = sigOf(st.batch), ext = st.batch.external;
+      try { await loadBatch(); } catch { return; }
+      if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
+      else if (st.batch.external !== ext) changed(["composer"]);
+    },
+    /**
+     * Піни, що з'явилися в задачі ПІСЛЯ перемикання на «Тут» (дизайнер залишив ще пін агента), лягають у пачку — один раз кожен. `openPins()` — id усіх
+     * відкритих пінів агента зі знімка; те, що вже було відкритим на старті, пачка взяла сама, а прибраний з пачки × пін лишається відкритим коментарем
+     * і вдруге не додається (множина `known` — це відкриті піни минулого виклику). Знімок, що ще не змінився від створення контролера, — чужий: нічого не вирішуємо.
+     */
+    async reconcile() {
+      if (disposed || st.way !== "inside" || !st.loaded) return;
+      const ids = liveIds();
+      if (!Array.isArray(ids)) return;                        // знімок коментарів не живий (рамка вантажиться, знімок чужий): нічого не вирішуємо
+      if (!st.known) { st.known = new Set(ids); return; }
+      const fresh = ids.filter((id) => !st.known.has(id));
+      st.known = new Set(ids);
+      if (fresh.length) await controller.act("batch-add", { ids: fresh });
+    },
+
+    /** Шапка: вкладки способу (йдуть у шапку панелі) і смуга статусів (лише для «Тут»). */
+    leadHTML: () => waysHTML({ way: st.way }),
+    statusBarHTML: () => (st.way === "inside" ? statusHTML({ tab: st.tab, counts: st.counts }) : ""),
+    /** Тіло: збій першого читання — рядок помилки; середовище не готове — його картка ЗАМІСТЬ чату; інакше чат. Помилка дії — рядком під ним. */
+    bodyHTML() {
+      if (!st.loaded && st.loadFailed) return loadFailedHTML();           // спосіб невідомий (чати не прочитано): рядок помилки стоїть у хості в будь-якому способі
+      if (st.way !== "inside") return "";
+      const line = st.error ? errorLineHTML(st.error) : "";
+      if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
+      return chatHTML(st.chat, { edited: st.batch.edited }) + line;
+    },
+    composerHTML() {
+      if (st.way !== "inside" || !usable()) return "";
+      const q = queued();
+      return composerHTML({ config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+        queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external });
+    },
+
+    /** Дія кнопки (`data-agm-act`) → запит. `data` — `dataset` елемента плюс зібрані відповіді форми питання. */
+    async act(name, data = {}) {
+      if (name === "tab") { st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
+      if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
+      if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
+      const sends = name === "send" || name === "retry";
+      if (sends) {
+        if (st.sending) return;                                  // подвійний клік: другий запит не йде, поки перший у дорозі
+        if (name === "send" && !canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() })) return;
+        if (name === "retry" && !usable()) return;
+        st.sending = true;
+      }
+      /* Картка дозволу чи питання закривається ОДРАЗУ (кнопки зникають, повторний клік другого запиту не шле); невдалий запит повертає її. */
+      const card = Object.hasOwn(CARD_ACTS, name) ? CARD_ACTS[name] : null;
+      if (name === "ask-accept") {                                // сервер відхилив би питання без відповіді (`bad-answer`): не шлемо, картка лишається відкритою
+        const askRow = st.chat.byId.get("ask:" + data.request);
+        if (!askRow || askRow.answered !== null) return;
+        if (!answersComplete(askRow.questions, data.answers)) { st.error = "answer-incomplete"; changed(["chat"]); return; }
+      }
+      if (card) {
+        const row = st.chat.byId.get(card + ":" + data.request);
+        if (row && row.answered !== null) return;
+        markAnswering(st.chat, card, data.request);
+        changed(["chat"]);
+      }
+      let failed = false;
+      try {
+        await guard(async () => {
+          try {
+            await run(name, data);
+          } catch (e) {
+            if (card && e && e.code === "not-found") return;     // запит уже закритий (друге вікно, власний подвійний клік): підсумок прийде подією
+            failed = true;
+            throw e;
+          }
+        });
+      } finally { if (sends) st.sending = false; }
+      if (st.error === "no-chat" || (st.error === "not-found" && CHAT_ACTS.has(name))) await lostChat();
+      if (card && failed) markAnswering(st.chat, card, data.request, false);
+      changed();
+    },
+  };
+
+  async function run(name, data) {
+    switch (name) {
+      case "way": {
+        const r = await client.machinePost("way", { space, way: data.value });
+        st.way = r.way;
+        if (st.way === "inside") st.tab = "chat";
+        await loadBatch();
+        if (st.way === "inside") baseline(); else st.known = null;
+        if (st.way === "inside") { ensureStream(); reopenIfClosed(); } else closeStream();
+        break;
+      }
+      case "send": case "retry": {
+        if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
+        const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
+        await ensureChat();
+        if (!st.stop) await openStream();
+        await client.taskPost(task, "send", { text, chat: st.chatId });
+        if (name === "send" && st.text === text) st.text = "";   // очищаємо ПІСЛЯ прийнятої відправки (збій лишає текст), але не те, що дописано за цей час
+        await loadBatch();
+        break;
+      }
+      case "cancel": await client.taskPost(task, "cancel", {}); break;
+      case "queue-cancel": {
+        const r = await client.taskPost(task, "queue", { cancel: true });
+        const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
+        if (back && typeof back.text === "string" && back.text.trim()) st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text;
+        await loadBatch();
+        break;
+      }
+      case "perm": await client.taskPost(task, "permission", { chat: st.chatId, request: data.request, option: data.option }); break;
+      case "ask-accept": await client.taskPost(task, "answer", { chat: st.chatId, request: data.request, action: "accept", answers: data.answers || {} }); break;
+      case "ask-decline": await client.taskPost(task, "answer", { chat: st.chatId, request: data.request, action: "decline" }); break;
+      case "config": {
+        await ensureChat();
+        const r = await client.taskPost(task, "config", { chat: st.chatId, configId: data.config, value: data.value });
+        if (r && r.held === true && st.chat.config) {       // під час ходу налаштування чекає його кінця: на кнопці «з наступного ходу», а не помилка
+          st.chat.config = { ...st.chat.config, held: { ...(st.chat.config.held || {}), [data.config]: data.value } };
+        } else if (!st.stop) {
+          // Потоку нема (вибір до першої відправки): подія `config` нікуди не прийшла, а відповідь маршруту несе лише `held`. Значення лежить у рядку чату (його записав хаб): перечитуємо чати
+          // й засіваємо з СВІЖОГО рядка. Локально значення не пишемо — єдине джерело сервер (правило F-2). З відкритим потоком подія `config` уже все оновила: удруге не застосовуємо.
+          await reloadChats();
+          if (rowOf()) { st.chat.config = null; seed(); }
+        }
+        break;
+      }
+      case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch(); break;
+      case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch(); break;
+      case "restart": openedChats.add(st.chatId); await client.taskPost(task, "chat", { action: "open", chat: st.chatId }); await openStream(); break;
+      case "chat-delete":
+        await client.taskPost(task, "chat", { action: "delete", chat: st.chatId });
+        closeStream(); st.chatId = null; st.chat = newChat();
+        break;
+      case "rt-recheck": {
+        try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch (e) { if (st.loaded) throw e; }
+        if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }   // перше читання не вдалось — «Перевірити знову» повторює його
+        noteSeam();
+        ensureStream();
+        break;
+      }
+      default: break;
+    }
+  }
+  return controller;
+}
