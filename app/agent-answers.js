@@ -7,7 +7,7 @@ const FIELD = "fieldset[data-key]";
 export function answerOf({ key, multi, selected, custom }) {
   const out = {};
   const sel = (selected || []).filter((v) => typeof v === "string" && v !== "");
-  const text = typeof custom === "string" ? custom.trim() : "";
+  const text = typeof custom === "string" ? custom.replace(/[\p{Cc}\p{Cf}]/gu, (ch) => (ch === "\n" || ch === "\t" ? ch : "")).trim() : "";   // як `clean_text` сервера: без керівних і форматних знаків (крім \n і \t) — інакше «Інше» з самих таких знаків пройшло б тут і впало б там `bad-answer`
   // одиночний вибір — РІВНО одне з двох (A1 `build_answers`): вписаний текст — явна відповідь, тож він перемагає позначений радіо; багатовибір — обидва
   if (sel.length && !(text && !multi)) out[key] = multi ? sel : sel[0];
   if (text) out[key + "_custom"] = text;

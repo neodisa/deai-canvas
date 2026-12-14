@@ -79,3 +79,9 @@ test("знімок без дерева, без карток чи без знім
   restoreAsks(null, {});
   assert.equal(i.checked, false);
 });
+
+test("власний текст із самих керівних і форматних знаків — не відповідь (як `clean_text` сервера: без Cc/Cf, крім \\n і \\t)", () => {
+  assert.deepEqual(answerOf({ key: "q", multi: false, selected: [], custom: "‮​ " }), {});
+  assert.equal(answersComplete([{ key: "q" }], answerOf({ key: "q", multi: false, selected: [], custom: "‮​ " })), false);
+  assert.deepEqual(answerOf({ key: "q", multi: false, selected: [], custom: " ‮так " }), { q_custom: "так" });
+});
