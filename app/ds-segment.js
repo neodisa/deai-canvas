@@ -5,6 +5,7 @@
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
+import { badgeHTML } from "./ds-tag.js";
 
 export function segmentHTML({ label = "", items = [], value = null, size = "ctl", attrs = "" } = {}) {
   if (!label) throw new Error("segment needs a label (aria-label)");
@@ -17,6 +18,7 @@ export function segmentHTML({ label = "", items = [], value = null, size = "ctl"
       + (it.label ? "" : ` aria-label="${esc(it.tip)}" data-tip="${esc(it.tip)}"`) + ">"
       + (it.icon ? ico(it.icon, 16) : "")
       + (it.label ? `<span>${esc(it.label)}</span>` : "")
+      + (it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")      // число біля розділу (0, "" і null не малюються)
       + (it.why ? `<span class="ds-seg__why">${esc(it.why)}</span>` : "")
       + "</button>";
   }).join("");

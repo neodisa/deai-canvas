@@ -29,3 +29,11 @@ test("segKey: стрілки по колу, повз вимкнені, Home / En
   assert.equal(segKey(items, "a", "Enter"), null);
   assert.equal(segKey([{ value: "a", disabled: true }], "a", "ArrowRight"), null);
 });
+test("пункт із `badge`: бейдж ДС 18 px після підпису; 0, порожнє й null не малюють нічого; решта розмітки без змін", () => {
+  const items = (badge) => [{ value: "a", label: "Open", badge }, { value: "b", label: "Done" }];
+  const html = segmentHTML({ label: "Tabs", size: "sm", items: items(3), value: "a" });
+  assert.match(html, /<span>Open<\/span><span class="ds-badge ds-badge--sm">3<\/span><\/button>/);
+  for (const none of [0, "", null, undefined]) assert.doesNotMatch(segmentHTML({ label: "Tabs", size: "sm", items: items(none), value: "a" }), /ds-badge/, String(none));
+  assert.equal(segmentHTML({ label: "Tabs", size: "sm", items: items(0), value: "a" }), segmentHTML({ label: "Tabs", size: "sm", items: [{ value: "a", label: "Open" }, { value: "b", label: "Done" }], value: "a" }));
+  assert.match(segmentHTML({ label: "Tabs", items: [{ value: "a", label: "<b>", badge: "<i>" }], value: "a" }), /&lt;i&gt;/);
+});
