@@ -953,6 +953,19 @@ class UpdateDeferral(Http):
             self.assertEqual(when_idle.call_count, 1, 'відкладений виклик один: «зупинити» його не дублює')
         self.assertEqual(ups.apply.call_count, 1)
 
+    def test_stop_stops_agents_only_while_the_update_is_still_waiting(self):
+        self.updater_mock()
+        os.environ['DEAI_AGENT_CLAUDE_CMD'] = scenario('long_perm')
+        self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
+        self.assertTrue(wait_for(lambda: serve._update_busy() == 'agents'))
+        hub = serve._AGENT
+        for state in ('applying', 'restarting', 'manual-restart'):          # оновлення вже пішло далі за «чекає»: «зупинити» агентів нічого б не дало
+            serve._IDLE_UPDATE.update(state=state, code=None)
+            with mock.patch.object(hub, 'stop_all', wraps=hub.stop_all) as stop_all:
+                st, d = self.call('POST', '/api/agent/update-stop')
+            self.assertEqual((st, d, stop_all.call_count), (200, {'ok': True, 'waiting': False, 'back': []}, 0), state)
+            self.assertEqual(serve._update_busy(), 'agents', f'{state}: хід не зупинено')
+
     def hold_apply(self, ups, outcome):
         """`apply`, що стоїть на події, поки тест не відпустить: вікно, в якому оновлення застосовується."""
         entered, release = threading.Event(), threading.Event()

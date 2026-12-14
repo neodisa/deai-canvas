@@ -7395,7 +7395,7 @@ class Handler(SimpleHTTPRequestHandler):
         `back` — тексти черги, що не пішли (`[{space, task, text}]`): UI кладе їх назад у поле вводу, нічого не губиться."""
         with _IDLE_LOCK:
             if _IDLE_UPDATE['state'] in _IDLE_ACTIVE:    # оновлення вже відкладено чи йде: другого зворотного виклику не реєструємо, результат першого не затираємо
-                back = hub.stop_all() if stop else []     # «чекати» можна змінити на «зупинити»: відкладений виклик піде, щойно ходів не стане
+                back = hub.stop_all() if stop and _IDLE_UPDATE['state'] == 'waiting' else []     # «чекати» можна змінити на «зупинити»: відкладений виклик піде, щойно ходів не стане; далі за «чекає» (застосовується, перезапуск, ручний перезапуск) агентів не чіпаємо
                 self._send_json({'ok': True, 'waiting': _IDLE_UPDATE['state'] == 'waiting', 'back': back})
                 return
             code = _update_refusal(_updater().status())
