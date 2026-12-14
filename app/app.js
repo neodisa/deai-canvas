@@ -217,6 +217,7 @@ const agmClient = createAgentClient({
 let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 const agmParts = new Set();
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
+const agmDrafts = new Map();    // непослана чернетка композера за ключем контролера `простір|задача`: лише памʼять сторінки, у сховище не пишеться (C-I2)
 const agmOpened = new Set();   // чати, які ЦЯ сторінка вже відкривала наново (`chat open`, повтор журналу): один раз на чат, поки сторінку не перезавантажили
 let agentUiKey = '';
 let editsRaw = [], editsRev = '', editsError = null;
@@ -3377,10 +3378,12 @@ function paintAgent(force = false) {
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
   agmHeadSig = sig;
+  const fk = agmFocusKey();
   agmDestroySegs();
   renderAgentPanel(agentCards, model, t, agentUi);
   agmAttachHead();
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }
+  agmRefocus(fk);
   agentSeenOpen();
 }
 
@@ -3406,10 +3409,14 @@ function agmEnsure() {
   if (agm) return agm;
   agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, openPins: agmOpenPins, snapMark: () => cmtSnap,
     openedChats: agmOpened, onChange: (parts) => agmSchedule(parts) });
+  const draft = agmDrafts.get(key);
+  if (draft !== undefined) { agm.setText(draft); agmDrafts.delete(key); }
   agm.init();
   return agm;
 }
 function agmDrop() {
+  if (agm && agm.state.text) agmDrafts.set(agm.key, agm.state.text);
+  agmComposing = false;
   if (agm) agm.dispose();
   agm = null; agmHeadSig = '';
   agmParts.clear();
@@ -3443,7 +3450,8 @@ function agmSchedule(parts) {
 function agmPaintParts(ps) {
   if (!agm) return;
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); }   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
-  if (!agm.hostWanted()) { agentHost.replaceChildren(); return; }
+  if (!agm) return;
+  if (!agm.hostWanted()) { agentHost.replaceChildren(); agmComposing = false; return; }
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); return; }
   if (ps.has('chat')) agmPaintChat();
   if (ps.has('composer')) agmPaintComposer();
@@ -3456,7 +3464,7 @@ function agmHead(model) {
   agentUi.statusHTML = inside ? agm.statusBarHTML() : '';
   agentUi.tab = inside ? agm.tab() : undefined;
   if (inside) agentEl.dataset.agcTab = agm.tab(); else delete agentEl.dataset.agcTab;
-  if (agm?.loadFailed()) agentEl.dataset.agcFail = '1'; else delete agentEl.dataset.agcFail;   // перше читання не вдалось: хост з рядком помилки видно навіть у «Зовні»
+  if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1'; else delete agentEl.dataset.agcFail;   // перше читання не вдалось: хост з рядком помилки видно навіть у «Зовні»
 }
 /** Сегменти шапки оживають після кожної перемальовки карток (вони живуть у `.ag-cards`); їхні ручки лежать у `agmSegs` і знімаються перед наступною. */
 function agmAttachHead() {
@@ -3480,10 +3488,12 @@ function agmPaintChat() {
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
   const picked = snapshotAsks(el);
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  const fk = agmFocusKey();
   el.innerHTML = agm.bodyHTML();
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
   restoreAsks(el, picked);
   if (near) el.scrollTop = el.scrollHeight;
+  agmRefocus(fk);
 }
 /** Композер: перемальовується лише на події, що міняють кнопки, меню чи пачку, — не на кожен символ. Поки йде набір IME, поле не чіпаємо. */
 function agmPaintComposer() {
@@ -3492,6 +3502,7 @@ function agmPaintComposer() {
   if (agmComposing) { agmParts.add('composer'); return; }
   const old = slot.querySelector('.ds-reply__ta');
   const keep = old && document.activeElement === old ? [old.selectionStart, old.selectionEnd] : null;
+  const fk = agmFocusKey();
   slot.innerHTML = agm.composerHTML();
   const ta = slot.querySelector('.ds-reply__ta');
   if (ta) {
@@ -3504,7 +3515,30 @@ function agmPaintComposer() {
     if (menu) attachMenu(trg, menu);
     trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });   // перше відкриття меню створює чат задачі, якого ще нема (значення меню — з його рядка)
   }
+  agmRefocus(fk);
 }
+/** Клавіатурний фокус переживає перемальовку (C-I4): перед нею запамʼятовуємо, ЩО саме було у фокусі (сегмент, меню, кнопка картки), після неї — повертаємо його на такий самий новий вузол. Поле композера має власне збереження виділення. */
+function agmFocusKey() {
+  const a = document.activeElement;
+  if (!a || !agentEl.contains(a) || a.matches?.('.ds-reply__ta')) return null;
+  const q = (v) => String(v).replace(/["\\]/g, '\\$&');
+  const seg = a.closest?.('[data-agm="ways"], [data-agm="tabs"]');
+  if (seg && a.dataset.value !== undefined) return `[data-agm="${seg.dataset.agm}"] [data-value="${q(a.dataset.value)}"]`;
+  const menu = a.closest?.('.ds-menu');
+  const trg = a.closest?.('[data-agm-menu]') || (menu && menu.id ? agentHost.querySelector(`[popovertarget="${q(menu.id)}"]`) : null);
+  if (trg?.dataset.agmMenu) return `[data-agm-menu="${q(trg.dataset.agmMenu)}"]`;
+  const act = a.closest?.('[data-agm-act]');
+  if (!act) return null;
+  const req = act.dataset.request ?? act.closest('[data-request]')?.dataset.request;
+  return `[data-agm-act="${q(act.dataset.agmAct)}"]${act.dataset.option ? `[data-option="${q(act.dataset.option)}"]` : ''}${req ? `[data-request="${q(req)}"]` : ''}`;
+}
+function agmRefocus(key) {
+  if (!key) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && a.isConnected && agentEl.contains(a)) return;
+  agentEl.querySelector(key)?.focus({ preventScroll: true });
+}
+
 /** Id відкритих пінів агента зі знімка коментарів — для контролера (`null`, коли знімок не живий: рамка ще вантажиться чи знімок чужий). Закриті (`done`) не рахуємо. */
 function agmOpenPins() {
   if (!cmtSnap || !frameCmtReady || cmtSurface() !== 'frame') return null;
@@ -3723,7 +3757,8 @@ agentHost.addEventListener('click', (e) => {
   el.closest('.ds-menu')?.hidePopover?.();
   if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }   // фіксована команда входу: буфер, а при відмові — людський тост
   if (el.dataset.agmAct === 'chat-delete-ask') {   // видалення розмови необоротне (Claude Code стирає її запис): спершу питаємо
-    askYesNo(t('agmDeleteAsk'), { danger: true }).then((ok) => { if (ok && agm) agm.act('chat-delete'); });
+    const ctl = agm, id = ctl.state.chatId;   // підтвердження стосується ЦЬОГО контролера й ЦІЄЇ розмови: інша задача чи чат за час діалогу — не видаляємо
+    askYesNo(t('agmDeleteAsk'), { danger: true }).then((ok) => { if (ok && agm === ctl && ctl.state.chatId === id) agm.act('chat-delete'); });
     return;
   }
   agm.act(el.dataset.agmAct, data);

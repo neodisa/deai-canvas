@@ -18,15 +18,15 @@
  * Кожен тест чекає поля відправки (вкладка «Тут» не вимикається ніколи). Файл закінчується `guardRealDeai()`: це ОСТАННІЙ тест модуля (carry-over 18).
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
-import { guardRealDeai, stop, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, MODE, P, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
+import { VIEW, guardRealDeai, quietAgentsOffer, stop, waitBarReady } from "./_spaces-kit.mjs";
+import { COUNTER, MODE, MOCKUP, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const TURN_PORT_BASE = 40000;
 const PERM_PORT_BASE = 40100;
@@ -401,6 +401,273 @@ test("12: збій завантаження чатів — картка з «П�
   await page.unroute(/\/t\/[^/]+\/api\/agent\/chats/);
   await again.click();
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
+});
+
+/* ── Phase C (fixes of the Task 10 review): the shell glue in app.js ─────────────────────────────── */
+const FAKE_DOC = (doc) => {                                         // власний сценарій підробного `claude` (JSON) замість названого
+  const dir = mkdtempSync(path.join(tmpdir(), "deai-a3-claude-"));
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], json.loads(sys.argv[3])), sys.argv[2] + '/claude.log')))";
+  return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(doc)], { encoding: "utf8" }).trim();
+};
+const agentReqs = (page) => { const reqs = []; page.on("request", (r) => { if (/\/api\/agent\//.test(r.url())) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); }); return reqs; };
+const turnDone = (page) => page.waitForFunction(() => !document.querySelector("#agent-panel .agc-work"), null, { timeout: 20000 });
+const chatCount = (page, task) => page.evaluate(async (tk) => {
+  const r = await fetch(`/t/${tk}/api/agent/chats`, { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "" } });
+  return (await r.json()).chats.length;
+}, task);
+
+test("17: підтвердження видалення розмови стосується свого контролера й чату: задачу перемкнули, поки діалог відкритий, — запиту delete нема, обидві розмови на місці (C-I1)", async (t) => {
+  const { page } = await boot(t, SWITCH_PORT_BASE, "turn_text", ["t1", "t2"]);
+  await openInside(page);
+  await field(page).fill("from t1"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await goTask(page, "t2");
+  await field(page).fill("from t2"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await goTask(page, "t1");
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/chat$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
+  // кнопка «Видалити» живе в рядку помилки `gone`; вузол з тим самим `data-agm-act` у хості проходить ТІЄЮ САМОЮ делегованою дорогою
+  await page.evaluate(() => { const b = document.createElement("button"); b.setAttribute("data-agm-act", "chat-delete-ask"); b.textContent = "x"; document.querySelector('#agent-panel [data-agm="chat"]').append(b); b.click(); });   // вузол і клік — в одному кроці: перемальовка чату не встигає його зняти
+  await page.waitForSelector(".cv-ask [data-a='ok']");
+  await page.evaluate(() => {                                       // перемикання задачі при відкритому діалозі (клік у DOM: підкладка діалогу перехоплює вказівник)
+    document.querySelector('#tabs [data-act="home"]').click();
+  });
+  await page.waitForSelector('#tasks-home .th-card[data-id="t2"]');
+  await page.evaluate(() => document.querySelector('#tasks-home .th-card[data-id="t2"]').click());
+  await page.waitForFunction(() => window.__dcAgm?.()?.task === "t2", null, { timeout: 15000 });
+  await page.locator(".cv-ask [data-a='ok']").click();
+  await page.waitForTimeout(1200);
+  assert.deepEqual(posts.filter((p) => /delete/.test(p)), [], "видалення не пішло: діалог питав про іншу розмову");
+  assert.equal(await chatCount(page, "t1"), 1, "розмова першої задачі на місці");
+  assert.equal(await chatCount(page, "t2"), 1, "розмова другої задачі на місці");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("18: непослана чернетка переживає «Огляд» і перемикання задачі туди й назад — лише в памʼяті сторінки (C-I2)", async (t) => {
+  const { page } = await boot(t, SWITCH_PORT_BASE, "turn_text", ["t1", "t2"]);
+  await openInside(page);
+  await field(page).fill("hi"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await field(page).fill("чернетка, яку не послано");
+  await page.click(MODE("overview"));
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.click(MODE("layout"));
+  await openInside(page);
+  assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "після «Огляду» чернетка на місці");
+  assert.equal(await send(page).isDisabled(), false, "і «Відправити» вмикається нею");
+  await goTask(page, "t2");
+  await goTask(page, "t1");
+  assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "після перемикання задачі туди й назад");
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  assert.equal(stored.includes("чернетка"), false, "у сховище браузера чернетка не пишеться");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("19: клавіатурний фокус на сегменті вкладок статусу переживає перемальовку шапки (C-I4)", async (t) => {
+  const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
+  await openInside(page);
+  const tabs = `${P} [data-agm="tabs"]`;
+  await page.locator(`${tabs} [data-value="chat"]`).focus();
+  const onSegment = (want) => page.evaluate((w) => { const a = document.activeElement; return !!a?.closest?.('#agent-panel [data-agm="tabs"]') && a.classList.contains("ds-seg__item") && a.dataset.value === w; }, want);
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "open", null, { timeout: 8000 });
+  await page.waitForTimeout(700);                                   // перемальовка шапки йде в кадрі анімації: фокус перевіряємо після неї
+  assert.equal(await onSegment("open"), true, "після ArrowRight фокус на пункті «Відкриті»");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "work", null, { timeout: 8000 });
+  await page.waitForTimeout(700);
+  assert.equal(await onSegment("work"), true, "і далі по ArrowRight");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("20: фокус на кнопці меню переживає перемальовку композера (кінець ходу), а вибір пункту з клавіатури лишає його на кнопці (C-I4)", async (t) => {
+  const { page } = await boot(t, MENU_PORT_BASE, "slow_turn");
+  await openInside(page);
+  const trigger = page.locator(`${P} [data-agm-menu="mode"]`);
+  const onTrigger = () => page.evaluate(() => !!document.activeElement?.matches?.('#agent-panel [data-agm-menu="mode"]'));
+  await field(page).fill("hi"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-work`, { timeout: 20000 });
+  await trigger.focus();                                            // фокус на кнопці меню, поки йде хід: його кінець перемалює композер
+  assert.equal(await onTrigger(), true);
+  await turnDone(page);
+  await page.waitForTimeout(700);
+  assert.equal(await onTrigger(), true, "після перемальовки композера фокус на кнопці меню, а не на body");
+  await page.keyboard.press("Enter");                               // відкриття меню з клавіатури, вибір пункту — теж
+  const menu = page.locator(`${P} #agc-menu-mode`);
+  await menu.waitFor({ state: "visible" });
+  await menu.locator('[data-value="plan"]').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#agent-panel #agc-menu-mode:popover-open"), null, { timeout: 5000 });
+  await page.waitForTimeout(700);
+  assert.equal(await onTrigger(), true, "після вибору пункту з клавіатури фокус на кнопці меню");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("21: композиція IME, що не скінчилась (поле зняли), не глушить композер після «Огляду» (C-M2)", async (t) => {
+  const { page } = await boot(t, ISO_PORT_BASE, "turn_text");
+  await openInside(page);
+  await field(page).focus();
+  await page.evaluate(() => document.querySelector("#agent-panel .ds-reply__ta").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+  await page.click(MODE("overview"));
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.click(MODE("layout"));
+  await openInside(page);
+  await field(page).fill("hi");
+  assert.equal(await send(page).isDisabled(), false);
+  await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  assert.equal(await field(page).inputValue(), "", "композер перемальовано після відправки (поле очищено)");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("22: повторне відкриття панелі показує чат прокрученим до кінця (C-M5)", async (t) => {
+  const para = (n) => ({ op: "text", chunks: [`Абзац ${n}: ` + "довгий рядок відповіді агента ".repeat(14)] });
+  const { page } = await boot(t, TURN_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [Array.from({ length: 40 }, (_, i) => para(i + 1))] }) });
+  await openInside(page);
+  await field(page).fill("long"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  const atEnd = () => page.evaluate(() => { const c = document.querySelector('#agent-panel [data-agm="chat"]'); return { over: c.scrollHeight > c.clientHeight + 200, bottom: c.scrollHeight - c.scrollTop - c.clientHeight < 8 }; });
+  await page.waitForFunction(() => { const c = document.querySelector('#agent-panel [data-agm="chat"]'); return c.scrollHeight > c.clientHeight + 200; }, null, { timeout: 10000 });
+  assert.deepEqual(await atEnd(), { over: true, bottom: true }, "після ходу чат внизу");
+  await page.locator(COUNTER).click();
+  await page.locator(P).waitFor({ state: "hidden" });
+  await page.locator(COUNTER).click();
+  await page.locator(P).waitFor({ state: "visible" });
+  await page.waitForTimeout(500);
+  assert.deepEqual(await atEnd(), { over: true, bottom: true }, "після закриття й відкриття панелі останній рядок на виду");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("23: застарілий токен на першому читанні чатів: рядок «оновіть сторінку» видно навіть у «Зовні», без «Перевірити знову» й без нових запитів (C-M3b)", async (t) => {
+  const { page } = await boot(t, TOKEN_PORT_BASE, "turn_text");
+  await page.route(/\/t\/[^/]+\/api\/agent\/chats/, (route) => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ ok: false, error: "ui-token" }) }));
+  const reqs = agentReqs(page);
+  await page.reload();
+  await page.waitForSelector(COUNTER, { timeout: 15000 });
+  await page.locator(COUNTER).click();
+  const line = page.locator(`${P} .agc-turn--err`);
+  await line.waitFor({ state: "visible", timeout: 12000 });
+  assert.match(await line.textContent(), /оновіть сторінку/i);
+  assert.equal(await page.locator(`${P} [data-agm-act="rt-recheck"]`).count(), 0, "картки повтору нема: токен повтором не лікується");
+  await page.waitForTimeout(800);
+  const seen = reqs.length;
+  await page.waitForTimeout(3000);
+  assert.equal(reqs.length, seen, `нових запитів до агента нема: ${reqs.slice(seen).join()}`);
+});
+
+test("24: Shift+Enter вставляє новий рядок і нічого не відправляє", async (t) => {
+  const { page } = await boot(t, TURN_PORT_BASE, "turn_text");
+  await openInside(page);
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/send$/.test(new URL(r.url()).pathname)) posts.push(1); });
+  await field(page).fill("перший");
+  await field(page).press("Shift+Enter");
+  await field(page).pressSequentially("другий");
+  await page.waitForTimeout(700);
+  assert.equal(await field(page).inputValue(), "перший\nдругий");
+  assert.equal(posts.length, 0, "запиту send нема");
+  assert.equal(await page.locator(`${P} .agc-user`).count(), 0);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("25: два швидкі Enter дають рівно один запит send", async (t) => {
+  const { page } = await boot(t, TURN_PORT_BASE, "turn_text");
+  await openInside(page);
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/send$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
+  await field(page).fill("once");
+  await field(page).focus();
+  await Promise.all([page.keyboard.press("Enter"), page.keyboard.press("Enter")]);
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await page.waitForTimeout(800);
+  assert.equal(posts.length, 1, "один запит на два Enter");
+  assert.equal(await page.locator(`${P} .agc-user`).count(), 1);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("26: у «Зовні» потік не відкривається й опитування пачки після першого читання нема", async (t) => {
+  const { page, context } = await boot(t, WAY_PORT_BASE, "turn_text");
+  await context.addInitScript(() => { window.__es = 0; const E = window.EventSource; window.EventSource = class extends E { constructor(...a) { super(...a); window.__es += 1; } }; });
+  await page.reload();
+  await waitBarReady(page, 15000);
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P} [data-agm="ways"]`, { timeout: 15000 });
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="composer"]') && window.__dcAgm?.()?.way === "outside");
+  await page.waitForTimeout(1200);
+  const reqs = agentReqs(page);
+  const es = await page.evaluate(() => window.__es);
+  await page.waitForTimeout(6500);                                  // довше за `POLL_MIN_MS`
+  assert.deepEqual(reqs, [], "жодного запиту до агента в «Зовні»");
+  assert.equal(await page.evaluate(() => window.__es), es, "нових EventSource нема");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("27: в «Огляді» запитів до /api/agent/ нема", async (t) => {
+  const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
+  await page.click(MODE("overview"));
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.waitForTimeout(600);
+  const reqs = agentReqs(page);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await page.waitForTimeout(6500);
+  assert.deepEqual(reqs, [], "в «Огляді» контролер не живе й агента не питають");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("28: у неявному просторі (без шару просторів) запитів до /api/agent/ нема", async (t) => {
+  const { dir } = taskFixture({ html: MOCKUP });
+  const legacy = await startServer(dir, { portBase: WAY_PORT_BASE, env: { DEAI_HOME: "" } });   // `DC_TASKS_FILE` без `DEAI_HOME` — шар просторів вимкнено: неявний простір (`spaceNow()` без `path`)
+  t.after(() => stop(legacy.child));
+  const context = await browser.newContext({ viewport: VIEW });
+  t.after(() => context.close());
+  await quietAgentsOffer(context);                                  // пропозиція «Підключити агента» не накриває сторінку (як у `boot`)
+  const page = await context.newPage();
+  page.__errors = [];
+  page.on("pageerror", (e) => page.__errors.push(String(e.message ?? e)));
+  const reqs = agentReqs(page);
+  await page.goto(`${legacy.url}/app/`);
+  await waitBarReady(page, 15000);
+  assert.equal((await (await fetch(`${legacy.url}/api/spaces`)).json()).off, true, "шар просторів справді вимкнено");
+  await page.locator(COUNTER).click();
+  await page.waitForTimeout(6500);
+  assert.deepEqual(reqs, [], "без простору «Тут» не пропонується й агента не питають");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("29: розмітка в тексті агента лишається текстом: кнопка з data-agm-act не зʼявляється, клік по ній нічого не робить", async (t) => {
+  const evil = '<button data-agm-act="chat-delete-ask" id="evil">x</button><img src=x onerror="window.__pwn=1">';
+  const { page } = await boot(t, TURN_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [[{ op: "text", chunks: [`Привіт ${evil} кінець`] }]] }) });
+  await openInside(page);
+  await field(page).fill("go"); await send(page).click();
+  const msg = page.locator(`${P} .agc-msg--agent`);
+  await msg.waitFor({ timeout: 20000 }); await turnDone(page);
+  assert.ok((await msg.textContent()).includes("<button"), "розмітка надрукована як текст");
+  assert.equal(await page.locator(`${P} #evil, ${P} [data-agm-act="chat-delete-ask"]`).count(), 0, "справжньої кнопки нема");
+  assert.equal(await page.locator(`${P} .agc-msg--agent img`).count(), 0);
+  await msg.click({ position: { x: 20, y: 10 } });
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator(".cv-ask").count(), 0, "діалог видалення не відкрився");
+  assert.equal(await page.evaluate(() => window.__pwn), undefined);
+  assert.deepEqual(page.__errors, []);
+});
+
+
+test("30: композиція IME, що не скінчилась, не глушить композер і після «Зовні» (хост замінено, поле зняли) (C-M2)", async (t) => {
+  const { page } = await boot(t, ISO_PORT_BASE, "turn_text");
+  await openInside(page);
+  await field(page).focus();
+  await page.evaluate(() => document.querySelector("#agent-panel .ds-reply__ta").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="composer"]') && window.__dcAgm?.()?.way === "outside");
+  await openInside(page);
+  await field(page).fill("hi");
+  assert.equal(await send(page).isDisabled(), false);
+  await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  assert.equal(await field(page).inputValue(), "", "композер перемальовано після відправки (поле очищено)");
+  assert.deepEqual(page.__errors, []);
 });
 
 guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився
