@@ -3504,7 +3504,7 @@ function agmPaintChat() {
 function agmPaintComposer() {
   const slot = agentHost.querySelector('[data-agm="composer-slot"]');
   if (!slot || !agm) return;
-  if (agmComposing) { agmParts.add('composer'); return; }
+  if (agmComposing || slot.querySelector('.ds-menu:popover-open')) { agmParts.add('composer'); return; }   // IME чи відкрите меню (його вузол знищила б перемальовка, наприклад кінець ходу): відкладаємо, а коли меню закриється, `toggle` нижче її доганяє
   const old = slot.querySelector('.ds-reply__ta');
   const keep = old && document.activeElement === old ? [old.selectionStart, old.selectionEnd] : null;
   const fk = agmFocusKey();
@@ -3787,6 +3787,7 @@ agentHost.addEventListener('keydown', (e) => {
 }, true);
 agentHost.addEventListener('compositionstart', () => { agmComposing = true; });
 agentHost.addEventListener('compositionend', () => { agmComposing = false; if (agmParts.size) agmSchedule([]); });
+agentHost.addEventListener('toggle', (e) => { if (e.newState === 'closed' && e.target.matches?.('.ds-menu') && agmParts.size) agmSchedule([]); }, true);   // `toggle` не спливає — ловимо в фазі занурення: меню закрилось, відкладена перемальовка композера виконується
 
 /** ↶ картки: глибина 1 → `ctl.undo()`, 0 → `dropEdit`, глибше — лише тост. Результат іде в ТОЙ САМИЙ `finishWrite`, що й ⌘Z і жести полотна (тост за `toastKeyFor`, перемальовка при відмові). */
 async function cardUndo(ev) {

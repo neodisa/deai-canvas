@@ -786,6 +786,47 @@ test("34: підтвердження видалення стосується с�
   assert.deepEqual(page.__errors, []);
 });
 
+test("35: меню режиму, відкрите з клавіатури, поки агент працює, переживає кінець ходу (J1): те саме меню, фокус на «План»; Esc доганяє відкладену перемальовку, Enter шле рівно один запит config", async (t) => {
+  const turn = [{ op: "text", chunks: ["x"] }, { op: "sleep", s: 2.5 }];
+  const { page } = await boot(t, MENU_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [turn, turn] }) });
+  await openInside(page);
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/config$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
+  const onValue = () => page.evaluate(() => document.activeElement?.dataset?.value ?? null);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const composerIdle = () => page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm-act="cancel"]') && !!document.querySelector('#agent-panel [data-agm-act="send"]'), null, { timeout: 8000 });
+  /** Хід іде; меню режиму відкрито з клавіатури на «План»; хід закінчується сам — його кінець перемальовує чат і композер. */
+  const menuAcrossTurnEnd = async () => {
+    await field(page).fill("hi"); await send(page).click();
+    await page.waitForSelector(`${P} .agc-work`, { timeout: 20000 });
+    await page.locator(`${P} [data-agm-menu="mode"]`).focus();
+    await page.keyboard.press("ArrowDown");
+    await page.locator(`${P} #agc-menu-mode`).waitFor({ state: "visible" });
+    await page.waitForFunction(() => !!document.activeElement?.closest?.("#agent-panel #agc-menu-mode"), null, { timeout: 5000 });   // `toggle` переносить фокус на пункт асинхронно
+    for (let i = 0; i < 4 && (await onValue()) !== "plan"; i++) await page.keyboard.press("ArrowDown");
+    assert.equal(await onValue(), "plan", "фокус на пункті «План»");
+    await page.evaluate(() => { window.__oldMenu = document.querySelector("#agent-panel #agc-menu-mode"); });
+    assert.equal(await page.locator(`${P} .agc-work`).count(), 1, "хід ще йде, поки меню відкрите (передумова)");
+    await turnDone(page);
+    await frames();
+    assert.equal(await page.evaluate(() => window.__oldMenu.isConnected && window.__oldMenu.matches(":popover-open")), true, "кінець ходу не знищив відкрите меню");
+    assert.equal(await onValue(), "plan", "фокус лишився на пункті меню");
+  };
+  await menuAcrossTurnEnd();
+  await page.keyboard.press("Escape");                              // закриття без вибору: відкладена перемальовка виконується
+  await page.waitForFunction(() => window.__oldMenu && !window.__oldMenu.isConnected, null, { timeout: 5000 });
+  await composerIdle();                                              // композер показує стан після ходу: «Зупинити» зникла, «Відправити» є
+  assert.deepEqual(posts, [], "Esc нічого не шле");
+  await menuAcrossTurnEnd();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__oldMenu && !window.__oldMenu.isConnected, null, { timeout: 5000 });
+  await composerIdle();
+  await page.waitForTimeout(600);
+  assert.equal(posts.length, 1, "рівно один запит config на один вибір");
+  assert.equal(JSON.parse(posts[0]).value, "plan");
+  assert.deepEqual(page.__errors, []);
+});
+
 test("36: смуга статусів у «Тут» вміщується в панель: усі три лічильники ненульові, сегмент у межах вмісту панелі, жоден підпис не обрізано (J2)", async (t) => {
   const { page } = await boot(t, MENU_PORT_BASE, "turn_text");
   await openInside(page);
