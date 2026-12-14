@@ -51,6 +51,20 @@ test("init: читає середовище, спосіб, чат і пачку;
   assert.ok(!h.calls.some((x) => x[0] === "stream"), "«Зовні» — потоку нема");
 });
 
+test("потік не готується, поки середовище не готове: перемикання на «Тут» не перечитує чати й не скидає модель чату", async () => {
+  const f = fake({ way: "outside", runtime: [{ state: "no-claude", ready: false }] });
+  const c = mk(f);
+  await c.init();
+  const chatsBefore = f.count("get", "chats");
+  const chat = c.state.chat;
+  await c.act("way", { value: "inside" });
+  await tick();
+  assert.equal(c.state.way, "inside");
+  assert.equal(f.count("get", "chats"), chatsBefore, "без готового середовища `openStream` не стартує: зайвого читання чатів нема");
+  assert.equal(c.state.chat, chat, "модель чату не скинуто");
+  assert.ok(!f.calls.some((x) => x[0] === "stream"));
+});
+
 test("частини розмітки: «Зовні» — порожні тіло й композер, смуга статусів лише для «Тут»", async () => {
   const f = fake({ way: "outside" });
   const c = mk(f);
