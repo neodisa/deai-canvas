@@ -29,9 +29,10 @@ export function createAgentMode({
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: "", error: null, stop: null,
-    tab: "chat", counts: {}, sending: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
+    tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
+  let dead = false;   // токен застарів: новий дає лише перезавантаження сторінки, тож контролер більше нічого не просить і рядок «оновіть сторінку» не зникає
   /* Знімок коментарів ОБОЛОНКИ на мить створення контролера міг бути ще від попередньої задачі (він скидається лише коли рамка перезавантажилась): перелік відкритих
      пінів вважаємо живим, лише коли знімок із того часу змінився. Без `snapMark` (тести) — завжди живий. */
   const mark0 = typeof snapMark === "function" ? snapMark() : undefined;
@@ -40,7 +41,7 @@ export function createAgentMode({
   const usable = () => ready() && st.loaded;
   const queued = () => st.batch.turns.find((t) => t.state === "queued") || null;
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
-  const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; return null; } };
+  const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
   const baseline = () => { const ids = liveIds(); st.known = Array.isArray(ids) ? new Set(ids) : null; };
   /** Знімок рантайму з шовом `seam` (тест-режим `DEAI_AGENT_CLAUDE_CMD`): без видимого тексту, лише одне попередження в консолі на завантаження сторінки. */
   const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
@@ -49,6 +50,7 @@ export function createAgentMode({
   const seed = () => {
     const r = rowOf();
     if (!r) return;
+    if (!st.chat.stateSeen && typeof r.live === "string" && r.live) st.chat.state = r.live;   // події `state` після `reset` ще не було (могла випасти з кільця): стан — з рядка чату; новіша подія його не перетре
     // Меню налаштувань видно ДО першої події `config`: беремо значення з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Подія `config` пізніше замінить це.
     if (!st.chat.config) st.chat.config = { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, held: {}, pending: {} };
     seedPending(st.chat, r.pending);
@@ -73,6 +75,7 @@ export function createAgentMode({
   let batchBusy = false, batchAgain = false;
   /** Перечитування пачки зливається: один запит у польоті й один відкладений прапорець (сотня подій поспіль не дає сотні запитів). */
   function reloadBatch() {
+    if (dead) return;
     if (batchBusy) { batchAgain = true; return; }
     batchBusy = true;
     loadBatch().then(() => changed(["head", "chat", "composer"]), () => {}).finally(() => { batchBusy = false; if (batchAgain) { batchAgain = false; reloadBatch(); } });
@@ -84,9 +87,11 @@ export function createAgentMode({
     seed();
   }
 
+  let batchSeq = 0;
   async function loadBatch() {
+    const my = ++batchSeq;                                         // читання пачки йдуть паралельно (опит, відправка, реконсиляція): береться лише найновіша відповідь
     const b = await client.taskGet(task, "batch");
-    if (!disposed) st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    if (!disposed && my === batchSeq) st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
   }
   function closeStream() { if (st.stop) st.stop(); st.stop = null; }
   /** `fresh` — перечитати чати ПЕРЕД засівом: рядок чату в пам'яті міг застаріти (відкриті картки й налаштування беремо зі свіжого). Перше читання (`load`) щойно прочитало чати: `fresh: false`. */
@@ -97,20 +102,20 @@ export function createAgentMode({
       closeStream();
       st.chat = newChat();
       if (fresh) { try { await reloadChats(); } catch { /* лишаємо те, що є */ } }
-      if (disposed) return;
+      if (disposed || st.way !== "inside" || !ready()) return;   // поки читали чати, дизайнер перемкнув на «Зовні» (чи середовище впало): потоку не відкриваємо
       seed();
       st.stop = st.chatId ? client.stream(task, st.chatId, (ev) => controller.onEvent(ev)) : null;
     } finally { st.opening = false; }
   }
   /** Потік чату — лише коли «Тут», середовище готове й чат є (і ще не відкритий): викликається після кожної зміни, що могла це дозволити. */
-  function ensureStream(fresh = true) { if (!disposed && st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }
+  function ensureStream(fresh = true) { if (!disposed && !dead && st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }
   /**
    * «Чат» у «Тут» показує розмову, що закрита (канвас перезапускали, чат закрили): її відкриває `chat {action:'open'}` — один раз на чат за завантаження сторінки
    * (`openedChats` живе в оболонці), коли панель видима, вкладка — «Чат» і середовище готове. Повтор власного журналу Deai приходить потоком (`history reload`, далі події з `replay:true`).
    */
   const opening = new Set();                                      // чати, чий `open` ще в дорозі (подвійний виклик не шле другий запит)
   async function reopenIfClosed() {
-    if (disposed || !st.shown || st.way !== "inside" || st.tab !== "chat" || !usable() || !st.chatId) return;
+    if (disposed || dead || !st.shown || st.way !== "inside" || st.tab !== "chat" || !usable() || !st.chatId) return;
     const row = st.chats.find((c) => c && c.id === st.chatId);
     if (!row || row.live !== "closed" || !row.sessionId || openedChats.has(row.id)) return;
     if (opening.has(row.id)) return;
@@ -168,7 +173,7 @@ export function createAgentMode({
     onEvent(ev) {
       if (disposed || !ev || typeof ev !== "object") return;
       if (ev.type === "stale") {                                  // токен застарів: нове з'єднання знову дістало б 403, лише перезавантаження сторінки допоможе (тост — в оболонці)
-        st.error = "ui-token"; closeStream(); changed(["chat"]);
+        dead = true; st.error = "ui-token"; closeStream(); changed(["chat"]);
         return;
       }
       if (ev.type === "error" && ev.kind === "protocol") {          // не фатальна: нічого не показуємо й не перемальовуємо (перемальовка стерла б недообрану картку питання), лише консоль
@@ -201,7 +206,7 @@ export function createAgentMode({
     /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
     batchSig: () => sigOf(st.batch),
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
-    canSendNow: () => !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() }),
+    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() }),
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     setText(v) { st.text = String(v || ""); },
@@ -215,7 +220,7 @@ export function createAgentMode({
 
     /** Опит «чужий агент у вікні дизайнера й пачка з іншого вікна»: перечитує пачку, перемальовує лише коли щось змінилось. */
     async poll() {
-      if (disposed || st.way !== "inside" || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
+      if (disposed || dead || st.way !== "inside" || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
       st.polledAt = now();
       const before = sigOf(st.batch), ext = st.batch.external;
       try { await loadBatch(); } catch { return; }
@@ -228,7 +233,7 @@ export function createAgentMode({
      * і вдруге не додається (множина `known` — це відкриті піни минулого виклику). Знімок, що ще не змінився від створення контролера, — чужий: нічого не вирішуємо.
      */
     async reconcile() {
-      if (disposed || st.way !== "inside" || !st.loaded) return;
+      if (dead || disposed || st.way !== "inside" || !st.loaded) return;
       const ids = liveIds();
       if (!Array.isArray(ids)) return;                        // знімок коментарів не живий (рамка вантажиться, знімок чужий): нічого не вирішуємо
       if (!st.known) { st.known = new Set(ids); return; }
@@ -259,10 +264,12 @@ export function createAgentMode({
     async act(name, data = {}) {
       if (name === "tab") { st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
+      if (dead) return;
       if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
+      if (name === "way") { if (st.waying || st.sending) return; st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку)
       const sends = name === "send" || name === "retry";
       if (sends) {
-        if (st.sending) return;                                  // подвійний клік: другий запит не йде, поки перший у дорозі
+        if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
         if (name === "send" && !canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() })) return;
         if (name === "retry" && !usable()) return;
         st.sending = true;
@@ -291,7 +298,7 @@ export function createAgentMode({
             throw e;
           }
         });
-      } finally { if (sends) st.sending = false; }
+      } finally { if (sends) st.sending = false; if (name === "way") st.waying = false; }
       if (st.error === "no-chat" || (st.error === "not-found" && CHAT_ACTS.has(name))) await lostChat();
       if (card && failed) markAnswering(st.chat, card, data.request, false);
       changed();
@@ -304,7 +311,7 @@ export function createAgentMode({
         const r = await client.machinePost("way", { space, way: data.value });
         st.way = r.way;
         if (st.way === "inside") st.tab = "chat";
-        await loadBatch();
+        await loadBatch().catch(() => {});
         if (st.way === "inside") baseline(); else st.known = null;
         if (st.way === "inside") { ensureStream(); reopenIfClosed(); } else closeStream();
         break;
@@ -316,7 +323,7 @@ export function createAgentMode({
         if (!st.stop) await openStream();
         await client.taskPost(task, "send", { text, chat: st.chatId });
         if (name === "send" && st.text === text) st.text = "";   // очищаємо ПІСЛЯ прийнятої відправки (збій лишає текст), але не те, що дописано за цей час
-        await loadBatch();
+        await loadBatch().catch(() => {});   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }
       case "cancel": await client.taskPost(task, "cancel", {}); break;
@@ -324,7 +331,7 @@ export function createAgentMode({
         const r = await client.taskPost(task, "queue", { cancel: true });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
         if (back && typeof back.text === "string" && back.text.trim()) st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text;
-        await loadBatch();
+        await loadBatch().catch(() => {});
         break;
       }
       case "perm": await client.taskPost(task, "permission", { chat: st.chatId, request: data.request, option: data.option }); break;
@@ -343,9 +350,17 @@ export function createAgentMode({
         }
         break;
       }
-      case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch(); break;
-      case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch(); break;
-      case "restart": openedChats.add(st.chatId); await client.taskPost(task, "chat", { action: "open", chat: st.chatId }); await openStream(); break;
+      case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch().catch(() => {}); break;
+      case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch().catch(() => {}); break;
+      case "restart": {
+        const id = st.chatId;
+        if (!id || opening.has(id)) break;                         // подвійний клік: другий `open` не йде (хаб двічі повторив би журнал)
+        opening.add(id);
+        try { await client.taskPost(task, "chat", { action: "open", chat: id }); } finally { opening.delete(id); }
+        openedChats.add(id);                                       // лише після успішного `open`, як у `reopenIfClosed`
+        await openStream();
+        break;
+      }
       case "chat-delete":
         await client.taskPost(task, "chat", { action: "delete", chat: st.chatId });
         closeStream(); st.chatId = null; st.chat = newChat();

@@ -985,3 +985,214 @@ test("рядок черги за задачею називає чат із `wait
   const sig = (x) => x.batchSig();
   assert.notEqual(sig(c), sig(d), "назва чату входить у підпис");
 });
+
+// ---- Виправлення після ревʼю (F1–F8): гонки й життєвий цикл. Клієнт із «воротами»: відповідь затримується ПІСЛЯ того, як підробка її порахувала й записала виклик.
+function defer() { let res; const p = new Promise((a) => { res = a; }); return Object.assign(p, { res }); }
+function gated(f) {
+  const gates = {}, fails = {};
+  for (const [m, pre] of [["machinePost", "mpost:"], ["taskGet", "get:"], ["taskPost", "post:"]]) {
+    const o = f.client[m];
+    f.client[m] = async (...a) => {
+      const k = pre + (m === "machinePost" ? a[0] : a[1]);
+      const g = gates[k];
+      const r = await o(...a);
+      if (g) await g;
+      if (fails[k]) throw new Error("net");
+      return r;
+    };
+  }
+  f.hold = (k) => (gates[k] = defer());
+  f.unhold = (k) => { delete gates[k]; };
+  f.fail = (k, on = true) => { fails[k] = on; };
+  f.live = () => f.calls.filter((x) => x[0] === "stream").length - f.stopped();
+  return f;
+}
+const openPosts = (f) => f.calls.filter((x) => x[0] === "post" && x[1] === "chat" && x[2] && x[2].action === "open").length;
+
+test("F1: потік не відкривається, якщо поки читали чати, дизайнер перемкнув на «Зовні»", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  assert.equal(f.live(), 1);
+  const g = f.hold("get:chats");
+  const r = c.act("restart");
+  await tick(); await tick();
+  f.unhold("get:chats");
+  await c.act("way", { value: "outside" });
+  g.res();
+  await r; await tick();
+  assert.equal(c.state.way, "outside");
+  assert.equal(f.live(), 0, "після «Зовні» живих потоків нема");
+});
+
+test("F2: два перемикання «способу» підряд — один запит", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  const g = f.hold("mpost:way");
+  const a = c.act("way", { value: "outside" }), b = c.act("way", { value: "inside" });
+  await tick();
+  g.res();
+  await Promise.all([a, b]);
+  assert.equal(f.count("mpost", "way"), 1);
+});
+
+test("F2: перемикання не йде, поки відправка в дорозі", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  c.setText("hi");
+  const g = f.hold("post:send");
+  const s = c.act("send");
+  await tick();
+  const w = c.act("way", { value: "outside" });
+  await tick();
+  g.res();
+  await Promise.all([s, w]);
+  assert.equal(f.count("mpost", "way"), 0);
+});
+
+test("F3: відправка не йде, поки перемикання «способу» в дорозі", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  const g = f.hold("mpost:way");
+  const w = c.act("way", { value: "outside" });
+  await tick();
+  c.setText("hi");
+  const s = c.act("send");
+  await tick();
+  g.res();
+  await Promise.all([w, s]);
+  assert.equal(f.count("post", "send"), 0);
+});
+
+test("F3: у «Зовні» відправка не йде, а «Відправити» неактивна", async () => {
+  const f = fake({ way: "outside" });
+  const c = mk(f);
+  await c.init();
+  c.setText("hi");
+  assert.equal(c.canSendNow(), false);
+  await c.act("send");
+  assert.equal(f.count("post", "send"), 0);
+});
+
+test("F4: пізніша відповідь старішого читання пачки не затирає новішу", async () => {
+  const f = gated(fake());
+  let t = 0;
+  const c = mk(f, { now: () => (t += 10000) });
+  await c.init();
+  const g = f.hold("get:batch");
+  const pl = c.poll();
+  await tick();
+  f.unhold("get:batch");
+  f.batch.pending = [];
+  f.batch.turns = [{ id: "t1", state: "running", pins: ["p1"] }];
+  c.setText("go");
+  await c.act("send");
+  assert.equal(c.pendingCount(), 0);
+  g.res();
+  await pl;
+  assert.equal(c.pendingCount(), 0, "старіша відповідь (pending [p1]) не повертає пін");
+});
+
+test("F5: прийнята відправка, а перечитування пачки не вдалось — без помилки, текст очищено", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  c.setText("go");
+  f.fail("get:batch");
+  await c.act("send");
+  assert.equal(f.count("post", "send"), 1);
+  assert.equal(c.state.error, null);
+  assert.equal(c.state.text, "");
+});
+
+test("F5: перемикання на «Зовні» прийнято, перечитування пачки впало — потік усе одно закрито", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  assert.equal(f.live(), 1);
+  f.fail("get:batch");
+  await c.act("way", { value: "outside" });
+  assert.equal(c.state.way, "outside");
+  assert.equal(f.live(), 0);
+});
+
+test("F6: подвійне «Перезапустити» — один `open`", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  const g = f.hold("post:chat");
+  const a = c.act("restart"), b = c.act("restart");
+  await tick();
+  g.res();
+  await Promise.all([a, b]);
+  assert.equal(openPosts(f), 1);
+});
+
+test("F6: невдалий «Перезапустити» не позначає чат відкритим — наступний показ повторює `open`", async () => {
+  const oc = new Set();
+  const f = fake({ chats: [{ id: "c1", live: "closed", sessionId: "s", pending: [] }], failOn: "chat", failCode: "busy" });
+  const c = mk(f, { openedChats: oc });
+  await c.init();
+  await c.act("restart");
+  assert.ok(!oc.has("c1"));
+  c.setShown(true);
+  await tick(); await tick();
+  assert.equal(openPosts(f), 2, "restart і повтор при показі");
+});
+
+test("F7: після `stale` контролер нічого не просить у сервера", async () => {
+  const f = fake();
+  let t = 0, ids = ["x"];
+  const c = mk(f, { now: () => (t += 10000), openPins: () => ids });
+  await c.init();
+  f.emit({ type: "stale" });
+  const n0 = f.calls.length;
+  ids = ["x", "y"];
+  await c.poll();
+  await c.reconcile();
+  f.emit({ type: "turn", phase: "end", state: "done" });
+  await tick(); await tick();
+  c.setText("hi");
+  await c.act("send");
+  assert.deepEqual(f.calls.slice(n0), []);
+  assert.equal(c.state.error, "ui-token");
+});
+
+test("F7: після 403 `ui-token` наступна дія нічого не шле й не стирає рядок", async () => {
+  const f = fake({ failOn: "send", failCode: "ui-token" });
+  const c = mk(f);
+  await c.init();
+  c.setText("hi");
+  await c.act("send");
+  assert.equal(c.state.error, "ui-token");
+  await c.act("cancel");
+  assert.equal(f.count("post", "cancel"), 0);
+  assert.equal(c.state.error, "ui-token");
+});
+
+test("F8: після `reset` стан чату береться з рядка чату (події `state` могло не бути)", async () => {
+  const f = fake({ chats: [{ id: "c1", live: "error", sessionId: "s", pending: [] }] });
+  const c = mk(f);
+  await c.init();
+  f.emit({ type: "reset" });
+  await tick(); await tick();
+  assert.equal(c.state.chat.state, "error");
+  assert.match(c.bodyHTML(), /agc-card--crash/);
+});
+
+test("F8: нова подія `state` після `reset` сильніша за старіший рядок із запізнілого читання чатів", async () => {
+  const f = gated(fake({ chats: [{ id: "c1", live: "idle", sessionId: "s", pending: [] }] }));
+  const c = mk(f);
+  await c.init();
+  const g = f.hold("get:chats");
+  f.emit({ type: "reset" });
+  await tick();
+  f.unhold("get:chats");
+  f.emit({ type: "state", state: "running" });
+  g.res();
+  await tick(); await tick();
+  assert.equal(c.state.chat.state, "running");
+});

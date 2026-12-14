@@ -6,7 +6,7 @@
 // клієнт відстав за кільце, і ВСЕ кільце йде за ним, тож чат перебудовується з нуля. Події `title` у стрімі нема, `think`/`switch_mode` теж, статусу `pending` у інструмента нема.
 const arr = (x) => (Array.isArray(x) ? x : []);
 
-export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(), state: "closed", usage: null, config: null, commands: [], closedReason: null, open: new Set(), turnOpen: false, pendingError: null, gap: false, gone: false });
+export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(), state: "closed", usage: null, config: null, commands: [], closedReason: null, open: new Set(), turnOpen: false, pendingError: null, gap: false, gone: false, stateSeen: false });
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 
 /** Накопичити подію в стані чату (мутує й повертає `chat`). `reset` — чистий аркуш: клієнт відстав за кільце й перечитує потік із нуля. */
@@ -60,7 +60,7 @@ export function applyEvent(chat, ev) {
           usage: ev.usage || null, cost: ev.cost || null, denials: arr(ev.denials), contextWindow: ev.contextWindow || null });
       }
       break;
-    case "state": chat.state = String(ev.state || ""); chat.closedReason = null; if (chat.state !== "error") chat.gone = false; break;
+    case "state": chat.stateSeen = true; chat.state = String(ev.state || ""); chat.closedReason = null; if (chat.state !== "error") chat.gone = false; break;
     case "error": {
       const e = { errKind: String(ev.kind || ""), text: String(ev.text || "") };
       if (e.errKind === "protocol") break;                       // окрема помилка протоколу не фатальна й нічого не малює (контролер пише `console.warn`); хід, що нею закінчився, несе власний `error` у `turn`

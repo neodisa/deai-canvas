@@ -296,3 +296,10 @@ test("модель чату чиста: без кириличних літера
   assert.doesNotMatch(src, /["'`][^"'`\n]*[а-яіїєґА-ЯІЇЄҐ][^"'`\n]*["'`]/);
   assert.doesNotMatch(src, /\bfetch\s*\(|\bdocument\b|\bwindow\b|\blocalStorage\b|\bsessionStorage\b|\bsetTimeout\b|\bsetInterval\b|^\s*import\b/m);
 });
+
+test("stateSeen: нова модель — false, подія `state` ставить true, `reset` повертає false", () => {
+  assert.equal(newChat().stateSeen, false);
+  const c = run([{ type: "state", state: "running" }]);
+  assert.equal(c.stateSeen, true);
+  assert.equal(applyEvent(c, { type: "reset" }).stateSeen, false);
+});
