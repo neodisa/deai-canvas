@@ -1,6 +1,7 @@
 // Модель чату агента: злиття шматків, картки інструментів, запити, підсумки ходу.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { newChat, applyEvent, seedPending, openAsks, queueKey, resultKey, resultCounts, canSend, notWaiting, asksByTask, dismissSilent, activity, groupRows, crashed, pinResults, partsFor, markAnswering } from "../app/agent-chat-model.js";
 
 const run = (evs) => evs.reduce((c, e) => applyEvent(c, e), newChat());
@@ -288,4 +289,10 @@ test("запит «в дорозі»: картка закрита одразу, 
   markAnswering(c, "permission", "r1", false);
   assert.equal(c.rows[0].answered, "allow_once", "повернення не чіпає вже закриту картку");
   assert.equal(markAnswering(c, "ask", "nope"), false);
+});
+
+test("модель чату чиста: без кириличних літералів, DOM, мережі, сховищ, таймерів та імпортів", () => {
+  const src = readFileSync(new URL("../app/agent-chat-model.js", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(?<!:)\/\/[^\n]*/g, "");
+  assert.doesNotMatch(src, /["'`][^"'`\n]*[а-яіїєґА-ЯІЇЄҐ][^"'`\n]*["'`]/);
+  assert.doesNotMatch(src, /\bfetch\s*\(|\bdocument\b|\bwindow\b|\blocalStorage\b|\bsessionStorage\b|\bsetTimeout\b|\bsetInterval\b|^\s*import\b/m);
 });
