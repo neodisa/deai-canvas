@@ -6,8 +6,9 @@
 .insp.ag[data-agc-tab="chat"] .ag-cards{flex:none}
 .insp.ag[data-agc-tab="chat"] .ag-cards .ag-body{display:none}
 .insp.ag[data-agc-tab="chat"] .agc-host{flex:1}
-.agc-statusbar{flex:none;padding:0 var(--ds-g-5) var(--ds-g-3)}
-.agc-top{display:flex;align-items:center}
+.agc-statusbar{flex:none;padding:0 var(--ds-g-4) var(--ds-g-3)}
+/* Чотири вкладки з лічильниками не вміщуються в панель зі штатними відступами пунктів (на одній цифрі сегмент ~335 при 283): тісніші пункти — підписи й лічильники цілі */
+.agc-statusbar .ds-seg__item{padding:0 var(--ds-g-2);gap:var(--ds-g-2)}
 .agc-chat{flex:1;min-height:0;overflow:auto;padding:var(--ds-g-3) 0}
 
 .agc-rt{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);background:var(--ds-bg-raised)}
@@ -80,7 +81,6 @@
 
 .agc-turn{display:flex;gap:var(--ds-g-3);flex-wrap:wrap;margin:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-turn--err{color:var(--ds-fg-1)}
-.agc-turn__why{color:var(--ds-fg-3)}
 .agc-results{list-style:none;margin:var(--ds-g-3) var(--ds-g-5);padding:0;display:grid;gap:var(--ds-g-2)}
 .agc-res{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-size:var(--ds-fs-2);color:var(--ds-fg-2)}
 .agc-res .ds-bubble{flex:none}

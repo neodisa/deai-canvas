@@ -11,7 +11,7 @@ import { chipHTML } from "./ds-tag.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
-import { activity, canSend, crashed, groupRows, queueKey, resultKey } from "./agent-chat-model.js";
+import { activity, bridgeDenied, canSend, crashed, groupRows, queueKey, resultKey } from "./agent-chat-model.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -311,10 +311,15 @@ export function chatHTML(chat, { edited = [] } = {}) {
   // (`gone` не має картки збою: там лишається окремий рядок із «Видалити»; інші види помилок картку не замінюють.)
   const tail = [...chat.rows].reverse().find((r) => !(r.kind === "turnEnd" && r.dup));
   const absorbed = crash && tail && tail.kind === "error" && tail.errKind === "process" ? tail : null;
+  let deniedShown = false;                                                         // один рядок «міст не зміг спитати» на хід: після блоку «Деталі», де стоїть відмова
   const out = groupRows(chat.rows).map((b) => {
     if (b === absorbed) return "";
-    if (b.kind === "details") return detailsHTML(b.rows);
-    if (b.kind === "user") userRow = b;
+    if (b.kind === "details") {
+      const denied = !deniedShown && b.rows.some(bridgeDenied);
+      if (denied) deniedShown = true;
+      return detailsHTML(b.rows) + (denied ? `<div class="agc-turn agc-turn--err" role="alert">${esc(tr("agmBridgeDenied"))}</div>` : "");
+    }
+    if (b.kind === "user") { userRow = b; deniedShown = false; }
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null });
   });
   if (chat.turnOpen) out.push(workingHTML(activity(chat)));

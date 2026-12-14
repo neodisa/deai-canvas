@@ -39,7 +39,7 @@ import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, tabCounts, tabOfKey, OWNER_AUTHOR } from './flow-edits-view.js';
+import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, tabCounts, tabOfKey, tabForSearch, OWNER_AUTHOR } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
@@ -3436,6 +3436,11 @@ function agmFocusTab(focus, scope) {
   const tab = typeof focus === 'string' && focus !== '' ? tabOfKey(agentModel(), focus) : scope ? 'open' : null;
   if (tab) agm.act('tab', { value: tab });
 }
+/** «Тут», вкладка «Чат»: картки лежать під вкладками статусів, тож пошук там нічого не показав би — непорожній запит переносить на першу вкладку зі збігами (`tabForSearch`). Очищення запиту назад не повертає. */
+function agmSearchTab(query) {
+  if (!agm || agm.way() !== 'inside' || agm.tab() !== 'chat' || String(query ?? '').trim() === '') return;
+  agm.act('tab', { value: tabForSearch(agentModel()) });
+}
 /** Перемальовки зливаються в один кадр: SSE шле десятки подій за секунду. */
 function agmSchedule(parts) {
   for (const p of parts) agmParts.add(p);
@@ -3742,7 +3747,8 @@ async function onAgentEvent(ev) {
     islandEl.querySelector('[data-act="agent"]')?.focus({ preventScroll: true });
     return null;
   }
-  if (ev?.type === 'fe-search' || ev?.type === 'fe-unscope') return null;   // `ui` і перемальовку вже зробила сама панель
+  if (ev?.type === 'fe-search') { agmSearchTab(ev.query); return null; }   // `ui` і перемальовку вже зробила сама панель
+  if (ev?.type === 'fe-unscope') return null;
   if (ev?.type === 'fe-undo') return cardUndo(ev);
   return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
 }

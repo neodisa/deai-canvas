@@ -9,7 +9,7 @@ import { t, DICT, setLang } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
   panelModel, summaryOf, summaryOfSources, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
-  routePanelEvent, toastKeyFor, tabCounts, tabOfKey, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
+  routePanelEvent, toastKeyFor, tabCounts, tabOfKey, tabForSearch, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
 } from "../app/flow-edits-view.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -942,6 +942,13 @@ test("лічильники смуги: відкриті, в роботі, гот
 test("вкладка картки: нові й ті, що чекають, — «відкриті»; працює — «в роботі»; закриті — «готові»; чужий ключ — null", () => {
   const m = ALL();
   assert.deepEqual(["flow:e1", "flow:e4", "flow:e5", "flow:e2", "flow:e3", "flow:nope", "nope"].map((k) => tabOfKey(m, k)), ["open", "open", "work", "done", "done", null, null]);
+});
+
+test("вкладка для пошуку з «Чату»: перша зі збігами — відкриті, в роботі, готові; збігів нема — відкриті", () => {
+  assert.equal(tabForSearch(ALL()), "open");
+  assert.equal(tabForSearch(M([E("e5", { status: "working" }), E("e2", { status: "done" })])), "work", "відкритих нема: в роботі раніше за готові");
+  assert.equal(tabForSearch(M([E("e2", { status: "done" })])), "done");
+  assert.equal(tabForSearch(M([])), "open", "збігів нема ніде: відкриті");
 });
 
 test("пін у пачці «Тут» не рахується «очікує агента» (острівець), але лишається в списку й не дає «чисто»", () => {

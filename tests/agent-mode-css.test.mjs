@@ -19,6 +19,13 @@ test("кожен клас agc-* з розмітки має правило в age
   assert.deepEqual(missing, []);
 });
 
+test("кожне правило .agc-* має розмітку, що видає його клас (мертві правила не лишаються)", () => {
+  const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const markup = ["app/agent-views.js", "app/agent-render.js", "app/agent-mode.js", "app/flow-edits-view.js", "app/app.js", "app/index.html"].map(read).join("\n");
+  const dead = [...new Set([...body.matchAll(/\.(agc-[\w-]+)/g)].map((m) => m[1]))].filter((c) => !used.has(c) && !new RegExp("(?<![\\w-])" + c + "(?![\\w-])").test(markup));
+  assert.deepEqual(dead, []);
+});
+
 test("правила не вживають літералів: лише var(--ds-*), 0, 1px і 2px", () => {
   const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b/, "hex-колір");

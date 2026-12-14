@@ -167,6 +167,10 @@ export function groupRows(rows) {
   return out;
 }
 
+/** Текст відмови моста дозволів (`DENY_TEXT` у `bin/deai-permission-mcp.py`): міст не зміг спитати дизайнера, і Claude Code повертає його як помилку інструмента. Хвіст результату (`tail` події `tool`) його несе. */
+export const BRIDGE_DENIED_TEXT = "Deai could not ask the designer";
+export const bridgeDenied = (row) => !!row && row.kind === "tool" && row.status === "failed" && String(row.tail || "").includes(BRIDGE_DENIED_TEXT);
+
 /** Чат у помилці процесу (адаптер упав) — картка «Перезапустити». Розмова, якої вже нема (`gone`), перезапуску не має: рядок помилки пропонує «Видалити». */
 export const crashed = (chat) => chat.state === "error" && !chat.gone;
 

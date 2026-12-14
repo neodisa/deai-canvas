@@ -324,6 +324,12 @@ export function tabOfKey(model, key) {
   return s.done.some((i) => i.key === key) ? "done" : null;
 }
 
+/** Вкладка, на яку пошук переносить з «Чату» (картки лежать під вкладками статусів): перша зі збігами в порядку відкриті → в роботі → готові; збігів нема — відкриті. Лічильники моделі вже враховують запит. */
+export function tabForSearch(model) {
+  const c = tabCounts(model);
+  return c.open > 0 ? "open" : c.work > 0 ? "work" : c.done > 0 ? "done" : "open";
+}
+
 /** Секції під вкладку смуги статусів (`ui.tab`): `open`, `work`, `done`; будь-що інше (і `chat`) — без фільтра. Чек-ліст і «осиротілі» лише без фільтра. */
 function tabSections(s, tab) {
   if (tab === "open") return { ...s, queue: s.queue.filter((i) => i.state === "new"), checks: [], orphans: 0, done: [] };

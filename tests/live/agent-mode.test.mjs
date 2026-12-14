@@ -685,13 +685,15 @@ test("31: вибір пункту меню режиму з клавіатури 
   await openInside(page);
   await field(page).fill("hi"); await send(page).click();
   await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
-  await page.waitForTimeout(600);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // кінець ходу перемалював композер за подією: дочекатися кадру, а не спати
   const posts = [];
   page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/config$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
   await page.locator(`${P} [data-agm-menu="mode"]`).focus();
   await page.keyboard.press("ArrowDown");
   const menu = page.locator(`${P} #agc-menu-mode`);
   await menu.waitFor({ state: "visible" });
+  /* Меню видно раніше, ніж його `toggle` (асинхронний) переносить фокус на перший пункт: стрілка, що прийшла в це вікно, їде з кнопки й знову відкриває меню з першого пункту — послідовність зсувається (причина збою 3 з 100 прогонів). Чекаємо фокуса на пункті. */
+  await page.waitForFunction(() => !!document.activeElement?.closest?.("#agent-panel #agc-menu-mode"), null, { timeout: 5000 });
   const onValue = () => page.evaluate(() => document.activeElement?.dataset?.value ?? null);
   for (let i = 0; i < 4 && (await onValue()) !== "plan"; i++) await page.keyboard.press("ArrowDown");
   assert.equal(await onValue(), "plan", "фокус на пункті «План»");
@@ -781,6 +783,71 @@ test("34: підтвердження видалення стосується с�
   await page.waitForTimeout(1200);
   assert.deepEqual(posts.filter((p) => /delete/.test(p)), [], "видалення не пішло: діалог питав про розмову, якої вже нема");
   assert.equal((await chats()).chats.some((c) => c.id === newId), true, "нова розмова на місці");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("36: смуга статусів у «Тут» вміщується в панель: усі три лічильники ненульові, сегмент у межах вмісту панелі, жоден підпис не обрізано (J2)", async (t) => {
+  const { page } = await boot(t, MENU_PORT_BASE, "turn_text");
+  await openInside(page);
+  await page.evaluate(async () => {                                  // справжня розмітка смуги з лічильниками у два знаки (гірший випадок), справжній CSS панелі
+    const m = await import("/app/agent-views.js");
+    document.querySelector("#agent-panel .agc-statusbar").innerHTML = m.statusHTML({ tab: "chat", counts: { open: 12, work: 12, done: 12 } });
+  });
+  const m = await page.evaluate(() => {
+    const panel = document.querySelector("#agent-panel");
+    const bar = panel.querySelector(".agc-statusbar");
+    const seg = bar.querySelector(".ds-seg");
+    const cs = getComputedStyle(bar);
+    const pr = panel.getBoundingClientRect(), br = bar.getBoundingClientRect(), sr = seg.getBoundingClientRect();
+    const items = [...seg.querySelectorAll(".ds-seg__item")].map((i) => ({ value: i.dataset.value, badge: i.querySelector(".ds-badge")?.textContent.trim() ?? null, sw: i.scrollWidth, cw: i.clientWidth,
+      labelClipped: [...i.querySelectorAll("span")].some((x) => x.scrollWidth > x.clientWidth + 0.5) }));
+    return { panelL: pr.left, panelR: pr.right, innerL: br.left + parseFloat(cs.paddingLeft), innerR: br.right - parseFloat(cs.paddingRight), segL: sr.left, segR: sr.right, segW: sr.width, items };
+  });
+  assert.deepEqual(m.items.map((i) => i.badge), [null, "12", "12", "12"], "лічильники трьох вкладок ненульові (у «Чат» його нема)");
+  assert.ok(m.segL >= m.innerL - 0.5 && m.segR <= m.innerR + 0.5, `сегмент у межах вмісту панелі: ${JSON.stringify({ segL: m.segL, segR: m.segR, innerL: m.innerL, innerR: m.innerR })}`);
+  assert.ok(m.segL >= m.panelL && m.segR <= m.panelR, "і в межах самої панелі");
+  for (const i of m.items) assert.ok(i.sw <= i.cw + 0.5 && !i.labelClipped, `підпис «${i.value}» не обрізано: ${JSON.stringify(i)}`);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("37: пошук, набраний на вкладці «Чат», показує результат: першу вкладку статусів зі збігами (відкриті, в роботі, готові); без збігів — відкриті; очищення назад не вертає (J3)", async (t) => {
+  const { page } = await boot(t, CHIPS_PORT_BASE, "turn_text");
+  await openInside(page);
+  const tabOn = (v) => page.waitForFunction((x) => document.querySelector(`#agent-panel [data-agm="tabs"] [data-value="${x}"]`)?.getAttribute("aria-checked") === "true", v, { timeout: 8000 });
+  const chips = page.locator(`${P} [data-agm-act="batch-remove"]`);
+  await addPin(page, "Альфа-пін", 60);
+  await chips.first().waitFor({ timeout: 15000 });
+  await addPin(page, "Омега-пін", 160);
+  await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
+  await persisted(page, "Альфа-пін"); await persisted(page, "Омега-пін");
+  await page.click(`${P} [data-agm="tabs"] [data-value="open"]`);
+  const omega = page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Омега-пін" });
+  await omega.waitFor({ timeout: 8000 });
+  await omega.hover();
+  await omega.locator("[data-close]").click();                       // «Омега» закрито: вона готова, «Альфа» відкрита
+  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="done"] .ds-badge')?.textContent.trim() === "1", null, { timeout: 8000 });
+  await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
+  await tabOn("chat");
+  await page.click(`${P} [data-ag="search"]`);
+  await page.locator(`${P} .ag-q`).fill("Альфа");
+  await tabOn("open");
+  await page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Альфа-пін" }).waitFor({ timeout: 8000 });
+  assert.equal(await page.locator(`${P} .ag-q`).evaluate((e) => document.activeElement === e), true, "поле пошуку лишилось у фокусі: набір триває");
+  await page.locator(`${P} .ag-q`).press("Escape");                  // очищення запиту
+  await page.waitForTimeout(300);
+  await tabOn("open");
+  await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
+  await tabOn("chat");
+  await page.click(`${P} [data-ag="search"]`);
+  await page.locator(`${P} .ag-q`).fill("Омега");
+  await tabOn("done");
+  await page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Омега-пін" }).waitFor({ timeout: 8000 });
+  await page.locator(`${P} .ag-q`).press("Escape");
+  await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
+  await tabOn("chat");
+  await page.click(`${P} [data-ag="search"]`);
+  await page.locator(`${P} .ag-q`).fill("нічого-такого");
+  await tabOn("open");                                               // збігів нема ніде: відкриті
   assert.deepEqual(page.__errors, []);
 });
 

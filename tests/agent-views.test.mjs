@@ -479,6 +479,25 @@ test("збій у повторі: хід закрито хабом (`state: fail
   assert.match(h, /The agent stopped/); assert.match(h, /stopped<\/span>/); assert.doesNotMatch(h, /Working…|data-agm-act="restart"/);
 });
 
+test("міст дозволів не зміг спитати (A8): один видимий рядок на хід поза «Деталями»; лише для невдалого інструмента з цим текстом; новий хід — свій рядок", () => {
+  const DENY = "Deai could not ask the designer";
+  const turn = (id, tools) => [{ type: "user", text: "go", turn: id }, { type: "turn", phase: "start", id },
+    ...tools.flatMap(([tid, status, tail]) => [{ type: "tool", id: tid, kind: "edit", title: "Edit a.html", status: "in_progress", tail: "" }, { type: "tool", id: tid, kind: "edit", title: "Edit a.html", status, tail }]),
+    { type: "turn", phase: "end", id, state: "completed", results: {} }];
+  const build = (...evs) => { const c = newChat(); for (const ev of evs.flat()) applyEvent(c, ev); return chatHTML(c); };
+  const lines = (h) => h.split("Deai could not ask you for permission").length - 1;
+  const one = build(turn("t1", [["x", "failed", DENY], ["y", "failed", DENY]]));
+  assert.equal(lines(one), 1, "дві відмови в одному блоці «Деталі» — один рядок");
+  assert.doesNotMatch(one.replace(/<details[\s\S]*?<\/details>/g, ""), /Edit a\.html/);
+  assert.match(one.replace(/<details[\s\S]*?<\/details>/g, ""), /Deai could not ask you for permission/, "рядок стоїть поза блоком «Деталі»");
+  const split = build([{ type: "user", text: "go", turn: "t1" }, { type: "tool", id: "a", kind: "edit", title: "Edit", status: "failed", tail: DENY }, { type: "text", id: "m1", text: "Trying again" },
+    { type: "tool", id: "b", kind: "edit", title: "Edit", status: "failed", tail: DENY }]);
+  assert.equal(lines(split), 1, "дві відмови в двох блоках «Деталі» одного ходу — теж один рядок");
+  assert.equal(lines(build(turn("t1", [["x", "completed", DENY]]))), 0, "успішний інструмент, що лише цитує текст, — не відмова моста");
+  assert.equal(lines(build(turn("t1", [["x", "failed", "Permission denied"]]))), 0);
+  assert.equal(lines(build(turn("t1", [["x", "failed", DENY]]), turn("t2", [["z", "failed", DENY]]))), 2, "кожен хід має свій рядок");
+});
+
 test("текст ліміту й оплати радить дочекатись або змінити акаунт у терміналі (спека A8)", () => {
   const user = { kind: "user", pins: [] };
   for (const kind of ["limit", "billing"]) {
