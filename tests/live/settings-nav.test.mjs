@@ -71,7 +71,7 @@ test("1–6: шестерня → «Модулі»; клік по розділу
   assert.deepEqual(await cur(page), ["mods"], "типово — «Модулі»");
   assert.equal(await h1(page), "Модулі");
   assert.match(await page.locator(".set-nav h6").first().textContent(), /Простір · Studio/);
-  assert.equal(await page.locator(".set-nav .nav-i").count(), 6);
+  assert.equal(await page.locator(".set-nav .nav-i").count(), 7);
 
   await page.click('.set-nav [data-v="keys"]');
   await page.waitForFunction(() => document.querySelector('.set-nav .nav-i[aria-current="page"]')?.dataset.v === "keys");

@@ -3,7 +3,7 @@
  */
 import { cardView, isOwn } from "./connections-model.js";
 
-export const SECTIONS = ["space", "mods", "agents", "app", "upd", "keys"];
+export const SECTIONS = ["space", "mods", "agents", "agent", "app", "upd", "keys"];
 export const SEC_KEY = "deai.settingsSec";
 
 /** Збережене значення → розділ; невідоме (чи не рядок) — `mods`. */
@@ -13,6 +13,7 @@ const ITEMS = [
   { group: "space", id: "space", icon: "palette", labelKey: "setSecSpace" },
   { group: "space", id: "mods", icon: "puzzle", labelKey: "setSecMods" },
   { group: "space", id: "agents", icon: "doc", labelKey: "setSecAgents" },
+  { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" },
   { group: "app", id: "app", icon: "desktop", labelKey: "setSecApp" },
   { group: "app", id: "upd", icon: "refresh", labelKey: "setSecUpd" },
   { group: "app", id: "keys", icon: "keyboard", labelKey: "setSecKeys" },

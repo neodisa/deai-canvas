@@ -422,6 +422,7 @@ html:not(.cv-clean) .ds-toasts{bottom:64px}
 .up .up-list{margin:4px 0;padding-left:18px}
 .up .up-notes code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:var(--s1);padding:0 3px;border-radius:3px;overflow-wrap:anywhere}
 .up .up-st{margin:0;font-size:13px;color:var(--mid)}
+.set-row>.agc-rt{flex:1;margin:0;padding:0;border:0;background:none}
 .up[aria-busy="true"] .up-notes{opacity:.6}
 /* Пігулка оновлення в смузі: звичайний контрол смуги з рамкою; підпис ховається з рештою на 1180 (`.lbl-upd`, див. контейнерні запити). */
 .upd-pill{flex:none;margin-right:2px}

@@ -34,6 +34,7 @@ import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { t } from "./i18n.js";
 import { navItems, readSec, trustWaitingOf } from "./settings-model.js";
+import { agentSectionHTML } from "./agent-views.js";
 import { agentsActsHTML, agentsBodyHTML } from "./agents-view.js";
 import { spaceBodyHTML } from "./space-view.js";
 import { generalBodyHTML, keysBodyHTML, updateBodyHTML } from "./app-settings-view.js";
@@ -266,6 +267,7 @@ export function connPageHTML(v) {
   if (sec === "space") return wrap(spaceBodyHTML(sp));
   if (sec === "agents") return wrap(agentsBodyHTML(v.agents, v.agentsBusy === true), agentsActsHTML(v.agents, v.agentsBusy === true));
   if (sec === "app") return wrap(generalBodyHTML(v.general));
+  if (sec === "agent") return wrap(agentSectionHTML(v));
   if (sec === "upd") return wrap(updateBodyHTML(v.update, v.updChecking === true));
   if (sec === "keys") return wrap(keysBodyHTML());
   if (sec !== "mods") return wrap("");

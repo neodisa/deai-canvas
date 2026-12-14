@@ -681,9 +681,9 @@ test("вердикт «isolated» (4d-3b): перевірку спільного
 /* ── «Налаштування»: каркас з лівою навігацією (етап Е, Task 1) ── */
 const navBtn = (h, id) => new RegExp(`<button class="nav-i" data-th="csec" data-v="${id}"[^>]*>([\\s\\S]*?)</button>`).exec(h);
 
-test("каркас: шість кнопок навігації, дві групи, aria-current лише на поточному розділі", () => {
+test("каркас: сім кнопок навігації, дві групи, aria-current лише на поточному розділі", () => {
   const h = connPageHTML(view({ sec: "mods" }));
-  assert.equal((h.match(/class="nav-i"/g) || []).length, 6);
+  assert.equal((h.match(/class="nav-i"/g) || []).length, 7);
   assert.equal((h.match(/aria-current="page"/g) || []).length, 1);
   assert.match(h, /data-v="mods" aria-current="page"/);
   assert.match(h, /<h6><span class="space-dot" style="background:var\(--space-1\)"><\/span>Простір · Studio<\/h6>/);

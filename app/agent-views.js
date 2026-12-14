@@ -326,3 +326,33 @@ export function chatHTML(chat, { edited = [] } = {}) {
   if (crash) out.push(crashCardHTML());
   return out.join("");
 }
+
+/** Тихе попередження про версію `claude` (A1: `warning` `newer`/`older` у знімку лише коли `claude` знайдено й запускається): рядок під карткою, без кнопок і без червоного, відправку не чіпає (спека: «новіша версія — тихе попередження на рядку середовища»). Версії — зі знімка, екрановані; чужого значення `warning` не показуємо. */
+function rtWarnHTML(snap, state) {
+  const key = snap && state === "ready" ? ({ newer: "agmRtWarnNewer", older: "agmRtWarnOlder" })[snap.warning] : null;
+  if (!key) return "";
+  const v = typeof snap.claude?.version === "string" ? snap.claude.version : "";
+  const tested = typeof snap.claude?.tested === "string" ? snap.claude.tested : "";
+  return `<div class="agc-rt__warn" role="note">${esc(tr(key, v, tested))}</div>`;
+}
+
+/**
+ * Рядок середовища в налаштуваннях (рівень МАШИНИ: налаштування відкриваються на «Домі», де контролера задачі нема). ТА САМА картка, що в панелі (`runtimeRowHTML`: стани A1, вхід, «Скопіювати команду» і
+ * «Перевірити знову» з `data-agm-act`), лише в оболонці `.set-rows` / `.set-row` решти розділів, тож тексти, дії й читання `auth.state: unknown` («не перевірено») збігаються з панеллю за побудовою. `snap` ще немає —
+ * рядок «Перевіряю…» без кнопок; читання не вдалось (`failed`) — картка в стані «невідомо» з «Перевірити знову». Стан від сервера — дані: невідомий (і імена з прототипу) читається «невідомо» в `runtimeRowHTML`.
+ */
+export function settingsAgentHTML(snap, { failed = false } = {}) {
+  const row = (state, inner) => `<div class="set-rows"><div class="set-row" data-state="${esc(state)}">${inner}${rtWarnHTML(snap, state)}</div></div>`;
+  if (!snap || typeof snap !== "object") {
+    return failed ? row("failed", runtimeRowHTML(null)) : row("loading", `<span class="agc-rt__state" role="status">${esc(tr("agmRtChecking"))}</span>`);
+  }
+  const state = typeof snap.state === "string" && Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown";
+  return row(state, runtimeRowHTML(snap));
+}
+
+/**
+ * Частини розділу «Режим агента» згори вниз; кожна — функція `(v) => HTML` над видом сторінки налаштувань. Перша — рядок середовища (воно одне на машину). Частини для простору
+ * («Хуки», «Скіли», спека A3a) дописує план A5 НИЖЧЕ: нова частина — новий елемент цього списку, рядок середовища не міняється.
+ */
+export const AGENT_SECTION_PARTS = [(v) => settingsAgentHTML(v.runtime, { failed: v.runtimeFailed === true })];
+export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) => part(v || {})).join("");

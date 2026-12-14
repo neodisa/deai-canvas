@@ -372,6 +372,12 @@ let connAsk = null;
 /* Розділ «AGENTS.md» (етап Е): `data` — відповідь `GET /api/agents-md` | `{failed:{code}}` | `null` (ще не читали); `busy` — запис у польоті.
    Оголошено ТУТ (серед стану сторінки), бо `connView` читає його з першого `paintHome`. Скидається свіжим входом і зміною простору. */
 const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
+/* Середовище агента на рівні МАШИНИ: «Режим агента» в налаштуваннях відкривається на «Домі», де контролера задачі (`agm`) нема. `data` — `GET /api/agent/runtime` (`null` — ще не читали),
+   `failed` — перше читання не вдалось, `seq` упорядковує відповіді (спізніла не затирає свіжу). Оголошено ТУТ, бо `connView` читає його з першого `paintHome`. `agmUiStale` — токен UI застарів
+   (канвас перезапущено): тост «Оновити сторінку» один, його показує `onStale` клієнта, а опити машини далі мовчать. */
+const agmRt = { data: null, failed: false, seq: 0 };
+let agmUiStale = false;
+const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; return true; } return false; };
 /* «Перший запуск» (0.33.0): відповідь `GET /api/setup` — шлях SETUP.md для промпта привітання й стан знімків «Огляду».
    `data: null` — ще не питали чи сервер не відповів: тоді нічого не блокуємо. `asked` — питали в цій сесії (повтор лише `fresh`).
    Оголошено ТУТ з тієї ж причини, що й `agentsSt`: `paintHome` читає його з першого виклику. */
@@ -6598,6 +6604,9 @@ function wireHome(el) {
       connAction(c.dataset.cn, c.dataset.id, c.dataset.role);
       return;
     }
+    /* «Режим агента» (A4): кнопки картки середовища, ті самі `data-agm-act`, що в панелі: «Скопіювати команду» й «Перевірити знову». */
+    const rt = ev.target.closest('[data-agm-act]');
+    if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }
     const b = ev.target.closest('[data-th]');
     if (!b) return;
     const v = b.dataset.v;
@@ -6645,7 +6654,7 @@ function wireHome(el) {
       case 'modact': runModuleAction(v, 'task', b.dataset.id, null); break;
       case 'conn': setConnSec('mods'); enterConnections(); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
-      case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'upd') pollUpdate(); } break;
+      case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') agmRtLoad(true); if (connSec === 'upd') pollUpdate(); } break;
       case 'ag': agentsAction(v, b); break;
       /* «Застосунок»: мова (як ⌘K), «Встановити» (жест кліку → `prompt()`), оновлення (перевірка / діалог). Фокус після перемальовки — на
          тому, що людина щойно натиснула (кнопка «Перевірити зараз» на час запиту вимкнена й фокус повертає `checkUpdateNow`). */
@@ -6751,7 +6760,7 @@ const connOpen = () => homeOpen && homePage === 'conn';
 const connSpace = () => (connState.spaceId == null
   ? currentSpace(spacesResp)
   : (Array.isArray(spacesResp?.spaces) ? spacesResp.spaces : []).find((x) => x.id === connState.spaceId) ?? null);
-const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy,
+const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed,
   general: { lang: getLang(), canInstall: pwa.canInstall(), standalone: pwa.isStandalone() }, update: updateInfo, updChecking: updateChecking });
 
 /* Перемальовка «Налаштувань», коли подія прийшла ззовні розділу (стан оновлення, подія встановлення): лише коли відкрито саме він. */
@@ -6836,6 +6845,7 @@ async function loadConn({ spaces = true } = {}) {
     paintHome();
   }
   loadAgents();
+  agmRtLoad(true);   // «Режим агента»: середовище перечитується при кожному вході в налаштування (також коли памʼятається саме цей розділ)
   try {
     const r = await api(`/api/modules?space=${encodeURIComponent(sp.id)}`);
     if (seq !== connState.seq || !connOpen()) return;
@@ -6930,6 +6940,36 @@ async function agentsAgent(id, connect, button) {
   else { toast(t('frAgentFailed', name)); loadAgents(); }
   paintHome();
   if (connSec === 'agents') focusAgents();
+}
+
+/** Що в знімку середовища видно в картці: стан, причина, вхід, версія, зайнятість і шов (решта — `idleUpdate`, шлях — перемальовки не потребує). */
+const rtSig = (d) => JSON.stringify(d ? [d.state, d.reason, d.auth?.state, d.claude?.version, d.busy, d.seam] : null);
+/**
+ * Одне читання середовища (`fresh` — без кешу сервера). Відповіді впорядковує `seq`: спізніла відповідь старішого запиту не затирає свіжішу. Перемальовка — лише коли картка справді змінилась. Збій без жодного
+ * знімка — картка «невідомо» з «Перевірити знову»; збій при вже наявному знімку лишає його. `ui-token` — тост уже показано, тут мовчимо, але рядок НЕ лишається на «Перевіряю…»: токен мертвий, читання не повернеться, тож без знімка
+ * картка «невідомо» (і порядок відповідей тут не важить: мертвий токен — завжди кінець).
+ */
+async function agmRtRead(fresh) {
+  const seq = ++agmRt.seq;
+  let next;
+  try { next = await agmClient.machineGet(fresh ? 'runtime?fresh=1' : 'runtime'); } catch (e) {
+    if (!agmUiDead(e) && seq !== agmRt.seq) return;
+    if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repaintSettingsSec('agent'); }
+    return;
+  }
+  if (seq !== agmRt.seq) return;
+  const changed = agmRt.failed || rtSig(next) !== rtSig(agmRt.data);
+  agmRt.data = next; agmRt.failed = false;
+  if (changed) repaintSettingsSec('agent');
+}
+async function agmRtLoad(fresh) {
+  if (agmRt.failed) { agmRt.failed = false; repaintSettingsSec('agent'); }   // «Перевірити знову»: знову рядок «Перевіряю…»
+  await agmRtRead(fresh);
+}
+/** Кнопки картки в налаштуваннях (`data-agm-act`): «Скопіювати команду» входу (той самий `frCopy`, що в панелі) і «Перевірити знову». */
+async function agmRtAction(act) {
+  if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }
+  if (act === 'rt-recheck') await agmRtLoad(true);
 }
 
 /** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`; `b` — сама кнопка: рядок агента несе `data-agent`, `data-connect`, `data-button`). */
