@@ -90,15 +90,6 @@ def _clean(v):
     return v
 
 
-def _copy_results(v):
-    """Копія `results` для події: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці."""
-    if isinstance(v, dict):
-        return dict(v)
-    if isinstance(v, list):
-        return [dict(x) if isinstance(x, dict) else x for x in v]
-    return {}
-
-
 def _result_text(content):
     """Текст результату інструмента: рядок чи блоки `text` (зображення й решта відкидаються)."""
     if isinstance(content, str):
@@ -232,8 +223,11 @@ class Normaliser:
                 if st['status'] in ('pending', 'in_progress'):
                     st['status'] = 'stopped'
                     self._emit_tool(st, '')
+        res = p.get('results')
+        if not isinstance(res, (dict, list)):
+            res = {}                                              # копію робить `_clean` нижче: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці
         ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
-              'id': p.get('id'), 'state': p.get('state'), 'results': _copy_results(p.get('results'))}
+              'id': p.get('id'), 'state': p.get('state'), 'results': res}
         for k in ('usage', 'cost', 'denials', 'contextWindow'):
             if k in p:
                 ev[k] = p[k]
