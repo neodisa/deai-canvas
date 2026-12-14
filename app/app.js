@@ -3509,10 +3509,10 @@ function agmPaintComposer() {
     growReply(ta);
     if (keep) { ta.focus({ preventScroll: true }); try { ta.setSelectionRange(keep[0], keep[1]); } catch (e) { /* без виділення */ } }
   }
-  /* Меню: `attachMenu` БЕЗ `onSelect` — дію пункту шле делегований клік хоста (інакше налаштування пішло б двічі). */
+  /* Меню: дію пункту шле `onSelect` самого `attachMenu` — і для миші, і для Enter/Space (клавіатурний шлях `attachMenu` гасить клік). Делегований клік хоста пункти меню ПРОПУСКАЄ (інакше налаштування пішло б двічі). */
   for (const trg of slot.querySelectorAll('[data-agm-menu]')) {
     const menu = slot.querySelector('#' + CSS.escape(trg.getAttribute('popovertarget') || ''));
-    if (menu) attachMenu(trg, menu);
+    if (menu) attachMenu(trg, menu, { onSelect: ({ item }) => { if (item.dataset.agmAct) agmDispatch(item); } });
     trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });   // перше відкриття меню створює чат задачі, якого ще нема (значення меню — з його рядка)
   }
   agmRefocus(fk);
@@ -3749,12 +3749,11 @@ async function onAgentEvent(ev) {
 bindAgentPanel(agentCards, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
 agentEl.setAttribute('aria-label', t('agTitle'));
 /* «Тут»: делеговані події хоста (чат і композер). Клік — лише по елементах із `data-agm-act`; відповіді форми питання читає чиста `readAnswers`. */
-agentHost.addEventListener('click', (e) => {
-  const el = e.target.closest?.('[data-agm-act]');
-  if (!el || !agm || !agentHost.contains(el) || el.disabled) return;
+/** Дія елемента `data-agm-act` хоста: один шлях і для делегованого кліку, і для вибору пункту меню (мишею чи клавіатурою). */
+function agmDispatch(el) {
+  if (!el || !agm || el.disabled) return;
   const data = { ...el.dataset };
   if (el.dataset.agmAct === 'ask-accept') data.answers = readAnswers(el.closest('.agc-card'));
-  el.closest('.ds-menu')?.hidePopover?.();
   if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }   // фіксована команда входу: буфер, а при відмові — людський тост
   if (el.dataset.agmAct === 'chat-delete-ask') {   // видалення розмови необоротне (Claude Code стирає її запис): спершу питаємо
     const ctl = agm, id = ctl.state.chatId;   // підтвердження стосується ЦЬОГО контролера й ЦІЄЇ розмови: інша задача чи чат за час діалогу — не видаляємо
@@ -3762,6 +3761,12 @@ agentHost.addEventListener('click', (e) => {
     return;
   }
   agm.act(el.dataset.agmAct, data);
+}
+agentHost.addEventListener('click', (e) => {
+  const el = e.target.closest?.('[data-agm-act]');
+  if (!el || !agm || !agentHost.contains(el)) return;
+  if (el.closest('.ds-menu')) return;   // пункти меню веде `attachMenu` (`onSelect`): клік мишею й Enter/Space йдуть одним шляхом, делегований клік їх не дублює
+  agmDispatch(el);
 });
 /* Поле композера — DS-поле відповіді: `attachReplyField` дає відкриття на фокус, ріст, Enter (без Shift), ⌘/Ctrl+Enter й Esc; чернетка йде в контролер, відправка — його `send`. */
 attachReplyField(agentHost, {

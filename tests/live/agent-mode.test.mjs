@@ -670,4 +670,28 @@ test("30: композиція IME, що не скінчилась, не глу�
   assert.deepEqual(page.__errors, []);
 });
 
+test("31: вибір пункту меню режиму з клавіатури (ArrowDown, Enter) шле рівно один запит config (a11y); мишею — теж один (тест 7)", async (t) => {
+  const { page } = await boot(t, MENU_PORT_BASE, "turn_text");
+  await openInside(page);
+  await field(page).fill("hi"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await page.waitForTimeout(600);
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/config$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
+  await page.locator(`${P} [data-agm-menu="mode"]`).focus();
+  await page.keyboard.press("ArrowDown");
+  const menu = page.locator(`${P} #agc-menu-mode`);
+  await menu.waitFor({ state: "visible" });
+  const onValue = () => page.evaluate(() => document.activeElement?.dataset?.value ?? null);
+  for (let i = 0; i < 4 && (await onValue()) !== "plan"; i++) await page.keyboard.press("ArrowDown");
+  assert.equal(await onValue(), "plan", "фокус на пункті «План»");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#agent-panel #agc-menu-mode:popover-open"), null, { timeout: 5000 });
+  await page.waitForTimeout(900);
+  assert.equal(posts.length, 1, "рівно один запит config на один вибір з клавіатури");
+  assert.equal(JSON.parse(posts[0]).value, "plan");
+  assert.equal(JSON.parse(posts[0]).configId, "mode");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився
