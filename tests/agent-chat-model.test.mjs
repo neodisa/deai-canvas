@@ -303,3 +303,9 @@ test("stateSeen: нова модель — false, подія `state` стави�
   assert.equal(c.stateSeen, true);
   assert.equal(applyEvent(c, { type: "reset" }).stateSeen, false);
 });
+
+test("stateSeen: подія `closed` теж рахується баченим станом", () => {
+  const c = run([{ type: "reset" }, { type: "closed", reason: "idle" }]);
+  assert.equal(c.stateSeen, true);
+  assert.equal(c.state, "closed");
+});

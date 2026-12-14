@@ -42,6 +42,8 @@ export function createAgentMode({
   const queued = () => st.batch.turns.find((t) => t.state === "queued") || null;
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
+  /** Збій читання, який ми свідомо ковтаємо (пачку оновить наступний опит), — крім застарілого токена: тоді контролер «мертвий», як після події `stale`. */
+  const swallow = (e) => { if (!dead && e && e.code === "ui-token") { dead = true; st.error = "ui-token"; closeStream(); changed(["chat"]); } };
   const baseline = () => { const ids = liveIds(); st.known = Array.isArray(ids) ? new Set(ids) : null; };
   /** Знімок рантайму з шовом `seam` (тест-режим `DEAI_AGENT_CLAUDE_CMD`): без видимого тексту, лише одне попередження в консолі на завантаження сторінки. */
   const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
@@ -78,7 +80,7 @@ export function createAgentMode({
     if (dead) return;
     if (batchBusy) { batchAgain = true; return; }
     batchBusy = true;
-    loadBatch().then(() => changed(["head", "chat", "composer"]), () => {}).finally(() => { batchBusy = false; if (batchAgain) { batchAgain = false; reloadBatch(); } });
+    loadBatch().then(() => changed(["head", "chat", "composer"]), swallow).finally(() => { batchBusy = false; if (batchAgain) { batchAgain = false; reloadBatch(); } });
   }
   async function reloadChats() {
     const c = await client.taskGet(task, "chats");
@@ -223,7 +225,7 @@ export function createAgentMode({
       if (disposed || dead || st.way !== "inside" || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
       st.polledAt = now();
       const before = sigOf(st.batch), ext = st.batch.external;
-      try { await loadBatch(); } catch { return; }
+      try { await loadBatch(); } catch (e) { swallow(e); return; }
       if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
       else if (st.batch.external !== ext) changed(["composer"]);
     },
@@ -264,9 +266,9 @@ export function createAgentMode({
     async act(name, data = {}) {
       if (name === "tab") { st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
-      if (dead) return;
+      if (dead) { if (name === "way") changed(["head"]); return; }
       if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
-      if (name === "way") { if (st.waying || st.sending) return; st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку)
+      if (name === "way") { if (st.waying || st.sending) { changed(["head"]); return; } st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку); проігноване — перемальовуємо шапку: сегмент уже пересунувся сам
       const sends = name === "send" || name === "retry";
       if (sends) {
         if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
@@ -311,7 +313,7 @@ export function createAgentMode({
         const r = await client.machinePost("way", { space, way: data.value });
         st.way = r.way;
         if (st.way === "inside") st.tab = "chat";
-        await loadBatch().catch(() => {});
+        await loadBatch().catch(swallow);
         if (st.way === "inside") baseline(); else st.known = null;
         if (st.way === "inside") { ensureStream(); reopenIfClosed(); } else closeStream();
         break;
@@ -323,7 +325,7 @@ export function createAgentMode({
         if (!st.stop) await openStream();
         await client.taskPost(task, "send", { text, chat: st.chatId });
         if (name === "send" && st.text === text) st.text = "";   // очищаємо ПІСЛЯ прийнятої відправки (збій лишає текст), але не те, що дописано за цей час
-        await loadBatch().catch(() => {});   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
+        await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }
       case "cancel": await client.taskPost(task, "cancel", {}); break;
@@ -331,7 +333,7 @@ export function createAgentMode({
         const r = await client.taskPost(task, "queue", { cancel: true });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
         if (back && typeof back.text === "string" && back.text.trim()) st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text;
-        await loadBatch().catch(() => {});
+        await loadBatch().catch(swallow);
         break;
       }
       case "perm": await client.taskPost(task, "permission", { chat: st.chatId, request: data.request, option: data.option }); break;
@@ -350,8 +352,8 @@ export function createAgentMode({
         }
         break;
       }
-      case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch().catch(() => {}); break;
-      case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch().catch(() => {}); break;
+      case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch().catch(swallow); break;
+      case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch().catch(swallow); break;
       case "restart": {
         const id = st.chatId;
         if (!id || opening.has(id)) break;                         // подвійний клік: другий `open` не йде (хаб двічі повторив би журнал)

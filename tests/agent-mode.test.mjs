@@ -997,7 +997,7 @@ function gated(f) {
       const g = gates[k];
       const r = await o(...a);
       if (g) await g;
-      if (fails[k]) throw new Error("net");
+      if (fails[k]) throw Object.assign(new Error("net"), typeof fails[k] === "string" ? { code: fails[k] } : {});
       return r;
     };
   }
@@ -1195,4 +1195,53 @@ test("F8: нова подія `state` після `reset` сильніша за �
   g.res();
   await tick(); await tick();
   assert.equal(c.state.chat.state, "running");
+});
+
+test("G1: ігноровану кнопку «способу» (відправка в дорозі) перемальовано в шапці, спосіб не змінився", async () => {
+  const f = gated(fake());
+  const parts = [];
+  const c = mk(f, { onChange: (p) => parts.push(p) });
+  await c.init();
+  c.setText("hi");
+  const g = f.hold("post:send");
+  const s = c.act("send");
+  await tick();
+  parts.length = 0;
+  await c.act("way", { value: "outside" });
+  assert.ok(parts.some((p) => p.includes("head")), "шапку перемальовано");
+  assert.equal(c.way(), "inside");
+  assert.equal(f.count("mpost", "way"), 0);
+  g.res();
+  await s;
+});
+
+test("G1: після `stale` кнопка «способу» теж перемальовує шапку й нічого не шле", async () => {
+  const f = fake();
+  const parts = [];
+  const c = mk(f, { onChange: (p) => parts.push(p) });
+  await c.init();
+  f.emit({ type: "stale" });
+  parts.length = 0;
+  const n0 = f.calls.length;
+  await c.act("way", { value: "outside" });
+  assert.ok(parts.some((p) => p.includes("head")));
+  assert.deepEqual(f.calls.slice(n0), []);
+});
+
+test("G2: `ui-token` на читанні пачки робить контролер мертвим", async () => {
+  const f = gated(fake());
+  let t = 0, ids = ["x"];
+  const c = mk(f, { now: () => (t += 10000), openPins: () => ids });
+  await c.init();
+  f.fail("get:batch", "ui-token");
+  await c.poll();
+  assert.equal(c.state.error, "ui-token");
+  const n0 = f.calls.length;
+  ids = ["x", "y"];
+  await c.poll();
+  await c.reconcile();
+  c.setText("hi");
+  await c.act("send");
+  assert.deepEqual(f.calls.slice(n0), []);
+  assert.equal(c.state.error, "ui-token");
 });
