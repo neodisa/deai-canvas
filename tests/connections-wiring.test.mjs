@@ -650,3 +650,10 @@ test("налаштування «Режим агента»: мертвий то�
   assert.match(body, /if \(!agmUiDead\(e\) && seq !== agmRt\.seq\) return;/, "стара відповідь відкидається, мертвий токен — завжди кінець");
   assert.match(body, /if \(agmRt\.data === null && !agmRt\.failed\) \{ agmRt\.failed = true; repaintSettingsSec\('agent'\); \}/);
 });
+
+test("налаштування «Режим агента»: `loadConn` (повтор, перевірка модуля, перемикання простору…) питає середовище лише коли показано розділ «Режим агента»; знімок для перемальовки бачить `warning` і `claude.tested`", () => {
+  const body = fnc("loadConn");
+  assert.match(body, /\n {2}if \(connSec === 'agent'\) agmRtLoad\(true\);\n/, "свіже читання (запуск `claude`) лише в розділі «Режим агента»");
+  assert.equal((body.match(/agmRtLoad\(/g) || []).length, 1, "жодного безумовного читання");
+  assert.match(src, /const rtSig = \(d\) => JSON\.stringify\(d \? \[[^\]]*d\.claude\?\.tested[^\]]*d\.warning[^\]]*\] : null\);/, "змінене попередження перемальовується без перезавантаження");
+});
