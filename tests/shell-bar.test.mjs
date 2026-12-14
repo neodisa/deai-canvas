@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { barModel } from "../app/bar-model.js";
-import { barHTML, initials, trashLeft } from "../app/shell-bar.js";
+import { barHTML, barFocusSelector, initials, trashLeft } from "../app/shell-bar.js";
 import { DICT, setLang, t } from "../app/i18n.js";
 
 const S = (o = {}) => ({
@@ -1247,4 +1247,13 @@ test("крапка в рядку: рядок із полем назви й пи�
     assert.doesNotMatch(h, /data-act="itpub" data-val="it1"/, "у рядку правки крапки нема");
     assert.equal((h.match(/class="it-pub[ "]/g) || []).length, 2, "решта двох рядків — з крапкою");
   }
+});
+
+test("ключ фокуса смуги: тег і data-* ідентичність; лапка екранується; без data-* або без елемента — null", () => {
+  const el = (tag, attrs) => ({ localName: tag, getAttribute: (a) => (Object.hasOwn(attrs, a) ? attrs[a] : null) });
+  assert.equal(barFocusSelector(el("button", { "data-act": "itpub", "data-val": "it1", class: "x" })), 'button[data-act="itpub"][data-val="it1"]');
+  assert.equal(barFocusSelector(el("button", { "data-dd": "iter" })), 'button[data-dd="iter"]');
+  assert.equal(barFocusSelector(el("input", { "data-val": 'a"b\\c' })), 'input[data-val="a\\"b\\\\c"]');
+  assert.equal(barFocusSelector(el("div", {})), null);
+  assert.equal(barFocusSelector(null), null);
 });

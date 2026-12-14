@@ -291,8 +291,11 @@ test("крапка «у превʼю» в рядку: лише позначає 
   const dot = (id) => page.locator(`#bar .it-row[data-it="${id}"] .it-pub`);
   assert.equal(await page.locator("#bar .it-row .dd-marks .dot--ok").count(), 0, "позначка в .dd-marks замінена кнопкою");
   const want1 = !before.it1;
+  await page.evaluate(() => { window.__frameLoads = 0; document.getElementById("frame").addEventListener("load", () => { window.__frameLoads += 1; }); });
   await dot("it1").click();
   await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it1"] .it-pub')?.classList.contains("on") === on, want1);
+  /* Перемикання перезавантажує рамку, а її `load` ще раз малює смугу: фокус на крапці мусить пережити й це. Чекаємо перезавантаження за умовою (не всі прогони його мають — тоді просто йдемо далі). */
+  await page.waitForFunction(() => window.__frameLoads > 0, null, { timeout: 4000 }).catch(() => {});
   const after = await pubs();
   assert.equal(after.it1, want1, "Іт.1 не змінилась на сервері");
   assert.equal(after.it2, before.it2, "Іт.2 чіпати не можна");
@@ -317,6 +320,8 @@ test("крапка «у превʼю» в рядку: лише позначає 
   const c0 = await agree();
   await page.click('#bar .dd--right [data-act="togglepub"]');
   await openList(page);
+  await page.waitForFunction((on) => document.querySelector('#bar .it-row[data-it="it2"] .it-pub')?.classList.contains("on") === on, !c0, { timeout: 8000 })   // перемикання з меню ще летить: чекаємо за умовою, а не читаємо відразу
+    .catch(() => {});
   assert.equal(await dot("it2").evaluate((e) => e.classList.contains("on")), !c0, "крапка поточного рядка не пішла за меню");
   assert.equal((await pubs()).it2, !c0);
   await dot("it2").click();
@@ -341,4 +346,17 @@ test("крапка «у превʼю»: подвійний клік — одне
   await page.waitForTimeout(400);                                  // запас: другий запит, якби він був, уже б вилетів і ліг
   assert.equal(toggles.length, 1, `запитів перемикання: ${toggles.length}`);
   assert.equal((await pubs()).it1, !before.it1, "Іт.1 мала перемкнутись рівно один раз");
+});
+
+test("смуга не краде фокус: фокус поза нею (навіть на елементі з таким самим ключем) переживає перезавантаження рамки на місці", async (t) => {
+  const { page } = await boot(t, { count: 2 });
+  await page.evaluate(() => {
+    const x = document.createElement("button");
+    x.id = "outside-focus"; x.setAttribute("data-dd", "iter"); x.textContent = "x";   // ключ збігається з кнопкою переліку ітерацій у смузі
+    document.body.append(x); x.focus();
+    window.__frameLoads = 0; document.getElementById("frame").addEventListener("load", () => { window.__frameLoads += 1; });
+    document.getElementById("frame").contentWindow.location.reload();
+  });
+  await page.waitForFunction(() => window.__frameLoads > 0, null, { timeout: 10000 });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "outside-focus", "фокус поза смугою лишився на місці");
 });

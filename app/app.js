@@ -37,7 +37,7 @@ import { apiProblem } from './api-guard.js';
 import { barModel } from './bar-model.js';
 import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
-import { barHTML } from './shell-bar.js';
+import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
 import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, tabCounts, tabOfKey, tabForSearch, OWNER_AUTHOR } from './flow-edits-view.js';
 import { createEditController } from './flow-commit.js';
@@ -1646,6 +1646,7 @@ function paintBar() {
   const spFresh = openDd === 'space' && !spaceDdWasOpen;
   spaceDdWasOpen = openDd === 'space';
   const a0 = document.activeElement;
+  const barFocus = a0 && a0 !== document.body && bar.contains(a0) ? barFocusSelector(a0) : null;   // фокус СТОЯВ у смузі: після перемальовки (опит, `load` рамки) повертаємо його на такий самий новий вузол
   const tplFoc = a0 && a0.dataset && a0.dataset.f && bar.contains(a0) && a0.closest('.tpl-ed')
     ? { f: a0.dataset.f, a: a0.selectionStart, b: a0.selectionEnd } : null;
   const st = barState();
@@ -1664,6 +1665,7 @@ function paintBar() {
       try { inp.setSelectionRange(renKeep.a, renKeep.b); } catch { /* поле без виділення */ }
     }
   }
+  if (barFocus && (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected)) bar.querySelector(barFocus)?.focus({ preventScroll: true });   // фокус пропав разом зі старим вузлом; чужий фокус (поза смугою) не забираємо
   /* Меню рядка ітерації — праворуч від переліку на висоті рядка (`position:fixed`, не обрізається прокруткою `.dd`). */
   const itm = bar.querySelector('.dd--itmenu');
   if (itm) {
