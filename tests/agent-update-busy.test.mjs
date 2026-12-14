@@ -238,7 +238,7 @@ test("діалог при відкритті читає `idleUpdate` з легк
 });
 
 test("кнопки «Оновити, коли закінчать» і «Зупинити й оновити» — submit: відправка без кліку (Enter, `requestSubmit()`) ніколи не стає «Зупинити», а старий маршрут `update-apply` для діалогу агентів не запускається", () => {
-  const i = appJs.indexOf("if (agentsAct || agentsMode) { const act = agentsAct || 'idle'; agentsAct = ''; return agentsUpdate(act, info, status, ctl); }");
+  const i = appJs.indexOf("if (clicked || agentsMode) { return agentsUpdate(clicked || 'idle', info, status, ctl); }");
   assert.ok(i > 0, "без кліку — як «Оновити, коли закінчать»");
   const j = appJs.indexOf("if (agentsDialog) return idleManual ? t('upRestartManual') : t('upApplying');", i);
   assert.ok(j > i, "діалог агентів без дій не йде в старий шлях");
@@ -251,4 +251,24 @@ test("назва задачі для тосту: лише поточний пр�
   const i = fn.indexOf("if (!mine) return '';");
   assert.ok(i > 0, "чужий простір — одразу порожньо");
   assert.ok(i < fn.indexOf("tabs.find"), "перед пошуком по вкладках");
+});
+
+test("діалог агентів сторінку сам НЕ перезавантажує: новий процес — «Оновлення встановлено» й той самий тост «Оновити сторінку», що в наглядача; текст лишається в сховищі", () => {
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.doesNotMatch(fn, /location\.reload\(/);
+  assert.match(fn, /if \(out\.step === 'reload'\) \{ status\(t\('upDone'\)\); agmStale\(\); return undefined; \}/);
+  assert.match(fn, /agmApplyBack\(agm, true\);/, "текст лишається в сховищі до перезавантаження, яке робить сама людина");
+});
+
+test("тексти черги не губляться, коли сховища нема: свій текст іде просто в поле живого контролера", () => {
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /catch \(e\) \{[^\n]*`\$\{x\.space\}\|\$\{x\.task\}` === agm\?\.key[^\n]*if \(b\?\.text\) agm\.prefill\(b\.text\);/);
+});
+
+test("вибір дії не лишається «Зупинити»: `agentsAct` скидається на вході в `onSubmit`, до будь-якого `await`", () => {
+  const i = appJs.indexOf("async onSubmit(_values, ctl) {\n");
+  assert.ok(i > 0);
+  const body = appJs.slice(i, appJs.indexOf("if (clicked || agentsMode)", i));
+  assert.match(body, /const clicked = agentsAct;\n\s*agentsAct = '';/);
+  assert.match(appJs, /if \(clicked \|\| agentsMode\) \{ return agentsUpdate\(clicked \|\| 'idle', info, status, ctl\); \}/);
 });

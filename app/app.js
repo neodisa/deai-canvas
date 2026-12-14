@@ -5155,13 +5155,13 @@ async function agentsUpdate(kind, info, status, ctl) {
     if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));
     return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');
   }
-  if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { /* без сховища тексти лишились б лише в діалозі */ } }
+  if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { const b = (Array.isArray(r?.back) ? r.back : []).find((x) => `${x.space}|${x.task}` === agm?.key); if (b?.text) agm.prefill(b.text); /* без сховища зберегти можна лише текст відкритої задачі: він іде просто в її поле, чужі не збережуть */ } }
   if (r?.waiting) { agmApplyBack(agm); watchIdleUpdate(prevBoot, info.latest); agmNote(t('upAgents_waiting')); return undefined; }
   agmApplyBack(agm, true);
   status(t('upApplying'));
   const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS, (p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying')));
   status('');
-  if (out.step === 'reload') { status(t('upDone')); location.reload(); return undefined; }
+  if (out.step === 'reload') { status(t('upDone')); agmStale(); return undefined; }   // сторінку сам НЕ перезавантажуємо (чернетки й набране в полях живуть у памʼяті): той самий тост «Оновити сторінку», що в наглядача; текст лишається в сховищі
   agmDropBack(agm);
   if (out.step === 'refused') { pollUpdate(); idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); return idleErrText(out.code, info.latest); }
   if (out.step === 'manual') { ctl?.form?.querySelectorAll('[data-up-act], button[data-a="ok"]').forEach((el) => el.setAttribute('hidden', '')); return t('upRestartManual'); }
@@ -5288,8 +5288,10 @@ async function openUpdateDialog(anchor = null) {
         loadNotes();
       },
       async onSubmit(_values, ctl) {
+        const clicked = agentsAct;
+        agentsAct = '';   // скидається одразу, до будь-якого `await`: пізніший програмний submit не підхопить застаріле «Зупинити»
         /* Дві дії — submit-кнопки, а `askForm` не каже, яка саме: її запамʼятав клік (`agentsAct`). Відправка без кліку (`requestSubmit()`) ніколи не стає «Зупинити»: це «Оновити, коли закінчать»; діалог агентів без дій у старий шлях `update-apply` не йде. */
-        if (agentsAct || agentsMode) { const act = agentsAct || 'idle'; agentsAct = ''; return agentsUpdate(act, info, status, ctl); }
+        if (clicked || agentsMode) { return agentsUpdate(clicked || 'idle', info, status, ctl); }
         if (agentsDialog) return idleManual ? t('upRestartManual') : t('upApplying');
         status(t('upApplying'));
         /* Свіжий `boot` ПЕРЕД запитом: стан із моменту відкриття діалогу міг застаріти (сервер перезапускали вручну), і тоді опит
