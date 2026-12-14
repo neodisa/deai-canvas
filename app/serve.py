@@ -7345,7 +7345,9 @@ class Handler(SimpleHTTPRequestHandler):
         (оболонку не вбудовує ніхто в цьому репо: рамки лише `/commented`, `/it-assets` і UI модулів)."""
         with open(os.path.join(APP_DIR, 'index.html'), encoding='utf-8') as f:
             html = f.read()
-        if self.headers.get('Sec-Fetch-Dest') == 'document':
+        # Навігація браузера: `Sec-Fetch-Dest: document`, а коли оболонку тягне service worker (`app/sw.js`, після першого візиту — завжди) — `Sec-Fetch-Mode: navigate` при
+        # `Dest: empty`. Заголовки ставить лише браузер; скрипт сторінки (`fetch`: режим `cors`) їх підробити не може, а навігація в рамку (`iframe`, `frame`, `object`, `embed`) має інший `Dest`.
+        if self.headers.get('Sec-Fetch-Dest') == 'document' or (self.headers.get('Sec-Fetch-Mode') == 'navigate' and self.headers.get('Sec-Fetch-Dest') == 'empty'):
             html = html.replace('</head>', f'<meta name="deai-ui" content="{UI_TOKEN}">\n</head>', 1)
         body = html.encode('utf-8')
         self.send_response(200)
