@@ -36,6 +36,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
       throw new AgentError(res.status, "ui-token", data);
     }
     if (!res.ok || (data && data.ok === false)) throw new AgentError(res.status, data && data.error, data);
+    if (data === null) throw new AgentError(res.status, "bad-body", null);   // кожен маршрут агента відповідає JSON: порожня чи не-JSON відповідь 200 — це збій, не успіх
     return data;
   }
 
@@ -55,7 +56,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
      * і відкриває знову, коли знову видима (так само з локальним `reset`: оболонка перечитує пачку й острівець). → `close()`.
      */
     stream(task, chat, onEvent) {
-      let es = null, closed = false, tries = 0, timer = null, parked = false, hiddenTimer = null;
+      let es = null, closed = false, tries = 0, timer = null, parked = false, hiddenTimer = null, gen = 0;   // gen — покоління: паркування робить застарілим пробне читання, що ще летить
       const emit = (ev) => { try { onEvent(ev); } catch { /* зіпсований кадр не валить потік */ } };
       const open = () => {
         es = new EventSourceCtor(`${taskUrl(task, "events")}?chat=${encodeURIComponent(chat)}&token=${encodeURIComponent(token || "")}`);
@@ -73,6 +74,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
         if (tries >= MAX_RECONNECTS) { emit({ type: "state", state: "error", local: true }); return; }   // `local`: не подія сервера — потік здався
         const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** tries);
         tries += 1;
+        const my = gen;
         timer = setTimer(async () => {
           timer = null;
           if (closed) return;
@@ -80,7 +82,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
             if (e && e.code === "ui-token") { if (!closed) emit({ type: "stale" }); return; }   // токен застарів: нове з'єднання знову дістало б 403, лише перезавантаження сторінки допоможе
             /* канвас ще не піднявся: спробуємо далі */
           }
-          if (closed) return;
+          if (closed || my !== gen) return;   // поки летіло пробне читання, вкладку припаркували (і, може, вже відкрили знову): цей повтор застарів
           emit({ type: "reset", local: true });
           open();
         }, delay);
@@ -90,6 +92,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
         hiddenTimer = null;
         if (closed || parked || !hidden()) return;
         parked = true;
+        gen += 1;
         if (timer != null) { clearTimer(timer); timer = null; }
         if (es) { es.close(); es = null; }
       };
@@ -110,6 +113,5 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
         if (es) es.close();
       };
     },
-    token: () => token,
   };
 }

@@ -236,3 +236,56 @@ test("кожен тип події, який віддає сервер, має �
   assert.deepEqual([...sent].filter((t) => !EVENT_TYPES.includes(t)), []);
   assert.deepEqual(EVENT_TYPES.filter((t) => !sent.has(t) && t !== "reset"), [], "слухач для типу, якого сервер не шле, — це лишній слух: перевірте A2");
 });
+
+// ── пробне читання, що ще летить, коли вкладку паркують (I-1): його відповідь не має права відкривати потік ──
+function pendingProbeRig() {
+  FakeES.all = [];
+  const timers = [];
+  const doc = fakeDoc();
+  let resolveProbe = null;
+  let stale = 0;
+  const client = createClient({
+    fetchFn: () => new Promise((resolve) => { resolveProbe = () => resolve(reply(200, { ok: true, busy: 0 })); }), EventSourceCtor: FakeES, readToken: () => "tok-1", onStale: () => { stale += 1; }, doc,
+    setTimer: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length - 1; }, clearTimer: (h) => { timers[h].live = false; },
+  });
+  const got = [];
+  const close = client.stream("t1", "a-1", (ev) => got.push(ev));
+  const fireLast = () => { const t = timers.filter((x) => x.live).pop(); t.live = false; return t.fn(); };
+  return { got, close, doc, timers, fireLast, resolve: () => resolveProbe() };
+}
+
+test("пробне читання, що летить, поки вкладку паркують, потоку не відкриває", async () => {
+  const r = pendingProbeRig();
+  FakeES.last.readyState = 2; FakeES.last.onerror();
+  const retrying = r.fireLast();                                 // таймер повтору спрацював: проба летить
+  r.doc.hidden = true; r.doc.fn();
+  r.fireLast();                                                  // таймер паркування
+  r.resolve();
+  await retrying;
+  assert.equal(FakeES.all.length, 1, "новий потік не відкрито");
+  assert.deepEqual(r.got, [], "після паркування reset не йде");
+  assert.ok(FakeES.all.every((e) => e.closed));
+});
+
+test("після паркування й повернення вкладки старе пробне читання другого потоку не відкриває", async () => {
+  const r = pendingProbeRig();
+  FakeES.last.readyState = 2; FakeES.last.onerror();
+  const retrying = r.fireLast();
+  r.doc.hidden = true; r.doc.fn();
+  r.fireLast();
+  r.doc.hidden = false; r.doc.fn();
+  assert.equal(FakeES.all.length, 2, "повернення відкрило рівно один потік");
+  assert.deepEqual(r.got, [{ type: "reset", local: true }]);
+  r.resolve();
+  await retrying;
+  assert.equal(FakeES.all.length, 2, "старе пробне читання нового потоку не відкрило");
+  assert.equal(FakeES.all.filter((e) => !e.closed).length, 1);
+  assert.deepEqual(r.got, [{ type: "reset", local: true }], "другого reset нема");
+});
+
+test("відповідь 200 без JSON — збій `bad-body`, а не успіх", async () => {
+  let stale = 0;
+  const client = createClient({ fetchFn: async () => ({ status: 200, ok: true, json: async () => { throw new SyntaxError("no json"); } }), EventSourceCtor: FakeES, readToken: () => "t", onStale: () => { stale += 1; }, doc: null });
+  await assert.rejects(() => client.machineGet("runtime"), (e) => e instanceof AgentError && e.code === "bad-body" && e.status === 200);
+  assert.equal(stale, 0);
+});
