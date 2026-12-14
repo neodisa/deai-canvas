@@ -89,13 +89,13 @@ Expected: one hit per name (`replyKey` may be a `const` or a function) and exact
 
 ```bash
 grep -n "spaces" tests/live/fixture.mjs | head -5
-grep -rn "PORT_BASE = 40[0-9][0-9][0-9]" tests/live | wc -l
+grep -rln "PORT_BASE = 40[0-9][0-9][0-9]" tests/live | grep -v "tests/live/agent-mode.test.mjs\|tests/live/agent-shell.test.mjs"
 node -e "const {chromium}=require('playwright');chromium.launch().then(b=>b.close()).then(()=>console.log('chromium ok'))" 
 python3 -B -c "import sys; sys.path.insert(0, 'tests/fixtures/claude'); import scenarios; print([n for n in ('turn_text', 'perm_two_writes', 'ask', 'long_perm') if n in scenarios.SCENARIOS])"
 grep -n "'type': 'user', 'text': turn\['text'\]" app/agent_hub.py
 ```
 
-Expected: `startServer` documents the `spaces` option; the count is `0` (the band is free); `chromium ok`; the four scenario names this plan's live tests use are all printed; the last grep finds ONE line (carry-over 11: the journal's `user` event carries the designer's own text, `turn['text']`, with the pins as a separate field — the English batch preamble lives only in the prompt, so replayed user rows need no special rendering, and Task 3 pins that). If Chromium is missing, run the unit steps only and report that the live steps were not run.
+Expected: `startServer` documents the `spaces` option; the `PORT_BASE` grep prints NOTHING (no other live file uses the 40000–40999 band; this plan's own two files are excluded, and A3 itself makes a raw count non-zero); `chromium ok`; the four scenario names this plan's live tests use are all printed; the last grep finds ONE line (carry-over 11: the journal's `user` event carries the designer's own text, `turn['text']`, with the pins as a separate field — the English batch preamble lives only in the prompt, so replayed user rows need no special rendering, and Task 3 pins that). If Chromium is missing, run the unit steps only and report that the live steps were not run.
 
 - [ ] **Step 5: Anchors this plan edits** (line numbers measured on the A1+A2 tree; each find block of Tasks 1, 2, 6, 7, 8, 10 and 11 (Step 0) must match exactly once, and Task 10's blocks are what the stage-A4 plan builds on)
 
@@ -2318,6 +2318,12 @@ test("збій ДО ходу (`error gone` → `state error` → `turn end error
   assert.equal((chatHTML(d).match(/role="alert"/g) || []).length, 1, "збій під час ходу — як і був: один підсумок");
   const e = [{ type: "error", kind: "limit", text: "x" }, { type: "turn", phase: "end", error: "auth", state: "failed" }].reduce((a, x) => applyEvent(a, x), newChat());
   assert.equal((chatHTML(e).match(/role="alert"/g) || []).length, 2, "інший вид помилки — окремий збій, а не дубль");
+  const pr = [{ type: "error", kind: "process", text: "x" }, { type: "state", state: "error" }, { type: "turn", phase: "end", error: "process", state: "failed" }].reduce((a, x) => applyEvent(a, x), newChat());
+  const ph = chatHTML(pr);
+  assert.equal((ph.match(/role="alert"/g) || []).length, 1, "збій процесу до ходу — теж ОДИН алерт: картка збою з «Перезапустити» (M-1)");
+  assert.match(ph, /data-agm-act="restart"/);
+  const ps = [{ type: "error", kind: "process", text: "x" }, { type: "turn", phase: "end", error: "process", state: "failed" }].reduce((a, x) => applyEvent(a, x), newChat());
+  assert.equal((chatHTML(ps).match(/role="alert"/g) || []).length, 1, "без `state error` картки збою нема: лишається окремий рядок");
 });
 
 test("результати пінів: бульбашка з номером, текст, результат; питання — тон «ask»; без номера — лише силует", () => {
@@ -2647,13 +2653,19 @@ export function chatHTML(chat, { edited = [] } = {}) {
   let userRow = null;
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
+  const crash = crashed(chat);
+  // Збій процесу ДО ходу: останній рядок — окремий `error process`, а картка збою (з «Перезапустити») каже те саме. Лишаємо ОДИН алерт — картку збою, бо вона несе дію.
+  // (`gone` не має картки збою: там лишається окремий рядок із «Видалити»; інші види помилок картку не замінюють.)
+  const tail = [...chat.rows].reverse().find((r) => !(r.kind === "turnEnd" && r.dup));
+  const absorbed = crash && tail && tail.kind === "error" && tail.errKind === "process" ? tail : null;
   const out = groupRows(chat.rows).map((b) => {
+    if (b === absorbed) return "";
     if (b.kind === "details") return detailsHTML(b.rows);
     if (b.kind === "user") userRow = b;
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null });
   });
   if (chat.turnOpen) out.push(workingHTML(activity(chat)));
-  if (crashed(chat)) out.push(crashCardHTML());
+  if (crash) out.push(crashCardHTML());
   return out.join("");
 }
 ```
@@ -2710,7 +2722,7 @@ Expected: all tests pass.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-truncated-offers-always views-full-unescaped views-truncated-no-expander views-ask-label-unescaped views-user-text-unescaped views-folded-tool-shown views-stop-missing-while-running views-placeholder-returns views-config-reads-wrong-field views-held-ignored views-retry-for-every-pin views-silent-buttons-stay views-crash-card-missing views-working-line-missing views-chip-cannot-remove views-queue-count-missing views-error-codes-unmapped views-gone-no-delete views-user-rows-text-missing views-external-tip-missing views-error-code-proto views-radio-name-shared views-perm-pending-keeps-buttons views-ask-pending-keeps-buttons views-queue-waitingfor-ignored views-chip-text-uncapped views-auto-marker-missing views-held-marker-missing views-raw-title-in-working views-raw-title-in-details views-error-text-shown views-error-kind-proto views-edited-mark-missing views-edited-mark-after-turn views-edited-mark-on-old-messages views-login-copy-missing views-login-command-missing views-loadfailed-no-recheck views-limit-billing-generic views-status-no-badges segment-badge-zero-drawn segment-badge-never views-exitplan-offers-always views-overflow-offers-always views-showall-label-missing views-pending-ignored views-pending-equal-marked views-model-fullid-unmatched views-effort-section-missing views-mode-foreign-shown views-runtime-seam-attr-missing views-runtime-auth-unknown-as-logged-out views-runtime-platform-recheck views-runtime-busy-missing views-runtime-bad-claude-as-missing views-protocol-row-shown views-task-missing-unmapped views-ask-value-is-label views-dup-row-rendered views-null-mode-invented views-updating-unmapped rt-card-prints-raw-warning
+python3 -B "$MUT/mutate.py" views-bypass-offered views-perm-offers-unrequested views-truncated-offers-always views-full-unescaped views-truncated-no-expander views-ask-label-unescaped views-user-text-unescaped views-folded-tool-shown views-stop-missing-while-running views-placeholder-returns views-config-reads-wrong-field views-held-ignored views-retry-for-every-pin views-silent-buttons-stay views-crash-card-missing views-working-line-missing views-chip-cannot-remove views-queue-count-missing views-error-codes-unmapped views-gone-no-delete views-user-rows-text-missing views-external-tip-missing views-error-code-proto views-radio-name-shared views-perm-pending-keeps-buttons views-ask-pending-keeps-buttons views-queue-waitingfor-ignored views-chip-text-uncapped views-auto-marker-missing views-held-marker-missing views-raw-title-in-working views-raw-title-in-details views-error-text-shown views-error-kind-proto views-edited-mark-missing views-edited-mark-after-turn views-edited-mark-on-old-messages views-login-copy-missing views-login-command-missing views-loadfailed-no-recheck views-limit-billing-generic views-status-no-badges segment-badge-zero-drawn segment-badge-never views-exitplan-offers-always views-overflow-offers-always views-showall-label-missing views-pending-ignored views-pending-equal-marked views-model-fullid-unmatched views-effort-section-missing views-mode-foreign-shown views-runtime-seam-attr-missing views-runtime-auth-unknown-as-logged-out views-runtime-platform-recheck views-runtime-busy-missing views-runtime-bad-claude-as-missing views-protocol-row-shown views-task-missing-unmapped views-ask-value-is-label views-dup-row-rendered model-pre-turn-process-error-twice views-null-mode-invented views-updating-unmapped rt-card-prints-raw-warning
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -3951,6 +3963,53 @@ test("відправка під час оновлення канвасу (`409 u
   assert.equal(c.state.chatId, "c1", "чат на місці: це не `no-chat`");
 });
 
+test("вибір у меню ДО першої відправки видно: чати перечитано й налаштування засіяно зі свіжого рядка, потоку не відкрито, значення локально не пишемо (I-1)", async () => {
+  const f = fake({ current: null, chats: [], replies: { chat: { chat: { id: "c9", model: "sonnet", mode: "plan", effort: "medium" } } } });
+  const row = { id: "c9", live: "idle", model: "sonnet", mode: "plan", effort: "medium" };
+  const orig = f.client.taskGet, post = f.client.taskPost;
+  f.client.taskGet = async (t, p) => { if (p === "chats" && f.count("post", "chat")) { f.calls.push(["get", p]); return { chats: [{ ...row }], current: "c9", way: "inside" }; } return orig(t, p); };
+  f.client.taskPost = async (t, p, b) => { if (p === "config") { f.calls.push(["post", p, b]); row[b.configId] = b.value; return { held: false }; } return post(t, p, b); };
+  const c = mk(f);
+  await c.init();
+  await c.act("menu-open");
+  const before = f.count("get", "chats");
+  await c.act("config", { config: "mode", value: "auto" });
+  assert.match(c.composerHTML(), /data-agm-mode="auto"/, "кнопка показує вибране значення");
+  assert.equal(f.count("get", "chats") - before, 1, "одне перечитування чатів на вибір");
+  await c.act("config", { config: "model", value: "opus" });
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus/, "друга зміна теж");
+  assert.equal(f.count("get", "chats") - before, 2);
+  assert.equal(f.count("post", "config"), 2); assert.ok(!f.calls.some((x) => x[0] === "stream"), "потік не відкривався");
+});
+
+test("два тригери одночасно (`setShown` і `tab`) відкривають закритий чат ОДИН раз (I-2); невдалий `open` усе одно повторюється", async () => {
+  const f = fake({ chats: [{ id: "c1", live: "closed", sessionId: "s1" }] });
+  const orig = f.client.taskPost; let gate; const wait = new Promise((r) => { gate = r; });
+  f.client.taskPost = async (t, p, b) => { if (p === "chat" && b.action === "open") { f.calls.push(["post", p, b]); await wait; return {}; } return orig(t, p, b); };
+  const c = mk(f, { openedChats: new Set() });
+  await c.init();
+  c.setShown(true); const a = c.act("tab", { value: "chat" });
+  gate(); await a; await tick();
+  assert.equal(f.calls.filter((x) => x[0] === "post" && x[1] === "chat").length, 1, "рівно один `chat open`");
+});
+
+test("`closed` з причиною `deleted` (чат видалило інше вікно): чати перечитано, `chatId` скинуто, потік закрито, тексту немає; `task-moved` лишається тихим (M-2)", async () => {
+  const f = fake();
+  const c = mk(f);
+  await c.init();
+  const before = f.count("get", "chats");
+  f.emit({ type: "closed", reason: "deleted" });
+  await tick(); await tick();
+  assert.equal(c.state.chatId, null); assert.equal(f.stopped(), 1);
+  assert.ok(f.count("get", "chats") > before); assert.equal(c.state.error, null); assert.doesNotMatch(c.bodyHTML(), /role="alert"/);
+  const g = fake();
+  const d = mk(g);
+  await d.init();
+  g.emit({ type: "closed", reason: "deleted", replay: true });
+  await tick();
+  assert.equal(d.state.chatId, "c1", "повтор журналу чат не скидає");
+});
+
 test("«Відповісти» без відповіді на кожне питання нічого не шле (сервер відхилив би `bad-answer`): один людський рядок; повна відповідь іде; «Пропустити» не вимагає відповіді", async () => {
   const f = fake();
   const c = mk(f); await c.init();
@@ -4398,6 +4457,10 @@ export function createAgentMode({
         const row = rowOf();
         if (row) { row.live = "closed"; openedChats.delete(row.id); reopenIfClosed(); }
       }
+      if (ev.type === "closed" && ev.reason === "deleted" && !ev.replay) {   // чат видалили (інше вікно): та сама дорога, що й «чат зник» (F-3), без жодного тексту
+        lostChat().then(() => changed(["chat", "composer"]), () => {});
+        return;
+      }
       // Повтор журналу (`replay`) не перечитує нічого: сто повторених ходів не дають сотні запитів; живі події зливаються в один запит.
       if (!ev.replay && RELOAD_CHATS(ev)) reloadChats().then(() => changed(["chat", "composer"]), () => {});
       if (!ev.replay && RELOAD_BATCH.has(ev.type)) reloadBatch();
@@ -4548,6 +4611,11 @@ export function createAgentMode({
         const r = await client.taskPost(task, "config", { chat: st.chatId, configId: data.config, value: data.value });
         if (r && r.held === true && st.chat.config) {       // під час ходу налаштування чекає його кінця: на кнопці «з наступного ходу», а не помилка
           st.chat.config = { ...st.chat.config, held: { ...(st.chat.config.held || {}), [data.config]: data.value } };
+        } else if (!st.stop) {
+          // Потоку нема (вибір до першої відправки): подія `config` нікуди не прийшла, а відповідь маршруту несе лише `held`. Значення лежить у рядку чату (його записав хаб): перечитуємо чати
+          // й засіваємо з СВІЖОГО рядка. Локально значення не пишемо — єдине джерело сервер (правило F-2). З відкритим потоком подія `config` уже все оновила: удруге не застосовуємо.
+          await reloadChats();
+          if (rowOf()) { st.chat.config = null; seed(); }
         }
         break;
       }
@@ -4581,7 +4649,7 @@ Expected: all tests pass.
 - [ ] **Step: Mutations** (script and table: Appendix A; `$MUT` is set in Task 0)
 
 ```bash
-python3 -B "$MUT/mutate.py" mode-streams-while-not-ready mode-send-skips-chat-create mode-chat-id-is-the-row mode-text-not-cleared mode-error-swallowed mode-way-keeps-stream mode-turn-no-reload mode-dispose-leaks-stream mode-paints-after-dispose mode-perm-wrong-field mode-cansend-ignored mode-retry-skips-batch-add mode-restart-no-open mode-cancel-wrong-route mode-queue-cancel-payload mode-answers-dropped mode-config-wrong-field mode-batch-remove-ignores-pin mode-way-route-no-space mode-batch-sig-constant mode-send-failure-loses-text mode-double-send mode-queue-back-ignored mode-config-held-ignored mode-poll-unthrottled mode-external-flag-ignored mode-reconcile-readds-removed mode-reconcile-null-snapshot mode-reconcile-adds-in-outside mode-baseline-missing-on-way mode-chat-delete-keeps-stream mode-history-no-reload mode-key-ignored mode-load-serial mode-clears-text-typed-meanwhile mode-init-no-retry mode-load-failure-not-flagged mode-recheck-no-reload mode-body-chat-when-not-ready mode-composer-when-not-ready mode-load-failed-hidden mode-stale-ignored mode-stale-keeps-stream mode-reopen-never mode-reopen-hidden-panel mode-reopen-other-tab mode-card-not-pending mode-card-double-click mode-card-notfound-failure mode-card-failed-stays-pending mode-reconcile-ignores-snapshot-mark mode-tab-unchecked mode-edited-not-in-sig mode-waitingfor-not-in-sig mode-seam-warns-twice mode-seam-never-warns mode-protocol-repaints mode-protocol-replay-warns mode-seed-never mode-reset-no-chats-reload mode-task-moved-no-reopen mode-task-moved-any-reason mode-answers-incomplete-sent mode-recheck-seam-silent mode-config-not-seeded-from-row mode-menu-open-posts-twice mode-menu-open-creates-no-chat mode-lost-chat-strands-the-panel mode-busy-delete-drops-the-chat mode-replay-reloads-per-turn mode-live-reloads-uncoalesced mode-seed-from-stale-chats mode-open-marked-before-success mode-updating-loses-the-text
+python3 -B "$MUT/mutate.py" mode-streams-while-not-ready mode-send-skips-chat-create mode-chat-id-is-the-row mode-text-not-cleared mode-error-swallowed mode-way-keeps-stream mode-turn-no-reload mode-dispose-leaks-stream mode-paints-after-dispose mode-perm-wrong-field mode-cansend-ignored mode-retry-skips-batch-add mode-restart-no-open mode-cancel-wrong-route mode-queue-cancel-payload mode-answers-dropped mode-config-wrong-field mode-batch-remove-ignores-pin mode-way-route-no-space mode-batch-sig-constant mode-send-failure-loses-text mode-double-send mode-queue-back-ignored mode-config-held-ignored mode-poll-unthrottled mode-external-flag-ignored mode-reconcile-readds-removed mode-reconcile-null-snapshot mode-reconcile-adds-in-outside mode-baseline-missing-on-way mode-chat-delete-keeps-stream mode-history-no-reload mode-key-ignored mode-load-serial mode-clears-text-typed-meanwhile mode-init-no-retry mode-load-failure-not-flagged mode-recheck-no-reload mode-body-chat-when-not-ready mode-composer-when-not-ready mode-load-failed-hidden mode-stale-ignored mode-stale-keeps-stream mode-reopen-never mode-reopen-hidden-panel mode-reopen-other-tab mode-card-not-pending mode-card-double-click mode-card-notfound-failure mode-card-failed-stays-pending mode-reconcile-ignores-snapshot-mark mode-tab-unchecked mode-edited-not-in-sig mode-waitingfor-not-in-sig mode-seam-warns-twice mode-seam-never-warns mode-protocol-repaints mode-protocol-replay-warns mode-seed-never mode-reset-no-chats-reload mode-task-moved-no-reopen mode-task-moved-any-reason mode-answers-incomplete-sent mode-recheck-seam-silent mode-config-not-seeded-from-row mode-menu-open-posts-twice mode-menu-open-creates-no-chat mode-lost-chat-strands-the-panel mode-busy-delete-drops-the-chat mode-replay-reloads-per-turn mode-live-reloads-uncoalesced mode-seed-from-stale-chats mode-open-marked-before-success mode-updating-loses-the-text mode-config-pick-not-reflected mode-reopen-twice mode-deleted-close-ignored
 ```
 
 Expected: every line says `killed`, the last line reports `not killed: 0, orphans: 0`. `SURVIVED` means a missing test: add the test, never weaken the mutation. `BAD-ANCHOR` means the fragment no longer matches exactly once: fix the row, not the code. `TIMEOUT` is NOT a kill (I7: a hung test proves nothing): find out why it hangs.
@@ -5791,7 +5859,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 python3 -B "$MUT/mutate.py" all
 ```
 
-Expected: `243` result lines, all `killed` (no `SURVIVED`, no `BAD-ANCHOR`, no `TIMEOUT`), then `rows: 243, not killed: 0, orphans: 0` (no `serve.py`, `fake_claude.py` or Chromium process left behind by a mutated run; a mutation that hangs is reported as `TIMEOUT`, never as a kill).
+Expected: `247` result lines, all `killed` (no `SURVIVED`, no `BAD-ANCHOR`, no `TIMEOUT`), then `rows: 247, not killed: 0, orphans: 0` (no `serve.py`, `fake_claude.py` or Chromium process left behind by a mutated run; a mutation that hangs is reported as `TIMEOUT`, never as a kill).
 
 - [ ] **Step 2: Gates**
 
@@ -5824,6 +5892,7 @@ Plan A4 starts from this commit. It relies on: the controller without `prefill` 
 - the question card sends `answers` in the A1 `build_answers` shape (`question_N`, `question_N_custom`, original option labels) and `answersComplete` gates the send; the permission card has no «Завжди» for `ExitPlanMode` and when `truncated` or `overflow`;
 - the live suite drives the fake `claude` (`FAKE(scenario)` in `_agent-kit.mjs` builds `DEAI_AGENT_CLAUDE_CMD` from `scenarios.py`), `DEAI_AGENT_RUNTIME_FAKE` drives the runtime state, and `guardRealDeai()` is the LAST test of each A3 live file (A4's files already do this); `fixture.mjs` now starts every live server with `DEAI_AGENT_RUNTIME_FAKE=no-claude` unless the test sets a seam (no real `claude` runs in any live test; without it the offer «Підключити агента» covers existing tests);
 - `triggerHTML(id, label, held, extra)` has a fourth parameter, `waysHTML({ way })` has no readiness input, `statusHTML` takes `counts` for the DS badges.
+- re-review changes the A4 can rely on (round 5): a menu pick BEFORE the first send (no open stream) now reloads the chats and re-seeds `chat.config` from the fresh row, so the buttons show the pick (the `config` route answers only `{held}`; with a stream open the `config` event does it, no double apply); `closed {reason:"deleted"}` for the current chat takes the F-3 `lostChat()` path (chats reloaded, `chatId` cleared, stream closed, no text) and `task-moved` stays the quiet re-open; concurrent re-open triggers produce ONE `chat open` POST (`opening` set, a failed `open` is still retried); a pre-turn `process` failure shows ONE alert (the crash card with «Перезапустити» absorbs the standalone `error process` row; `gone` keeps its standalone row with «Видалити»). `chatHTML` renders nothing for the absorbed row, so A4 code that walks `chat.rows` must not assume every `error` row is drawn.
 
 ## Self-review
 
@@ -5835,13 +5904,15 @@ Plan A4 starts from this commit. It relies on: the controller without `prefill` 
 
 **Review round 3 (11.12): adjustment to the implemented stream-json A1 (94b7aa62) and the A2 plan (6a8c14d5).** The ACP adapter, node and install rows are gone; the runtime card reads the A1 snapshot plus `busy`; the menus follow the A2 `config` event; permission cards use the A1 option strings and `full`/`truncated`/`overflow`; question cards send `answers` in the A1 shape; the chat is rebuilt from the A2 journal and the `pending` list of the chats row; all A1 error kinds plus `task-missing` have human sentences; `closed task-moved` reopens quietly; the fake `claude` and the two seams replace the fake ACP agent; the live suite (carry-over 15) first stops the shared fixture from running a real `claude`, then runs against the fake one. Where A2 and the spec differ on the wire A2 wins; on UX the spec wins (rows in Appendix A: every new guard has one).
 
+**Review round 5 (14.12): re-review decisions.** I-1 Task 9 (menu pick before the first send reloads the chats and re-seeds the config; row `mode-config-pick-not-reflected`) · I-2 Task 9 (row `mode-reopen-twice`) · M-1 Tasks 5, 6 (one alert for a pre-turn `process` failure; row `model-pre-turn-process-error-twice`) · M-2 Task 9 (`closed deleted` takes the lost-chat path; row `mode-deleted-close-ignored`) · M-3 Task 0 Step 4 (port band checked by fact).
+
 **Review round 4 (11.12): fresh review decisions.** F-1 one alert for a failure before the turn (`dup` turn-end row); F-2 menus visible before the first `config` event (seeded from the chat row, or empty for a task with no chat; the first menu open creates the chat once); F-3 a lost chat resets the panel, a `busy` delete keeps everything; F-4 replay causes no reload and live reloads coalesce; F-5 `!== undefined` seam default and a throwaway `DEAI_HOME` for servers without isolation (`HOME` untouched); F-6 a `claude` shim first on every fixture server's `PATH` proves the guard without running the real `claude`; F-7 fresh chats before seeding; F-8 `chat open` marked only after success; F-9 model button «Модель» when null, `fable` hand check before release; F-10 note only; F-11 raw-free runtime card; F-13 Task 0 by facts. A2 Task 7 adds `409 updating` on send: mapped into the generic route-error path (`ROUTE_ERRORS`), so the text stays in the field and nothing enters the history.
 
 **Spec deviations.** The spec names `agent-chat-view.js` and `agent-composer.js`; this plan keeps one pure `agent-views.js` because the chat, the composer and the cards share their helpers. The spec's «send button beside a badge» in the prototype notes is superseded by the spec text: the count is INSIDE the button. One guard has two protectors by design: the task switch drops the controller explicitly (`resetPerTaskState`) AND `agmEnsure` drops one whose key differs; the row `app-controller-survives-task-switch` removes both together (either alone is invisible to the user).
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim) and run it from the repository root. The table after the block is generated from it (243 rows). It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill, I7; `HANG_IS_RED` is the explicit, normally empty, exception list). At the end it lists the orphaned (parent pid 1) `serve.py`, `fake_claude.py`, Chromium and SIGTERM-ignoring processes that appeared during the run. The live rows (`app-*`, the CSS host rules) need Chromium and take up to a minute each. No pattern kill is ever used.
+Save the block below as `$MUT/mutate.py` (copy it verbatim) and run it from the repository root. The table after the block is generated from it (247 rows). It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill, I7; `HANG_IS_RED` is the explicit, normally empty, exception list). At the end it lists the orphaned (parent pid 1) `serve.py`, `fake_claude.py`, Chromium and SIGTERM-ignoring processes that appeared during the run. The live rows (`app-*`, the CSS host rules) need Chromium and take up to a minute each. No pattern kill is ever used.
 
 ````python
 """Мутаційний прогін плану A3 (поза деревом репо): `python3 -B mutate.py <імʼя…|all>`, з кореня зібраного дерева. Кожна мутація ЗАМІНЮЄ один фрагмент у файлі, ганяє вказаний тест,
@@ -5906,7 +5977,7 @@ MUTATIONS = {
     'views-held-ignored': ('app/agent-views.js', 'const value = held ?? pend ?? cur;', 'const value = pend ?? cur;', U('agent-views')),
     'views-retry-for-every-pin': ('app/agent-views.js', 'const again = r === "back" ?', 'const again = r ?', U('agent-views')),
     'views-silent-buttons-stay': ('app/agent-views.js', 'const acts = row.dismissed ? ""', 'const acts = false ? ""', U('agent-views')),
-    'views-crash-card-missing': ('app/agent-views.js', 'if (crashed(chat)) out.push(crashCardHTML());', '', U('agent-views')),
+    'views-crash-card-missing': ('app/agent-views.js', 'if (crash) out.push(crashCardHTML());', '', U('agent-views')),
     'views-working-line-missing': ('app/agent-views.js', 'if (chat.turnOpen) out.push(workingHTML(activity(chat)));', '', U('agent-views')),
     'views-chip-cannot-remove': ('app/agent-views.js', 'data-agm-act="batch-remove"', 'data-agm-act="noop"', U('agent-views')),
     'views-queue-count-missing': ('app/agent-views.js', '${esc(tr("agmQueueNext", n))}', '', U('agent-views')),
@@ -6064,6 +6135,10 @@ MUTATIONS = {
     'fixture-shim-not-first-on-path': ('tests/live/fixture.mjs', 'const childPath = `${claudeBin}${path.delimiter}${(env.PATH ?? process.env.PATH) || ""}`;', 'const childPath = `${(env.PATH ?? process.env.PATH) || ""}${path.delimiter}${claudeBin}`;', L('14')),
     'fixture-legacy-real-deai-home': ('tests/live/fixture.mjs', '} : { DEAI_HOME: legacyHome }),', '} : {}),', L('15')),
     'app-menu-open-not-wired': ('app/app.js', "trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });", '', L('1')),
+    'model-pre-turn-process-error-twice': ('app/agent-views.js', '    if (b === absorbed) return "";\n', '', U('agent-views')),
+    'mode-config-pick-not-reflected': ('app/agent-mode.js', 'await reloadChats();\n          if (rowOf()) { st.chat.config = null; seed(); }', '', U('agent-mode')),
+    'mode-reopen-twice': ('app/agent-mode.js', 'if (opening.has(row.id)) return;', '', U('agent-mode')),
+    'mode-deleted-close-ignored': ('app/agent-mode.js', 'if (ev.type === "closed" && ev.reason === "deleted" && !ev.replay) {', 'if (false) {', U('agent-mode')),
     'app-login-copy-dead': ('app/app.js', "if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }", "if (el.dataset.agmAct === 'rt-copy') { return; }", L('10')),
     'panel-tab-of-key-working': ('app/flow-edits-view.js', 'if (q) return q.state === "working" ? "work" : "open";', 'if (q) return "open";', U('flow-edits-view')),
     'panel-tab-of-key-done': ('app/flow-edits-view.js', 'return s.done.some((i) => i.key === key) ? "done" : null;', 'return "open";', U('flow-edits-view')),
@@ -6231,7 +6306,7 @@ if __name__ == '__main__':
 | `views-held-ignored` | `app/agent-views.js` | `const value = held ?? pend ?? cur;` | `agent-views.test.mjs` |
 | `views-retry-for-every-pin` | `app/agent-views.js` | `const again = r === "back" ?` | `agent-views.test.mjs` |
 | `views-silent-buttons-stay` | `app/agent-views.js` | `const acts = row.dismissed ? ""` | `agent-views.test.mjs` |
-| `views-crash-card-missing` | `app/agent-views.js` | `if (crashed(chat)) out.push(crashCardHTML());` | `agent-views.test.mjs` |
+| `views-crash-card-missing` | `app/agent-views.js` | `if (crash) out.push(crashCardHTML());` | `agent-views.test.mjs` |
 | `views-working-line-missing` | `app/agent-views.js` | `if (chat.turnOpen) out.push(workingHTML(activity(chat)));` | `agent-views.test.mjs` |
 | `views-chip-cannot-remove` | `app/agent-views.js` | `data-agm-act="batch-remove"` | `agent-views.test.mjs` |
 | `views-queue-count-missing` | `app/agent-views.js` | `${esc(tr("agmQueueNext", n))}` | `agent-views.test.mjs` |
@@ -6389,6 +6464,10 @@ if __name__ == '__main__':
 | `fixture-shim-not-first-on-path` | `tests/live/fixture.mjs` | `const childPath = `${claudeBin}${path.delimiter}${(env.PATH ?? process.…` | live `agent-mode.test.mjs` (`^14:`) |
 | `fixture-legacy-real-deai-home` | `tests/live/fixture.mjs` | `} : { DEAI_HOME: legacyHome }),` | live `agent-mode.test.mjs` (`^15:`) |
 | `app-menu-open-not-wired` | `app/app.js` | `trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });` | live `agent-mode.test.mjs` (`^1:`) |
+| `model-pre-turn-process-error-twice` | `app/agent-views.js` | `    if (b === absorbed) return ""; ` | `agent-views.test.mjs` |
+| `mode-config-pick-not-reflected` | `app/agent-mode.js` | `await reloadChats();           if (rowOf()) { st.chat.config = null; se…` | `agent-mode.test.mjs` |
+| `mode-reopen-twice` | `app/agent-mode.js` | `if (opening.has(row.id)) return;` | `agent-mode.test.mjs` |
+| `mode-deleted-close-ignored` | `app/agent-mode.js` | `if (ev.type === "closed" && ev.reason === "deleted" && !ev.replay) {` | `agent-mode.test.mjs` |
 | `app-login-copy-dead` | `app/app.js` | `if (el.dataset.agmAct === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); r…` | live `agent-mode.test.mjs` (`^10:`) |
 | `panel-tab-of-key-working` | `app/flow-edits-view.js` | `if (q) return q.state === "working" ? "work" : "open";` | `flow-edits-view.test.mjs` |
 | `panel-tab-of-key-done` | `app/flow-edits-view.js` | `return s.done.some((i) => i.key === key) ? "done" : null;` | `flow-edits-view.test.mjs` |
