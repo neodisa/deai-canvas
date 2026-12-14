@@ -7340,13 +7340,13 @@ class Handler(SimpleHTTPRequestHandler):
     # ---------- GET ----------
 
     def _app_shell(self):
-        """`/app/` — HTML оболонки. Токен UI процесу лягає в `<meta name="deai-ui">` ЛИШЕ навігації браузера (`Sec-Fetch-Dest: document`): `curl`
+        """`/app/` — HTML оболонки. Токен UI процесу лягає в `<meta name="deai-ui">` ЛИШЕ навігації браузера (`Sec-Fetch-Dest: document`) або тій, яку тягне service worker (`Mode: navigate` + `Dest: empty`): `curl`
         і скрипт, що тягнуть сторінку, токена не отримують. Відповідь не кешується (токен міняється з кожним стартом) і не вбудовується в чужу рамку
         (оболонку не вбудовує ніхто в цьому репо: рамки лише `/commented`, `/it-assets` і UI модулів)."""
         with open(os.path.join(APP_DIR, 'index.html'), encoding='utf-8') as f:
             html = f.read()
         # Навігація браузера: `Sec-Fetch-Dest: document`, а коли оболонку тягне service worker (`app/sw.js`, після першого візиту — завжди) — `Sec-Fetch-Mode: navigate` при
-        # `Dest: empty`. Заголовки ставить лише браузер; скрипт сторінки (`fetch`: режим `cors`) їх підробити не може, а навігація в рамку (`iframe`, `frame`, `object`, `embed`) має інший `Dest`.
+        # `Dest: empty`. Заголовки ставить лише браузер; скрипт сторінки (`fetch`: режим `cors`) їх підробити не може, а навігацію в рамку (`iframe`, `frame`, `object`, `embed`) `app/sw.js` не перехоплює — вона приходить зі своїм `Dest`.
         if self.headers.get('Sec-Fetch-Dest') == 'document' or (self.headers.get('Sec-Fetch-Mode') == 'navigate' and self.headers.get('Sec-Fetch-Dest') == 'empty'):
             html = html.replace('</head>', f'<meta name="deai-ui" content="{UI_TOKEN}">\n</head>', 1)
         body = html.encode('utf-8')

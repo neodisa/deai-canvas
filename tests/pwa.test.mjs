@@ -293,6 +293,25 @@ test("sw: навігація, що дійшла до сервера, відда�
   } finally { globalThis.fetch = was; }
 });
 
+test("sw: навігацію в рамку (iframe, frame, object, embed) не перехоплює — йде нативно зі своїм Dest, документну все ще відповідає", async () => {
+  const was = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched += 1; return new Response("<html>canvas</html>"); };
+  try {
+    for (const destination of ["iframe", "frame", "object", "embed"]) {
+      const ev = fetchEvent(navRequest({ destination }));
+      handlers.fetch(ev);
+      assert.equal(ev.responded, null, `навігацію в ${destination} перехоплено: сервер побачив би Dest: empty і віддав би токен`);
+    }
+    assert.equal(fetched, 0, "worker тягнув навігацію в рамку сам");
+    const doc = fetchEvent(navRequest({ destination: "document" }));
+    handlers.fetch(doc);
+    assert.ok(doc.responded, "документну навігацію не перехоплено");
+    await doc.responded;
+    assert.equal(fetched, 1);
+  } finally { globalThis.fetch = was; }
+});
+
 test("sw: відповідь сервера 500 теж іде як є — офлайн-сторінка лише для НЕдосяжного сервера", async () => {
   const boom = new Response("помилка сервера", { status: 500 });
   const was = globalThis.fetch;
