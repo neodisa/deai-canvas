@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { DICT, setLang, t } from "../app/i18n.js";
-import { AGENTS_CODE, IDLE_WAIT_MS, KNOWN_CODES, RESTART_DEADLINE_MS, agentTasks, agentsBusy, blockedHelp, effectiveBlocked, idleFailHelp, idlePhase, idleStep } from "../app/update-model.js";
+import { AGENTS_CODE, IDLE_WAIT_MS, KNOWN_CODES, RESTART_DEADLINE_MS, agentTasks, agentsBusy, blockedHelp, effectiveBlocked, idleBlocksActions, idleFailHelp, idlePhase, idleStep } from "../app/update-model.js";
 import { updateDialogHTML } from "../app/update-view.js";
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
@@ -120,4 +120,19 @@ test("діалог не пропонує відправку, поки оновл
     const text = typeof DICT[lang][k] === "function" ? DICT[lang][k](2) : DICT[lang][k];
     assert.doesNotMatch(text, /відправ|надіслат|send anyway|\bsend\b/i, `${lang}.${k}`);
   }
+});
+
+test("крок після оновлення: без відомого `prevBoot` («новий процес» не вгадується) перезавантаження й «перезапуск не вдався» не спрацьовують", () => {
+  for (const prevBoot of [null, undefined, "", 5]) {
+    const ctx = { prevBoot, startedAt: 0, now: 1000 };
+    assert.deepEqual(idleStep(ctx, { ok: true, boot: "x" }, null), { step: "wait" }, `reload без boot: ${String(prevBoot)}`);
+    assert.deepEqual(idleStep(ctx, { ok: true, boot: prevBoot, restart_failed: true }, null), { step: "wait" }, `restart_failed без boot: ${String(prevBoot)}`);
+  }
+  assert.deepEqual(idleStep({ prevBoot: "a", startedAt: 0, now: 1000 }, { ok: true, boot: "b" }, null), { step: "reload" });
+  assert.deepEqual(idleStep({ prevBoot: "a", startedAt: 0, now: 1000 }, { ok: true, boot: "a", restart_failed: true }, null), { step: "manual" });
+});
+
+test("дії діалогу блокуються, коли оновлення пішло далі за «чекає»: `applying`, `restarting`, `manual-restart`, `failed` + `restart-failed`; решта — ні", () => {
+  for (const x of [{ state: "applying" }, { state: "restarting" }, { state: "manual-restart" }, { state: "failed", code: "restart-failed" }]) assert.equal(idleBlocksActions(x), true, JSON.stringify(x));
+  for (const x of [{ state: "none" }, { state: "waiting" }, { state: "failed", code: "dirty" }, { state: "failed" }, {}, null, undefined, "applying", { state: 3 }]) assert.equal(idleBlocksActions(x), false, JSON.stringify(x));
 });

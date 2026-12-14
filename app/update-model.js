@@ -68,8 +68,9 @@ export const IDLE_WAIT_MS = 30 * 60 * 1000;
  */
 export function idleStep(ctx, o, idle) {
   const resp = o && o.ok === true ? o : null;
-  if (resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBoot) return { step: "reload" };
-  if (resp && resp.boot === ctx.prevBoot && resp.restart_failed === true) return { step: "manual" };
+  const known = typeof ctx.prevBoot === "string" && ctx.prevBoot !== "";      // без відомого boot «новий процес» не вгадуємо
+  if (known && resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBoot) return { step: "reload" };
+  if (known && resp && resp.boot === ctx.prevBoot && resp.restart_failed === true) return { step: "manual" };
   const st = idle && typeof idle === "object" ? idle.state : null;
   if (st === "failed") return idle.code === "restart-failed" ? { step: "manual" } : { step: "refused", code: typeof idle.code === "string" && idle.code ? idle.code : "error" };
   if (st === "manual-restart") return { step: "manual" };
@@ -78,6 +79,8 @@ export function idleStep(ctx, o, idle) {
 }
 /** Що зараз робить застосування за `idleUpdate`: `applying` («Оновлюю…»), `restarting` («канвас перезапускається») чи `waiting` (все інше: агенти ще працюють, застосування не почалось). */
 export const idlePhase = (idle) => (idle && typeof idle === "object" && (idle.state === "applying" || idle.state === "restarting") ? idle.state : "waiting");
+/** Оновлення вже пішло далі за «чекає» (застосовується, перезапуск, ручний перезапуск, перезапуск не вдався): діалог не пропонує жодної дії, повторне «Зупинити й оновити» нічого не дасть. */
+export const idleBlocksActions = (idle) => !!idle && typeof idle === "object" && (idle.state === "applying" || idle.state === "restarting" || idle.state === "manual-restart" || (idle.state === "failed" && idle.code === "restart-failed"));
 /**
  * Довідка до відмови ВІДКЛАДЕНОГО оновлення (`idleUpdate.code`, `409 {code}` маршрутів `update-when-idle` і `update-stop`): відомий код — своє речення (як `blockedHelp`, з командою для `dirty` і `diverged`),
  * решта (`no-git`, код наступного релізу, порожнє) — ОДНЕ загальне `upIdleFailed` БЕЗ коду: сирий код дизайнерові не показуємо. `{key, code?, command?}`.
