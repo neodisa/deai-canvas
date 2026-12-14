@@ -780,6 +780,14 @@ test("тост: без поточної задачі (екран «Задачі�
   assert.deepEqual(r.fresh.map((x) => x.key), ["s/t1/r0", "s/t2/r1"]);
 });
 
+test("тост: картка видна лише для чату, який показує панель: запит ІНШОГО чату тієї ж задачі тост дає, запит показаного чату — ні", () => {
+  const asks = [{ ...A("s", "t1", "r0"), chat: "shown" }, { ...A("s", "t1", "r1"), chat: "other" }];
+  const r = askToasts(asks, { space: "s", task: "t1", chat: "shown" }, new Set());
+  assert.deepEqual(r.fresh.map((x) => x.key), ["s/t1/r1"]);
+  const none = askToasts(asks, { space: "s", task: "t1", chat: "" }, new Set());      // панель без чату: жодна картка не видна
+  assert.equal(none.fresh.length, 2);
+});
+
 test("тост: однакові id задач у різних просторах — різні запити", () => {
   const r = askToasts([A("a", "t1", "r1"), A("b", "t1", "r1")], { space: "a", task: "t1" }, new Set());
   assert.deepEqual(r.fresh.map((x) => x.key), ["b/t1/r1"]);
@@ -902,7 +910,8 @@ export function askToasts(asks, current, seen) {
   const now = new Set();
   const fresh = [];
   for (const a of arr(asks)) {
-    if (!a || typeof a !== "object" || `${a.space}/${a.task}` === cur) continue;
+    if (!a || typeof a !== "object") continue;
+    if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;   // картка видна лише для чату, який показує панель: запит іншого чату тієї ж задачі тосту потребує
     const key = `${a.space}/${a.task}/${a.request}`;
     now.add(key);
     if (!seen.has(key)) fresh.push({ key, space: a.space, task: a.task, request: a.request, type: a.type });
@@ -1019,7 +1028,7 @@ Expected: all tests pass.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-iso python3 -B "$MUT/mutate.py" model-ask-toast-includes-current model-ask-toast-repeats model-ask-toast-key-ignores-space model-ask-toast-garbage-crashes model-ask-toast-excludes-without-current model-toast-title-raw-id model-toast-many-not-aggregated model-toast-question-as-permission model-toast-go-other-space model-back-not-removed-after-take model-back-other-space-taken model-back-empty-kept model-back-not-joined mode-prefill-after-typed mode-prefill-no-repaint status-badge-asks-ignored status-badge-asks-lose-to-beat status-badge-asks-not-integer status-badge-number-not-applied
+iso python3 -B "$MUT/mutate.py" model-ask-toast-includes-current model-ask-toast-chat-ignored model-ask-toast-repeats model-ask-toast-key-ignores-space model-ask-toast-garbage-crashes model-ask-toast-excludes-without-current model-toast-title-raw-id model-toast-many-not-aggregated model-toast-question-as-permission model-toast-go-other-space model-back-not-removed-after-take model-back-other-space-taken model-back-empty-kept model-back-not-joined mode-prefill-after-typed mode-prefill-no-repaint status-badge-asks-ignored status-badge-asks-lose-to-beat status-badge-asks-not-integer status-badge-number-not-applied
 ```
 
 Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, no `ORPHAN` line.
@@ -1474,11 +1483,12 @@ test("проводка в app.js: застарілий токен знімає �
 
 test("проводка в app.js: тост про запит ВІДКРИТОЇ задачі глушиться лише коли її картка видна: панель відкрита на «Тут» цієї задачі", () => {
   const poll = /async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0];
-  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId \} : null/);
+  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agm\.state\.chatId \|\| '' \} : null/);
   const vis = /function agmCardVisible[\s\S]*?\n}\n/.exec(appJs)[0];
   assert.match(vis, /agentOpen/);
   assert.match(vis, /agm\.way\(\) === 'inside'/);
   assert.match(vis, /!homeOpen/);
+  assert.match(vis, /agmAllowed\(\)/);
 });
 ```
 
@@ -1587,7 +1597,7 @@ function agmAskTitle(a) {
     || (mine ? (curTaskList?.tasks || []).find((x) => x.id === a.task) || (homeData?.mine || []).find((x) => x.id === a.task) : null);
   return typeof hit?.title === 'string' ? hit.title.trim() : '';
 }
-/** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі. Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
+/** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
 function agmCardVisible() { return agentOpen && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
 async function pollAgentAsks() {
   if (agmUiStale) return;
@@ -1600,7 +1610,7 @@ async function pollAgentAsks() {
   if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
   if (document.visibilityState !== 'visible') return;
   const sp = spaceNow()?.id ?? '';
-  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId } : null, agmAskSeen);
+  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
   agmAskSeen = out.seen;
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
   if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => BAR_ACTIONS.tab(plan.go), ASK_TOAST_MS);
@@ -1849,7 +1859,7 @@ Expected: no syntax error; `# fail 0`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-iso python3 -B "$MUT/mutate.py" wiring-update-409-raw-code wiring-dialog-refused-raw-code wiring-watch-refused-raw-code wiring-watch-auto-reload wiring-watch-restarting-silent wiring-dialog-phase-lost wiring-idle-probe-full-runtime wiring-manual-actions-not-hidden wiring-badge-one-input wiring-badge-stale-kept wiring-watch-late-silent wiring-watch-flag-never-reset wiring-dialog-cmd-glued wiring-dialog-cmd-not-shown wiring-card-visible-ignores-panel wiring-card-visible-ignores-way
+iso python3 -B "$MUT/mutate.py" wiring-update-409-raw-code wiring-dialog-refused-raw-code wiring-watch-refused-raw-code wiring-watch-auto-reload wiring-watch-restarting-silent wiring-dialog-phase-lost wiring-idle-probe-full-runtime wiring-manual-actions-not-hidden wiring-badge-one-input wiring-badge-stale-kept wiring-watch-late-silent wiring-watch-flag-never-reset wiring-dialog-cmd-glued wiring-dialog-cmd-not-shown wiring-card-visible-ignores-panel wiring-card-visible-ignores-way wiring-card-visible-ignores-home wiring-card-visible-ignores-gate app-ask-never-suppressed
 iso python3 -B "$MUT/mutate.py" --anchors
 ```
 
@@ -1956,7 +1966,7 @@ Replace with:
         os._exit(3)
 ```
 
-**Edit 44d: `tests/test_fake_claude.py`.** The op has its own test, and a mutation row (`fake-hold-returns-at-once`).
+**Edit 44d: `tests/test_fake_claude.py`.** The op has its own test, and two mutation rows (`fake-hold-returns-at-once`, `fake-hold-no-wait-ends-turn`).
 
 Find (exactly once):
 
@@ -1989,15 +1999,21 @@ Replace with:
         p = self.spawn({'turns': [[{'op': 'hold'}]]})
         self.wait_ready()
         self.send(p)
-        time.sleep(0.3)
+        seen = []
+        while select.select([p.stdout], [], [], 0.5)[0]:                    # everything the turn prints until it falls quiet
+            line = p.stdout.readline()
+            if not line:
+                break
+            seen.append(json.loads(line))
         self.assertIsNone(p.poll())
+        self.assertEqual([x for x in seen if x.get('type') == 'result'], [], 'no result before the SIGINT: the hold really holds')
         p.send_signal(signal.SIGINT)
         self.assertEqual(self.wait_exit(p, 5), 0)
 
     def test_the_default_cap_is_two_minutes(self):
 ```
 
-Run: `iso python3 -B -m unittest tests.test_fake_claude 2>&1 | tail -3`. Expected: `OK` (the validator accepts the new scenario and its op, and the two new tests pass). A mutation row (`fake-hold-returns-at-once`) proves the first test.
+Run: `iso python3 -B -m unittest tests.test_fake_claude 2>&1 | tail -3`. Expected: `OK` (the validator accepts the new scenario and its op, and the two new tests pass). Two mutation rows prove them: `fake-hold-returns-at-once` the first test, `fake-hold-no-wait-ends-turn` the second (both put `while False:` in place of the wait).
 
 Create `tests/live/agent-flows.test.mjs`:
 
@@ -2103,7 +2119,7 @@ const spyBadge = (page) => page.evaluate(() => {
 const badgeNow = (page) => page.evaluate(() => window.__badge.at(-1));
 /** Опит запитів «зараз»: те саме, що робить повернення до вікна (`visibilitychange`). */
 const poll = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-const askStub = (space, task, request, type = "permission") => ({ space, task, chat: `c-${task}`, request, type, title: "" });
+const askStub = (space, task, request, type = "permission", chat = `c-${task}`) => ({ space, task, chat, request, type, title: "" });
 const rtRow = (page) => page.locator(".set-main .set-row[data-state]");
 const rtState = (page) => page.evaluate(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state ?? null);
 
@@ -2280,8 +2296,11 @@ test("7: кілька свіжих запитів — ОДИН тост із ч�
   assert.deepEqual(page.__errors, []);
 });
 
-test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима", async (t) => {
+test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима (панель відкрита, «Тут», цей чат)", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
+  const shown = (await api(page, "t1", "POST", "chat", { action: "new" })).chat.id;                // чат, який покаже панель: його запити — «картка перед очима»
+  await page.reload();                                                                             // контролер читає чати при завантаженні: перечитати, щоб панель показала цей чат
+  await waitBarReady(page, 15000);
   await spyBadge(page);
   let asksNow = [askStub("other-space", "t9", "r9")];
   await page.route(/\/api\/agent\/asks$/, (route) => route.fulfill({ json: { ok: true, asks: asksNow } }));
@@ -2305,7 +2324,7 @@ test("8: приховане вікно рахує бейдж, але не пок
   await toastIs(UK.agmAskPerm("Задача t1"));
   await closeToast();
   await openInside(page);                                                                          // панель відкрита на «Тут» цієї задачі: картка перед очима, тост зайвий
-  asksNow = [askStub("studio", "t1", "r2")];
+  asksNow = [askStub("studio", "t1", "r2", "permission", shown)];
   await poll(page);
   await page.waitForTimeout(1500);
   assert.equal(await toast.count(), 0, "картка видна в панелі: тосту нема");
@@ -2316,10 +2335,20 @@ test("8: приховане вікно рахує бейдж, але не пок
   await closeToast();
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
   await field(page).waitFor({ timeout: 10000 });
-  asksNow = [askStub("studio", "t1", "r3")];
+  asksNow = [askStub("studio", "t1", "r3", "permission", shown)];
   await poll(page);
   await page.waitForTimeout(1500);
   assert.equal(await toast.count(), 0, "знову «Тут»: картка видна, тосту нема");
+  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: його картки перед очима нема, тост є
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
+  await page.locator(COUNTER).click();                                                             // панель закрито, а спосіб лишився «Тут»: картка перед очима нема, тост є
+  await page.locator(P).waitFor({ state: "hidden", timeout: 10000 });
+  asksNow = [askStub("studio", "t1", "r5", "permission", shown)];
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
   await page.click('[data-act="home"]');                                                           // екран «Задачі»: панелі нема, запит тієї ж задачі — свіжий
   asksNow = [askStub("studio", "t1", "r4")];
   await poll(page);
@@ -2685,6 +2714,7 @@ test("23: «Зупинити» і відразу нова відправка —
   const old = pidsOf(server)[0];
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
   await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 1, null, { timeout: 20000 });
+  assert.match(await page.locator(`${P} .agc-turn`).last().textContent(), /Зупинено/, "хід закінчився текстом «Зупинено»");
   await working(page).waitFor({ state: "detached", timeout: 10000 });
   const until = Date.now() + 15000;
   while (pidsOf(server).includes(old) && Date.now() < until) await sleep(250);
@@ -2702,10 +2732,11 @@ test("23: «Зупинити» і відразу нова відправка —
   assert.equal(fake.rows("user").length, 2, "кожна відправка дійшла до `claude` один раз");
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
   await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 2, null, { timeout: 20000 });
+  assert.match(await page.locator(`${P} .agc-turn`).last().textContent(), /Зупинено/, "і другий хід — «Зупинено»");
   assert.deepEqual(page.__errors, []);
 });
 
-test("24: два вікна одного канваса — картка дозволу в обох, відповідь в одному закриває її в другому, кожне вікно має один потік подій, відправка пішла один раз", async (t) => {
+test("24: два вікна одного канваса — картка дозволу в обох, друге вікно перезавантажено посеред ходу й нічого не відправило, відповідь в одному закриває картку в другому, потік один на завантаження, відправка пішла один раз", async (t) => {
   const fake = fakeWithLog("perm_write");
   const { server, page: a, context } = await boot(t, MIDWAY_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   const streams = { a: 0, b: 0 };
@@ -2727,10 +2758,19 @@ test("24: два вікна одного канваса — картка доз�
   assert.equal(await open(b).first().getAttribute("data-request"), request, "та сама картка в обох вікнах");
   assert.equal(await b.locator(`${P} .agc-card--perm`).count(), 1, "у другому вікні картка одна (рядок чату й повтор потоку не множать її)");
   assert.deepEqual([streams.a, streams.b], [1, 1], "один потік подій на вікно");
+  streams.b = 0;                                                                                   // потоки рахуємо на завантаження сторінки: після перезавантаження B — його новий потік
+  await b.reload();                                                                                // ход A ще йде: B не мусить ні відновити й відправити чужий текст (`deai.agentBack`), ні відправити щось сам
+  await waitBarReady(b, 15000);
+  await openInside(b);
+  await open(b).first().waitFor({ timeout: 25000 });
+  assert.equal(await open(b).first().getAttribute("data-request"), request, "після перезавантаження B та сама картка");
+  assert.equal(streams.b, 1, "одне завантаження B — один потік");
+  assert.equal(fake.rows("user").length, 1, "перезавантаження B нічого не відправило");
   await open(a).first().locator('[data-option="allow_once"]').click();
   await b.locator(`${P} .agc-card--perm[data-request="${request}"] .agc-card__done`).waitFor({ timeout: 15000 });   // відповідь у вікні A закрила картку у вікні B
   for (const p of [a, b]) await p.waitForFunction(() => !document.querySelector("#agent-panel .agc-work"), null, { timeout: 25000 });
-  assert.equal(fake.rows("user").length, 1, "відправка пішла один раз: друге вікно нічого не відправляло");
+  assert.equal(fake.rows("user").length, 1, "відправка пішла один раз: друге вікно (і після перезавантаження) нічого не відправляло");
+  await b.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 1, null, { timeout: 20000 });   // B показує результат ходу, не відправляючи
   assert.deepEqual([streams.a, streams.b], [1, 1], "потоки не перевідкривались");
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
 });
@@ -2960,7 +3000,7 @@ answer its questions and see, pin by pin, what came back. Deai runs your own `cl
 
 *Plan A1 contract checks (the facts the stream-json code rests on)*
 
-6. **`init.permissionMode` for «Авто» and «План».** Do: in a throwaway task start a chat, pick «Авто» in the mode menu and send a one-line turn; repeat with «План» (a new chat for each). Where to look: the browser devtools, Network, the `events` request of the chat, the last `config` frame (`mode`, `pending`), or the same `config` line in `<DEAI_HOME>/agent/journal-<chat>.jsonl`. Passes: both chats start and answer with no process-failure card, and the last `config` frame shows `mode` equal to the requested mode (`auto`, `plan`, what `UI_MODES` maps to) with `pending` no longer holding `mode`. Why this is enough: the runner compares `system/init.permissionMode` with the requested mode itself (`MODE_INIT` in `app/agent_runner.py`), stops the process with an error on a mismatch and writes `mode` into `config` only after `init` confirmed it. (The runner also puts the raw `init` values into an `actual` field of its own `config`, but the event normaliser `app/agent_events.py` copies only `sessionId`, `model`, `mode`, `effort`, `held` and `pending`, so `actual` reaches neither the stream nor the journal: do not look for it.)
+6. **`init.permissionMode` for «Авто» and «План».** Do: in a throwaway task start a chat, pick «Авто» in the mode menu and send a one-line turn; repeat with «План» (a new chat for each). Where to look: the browser devtools, Network, the `events` request of the chat, the last `config` frame (`mode`, `pending`), or the same `config` line in `<DEAI_HOME>/agent/journal-<chat>.jsonl`. Passes: both chats start and answer with no `protocol` or failure card (a mode mismatch gives the generic `protocol` card), and the last `config` frame shows `mode` equal to the requested mode (`auto`, `plan`, what `UI_MODES` maps to) with `pending` no longer holding `mode`. Why this is enough: the runner compares `system/init.permissionMode` with the requested mode itself (`MODE_INIT` in `app/agent_runner.py`), stops the process with an error on a mismatch and writes `mode` into `config` only after `init` confirmed it. (The runner also puts the raw `init` values into an `actual` field of its own `config`, but the event normaliser `app/agent_events.py` copies only `sessionId`, `model`, `mode`, `effort`, `held` and `pending`, so `actual` reaches neither the stream nor the journal: do not look for it.)
 7. **`--resume` of an unknown session.** Do: `claude -p --resume 00000000-0000-0000-0000-000000000000 --output-format stream-json --verbose "x"` in a throwaway folder. Passes: it exits non-zero, writes the «No conversation found» sentence to stderr and prints no `init`; this is what the runner's `gone` reads.
 8. **Multi-select answer format.** Do: an agent question with a multi-select (the `ask` shape of the tool `AskUserQuestion`); answer two options and read what the agent says it received. Passes: it received the two labels joined by «, » (what `build_answers` sends).
 9. **`rate_limit_event` shape when the limit is rejected.** Do: read a real `rate_limit_event` line (any long session produces one with status `allowed`); if a limit is hit, read the rejected one. Passes: the fields are `rate_limit_info.status` and friends as the stream reader expects; `classify_result` says `limit` for the real wording.
@@ -3138,11 +3178,12 @@ MUTATIONS = {
     'settings-nav-item-wrong-group': ('app/settings-model.js', '{ group: "space", id: "agent", icon: "agent"', '{ group: "app", id: "agent", icon: "agent"', U(SET)),
     'settings-view-section-empty': ('app/connections-view.js', '  if (sec === "agent") return wrap(agentSectionHTML(v));\n', '', U(SET)),
     # ---- Task 3: тост і бейдж запитів, тексти черги
-    'model-ask-toast-includes-current': ('app/agent-chat-model.js', '`${a.space}/${a.task}` === cur) continue;', 'false) continue;', U(ASK)),
+    'model-ask-toast-includes-current': ('app/agent-chat-model.js', 'if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;', 'if (false) continue;', U(ASK)),
+    'model-ask-toast-chat-ignored': ('app/agent-chat-model.js', '(current.chat == null || a.chat === current.chat)', 'true', U(ASK)),
     'model-ask-toast-repeats': ('app/agent-chat-model.js', 'if (!seen.has(key)) fresh.push(', 'if (true) fresh.push(', U(ASK)),
     'model-ask-toast-key-ignores-space': ('app/agent-chat-model.js', 'const key = `${a.space}/${a.task}/${a.request}`;', 'const key = `${a.task}/${a.request}`;', U(ASK)),
-    'model-ask-toast-garbage-crashes': ('app/agent-chat-model.js', 'if (!a || typeof a !== "object" || `${a.space}/${a.task}` === cur) continue;', 'if (`${a.space}/${a.task}` === cur) continue;', U(ASK)),
-    'model-ask-toast-excludes-without-current': ('app/agent-chat-model.js', '`${a.space}/${a.task}` === cur) continue;', '`${a.space}/${a.task}` === cur || !cur) continue;', U(ASK)),
+    'model-ask-toast-garbage-crashes': ('app/agent-chat-model.js', '    if (!a || typeof a !== "object") continue;\n', '', U(ASK)),
+    'model-ask-toast-excludes-without-current': ('app/agent-chat-model.js', 'if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;', 'if (`${a.space}/${a.task}` === cur || !cur) continue;', U(ASK)),
     'model-toast-title-raw-id': ('app/agent-chat-model.js', 'if (!title) return { key: "agmAskAway", arg: undefined, go };', 'if (!title) return { key: "agmAskPerm", arg: list[0].task, go };', U(ASK)),
     'model-toast-many-not-aggregated': ('app/agent-chat-model.js', '  if (list.length > 1) return { key: "agmAskMany", arg: list.length, go };\n', '', U(ASK)),
     'model-toast-question-as-permission': ('app/agent-chat-model.js', 'key: list[0].type === "ask" ? "agmAskQuest" : "agmAskPerm"', 'key: "agmAskPerm"', U(ASK)),
@@ -3199,6 +3240,8 @@ MUTATIONS = {
     'wiring-dialog-cmd-glued': ('app/app.js', '  const h = idleFailHelp(code, latest);\n  return t(h.key, h.code);', '  const h = idleFailHelp(code, latest);\n  return h.command ? `${t(h.key, h.code)} ${h.command}` : t(h.key, h.code);', U(UPD)),
     'wiring-dialog-cmd-not-shown': ('app/app.js', 'idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); ', '', U(UPD)),
     'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
+    'wiring-card-visible-ignores-home': ('app/app.js', 'agentOpen && !homeOpen && agmAllowed()', 'agentOpen && agmAllowed()', U(UPD)),
+    'wiring-card-visible-ignores-gate': ('app/app.js', '!homeOpen && agmAllowed() && !!agm', '!homeOpen && !!agm', U(UPD)),
     'wiring-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', U(UPD)),
     'app-idle-probe-ignores-phase': ('app/app.js', "return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;", 'return out;', L(22)),
     'app-dialog-unknown-code-raw': ('app/app.js', 'return idleErrText(out.code, info.latest); }', 'return String(out.code); }', L(22)),
@@ -3214,7 +3257,9 @@ MUTATIONS = {
     'app-ask-poll-ignores-stale': ('app/app.js', 'if (agmUiStale) return;\n  const seq = ++agmAsksSeq;', 'const seq = ++agmAsksSeq;', L(9)),
     'app-ask-toast-go-other-space': ('app/app.js', '{ here: sp, titleOf: agmAskTitle }', '{ here: out.fresh[0]?.space ?? sp, titleOf: agmAskTitle }', L(8)),
     'app-ask-title-raw-id': ('app/app.js', "return typeof hit?.title === 'string' ? hit.title.trim() : '';", "return typeof hit?.title === 'string' ? hit.title.trim() : a.task;", L(8)),
-    'app-ask-current-excluded-when-hidden': ('app/app.js', 'agmCardVisible() ? { space: sp, task: currentTaskId } : null', '{ space: sp, task: currentTaskId }', L(8)),
+    'app-ask-current-excluded-when-hidden': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", L(8)),
+    'app-ask-never-suppressed': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", 'null', U(UPD)),
+    'app-ask-card-visible-ignores-chat': ('app/app.js', "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", '{ space: sp, task: currentTaskId }', L(8)),
     'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
     'app-ask-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', L(8)),
     'app-ask-title-ignores-tab-space': ('app/app.js', "tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)", 'tabs.find((x) => x.id === a.task)', L(8)),
@@ -3235,6 +3280,7 @@ MUTATIONS = {
     'app-update-watch-flag-never-reset': ('app/app.js', '} finally { idleWatching = false; }', '} finally { }', L(21)),
     'app-dialog-cmd-not-shown': ('app/app.js', '    if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));\n', '', L(15)),
     # ---- Task 6: підробний `claude`
+    'fake-hold-no-wait-ends-turn': ('tests/fixtures/claude/fake_claude.py', 'while not (marker and os.path.exists(marker)):', 'while False:', PY('tests.test_fake_claude.Run.test_hold_without_a_release_ends_on_sigint_like_wait')),
     'fake-hold-returns-at-once': ('tests/fixtures/claude/fake_claude.py', 'while not (marker and os.path.exists(marker)):', 'while False:', PY('tests.test_fake_claude.Run.test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn')),
     # ---- Task 7: охоронці стадії A
     'scope-compact': ('app/app.js', 'const AGM_NOTE_MS = 20000;', 'const AGM_NOTE_MS = 20000; const sendCompact = () => "/compact";', U('agent-stage-a-scope')),
@@ -3372,11 +3418,12 @@ if __name__ == '__main__':
 | `settings-nav-item-missing` | `app/settings-model.js` | `{ group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" …` | `agent-settings.test.mjs` |
 | `settings-nav-item-wrong-group` | `app/settings-model.js` | `{ group: "space", id: "agent", icon: "agent"` | `agent-settings.test.mjs` |
 | `settings-view-section-empty` | `app/connections-view.js` | `if (sec === "agent") return wrap(agentSectionHTML(v));` | `agent-settings.test.mjs` |
-| `model-ask-toast-includes-current` | `app/agent-chat-model.js` | `'${a.space}/${a.task}' === cur) continue;` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-includes-current` | `app/agent-chat-model.js` | `if ('${a.space}/${a.task}' === cur && (current.chat == null \|\| a.cha…` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-chat-ignored` | `app/agent-chat-model.js` | `(current.chat == null \|\| a.chat === current.chat)` | `agent-asks-back.test.mjs` |
 | `model-ask-toast-repeats` | `app/agent-chat-model.js` | `if (!seen.has(key)) fresh.push(` | `agent-asks-back.test.mjs` |
 | `model-ask-toast-key-ignores-space` | `app/agent-chat-model.js` | `const key = '${a.space}/${a.task}/${a.request}';` | `agent-asks-back.test.mjs` |
-| `model-ask-toast-garbage-crashes` | `app/agent-chat-model.js` | `if (!a \|\| typeof a !== "object" \|\| '${a.space}/${a.task}' === cur)…` | `agent-asks-back.test.mjs` |
-| `model-ask-toast-excludes-without-current` | `app/agent-chat-model.js` | `'${a.space}/${a.task}' === cur) continue;` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-garbage-crashes` | `app/agent-chat-model.js` | `if (!a \|\| typeof a !== "object") continue;` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-excludes-without-current` | `app/agent-chat-model.js` | `if ('${a.space}/${a.task}' === cur && (current.chat == null \|\| a.cha…` | `agent-asks-back.test.mjs` |
 | `model-toast-title-raw-id` | `app/agent-chat-model.js` | `if (!title) return { key: "agmAskAway", arg: undefined, go };` | `agent-asks-back.test.mjs` |
 | `model-toast-many-not-aggregated` | `app/agent-chat-model.js` | `if (list.length > 1) return { key: "agmAskMany", arg: list.length, go …` | `agent-asks-back.test.mjs` |
 | `model-toast-question-as-permission` | `app/agent-chat-model.js` | `key: list[0].type === "ask" ? "agmAskQuest" : "agmAskPerm"` | `agent-asks-back.test.mjs` |
@@ -3431,6 +3478,8 @@ if __name__ == '__main__':
 | `wiring-dialog-cmd-glued` | `app/app.js` | `const h = idleFailHelp(code, latest); return t(h.key, h.code);` | `agent-update-busy.test.mjs` |
 | `wiring-dialog-cmd-not-shown` | `app/app.js` | `idleCmdShow(ctl, idleErrCmd(out.code, info.latest));` | `agent-update-busy.test.mjs` |
 | `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-home` | `app/app.js` | `agentOpen && !homeOpen && agmAllowed()` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-gate` | `app/app.js` | `!homeOpen && agmAllowed() && !!agm` | `agent-update-busy.test.mjs` |
 | `wiring-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-update-busy.test.mjs` |
 | `app-idle-probe-ignores-phase` | `app/app.js` | `return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;` | `agent-flows.test.mjs` (live test 22) |
 | `app-dialog-unknown-code-raw` | `app/app.js` | `return idleErrText(out.code, info.latest); }` | `agent-flows.test.mjs` (live test 22) |
@@ -3446,7 +3495,9 @@ if __name__ == '__main__':
 | `app-ask-poll-ignores-stale` | `app/app.js` | `if (agmUiStale) return; const seq = ++agmAsksSeq;` | `agent-flows.test.mjs` (live test 9) |
 | `app-ask-toast-go-other-space` | `app/app.js` | `{ here: sp, titleOf: agmAskTitle }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-title-raw-id` | `app/app.js` | `return typeof hit?.title === 'string' ? hit.title.trim() : '';` | `agent-flows.test.mjs` (live test 8) |
-| `app-ask-current-excluded-when-hidden` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId } : null` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-current-excluded-when-hidden` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-never-suppressed` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-update-busy.test.mjs` |
+| `app-ask-card-visible-ignores-chat` | `app/app.js` | `{ space: sp, task: currentTaskId, chat: agm.state.chatId \|\| '' }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-title-ignores-tab-space` | `app/app.js` | `tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)` | `agent-flows.test.mjs` (live test 8) |
@@ -3466,6 +3517,7 @@ if __name__ == '__main__':
 | `app-badge-stale-kept` | `app/app.js` | `if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); }` | `agent-flows.test.mjs` (live test 9) |
 | `app-update-watch-flag-never-reset` | `app/app.js` | `} finally { idleWatching = false; }` | `agent-flows.test.mjs` (live test 21) |
 | `app-dialog-cmd-not-shown` | `app/app.js` | `if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));` | `agent-flows.test.mjs` (live test 15) |
+| `fake-hold-no-wait-ends-turn` | `tests/fixtures/claude/fake_claude.py` | `while not (marker and os.path.exists(marker)):` | `test_fake_claude.Run.test_hold_without_a_release_ends_on_sigint_like_wait` |
 | `fake-hold-returns-at-once` | `tests/fixtures/claude/fake_claude.py` | `while not (marker and os.path.exists(marker)):` | `test_fake_claude.Run.test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn` |
 | `scope-compact` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
 | `scope-adapter-install` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
