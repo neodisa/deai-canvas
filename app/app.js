@@ -3415,7 +3415,7 @@ function agmEnsure() {
   return agm;
 }
 function agmDrop() {
-  if (agm && agm.state.text) agmDrafts.set(agm.key, agm.state.text);
+  if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.key, agm.state.text);   // текст, що саме відправляється, чернеткою не стає: інакше він повернувся б у поле й пішов удруге
   agmComposing = false;
   if (agm) agm.dispose();
   agm = null; agmHeadSig = '';
@@ -6216,6 +6216,7 @@ async function deleteTask(id) {
     if (r.current) { await resetPerTaskState(); currentTaskId = r.current; }
     else { await showNoTask(); noTask = true; }
   }
+  if (spaceId) agmDrafts.delete(`${spaceId}|${id}`);   // чернетка видаленої задачі не оживає, коли її повертають з кошика (після скидання стану: `agmDrop` міг її щойно зберегти)
   /* Фокус: наступна картка (чи попередня, якщо була остання), інакше «+», інакше пошук; лише коли його не забрали. */
   const a = document.activeElement;
   if (!a || a === document.body || !a.isConnected) {

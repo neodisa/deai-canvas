@@ -470,13 +470,17 @@ test("19: клавіатурний фокус на сегменті вкладо
   const tabs = `${P} [data-agm="tabs"]`;
   await page.locator(`${tabs} [data-value="chat"]`).focus();
   const onSegment = (want) => page.evaluate((w) => { const a = document.activeElement; return !!a?.closest?.('#agent-panel [data-agm="tabs"]') && a.classList.contains("ds-seg__item") && a.dataset.value === w; }, want);
+  const mark = () => page.evaluate(() => { window.__oldSeg = document.activeElement; });
+  const repainted = () => page.waitForFunction(() => window.__oldSeg && !window.__oldSeg.isConnected, null, { timeout: 8000 });   // шапку перемальовано: старий вузол знято з DOM
+  await mark();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "open", null, { timeout: 8000 });
-  await page.waitForTimeout(700);                                   // перемальовка шапки йде в кадрі анімації: фокус перевіряємо після неї
+  await repainted();
   assert.equal(await onSegment("open"), true, "після ArrowRight фокус на пункті «Відкриті»");
+  await mark();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "work", null, { timeout: 8000 });
-  await page.waitForTimeout(700);
+  await repainted();
   assert.equal(await onSegment("work"), true, "і далі по ArrowRight");
   assert.deepEqual(page.__errors, []);
 });
@@ -490,16 +494,20 @@ test("20: фокус на кнопці меню переживає перема�
   await page.waitForSelector(`${P} .agc-work`, { timeout: 20000 });
   await trigger.focus();                                            // фокус на кнопці меню, поки йде хід: його кінець перемалює композер
   assert.equal(await onTrigger(), true);
+  const mark = () => page.evaluate(() => { window.__oldTrg = document.querySelector('#agent-panel [data-agm-menu="mode"]'); });
+  const repainted = () => page.waitForFunction(() => window.__oldTrg && !window.__oldTrg.isConnected, null, { timeout: 8000 });   // композер перемальовано: старий вузол знято з DOM
+  await mark();
   await turnDone(page);
-  await page.waitForTimeout(700);
+  await repainted();
   assert.equal(await onTrigger(), true, "після перемальовки композера фокус на кнопці меню, а не на body");
   await page.keyboard.press("Enter");                               // відкриття меню з клавіатури, вибір пункту — теж
+  await mark();
   const menu = page.locator(`${P} #agc-menu-mode`);
   await menu.waitFor({ state: "visible" });
   await menu.locator('[data-value="plan"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => !document.querySelector("#agent-panel #agc-menu-mode:popover-open"), null, { timeout: 5000 });
-  await page.waitForTimeout(700);
+  await repainted();
   assert.equal(await onTrigger(), true, "після вибору пункту з клавіатури фокус на кнопці меню");
   assert.deepEqual(page.__errors, []);
 });
@@ -598,7 +606,9 @@ test("26: у «Зовні» потік не відкривається й опи
   await page.waitForTimeout(1200);
   const reqs = agentReqs(page);
   const es = await page.evaluate(() => window.__es);
-  await page.waitForTimeout(6500);                                  // довше за `POLL_MIN_MS`
+  // опит пачки живе на `paintClaude` (його викликає зміна стану Claude чи лист каналу бейджа): б'ємо в нього явно, інакше без зміни стану опит не настає ніколи
+  await page.evaluate(() => { const ch = new BroadcastChannel("deai-canvas-badge"); ch.postMessage("tick"); setTimeout(() => ch.close(), 1000); });
+  await page.waitForTimeout(3500);
   assert.deepEqual(reqs, [], "жодного запиту до агента в «Зовні»");
   assert.equal(await page.evaluate(() => window.__es), es, "нових EventSource нема");
   assert.deepEqual(page.__errors, []);
@@ -618,7 +628,7 @@ test("27: в «Огляді» запитів до /api/agent/ нема", async (
 
 test("28: у неявному просторі (без шару просторів) запитів до /api/agent/ нема", async (t) => {
   const { dir } = taskFixture({ html: MOCKUP });
-  const legacy = await startServer(dir, { portBase: WAY_PORT_BASE, env: { DEAI_HOME: "" } });   // `DC_TASKS_FILE` без `DEAI_HOME` — шар просторів вимкнено: неявний простір (`spaceNow()` без `path`)
+  const legacy = await startServer(dir, { portBase: WAY_PORT_BASE, env: { DEAI_HOME: "", HOME: mkdtempSync(path.join(tmpdir(), "deai-a3-home-")) } });   // `DC_TASKS_FILE` без `DEAI_HOME` — шар просторів вимкнено: неявний простір (`spaceNow()` без `path`)
   t.after(() => stop(legacy.child));
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
@@ -691,6 +701,86 @@ test("31: вибір пункту меню режиму з клавіатури 
   assert.equal(posts.length, 1, "рівно один запит config на один вибір з клавіатури");
   assert.equal(JSON.parse(posts[0]).value, "plan");
   assert.equal(JSON.parse(posts[0]).configId, "mode");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("32: текст, що саме відправляється, не стає чернеткою: перемкнули в «Огляд» і назад посеред відправки — поле порожнє, повідомлення одне", async (t) => {
+  const { page } = await boot(t, SWITCH_PORT_BASE, "slow_turn");
+  await openInside(page);
+  await field(page).fill("перше");
+  let release; const gate = new Promise((r) => { release = r; });
+  let held = false; const sends = [];
+  await page.route("**/api/agent/send", async (route) => { held = true; sends.push(1); await gate; await route.continue(); });
+  await send(page).click();
+  await page.waitForFunction(() => true);
+  const until = Date.now() + 8000;
+  while (!held && Date.now() < until) await page.waitForTimeout(50);
+  assert.equal(held, true, "запит відправки утримано: відправка триває");
+  await page.click(MODE("overview"));
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.click(MODE("layout"));
+  release();                                                        // маршрут лишається: після `gate` він лише пропускає запити
+  await openInside(page);
+  await page.waitForSelector(`${P} .agc-user`, { timeout: 20000 });
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await page.waitForTimeout(600);
+  assert.equal(await field(page).inputValue(), "", "відправлений текст у поле не повернувся");
+  assert.equal(await page.locator(`${P} .agc-user`).count(), 1, "у чаті одне повідомлення дизайнера");
+  assert.equal(sends.length, 1, "один запит відправки");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("33: чернетка видаленої задачі не оживає, коли її повертають з кошика", async (t) => {
+  const { page } = await boot(t, SWITCH_PORT_BASE, "turn_text", ["t1", "t2"]);
+  await openInside(page);
+  await goTask(page, "t2");
+  await field(page).fill("hi"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await field(page).fill("чернетка видаленої");
+  await goTask(page, "t1");                                         // вихід із t2 зберігає чернетку під ключем `studio|t2`
+  await page.click('#tabs [data-act="home"]');
+  const card = '#tasks-home .th-card[data-id="t2"]';
+  await page.waitForSelector(card);
+  await page.focus(card);
+  await page.keyboard.press("Delete");
+  await page.waitForSelector(`${card} .cfm-yes`);
+  await page.click(`${card} .cfm-yes`);
+  await page.waitForSelector('#cv-toast.show [data-act="undo"]');
+  await page.click('#cv-toast [data-act="undo"]');
+  await page.waitForSelector(card);
+  await goTask(page, "t2");
+  assert.equal(await field(page).inputValue(), "", "чернетка видаленої й повернутої задачі не повернулась");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("34: підтвердження видалення стосується свого ЧАТУ: поки діалог відкритий, розмову замінили на сервері й контролер це побачив — запиту delete нема, нова розмова на місці (C-I1)", async (t) => {
+  const { page } = await boot(t, SWITCH_PORT_BASE, "turn_text");
+  await openInside(page);
+  await field(page).fill("hi"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  const call = (body) => page.evaluate(async (b) => {
+    const r = await fetch("/t/t1/api/agent/chat", { method: "POST", headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "", "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    return r.json();
+  }, body);
+  const chats = () => page.evaluate(async () => (await (await fetch("/t/t1/api/agent/chats", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "" } })).json()));
+  const before = await chats();
+  const oldId = before.current;
+  assert.ok(oldId, "є поточна розмова");
+  await page.evaluate(() => { const b = document.createElement("button"); b.setAttribute("data-agm-act", "chat-delete-ask"); b.textContent = "x"; document.querySelector('#agent-panel [data-agm="chat"]').append(b); b.click(); });
+  await page.waitForSelector(".cv-ask [data-a='ok']");
+  await call({ action: "delete", chat: oldId });                    // «друге вікно» замінило розмову: стару видалено, нову створено
+  const fresh = await call({ action: "new" });
+  const newId = fresh.chat.id;
+  assert.notEqual(newId, oldId);
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/chat$/.test(new URL(r.url()).pathname)) posts.push(r.postData()); });
+  // контролер дізнається про зміну, коли його запит упирається в зниклу розмову: відправка з кроком у DOM (підкладка діалогу перехоплює вказівник)
+  await page.evaluate(() => { const ta = document.querySelector("#agent-panel .ds-reply__ta"); ta.value = "again"; ta.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector('#agent-panel [data-agm-act="send"]').click(); });
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-user").length === 0, null, { timeout: 10000 });
+  await page.locator(".cv-ask [data-a='ok']").click();
+  await page.waitForTimeout(1200);
+  assert.deepEqual(posts.filter((p) => /delete/.test(p)), [], "видалення не пішло: діалог питав про розмову, якої вже нема");
+  assert.equal((await chats()).chats.some((c) => c.id === newId), true, "нова розмова на місці");
   assert.deepEqual(page.__errors, []);
 });
 
