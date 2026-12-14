@@ -178,3 +178,66 @@ export const crashed = (chat) => chat.state === "error" && !chat.gone;
 export function pinResults(userRow, results) {
   return arr(userRow && userRow.pins).map((p) => ({ id: p.id, n: p.n, text: p.text || "", result: (results || {})[p.id] || null }));
 }
+
+/**
+ * Тост про запити у ФОНОВИХ задачах: `{fresh, seen}`. `fresh` — запити не з поточної задачі, яких ще не показували (`seen` — ключі минулого виклику; `current` `null` — нічого не виключається);
+ * `seen` — ключі, що лишились у списку (запит, що зник, забувається). Ключ — простір/задача/запит: ідентифікатори задач повторюються між просторами.
+ */
+export function askToasts(asks, current, seen) {
+  const cur = current ? `${current.space}/${current.task}` : null;
+  const now = new Set();
+  const fresh = [];
+  for (const a of arr(asks)) {
+    if (!a || typeof a !== "object") continue;
+    if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;   // картка видна лише для чату, який показує панель: запит іншого чату тієї ж задачі тосту потребує
+    const key = `${a.space}/${a.task}/${a.request}`;
+    now.add(key);
+    if (!seen.has(key)) fresh.push({ key, space: a.space, task: a.task, request: a.request, type: a.type });
+  }
+  return { fresh, seen: now };
+}
+
+/**
+ * ОДИН тост на опит: `{key, arg, go}` або `null`, коли свіжих нема. `key` — ключ словника (`agmAskPerm`/`agmAskQuest` з назвою задачі, `agmAskAway`, коли назви нема — сирий id не показуємо,
+ * `agmAskMany` з числом, коли свіжих кілька: тост у оболонці один, тож кілька запитів не губляться, а складаються). `go` — задача для «Відкрити»: лише з ЦЬОГО простору (`here`), перша така.
+ */
+export function askToastPlan(fresh, { here = "", titleOf = () => "" } = {}) {
+  const list = arr(fresh).filter((a) => a && typeof a === "object");
+  if (!list.length) return null;
+  const near = list.find((a) => a.space === here) || null;
+  const go = near ? near.task : null;
+  if (list.length > 1) return { key: "agmAskMany", arg: list.length, go };
+  const title = String(titleOf(list[0]) || "").trim();
+  if (!title) return { key: "agmAskAway", arg: undefined, go };
+  return { key: list[0].type === "ask" ? "agmAskQuest" : "agmAskPerm", arg: title, go };
+}
+
+/** Ключ сховища для текстів черги, що не пішли (`update-stop` → `back`): сторінка після оновлення перезавантажується, тож змінна в памʼяті тексти б втратила. */
+export const BACK_KEY = "deai.agentBack";
+
+const readBack = (raw) => {
+  let list = [];
+  try { list = JSON.parse(raw || "[]"); } catch { list = []; }
+  return Array.isArray(list) ? list : [];
+};
+const backKey = (x) => `${x.space}|${x.task}`;
+
+/** Дописати `back` (`[{space, task, text}]`) до збереженого; той самий простір і задача — тексти йдуть підряд. Повертає рядок для сховища. */
+export function stashBack(raw, back) {
+  const list = readBack(raw);
+  for (const b of arr(back)) {
+    if (!b || typeof b.text !== "string" || !b.text.trim()) continue;
+    const at = list.find((x) => x && backKey(x) === backKey(b));
+    if (at) at.text = `${at.text}\n${b.text}`;
+    else list.push({ space: String(b.space || ""), task: String(b.task || ""), text: b.text });
+  }
+  return JSON.stringify(list);
+}
+
+/** Забрати текст ЦІЄЇ задачі зі збереженого (`key` — ключ контролера `простір|задача`): `{text, rest}` (`rest` — рядок для сховища без неї, `null` — нічого не лишилось). */
+export function takeBack(raw, key) {
+  const list = readBack(raw);
+  const mine = list.filter((x) => x && backKey(x) === key);
+  const rest = list.filter((x) => !(x && backKey(x) === key));
+  return { text: mine.map((x) => x.text).join("\n"), rest: rest.length ? JSON.stringify(rest) : null };
+}

@@ -1352,3 +1352,19 @@ test("A-M4: змінений (не на початку) текст лишаєт�
   d.setText("привіт"); await d.act("send");
   assert.equal(d.state.text, "");
 });
+
+test("prefill: текст, що повернувся з черги, лягає в поле ПЕРЕД набраним; порожній нічого не міняє; поле перемальовується", async () => {
+  const f = fake();
+  const parts = [];
+  const c = mk(f, { onChange: (p) => parts.push(p.join("+")) });
+  await c.init();
+  c.prefill("   ");
+  assert.equal(c.state.text, "");
+  c.prefill("з черги");
+  assert.equal(c.state.text, "з черги");
+  assert.equal(parts.at(-1), "composer");
+  assert.ok(c.composerHTML().includes("з черги"), "поле малюється зі стану контролера: перемальовка, яку оболонка відклала через відкрите меню композера (A3, раунд 6), доставить текст, коли меню закриється");
+  c.setText("моє");
+  c.prefill("ще");
+  assert.equal(c.state.text, "ще\nмоє");
+});

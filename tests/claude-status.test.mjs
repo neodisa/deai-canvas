@@ -53,3 +53,21 @@ test("applyBadge: немає API (вкладка, Firefox, Linux) чи API вп�
   for (const k of ["dot", "one", "none"]) applyBadge(rejecting, k);
   await new Promise((r) => setTimeout(r, 20));
 });
+
+test("badgeFor: запити агента, що чекають, дають ЧИСЛО й мають перевагу над ударом відкритої задачі; без запитів — як було", () => {
+  assert.equal(badgeFor({ state: "working" }, 2), 2);
+  assert.equal(badgeFor({ state: "done" }, 3), 3);
+  assert.equal(badgeFor(null, 1), 1);
+  assert.equal(badgeFor({ state: "waiting" }, 0), "one", "нуль запитів — бейдж за ударом");
+  assert.equal(badgeFor({ state: "working" }), "dot");
+  for (const junk of [undefined, null, NaN, -1, 1.5, "3", {}]) assert.equal(badgeFor({ state: "done" }, junk), "none", `сміття ${String(junk)} запитом не вважається`);
+});
+
+test("applyBadge: число — setAppBadge(n); невалідне число й невідомий вид знімають бейдж", () => {
+  const n = fakeNav();
+  applyBadge(n, 3);
+  applyBadge(n, 1);
+  applyBadge(n, 0);
+  applyBadge(n, 2.5);
+  assert.deepEqual(n.calls, [["set", 3], ["set", 1], ["clear"], ["clear"]]);
+});

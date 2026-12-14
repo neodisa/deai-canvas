@@ -224,6 +224,13 @@ export function createAgentMode({
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     setText(v) { st.text = String(v || ""); },
+    /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
+    prefill(text) {
+      const s = String(text || "");
+      if (!s.trim()) return;
+      st.text = st.text.trim() ? `${s}\n${st.text}` : s;
+      changed(["composer"]);
+    },
     setCounts(c) { st.counts = c || {}; },
     /** Панель видима? Закрита панель не відкриває закриті чати (їх дивляться, а не фонові). */
     setShown(on) { const v = !!on; if (st.shown === v) return; st.shown = v; reopenIfClosed(); },
