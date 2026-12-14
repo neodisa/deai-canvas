@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Finish stage A around the panel of plan A3: the «Режим агента» section of Settings (runtime rows, built so plan A5 can add the per-space parts below them), one toast and one Dock badge for questions waiting in background tasks, the update dialog that waits for (or stops) working agents and never loses the outcome, the end-to-end live suite of the spec's A9, and the release prep of stage A (CHANGELOG bullets under `## [Unreleased]`, gates, the hand checklist). The version bump and the release commit are NOT here: stages A and B ship together (spec A10).
+**Goal:** Finish stage A around the panel of plan A3: the «Режим агента» section of Settings (the same runtime card as the panel: `claude` found or not, the login state, copy of the login command, recheck; built so plan A5 can add the per-space parts below it), one toast and one Dock badge for questions waiting in background tasks, the update dialog that waits for (or stops) working agents and says in words what happened to the update, the end-to-end live suite of the spec's A9 against the fake `claude`, and the release prep of stage A (CHANGELOG bullets under `## [Unreleased]`, the scope guard, gates, the hand checklist). The version bump and the release commit are NOT here: stages A and B ship together (spec A10).
 
-**Architecture:** Machine-level pieces (Settings section, ask poll and badge, update dialog) live in `app.js` next to a small holder (`agmRt`) because Settings and the dialog open where no task controller exists. Their rules are pure functions in `agent-chat-model.js`, `claude-status.js` and `update-model.js` with unit tests; the glue is thin and proven by the live suite. The update outcome (refused, manual restart, new process) comes from the server (`idleUpdate` of A2), never from guessing. The release prep is a CHANGELOG edit, a guard test and a hand checklist.
+**Architecture:** Machine-level pieces (Settings section, ask poll and badge, update dialog) live in `app.js` next to a small holder (`agmRt`) because Settings and the dialog open where no task controller exists. Their rules are pure functions in `agent-views.js`, `agent-chat-model.js`, `claude-status.js` and `update-model.js` with unit tests; the glue is thin and proven by the live suite. The update outcome (waiting, applying, restarting, refused, manual restart, new process) comes from the server (`idleUpdate` of A2, read from the LIGHT `runtime?busy=1` answer), never from guessing. The release prep is a CHANGELOG edit, a guard test and a hand checklist.
 
-**Tech Stack:** Browser ES modules; node `--test`; Playwright against the fake ACP agent; Python stdlib for the mutation runner.
+**Tech Stack:** Browser ES modules; node `--test`; Playwright against the fake `claude` of A1 (stream-json; no adapter, no Node.js, no network); Python stdlib for the mutation runner.
 
-**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, sections A1 (runtime UI), A3a (the section's placement), A8a (parallel work), A9 (tests), A10 (release); the A2 routes `runtime` (full and `?busy=1`), `asks`, `update-when-idle`, `update-stop` and the `idleUpdate` state; the A3 panel (`onStale`, the controller key `space|task`, «Тут» always selectable); the review findings F10, F11, F14, F17, F21–F25 of round 1 and 1–23 of round 2, and the controller's decisions. **Plans A1, A2 and A3 are already implemented**; their head is the starting point (Task 0 checks it).
+**Source of truth:** `docs/superpowers/specs/2026-12-07-agent-mode-design.md`, stage A (A1 runtime UI, A3a placement of the section, A8a parallel work, A9 tests, A10 release); the IMPLEMENTED A1 and A2 code (`app/serve.py`: `_IDLE_UPDATE` with its states, the routes `update-when-idle`, `update-stop`, `runtime` full and `runtime?busy=1`, `asks`; `app/agent_hub.py`; `app/agent_runtime.py`; `tests/fixtures/claude/`) and the «Hand-off to A4» step of plan A3 (`runtimeRowHTML`, the buttons `rt-copy` and `rt-recheck`, `frCopy`, `createClient({ onStale })`, the controller key `space|task`, `_agent-kit.mjs`, the fixture rules). Where the spec and the code disagree on the wire, the code wins; on UX the spec wins (the spec still has ACP leftovers: config option lists, fast mode, an adapter row). **Plans A1, A2 and A3 are already implemented**; their head is the starting point (Task 0 checks it by facts, not by hashes).
 
 ---
 
@@ -17,92 +17,138 @@
 1. **Branch and tree.** Work on `feat/agent-mode` (based on 0.43.1) in its worktree. All paths below are repo-relative. This repository is PUBLIC: never write an absolute local path, a user name, a host name or an email address into code, tests, fixtures, comments or commit messages.
 2. **Commit form (exact).** Only your own paths, never `git add -A` or `git add .`, never `git stash`, never push. A new file needs `git add -- <path>` first. The message ends with the trailer, given as a second `-m`:
    `git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "…" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <paths>`
-3. **Strictness: FULL.** Every guard and route gets a mutation step: a one-fragment mutation (table in Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation. A `TIMEOUT` is not a kill: it is a failure to investigate.
+3. **Strictness: FULL.** Every guard and route gets a mutation step: a one-fragment mutation (table in Appendix A, run with `python3 -B`) must turn a named test red. The mutation script lives OUTSIDE the repo (`$MUT`). A surviving mutation means a missing test, never a weaker mutation. A `TIMEOUT` is not a kill: it is a failure to investigate. A row whose file does not exist yet is `BAD-ANCHOR` for that row, never a crash.
 4. **Dedicated reviewer.** Tasks marked **Dedicated reviewer: yes** touch the update path (it stops processes) or the release. After the commit of such a task a second agent reviews that task's diff alone, and the plan does not move on until the findings are fixed.
-5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude` settings, `~/deai-*`, `~/Liga` or `~/.gitconfig`. Live tests use `boot` of `tests/live/_agent-kit.mjs` (`startServer(…, { spaces })`: temporary `HOME` and `DEAI_HOME`), no network, no real `claude`, no real adapter, no probe of `claude` or of a login shell: a test that wants an unready environment passes `DEAI_AGENT_RUNTIME_FAKE=<state>` (A2's isolated-only seam), and a test that wants a ready one passes a scenario (the adapter seam makes the runtime ready without probing). The update is NEVER applied by a test: the server is isolated, so `apply` refuses without the seam `DEAI_UPDATE_TEST_APPLY`; the tests stub the answers of `GET /api/update`, of `GET /api/agent/runtime` and of the two update POST routes, and one test proves that the real routes refuse. The canvas server handles SIGTERM and SIGHUP since A2, but the fake agent also exits when its stdin closes, so live tests still assert by parent pid that no `fake_agent.py` child of the canvas pid remains. Run Python with `python3 -B`.
+5. **Test isolation.** Tests never touch ports 8765 or 4317, the real `~/.deai`, `~/.claude*`, `~/.codex`, `~/.cursor`, `~/.gemini`, `~/deai-*`, `~/Liga` or `~/.gitconfig`. EVERY command of this plan (unit, Python, `discover -s bin`, `discover -s app`, node, live, the mutation runner) runs with a throwaway `HOME` and a throwaway `DEAI_HOME`: Task 0 Step 1 defines the shell function `iso` once, and every Run line of Tasks 1 to 7 starts with it (define it again at the top of a new shell; a Run line without it is a defect of the plan). Live tests use `boot` of `tests/live/_agent-kit.mjs` (plan A3: `startServer(…, { spaces })` with temporary `HOME` and `DEAI_HOME`, the `claude` shim FIRST on the server's `PATH`, `DEAI_AGENT_RUNTIME_FAKE=no-claude` unless the test sets a seam, `FAKE(scenario)` builds the fake `claude` of A1 from `tests/fixtures/claude/scenarios.py`), no network, no real `claude`, no probe of a login shell: a test that wants an unready environment passes `DEAI_AGENT_RUNTIME_FAKE=<state>` (`no-claude`, `not-logged-in`, `error`; also `ready`), a test that wants a turn passes a scenario name. The update is NEVER applied by a test: the server is isolated, so `apply` refuses without the seam `DEAI_UPDATE_TEST_APPLY`; the tests stub the answers of `GET /api/update`, of the LIGHT `GET /api/agent/runtime?busy=1` and of the two update POST routes (AFTER the shell loaded: an interceptor present during navigation strips the UI token), and one test proves that the real routes refuse. The canvas server stops its children on SIGTERM and SIGHUP and the fake `claude` exits when its parent changes, but live tests still assert by parent pid that no `fake_claude.py` child of the canvas pid remains. Processes are stopped by PID, never by a pattern. Run Python with `python3 -B`. Live runs are never concurrent: one browser at a time, one live command at a time.
 6. **Language.** Plans and specs in English. Code comments in Ukrainian, like the rest of `app/`. Every UI string goes through `t()` with uk/en keys. No captions the owner did not ask for (the spec's own texts are fine), no raw error codes or tool names in the UI.
-7. **DS only.** Settings use the existing `.set-row`/`.ctl` patterns; the update dialog keeps its own plain buttons; toasts are the DS toast, `showToast(dsToastHost(), {…})`, as `pollAgentShow` does. No new component.
+7. **DS only.** Settings reuse the existing `.set-rows`/`.set-row` shell around the card of plan A3 (`runtimeRowHTML`); the update dialog keeps its own plain buttons; toasts are the DS toast, `showToast(dsToastHost(), {…})`, as `pollAgentShow` does. No new component.
+8. **No adapter, nothing installed.** Stage A runs the designer's own `claude`. This plan has no install or update-adapter flow, no route or button for one, no lockfile, no Node.js check, no `adapter.error` code and no sentence for one, no README licence line, no fake ACP agent or adapter environment variable and no `every` polling option. The scope guard of Task 7 keeps it that way.
+9. **A3's mutation table keeps running.** The release gate runs the runner of plan A3 again, so no edit of this plan may remove or rewrite a fragment that an A3 row anchors on (Task 0 Step 5 checks `--anchors` of A3's runner on the tree with this plan applied; this plan adds lines AROUND A3's lines and never inside them).
 
 ## File map (plan A4)
 
 | File | Responsibility |
 |---|---|
-| `app/settings-model.js`, `app/connections-view.js`, `app/agent-views.js` | The «Режим агента» section of Settings, in the SPACE group next to AGENTS.md: `agentSectionHTML` renders a list of parts (`AGENT_SECTION_PARTS`; the first is the runtime row `settingsAgentHTML`; plan A5 appends the per-space parts below it), actions via `data-th="rt"` |
-| `app/agent-chat-model.js` | `askToasts` and `askToastPlan` (one toast per fresh background ask), `stashBack`/`takeBack` (queue texts that did not go), `installPollStep` |
+| `app/settings-model.js`, `app/connections-view.js`, `app/agent-views.js`, `app/styles.css` | The «Режим агента» section of Settings, in the SPACE group next to AGENTS.md: `agentSectionHTML` renders a list of parts (`AGENT_SECTION_PARTS`; the first is `settingsAgentHTML`, the card of A3's `runtimeRowHTML` inside the `.set-row` shell; plan A5 appends the per-space parts below it). No install flow, no defaults of model, thinking level or mode, no fast mode |
+| `app/agent-chat-model.js` | `askToasts` and `askToastPlan` (one toast per fresh background ask), `stashBack`/`takeBack` (queue texts that did not go) |
 | `app/claude-status.js` | `badgeFor(view, asks)`: the ONE function that decides the Dock badge from the open task's beat and the asks total |
 | `app/agent-mode.js` | `prefill(text)`: the returned text lands in the composer before what is typed |
-| `app/update-model.js`, `app/update-view.js`, `app/styles.css` | Dialog code `agents`, `effectiveBlocked`, `idleStep`; the two actions «Оновити, коли закінчать» / «Зупинити й оновити» on their own wrapping row |
-| `app/app.js` | Machine-level runtime holder with seq guard and install polling, `pollAgentAsks` (toast and badge), the update dialog glue and watcher, `agmApplyBack` |
-| `app/i18n.js` | `setSecAgent`, `agmRtChecking`, `agmAsk*`, `upAgents_*`, `upIdleLate` |
-| `tests/fixtures/acp/scenarios/` | `hold_12s` (a turn that ends by itself after 12 s); the existing `quiet` waits for a cancel |
-| tests | `agent-settings`, `agent-asks-back`, `agent-update-busy` unit tests; appended cases in `agent-mode`, `claude-status`, `settings-model`, `connections-view`, `connections-wiring`, `whats-new-data`; live `agent-flows.test.mjs` |
+| `app/update-model.js`, `app/update-view.js`, `app/styles.css` | Dialog code `agents`, `effectiveBlocked`, `idleStep` and `idlePhase` over every state of `idleUpdate`, `idleFailHelp`; the two actions «Оновити, коли закінчать» / «Зупинити й оновити» on their own wrapping row |
+| `app/app.js` | Machine-level runtime holder with seq guard (`agmRt`), the Settings glue (`agmRtLoad`, `agmRtAction`), `pollAgentAsks` (toast and badge), the update dialog glue and watcher, `agmApplyBack` |
+| `app/i18n.js` | `setSecAgent`, `agmRtChecking`, `agmAsk*`, `upAgents_*`, `upIdleLate`, `upIdleRestarting`, `upIdleFailed` |
+| `tests/fixtures/claude/fake_claude.py`, `scenarios.py`, `tests/test_fake_claude.py` | the fake op `hold` (the turn holds until the test creates the file `<log>.release`) and the scenario `hold_release`; the existing `long` waits for a stop |
+| tests | `agent-settings`, `agent-asks-back`, `agent-update-busy`, `agent-stage-a-scope` unit tests; appended cases in `agent-mode`, `claude-status`, `settings-model`, `connections-view`, `connections-wiring`, `whats-new-data`, `test_fake_claude`; live `agent-flows.test.mjs` (25 tests) |
 | release prep | `CHANGELOG.md` (`## [Unreleased]`), `tests/whats-new-data.test.mjs`, the hand checklist and the gates |
 
 Live port band of this plan: `42000`–`43199`, twelve separate `*_PORT_BASE` constants in `tests/live/agent-flows.test.mjs` (plan A3 owns `40000`–`40999`; `tests/live-ports.test.mjs` sees every constant because each is its own `const … PORT_BASE = …;` line). Tests of one file run one after another, so several tests may share one constant.
 
 ## Task 0: Pre-flight
 
-**Dedicated reviewer:** no. Nothing is changed in this task.
+**Dedicated reviewer:** no. Nothing is changed in this task. This plan is implemented AFTER the gate of plan A3: A1, A2 and A3 are in the tree, and Task 0 checks that by facts (files and symbols), never by hashes.
 
-- [ ] **Step 1: A3 is in the tree and green**
+- [ ] **Step 1: The tree has A1, A2 and A3, and is green**
+
+Define the isolation helper once (every Run line of this plan starts with `iso`) and record the commit this plan starts from: the live gate of Task 6 and Task 7 measures its baseline on it.
+
+```bash
+iso() { env HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 "$@"; }
+MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"; mkdir -p "$MUT"
+git rev-parse HEAD > "$MUT/a4-base.sha"
+```
 
 ```bash
 git rev-parse --abbrev-ref HEAD
 git status --short | head
-ls app/agent-mode.js app/agent-views.js app/agent-chat-model.js app/agent-client.js tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs
-node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+ls app/agent_hub.py app/agent_routes.py app/agent_runtime.py app/agent_runner.py app/agent_stream.py app/agent_events.py app/agent_policy.py bin/deai-permission-mcp.py tests/fixtures/claude/fake_claude.py tests/fixtures/claude/scenarios.py
+ls app/agent-mode.js app/agent-views.js app/agent-chat-model.js app/agent-client.js app/agent-mode.css tests/live/_agent-kit.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs
 ```
 
-Expected: `feat/agent-mode`; empty status for this plan's paths; all files exist; `# fail 0` twice. If the live run is red, stop.
+Run the two commands below through `iso` (rule 5):
+
+```bash
+iso node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+iso node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-mode.test.mjs tests/live/agent-shell.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+```
+
+Expected: `feat/agent-mode`; an empty status for this plan's paths; every file exists; `# fail 0` twice. If the live run is red, stop. (A cheap alternative to the second command while another agent uses the browser: run only the unit line and report that the live line was not run.)
 
 - [ ] **Step 2: The A1, A2 and A3 names this plan relies on**
 
 ```bash
-grep -n "_AGENT_MACHINE\|DEAI_AGENT_RUNTIME_FAKE\|_IDLE_UPDATE\|busy') == \['1'\]" app/serve.py | head -8
-grep -n "idleUpdate\|def update_when_idle\|def working" app/serve.py app/agent_hub.py | head -6
-grep -n "const agmClient\|function agmStale\|function agmEnsure\|function waitForRestart\|async function openUpdateDialog\|window.__dcWhatsNewCheck\|^const BAR_ACTIONS" app/app.js
-grep -n "export const isStale\|    key,$\|prefill" app/agent-mode.js
-grep -n "export function asksByTask\|^const arr" app/agent-chat-model.js
+grep -n "^_IDLE_UPDATE\|^_IDLE_ACTIVE\|^_AGENT_MACHINE\|^RUNTIME_FAKE_ENV\|^_FAKE_STATES\|def _agent_update\|def _idle_update_go\|def _set_idle_update\|q.get('busy') == \['1'\]" app/serve.py
+grep -n idleUpdate app/serve.py
+grep -n "def asks\|def busy\|def working\|def update_when_idle\|def begin_update\|def end_update\|def stop_all\|raise HubError('updating')" app/agent_hub.py
+grep -n "def snapshot" app/agent_runtime.py
+grep -n "^export function runtimeRowHTML\|^export const LOGIN_CMD\|^export const MODELS\|^export const EFFORTS\|^export const UI_MODES\|^export const errorText" app/agent-views.js
+grep -n "^export function asksByTask\|^export function seedPending" app/agent-chat-model.js
+grep -n "^export function createClient\|onStale" app/agent-client.js | head -4
+grep -n "^export function createAgentMode\|^export const isStale\|    key,$\|setText(v)\|prefill" app/agent-mode.js
+grep -n "^export function FAKE\|^export async function boot\|^export async function openInside\|^export async function openInsideRaw\|^export async function addPin\|^export async function persisted\|^export const batchOf\|^export async function goTask" tests/live/_agent-kit.mjs
+grep -n "const agmClient\|function agmStale\|function agmEnsure\|function agmAllowed\|function agmDrop\|async function frCopy\|window.__dcWhatsNewCheck\|^const BAR_ACTIONS\|function waitForRestart\|async function openUpdateDialog\|import { LOGIN_CMD }" app/app.js
+grep -n "DEAI_AGENT_RUNTIME_FAKE" tests/live/fixture.mjs
+grep -c "reloadToken" app/app.js app/agent-client.js app/agent-mode.js
 grep -rn "PORT_BASE = 4[23][0-9][0-9][0-9]" tests/live | wc -l
 ```
 
-Expected: the machine routes are listed in `_AGENT_MACHINE`, the seam name and `_IDLE_UPDATE` exist, `idleUpdate` is added to the full `runtime` answer, `update_when_idle` and `working` exist; every app.js name exists once; `isStale` and `key` exist in the controller and `prefill` does NOT yet; `asksByTask` and `arr` exist; the band count is `0` (the band is free). A name that is missing means the earlier plan is not (fully) implemented: stop and report.
+Expected: the machine routes are listed in `_AGENT_MACHINE`, `_IDLE_UPDATE` and `_IDLE_ACTIVE` exist, the seam `RUNTIME_FAKE_ENV` and its four states exist, `idleUpdate` is in `serve.py` as the comment of `_IDLE_UPDATE` and as exactly two code lines, the light `runtime?busy=1` answer and the full `runtime` answer (the match is by content, never by line number), `asks`, `busy`, `working`, `update_when_idle`, `begin_update`, `end_update`, `stop_all` and the `updating` refusal exist in the hub; `runtimeRowHTML`, `LOGIN_CMD`, `MODELS`, `EFFORTS`, `UI_MODES` and `errorText` are exported by `agent-views.js`; `asksByTask` and `seedPending` by the chat model; the client takes `onStale`; `isStale` and `key` exist in the controller and `setText` stands where Task 3 edits, but `prefill` does NOT yet; the kit exports `FAKE`, `boot`, `openInside`, `openInsideRaw`, `addPin`, `persisted`, `batchOf` and `goTask`; every `app.js` name exists once; the fixture knows the runtime seam; every `reloadToken` count is `0` (the option is gone: A3 uses `onStale`); the band count is `0` (the band is free). A name that is missing means an earlier plan is not (fully) implemented: stop and report.
 
-- [ ] **Step 3: Anchors this plan edits** (line numbers at the A1+A2+A3 head; re-read them, the finds below match by text, not by line)
+- [ ] **Step 3: What the A2 answers look like** (this plan builds on these shapes; none is invented)
 
-| Edit | File | Line | What is there |
-|---|---|---|---|
-| sections | `app/settings-model.js` | 6, 15 | `SECTIONS` and the `agents` item of `ITEMS` |
-| older guards | `tests/settings-model.test.mjs`, `tests/connections-view.test.mjs`, `tests/connections-wiring.test.mjs` | 6 / 684 / 493 | the section list, «шість кнопок навігації», the pinned `csec` line |
-| runtime views | `app/agent-views.js` | 41, 56, 61-62 | the `arr` helper, the inline action map and the inline adapter-error text of `runtimeRowHTML` |
-| settings view | `app/connections-view.js` | 36, 268 | the `settings-model` import, `if (sec === "app")` |
-| controller | `app/agent-mode.js` | 158 | `setText(v) { … }` |
-| badge | `app/claude-status.js` | 15, 26 | `badgeFor`, `applyBadge` |
-| update model | `app/update-model.js` | 50, 56 | `codeKey`, `blockedHelp` |
-| update view | `app/update-view.js` | 16, 81, 86, 96 | the import, the `why` line, `const off`, the button row |
-| css | `app/styles.css` | 424 | `.up .up-st` |
-| imports | `app/app.js` | 47, 49, 94 | `agent-mode` import, `agent-views` import, `update-model` import list |
-| holder and settings glue | `app/app.js` | 373, 6597, 6703, 6787 | `agentsSt`, `case 'csec'`, `connView`, `loadAgents()` in `loadConn` |
-| badge and polls | `app/app.js` | 9387, 9473-9474, `visibilitychange` near 9490 | `paintClaude`, the start-up polls, the handler |
-| back texts | `app/app.js` | 3409 | `agm.init();` in `agmEnsure` |
-| update dialog | `app/app.js` | 5054, 5101, 5124 | `waitForRestart`, `askForm(() => updateDialogHTML({`, `async onSubmit` |
-| strings | `app/i18n.js` | 1014, 2927 | `setSecKeys` in uk and en |
+```bash
+sed -n '/^_IDLE_UPDATE/,/^_AGENT_MACHINE/p' app/serve.py
+grep -n "idleUpdate\|'tasks': hub.working()" app/serve.py
+grep -n "'space': e.space, 'task': e.task, 'chat': e.id" app/agent_hub.py
+```
 
-- [ ] **Step 4: The mutation workspace** (outside the repo; its path is derived, so every block that uses it starts with the same `MUT=` line)
+Expected, in words: `GET /api/agent/runtime?busy=1` answers `{ok, busy, tasks: [{space, task}], idleUpdate}` without any probe of `claude`; `idleUpdate` is `{state, code}` with `state` one of `none`, `waiting`, `applying`, `restarting`, `manual-restart`, `failed` (`code` set for `failed`: an updater code such as `dirty`, `busy`, `error`, or `restart-failed`, or `nothing-to-update`); `POST update-when-idle` and `POST update-stop` answer `{ok: true, waiting, back}` (`back` is `[{space, task, text}]`, empty for `update-when-idle`) or `409 {ok: false, code}` BEFORE anything is stopped; in the state `manual-restart` (and in `applying` and `restarting`) the answer is `{ok, waiting: false}` and says nothing else, so the dialog reads `idleUpdate`; `GET /api/agent/asks` answers `{asks: [{space, task, chat, request, type, title}]}` with `type` `permission` or `ask` (`title` is the text of the request: it never goes into a toast); while an update applies the hub refuses `send` with `409 updating` (plan A3 shows its sentence in the composer).
+
+- [ ] **Step 4: Anchors this plan edits** (line numbers measured on the A1+A2+A3 tree; re-read them, the finds below match by text, not by line)
+
+Every Find block of this plan matches exactly ONCE in the tree after A3 (the applier of the controller, or a careful read, proves it; a block that does not match means an earlier plan drifted: stop and report). The fragments this plan edits, by text:
+
+| File | What the edits anchor on |
+|---|---|
+| `app/app.js` | the holder `const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };`; `loadAgents();` before the modules read; `case 'csec'` of `wireHome`; the first lines of the delegated click (`const b = ev.target.closest('[data-th]');`); the `connView` literal (`agents: agentsSt.data, agentsBusy: agentsSt.busy,`); the comment of the AGENTS.md buttons; the `badgeFor(claudeView)` pair of lines in `paintClaude`; the comment `/* Нові командні на ІНШИХ вкладках (поправка 17)`; `setInterval(pollClaudeAll, CLAUDE_EVERY_MS);`; the three start-up lines `paintClaude(true); pollClaude(); pollClaudeAll();`; the `visibilitychange` handler; `agm.init(); return agm;` in `agmEnsure`; the `askForm(() => updateDialogHTML({` call, its first `form.addEventListener('click'`, and `async onSubmit(_values, ctl) {`; the comment `/** Чекає, поки піднімається НОВИЙ процес сервера`; the import lines of `agent-views.js` and `update-model.js` |
+| `app/settings-model.js`, `app/connections-view.js`, `app/agent-views.js`, `app/styles.css` | `SECTIONS`, the `agents` nav item, the `app` section branch of the page, an append to `agent-views.js`, the `.up .up-st` rule |
+| `app/agent-chat-model.js`, `app/agent-mode.js`, `app/claude-status.js` | an append to the chat model; `setText(v)` of the controller (no `prefill` yet); `badgeFor(view)` and the number branch of `applyBadge` |
+| `app/update-model.js`, `app/update-view.js` | the comment `/** Ключ словника для коду відмови. Невідомий код`, the `const why = restart` block and the `cv-ask-row` row of the dialog |
+| `app/i18n.js` | the `setSecKeys` pair (uk and en); every new key is added next to it |
+| tests | `SECTIONS` and the nav asserts of `settings-model.test.mjs`; the six-buttons case of `connections-view.test.mjs`; the `csec` regex of `connections-wiring.test.mjs`; the badge cases of `claude-status.test.mjs`; the `0.43.0` line of `whats-new-data.test.mjs`; the `ignore_both` row of `tests/fixtures/claude/scenarios.py`; `CHANGELOG.md` before `## [0.43.1]` |
+
+An edit here never rewrites a line that plan A3 or A1/A2 wrote and that an A3 mutation row anchors on; where this plan needs a neighbour of such a line it adds its own lines next to it (Step 5 proves it with A3's runner).
+
+- [ ] **Step 5: The mutation workspaces** (outside the repo; each path is derived, so every block that uses one starts with the same `MUT=` line)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"; mkdir -p "$MUT"
-echo "$MUT"
+MUT_A3="${TMPDIR:-/tmp}/deai-agent-a3-mut"
+echo "$MUT" "$MUT_A3"
 ```
 
-Save the script of **Appendix A** as `$MUT/mutate.py`. The plan of stage A3 keeps its own runner in its own directory (`deai-agent-a3-mut`); a gate that runs it re-derives that path in the same block.
+Save the script of **Appendix A** as `$MUT/mutate.py`. Plan A3 keeps its own runner in `$MUT_A3` (save it again from its Appendix if a reboot lost it). Before Task 1, and again after Task 5 and at the release gate, check that this plan never rewrote a line that an A3 row anchors on:
+
+```bash
+iso python3 -B - <<'EOF'
+import importlib.util, os
+spec = importlib.util.spec_from_file_location('m3', os.path.join(os.environ.get('TMPDIR') or '/tmp', 'deai-agent-a3-mut', 'mutate.py'))
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+bad = []
+for n, (p, o, _n, _c) in m.MUTATIONS.items():
+    try: src = open(p, encoding='utf-8').read()
+    except FileNotFoundError: bad.append(n); continue
+    if any(src.count(x) != 1 for x in (o if isinstance(o, list) else [o])): bad.append(n)
+print(f'A3 rows: {len(m.MUTATIONS)}, bad anchors: {len(bad)}', *bad)
+EOF
+iso python3 -B "$MUT/mutate.py" --anchors
+```
+
+Expected before Task 1: `bad anchors: 0` for A3 (the count of A3 rows is whatever its Appendix says, `243` at the time of writing) and `BAD-ANCHOR` lines for most rows of A4 (their files and fragments do not exist yet: a row whose file is missing is reported, never a crash). After Task 5: both end with `bad anchors: 0` for the rows of the tasks done so far.
 
 ## Task 1: Strings
 
 **Files:** Modify `app/i18n.js`. **Dedicated reviewer:** no.
 
-New keys: `setSecAgent` («Режим агента», the Settings navigation item), `agmRtChecking` (the Settings row while the state is being read), `agmAskPerm(task)`, `agmAskQuest(task)`, `agmAskAway`, `agmAskMany(n)` and `agmAskGo` (the background toast: the spec's own wording «Агент у задачі «…» чекає дозволу» with the action «Відкрити»; a question says «відповіді»; a task whose title is not known, for example in another space, gets the neutral text instead of a raw id), `upAgents_why(n)`, `upAgents_idle`, `upAgents_stop`, `upAgents_waiting` (the update dialog; spec A8a: «Агенти працюють у N задачах») and `upIdleLate` (the 30-minute wait of the background update ended, the update is still waiting). The Settings row reuses the A3 keys (`agmRtTitle`, the state texts, `agmRtInstall`, `agmRtUpdate`, `agmRtRetry`, `agmRtRecheck`, `agmRtCopyCmd`, `agmRtLoginHow`, `agmRtUnknown`, the adapter-error sentences).
+New keys: `setSecAgent` («Режим агента», the Settings navigation item), `agmRtChecking` (the Settings row while the state is being read), `agmAskPerm(task)`, `agmAskQuest(task)`, `agmAskAway`, `agmAskMany(n)` and `agmAskGo` (the background toast: the spec's own wording «Агент у задачі «…» чекає дозволу» with the action «Відкрити»; a question says «відповіді»; a task whose title is not known, for example in another space, gets the neutral text instead of a raw id), `upAgents_why(n)`, `upAgents_idle`, `upAgents_stop`, `upAgents_waiting` (the update dialog; spec A8a: «Агенти працюють у N задачах»), `upIdleLate` (the 30-minute wait of the background update ended, the update is still waiting), `upIdleRestarting` (the update is installed and the canvas restarts: the state `restarting` of `idleUpdate`) and `upIdleFailed` (the one generic sentence for a refusal whose code the dialog does not know: the raw code is never shown). The Settings row reuses the keys of plan A3 and adds none for the environment (`agmRtTitle`, the state texts `agmRtReady`, `agmRtNoClaude`, `agmRtBadClaude`, `agmRtNotLoggedIn`, `agmRtPlatform`, `agmRtUnknown`, `agmRtLoggedIn`, `agmRtAuthUnknown`, `agmRtBusy`, `agmRtLoginHow`, `agmRtCopyCmd`, `agmRtRecheck`); the text of the existing `upRestartManual` is the sentence for `manual-restart`.
 
 - [ ] **Step 1: Add the keys**
 
@@ -130,6 +176,8 @@ Replace with:
   upAgents_stop: 'Зупинити й оновити',
   upAgents_waiting: 'Оновлення почнеться, щойно агенти закінчать роботу.',
   upIdleLate: 'Оновлення ще чекає на агентів: воно почнеться, щойно вони закінчать.',
+  upIdleRestarting: 'Оновлення встановлено, Deai Canvas перезапускається…',
+  upIdleFailed: 'Оновлення не вдалося. Спробуйте ще раз пізніше.',
 ```
 
 **Edit 2: `app/i18n.js`.** English.
@@ -156,11 +204,13 @@ Replace with:
   upAgents_stop: 'Stop them and update',
   upAgents_waiting: 'The update will start as soon as the agents finish.',
   upIdleLate: 'The update is still waiting for the agents: it starts as soon as they finish.',
+  upIdleRestarting: 'The update is installed, Deai Canvas is restarting…',
+  upIdleFailed: 'The update failed. Try again later.',
 ```
 
 - [ ] **Step 2: Run the parity guards**
 
-Run: `node --test tests/i18n*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"`
+Run: `iso node --test tests/i18n*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"`
 
 Expected: `# fail 0` (the files are `i18n.test.mjs`, `i18n-keys.test.mjs`, `i18n-literals.test.mjs` and the three feature guards).
 
@@ -173,11 +223,11 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 2: Settings section «Режим агента» (F10, F25, round-2 11 and 19)
 
-**Why.** Settings is a SCREEN opened on «Домі», where no task and therefore no controller exists, so the runtime snapshot is kept in a machine-level holder in `app.js` (`agmRt`). Per the owner (spec A1 and A3a) the section lives in the SPACE group («Простір · {імʼя}») next to AGENTS.md; its first rows are the runtime rows, which belong to the machine and look the same in every space. The per-space parts of A3a («Хуки», «Скіли») are plan A5's: this task renders the section body as a list of parts (`AGENT_SECTION_PARTS`, one function per part, the first is the runtime row) so A5 appends below without touching the runtime row, and it implements none of them.
+**Why.** Settings is a SCREEN opened on «Домі», where no task and therefore no controller exists, so the runtime snapshot is kept in a machine-level holder in `app.js` (`agmRt`). Per the owner (spec A1 and A3a) the section lives in the SPACE group («Простір · {імʼя}») next to AGENTS.md; its first row is the runtime row, which belongs to the machine and looks the same in every space. The per-space parts of A3a («Хуки», «Скіли») are plan A5's: this task renders the section body as a list of parts (`AGENT_SECTION_PARTS`, one function per part, the first is the runtime row) so A5 appends below without touching the runtime row, and it implements none of them.
 
-The row is never blank. While nothing is read yet it says «Перевіряю середовище…» (no buttons); when the first read failed it says «Стан невідомий» with «Повторити». The state is re-read at every entry into Settings (also when the remembered section is already `agent`) and on a click on the section; concurrent reads are ordered by a sequence number, so a slower older answer never overwrites a newer one; the screen repaints only when the state or the adapter changed; while the state is `installing` it is polled every 2 s (`installPollStep`: at most 150 times, stops when another state arrives, when the section is left, or when the page's token went stale). The row speaks one language with the panel's card: the same state texts, the same action map (`RT_ACTION_KEYS`) and the same adapter-error sentences (one function, `adapterWhy`, used by both), a «Скопіювати команду» for «not logged in» (`data-th="rt"` value `copy`, through the same `frCopy` helper as A3), and the `busy` answer of `runtime/install` shown as the same sentence. Two older guards that pin the section list and the `csec` line are updated in the same commit.
+The row is the card of plan A3 and nothing else: `settingsAgentHTML(snapshot)` puts `runtimeRowHTML(snapshot)` (the A1 snapshot plus the A2 `busy`) into the `.set-rows` / `.set-row` shell of the other sections, so the states, the sentences, the `auth.state == 'unknown'` reading «вхід не перевірено» (never «не увійшли»), the login command and the buttons are the same as in the panel by construction: `rt-copy` («Скопіювати команду», only when the login is missing) and `rt-recheck` («Перевірити знову», not on Windows), both `data-agm-act`. There is no node row, no adapter row, no install, no update-adapter, no model, thinking-level or mode default and no fast mode: the defaults are written by the composer's `config` route (it needs a chat) and no route of A2 reads or sets them without one, so Settings has nothing to show (a guard test keeps it that way). While nothing is read yet the row says «Перевіряю середовище…» (no buttons); when the first read failed it shows the card in the state «невідомо» with «Перевірити знову». The state is re-read at every entry into Settings (also when the remembered section is already `agent`) and on a click on the section; concurrent reads are ordered by a sequence number, so a slower older answer never overwrites a newer one, and the screen repaints only when what the card shows changed. There is nothing to poll: the state changes only when the designer acts. The clicks are handled where the other Settings buttons are (the delegated click of the home screen): `rt-copy` calls the SAME `frCopy(LOGIN_CMD, 'upCopied')` as the panel (no second clipboard code), `rt-recheck` reads the runtime again. Two older guards that pin the section list and the `csec` line are updated in the same commit.
 
-**Files:** Modify `app/settings-model.js`, `app/agent-views.js`, `app/agent-chat-model.js`, `app/connections-view.js`, `app/app.js`, `tests/settings-model.test.mjs`, `tests/connections-view.test.mjs`, `tests/connections-wiring.test.mjs`; Create `tests/agent-settings.test.mjs`.
+**Files:** Modify `app/settings-model.js`, `app/agent-views.js`, `app/connections-view.js`, `app/app.js`, `app/styles.css`, `tests/settings-model.test.mjs`, `tests/connections-view.test.mjs`, `tests/connections-wiring.test.mjs`, `tests/live/settings-nav.test.mjs`; Create `tests/agent-settings.test.mjs`.
 
 **Dedicated reviewer:** no.
 
@@ -186,23 +236,23 @@ The row is never blank. While nothing is read yet it says «Перевіряю �
 Create `tests/agent-settings.test.mjs`:
 
 ```js
-// «Режим агента» у налаштуваннях (A4): розділ у групі простору поруч з AGENTS.md, рядок середовища в розмітці `.set-row`, частини розділу, кнопки `data-th="rt"`, опит встановлення.
+// «Режим агента» у налаштуваннях (A4): розділ у групі простору поруч з AGENTS.md; рядок середовища — ТА САМА картка, що в панелі (`runtimeRowHTML`), в оболонці `.set-row`; кнопки `data-agm-act`; частини розділу.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DICT, setLang } from "../app/i18n.js";
 import { connPageHTML } from "../app/connections-view.js";
 import { AGENT_SECTION_PARTS, LOGIN_CMD, agentSectionHTML, runtimeRowHTML, settingsAgentHTML } from "../app/agent-views.js";
-import { INSTALL_POLL_MAX, installPollStep } from "../app/agent-chat-model.js";
 import { SECTIONS, navItems, readSec } from "../app/settings-model.js";
 
 const EVIL = '<img src=x onerror=alert(1)>"\'';
 const SP = { id: "studio", name: "Studio", path: "/u/work/studio", capabilities: { publish: null, comments: null, tokens: null } };
 const view = (o = {}) => ({ space: SP, list: [], failed: null, busy: new Map(), sec: "agent", ...o });
-const STATE_KEYS = {
-  ready: "agmRtReady", "no-node": "agmRtNoNode", "old-node": "agmRtOldNode", "not-installed": "agmRtNotInstalled", "needs-update": "agmRtNeedsUpdate",
-  installing: "agmRtInstalling", error: "agmRtError", "no-claude": "agmRtNoClaude", "not-logged-in": "agmRtNotLoggedIn",
-};
-const acts = (h) => [...h.matchAll(/data-th="rt" data-v="(\w+)"/g)].map((m) => m[1]);
+// знімок A1 `Runtime.snapshot()` (+ A2 `busy`): {state, ready, claude:{found,path,version,tested}, auth:{state,method}, reason?, seam?}
+const SNAP = (state, extra = {}) => ({
+  state, ready: state === "ready", claude: { found: state !== "no-claude", path: "/x/claude", version: "2.1.0", tested: "2.1.0" },
+  auth: { state: state === "not-logged-in" ? "logged-out" : "logged-in", method: null }, ...extra,
+});
+const acts = (h) => [...h.matchAll(/data-agm-act="([\w-]+)"/g)].map((m) => m[1]);
 
 test.beforeEach(() => setLang("uk"));
 
@@ -215,63 +265,69 @@ test("розділ «Режим агента» — у групі ПРОСТОР�
   for (const lang of ["uk", "en"]) assert.equal(typeof DICT[lang].setSecAgent, "string", lang);
 });
 
-test("рядок середовища: кожен стан — своїм текстом і своєю дією", () => {
-  const want = {
-    ready: [], "no-node": ["recheck"], "old-node": ["recheck"], "not-installed": ["install", "recheck"], "needs-update": ["install", "recheck"],
-    installing: [], error: ["install", "recheck"], "no-claude": ["recheck"], "not-logged-in": ["copy", "recheck"],
-  };
-  for (const [state, key] of Object.entries(STATE_KEYS)) {
-    const h = settingsAgentHTML({ state, adapter: {} });
+test("рядок середовища — та сама картка, що в панелі: кожен стан A1 має свою дію, розмітка збігається з `runtimeRowHTML`", () => {
+  const want = { ready: ["rt-recheck"], "no-claude": ["rt-recheck"], error: ["rt-recheck"], "not-logged-in": ["rt-copy", "rt-recheck"] };
+  for (const [state, a] of Object.entries(want)) {
+    const h = settingsAgentHTML(SNAP(state));
     assert.match(h, /class="set-row" data-state="/);
     assert.ok(h.includes(`data-state="${state}"`), state);
-    assert.ok(h.includes(DICT.uk[key]), `${state}: текст «${DICT.uk[key]}»`);
-    assert.deepEqual(acts(h), state === "ready" ? ["recheck"] : want[state], state);
+    assert.ok(h.includes(runtimeRowHTML(SNAP(state))), `${state}: розмітка — та сама, що в панелі`);
+    assert.deepEqual(acts(h), a, state);
   }
-  assert.match(settingsAgentHTML({ state: "not-installed" }), /data-v="install"[^>]*>Встановити</);
-  assert.match(settingsAgentHTML({ state: "needs-update" }), /data-v="install"[^>]*>Оновити</);
-  assert.match(settingsAgentHTML({ state: "error" }), /data-v="install"[^>]*>Повторити</);
+  const win = settingsAgentHTML(SNAP("error", { reason: "platform" }));
+  assert.deepEqual(acts(win), [], "на цій системі перевіряти знову нічого");
+  assert.ok(win.includes(DICT.uk.agmRtPlatform));
+  assert.ok(settingsAgentHTML(SNAP("no-claude")).includes(DICT.uk.agmRtNoClaude));
 });
 
-test("не залогінений: команда входу видна й має кнопку «Скопіювати команду»", () => {
-  const h = settingsAgentHTML({ state: "not-logged-in" });
+test("ні вузла, ні адаптера, ні встановлення: давні стани читаються «невідомо», кнопки встановлення чи оновлення нема", () => {
+  for (const state of ["no-node", "old-node", "not-installed", "needs-update", "installing"]) {
+    const h = settingsAgentHTML({ ...SNAP("ready"), state, adapter: { state, version: "0.1", error: "no-pin" } });
+    assert.match(h, /class="set-row" data-state="unknown"/, state);
+    assert.ok(h.includes(DICT.uk.agmRtUnknown), state);
+    assert.doesNotMatch(h, /rt-install|data-th="rt"|adapter|Node\.js|npm|Встановити|Оновити/i, state);
+    assert.deepEqual(acts(h), ["rt-recheck"], state);
+  }
+});
+
+test("вхід невідомий (`auth.state: unknown`) — «не перевірено», а НЕ «не увійшли», без кнопки копіювання; вхід є — «ви ввійшли»", () => {
+  const unknown = settingsAgentHTML(SNAP("ready", { auth: { state: "unknown", method: null } }));
+  assert.ok(unknown.includes(DICT.uk.agmRtAuthUnknown) && /не перевірено/.test(unknown));
+  assert.ok(!unknown.includes(DICT.uk.agmRtNotLoggedIn) && !unknown.includes(LOGIN_CMD));
+  assert.deepEqual(acts(unknown), ["rt-recheck"]);
+  assert.ok(settingsAgentHTML(SNAP("ready")).includes(DICT.uk.agmRtLoggedIn));
+});
+
+test("не залогінений: команда входу видна й має кнопку «Скопіювати команду»; решта станів її не мають", () => {
+  const h = settingsAgentHTML(SNAP("not-logged-in"));
   assert.ok(h.includes(LOGIN_CMD) && h.includes(DICT.uk.agmRtLoginHow));
-  assert.match(h, /data-th="rt" data-v="copy"[^>]*>Скопіювати команду</);
+  assert.match(h, /data-agm-act="rt-copy"[^>]*>[^]*Скопіювати команду|Скопіювати команду[^]*data-agm-act="rt-copy"/);
+  for (const s of ["ready", "no-claude", "error"]) assert.doesNotMatch(settingsAgentHTML(SNAP(s)), /rt-copy|claude auth login/, s);
 });
 
-test("готовий: версія адаптера; помилка адаптера — реченням, а не кодом; невідомий рядок npm екранується", () => {
-  assert.match(settingsAgentHTML({ state: "ready", adapter: { version: "0.115.0" } }), /0\.115\.0/);
-  for (const [code, key] of [["no-pin", "agmRtErrNoPin"], ["adapter-missing", "agmRtErrMissing"], ["write-failed", "agmRtErrWrite"], ["busy", "agmRtErrBusy"]]) {
-    for (const state of ["error", "needs-update"]) {
-      const h = settingsAgentHTML({ state, adapter: { error: code } });
-      assert.ok(h.includes(DICT.uk[key]), `${state}/${code}`);
-      assert.ok(!h.includes(`· ${code}`), "сирий код не показується");
-    }
-  }
-  const evil = settingsAgentHTML({ state: "error", adapter: { error: EVIL } });
-  assert.doesNotMatch(evil, /<img/i, "текст помилки адаптера екранується");
-  assert.doesNotMatch(settingsAgentHTML({ state: "ready", adapter: { version: EVIL } }), /<img/i, "версія адаптера теж екранується");
-  assert.doesNotMatch(settingsAgentHTML({ state: "ready", adapter: { error: "no-pin" } }), /Ця збірка Deai/, "у готовому стані причина не показується");
-  assert.equal(adapterWhyLike(runtimeRowHTML({ state: "error", adapter: { error: "no-pin" } })), adapterWhyLike(settingsAgentHTML({ state: "error", adapter: { error: "no-pin" } })), "панель і налаштування кажуть одне");
+test("рядок зайнятості: лише коли ходи йдуть (`busy` > 0)", () => {
+  assert.ok(settingsAgentHTML(SNAP("ready", { busy: 2 })).includes(DICT.uk.agmRtBusy(2)));
+  for (const busy of [0, undefined, null, -1, "x"]) assert.doesNotMatch(settingsAgentHTML(SNAP("ready", { busy })), /agc-rt__busy/, String(busy));
 });
-const adapterWhyLike = (h) => (h.match(/Ця збірка Deai[^<]*/) || [""])[0];
 
 test("англійська: тексти й кнопки з англійського словника", () => {
   setLang("en");
-  const h = settingsAgentHTML({ state: "not-installed" });
-  assert.ok(h.includes(DICT.en.agmRtNotInstalled) && h.includes(DICT.en.agmRtInstall));
+  const h = settingsAgentHTML(SNAP("not-logged-in"));
+  assert.ok(h.includes(DICT.en.agmRtNotLoggedIn) && h.includes(DICT.en.agmRtCopyCmd) && h.includes(DICT.en.agmRtRecheck));
 });
 
-test("стан від сервера — дані: імена з прототипу не валять розмітку, невідомий стан читається «невідомо»", () => {
-  for (const state of ["constructor", "__proto__", "toString", "weird", 3, null]) {
-    const h = settingsAgentHTML({ state, adapter: {} });
-    assert.match(h, /data-state="unknown"/, String(state));
-    assert.ok(h.includes(DICT.uk.agmRtUnknown) && acts(h).join() === "recheck", String(state));
+test("стан від сервера — дані: імена з прототипу й розмітка у версії не валять рядок і не друкують себе", () => {
+  for (const state of ["constructor", "__proto__", "toString", "weird", 3, null, EVIL]) {
+    const h = settingsAgentHTML({ state, claude: { version: "1" }, auth: { state: "logged-in" } });
+    assert.match(h, /class="set-row" data-state="unknown"/, String(state));
+    assert.doesNotMatch(h, /<img/i, String(state));
+    assert.deepEqual(acts(h), ["rt-recheck"], String(state));
   }
-  assert.doesNotThrow(() => settingsAgentHTML({ state: "error", adapter: { error: "constructor" } }));
-  assert.doesNotThrow(() => settingsAgentHTML({ state: "error", adapter: "x" }));
+  assert.doesNotMatch(settingsAgentHTML(SNAP("ready", { claude: { found: true, version: EVIL } })), /<img/i, "версія `claude` екранується");
+  assert.doesNotThrow(() => settingsAgentHTML({ state: "ready", auth: 5, claude: "x" }));
 });
 
-test("ще не прочитано — рядок «Перевіряю…» без кнопок; читання не вдалось — «Стан невідомий» і «Повторити»", () => {
+test("ще не прочитано — рядок «Перевіряю…» без кнопок; читання не вдалось — картка «невідомо» з «Перевірити знову»", () => {
   const loading = settingsAgentHTML(null);
   assert.match(loading, /data-state="loading"/);
   assert.ok(loading.includes(DICT.uk.agmRtChecking));
@@ -279,41 +335,37 @@ test("ще не прочитано — рядок «Перевіряю…» бе
   const failed = settingsAgentHTML(null, { failed: true });
   assert.match(failed, /data-state="failed"/);
   assert.ok(failed.includes(DICT.uk.agmRtUnknown));
-  assert.match(failed, /data-th="rt" data-v="recheck"[^>]*>Повторити</);
-  assert.equal(settingsAgentHTML(undefined, { failed: false }).includes("data-state=\"loading\""), true);
+  assert.deepEqual(acts(failed), ["rt-recheck"]);
+  assert.equal(settingsAgentHTML(undefined, { failed: false }).includes('data-state="loading"'), true);
 });
 
 test("розділ — список частин: перша частина — рядок середовища, наступні плани дописують свої нижче", () => {
   assert.equal(typeof AGENT_SECTION_PARTS[0], "function");
-  const first = agentSectionHTML({ runtime: { state: "ready", adapter: { version: "1.2.3" } } });
-  assert.match(first, /data-state="ready"/);
+  assert.match(agentSectionHTML({ runtime: SNAP("ready") }), /data-state="ready"/);
   AGENT_SECTION_PARTS.push(() => '<div id="later-part"></div>');
   try {
-    const h = agentSectionHTML({ runtime: { state: "ready", adapter: {} } });
+    const h = agentSectionHTML({ runtime: SNAP("ready") });
     assert.ok(h.indexOf('data-state="ready"') < h.indexOf('id="later-part"'), "додана частина стоїть НИЖЧЕ рядка середовища");
   } finally { AGENT_SECTION_PARTS.pop(); }
   assert.doesNotMatch(agentSectionHTML({ runtime: null }), /later-part/);
 });
 
-test("сторінка налаштувань: навігація, заголовок, рядок середовища; кнопки середовища лише в цьому розділі", () => {
-  const h = connPageHTML(view({ runtime: { state: "ready", adapter: { version: "1.2.3" } } }));
+test("сторінка налаштувань: навігація, заголовок, картка середовища; кнопки середовища лише в цьому розділі", () => {
+  const h = connPageHTML(view({ runtime: SNAP("ready") }));
   assert.match(h, /<h1 class="th-h" id="cn-title">Режим агента<\/h1>/);
   assert.match(h, /class="set-row" data-state="ready"/);
   assert.match(h, /data-th="csec" data-v="agent" aria-current="page"/);
   assert.ok(h.indexOf('data-v="agents"') < h.indexOf('data-v="agent"') && h.indexOf('data-v="agent"') < h.indexOf("Застосунок</h6>"), "кнопка стоїть у групі простору після AGENTS.md");
-  assert.doesNotMatch(connPageHTML(view({ sec: "app", general: {} })), /data-th="rt"/);
+  assert.doesNotMatch(connPageHTML(view({ sec: "app", general: {} })), /data-agm-act/);
   assert.match(connPageHTML(view({ runtime: null })), /data-state="loading"/, "перший малюнок до відповіді — не порожній");
   assert.match(connPageHTML(view({ runtime: null, runtimeFailed: true })), /data-state="failed"/);
 });
 
-test("опит встановлення: триває, лише поки стан `installing`, розділ відкритий і не вийшов ліміт", () => {
-  assert.equal(INSTALL_POLL_MAX, 150);
-  assert.equal(installPollStep({ ticks: 1, state: "installing", open: true }), "continue");
-  assert.equal(installPollStep({ ticks: 1, state: "ready", open: true }), "stop", "інший стан — кінець");
-  assert.equal(installPollStep({ ticks: 1, state: undefined, open: true }), "stop");
-  assert.equal(installPollStep({ ticks: 1, state: "installing", open: false }), "stop", "розділ покинули");
-  assert.equal(installPollStep({ ticks: INSTALL_POLL_MAX - 1, state: "installing", open: true }), "continue");
-  assert.equal(installPollStep({ ticks: INSTALL_POLL_MAX, state: "installing", open: true }), "stop", "стеля 150 кроків");
+test("розділ не пропонує ні моделі, ні глибини, ні режиму за замовчуванням, ні швидкого режиму: їх ставить композер, а `config` потребує чату", () => {
+  for (const runtime of [SNAP("ready"), SNAP("not-logged-in"), null]) {
+    const h = connPageHTML(view({ runtime }));
+    assert.doesNotMatch(h, /data-agm-menu|data-agm="|Opus|Sonnet|Haiku|Fable|\bfast\b/i);
+  }
 });
 ```
 
@@ -385,13 +437,38 @@ Replace with:
 if \(connSec === 'agents'\) loadAgents\(\); if \(connSec === 'agent'\) agmRtLoad\(true\); if \(connSec === 'upd'\) pollUpdate\(\); \} break;/);
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+**Edit 6b: `tests/live/settings-nav.test.mjs`.** The old live test counts the navigation buttons: there are seven now (found by running the whole live suite).
 
-Run: `node --test tests/agent-settings.test.mjs tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs`
+Find (exactly once):
 
-Expected: FAIL (`settingsAgentHTML` is not exported; the section `agent` is unknown; the pinned `csec` line does not match yet).
+```js
+  assert.equal(await page.locator(".set-nav .nav-i").count(), 6);
+```
 
-- [ ] **Step 3: Implement**
+Replace with:
+
+```js
+  assert.equal(await page.locator(".set-nav .nav-i").count(), 7);
+```
+
+**Append: `tests/connections-wiring.test.mjs`.** The delegated click of the home screen handles the card's two buttons.
+
+```js
+test("налаштування «Режим агента»: кнопки картки (`data-agm-act`) обробляє клік екрана «Дім»; копіювання — через ТОЙ САМИЙ `frCopy`, що в панелі", () => {
+  const wire = fnc("wireHome");
+  assert.match(wire, /const rt = ev\.target\.closest\('\[data-agm-act\]'\);\n {4}if \(rt && connOpen\(\)\) \{ agmRtAction\(rt\.dataset\.agmAct\); return; \}/);
+  assert.ok(wire.indexOf("closest('[data-agm-act]')") < wire.indexOf("closest('[data-th]')"), "картка середовища обробляється до `data-th`");
+  const body = fnc("agmRtAction");
+  assert.match(body, /frCopy\(LOGIN_CMD, 'upCopied'\)/);
+  assert.doesNotMatch(body, /navigator\.clipboard/, "другого обробника копіювання нема");
+});
+
+test("налаштування «Режим агента»: мертвий токен (`ui-token`) не лишає рядок на «Перевіряю…» — без знімка читання ставить `failed`, і порядок відповідей тут не важить", () => {
+  const body = fnc("agmRtRead");
+  assert.match(body, /if \(!agmUiDead\(e\) && seq !== agmRt\.seq\) return;/, "стара відповідь відкидається, мертвий токен — завжди кінець");
+  assert.match(body, /if \(agmRt\.data === null && !agmRt\.failed\) \{ agmRt\.failed = true; repaintSettingsSec\('agent'\); \}/);
+});
+```
 
 **Edit 7: `app/settings-model.js`.**
 
@@ -422,81 +499,22 @@ Replace with:
   { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" },
 ```
 
-**Edit 9: `app/agent-views.js`.** The shared action map.
-
-Find (exactly once):
+**Append: `app/agent-views.js`.** Only an append: no line of plan A3 in this file is touched.
 
 ```js
-const arr = (x) => (Array.isArray(x) ? x : []);
-/** Номер піна для бульбашки
-```
-
-Replace with:
-
-```js
-/** Дія кнопки за станом середовища: поставити, оновити, повторити (решта станів дії над адаптером не мають). Той самий набір у панелі й у налаштуваннях. */
-const RT_ACTION_KEYS = Object.freeze({ "not-installed": "agmRtInstall", "needs-update": "agmRtUpdate", error: "agmRtRetry" });
-const arr = (x) => (Array.isArray(x) ? x : []);
-/** Номер піна для бульбашки
-```
-
-**Edit 10: `app/agent-views.js`.**
-
-Find (exactly once):
-
-```js
-  const label = own({ "not-installed": "agmRtInstall", "needs-update": "agmRtUpdate", error: "agmRtRetry" }, state, null);
-```
-
-Replace with:
-
-```js
-  const label = own(RT_ACTION_KEYS, state, null);
-```
-
-**Edit 11: `app/agent-views.js`.** One function for the adapter's reason, used by the panel's card and by Settings.
-
-Find (exactly once):
-
-```js
-    ? `<span class="agc-rt__why">${esc(Object.hasOwn(ADAPTER_ERROR_KEYS, adapter.error) ? tr(ADAPTER_ERROR_KEYS[adapter.error]) : short(adapter.error, 160))}</span>` : "";
-```
-
-Replace with:
-
-```js
-    ? `<span class="agc-rt__why">${esc(adapterWhy(adapter.error))}</span>` : "";
-```
-
-**Append: `app/agent-views.js`.**
-
-```js
-/** Причина відмови адаптера простою мовою: відомий код — своїм реченням, решта — останній рядок npm (в один рядок). Одна функція для картки панелі й для налаштувань. */
-function adapterWhy(code) {
-  return Object.hasOwn(ADAPTER_ERROR_KEYS, code) ? tr(ADAPTER_ERROR_KEYS[code]) : short(code, 160);
-}
 
 /**
- * Рядок середовища в налаштуваннях (рівень МАШИНИ: налаштування відкриваються на «Домі», де контролера задачі нема). Той самий стан, ті самі речення й та сама мапа дій, що в картці
- * панелі, але в розмітці `.set-row` решти розділів; кнопки несуть `data-th="rt"` (`install`, `copy`, `recheck`; їх клікає `app.js`, поза панеллю агента). Рядок не буває порожнім:
- * `snap` ще немає — «Перевіряю…» без кнопок; читання не вдалось (`failed`) — «Стан невідомий» і «Повторити». Стан від сервера — дані: невідомий (і імена з прототипу) читається «невідомо».
+ * Рядок середовища в налаштуваннях (рівень МАШИНИ: налаштування відкриваються на «Домі», де контролера задачі нема). ТА САМА картка, що в панелі (`runtimeRowHTML`: стани A1, вхід, «Скопіювати команду» і
+ * «Перевірити знову» з `data-agm-act`), лише в оболонці `.set-rows` / `.set-row` решти розділів, тож тексти, дії й читання `auth.state: unknown` («не перевірено») збігаються з панеллю за побудовою. `snap` ще немає —
+ * рядок «Перевіряю…» без кнопок; читання не вдалось (`failed`) — картка в стані «невідомо» з «Перевірити знову». Стан від сервера — дані: невідомий (і імена з прототипу) читається «невідомо» в `runtimeRowHTML`.
  */
 export function settingsAgentHTML(snap, { failed = false } = {}) {
-  const btn = (v, text, cls) => `<button type="button" class="ctl ${cls}" data-th="rt" data-v="${v}">${esc(text)}</button>`;
-  const row = (state, lead, buttons) => `<div class="set-rows"><div class="set-row" data-state="${esc(state)}"><div class="set-row-l"><span class="set-row-t">${esc(tr("agmRtTitle"))}</span>`
-    + `<span class="set-row-s" role="status">${lead}</span></div><div class="set-row-a">${buttons}</div></div></div>`;
+  const row = (state, inner) => `<div class="set-rows"><div class="set-row" data-state="${esc(state)}">${inner}</div></div>`;
   if (!snap || typeof snap !== "object") {
-    return failed ? row("failed", esc(tr("agmRtUnknown")), btn("recheck", tr("agmRtRetry"), "ctl--pri")) : row("loading", esc(tr("agmRtChecking")), "");
+    return failed ? row("failed", runtimeRowHTML(null)) : row("loading", `<span class="agc-rt__state" role="status">${esc(tr("agmRtChecking"))}</span>`);
   }
   const state = typeof snap.state === "string" && Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown";
-  const adapter = snap.adapter && typeof snap.adapter === "object" ? snap.adapter : {};
-  const label = own(RT_ACTION_KEYS, state, null);
-  const why = (state === "error" || state === "needs-update") && typeof adapter.error === "string" && adapter.error ? esc(adapterWhy(adapter.error)) : "";
-  const detail = state === "ready" && typeof adapter.version === "string" && adapter.version ? esc(adapter.version)
-    : state === "not-logged-in" ? `${esc(tr("agmRtLoginHow"))} <code class="agc-code">${esc(LOGIN_CMD)}</code>` : why;
-  const buttons = (label ? btn("install", tr(label), "ctl--pri") : "") + (state === "not-logged-in" ? btn("copy", tr("agmRtCopyCmd"), "ctl--pri") : "")
-    + (state === "installing" ? "" : btn("recheck", tr("agmRtRecheck"), "ctl--out"));
-  return row(state, esc(tr(own(RUNTIME_KEYS, state, "agmRtUnknown"))) + (detail ? ` · ${detail}` : ""), buttons);
+  return row(state, runtimeRowHTML(snap));
 }
 
 /**
@@ -507,15 +525,7 @@ export const AGENT_SECTION_PARTS = [(v) => settingsAgentHTML(v.runtime, { failed
 export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) => part(v || {})).join("");
 ```
 
-**Append: `app/agent-chat-model.js`.**
-
-```js
-/** Опит встановлення (налаштування й панель): не довше 150 кроків по 2 с, лише поки стан `installing` і розділ відкритий. → `"continue" | "stop"`. */
-export const INSTALL_POLL_MAX = 150;
-export const installPollStep = ({ ticks, state, open }) => (open && state === "installing" && ticks < INSTALL_POLL_MAX ? "continue" : "stop");
-```
-
-**Edit 12: `app/connections-view.js`.**
+**Edit 9: `app/connections-view.js`.**
 
 Find (exactly once):
 
@@ -530,7 +540,7 @@ import { navItems, readSec, trustWaitingOf } from "./settings-model.js";
 import { agentSectionHTML } from "./agent-views.js";
 ```
 
-**Edit 13: `app/connections-view.js`.**
+**Edit 10: `app/connections-view.js`.**
 
 Find (exactly once):
 
@@ -545,24 +555,26 @@ Replace with:
   if (sec === "agent") return wrap(agentSectionHTML(v));
 ```
 
-Now the glue in `app.js` for Settings: the imports, the holder, the load on entry, the section switch, the action case, the view model and the functions.
-
-**Edit 14: `app/app.js`.**
+**Edit 11: `app/styles.css`.** The card sits in the row of Settings without its own panel chrome.
 
 Find (exactly once):
 
-```js
-import { LOGIN_CMD } from './agent-views.js';
+```css
+.up .up-st{margin:0;font-size:13px;color:var(--mid)}
 ```
 
 Replace with:
 
-```js
-import { LOGIN_CMD, errorText } from './agent-views.js';
-import { installPollStep } from './agent-chat-model.js';
+```css
+.up .up-st{margin:0;font-size:13px;color:var(--mid)}
+.set-row>.agc-rt{flex:1;margin:0;padding:0;border:0;background:none}
 ```
 
-**Edit 15: `app/app.js`.**
+(The `.up .cv-ask-row` rule of Task 4 goes right after it: two separate edits of one file are fine.)
+
+Now the glue in `app.js` for Settings: the holder, the load on entry, the section switch, the click, the view model and the functions. Nothing of plan A3 is rewritten: the imports of A3 (`LOGIN_CMD` from `agent-views.js`, `agmClient`) are used as they are.
+
+**Edit 12: `app/app.js`.**
 
 Find (exactly once):
 
@@ -575,14 +587,14 @@ Replace with:
 ```js
 const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
 /* Середовище агента на рівні МАШИНИ: «Режим агента» в налаштуваннях відкривається на «Домі», де контролера задачі (`agm`) нема. `data` — `GET /api/agent/runtime` (`null` — ще не читали),
-   `failed` — перше читання не вдалось, `seq` упорядковує відповіді (спізніла не затирає свіжу), `timer` — опит встановлення (кожні 2 с, `installPollStep`). Оголошено ТУТ, бо `connView`
-   читає його з першого `paintHome`. `agmUiStale` — токен UI застарів (канвас перезапущено): тост «Оновити сторінку» один, його показує `onStale` клієнта, а опити машини далі мовчать. */
-const agmRt = { data: null, failed: false, seq: 0, timer: 0, ticks: 0 };
+   `failed` — перше читання не вдалось, `seq` упорядковує відповіді (спізніла не затирає свіжу). Оголошено ТУТ, бо `connView` читає його з першого `paintHome`. `agmUiStale` — токен UI застарів
+   (канвас перезапущено): тост «Оновити сторінку» один, його показує `onStale` клієнта, а опити машини далі мовчать. */
+const agmRt = { data: null, failed: false, seq: 0 };
 let agmUiStale = false;
 const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; return true; } return false; };
 ```
 
-**Edit 16: `app/app.js`.**
+**Edit 13: `app/app.js`.**
 
 Find (exactly once):
 
@@ -601,24 +613,44 @@ Replace with:
     const r = await api(`/api/modules?space=${encodeURIComponent(sp.id)}`);
 ```
 
-**Edit 17: `app/app.js`.**
+**Edit 14: `app/app.js`.**
 
 Find (exactly once):
 
 ```js
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'upd') pollUpdate(); } break;
-      case 'ag': agentsAction(v, b); break;
 ```
 
 Replace with:
 
 ```js
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') agmRtLoad(true); if (connSec === 'upd') pollUpdate(); } break;
-      case 'ag': agentsAction(v, b); break;
-      case 'rt': agmRtAction(v); break;
 ```
 
-**Edit 18: `app/app.js`.**
+**Edit 15: `app/app.js`.** The card's buttons (`data-agm-act`, the same as in the panel) are clicked on the home screen, so the delegated click handles them BEFORE the `data-th` buttons.
+
+Find (exactly once):
+
+```js
+    const b = ev.target.closest('[data-th]');
+    if (!b) return;
+    const v = b.dataset.v;
+    /* Пункт меню: спершу меню геть, потім дія. «⋯» — тогл (меню тієї ж картки закривається). */
+```
+
+Replace with:
+
+```js
+    /* «Режим агента» (A4): кнопки картки середовища, ті самі `data-agm-act`, що в панелі: «Скопіювати команду» й «Перевірити знову». */
+    const rt = ev.target.closest('[data-agm-act]');
+    if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }
+    const b = ev.target.closest('[data-th]');
+    if (!b) return;
+    const v = b.dataset.v;
+    /* Пункт меню: спершу меню геть, потім дія. «⋯» — тогл (меню тієї ж картки закривається). */
+```
+
+**Edit 16: `app/app.js`.**
 
 Find (exactly once):
 
@@ -634,7 +666,7 @@ agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFa
   general:
 ```
 
-**Edit 19: `app/app.js`.**
+**Edit 17: `app/app.js`.**
 
 Find (exactly once):
 
@@ -645,17 +677,18 @@ Find (exactly once):
 Replace with:
 
 ```js
-/** Що в знімку середовища видно в рядку: стан і адаптер (решта — `busy`, `idleUpdate` — перемальовки не потребує). */
-const rtSig = (d) => JSON.stringify(d ? [d.state, d.adapter] : null);
+/** Що в знімку середовища видно в картці: стан, причина, вхід, версія, зайнятість і шов (решта — `idleUpdate`, шлях — перемальовки не потребує). */
+const rtSig = (d) => JSON.stringify(d ? [d.state, d.reason, d.auth?.state, d.claude?.version, d.busy, d.seam] : null);
 /**
- * Одне читання середовища (`fresh` — без кешу сервера). Відповіді впорядковує `seq`: спізніла відповідь старішого запиту не затирає свіжішу. Перемальовка — лише коли рядок
- * справді змінився. Збій без жодного знімка — «Стан невідомий» з «Повторити»; збій при вже наявному знімку лишає його. `ui-token` — тост уже показано, тут мовчимо.
+ * Одне читання середовища (`fresh` — без кешу сервера). Відповіді впорядковує `seq`: спізніла відповідь старішого запиту не затирає свіжішу. Перемальовка — лише коли картка справді змінилась. Збій без жодного
+ * знімка — картка «невідомо» з «Перевірити знову»; збій при вже наявному знімку лишає його. `ui-token` — тост уже показано, тут мовчимо, але рядок НЕ лишається на «Перевіряю…»: токен мертвий, читання не повернеться, тож без знімка
+ * картка «невідомо» (і порядок відповідей тут не важить: мертвий токен — завжди кінець).
  */
 async function agmRtRead(fresh) {
   const seq = ++agmRt.seq;
   let next;
   try { next = await agmClient.machineGet(fresh ? 'runtime?fresh=1' : 'runtime'); } catch (e) {
-    if (agmUiDead(e) || seq !== agmRt.seq) return;
+    if (!agmUiDead(e) && seq !== agmRt.seq) return;
     if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repaintSettingsSec('agent'); }
     return;
   }
@@ -665,46 +698,40 @@ async function agmRtRead(fresh) {
   if (changed) repaintSettingsSec('agent');
 }
 async function agmRtLoad(fresh) {
-  if (agmRt.failed) { agmRt.failed = false; repaintSettingsSec('agent'); }   // «Повторити»: знову рядок «Перевіряю…»
+  if (agmRt.failed) { agmRt.failed = false; repaintSettingsSec('agent'); }   // «Перевірити знову»: знову рядок «Перевіряю…»
   await agmRtRead(fresh);
-  agmRtPoll();
 }
-/** Поки середовище `installing`, його стан перечитується кожні 2 с: до іншого стану, до ліміту (`installPollStep`), до виходу з розділу чи до застарілого токена. */
-function agmRtPoll() {
-  if (agmRt.timer || agmRt.data?.state !== 'installing') return;
-  agmRt.ticks = 0;
-  agmRt.timer = setInterval(async () => {
-    agmRt.ticks += 1;
-    await agmRtRead(true);
-    const open = connOpen() && connSec === 'agent';
-    if (agmUiStale || installPollStep({ ticks: agmRt.ticks, state: agmRt.data?.state, open }) === 'stop') { clearInterval(agmRt.timer); agmRt.timer = 0; }
-  }, 2000);
-}
-/** `data-th="rt"`: «Встановити / Оновити / Повторити» (`runtime/install` лише стартує потік, далі опит), «Скопіювати команду» входу й «Перевірити знову». */
-async function agmRtAction(v) {
-  if (v === 'copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }
-  if (v === 'install') {
-    let r = null;
-    try { r = await agmClient.machinePost('runtime/install', {}); } catch (e) { if (!agmUiDead(e)) toast(errorText(e?.code)); }
-    await agmRtLoad(true);
-    if (r?.result === 'busy') toast(errorText('install-busy'));   // агенти ще працюють: те саме речення, що в картці панелі
-  } else if (v === 'recheck') await agmRtLoad(true);
+/** Кнопки картки в налаштуваннях (`data-agm-act`): «Скопіювати команду» входу (той самий `frCopy`, що в панелі) і «Перевірити знову». */
+async function agmRtAction(act) {
+  if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }
+  if (act === 'rt-recheck') await agmRtLoad(true);
 }
 
 /** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`;
 ```
 
+- [ ] **Step 2: Run them and watch them fail**
+
+Run: `iso node --test tests/agent-settings.test.mjs tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs`
+
+Expected: FAIL (`settingsAgentHTML` is not exported; the section `agent` is unknown; the pinned `csec` line and the new wiring test do not match yet).
+
+- [ ] **Step 3: Implement**
+
+Apply the edits above (7 to 17), in that order.
+
 - [ ] **Step 4: Run them and watch them pass**
 
-Run: `node --check app/app.js && node --test tests/agent-settings.test.mjs tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/agent-views.test.mjs tests/i18n*.test.mjs`
+Run: `iso node --check app/app.js && iso node --test tests/agent-settings.test.mjs tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/agent-views.test.mjs tests/i18n*.test.mjs`
 
-Expected: no syntax error; all tests pass (the panel's runtime card still passes after the shared action map and `adapterWhy`).
+Expected: no syntax error; all tests pass (the panel's runtime card is untouched: this task appended to `agent-views.js`).
 
 - [ ] **Step: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-python3 -B "$MUT/mutate.py" settings-section-missing settings-nav-item-missing settings-nav-item-wrong-group settings-view-section-empty views-settings-no-install views-settings-recheck-while-installing views-settings-detail-unescaped views-rt-update-action-missing views-settings-state-from-prototype views-settings-adapter-error-raw views-settings-copy-missing views-settings-loading-blank views-settings-failed-no-retry views-section-parts-not-listed model-install-poll-no-cap model-install-poll-ignores-section model-install-poll-ignores-state views-adapter-why-not-shared
+iso python3 -B "$MUT/mutate.py" settings-section-missing settings-nav-item-missing settings-nav-item-wrong-group settings-view-section-empty views-settings-row-not-card views-settings-state-from-prototype views-settings-loading-blank
+iso python3 -B "$MUT/mutate.py" views-settings-failed-no-retry views-section-parts-not-listed views-settings-defaults-added views-settings-no-prefix-state wiring-settings-click-not-wired wiring-settings-csec-no-load wiring-settings-own-clipboard wiring-settings-dead-token-spins
 ```
 
 Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, no `ORPHAN` line. A line `SURVIVED` means a missing test: add the test, never weaken the mutation. (The glue rows of this task, `app-settings-*`, run in Task 6 with the live suite.)
@@ -712,13 +739,13 @@ Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, 
 - [ ] **Step: Commit**
 
 ```bash
-git add -- app/settings-model.js app/agent-views.js app/agent-chat-model.js app/connections-view.js app/app.js tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/agent-settings.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): «Режим агента» section in the space group of Settings with install polling" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/settings-model.js app/agent-views.js app/agent-chat-model.js app/connections-view.js app/app.js tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/agent-settings.test.mjs
+git add -- app/settings-model.js app/agent-views.js app/connections-view.js app/app.js app/styles.css tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/live/settings-nav.test.mjs tests/agent-settings.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): «Режим агента» section in the space group of Settings from the runtime card of the panel" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/settings-model.js app/agent-views.js app/connections-view.js app/app.js app/styles.css tests/settings-model.test.mjs tests/connections-view.test.mjs tests/connections-wiring.test.mjs tests/live/settings-nav.test.mjs tests/agent-settings.test.mjs
 ```
 
 ## Task 3: Background ask toast, Dock badge and queue texts that came back (pure parts)
 
-**Why.** `askToasts(asks, current, seen)` decides which questions deserve a toast: not the current task's (its card is in the panel; `current` is `null` when no panel shows a task, so then nothing is excluded), each ask once (an ask that disappears is forgotten), keyed by space/task/request because task ids repeat across spaces, tolerant of garbage. `askToastPlan` turns the fresh asks of one poll into ONE toast (the shell shows one toast at a time, so several fresh asks are aggregated, never dropped): a single ask names its task (the title, never a raw id; a title that is not known gives the neutral text), several asks give «Агенти чекають у N задачах»; the action «Відкрити» goes only to a task of the CURRENT space. The runner's `waiting` beat already lights the tab dot (F11), so only the toast and the badge are added. `badgeFor(view, asks)` is the ONE function behind the Dock badge (spec A8a): the number of waiting asks wins; with no ask the open task's beat decides as before (carry-over 7). `stashBack`/`takeBack` keep the queue texts that `update-stop` returns (`back: [{space, task, text}]`) in `localStorage` keyed like the controller (`space|task`), hand each task its own text once and never lose it to another space; `agm.prefill(text)` puts it into the composer before whatever is typed.
+**Why.** The source is the machine-level `GET /api/agent/asks` of A2: `{asks: [{space, task, chat, request, type, title}]}`, `type` being `permission` or `ask` (`title` is the text of the request and never goes into a toast). It is built by the hub from the same events that fill each chat's `pending` list, so a task that is not open needs no read of its own chats (that route is task-scoped and the machine has no list of the tasks that hold a live chat); when the designer opens the task, plan A3's controller seeds the card from the chats row (`seedPending`), and a live test compares the toast's request with the `data-request` of that card. `askToasts(asks, current, seen)` decides which questions deserve a toast: not the current task's while its card is in front of the designer (`current` is `null` when the card is not visible: the panel is closed, on «Зовні» or on another screen; then nothing is excluded), each ask once (an ask that disappears is forgotten), keyed by space/task/request because task ids repeat across spaces, tolerant of garbage. `askToastPlan` turns the fresh asks of one poll into ONE toast (the shell shows one toast at a time, so several fresh asks are aggregated, never dropped): a single ask names its task (the title, never a raw id; a title that is not known gives the neutral text), several asks give «Агенти чекають у N задачах»; the action «Відкрити» goes only to a task of the CURRENT space. The runner's `waiting` beat already lights the tab dot (F11), so only the toast and the badge are added. `badgeFor(view, asks)` is the ONE function behind the Dock badge (spec A8a): the number of waiting asks wins; with no ask the open task's beat decides as before (carry-over 7). `stashBack`/`takeBack` keep the queue texts that `update-stop` returns (`back: [{space, task, text}]`) in `localStorage` keyed like the controller (`space|task`), hand each task its own text once and never lose it to another space; `agm.prefill(text)` puts it into the composer before whatever is typed.
 
 **Files:** Modify `app/agent-chat-model.js`, `app/agent-mode.js`, `app/claude-status.js`, `tests/agent-mode.test.mjs`, `tests/claude-status.test.mjs`; Create `tests/agent-asks-back.test.mjs`.
 
@@ -751,6 +778,14 @@ test("тост: запити не з поточної задачі, кожен �
 test("тост: без поточної задачі (екран «Задачі», «Огляд», «Флоу») не виключається нічого", () => {
   const r = askToasts([A("s", "t1", "r0"), A("s", "t2", "r1")], null, new Set());
   assert.deepEqual(r.fresh.map((x) => x.key), ["s/t1/r0", "s/t2/r1"]);
+});
+
+test("тост: картка видна лише для чату, який показує панель: запит ІНШОГО чату тієї ж задачі тост дає, запит показаного чату — ні", () => {
+  const asks = [{ ...A("s", "t1", "r0"), chat: "shown" }, { ...A("s", "t1", "r1"), chat: "other" }];
+  const r = askToasts(asks, { space: "s", task: "t1", chat: "shown" }, new Set());
+  assert.deepEqual(r.fresh.map((x) => x.key), ["s/t1/r1"]);
+  const none = askToasts(asks, { space: "s", task: "t1", chat: "" }, new Set());      // панель без чату: жодна картка не видна
+  assert.equal(none.fresh.length, 2);
 });
 
 test("тост: однакові id задач у різних просторах — різні запити", () => {
@@ -857,7 +892,7 @@ test("applyBadge: число — setAppBadge(n); невалідне число �
 
 - [ ] **Step 2: Run them and watch them fail**
 
-Run: `node --test tests/agent-asks-back.test.mjs tests/agent-mode.test.mjs tests/claude-status.test.mjs`
+Run: `iso node --test tests/agent-asks-back.test.mjs tests/agent-mode.test.mjs tests/claude-status.test.mjs`
 
 Expected: FAIL (`askToasts`/`askToastPlan` are not exported; `prefill` is not a function; `badgeFor` ignores the second argument).
 
@@ -875,7 +910,8 @@ export function askToasts(asks, current, seen) {
   const now = new Set();
   const fresh = [];
   for (const a of arr(asks)) {
-    if (!a || typeof a !== "object" || `${a.space}/${a.task}` === cur) continue;
+    if (!a || typeof a !== "object") continue;
+    if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;   // картка видна лише для чату, який показує панель: запит іншого чату тієї ж задачі тосту потребує
     const key = `${a.space}/${a.task}/${a.request}`;
     now.add(key);
     if (!seen.has(key)) fresh.push({ key, space: a.space, task: a.task, request: a.request, type: a.type });
@@ -984,7 +1020,7 @@ Replace with:
 
 - [ ] **Step 4: Run them and watch them pass**
 
-Run: `node --test tests/agent-asks-back.test.mjs tests/agent-mode.test.mjs tests/agent-chat-model.test.mjs tests/claude-status.test.mjs`
+Run: `iso node --test tests/agent-asks-back.test.mjs tests/agent-mode.test.mjs tests/agent-chat-model.test.mjs tests/claude-status.test.mjs`
 
 Expected: all tests pass.
 
@@ -992,7 +1028,7 @@ Expected: all tests pass.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-python3 -B "$MUT/mutate.py" model-ask-toast-includes-current model-ask-toast-repeats model-ask-toast-key-ignores-space model-ask-toast-garbage-crashes model-ask-toast-excludes-without-current model-toast-title-raw-id model-toast-many-not-aggregated model-toast-question-as-permission model-toast-go-other-space model-back-not-removed-after-take model-back-other-space-taken model-back-empty-kept model-back-not-joined mode-prefill-after-typed mode-prefill-no-repaint status-badge-asks-ignored status-badge-asks-lose-to-beat status-badge-asks-not-integer status-badge-number-not-applied
+iso python3 -B "$MUT/mutate.py" model-ask-toast-includes-current model-ask-toast-chat-ignored model-ask-toast-repeats model-ask-toast-key-ignores-space model-ask-toast-garbage-crashes model-ask-toast-excludes-without-current model-toast-title-raw-id model-toast-many-not-aggregated model-toast-question-as-permission model-toast-go-other-space model-back-not-removed-after-take model-back-other-space-taken model-back-empty-kept model-back-not-joined mode-prefill-after-typed mode-prefill-no-repaint status-badge-asks-ignored status-badge-asks-lose-to-beat status-badge-asks-not-integer status-badge-number-not-applied
 ```
 
 Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, no `ORPHAN` line.
@@ -1006,7 +1042,21 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 4: Update blocked by agents (model, view, layout)
 
-**Why (F14, round-2 1, 12, 13).** The updater reports only `busy` when the sensor (`_update_busy`) says agents work; it cannot say why. The dialog therefore asks the LIGHT read `GET /api/agent/runtime?busy=1` (A2: `{busy, tasks}`, no probe of node or `claude`, so the dialog never waits for a cold check) and maps `busy` to its own code `agents` (`effectiveBlocked`), a code of the DIALOG, deliberately not in `KNOWN_CODES`, which mirrors the server contract. For `agents` the dialog shows «Агенти працюють у N задачах» and replaces the dead «Оновити» by two actions on their own row that wraps: the safe «Оновити, коли закінчать» first (it is also the form's default submit), then «Зупинити й оновити» in the existing destructive style `cv-ask-danger`. `idleStep` is the poll step after either action: it reads what the SERVER says about the outcome (`idleUpdate` of A2) and the new process: a new `boot` means the new process is up (`reload`), `failed` carries the code of the refusal (`refused`), `manual-restart` (Windows, or `execv` failed in the same process) means «restart by hand» (`manual`), the deadline means `give-up`, otherwise `wait`. The apply itself is done by the SERVER; A2's pre-check means a refusal answers `409 {code}` WITHOUT stopping anything.
+**Why (F14, round-2 1, 12, 13).** The updater reports only `busy` when the sensor (`_update_busy`) says agents work; it cannot say why. The dialog therefore asks the LIGHT read `GET /api/agent/runtime?busy=1` (A2: `{ok, busy, tasks, idleUpdate}`, no probe of `claude` or of the login, so the dialog never waits for a cold check) and maps `busy` to its own code `agents` (`effectiveBlocked`), a code of the DIALOG, deliberately not in `KNOWN_CODES`, which mirrors the server contract. For `agents` the dialog shows «Агенти працюють у N задачах» and replaces the dead «Оновити» by two actions on their own row that wraps: the safe «Оновити, коли закінчать» first (it is also the form's default submit), then «Зупинити й оновити» in the existing destructive style `cv-ask-danger`. While an update applies, the hub refuses sends with `409 updating` (plan A3 shows its sentence in the composer); nothing in this dialog offers a send.
+
+`idleStep` is the poll step after either action. It reads what the SERVER says about the outcome (`idleUpdate` of A2) and the boot id of the process, and knows every state the UI can see:
+
+| `idleUpdate` | What the UI does |
+|---|---|
+| `none`, `waiting` | wait (agents still work, or the apply has not started yet) |
+| `applying` | wait; the dialog status says «Оновлюю…» |
+| `restarting` | wait; the dialog status and the background toast say `upIdleRestarting` (a human sentence); a new boot then means `reload` |
+| `manual-restart` | `manual`: the sentence `upRestartManual` («Перезапустіть Deai Canvas вручну…»). A2 answers `update-when-idle` with `{ok, waiting: false}` and nothing else in this state, so the dialog and the watcher MUST show it themselves; the two actions are hidden afterwards |
+| `failed` + `restart-failed` | `manual` too: the update is on disk, the restart did not happen (the same sentence) |
+| `failed` + a known updater code (`dirty`, `busy`, `diverged`, …) | `refused` with the sentence of that code (`upCode_*`; `dirty` and `diverged` carry their command) |
+| `failed` + any other code (`no-git`, a code of a later release, nothing) | `refused` with the ONE generic sentence `upIdleFailed`; the raw code is never shown (`idleFailHelp`) |
+
+A new `boot` means the new process is up (`reload`), the deadline means `give-up`, otherwise `wait`. The apply itself is done by the SERVER; A2's pre-check means a refusal answers `409 {code}` WITHOUT stopping anything, and the dialog shows the same sentences for it.
 
 **Files:** Modify `app/update-model.js`, `app/update-view.js`, `app/styles.css`; Create `tests/agent-update-busy.test.mjs` (the app.js wiring tests are appended in Task 5).
 
@@ -1024,7 +1074,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { DICT, setLang, t } from "../app/i18n.js";
-import { AGENTS_CODE, IDLE_WAIT_MS, KNOWN_CODES, RESTART_DEADLINE_MS, agentTasks, agentsBusy, blockedHelp, effectiveBlocked, idleStep } from "../app/update-model.js";
+import { AGENTS_CODE, IDLE_WAIT_MS, KNOWN_CODES, RESTART_DEADLINE_MS, agentTasks, agentsBusy, blockedHelp, effectiveBlocked, idleFailHelp, idlePhase, idleStep } from "../app/update-model.js";
 import { updateDialogHTML } from "../app/update-view.js";
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
@@ -1040,7 +1090,7 @@ test("`busy` від сервера стає кодом `agents` лише кол�
   assert.ok(!KNOWN_CODES.includes(AGENTS_CODE), "це код діалогу, не контракту сервера");
 });
 
-test("легке читання `runtime?busy=1`: агенти працюють, лише коли `busy` > 0; задач — не менше однієї", () => {
+test("легке читання `runtime?busy=1` (`{busy, tasks, idleUpdate}`): агенти працюють, лише коли `busy` > 0; задач — не менше однієї", () => {
   assert.equal(agentsBusy({ ok: true, busy: 2, tasks: [{}, {}] }), true);
   for (const x of [{ busy: 0 }, { busy: "2" }, { busy: -1 }, null, undefined, {}, "busy"]) assert.equal(agentsBusy(x), false, JSON.stringify(x));
   assert.equal(agentTasks({ busy: 3, tasks: [{ space: "s", task: "a" }, { space: "s", task: "b" }] }), 2);
@@ -1052,7 +1102,7 @@ test("легке читання `runtime?busy=1`: агенти працюють,
 test("довідка до `agents`: свій ключ у обох словниках, без команди", () => {
   const h = blockedHelp(AGENTS_CODE, "0.2.0");
   assert.deepEqual([h.key, h.command], ["upAgents_why", undefined]);
-  for (const lang of ["uk", "en"]) for (const k of ["upAgents_why", "upAgents_idle", "upAgents_stop", "upAgents_waiting", "upIdleLate", "agmAskPerm", "agmAskQuest", "agmAskAway", "agmAskMany", "agmAskGo"]) assert.ok(DICT[lang][k] !== undefined, `${lang}.${k}`);
+  for (const lang of ["uk", "en"]) for (const k of ["upAgents_why", "upAgents_idle", "upAgents_stop", "upAgents_waiting", "upIdleLate", "upIdleRestarting", "upIdleFailed", "agmAskPerm", "agmAskQuest", "agmAskAway", "agmAskMany", "agmAskGo"]) assert.ok(DICT[lang][k] !== undefined, `${lang}.${k}`);
 });
 
 test("текст «Агенти працюють у N задачах» — за правилами числівника", () => {
@@ -1103,6 +1153,7 @@ test("крок після оновлення: новий boot — перезав
   assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a" }, { state: "failed", code: "dirty" }), { step: "refused", code: "dirty" }, "відмову бачимо одразу, не через 30 хв");
   assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a" }, { state: "failed", code: null }), { step: "refused", code: "error" }, "код невідомий — `error`");
   assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a" }, { state: "manual-restart", code: null }), { step: "manual" }, "Windows: оновлення на диску, перезапуск вручну");
+  assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a" }, { state: "failed", code: "restart-failed" }), { step: "manual" }, "перезапуск не вдався: оновлення на диску, той самий текст «перезапустіть вручну», а не код відмови");
   assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a", restart_failed: true }, { state: "restarting", code: null }), { step: "manual" }, "execv не вдався в тому ж процесі");
   for (const state of ["none", "applying", "restarting"]) assert.deepEqual(idleStep(ctx(1000), { ok: true, boot: "a" }, { state, code: null }), { step: "wait" }, state);
   assert.deepEqual(idleStep(ctx(IDLE_WAIT_MS + 1), { ok: true, boot: "a" }, { state: "waiting" }), { step: "give-up" });
@@ -1111,15 +1162,39 @@ test("крок після оновлення: новий boot — перезав
   assert.deepEqual(idleStep(ctx(RESTART_DEADLINE_MS + 1), { ok: true, boot: "a" }, null), { step: "wait" }, "без `limit` — 30 хвилин");
 });
 
-test("сервер не бреше про «рестарт загублено»: відмова й ручний перезапуск мають окремі кроки, а `app.js` їх розрізняє", () => {
-  assert.match(appJs, /out\.step === 'refused'/);
-  assert.match(appJs, /out\.step === 'manual'/);
+test("фаза опиту: `applying` і `restarting` називаються, решта (`none`, `waiting`, сміття) — «чекаємо»", () => {
+  assert.equal(idlePhase({ state: "applying", code: null }), "applying");
+  assert.equal(idlePhase({ state: "restarting", code: null }), "restarting");
+  for (const x of [{ state: "waiting" }, { state: "none" }, { state: "failed", code: "dirty" }, { state: "manual-restart" }, {}, null, undefined, "restarting", { state: 3 }]) assert.equal(idlePhase(x), "waiting", JSON.stringify(x));
+});
+
+test("відмова відкладеного оновлення: відомий код — свій текст (з командою для `dirty` і `diverged`), решта — ОДНЕ загальне речення без коду", () => {
+  assert.deepEqual([idleFailHelp("dirty", "0.2.0").key, idleFailHelp("dirty", "0.2.0").command], ["upCode_dirty", "git stash"]);
+  assert.equal(idleFailHelp("diverged", "0.2.0").command, "git merge v0.2.0");
+  for (const code of KNOWN_CODES) assert.equal(idleFailHelp(code, "0.2.0").key, `upCode_${code.replace(/-/g, "_")}`, code);
+  for (const code of ["no-git", "restart-failed", "brand-new-code", "", null, undefined, 7, "constructor", "__proto__"]) {
+    const h = idleFailHelp(code, "0.2.0");
+    assert.equal(h.key, "upIdleFailed", String(code));
+    assert.equal(h.command, undefined);
+  }
+  for (const lang of ["uk", "en"]) { setLang(lang); assert.doesNotMatch(t("upIdleFailed"), /код|code/i, lang); }
+});
+
+test("діалог не пропонує відправку, поки оновлення чекає чи застосовується: жодної дії відправки, жодного «все одно», лише дві дії оновлення", () => {
+  const h = dlg();
+  assert.doesNotMatch(h, /data-agm-act|data-act="send"/);
+  assert.doesNotMatch(h.replace(/<[^>]*>/g, " "), /відправ|надіслат|send anyway|\bsend\b|все одно/i, "ні кнопки, ні речення «відправити все одно»");
+  assert.deepEqual([...h.matchAll(/data-up-act="(\w+)"/g)].map((m) => m[1]), ["idle", "stop"]);
+  for (const lang of ["uk", "en"]) for (const k of ["upAgents_why", "upAgents_idle", "upAgents_stop", "upAgents_waiting", "upIdleLate", "upIdleRestarting", "upIdleFailed"]) {
+    const text = typeof DICT[lang][k] === "function" ? DICT[lang][k](2) : DICT[lang][k];
+    assert.doesNotMatch(text, /відправ|надіслат|send anyway|\bsend\b/i, `${lang}.${k}`);
+  }
 });
 ```
 
 - [ ] **Step 2: Run it and watch it fail**
 
-Run: `node --test tests/agent-update-busy.test.mjs`
+Run: `iso node --test tests/agent-update-busy.test.mjs`
 
 Expected: FAIL (`AGENTS_CODE` is not exported).
 
@@ -1138,7 +1213,7 @@ Replace with:
 ```js
 /**
  * Оновлення стоїть, бо працюють агенти режиму «Тут». Сервер каже лише `busy` (датчик знає причину, оновлювач — ні), тому діалог питає легке `GET /api/agent/runtime?busy=1`
- * (`{busy, tasks}`: без проби node і `claude`) і підміняє код сам. Це код ДІАЛОГУ, не контракту сервера: у `KNOWN_CODES` його нема.
+ * (`{busy, tasks, idleUpdate}`: без проби `claude` і входу) і підміняє код сам. Це код ДІАЛОГУ, не контракту сервера: у `KNOWN_CODES` його нема.
  */
 export const AGENTS_CODE = "agents";
 export const effectiveBlocked = (blocked, agentsAreBusy) => (blocked === "busy" && agentsAreBusy === true ? AGENTS_CODE : blocked);
@@ -1151,20 +1226,28 @@ export const agentTasks = (light) => Math.max(1, Array.isArray(light && light.ta
 export const IDLE_WAIT_MS = 30 * 60 * 1000;
 /**
  * Крок опиту після «Оновити, коли закінчать» чи «Зупинити й оновити». `ctx = {prevBoot, startedAt, now, limit?}` (`limit` — стеля очікування, типово 30 хв; у відкритому діалозі — `RESTART_DEADLINE_MS`);
- * `o` — що вийшло з `GET /api/update`: `{ok:false}` (сервер лежить: рестарт саме йде) або `{ok:true, boot, restart_failed}`; `idle` — `idleUpdate` з `GET /api/agent/runtime` (стан застосування,
+ * `o` — що вийшло з `GET /api/update`: `{ok:false}` (сервер лежить: рестарт саме йде) або `{ok:true, boot, restart_failed}`; `idle` — `idleUpdate` з легкого `GET /api/agent/runtime?busy=1` (стан застосування,
  * який веде СЕРВЕР: `none|waiting|applying|restarting|manual-restart|failed` + `code`) чи `null`. → `{step}`:
- * `reload` (новий процес), `refused` (+ `code`: застосування відмовило), `manual` (оновлення на диску, перезапуск вручну), `give-up` (стеля), `wait`.
+ * `reload` (новий процес), `refused` (+ `code`: застосування відмовило), `manual` (оновлення на диску, перезапуск вручну: `manual-restart` і `failed` з кодом `restart-failed`), `give-up` (стеля), `wait`.
+ * Стан `manual-restart` — єдина відповідь сервера на `update-when-idle` у цьому стані (`{ok, waiting:false}` без решти), тож «перезапустіть вручну» каже інтерфейс.
  */
 export function idleStep(ctx, o, idle) {
   const resp = o && o.ok === true ? o : null;
   if (resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBoot) return { step: "reload" };
   if (resp && resp.boot === ctx.prevBoot && resp.restart_failed === true) return { step: "manual" };
   const st = idle && typeof idle === "object" ? idle.state : null;
-  if (st === "failed") return { step: "refused", code: typeof idle.code === "string" && idle.code ? idle.code : "error" };
+  if (st === "failed") return idle.code === "restart-failed" ? { step: "manual" } : { step: "refused", code: typeof idle.code === "string" && idle.code ? idle.code : "error" };
   if (st === "manual-restart") return { step: "manual" };
   if (ctx.now - ctx.startedAt > (ctx.limit ?? IDLE_WAIT_MS)) return { step: "give-up" };
   return { step: "wait" };
 }
+/** Що зараз робить застосування за `idleUpdate`: `applying` («Оновлюю…»), `restarting` («канвас перезапускається») чи `waiting` (все інше: агенти ще працюють, застосування не почалось). */
+export const idlePhase = (idle) => (idle && typeof idle === "object" && (idle.state === "applying" || idle.state === "restarting") ? idle.state : "waiting");
+/**
+ * Довідка до відмови ВІДКЛАДЕНОГО оновлення (`idleUpdate.code`, `409 {code}` маршрутів `update-when-idle` і `update-stop`): відомий код — своє речення (як `blockedHelp`, з командою для `dirty` і `diverged`),
+ * решта (`no-git`, код наступного релізу, порожнє) — ОДНЕ загальне `upIdleFailed` БЕЗ коду: сирий код дизайнерові не показуємо. `{key, code?, command?}`.
+ */
+export const idleFailHelp = (code, latest) => (KNOWN_CODES.includes(code) ? blockedHelp(code, latest) : { key: "upIdleFailed" });
 
 /** Ключ словника для коду відмови. Невідомий код
 ```
@@ -1285,7 +1368,7 @@ Replace with:
 
 - [ ] **Step 4: Run it and the existing update tests**
 
-Run: `node --test tests/agent-update-busy.test.mjs tests/update-model.test.mjs tests/update-view.test.mjs tests/i18n*.test.mjs`
+Run: `iso node --test tests/agent-update-busy.test.mjs tests/update-model.test.mjs tests/update-view.test.mjs tests/i18n*.test.mjs`
 
 Expected: all tests pass (the server-contract guard `KNOWN_CODES` is unchanged).
 
@@ -1293,7 +1376,7 @@ Expected: all tests pass (the server-contract guard `KNOWN_CODES` is unchanged).
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-python3 -B "$MUT/mutate.py" update-agents-code-always update-agents-help-missing update-agents-busy-any-number update-agent-tasks-zero update-idle-never-reloads update-idle-refused-ignored update-idle-refused-no-code update-idle-manual-ignored update-idle-restart-failed-ignored update-idle-no-deadline update-idle-limit-ignored update-view-agent-buttons-missing update-view-stop-first update-view-stop-not-danger update-view-ok-stays-visible update-view-agents-with-restart-failed update-view-agents-count-lost update-css-row-not-wrapping
+iso python3 -B "$MUT/mutate.py" update-agents-code-always update-agents-help-missing update-agents-busy-any-number update-agent-tasks-zero update-idle-never-reloads update-idle-refused-ignored update-idle-refused-no-code update-idle-manual-ignored update-idle-restart-failed-ignored update-idle-restart-failed-code-refused update-idle-phase-not-named update-idle-phase-restarting-lost update-fail-help-raw-code update-fail-help-known-lost update-idle-no-deadline update-idle-limit-ignored update-view-agent-buttons-missing update-view-stop-first update-view-stop-not-danger update-view-ok-stays-visible update-view-agents-with-restart-failed update-view-agents-count-lost update-css-row-not-wrapping update-view-offers-send update-view-send-anyway-text
 ```
 
 Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, no `ORPHAN` line.
@@ -1308,8 +1391,8 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ## Task 5: `app.js` glue for the ask toast, the Dock badge, the update dialog and the returned texts
 
 **Why.** Everything here has a pure rule from Tasks 3–4; the glue is thin:
-- `pollAgentAsks` runs on the island's 5 s interval, once at start-up and on `visibilitychange`, ALWAYS (also in a hidden window, and with one tab: a turn keeps running after its tab is closed, and an ask can sit in another space; `GET asks` creates the agent node lazily and cheaply, so there is no guard to hide behind). It stores the asks total for the single badge function `paintBadge` (the Dock badge is looked at exactly when the window is hidden, see the ⛔ comment at `paintClaude`'s polls), and ONLY the toast part is gated by visibility. Out-of-order answers are dropped by a sequence number; the poll stops for good on `ui-token` (the one «Оновити сторінку» toast is A3's `onStale`). It dedupes with `askToasts`, passes `current: null` on the «Задачі» screen and in «Огляд»/«Флоу» (no panel shows the task), takes the task title from the open tabs, the task list of the current space or the «Задачі» cards (never a raw id), and shows ONE DS toast (`showToast(dsToastHost(), …)` like `pollAgentShow`, 10 minutes) with «Відкрити» (`BAR_ACTIONS.tab`) only for a task of the current space.
-- The update dialog asks the LIGHT `runtime?busy=1` when the answer is a bare `busy`, shows the two actions, and on a click runs `agentsUpdate`: a fresh boot id first (no request without it), then the route. `409` means the update cannot apply and NOTHING was stopped (A2's pre-check): the dialog stays open with the human text of the code. Otherwise one watcher (`idleLoop`) follows the SERVER's word (`idleUpdate`) and the boot id: in the open dialog every second (60 s), in the background every 3 s (30 minutes). Outcomes: a new process (the dialog may reload, the user is waiting; in the background there is NO automatic reload: the composer may hold text, so the same «Оновити сторінку» toast as A3), `refused` (the code's text), `manual` (restart by hand), the 30-minute give-up (its own wording: the update is still waiting; there is no way to cancel `update-when-idle`, a restart can come hours later). For `stop` the returned texts go to the store and, at once, into the composer of the live controller; they stay in the store only while a reload is coming (the dialog waits for a new process), and are dropped from it as soon as it is clear the page stays.
+- `pollAgentAsks` runs on the island's 5 s interval, once at start-up and on `visibilitychange`, ALWAYS (also in a hidden window, and with one tab: a turn keeps running after its tab is closed, and an ask can sit in another space; `GET asks` is the hub's cheap machine-wide list, built from the same events that fill each chat's `pending` cards, so there is no guard to hide behind). It stores the asks total for the single badge function `paintBadge` (the Dock badge is looked at exactly when the window is hidden, see the ⛔ comment at `paintClaude`'s polls), and ONLY the toast part is gated by visibility. Out-of-order answers are dropped by a sequence number; the poll stops for good on `ui-token` (the one «Оновити сторінку» toast is A3's `onStale`, which never reloads by itself), and the same dead token zeroes the asks total and repaints the badge at once (`agmUiDead`: a poll that will never run again must not leave the last number in the Dock). It dedupes with `askToasts` and passes the open task as `current` ONLY while its card is in front of the designer (`agmCardVisible`: the panel is open on «Тут» of this task); with the panel closed, on «Зовні», on «Задачі», in «Огляд» or «Флоу» it passes `null`, so the designer gets the toast for the open task too. It takes the task title from the open tabs, the task list of the current space or the «Задачі» cards (never a raw id), and shows ONE DS toast (`showToast(dsToastHost(), …)` like `pollAgentShow`, 10 minutes) with «Відкрити» (`BAR_ACTIONS.tab`) only for a task of the current space. The toast's request id is the id of the card that the panel of that task seeds from the chats row (`seedPending`); a live test compares the two.
+- The update dialog asks the LIGHT `runtime?busy=1` when the answer is a bare `busy`, shows the two actions, and on a click runs `agentsUpdate`: a fresh boot id first (no request without it), then the route. `409` means the update cannot apply and NOTHING was stopped (A2's pre-check): the dialog stays open with the human text of the code (`idleErrText`: a known code has its sentence, anything else the one generic sentence, never the raw code). A command that the sentence points at (`git stash`, `git merge v…`) is NEVER glued into the sentence: `idleErrCmd` gives it and `idleCmdShow` draws it as its own `.up-cmd` element under the error line (the same code-and-«Копіювати» element the reason block of the dialog uses); a background toast carries the sentence only, and the dialog opened again shows the reason with its command. Otherwise one watcher (`idleLoop`) follows the SERVER's word (`idleUpdate`, read from the same light answer) and the boot id: in the open dialog every second (60 s), in the background every 3 s (30 minutes). Outcomes: a new process (the dialog may reload, the user is waiting; in the background there is NO automatic reload: the composer may hold text, so the same «Оновити сторінку» toast as A3), `refused` (the sentence of the code), `manual` (`manual-restart` and `restart-failed`: the sentence `upRestartManual`, the dialog hides its actions), the phase `restarting` (the sentence `upIdleRestarting` in the dialog status, once as a toast in the background), the 30-minute give-up (its own wording: the update is still waiting; there is no way to cancel `update-when-idle`, a restart can come hours later). For `stop` the returned texts go to the store and, at once, into the composer of the live controller; they stay in the store only while a reload is coming (the dialog waits for a new process), and are dropped from it as soon as it is clear the page stays. Sending while the update applies is refused by the hub with `409 updating` and A3 says so in the composer; this dialog never offers a send.
 - `agmEnsure` applies the stored text of the task being opened right after `init`, by the controller's own key.
 
 **Files:** Modify `app/app.js`, `tests/agent-update-busy.test.mjs`.
@@ -1321,8 +1404,20 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 **Append: `tests/agent-update-busy.test.mjs`.**
 
 ```js
-test("проводка в app.js: діалог питає ЛЕГКЕ `runtime?busy=1`, дві дії йдуть маршрутами оновлення, свіжий boot — перед запитом, 409 не мовчить", () => {
+test("сервер не бреше про «рестарт загублено»: відмова й ручний перезапуск мають окремі кроки, а `app.js` їх розрізняє (діалог і наглядач)", () => {
+  assert.match(appJs, /out\.step === 'refused'/);
+  assert.match(appJs, /out\.step === 'manual'/);
+  const dialog = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  const watcher = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  for (const [name, fn] of [["діалог", dialog], ["наглядач", watcher]]) {
+    assert.match(fn, /out\.step === 'refused'/, name);
+    assert.match(fn, /out\.step === 'manual'/, name);
+  }
+});
+
+test("проводка в app.js: діалог питає ЛЕГКЕ `runtime?busy=1`, дві дії йдуть маршрутами оновлення, свіжий boot — перед запитом, 409 не мовчить і не друкує код", () => {
   assert.match(appJs, /info\.blocked === 'busy'[^\n]*machineGet\('runtime\?busy=1'\)/);
+  assert.match(appJs, /return code \? idleErrText\(code, info\.latest\) : t\('upErrNoAnswer'\)/);
   assert.match(appJs, /machinePost\(kind === 'stop' \? 'update-stop' : 'update-when-idle', \{\}\)/);
   assert.match(appJs, /if \(!prevBoot\) return t\('upErrNoAnswer'\);\n {2}let r;\n {2}try \{ r = await agmClient\.machinePost/);
   assert.match(appJs, /e\?\.status === 409 \? codeOfBody\(e\.body\)/);
@@ -1335,33 +1430,89 @@ test("проводка в app.js: тексти черги — у сховище 
   assert.match(appJs, /agmApplyBack\(agm\);\n {2}return agm;/);
 });
 
-test("проводка в app.js: фоновий наглядач не перезавантажує сторінку сам — лише тост «Оновити сторінку»", () => {
+test("проводка в app.js: фоновий наглядач не перезавантажує сторінку сам — лише тост «Оновити сторінку»; кожен стан сервера має своє речення", () => {
   const fn = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
   assert.match(fn, /agmStale\(\)/);
   assert.doesNotMatch(fn, /location\.reload/);
+  assert.match(fn, /upIdleRestarting/);
+  assert.match(fn, /out\.step === 'manual'[^\n]*upRestartManual/);
+  assert.match(fn, /idleErrText\(out\.code, latest\)/);
+  assert.match(fn, /else agmNote\(t\('upIdleLate'\)\)/, "стеля в 30 хвилин має своє речення (оновлення ще чекає), а не мовчання");
+  assert.match(fn, /finally \{ idleWatching = false; \}/, "після результату прапор знято: нове «Оновити, коли закінчать» запускає нового наглядача");
+});
+
+test("проводка в app.js: крок наглядача читає `idleUpdate` з ЛЕГКОГО `runtime?busy=1` (без проби `claude`), а не з повного `runtime`", () => {
+  const fn = /async function idleProbe[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /machineGet\('runtime\?busy=1'\)\)\?\.idleUpdate/);
+  assert.doesNotMatch(fn, /machineGet\('runtime'\)/);
+});
+
+test("проводка в app.js: діалог показує фазу застосування й ховає дії після ручного перезапуску", () => {
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /idleLoop\(prevBoot, 1000, RESTART_DEADLINE_MS, \(p\) => status\(t\(p === 'restarting' \? 'upIdleRestarting' : 'upApplying'\)\)\)/);
+  assert.match(fn, /out\.step === 'manual'[\s\S]*?setAttribute\('hidden', ''\)/);
+  assert.match(fn, /idleErrText\(out\.code, info\.latest\)/);
+  assert.doesNotMatch(fn, /updateErrText/, "сире слово коду сюди не потрапляє: `updateErrText` друкує невідомий код");
+});
+
+test("проводка в app.js: речення відмови й команда — окремо: речення без команди, команда окремим елементом `.up-cmd` із кнопкою копіювання, і нова дія знімає стару команду", () => {
+  const sentence = /function idleErrText[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.doesNotMatch(sentence, /command/, "команда в речення не вклеюється");
+  const show = /function idleCmdShow[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(show, /class="up-cmd" data-up-fail-cmd><code>\$\{esc\(command\)\}<\/code><button type="button" data-copy="\$\{esc\(command\)\}">/);
+  assert.match(show, /\[data-form-error\]'\)\?\.insertAdjacentHTML\('afterend'/);
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /idleCmdShow\(ctl, ''\);/, "нова дія знімає команду попередньої відмови");
+  assert.match(fn, /if \(code\) idleCmdShow\(ctl, idleErrCmd\(code, info\.latest\)\);/, "409: команда — під рядком помилки");
+  assert.match(fn, /idleCmdShow\(ctl, idleErrCmd\(out\.code, info\.latest\)\); return idleErrText\(out\.code, info\.latest\);/, "відмова наглядача: те саме");
+  const watcher = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.doesNotMatch(watcher, /idleErrCmd|idleCmdShow/, "тост — лише речення: діалог, відкритий знову, покаже причину з командою");
+});
+
+test("проводка в app.js: один письменник бейджа з обох входів; опит запитів лише кличе його", () => {
+  assert.match(appJs, /function paintBadge\(force = false\) \{\n {2}const kind = badgeFor\(claudeView, agmAsksTotal\);/);
+  assert.equal((appJs.match(/applyBadge\(navigator,/g) || []).length, 2, "`paintBadge` і скидання в `pagehide`");
+  assert.doesNotMatch(/async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0], /applyBadge|badgeFor/);
+});
+
+test("проводка в app.js: застарілий токен знімає число запитів і перемальовує бейдж (Dock не лишає останнє число зупиненого опиту)", () => {
+  const line = /const agmUiDead = [^\n]*\n/.exec(appJs)[0];
+  assert.match(line, /agmUiStale = true;/);
+  assert.match(line, /if \(agmAsksTotal\) \{ agmAsksTotal = 0; paintBadge\(\); \}/);
+});
+
+test("проводка в app.js: тост про запит ВІДКРИТОЇ задачі глушиться лише коли її картка видна: панель відкрита на «Тут» цієї задачі", () => {
+  const poll = /async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agm\.state\.chatId \|\| '' \} : null/);
+  const vis = /function agmCardVisible[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(vis, /agentOpen/);
+  assert.match(vis, /agm\.way\(\) === 'inside'/);
+  assert.match(vis, /!homeOpen/);
+  assert.match(vis, /agmAllowed\(\)/);
 });
 ```
 
 - [ ] **Step 2: Run it and watch it fail**
 
-Run: `node --test tests/agent-update-busy.test.mjs`
+Run: `iso node --test tests/agent-update-busy.test.mjs`
 
-Expected: FAIL in the three `проводка в app.js` tests (none of the wiring exists yet).
+Expected: FAIL in every `проводка в app.js` test and in the first one, the moved test about `refused` and `manual` (none of the wiring exists yet).
 
 - [ ] **Step 3: Implement** (in this order)
 
-**Edit 31: `app/app.js`.** The imports (the line from Task 2 grows).
+**Edit 31: `app/app.js`.** The import of the pure rules of Task 3 (a new line after the import of the panel's views; no line of A3 is rewritten).
 
 Find (exactly once):
 
 ```js
-import { installPollStep } from './agent-chat-model.js';
+import { LOGIN_CMD } from './agent-views.js';
 ```
 
 Replace with:
 
 ```js
-import { BACK_KEY, asksByTask, askToastPlan, askToasts, installPollStep, stashBack, takeBack } from './agent-chat-model.js';
+import { LOGIN_CMD } from './agent-views.js';
+import { BACK_KEY, asksByTask, askToastPlan, askToasts, stashBack, takeBack } from './agent-chat-model.js';
 ```
 
 **Edit 32: `app/app.js`.**
@@ -1376,22 +1527,22 @@ Find (exactly once):
 Replace with:
 
 ```js
-  IDLE_WAIT_MS, RESTART_DEADLINE_MS, RESTART_POLL_MS, UPDATE_POLL_MS, agentTasks, agentsBusy, blockedHelp, bootBefore, codeOfBody, effectiveBlocked, idleStep, nextUpdateInfo, pillModel, waitRestart,
+  IDLE_WAIT_MS, RESTART_DEADLINE_MS, RESTART_POLL_MS, UPDATE_POLL_MS, agentTasks, agentsBusy, blockedHelp, bootBefore, codeOfBody, effectiveBlocked, idleFailHelp, idlePhase, idleStep, nextUpdateInfo, pillModel, waitRestart,
 } from './update-model.js';
 ```
 
-**Edit 33: `app/app.js`.** The holder of the asks poll (declared early: `paintClaude(true)` runs at start-up).
+**Edit 33: `app/app.js`.** The holder of the asks poll (declared right after the holder of Task 2, early: `paintClaude(true)` runs at start-up). The dead-token function of Task 2 grows one step: a dead token also zeroes the asks total and repaints the Dock badge, because the poll that fed it never runs again (`paintBadge` is a function declaration of Edit 34, hoisted).
 
 Find (exactly once):
 
 ```js
-const agmRt = { data: null, failed: false, seq: 0, timer: 0, ticks: 0 };
+const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; return true; } return false; };
 ```
 
 Replace with:
 
 ```js
-const agmRt = { data: null, failed: false, seq: 0, timer: 0, ticks: 0 };
+const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
    `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається). */
 let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0;
@@ -1432,7 +1583,7 @@ Replace with:
 ```js
 /* Запити агента режиму «Тут» (дозвіл чи питання чекають, поки дизайнер деінде): число — на бейдж Dock, ОДИН тост на опит. Крапку на вкладці вже світить серцебиття ходу `waiting`. Опит іде ЗАВЖДИ, і в
    прихованому вікні (бейдж дивляться саме тоді; `pollClaude` так само), і з однією вкладкою (хід живе й після закриття вкладки, запит може бути в іншому просторі): `GET asks` вузол агента створює ліниво й
-   дешево. Лише тост — тільки коли вікно видиме. Текст запиту в тост не йде. «Відкрити» — лише для задачі цього ж простору. */
+   дешево. Лише тост — тільки коли вікно видиме. Текст запиту в тост не йде. «Відкрити» — лише для задачі цього ж простору. Запит ПОТОЧНОЇ задачі тосту не дає лише поки його картка перед очима (`agmCardVisible`). */
 const ASK_TOAST_MS = 10 * 60 * 1000;
 const AGM_NOTE_MS = 20000;
 /** DS-тост із хрестиком: запит чи підсумок оновлення важливі, 4 с мало (як `pollAgentShow`, а не однорядковий `toast`). */
@@ -1446,6 +1597,8 @@ function agmAskTitle(a) {
     || (mine ? (curTaskList?.tasks || []).find((x) => x.id === a.task) || (homeData?.mine || []).find((x) => x.id === a.task) : null);
   return typeof hit?.title === 'string' ? hit.title.trim() : '';
 }
+/** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
+function agmCardVisible() { return agentOpen && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
 async function pollAgentAsks() {
   if (agmUiStale) return;
   const seq = ++agmAsksSeq;
@@ -1457,7 +1610,7 @@ async function pollAgentAsks() {
   if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
   if (document.visibilityState !== 'visible') return;
   const sp = spaceNow()?.id ?? '';
-  const out = askToasts(asks, !homeOpen && agmAllowed() ? { space: sp, task: currentTaskId } : null, agmAskSeen);
+  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
   agmAskSeen = out.seen;
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
   if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => BAR_ACTIONS.tab(plan.go), ASK_TOAST_MS);
@@ -1557,8 +1710,8 @@ Find (exactly once):
 Replace with:
 
 ```js
-    /* Оновлення стоїть на голому `busy`: коли це агенти режиму «Тут», діалог пропонує «Оновити, коли закінчать» і «Зупинити й оновити» замість глухої відмови. Читання легке (`busy=1`: без проби node і
-       `claude`), тож діалог не чекає холодної перевірки. */
+    /* Оновлення стоїть на голому `busy`: коли це агенти режиму «Тут», діалог пропонує «Оновити, коли закінчать» і «Зупинити й оновити» замість глухої відмови. Читання легке (`busy=1`: без проби `claude`
+       і входу), тож діалог не чекає холодної перевірки. */
     let light = null;
     if (info.blocked === 'busy') { try { light = await agmClient.machineGet('runtime?busy=1'); } catch (e) { agmUiDead(e); light = null; } }
     let agentsAct = '';
@@ -1598,7 +1751,7 @@ Replace with:
 
 ```js
       async onSubmit(_values, ctl) {
-        if (agentsAct) { const act = agentsAct; agentsAct = ''; return agentsUpdate(act, info, status); }
+        if (agentsAct) { const act = agentsAct; agentsAct = ''; return agentsUpdate(act, info, status, ctl); }
         status(t('upApplying'));
 ```
 
@@ -1613,60 +1766,81 @@ Find (exactly once):
 Replace with:
 
 ```js
+/** Текст відмови відкладеного оновлення: відомий код — своє речення, решта — одне загальне БЕЗ коду (`idleFailHelp`). Команду, на яку посилається речення (`git stash`, `git merge v…`), сюди НЕ вклеюємо: вона йде окремо (`idleErrCmd`). */
+function idleErrText(code, latest) {
+  const h = idleFailHelp(code, latest);
+  return t(h.key, h.code);
+}
+/** Команда відмови або порожній рядок. */
+const idleErrCmd = (code, latest) => idleFailHelp(code, latest).command || '';
+/** Команда відмови — окремим елементом `.up-cmd` під рядком помилки діалогу (код і «Копіювати», як у блоці причини), а не в реченні; порожня команда знімає попередню. */
+function idleCmdShow(ctl, command) {
+  const form = ctl?.form;
+  if (!form) return;
+  form.querySelector('[data-up-fail-cmd]')?.remove();
+  if (!command) return;
+  form.querySelector('[data-form-error]')?.insertAdjacentHTML('afterend', `<div class="up-cmd" data-up-fail-cmd><code>${esc(command)}</code><button type="button" data-copy="${esc(command)}">${esc(t('upCopyCmd'))}</button></div>`);
+}
 /**
  * «Зупинити й оновити» (`stop`) / «Оновити, коли агенти закінчать» (`idle`). Спершу СВІЖИЙ boot (без нього запит не йде). Сервер перевіряє, чи оновлення взагалі можливе, ДО того як щось зупиняти: відмова — `409 {code}`,
  * агенти не зачеплені, діалог лишається з текстом коду. Далі ЄДИНИЙ наглядач (`idleLoop`) слухає сервер (`idleUpdate`) і boot. `stop` ще й повертає тексти черги, що не пішли (`back`): вони йдуть у сховище й одразу в поле
  * живого контролера. Агенти ще працюють (`waiting`) → діалог закривається, наглядач живе в тлі, сторінку сам не перезавантажує. Ні → діалог чекає (1 с, до хвилини): новий процес — перезавантаження (там забере текст новий
- * контролер, тож у сховищі він лишається), відмова чи ручний перезапуск — текст у діалозі. Повертає текст помилки (діалог лишається) або `undefined`.
+ * контролер, тож у сховищі він лишається), відмова чи ручний перезапуск — текст у діалозі (після ручного перезапуску дії оновлення ховаються). Повертає текст помилки (діалог лишається) або `undefined`.
  */
-async function agentsUpdate(kind, info, status) {
+async function agentsUpdate(kind, info, status, ctl) {
+  idleCmdShow(ctl, '');
   const prevBoot = bootBefore(await fetchUpdate());
   if (!prevBoot) return t('upErrNoAnswer');
   let r;
   try { r = await agmClient.machinePost(kind === 'stop' ? 'update-stop' : 'update-when-idle', {}); } catch (e) {
     if (agmUiDead(e)) return undefined;                                  // тост «Оновити сторінку» вже показано
     const code = e?.status === 409 ? codeOfBody(e.body) : null;
-    return code ? updateErrText(code, info.latest) : t('upErrNoAnswer');
+    if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));
+    return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');
   }
   if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { /* без сховища тексти лишились б лише в діалозі */ } }
   if (r?.waiting) { agmApplyBack(agm); watchIdleUpdate(prevBoot, info.latest); agmNote(t('upAgents_waiting')); return undefined; }
   agmApplyBack(agm, true);
   status(t('upApplying'));
-  const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS);
+  const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS, (p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying')));
   status('');
   if (out.step === 'reload') { status(t('upDone')); location.reload(); return undefined; }
   agmDropBack(agm);
-  if (out.step === 'refused') { pollUpdate(); return updateErrText(out.code, info.latest); }
-  return t(out.step === 'manual' ? 'upRestartManual' : 'upRestartLost');
+  if (out.step === 'refused') { pollUpdate(); idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); return idleErrText(out.code, info.latest); }
+  if (out.step === 'manual') { ctl?.form?.querySelectorAll('[data-up-act], button[data-a="ok"]').forEach((el) => el.setAttribute('hidden', '')); return t('upRestartManual'); }
+  return t('upRestartLost');
 }
-/** Один крок наглядача: свіжий стан оновлення (boot) і, поки процес той самий, слово сервера про застосування (`idleUpdate`). */
+/** Один крок наглядача: свіжий стан оновлення (boot) і, поки процес той самий, слово сервера про застосування (`idleUpdate`) з ЛЕГКОГО читання (без проби `claude`). `phase` — що робить застосування просто зараз. */
 async function idleProbe(ctx) {
   const u = await fetchUpdate();
   let idle = null;
   if (!(u && u.boot !== ctx.prevBoot) && !agmUiStale) {
-    try { idle = (await agmClient.machineGet('runtime'))?.idleUpdate ?? null; } catch (e) { agmUiDead(e); }
+    try { idle = (await agmClient.machineGet('runtime?busy=1'))?.idleUpdate ?? null; } catch (e) { agmUiDead(e); }
   }
-  return idleStep({ ...ctx, now: Date.now() }, u ? { ok: true, boot: u.boot, restart_failed: u.restart_failed } : { ok: false }, idle);
+  const out = idleStep({ ...ctx, now: Date.now() }, u ? { ok: true, boot: u.boot, restart_failed: u.restart_failed } : { ok: false }, idle);
+  return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;
 }
-/** Опитує, доки не буде результату (новий процес, відмова, ручний перезапуск, стеля `limit`); кроки послідовні. */
-async function idleLoop(prevBoot, everyMs, limit) {
+/** Опитує, доки не буде результату (новий процес, відмова, ручний перезапуск, стеля `limit`); кроки послідовні. `onPhase(фаза)` — при зміні фази застосування (`waiting`, `applying`, `restarting`). */
+async function idleLoop(prevBoot, everyMs, limit, onPhase = () => {}) {
   const startedAt = Date.now();
+  let phase = '';
   for (;;) {
     await new Promise((res) => setTimeout(res, everyMs));
     const out = await idleProbe({ prevBoot, startedAt, limit });
     if (out.step !== 'wait') return out;
+    if (out.phase !== phase) { phase = out.phase; onPhase(phase); }
   }
 }
 let idleWatching = false;
 /** Наглядач після «Оновити, коли агенти закінчать» (діалог закрито): кожні 3 с, до 30 хв (`IDLE_WAIT_MS`), один на сторінку. Сторінку сам НЕ перезавантажує (у полі може бути текст): новий процес — той самий тост «Оновити сторінку», що й у
- *  застарілого токена. Відмову й ручний перезапуск каже текстом; стеля — окремим текстом (оновлення ще чекає, скасувати `update-when-idle` не можна: перезапуск може прийти й за години). */
+ *  застарілого токена. Фаза `restarting` — один тост, відмова й ручний перезапуск — текстом свого речення; стеля — окремим текстом (оновлення ще чекає, скасувати `update-when-idle` не можна: перезапуск може прийти й за години). */
 async function watchIdleUpdate(prevBoot, latest) {
   if (idleWatching) return;
   idleWatching = true;
   try {
-    const out = await idleLoop(prevBoot, 3000, IDLE_WAIT_MS);
+    const out = await idleLoop(prevBoot, 3000, IDLE_WAIT_MS, (p) => { if (p === 'restarting') agmNote(t('upIdleRestarting')); });
     if (out.step === 'reload') agmStale();
-    else if (out.step === 'refused') agmNote(updateErrText(out.code, latest));
+    else if (out.step === 'refused') agmNote(idleErrText(out.code, latest));
     else if (out.step === 'manual') agmNote(t('upRestartManual'));
     else agmNote(t('upIdleLate'));
   } finally { idleWatching = false; }
@@ -1677,9 +1851,19 @@ async function watchIdleUpdate(prevBoot, latest) {
 
 - [ ] **Step 4: Syntax check and the whole unit suite**
 
-Run: `node --check app/app.js && node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"`
+Run: `iso node --check app/app.js && iso node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"`
 
 Expected: no syntax error; `# fail 0`.
+
+- [ ] **Step: Mutations (the unit part of the glue rows; the live part runs in Task 6)**
+
+```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
+iso python3 -B "$MUT/mutate.py" wiring-update-409-raw-code wiring-dialog-refused-raw-code wiring-watch-refused-raw-code wiring-watch-auto-reload wiring-watch-restarting-silent wiring-dialog-phase-lost wiring-idle-probe-full-runtime wiring-manual-actions-not-hidden wiring-badge-one-input wiring-badge-stale-kept wiring-watch-late-silent wiring-watch-flag-never-reset wiring-dialog-cmd-glued wiring-dialog-cmd-not-shown wiring-card-visible-ignores-panel wiring-card-visible-ignores-way wiring-card-visible-ignores-home wiring-card-visible-ignores-gate app-ask-never-suppressed
+iso python3 -B "$MUT/mutate.py" --anchors
+```
+
+Expected: every line says `killed`; the `--anchors` run lists no `BAD-ANCHOR` for a row of Tasks 2 to 5 (the rows of Tasks 6 and 7 may still be `BAD-ANCHOR`: their files do not exist yet).
 
 - [ ] **Step: Commit**
 
@@ -1688,79 +1872,181 @@ git add -- app/app.js tests/agent-update-busy.test.mjs
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): shell glue for the ask toast, the Dock badge, the update dialog and returned texts" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js tests/agent-update-busy.test.mjs
 ```
 
-The glue rows of the mutation table (`app-*`) run after the live suite exists: Task 6.
-
+The live glue rows of the mutation table (`app-*`) run after the live suite exists: Task 6.
 ## Task 6: The full live suite (spec A9, F17)
 
-**Why.** Each test boots its own isolated machine with the fake agent and drives the real shell. Two scenarios are used: the existing `quiet` (the turn waits for `session/cancel`) and the new `hold_12s` (the turn ends by itself after 12 s: time for the «agent» to close a pin through the real MCP server, with a margin for a loaded machine; the fake agent has no «wait for a file» op and none is added).
-1. A batch of two pins → send → results per pin: the pin the agent closed through MCP is `resolved` in the task's comments, the other comes back with «Повторити».
+**Why.** Each test boots its own isolated machine with the fake `claude` of A1 and drives the real shell, through the fixture of plan A3 (`boot` of `tests/live/_agent-kit.mjs`: a throwaway `HOME` and `DEAI_HOME`, the `claude` shim first on `PATH`, `DEAI_AGENT_RUNTIME_FAKE=no-claude` unless a test sets a seam, the fake `claude` chosen by `FAKE(scenario)`, which takes a scenario NAME of `tests/fixtures/claude/scenarios.py`). Scenarios used: the existing `long` (the turn waits until it is stopped), `perm_write` (one permission ask) and `perm_two_writes` (two asks one after the other), `crash`, `turn_text`, and the new `hold_release`: the turn holds until the TEST creates the file `<log>.release` (the new fake op `hold`, with its own Python test), so no clock decides how long the «agent» has to close a pin through the real MCP server and a loaded machine cannot flake test 1. The fake has no such op yet, so this plan adds it (a 12-second sleep would be a timing race, and a long sleep would make the test slow). A test that reads the fake's log (the `argv` of every start, the `user` lines) or releases a hold builds the command itself with `FAKE(scenario)` and hands it to `boot` as `DEAI_AGENT_CLAUDE_CMD` (`fakeWithLog` below). The tests:
+1. A batch of two pins → send → results per pin: the pin the agent closed through MCP is `resolved` in the task's comments, the other comes back with «Повторити» (the turn holds until the test releases it).
 2. Stop beside send; «Зупинено»; «Працює…» gone.
 3. Crash: card, «Перезапустити», card gone.
-4. Runtime not installed (`DEAI_AGENT_RUNTIME_FAKE`, no probe): «Тут» is selectable and shows the runtime card; a send is refused by the server and no adapter starts (a fake adapter IS configured, so this is not vacuous); the Settings section stands in the space group.
+4. The environment is not ready (`DEAI_AGENT_RUNTIME_FAKE=no-claude` WITH a scenario, so the fake `claude` IS configured and the check is not vacuous): «Тут» is selectable and shows the runtime card; a send is refused by the server (`runtime-not-ready`) and no `claude` starts; Settings stands in the space group and shows the same card with its one action.
 5. Three tasks run, the 4th waits («Чекає вільного місця») and starts by itself after one is cancelled.
-6. A real question in a task whose tab is not open (one tab only): one toast with the task title and «Відкрити»; no repeat; the next ask toasts again; the Dock badge counts the ask.
+6. A real permission ask in a task whose tab is not open (one tab only): one toast with the task title and «Відкрити»; no repeat; the next ask toasts again; the Dock badge counts the ask; the request of the toast is the open card of that task's panel (the seed of `pending`); the tab of that task shows the «Чекає» dot while the designer looks at another task.
 7. Stubbed asks: two fresh asks in one poll give ONE aggregated toast; a late older answer never overwrites the badge; a dismissed toast does not return; asks gone return the badge to the open task's beat (one writer).
-8. A hidden window still counts the badge but shows no toast; when visible again a toast comes; an ask in another space has the neutral text and no action; an ask in the OPEN task gives no toast, but gives one when the home screen is open.
-9. A stale token stops the poller (one toast, no more requests).
+8. A hidden window still counts the badge but shows no toast; when visible again a toast comes; an ask in another space has the neutral text and no action, and never borrows the title of an open tab or of a task of the current space that has the same task id; an ask in the OPEN task gives no toast ONLY while the panel is open on «Тут» of that task (the card is in front of the designer): with the panel closed, on «Зовні» or on the home screen the designer gets the toast.
+9. A stale token stops the poller (one toast, no more requests), takes the number of asks off the Dock badge, and the Settings row ends on «Стан невідомий» with «Перевірити знову» instead of staying on «Перевіряю…».
 10. An external agent's beat (real MCP `heartbeat`) → the warning at the send button.
 11. «Зовні» mid-turn keeps the turn alive; «Тут» shows it working.
-12. Deleting a task with a running turn: the answer is `ok`, no fake agent child remains.
-13. The update dialog with working agents (the answers of `GET /api/update`, of the full `GET runtime` and of the update POSTs stubbed AFTER the shell loaded; a request interceptor present during navigation would strip the token): count of tasks, the two actions in the right order and style; «Оновити, коли закінчать» closes the dialog with a toast, does not stop the turn, and when the server reports the refusal the watcher shows its text and stops.
+12. Deleting a task with a running turn: the answer is `ok`, no fake `claude` child remains.
+13. The update dialog with working agents (the answers of `GET /api/update`, of the LIGHT `GET runtime?busy=1` and of the update POSTs stubbed AFTER the shell loaded; a request interceptor present during navigation would strip the token): count of tasks, the two actions in the right order and style; «Оновити, коли закінчать» closes the dialog with a toast, does not stop the turn, and when the server reports the refusal the watcher shows its text and stops.
 14. The same, the new process appears: no automatic reload, the «Оновити сторінку» toast, the click reloads.
-15. «Зупинити й оновити» refused by the server (a `409` before anything stopped: the text of the code in the dialog, nothing stashed, the composer empty; then a later refusal of the apply: the queue text back in the composer, gone from the store).
+15. «Зупинити й оновити» refused by the server (a `409` before anything stopped: the sentence of the code in the dialog and the command it points at (`git stash`) as its own `.up-cmd` element, never inside the sentence; nothing stashed, the composer empty; then a later refusal of the apply: the queue text back in the composer, gone from the store).
 16. «Зупинити й оновити» with a new process: the text is in the composer at once, survives the reload in the store and lands in the composer of its task after it.
 17. Guards: no fresh boot → no request, the «Сервер не відповів» text; the REAL routes refuse (`409`, nothing stopped, the turn runs) and the real `update-apply` never answers `202`.
-18. Settings: read on entry (also when the section is remembered) and on click (at once, while the older slow read is still on its way), an older slow answer never overwrites a newer one, `installing` shows no buttons and the row updates by itself to `ready`, the row is not repainted while nothing changed.
+18. Settings: read on entry (also when the section is remembered) and on click (at once, while the older slow read is still on its way), an older slow answer never overwrites a newer one, the row is not repainted while nothing changed, a re-entry reads again.
 19. Batch pins marked `inBatch` for an external agent (MCP `comments`) and not counted as waiting in the state lines; taking a pin out of the batch flips both.
-20. Settings: a read that fails with no snapshot gives «Стан невідомий» and «Повторити»; installing while agents work shows the sentence, not a code.
-21. The update watcher: a manual restart has its own text; a second «Оновити, коли закінчать» does not multiply the polls.
+20. Settings: a read that fails with no snapshot gives «Стан невідомий» and «Перевірити знову»; a login that is missing shows the command and «Скопіювати команду», which puts the SAME command in the clipboard as the panel's.
+21. The update watcher: a manual restart has its own text; a second «Оновити, коли закінчать» does not multiply the polls, and once the watcher has said its word a third one starts a NEW watcher.
+22. The other states of the server: `restarting` has its sentence in the dialog; a refusal with a code the UI does not know gives the one generic sentence WITHOUT the code; `restart-failed` gives the manual-restart sentence and hides the actions.
+23. Stop, then the respawn after it (spec A9): «Зупинити» ends the turn («Зупинено»), the old `claude` is gone, the next send starts a NEW process whose `argv` carries `--resume` of the session of the first one, every send reaches the fake exactly once.
+24. Two windows (two pages of one canvas): the permission card is in both, with the same request; each window opens ONE event stream; the answer given in one window closes the card in the other; the fake got ONE user line (no double send).
+25. A second chat on a task whose turn is running (spec A8a): the hub queues its turn behind the first (`reason: task`, `waitingFor` names the first chat), the panel shows «Чекає: у чаті «…» агент ще працює», and when the first turn is stopped the second starts by itself.
 
-**Files:** Create `tests/fixtures/acp/scenarios/hold_12s.ndjson`, `tests/live/agent-flows.test.mjs`.
+Tests 23 to 25 and the tab dot of test 6 prove behaviour of the hub (A2) and the panel (A3) through the real stack; they add no guard of plan A4, so they have no mutation row (their proof is that they pass against the whole stack and fail on a build without it).
+
+**Files:** Modify `tests/fixtures/claude/fake_claude.py`, `tests/fixtures/claude/scenarios.py`, `tests/test_fake_claude.py`; Create `tests/live/agent-flows.test.mjs`.
 
 **Dedicated reviewer:** no.
 
 - [ ] **Step 1: Write the scenario and the tests**
 
-Create `tests/fixtures/acp/scenarios/hold_12s.ndjson`:
+**Edit 44: `tests/fixtures/claude/scenarios.py`.** One more scenario in the table (the file stays scrubbed: `tests/test_fake_claude.py` validates every scenario and every op).
 
-```json
-# хід триває 12 с і закінчується сам: за цей час тест (агент) закриває пін через MCP; запас на навантажену машину
-{"include": "handshake"}
-{"on": "session/prompt", "do": [
-  {"sleep": 12},
-  {"notify": {"method": "session/update", "params": {"sessionId": "<SID>", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done."}, "messageId": "msg_01"}}}},
-  {"reply": {"stopReason": "end_turn"}}
-]}
+Find (exactly once):
+
+```python
+    'ignore_both': {'ignore_int': True, 'ignore_term': True, 'turns': [[{'op': 'wait'}]]},
+}
 ```
+
+Replace with:
+
+```python
+    'ignore_both': {'ignore_int': True, 'ignore_term': True, 'turns': [[{'op': 'wait'}]]},
+    # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує
+    'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},
+}
+```
+
+**Edit 44b: `tests/fixtures/claude/scenarios.py`.** The list of ops in the module docstring.
+
+Find (exactly once):
+
+```python
+`ask`, `wait` (до SIGINT), `sleep`,
+```
+
+Replace with:
+
+```python
+`ask`, `wait` (до SIGINT), `hold` (до файла `<журнал>.release`), `sleep`,
+```
+
+**Edit 44c: `tests/fixtures/claude/fake_claude.py`.** The op `hold`: like `wait`, but the TEST ends it by creating a file next to the log (`--log`), so the end of a turn is decided by the test and not by a clock.
+
+Find (exactly once):
+
+```python
+    def op_crash(self, op):
+        os._exit(3)
+```
+
+Replace with:
+
+```python
+    def op_hold(self, op):
+        """Стоїть, доки не з'явиться файл `<журнал>.release` (його створює тест): момент кінця ходу задає тест, а не годинник. Без журналу файла не буде — тоді, як `wait`, лише SIGINT чи стеля життя."""
+        marker = (self.logpath + '.release') if self.logpath else None
+        while not (marker and os.path.exists(marker)):
+            time.sleep(0.05)
+            if os.getppid() != self.ppid0:         # батько пішов: нікому нас зупиняти
+                os._exit(96)
+
+    def op_crash(self, op):
+        os._exit(3)
+```
+
+**Edit 44d: `tests/test_fake_claude.py`.** The op has its own test, and two mutation rows (`fake-hold-returns-at-once`, `fake-hold-no-wait-ends-turn`).
+
+Find (exactly once):
+
+```python
+    def test_the_default_cap_is_two_minutes(self):
+```
+
+Replace with:
+
+```python
+    def test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn(self):
+        p = self.spawn({'turns': [[{'op': 'text', 'chunks': ['a']}, {'op': 'hold'}, {'op': 'text', 'chunks': ['b']}]]})
+        self.wait_ready()
+        released = []
+        def release():
+            released.append(time.monotonic())
+            open(self.log + '.release', 'w').close()
+        timer = threading.Timer(0.6, release)
+        self.addCleanup(timer.cancel)
+        timer.start()
+        out = self.turn(p)
+        done = time.monotonic()
+        self.assertTrue(released, 'the turn ended before the release file existed')
+        self.assertGreaterEqual(done, released[0], 'the result came before the release')
+        self.assertEqual(out[-1].get('type'), 'result')
+        p.stdin.close()
+        self.assertEqual(self.wait_exit(p, 5), 0)
+
+    def test_hold_without_a_release_ends_on_sigint_like_wait(self):
+        p = self.spawn({'turns': [[{'op': 'hold'}]]})
+        self.wait_ready()
+        self.send(p)
+        seen = []
+        while select.select([p.stdout], [], [], 0.5)[0]:                    # everything the turn prints until it falls quiet
+            line = p.stdout.readline()
+            if not line:
+                break
+            seen.append(json.loads(line))
+        self.assertIsNone(p.poll())
+        self.assertEqual([x for x in seen if x.get('type') == 'result'], [], 'no result before the SIGINT: the hold really holds')
+        p.send_signal(signal.SIGINT)
+        self.assertEqual(self.wait_exit(p, 5), 0)
+
+    def test_the_default_cap_is_two_minutes(self):
+```
+
+Run: `iso python3 -B -m unittest tests.test_fake_claude 2>&1 | tail -3`. Expected: `OK` (the validator accepts the new scenario and its op, and the two new tests pass). Two mutation rows prove them: `fake-hold-returns-at-once` the first test, `fake-hold-no-wait-ends-turn` the second (both put `while False:` in place of the wait).
 
 Create `tests/live/agent-flows.test.mjs`:
 
 ```js
 /**
- * Режим агента «Тут» (A4): наскрізні сценарії спеки A9 проти ПІДРОБНОГО ACP-агента: жодного справжнього `claude`, адаптера чи мережі. Кожен тест піднімає свою ізольовану машину (`boot` з `_agent-kit.mjs`:
- * тимчасові `HOME` і `DEAI_HOME`, порти 42000+; ні 8765, ні 4317, ні справжній `~/.deai`). Стан середовища «не встановлено» дає шов `DEAI_AGENT_RUNTIME_FAKE` (без проби `claude`).
- *   1 пачка → відправка → результати → пін закрито на макеті (агент закриває його через MCP, поки хід іде)      11 «Зовні» під час ходу: хід живий, «Тут» повертає працюючий чат
- *   2 «Зупинити»: хід скасовано, у чаті «Зупинено»                                                              12 видалення задачі з ходом, що йде: нащадків підробного агента не лишається
- *   3 збій адаптера: картка «Перезапустити», після неї чат живий                                                13 оновлення стоїть на агентах: число задач, дві дії, «Оновити, коли закінчать», відмова з текстом
- *   4 середовище не встановлено: «Тут» обирається, картка замість чату, відправка відмовлена, адаптер не стартує   14 те саме, новий процес: без самоперезавантаження, тост «Оновити сторінку»
- *   5 черга: три задачі працюють, четвертий хід чекає й стартує сам                                              15 «Зупинити й оновити» відмовлено: текст коду в діалозі, текст черги в полі й зник зі сховища
- *   6 справжній запит у задачі без вкладки: тост з назвою й «Відкрити», без повтору, бейдж                       16 «Зупинити й оновити», новий процес: текст у полі одразу й після перезавантаження
- *   7 запити (підміна): один тост на кілька, спізніла відповідь бейдж не скидає, закритий тост не вертається     17 охоронці: без boot запиту нема; справжні маршрути відмовляють і нічого не зупиняють
- *   8 приховане вікно: бейдж є, тоста нема; чужий простір — без дії                                              18 налаштування: читання при вході й кліку, порядок відповідей, опит встановлення, без зайвих перемальовок
- *   9 застарілий токен зупиняє опит запитів                                                                      19 піни пачки: `inBatch` для зовнішнього агента, три рядки стану їх не лічать
- *  10 агент у вікні дизайнера (удар MCP) → попередження біля кнопки відправки
- *  20 налаштування: читання не вдалось без знімка («Повторити»); поставити, поки працюють агенти — речення
- *  21 наглядач оновлення: ручний перезапуск має свій текст; повторне «Оновити, коли закінчать» не множить опити
- * Оновлення в тестах 13–16 і 21 ніколи не застосовується: сервер ізольований, а `apply` без шва `DEAI_UPDATE_TEST_APPLY` відмовляє; відповіді `GET /api/update`, повного `GET runtime` і POST-маршрутів оновлення підміняє `page.route`.
+ * Режим агента «Тут» (A4): наскрізні сценарії спеки A9 проти ПІДРОБНОГО `claude` з A1: жодного справжнього `claude` чи мережі. Кожен тест піднімає свою ізольовану машину (`boot` з `_agent-kit.mjs`: тимчасові `HOME` і `DEAI_HOME`,
+ * заглушка `claude` перша в `PATH`, порти 42000+; ні 8765, ні 4317, ні справжній `~/.deai`). Стан середовища «`claude` не знайдено» дає шов `DEAI_AGENT_RUNTIME_FAKE` (без проби `claude`). `guardRealDeai()` стоїть ОСТАННІМ у файлі.
+ *   1 пачка → відправка → результати → пін закрито на макеті (агент закриває його через MCP, поки хід іде)      12 видалення задачі з ходом, що йде: нащадків підробного `claude` не лишається
+ *   2 «Зупинити»: хід скасовано, у чаті «Зупинено»                                                              13 оновлення стоїть на агентах: число задач, дві дії, «Оновити, коли закінчать», відмова з текстом
+ *   3 збій процесу: картка «Перезапустити», після неї картки нема                                               14 те саме, новий процес: без самоперезавантаження, тост «Оновити сторінку»
+ *   4 `claude` не знайдено: «Тут» обирається, картка замість чату, відправка відмовлена, процес не стартує         15 «Зупинити й оновити» відмовлено: текст коду в діалозі, текст черги в полі й зник зі сховища
+ *   5 черга: три задачі працюють, четвертий хід чекає й стартує сам                                              16 «Зупинити й оновити», новий процес: текст у полі одразу й після перезавантаження
+ *   6 справжній запит у задачі без вкладки: тост з назвою й «Відкрити», без повтору, бейдж, та сама картка       17 охоронці: без boot запиту нема; справжні маршрути відмовляють і нічого не зупиняють
+ *   7 запити (підміна): один тост на кілька, спізніла відповідь бейдж не скидає, закритий тост не вертається     18 налаштування: читання при вході й кліку, порядок відповідей, без зайвих перемальовок
+ *   8 приховане вікно: бейдж є, тоста нема; чужий простір — без дії                                              19 піни пачки: `inBatch` для зовнішнього агента, три рядки стану їх не лічать
+ *   9 застарілий токен зупиняє опит запитів                                                                     20 налаштування: читання не вдалось; вхід не виконано — команда й «Скопіювати команду»
+ *  10 агент у вікні дизайнера (удар MCP) → попередження біля кнопки відправки                                   21 наглядач оновлення: ручний перезапуск має свій текст; повторне «Оновити, коли закінчать» не множить опити
+ *  11 «Зовні» під час ходу: хід живий, «Тут» повертає працюючий чат                                             22 стани сервера: `restarting`, невідомий код відмови (без коду в тексті), `restart-failed`
+ *  23 «Зупинити» і відразу нова відправка: старий `claude` пішов, новий — з `--resume` тієї ж сесії, кожна відправка один раз
+ *  24 два вікна одного канваса: картка в обох, відповідь в одному закриває її в другому, один потік на вікно, одна відправка
+ *  25 другий чат у задачі, де йде хід: стає в чергу з назвою першого чату й стартує сам, коли перший зупинено
+ * Ходи, що мусять тривати до команди тесту, тримає дія `hold` сценарію `hold_release` (файл `<журнал>.release`), а не годинник. Оновлення в тестах 13–16, 21 і 22 ніколи не застосовується: сервер ізольований, а `apply` без шва `DEAI_UPDATE_TEST_APPLY` відмовляє; відповіді `GET /api/update`, легкого `GET runtime?busy=1` і POST-маршрутів оновлення підміняє `page.route`.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { DICT } from "../../app/i18n.js";
+import { LOGIN_CMD } from "../../app/agent-views.js";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
+import { COUNTER, FAKE, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const RESULTS_PORT_BASE = 42000;
 const STOP_PORT_BASE = 42100;
@@ -1773,7 +2059,7 @@ const MIDWAY_PORT_BASE = 42700;
 const DELETE_PORT_BASE = 42800;
 const IDLE_PORT_BASE = 42900;
 const UPDSTOP_PORT_BASE = 43000;
-const INSTALL_PORT_BASE = 43100;
+const SETTINGS_PORT_BASE = 43100;
 
 const UK = DICT.uk;
 let browser;
@@ -1806,12 +2092,24 @@ const apiRaw = (page, task, method, route, body) => page.evaluate(async ([t, m, 
   return { status: res.status, body: await res.json() };
 }, [task, method, route, body ?? null, tokenOf.toString()]);
 const api = async (page, task, method, route, body) => (await apiRaw(page, task, method, route, body)).body;
+/** Нащадки підробного `claude` цього сервера: за батьківським pid (не за шаблоном імені: чужих процесів не зачіпаємо). */
 const kids = (server) => spawnSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" }).stdout.split("\n")
-  .filter((l) => l.includes("fake_agent.py") && l.trim().split(/\s+/)[1] === String(server.child.pid));
+  .filter((l) => l.includes("fake_claude.py") && l.trim().split(/\s+/)[1] === String(server.child.pid));
 const typeAndSend = async (page, text) => { await field(page).fill(text); await send(page).click(); };
 const working = (page) => page.locator(`${P} .agc-work`);
 const toastText = (page) => page.locator(".ds-toast .ds-toast__text");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Pid-и нащадків підробного `claude` цього сервера (рядки `kids`). */
+const pidsOf = (server) => kids(server).map((l) => l.trim().split(/\s+/)[0]);
+/** Підробний `claude` із відомим журналом: `cmd` — значення `DEAI_AGENT_CLAUDE_CMD` (його дають `boot` з `scenario` `null` і `env`), `rows(kind)` — рядки журналу підробного (`argv` кожного запуску, `user`, `pid`),
+ *  `release()` створює файл `<журнал>.release`, якого чекає дія `hold` сценарію `hold_release`. */
+function fakeWithLog(scenario) {
+  const cmd = FAKE(scenario);
+  const argv = JSON.parse(cmd);
+  const log = argv[argv.indexOf("--log") + 1];
+  const rows = (kind) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === kind) : []);
+  return { cmd, log, rows, release: () => writeFileSync(`${log}.release`, "") };
+}
 /** Бейдж Dock перехоплюється на сторінці: усе, що виклали в `navigator.setAppBadge`/`clearAppBadge`, лягає в `window.__badge` (`"dot"` — без аргументу). */
 const spyBadge = (page) => page.evaluate(() => {
   window.__badge = [];
@@ -1821,10 +2119,13 @@ const spyBadge = (page) => page.evaluate(() => {
 const badgeNow = (page) => page.evaluate(() => window.__badge.at(-1));
 /** Опит запитів «зараз»: те саме, що робить повернення до вікна (`visibilitychange`). */
 const poll = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-const askStub = (space, task, request, type = "permission") => ({ space, task, chat: `c-${task}`, request, type, title: "" });
+const askStub = (space, task, request, type = "permission", chat = `c-${task}`) => ({ space, task, chat, request, type, title: "" });
+const rtRow = (page) => page.locator(".set-main .set-row[data-state]");
+const rtState = (page) => page.evaluate(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state ?? null);
 
 test("1: пачка з двох пінів → відправка → результати по пінах → закритий агентом пін закритий на макеті, незакритий вертається з «Повторити»", async (t) => {
-  const { server, page } = await boot(t, RESULTS_PORT_BASE, "hold_12s");
+  const fake = fakeWithLog("hold_release");                                                       // хід стоїть, доки тест не створить файл-мітку: годинник нічого не вирішує
+  const { server, page } = await boot(t, RESULTS_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   await openInside(page);
   await addPin(page, "Перша правка", 60);
   await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
@@ -1837,6 +2138,7 @@ test("1: пачка з двох пінів → відправка → резул
   const first = (await pinsOf(page)).find((c) => String(c.text).includes("Перша"));
   const r = mcpCall(server, "comment_resolve", { ids: [String(first.id).slice(0, 8)], reason: "готово" });          // агент закриває пін, поки хід іде
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  fake.release();                                                                                  // агент закінчив: хід може завершитись
   await page.waitForSelector(`${P} .agc-res--done`, { timeout: 40000 });
   assert.equal(await page.locator(`${P} .agc-res--done`).count(), 1);
   const back = page.locator(`${P} .agc-res--back`);
@@ -1850,7 +2152,7 @@ test("1: пачка з двох пінів → відправка → резул
 });
 
 test("2: «Зупинити» поруч із відправкою — хід скасовано, у чаті «Зупинено», «Працює…» зникло", async (t) => {
-  const { page } = await boot(t, STOP_PORT_BASE, "quiet");
+  const { page } = await boot(t, STOP_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "роби");
   await working(page).waitFor({ timeout: 20000 });
@@ -1862,7 +2164,7 @@ test("2: «Зупинити» поруч із відправкою — хід с
   assert.deepEqual(page.__errors, []);
 });
 
-test("3: адаптер упав посеред ходу — картка «Агент зупинився» з «Перезапустити»; після перезапуску картки нема", async (t) => {
+test("3: `claude` упав посеред ходу — картка «Агент зупинився» з «Перезапустити»; після перезапуску картки нема", async (t) => {
   const { page } = await boot(t, CRASH_PORT_BASE, "crash");
   await openInside(page);
   await typeAndSend(page, "почни");
@@ -1873,36 +2175,35 @@ test("3: адаптер упав посеред ходу — картка «Аг
   assert.deepEqual(page.__errors, []);
 });
 
-test("4: середовище не встановлено — «Тут» обирається й показує картку замість чату; відправку відмовлено, адаптер не стартує; у налаштуваннях розділ стоїть у групі простору", async (t) => {
-  const { server, page } = await boot(t, MISSING_PORT_BASE, "turn_text", ["t1"], { DEAI_AGENT_RUNTIME_FAKE: "not-installed" });
+test("4: `claude` не знайдено — «Тут» обирається й показує картку замість чату; відправку відмовлено, процес не стартує; у налаштуваннях та сама картка з однією дією, розділ у групі простору", async (t) => {
+  const { server, page } = await boot(t, MISSING_PORT_BASE, "turn_text", ["t1"], { DEAI_AGENT_RUNTIME_FAKE: "no-claude" });
   await openInsideRaw(page);
   assert.equal(await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).isDisabled(), false, "«Тут» вибирається в будь-якому стані середовища");
-  await page.waitForSelector(`${P} .agc-rt[data-state="not-installed"]`, { timeout: 20000 });
+  await page.waitForSelector(`${P} .agc-rt[data-state="no-claude"]`, { timeout: 20000 });
   assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).count(), 0, "замість чату й поля — картка");
   const sent = await apiRaw(page, "t1", "POST", "send", { text: "x" });
-  assert.notEqual(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(sent.status, 409, JSON.stringify(sent.body));
   assert.equal(sent.body.ok, false);
+  assert.equal(sent.body.error, "runtime-not-ready");
   await sleep(1500);
-  assert.equal(kids(server).length, 0, "адаптер не стартував, хоча підробний адаптер у цьому сервері налаштовано");
+  assert.equal(kids(server).length, 0, "`claude` не стартував, хоча підробний `claude` у цьому сервері налаштовано");
   await page.click('[data-act="settings"]');
   await page.click('.set-nav [data-v="agent"]');
-  const row = page.locator(".set-main .set-row[data-state]");
+  const row = rtRow(page);
   await row.waitFor({ timeout: 15000 });
-  assert.equal(await row.getAttribute("data-state"), "not-installed");
-  assert.deepEqual(await row.locator("[data-th='rt']").evaluateAll((els) => els.map((e) => e.dataset.v)), ["install", "recheck"]);
-  const order = await page.evaluate(() => {
-    const nav = [...document.querySelectorAll(".set-nav > *")].map((e) => (e.tagName === "H6" ? `h:${e.textContent.trim()}` : e.dataset.v));
-    return nav;
-  });
+  assert.equal(await row.getAttribute("data-state"), "no-claude");
+  assert.deepEqual(await row.locator("[data-agm-act]").evaluateAll((els) => els.map((e) => e.dataset.agmAct)), ["rt-recheck"], "одна дія, що пасує; ні вузла, ні адаптера, ні встановлення");
+  assert.doesNotMatch(await row.textContent(), /Node|npm|adapter|адаптер|Встановити/i);
+  const order = await page.evaluate(() => [...document.querySelectorAll(".set-nav > *")].map((e) => (e.tagName === "H6" ? `h:${e.textContent.trim()}` : e.dataset.v)));
   assert.ok(order.indexOf("agents") + 1 === order.indexOf("agent") && order.indexOf("agent") < order.findIndex((x) => String(x).startsWith("h:Застосунок")), `розділ у групі простору після AGENTS.md: ${order.join()}`);
-  await row.locator('[data-th="rt"][data-v="recheck"]').click();
+  await row.locator('[data-agm-act="rt-recheck"]').click();
   await page.waitForTimeout(800);
-  assert.equal(await row.getAttribute("data-state"), "not-installed");
+  assert.equal(await row.getAttribute("data-state"), "no-claude");
   assert.deepEqual(page.__errors, []);
 });
 
 test("5: три задачі працюють, четвертий хід чекає вільного місця («Чекає вільного місця») і стартує сам, щойно одна закінчилась", async (t) => {
-  const { page } = await boot(t, SLOTS_PORT_BASE, "quiet", ["t1", "t2", "t3", "t4"]);
+  const { page } = await boot(t, SLOTS_PORT_BASE, "long", ["t1", "t2", "t3", "t4"]);
   await openInside(page);
   for (const id of ["t1", "t2", "t3"]) {
     const c = await api(page, id, "POST", "chat", { action: "new" });
@@ -1922,8 +2223,8 @@ test("5: три задачі працюють, четвертий хід чек�
   assert.deepEqual(page.__errors, []);
 });
 
-test("6: справжній запит у задачі без вкладки — один тост з назвою задачі й «Відкрити»; повтору нема; відповідь дає наступний запит і новий тост; Dock-бейдж рахує запит", async (t) => {
-  const { page } = await boot(t, ASKS_PORT_BASE, "permission", ["t1", "t2"]);
+test("6: справжній запит у задачі без вкладки — один тост з назвою задачі й «Відкрити»; повтору нема; наступний запит — новий тост; Dock-бейдж рахує запит; картка запиту в панелі задачі та сама", async (t) => {
+  const { page } = await boot(t, ASKS_PORT_BASE, "perm_two_writes", ["t1", "t2"]);
   await spyBadge(page);
   const polled = [];
   page.on("request", (r) => { if (/\/api\/agent\/asks$/.test(r.url())) polled.push(r.url()); });
@@ -1942,13 +2243,21 @@ test("6: справжній запит у задачі без вкладки —
   assert.equal(await page.locator(".ds-toast").count(), 0, "повтору нема");
   const asks = (await api(page, null, "GET", "asks")).asks;
   assert.equal(asks.length, 1);
+  assert.deepEqual([asks[0].space, asks[0].task, asks[0].type], ["studio", "t2", "permission"], "форма запиту з A2");
   const ans = await api(page, "t2", "POST", "permission", { chat: asks[0].chat, request: asks[0].request, option: "allow_once" });
   assert.equal(ans.ok, true, JSON.stringify(ans));
   const until = Date.now() + 30000;                                                                // сценарій шле наступний запит: новий ключ — новий тост
   while (!(await page.locator(".ds-toast").count()) && Date.now() < until) { await poll(page); await page.waitForTimeout(1200); }
   assert.equal(await toastText(page).textContent(), UK.agmAskPerm("Задача t2"));
+  const second = (await api(page, null, "GET", "asks")).asks[0].request;
+  assert.notEqual(second, asks[0].request, "це вже другий запит");
   await page.locator('.ds-toast [data-ds-toast="action"]').click();
   await page.waitForFunction(() => document.querySelector("#tabs [data-act='tab'][data-val='t2'][aria-selected='true'], #tabs [data-act='tab'][data-val='t2'].on, #tabs [data-act='tab'][data-val='t2'][aria-current]") !== null, null, { timeout: 20000 });
+  await openInside(page);
+  await page.locator(`${P} .agc-card--perm[data-request="${second}"]:not(:has(.agc-card__done))`).waitFor({ timeout: 20000 });   // запит тосту = відкрита картка панелі (її сіє `pending` рядка чатів)
+  await page.click("#tabs [data-act='tab'][data-val='t1']");                                      // дизайнер дивиться на іншу задачу, а запит у t2 ще чекає: вкладка t2 світить «Чекає» (серцебиття ходу `waiting`)
+  await poll(page);
+  await page.waitForSelector("#tabs [data-act='tab'][data-val='t2'] .tab-claude--waiting", { timeout: 20000 });
   assert.deepEqual(page.__errors, []);
 });
 
@@ -1987,42 +2296,92 @@ test("7: кілька свіжих запитів — ОДИН тост із ч�
   assert.deepEqual(page.__errors, []);
 });
 
-test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії", async (t) => {
+test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима (панель відкрита, «Тут», цей чат)", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
+  const shown = (await api(page, "t1", "POST", "chat", { action: "new" })).chat.id;                // чат, який покаже панель: його запити — «картка перед очима»
+  await page.reload();                                                                             // контролер читає чати при завантаженні: перечитати, щоб панель показала цей чат
+  await waitBarReady(page, 15000);
   await spyBadge(page);
   let asksNow = [askStub("other-space", "t9", "r9")];
   await page.route(/\/api\/agent\/asks$/, (route) => route.fulfill({ json: { ok: true, asks: asksNow } }));
+  const toast = page.locator(".ds-toast");
+  const closeToast = async () => { await page.locator('.ds-toast [data-ds-toast="close"]').click(); await toast.waitFor({ state: "detached" }); };
+  const toastIs = (txt) => page.waitForFunction((x) => document.querySelector(".ds-toast__text")?.textContent === x, txt, { timeout: 15000 });
   await page.evaluate(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
   await page.waitForFunction(() => window.__badge.at(-1) === 1, null, { timeout: 15000 });         // опит йде й у прихованому вікні (інтервал 5 с)
-  assert.equal(await page.locator(".ds-toast").count(), 0, "у прихованому вікні тосту нема");
+  assert.equal(await toast.count(), 0, "у прихованому вікні тосту нема");
   await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); });
-  await page.waitForFunction(() => document.querySelector(".ds-toast"), null, { timeout: 15000 });
-  assert.equal(await toastText(page).textContent(), UK.agmAskAway, "назви задачі з чужого простору нема — нейтральний текст, не id");
+  await toastIs(UK.agmAskAway);                                                                    // назви задачі з чужого простору нема — нейтральний текст, не id
   assert.equal(await page.locator('.ds-toast [data-ds-toast="action"]').count(), 0, "у чужий простір «Відкрити» не веде");
-  await page.locator('.ds-toast [data-ds-toast="close"]').click();
-  await page.locator(".ds-toast").waitFor({ state: "detached" });
-  asksNow = [askStub("studio", "t1", "r1")];                                                       // запит у ВІДКРИТІЙ задачі: її картка в панелі, тост зайвий
+  await closeToast();
+  asksNow = [askStub("other-space", "t1", "r8")];                                                  // id чужої задачі збігається з відкритою вкладкою й із задачею цього простору: їхню назву не беремо
+  await poll(page);
+  await toastIs(UK.agmAskAway);
+  assert.equal(await page.locator('.ds-toast [data-ds-toast="action"]').count(), 0);
+  await closeToast();
+  asksNow = [askStub("studio", "t1", "r1")];                                                       // запит ВІДКРИТОЇ задачі при закритій панелі: картки перед очима нема, тост потрібен
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
+  await openInside(page);                                                                          // панель відкрита на «Тут» цієї задачі: картка перед очима, тост зайвий
+  asksNow = [askStub("studio", "t1", "r2", "permission", shown)];
   await poll(page);
   await page.waitForTimeout(1500);
-  assert.equal(await page.locator(".ds-toast").count(), 0, "запит відкритої задачі тосту не дає");
-  await page.click('[data-act="home"]');                                                           // екран «Домівка»: панелі нема, запит тієї ж задачі — свіжий
+  assert.equal(await toast.count(), 0, "картка видна в панелі: тосту нема");
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);                               // «Зовні»: чату з карткою перед очима нема
+  await field(page).waitFor({ state: "detached", timeout: 10000 });
   await poll(page);
-  await page.waitForFunction(() => document.querySelector(".ds-toast"), null, { timeout: 15000 });
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
+  await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await field(page).waitFor({ timeout: 10000 });
+  asksNow = [askStub("studio", "t1", "r3", "permission", shown)];
+  await poll(page);
+  await page.waitForTimeout(1500);
+  assert.equal(await toast.count(), 0, "знову «Тут»: картка видна, тосту нема");
+  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: його картки перед очима нема, тост є
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
+  await page.locator(COUNTER).click();                                                             // панель закрито, а спосіб лишився «Тут»: картка перед очима нема, тост є
+  await page.locator(P).waitFor({ state: "hidden", timeout: 10000 });
+  asksNow = [askStub("studio", "t1", "r5", "permission", shown)];
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
+  await closeToast();
+  await page.click('[data-act="home"]');                                                           // екран «Задачі»: панелі нема, запит тієї ж задачі — свіжий
+  asksNow = [askStub("studio", "t1", "r4")];
+  await poll(page);
+  await toastIs(UK.agmAskPerm("Задача t1"));
   assert.deepEqual(page.__errors, []);
 });
 
-test("9: застарілий токен зупиняє опит запитів: один тост «Оновити сторінку», запитів більше нема", async (t) => {
+test("9: застарілий токен зупиняє опит запитів: один тост «Оновити сторінку», запитів більше нема, число запитів знято з Dock-бейджа, а рядок середовища в налаштуваннях не висить на «Перевіряю…»", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
-  let n = 0;
-  await page.route(/\/api\/agent\/asks$/, (route) => { n += 1; return route.fulfill({ status: 403, json: { ok: false, error: "ui-token" } }); });
+  await spyBadge(page);
+  let dead = false, n = 0;
+  await page.route(/\/api\/agent\/asks$/, (route) => {
+    n += 1;
+    return dead ? route.fulfill({ status: 403, json: { ok: false, error: "ui-token" } })
+      : route.fulfill({ json: { ok: true, asks: [askStub("studio", "t2", "r2"), askStub("studio", "t3", "r3", "ask")] } });
+  });
   await poll(page);
-  await page.waitForFunction(() => document.querySelector(".ds-toast"), null, { timeout: 15000 });
-  assert.equal(await toastText(page).textContent(), UK.agmErrToken);
+  await page.waitForFunction(() => window.__badge.at(-1) === 2, null, { timeout: 15000 });         // два запити: у Dock число
+  dead = true;                                                                                     // канвас перезапущено: токен застарів
+  await page.route(/\/api\/agent\/runtime(\?fresh=1)?$/, (route) => route.fulfill({ status: 403, json: { ok: false, error: "ui-token" } }));
+  const before = n;
+  await poll(page);
+  await page.waitForFunction((txt) => document.querySelector(".ds-toast__text")?.textContent === txt, UK.agmErrToken, { timeout: 15000 });
   const after = n;
-  assert.ok(after >= 1 && after <= 2, `запитів до зупинки: ${after}`);
+  assert.ok(after - before >= 1 && after - before <= 2, `запитів до зупинки: ${after - before}`);
+  assert.equal(await badgeNow(page), "clear", "число запитів знято з бейджа: опит, що його годував, більше не прийде");
   await page.waitForTimeout(11000);                                                                // два періоди опиту
   assert.equal(n, after, "після застарілого токена опит мовчить");
   assert.equal(await page.locator(".ds-toast").count(), 1, "тост один");
+  await page.click('[data-act="settings"]');
+  await page.click('.set-nav [data-v="agent"]');
+  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "failed", null, { timeout: 15000 });
+  assert.equal(await page.locator('.set-main .set-row [data-agm-act="rt-recheck"]').count(), 1, "замість вічного «Перевіряю…» — «Перевірити знову»");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -2039,7 +2398,7 @@ test("10: агент у вікні дизайнера (удар MCP) — біл�
 });
 
 test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» показує працюючий чат", async (t) => {
-  const { page } = await boot(t, MIDWAY_PORT_BASE, "quiet");
+  const { page } = await boot(t, MIDWAY_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
   await working(page).waitFor({ timeout: 20000 });
@@ -2054,12 +2413,12 @@ test("11: «Зовні» під час ходу не зупиняє його; п
   assert.deepEqual(page.__errors, []);
 });
 
-test("12: видалення задачі з ходом, що йде — хід зупинено, нащадків підробного агента не лишилось, відповідь успішна", async (t) => {
-  const { server, page } = await boot(t, DELETE_PORT_BASE, "quiet", ["t1", "t2"]);
+test("12: видалення задачі з ходом, що йде — хід зупинено, нащадків підробного `claude` не лишилось, відповідь успішна", async (t) => {
+  const { server, page } = await boot(t, DELETE_PORT_BASE, "long", ["t1", "t2"]);
   await openInside(page);
   await typeAndSend(page, "працюй");
   await working(page).waitFor({ timeout: 20000 });
-  assert.equal(kids(server).length, 1, "адаптер працює");
+  assert.equal(kids(server).length, 1, "`claude` працює");
   const del = await page.evaluate(async () => (await fetch("/api/task-delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "t1" }) })).json());
   assert.equal(del.ok, true, JSON.stringify(del));
   const until = Date.now() + 15000;
@@ -2067,13 +2426,13 @@ test("12: видалення задачі з ходом, що йде — хід 
   assert.equal(kids(server).length, 0, "після видалення задачі її агента нема");
 });
 
-/** Підміна відповідей оновлення. Об'єкт `u` міняється посеред тесту: `boot` (інший = новий процес), `noBoot`, `idle` (слово сервера про застосування), `post` (відповідь маршрутів оновлення). */
+/** Підміна відповідей оновлення. Об'єкт `u` міняється посеред тесту: `boot` (інший = новий процес), `noBoot`, `idle` (слово сервера про застосування), `post` (відповідь маршрутів оновлення), `status`. */
 const updState = (o = {}) => ({ boot: "stub-boot", noBoot: false, idle: { state: "waiting", code: null }, post: { ok: true, waiting: true, back: [] }, ...o });
 async function stubUpdate(page, u) {
   await page.route("**/api/update", (route) => (route.request().method() === "GET"
     ? route.fulfill({ json: { ok: true, current: "0.43.1", latest: "99.0.0", available: true, state: "ok", reason: "", checked_at: 1760000000, blocked: "busy", ...(u.noBoot ? {} : { boot: u.boot }), restart_failed: false } })
     : route.continue()));
-  await page.route(/\/api\/agent\/runtime$/, (route) => route.fulfill({ json: { ok: true, state: "ready", ready: true, adapter: { state: "ready", version: "test", error: null }, busy: 1, idleUpdate: u.idle } }));
+  await page.route(/\/api\/agent\/runtime\?busy=1$/, (route) => route.fulfill({ json: { ok: true, busy: 1, tasks: [{ space: "studio", task: "t1" }], idleUpdate: u.idle } }));
   await page.route(/\/api\/agent\/update-(when-idle|stop)$/, (route) => route.fulfill({ status: u.status ?? 200, json: u.post }));
 }
 async function openUpdate(page, u) {
@@ -2085,11 +2444,12 @@ async function openUpdate(page, u) {
   await form.waitFor({ timeout: 15000 });
   return form;
 }
-const runtimeGets = (page) => { const c = { n: 0 }; page.on("request", (r) => { if (r.method() === "GET" && /\/api\/agent\/runtime$/.test(r.url())) c.n += 1; }); return c; };
-const refusedText = (code) => `${UK[`upCode_${code}`]} ${code === "dirty" ? "git stash" : ""}`.trim();
+/** Скільки разів наглядач читав легке `runtime?busy=1` (його одне читання на крок). */
+const lightGets = (page) => { const c = { n: 0 }; page.on("request", (r) => { if (r.method() === "GET" && /\/api\/agent\/runtime\?busy=1$/.test(r.url())) c.n += 1; }); return c; };
+const refusedText = (code) => UK[`upCode_${code}`];                                              // лише речення: команду, на яку воно посилається, діалог малює окремим елементом
 
 test("13: оновлення стоїть на агентах — число задач, безпечна дія першою, «Оновити, коли закінчать» закриває діалог, хід не зупинено, відмова сервера показується текстом і наглядач зупиняється", async (t) => {
-  const { page } = await boot(t, IDLE_PORT_BASE, "quiet");
+  const { page } = await boot(t, IDLE_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
   await working(page).waitFor({ timeout: 20000 });
@@ -2100,6 +2460,7 @@ test("13: оновлення стоїть на агентах — число з�
   assert.deepEqual(acts.map((a) => a[0]), ["idle", "stop"], "безпечна дія першою");
   assert.match(acts[1][1], /cv-ask-danger/);
   assert.equal(await form.locator('button[data-a="ok"]').isVisible(), false, "глуха «Оновити» схована");
+  assert.equal(await form.locator("[data-agm-act]").count(), 0, "діалог не пропонує відправки: хаб відмовляє в ній, поки оновлення застосовується");
   const [fb, sb] = [await form.boundingBox(), await form.locator('[data-up-act="stop"]').boundingBox()];
   assert.ok(sb.x >= fb.x && sb.x + sb.width <= fb.x + fb.width + 1, "кнопки не вилазять за картку");
   const posts = [];
@@ -2109,7 +2470,7 @@ test("13: оновлення стоїть на агентах — число з�
   assert.deepEqual(posts, ["/api/agent/update-when-idle"]);
   assert.equal(await toastText(page).textContent(), UK.upAgents_waiting);
   assert.ok((await api(page, "t1", "GET", "batch")).turns.some((x) => x.state === "running"), "хід досі йде");
-  const gets = runtimeGets(page);
+  const gets = lightGets(page);
   u.idle = { state: "failed", code: "dirty" };                                                     // сервер не зміг застосувати: наглядач каже це текстом
   await page.waitForFunction((txt) => document.querySelector(".ds-toast__text")?.textContent === txt, refusedText("dirty"), { timeout: 15000 });
   const seen = gets.n;
@@ -2119,7 +2480,7 @@ test("13: оновлення стоїть на агентах — число з�
 });
 
 test("14: те саме, але з'явився новий процес — сторінка САМА не перезавантажується, є тост «Оновити сторінку», клік перезавантажує", async (t) => {
-  const { page } = await boot(t, IDLE_PORT_BASE, "quiet");
+  const { page } = await boot(t, IDLE_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
   await working(page).waitFor({ timeout: 20000 });
@@ -2138,14 +2499,17 @@ test("14: те саме, але з'явився новий процес — ст
 });
 
 test("15: «Зупинити й оновити» відмовлено сервером — текст коду в діалозі, текст черги вже в полі й зник зі сховища", async (t) => {
-  const { page } = await boot(t, UPDSTOP_PORT_BASE, "quiet");
+  const { page } = await boot(t, UPDSTOP_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "перший");
   await working(page).waitFor({ timeout: 20000 });
   const u = updState({ status: 409, post: { ok: false, code: "dirty" }, idle: { state: "failed", code: "dirty" } });
   const form = await openUpdate(page, u);
-  await form.locator('[data-up-act="stop"]').click();                                              // відмова ДО зупинки (409): текст коду в діалозі, нічого не повернулось і не лежить
+  await form.locator('[data-up-act="stop"]').click();                                              // відмова ДО зупинки (409): речення коду в діалозі, нічого не повернулось і не лежить
   await page.waitForFunction((txt) => document.querySelector("[data-form-error]")?.textContent === txt, refusedText("dirty"), { timeout: 15000 });
+  assert.equal(await form.locator("[data-up-fail-cmd] code").textContent(), "git stash", "команда — окремим елементом, не в реченні");
+  assert.equal(await form.locator("[data-up-fail-cmd] [data-copy]").getAttribute("data-copy"), "git stash");
+  assert.doesNotMatch(await form.locator("[data-form-error]").textContent(), /git stash/);
   assert.equal(await page.evaluate(() => localStorage.getItem("deai.agentBack")), null);
   assert.equal(await field(page).inputValue(), "");
   u.status = 200; u.post = { ok: true, waiting: false, back: [{ space: "studio", task: "t1", text: "другий у черзі" }] };   // тепер сервер зупинив чергу, а застосування потім відмовило
@@ -2155,13 +2519,14 @@ test("15: «Зупинити й оновити» відмовлено серве
   await page.waitForFunction(() => /другий у черзі/.test(document.querySelector("#agent-panel .ds-reply__ta")?.value ?? ""), null, { timeout: 15000 });
   assert.match(await field(page).inputValue(), /другий у черзі/, "текст черги повернувся в поле живої задачі, не чекаючи перезавантаження");
   await page.waitForFunction((txt) => document.querySelector("[data-form-error]")?.textContent === txt, refusedText("dirty"), { timeout: 15000 });
+  assert.equal(await form.locator("[data-up-fail-cmd]").count(), 1, "команда відмови одна: нова дія зняла стару й показала свою");
   assert.equal(await page.evaluate(() => localStorage.getItem("deai.agentBack")), null, "сторінка лишилась — зі сховища текст зник");
   assert.equal(await form.isVisible(), true, "діалог лишився відкритим");
   assert.deepEqual(page.__errors, []);
 });
 
 test("16: «Зупинити й оновити», новий процес — текст у полі одразу, у сховищі до перезавантаження й у полі своєї задачі після нього", async (t) => {
-  const { page } = await boot(t, UPDSTOP_PORT_BASE, "quiet");
+  const { page } = await boot(t, UPDSTOP_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "перший");
   await working(page).waitFor({ timeout: 20000 });
@@ -2179,7 +2544,7 @@ test("16: «Зупинити й оновити», новий процес — т
 });
 
 test("17: охоронці — без свіжого boot запиту нема; справжні маршрути відмовляють (409), нічого не зупиняють, а `update-apply` не відповідає 202", async (t) => {
-  const { page } = await boot(t, UPDSTOP_PORT_BASE, "quiet");
+  const { page } = await boot(t, UPDSTOP_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
   await working(page).waitFor({ timeout: 20000 });
@@ -2208,47 +2573,45 @@ test("17: охоронці — без свіжого boot запиту нема;
   assert.deepEqual(page.__errors, []);
 });
 
-test("18: «Режим агента» в налаштуваннях — читається при вході й кліку; спізніла відповідь не затирає свіжу; поки ставиться, кнопок нема й рядок сам доходить до «готово» без зайвих перемальовок; при повторному вході перечитується", async (t) => {
-  const { page } = await boot(t, INSTALL_PORT_BASE, "turn_text");
+test("18: «Режим агента» в налаштуваннях — читається при вході й кліку; спізніла відповідь не затирає свіжу; рядок не перемальовується, поки нічого не змінилось; при повторному вході перечитується", async (t) => {
+  const { page } = await boot(t, SETTINGS_PORT_BASE, "turn_text");
   let phase = "ready", slowFirst = true, calls = 0;
-  const snap = (state) => ({ ok: true, busy: 0, state, ready: state === "ready", adapter: { state: state === "installing" ? "installing" : state === "not-installed" ? "not-installed" : "ready", version: "9.9.9", error: null } });
-  await page.route(/\/api\/agent\/runtime(\?|$)/, async (route) => {                              // `runtime/install` не збігається: після `runtime` стоїть `/`
+  const snap = (state) => ({ ok: true, busy: 0, state, ready: state === "ready", claude: { found: state !== "no-claude", path: "/x/claude", version: "9.9.9", tested: "9.9.9" }, auth: { state: state === "not-logged-in" ? "logged-out" : "logged-in", method: null } });
+  await page.route(/\/api\/agent\/runtime(\?fresh=1)?$/, async (route) => {
     calls += 1;
-    if (slowFirst && route.request().url().includes("fresh=1")) {                                  // вхід у налаштування: повільна СТАРА відповідь «installing»
+    if (slowFirst && route.request().url().includes("fresh=1")) {                                  // вхід у налаштування: повільна СТАРА відповідь «не знайдено»
       slowFirst = false;
       await sleep(2500);
-      return route.fulfill({ json: snap("installing") });
+      return route.fulfill({ json: snap("no-claude") });
     }
     return route.fulfill({ json: snap(phase) });
   });
   await page.click('[data-act="settings"]');                                                       // читання №1 (при вході): затримане
   await page.click('.set-nav [data-v="agent"]');                                                   // читання №2 (клік): одразу «готово»
-  const row = page.locator(".set-main .set-row[data-state]");
-  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "ready", null, { timeout: 1500 });   // читання №2 (клік) — одразу; повільне №1 ще в дорозі
+  const row = rtRow(page);
+  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "ready", null, { timeout: 1500 });   // читання №2 — одразу; повільне №1 ще в дорозі
   await page.waitForTimeout(3300);                                                                 // повільна старша відповідь уже прийшла
   assert.equal(await row.getAttribute("data-state"), "ready", "спізніла відповідь не затирає свіжу");
-  phase = "installing";
-  await row.locator('[data-th="rt"][data-v="recheck"]').click();
-  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "installing", null, { timeout: 10000 });
-  assert.equal(await row.locator("[data-th='rt']").count(), 0, "поки ставиться, кнопок нема");
+  assert.match(await row.textContent(), /9\.9\.9/);
   await row.evaluate((e) => { e.dataset.mark = "1"; });
   const at = calls;
-  await page.waitForTimeout(4600);                                                                 // два опити по 2 с
-  assert.ok(calls >= at + 2, `опит іде сам: ${calls - at}`);
+  await row.locator('[data-agm-act="rt-recheck"]').click();                                        // «Перевірити знову»: читання є, а стан той самий — рядок не перемальовується
+  await sleep(1200);
+  assert.ok(calls > at, "кнопка «Перевірити знову» читає ще раз");
   assert.equal(await row.getAttribute("data-mark"), "1", "стан не змінився — рядок не перемальовується");
-  phase = "ready";
-  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "ready", null, { timeout: 10000 });
-  assert.match(await row.textContent(), /9\.9\.9/);
+  phase = "not-logged-in";
+  await row.locator('[data-agm-act="rt-recheck"]').click();
+  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "not-logged-in", null, { timeout: 10000 });
   await page.click('[data-act="settings"]');                                                       // вийти з налаштувань
   await page.waitForSelector(".set-nav", { state: "hidden" });
-  phase = "not-installed";
+  phase = "no-claude";
   await page.click('[data-act="settings"]');                                                       // знову: розділ памʼятається, кліку по ньому нема — перечитується сам при вході
-  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "not-installed", null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "no-claude", null, { timeout: 10000 });
   assert.deepEqual(page.__errors, []);
 });
 
 test("19: піни пачки позначені `inBatch` для зовнішнього агента й не лічаться «очікує агента» в трьох рядках стану; вийняті з пачки — повертаються", async (t) => {
-  const { server, page } = await boot(t, RESULTS_PORT_BASE, "quiet");
+  const { server, page } = await boot(t, RESULTS_PORT_BASE, "long");
   await openInside(page);
   await addPin(page, "Перша правка", 60);
   await persisted(page, "Перша правка");
@@ -2269,27 +2632,30 @@ test("19: піни пачки позначені `inBatch` для зовнішн
   assert.deepEqual(page.__errors, []);
 });
 
-test("20: «Режим агента»: читання не вдалось без знімка — «Стан невідомий» і «Повторити»; поставити, поки працюють агенти, — речення, а не код", async (t) => {
-  const { page } = await boot(t, INSTALL_PORT_BASE, "quiet");
-  let fail = true, state = "ready";
-  await page.route(/\/api\/agent\/runtime(\?|$)/, (route) => (fail ? route.abort()
-    : route.fulfill({ json: { ok: true, busy: 0, state, ready: state === "ready", adapter: { state, version: "9.9.9", error: null } } })));
-  await page.route(/\/api\/agent\/runtime\/install$/, (route) => route.fulfill({ json: { ok: true, result: "busy" } }));
+test("20: «Режим агента»: читання не вдалось без знімка — «Стан невідомий» і «Перевірити знову»; вхід не виконано — команда входу й «Скопіювати команду», що кладе в буфер ТУ САМУ команду, що й панель", async (t) => {
+  const { page, context } = await boot(t, SETTINGS_PORT_BASE, "long");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  let fail = true;
+  await page.route(/\/api\/agent\/runtime(\?fresh=1)?$/, (route) => (fail ? route.abort()
+    : route.fulfill({ json: { ok: true, busy: 0, state: "not-logged-in", ready: false, claude: { found: true, path: "/x/claude", version: "9.9.9", tested: "9.9.9" }, auth: { state: "logged-out", method: null } } })));
   await page.click('[data-act="settings"]');
   await page.click('.set-nav [data-v="agent"]');
   await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "failed", null, { timeout: 15000 });
-  assert.equal(await page.locator('.set-main .set-row [data-th="rt"][data-v="recheck"]').count(), 1, "«Повторити» є");
-  assert.equal((await page.locator(".set-main .set-row .set-row-s").textContent()).trim(), UK.agmRtUnknown);
-  fail = false; state = "not-installed";
-  await page.locator('.set-main .set-row [data-th="rt"][data-v="recheck"]').click();
-  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "not-installed", null, { timeout: 15000 });
-  await page.locator('.set-main .set-row [data-th="rt"][data-v="install"]').click();
-  await page.waitForFunction((txt) => document.getElementById("cv-toast")?.textContent?.includes(txt), UK.agmRtErrBusy, { timeout: 15000 });
+  assert.equal(await page.locator('.set-main .set-row [data-agm-act="rt-recheck"]').count(), 1, "«Перевірити знову» є");
+  assert.match(await rtRow(page).textContent(), new RegExp(UK.agmRtUnknown));
+  fail = false;
+  await page.locator('.set-main .set-row [data-agm-act="rt-recheck"]').click();
+  await page.waitForFunction(() => document.querySelector(".set-main .set-row[data-state]")?.dataset.state === "not-logged-in", null, { timeout: 15000 });
+  assert.match(await rtRow(page).textContent(), new RegExp(LOGIN_CMD), "команда входу видна");
+  assert.deepEqual(await rtRow(page).locator("[data-agm-act]").evaluateAll((els) => els.map((e) => e.dataset.agmAct)), ["rt-copy", "rt-recheck"]);
+  await page.locator('.set-main .set-row [data-agm-act="rt-copy"]').click();
+  await page.waitForFunction((txt) => document.getElementById("cv-toast")?.textContent?.includes(txt), UK.upCopied, { timeout: 10000 });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), LOGIN_CMD, "та сама команда, що в панелі");
   assert.deepEqual(page.__errors, []);
 });
 
 test("21: наглядач оновлення — ручний перезапуск має свій текст; повторне «Оновити, коли закінчать» не множить опити", async (t) => {
-  const { page } = await boot(t, IDLE_PORT_BASE, "quiet");
+  const { page } = await boot(t, IDLE_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
   await working(page).waitFor({ timeout: 20000 });
@@ -2301,11 +2667,140 @@ test("21: наглядач оновлення — ручний перезапу�
   await page.locator(".cv-ask-pop form.up").waitFor({ timeout: 15000 });
   await page.locator('.cv-ask-pop [data-up-act="idle"]').click();
   await page.locator(".cv-ask-pop").waitFor({ state: "detached", timeout: 15000 });
-  const gets = runtimeGets(page);
+  const gets = lightGets(page);
   await page.waitForTimeout(7000);
   assert.ok(gets.n <= 3, `один наглядач опитує раз на 3 с: ${gets.n} за 7 с`);
   u.idle = { state: "manual-restart", code: null };
-  await page.waitForFunction((txt) => [...document.querySelectorAll(".ds-toast__text")].some((e) => e.textContent === txt), UK.upRestartManual, { timeout: 15000 });
+  const manualToast = (txt) => page.waitForFunction((x) => [...document.querySelectorAll(".ds-toast__text")].some((e) => e.textContent === x), txt, { timeout: 15000 });
+  await manualToast(UK.upRestartManual);
+  await page.locator('.ds-toast [data-ds-toast="close"]').click();
+  await page.locator(".ds-toast").waitFor({ state: "detached" });
+  await page.click("#tabs .upd-pill");                                                             // наглядач уже сказав своє й завершився: третє «Оновити, коли закінчать» запускає НОВОГО
+  await page.locator(".cv-ask-pop form.up").waitFor({ timeout: 15000 });
+  await page.locator('.cv-ask-pop [data-up-act="idle"]').click();
+  await page.locator(".cv-ask-pop").waitFor({ state: "detached", timeout: 15000 });
+  await manualToast(UK.upRestartManual);                                                           // новий наглядач знову читає слово сервера й каже те саме
+  assert.deepEqual(page.__errors, []);
+});
+
+test("22: інші слова сервера — `restarting` має речення в діалозі; відмова з невідомим кодом дає ОДНЕ загальне речення БЕЗ коду; `restart-failed` дає «перезапустіть вручну» і ховає дії", async (t) => {
+  const { page } = await boot(t, IDLE_PORT_BASE, "long");
+  await openInside(page);
+  await typeAndSend(page, "довго");
+  await working(page).waitFor({ timeout: 20000 });
+  const u = updState({ post: { ok: true, waiting: false, back: [] }, idle: { state: "restarting", code: null } });
+  const form = await openUpdate(page, u);
+  await form.locator('[data-up-act="idle"]').click();
+  await page.waitForFunction((txt) => document.querySelector("[data-up-status]")?.textContent === txt, UK.upIdleRestarting, { timeout: 15000 });
+  u.idle = { state: "failed", code: "brand-new-code" };                                            // код, якого інтерфейс не знає: загальне речення, код не друкується
+  await page.waitForFunction((txt) => document.querySelector("[data-form-error]")?.textContent === txt, UK.upIdleFailed, { timeout: 15000 });
+  assert.doesNotMatch(await page.locator("[data-form-error]").textContent(), /brand-new-code/);
+  assert.equal(await form.isVisible(), true, "діалог лишився відкритим");
+  u.idle = { state: "failed", code: "restart-failed" };                                            // оновлення на диску, перезапуск не вдався: ручний перезапуск
+  await form.locator('[data-up-act="idle"]').click();
+  await page.waitForFunction((txt) => document.querySelector("[data-form-error]")?.textContent === txt, UK.upRestartManual, { timeout: 15000 });
+  assert.equal(await form.locator("[data-up-act]:not([hidden])").count(), 0, "дії оновлення сховано");
+  assert.equal(await form.locator('button[data-a="ok"]:not([hidden])').count(), 0);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("23: «Зупинити» і відразу нова відправка — старий `claude` пішов, новий стартує з `--resume` тієї ж сесії, кожна відправка дійшла один раз", async (t) => {
+  const fake = fakeWithLog("long");
+  const { server, page } = await boot(t, STOP_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
+  await openInside(page);
+  await typeAndSend(page, "перший");
+  await working(page).waitFor({ timeout: 20000 });
+  assert.equal(pidsOf(server).length, 1, "`claude` працює");
+  const old = pidsOf(server)[0];
+  await page.locator(`${P} [data-agm-act="cancel"]`).click();
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 1, null, { timeout: 20000 });
+  assert.match(await page.locator(`${P} .agc-turn`).last().textContent(), /Зупинено/, "хід закінчився текстом «Зупинено»");
+  await working(page).waitFor({ state: "detached", timeout: 10000 });
+  const until = Date.now() + 15000;
+  while (pidsOf(server).includes(old) && Date.now() < until) await sleep(250);
+  assert.equal(pidsOf(server).includes(old), false, "процес зупиненого ходу пішов");
+  await typeAndSend(page, "другий");                                                               // та сама розмова: новий процес
+  await working(page).waitFor({ timeout: 20000 });
+  const now = pidsOf(server);
+  assert.equal(now.length, 1);
+  assert.notEqual(now[0], old, "це новий процес, не старий");
+  const starts = fake.rows("argv").map((r) => r.msg);
+  assert.equal(starts.length, 2, "два запуски `claude`");
+  assert.equal(starts[0].includes("--resume"), false, "перший — нова розмова");
+  const at = starts[1].indexOf("--resume");
+  assert.ok(at >= 0 && /^[0-9a-f-]{36}$/.test(starts[1][at + 1]), `другий запуск продовжує сесію першого: ${starts[1].join(" ")}`);
+  assert.equal(fake.rows("user").length, 2, "кожна відправка дійшла до `claude` один раз");
+  await page.locator(`${P} [data-agm-act="cancel"]`).click();
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 2, null, { timeout: 20000 });
+  assert.match(await page.locator(`${P} .agc-turn`).last().textContent(), /Зупинено/, "і другий хід — «Зупинено»");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("24: два вікна одного канваса — картка дозволу в обох, друге вікно перезавантажено посеред ходу й нічого не відправило, відповідь в одному закриває картку в другому, потік один на завантаження, відправка пішла один раз", async (t) => {
+  const fake = fakeWithLog("perm_write");
+  const { server, page: a, context } = await boot(t, MIDWAY_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
+  const streams = { a: 0, b: 0 };
+  const watch = (p, k) => p.on("request", (r) => { if (/\/api\/agent\/events\?/.test(r.url())) streams[k] += 1; });
+  watch(a, "a");
+  await openInside(a);
+  await typeAndSend(a, "пиши");
+  const open = (p) => p.locator(`${P} .agc-card--perm:not(:has(.agc-card__done))`);
+  await open(a).first().waitFor({ timeout: 25000 });
+  const request = await open(a).first().getAttribute("data-request");
+  const b = await context.newPage();                                                               // друге вікно того ж канваса (той самий контекст: той самий localStorage)
+  b.__errors = [];
+  b.on("pageerror", (e) => b.__errors.push(String(e.message ?? e)));
+  watch(b, "b");
+  await b.goto(`${server.url}/app/`);
+  await waitBarReady(b, 15000);
+  await openInside(b);
+  await open(b).first().waitFor({ timeout: 25000 });
+  assert.equal(await open(b).first().getAttribute("data-request"), request, "та сама картка в обох вікнах");
+  assert.equal(await b.locator(`${P} .agc-card--perm`).count(), 1, "у другому вікні картка одна (рядок чату й повтор потоку не множать її)");
+  assert.deepEqual([streams.a, streams.b], [1, 1], "один потік подій на вікно");
+  streams.b = 0;                                                                                   // потоки рахуємо на завантаження сторінки: після перезавантаження B — його новий потік
+  await b.reload();                                                                                // ход A ще йде: B не мусить ні відновити й відправити чужий текст (`deai.agentBack`), ні відправити щось сам
+  await waitBarReady(b, 15000);
+  await openInside(b);
+  await open(b).first().waitFor({ timeout: 25000 });
+  assert.equal(await open(b).first().getAttribute("data-request"), request, "після перезавантаження B та сама картка");
+  assert.equal(streams.b, 1, "одне завантаження B — один потік");
+  assert.equal(fake.rows("user").length, 1, "перезавантаження B нічого не відправило");
+  await open(a).first().locator('[data-option="allow_once"]').click();
+  await b.locator(`${P} .agc-card--perm[data-request="${request}"] .agc-card__done`).waitFor({ timeout: 15000 });   // відповідь у вікні A закрила картку у вікні B
+  for (const p of [a, b]) await p.waitForFunction(() => !document.querySelector("#agent-panel .agc-work"), null, { timeout: 25000 });
+  assert.equal(fake.rows("user").length, 1, "відправка пішла один раз: друге вікно (і після перезавантаження) нічого не відправляло");
+  await b.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-turn").length >= 1, null, { timeout: 20000 });   // B показує результат ходу, не відправляючи
+  assert.deepEqual([streams.a, streams.b], [1, 1], "потоки не перевідкривались");
+  assert.deepEqual([a.__errors, b.__errors], [[], []]);
+});
+
+test("25: другий чат у задачі, де йде хід, стає в чергу за ним — рядок називає перший чат; коли перший хід зупинено, другий стартує сам", async (t) => {
+  const { page } = await boot(t, SLOTS_PORT_BASE, "long");
+  await openInside(page);
+  const c1 = await api(page, "t1", "POST", "chat", { action: "new" });
+  const s1 = await api(page, "t1", "POST", "send", { text: "перший чат", chat: c1.chat.id });
+  assert.equal(s1.ok, true, JSON.stringify(s1));
+  const c2 = await api(page, "t1", "POST", "chat", { action: "new" });
+  assert.notEqual(c2.chat.id, c1.chat.id);
+  const s2 = await api(page, "t1", "POST", "send", { text: "другий чат", chat: c2.chat.id });
+  assert.equal(s2.ok, true, JSON.stringify(s2));
+  const view = await api(page, "t1", "GET", "batch");
+  const queued = view.turns.find((x) => x.state === "queued");
+  assert.ok(queued, JSON.stringify(view.turns));
+  assert.equal(queued.reason, "task", "причина — задача зайнята, а не вільних місць нема");
+  assert.equal(queued.waitingFor.chat, c1.chat.id, "чекає чат, чий хід тримає задачу");
+  await page.reload();                                                                             // поточний чат — другий: панель читає його чергу з пачки
+  await waitBarReady(page, 15000);
+  await openInside(page);
+  const queue = page.locator(`${P} .agc-queue`);
+  await queue.waitFor({ timeout: 20000 });
+  assert.match(await queue.locator(".agc-queue__why").textContent(), /^Чекає: у чаті «[^»]+» агент ще працює$/, "рядок називає чат");
+  assert.equal(await working(page).count(), 0, "другий хід ще не працює");
+  const stopped = await api(page, "t1", "POST", "cancel", {});
+  assert.equal(stopped.ok, true);
+  await working(page).waitFor({ timeout: 30000 });
+  await queue.waitFor({ state: "detached", timeout: 10000 });
   assert.deepEqual(page.__errors, []);
 });
 
@@ -2314,19 +2809,33 @@ guardRealDeai();
 
 - [ ] **Step 2: Run the suite** (one heavy process at a time; about ten minutes)
 
-Run: `node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-flows.test.mjs 2>&1 | grep -E "^(not )?ok|^# (pass|fail)"`
+Run: `iso node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-flows.test.mjs 2>&1 | grep -E "^(not )?ok|^# (pass|fail)"`
 
-Expected: 22 lines `ok` (tests 1–21 and the isolation guard, registered LAST so it compares after every test has run), `# fail 0`. Run it three times: a flaky test is a defect.
+Expected: 26 lines `ok` (tests 1–25 and the isolation guard, registered LAST so it compares after every test has run), `# fail 0`. Run it three times: a flaky test is a defect.
+
+Then the whole live suite, one file at a time, twice. The baseline is MEASURED, here and now, on the tree before this plan (A1, A2 and A3 implemented: the commit recorded in Task 0 Step 1), never copied from a list; the second run is on the tree with this plan.
+
+```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
+live_all() { for f in tests/live/*.test.mjs; do iso node --test --test-concurrency=1 --import ./tests/live/_env.mjs "$f" 2>&1 | grep -E "^not ok" | sed "s|^|$f: |"; done; }
+git worktree add "$MUT/base-tree" "$(cat "$MUT/a4-base.sha")"
+ln -s "$PWD/node_modules" "$MUT/base-tree/node_modules"
+(cd "$MUT/base-tree" && live_all) > "$MUT/live-base.txt"
+live_all > "$MUT/live-with.txt"
+git worktree remove --force "$MUT/base-tree"
+```
+
+The whole suite runs twice, one file at a time: on the tree before this plan (the baseline) and on the tree with it. Criterion: every test that fails with this plan also fails on the baseline, and no test goes from pass to fail. A failing file is re-run alone before it counts. Record both failing lists in the release notes for the owner. (For orientation only, measured on 14.12.2026 on a baseline of this repository: twenty legacy files had failing tests, namely `canvas`, `commenter-shot-local`, `comments-panel`, `flow-comments`, `flow-edits`, `flow-mode`, `flow-walk`, `frame-nav-commenter`, `gitlab-pull-older`, `island-wave4`, `iterations-list`, `pin-click-scroll`, `pin-tools`, `settings-nav`, `spaces`, `tabs`, `tasks-home`, `teams-mute`, `update-apply` and `update`; the list is an expectation to compare, never a list to copy.)
 
 - [ ] **Step 3: Port guard and the live mutations**
 
-Run: `node --test tests/live-ports.test.mjs`
+Run: `iso node --test tests/live-ports.test.mjs`
 
 Expected: both tests pass.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-python3 -B "$MUT/mutate.py" app-settings-not-loaded-on-open app-settings-click-not-loaded app-settings-install-not-polled app-settings-no-seq-guard app-settings-repaint-always app-settings-failed-no-state app-settings-install-busy-silent app-ask-poll-not-scheduled app-ask-poll-single-tab-guard app-ask-poll-hidden-skipped app-ask-toast-while-hidden app-ask-no-seq-guard app-ask-poll-ignores-stale app-ask-toast-go-other-space app-ask-title-raw-id app-ask-current-excluded-on-home app-badge-two-writers app-update-light-read-missing app-update-no-boot-guard app-update-conflict-silent app-update-stop-text-not-stashed app-update-route-swapped app-update-back-not-applied app-update-back-live-missing app-update-back-never-dropped app-update-back-not-kept-for-reload app-update-watch-auto-reload app-update-watch-refused-ignored app-update-watch-manual-ignored app-update-watch-single-flight app-update-dialog-reloads-without-wait
+iso python3 -B "$MUT/mutate.py" live
 ```
 
 Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, no `ORPHAN` line.
@@ -2334,21 +2843,21 @@ Expected: every line says `killed`, none `SURVIVED`, `BAD-ANCHOR` or `TIMEOUT`, 
 - [ ] **Step: Commit**
 
 ```bash
-git add -- tests/fixtures/acp/scenarios/hold_12s.ndjson tests/live/agent-flows.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(agent): end-to-end live suite for agent mode (spec A9)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/fixtures/acp/scenarios/hold_12s.ndjson tests/live/agent-flows.test.mjs
+git add -- tests/live/agent-flows.test.mjs tests/fixtures/claude/scenarios.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(agent): end-to-end live suite for agent mode (spec A9)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/fixtures/claude/scenarios.py tests/live/agent-flows.test.mjs
 ```
 
 ## Task 7: Stage A release prep
 
-**Scope, said plainly.** Stages A and B ship together as one minor release (≈0.44.0, spec A10): the owner's value is the island send flow. So this task does NOT bump the version, does NOT add a `0.44.0` entry to `app/whats-new.json`, does NOT touch the README status line or roadmap and makes NO release commit: those belong to the LAST task of the stage B plan, which merges the `[Unreleased]` bullets written here with its own. This task prepares stage A for that: the CHANGELOG bullets of stage A under `## [Unreleased]` (the release script `release.py` of the stage B plan refuses to run twice, so the bullets must already be where it expects them), a guard that keeps `app/whats-new.json` in ascending order (the next release appends at the END, and the old guard `Object.keys(DATA).at(-1) === "0.44.0"` would have gone red as soon as 0.45.0 was appended), the hand checklist against the real adapter and the gates of everything stage A added. The licence line of the adapter in the README is the controller's step (step 3 below).
+**Scope, said plainly.** Stages A and B ship together as one minor release (≈0.44.0, spec A10): the owner's value is the island send flow. So this task does NOT bump the version, does NOT add a `0.44.0` entry to `app/whats-new.json`, does NOT touch the README status line or roadmap and makes NO release commit: those belong to the LAST task of the stage B plan, which merges the `[Unreleased]` bullets written here with its own. This task prepares stage A for that: the CHANGELOG bullets of stage A under `## [Unreleased]` (the release script `release.py` of the stage B plan refuses to run twice, so the bullets must already be where it expects them), a guard that keeps `app/whats-new.json` in ascending order (the next release appends at the END, and the old guard `Object.keys(DATA).at(-1) === "0.44.0"` would have gone red as soon as 0.45.0 was appended), ONE hand checklist (the checks that only the real `claude` can answer: the contract of plan A1 and the few behaviours the fake cannot prove) and the gates of everything stage A added. Nothing is installed by stage A, so there is no licence line and no adapter anywhere (a guard test of this task keeps the stage free of the words).
 
-**Files:** Modify `CHANGELOG.md`, `tests/whats-new-data.test.mjs`.
+**Files:** Modify `CHANGELOG.md`, `tests/whats-new-data.test.mjs`; Create `tests/agent-stage-a-scope.test.mjs`.
 
-**Dedicated reviewer:** yes — release content and the hand checklist.
+**Dedicated reviewer:** yes — release content, the scope guard and the hand checklist.
 
 - [ ] **Step 1: The ordering guard first**
 
-**Edit 44: `tests/whats-new-data.test.mjs`.**
+**Edit 45: `tests/whats-new-data.test.mjs`.**
 
 Find (exactly once):
 
@@ -2367,11 +2876,72 @@ test("whats-new.json: файл — від старих до нових, верс
 });
 ```
 
-Run: `node --test tests/whats-new-data.test.mjs` — Expected: PASS (the data is ascending today; the guard exists so that a record added at the wrong end turns it red: mutation `whats-new-out-of-order`).
+Run: `iso node --test tests/whats-new-data.test.mjs` — Expected: PASS (the data is ascending today; the guard exists so that a record added at the wrong end turns it red: mutation `whats-new-out-of-order`, run in Step 2).
 
-- [ ] **Step 2: CHANGELOG bullets of stage A**
+- [ ] **Step 2: The scope guard of stage A**
 
-**Edit 45: `CHANGELOG.md`.** A new `## [Unreleased]` section on top (the updater's release notes skip it: a section without a version and a date is not a release).
+Stage A is the first and the narrowest slice, and three things stay OUT of it on purpose: an adapter (the code runs the designer's own `claude`), the context ring with `/compact` (stage C: the spec draws it from `contextWindow` only when its size source is settled; if a ring is ever needed earlier it may use only `chat.usage` and `contextWindow`) and the old reload option of the client (`onStale` replaced it). One guard reads the stage's own sources (`app/*.js`, `app/*.css`, and `app/*.py` and `bin/*.py` for the install and adapter patterns ONLY: the compact patterns skip `.py`, because `COMMANDS_ALLOWED` and `SLASH_ALLOWED` of the runtime legitimately contain `autocompact`) and fails when a word of those slips back in.
+
+Create `tests/agent-stage-a-scope.test.mjs`:
+
+```js
+// Охоронець стадії A: ні адаптера, ні встановлення, ні `/compact`, ні кільця контексту, ні давнього `reloadToken` у коді режиму агента (спека §8: кільце й `/compact` — стадія C; клієнт знає лише `onStale`).
+// Дивиться на `app/*.js`, `app/*.css`, а шаблони встановлення й адаптера — ще й на `app/*.py` та `bin/*.py` (маршрут встановлення міг би прийти з сервера); шаблони `/compact` у `.py` не шукаються: `COMMANDS_ALLOWED` і `SLASH_ALLOWED` законно містять `autocompact`.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import test from "node:test";
+
+const APP = new URL("../app/", import.meta.url);
+const BIN = new URL("../bin/", import.meta.url);
+const list = (dir, label, ...ext) => readdirSync(dir).filter((f) => ext.some((e) => f.endsWith(e))).sort().map((f) => [`${label}/${f}`, readFileSync(new URL(f, dir), "utf8")]);
+const WEB = list(APP, "app", ".js", ".css");
+const PY = [...list(APP, "app", ".py"), ...list(BIN, "bin", ".py")];
+const FORBIDDEN = [   // [шаблон, чому, шукати й у `.py`]
+  [/\/compact/, "`/compact` не відправляється (стадія C)", false],
+  [/auto-?compact/i, "перемикача автостиснення нема (стадія C)", false],
+  [/agc-ring/, "кільця контексту нема (стадія C)", false],
+  [/rate[-_ ]?limit[-_ ]?meter/i, "лічильника ліміту нема (стадія C)", false],
+  [/skill-?picker/i, "вибору скіла нема (стадія C)", false],
+  [/runtime\/install/, "встановлення середовища нема: `claude` ставить дизайнер", true],
+  [/rt-install|rt-update/, "кнопок «Встановити» й «Оновити» адаптера нема", true],
+  [/claude-agent-acp/, "адаптера нема", true],
+  [/reloadToken/, "опція клієнта називається `onStale`", false],
+];
+const PY_PATTERNS = FORBIDDEN.filter(([, , py]) => py);
+
+test("у коді стадії A немає адаптера, встановлення, `/compact`, кільця контексту, лічильника ліміту, вибору скіла й `reloadToken`; у `.py` — адаптера й встановлення", () => {
+  assert.ok(WEB.some(([n]) => n === "app/agent-views.js") && WEB.some(([n]) => n === "app/app.js"), "тест дивиться на правильну теку");
+  assert.ok(PY.some(([n]) => n === "app/agent_hub.py") && PY.some(([n]) => n === "bin/deai-permission-mcp.py"), "і на `.py` обох тек");
+  for (const [name, src] of WEB) for (const [re, why] of FORBIDDEN) assert.doesNotMatch(src, re, `${name}: ${why}`);
+  for (const [name, src] of PY) for (const [re, why] of PY_PATTERNS) assert.doesNotMatch(src, re, `${name}: ${why}`);
+});
+
+test("панель і налаштування не мають швидкого режиму (його нема у `claude -p`; спека ще мала його від ACP)", () => {
+  const read = (f) => WEB.find(([n]) => n === `app/${f}`)[1];
+  const views = ["agent-views.js", "connections-view.js", "agent-mode.js", "agent-chat-model.js"].map(read).join("\n");
+  assert.doesNotMatch(views, /\bfast\b|fastMode|fast_mode/i);
+});
+
+test("охоронець бачить заборонене: підкинутий рядок `/compact` у тексті ловиться, а в `.py` ловляться лише встановлення й адаптер", () => {
+  assert.equal(FORBIDDEN.filter(([re]) => re.test('send("/compact")')).length, 1);
+  assert.equal(PY_PATTERNS.filter(([re]) => re.test("_RT_INSTALL = '/api/agent/runtime/install'")).length, 1, "маршрут встановлення в `.py` ловиться");
+  assert.equal(PY_PATTERNS.filter(([re]) => re.test("PKG = 'claude-agent-acp'")).length, 1, "назва адаптера в `.py` ловиться");
+  assert.equal(PY_PATTERNS.filter(([re]) => re.test("COMMANDS_ALLOWED = ('compact', 'autocompact')  # /compact")).length, 0, "`autocompact` у `.py` — законний, його шаблони `.py` не шукають");
+});
+```
+
+Run: `iso node --test tests/agent-stage-a-scope.test.mjs` — Expected: PASS.
+
+```bash
+MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
+iso python3 -B "$MUT/mutate.py" scope-compact scope-adapter-install scope-ring scope-reload-token scope-fast-mode scope-install-route-py scope-adapter-name-py whats-new-out-of-order
+```
+
+Expected: every line says `killed` (each `scope-*` row injects one forbidden word into `app/app.js`, `app/agent-views.js`, `app/agent_routes.py` or `bin/deai-permission-mcp.py`; `whats-new-out-of-order` puts the oldest record under a newer version).
+
+- [ ] **Step 3: CHANGELOG bullets of stage A**
+
+**Edit 46: `CHANGELOG.md`.** A new `## [Unreleased]` section on top (the updater's release notes skip it: a section without a version and a date is not a release).
 
 Find (exactly once):
 
@@ -2385,7 +2955,7 @@ Replace with:
 ## [Unreleased]
 
 Agent mode, the «Тут» way (stage A): the «Агент» panel can run Claude Code itself. Leave agent pins on the mockup, press send, and watch the agent work on them,
-answer its questions and see, pin by pin, what came back. Deai installs the adapter on your click and never touches your Claude login.
+answer its questions and see, pin by pin, what came back. Deai runs your own `claude`, installs nothing and never touches your Claude login.
 
 ### Додано
 - **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
@@ -2397,95 +2967,170 @@ answer its questions and see, pin by pin, what came back. Deai installs the adap
 - **A chat with the agent.** «Працює…» with the current activity in words, «Деталі» for tool calls and thoughts, permission and question cards inline, an
   error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent.
   At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted.
-- **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level and fast
-  mode as sections. The agent never runs with permissions skipped.
+- **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
+  The agent never runs with permissions skipped.
 - **Parallel work.** Up to three agents work at once on different tasks; a fourth turn waits for a free slot and starts by itself. A second send on a running
   task is queued behind it and names the chat it waits for. When an agent of yours works in the same task from your own window, the send button warns you.
-- **Settings → «Режим агента».** A section in the space group of Settings, next to AGENTS.md. Its first rows show the state of the environment (node, adapter,
-  `claude`, login) with the one action that fits: install, update, retry or copy the login command. The adapter is installed from the public npm registry only when you click.
+- **Settings → «Режим агента».** A section in the space group of Settings, next to AGENTS.md. Its first row shows the state of the environment — whether Claude Code
+  was found and whether you are logged in — with the one action that fits: check again, or copy the login command. Nothing is installed for you.
 - **A background question is announced once.** When an agent in another task waits for you, one toast names the task and offers «Відкрити» (several waiting
   agents are announced by one toast with their number), and the Dock badge shows how many agents are waiting for you.
 
 ### Змінено
 - **The update waits for the agents.** While agents work, the update dialog says in how many tasks and offers «Оновити, коли закінчать» (the update starts by itself when no
   turn and no queue is left) and «Зупинити й оновити» (turns are stopped; a text that had not been sent goes back into the field of its task). An update that cannot be
-  applied is refused before anything is stopped, and the dialog shows why. When the update starts after the dialog was closed, a toast offers «Оновити сторінку» once the new
-  process is up; the page never reloads itself over what you were typing.
+  applied is refused before anything is stopped, and the dialog says why in words. While the update installs, the canvas says so; if it cannot restart itself, it tells you to
+  restart it by hand. When the update starts after the dialog was closed, a toast offers «Оновити сторінку» once the new process is up; the page never reloads itself
+  over what you were typing.
 - **A new guard on `/api/agent/*` and on the shell page.** Every agent route needs the UI token of the running canvas (`X-Deai-UI`, or a query token for the event stream);
   the token reaches only a browser navigation to `/app/`, never a script, a frame or `curl`. After a restart the page shows a toast «Оновити сторінку» once.
 
 ## [0.43.1] — 07.12.2026
 ```
 
-- [ ] **Step 3: The licence line (controller input)**
+- [ ] **Step 4: Hand checklist** (never in CI; the designer's machine, a real Claude login; record each result in the release PR. Each item says what to do and what passes.)
 
-The controller supplies the licence sentence for the Agent Client Protocol adapter (it is installed from npm on the designer's click and is not redistributed by Deai) and adds it VERBATIM as the last bullet of the `## License` section of `README.md` as part of the release of stages A and B. This task does not invent the wording and does not touch the README. The gate for that line belongs to the release commit and reads (it must print `1` once the controller's line is in):
+*Behaviour the fake cannot prove*
 
-```bash
-grep -c "claude-agent-acp" README.md
-```
+1. **Quit the canvas during a turn.** Do: start a long turn in «Тут», then quit the canvas (close it the normal way, or stop the server by its PID). Look: `ps -axo pid,ppid,command | grep "[c]laude"` and the same for the permission bridge. Passes: no `claude` and no `deai-permission-mcp` process of that canvas is left.
+2. **The `fable` model alias with the real `claude` (BLOCKING).** Do: first run once by hand in a throwaway folder `claude -p --model fable --output-format stream-json --verbose "say ok"` and read the exit code and the `model` field of the first `system`/`init` line; then pick «Fable» in the model menu of a chat and send a one-line turn. Where to look in the canvas: the browser devtools, Network, the `events` request of the chat (an EventSource), the last `config` frame (fields `model`, `mode`, `pending`); the journal `<DEAI_HOME>/agent/journal-<chat>.jsonl` keeps the same `config` lines (`agent_journal.KEPT`). Passes: the command exits 0 and `init` names a model; the chat's turn ends normally, and the last `config` frame has `model` equal to the alias with `pending` no longer holding `model` (the runner records the model only after `init` confirmed it: its name contains the alias). Fails: `claude` rejects the alias (an «unknown model» text, a non-zero exit before `init`). On failure: remove the `{ id: "fable", … }` entry from `MODELS` in `app/agent-views.js` (and every test that names it) BEFORE the release; the alias is the name from the spec, `opus`, `sonnet` and `haiku` are the ones the unit tests pin. If the turn answered but `model` kept its old value and `pending` still holds the alias, record it as a follow-up for plan A1 (the confirmation is a text match on the `init` model name), not as a blocker.
+3. **Service-worker navigation token.** Do: install the canvas as a PWA (or keep the service worker active), restart the canvas, open the app from the Dock icon (a navigation) and then press the toast «Оновити сторінку». Passes: the shell carries the NEW token (the panel loads, no second toast), the worker never serves an old shell with a dead token from its cache.
+4. **A resumed process that dies before `init`.** Do: with a chat that has a session, send again and kill the new `claude` process of that turn with a signal before it prints its `init` line (for example `kill -9 <pid>` right after the send). The runner's condition for «the conversation is gone» is `stream.resumed and not info['saw_init'] and not info['stopping'] and info['code'] != 0` (`gone`, `app/agent_runner.py`), and a signal kill gives a NEGATIVE exit code in Python, which satisfies `!= 0`. Passes: the chat shows the process failure card («Перезапустити»), not «Розмову вже не відкрити». If it shows the `gone` card instead, record it as follow-up item 10 of plan A1 (`> 0` is the likely fix), not as a release blocker.
+5. **A write outside the task after «Завжди».** Do: in «Авто» or «Питати», answer a write permission with «Завжди для цього» for a file inside the task, then let the agent write a path OUTSIDE the task folder (for example the system temp directory). Passes: the outside write still asks (the «always» rule never widens beyond the task folder), the answer card names the path.
 
-- [ ] **Step 4: Hand checklist with the REAL adapter** (never in CI; the designer's machine, a real Claude login; record the result in the release PR)
+*Plan A1 contract checks (the facts the stream-json code rests on)*
 
-1. Settings → «Режим агента» (space group, next to AGENTS.md): «Адаптер не встановлено» → «Встановити» (network) → the row shows the install in progress without buttons and then «Готово» with the version; the install log is under `<DEAI_HOME>/logs`.
-2. On a machine without a Claude login: the row names the state and offers «Скопіювати команду» (the login command lands in the clipboard); nothing logs in on the designer's behalf; Deai never calls the adapter's `logout` and never reads credentials.
-3. A task with three agent pins in «Тут»: the chips with ×, send, the stream, one permission card (allow once), the turn end, the result per pin; the AI commit and the push of the turn-end sync happen once (the UI never calls the sync).
-4. Stop in the middle of a turn: «Зупинено», no leftover `claude` process (`ps -axo pid,ppid,command | grep claude`).
-5. Kill the adapter process in the middle of a turn: the crash card → «Перезапустити» → the conversation continues (`session/load`); then close the chat, leave the task, come back and look at the chat again: it reopens by itself with its history (`session/load` after the idle close).
-6. Restart the canvas while a chat is open: a toast «Оновити сторінку» appears (once); one click reloads; the panel works again (new token, no duplicated rows, the whole history replayed once). Nothing reloads by itself.
-7. Two windows on one task: an agent of yours in the terminal on the same task → the warning at the send button; a send is still possible.
-8. Update dialog with a running turn (needs a newer release tag on the remote; a LOCAL bare repository as the remote works, the updater accepts local-path remotes): the text names the number of tasks, both actions appear; «Зупинити й оновити» returns the unsent queue text to its task's field after the restart. Also try the refusal: with a dirty checkout the dialog says why and NO turn is stopped.
-9. «Оновити, коли закінчать» with a running turn, then close the dialog: the update starts by itself after the turn, a toast «Оновити сторінку» appears, nothing reloads by itself. There is no way to cancel a pending «Оновити, коли закінчать»: a restart can come hours later, and after 30 minutes the page only says the update is still waiting.
-10. Quit the canvas with a running turn: no adapter or `claude` process survives.
-11. The whole isolated `<DEAI_HOME>` (`agent.json`, `agent/`, `agents/`, `logs/agent-*.log`, the install log) holds no token, no e-mail and no organisation name (grep the whole tree for the account e-mail).
-12. A permission ask in a task you are NOT looking at (another tab, or the «Задачі» screen): the tab dot says «Чекає», one toast names the task and offers «Відкрити», the Dock badge shows the number of waiting asks (also with the window hidden), and the badge clears when the ask is answered.
-13. Replay (`session/load`) of past turns: do the designer's past turns show the English batch preamble as a designer message? If they do, plan A3 collapses `replay` user rows to the pin list (a follow-up fix, not a release blocker).
+6. **`init.permissionMode` for «Авто» and «План».** Do: in a throwaway task start a chat, pick «Авто» in the mode menu and send a one-line turn; repeat with «План» (a new chat for each). Where to look: the browser devtools, Network, the `events` request of the chat, the last `config` frame (`mode`, `pending`), or the same `config` line in `<DEAI_HOME>/agent/journal-<chat>.jsonl`. Passes: both chats start and answer with no `protocol` or failure card (a mode mismatch gives the generic `protocol` card), and the last `config` frame shows `mode` equal to the requested mode (`auto`, `plan`, what `UI_MODES` maps to) with `pending` no longer holding `mode`. Why this is enough: the runner compares `system/init.permissionMode` with the requested mode itself (`MODE_INIT` in `app/agent_runner.py`), stops the process with an error on a mismatch and writes `mode` into `config` only after `init` confirmed it. (The runner also puts the raw `init` values into an `actual` field of its own `config`, but the event normaliser `app/agent_events.py` copies only `sessionId`, `model`, `mode`, `effort`, `held` and `pending`, so `actual` reaches neither the stream nor the journal: do not look for it.)
+7. **`--resume` of an unknown session.** Do: `claude -p --resume 00000000-0000-0000-0000-000000000000 --output-format stream-json --verbose "x"` in a throwaway folder. Passes: it exits non-zero, writes the «No conversation found» sentence to stderr and prints no `init`; this is what the runner's `gone` reads.
+8. **Multi-select answer format.** Do: an agent question with a multi-select (the `ask` shape of the tool `AskUserQuestion`); answer two options and read what the agent says it received. Passes: it received the two labels joined by «, » (what `build_answers` sends).
+9. **`rate_limit_event` shape when the limit is rejected.** Do: read a real `rate_limit_event` line (any long session produces one with status `allowed`); if a limit is hit, read the rejected one. Passes: the fields are `rate_limit_info.status` and friends as the stream reader expects; `classify_result` says `limit` for the real wording.
+10. **Limit and auth wording against `classify_result`.** Do: with the real `claude` logged out (or an expired login) send a turn; hit a usage limit if you can. Passes: the card says «ввійдіть» for the logged-out turn and the limit card for the limit; a wording `classify_result` does not know falls to `protocol` (the generic card), never to a wrong specific one.
+11. **SIGINT exit 0, then an immediate `--resume`.** Do: press «Зупинити» in the middle of a turn, then send again at once. Passes: the stopped process exits with code 0 (not `gone`), and the next send resumes the same session without waiting.
+12. **`~` in file paths.** Do: let the agent write `~/…` (a path under the home folder, outside the task). Passes: the permission card names the EXPANDED path and treats it as outside the task, exactly like the absolute form.
+
+(The context check of plan A3, «does the dialog collapse», is a RUN check of that plan and is not repeated here. «Resume after a task move» is NOT on this list: `app/agent_hub.py` closes a chat with the reason `task-moved` only when the folder recorded for the task in the space's task file changes (`_follow_task`), and the canvas has no action that moves or renames a task folder (`task-rename` changes the title only), so no designer action can reach it; the hub's own test (`tests/test_agent_hub.py`, the `task-moved` close) and the chat model's unit test cover it.)
+
+*Stage A as a whole*
+
+13. A task with three agent pins in «Тут»: the chips with ×, send, the stream, one permission card (allow once), the turn end, the result per pin; the AI commit and the push of the turn-end sync happen once (the UI never calls the sync).
+14. Restart the canvas while a chat is open: one toast «Оновити сторінку»; one click reloads; the panel works again (new token, no duplicated rows). Nothing reloads by itself.
+15. Update dialog with a running turn (needs a newer release tag on the remote; a LOCAL bare repository as the remote works): the text names the number of tasks, both actions appear; «Зупинити й оновити» returns the unsent queue text to its task's field after the restart; with a dirty checkout the dialog says why in words and NO turn is stopped; on a machine where the canvas cannot restart itself it says to restart by hand.
+16. A permission ask in a task you are NOT looking at: the tab dot says «Чекає», one toast names the task and offers «Відкрити», the Dock badge shows the number of waiting asks (also with the window hidden), and the badge clears when the ask is answered.
+17. The whole isolated `<DEAI_HOME>` (`agent.json`, `agent/`, `logs/agent-*.log`) holds no token, no e-mail and no organisation name (grep the whole tree for the account e-mail).
 
 - [ ] **Step 5: Release gates**
 
+Every command below runs with its OWN throwaway `HOME` and `DEAI_HOME` (rule 5), including `discover -s bin`, `discover -s app`, node and the mutation runners. Define once per shell (the same `iso` as in Task 0 Step 1):
+
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a4-mut"
-node --check app/app.js
-npm test 2>&1 | tail -15
-node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
-python3 -B "$MUT/mutate.py" all
 MUT_A3="${TMPDIR:-/tmp}/deai-agent-a3-mut"
-python3 -B "$MUT_A3/mutate.py" all
+iso() { env HOME="$(mktemp -d)" DEAI_HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 "$@"; }
+```
+
+```bash
+iso node --check app/app.js
+iso node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+iso node --test commenter/test/*.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+iso node tests/inspector-core.test.mjs
+iso node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+```
+
+The Python suite, in TWO processes of sorted modules (the groups of plans A1 to A4 are inside them; they are run again by name below), then the `bin` and `app` suites:
+
+```bash
+ALL="$(ls tests/test_*.py | sort | sed 's|/|.|; s|\.py$||')"
+N="$(echo "$ALL" | wc -l)"
+iso python3 -B -m unittest $(echo "$ALL" | head -n $((N / 2))) 2>&1 | tail -n 15
+iso python3 -B -m unittest $(echo "$ALL" | tail -n +$((N / 2 + 1))) 2>&1 | tail -n 15
+iso python3 -B -m unittest discover -s bin -p 'test_*.py' 2>&1 | tail -n 5
+iso python3 -B -m unittest discover -s app -p 'test_*.py' 2>&1 | tail -n 5
+```
+
+The groups of this stage, each in its own process (a failure here that is green above means order dependence: investigate):
+
+```bash
+iso python3 -B -m unittest tests.test_fake_claude tests.test_agent_runtime tests.test_agent_runner tests.test_agent_stream tests.test_agent_policy tests.test_agent_bridge 2>&1 | tail -n 4
+iso python3 -B -m unittest tests.test_agent_hub tests.test_agent_http tests.test_agent_batch tests.test_agent_routes tests.test_agent_events tests.test_agent_journal tests.test_update_api tests.test_updater_notes tests.test_release_notes 2>&1 | tail -n 4
+```
+
+(Run `ls tests/test_agent_*.py` and add any module this line misses: a group that stage A added and no gate runs is a hole.)
+
+**Known failures to RE-VERIFY, never to add silently.** Three tests are known to fail on a clean checkout for reasons outside this stage; each must be run ALONE and read, and the result recorded in the release PR:
+
+- `test_legacy_comments`, the `tearDownModule`;
+- `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config` (the class lives in `tests/test_legacy_comments.py`);
+- `test_supabase_comments`, the `tearDownModule` (order-dependent: it fails only after certain neighbours).
+
+```bash
+iso python3 -B -m unittest tests.test_legacy_comments 2>&1 | tail -n 6
+iso python3 -B -m unittest tests.test_legacy_comments.OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config 2>&1 | tail -n 6
+iso python3 -B -m unittest tests.test_supabase_comments 2>&1 | tail -n 6
+```
+
+(`test_tasks_overview` was fixed with plan A2's tree and is NOT a known failure any more: if it fails, that is a defect.) Any other red test is a defect of this stage. A known one that turns green is recorded as good news and dropped from this list in the release PR; a new red one is never added to it.
+
+The live suite (one browser at a time, one file at a time, twice: on the tree before this plan and on the tree with it, exactly as in Task 6 Step 2: `live_all` there, the baseline on `$MUT/a4-base.sha`), the two mutation tables, the leaks and the hygiene greps:
+
+```bash
+live_all() { for f in tests/live/*.test.mjs; do iso node --test --test-concurrency=1 --import ./tests/live/_env.mjs "$f" 2>&1 | grep -E "^not ok" | sed "s|^|$f: |"; done; }
+git worktree add "$MUT/base-tree" "$(cat "$MUT/a4-base.sha")"
+ln -s "$PWD/node_modules" "$MUT/base-tree/node_modules"
+(cd "$MUT/base-tree" && live_all) > "$MUT/live-base.txt"
+live_all > "$MUT/live-with.txt"
+git worktree remove --force "$MUT/base-tree"
+comm -13 <(sort "$MUT/live-base.txt") <(sort "$MUT/live-with.txt")
+iso python3 -B "$MUT/mutate.py" all
+iso python3 -B "$MUT_A3/mutate.py" all
+grep -c "claude-agent-acp" README.md
 git ls-files -m -o --exclude-standard | grep -E "^(app|tests|docs|bin|README|CHANGELOG)" | xargs grep -ln "/Users/[a-z]\|/home/[a-z]" | wc -l
 BASE="$(cat "${TMPDIR:-/tmp}/deai-agent-a1-mut/base.sha")"
 git diff --name-only "$BASE"..HEAD | xargs grep -ln "/Users/[a-z]\|/home/[a-z]" 2>/dev/null | wc -l
 git status --short
 ```
 
-`$BASE` is the commit recorded in Task 0 of plan A1 (`deai-agent-a1-mut/base.sha`, outside the repository). The path greps cover everything stage A touched or added — `app/agent_*.py`, `app/agent-*.js`, `tests/test_agent_*.py`, `tests/fixtures/acp`, the docs and plans, the README and the CHANGELOG — because they list the changed and untracked files and the files changed since the base.
+`$BASE` is the commit recorded in Task 0 of plan A1 (`deai-agent-a1-mut/base.sha`, outside the repository). The path greps cover everything stage A touched or added (`app/agent_*.py`, `app/agent-*.js`, `tests/test_agent_*.py`, `tests/fixtures/claude`, the docs and plans, the README and the CHANGELOG) because they list the changed and untracked files and the files changed since the base.
 
-Expected: no syntax error; `npm test` runs ALL its parts (node unit tests, the commenter tests, the inspector test, the Python tests of `tests`, `bin` and `app`) and ends green; the live suite (one file at a time) `# fail 0`; ports `# pass 2`; both mutation tables (A4's and A3's) print only `killed` and no `ORPHAN`; the two path counts are `0`; the status shows only the files of this plan and no stray file. A reboot or a cleaned temp directory loses `$MUT` and `$MUT_A3`: save the scripts of the Appendices again before this step.
+Expected: no syntax error; the node suites green (`# fail 0`); each Python process ends `OK` except for the three known failures above, which are the ONLY red tests; the live suite: the whole suite runs twice, one file at a time: on the tree before this plan (the baseline) and on the tree with it. Criterion: every test that fails with this plan also fails on the baseline, and no test goes from pass to fail (the `comm` line prints nothing); a failing file is re-run alone before it counts; record both failing lists (`live-base.txt`, `live-with.txt`) in the release notes for the owner; ports `# pass 2`; both mutation tables (A4's and A3's) print only `killed` and no `ORPHAN`; `grep -c "claude-agent-acp" README.md` prints `0` (no adapter, no licence line for one); the two path counts are `0`; the status shows only the files of this plan and no stray file. A reboot or a cleaned temp directory loses `$MUT` and `$MUT_A3`: save the scripts of the Appendices again before this step.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- CHANGELOG.md tests/whats-new-data.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "docs(release): stage A bullets under [Unreleased], whats-new ordering guard, hand checklist" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- CHANGELOG.md tests/whats-new-data.test.mjs
+git add -- CHANGELOG.md tests/whats-new-data.test.mjs tests/agent-stage-a-scope.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "docs(release): stage A bullets under [Unreleased], scope and ordering guards, hand checklist" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- CHANGELOG.md tests/whats-new-data.test.mjs tests/agent-stage-a-scope.test.mjs
 ```
 
-The version bump, the `0.44.0` entry of «What's new», the README status line and roadmap item, the licence line, the tag, the push and the GitHub release are the stage B plan's last task and the controller's steps, not this plan's.
+The version bump, the `0.44.0` entry of «What's new», the README status line and roadmap item, the tag, the push and the GitHub release are the stage B plan's last task and the controller's steps, not this plan's.
 
 ## Self-review
 
-**Spec coverage.** A1 runtime UI in Settings (state, one fitting action, refresh on entry, the section in the space group next to AGENTS.md; the per-space parts are plan A5's) — Task 2. A8a «a background ask raising the tab dot, one toast with «Відкрити» and the Dock badge» — the dot is the runner's `waiting` beat (A2), the toast and the badge are Tasks 3, 5 and live 6–9. A8a «the updater refusing to restart while a turn runs, «Агенти працюють у N задачах», «Оновити, коли закінчать» or «Зупинити й оновити»» — A2 (server) plus the dialog of Tasks 4, 5 and live 13–17. A8a parallel work: three tasks and a 4th waiting — live 5; external agent's beat — live 10; way switch mid-turn — live 11; task delete with a running turn — live 12; a second chat on a running task is queued — A2 hub tests (the panel shows it as the «Наступна пачка» row, A3 live 9). A8a «batch pins missing from the three state lines and marked `inBatch`» — live 19. A9 live list: batch → send → results → resolved — live 1; stop, crash, runtime-missing, queue — live 2, 3, 4, 5. A10 — Task 7 (release prep; the release itself is stage B's last task).
+**Spec coverage.** A1 runtime UI in Settings (the state of `claude` and of the login, one fitting action, refresh on entry, the section in the space group next to AGENTS.md; the per-space parts are plan A5's) — Task 2. A8a «a background ask raising the tab dot, one toast with «Відкрити» and the Dock badge» — the dot is the runner's `waiting` beat (A2), the toast and the badge are Tasks 3, 5 and live 6–9. A8a «the updater refusing to restart while a turn runs, «Агенти працюють у N задачах», «Оновити, коли закінчать» or «Зупинити й оновити»» — A2 (server) plus the dialog of Tasks 4, 5 and live 13–17, 21, 22. A8a parallel work: three tasks and a 4th waiting — live 5; external agent's beat — live 10; way switch mid-turn — live 11; task delete with a running turn — live 12; a second chat on a running task is queued behind it — live 25 (the hub's `reason: task` and `waitingFor`, the panel's «Чекає: у чаті «…» агент ще працює» row, the start by itself). A8a «batch pins missing from the three state lines and marked `inBatch`» — live 19. A9 live list: batch → send → results → resolved — live 1; stop, crash, runtime-missing, queue — live 2, 3, 4, 5; the respawn after a stop — live 23; two windows — live 24; a background ask raising the tab dot — live 6. A10 — Task 7 (release prep; the release itself is stage B's last task).
 
-**Review findings.** F10 Task 2 · F11 Tasks 3, 5 · F14 Tasks 4, 5 (unit and live) · F17 Task 6 · F21 Task 7 (the ordering guard) · F22 live 4, 12 (parent-pid scan) · F23 twelve separate `*_PORT_BASE` constants · F24 `openInside` and `openInsideRaw` of the kit · F25 «section», not «dialog». Round 2: 1 (outcome of the update from the server, nothing stopped when it cannot apply) Tasks 4, 5, live 13–17 · 2 (no auto-reload, texts into the live controller, the give-up wording, no cancel noted) Task 5, live 14–16, 21, checklist 9 · 3 (DS toast, aggregation, title) Tasks 3, 5, live 6–8 · 4 (always poll, one badge function, seq, stop on `ui-token`) Tasks 3, 5, live 7–9 · 5 (isolated runtime seam, no probe) Task 6 live 4 · 6 (`guardRealDeai()` last) Task 6 · 7 (`hold_12s`) Task 6 · 8 (dedupe proof) live 6–7 · 9 (explicit port for MCP) Task 6 · 10 (missing mutations) the tables · 11 (Settings robustness and placement) Task 2, live 4, 18, 20 · 12 (layout, order, text) Task 4 · 13 (light read) Tasks 4, 5 · 14 (A9 gaps, release grouping) live 17, 19, Task 7 · 15 (gates) Task 7 · 16 (ordering guard) Task 7 · 17 (the i18n glob) Task 1.
+**The adjustment to the stream-json transport.** (1) No adapter anywhere: no install or update flow, route or button, no lockfile, no licence line, no Node.js check, no `adapter.error` sentence, no fake ACP agent or adapter environment variable, no `every` polling option; the scope guard of Task 7 keeps it that way. (2) Settings is `settingsAgentHTML(snapshot)` around A3's `runtimeRowHTML` (the same buttons `rt-copy` through `frCopy` and `rt-recheck`; no second copy handler); `auth.state == 'unknown'` reads «не перевірено». (3) The update dialog is built on the real states of `idleUpdate`: `manual-restart`, `restarting`, `failed:*` each have a sentence through `t()`, an unknown `failed` code has the ONE generic sentence, and nothing in it offers a send (the hub answers `409 updating`); the light `runtime?busy=1` already carries `idleUpdate`, so NO server change is needed (the carry-over item is satisfied by A2). (4) `onStale` replaces `reloadToken` everywhere. (5) ONE function (`badgeFor(view, asks)` in `claude-status.js`, written by `paintBadge`) computes the Dock badge from both inputs, asks total > 0 wins. (6) The background toast reads the hub's machine-wide `asks`; see the deviation below. (7) No `/compact`, no auto-compact toggle, no rate-limit meter, no skill picker, no context ring. (8) The live suite is A3's fixture, driven by `FAKE(scenario)`, `guardRealDeai()` last, own port band `42000`–`43199`. (9) Release prep: `[Unreleased]` only; the gate runs the whole Python suite in two sorted halves in addition to the groups, with a throwaway `HOME` and `DEAI_HOME` for every command, and re-verifies the three known failures. (10) One hand checklist. (11) Task 0 checks facts. (12) The mutation runner reports a row whose file does not exist yet as `BAD-ANCHOR` and takes named rows for `--anchors`.
 
-**Known limits.** The panel's counters follow the commenter's own poll: a pin an agent closed through MCP stays «Відкриті» until the commenter refreshes, so live 1 asserts the stored status, not the tab badge. `Hub.stop_task` can hold a task delete for up to 10 s; live 12 waits for the answer. After `update-when-idle` the server applies the update itself; if the apply is refused (dirty checkout, other operation) the server says so (`idleUpdate`) and the watcher shows it (live 13, 21). The watcher reads the FULL `runtime` answer, which can run the (cached, 60 s) check of node, `claude` and the login once a minute; a light read that also carries `idleUpdate` would avoid that (a suggestion for plan A2). The source-text wiring tests of `app.js` pin call shapes only, so the mutation `app-update-light-read-missing` is killed by the live suite through its text, not by behaviour alone. A pending «Оновити, коли закінчать» cannot be cancelled (the spec does not ask for it). The A1 helper `asksByTask` was unused before this plan; Task 5 uses its `total`.
+**Review findings carried over.** Round 3 (review of the adjusted plan): the update tests of Task 4 no longer read glue that only Task 5 adds · the `idleUpdate` grep counts by content · live 23 to 25, the tab dot in 6 and the new asserts in 8, 9, 15 and 21 close the A9 live items · the live gate is a measured baseline against the tree with this plan (Tasks 6, 7) · the hand checks read the `config` frame, not a stderr log; the task-move check is dropped (no designer action reaches it); the `gone` wording is the runner's real condition · a dead token zeroes the Dock badge and ends the Settings row on «невідомо» · the scope guard reads `app/*.py` and `bin/*.py` for the adapter and install patterns · the open task's toast is suppressed only while its card is in front of the designer · `iso` is defined once and starts every Run line · `hold_release` replaces the timing-dependent `hold_12s` · the command of a refused update is its own element. Round 2 and earlier: F10 Task 2 · F11 Tasks 3, 5 · F14 Tasks 4, 5 (unit and live) · F17 Task 6 · F21 Task 7 (the ordering guard) · F22 live 4, 12 (parent-pid scan) · F23 twelve separate `*_PORT_BASE` constants · F24 `openInside` and `openInsideRaw` of the kit · F25 «section», not «dialog». Round 2: 1 (outcome of the update from the server, nothing stopped when it cannot apply) Tasks 4, 5, live 13–17, 22 · 2 (no auto-reload, texts into the live controller, the give-up wording, no cancel noted) Task 5, live 14–16, 21 · 3 (DS toast, aggregation, title) Tasks 3, 5, live 6–8 · 4 (always poll, one badge function, seq, stop on `ui-token`) Tasks 3, 5, live 7–9 · 5 (isolated runtime seam, no probe) live 4 · 6 (`guardRealDeai()` last) Task 6 · 7 (`hold_12s`) Task 6 · 8 (dedupe proof) live 6–7 · 9 (explicit port for MCP) Task 6 · 10 (missing mutations) the tables · 11 (Settings robustness and placement) Task 2, live 4, 18, 20 · 12 (layout, order, text) Task 4 · 13 (light read) Tasks 4, 5 · 14 (A9 gaps, release grouping) live 17, 19, Task 7 · 15 (gates) Task 7 · 16 (ordering guard) Task 7 · 17 (the i18n glob) Task 1.
+
+**Deviations from the brief and conflicts with the spec (said, not hidden).**
+- *Background toast source.* The brief reads the chats' `pending` cards for tasks that are not open. The machine has no list of the tasks that hold a live chat and the chats route is task-scoped, so this plan keeps the machine-wide `GET asks` (the hub builds it from the same events that fill `pending`) and PROVES the two agree: live 6 opens the task from the toast and compares the toast's request with the `data-request` of the card the panel seeds from `pending`. If the owner wants the literal reading, A2 needs a machine-level `chats?pending=1` route (a server change, not made here).
+- *Settings defaults.* The spec's «default model and level in Settings» is stage E and the code has NO route that sets or reads the defaults without a chat (`config` needs `{chat, configId, value}`, and nothing reads `agent.json`). Settings therefore shows no model, thinking-level or mode controls; a guard test and the row `views-settings-defaults-added` keep it so. Plan A5 or E must add a route first.
+- *Context ring and `/compact`.* Stage C (spec §8). The ring could be drawn only from `chat.usage` and `contextWindow`, and `contextWindow` is the largest `modelUsage.<model>.contextWindow` of the last `result`, which is known only AFTER a turn and may be absent; that size source is uncertain, so stage A draws nothing (and the guard fails if it appears).
+- *The fake `hold` op.* The review asked for the timing of the old `hold_12s` to go. The fake had no «wait for a marker» mechanism, so this plan adds one tiny op (`hold`, released by a file next to the log, with its own Python test and mutation row) instead of a longer sleep, which would make test 1 slow and still race.
+- *The `config` event has no `actual`.* The runner emits `actual` (the raw `init` model and mode) with `config`, but `app/agent_events.py` copies only `sessionId`, `model`, `mode`, `effort`, `held` and `pending`, so neither the stream nor the journal carries it: the hand checks read `mode`, `model` and `pending` of the `config` frame instead (a finding for plan A2, not changed here).
+- *The spec's fast mode and config option lists* are ACP leftovers (`claude -p` has neither); the plan has neither, and says so in a guard.
+
+**A3 hand-off points (re-review of plan A3) and this plan.** (1) A menu pick before the first send re-seeds `chat.config` from the chats row: A4 never writes config locally (Settings has no defaults; the `config` route answers only `{held}`). (2) A `closed deleted` event is handled by A3's `lostChat()`: A4 adds nothing. (3) Concurrent re-open triggers give one `chat open`: A4 opens no chat. (4) `chatHTML` may skip the standalone `error process` row while the crash card shows: no A4 code walks `chat.rows` (the toast and the badge read the hub's `asks`, the update dialog reads `runtime?busy=1`), so nothing here assumes that every `error` row is drawn.
+
+**Known limits.** The panel's counters follow the commenter's own poll: a pin an agent closed through MCP stays «Відкриті» until the commenter refreshes, so live 1 asserts the stored status, not the tab badge. `Hub.stop_task` can hold a task delete for up to 10 s; live 12 waits for the answer. After `update-when-idle` the server applies the update itself; if the apply is refused (dirty checkout, other operation) the server says so (`idleUpdate`) and the watcher shows it (live 13, 21, 22). The `restart-failed` and `no-git` codes are not in the UI's list of known updater codes: the first has its own manual-restart sentence, the second falls to the generic sentence. The source-text wiring tests of `app.js` pin call shapes only, so each `wiring-*` row has a live twin where behaviour matters. A pending «Оновити, коли закінчать» cannot be cancelled (the spec does not ask for it). The runner counts a NEGATIVE exit code of a resumed process before `init` as `gone` (`info['code'] != 0`): the hand checklist item 4 looks at it. The 30-minute give-up toast of the update watcher (`upIdleLate`) is pinned by the source text of `app.js` and by the pure `idleStep` test, and no live test waits 30 minutes. A background toast of a refused update carries the sentence only; the command it points at is shown, as its own element, in the dialog (opened again it shows the reason with its command). The A1 helper `asksByTask` was unused before this plan; Task 5 uses its `total`.
+
+**What this implies for plan A5.** A5 appends its per-space parts to `AGENT_SECTION_PARTS` (below the runtime row) and must not touch `settingsAgentHTML`; it reuses the toast host `agmNote` and the poll `pollAgentAsks` as they are; if A5 wants defaults in Settings it needs a route first (see above); it must keep the scope guard green (no `/compact`, no adapter words, no `reloadToken`); its live tests take a band outside `40000`–`40999` and `42000`–`43199`.
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with A1, A2, A3 and A4 applied. It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill; `HANG_IS_RED` is the explicit, normally empty, exception list). `python3 -B mutate.py --anchors` checks the anchors alone (no test runs). At the end the runner lists the orphaned (parent pid 1) `serve.py`, `fake_agent.py` and Chromium processes that appeared during the run. The `app-*` rows run one live test each (Chromium; up to a few minutes each). No pattern kill is ever used.
+Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with A1, A2, A3 and A4 applied. It replaces one fragment (a row may name several, removed together when two guards protect one thing) in a file, runs the named test command (node, or `unittest` for a Python fixture row) with a throw-away `HOME` and `DEAI_HOME` in its OWN process group, expects a red result and restores the file (also at exit, on Ctrl-C and on SIGTERM). Results: `killed`; `SURVIVED` (a missing test); `BAD-ANCHOR` (the fragment does not match exactly once, or the file of the row does not exist yet: that is the row's result, never a crash of the run); `TIMEOUT` (the run was killed by its own PID group after a limit: a hang is NOT a kill; `HANG_IS_RED` is the explicit, normally empty, exception list). `python3 -B mutate.py --anchors` checks the anchors of ALL rows (no test runs) and `--anchors <row…>` checks the named rows only. `unit` runs the rows without a browser, `live` the rest. At the end the runner lists the orphaned (parent pid 1) `serve.py`, `fake_claude.py` and Chromium processes that appeared during the run. The `app-*` rows run one live test each (Chromium; up to a few minutes each). No pattern kill is ever used. The table below is generated from the script (same rows, same order): the row count of the table and of the script must be equal (`python3 -B mutate.py --anchors` prints the script's count).
 
 ````python
-"""Мутаційний прогін плану A4 (поза деревом репо): `python3 -B mutate.py <імʼя…|all>`, з кореня зібраного дерева (після A1+A2+A3+A4). `python3 -B mutate.py unit` ганяє лише швидкі рядки, `live` — лише рядки з Chromium; `python3 -B mutate.py --anchors` лише перевіряє,
-що кожен фрагмент знайдено рівно один раз. Кожна мутація ЗАМІНЮЄ один фрагмент у файлі, ганяє вказаний тест, очікує ПАДІННЯ й повертає файл назад. Результат: `killed` (тест червоний),
+"""Мутаційний прогін плану A4 (поза деревом репо): `python3 -B mutate.py <імʼя…|all>`, з кореня зібраного дерева (після A1+A2+A3+A4). `python3 -B mutate.py unit` ганяє лише швидкі рядки, `live` — лише рядки з Chromium; `python3 -B mutate.py --anchors [імʼя…]` лише перевіряє,
+що кожен фрагмент знайдено рівно один раз (рядок, чий файл ще не існує, — `BAD-ANCHOR` цього рядка, не збій). Кожна мутація ЗАМІНЮЄ один фрагмент у файлі, ганяє вказаний тест, очікує ПАДІННЯ й повертає файл назад. Результат: `killed` (тест червоний),
 `SURVIVED` (зелений: охоронець фіктивний → дописати тест, не ослабляти мутацію), `BAD-ANCHOR` (фрагмент знайдено не рівно один раз), `TIMEOUT` (тест завис або не вклався в ліміт:
 лічиться ЗА ПРОВАЛ, червоним його робить лише `HANG_IS_RED`). Код виходу ненульовий, коли хоч один рядок не `killed` або лишилися осиротілі процеси."""
 import atexit
@@ -2502,7 +3147,8 @@ HANG_IS_RED = set()          # імена рядків, де завислий т
 
 
 def U(*names): return ['node', '--test', *[f'tests/{n}.test.mjs' for n in names]]
-def L(n): return ['node', '--test', '--import', './tests/live/_env.mjs', '--test-name-pattern', f'^{n}:', 'tests/live/agent-flows.test.mjs']
+def L(n): return ['node', '--test', '--test-concurrency=1', '--import', './tests/live/_env.mjs', '--test-name-pattern', f'^{n}:', 'tests/live/agent-flows.test.mjs']
+def PY(*names): return ['python3', '-B', '-m', 'unittest', *names]
 
 
 SET = 'agent-settings'
@@ -2510,30 +3156,34 @@ ASK = 'agent-asks-back'
 UPD = 'agent-update-busy'
 MUTATIONS = {
     # ---- Task 2: розділ «Режим агента» в налаштуваннях
+    'views-settings-row-not-card': ('app/agent-views.js', 'return row(state, runtimeRowHTML(snap));', 'return row(state, "");', U(SET)),
+    'views-settings-state-from-prototype': ('app/agent-views.js', 'Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown";\n  return row(', '(snap.state in RUNTIME_KEYS) ? snap.state : "unknown";\n  return row(', U(SET)),
+    'views-settings-loading-blank': ('app/agent-views.js', ': row("loading", `<span class="agc-rt__state" role="status">${esc(tr("agmRtChecking"))}</span>`);', ': row("loading", "");', U(SET)),
+    'views-settings-failed-no-retry': ('app/agent-views.js', 'row("failed", runtimeRowHTML(null))', 'row("failed", "")', U(SET)),
+    'views-section-parts-not-listed': ('app/agent-views.js', 'export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) => part(v || {})).join("");', 'export const agentSectionHTML = (v) => settingsAgentHTML((v || {}).runtime, { failed: (v || {}).runtimeFailed === true });', U(SET)),
+    'views-settings-defaults-added': ('app/agent-views.js', 'return row(state, runtimeRowHTML(snap));', 'return row(state, runtimeRowHTML(snap) + \'<span data-agm-menu="model">Opus</span>\');', U(SET)),
+    'views-settings-no-prefix-state': ('app/connections-view.js', 'if (sec === "agent") return wrap(agentSectionHTML(v));', 'if (sec === "agent") return wrap(agentSectionHTML({ ...v, runtime: null }));', U(SET)),
+    'wiring-settings-click-not-wired': ('app/app.js', 'if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }', 'if (false) { agmRtAction(rt.dataset.agmAct); return; }', U('connections-wiring')),
+    'wiring-settings-csec-no-load': ('app/app.js', "if (connSec === 'agent') agmRtLoad(true); ", '', U('connections-wiring')),
+    'wiring-settings-own-clipboard': ('app/app.js', "  if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }", "  if (act === 'rt-copy') { navigator.clipboard.writeText(LOGIN_CMD); return; }", U('connections-wiring')),
+    'wiring-settings-dead-token-spins': ('app/app.js', '    if (!agmUiDead(e) && seq !== agmRt.seq) return;\n', '    if (agmUiDead(e) || seq !== agmRt.seq) return;\n', U('connections-wiring')),
+    'app-settings-not-loaded-on-open': ('app/app.js', '  agmRtLoad(true);   // «Режим агента»', '  // «Режим агента»', L(18)),
+    'app-settings-no-seq-guard': ('app/app.js', '  if (seq !== agmRt.seq) return;\n  const changed', '  const changed', L(18)),
+    'app-settings-repaint-always': ('app/app.js', "  if (changed) repaintSettingsSec('agent');\n}", "  repaintSettingsSec('agent');\n}", L(18)),
+    'app-settings-failed-no-state': ('app/app.js', "    if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repaintSettingsSec('agent'); }\n", '', L(20)),
+    'app-settings-recheck-not-read': ('app/app.js', "  if (act === 'rt-recheck') await agmRtLoad(true);", "  if (act === 'rt-recheck') return;", L(20)),
+    'app-settings-dead-token-spins': ('app/app.js', '    if (!agmUiDead(e) && seq !== agmRt.seq) return;\n', '    if (agmUiDead(e) || seq !== agmRt.seq) return;\n', L(9)),
     'settings-section-missing': ('app/settings-model.js', 'export const SECTIONS = ["space", "mods", "agents", "agent", "app", "upd", "keys"];', 'export const SECTIONS = ["space", "mods", "agents", "app", "upd", "keys"];', U(SET)),
     'settings-nav-item-missing': ('app/settings-model.js', '  { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" },\n', '', U(SET)),
     'settings-nav-item-wrong-group': ('app/settings-model.js', '{ group: "space", id: "agent", icon: "agent"', '{ group: "app", id: "agent", icon: "agent"', U(SET)),
     'settings-view-section-empty': ('app/connections-view.js', '  if (sec === "agent") return wrap(agentSectionHTML(v));\n', '', U(SET)),
-    'views-settings-no-install': ('app/agent-views.js', 'const buttons = (label ? btn("install", tr(label), "ctl--pri") : "")', 'const buttons = ("")', U(SET)),
-    'views-settings-recheck-while-installing': ('app/agent-views.js', '(state === "installing" ? "" : btn("recheck", tr("agmRtRecheck"), "ctl--out"))', '(false ? "" : btn("recheck", tr("agmRtRecheck"), "ctl--out"))', U(SET)),
-    'views-settings-detail-unescaped': ('app/agent-views.js', 'adapter.version ? esc(adapter.version)\n    : state === "not-logged-in" ? `${esc(tr("agmRtLoginHow"))}', 'adapter.version ? adapter.version\n    : state === "not-logged-in" ? `${esc(tr("agmRtLoginHow"))}', U(SET)),
-    'views-rt-update-action-missing': ('app/agent-views.js', '"needs-update": "agmRtUpdate", error: "agmRtRetry" });', 'error: "agmRtRetry" });', U(SET)),
-    'views-settings-state-from-prototype': ('app/agent-views.js', 'Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown";\n  const adapter = snap.adapter', '(snap.state in RUNTIME_KEYS) ? snap.state : "unknown";\n  const adapter = snap.adapter', U(SET)),
-    'views-settings-adapter-error-raw': ('app/agent-views.js', 'adapter.error ? esc(adapterWhy(adapter.error)) : "";', 'adapter.error ? esc(adapter.error) : "";', U(SET)),
-    'views-settings-copy-missing': ('app/agent-views.js', ' + (state === "not-logged-in" ? btn("copy", tr("agmRtCopyCmd"), "ctl--pri") : "")', '', U(SET)),
-    'views-settings-loading-blank': ('app/agent-views.js', ': row("loading", esc(tr("agmRtChecking")), "");', ': "";', U(SET)),
-    'views-settings-failed-no-retry': ('app/agent-views.js', 'row("failed", esc(tr("agmRtUnknown")), btn("recheck", tr("agmRtRetry"), "ctl--pri"))', 'row("failed", esc(tr("agmRtUnknown")), "")', U(SET)),
-    'views-section-parts-not-listed': ('app/agent-views.js', 'export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) => part(v || {})).join("");', 'export const agentSectionHTML = (v) => settingsAgentHTML((v || {}).runtime, { failed: (v || {}).runtimeFailed === true });', U(SET)),
-    'model-install-poll-no-cap': ('app/agent-chat-model.js', 'state === "installing" && ticks < INSTALL_POLL_MAX ? "continue"', 'state === "installing" ? "continue"', U(SET)),
-    'model-install-poll-ignores-section': ('app/agent-chat-model.js', '(open && state === "installing" && ticks', '(state === "installing" && ticks', U(SET)),
-    'model-install-poll-ignores-state': ('app/agent-chat-model.js', '(open && state === "installing" && ticks', '(open && ticks', U(SET)),
-    'views-adapter-why-not-shared': ('app/agent-views.js', '? `<span class="agc-rt__why">${esc(adapterWhy(adapter.error))}</span>` : "";', '? `<span class="agc-rt__why">${esc(adapter.error)}</span>` : "";', U(SET)),
     # ---- Task 3: тост і бейдж запитів, тексти черги
-    'model-ask-toast-includes-current': ('app/agent-chat-model.js', '`${a.space}/${a.task}` === cur) continue;', 'false) continue;', U(ASK)),
+    'model-ask-toast-includes-current': ('app/agent-chat-model.js', 'if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;', 'if (false) continue;', U(ASK)),
+    'model-ask-toast-chat-ignored': ('app/agent-chat-model.js', '(current.chat == null || a.chat === current.chat)', 'true', U(ASK)),
     'model-ask-toast-repeats': ('app/agent-chat-model.js', 'if (!seen.has(key)) fresh.push(', 'if (true) fresh.push(', U(ASK)),
     'model-ask-toast-key-ignores-space': ('app/agent-chat-model.js', 'const key = `${a.space}/${a.task}/${a.request}`;', 'const key = `${a.task}/${a.request}`;', U(ASK)),
-    'model-ask-toast-garbage-crashes': ('app/agent-chat-model.js', 'if (!a || typeof a !== "object" || `${a.space}/${a.task}` === cur) continue;', 'if (`${a.space}/${a.task}` === cur) continue;', U(ASK)),
-    'model-ask-toast-excludes-without-current': ('app/agent-chat-model.js', '`${a.space}/${a.task}` === cur) continue;', '`${a.space}/${a.task}` === cur || !cur) continue;', U(ASK)),
+    'model-ask-toast-garbage-crashes': ('app/agent-chat-model.js', '    if (!a || typeof a !== "object") continue;\n', '', U(ASK)),
+    'model-ask-toast-excludes-without-current': ('app/agent-chat-model.js', 'if (`${a.space}/${a.task}` === cur && (current.chat == null || a.chat === current.chat)) continue;', 'if (`${a.space}/${a.task}` === cur || !cur) continue;', U(ASK)),
     'model-toast-title-raw-id': ('app/agent-chat-model.js', 'if (!title) return { key: "agmAskAway", arg: undefined, go };', 'if (!title) return { key: "agmAskPerm", arg: list[0].task, go };', U(ASK)),
     'model-toast-many-not-aggregated': ('app/agent-chat-model.js', '  if (list.length > 1) return { key: "agmAskMany", arg: list.length, go };\n', '', U(ASK)),
     'model-toast-question-as-permission': ('app/agent-chat-model.js', 'key: list[0].type === "ask" ? "agmAskQuest" : "agmAskPerm"', 'key: "agmAskPerm"', U(ASK)),
@@ -2549,6 +3199,11 @@ MUTATIONS = {
     'status-badge-asks-not-integer': ('app/claude-status.js', 'if (Number.isInteger(asks) && asks > 0) return asks;', 'if (asks > 0) return asks;', U('claude-status')),
     'status-badge-number-not-applied': ('app/claude-status.js', 'if (Number.isInteger(kind) && kind > 0) p = nav.setAppBadge(kind);', 'if (false) p = nav.setAppBadge(kind);', U('claude-status')),
     # ---- Task 4: діалог оновлення й агенти
+    'update-idle-restart-failed-code-refused': ('app/update-model.js', 'return idle.code === "restart-failed" ? { step: "manual" } : {', 'return false ? { step: "manual" } : {', U(UPD)),
+    'update-idle-phase-not-named': ('app/update-model.js', 'idle.state === "applying" || idle.state === "restarting") ? idle.state : "waiting"', 'false) ? idle.state : "waiting"', U(UPD)),
+    'update-idle-phase-restarting-lost': ('app/update-model.js', '(idle.state === "applying" || idle.state === "restarting")', '(idle.state === "applying")', U(UPD)),
+    'update-fail-help-raw-code': ('app/update-model.js', ': { key: "upIdleFailed" });', ': { key: "upCode_generic", code });', U(UPD)),
+    'update-fail-help-known-lost': ('app/update-model.js', 'KNOWN_CODES.includes(code) ? blockedHelp(code, latest) :', 'false ? blockedHelp(code, latest) :', U(UPD)),
     'update-agents-code-always': ('app/update-model.js', 'blocked === "busy" && agentsAreBusy === true ? AGENTS_CODE : blocked', 'blocked === "busy" ? AGENTS_CODE : blocked', U(UPD)),
     'update-agents-help-missing': ('app/update-model.js', '  if (c === AGENTS_CODE) return { key: "upAgents_why", code: AGENTS_CODE };\n', '', U(UPD)),
     'update-agents-busy-any-number': ('app/update-model.js', 'Number.isInteger(light.busy) && light.busy > 0', 'Number.isInteger(light.busy)', U(UPD)),
@@ -2568,13 +3223,32 @@ MUTATIONS = {
     'update-view-agents-count-lost': ('app/update-view.js', 'help.code === AGENTS_CODE ? agentN : help.code', 'help.code', U(UPD)),
     'update-css-row-not-wrapping': ('app/styles.css', '.up .cv-ask-row{flex-wrap:wrap}', '.up .cv-ask-row{}', U(UPD)),
     # ---- Task 5/6: проводка в app.js (їх вбиває жива або вихідна перевірка)
-    'app-settings-not-loaded-on-open': ('app/app.js', '  agmRtLoad(true);   // «Режим агента»', '  // «Режим агента»', L(18)),
-    'app-settings-click-not-loaded': ("app/app.js", "if (connSec === 'agent') agmRtLoad(true); ", '', L(18)),
-    'app-settings-install-not-polled': ('app/app.js', '  await agmRtRead(fresh);\n  agmRtPoll();', '  await agmRtRead(fresh);', L(18)),
-    'app-settings-no-seq-guard': ('app/app.js', '  if (seq !== agmRt.seq) return;\n  const changed', '  const changed', L(18)),
-    'app-settings-repaint-always': ('app/app.js', "  if (changed) repaintSettingsSec('agent');\n}", "  repaintSettingsSec('agent');\n}", L(18)),
-    'app-settings-failed-no-state': ('app/app.js', "    if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repaintSettingsSec('agent'); }\n", '', L(20)),
-    'app-settings-install-busy-silent': ('app/app.js', "    if (r?.result === 'busy') toast(errorText('install-busy'));", '', L(20)),
+    'update-view-offers-send': ('app/update-view.js', '${esc(t("upAgents_stop"))}</button></div>', '${esc(t("upAgents_stop"))}</button><button type="button" data-agm-act="send">Send anyway</button></div>', U(UPD)),
+    'update-view-send-anyway-text': ('app/update-view.js', '${esc(t("upAgents_stop"))}</button></div>', '${esc(t("upAgents_stop"))}</button><span>Все одно відправити</span></div>', U(UPD)),
+    'wiring-update-409-raw-code': ('app/app.js', "return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');", "return code ? updateErrText(code, info.latest) : t('upErrNoAnswer');", U(UPD)),
+    'wiring-dialog-refused-raw-code': ('app/app.js', 'return idleErrText(out.code, info.latest); }', 'return updateErrText(out.code, info.latest); }', U(UPD)),
+    'wiring-watch-refused-raw-code': ('app/app.js', "else if (out.step === 'refused') agmNote(idleErrText(out.code, latest));", "else if (out.step === 'refused') agmNote(updateErrText(out.code, latest));", U(UPD)),
+    'wiring-watch-auto-reload': ('app/app.js', "if (out.step === 'reload') agmStale();", "if (out.step === 'reload') location.reload();", U(UPD)),
+    'wiring-watch-restarting-silent': ('app/app.js', "(p) => { if (p === 'restarting') agmNote(t('upIdleRestarting')); }", '() => {}', U(UPD)),
+    'wiring-dialog-phase-lost': ('app/app.js', "(p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying'))", "(p) => status(t('upApplying'))", U(UPD)),
+    'wiring-idle-probe-full-runtime': ('app/app.js', "machineGet('runtime?busy=1'))?.idleUpdate", "machineGet('runtime'))?.idleUpdate", U(UPD)),
+    'wiring-manual-actions-not-hidden': ('app/app.js', 'ctl?.form?.querySelectorAll(\'[data-up-act], button[data-a="ok"]\').forEach((el) => el.setAttribute(\'hidden\', \'\'));', '', U(UPD)),
+    'wiring-badge-one-input': ('app/app.js', 'const kind = badgeFor(claudeView, agmAsksTotal);', 'const kind = badgeFor(claudeView);', U(UPD)),
+    'wiring-badge-stale-kept': ('app/app.js', 'if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } ', '', U(UPD)),
+    'wiring-watch-late-silent': ('app/app.js', "    else agmNote(t('upIdleLate'));\n", '', U(UPD)),
+    'wiring-watch-flag-never-reset': ('app/app.js', '} finally { idleWatching = false; }', '} finally { }', U(UPD)),
+    'wiring-dialog-cmd-glued': ('app/app.js', '  const h = idleFailHelp(code, latest);\n  return t(h.key, h.code);', '  const h = idleFailHelp(code, latest);\n  return h.command ? `${t(h.key, h.code)} ${h.command}` : t(h.key, h.code);', U(UPD)),
+    'wiring-dialog-cmd-not-shown': ('app/app.js', 'idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); ', '', U(UPD)),
+    'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
+    'wiring-card-visible-ignores-home': ('app/app.js', 'agentOpen && !homeOpen && agmAllowed()', 'agentOpen && agmAllowed()', U(UPD)),
+    'wiring-card-visible-ignores-gate': ('app/app.js', '!homeOpen && agmAllowed() && !!agm', '!homeOpen && !!agm', U(UPD)),
+    'wiring-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', U(UPD)),
+    'app-idle-probe-ignores-phase': ('app/app.js', "return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;", 'return out;', L(22)),
+    'app-dialog-unknown-code-raw': ('app/app.js', 'return idleErrText(out.code, info.latest); }', 'return String(out.code); }', L(22)),
+    'app-dialog-manual-actions-visible': ('app/app.js', 'ctl?.form?.querySelectorAll(\'[data-up-act], button[data-a="ok"]\').forEach((el) => el.setAttribute(\'hidden\', \'\'));', '', L(22)),
+    'app-update-conflict-silent': ('app/app.js', "    return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');", '    return undefined;', L(15)),
+    'app-update-watch-refused-ignored': ('app/app.js', "    else if (out.step === 'refused') agmNote(idleErrText(out.code, latest));\n", '', L(13)),
+    'app-update-dialog-reloads-without-wait': ('app/app.js', "const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS, (p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying')));", "const out = { step: 'reload' };", L(15)),
     'app-ask-poll-not-scheduled': ('app/app.js', 'setInterval(pollAgentAsks, CLAUDE_EVERY_MS);\n', '', L(6)),
     'app-ask-poll-single-tab-guard': ('app/app.js', 'if (agmUiStale) return;\n  const seq = ++agmAsksSeq;', 'if (agmUiStale || tabs.length < 2) return;\n  const seq = ++agmAsksSeq;', L(6)),
     'app-ask-poll-hidden-skipped': ('app/app.js', 'if (agmUiStale) return;\n  const seq = ++agmAsksSeq;', "if (agmUiStale || document.visibilityState !== 'visible') return;\n  const seq = ++agmAsksSeq;", L(8)),
@@ -2583,11 +3257,16 @@ MUTATIONS = {
     'app-ask-poll-ignores-stale': ('app/app.js', 'if (agmUiStale) return;\n  const seq = ++agmAsksSeq;', 'const seq = ++agmAsksSeq;', L(9)),
     'app-ask-toast-go-other-space': ('app/app.js', '{ here: sp, titleOf: agmAskTitle }', '{ here: out.fresh[0]?.space ?? sp, titleOf: agmAskTitle }', L(8)),
     'app-ask-title-raw-id': ('app/app.js', "return typeof hit?.title === 'string' ? hit.title.trim() : '';", "return typeof hit?.title === 'string' ? hit.title.trim() : a.task;", L(8)),
-    'app-ask-current-excluded-on-home': ('app/app.js', '!homeOpen && agmAllowed() ? { space: sp, task: currentTaskId } : null', '{ space: sp, task: currentTaskId }', L(8)),
+    'app-ask-current-excluded-when-hidden': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", L(8)),
+    'app-ask-never-suppressed': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", 'null', U(UPD)),
+    'app-ask-card-visible-ignores-chat': ('app/app.js', "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", '{ space: sp, task: currentTaskId }', L(8)),
+    'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
+    'app-ask-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', L(8)),
+    'app-ask-title-ignores-tab-space': ('app/app.js', "tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)", 'tabs.find((x) => x.id === a.task)', L(8)),
+    'app-ask-title-ignores-list-space': ('app/app.js', '(mine ? (curTaskList?.tasks || [])', '(true ? (curTaskList?.tasks || [])', L(8)),
     'app-badge-two-writers': ('app/app.js', 'if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }', "if (total !== agmAsksTotal) { agmAsksTotal = total; applyBadge(navigator, total > 0 ? total : 'none'); }", L(7)),
     'app-update-light-read-missing': ('app/app.js', "if (info.blocked === 'busy') { try { light = await", "if (false) { try { light = await", L(13)),
     'app-update-no-boot-guard': ('app/app.js', "  if (!prevBoot) return t('upErrNoAnswer');\n  let r;", '  let r;', L(17)),
-    'app-update-conflict-silent': ('app/app.js', "    return code ? updateErrText(code, info.latest) : t('upErrNoAnswer');", '    return undefined;', L(15)),
     'app-update-stop-text-not-stashed': ('app/app.js', "if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(", "if (false) { try { localStorage.setItem(BACK_KEY, stashBack(", L(16)),
     'app-update-route-swapped': ('app/app.js', "kind === 'stop' ? 'update-stop' : 'update-when-idle'", "kind === 'stop' ? 'update-when-idle' : 'update-stop'", L(13)),
     'app-update-back-not-applied': ('app/app.js', '  agm.init();\n  agmApplyBack(agm);\n', '  agm.init();\n', L(16)),
@@ -2595,10 +3274,23 @@ MUTATIONS = {
     'app-update-back-never-dropped': ('app/app.js', "  agmDropBack(agm);\n  if (out.step === 'refused')", "  if (out.step === 'refused')", L(15)),
     'app-update-back-not-kept-for-reload': ('app/app.js', '  agmApplyBack(agm, true);\n  status(t(', '  agmApplyBack(agm);\n  status(t(', L(16)),
     'app-update-watch-auto-reload': ('app/app.js', "if (out.step === 'reload') agmStale();", "if (out.step === 'reload') location.reload();", L(14)),
-    'app-update-watch-refused-ignored': ('app/app.js', "    else if (out.step === 'refused') agmNote(updateErrText(out.code, latest));\n", '', L(13)),
     'app-update-watch-manual-ignored': ('app/app.js', "    else if (out.step === 'manual') agmNote(t('upRestartManual'));\n", '', L(21)),
     'app-update-watch-single-flight': ('app/app.js', '  if (idleWatching) return;\n  idleWatching = true;', '  idleWatching = true;', L(21)),
-    'app-update-dialog-reloads-without-wait': ('app/app.js', 'const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS);', "const out = { step: 'reload' };", L(15)),
+    'app-badge-stale-kept': ('app/app.js', 'if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } ', '', L(9)),
+    'app-update-watch-flag-never-reset': ('app/app.js', '} finally { idleWatching = false; }', '} finally { }', L(21)),
+    'app-dialog-cmd-not-shown': ('app/app.js', '    if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));\n', '', L(15)),
+    # ---- Task 6: підробний `claude`
+    'fake-hold-no-wait-ends-turn': ('tests/fixtures/claude/fake_claude.py', 'while not (marker and os.path.exists(marker)):', 'while False:', PY('tests.test_fake_claude.Run.test_hold_without_a_release_ends_on_sigint_like_wait')),
+    'fake-hold-returns-at-once': ('tests/fixtures/claude/fake_claude.py', 'while not (marker and os.path.exists(marker)):', 'while False:', PY('tests.test_fake_claude.Run.test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn')),
+    # ---- Task 7: охоронці стадії A
+    'scope-compact': ('app/app.js', 'const AGM_NOTE_MS = 20000;', 'const AGM_NOTE_MS = 20000; const sendCompact = () => "/compact";', U('agent-stage-a-scope')),
+    'scope-adapter-install': ('app/app.js', 'const AGM_NOTE_MS = 20000;', 'const AGM_NOTE_MS = 20000; const rtInstall = "runtime/install";', U('agent-stage-a-scope')),
+    'scope-ring': ('app/app.js', 'const AGM_NOTE_MS = 20000;', 'const AGM_NOTE_MS = 20000; const ring = "agc-ring";', U('agent-stage-a-scope')),
+    'scope-reload-token': ('app/app.js', 'const AGM_NOTE_MS = 20000;', 'const AGM_NOTE_MS = 20000; const reloadToken = 1;', U('agent-stage-a-scope')),
+    'scope-fast-mode': ('app/agent-views.js', 'export const MODELS = Object.freeze(', 'const fastMode = 1; export const MODELS = Object.freeze(', U('agent-stage-a-scope')),
+    'scope-install-route-py': ('app/agent_routes.py', 'import agent_policy\n', "import agent_policy\n_RT_INSTALL = '/api/agent/runtime/install'\n", U('agent-stage-a-scope')),
+    'scope-adapter-name-py': ('bin/deai-permission-mcp.py', 'import threading\n', "import threading\n_PKG = 'claude-agent-acp'\n", U('agent-stage-a-scope')),
+    'whats-new-out-of-order': ('app/whats-new.json', '{\n  "0.42.0": {', '{\n  "0.99.0": {', U('whats-new-data')),
 }
 
 
@@ -2617,18 +3309,22 @@ for _sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
 
 
 def anchors_ok(name):
+    """Фрагмент(и) рядка знайдено рівно по одному разу? Файла ще нема (його створює пізніший крок плану) — `BAD-ANCHOR` ЦЬОГО рядка, а не збій прогону."""
     path, old, _new, _cmd = MUTATIONS[name]
     olds = old if isinstance(old, list) else [old]
-    src = open(path, encoding='utf-8').read()
+    try:
+        src = open(path, encoding='utf-8').read()
+    except FileNotFoundError:
+        return False
     return all(src.count(o) == 1 for o in olds)
 
 
 def run_one(name):
     path, old, new, cmd = MUTATIONS[name]
     olds, news = (old, new) if isinstance(old, list) else ([old], [new])     # список: охоронців кілька, мутація знімає їх усі разом
-    src = open(path, encoding='utf-8').read()
-    if any(src.count(o) != 1 for o in olds):
+    if not anchors_ok(name):
         return 'BAD-ANCHOR'
+    src = open(path, encoding='utf-8').read()
     mutated = src
     for o, n in zip(olds, news):
         mutated = mutated.replace(o, n)
@@ -2658,7 +3354,7 @@ def run_one(name):
     return res
 
 
-MARKERS = ('serve.py', 'fake_agent.py', 'chrom', 'headless_shell', 'signal.SIG_IGN', 'time.sleep(300)')
+MARKERS = ('serve.py', 'fake_claude.py', 'chrom', 'headless_shell', 'signal.SIG_IGN', 'time.sleep(300)')
 
 
 def orphans():
@@ -2673,12 +3369,16 @@ def orphans():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--anchors']:
-        bad = [n for n in MUTATIONS if not anchors_ok(n)]
+    if sys.argv[1:2] == ['--anchors']:                       # `--anchors` — усі рядки; `--anchors <імʼя…>` — лише названі
+        want = sys.argv[2:] or list(MUTATIONS)
+        unknown = [n for n in want if n not in MUTATIONS]
+        for n in unknown:
+            print('UNKNOWN-ROW ' + n)
+        bad = [n for n in want if n in MUTATIONS and not anchors_ok(n)]
         for n in bad:
             print('BAD-ANCHOR  ' + n)
-        print(f'rows: {len(MUTATIONS)}, bad anchors: {len(bad)}')
-        sys.exit(1 if bad else 0)
+        print(f'rows: {len(want)}, bad anchors: {len(bad)}, unknown: {len(unknown)}')
+        sys.exit(1 if bad or unknown else 0)
     is_live = lambda n: 'tests/live/agent-flows.test.mjs' in MUTATIONS[n][3]
     pick = {'all': lambda n: True, 'unit': lambda n: not is_live(n), 'live': is_live}       # `unit` — лише швидкі рядки, `live` — рядки з Chromium
     names = [n for n in MUTATIONS if pick[sys.argv[1]](n)] if sys.argv[1:2] and sys.argv[1] in pick else sys.argv[1:]
@@ -2697,31 +3397,35 @@ if __name__ == '__main__':
 
 | Row | File | Fragment replaced | Killed by |
 |---|---|---|---|
-| `settings-section-missing` | `app/settings-model.js` | `export const SECTIONS = ["space", "mods", "agents", "agent", "app", "u…` | `agent-settings.test.mjs` |
-| `settings-nav-item-missing` | `app/settings-model.js` | ` { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent"…` | `agent-settings.test.mjs` |
-| `settings-nav-item-wrong-group` | `app/settings-model.js` | `{ group: "space", id: "agent", icon: "agent"` | `agent-settings.test.mjs` |
-| `settings-view-section-empty` | `app/connections-view.js` | ` if (sec === "agent") return wrap(agentSectionHTML(v)); ` | `agent-settings.test.mjs` |
-| `views-settings-no-install` | `app/agent-views.js` | `const buttons = (label ? btn("install", tr(label), "ctl--pri") : "")` | `agent-settings.test.mjs` |
-| `views-settings-recheck-while-installing` | `app/agent-views.js` | `(state === "installing" ? "" : btn("recheck", tr("agmRtRecheck"), "ctl…` | `agent-settings.test.mjs` |
-| `views-settings-detail-unescaped` | `app/agent-views.js` | `adapter.version ? esc(adapter.version) : state === "not-logged-in" ? '…` | `agent-settings.test.mjs` |
-| `views-rt-update-action-missing` | `app/agent-views.js` | `"needs-update": "agmRtUpdate", error: "agmRtRetry" });` | `agent-settings.test.mjs` |
-| `views-settings-state-from-prototype` | `app/agent-views.js` | `Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown"; cons…` | `agent-settings.test.mjs` |
-| `views-settings-adapter-error-raw` | `app/agent-views.js` | `adapter.error ? esc(adapterWhy(adapter.error)) : "";` | `agent-settings.test.mjs` |
-| `views-settings-copy-missing` | `app/agent-views.js` | ` + (state === "not-logged-in" ? btn("copy", tr("agmRtCopyCmd"), "ctl--…` | `agent-settings.test.mjs` |
-| `views-settings-loading-blank` | `app/agent-views.js` | `: row("loading", esc(tr("agmRtChecking")), "");` | `agent-settings.test.mjs` |
-| `views-settings-failed-no-retry` | `app/agent-views.js` | `row("failed", esc(tr("agmRtUnknown")), btn("recheck", tr("agmRtRetry")…` | `agent-settings.test.mjs` |
+| `views-settings-row-not-card` | `app/agent-views.js` | `return row(state, runtimeRowHTML(snap));` | `agent-settings.test.mjs` |
+| `views-settings-state-from-prototype` | `app/agent-views.js` | `Object.hasOwn(RUNTIME_KEYS, snap.state) ? snap.state : "unknown"; retu…` | `agent-settings.test.mjs` |
+| `views-settings-loading-blank` | `app/agent-views.js` | `: row("loading", '<span class="agc-rt__state" role="status">${esc(tr("…` | `agent-settings.test.mjs` |
+| `views-settings-failed-no-retry` | `app/agent-views.js` | `row("failed", runtimeRowHTML(null))` | `agent-settings.test.mjs` |
 | `views-section-parts-not-listed` | `app/agent-views.js` | `export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) …` | `agent-settings.test.mjs` |
-| `model-install-poll-no-cap` | `app/agent-chat-model.js` | `state === "installing" && ticks < INSTALL_POLL_MAX ? "continue"` | `agent-settings.test.mjs` |
-| `model-install-poll-ignores-section` | `app/agent-chat-model.js` | `(open && state === "installing" && ticks` | `agent-settings.test.mjs` |
-| `model-install-poll-ignores-state` | `app/agent-chat-model.js` | `(open && state === "installing" && ticks` | `agent-settings.test.mjs` |
-| `views-adapter-why-not-shared` | `app/agent-views.js` | `? '<span class="agc-rt__why">${esc(adapterWhy(adapter.error))}</span>'…` | `agent-settings.test.mjs` |
-| `model-ask-toast-includes-current` | `app/agent-chat-model.js` | `'${a.space}/${a.task}' === cur) continue;` | `agent-asks-back.test.mjs` |
+| `views-settings-defaults-added` | `app/agent-views.js` | `return row(state, runtimeRowHTML(snap));` | `agent-settings.test.mjs` |
+| `views-settings-no-prefix-state` | `app/connections-view.js` | `if (sec === "agent") return wrap(agentSectionHTML(v));` | `agent-settings.test.mjs` |
+| `wiring-settings-click-not-wired` | `app/app.js` | `if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }` | `connections-wiring.test.mjs` |
+| `wiring-settings-csec-no-load` | `app/app.js` | `if (connSec === 'agent') agmRtLoad(true);` | `connections-wiring.test.mjs` |
+| `wiring-settings-own-clipboard` | `app/app.js` | `if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }` | `connections-wiring.test.mjs` |
+| `wiring-settings-dead-token-spins` | `app/app.js` | `if (!agmUiDead(e) && seq !== agmRt.seq) return;` | `connections-wiring.test.mjs` |
+| `app-settings-not-loaded-on-open` | `app/app.js` | `agmRtLoad(true); // «Режим агента»` | `agent-flows.test.mjs` (live test 18) |
+| `app-settings-no-seq-guard` | `app/app.js` | `if (seq !== agmRt.seq) return; const changed` | `agent-flows.test.mjs` (live test 18) |
+| `app-settings-repaint-always` | `app/app.js` | `if (changed) repaintSettingsSec('agent'); }` | `agent-flows.test.mjs` (live test 18) |
+| `app-settings-failed-no-state` | `app/app.js` | `if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repai…` | `agent-flows.test.mjs` (live test 20) |
+| `app-settings-recheck-not-read` | `app/app.js` | `if (act === 'rt-recheck') await agmRtLoad(true);` | `agent-flows.test.mjs` (live test 20) |
+| `app-settings-dead-token-spins` | `app/app.js` | `if (!agmUiDead(e) && seq !== agmRt.seq) return;` | `agent-flows.test.mjs` (live test 9) |
+| `settings-section-missing` | `app/settings-model.js` | `export const SECTIONS = ["space", "mods", "agents", "agent", "app", "u…` | `agent-settings.test.mjs` |
+| `settings-nav-item-missing` | `app/settings-model.js` | `{ group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" …` | `agent-settings.test.mjs` |
+| `settings-nav-item-wrong-group` | `app/settings-model.js` | `{ group: "space", id: "agent", icon: "agent"` | `agent-settings.test.mjs` |
+| `settings-view-section-empty` | `app/connections-view.js` | `if (sec === "agent") return wrap(agentSectionHTML(v));` | `agent-settings.test.mjs` |
+| `model-ask-toast-includes-current` | `app/agent-chat-model.js` | `if ('${a.space}/${a.task}' === cur && (current.chat == null \|\| a.cha…` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-chat-ignored` | `app/agent-chat-model.js` | `(current.chat == null \|\| a.chat === current.chat)` | `agent-asks-back.test.mjs` |
 | `model-ask-toast-repeats` | `app/agent-chat-model.js` | `if (!seen.has(key)) fresh.push(` | `agent-asks-back.test.mjs` |
 | `model-ask-toast-key-ignores-space` | `app/agent-chat-model.js` | `const key = '${a.space}/${a.task}/${a.request}';` | `agent-asks-back.test.mjs` |
-| `model-ask-toast-garbage-crashes` | `app/agent-chat-model.js` | `if (!a \|\| typeof a !== "object" \|\| '${a.space}/${a.task}' === cur)…` | `agent-asks-back.test.mjs` |
-| `model-ask-toast-excludes-without-current` | `app/agent-chat-model.js` | `'${a.space}/${a.task}' === cur) continue;` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-garbage-crashes` | `app/agent-chat-model.js` | `if (!a \|\| typeof a !== "object") continue;` | `agent-asks-back.test.mjs` |
+| `model-ask-toast-excludes-without-current` | `app/agent-chat-model.js` | `if ('${a.space}/${a.task}' === cur && (current.chat == null \|\| a.cha…` | `agent-asks-back.test.mjs` |
 | `model-toast-title-raw-id` | `app/agent-chat-model.js` | `if (!title) return { key: "agmAskAway", arg: undefined, go };` | `agent-asks-back.test.mjs` |
-| `model-toast-many-not-aggregated` | `app/agent-chat-model.js` | ` if (list.length > 1) return { key: "agmAskMany", arg: list.length, go…` | `agent-asks-back.test.mjs` |
+| `model-toast-many-not-aggregated` | `app/agent-chat-model.js` | `if (list.length > 1) return { key: "agmAskMany", arg: list.length, go …` | `agent-asks-back.test.mjs` |
 | `model-toast-question-as-permission` | `app/agent-chat-model.js` | `key: list[0].type === "ask" ? "agmAskQuest" : "agmAskPerm"` | `agent-asks-back.test.mjs` |
 | `model-toast-go-other-space` | `app/agent-chat-model.js` | `const near = list.find((a) => a.space === here) \|\| null;` | `agent-asks-back.test.mjs` |
 | `model-back-not-removed-after-take` | `app/agent-chat-model.js` | `rest: rest.length ? JSON.stringify(rest) : null` | `agent-asks-back.test.mjs` |
@@ -2730,15 +3434,20 @@ if __name__ == '__main__':
 | `model-back-not-joined` | `app/agent-chat-model.js` | `if (at) at.text = '${at.text}\n${b.text}';` | `agent-asks-back.test.mjs` |
 | `mode-prefill-after-typed` | `app/agent-mode.js` | `st.text = st.text.trim() ? '${s}\n${st.text}' : s;` | `agent-mode.test.mjs` |
 | `mode-prefill-no-repaint` | `app/agent-mode.js` | `'${s}\n${st.text}' : s; changed(["composer"]);` | `agent-mode.test.mjs` |
-| `status-badge-asks-ignored` | `app/claude-status.js` | ` if (Number.isInteger(asks) && asks > 0) return asks;` | `claude-status.test.mjs` |
-| `status-badge-asks-lose-to-beat` | `app/claude-status.js` | ` if (Number.isInteger(asks) && asks > 0) return asks; + if (st === "wa…` | `claude-status.test.mjs` |
+| `status-badge-asks-ignored` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` | `claude-status.test.mjs` |
+| `status-badge-asks-lose-to-beat` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` + `if (st === "waiting" \|\| st === "blocked") return "one";` | `claude-status.test.mjs` |
 | `status-badge-asks-not-integer` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` | `claude-status.test.mjs` |
 | `status-badge-number-not-applied` | `app/claude-status.js` | `if (Number.isInteger(kind) && kind > 0) p = nav.setAppBadge(kind);` | `claude-status.test.mjs` |
+| `update-idle-restart-failed-code-refused` | `app/update-model.js` | `return idle.code === "restart-failed" ? { step: "manual" } : {` | `agent-update-busy.test.mjs` |
+| `update-idle-phase-not-named` | `app/update-model.js` | `idle.state === "applying" \|\| idle.state === "restarting") ? idle.sta…` | `agent-update-busy.test.mjs` |
+| `update-idle-phase-restarting-lost` | `app/update-model.js` | `(idle.state === "applying" \|\| idle.state === "restarting")` | `agent-update-busy.test.mjs` |
+| `update-fail-help-raw-code` | `app/update-model.js` | `: { key: "upIdleFailed" });` | `agent-update-busy.test.mjs` |
+| `update-fail-help-known-lost` | `app/update-model.js` | `KNOWN_CODES.includes(code) ? blockedHelp(code, latest) :` | `agent-update-busy.test.mjs` |
 | `update-agents-code-always` | `app/update-model.js` | `blocked === "busy" && agentsAreBusy === true ? AGENTS_CODE : blocked` | `agent-update-busy.test.mjs` |
-| `update-agents-help-missing` | `app/update-model.js` | ` if (c === AGENTS_CODE) return { key: "upAgents_why", code: AGENTS_COD…` | `agent-update-busy.test.mjs` |
+| `update-agents-help-missing` | `app/update-model.js` | `if (c === AGENTS_CODE) return { key: "upAgents_why", code: AGENTS_CODE…` | `agent-update-busy.test.mjs` |
 | `update-agents-busy-any-number` | `app/update-model.js` | `Number.isInteger(light.busy) && light.busy > 0` | `agent-update-busy.test.mjs` |
 | `update-agent-tasks-zero` | `app/update-model.js` | `Math.max(1, Array.isArray(light && light.tasks)` | `agent-update-busy.test.mjs` |
-| `update-idle-never-reloads` | `app/update-model.js` | ` if (resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBo…` | `agent-update-busy.test.mjs` |
+| `update-idle-never-reloads` | `app/update-model.js` | `if (resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBoo…` | `agent-update-busy.test.mjs` |
 | `update-idle-refused-ignored` | `app/update-model.js` | `if (st === "failed") return` | `agent-update-busy.test.mjs` |
 | `update-idle-refused-no-code` | `app/update-model.js` | `typeof idle.code === "string" && idle.code ? idle.code : "error"` | `agent-update-busy.test.mjs` |
 | `update-idle-manual-ignored` | `app/update-model.js` | `if (st === "manual-restart") return` | `agent-update-busy.test.mjs` |
@@ -2752,35 +3461,69 @@ if __name__ == '__main__':
 | `update-view-agents-with-restart-failed` | `app/update-view.js` | `help.code === AGENTS_CODE && !restart && !x.applying;` | `agent-update-busy.test.mjs` |
 | `update-view-agents-count-lost` | `app/update-view.js` | `help.code === AGENTS_CODE ? agentN : help.code` | `agent-update-busy.test.mjs` |
 | `update-css-row-not-wrapping` | `app/styles.css` | `.up .cv-ask-row{flex-wrap:wrap}` | `agent-update-busy.test.mjs` |
-| `app-settings-not-loaded-on-open` | `app/app.js` | ` agmRtLoad(true); // «Режим агента»` | `agent-flows.test.mjs` (live test 18) |
-| `app-settings-click-not-loaded` | `app/app.js` | `if (connSec === 'agent') agmRtLoad(true); ` | `agent-flows.test.mjs` (live test 18) |
-| `app-settings-install-not-polled` | `app/app.js` | ` await agmRtRead(fresh); agmRtPoll();` | `agent-flows.test.mjs` (live test 18) |
-| `app-settings-no-seq-guard` | `app/app.js` | ` if (seq !== agmRt.seq) return; const changed` | `agent-flows.test.mjs` (live test 18) |
-| `app-settings-repaint-always` | `app/app.js` | ` if (changed) repaintSettingsSec('agent'); }` | `agent-flows.test.mjs` (live test 18) |
-| `app-settings-failed-no-state` | `app/app.js` | ` if (agmRt.data === null && !agmRt.failed) { agmRt.failed = true; repa…` | `agent-flows.test.mjs` (live test 20) |
-| `app-settings-install-busy-silent` | `app/app.js` | ` if (r?.result === 'busy') toast(errorText('install-busy'));` | `agent-flows.test.mjs` (live test 20) |
-| `app-ask-poll-not-scheduled` | `app/app.js` | `setInterval(pollAgentAsks, CLAUDE_EVERY_MS); ` | `agent-flows.test.mjs` (live test 6) |
+| `update-view-offers-send` | `app/update-view.js` | `${esc(t("upAgents_stop"))}</button></div>` | `agent-update-busy.test.mjs` |
+| `update-view-send-anyway-text` | `app/update-view.js` | `${esc(t("upAgents_stop"))}</button></div>` | `agent-update-busy.test.mjs` |
+| `wiring-update-409-raw-code` | `app/app.js` | `return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');` | `agent-update-busy.test.mjs` |
+| `wiring-dialog-refused-raw-code` | `app/app.js` | `return idleErrText(out.code, info.latest); }` | `agent-update-busy.test.mjs` |
+| `wiring-watch-refused-raw-code` | `app/app.js` | `else if (out.step === 'refused') agmNote(idleErrText(out.code, latest)…` | `agent-update-busy.test.mjs` |
+| `wiring-watch-auto-reload` | `app/app.js` | `if (out.step === 'reload') agmStale();` | `agent-update-busy.test.mjs` |
+| `wiring-watch-restarting-silent` | `app/app.js` | `(p) => { if (p === 'restarting') agmNote(t('upIdleRestarting')); }` | `agent-update-busy.test.mjs` |
+| `wiring-dialog-phase-lost` | `app/app.js` | `(p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying'…` | `agent-update-busy.test.mjs` |
+| `wiring-idle-probe-full-runtime` | `app/app.js` | `machineGet('runtime?busy=1'))?.idleUpdate` | `agent-update-busy.test.mjs` |
+| `wiring-manual-actions-not-hidden` | `app/app.js` | `ctl?.form?.querySelectorAll('[data-up-act], button[data-a="ok"]').forE…` | `agent-update-busy.test.mjs` |
+| `wiring-badge-one-input` | `app/app.js` | `const kind = badgeFor(claudeView, agmAsksTotal);` | `agent-update-busy.test.mjs` |
+| `wiring-badge-stale-kept` | `app/app.js` | `if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); }` | `agent-update-busy.test.mjs` |
+| `wiring-watch-late-silent` | `app/app.js` | `else agmNote(t('upIdleLate'));` | `agent-update-busy.test.mjs` |
+| `wiring-watch-flag-never-reset` | `app/app.js` | `} finally { idleWatching = false; }` | `agent-update-busy.test.mjs` |
+| `wiring-dialog-cmd-glued` | `app/app.js` | `const h = idleFailHelp(code, latest); return t(h.key, h.code);` | `agent-update-busy.test.mjs` |
+| `wiring-dialog-cmd-not-shown` | `app/app.js` | `idleCmdShow(ctl, idleErrCmd(out.code, info.latest));` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-home` | `app/app.js` | `agentOpen && !homeOpen && agmAllowed()` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-gate` | `app/app.js` | `!homeOpen && agmAllowed() && !!agm` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-update-busy.test.mjs` |
+| `app-idle-probe-ignores-phase` | `app/app.js` | `return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;` | `agent-flows.test.mjs` (live test 22) |
+| `app-dialog-unknown-code-raw` | `app/app.js` | `return idleErrText(out.code, info.latest); }` | `agent-flows.test.mjs` (live test 22) |
+| `app-dialog-manual-actions-visible` | `app/app.js` | `ctl?.form?.querySelectorAll('[data-up-act], button[data-a="ok"]').forE…` | `agent-flows.test.mjs` (live test 22) |
+| `app-update-conflict-silent` | `app/app.js` | `return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');` | `agent-flows.test.mjs` (live test 15) |
+| `app-update-watch-refused-ignored` | `app/app.js` | `else if (out.step === 'refused') agmNote(idleErrText(out.code, latest)…` | `agent-flows.test.mjs` (live test 13) |
+| `app-update-dialog-reloads-without-wait` | `app/app.js` | `const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS, (p) =>…` | `agent-flows.test.mjs` (live test 15) |
+| `app-ask-poll-not-scheduled` | `app/app.js` | `setInterval(pollAgentAsks, CLAUDE_EVERY_MS);` | `agent-flows.test.mjs` (live test 6) |
 | `app-ask-poll-single-tab-guard` | `app/app.js` | `if (agmUiStale) return; const seq = ++agmAsksSeq;` | `agent-flows.test.mjs` (live test 6) |
 | `app-ask-poll-hidden-skipped` | `app/app.js` | `if (agmUiStale) return; const seq = ++agmAsksSeq;` | `agent-flows.test.mjs` (live test 8) |
-| `app-ask-toast-while-hidden` | `app/app.js` | ` if (document.visibilityState !== 'visible') return; const sp = spaceN…` | `agent-flows.test.mjs` (live test 8) |
-| `app-ask-no-seq-guard` | `app/app.js` | ` if (seq !== agmAsksSeq) return; const asks = ` | `agent-flows.test.mjs` (live test 7) |
+| `app-ask-toast-while-hidden` | `app/app.js` | `if (document.visibilityState !== 'visible') return; const sp = spaceNo…` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-no-seq-guard` | `app/app.js` | `if (seq !== agmAsksSeq) return; const asks =` | `agent-flows.test.mjs` (live test 7) |
 | `app-ask-poll-ignores-stale` | `app/app.js` | `if (agmUiStale) return; const seq = ++agmAsksSeq;` | `agent-flows.test.mjs` (live test 9) |
 | `app-ask-toast-go-other-space` | `app/app.js` | `{ here: sp, titleOf: agmAskTitle }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-title-raw-id` | `app/app.js` | `return typeof hit?.title === 'string' ? hit.title.trim() : '';` | `agent-flows.test.mjs` (live test 8) |
-| `app-ask-current-excluded-on-home` | `app/app.js` | `!homeOpen && agmAllowed() ? { space: sp, task: currentTaskId } : null` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-current-excluded-when-hidden` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-never-suppressed` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-update-busy.test.mjs` |
+| `app-ask-card-visible-ignores-chat` | `app/app.js` | `{ space: sp, task: currentTaskId, chat: agm.state.chatId \|\| '' }` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-title-ignores-tab-space` | `app/app.js` | `tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-title-ignores-list-space` | `app/app.js` | `(mine ? (curTaskList?.tasks \|\| [])` | `agent-flows.test.mjs` (live test 8) |
 | `app-badge-two-writers` | `app/app.js` | `if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }` | `agent-flows.test.mjs` (live test 7) |
 | `app-update-light-read-missing` | `app/app.js` | `if (info.blocked === 'busy') { try { light = await` | `agent-flows.test.mjs` (live test 13) |
-| `app-update-no-boot-guard` | `app/app.js` | ` if (!prevBoot) return t('upErrNoAnswer'); let r;` | `agent-flows.test.mjs` (live test 17) |
-| `app-update-conflict-silent` | `app/app.js` | ` return code ? updateErrText(code, info.latest) : t('upErrNoAnswer');` | `agent-flows.test.mjs` (live test 15) |
+| `app-update-no-boot-guard` | `app/app.js` | `if (!prevBoot) return t('upErrNoAnswer'); let r;` | `agent-flows.test.mjs` (live test 17) |
 | `app-update-stop-text-not-stashed` | `app/app.js` | `if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(` | `agent-flows.test.mjs` (live test 16) |
 | `app-update-route-swapped` | `app/app.js` | `kind === 'stop' ? 'update-stop' : 'update-when-idle'` | `agent-flows.test.mjs` (live test 13) |
-| `app-update-back-not-applied` | `app/app.js` | ` agm.init(); agmApplyBack(agm); ` | `agent-flows.test.mjs` (live test 16) |
-| `app-update-back-live-missing` | `app/app.js` | ` agmApplyBack(agm, true); status(t(` | `agent-flows.test.mjs` (live test 16) |
-| `app-update-back-never-dropped` | `app/app.js` | ` agmDropBack(agm); if (out.step === 'refused')` | `agent-flows.test.mjs` (live test 15) |
-| `app-update-back-not-kept-for-reload` | `app/app.js` | ` agmApplyBack(agm, true); status(t(` | `agent-flows.test.mjs` (live test 16) |
+| `app-update-back-not-applied` | `app/app.js` | `agm.init(); agmApplyBack(agm);` | `agent-flows.test.mjs` (live test 16) |
+| `app-update-back-live-missing` | `app/app.js` | `agmApplyBack(agm, true); status(t(` | `agent-flows.test.mjs` (live test 16) |
+| `app-update-back-never-dropped` | `app/app.js` | `agmDropBack(agm); if (out.step === 'refused')` | `agent-flows.test.mjs` (live test 15) |
+| `app-update-back-not-kept-for-reload` | `app/app.js` | `agmApplyBack(agm, true); status(t(` | `agent-flows.test.mjs` (live test 16) |
 | `app-update-watch-auto-reload` | `app/app.js` | `if (out.step === 'reload') agmStale();` | `agent-flows.test.mjs` (live test 14) |
-| `app-update-watch-refused-ignored` | `app/app.js` | ` else if (out.step === 'refused') agmNote(updateErrText(out.code, late…` | `agent-flows.test.mjs` (live test 13) |
-| `app-update-watch-manual-ignored` | `app/app.js` | ` else if (out.step === 'manual') agmNote(t('upRestartManual')); ` | `agent-flows.test.mjs` (live test 21) |
-| `app-update-watch-single-flight` | `app/app.js` | ` if (idleWatching) return; idleWatching = true;` | `agent-flows.test.mjs` (live test 21) |
-| `app-update-dialog-reloads-without-wait` | `app/app.js` | `const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS);` | `agent-flows.test.mjs` (live test 15) |
-
+| `app-update-watch-manual-ignored` | `app/app.js` | `else if (out.step === 'manual') agmNote(t('upRestartManual'));` | `agent-flows.test.mjs` (live test 21) |
+| `app-update-watch-single-flight` | `app/app.js` | `if (idleWatching) return; idleWatching = true;` | `agent-flows.test.mjs` (live test 21) |
+| `app-badge-stale-kept` | `app/app.js` | `if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); }` | `agent-flows.test.mjs` (live test 9) |
+| `app-update-watch-flag-never-reset` | `app/app.js` | `} finally { idleWatching = false; }` | `agent-flows.test.mjs` (live test 21) |
+| `app-dialog-cmd-not-shown` | `app/app.js` | `if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));` | `agent-flows.test.mjs` (live test 15) |
+| `fake-hold-no-wait-ends-turn` | `tests/fixtures/claude/fake_claude.py` | `while not (marker and os.path.exists(marker)):` | `test_fake_claude.Run.test_hold_without_a_release_ends_on_sigint_like_wait` |
+| `fake-hold-returns-at-once` | `tests/fixtures/claude/fake_claude.py` | `while not (marker and os.path.exists(marker)):` | `test_fake_claude.Run.test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn` |
+| `scope-compact` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
+| `scope-adapter-install` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
+| `scope-ring` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
+| `scope-reload-token` | `app/app.js` | `const AGM_NOTE_MS = 20000;` | `agent-stage-a-scope.test.mjs` |
+| `scope-fast-mode` | `app/agent-views.js` | `export const MODELS = Object.freeze(` | `agent-stage-a-scope.test.mjs` |
+| `scope-install-route-py` | `app/agent_routes.py` | `import agent_policy` | `agent-stage-a-scope.test.mjs` |
+| `scope-adapter-name-py` | `bin/deai-permission-mcp.py` | `import threading` | `agent-stage-a-scope.test.mjs` |
+| `whats-new-out-of-order` | `app/whats-new.json` | `{ "0.42.0": {` | `whats-new-data.test.mjs` |
