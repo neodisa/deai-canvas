@@ -47,6 +47,7 @@ import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
 import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
 import { LOGIN_CMD } from './agent-views.js';
+import { BACK_KEY, asksByTask, askToastPlan, askToasts, stashBack, takeBack } from './agent-chat-model.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -90,7 +91,7 @@ import { catalogGroups, ownPrompt } from './catalog-model.js';
 import { catFormHTML, catListHTML, catOwnHTML } from './catalog-view.js';
 import { TRUST_POST_TIMEOUT_MS, trustDialogHTML } from './trust-view.js';
 import {
-  RESTART_POLL_MS, UPDATE_POLL_MS, blockedHelp, bootBefore, codeOfBody, nextUpdateInfo, pillModel, waitRestart,
+  IDLE_WAIT_MS, RESTART_DEADLINE_MS, RESTART_POLL_MS, UPDATE_POLL_MS, agentTasks, agentsBusy, blockedHelp, bootBefore, codeOfBody, effectiveBlocked, idleBlocksActions, idleFailHelp, idlePhase, idleStep, nextUpdateInfo, pillModel, waitRestart,
 } from './update-model.js';
 import { TABS_KEY, claudeOf, closeTab, pruneTabs, readTabs, tabsModel, upsertTab, writeTabs } from './tabs-model.js';
 import { tabsHTML } from './tabs-view.js';
@@ -377,7 +378,10 @@ const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
    (канвас перезапущено): тост «Оновити сторінку» один, його показує `onStale` клієнта, а опити машини далі мовчать. */
 const agmRt = { data: null, failed: false, seq: 0 };
 let agmUiStale = false;
-const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; return true; } return false; };
+const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
+/* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
+   `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається), `agmAsksFirst` — перший опит уже пішов (`agmAsksFirstPoll`). */
+let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0, agmAsksFirst = false;
 /* «Перший запуск» (0.33.0): відповідь `GET /api/setup` — шлях SETUP.md для промпта привітання й стан знімків «Огляду».
    `data: null` — ще не питали чи сервер не відповів: тоді нічого не блокуємо. `asked` — питали в цій сесії (повтор лише `fresh`).
    Оголошено ТУТ з тієї ж причини, що й `agentsSt`: `paintHome` читає його з першого виклику. */
@@ -3420,8 +3424,22 @@ function agmEnsure() {
   const draft = agmDrafts.get(key);
   if (draft !== undefined) { agm.setText(draft); agmDrafts.delete(key); }
   agm.init();
+  agmApplyBack(agm);
   return agm;
 }
+/* Тексти черги, що не пішли («Зупинити й оновити»), чекають у сховищі (`BACK_KEY`, ключ — як у контролера, `простір|задача`) до відкриття СВОЄЇ задачі. */
+const agmBackRead = () => { try { return localStorage.getItem(BACK_KEY); } catch (e) { return null; } };
+const agmBackWrite = (rest) => { try { if (rest) localStorage.setItem(BACK_KEY, rest); else localStorage.removeItem(BACK_KEY); } catch (e) { /* без сховища текст лишиться в полі */ } };
+/** Текст цього контролера — у його поле. `keep` — сторінка ось-ось перезавантажиться: у сховищі текст лишається, його забере новий контролер; без `keep` він зі сховища зникає. */
+function agmApplyBack(ctl, keep = false) {
+  if (!ctl) return;
+  const got = takeBack(agmBackRead(), ctl.key);
+  if (!got.text) return;
+  ctl.prefill(got.text);
+  if (!keep) agmBackWrite(got.rest);
+}
+/** Сторінка лишається (оновлення не вдалось): текст цього контролера вже в полі, зі сховища він зникає (інакше повернувся б удруге при наступному відкритті задачі). */
+function agmDropBack(ctl) { if (ctl) agmBackWrite(takeBack(agmBackRead(), ctl.key).rest); }
 function agmDrop() {
   if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.key, agm.state.text);   // текст, що саме відправляється, чернеткою не стає: інакше він повернувся б у поле й пішов удруге
   agmComposing = false;
@@ -5105,6 +5123,86 @@ async function updateFetch(path, opts, ms) {
   }
 }
 
+/** Текст відмови відкладеного оновлення: відомий код — своє речення, решта — одне загальне БЕЗ коду (`idleFailHelp`). Команду, на яку посилається речення (`git stash`, `git merge v…`), сюди НЕ вклеюємо: вона йде окремо (`idleErrCmd`). */
+function idleErrText(code, latest) {
+  const h = idleFailHelp(code, latest);
+  return t(h.key, h.code);
+}
+/** Команда відмови або порожній рядок. */
+const idleErrCmd = (code, latest) => idleFailHelp(code, latest).command || '';
+/** Команда відмови — окремим елементом `.up-cmd` під рядком помилки діалогу (код і «Копіювати», як у блоці причини), а не в реченні; порожня команда знімає попередню. */
+function idleCmdShow(ctl, command) {
+  const form = ctl?.form;
+  if (!form) return;
+  form.querySelector('[data-up-fail-cmd]')?.remove();
+  if (!command) return;
+  form.querySelector('[data-form-error]')?.insertAdjacentHTML('afterend', `<div class="up-cmd" data-up-fail-cmd><code>${esc(command)}</code><button type="button" data-copy="${esc(command)}">${esc(t('upCopyCmd'))}</button></div>`);
+}
+/**
+ * «Зупинити й оновити» (`stop`) / «Оновити, коли агенти закінчать» (`idle`). Спершу СВІЖИЙ boot (без нього запит не йде). Сервер перевіряє, чи оновлення взагалі можливе, ДО того як щось зупиняти: відмова — `409 {code}`,
+ * агенти не зачеплені, діалог лишається з текстом коду. Далі ЄДИНИЙ наглядач (`idleLoop`) слухає сервер (`idleUpdate`) і boot. `stop` ще й повертає тексти черги, що не пішли (`back`): вони йдуть у сховище й одразу в поле
+ * живого контролера. Агенти ще працюють (`waiting`) → діалог закривається, наглядач живе в тлі, сторінку сам не перезавантажує. Ні → діалог чекає (1 с, до хвилини): новий процес — перезавантаження (там забере текст новий
+ * контролер, тож у сховищі він лишається), відмова чи ручний перезапуск — текст у діалозі (після ручного перезапуску дії оновлення ховаються). Повертає текст помилки (діалог лишається) або `undefined`.
+ */
+async function agentsUpdate(kind, info, status, ctl) {
+  idleCmdShow(ctl, '');
+  const prevBoot = bootBefore(await fetchUpdate());
+  if (!prevBoot) return t('upErrNoAnswer');
+  let r;
+  try { r = await agmClient.machinePost(kind === 'stop' ? 'update-stop' : 'update-when-idle', {}); } catch (e) {
+    if (agmUiDead(e)) return undefined;                                  // тост «Оновити сторінку» вже показано
+    const code = e?.status === 409 ? codeOfBody(e.body) : null;
+    if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));
+    return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');
+  }
+  if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { /* без сховища тексти лишились б лише в діалозі */ } }
+  if (r?.waiting) { agmApplyBack(agm); watchIdleUpdate(prevBoot, info.latest); agmNote(t('upAgents_waiting')); return undefined; }
+  agmApplyBack(agm, true);
+  status(t('upApplying'));
+  const out = await idleLoop(prevBoot, 1000, RESTART_DEADLINE_MS, (p) => status(t(p === 'restarting' ? 'upIdleRestarting' : 'upApplying')));
+  status('');
+  if (out.step === 'reload') { status(t('upDone')); location.reload(); return undefined; }
+  agmDropBack(agm);
+  if (out.step === 'refused') { pollUpdate(); idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); return idleErrText(out.code, info.latest); }
+  if (out.step === 'manual') { ctl?.form?.querySelectorAll('[data-up-act], button[data-a="ok"]').forEach((el) => el.setAttribute('hidden', '')); return t('upRestartManual'); }
+  return t('upRestartLost');
+}
+/** Один крок наглядача: свіжий стан оновлення (boot) і, поки процес той самий, слово сервера про застосування (`idleUpdate`) з ЛЕГКОГО читання (без проби `claude`). `phase` — що робить застосування просто зараз. */
+async function idleProbe(ctx) {
+  const u = await fetchUpdate();
+  let idle = null;
+  if (!(u && u.boot !== ctx.prevBoot) && !agmUiStale) {
+    try { idle = (await agmClient.machineGet('runtime?busy=1'))?.idleUpdate ?? null; } catch (e) { agmUiDead(e); }
+  }
+  const out = idleStep({ ...ctx, now: Date.now() }, u ? { ok: true, boot: u.boot, restart_failed: u.restart_failed } : { ok: false }, idle);
+  return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;
+}
+/** Опитує, доки не буде результату (новий процес, відмова, ручний перезапуск, стеля `limit`); кроки послідовні. `onPhase(фаза)` — при зміні фази застосування (`waiting`, `applying`, `restarting`). */
+async function idleLoop(prevBoot, everyMs, limit, onPhase = () => {}) {
+  const startedAt = Date.now();
+  let phase = '';
+  for (;;) {
+    await new Promise((res) => setTimeout(res, everyMs));
+    const out = await idleProbe({ prevBoot, startedAt, limit });
+    if (out.step !== 'wait') return out;
+    if (out.phase !== phase) { phase = out.phase; onPhase(phase); }
+  }
+}
+let idleWatching = false;
+/** Наглядач після «Оновити, коли агенти закінчать» (діалог закрито): кожні 3 с, до 30 хв (`IDLE_WAIT_MS`), один на сторінку. Сторінку сам НЕ перезавантажує (у полі може бути текст): новий процес — той самий тост «Оновити сторінку», що й у
+ *  застарілого токена. Фаза `restarting` — один тост, відмова й ручний перезапуск — текстом свого речення; стеля — окремим текстом (оновлення ще чекає, скасувати `update-when-idle` не можна: перезапуск може прийти й за години). */
+async function watchIdleUpdate(prevBoot, latest) {
+  if (idleWatching) return;
+  idleWatching = true;
+  try {
+    const out = await idleLoop(prevBoot, 3000, IDLE_WAIT_MS, (p) => { if (p === 'restarting') agmNote(t('upIdleRestarting')); });
+    if (out.step === 'reload') agmStale();
+    else if (out.step === 'refused') agmNote(idleErrText(out.code, latest));
+    else if (out.step === 'manual') agmNote(t('upRestartManual'));
+    else agmNote(t('upIdleLate'));
+  } finally { idleWatching = false; }
+}
+
 /** Чекає, поки піднімається НОВИЙ процес сервера (`restartStep`): крок щосекунди, поки не `done`/`manual`/`fail`. Мережева помилка —
  *  це «сервер ще лежить», а не відмова. Цикл послідовний (наступний крок після попереднього), тож накладок нема. */
 function waitForRestart(prevBoot, target) {
@@ -5154,9 +5252,20 @@ async function openUpdateDialog(anchor = null) {
       el.textContent = text || '';
       el.hidden = !text;
     };
+    /* Оновлення стоїть на голому `busy`: коли це агенти режиму «Тут», діалог пропонує «Оновити, коли закінчать» і «Зупинити й оновити» замість глухої відмови. Читання легке (`busy=1`: без проби `claude`
+       і входу), тож діалог не чекає холодної перевірки. */
+    let light = null;
+    if (info.blocked === 'busy' || agmAllowed()) { try { light = await agmClient.machineGet('runtime?busy=1'); } catch (e) { agmUiDead(e); light = null; } }
+    /* Слово сервера при відкритті: оновлення вже пішло далі за «чекає» (застосовується, перезапуск, ручний перезапуск) — діалог не пропонує жодної дії, повторне «Зупинити й оновити» нічого б не дало. */
+    const idleBlocked = idleBlocksActions(light?.idleUpdate);
+    const idleManual = idleBlocked && (light.idleUpdate.state === 'manual-restart' || light.idleUpdate.state === 'failed');
+    const idleBusy = idleBlocked && !idleManual;
+    const agentsDialog = effectiveBlocked(info.blocked, agentsBusy(light)) === 'agents';
+    const agentsMode = agentsDialog && !idleBlocked;
+    let agentsAct = '';
     await askForm(() => updateDialogHTML({
-      current: info.current, latest: info.latest, blocked: info.blocked, state: info.state, reason: info.reason,
-      sections: null, restartFailed: info.restart_failed === true,
+      current: info.current, latest: info.latest, blocked: effectiveBlocked(info.blocked, agentsBusy(light)), agentTasks: agentTasks(light), state: info.state, reason: info.reason,
+      sections: null, restartFailed: info.restart_failed === true || idleManual, applying: idleBusy,
     }), {
       /* Пігулку перемальовує смуга, а після оновлення вона може зникнути: фокус — на пігулку, а коли її нема, на двері в палітру. */
       anchor, place: 'below',
@@ -5164,6 +5273,7 @@ async function openUpdateDialog(anchor = null) {
       onMount(form) {
         formEl = form;
         /* «Копіювати» біля команди: буфер, а коли його нема (не-https, відмовлені права) — виділяємо команду, щоб скопіювати руками. */
+        form.addEventListener('click', (ev) => { const u = ev.target.closest?.('[data-up-act]'); if (u) agentsAct = u.dataset.upAct; });
         form.addEventListener('click', async (ev) => {
           const b = ev.target.closest?.('[data-copy]');
           if (!b) return;
@@ -5178,6 +5288,9 @@ async function openUpdateDialog(anchor = null) {
         loadNotes();
       },
       async onSubmit(_values, ctl) {
+        /* Дві дії — submit-кнопки, а `askForm` не каже, яка саме: її запамʼятав клік (`agentsAct`). Відправка без кліку (`requestSubmit()`) ніколи не стає «Зупинити»: це «Оновити, коли закінчать»; діалог агентів без дій у старий шлях `update-apply` не йде. */
+        if (agentsAct || agentsMode) { const act = agentsAct || 'idle'; agentsAct = ''; return agentsUpdate(act, info, status, ctl); }
+        if (agentsDialog) return idleManual ? t('upRestartManual') : t('upApplying');
         status(t('upApplying'));
         /* Свіжий `boot` ПЕРЕД запитом: стан із моменту відкриття діалогу міг застаріти (сервер перезапускали вручну), і тоді опит
            прийняв би старий процес за новий. */
@@ -9479,7 +9592,11 @@ let claudeBadge = null;
 function paintClaude(force = false) {
   paintIslandAgent();
   agmExternalSync();
-  const kind = badgeFor(claudeView);
+  paintBadge(force);
+}
+/** Бейдж Dock: ЄДИНЕ місце, що його ставить (`badgeFor`: число запитів агентів, що чекають, інакше удар відкритої задачі). Другого письменника нема: опит запитів лише кличе це. */
+function paintBadge(force = false) {
+  const kind = badgeFor(claudeView, agmAsksTotal);
   if (force || kind !== claudeBadge) { claudeBadge = kind; applyBadge(navigator, kind); }
 }
 async function pollClaude() {
@@ -9508,6 +9625,48 @@ async function pollClaudeAll() {
   const next = claudeStatuses(r);
   if (JSON.stringify(next) === JSON.stringify(claudeAll)) return;
   claudeAll = next; paintTabs();
+}
+/* Запити агента режиму «Тут» (дозвіл чи питання чекають, поки дизайнер деінде): число — на бейдж Dock, ОДИН тост на опит. Крапку на вкладці вже світить серцебиття ходу `waiting`. Опит іде ЗАВЖДИ, і в
+   прихованому вікні (бейдж дивляться саме тоді; `pollClaude` так само), і з однією вкладкою (хід живе й після закриття вкладки, запит може бути в іншому просторі): `GET asks` вузол агента створює ліниво й
+   дешево. Лише тост — тільки коли вікно видиме. Текст запиту в тост не йде. «Відкрити» — лише для задачі цього ж простору. Запит ПОТОЧНОЇ задачі тосту не дає лише поки його картка перед очима (`agmCardVisible`). */
+const ASK_TOAST_MS = 10 * 60 * 1000;
+const AGM_NOTE_MS = 20000;
+/** DS-тост із хрестиком: запит чи підсумок оновлення важливі, 4 с мало (як `pollAgentShow`, а не однорядковий `toast`). */
+function agmNote(text, action = null, onAction = () => {}, ms = AGM_NOTE_MS) {
+  showToast(dsToastHost(), { text, action, closeLabel: t('agShowClose'), ms, onAction });
+}
+/** Назва задачі запиту: вкладка, список задач цього простору, картки «Задач»; чужий простір чи невідома задача — порожньо (сирий id не показуємо). */
+function agmAskTitle(a) {
+  const mine = a.space === (spaceNow()?.id ?? '');
+  if (!mine) return '';   // назву шукає лише поточний простір: вкладки чи списки чужого простору не читаємо
+  const hit = tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)
+    || (mine ? (curTaskList?.tasks || []).find((x) => x.id === a.task) || (homeData?.mine || []).find((x) => x.id === a.task) : null);
+  return typeof hit?.title === 'string' ? hit.title.trim() : '';
+}
+/** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
+function agmCardVisible() { return agentOpen && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
+async function pollAgentAsks() {
+  if (spacesResp?.off || !spaceNow()) return;   // без шару просторів чи простору агентних чатів не буває (`agmAllowed()` потребує шляху простору): опит був би чистим шумом, а A3 живий тест 28 забороняє будь-який `/api/agent/`. `spacesResp` сам може бути порожнім на сторінці, відкритій прямо на задачі, тож шар «вимкнений» лише коли це відомо, а простір береться з `spaceNow()`
+  if (agmUiStale) return;
+  const seq = ++agmAsksSeq;
+  let r;
+  try { r = await agmClient.machineGet('asks'); } catch (e) { agmUiDead(e); return; }
+  if (seq !== agmAsksSeq) return;
+  const asks = Array.isArray(r?.asks) ? r.asks : [];
+  const total = asksByTask(asks, null).total;
+  if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
+  if (document.visibilityState !== 'visible') return;
+  const sp = spaceNow()?.id ?? '';
+  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
+  agmAskSeen = out.seen;
+  const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
+  if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => BAR_ACTIONS.tab(plan.go), ASK_TOAST_MS);
+}
+/** ПЕРШИЙ опит — щойно простір відомий, а не за п'ять секунд. Виклик на старті модуля нічого не знає (`spacesResp` і `curTask` ще порожні, шлюз `pollAgentAsks` його завжди відкидає), тож перша правда — одразу після першого `render()` сторінки (ланцюг старту). Один раз; потім — інтервал і `visibilitychange`. Дві відповіді поспіль не дублюють тост: номер опиту відкидає ту, що спізнилась, а `askToasts` знає вже показане. */
+function agmAsksFirstPoll() {
+  if (agmAsksFirst || spacesResp?.off || !spaceNow()) return;
+  agmAsksFirst = true;
+  pollAgentAsks();
 }
 /* Нові командні на ІНШИХ вкладках (поправка 17): лише вкладки поточного простору, крім активної (її рахує острівець), лише
    коли вікно видиме; одразу при зміні складу вкладок (`saveTabs`) і на `focus`, далі раз на 90 с. Маркер «бачив» — той самий,
@@ -9558,12 +9717,14 @@ setInterval(pollTabNews, NEWS_EVERY_MS);
 window.addEventListener('focus', () => { pollTabNews(); });
 setInterval(pollClaude, CLAUDE_EVERY_MS);
 setInterval(pollClaudeAll, CLAUDE_EVERY_MS);
+setInterval(pollAgentAsks, CLAUDE_EVERY_MS);
 /* Старт: спершу ЗНЯТИ бейдж, що міг лишитись від упалого вікна (`pagehide` тоді не
    прийшов), — інакше перший опит з «нічого» дорівнював би початковому `null`, і
    застарілий бейдж висів би, поки статус не зміниться. Потім — перший опит одразу. */
 paintClaude(true);
 pollClaude();
 pollClaudeAll();
+pollAgentAsks();
 /* Оновлення інструмента: перший знімок одразу, ще один — коли сервер вже встиг першу перевірку тегів (вона стартує за кілька секунд
    після запуску; без цього пігулка зʼявилась би лише за півгодини), далі раз на півгодини. Сам remote питає сервер, не вкладка. */
 loadWhatsNew();
@@ -9573,7 +9734,7 @@ setInterval(pollUpdate, UPDATE_POLL_MS);
 /* Повернулись до вікна — правду одразу, не через 5 с; бейдж — ще раз, якщо система
    його скинула. */
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { paintClaude(true); pollClaude(); pollClaudeAll(); pollTabNews(); }
+  if (document.visibilityState === 'visible') { paintClaude(true); pollClaude(); pollClaudeAll(); pollTabNews(); pollAgentAsks(); }
 });
 /* Вікно закрили — опитувати більше нікому, і бейдж без нагляду брехав би. Решту вікон
    канваса про це сповіщаємо: бейдж спільний, вони поставлять його знову. */
@@ -12366,6 +12527,7 @@ bootPlace()
     await loadTune();
     applyBootPlace(loc);
     await render();
+    agmAsksFirstPoll();
     if (mode === 'canvas') { await freshenForCanvas(); await render(); }   // як вхід у «Огляд» кнопкою, але ПІСЛЯ першого render (див. `freshenForCanvas`)
     return loc;
   })

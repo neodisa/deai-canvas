@@ -136,3 +136,119 @@ test("дії діалогу блокуються, коли оновлення п
   for (const x of [{ state: "applying" }, { state: "restarting" }, { state: "manual-restart" }, { state: "failed", code: "restart-failed" }]) assert.equal(idleBlocksActions(x), true, JSON.stringify(x));
   for (const x of [{ state: "none" }, { state: "waiting" }, { state: "failed", code: "dirty" }, { state: "failed" }, {}, null, undefined, "applying", { state: 3 }]) assert.equal(idleBlocksActions(x), false, JSON.stringify(x));
 });
+
+test("сервер не бреше про «рестарт загублено»: відмова й ручний перезапуск мають окремі кроки, а `app.js` їх розрізняє (діалог і наглядач)", () => {
+  assert.match(appJs, /out\.step === 'refused'/);
+  assert.match(appJs, /out\.step === 'manual'/);
+  const dialog = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  const watcher = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  for (const [name, fn] of [["діалог", dialog], ["наглядач", watcher]]) {
+    assert.match(fn, /out\.step === 'refused'/, name);
+    assert.match(fn, /out\.step === 'manual'/, name);
+  }
+});
+
+test("проводка в app.js: діалог питає ЛЕГКЕ `runtime?busy=1`, дві дії йдуть маршрутами оновлення, свіжий boot — перед запитом, 409 не мовчить і не друкує код", () => {
+  assert.match(appJs, /info\.blocked === 'busy'[^\n]*machineGet\('runtime\?busy=1'\)/);
+  assert.match(appJs, /return code \? idleErrText\(code, info\.latest\) : t\('upErrNoAnswer'\)/);
+  assert.match(appJs, /machinePost\(kind === 'stop' \? 'update-stop' : 'update-when-idle', \{\}\)/);
+  assert.match(appJs, /if \(!prevBoot\) return t\('upErrNoAnswer'\);\n {2}let r;\n {2}try \{ r = await agmClient\.machinePost/);
+  assert.match(appJs, /e\?\.status === 409 \? codeOfBody\(e\.body\)/);
+});
+
+test("проводка в app.js: тексти черги — у сховище й одразу в поле живого контролера; у сховищі лишаються лише поки йде перезавантаження", () => {
+  assert.match(appJs, /if \(kind === 'stop'\)[^\n]*stashBack\(/);
+  assert.match(appJs, /agmApplyBack\(agm, true\)/);
+  assert.match(appJs, /agmDropBack\(agm\)/);
+  assert.match(appJs, /agmApplyBack\(agm\);\n {2}return agm;/);
+});
+
+test("проводка в app.js: фоновий наглядач не перезавантажує сторінку сам — лише тост «Оновити сторінку»; кожен стан сервера має своє речення", () => {
+  const fn = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /agmStale\(\)/);
+  assert.doesNotMatch(fn, /location\.reload/);
+  assert.match(fn, /upIdleRestarting/);
+  assert.match(fn, /out\.step === 'manual'[^\n]*upRestartManual/);
+  assert.match(fn, /idleErrText\(out\.code, latest\)/);
+  assert.match(fn, /else agmNote\(t\('upIdleLate'\)\)/, "стеля в 30 хвилин має своє речення (оновлення ще чекає), а не мовчання");
+  assert.match(fn, /finally \{ idleWatching = false; \}/, "після результату прапор знято: нове «Оновити, коли закінчать» запускає нового наглядача");
+});
+
+test("проводка в app.js: крок наглядача читає `idleUpdate` з ЛЕГКОГО `runtime?busy=1` (без проби `claude`), а не з повного `runtime`", () => {
+  const fn = /async function idleProbe[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /machineGet\('runtime\?busy=1'\)\)\?\.idleUpdate/);
+  assert.doesNotMatch(fn, /machineGet\('runtime'\)/);
+});
+
+test("проводка в app.js: діалог показує фазу застосування й ховає дії після ручного перезапуску", () => {
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /idleLoop\(prevBoot, 1000, RESTART_DEADLINE_MS, \(p\) => status\(t\(p === 'restarting' \? 'upIdleRestarting' : 'upApplying'\)\)\)/);
+  assert.match(fn, /out\.step === 'manual'[\s\S]*?setAttribute\('hidden', ''\)/);
+  assert.match(fn, /idleErrText\(out\.code, info\.latest\)/);
+  assert.doesNotMatch(fn, /updateErrText/, "сире слово коду сюди не потрапляє: `updateErrText` друкує невідомий код");
+});
+
+test("проводка в app.js: речення відмови й команда — окремо: речення без команди, команда окремим елементом `.up-cmd` із кнопкою копіювання, і нова дія знімає стару команду", () => {
+  const sentence = /function idleErrText[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.doesNotMatch(sentence, /command/, "команда в речення не вклеюється");
+  const show = /function idleCmdShow[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(show, /class="up-cmd" data-up-fail-cmd><code>\$\{esc\(command\)\}<\/code><button type="button" data-copy="\$\{esc\(command\)\}">/);
+  assert.match(show, /\[data-form-error\]'\)\?\.insertAdjacentHTML\('afterend'/);
+  const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(fn, /idleCmdShow\(ctl, ''\);/, "нова дія знімає команду попередньої відмови");
+  assert.match(fn, /if \(code\) idleCmdShow\(ctl, idleErrCmd\(code, info\.latest\)\);/, "409: команда — під рядком помилки");
+  assert.match(fn, /idleCmdShow\(ctl, idleErrCmd\(out\.code, info\.latest\)\); return idleErrText\(out\.code, info\.latest\);/, "відмова наглядача: те саме");
+  const watcher = /async function watchIdleUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.doesNotMatch(watcher, /idleErrCmd|idleCmdShow/, "тост — лише речення: діалог, відкритий знову, покаже причину з командою");
+});
+
+test("проводка в app.js: один письменник бейджа з обох входів; опит запитів лише кличе його", () => {
+  assert.match(appJs, /function paintBadge\(force = false\) \{\n {2}const kind = badgeFor\(claudeView, agmAsksTotal\);/);
+  assert.equal((appJs.match(/applyBadge\(navigator,/g) || []).length, 2, "`paintBadge` і скидання в `pagehide`");
+  assert.doesNotMatch(/async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0], /applyBadge|badgeFor/);
+});
+
+test("проводка в app.js: застарілий токен знімає число запитів і перемальовує бейдж (Dock не лишає останнє число зупиненого опиту)", () => {
+  const line = /const agmUiDead = [^\n]*\n/.exec(appJs)[0];
+  assert.match(line, /agmUiStale = true;/);
+  assert.match(line, /if \(agmAsksTotal\) \{ agmAsksTotal = 0; paintBadge\(\); \}/);
+});
+
+test("проводка в app.js: тост про запит ВІДКРИТОЇ задачі глушиться лише коли її картка видна: панель відкрита на «Тут» цієї задачі", () => {
+  const poll = /async function pollAgentAsks[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(poll, /^async function pollAgentAsks\(\) \{\n  if \(spacesResp\?\.off \|\| !spaceNow\(\)\) return;/, "опит питає, лише коли шар просторів не вимкнено й простір відомий: перший рядок тіла");
+  const first = /function agmAsksFirstPoll[\s\S]*?\n}\n/.exec(appJs)[0];
+  assert.match(first, /agmAsksFirst \|\| spacesResp\?\.off \|\| !spaceNow\(\)/);
+  assert.match(first, /agmAsksFirst = true;\n  pollAgentAsks\(\);/, "один раз, одразу");
+  assert.match(appJs, /applyBootPlace\(loc\);\n    await render\(\);\n    agmAsksFirstPoll\(\);/, "перший опит — одразу після першого render() сторінки");
+  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agm\.state\.chatId \|\| '' \} : null/);
+  const vis = /function agmCardVisible[^\n]*\n/.exec(appJs)[0];
+  assert.match(vis, /agentOpen/);
+  assert.match(vis, /agm\.way\(\) === 'inside'/);
+  assert.match(vis, /!homeOpen/);
+  assert.match(vis, /agmAllowed\(\)/);
+});
+
+test("діалог при відкритті читає `idleUpdate` з легкого `runtime?busy=1`: коли оновлення пішло далі за «чекає», жодних дій (як `restartFailed`/`applying`)", () => {
+  assert.match(appJs, /const idleBlocked = idleBlocksActions\(light\?\.idleUpdate\);/);
+  assert.match(appJs, /const idleManual = idleBlocked && /);
+  assert.match(appJs, /sections: null, restartFailed: info\.restart_failed === true \|\| idleManual, applying: idleBusy,/);
+  assert.match(appJs, /const agentsMode = agentsDialog && !idleBlocked;/);
+  assert.match(appJs, /info\.blocked === 'busy' \|\| agmAllowed\(\)\) \{ try \{ light = await agmClient\.machineGet\('runtime\?busy=1'\)/, "легке читання — і без голого `busy`, але лише де агентні запити дозволені");
+});
+
+test("кнопки «Оновити, коли закінчать» і «Зупинити й оновити» — submit: відправка без кліку (Enter, `requestSubmit()`) ніколи не стає «Зупинити», а старий маршрут `update-apply` для діалогу агентів не запускається", () => {
+  const i = appJs.indexOf("if (agentsAct || agentsMode) { const act = agentsAct || 'idle'; agentsAct = ''; return agentsUpdate(act, info, status, ctl); }");
+  assert.ok(i > 0, "без кліку — як «Оновити, коли закінчать»");
+  const j = appJs.indexOf("if (agentsDialog) return idleManual ? t('upRestartManual') : t('upApplying');", i);
+  assert.ok(j > i, "діалог агентів без дій не йде в старий шлях");
+  assert.ok(j < appJs.indexOf("'/api/update-apply'", i), "перевірка стоїть ПЕРЕД старим маршрутом");
+  assert.match(appJs, /const agentsDialog = effectiveBlocked\(info\.blocked, agentsBusy\(light\)\) === 'agents';/);
+});
+
+test("назва задачі для тосту: лише поточний простір шукає назву (вкладки й списки), чужий простір дає порожньо", () => {
+  const fn = /function agmAskTitle[\s\S]*?\n}\n/.exec(appJs)[0];
+  const i = fn.indexOf("if (!mine) return '';");
+  assert.ok(i > 0, "чужий простір — одразу порожньо");
+  assert.ok(i < fn.indexOf("tabs.find"), "перед пошуком по вкладках");
+});
