@@ -130,15 +130,26 @@ export function createAgentMode({
     changed(["composer"]);
   }
   /**
-   * Перше читання: середовище, чати й пачка ПАРАЛЕЛЬНО (холодна проба середовища — до ~30 с — не тримає панель і лічильники острівця). Збій середовища не блокує решту;
-   * `loaded` дають лише чати й пачка. → `true`, коли їх прочитано.
+   * Перше читання: середовище, чати й пачка ПАРАЛЕЛЬНО, але чати й пачка застосовуються, щойно прийшли ОБИДВІ, не чекаючи проби середовища (холодна проба — до ~30 с — не тримає
+   * ні спосіб, ні лічильники острівця); середовище застосовується, коли б не прийшло (`startRuntime`). Збій середовища не блокує решту; `loaded` дають лише чати й пачка.
+   * `ui-token` у будь-якому читанні робить контролер мертвим. → `true`, коли чати й пачку прочитано.
    */
+  let rtPending = false;
+  function startRuntime() {
+    if (rtPending || disposed || dead) return;
+    rtPending = true;
+    client.machineGet("runtime").then((v) => {
+      rtPending = false;
+      if (disposed || dead || !v) return;
+      st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();
+    }, (e) => { rtPending = false; if (!disposed) swallow(e); });
+  }
   async function load(withRuntime = true) {
-    const [rt, chats, batch] = await Promise.allSettled([
-      withRuntime ? client.machineGet("runtime") : Promise.resolve(null), client.taskGet(task, "chats"), client.taskGet(task, "batch"),
-    ]);
+    if (withRuntime) startRuntime();
+    const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);
     if (disposed) return false;
-    if (rt.status === "fulfilled" && rt.value) { st.runtime = rt.value; noteSeam(); }
+    for (const r of [chats, batch]) if (r.status === "rejected") swallow(r.reason);
+    if (dead) return false;
     if (chats.status !== "fulfilled" || batch.status !== "fulfilled") return false;
     const c = chats.value, b = batch.value;
     st.way = c.way || "outside";
@@ -164,6 +175,7 @@ export function createAgentMode({
       try {
         for (let i = 0; i < INIT_TRIES && !disposed; i++) {
           if (await load(!st.runtime)) break;
+          if (dead) break;                                        // токен застарів: повтор нічого не дасть, панель покаже рядок «оновіть сторінку»
           st.loadFailed = true;
           changed();
           if (i < INIT_TRIES - 1) await sleep(INIT_RETRY_MS);
@@ -201,7 +213,7 @@ export function createAgentMode({
     dispose() { disposed = true; closeStream(); },
     way: () => st.way,
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
-    hostWanted: () => st.way === "inside" || (!st.loaded && st.loadFailed),
+    hostWanted: () => st.way === "inside" || (!st.loaded && (st.loadFailed || dead)),
     loadFailed: () => !st.loaded && st.loadFailed,
     running: () => st.chat.turnOpen,
     pendingCount: () => st.batch.pending.length,
@@ -245,10 +257,11 @@ export function createAgentMode({
     },
 
     /** Шапка: вкладки способу (йдуть у шапку панелі) і смуга статусів (лише для «Тут»). */
-    leadHTML: () => waysHTML({ way: st.way }),
+    leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),   // спосіб відомий лише після читання чатів: до того вкладки показали б «Зовні» для простору в «Тут»
     statusBarHTML: () => (st.way === "inside" ? statusHTML({ tab: st.tab, counts: st.counts }) : ""),
     /** Тіло: збій першого читання — рядок помилки; середовище не готове — його картка ЗАМІСТЬ чату; інакше чат. Помилка дії — рядком під ним. */
     bodyHTML() {
+      if (!st.loaded && dead) return errorLineHTML("ui-token");           // застарілий токен на першому читанні: рядок «оновіть сторінку», не картка повтору
       if (!st.loaded && st.loadFailed) return loadFailedHTML();           // спосіб невідомий (чати не прочитано): рядок помилки стоїть у хості в будь-якому способі
       if (st.way !== "inside") return "";
       const line = st.error ? errorLineHTML(st.error) : "";
@@ -324,7 +337,7 @@ export function createAgentMode({
         await ensureChat();
         if (!st.stop) await openStream();
         await client.taskPost(task, "send", { text, chat: st.chatId });
-        if (name === "send" && st.text === text) st.text = "";   // очищаємо ПІСЛЯ прийнятої відправки (збій лишає текст), але не те, що дописано за цей час
+        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\s+/, "");   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
         await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }

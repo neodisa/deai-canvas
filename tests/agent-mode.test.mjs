@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
+import { errorLineHTML } from "../app/agent-views.js";
 import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
@@ -324,7 +325,7 @@ test("відправка: збій лишає текст у полі; успіх
   const done = c.act("send");
   c.setText("one and more");                                    // дописано, поки запит у дорозі
   await done;
-  assert.equal(c.state.text, "one and more");
+  assert.equal(c.state.text, "and more", "відправлене зникає, дописане лишається (A-M4)");
 });
 
 test("подвійний клік «Відправити»: другий запит не йде, поки перший у дорозі", async () => {
@@ -512,11 +513,14 @@ test("перше читання: середовище, чати й пачка й
   const f = fake({ runtimeFails: true });
   const base = f.client;
   const slow = { ...base, machineGet: async (p) => { order.push("rt-start"); await new Promise((r) => setTimeout(r, 15)); order.push("rt-end"); return base.machineGet(p); },
-    taskGet: async (t, p) => { order.push(p + "-start"); return base.taskGet(t, p); } };
+    taskGet: async (t, p) => { order.push(p + "-start"); await new Promise((r) => setTimeout(r, 5)); order.push(p + "-end"); return base.taskGet(t, p); } };
   const c = createAgentMode({ client: slow, task: "a", space: "S", sleep: async () => {} });
   await c.init();
+  assert.equal(c.loaded(), true, "`loaded` не чекає проби середовища (A-I3)");
+  await new Promise((r) => setTimeout(r, 40));                  // проба закінчується вже ПІСЛЯ init
   assert.deepEqual(order.slice(0, 3), ["rt-start", "chats-start", "batch-start"], "всі три читання стартують разом, не по черзі");
   assert.ok(order.indexOf("chats-start") < order.indexOf("rt-end") && order.indexOf("batch-start") < order.indexOf("rt-end"), "чати й пачка не чекають кінця читання середовища (I4: Promise.all)");
+  assert.ok(order.indexOf("batch-start") < order.indexOf("chats-end"), "чати й пачка теж читаються разом, не по черзі");
   assert.equal(c.loaded(), true); assert.equal(c.pendingCount(), 1); assert.equal(c.way(), "inside");
   assert.match(c.bodyHTML(), /State unknown/); assert.match(c.bodyHTML(), /rt-recheck/);
 });
@@ -1244,4 +1248,93 @@ test("G2: `ui-token` на читанні пачки робить контрол�
   await c.act("send");
   assert.deepEqual(f.calls.slice(n0), []);
   assert.equal(c.state.error, "ui-token");
+});
+
+// ---- Виправлення після ревʼю Task 10 (фаза A): перше читання не чекає проби середовища; застарілий токен на першому читанні — остаточний; відправка прибирає лише відправлене.
+function gateRuntime(f) {
+  const g = defer(), o = f.client.machineGet;
+  f.client.machineGet = async (...a) => { const r = await o(...a); await g; return r; };
+  return g;
+}
+
+test("A-I3: чати й пачка застосовуються без очікування проби середовища; вкладки способу не бреше до цього", async () => {
+  const f = fake({ way: "inside" });
+  const g = gateRuntime(f);
+  const parts = [];
+  const c = mk(f, { onChange: (p) => parts.push(p) });
+  assert.equal(c.leadHTML(), "", "поки чати не прочитано, спосіб невідомий — вкладок нема");
+  const p = c.init();
+  await tick(); await tick(); await tick();
+  assert.equal(c.loaded(), true);
+  assert.equal(c.way(), "inside");
+  assert.equal(c.pendingCount(), 1);
+  assert.ok(parts.length > 0, "перемальовка без проби середовища");
+  assert.match(c.leadHTML(), /data-agm="ways"/);
+  assert.equal(f.calls.filter((x) => x[0] === "stream").length, 0, "потоку ще нема: середовище не готове");
+  parts.length = 0;
+  g.res(); await p; await tick();
+  assert.equal(c.state.runtime.ready, true);
+  assert.equal(f.calls.filter((x) => x[0] === "stream").length, 1, "прихід середовища відкриває потік");
+  assert.ok(parts.length > 0, "і перемальовує");
+});
+
+test("A-I3: після dispose пізня відповідь середовища нічого не міняє й не викликає", async () => {
+  const f = fake();
+  const g = gateRuntime(f);
+  const parts = [];
+  const c = mk(f, { onChange: (p) => parts.push(p) });
+  const p = c.init();
+  await tick(); await tick(); await tick();
+  c.dispose();
+  parts.length = 0;
+  g.res(); await p; await tick();
+  assert.equal(c.state.runtime, null);
+  assert.deepEqual(parts, []);
+  assert.equal(f.calls.filter((x) => x[0] === "stream").length, 0);
+});
+
+test("A-M3: `ui-token` на першому читанні робить контролер мертвим: без повторів і без картки «Перевірити знову»", async () => {
+  const f = gated(fake());
+  f.fail("get:chats", "ui-token");
+  const c = mk(f);
+  await c.init();
+  assert.equal(f.count("get", "chats"), 1, "жодних повторів");
+  assert.equal(c.state.error, "ui-token");
+  assert.equal(c.hostWanted(), true, "хост із рядком про застарілий токен видно");
+  assert.doesNotMatch(c.bodyHTML(), /agc-fail|rt-recheck/, "картки повтору нема");
+  assert.equal(c.bodyHTML(), errorLineHTML("ui-token"));
+  const n0 = f.calls.length;
+  await c.act("rt-recheck");
+  assert.deepEqual(f.calls.slice(n0), [], "мертвий контролер нічого не просить");
+});
+
+test("A-M4: відправка прибирає лише відправлений початок; дописане за час запиту лишається", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  c.setText("привіт");
+  const g = f.hold("post:send");
+  const a = c.act("send");
+  await tick(); await tick();
+  c.setText("привіт ще");
+  g.res(); await a;
+  assert.equal(c.state.text, "ще");
+});
+
+test("A-M4: змінений (не на початку) текст лишається як є; звичайна відправка очищає поле", async () => {
+  const f = gated(fake());
+  const c = mk(f);
+  await c.init();
+  c.setText("привіт");
+  const g = f.hold("post:send");
+  const a = c.act("send");
+  await tick(); await tick();
+  c.setText("інакше");
+  g.res(); await a;
+  assert.equal(c.state.text, "інакше");
+  const f2 = fake();
+  const d = mk(f2);
+  await d.init();
+  d.setText("привіт"); await d.act("send");
+  assert.equal(d.state.text, "");
 });
