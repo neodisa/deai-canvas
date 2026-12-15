@@ -9642,7 +9642,7 @@ function agmAskTitle(a) {
   const mine = a.space === (spaceNow()?.id ?? '');
   if (!mine) return '';   // назву шукає лише поточний простір: вкладки чи списки чужого простору не читаємо
   const hit = tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)
-    || (mine ? (curTaskList?.tasks || []).find((x) => x.id === a.task) || (homeData?.mine || []).find((x) => x.id === a.task) : null);
+    || (curTaskList?.tasks || []).find((x) => x.id === a.task) || (homeData?.mine || []).find((x) => x.id === a.task);
   return typeof hit?.title === 'string' ? hit.title.trim() : '';
 }
 /** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
