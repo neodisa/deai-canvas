@@ -22,6 +22,19 @@ PERM_TOOL = 'mcp__deai_perm__approve'        # єдине ім'я інструм
 MODES = ('manual', 'acceptEdits', 'plan', 'auto', 'default')
 CAP_S = 120                                  # стеля життя процесу: тест, що забув його зупинити, не лишає сироту надовго
 WRITTEN = '2026-01-01T00:00:00.000Z'
+#: Онук-«хук»: POST на канвас; відповідь (код і тіло) — рядком `http` у журнал фальшивого. Стандартна бібліотека, жодної мережі, крім `127.0.0.1`.
+HTTP_CHILD = (
+    'import json, sys, urllib.error, urllib.request\n'
+    'port, path, body, tag, log = sys.argv[1:6]\n'
+    'req = urllib.request.Request("http://127.0.0.1:%s%s" % (port, path), data=body.encode(), method="POST", headers={"Content-Type": "application/json"})\n'
+    'try:\n'
+    '    r = urllib.request.urlopen(req, timeout=15)\n'
+    '    status, text = r.status, r.read().decode()\n'
+    'except urllib.error.HTTPError as e:\n'
+    '    status, text = e.code, e.read().decode()\n'
+    'except Exception as e:\n'
+    '    status, text = 0, type(e).__name__\n'
+    'open(log, "a", encoding="utf-8").write(json.dumps({"kind": "http", "msg": {"tag": tag, "status": status, "body": text}}) + "\\n")\n')
 
 
 class Aborted(Exception):
@@ -340,6 +353,16 @@ class Fake:
             p = subprocess.Popen(['sleep', '60'], start_new_session=True, stdout=subprocess.DEVNULL)
         if self.bgpid:
             open(self.bgpid, 'w').write(str(p.pid))
+
+    def op_spawn_http(self, op):
+        """Як хук Claude Code: онук цього процесу (через `sh`) шле POST на канвас і чекає відповіді; її код і тіло він дописує в журнал. Порт канваса — `DEAI_PORT` запису
+        моста дозволів у `--mcp-config` (те, що бігун дав справжньому мосту). Без журналу відповіді нікуди писати, тож нічого не робимо."""
+        if not self.logpath:
+            return
+        cfg = json.load(open(self.flag('--mcp-config'), encoding='utf-8'))['mcpServers']['deai_perm']
+        port = str((cfg.get('env') or {}).get('DEAI_PORT', 0))
+        p = subprocess.Popen(['/bin/sh', '-c', '"$@"', 'sh', sys.executable, '-B', '-c', HTTP_CHILD, port, op['path'], json.dumps(op.get('body', {})), op.get('tag', 'x'), self.logpath])
+        p.wait(30)
 
     def op_result(self, op):
         self.close_msg()

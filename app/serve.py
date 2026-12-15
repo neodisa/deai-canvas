@@ -53,6 +53,7 @@ import agent_seen  # «відтоді, як ти дивився»: мітки т
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
 import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
+import own_agent  # упізнавання власного агента канваса за процесом клієнта запиту (A3a)
 import agent_routes  # маршрути `/api/agent/*`: охоронець токена, розбір тіла, SSE
 import agent_runtime  # середовище агента: `claude` (знахідка, версія, вхід)
 import agent_store  # умовчання й індекс чатів агента
@@ -7360,6 +7361,28 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _own_agent(self):
+        """Запит прийшов від власного агента канваса (A3a)? → `{space, task, running}` його чату чи `None`. Клієнт — нащадок живого процесу `claude`, який
+        канвас сам запустив (порт клієнта → pid → батьки). Мапу таких процесів хаб будує на КОЖЕН запит із тих, що живі зараз, і її не кешуємо: pid агента, що
+        вийшов, міг дістатися чужому процесові. Лише для `/api/autosync` і маршруту удару хука; вузла агента ще нема чи збій — `None`, тобто поведінка «як досі»."""
+        a = _AGENT
+        if a is None:
+            return None
+        try:
+            return own_agent.identify(self.client_address, self.server.server_address[1], a.own_agents())
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _own_autosync(self, own):
+        """`/api/autosync` від власного агента: діє на ЗАДАЧУ АГЕНТА. Хід іде — кінцевий синк ходу (A2) зробить те саме, тож тут нічого не робимо;
+        інакше (хук фонового процесу, простій) — коміт і синк задачі агента зараз."""
+        if own['running']:
+            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}
+        a = _AGENT
+        row = a.host.task(own['space'], own['task']) if a is not None else None
+        out = _autosync_task(own['task'], row, own['space']) if row else None
+        return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}
+
     def _agent_guard(self, stream=False, token=None):
         ok, why = agent_routes.guard(self.headers, UI_TOKEN, self.server.server_address[1], stream=stream, query_token=token)
         if not ok:      # тіло POST до цього місця вже вичитане `do_POST`, GET тіла не має: `_drain_body` тут завис би
@@ -9962,6 +9985,12 @@ class Handler(SimpleHTTPRequestHandler):
         `.git` (`_ai_commit_space`), далі крок відправки — для ПОТОЧНОЇ задачі цього простору, лише коли в модулі ввімкнено autosync.
         Відповідь додатково несе `ai_tasks`. `cwd` поза просторами — `reason: "no-space"`; простір без поточної задачі — `reason:
         "no-task"` (хук мовчить на обох). З тіла береться лише `cwd`."""
+        # Власний агент канваса (A5, спека A3a): хук БЕЗ названої задачі діє на ЗАДАЧУ АГЕНТА, а не на відкриту на екрані. Виклик, що називає задачу
+        # (`/t/<id>/…` чи `X-Canvas-Task`, як в MCP-інструмента `sync`), лишається як є: він синкає названу задачу негайно, хто б його не слав.
+        own = Handler._own_agent(self) if self._task_override is None else None
+        if own is not None:
+            self._send_json(self._own_autosync(own))
+            return
         # Режим «за шляхом» (див. докстрінг): задачу запит не назвав, у тілі є `cwd`. З тіла — лише `cwd`; простір запиту стає знайденим.
         cwd = payload.get('cwd')
         by_path = self._task_override is None and isinstance(cwd, str) and bool(cwd)
@@ -10700,7 +10729,7 @@ class Handler(SimpleHTTPRequestHandler):
             sess = agent_state.session_of(payload)
             # «Працює» — запит дизайнера (`prompt`); старт сесії — лише в клієнта, що іншої події не має (Cursor, Copilot): відкрите
             # вікно агента ще не робота, а Stop погасив би удар лише після ходу, якого не було.
-            if event == 'prompt' or 'prompt' not in agent_state.CLIENTS[client]:
+            if (event == 'prompt' or 'prompt' not in agent_state.CLIENTS[client]) and Handler._own_agent(self) is None:      # удар власного агента — не зовнішній агент (A8a)
                 self._hook_beat(entry, sess, 'in_progress', stop=client in agent_state.STOP_CLIENTS)
             # Гайд — ДО рядків: `build` позначає теми «баченими»; збій гайда (500) не сміє позначити те, чого сесія не отримала.
             guide = agent_guide.render_live(self._live_guide(entry, version, agent_state.file_mark(entry, version))) if event == 'start' else None

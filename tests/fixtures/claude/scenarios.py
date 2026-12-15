@@ -3,7 +3,7 @@
 
 Сценарій — JSON: `turns` (хід за ходом; i-й рядок користувача грає i-й хід, останній повторюється), `init` (перекриття полів `system/init`), `init_at`
 (`turn` — типово — чи `start`), `resume` (`gone`: сесії нема), `ignore_int`, `ignore_term`, `int_delay` (секунд до виходу після SIGINT), `denials` (у `result` є відмовлені виклики). Дії ходу: `text`, `thinking`, `tool` (`permission: true` кличе міст),
-`ask`, `wait` (до SIGINT), `hold` (до файла `<журнал>.release`), `sleep`, `crash`, `no_result`, `raw`, `huge`, `unknown`, `account`, `rate`, `bgshell`, `result` (помилка ходу).
+`ask`, `wait` (до SIGINT), `hold` (до файла `<журнал>.release`), `sleep`, `crash`, `no_result`, `raw`, `huge`, `unknown`, `account`, `rate`, `bgshell`, `spawn_http` (онук через `sh` шле POST на канвас, як хук; відповідь — рядок `http` у журнал; див. `hook_calls`), `result` (помилка ходу).
 """
 import json
 import os
@@ -68,6 +68,14 @@ SCENARIOS = {
     # Файл-мітка лишається на диску, тож затримка одноразова на журнал: другий запуск із тим самим журналом уже не тримає хід.
     'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},
 }
+
+
+def hook_calls(space):
+    """Хід, у якому «хуки» агента (онуки через `sh`) б'ють по канвасу: `/api/autosync` і удар хука `prompt` простору `space`; відповіді лягають у журнал
+    (рядки `kind: http`). Хід закінчується текстом, коли обидва виклики відповіли."""
+    return {'turns': [[{'op': 'spawn_http', 'path': '/api/autosync', 'body': {}, 'tag': 'autosync'},
+                       {'op': 'spawn_http', 'path': '/api/agent-state/claude/prompt/' + space, 'body': {'session_id': 'hook-sess'}, 'tag': 'beat'},
+                       text('Done.')]]}
 
 
 def write_scenario(dirpath, name_or_dict):
