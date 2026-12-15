@@ -600,7 +600,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `app/agent_discover.py`, `tests/test_agent_discover.py`. **Dedicated reviewer:** yes (it reads files of the designer's Claude Code outside the repo).
 
-`discover(home, space_path, port)` returns `{hooks: [{source, event, matcher, command, canvas}], plugins: [{id, events}], skills: [{name, source, desc}]}`. It only reads: user settings (`~/.claude/settings.json`), the space's project and local settings, enabled plugins (`enabledPlugins` of those three files, a later file wins) that are installed, their hooks and their skills, and the user's skills. `home` is a parameter: the host passes the same `expanduser('~')` the rest of `serve.py` uses, and every test passes a temporary home. Every read is bounded: file sizes (settings and plugin JSON 256 KiB, `SKILL.md` header 8 KiB and a 10 MiB ceiling, a script 64 KiB), counts (200 hooks, 100 plugins, 600 skills, three scripts per command) and string lengths. Only regular files are opened (a named pipe would hang a read). A plugin path from `installed_plugins.json` must stay inside `~/.claude/plugins`.
+`discover(home, space_path, port)` returns `{hooks: [{source, event, matcher, command, canvas}], plugins: [{id, events}], skills: [{name, source, desc}]}`. It only reads: user settings (`~/.claude/settings.json`), the space's project and local settings, enabled plugins (`enabledPlugins` of those three files, a later file wins) that are installed, their hooks and their skills, and the user's skills. `home` is a parameter: the host passes the same `expanduser('~')` the rest of `serve.py` uses, and every test passes a temporary home. Every read is bounded: file sizes (settings and plugin JSON 256 KiB, `SKILL.md` header 8 KiB and a 10 MiB ceiling, a script 64 KiB), counts (200 hooks, 100 plugins, 600 skills found, 2000 skill folders opened per search, three scripts per command) and string lengths. Only regular files are opened (a named pipe would hang a read). A plugin path from `installed_plugins.json` must stay inside `~/.claude/plugins`.
 
 The «Канвас» mark is generic: a hook is marked when its command, or a script file the command names (absolute, `~/`, `$HOME`, `$CLAUDE_PROJECT_DIR`, a known script extension, within the size cap), contains a path of this canvas's API (`/api/autosync`, `/api/agent-state/`, `/api/claude-status`) or `localhost`/`127.0.0.1`/`[::1]` with the canvas port (not a longer number). The module names no team, skill or product; a test greps it for that. A test also proves every listed path is a real route of `serve.py`.
 
@@ -921,6 +921,21 @@ class Plugins(Machine):
         put(os.path.join(self.pl, 'a', '1.0.0', 'hooks', 'hooks.json'), {'hooks': {'Stop': [hook('x')]}})     # `cache/../a` — тека поруч із кешем
         self.assertEqual(self.found()['plugins'], [])
 
+    def test_a_broken_entry_in_the_cache_does_not_hide_the_plugin(self):
+        self.settings({'enabledPlugins': {'p1@mk': True}})
+        self.plugin('p1@mk', hooks={'Stop': [hook('x')]}, skills={'s': '---\ndescription: d\n---\n'}, installed=False)
+        base = os.path.join(self.pl, 'cache', 'mk', 'p1')
+        os.symlink('loop', os.path.join(base, 'loop'))                         # посилання саме на себе: `is_dir()` і `stat()` кидають `OSError`
+        got = self.found()
+        self.assertEqual(got['plugins'], [{'id': 'p1@mk', 'events': ['Stop']}])
+        self.assertEqual([x['name'] for x in got['skills']], ['p1:s'])
+
+    def test_the_modification_time_of_an_entry_that_cannot_be_read_is_zero(self):
+        class Gone:
+            def stat(self):
+                raise OSError('vanished')
+        self.assertEqual(ab._mtime(Gone()), 0.0)
+
     def test_hooks_declared_in_the_manifest_count_inline_or_by_a_relative_path(self):
         self.settings({'enabledPlugins': {'a@mk': True, 'b@mk': True, 'c@mk': True}})
         self.plugin('a@mk', manifest={'name': 'a', 'hooks': {'Stop': [hook('x')]}})
@@ -1085,6 +1100,36 @@ class Skills(Machine):
         self.assertEqual(len(self.found()['skills']), ab.SKILLS_FOUND_MAX)
         self.assertEqual(len({s['name'] for s in self.found()['skills']}), ab.SKILLS_FOUND_MAX)
 
+    def test_the_number_of_skill_folders_one_search_opens_is_bounded_even_when_they_add_nothing(self):
+        for pid in ('p1@mk', 'p2@mk'):
+            self.plugin(pid, skills={'f%02d' % i: '---\nname: dup\n---\n' for i in range(10)})       # усі десять — те саме імʼя: у список іде одне
+        self.settings({'enabledPlugins': {'p1@mk': True, 'p2@mk': True}})
+        real = ab._read_head
+        with mock.patch.object(ab, 'SKILLS_READ_MAX', 5), mock.patch.object(ab, '_read_head', side_effect=real) as seen:
+            got = self.found()['skills']
+        self.assertEqual(seen.call_count, 5)
+        self.assertEqual([x['name'] for x in got], ['p1:dup'], 'що знайдено до межі, лишається в списку')
+
+    def test_a_root_is_not_even_scanned_once_the_limit_is_spent(self):
+        for i in range(3):
+            skill(os.path.join(self.cl, 'skills'), 'u%d' % i, '---\ndescription: d\n---\n')
+        self.plugin('p1@mk', skills={'x': '---\ndescription: d\n---\n'})
+        self.settings({'enabledPlugins': {'p1@mk': True}})
+        scanned = []
+        real = os.scandir
+
+        def spy(path, *a, **k):
+            scanned.append(str(path))
+            return real(path, *a, **k)
+        with mock.patch.object(ab, 'SKILLS_READ_MAX', 3), mock.patch.object(ab.os, 'scandir', side_effect=spy):
+            got = self.found()['skills']
+        self.assertEqual([x['name'] for x in got], ['u0', 'u1', 'u2'])
+        self.assertFalse([p for p in scanned if os.sep + 'p1' + os.sep in p and p.endswith('skills')], scanned)
+
+    def test_the_read_limit_lies_between_the_found_cap_and_five_thousand(self):
+        self.assertGreater(ab.SKILLS_READ_MAX, ab.SKILLS_FOUND_MAX)
+        self.assertLessEqual(ab.SKILLS_READ_MAX, 5000)
+
 
 class ReadOnly(Machine):
     def seed(self):
@@ -1172,6 +1217,7 @@ SCAN_MAX = 2000             # скільки записів теки перег�
 HOOKS_MAX = 200
 PLUGINS_MAX = 100
 SKILLS_FOUND_MAX = 600
+SKILLS_READ_MAX = 2000       # скільки тек скілів відкриває ОДИН пошук разом по всіх коренях: повтори й теки без назви в `SKILLS_FOUND_MAX` не рахуються, а читання їх — так
 CMD_MAX = 400
 FIELD_MAX = 120
 DESC_MAX = 300
@@ -1309,7 +1355,7 @@ def _inside(path, root):
 
 
 def _settings_files(home, space_path):
-    """`[(джерело, шлях)]` у порядку Claude Code: ваші налаштування, потім проєкт і локальні налаштування ПРОСТОРУ."""
+    """`[(джерело, шлях)]` у порядку Claude Code: ваші налаштування, потім проєкт і локальні налаштування ПРОСТОРУ. Файл-посилання, що виходить за межі простору, читається так само, як його читає Claude Code: список показує те, що справді запуститься."""
     out = [('user', os.path.join(home, '.claude', 'settings.json'))]
     if isinstance(space_path, str) and os.path.isabs(space_path):
         out += [('project', os.path.join(space_path, '.claude', 'settings.json')), ('local', os.path.join(space_path, '.claude', 'settings.local.json'))]
@@ -1330,8 +1376,8 @@ def _install_path(home, pid, inst):
     base = os.path.join(pdir, 'cache', market, name)
     try:
         with os.scandir(base) as it:
-            subs = [e for e in itertools.islice(it, SCAN_MAX) if e.is_dir()]
-        subs.sort(key=lambda e: (e.stat().st_mtime, e.name))
+            subs = [e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)]
+        subs.sort(key=lambda e: (_mtime(e), e.name))
     except OSError:
         return None
     return os.path.realpath(subs[-1].path) if subs and _inside(subs[-1].path, pdir) else None
@@ -1412,6 +1458,13 @@ def _is_dir(e):
         return False
 
 
+def _mtime(e):
+    try:
+        return e.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _skill_of(e, prefix, source, seen):
     """Скіл з однієї теки (`SKILL.md` у межах `SKILL_FILE_MAX`; назва з шапки чи з теки) або `None`."""
     md = os.path.join(e.path, 'SKILL.md')
@@ -1425,15 +1478,18 @@ def _skill_of(e, prefix, source, seen):
     return None
 
 
-def _skills_in(root, prefix, source, out, seen):
+def _skills_in(root, prefix, source, out, seen, budget):
+    if budget[0] <= 0:
+        return
     try:
         with os.scandir(root) as it:
             entries = sorted((e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)), key=lambda e: e.name)
     except OSError:
         return
     for e in entries:
-        if len(out) >= SKILLS_FOUND_MAX:
+        if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:
             return
+        budget[0] -= 1
         try:
             item = _skill_of(e, prefix, source, seen)
         except Exception:  # noqa: BLE001 — одна зіпсована тека скіла пропускається, решта лишається в списку
@@ -1445,10 +1501,10 @@ def _skills_in(root, prefix, source, out, seen):
 
 def found_skills(home, space_path, plugins=None):
     """Скіли, які Claude Code завантажив би для цього дизайнера: ваші (`~/.claude/skills`) і скіли увімкнених плагінів (`<плагін>:<скіл>`)."""
-    out, seen = [], set()
-    _skills_in(os.path.join(home, '.claude', 'skills'), '', 'user', out, seen)
+    out, seen, budget = [], set(), [SKILLS_READ_MAX]
+    _skills_in(os.path.join(home, '.claude', 'skills'), '', 'user', out, seen, budget)
     for p in enabled_plugins(home, space_path) if plugins is None else plugins:
-        _skills_in(os.path.join(p['path'], 'skills'), p['name'] + ':', 'plugin:' + p['name'], out, seen)
+        _skills_in(os.path.join(p['path'], 'skills'), p['name'] + ':', 'plugin:' + p['name'], out, seen, budget)
     return out
 
 
@@ -1489,10 +1545,10 @@ Expected: `OK`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" discover-regular-follows-fifo discover-no-size-cap discover-skill-file-cap discover-skill-file-cap-constant discover-read-json-narrow-except discover-settings-file-failure-aborts discover-plugin-failure-aborts discover-plugin-hooks-failure-aborts discover-skill-entry-failure-aborts discover-is-dir-failure-aborts discover-installed-read-per-plugin discover-scan-unbounded discover-head-unbounded discover-unclean-text discover-no-field-cap discover-hooks-no-cap discover-command-uncapped discover-nonshell-kind-hidden discover-no-local-settings discover-relative-space-path discover-install-path-escapes discover-cache-symlink-escapes discover-cache-oldest-version discover-cache-part-unchecked discover-plugin-state-truthy discover-plugin-id-unchecked discover-plugins-no-cap discover-plugin-earlier-wins discover-manifest-hooks-escape discover-plugin-without-hooks-listed discover-frontmatter-no-blocks discover-frontmatter-quotes-kept discover-frontmatter-last-key-wins discover-skill-name-unchecked discover-skill-repeats discover-skills-no-cap discover-desc-uncapped discover-plugin-skill-unprefixed discover-project-dir-unknown canvas-paths-ignored canvas-port-prefix canvas-any-port canvas-script-uncapped canvas-script-outside-roots-read canvas-script-any-extension canvas-script-count canvas-script-tilde
+python3 -B "$MUT/mutate.py" discover-regular-follows-fifo discover-no-size-cap discover-skill-file-cap discover-skill-file-cap-constant discover-read-json-narrow-except discover-settings-file-failure-aborts discover-plugin-failure-aborts discover-plugin-hooks-failure-aborts discover-skill-entry-failure-aborts discover-is-dir-failure-aborts discover-installed-read-per-plugin discover-scan-unbounded discover-head-unbounded discover-unclean-text discover-no-field-cap discover-hooks-no-cap discover-command-uncapped discover-nonshell-kind-hidden discover-no-local-settings discover-relative-space-path discover-install-path-escapes discover-cache-symlink-escapes discover-cache-oldest-version discover-cache-part-unchecked discover-plugin-state-truthy discover-plugin-id-unchecked discover-plugins-no-cap discover-plugin-earlier-wins discover-manifest-hooks-escape discover-plugin-without-hooks-listed discover-frontmatter-no-blocks discover-frontmatter-quotes-kept discover-frontmatter-last-key-wins discover-skill-name-unchecked discover-skill-repeats discover-skills-no-cap discover-skills-read-unbounded discover-skills-root-scanned-past-the-limit discover-skills-read-constant discover-cache-dir-unguarded discover-cache-mtime-unguarded discover-desc-uncapped discover-plugin-skill-unprefixed discover-project-dir-unknown canvas-paths-ignored canvas-port-prefix canvas-any-port canvas-script-uncapped canvas-script-outside-roots-read canvas-script-any-extension canvas-script-count canvas-script-tilde
 ```
 
-Expected: every line `killed`, then `rows: 47, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 52, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -4736,7 +4792,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 201, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 206, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -4873,7 +4929,12 @@ _ROWS = [
     ('discover-frontmatter-last-key-wins', D, 'out.setdefault(key, val)', 'out[key] = val', P(DIS)),
     ('discover-skill-name-unchecked', D, "fm.get('name') if valid_name(fm.get('name')) else e.name", "fm.get('name') or e.name", P(DIS)),
     ('discover-skill-repeats', D, 'if valid_name(name) and name not in seen:', 'if valid_name(name):', P(DIS)),
-    ('discover-skills-no-cap', D, 'if len(out) >= SKILLS_FOUND_MAX:\n            return', 'pass', P(DIS)),
+    ('discover-skills-no-cap', D, 'if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:', 'if budget[0] <= 0:', P(DIS)),
+    ('discover-skills-read-unbounded', D, 'if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:', 'if len(out) >= SKILLS_FOUND_MAX:', P(DIS)),
+    ('discover-skills-root-scanned-past-the-limit', D, '    if budget[0] <= 0:\n        return\n    try:\n        with os.scandir(root) as it:', '    try:\n        with os.scandir(root) as it:', P(DIS)),
+    ('discover-skills-read-constant', D, 'SKILLS_READ_MAX = 2000', 'SKILLS_READ_MAX = 10 ** 6', P(DIS)),
+    ('discover-cache-dir-unguarded', D, 'subs = [e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)]', 'subs = [e for e in itertools.islice(it, SCAN_MAX) if e.is_dir()]', P(DIS)),
+    ('discover-cache-mtime-unguarded', D, 'return e.stat().st_mtime\n    except OSError:', 'return e.stat().st_mtime\n    except ZeroDivisionError:', P(DIS)),
     ('discover-desc-uncapped', D, "_one(fm.get('description'), DESC_MAX)", "_one(fm.get('description'), 10 ** 6)", P(DIS)),
     ('discover-plugin-skill-unprefixed', D, "p['name'] + ':', 'plugin:' + p['name']", "'', 'plugin:' + p['name']", P(DIS)),
     ('discover-project-dir-unknown', D, "subs = {'CLAUDE_PROJECT_DIR': space_path} if isinstance(space_path, str) else {}", 'subs = {}', P(DIS)),
@@ -5207,7 +5268,12 @@ if __name__ == '__main__':
 | `discover-frontmatter-last-key-wins` | `app/agent_discover.py` | `out.setdefault(key, val)` | `test_agent_discover.py` |
 | `discover-skill-name-unchecked` | `app/agent_discover.py` | `fm.get('name') if valid_name(fm.get('name')) else e.name` | `test_agent_discover.py` |
 | `discover-skill-repeats` | `app/agent_discover.py` | `if valid_name(name) and name not in seen:` | `test_agent_discover.py` |
-| `discover-skills-no-cap` | `app/agent_discover.py` | `if len(out) >= SKILLS_FOUND_MAX: return` | `test_agent_discover.py` |
+| `discover-skills-no-cap` | `app/agent_discover.py` | `if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:` (drops the found-cap half) | `test_agent_discover.py` |
+| `discover-skills-read-unbounded` | `app/agent_discover.py` | `if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:` (drops the read-budget half) | `test_agent_discover.py` |
+| `discover-skills-root-scanned-past-the-limit` | `app/agent_discover.py` | `if budget[0] <= 0: return` before the scan of a root | `test_agent_discover.py` |
+| `discover-skills-read-constant` | `app/agent_discover.py` | `SKILLS_READ_MAX = 2000` | `test_agent_discover.py` |
+| `discover-cache-dir-unguarded` | `app/agent_discover.py` | `if _is_dir(e)` in `_install_path` | `test_agent_discover.py` |
+| `discover-cache-mtime-unguarded` | `app/agent_discover.py` | `return e.stat().st_mtime except OSError:` | `test_agent_discover.py` |
 | `discover-desc-uncapped` | `app/agent_discover.py` | `_one(fm.get('description'), DESC_MAX)` | `test_agent_discover.py` |
 | `discover-plugin-skill-unprefixed` | `app/agent_discover.py` | `p['name'] + ':', 'plugin:' + p['name']` | `test_agent_discover.py` |
 | `discover-project-dir-unknown` | `app/agent_discover.py` | `subs = {'CLAUDE_PROJECT_DIR': space_path} if isinstance(space_path, s…` | `test_agent_discover.py` |

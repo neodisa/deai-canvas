@@ -18,6 +18,7 @@ SCAN_MAX = 2000             # скільки записів теки перег�
 HOOKS_MAX = 200
 PLUGINS_MAX = 100
 SKILLS_FOUND_MAX = 600
+SKILLS_READ_MAX = 2000       # скільки тек скілів відкриває ОДИН пошук разом по всіх коренях: повтори й теки без назви в `SKILLS_FOUND_MAX` не рахуються, а читання їх — так
 CMD_MAX = 400
 FIELD_MAX = 120
 DESC_MAX = 300
@@ -155,7 +156,7 @@ def _inside(path, root):
 
 
 def _settings_files(home, space_path):
-    """`[(джерело, шлях)]` у порядку Claude Code: ваші налаштування, потім проєкт і локальні налаштування ПРОСТОРУ."""
+    """`[(джерело, шлях)]` у порядку Claude Code: ваші налаштування, потім проєкт і локальні налаштування ПРОСТОРУ. Файл-посилання, що виходить за межі простору, читається так само, як його читає Claude Code: список показує те, що справді запуститься."""
     out = [('user', os.path.join(home, '.claude', 'settings.json'))]
     if isinstance(space_path, str) and os.path.isabs(space_path):
         out += [('project', os.path.join(space_path, '.claude', 'settings.json')), ('local', os.path.join(space_path, '.claude', 'settings.local.json'))]
@@ -176,8 +177,8 @@ def _install_path(home, pid, inst):
     base = os.path.join(pdir, 'cache', market, name)
     try:
         with os.scandir(base) as it:
-            subs = [e for e in itertools.islice(it, SCAN_MAX) if e.is_dir()]
-        subs.sort(key=lambda e: (e.stat().st_mtime, e.name))
+            subs = [e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)]
+        subs.sort(key=lambda e: (_mtime(e), e.name))
     except OSError:
         return None
     return os.path.realpath(subs[-1].path) if subs and _inside(subs[-1].path, pdir) else None
@@ -258,6 +259,13 @@ def _is_dir(e):
         return False
 
 
+def _mtime(e):
+    try:
+        return e.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _skill_of(e, prefix, source, seen):
     """Скіл з однієї теки (`SKILL.md` у межах `SKILL_FILE_MAX`; назва з шапки чи з теки) або `None`."""
     md = os.path.join(e.path, 'SKILL.md')
@@ -271,15 +279,18 @@ def _skill_of(e, prefix, source, seen):
     return None
 
 
-def _skills_in(root, prefix, source, out, seen):
+def _skills_in(root, prefix, source, out, seen, budget):
+    if budget[0] <= 0:
+        return
     try:
         with os.scandir(root) as it:
             entries = sorted((e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)), key=lambda e: e.name)
     except OSError:
         return
     for e in entries:
-        if len(out) >= SKILLS_FOUND_MAX:
+        if len(out) >= SKILLS_FOUND_MAX or budget[0] <= 0:
             return
+        budget[0] -= 1
         try:
             item = _skill_of(e, prefix, source, seen)
         except Exception:  # noqa: BLE001 — одна зіпсована тека скіла пропускається, решта лишається в списку
@@ -291,10 +302,10 @@ def _skills_in(root, prefix, source, out, seen):
 
 def found_skills(home, space_path, plugins=None):
     """Скіли, які Claude Code завантажив би для цього дизайнера: ваші (`~/.claude/skills`) і скіли увімкнених плагінів (`<плагін>:<скіл>`)."""
-    out, seen = [], set()
-    _skills_in(os.path.join(home, '.claude', 'skills'), '', 'user', out, seen)
+    out, seen, budget = [], set(), [SKILLS_READ_MAX]
+    _skills_in(os.path.join(home, '.claude', 'skills'), '', 'user', out, seen, budget)
     for p in enabled_plugins(home, space_path) if plugins is None else plugins:
-        _skills_in(os.path.join(p['path'], 'skills'), p['name'] + ':', 'plugin:' + p['name'], out, seen)
+        _skills_in(os.path.join(p['path'], 'skills'), p['name'] + ':', 'plugin:' + p['name'], out, seen, budget)
     return out
 
 

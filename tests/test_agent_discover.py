@@ -310,6 +310,21 @@ class Plugins(Machine):
         put(os.path.join(self.pl, 'a', '1.0.0', 'hooks', 'hooks.json'), {'hooks': {'Stop': [hook('x')]}})     # `cache/../a` — тека поруч із кешем
         self.assertEqual(self.found()['plugins'], [])
 
+    def test_a_broken_entry_in_the_cache_does_not_hide_the_plugin(self):
+        self.settings({'enabledPlugins': {'p1@mk': True}})
+        self.plugin('p1@mk', hooks={'Stop': [hook('x')]}, skills={'s': '---\ndescription: d\n---\n'}, installed=False)
+        base = os.path.join(self.pl, 'cache', 'mk', 'p1')
+        os.symlink('loop', os.path.join(base, 'loop'))                         # посилання саме на себе: `is_dir()` і `stat()` кидають `OSError`
+        got = self.found()
+        self.assertEqual(got['plugins'], [{'id': 'p1@mk', 'events': ['Stop']}])
+        self.assertEqual([x['name'] for x in got['skills']], ['p1:s'])
+
+    def test_the_modification_time_of_an_entry_that_cannot_be_read_is_zero(self):
+        class Gone:
+            def stat(self):
+                raise OSError('vanished')
+        self.assertEqual(ab._mtime(Gone()), 0.0)
+
     def test_hooks_declared_in_the_manifest_count_inline_or_by_a_relative_path(self):
         self.settings({'enabledPlugins': {'a@mk': True, 'b@mk': True, 'c@mk': True}})
         self.plugin('a@mk', manifest={'name': 'a', 'hooks': {'Stop': [hook('x')]}})
@@ -473,6 +488,36 @@ class Skills(Machine):
             skill(root, 's%04d' % i, '---\ndescription: d\n---\n')
         self.assertEqual(len(self.found()['skills']), ab.SKILLS_FOUND_MAX)
         self.assertEqual(len({s['name'] for s in self.found()['skills']}), ab.SKILLS_FOUND_MAX)
+
+    def test_the_number_of_skill_folders_one_search_opens_is_bounded_even_when_they_add_nothing(self):
+        for pid in ('p1@mk', 'p2@mk'):
+            self.plugin(pid, skills={'f%02d' % i: '---\nname: dup\n---\n' for i in range(10)})       # усі десять — те саме імʼя: у список іде одне
+        self.settings({'enabledPlugins': {'p1@mk': True, 'p2@mk': True}})
+        real = ab._read_head
+        with mock.patch.object(ab, 'SKILLS_READ_MAX', 5), mock.patch.object(ab, '_read_head', side_effect=real) as seen:
+            got = self.found()['skills']
+        self.assertEqual(seen.call_count, 5)
+        self.assertEqual([x['name'] for x in got], ['p1:dup'], 'що знайдено до межі, лишається в списку')
+
+    def test_a_root_is_not_even_scanned_once_the_limit_is_spent(self):
+        for i in range(3):
+            skill(os.path.join(self.cl, 'skills'), 'u%d' % i, '---\ndescription: d\n---\n')
+        self.plugin('p1@mk', skills={'x': '---\ndescription: d\n---\n'})
+        self.settings({'enabledPlugins': {'p1@mk': True}})
+        scanned = []
+        real = os.scandir
+
+        def spy(path, *a, **k):
+            scanned.append(str(path))
+            return real(path, *a, **k)
+        with mock.patch.object(ab, 'SKILLS_READ_MAX', 3), mock.patch.object(ab.os, 'scandir', side_effect=spy):
+            got = self.found()['skills']
+        self.assertEqual([x['name'] for x in got], ['u0', 'u1', 'u2'])
+        self.assertFalse([p for p in scanned if os.sep + 'p1' + os.sep in p and p.endswith('skills')], scanned)
+
+    def test_the_read_limit_lies_between_the_found_cap_and_five_thousand(self):
+        self.assertGreater(ab.SKILLS_READ_MAX, ab.SKILLS_FOUND_MAX)
+        self.assertLessEqual(ab.SKILLS_READ_MAX, 5000)
 
 
 class ReadOnly(Machine):
