@@ -11387,7 +11387,7 @@ A turn that the hub has handed to `_start` is SEALED for other chats: a send fro
 
 ### Step 1: write the failing tests
 
-Three files. `tests/test_agent_batch.py` (7 new tests): `queue(..., sealed={id})` makes a new turn instead of merging, the merge goes into the LAST unsealed queued turn, without `sealed` nothing changes, `cancel_queued(sealed=...)` takes the last unsealed turn (all sealed: the last queued one, as before). `tests/test_agent_hub.py` (9 new tests, all driven by a fake chat whose `open` BLOCKS on an Event the test controls, so there is no sleep-as-sync): another chat in the window gets its own turn and its text never reaches the first process (red on the old code); the same chat in the window still merges (a regression guard, green on the old code too); a cancel in the window takes the new turn and the starting one runs (red on the old code); the cancel hands the starting turn to the store as sealed (white-box on purpose, see the decisions); a send from another chat while the owner chat is going away gets its own turn; an empty send from another chat in the window is refused and makes no turn; a fresh hub has taken the process stamp; a cancel with only the starting turn queued still takes it; the store call of `send` runs under the hub lock. `tests/agent-mode.test.mjs` (1 new test): with two queued turns the queue row shows the last one.
+Three files. `tests/test_agent_batch.py` (7 new tests): `queue(..., sealed={id})` makes a new turn instead of merging, the merge goes into the LAST unsealed queued turn, without `sealed` nothing changes, `cancel_queued(sealed=...)` takes the last unsealed turn (all sealed: the last queued one, as before). `tests/test_agent_hub.py` (9 new tests, all driven by a fake chat whose `open` BLOCKS on an Event the test controls, so there is no sleep-as-sync): another chat in the window gets its own turn and its text never reaches the first process (red on the old code); the same chat in the window still merges (a regression guard, green on the old code too); a cancel in the window takes the new turn and the starting one runs (red on the old code); the cancel hands the starting turn to the store as sealed (white-box on purpose, see the decisions); a send from another chat while the owner chat is going away gets its own turn; an empty send from another chat in the window is refused and makes no turn; a fresh hub has taken the process stamp; a cancel with only the starting turn queued still takes it; the store call of `send` runs under the hub lock. The existing `test_empty_send_refused` gains one assertion (no chat is left behind; green on the old code, see B2). `tests/agent-mode.test.mjs` (1 new test): with two queued turns the queue row shows the last one.
 
 **Edit 1: `tests/test_agent_batch.py`.** Find this text (it occurs exactly once):
 
@@ -11636,6 +11636,21 @@ and replace it with:
     def test_a_queue_cancelled_while_the_turn_is_starting_ends_as_cancelled_without_a_crash(self):
 ```
 
+
+**Edit 2: `tests/test_agent_hub.py`.** Find this text (it occurs exactly once):
+
+```python
+            hub.send('s', 't', '   ')
+        self.assertEqual(c.exception.code, 'empty')
+```
+
+and replace it with:
+
+```python
+            hub.send('s', 't', '   ')
+        self.assertEqual(c.exception.code, 'empty')
+        self.assertEqual(hub.index.list('s', 't'), [], 'порожня відправка не заводить порожнього чату')
+```
 
 **Edit 1: `tests/agent-mode.test.mjs`.** Find this text (it occurs exactly once):
 
@@ -11915,12 +11930,12 @@ The A3 row (append it to plan A3's table; its test command is plan A3's `U('agen
 'panel-queued-first': ('app/agent-mode.js', 'st.batch.turns.findLast((t) => t.state === "queued")', 'st.batch.turns.find((t) => t.state === "queued")', U('agent-mode')),
 ````
 
-Run each of the ten rows in the foreground (A2 rows with the A2 runner, the panel row with the A3 runner); every line must be `killed`. Then `--anchors` on the A2, A3 and A4 tables: 0 bad (the A2 table becomes 506 rows).
+Run each of the ten rows in the foreground (A2 rows with the A2 runner, the panel row with the A3 runner); every line must be `killed`. Run the older rows `hub-send-without-anything` and `hub-empty-turn-is-sent` again too: `killed`. Then `--anchors` on the A2, A3 and A4 tables: 0 bad (the A2 table becomes 506 rows).
 
 ### Decisions of the two reviews (all applied unless stated)
 
 - **B1 (important).** `_sealed` with no live owner entry used to return `()`, so a cross-chat send merged into a doomed turn and B's text was lost. Now `{rid}` when `owner is None or owner.id != chat_id`. Test: a held `_spawn`, `e.deleting = True`, send A, send B: B has its own turn and runs. Row `hub-sealed-ignores-missing-owner`.
-- **B2.** The empty send described above (`HubError('empty')`); the panel's `canSend` enables Send with an empty composer while any turn is queued, which is how it was reachable. Row `hub-empty-send-into-sealed-turn`.
+- **B2.** The empty send described above (`HubError('empty')`); the panel's `canSend` enables Send with an empty composer while any turn is queued, which is how it was reachable. Row `hub-empty-send-into-sealed-turn`. The second check under the lock made the first one (before `new_chat`) look redundant: the full A4 gate left the older row `hub-send-without-anything` SURVIVED, because without the first check the send is still refused but a phantom chat has been created. The code was right and the test was missing: `test_empty_send_refused` now asserts that no chat exists afterwards (commit `7a567211`), and the row is killed again.
 - **B3.** `agent_batch.own_stamp()` is warmed in `Hub.__init__`; the cost of the file write under the hub lock is stated in the lock comment. Test: a spy proves that a constructed hub has called it. Row `hub-stamp-not-warmed`.
 - **B4.** The lock proof does not use `_is_owned`: in the spy, a second thread tries `hub._lock.acquire(blocking=False)` and must get `False` (it releases the lock if it got it). `hub-send-queue-outside-lock` stays killed.
 - **B5 (semantics note, no code change).** A waiting turn follows its LAST sender. After send(A) [starting] and send(B) [waiting in `_queue`], a second send(A) goes into the waiting turn, and B's text reaches chat A through the pre-existing rule that moves a waiting turn to its last sender.
@@ -11930,7 +11945,7 @@ Run each of the ten rows in the foreground (A2 rows with the A2 runner, the pane
 
 ### Step 6: replay and commit
 
-Replay: export the tree at the state after A2, A3 and A4 (`9c10068b`), apply the edits of Steps 1 and 3, and compare the six files with the built code (`5cde4304`): no difference. Commit the six files (the built code made two commits: the fix and its review round).
+Replay: export the tree at the state after A2, A3 and A4 (`9c10068b`), apply the edits of Steps 1 and 3, and compare the six files with the built code (`7a567211`): no difference. Commit the six files (the built code made three commits: the fix, its review round, and the empty-send assertion).
 
 ```bash
 git add -- app/agent_batch.py app/agent_hub.py app/agent-mode.js tests/test_agent_batch.py tests/test_agent_hub.py tests/agent-mode.test.mjs
