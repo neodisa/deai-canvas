@@ -27,6 +27,9 @@ function stateRowHTML(b) {
   return `<div class="set-rows"><div class="agb-state" data-agb-state="${failed ? "failed" : "loading"}"><span class="agb-state-t" role="status">${text}</span>${btn}</div></div>`;
 }
 
+/** Порожній список: один приглушений рядок словами канваса («Нічого не знайдено»), а не тиша, що схожа на збій. Результат пошуку оголошується (`role="status"`). */
+const emptyRowHTML = (announce = false) => `<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t"${announce ? ' role="status"' : ""}>${esc(tr("filterNone"))}</span></div></div>`;
+
 const SRC_KEYS = Object.freeze({ user: "agbSrcUser", project: "agbSrcSpace", local: "agbSrcSpace" });
 
 /** Рядки «Усі»: хуки, що знайдено (подія, за потреби «Канвас», команда, звідки), потім плагіни з хуками (події, id). Лише читання: кнопок нема. */
@@ -34,7 +37,7 @@ export function hookRowsHTML(found) {
   const f = found && typeof found === "object" ? found : {};
   const hooks = arr(f.hooks).filter((h) => h && typeof h === "object").map((h) => {
     const canvas = h.canvas === true
-      ? `<span data-tip="${esc(tr("agbCanvasTip"))}">${badgeHTML({ text: tr("agbCanvas"), tone: "accent", size: "sm" })}</span>` : "";
+      ? `<span data-tip="${esc(tr("agbCanvasTip"))}" tabindex="0" role="note" aria-label="${esc(`${tr("agbCanvas")}. ${tr("agbCanvasTip")}`)}">${badgeHTML({ text: tr("agbCanvas"), tone: "accent", size: "sm" })}</span>` : "";
     const src = Object.hasOwn(SRC_KEYS, h.source) ? SRC_KEYS[h.source] : "agbSrcSpace";
     return row(`<span class="agb-ev">${badgeHTML({ text: str(h.event), size: "sm" })}${canvas}</span>`, `<span class="agb-mono">${esc(str(h.command))}</span>`,
       `<span class="set-row-v">${esc(tr(src))}</span>`);
@@ -53,8 +56,9 @@ export function hooksPartHTML(b) {
   const on = b.data.hooks === "all" ? "all" : "off";
   const seg = segmentHTML({ label: tr("agbHooks"), value: on, attrs: 'data-agb-seg="hooks"',
     items: [{ value: "off", label: tr("agbHooksOff") }, { value: "all", label: tr("agbHooksAll") }] });
-  const rows = on === "all" ? hookRowsHTML(b.data.found) : "";
-  return `<section class="agb-part" data-agb="hooks">${head(seg)}${rows ? `<div class="set-rows">${rows}</div>` : ""}</section>`;
+  const rows = on === "all" ? hookRowsHTML(b.data.found) : null;                       // `null`: «Вимкнені», рядка нема; `""`: «Усі», а показати нічого
+  const list = rows === null ? "" : rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();
+  return `<section class="agb-part" data-agb="hooks">${head(seg)}${list}</section>`;
 }
 
 /** Скіли для списку: фільтр за назвою й описом (без регістру), увімкнені — нагорі, далі ваші перед плагінами, далі за назвою. Вхід не змінюється (`filter` дає копію). */
@@ -84,10 +88,10 @@ export function skillRowsHTML(b) {
   }).join("");
 }
 
-/** Вміст `#agb-skills`: рамка зі списком; нема що показати (порожній пошук, нічого не встановлено) — нічого. Пошук міняє лише його. */
+/** Вміст `#agb-skills`: рамка зі списком; нема що показати (порожній пошук, нічого не встановлено) — рядок «Нічого не знайдено». Пошук міняє лише його. */
 export function skillListHTML(b) {
   const rows = skillRowsHTML(b);
-  return rows ? `<div class="set-rows">${rows}</div>` : "";
+  return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML(str(b.q).trim() !== "");
 }
 
 /** Частина «Скіли»: заголовок із числом увімкнених і полем пошуку в голові, під ним список. Поки відповіді нема — порожньо (рядок стану в частині «Хуки»). */

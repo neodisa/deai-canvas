@@ -2141,8 +2141,10 @@ body:not(.home-open) .cn-drawer{display:none}
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
-.agb-head{max-width:760px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.agb-head .sub{margin-bottom:8px}
+.agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}
+.agb-head .sub{margin:0}
+.agb-part .set-row-l{min-width:0}
+.agb-part .set-row-t,.agb-part .set-row-s,.agb-part .set-row-v{overflow-wrap:anywhere}
 .agb-ev{display:flex;flex-wrap:wrap;gap:4px}
 .agb-state{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:56px;padding:12px 14px}
 .agb-state-t{flex:1;min-width:180px;color:var(--dim)}

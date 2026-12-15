@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DICT, setLang } from "../app/i18n.js";
+import { esc } from "../app/esc.js";
 import { buttonHTML } from "../app/ds-button.js";
 import { AGENT_SECTION_PARTS, agentSectionHTML, errorText } from "../app/agent-views.js";
 import { behaviourSig, hookRowsHTML, hooksPartHTML, orderedSkills, phase, skillListHTML, skillRowsHTML, skillsPartHTML, toggleSkill } from "../app/agent-behaviour-view.js";
@@ -121,7 +122,56 @@ test("пошук — за назвою й описом, без регістру,
   assert.deepEqual(orderedSkills([{ name: "Zeta-Skill", source: "user", desc: "" }], [], "zeta").map((s) => s.name), ["Zeta-Skill"], "назва теж без регістру");
   assert.deepEqual(orderedSkills(found.skills, [], "nothing like this"), []);
   assert.equal(orderedSkills(found.skills, [], "   ").length, 4);
-  assert.equal(skillListHTML(ready({ q: "nothing like this" })), "", "нічого не знайдено — без порожньої рамки");
+  const none = skillListHTML(ready({ q: "nothing like this" }));
+  assert.match(none, /<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t" role="status">Нічого не знайдено<\/span><\/div><\/div>/, "нічого не знайдено — один рядок словами канваса, а не тиша");
+});
+
+test("порожній список каже про це: «Усі» без хуків і плагінів, нічого не встановлено, пошук без збігу; «Вимкнені» мовчить; слова вже є в словнику", () => {
+  const empty = { hooks: [], plugins: [], skills: [] };
+  const hooks = hooksPartHTML(ready({ data: { hooks: "all", found: empty } }));
+  assert.match(hooks, /data-agb-state="empty"[^>]*><span class="agb-state-t">Нічого не знайдено<\/span>/);
+  assert.doesNotMatch(hooks, /role="status"/, "стан без пошуку не оголошується");
+  assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "off", found: empty } })), /agb-state|set-rows|set-row/, "«Вимкнені» — без жодного рядка");
+  assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "all" } })), /data-agb-state="empty"/, "є що показати — стану «порожньо» нема");
+  const skills = skillsPartHTML(ready({ data: { found: empty } }));
+  assert.match(skills, /<div id="agb-skills"><div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">Нічого не знайдено<\/span>/);
+  assert.doesNotMatch(skills, /data-agb-skill=/);
+  assert.match(skillListHTML(ready({ q: "zzz" })), /role="status"/, "результат пошуку оголошується");
+  assert.doesNotMatch(skillListHTML(ready()), /data-agb-state/, "є скіли — стану нема");
+  assert.equal(DICT.uk.filterNone, "Нічого не знайдено");
+  assert.equal(Object.keys(DICT.uk).filter((k) => k.startsWith("agb")).length, 16, "нових рядків нема");
+  setLang("en");
+  assert.ok(skillsPartHTML(ready({ data: { found: empty } })).includes(">Nothing found<"));
+  assert.ok(hooksPartHTML(ready({ data: { hooks: "all", found: empty } })).includes(">Nothing found<"));
+});
+
+test("позначка «Канвас» доступна з клавіатури і зчитувачу: tabindex, role=note, aria-label із підказкою (обидві мови)", () => {
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    const h = hooksPartHTML(ready({ data: { hooks: "all" } }));
+    const d = DICT[lang];
+    assert.ok(h.includes(`<span data-tip="${d.agbCanvasTip}" tabindex="0" role="note" aria-label="${d.agbCanvas}. ${d.agbCanvasTip}">`), lang);
+    assert.equal(h.match(/role="note"/g).length, 1, "лише в хука, що звертається до канваса");
+  }
+});
+
+test("підказка називає задачу агента (uk)", () => {
+  assert.equal(DICT.uk.agbCanvasTip, "Хук звертається до канваса. Канвас упізнає свого агента й застосує виклик до його задачі.");
+});
+
+test("лапки й апострофи з диска не виривають значення з атрибута: імʼя, опис, подія, команда, id плагіна", () => {
+  const nasty = ['x" onmouseover="y', "a'b"];
+  const attrsOnly = (h) => h.replace(/"[^"]*"/g, '""');
+  for (const v of nasty) {
+    const f = { hooks: [{ source: "user", event: v, command: v, canvas: true }], plugins: [{ id: v, events: [v] }], skills: [{ name: v, source: "user", desc: v }] };
+    const b = ready({ data: { hooks: "all", skills: [v], found: f } });
+    const skills = skillsPartHTML(b);
+    assert.ok(skills.includes(`data-agb-skill="${esc(v)}"`) && skills.includes(`aria-label="${esc(v)}"`), `${v}: екрановане значення стоїть у атрибутах дослівно`);
+    for (const h of [skills, hooksPartHTML(b)]) {
+      assert.doesNotMatch(attrsOnly(h), /<[^>]*\sonmouseover\s*=/, `${v}: у жодному тегу поза значеннями атрибутів обробника нема`);
+      assert.doesNotMatch(h, /onmouseover="y/, v);
+    }
+  }
 });
 
 test("прапорець: кнопка `role=checkbox` у кнопці-іконці DS із позначкою `.chk`; стан у `aria-checked`", () => {
