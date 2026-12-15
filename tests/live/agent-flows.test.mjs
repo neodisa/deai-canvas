@@ -527,6 +527,10 @@ test("16: «Зупинити й оновити», новий процес — т
   await working(page).waitFor({ timeout: 20000 });
   const u = updState({ post: { ok: true, waiting: false, back: [{ space: "studio", task: "t1", text: "другий у черзі" }] } });
   const form = await openUpdate(page, u);                                                          // діалог відкрито в `waiting`: оновлення, що вже пішло далі, дій не показує (K2)
+  await page.evaluate(() => {                                                                      // діалог закривається одразу після останнього статусу: записуємо, що вписано в `[data-up-status]`
+    window.__upStatus = [];
+    new MutationObserver((recs) => { for (const r of recs) if (r.target.matches?.("[data-up-status]")) for (const n of r.addedNodes) window.__upStatus.push(n.textContent); }).observe(document.body, { subtree: true, childList: true });
+  });
   await form.locator('[data-up-act="stop"]').click();
   u.idle = { state: "restarting", code: null };                                                    // після кліку сервер уже за межами `waiting`
   await page.waitForFunction(() => /другий у черзі/.test(document.querySelector("#agent-panel .ds-reply__ta")?.value ?? ""), null, { timeout: 10000 });
@@ -534,6 +538,9 @@ test("16: «Зупинити й оновити», новий процес — т
   await page.evaluate(() => { window.__marker = 1; });
   await sleep(1500); u.boot = "new-boot";                                                          // діалогове очікування бачить новий процес: сторінку сам НЕ перезавантажує, а ставить той самий тост «Оновити сторінку», що й наглядач
   await page.waitForFunction((txt) => document.querySelector(".ds-toast__text")?.textContent === txt, UK.agmErrToken, { timeout: 20000 });
+  const said = await page.evaluate(() => window.__upStatus);
+  assert.ok(said.includes(UK.upInstalled), `статус діалогу «Оновлення встановлено»: ${JSON.stringify(said)}`);
+  assert.ok(!said.includes(UK.upDone), "діалог не каже, що перезавантажує сторінку, якої він не перезавантажує");
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => window.__marker), 1, "сторінка сама не перезавантажена");
   assert.match(await page.evaluate(() => localStorage.getItem("deai.agentBack") ?? ""), /другий у черзі/, "текст лежить у сховищі до перезавантаження, яке робить людина");
