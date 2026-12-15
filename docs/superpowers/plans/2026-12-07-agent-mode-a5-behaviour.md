@@ -51,7 +51,7 @@
 | tests | `test_agent_behaviour`, `test_agent_discover`, `test_spaces_behaviour`, `test_own_agent`, `test_agent_behaviour_hub`, `test_agent_behaviour_host`, `test_agent_behaviour_http`, `test_agent_behaviour_own` (Python); `agent-behaviour`, `agent-behaviour-wiring` (node); live `agent-behaviour.test.mjs` |
 | release prep | `CHANGELOG.md` (`## [Unreleased]`) |
 
-Live port band of this plan: `44000`–`44999` (free in the tree), five separate `*_PORT_BASE` constants in `tests/live/agent-behaviour.test.mjs` (plan A3 owns `40000`–`40999`, plan A4 `42000`–`43199`; `tests/live-ports.test.mjs` sees every constant because each is its own `const … PORT_BASE = …;` line, at least 100 apart).
+Live port band of this plan: `44000`–`44999` (free in the tree), nine separate `*_PORT_BASE` constants (`44000` to `44800`, 100 apart) in `tests/live/agent-behaviour.test.mjs` (plan A3 owns `40000`–`40999`, plan A4 `42000`–`43199`; `tests/live-ports.test.mjs` sees every constant because each is its own `const … PORT_BASE = …;` line, at least 100 apart).
 
 ## Task 0: Pre-flight
 
@@ -4131,7 +4131,7 @@ async function agbFlush() {
   if (epoch !== agb.epoch) return;                       // простір змінили: відповідь старого запису не знімає `busy` нового й не шле його бажаного стану (два POST не накладаються)
   agb.busy = false;
   if (r && agb.want !== sent) { agbFlush(); return; }
-  agb.want = null;                                       // (відмова: новіший клік тут теж скинуто, бо він збудований на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить і клік по хуках, поки перечитування не виправить список)
+  agb.want = null;                                       // (відмова: новіший клік тут теж скинуто, бо він збудований на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить і клік по хуках, поки перечитування не виправить список. Клік по хуках шле й скіли, відфільтровані за наявним на машині: скіл, якого тимчасово нема (вимкнений плагін), зникає зі збереженого вибору — прийнято, бо екран і агент збігаються)
   if (r) {
     const before = behaviourSig(agbView());
     agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };
@@ -4277,7 +4277,13 @@ const logOf = (log, kind) => logRows(log).filter((r) => r.kind === kind).map((r)
 /** Тексти блоків `n`-го рядка користувача, який дістав `claude` (`null`, коли такого рядка ще нема). */
 const turnBlocks = (log, n = 0) => { const m = logOf(log, "user")[n]; return m ? JSON.parse(m).message.content.filter((x) => x.type === "text").map((x) => x.text) : null; };
 const flagOf = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);
-const waitFor = async (pred, ms = 20000) => { for (let i = 0; i < ms / 250 && !pred(); i += 1) await sleep(250); };
+/** Чекає умову й ПАДАЄ з власним повідомленням, коли її нема за `ms`: тихого «проскоку» нема (крок опитування 100 мс — це частота перевірки, не очікування). */
+const waitFor = async (pred, what, ms = 20000) => {
+  const until = Date.now() + ms;
+  while (!pred()) { if (Date.now() > until) throw new Error(`timeout: ${what}`); await sleep(100); }
+};
+/** Дати сторінці домалювати: два кадри поспіль. */
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const put = (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data)); };
 const skill = (home, name, desc) => put(path.join(home, ".claude", "skills", name, "SKILL.md"), `---\ndescription: ${desc}\n---\n`);
 const seed = (server) => {
@@ -4385,7 +4391,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await openInside(page);
   await field(page).fill("go");
   await send(page).click();
-  await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log));
+  await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the first turn");
   const [argv] = logOf(a.log, "argv");
   assert.ok(argv, "процес `claude` стартував");
   assert.equal(argv.includes("--settings"), false, "про хуки — ні слова");
@@ -4399,7 +4405,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   assert.deepEqual((await postBehaviour(page, { skills: [] })).skills, []);
   await field(page).fill("again");
   await send(page).click();
-  await waitFor(() => turnBlocks(a.log, 1));
+  await waitFor(() => turnBlocks(a.log, 1), "the second turn reached the same fake claude");
   assert.deepEqual(turnBlocks(a.log, 1), ["again"], "зміна дійшла до наступного ходу");
   assert.equal(logOf(a.log, "argv").length, 1, "процес не перезапускався");
   assert.deepEqual(page.__errors, []);
@@ -4412,7 +4418,7 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   await openInside(page);
   await field(page).fill("go");
   await send(page).click();
-  await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log));
+  await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the turn");
   const [argv] = logOf(a.log, "argv");
   assert.ok(argv);
   assert.equal(flagOf(argv, "--settings"), '{"disableAllHooks":true}');
@@ -4427,7 +4433,7 @@ test("4 власний агент: хук-онук `claude` не стає зов
   await openInside(page);
   await field(page).fill("go");
   await send(page).click();
-  await waitFor(() => logOf(a.log, "http").length >= 2, 30000);
+  await waitFor(() => logOf(a.log, "http").length >= 2, "both hook calls of the grandchild were answered", 30000);
   const by = Object.fromEntries(logOf(a.log, "http").map((h) => [h.tag, h]));
   assert.equal(by.autosync.status, 200);
   assert.equal(JSON.parse(by.autosync.body).reason, "own-agent", "autosync власного агента впізнано");
@@ -4487,12 +4493,19 @@ test("7 останній виграє: два швидкі кліки обидв
   const { server, page } = await boot(t, RACE_PORT_BASE, "turn_text");
   seed(server);
   await openAgentSection(page);
-  let postDelay = 0;
+  let postDelay = 0;                                                                // навмисна затримка запису: перший запис ще летить, коли приходить другий клік (вона ж — єдиний `sleep` тут: це вада, яку ми вносимо, а не очікування)
   let hold = null;                                                                  // `{gate, used}`: перше читання після цього тримається, поки тест не відкриє `gate`
+  const net = { open: 0, gets: 0 };                                                 // запити до маршруту, що летять зараз, і скільки читань почалося
   await page.route((u) => u.pathname === "/api/agent/behaviour", async (route) => {
-    if (route.request().method() === "POST") { await sleep(postDelay); return route.continue(); }
-    if (hold && !hold.used) { hold.used = true; const resp = await route.fetch(); await hold.gate; return route.fulfill({ response: resp }); }
-    return route.continue();
+    const method = route.request().method();
+    net.open += 1;
+    if (method === "GET") net.gets += 1;
+    try {
+      if (method === "POST") await sleep(postDelay);
+      const resp = await route.fetch();
+      if (method === "GET" && hold && !hold.used) { hold.used = true; await hold.gate; }
+      await route.fulfill({ response: resp });
+    } finally { net.open -= 1; }
   });
   const on = (n) => page.evaluate((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
   const goAround = async () => { await page.click('.set-nav [data-v="app"]'); await page.click('.set-nav [data-v="agent"]'); };
@@ -4504,20 +4517,24 @@ test("7 останній виграє: два швидкі кліки обидв
   assert.deepEqual((await getBehaviour(page)).skills.sort(), ["alpha", "beta"], "обидва кліки дійшли до сервера");
   // 2) читання йде, поки запис ще летить (сервер його ще не бачив): відповідь запису застосовується, а не губиться
   postDelay = 600;
+  const mark = net.gets;
   await page.locator(`${SEC} [data-agb-skill="gamma"]`).click();
   await goAround();
   await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="gamma"]')?.getAttribute("aria-checked") === "true", null, { timeout: 15000 });
-  await sleep(800);
+  await waitFor(() => net.gets - mark >= 2 && net.open === 0, "the read that went out during the save and the re-read after it have both finished");
+  await settle(page);
   assert.equal(await on("gamma"), true, "запис не скасовано читанням, що вийшло раніше за нього");
   // 3) запізніле читання (тримається) не перекриває те, що записано після нього
   postDelay = 0;
   let open;
   hold = { gate: new Promise((r) => { open = r; }), used: false };
   await goAround();                                                                 // читання йде і тримається
+  await waitFor(() => hold.used, "the read of the section entry reached the route and is held");
   await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();                    // alpha вимикається
   await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="alpha"]')?.getAttribute("aria-checked") === "false", null, { timeout: 15000 });
   open();                                                                           // старе читання відповідає (alpha в ньому ще увімкнено) — і має бути проігноровано
-  await sleep(600);
+  await waitFor(() => net.open === 0, "the held read completed and nothing else is in flight");
+  await settle(page);
   assert.equal(await on("alpha"), false, "запізніле читання не повернуло alpha");
   assert.deepEqual((await getBehaviour(page)).skills.sort(), ["beta", "gamma"]);
   assert.deepEqual(page.__errors, []);
@@ -4529,10 +4546,12 @@ test("8 запис не вдався і читання теж: сегмент х
   await openAgentSection(page);
   const item = (v) => page.locator(`[data-agb="hooks"] .ds-seg__item[data-value="${v}"]`);
   const failing = (u) => u.pathname === "/api/agent/behaviour";
-  await page.route(failing, (route) => route.abort());                               // і запис, і перечитування падають
+  const aborted = { n: 0 };
+  await page.route(failing, (route) => { aborted.n += 1; return route.abort(); });  // і запис, і перечитування падають
   await item("all").click();                                                         // сегмент DS перекидається сам: «Усі»
   await page.waitForFunction(() => document.querySelector('[data-agb="hooks"] .ds-seg__item[aria-checked="true"]')?.dataset.value === "off", null, { timeout: 8000 });
-  await sleep(600);
+  await waitFor(() => aborted.n >= 2, "the failed save and the failed re-read were both attempted");
+  await settle(page);
   assert.equal(await item("off").getAttribute("aria-checked"), "true", "після невдалого запису сегмент показує значення сервера, а не те, що не збережено");
   await page.unroute(failing);
   assert.equal((await getBehaviour(page)).hooks, "off");
@@ -4543,7 +4562,7 @@ test("9 запис простору A ще летить, а Налаштуван
   seed(server);
   await openAgentSection(page);                                                     // поточний простір — A
   const flight = { a: 0, b: 0 }, maxB = { n: 0 }, started = { a: 0, b: 0 };
-  const gates = {};                                                                 // `a`, `b1`: перший запис кожного простору тримається, поки тест не відкриє його
+  const gates = {};                                                                 // `a`, `b`: перший запис кожного простору тримається, поки тест не відкриє його
   const hold = { a: true, b: true };
   await page.route((u) => u.pathname === "/api/agent/behaviour", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -4557,22 +4576,27 @@ test("9 запис простору A ще летить, а Налаштуван
   const on = (n) => page.evaluate((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
   // A: перший запис тримається
   await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();
-  await waitFor(() => started.a === 1, 8000);
-  // Налаштування переходять у простір B (фішка простору → пункт «Beta»)
+  await waitFor(() => started.a === 1, "the save of space A reached the route and is held");
+  // Налаштування переходять у простір B (фішка простору → пункт «Beta»): чекаємо САМЕ читання B і домалювання, інакше клік потрапив би на DOM простору A
+  const bRead = page.waitForResponse((r) => r.url().includes("/api/agent/behaviour?space=b") && r.request().method() === "GET");
   await page.click("#bar .space-chip");
   await page.click('.dd--spaces [data-act="space"][data-val="b"]');
-  await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="alpha"]'), null, { timeout: 15000 });
+  await bRead;
+  await settle(page);
+  assert.match(await page.locator("#bar .space-chip").innerText(), /Beta/, "Налаштування показують простір B");
+  assert.ok(await page.locator(`${SEC} [data-agb-skill="alpha"]`).count(), "список скілів B намальовано");
   assert.equal(await on("alpha"), false, "у B нічого не ввімкнено: вибір A сюди не потрапив");
   // B: перший клік — теж тримається
   await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();
-  await waitFor(() => started.b === 1, 8000);
+  await waitFor(() => started.b === 1, "the first save of space B reached the route and is held");
   // відпускаємо запис A: його відповідь належить старому простору
   gates.a();
-  await sleep(800);
+  await waitFor(() => flight.a === 0, "the held save of space A completed");
+  await settle(page);
   assert.equal(await on("alpha"), false, "відповідь A не перемалювала екран B своїми даними (B ще нічого не відповів)");
   // другий клік у B, поки перший ще летить: нового POST немає
   await page.locator(`${SEC} [data-agb-skill="beta"]`).click();
-  await sleep(500);
+  await settle(page);
   assert.equal(started.b, 1, "другий запис B не стартував, поки перший не відповів");
   gates.b();                                                                        // перший запис B відповідає → іде останній бажаний стан
   await page.waitForFunction(() => document.querySelectorAll('[data-agb="skills"] [aria-checked="true"]').length === 2, null, { timeout: 15000 });
@@ -4665,6 +4689,7 @@ Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node 
   - Whether the space's project and local settings load when the agent's cwd is a task folder. The list shows what is configured (spec A3a); this check records what really runs.
   - `lsof` answers under 2 seconds on a machine with many open sockets.
   - The live focus of the search field `agb-q` across repaints, IME composition included.
+  - вимкнений плагін + клік по хуках прибирає його скіли зі збереженого вибору — перевірити, що це очікувано.
 
 - [ ] **Step 4: Commit**
 
