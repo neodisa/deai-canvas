@@ -46,7 +46,8 @@ import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
 import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
-import { LOGIN_CMD } from './agent-views.js';
+import { LOGIN_CMD, errorText } from './agent-views.js';
+import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, stashBack, takeBack } from './agent-chat-model.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
@@ -377,6 +378,8 @@ const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
    `failed` — перше читання не вдалось, `seq` упорядковує відповіді (спізніла не затирає свіжу). Оголошено ТУТ, бо `connView` читає його з першого `paintHome`. `agmUiStale` — токен UI застарів
    (канвас перезапущено): тост «Оновити сторінку» один, його показує `onStale` клієнта, а опити машини далі мовчать. */
 const agmRt = { data: null, failed: false, seq: 0 };
+/* «Хуки» і «Скіли» простору в «Режимі агента» (A5): відповідь `GET /api/agent/behaviour`, пошук, прапорець запису й ручки сегмента. Оголошено ТУТ: `paintHome` читає його з першого виклику. */
+const agb = { space: null, data: null, failed: false, seq: 0, epoch: 0, q: '', busy: false, want: null, segs: [] };
 let agmUiStale = false;
 const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
@@ -6063,6 +6066,7 @@ function paintHome() {
   restoreRen(ren);
   restoreSpName(spn);
   refocusMore(menuFor);
+  agbAttach();
 }
 /** Лише чіпи й сітка — поле пошуку лишається тим самим вузлом. */
 function paintHomeLower() {
@@ -6769,8 +6773,9 @@ function wireHome(el) {
       case 'modact': runModuleAction(v, 'task', b.dataset.id, null); break;
       case 'conn': setConnSec('mods'); enterConnections(); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
-      case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') agmRtLoad(true); if (connSec === 'upd') pollUpdate(); } break;
+      case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') { agmRtLoad(true); agbLoad(); } if (connSec === 'upd') pollUpdate(); } break;
       case 'ag': agentsAction(v, b); break;
+      case 'agb': agbAction(v, b); break;
       /* «Застосунок»: мова (як ⌘K), «Встановити» (жест кліку → `prompt()`), оновлення (перевірка / діалог). Фокус після перемальовки — на
          тому, що людина щойно натиснула (кнопка «Перевірити зараз» на час запиту вимкнена й фокус повертає `checkUpdateNow`). */
       case 'lang': switchLang(v); homeNode()?.querySelector('.seg [aria-checked="true"]')?.focus({ preventScroll: true }); break;
@@ -6831,10 +6836,12 @@ function wireHome(el) {
   });
   el.addEventListener('input', (ev) => {
     if (homePage === 'wiz') { wiz.input(ev); return; }
+    if (ev.target.id === 'agb-q') { agbSearch(ev.target.value, ev.isComposing); return; }
     if (ev.target.id !== 'th-q' || ev.isComposing) return;
     homeUi.q = ev.target.value;
     paintHomeLower();
   });
+  el.addEventListener('compositionend', (ev) => { if (ev.target.id === 'agb-q') agbSearch(ev.target.value, false); });
   el.addEventListener('compositionstart', (ev) => { if (ev.target.id === 'th-q') homeComposing = true; });
   el.addEventListener('compositionend', (ev) => {
     if (ev.target.id !== 'th-q') return;
@@ -6875,7 +6882,7 @@ const connOpen = () => homeOpen && homePage === 'conn';
 const connSpace = () => (connState.spaceId == null
   ? currentSpace(spacesResp)
   : (Array.isArray(spacesResp?.spaces) ? spacesResp.spaces : []).find((x) => x.id === connState.spaceId) ?? null);
-const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed,
+const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed, behaviour: { data: agb.data, failed: agb.failed, q: agb.q },
   general: { lang: getLang(), canInstall: pwa.canInstall(), standalone: pwa.isStandalone() }, update: updateInfo, updChecking: updateChecking });
 
 /* Перемальовка «Налаштувань», коли подія прийшла ззовні розділу (стан оновлення, подія встановлення): лише коли відкрито саме він. */
@@ -6962,6 +6969,7 @@ async function loadConn({ spaces = true } = {}) {
   loadAgents();
   /* «Режим агента»: середовище перечитується свіжо (запуск `claude`) лише коли показано саме цей розділ: вхід із памʼятним розділом тут, перемикання на нього — у `csec`; інші виклики `loadConn` (повтор, перевірка модуля, інший простір) `claude` не запускають. */
   if (connSec === 'agent') agmRtLoad(true);
+  agbLoad();   // «Хуки» і «Скіли» цього простору: читає, лише коли показано розділ «Режим агента» (перевірка всередині), і щоразу, коли змінився простір
   try {
     const r = await api(`/api/modules?space=${encodeURIComponent(sp.id)}`);
     if (seq !== connState.seq || !connOpen()) return;
@@ -7086,6 +7094,89 @@ async function agmRtLoad(fresh) {
 async function agmRtAction(act) {
   if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }
   if (act === 'rt-recheck') await agmRtLoad(true);
+}
+
+/* ---------- «Хуки» і «Скіли» простору (A5, спека A3a) ---------- */
+const agbView = () => ({ data: agb.data, failed: agb.failed, q: agb.q });
+const agbNode = (part) => (connOpen() && connSec === 'agent' ? homeNode()?.querySelector(`[data-agb="${part}"]`) : null);
+/** Сегмент «Вимкнені | Усі» оживає після кожної перемальовки частини (ручки знімаються перед наступною). */
+function agbAttach() {
+  while (agb.segs.length) agb.segs.pop().destroy();
+  const seg = agbNode('hooks')?.querySelector('[data-agb-seg="hooks"]');
+  if (seg) agb.segs.push(attachSegment(seg, { onChange: (value) => agbSetHooks(value) }));
+}
+/** Перемалювати частини розділу (лише вони, не вся сторінка): фокус лишається на тій самій кнопці-прапорці, сегменті чи полі пошуку. */
+function agbPaint(parts = ['hooks', 'skills']) {
+  const a = document.activeElement;
+  const skill = a?.closest?.('[data-agb-skill]')?.dataset.agbSkill ?? null;
+  const seg = !!a?.closest?.('[data-agb-seg]');
+  const caret = a?.id === 'agb-q' ? [a.selectionStart, a.selectionEnd] : null;
+  for (const part of parts) {
+    const old = agbNode(part);
+    if (!old) continue;
+    const box = document.createElement('div');
+    box.innerHTML = part === 'hooks' ? hooksPartHTML(agbView()) : skillsPartHTML(agbView());
+    old.replaceWith(box.firstElementChild);
+  }
+  agbAttach();
+  if (skill) agbNode('skills')?.querySelector(`[data-agb-skill="${CSS.escape(skill)}"]`)?.focus({ preventScroll: true });
+  else if (seg) agbNode('hooks')?.querySelector('.ds-seg__item[aria-checked="true"]')?.focus({ preventScroll: true });
+  else if (caret) { const q = document.getElementById('agb-q'); q?.focus({ preventScroll: true }); try { q?.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
+}
+/** Одне читання вибору й знайденого. Відповіді впорядковує `seq`; перемальовка лише коли побачене змінилось (`force` — після відмови запису: сегмент DS міг уже зсунутись); збій без жодної відповіді — «Не вдалося прочитати» з «Повторити». */
+async function agbLoad(force = false) {
+  const sid = connState.spaceId;
+  if (!sid || connSec !== 'agent') return;
+  if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false, want: null }); agb.seq += 1; agb.epoch += 1; agbPaint(); }
+  else if (agb.failed) { agb.failed = false; agbPaint(); }
+  const seq = ++agb.seq;
+  let next;
+  try { next = await agmClient.machineGet(`behaviour?space=${encodeURIComponent(sid)}`); } catch (e) {
+    if (agmUiDead(e) || seq !== agb.seq) return;
+    if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint(); }
+    return;
+  }
+  if (seq !== agb.seq || agb.space !== sid) return;
+  const before = behaviourSig(agbView());
+  agb.data = next; agb.failed = false;
+  if (force || behaviourSig(agbView()) !== before) agbPaint();
+}
+/** Клік по сегменту чи прапорцю: бажаний стан міняється ОДРАЗУ й іде на сервер ЦІЛИМ (хуки й скіли разом); екран показує те, що знає сервер, тож відмовлений
+ *  перемикач не перекидається. Поки попередній запис летить, новіший бажаний стан чекає в одному місці й іде, щойно прийде відповідь («останній виграє»). */
+function agbChange(patch) {
+  if (!agb.space || !agb.data) return;
+  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };
+  agbFlush();
+}
+async function agbFlush() {
+  const sid = agb.space, epoch = agb.epoch;
+  if (agb.busy || !sid || !agb.want) return;
+  agb.busy = true;
+  const sent = agb.want;
+  let r = null, code = null;
+  try { r = await agmClient.machinePost('behaviour', { space: sid, hooks: sent.hooks, skills: sent.skills }); } catch (e) { if (agmUiDead(e)) { if (epoch === agb.epoch) agb.busy = false; return; } code = e?.code; }
+  if (epoch !== agb.epoch) return;                       // простір змінили: відповідь старого запису не знімає `busy` нового й не шле його бажаного стану (два POST не накладаються)
+  agb.busy = false;
+  if (r && agb.want !== sent) { agbFlush(); return; }
+  agb.want = null;                                       // (відмова: новіший клік тут теж скинуто, бо він збудований на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить і клік по хуках, поки перечитування не виправить список. Клік по хуках шле й скіли, відфільтровані за наявним на машині: скіл, якого тимчасово нема (вимкнений плагін), зникає зі збереженого вибору — прийнято, бо екран і агент збігаються)
+  if (r) {
+    const before = behaviourSig(agbView());
+    agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };
+    if (behaviourSig(agbView()) !== before) agbPaint();
+  } else { if (code !== 'not-found') toast(errorText(code)); agbPaint(); }       // відмова: одразу назад до того, що знає сервер (читання теж може не вдатися)
+  agbLoad(!r);
+}
+const agbSetHooks = (value) => { if (agb.data && (agb.want?.hooks ?? agb.data.hooks) !== value) agbChange({ hooks: value }); };
+/** Пошук міняє лише список (поле лишається тим самим вузлом); під час складання тексту (IME) чекаємо кінця. */
+function agbSearch(value, composing) {
+  if (composing) return;
+  agb.q = value;
+  const box = homeNode()?.querySelector('#agb-skills');
+  if (box && agb.data) box.innerHTML = skillListHTML(agbView());
+}
+function agbAction(v, b) {
+  if (v === 'retry') agbLoad();
+  else if (v === 'skill' && agb.data) agbChange({ skills: toggleSkill(agb.want?.skills ?? agb.data.skills, b?.dataset.agbSkill) });
 }
 
 /** Кнопки розділу «AGENTS.md» (`data-th="ag"`, `data-v`; `b` — сама кнопка: рядок агента несе `data-agent`, `data-connect`, `data-button`). */

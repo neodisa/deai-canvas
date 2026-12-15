@@ -4531,6 +4531,18 @@ test("проводка в app.js: читання при вході, ручки �
   const search = SRC.slice(SRC.indexOf("function agbSearch"), SRC.indexOf("function agbAction"));
   assert.doesNotMatch(search, /paintHome|agbPaint/, "пошук не перемальовує сторінку");
 });
+
+test("перемальовка частин не губить стан сторінки: фокус вертається на той самий прапорець (по імені), сторінка не гортається, поле пошуку тримає фокус і каретку", () => {
+  const paint = SRC.slice(SRC.indexOf("function agbPaint"), SRC.indexOf("/** Одне читання"));
+  assert.doesNotMatch(paint, /paintHome|scrollTop|scrollIntoView|scrollTo\(/, "міняються лише вузли двох частин, сторінка не перемальовується й не гортається");
+  assert.match(paint, /old\.replaceWith\(box\.firstElementChild\)/);
+  assert.match(paint, /const skill = a\?\.closest\?\.\('\[data-agb-skill\]'\)\?\.dataset\.agbSkill \?\? null;/, "перед перемальовкою запам'ятовується, який прапорець у фокусі");
+  assert.match(paint, /if \(skill\) agbNode\('skills'\)\?\.querySelector\(`\[data-agb-skill="\$\{CSS\.escape\(skill\)\}"\]`\)\?\.focus\(\{ preventScroll: true \}\);/, "після нового впорядкування фокус на тому ж імені, без прокрутки");
+  assert.match(paint, /const caret = a\?\.id === 'agb-q' \? \[a\.selectionStart, a\.selectionEnd\] : null;/);
+  assert.match(paint, /q\?\.focus\(\{ preventScroll: true \}\); try \{ q\?\.setSelectionRange\(caret\[0\], caret\[1\]\); \}/, "поле пошуку: фокус і каретка вертаються");
+  const flush = SRC.slice(SRC.indexOf("async function agbFlush"), SRC.indexOf("const agbSetHooks"));
+  assert.match(flush, /if \(behaviourSig\(agbView\(\)\) !== before\) agbPaint\(\);/, "відповідь запису, що змінила порядок, перемальовує частини (і лише їх)");
+});
 ```
 
 
@@ -4807,10 +4819,10 @@ Expected: `# fail 0`, no syntax error.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old
+python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old app-paint-skill-focus-lost app-paint-scrolls-to-focus app-paint-caret-lost
 ```
 
-Expected: every line `killed`, then `rows: 19, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 22, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -5334,7 +5346,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 222, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 225, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5628,6 +5640,9 @@ _ROWS += [
     ('app-load-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  const before = behaviourSig(agbView());", "  const before = behaviourSig(agbView());", U(WIR)),
     ('app-load-always-repaints', A, "  if (force || behaviourSig(agbView()) !== before) agbPaint();\n}\n/** Клік по сегменту", "  agbPaint();\n}\n/** Клік по сегменту", U(WIR)),
     ('app-load-failure-wipes-data', A, "    if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint(); }", "    agb.data = null; agb.failed = true; agbPaint();", U(WIR)),
+    ('app-paint-skill-focus-lost', A, "  if (skill) agbNode('skills')", "  if (false) agbNode('skills')", U(WIR)),
+    ('app-paint-scrolls-to-focus', A, "[data-agb-skill=\"${CSS.escape(skill)}\"]`)?.focus({ preventScroll: true });", "[data-agb-skill=\"${CSS.escape(skill)}\"]`)?.focus();", U(WIR)),
+    ('app-paint-caret-lost', A, "try { q?.setSelectionRange(caret[0], caret[1]); }", "try { }", U(WIR)),
     ('app-load-other-section', A, "  if (!sid || connSec !== 'agent') return;", "  if (!sid) return;", U(WIR)),
     ('app-space-change-keeps-old', A, "if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false, want: null }); agb.seq += 1; agb.epoch += 1; agbPaint(); }", "if (agb.space !== sid) { agb.space = sid; }", U(WIR)),
 ]
@@ -5970,6 +5985,9 @@ if __name__ == '__main__':
 | `app-load-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; const before = beha…` | `agent-behaviour-wiring.test.mjs` |
 | `app-load-always-repaints` | `app/app.js` | `if (force \|\| behaviourSig(agbView()) !== before) agbPaint(); } /** Кл…` | `agent-behaviour-wiring.test.mjs` |
 | `app-load-failure-wipes-data` | `app/app.js` | `if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint()…` | `agent-behaviour-wiring.test.mjs` |
+| `app-paint-skill-focus-lost` | `app/app.js` | `if (skill) agbNode('skills')…` (the focus is not put back on the checkbox by name) | `agent-behaviour-wiring.test.mjs` |
+| `app-paint-scrolls-to-focus` | `app/app.js` | `.focus({ preventScroll: true })` of the checkbox (the page would scroll to it) | `agent-behaviour-wiring.test.mjs` |
+| `app-paint-caret-lost` | `app/app.js` | `q?.setSelectionRange(caret[0], caret[1])` (the search caret) | `agent-behaviour-wiring.test.mjs` |
 | `app-load-other-section` | `app/app.js` | `if (!sid \|\| connSec !== 'agent') return;` | `agent-behaviour-wiring.test.mjs` |
 | `app-space-change-keeps-old` | `app/app.js` | `if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null,…` | `agent-behaviour-wiring.test.mjs` |
 | `live-segment-not-attached` | `app/app.js` | `refocusMore(menuFor); agbAttach();` | `live/agent-behaviour.test.mjs`, live test 1 |

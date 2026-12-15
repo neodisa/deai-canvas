@@ -490,7 +490,7 @@ test("етап Е: розділ «Налаштувань» — памʼятає�
   assert.match(src, /let connSec = \(\(\) => \{ try \{ return readSec\(localStorage\.getItem\(SEC_KEY\)\); \}/);
   assert.match(fnc("setConnSec"), /connAsk = null;\s*connSec = readSec\(sec\);\s*try \{ localStorage\.setItem\(SEC_KEY, connSec\); \} catch/);
   assert.match(fnc("enterHome"), /if \(connFocusRole\) setConnSec\('mods'\);\s*paintHome\(\);\s*loadConn/, "вхід із роллю → «Модулі»");
-  assert.match(fnc("wireHome"), /case 'csec': if \(readSec\(v\) !== connSec\) \{ setConnSec\(v\); paintHome\(\); if \(connSec === 'agents'\) loadAgents\(\); if \(connSec === 'agent'\) agmRtLoad\(true\); if \(connSec === 'upd'\) pollUpdate\(\); \} break;/);
+  assert.match(fnc("wireHome"), /case 'csec': if \(readSec\(v\) !== connSec\) \{ setConnSec\(v\); paintHome\(\); if \(connSec === 'agents'\) loadAgents\(\); if \(connSec === 'agent'\) \{ agmRtLoad\(true\); agbLoad\(\); \} if \(connSec === 'upd'\) pollUpdate\(\); \} break;/);
   const settings = /\n  settings: async \(\) => \{[\s\S]*?\n  \},/.exec(src)[0];
   assert.doesNotMatch(settings, /setConnSec/, "шестерня веде в ОСТАННІЙ розділ, не скидає його");
   assert.match(src, /sec: connSec, ask: connAsk, agents: agentsSt\.data, agentsBusy: agentsSt\.busy,/, "connView несе розділ, питання «Вимкнути?» і стан AGENTS.md у розмітку");
