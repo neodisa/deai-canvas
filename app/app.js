@@ -6010,7 +6010,7 @@ function keepFocus(root, redo) {
   const a = document.activeElement;
   const key = root.contains(a) && a !== root ? focusKey(a) : null;
   const nth = key ? [...root.querySelectorAll(key)].indexOf(a) : -1;
-  const caret = key === '#th-q' ? [a.selectionStart, a.selectionEnd] : null;
+  const caret = key === '#th-q' || key === '#agb-q' ? [a.selectionStart, a.selectionEnd] : null;
   /* Зняття сфокусованого поля назви при `innerHTML` теж дає `focusout` — це перемальовка, а не втрата фокуса людиною. */
   homeRepainting = true;
   try { redo(); } finally { homeRepainting = false; }
@@ -7141,11 +7141,12 @@ async function agbLoad(force = false) {
   agb.data = next; agb.failed = false;
   if (force || behaviourSig(agbView()) !== before) agbPaint();
 }
-/** Клік по сегменту чи прапорцю: бажаний стан міняється ОДРАЗУ й іде на сервер ЦІЛИМ (хуки й скіли разом); екран показує те, що знає сервер, тож відмовлений
- *  перемикач не перекидається. Поки попередній запис летить, новіший бажаний стан чекає в одному місці й іде, щойно прийде відповідь («останній виграє»). */
+/** Клік по сегменту чи прапорцю: бажана зміна запам'ятовується ОДРАЗУ й іде на сервер ЛИШЕ тим полем, яке клікнули (сервер не чіпає те, чого запис не називає: клік
+ *  по скілу у вкладці, що давно читала «Усі», не вмикає хуки, які вже вимкнуто в іншому вікні); екран показує те, що знає сервер, тож відмовлений перемикач не
+ *  перекидається. Поки попередній запис летить, новіша зміна чекає в одному місці разом із попередньою й іде, щойно прийде відповідь («останній виграє»). */
 function agbChange(patch) {
   if (!agb.space || !agb.data) return;
-  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };
+  agb.want = { ...agb.want, ...patch };
   agbFlush();
 }
 async function agbFlush() {
@@ -7154,16 +7155,15 @@ async function agbFlush() {
   agb.busy = true;
   const sent = agb.want;
   let r = null, code = null;
-  try { r = await agmClient.machinePost('behaviour', { space: sid, hooks: sent.hooks, skills: sent.skills }); } catch (e) { if (agmUiDead(e)) { if (epoch === agb.epoch) agb.busy = false; return; } code = e?.code; }
+  try { r = await agmClient.machinePost('behaviour', { space: sid, ...sent }); } catch (e) { if (agmUiDead(e)) { if (epoch === agb.epoch) { agb.busy = false; agb.want = null; agbPaint(); } return; } code = e?.code; }
   if (epoch !== agb.epoch) return;                       // простір змінили: відповідь старого запису не знімає `busy` нового й не шле його бажаного стану (два POST не накладаються)
   agb.busy = false;
+  const before = behaviourSig(agbView());
+  if (r) agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };      // підтверджене сервером приймається ОДРАЗУ: наступний запис може відмовити, а екран має лишитись на цьому
   if (r && agb.want !== sent) { agbFlush(); return; }
-  agb.want = null;                                       // (відмова: новіший клік тут теж скинуто, бо він збудований на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить і клік по хуках, поки перечитування не виправить список. Клік по хуках шле й скіли, відфільтровані за наявним на машині: скіл, якого тимчасово нема (вимкнений плагін), зникає зі збереженого вибору — прийнято, бо екран і агент збігаються)
-  if (r) {
-    const before = behaviourSig(agbView());
-    agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };
-    if (behaviourSig(agbView()) !== before) agbPaint();
-  } else { if (code !== 'not-found') toast(errorText(code)); agbPaint(); }       // відмова: одразу назад до того, що знає сервер (читання теж може не вдатися)
+  agb.want = null;                                       // (відмова: новіша зміна тут теж скинута, бо збудована на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить клік по скілах, поки перечитування не виправить список)
+  if (r) { if (behaviourSig(agbView()) !== before) agbPaint(); }
+  else { if (code !== 'not-found') toast(errorText(code)); agbPaint(); }       // відмова: одразу назад до того, що знає сервер (читання теж може не вдатися)
   agbLoad(!r);
 }
 const agbSetHooks = (value) => { if (agb.data && (agb.want?.hooks ?? agb.data.hooks) !== value) agbChange({ hooks: value }); };

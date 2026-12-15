@@ -15,9 +15,10 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(SRC, /el\.addEventListener\('compositionend', \(ev\) => \{ if \(ev\.target\.id === 'agb-q'\) agbSearch\(ev\.target\.value, false\); \}\);/);
   assert.match(SRC, /behaviour: \{ data: agb\.data, failed: agb\.failed, q: agb\.q \}/);
   const save = SRC.slice(SRC.indexOf("function agbChange"), SRC.indexOf("const agbSetHooks"));
-  assert.match(save, /agb\.want = \{ hooks: agb\.data\.hooks, skills: agb\.data\.skills, \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажаний стан одразу");
+  assert.match(save, /agb\.want = \{ \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажану зміну одразу, без добудови з того, що вкладка колись прочитала");
+  assert.doesNotMatch(save, /agb\.data\.hooks, skills: agb\.data\.skills/, "бажана зміна не несе поля, яких не клікали");
   assert.match(save, /if \(agb\.busy \|\| !sid \|\| !agb\.want\) return;/);
-  assert.match(save, /machinePost\('behaviour', \{ space: sid, hooks: sent\.hooks, skills: sent\.skills \}\)/, "запис завжди несе ЦІЛИЙ стан");
+  assert.match(save, /machinePost\('behaviour', \{ space: sid, \.\.\.sent \}\)/, "запис несе лише те, що клікнули");
   assert.match(save, /if \(r && agb\.want !== sent\) \{ agbFlush\(\); return; \}/, "новіший бажаний стан іде, щойно прийде відповідь («останній виграє»)");
   assert.doesNotMatch(save, /seq !== agb\.seq|\+\+agb\.seq/, "відповідь запису застосовується незалежно від читань, що летять");
   assert.match(save, /else \{ if \(code !== 'not-found'\) toast\(errorText\(code\)\); agbPaint\(\); \}/, "відмова — короткий тост (видалений простір його не дає) і одразу назад до того, що знає сервер");
@@ -46,4 +47,9 @@ test("перемальовка частин не губить стан стор�
   assert.match(paint, /q\?\.focus\(\{ preventScroll: true \}\); try \{ q\?\.setSelectionRange\(caret\[0\], caret\[1\]\); \}/, "поле пошуку: фокус і каретка вертаються");
   const flush = SRC.slice(SRC.indexOf("async function agbFlush"), SRC.indexOf("const agbSetHooks"));
   assert.match(flush, /if \(behaviourSig\(agbView\(\)\) !== before\) agbPaint\(\);/, "відповідь запису, що змінила порядок, перемальовує частини (і лише їх)");
+});
+
+test("перемальовка всієї сторінки налаштувань не губить каретку поля пошуку скілів", () => {
+  const keep = SRC.slice(SRC.indexOf("function keepFocus"), SRC.indexOf("function mountNewForm"));
+  assert.match(keep, /const caret = key === '#th-q' \|\| key === '#agb-q' \? \[a\.selectionStart, a\.selectionEnd\] : null;/);
 });

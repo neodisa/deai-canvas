@@ -4554,9 +4554,9 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 9: The glue in `app.js`
 
-**Files:** Create `tests/agent-behaviour-wiring.test.mjs`; modify `app/app.js`, `tests/connections-wiring.test.mjs`. **Dedicated reviewer:** no.
+**Files:** Create `tests/agent-behaviour-wiring.test.mjs`, `tests/agent-behaviour-glue.test.mjs`; modify `app/app.js`, `tests/connections-wiring.test.mjs`. **Dedicated reviewer:** no.
 
-The holder `agb = {space, data, failed, seq, epoch, q, busy, want, segs}` is declared next to `agmRt` (Settings opens where no task controller exists, and `paintHome` reads state from its first call). `agbLoad()` reads the choice and what was found on every entry to Settings (in `loadConn`, and when the «Режим агента» section is entered), ignores a late answer with the `seq` guard and the space check, repaints only when the signature changed, and shows «Не вдалося прочитати» only when nothing was ever read (a failure after an answer keeps the answer). A click (`agbChange`) updates the DESIRED state `agb.want` at once and the save (`agbFlush`) always sends the FULL desired state (hooks and skills together). The screen keeps showing what the server knows, so a refused toggle never flips. While a save is in flight the newest desired state waits in the one slot and is sent when the answer comes («latest wins»: two fast clicks both land, nothing is disabled). A save's answer is applied whatever load is in flight, then `agbLoad()` re-reads; a refusal shows the short toast of `errorText` (`not-found`, a deleted space, shows nothing) and re-reads, forcing a repaint from what the server knows (the DS segment may already have moved). The search input repaints only `#agb-skills` (the field keeps its node and focus; composition text waits for `compositionend`). `agbPaint` repaints only the two parts and puts the focus back on the same checkbox, the segment, or the search caret; `agbAttach` re-attaches the segment after each repaint and from `paintHome`. The error-toast and stale-token handling reuse `agmUiDead` like the runtime rows.
+The holder `agb = {space, data, failed, seq, epoch, q, busy, want, segs}` is declared next to `agmRt` (Settings opens where no task controller exists, and `paintHome` reads state from its first call). `agbLoad()` reads the choice and what was found on every entry to Settings (in `loadConn`, and when the «Режим агента» section is entered), ignores a late answer with the `seq` guard and the space check, repaints only when the signature changed, and shows «Не вдалося прочитати» only when nothing was ever read (a failure after an answer keeps the answer). A click (`agbChange`) records the DESIRED change `agb.want` at once, and the save (`agbFlush`) sends ONLY the field that was clicked (a click on a skill in a tab that read «Усі» long ago must not switch hooks on again after they were switched off in another window; the server treats a missing field as «unchanged»). The screen keeps showing what the server knows, so a refused toggle never flips. While a save is in flight the newest change waits in the one slot together with the earlier unsent one and is sent when the answer comes («latest wins»: two fast clicks both land, nothing is disabled). A save's answer is applied to the screen's data at once (before a chained save is sent), whatever load is in flight, then `agbLoad()` re-reads; a dead token on a save clears the waiting change and puts the segment back from what the server last confirmed (the shared «Оновити сторінку» stays the only message); a refusal shows the short toast of `errorText` (`not-found`, a deleted space, shows nothing) and re-reads, forcing a repaint from what the server knows (the DS segment may already have moved). The search input repaints only `#agb-skills` (the field keeps its node and focus; composition text waits for `compositionend`). `agbPaint` repaints only the two parts and puts the focus back on the same checkbox, the segment, or the search caret (and `keepFocus` keeps the caret of `#agb-q` across a repaint of the whole page, as for `#th-q`); `agbAttach` re-attaches the segment after each repaint and from `paintHome`. The error-toast and stale-token handling reuse `agmUiDead` like the runtime rows.
 
 - [ ] **Step 1: Write the failing test** (source pins: `app.js` does not run under node; the live suite of Task 10 proves the behaviour)
 
@@ -4580,9 +4580,10 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(SRC, /el\.addEventListener\('compositionend', \(ev\) => \{ if \(ev\.target\.id === 'agb-q'\) agbSearch\(ev\.target\.value, false\); \}\);/);
   assert.match(SRC, /behaviour: \{ data: agb\.data, failed: agb\.failed, q: agb\.q \}/);
   const save = SRC.slice(SRC.indexOf("function agbChange"), SRC.indexOf("const agbSetHooks"));
-  assert.match(save, /agb\.want = \{ hooks: agb\.data\.hooks, skills: agb\.data\.skills, \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажаний стан одразу");
+  assert.match(save, /agb\.want = \{ \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажану зміну одразу, без добудови з того, що вкладка колись прочитала");
+  assert.doesNotMatch(save, /agb\.data\.hooks, skills: agb\.data\.skills/, "бажана зміна не несе поля, яких не клікали");
   assert.match(save, /if \(agb\.busy \|\| !sid \|\| !agb\.want\) return;/);
-  assert.match(save, /machinePost\('behaviour', \{ space: sid, hooks: sent\.hooks, skills: sent\.skills \}\)/, "запис завжди несе ЦІЛИЙ стан");
+  assert.match(save, /machinePost\('behaviour', \{ space: sid, \.\.\.sent \}\)/, "запис несе лише те, що клікнули");
   assert.match(save, /if \(r && agb\.want !== sent\) \{ agbFlush\(\); return; \}/, "новіший бажаний стан іде, щойно прийде відповідь («останній виграє»)");
   assert.doesNotMatch(save, /seq !== agb\.seq|\+\+agb\.seq/, "відповідь запису застосовується незалежно від читань, що летять");
   assert.match(save, /else \{ if \(code !== 'not-found'\) toast\(errorText\(code\)\); agbPaint\(\); \}/, "відмова — короткий тост (видалений простір його не дає) і одразу назад до того, що знає сервер");
@@ -4612,16 +4613,197 @@ test("перемальовка частин не губить стан стор�
   const flush = SRC.slice(SRC.indexOf("async function agbFlush"), SRC.indexOf("const agbSetHooks"));
   assert.match(flush, /if \(behaviourSig\(agbView\(\)\) !== before\) agbPaint\(\);/, "відповідь запису, що змінила порядок, перемальовує частини (і лише їх)");
 });
+
+test("перемальовка всієї сторінки налаштувань не губить каретку поля пошуку скілів", () => {
+  const keep = SRC.slice(SRC.indexOf("function keepFocus"), SRC.indexOf("function mountNewForm"));
+  assert.match(keep, /const caret = key === '#th-q' \|\| key === '#agb-q' \? \[a\.selectionStart, a\.selectionEnd\] : null;/);
+});
 ```
 
+
+The state machine of the glue gets behaviour tests, not only source pins: the block of `app.js` from `const agb = {` and from `const agbView = ` to the end of `agbAction` is cut out by its markers and run through `new Function` on stubs (a missing marker FAILS the test).
+
+Create `tests/agent-behaviour-glue.test.mjs`:
+
+```js
+// Автомат запису «Хуків» і «Скілів» у `app.js` (A5, спека A3a): справжній код з `app.js` (блок від `const agb = …` і від `agbView` до кінця `agbAction`) вирізається за маркерами
+// й виконується на заглушках (клієнт, тост, DOM), як `comment-pins-wiring.test.mjs`. Маркери не знайдено — тест ПАДАЄ. Тут — послідовності подій; вигляд наживо стереже
+// `tests/live/agent-behaviour.test.mjs`.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { DICT, setLang, t } from "../app/i18n.js";
+import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from "../app/agent-behaviour-view.js";
+import { errorText } from "../app/agent-views.js";
+
+const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+
+function cut(from, to) {
+  const i = SRC.indexOf(from);
+  assert.ok(i >= 0, `у app.js нема маркера «${from}»`);
+  const j = SRC.indexOf(to, i + from.length);
+  assert.ok(j > i, `у app.js нема кінця «${to.trim()}» після «${from}»`);
+  return SRC.slice(i, j);
+}
+const DECL = cut("const agb = {", "\n");
+const BODY = cut("const agbView = ", "function agbAction") + cut("function agbAction", "\n}\n") + "\n}\n";
+const make = new Function("deps", `const { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill, errorText, connOpen, connState, homeNode, agmClient, agmUiDead, toast, attachSegment, document, CSS, t } = deps;
+let connSec = 'agent';
+${DECL}
+${BODY}
+return { setSec: (v) => { connSec = v; }, agb, agbLoad, agbChange, agbFlush, agbSetHooks, agbAction, agbSearch };`);
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const SKILLS = [{ name: "a", source: "user", desc: "" }, { name: "b", source: "user", desc: "" }];
+const D = (hooks, skills) => ({ hooks, skills, found: { hooks: [], plugins: [], skills: SKILLS } });
+
+/** Глухий стенд: запити клієнта чекають на `res`/`rej`, відповіді віддає тест; усе, що торкається DOM, лічиться. */
+function setup() {
+  setLang("uk");
+  const st = { posts: [], gets: [], toasts: [], paints: 0 };
+  const gate = { get: [], post: [] };
+  const wait = (list) => new Promise((res, rej) => list.push({ res, rej }));
+  const part = () => ({ replaceWith() { st.paints += 1; }, querySelector: () => null });
+  const parts = { hooks: part(), skills: part() };
+  const box = { innerHTML: "", querySelector: (q) => (q === "[data-agb-skill]" && /data-agb-skill=/.test(box.innerHTML) ? {} : null) };
+  const live = { textContent: "" };
+  const deps = {
+    hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill, errorText, t,
+    connOpen: () => true, connState: { spaceId: "A" },
+    homeNode: () => ({ querySelector: (q) => (q.startsWith("[data-agb=") ? parts[/"(\w+)"/.exec(q)[1]] : q === "#agb-skills" ? box : q === "#agb-live" ? live : null) }),
+    agmClient: { machineGet: (p) => { st.gets.push(p); return wait(gate.get); }, machinePost: (p, b) => { st.posts.push(b); return wait(gate.post); } },
+    agmUiDead: (e) => e?.code === "ui-token", toast: (m) => st.toasts.push(m), attachSegment: () => ({ destroy() {} }),
+    document: { activeElement: null, createElement: () => ({ set innerHTML(v) {}, firstElementChild: {} }), getElementById: () => null }, CSS: { escape: (x) => x },
+  };
+  return { g: make(deps), st, gate, deps, box, live };
+}
+async function boot(hooks = "off", skills = []) {
+  const e = setup();
+  e.g.agbLoad();
+  await tick();
+  e.gate.get.shift().res(D(hooks, skills));
+  await tick();
+  return e;
+}
+const skillClick = (e, name) => e.g.agbAction("skill", { dataset: { agbSkill: name } });
+
+test("маркери знайдено: блок із app.js справді виконується", () => {
+  assert.ok(DECL.startsWith("const agb = {") && BODY.includes("async function agbFlush") && BODY.trimEnd().endsWith("}"));
+});
+
+test("клік по скілу не несе «хуки», клік по сегменту не несе «скіли»: застаріла вкладка не вмикає хуки знову (T9-1)", async () => {
+  const e = await boot("all", []);                                    // ця вкладка показує «Усі», а на сервері вже «Вимкнені» (інша вкладка)
+  skillClick(e, "a");
+  await tick();
+  assert.deepEqual(e.st.posts, [{ space: "A", skills: ["a"] }]);
+  e.gate.post.shift().res({ hooks: "off", skills: ["a"] });
+  await tick();
+  assert.equal(e.g.agb.data.hooks, "off", "екран береться з відповіді сервера, не зі старого читання");
+  e.g.agbSetHooks("all");
+  await tick();
+  assert.deepEqual(e.st.posts[1], { space: "A", hooks: "all" });
+});
+
+test("дві швидкі зміни: перша йде, друга чекає в `want` і йде, щойно прийде відповідь; останній виграє", async () => {
+  const e = await boot("off", []);
+  skillClick(e, "a");
+  await tick();
+  skillClick(e, "b");
+  await tick();
+  assert.equal(e.st.posts.length, 1, "другий запис не стартує, поки перший летить");
+  e.gate.post.shift().res({ hooks: "off", skills: ["a"] });
+  await tick();
+  assert.deepEqual(e.st.posts[1], { space: "A", skills: ["a", "b"] });
+  e.gate.post.shift().res({ hooks: "off", skills: ["a", "b"] });
+  await tick();
+  assert.deepEqual(e.g.agb.data.skills, ["a", "b"]);
+  assert.equal(e.g.agb.busy, false);
+});
+
+test("«Усі» → «Вимкнені»: другий запис відмовлено й перечитування теж не вдалось — екран лишається на тому, що сервер підтвердив востаннє (T9-2)", async () => {
+  const e = await boot("off", []);
+  e.g.agbSetHooks("all");
+  await tick();
+  e.g.agbSetHooks("off");
+  await tick();
+  e.gate.post.shift().res({ hooks: "all", skills: [] });             // сервер тепер тримає «Усі»
+  await tick();
+  assert.equal(e.g.agb.data.hooks, "all", "підтверджену відповідь прийнято одразу, ще до відправки наступного запису");
+  e.gate.post.shift().rej({ code: "bad-hooks" });                     // другий запис відмовлено
+  await tick();
+  e.gate.get.shift().rej(new Error("net"));                          // примусове читання теж не вдалось
+  await tick();
+  assert.equal(e.g.agb.data.hooks, "all", "екран = те, що знає сервер");
+  assert.deepEqual([e.st.toasts.length, e.g.agb.busy, e.g.agb.want], [1, false, null]);
+});
+
+test("мертвий токен на записі: клік не лишається в `want`, `busy` знято, сегмент вертається; жодного іншого повідомлення (T9-3)", async () => {
+  const e = await boot("off", []);
+  e.g.agbSetHooks("all");
+  await tick();
+  const before = e.st.paints;
+  e.gate.post.shift().rej({ code: "ui-token" });
+  await tick();
+  assert.deepEqual([e.g.agb.busy, e.g.agb.want, e.st.toasts.length], [false, null, 0]);
+  assert.ok(e.st.paints > before, "частини перемальовано з того, що знає сервер");
+  assert.equal(e.g.agb.data.hooks, "off");
+});
+
+test("відповідь запису приходить, коли простір уже змінено: нічого не чіпає нового простору й не шле другого запису", async () => {
+  const e = await boot("off", []);
+  e.g.agbSetHooks("all");
+  await tick();
+  e.deps.connState.spaceId = "B";
+  e.g.agbLoad();
+  await tick();
+  e.gate.post.shift().res({ hooks: "all", skills: [] });
+  await tick();
+  assert.deepEqual([e.g.agb.space, e.g.agb.data, e.g.agb.busy, e.g.agb.want, e.st.posts.length], ["B", null, false, null, 1]);
+});
+
+test("читання летить, а запис відповідає: застаріла відповідь читання не скасовує запису; після запису є нове читання", async () => {
+  const e = await boot("off", []);
+  e.g.agbLoad();
+  await tick();                                                      // друге читання в польоті
+  e.g.agbSetHooks("all");
+  await tick();
+  e.gate.post.shift().res({ hooks: "all", skills: [] });
+  await tick();
+  e.gate.get.shift().res(D("off", []));                              // старе читання відповідає пізно зі старим значенням
+  await tick();
+  assert.equal(e.g.agb.data.hooks, "all");
+  e.gate.get.shift()?.res(D("all", []));
+  await tick();
+  assert.equal(e.g.agb.data.hooks, "all");
+});
+
+test("клік до першої відповіді нічого не робить", async () => {
+  const e = setup();
+  e.g.agbLoad();
+  await tick();
+  e.g.agbSetHooks("all");
+  skillClick(e, "a");
+  assert.equal(e.st.posts.length, 0);
+});
+
+test("пошук без збігу озвучується в сталій області, збіг її чистить", async () => {
+  const e = await boot("off", []);
+  e.g.agbSearch("zzz", false);
+  assert.equal(e.live.textContent, DICT.uk.filterNone);
+  e.g.agbSearch("a", false);
+  assert.equal(e.live.textContent, "");
+  e.g.agbSearch("", false);
+  assert.equal(e.live.textContent, "");
+});
+```
 
 - [ ] **Step 2: Run it to see it fail**
 
 ```bash
-node --test tests/agent-behaviour-wiring.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/agent-behaviour-wiring.test.mjs tests/agent-behaviour-glue.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail 1`.
+Expected: `# fail 2` (the wiring pins do not match yet; the glue test fails at once because the markers of `app.js` are not found).
 
 - [ ] **Step 3: The glue**
 
@@ -4817,11 +4999,12 @@ async function agbLoad(force = false) {
   agb.data = next; agb.failed = false;
   if (force || behaviourSig(agbView()) !== before) agbPaint();
 }
-/** Клік по сегменту чи прапорцю: бажаний стан міняється ОДРАЗУ й іде на сервер ЦІЛИМ (хуки й скіли разом); екран показує те, що знає сервер, тож відмовлений
- *  перемикач не перекидається. Поки попередній запис летить, новіший бажаний стан чекає в одному місці й іде, щойно прийде відповідь («останній виграє»). */
+/** Клік по сегменту чи прапорцю: бажана зміна запам'ятовується ОДРАЗУ й іде на сервер ЛИШЕ тим полем, яке клікнули (сервер не чіпає те, чого запис не називає: клік
+ *  по скілу у вкладці, що давно читала «Усі», не вмикає хуки, які вже вимкнуто в іншому вікні); екран показує те, що знає сервер, тож відмовлений перемикач не
+ *  перекидається. Поки попередній запис летить, новіша зміна чекає в одному місці разом із попередньою й іде, щойно прийде відповідь («останній виграє»). */
 function agbChange(patch) {
   if (!agb.space || !agb.data) return;
-  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };
+  agb.want = { ...agb.want, ...patch };
   agbFlush();
 }
 async function agbFlush() {
@@ -4830,16 +5013,15 @@ async function agbFlush() {
   agb.busy = true;
   const sent = agb.want;
   let r = null, code = null;
-  try { r = await agmClient.machinePost('behaviour', { space: sid, hooks: sent.hooks, skills: sent.skills }); } catch (e) { if (agmUiDead(e)) { if (epoch === agb.epoch) agb.busy = false; return; } code = e?.code; }
+  try { r = await agmClient.machinePost('behaviour', { space: sid, ...sent }); } catch (e) { if (agmUiDead(e)) { if (epoch === agb.epoch) { agb.busy = false; agb.want = null; agbPaint(); } return; } code = e?.code; }
   if (epoch !== agb.epoch) return;                       // простір змінили: відповідь старого запису не знімає `busy` нового й не шле його бажаного стану (два POST не накладаються)
   agb.busy = false;
+  const before = behaviourSig(agbView());
+  if (r) agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };      // підтверджене сервером приймається ОДРАЗУ: наступний запис може відмовити, а екран має лишитись на цьому
   if (r && agb.want !== sent) { agbFlush(); return; }
-  agb.want = null;                                       // (відмова: новіший клік тут теж скинуто, бо він збудований на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить і клік по хуках, поки перечитування не виправить список. Клік по хуках шле й скіли, відфільтровані за наявним на машині: скіл, якого тимчасово нема (вимкнений плагін), зникає зі збереженого вибору — прийнято, бо екран і агент збігаються)
-  if (r) {
-    const before = behaviourSig(agbView());
-    agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };
-    if (behaviourSig(agbView()) !== before) agbPaint();
-  } else { if (code !== 'not-found') toast(errorText(code)); agbPaint(); }       // відмова: одразу назад до того, що знає сервер (читання теж може не вдатися)
+  agb.want = null;                                       // (відмова: новіша зміна тут теж скинута, бо збудована на відмовленому стані; тост і перечитування покажуть правду. Скіл, що зник з машини, відмовить клік по скілах, поки перечитування не виправить список)
+  if (r) { if (behaviourSig(agbView()) !== before) agbPaint(); }
+  else { if (code !== 'not-found') toast(errorText(code)); agbPaint(); }       // відмова: одразу назад до того, що знає сервер (читання теж може не вдатися)
   agbLoad(!r);
 }
 const agbSetHooks = (value) => { if (agb.data && (agb.want?.hooks ?? agb.data.hooks) !== value) agbChange({ hooks: value }); };
@@ -4861,6 +5043,20 @@ function agbAction(v, b) {
 
 - [ ] **Step 4: Update the older pin of the `csec` line**
 
+**Edit 41b: `app/app.js`** (the caret of the skill search survives a repaint of the whole settings page, as that of the tasks search does)
+
+Find (exactly once):
+
+```js
+  const caret = key === '#th-q' ? [a.selectionStart, a.selectionEnd] : null;
+```
+
+Replace with:
+
+```js
+  const caret = key === '#th-q' || key === '#agb-q' ? [a.selectionStart, a.selectionEnd] : null;
+```
+
 **Edit 42: `tests/connections-wiring.test.mjs`**
 
 Find (exactly once):
@@ -4879,7 +5075,7 @@ Replace with:
 - [ ] **Step 5: Run the tests**
 
 ```bash
-node --test tests/agent-behaviour-wiring.test.mjs tests/agent-behaviour.test.mjs tests/connections-wiring.test.mjs tests/connections-view.test.mjs tests/agent-settings.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"
+node --test tests/agent-behaviour-wiring.test.mjs tests/agent-behaviour-glue.test.mjs tests/agent-behaviour.test.mjs tests/connections-wiring.test.mjs tests/connections-view.test.mjs tests/agent-settings.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"
 node --check app/app.js
 ```
 
@@ -4890,16 +5086,16 @@ Expected: `# fail 0`, no syntax error.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old app-paint-skill-focus-lost app-paint-scrolls-to-focus app-paint-caret-lost app-search-silent
+python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old app-paint-skill-focus-lost app-paint-scrolls-to-focus app-paint-caret-lost app-search-silent app-write-carries-both-fields app-chained-write-forgets-the-answer app-dead-token-keeps-the-click app-search-caret-lost-on-page-repaint
 ```
 
-Expected: every line `killed`, then `rows: 23, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 27, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
 ```bash
-git add -- tests/agent-behaviour-wiring.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills in the settings section" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/agent-behaviour-wiring.test.mjs app/app.js tests/connections-wiring.test.mjs
+git add -- tests/agent-behaviour-wiring.test.mjs tests/agent-behaviour-glue.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills in the settings section" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/agent-behaviour-wiring.test.mjs tests/agent-behaviour-glue.test.mjs app/app.js tests/connections-wiring.test.mjs
 ```
 
 
@@ -5417,7 +5613,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 228, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 232, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5487,6 +5683,7 @@ HTTP = 'test_agent_behaviour_http'
 OWNH = 'test_agent_behaviour_own'
 VIEW = 'agent-behaviour'
 WIR = 'agent-behaviour-wiring'
+GLU = 'agent-behaviour-glue'
 B = 'app/agent_behaviour.py'
 D = 'app/agent_discover.py'
 V = 'app/agent-behaviour-view.js'
@@ -5706,7 +5903,11 @@ _ROWS += [
     ('app-action-not-routed', A, "      case 'agb': agbAction(v, b); break;\n", "", U(WIR)),
     ('app-save-busy-unchecked', A, "if (agb.busy || !sid || !agb.want) return;", "if (!sid || !agb.want) return;", U(WIR)),
     ('app-save-latest-wins-dropped', A, "  if (r && agb.want !== sent) { agbFlush(); return; }\n", "", U(WIR)),
-    ('app-save-partial-state', A, "hooks: sent.hooks, skills: sent.skills }", "hooks: sent.hooks }", U(WIR)),
+    ('app-save-partial-state', A, "{ space: sid, ...sent }", "{ space: sid, hooks: sent.hooks }", U(WIR, GLU)),
+    ('app-write-carries-both-fields', A, "  agb.want = { ...agb.want, ...patch };", "  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };", U(WIR, GLU)),
+    ('app-chained-write-forgets-the-answer', A, "  if (r) agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };", "", U(GLU)),
+    ('app-dead-token-keeps-the-click', A, "if (epoch === agb.epoch) { agb.busy = false; agb.want = null; agbPaint(); }", "if (epoch === agb.epoch) agb.busy = false;", U(GLU)),
+    ('app-search-caret-lost-on-page-repaint', A, "key === '#th-q' || key === '#agb-q' ?", "key === '#th-q' ?", U(WIR)),
     ('app-save-refusal-not-reread', A, "agbLoad(!r);", "agbLoad(false);", U(WIR)),
     ('app-save-failed-not-repainted', A, "toast(errorText(code)); agbPaint(); }", "toast(errorText(code)); }", U(WIR)),
     ('app-flush-epoch-ignored', A, "  if (epoch !== agb.epoch) return;", "", U(WIR)),
@@ -6054,7 +6255,7 @@ if __name__ == '__main__':
 | `app-action-not-routed` | `app/app.js` | `case 'agb': agbAction(v, b); break;` | `agent-behaviour-wiring.test.mjs` |
 | `app-save-busy-unchecked` | `app/app.js` | `if (agb.busy \|\| !sid \|\| !agb.want) return;` | `agent-behaviour-wiring.test.mjs` |
 | `app-save-latest-wins-dropped` | `app/app.js` | `if (r && agb.want !== sent) { agbFlush(); return; }` | `agent-behaviour-wiring.test.mjs` |
-| `app-save-partial-state` | `app/app.js` | `hooks: sent.hooks, skills: sent.skills }` | `agent-behaviour-wiring.test.mjs` |
+| `app-save-partial-state` | `app/app.js` | `{ space: sid, ...sent }` (the write names only `hooks`) | `agent-behaviour-wiring.test.mjs` |
 | `app-save-refusal-not-reread` | `app/app.js` | `agbLoad(!r);` | `agent-behaviour-wiring.test.mjs` |
 | `app-save-failed-not-repainted` | `app/app.js` | `toast(errorText(code)); agbPaint(); }` | `agent-behaviour-wiring.test.mjs` |
 | `app-flush-epoch-ignored` | `app/app.js` | `if (epoch !== agb.epoch) return;` | `agent-behaviour-wiring.test.mjs` |
@@ -6063,6 +6264,10 @@ if __name__ == '__main__':
 | `app-load-failure-wipes-data` | `app/app.js` | `if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint()…` | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-skill-focus-lost` | `app/app.js` | `if (skill) agbNode('skills')…` (the focus is not put back on the checkbox by name) | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-scrolls-to-focus` | `app/app.js` | `.focus({ preventScroll: true })` of the checkbox (the page would scroll to it) | `agent-behaviour-wiring.test.mjs` |
+| `app-write-carries-both-fields` | `app/app.js` | `agbChange` builds the change on `agb.data` again (a write carries both fields) | `agent-behaviour-wiring.test.mjs`, `agent-behaviour-glue.test.mjs` |
+| `app-chained-write-forgets-the-answer` | `app/app.js` | `agb.data` is not updated from the answer before a chained write | `agent-behaviour-glue.test.mjs` |
+| `app-dead-token-keeps-the-click` | `app/app.js` | the dead-token branch of `agbFlush` clears `want` and repaints | `agent-behaviour-glue.test.mjs` |
+| `app-search-caret-lost-on-page-repaint` | `app/app.js` | `|| key === '#agb-q'` in `keepFocus` | `agent-behaviour-wiring.test.mjs` |
 | `app-search-silent` | `app/app.js` | the line of `agbSearch` that writes the search result into `#agb-live` | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-caret-lost` | `app/app.js` | `q?.setSelectionRange(caret[0], caret[1])` (the search caret) | `agent-behaviour-wiring.test.mjs` |
 | `app-load-other-section` | `app/app.js` | `if (!sid \|\| connSec !== 'agent') return;` | `agent-behaviour-wiring.test.mjs` |
