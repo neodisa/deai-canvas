@@ -3,7 +3,7 @@
 
 Сценарій — JSON: `turns` (хід за ходом; i-й рядок користувача грає i-й хід, останній повторюється), `init` (перекриття полів `system/init`), `init_at`
 (`turn` — типово — чи `start`), `resume` (`gone`: сесії нема), `ignore_int`, `ignore_term`, `int_delay` (секунд до виходу після SIGINT), `denials` (у `result` є відмовлені виклики). Дії ходу: `text`, `thinking`, `tool` (`permission: true` кличе міст),
-`ask`, `wait` (до SIGINT), `sleep`, `crash`, `no_result`, `raw`, `huge`, `unknown`, `account`, `rate`, `bgshell`, `result` (помилка ходу).
+`ask`, `wait` (до SIGINT), `hold` (до файла `<журнал>.release`), `sleep`, `crash`, `no_result`, `raw`, `huge`, `unknown`, `account`, `rate`, `bgshell`, `result` (помилка ходу).
 """
 import json
 import os
@@ -64,6 +64,8 @@ SCENARIOS = {
     'init_other_mode': {'init': {'permissionMode': 'bypassPermissions'}, 'turns': [[text('x')]]},
     'ignore_int': {'ignore_int': True, 'turns': [[{'op': 'wait'}]]},
     'ignore_both': {'ignore_int': True, 'ignore_term': True, 'turns': [[{'op': 'wait'}]]},
+    # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує
+    'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},
 }
 
 

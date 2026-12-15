@@ -304,6 +304,14 @@ class Fake:
             if os.getppid() != self.ppid0:         # батько пішов: нікому нас зупиняти
                 os._exit(96)
 
+    def op_hold(self, op):
+        """Стоїть, доки не з'явиться файл `<журнал>.release` (його створює тест): момент кінця ходу задає тест, а не годинник. Без журналу файла не буде — тоді, як `wait`, лише SIGINT чи стеля життя."""
+        marker = (self.logpath + '.release') if self.logpath else None
+        while not (marker and os.path.exists(marker)):
+            time.sleep(0.05)
+            if os.getppid() != self.ppid0:         # батько пішов: нікому нас зупиняти
+                os._exit(96)
+
     def op_crash(self, op):
         os._exit(3)
 

@@ -321,6 +321,39 @@ class Run(unittest.TestCase):
         self.send(p)
         self.assertEqual(p.wait(8), 97)
 
+    def test_hold_waits_for_the_release_file_next_to_the_log_and_then_ends_the_turn(self):
+        p = self.spawn({'turns': [[{'op': 'text', 'chunks': ['a']}, {'op': 'hold'}, {'op': 'text', 'chunks': ['b']}]]})
+        self.wait_ready()
+        released = []
+        def release():
+            released.append(time.monotonic())
+            open(self.log + '.release', 'w').close()
+        timer = threading.Timer(0.6, release)
+        self.addCleanup(timer.cancel)
+        timer.start()
+        out = self.turn(p)
+        done = time.monotonic()
+        self.assertTrue(released, 'the turn ended before the release file existed')
+        self.assertGreaterEqual(done, released[0], 'the result came before the release')
+        self.assertEqual(out[-1].get('type'), 'result')
+        p.stdin.close()
+        self.assertEqual(self.wait_exit(p, 5), 0)
+
+    def test_hold_without_a_release_ends_on_sigint_like_wait(self):
+        p = self.spawn({'turns': [[{'op': 'hold'}]]})
+        self.wait_ready()
+        self.send(p)
+        seen = []
+        while select.select([p.stdout], [], [], 0.5)[0]:                    # everything the turn prints until it falls quiet
+            line = p.stdout.readline()
+            if not line:
+                break
+            seen.append(json.loads(line))
+        self.assertIsNone(p.poll())
+        self.assertEqual([x for x in seen if x.get('type') == 'result'], [], 'no result before the SIGINT: the hold really holds')
+        p.send_signal(signal.SIGINT)
+        self.assertEqual(self.wait_exit(p, 5), 0)
+
     def test_the_default_cap_is_two_minutes(self):
         self.assertEqual(__import__('fake_claude').CAP_S, 120)
 
