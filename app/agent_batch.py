@@ -156,15 +156,16 @@ class BatchStore:
 
     # ---------- ходи ----------
 
-    def queue(self, chat, text):
-        """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в нього (і хід переходить до цього
-        чату). Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
+    def queue(self, chat, text, sealed=()):
+        """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в ОСТАННІЙ такий (і хід переходить
+        до цього чату), крім ходів із `sealed` (id ходів, які вузол уже віддав на старт: для іншого чату вони закриті) — тоді створюється новий
+        `queued` хід. Тож на мить можуть бути два `queued`: той, що стартує (запечатаний), і новий за ним. Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
         піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія)."""
         text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
         with self._lock:
             d = self._load()
             pins, d['pending'] = list(d['pending']), []
-            q = next((t for t in d['turns'] if t['state'] == 'queued'), None)
+            q = next((t for t in reversed(d['turns']) if t['state'] == 'queued' and t['id'] not in sealed), None)
             if q is None:
                 pid, started = self._stamp()
                 q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'pins': [], 'text': '', 'at': int(self._clock()), 'state': 'queued',
@@ -177,11 +178,13 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def cancel_queued(self):
-        """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. → `{'id', 'text', 'pins'}` | `None`."""
+    def cancel_queued(self, sealed=()):
+        """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,
+        — не те, що дизайнер щойно відправив); коли запечатані всі `queued`, — останній із них, як раніше. → `{'id', 'text', 'pins'}` | `None`."""
         with self._lock:
             d = self._load()
-            q = next((t for t in d['turns'] if t['state'] == 'queued'), None)
+            live = [t for t in d['turns'] if t['state'] == 'queued']
+            q = next((t for t in reversed(live) if t['id'] not in sealed), live[-1] if live else None)
             if q is None:
                 return None
             d['turns'].remove(q)

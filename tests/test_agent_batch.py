@@ -74,6 +74,50 @@ class Turns(Base):
         self.assertEqual((a['id'], b['pins'], b['text'], b['chat']), (b['id'], ['c-1', 'c-9'], 'one\n\ntwo', 'a-2'))
         self.assertEqual(len(self.s.snapshot()['turns']), 1)
 
+    def test_a_sealed_queued_turn_is_not_merged_into_and_the_send_gets_its_own_turn(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two', sealed={a['id']})
+        self.assertNotEqual(a['id'], b['id'])
+        self.assertEqual([(t['chat'], t['text'], t['state']) for t in self.s.snapshot()['turns']], [('a-1', 'one', 'queued'), ('a-2', 'two', 'queued')])
+
+    def test_the_merge_goes_into_the_last_unsealed_queued_turn(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two', sealed={a['id']})
+        c = self.s.queue('a-3', 'three', sealed={a['id']})
+        self.assertEqual(c['id'], b['id'])
+        self.assertEqual((c['chat'], c['text']), ('a-3', 'two\n\nthree'))
+        self.assertEqual(len(self.s.snapshot()['turns']), 2)
+
+    def test_the_merge_picks_the_last_queued_turn_not_the_first(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two', sealed={a['id']})
+        c = self.s.queue('a-2', 'three')                 # без `sealed` — як раніше, але ціль — ОСТАННІЙ queued
+        self.assertEqual(c['id'], b['id'])
+
+    def test_without_sealed_the_queue_behaves_as_before(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two')
+        self.assertEqual(a['id'], b['id'])
+        self.assertEqual(len(self.s.snapshot()['turns']), 1)
+
+    def test_cancel_queued_takes_the_last_unsealed_turn_and_leaves_the_sealed_one(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two', sealed={a['id']})
+        got = self.s.cancel_queued(sealed={a['id']})
+        self.assertEqual((got['id'], got['text']), (b['id'], 'two'))
+        self.assertEqual([t['id'] for t in self.s.snapshot()['turns']], [a['id']])
+
+    def test_cancel_queued_with_every_queued_turn_sealed_takes_the_last_one_as_before(self):
+        a = self.s.queue('a-1', 'one')
+        got = self.s.cancel_queued(sealed={a['id']})
+        self.assertEqual(got['id'], a['id'])
+        self.assertEqual(self.s.snapshot()['turns'], [])
+
+    def test_cancel_queued_takes_the_last_queued_turn_not_the_first(self):
+        a = self.s.queue('a-1', 'one')
+        b = self.s.queue('a-2', 'two', sealed={a['id']})
+        self.assertEqual(self.s.cancel_queued()['id'], b['id'])
+
     def test_pins_of_a_live_turn_cannot_rejoin_pending(self):
         self.s.add(['c-1'])
         self.s.queue('a-1', '')

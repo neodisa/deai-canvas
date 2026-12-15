@@ -484,6 +484,125 @@ class Slots(Base):
         self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 2)
         hub.cancel('s', 't')
 
+    def blocked_open(self, hub):
+        """Відкриття чату стоїть на `gate`, доки тест його не відпустить: вікно «хід віддано `_start`, а в сховищі він ще `queued`» тримається
+        детерміновано, без сну. `entered` — старт дійшов до `_open`."""
+        real, gate, entered = hub._open, threading.Event(), threading.Event()
+
+        def held(e):
+            entered.set()
+            self.assertTrue(gate.wait(8))
+            return real(e)
+        hub._open = held
+        return gate, entered
+
+    def prompts(self):
+        return [json.dumps(m) for m in self.users_in_log()]
+
+    def users_in_log(self):
+        return [json.loads(m['msg']) for m in self.log_lines() if m['kind'] == 'user']
+
+    def test_a_send_from_another_chat_in_the_start_window_never_merges_into_the_starting_turn(self):
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.current_chat('s', 't') or hub.new_chat('s', 't')['id']
+        b = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        self.assertEqual(hub._running[('s', 't')], ta['id'])
+        tb = hub.send('s', 't', 'TEXT-B', b)
+        self.assertNotEqual(tb['id'], ta['id'], 'відправка з іншого чату створює свій хід')
+        store = hub.store(self.host.task_dir('s', 't'))
+        self.assertEqual([(t['chat'], t['text'], t['state']) for t in store.snapshot()['turns']], [(a, 'TEXT-A', 'queued'), (b, 'TEXT-B', 'queued')])
+        gate.set()
+        self.assertTrue(self.finished('s', 't', ta['id']))
+        self.assertTrue(self.finished('s', 't', tb['id']))
+        turns = store.snapshot()['turns']
+        self.assertEqual([(t['chat'], t['text']) for t in turns], [(a, 'TEXT-A'), (b, 'TEXT-B')])
+        sent = self.prompts()
+        self.assertEqual(len(sent), 2)
+        self.assertIn('TEXT-A', sent[0])
+        self.assertNotIn('TEXT-B', sent[0], 'текст чату B не потрапляє в процес чату A')
+        self.assertIn('TEXT-B', sent[1])
+
+    def test_a_send_from_the_same_chat_in_the_start_window_still_merges_into_the_starting_turn(self):
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        again = hub.send('s', 't', 'TEXT-A2', a)
+        self.assertEqual(again['id'], ta['id'])
+        gate.set()
+        self.assertTrue(self.finished('s', 't', ta['id']))
+        self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 1)
+        sent = self.prompts()
+        self.assertEqual(len(sent), 1)
+        self.assertIn('TEXT-A', sent[0])
+        self.assertIn('TEXT-A2', sent[0])
+
+    def test_a_cancel_in_the_start_window_takes_the_new_turn_and_the_starting_one_runs(self):
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.new_chat('s', 't')['id']
+        b = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        tb = hub.send('s', 't', 'TEXT-B', b)
+        got = hub.cancel_queue('s', 't')
+        self.assertEqual((got['id'], got['text']), (tb['id'], 'TEXT-B'))
+        self.assertEqual([q['turn'] for q in hub._queue], [], 'у черзі лишився б лише скасований')
+        gate.set()
+        self.assertTrue(self.finished('s', 't', ta['id']))
+        self.assertEqual(self.turn_state('s', 't', ta['id']), 'done')
+        self.assertEqual(len(self.prompts()), 1)
+
+    def test_the_cancel_hands_the_starting_turn_to_the_store_as_sealed(self):
+        """Порядок ходів сам робить «останній queued» новим ходом, тож за поведінкою `sealed` у × тут надлишковий; але це контракт зі сховищем
+        (запечатаний хід — не ціль ×), і він має триматися, якщо порядок колись зміниться."""
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.new_chat('s', 't')['id']
+        b = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        hub.send('s', 't', 'TEXT-B', b)
+        seen = []
+        real = agent_batch.BatchStore.cancel_queued
+
+        def spy(store, sealed=()):
+            seen.append(set(sealed))
+            return real(store, sealed)
+        with mock.patch.object(agent_batch.BatchStore, 'cancel_queued', spy):
+            hub.cancel_queue('s', 't')
+        self.assertEqual(seen, [{ta['id']}])
+        gate.set()
+        self.assertTrue(self.finished('s', 't', ta['id']))
+
+    def test_a_cancel_with_only_the_starting_turn_queued_still_takes_it(self):
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        got = hub.cancel_queue('s', 't')
+        self.assertEqual(got['id'], ta['id'])
+        gate.set()
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+
+    def test_the_store_queue_runs_under_the_hub_lock_so_the_seal_cannot_go_stale(self):
+        hub = self.make('turn_text')
+        owned = []
+        real = agent_batch.BatchStore.queue
+
+        def spy(store, chat, text, sealed=()):
+            owned.append(hub._lock._is_owned())
+            return real(store, chat, text, sealed)
+        with mock.patch.object(agent_batch.BatchStore, 'queue', spy):
+            t = hub.send('s', 't', 'go')
+        self.assertEqual(owned, [True])
+        self.assertTrue(self.finished('s', 't', t['id']))
+
     def test_a_queue_cancelled_while_the_turn_is_starting_ends_as_cancelled_without_a_crash(self):
         hub = self.make('long_perm')
         real = hub._start

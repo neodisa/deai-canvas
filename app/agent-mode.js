@@ -39,7 +39,7 @@ export function createAgentMode({
   const liveIds = () => (typeof snapMark === "function" && snapMark() === mark0 ? null : openPins());
   const ready = () => !!(st.runtime && st.runtime.ready);
   const usable = () => ready() && st.loaded;
-  const queued = () => st.batch.turns.find((t) => t.state === "queued") || null;
+  const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
   /** Збій читання, який ми свідомо ковтаємо (пачку оновить наступний опит), — крім застарілого токена: тоді контролер «мертвий», як після події `stale`. */

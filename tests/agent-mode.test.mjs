@@ -1368,3 +1368,14 @@ test("prefill: текст, що повернувся з черги, лягає �
   c.prefill("ще");
   assert.equal(c.state.text, "ще\nмоє");
 });
+
+test("з двома ходами `queued` рядок черги показує ОСТАННІЙ (новий), а не той, що вже стартує", async () => {
+  const f = fake({ batch: { pending: [], turns: [
+    { id: "t1", state: "queued", reason: "slot", pins: [], waitingFor: null },
+    { id: "t2", state: "queued", reason: "task", pins: [], waitingFor: { chat: "c0", title: "Fix the header" } },
+  ] } });
+  const c = mk(f);
+  await c.init();
+  assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
+  assert.doesNotMatch(c.composerHTML(), /free slot/);
+});

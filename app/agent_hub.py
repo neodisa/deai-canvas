@@ -541,8 +541,12 @@ class Hub:
         self._entry(space, task, chat_id)
         with self._lock:
             self._current[(space, task)] = chat_id
-        turn = store.queue(chat_id, text)
-        with self._lock:
+            # Хід, який `_pump` уже віддав `_start`, для ІНШОГО чату запечатаний: у сховищі він ще `queued` (поки процес стартує), але зливати в нього
+            # відправку з чату B не можна — її текст пішов би в процес чату A. `sealed` рахуємо й `store.queue` кличемо під ОДНИМ замком хаба, щоб
+            # `_pump` не встиг віддати хід між ними. Порядок замків завжди хаб → сховище: сховище (`agent_batch`) не знає про хаб і ніколи
+            # не бере його замок, тож зворотного порядку немає.
+            sealed = self._sealed(space, task, chat_id)
+            turn = store.queue(chat_id, text, sealed)
             waiting = next((q for q in self._queue if q['turn'] == turn['id']), None)
             if waiting is not None:
                 waiting['chat'] = chat_id          # друга відправка з ІНШОГО чату злилась у хід, що вже чекає: він піде в цьому чаті
@@ -550,6 +554,14 @@ class Hub:
                 self._queue.append({'turn': turn['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()})
         self._pump()
         return store.get(turn['id'])
+
+    def _sealed(self, space, task, chat_id):
+        """Запечатані для чату `chat_id` ходи задачі: хід, що вже в `_running`, коли його чат — інший. Кличеться під замком хаба."""
+        rid = self._running.get((space, task))
+        if rid is None:
+            return ()
+        owner = next((x for x in self._entries.values() if x.turn_id == rid and x.space == space and x.task == task), None)
+        return {rid} if owner is not None and owner.id != chat_id else ()
 
     def _pump(self):
         if self._stop.is_set():                       # хаб вимкнено: черга нових процесів не запускає
@@ -756,11 +768,14 @@ class Hub:
     def cancel_queue(self, space, task):
         """× на рядку черги: піни назад у пачку, текст — дизайнерові."""
         store = self.store(self._task_dir(space, task))
-        got = store.cancel_queued()
-        with self._lock:
-            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task)]
+        with self._lock:                                               # той самий замок і порядок хаб → сховище, що в `send`
+            rid = self._running.get((space, task))
+            got = store.cancel_queued({rid} if rid else ())             # хід, що вже стартує, — не те, що дизайнер щойно відправив
             if got:
                 self._reason.pop(got['id'], None)
+            # знімаємо лише скасований хід: в черзі не більше одного ходу задачі, тож це те саме, що раніше; коли скасовувати нічого, осиротілі записи задачі
+            # зникають, як і раніше
+            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task and (not got or q['turn'] == got['id']))]
         return got
 
     def stop_task(self, space, task, wait_s=10.0):
