@@ -91,6 +91,7 @@ class Hub:
         self.max_live, self.idle_close_s, self.silent_s, self.beat_s = max_live, idle_close_s, silent_s, beat_s
         self.snapshot_s, self.grace_s, self.settle_s, self.drain_s = snapshot_s, grace_s, settle_s, drain_s
         self.journal = journal or agent_journal.Journal(home)
+        agent_batch.own_stamp()         # одноразовий `ps` (до 5 с) — тут, а не під замком хаба в першому `send`
         self._sweep_run()
         self.canvas_port, self.interrupt_wait_s, self.bridge_script = canvas_port, interrupt_wait_s, bridge_script
         self._lock = threading.RLock()
@@ -545,7 +546,11 @@ class Hub:
             # відправку з чату B не можна — її текст пішов би в процес чату A. `sealed` рахуємо й `store.queue` кличемо під ОДНИМ замком хаба, щоб
             # `_pump` не встиг віддати хід між ними. Порядок замків завжди хаб → сховище: сховище (`agent_batch`) не знає про хаб і ніколи
             # не бере його замок, тож зворотного порядку немає.
+            # Ціна: `queue` пише файл пачки (fsync) під замком хаба; `ps` штампа процесу під замок не потрапляє — `own_stamp()` прогрівається в `__init__`.
             sealed = self._sealed(space, task, chat_id)
+            snap = store.snapshot()
+            if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed for t in snap['turns']):
+                raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             turn = store.queue(chat_id, text, sealed)
             waiting = next((q for q in self._queue if q['turn'] == turn['id']), None)
             if waiting is not None:
@@ -556,12 +561,13 @@ class Hub:
         return store.get(turn['id'])
 
     def _sealed(self, space, task, chat_id):
-        """Запечатані для чату `chat_id` ходи задачі: хід, що вже в `_running`, коли його чат — інший. Кличеться під замком хаба."""
+        """Запечатані для чату `chat_id` ходи задачі: хід, що вже в `_running`, коли його чат — інший або власника вже нема (чат видаляють чи зупинено:
+        `_pump` не поставив `turn_id`, а хід однаково приречений). Кличеться під замком хаба."""
         rid = self._running.get((space, task))
         if rid is None:
             return ()
         owner = next((x for x in self._entries.values() if x.turn_id == rid and x.space == space and x.task == task), None)
-        return {rid} if owner is not None and owner.id != chat_id else ()
+        return {rid} if owner is None or owner.id != chat_id else ()
 
     def _pump(self):
         if self._stop.is_set():                       # хаб вимкнено: черга нових процесів не запускає

@@ -558,7 +558,7 @@ class Slots(Base):
         self.assertEqual(len(self.prompts()), 1)
 
     def test_the_cancel_hands_the_starting_turn_to_the_store_as_sealed(self):
-        """Порядок ходів сам робить «останній queued» новим ходом, тож за поведінкою `sealed` у × тут надлишковий; але це контракт зі сховищем
+        """White-box за задумом. Порядок ходів сам робить «останній queued» новим ходом, тож за поведінкою `sealed` у × тут надлишковий; але це контракт зі сховищем
         (запечатаний хід — не ціль ×), і він має триматися, якщо порядок колись зміниться."""
         hub = self.make('turn_text')
         gate, entered = self.blocked_open(hub)
@@ -579,6 +579,47 @@ class Slots(Base):
         gate.set()
         self.assertTrue(self.finished('s', 't', ta['id']))
 
+    def test_a_send_from_another_chat_while_the_owner_chat_is_going_away_gets_its_own_turn(self):
+        """Хід віддано `_start`, а чат A видаляється (`_pump` не поставив `turn_id`): власника ходу не знайти, але хід однаково запечатаний."""
+        hub = self.make('turn_text')
+        a = hub.new_chat('s', 't')['id']
+        b = hub.new_chat('s', 't')['id']
+        hub._entry('s', 't', a).deleting = True
+        held = []
+        hub._spawn = lambda target, args, name: held.append((target, args))
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        tb = hub.send('s', 't', 'TEXT-B', b)
+        self.assertNotEqual(tb['id'], ta['id'])
+        self.assertEqual(tb['text'], 'TEXT-B')
+        del hub._spawn
+        for target, args in held:
+            target(*args)
+        self.assertTrue(self.finished('s', 't', tb['id']))
+        self.assertEqual(self.turn_state('s', 't', ta['id']), 'failed')
+        sent = self.prompts()
+        self.assertEqual(len(sent), 1)
+        self.assertIn('TEXT-B', sent[0])
+        self.assertNotIn('TEXT-A', sent[0])
+
+    def test_an_empty_send_from_another_chat_in_the_start_window_is_refused_and_makes_no_turn(self):
+        hub = self.make('turn_text')
+        gate, entered = self.blocked_open(hub)
+        a = hub.new_chat('s', 't')['id']
+        b = hub.new_chat('s', 't')['id']
+        ta = hub.send('s', 't', 'TEXT-A', a)
+        self.assertTrue(entered.wait(8))
+        with self.assertRaises(agent_hub.HubError) as c:
+            hub.send('s', 't', '  ', b)
+        self.assertEqual(c.exception.code, 'empty')
+        self.assertEqual([t['id'] for t in hub.store(self.host.task_dir('s', 't')).snapshot()['turns']], [ta['id']])
+        gate.set()
+        self.assertTrue(self.finished('s', 't', ta['id']))
+
+    def test_a_fresh_hub_has_taken_the_process_stamp_so_ps_never_runs_under_its_lock(self):
+        with mock.patch.object(agent_batch, 'own_stamp', wraps=agent_batch.own_stamp) as spy:
+            self.make('turn_text')
+        self.assertTrue(spy.called)
+
     def test_a_cancel_with_only_the_starting_turn_queued_still_takes_it(self):
         hub = self.make('turn_text')
         gate, entered = self.blocked_open(hub)
@@ -592,15 +633,25 @@ class Slots(Base):
 
     def test_the_store_queue_runs_under_the_hub_lock_so_the_seal_cannot_go_stale(self):
         hub = self.make('turn_text')
-        owned = []
+        free = []
         real = agent_batch.BatchStore.queue
 
         def spy(store, chat, text, sealed=()):
-            owned.append(hub._lock._is_owned())
+            got = []
+
+            def probe():                                   # інший потік: замок хаба тримає той, хто зараз у `queue`, тож узяти його не вдасться
+                ok = hub._lock.acquire(blocking=False)
+                got.append(ok)
+                if ok:
+                    hub._lock.release()
+            th = threading.Thread(target=probe)
+            th.start()
+            th.join(5)
+            free.extend(got)
             return real(store, chat, text, sealed)
         with mock.patch.object(agent_batch.BatchStore, 'queue', spy):
             t = hub.send('s', 't', 'go')
-        self.assertEqual(owned, [True])
+        self.assertEqual(free, [False], 'store.queue іде під замком хаба: інший потік його не бере')
         self.assertTrue(self.finished('s', 't', t['id']))
 
     def test_a_queue_cancelled_while_the_turn_is_starting_ends_as_cancelled_without_a_crash(self):
