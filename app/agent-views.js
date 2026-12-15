@@ -12,6 +12,7 @@ import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
 import { activity, bridgeDenied, canSend, crashed, groupRows, queueKey, resultKey } from "./agent-chat-model.js";
+import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -38,6 +39,7 @@ const rawTitle = (t) => RAW_TITLE.test(String(t || "").trim());
 const ROUTE_ERRORS = Object.freeze({
   busy: "agmErrBusy", updating: "agmErrUpdating", limit: "agmErrSlots", empty: "agmErrEmpty", "no-chat": "agmErrNoChat", "not-found": "agmErrNoChat", "runtime-not-ready": "agmErrNotReady",
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
+  "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
 /** Стан рантайму A1 → ключ рядка (лише те, що вміє стрім-рантайм: ні вузла, ні адаптера, ні встановлення). */
@@ -354,5 +356,6 @@ export function settingsAgentHTML(snap, { failed = false } = {}) {
  * Частини розділу «Режим агента» згори вниз; кожна — функція `(v) => HTML` над видом сторінки налаштувань. Перша — рядок середовища (воно одне на машину). Частини для простору
  * («Хуки», «Скіли», спека A3a) дописує план A5 НИЖЧЕ: нова частина — новий елемент цього списку, рядок середовища не міняється.
  */
-export const AGENT_SECTION_PARTS = [(v) => settingsAgentHTML(v.runtime, { failed: v.runtimeFailed === true })];
+export const AGENT_SECTION_PARTS = [(v) => settingsAgentHTML(v.runtime, { failed: v.runtimeFailed === true }),
+  (v) => hooksPartHTML(v.behaviour), (v) => skillsPartHTML(v.behaviour)];
 export const agentSectionHTML = (v) => AGENT_SECTION_PARTS.map((part) => part(v || {})).join("");
