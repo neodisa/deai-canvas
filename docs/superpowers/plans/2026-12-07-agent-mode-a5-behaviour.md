@@ -3339,7 +3339,7 @@ Replace with:
 ```python
         if path == 'behaviour':
             st, d = agent_routes.get_behaviour(hub, (q.get('space') or [''])[0])
-            self._send_json(dict(d, ok=st == 200), status=st, no_store=True)        # команди хуків дизайнера: браузер не лишає копії
+            self._send_json(dict(d, ok=st == 200), status=st, no_store=True)
             return
         if path == 'runtime' and q.get('busy') == ['1']:
 ```
