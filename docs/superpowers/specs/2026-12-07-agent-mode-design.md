@@ -337,10 +337,10 @@ claude -p --input-format stream-json --output-format stream-json --verbose --inc
   - That route can only create an ask and wait for its answer. It can never answer one, so the agent cannot approve its own asks through it (see the guard below).
   - The answer is exactly ONE MCP text block, no `structuredContent`, with the JSON of 4b: allow `{"behavior":"allow","updatedInput":{…}}`; deny `{"behavior":"deny","message":"…"}`.
   - **Allow always** adds `"updatedPermissions":[{"type":"addRules","rules":[{"toolName":"…"}],"behavior":"allow","destination":"session"}]`. Only `destination: "session"` is ever sent: any other destination writes the designer's settings files. Whether Claude Code keeps the rule after a respawn is not verified, so the bridge's own per-chat list (below) is what makes «Завжди» hold.
-- **Deai's policy** keys on `tool_name` and `input` (file tools carry their path in `input`). It is decided in the bridge, before any card. The bridge never denies on its own: it auto-allows a short list, and everything else reaches the designer.
+- **Deai's policy** keys on `tool_name` and `input` (file tools carry their path in `input`). It is decided in the bridge, before any card. The bridge never denies on its own: it auto-allows a short list, and everything else reaches the designer. The one exception is an ask that arrives while the chat has no live turn (a background agent or shell asking between turns): it is denied at once with a fixed message and no card.
   - **Auto-allowed:**
     1. the canvas's own read and answer tools, `mcp__deai__<tool>` for `state, guide, comments, flow_edits, tasks, pages, shot, comment_reply, comment_resolve, heartbeat, show`. Without this, «Правки» would ask once per pin answer. `flow_edit`, `iteration_new`, `shoot`, `sync` and `publish` still ask;
-    2. a call matching an «Завжди для цього» the designer already gave in this chat (the bridge keeps these per chat, by tool name, so they survive a respawn).
+    2. a call matching an «Завжди для цього» the designer already gave in this chat (the bridge keeps these per chat, by tool name, so they survive a respawn; never for `ExitPlanMode`: approving a plan is always a single allow).
   - Everything else reaches the designer as a permission card: inline in the chat, and above the island when the panel is closed (stage B).
   - The card says what and where in the designer's words: «Змінити файл `styles.css`», «Виконати команду `npm test`», «Відкрити сайт …». Paths are relative to the task, with «поза задачею» when outside it.
   - The buttons: «Дозволити» (allow), «Завжди для цього» (allow always: kept by the bridge for this chat, and sent to Claude Code as the session rule above), «Відхилити» (deny with a message the agent reads in its tool result).
@@ -500,7 +500,7 @@ Every POST needs the UI token (A3), except the bridge route (per-chat secret, A3
 | `GET /api/agent/events` | task | SSE (A5) |
 | `POST /api/agent/way` | registry | `{space, way: "inside" | "outside"}` |
 
-Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`; 401 `auth`; 403 `ui-token`, `foreign-origin`, `bridge-secret`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
+Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`, `updating`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`, `bad-request` (a JSON body that is not an object); 401 `auth`; 403 `ui-token`, `foreign-origin`, `bridge-secret`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
 
 `GET /api/agent/chats` also returns the space's `way`. With no stored value, it is «Тут» when the runtime is ready, otherwise «Зовні» (decision 9).
 
@@ -594,6 +594,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 - **Self-update during turns.** The updater does not restart the canvas while any turn runs or is queued.
   - «Оновити» then says «Агенти працюють у N задачах» and offers «Оновити, коли закінчать» (the restart waits for the last turn) or «Зупинити й оновити».
   - Automatic update checks never restart over running turns.
+  - While an update is being applied the hub starts nothing: a send answers 409 `updating`, a queued turn waits, and the flag stays set through the restart.
 - **Sleep and wake.** The `claude` process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the stream sends `reset` and the whole ring (A5); the chat shows what the ring holds, the latest part of the conversation.
 - **A silent agent.** No events for 20 minutes while a turn is `running` (not waiting on an ask) shows «Агент мовчить 20 хв» on the turn with «Зупинити» and «Чекати далі». Nothing is killed automatically.
 
@@ -609,7 +610,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 - **Python.**
   - Stream framing: partial lines, interleaved event types. The normaliser: every mapping of A5, unknown types ignored.
   - Runner lifecycle and limits; the clean env (no `ANTHROPIC_*`/`CLAUDE_CODE_*` leak, proxies pass); the stop path (SIGINT, respawn with `--resume`, group kill after 5 s); a respawn only when a mode, model or effort value changed.
-  - The permission bridge: the answer is one text block with no `structuredContent`; allow always carries only `destination: "session"`; deny carries its message; the bridge never denies on its own (outside-the-task paths reach a card marked «поза задачею»); a per-chat «Завжди для цього» is auto-allowed after a respawn; an unreachable canvas gives deny; a wrong or missing secret gets 403.
+  - The permission bridge: the answer is one text block with no `structuredContent`; allow always carries only `destination: "session"`; deny carries its message; the bridge never denies on its own (outside-the-task paths reach a card marked «поза задачею»; the one exception is an ask with no live turn, which is denied without a card); a per-chat «Завжди для цього» is auto-allowed after a respawn; an unreachable canvas gives deny; a wrong or missing secret gets 403.
   - Policy by `tool_name` and `input`; the batch store (locks, transitions, `back`, queue merge, edit-while-running); the journal (write, cut, replay on reopen).
   - The prompt builder (numbering, sanitising, caps); SSE (replay from `Last-Event-ID`, keepalive, broken pipe).
   - Route guards: foreign origin 403, no UI token 403, curl without `Sec-Fetch-Site` 403. Beats from the runner.
