@@ -268,7 +268,7 @@ The result: a designer leaves agent pins, sends them from the docked composer in
   - Deai never shows a login form, never reads or stores tokens, and never reads Keychain or `~/.claude` credentials.
   - When the designer is logged out, the card says «Відкрийте термінал і виконайте `claude auth login`» with a copy button.
 - **Status.** `GET /api/agent/runtime` returns `{claude: {path, version, tested}, auth: {state}, ready, warning?}`.
-  - It is cached for 60 s, and re-checked when Settings opens and after a failure.
+  - It is cached for 60 s, and re-checked when the «Режим агента» section of Settings is shown (on entry with that section remembered, and on a click on it) and after a failure. Other Settings sections, and the other reasons to reload the Settings data, start no check: a fresh check runs `claude` twice.
 - **UI.** Settings gets a section «Режим агента» in the space group («Простір · {імʼя}»), next to AGENTS.md (owner, 08.12). Its first rows are, for the provider (stage A: Claude Code), two states: «Claude Code found» with its version, and «login». This row is the same on every space, because the runtime belongs to the machine; the rest of the section belongs to the space (A3a).
   - The row states are ready / no `claude` / not logged in / error. There is no node row, no adapter row and no install button.
   - The row has one action that fits the state: «Повторити» or «Скопіювати команду».
