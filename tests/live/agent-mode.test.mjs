@@ -623,7 +623,6 @@ test("27: в «Огляді» запитів до /api/agent/ нема", async (
   if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
   await page.waitForTimeout(6500);
   const ASKS = "GET /api/agent/asks";                              // опит запитів A4 (тост і бейдж): єдиний маршрут агента, дозволений в «Огляді»
-  assert.ok(reqs.every((r) => r === ASKS || !r.includes("/api/agent/")), `зайві запити: ${reqs.filter((r) => r !== ASKS).join(", ")}`);
   assert.deepEqual(reqs.filter((r) => r !== ASKS), [], "в «Огляді» контролер не живе й агента не питають, крім опиту запитів");
   assert.deepEqual(page.__errors, []);
 });

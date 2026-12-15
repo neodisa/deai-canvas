@@ -64,7 +64,8 @@ SCENARIOS = {
     'init_other_mode': {'init': {'permissionMode': 'bypassPermissions'}, 'turns': [[text('x')]]},
     'ignore_int': {'ignore_int': True, 'turns': [[{'op': 'wait'}]]},
     'ignore_both': {'ignore_int': True, 'ignore_term': True, 'turns': [[{'op': 'wait'}]]},
-    # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує
+    # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує.
+    # Файл-мітка лишається на диску, тож затримка одноразова на журнал: другий запуск із тим самим журналом уже не тримає хід.
     'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},
 }
 

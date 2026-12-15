@@ -591,7 +591,9 @@ test("18: «Режим агента» в налаштуваннях — чита
     }
     return route.fulfill({ json: snap(phase) });
   });
+  const entry = page.waitForRequest((r) => /\/api\/agent\/runtime\?fresh=1$/.test(r.url()));     // `loadConn` дивиться на розділ лише ПІСЛЯ `await loadSpaces()`: швидкий клік по «mods» пропустив би читання при вході
   await page.click('[data-act="settings"]');                                                       // читання №1 (вхід із памʼятним розділом «Режим агента»): затримане
+  await entry;                                                                                     // читання №1 уже пішло: лише тепер міняємо розділ
   await page.click('.set-nav [data-v="mods"]');
   await page.click('.set-nav [data-v="agent"]');                                                   // читання №2 (клік по розділу): одразу «готово»
   const row = rtRow(page);
