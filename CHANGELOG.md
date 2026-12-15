@@ -7,6 +7,7 @@ All notable changes to Deai Canvas, newest first. Format follows
 
 Agent mode, the «Тут» way (stage A): the «Агент» panel can run Claude Code itself. Leave agent pins on the mockup, press send, and watch the agent work on them,
 answer its questions and see, pin by pin, what came back. Deai runs your own `claude`, installs nothing and never touches your Claude login.
+Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab may not show it.
 
 ### Додано
 - **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
@@ -16,12 +17,16 @@ answer its questions and see, pin by pin, what came back. Deai runs your own `cl
   count inside it; while a turn runs, Stop sits beside it and send queues the next batch («Наступна пачка · N»). A pin edited after it was sent is marked.
   Pins of the batch no longer count as «waiting for the agent» in the three state lines of the agent, and the MCP `comments` tool lists them with `inBatch`.
 - **A chat with the agent.** «Працює…» with the current activity in words, «Деталі» for tool calls and thoughts, permission and question cards inline, an
-  error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent.
+  error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent. A conversation that
+  Claude Code no longer has says «Розмову вже не відкрити» and offers «Видалити». A chat survives a restart of the canvas: it reopens with its history and rules when you
+  come back to it.
   At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted.
 - **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
-  The agent never runs with permissions skipped.
+  The agent never runs with permissions skipped. A permission card offers «Завжди для цього» for a tool, and warns «Поза межами цієї задачі» when a path lies outside the task
+  folder, where the «always» rule does not reach. A mode or model changed in the middle of a turn is marked «з наступного ходу» and applies from the next turn.
 - **Parallel work.** Up to three agents work at once on different tasks; a fourth turn waits for a free slot and starts by itself. A second send on a running
-  task is queued behind it and names the chat it waits for. When an agent of yours works in the same task from your own window, the send button warns you.
+  task is queued behind it and names the chat it waits for; «Зняти з черги» takes it back. When an agent of yours works in the same task from your own window, the send
+  button warns you. A task whose agent waits for your answer lights «AI чекає на вас» on its tab.
 - **Settings → «Режим агента».** A section in the space group of Settings, next to AGENTS.md. Its first row shows the state of the environment — whether Claude Code
   was found and whether you are logged in — with the one action that fits: check again, or copy the login command; a quiet note appears when your Claude Code is newer or
   older than the version Deai was tested with. The state is read when you open the section. Nothing is installed for you.
@@ -36,8 +41,10 @@ answer its questions and see, pin by pin, what came back. Deai runs your own `cl
   the dialog offers no action and says what is happening. While the update installs, the canvas says so; if it cannot restart itself, it tells you to restart it by hand.
   When the new process is up, whether the dialog is still open or was closed, a toast offers «Оновити сторінку»; the page never reloads itself over what you were typing,
   and a text that went back to its task survives the reload.
-- **A new guard on `/api/agent/*` and on the shell page.** Every agent route needs the UI token of the running canvas (`X-Deai-UI`, or a query token for the event stream);
-  the token reaches only a browser navigation to `/app/`, never a script, a frame or `curl`. After a restart the page shows a toast «Оновити сторінку» once.
+- **A guard on `/api/agent/*` and on the shell page.** The agent routes that the page calls need the UI token of the running canvas (`X-Deai-UI`, or a query token for the
+  event stream); the permission bridge of a running turn uses its own secret per chat. The shell hands the token only to a browser opening `/app/` itself, not to a frame,
+  a page script or a plain `curl`. This keeps the agents' own tools out of the routes; it is not a wall against a local program that forges browser headers.
+  After a restart the page shows a toast «Оновити сторінку» once.
 
 ## [0.43.1] — 07.12.2026
 
