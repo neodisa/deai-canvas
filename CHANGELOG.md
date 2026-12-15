@@ -33,6 +33,15 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 - **A background question is announced once.** When an agent in another task waits for you, one toast names the task and offers «Відкрити» (several waiting
   agents are announced by one toast with their number; a question in the task whose chat you are looking at gives no toast while its card is in front of you), and the
   Dock badge shows how many agents are waiting for you. A task whose agent waits for your answer shows an amber dot on its tab (screen readers say «AI чекає на вас»).
+- **«Хуки» and «Скіли» per space.** In Settings → «Режим агента» every space chooses how its agent works, in Claude Code's own words. «Хуки»: «Вимкнені» (the default:
+  no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (Deai disables nothing; the hooks your Claude Code loads run); in «Усі» the section lists what
+  is configured, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
+  the skills your Claude Code loads, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
+  stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks or of skills reaches a chat at its next message (a new
+  chat takes it at once); a running turn is never restarted. Deai only reads those files and never changes them.
+- **The canvas knows its own agent.** A hook that runs inside a canvas agent and calls `/api/autosync` is applied to the agent's task, not to the task open on screen
+  (and is skipped while the turn-end sync covers it); a hook beat from a canvas agent is no longer taken for an agent in your own window. Recognised by the process of
+  the caller (a descendant of a `claude` process the canvas started) on macOS and Linux; where it cannot be recognised, nothing changes.
 
 ### Змінено
 - **The update waits for the agents.** While agents work, the update dialog says in how many tasks and offers «Оновити, коли закінчать» (the update starts by itself when no

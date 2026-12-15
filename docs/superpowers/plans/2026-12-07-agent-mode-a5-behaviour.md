@@ -5620,8 +5620,8 @@ Replace with:
 ```markdown
   Dock badge shows how many agents are waiting for you. A task whose agent waits for your answer shows an amber dot on its tab (screen readers say «AI чекає на вас»).
 - **«Хуки» and «Скіли» per space.** In Settings → «Режим агента» every space chooses how its agent works, in Claude Code's own words. «Хуки»: «Вимкнені» (the default:
-  no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (every hook your Claude Code would run in the terminal runs); in «Усі» the section lists what
-  will run, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
+  no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (Deai disables nothing; the hooks your Claude Code loads run); in «Усі» the section lists what
+  is configured, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
   the skills your Claude Code loads, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
   stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks or of skills reaches a chat at its next message (a new
   chat takes it at once); a running turn is never restarted. Deai only reads those files and never changes them.
@@ -5653,7 +5653,7 @@ Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node 
   - Whether the space's project and local settings load when the agent's cwd is a task folder. The list shows what is configured (spec A3a); this check records what really runs.
   - `lsof` answers under 4 seconds on a machine with many open sockets.
   - The live focus of the search field `agb-q` across repaints, IME composition included.
-  - вимкнений плагін + клік по хуках прибирає його скіли зі збереженого вибору — перевірити, що це очікувано.
+  - A plugin switched off: its skills stay in the stored choice and simply do not act (the skills line is built from what is installed and enabled); a click on a skill then stores the list without them. Check that this is what the designer expects.
 
 - [ ] **Step 4: Commit**
 
