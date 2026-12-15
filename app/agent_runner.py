@@ -600,7 +600,12 @@ class Chat:
                 self._finish_turn('aborted_streaming', cancelled=True)
                 return
             threading.Thread(target=self._snapshots, args=(turn['stop'], stream), name='agent-snap', daemon=True).start()
-            turn['sent'] = stream             # ДО запису: вихід процесу посеред запису теж належить цьому ходу
+            with self._lock:                  # відмітка й перевірка в ОДНОМУ замку: відчеплений іншим потоком (`_mode_mismatch`) процес ходові не віддається
+                mine = self._stream is stream
+                if mine:
+                    turn['sent'] = stream     # ДО запису: вихід процесу посеред запису теж належить цьому ходу
+            if not mine:
+                raise agent_stream.StreamClosed()     # як коли процес помер до відмітки: хід закінчується тут, нічого не пишемо
             stream.send(line)
         except agent_stream.StreamClosed:
             # Процес помер до відмітки `sent` (або це саме запис): обробник виходу такий хід не бачить — закінчуємо його тут (ідемпотентно)

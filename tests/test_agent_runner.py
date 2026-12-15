@@ -624,6 +624,47 @@ class HooksChange(unittest.TestCase):
         self._the_turn_survives(h, stream, pid, release, t)
 
 
+class DetachedProcess(unittest.TestCase):
+    """Хід, якому процес віддається вже ПІСЛЯ того, як його відчепив інший потік (`_mode_mismatch`), ніколи не лишається «біжучим»: ні запису, ні відмітки `sent`."""
+
+    def test_a_turn_is_never_given_to_a_process_the_chat_has_let_go(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('two')]]}, hooks_off=True)
+        real_ensure, real_stop, hold = h.chat._ensure_stream, h.chat._stop_in_worker, threading.Event()
+        self.addCleanup(hold.set)
+
+        def late_stop(stream):                                                 # зупинка процесу запізнюється, як буває на завантаженій машині: запис у його канал ще вдався б
+            def later():
+                hold.wait(10)
+                stream.stop()
+            t = threading.Thread(target=later, daemon=True)
+            t.start()
+            with h.chat._lock:
+                h.chat._stoppers = [x for x in h.chat._stoppers if x.is_alive()] + [t]
+            return t
+        h.chat._stop_in_worker = late_stop
+        detached = []
+
+        def ensure(epoch=None):
+            s = real_ensure(epoch)
+            if not detached:
+                detached.append(s)
+                h.chat._mode_mismatch(s)                                       # `system/init` з чужим режимом приходить між запуском і відміткою `sent`
+            return s
+        h.chat._ensure_stream = ensure
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end', 1, 6), 'хід закінчився, а не завис')
+        self.assertEqual([e['kind'] for e in h.of('error')], ['protocol'], 'одна помилка на чат: друга не повідомляється')
+        self.assertEqual(h.records('user'), [], 'у відчеплений процес нічого не записано')
+        self.assertEqual(h.chat.state, 'error')
+        hold.set()
+        h.chat._stop_in_worker = real_stop
+        h.chat._ensure_stream = real_ensure
+        h.open()
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2, 10), 'наступний `open` і хід працюють')
+
+
 class Config(unittest.TestCase):
     def test_a_changed_value_respawns_with_resume_and_new_flags_only_when_it_changed(self):
         h = Harness(self, 'two_turns')

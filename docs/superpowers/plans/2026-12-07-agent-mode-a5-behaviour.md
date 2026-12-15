@@ -1993,7 +1993,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `app/agent_routes.py` (only the status table `CODES`), `app/agent_runner.py` (the hooks flag joins the restart check), `tests/test_agent_host.py`, `tests/test_agent_runner.py` (a new class). `Deps.hooks_off` itself and `pid()` are A1's. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
 
-What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters; `Chat._changed` / `_restart_if_changed` already stop an idle process whose model, mode or effort changed (the next turn starts a new one with `--resume`). What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call; `own_processes` is the same map) for Task 6; and the runner joins the hooks flag to that restart check (`Chat._hooks_now`, read outside the chat's locks, any doubt means «Вимкнені»; the value the process was started with is kept in `_used['hooks_off']`; the stop for new flags is `_stop_process(only=s, idle_only=True)`, which re-checks under its own lock that the chat is still idle, so a turn that started in the gap between the decision and the stop is never killed).
+What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters; `Chat._changed` / `_restart_if_changed` already stop an idle process whose model, mode or effort changed (the next turn starts a new one with `--resume`). What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call; `own_processes` is the same map) for Task 6; and the runner joins the hooks flag to that restart check (`Chat._hooks_now`, read outside the chat's locks, any doubt means «Вимкнені»; the value the process was started with is kept in `_used['hooks_off']`; the turn is marked `sent` only while its process is still the chat's own (one step under the lock; a process another thread has let go ends the turn as a dead one does), and the stop for new flags is `_stop_process(only=s, idle_only=True)`, which re-checks under its own lock that the chat is still idle, so a turn that started in the gap between the decision and the stop is never killed).
 
 When a change applies: both at the next turn of any chat, a new chat at once. «Хуки» is compared with the flag the process was started with at the start of every turn (and after every turn and every settings call): an idle process with the other flag is stopped and the turn starts a new one with `--resume` (about 3 s once, like a change of model). «Скіли» is read for every turn (the line is never part of `--append-system-prompt`, which Claude Code records once per conversation). A running turn is never restarted for either.
 
@@ -2624,6 +2624,47 @@ class HooksChange(unittest.TestCase):
         self._the_turn_survives(h, stream, pid, release, t)
 
 
+class DetachedProcess(unittest.TestCase):
+    """Хід, якому процес віддається вже ПІСЛЯ того, як його відчепив інший потік (`_mode_mismatch`), ніколи не лишається «біжучим»: ні запису, ні відмітки `sent`."""
+
+    def test_a_turn_is_never_given_to_a_process_the_chat_has_let_go(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('two')]]}, hooks_off=True)
+        real_ensure, real_stop, hold = h.chat._ensure_stream, h.chat._stop_in_worker, threading.Event()
+        self.addCleanup(hold.set)
+
+        def late_stop(stream):                                                 # зупинка процесу запізнюється, як буває на завантаженій машині: запис у його канал ще вдався б
+            def later():
+                hold.wait(10)
+                stream.stop()
+            t = threading.Thread(target=later, daemon=True)
+            t.start()
+            with h.chat._lock:
+                h.chat._stoppers = [x for x in h.chat._stoppers if x.is_alive()] + [t]
+            return t
+        h.chat._stop_in_worker = late_stop
+        detached = []
+
+        def ensure(epoch=None):
+            s = real_ensure(epoch)
+            if not detached:
+                detached.append(s)
+                h.chat._mode_mismatch(s)                                       # `system/init` з чужим режимом приходить між запуском і відміткою `sent`
+            return s
+        h.chat._ensure_stream = ensure
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end', 1, 6), 'хід закінчився, а не завис')
+        self.assertEqual([e['kind'] for e in h.of('error')], ['protocol'], 'одна помилка на чат: друга не повідомляється')
+        self.assertEqual(h.records('user'), [], 'у відчеплений процес нічого не записано')
+        self.assertEqual(h.chat.state, 'error')
+        hold.set()
+        h.chat._stop_in_worker = real_stop
+        h.chat._ensure_stream = real_ensure
+        h.open()
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2, 10), 'наступний `open` і хід працюють')
+
+
 class Config(unittest.TestCase):
 ```
 
@@ -3046,6 +3087,27 @@ Replace with:
         return self.own_agents()
 ```
 
+**Edit 51: `app/agent_runner.py`** (a turn is never given to a process the chat has already let go: the mark `sent` and the check are one step under the lock)
+
+Find (exactly once):
+
+```python
+            turn['sent'] = stream             # ДО запису: вихід процесу посеред запису теж належить цьому ходу
+            stream.send(line)
+```
+
+Replace with:
+
+```python
+            with self._lock:                  # відмітка й перевірка в ОДНОМУ замку: відчеплений іншим потоком (`_mode_mismatch`) процес ходові не віддається
+                mine = self._stream is stream
+                if mine:
+                    turn['sent'] = stream     # ДО запису: вихід процесу посеред запису теж належить цьому ходу
+            if not mine:
+                raise agent_stream.StreamClosed()     # як коли процес помер до відмітки: хід закінчується тут, нічого не пишемо
+            stream.send(line)
+```
+
 - [ ] **Step 5: Run the new tests and the A1/A2 suites they touch**
 
 ```bash
@@ -3058,11 +3120,11 @@ Expected: `OK`. The A1 and A2 tests pin the default («Вимкнені»: the `
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
-python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle runner-turn-given-to-a-detached-process hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle runner-turn-given-to-a-detached-process hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
 ```
 
-Expected: every line `killed`, then `rows: 30, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 31, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -5346,7 +5408,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 225, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 226, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5523,6 +5585,7 @@ _ROWS += [
     ('runner-hooks-read-under-lock', 'app/agent_runner.py', "        off = self._hooks_now()\n        with self._lock:\n            s = self._stream\n", "        with self._lock:\n            off = self._hooks_now()\n            s = self._stream\n", P('test_agent_runner')),
     ('runner-restart-ignores-a-started-turn', 'app/agent_runner.py', "            if idle_only and self.state != 'idle':\n                return False\n", '', P('test_agent_runner')),
     ('runner-restart-does-not-ask-for-idle', 'app/agent_runner.py', "self._stop_process(only=s, idle_only=True)", "self._stop_process(only=s)", P('test_agent_runner')),
+    ('runner-turn-given-to-a-detached-process', 'app/agent_runner.py', "            if not mine:\n                raise agent_stream.StreamClosed()     # як коли процес помер до відмітки: хід закінчується тут, нічого не пишемо\n", '', P('test_agent_runner.DetachedProcess')),
     ('hub-own-processes-not-the-same-map', 'app/agent_hub.py', "        return self.own_agents()\n", "        return {}\n", P('test_agent_hub')),
     ('host-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", P(HOST)),
     ('host-skills-line-failure-raises', 'app/agent_host.py', "agent_behaviour.skills_line(self.skills_on(space))\n        except Exception:  # noqa: BLE001\n            return ''", "agent_behaviour.skills_line(self.skills_on(space))\n        except ZeroDivisionError:  # noqa: BLE001\n            return ''", P(HOST)),
@@ -5876,6 +5939,7 @@ if __name__ == '__main__':
 | `runner-hooks-read-under-lock` | `app/agent_runner.py` | `off = self._hooks_now()` moved under `_lock` | `test_agent_runner.py` |
 | `runner-restart-ignores-a-started-turn` | `app/agent_runner.py` | the `idle_only` condition of `_stop_process` (a stop for new flags kills a turn that started in the gap) | `test_agent_runner.py` |
 | `runner-restart-does-not-ask-for-idle` | `app/agent_runner.py` | `idle_only=True` in `_restart_if_changed` | `test_agent_runner.py` |
+| `runner-turn-given-to-a-detached-process` | `app/agent_runner.py` | the `if not mine: raise StreamClosed` of `_send_turn` (a turn is written into a process another thread already detached) | `test_agent_runner.py` (`DetachedProcess`) |
 | `hub-own-processes-not-the-same-map` | `app/agent_hub.py` | `return self.own_agents()` | `test_agent_hub.py` |
 | `host-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `test_agent_behaviour_host.py` |
 | `host-skills-line-failure-raises` | `app/agent_host.py` | `agent_behaviour.skills_line(self.skills_on(space)) except Exception: …` | `test_agent_behaviour_host.py` |
