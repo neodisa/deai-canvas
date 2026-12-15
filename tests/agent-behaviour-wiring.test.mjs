@@ -13,7 +13,7 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(SRC, /case 'csec':[^\n]*if \(connSec === 'agent'\) \{ agmRtLoad\(true\); agbLoad\(\); \}/);
   assert.match(SRC, /if \(ev\.target\.id === 'agb-q'\) \{ agbSearch\(ev\.target\.value, ev\.isComposing\); return; \}/);
   assert.match(SRC, /el\.addEventListener\('compositionend', \(ev\) => \{ if \(ev\.target\.id === 'agb-q'\) agbSearch\(ev\.target\.value, false\); \}\);/);
-  assert.match(SRC, /behaviour: \{ data: agb\.data, failed: agb\.failed, q: agb\.q \}/);
+  assert.match(SRC, /behaviour: agbView\(\),/, "сторінка налаштувань малює те, що дає `agbView` (вибір лише свого простору)");
   const save = SRC.slice(SRC.indexOf("function agbChange"), SRC.indexOf("const agbSetHooks"));
   assert.match(save, /agb\.want = \{ \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажану зміну одразу, без добудови з того, що вкладка колись прочитала");
   assert.doesNotMatch(save, /agb\.data\.hooks, skills: agb\.data\.skills/, "бажана зміна не несе поля, яких не клікали");

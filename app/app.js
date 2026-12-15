@@ -6882,7 +6882,7 @@ const connOpen = () => homeOpen && homePage === 'conn';
 const connSpace = () => (connState.spaceId == null
   ? currentSpace(spacesResp)
   : (Array.isArray(spacesResp?.spaces) ? spacesResp.spaces : []).find((x) => x.id === connState.spaceId) ?? null);
-const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed, behaviour: { data: agb.data, failed: agb.failed, q: agb.q },
+const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed, behaviour: agbView(),
   general: { lang: getLang(), canInstall: pwa.canInstall(), standalone: pwa.isStandalone() }, update: updateInfo, updChecking: updateChecking });
 
 /* Перемальовка «Налаштувань», коли подія прийшла ззовні розділу (стан оновлення, подія встановлення): лише коли відкрито саме він. */
@@ -7097,7 +7097,10 @@ async function agmRtAction(act) {
 }
 
 /* ---------- «Хуки» і «Скіли» простору (A5, спека A3a) ---------- */
-const agbView = () => ({ data: agb.data, failed: agb.failed, q: agb.q });
+/** Те, що малюється: вибір ТОГО Ж простору, чия сторінка відкрита (`connSpace`). Перший малюнок нового входу йде до відповіді `loadSpaces`, а `agb` ще тримає простір, відвіданий
+ *  раніше: його вибір не показується під іменем іншого, а клік чи пошук тоді нічого не пишуть (див. `agbChange`, `agbSearch`). */
+const agbOf = () => agb.space !== null && agb.space === connSpace()?.id;
+const agbView = () => (agbOf() ? { data: agb.data, failed: agb.failed, q: agb.q } : { data: null, failed: false, q: '' });
 const agbNode = (part) => (connOpen() && connSec === 'agent' ? homeNode()?.querySelector(`[data-agb="${part}"]`) : null);
 /** Сегмент «Вимкнені | Усі» оживає після кожної перемальовки частини (ручки знімаються перед наступною). */
 function agbAttach() {
@@ -7145,7 +7148,7 @@ async function agbLoad(force = false) {
  *  по скілу у вкладці, що давно читала «Усі», не вмикає хуки, які вже вимкнуто в іншому вікні); екран показує те, що знає сервер, тож відмовлений перемикач не
  *  перекидається. Поки попередній запис летить, новіша зміна чекає в одному місці разом із попередньою й іде, щойно прийде відповідь («останній виграє»). */
 function agbChange(patch) {
-  if (!agb.space || !agb.data) return;
+  if (!agb.space || !agb.data || !agbOf()) return;
   agb.want = { ...agb.want, ...patch };
   agbFlush();
 }
@@ -7169,7 +7172,7 @@ async function agbFlush() {
 const agbSetHooks = (value) => { if (agb.data && (agb.want?.hooks ?? agb.data.hooks) !== value) agbChange({ hooks: value }); };
 /** Пошук міняє лише список (поле лишається тим самим вузлом); під час складання тексту (IME) чекаємо кінця. */
 function agbSearch(value, composing) {
-  if (composing) return;
+  if (composing || !agbOf()) return;
   agb.q = value;
   const box = homeNode()?.querySelector('#agb-skills');
   if (box && agb.data) box.innerHTML = skillListHTML(agbView());

@@ -698,7 +698,7 @@ class Hub:
         self._release(item['space'], item['task'], e, item['turn'])
 
     def _prompt(self, e, turn, sent, shots):
-        """Вміст рядка користувача: рядок навичок простору (шов A5; у A2 порожній) першим блоком, текст, пронумеровані піни, знімки."""
+        """Вміст рядка користувача: рядок навичок простору (`host.skills_line`; порожній, коли нічого не вибрано) першим блоком, текст, пронумеровані піни, знімки."""
         try:
             skills = self.host.skills_line(e.space) or ''
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде

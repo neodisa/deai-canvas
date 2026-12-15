@@ -1,4 +1,4 @@
-// Автомат запису «Хуків» і «Скілів» у `app.js` (A5, спека A3a): справжній код з `app.js` (блок від `const agb = …` і від `agbView` до кінця `agbAction`) вирізається за маркерами
+// Автомат запису «Хуків» і «Скілів» у `app.js` (A5, спека A3a): справжній код з `app.js` (блок від `const agb = …` і від `agbOf` до кінця `agbAction`) вирізається за маркерами
 // й виконується на заглушках (клієнт, тост, DOM), як `comment-pins-wiring.test.mjs`. Маркери не знайдено — тест ПАДАЄ. Тут — послідовності подій; вигляд наживо стереже
 // `tests/live/agent-behaviour.test.mjs`.
 import assert from "node:assert/strict";
@@ -18,12 +18,12 @@ function cut(from, to) {
   return SRC.slice(i, j);
 }
 const DECL = cut("const agb = {", "\n");
-const BODY = cut("const agbView = ", "function agbAction") + cut("function agbAction", "\n}\n") + "\n}\n";
-const make = new Function("deps", `const { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill, errorText, connOpen, connState, homeNode, agmClient, agmUiDead, toast, attachSegment, document, CSS, t } = deps;
+const BODY = cut("const agbOf = ", "function agbAction") + cut("function agbAction", "\n}\n") + "\n}\n";
+const make = new Function("deps", `const { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill, errorText, connOpen, connState, connSpace, homeNode, agmClient, agmUiDead, toast, attachSegment, document, CSS, t } = deps;
 let connSec = 'agent';
 ${DECL}
 ${BODY}
-return { setSec: (v) => { connSec = v; }, agb, agbLoad, agbChange, agbFlush, agbSetHooks, agbAction, agbSearch };`);
+return { setSec: (v) => { connSec = v; }, agb, agbView, agbLoad, agbChange, agbFlush, agbSetHooks, agbAction, agbSearch };`);
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const SKILLS = [{ name: "a", source: "user", desc: "" }, { name: "b", source: "user", desc: "" }];
@@ -32,7 +32,7 @@ const D = (hooks, skills) => ({ hooks, skills, found: { hooks: [], plugins: [], 
 /** Глухий стенд: запити клієнта чекають на `res`/`rej`, відповіді віддає тест; усе, що торкається DOM, лічиться. */
 function setup() {
   setLang("uk");
-  const st = { posts: [], gets: [], toasts: [], paints: 0 };
+  const st = { posts: [], gets: [], toasts: [], paints: 0, space: null };         // `st.space`: простір сторінки, коли він розходиться з `connState.spaceId` (`connSpace`)
   const gate = { get: [], post: [] };
   const wait = (list) => new Promise((res, rej) => list.push({ res, rej }));
   const part = () => ({ replaceWith() { st.paints += 1; }, querySelector: () => null });
@@ -41,7 +41,7 @@ function setup() {
   const live = { textContent: "" };
   const deps = {
     hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill, errorText, t,
-    connOpen: () => true, connState: { spaceId: "A" },
+    connOpen: () => true, connState: { spaceId: "A" }, connSpace: () => ({ id: st.space ?? deps.connState.spaceId }),
     homeNode: () => ({ querySelector: (q) => (q.startsWith("[data-agb=") ? parts[/"(\w+)"/.exec(q)[1]] : q === "#agb-skills" ? box : q === "#agb-live" ? live : null) }),
     agmClient: { machineGet: (p) => { st.gets.push(p); return wait(gate.get); }, machinePost: (p, b) => { st.posts.push(b); return wait(gate.post); } },
     agmUiDead: (e) => e?.code === "ui-token", toast: (m) => st.toasts.push(m), attachSegment: () => ({ destroy() {} }),
@@ -166,4 +166,24 @@ test("пошук без збігу озвучується в сталій обл
   assert.equal(e.live.textContent, "");
   e.g.agbSearch("", false);
   assert.equal(e.live.textContent, "");
+});
+
+test("розділ ніколи не показує й не змінює вибір іншого простору: сторінка вже в B, а `agb` ще з A (F-1)", async () => {
+  const e = await boot("all", ["a"]);
+  assert.equal(e.g.agbView().data.hooks, "all", "той самий простір при повторному вході: дані одразу, без блимання");
+  e.st.space = "B";                                                  // перший малюнок нового входу: сторінка вже знає B, а читання B ще не було
+  assert.deepEqual(e.g.agbView(), { data: null, failed: false, q: "" }, "чужого вибору під іменем B нема: рядок «Читаю…»");
+  e.g.agbSetHooks("off");
+  skillClick(e, "b");
+  e.g.agbSearch("zzz", false);
+  assert.deepEqual([e.st.posts.length, e.g.agb.want, e.g.agb.q, e.live.textContent], [0, null, "", ""], "клік і пошук у цьому вікні нічого не пишуть");
+  e.deps.connState.spaceId = "B";
+  e.g.agbLoad();
+  await tick();
+  e.gate.get.shift().res(D("off", ["b"]));
+  await tick();
+  assert.deepEqual([e.g.agbView().data.hooks, e.g.agbView().data.skills], ["off", ["b"]], "після читання B — вибір B");
+  e.g.agbSetHooks("all");
+  await tick();
+  assert.deepEqual(e.st.posts, [{ space: "B", hooks: "all" }]);
 });

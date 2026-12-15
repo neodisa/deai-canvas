@@ -481,8 +481,8 @@ Every POST needs the UI token (A3), except the bridge route (per-chat secret, A3
 | Route | Scope | What |
 |---|---|---|
 | `GET /api/agent/runtime` | machine | runtime state (A1) |
-| `GET /api/agent/behaviour?space=` | space | hooks and process of the space, plus what was found on the machine (A3a) |
-| `POST /api/agent/behaviour` | space | `{space, hooks?, skills?}` → `{hooks, skills}`; `bad-skill` 400 (A3a) |
+| `GET /api/agent/behaviour?space=` | space | the space's «Хуки» and «Скіли» choice (`{hooks, skills}`), plus what was found on the machine (`found`: hooks, plugins, skills); 404 `not-found` for an unknown space (A3a) |
+| `POST /api/agent/behaviour` | space | `{space, hooks?, skills?}` (a missing field stays as it is) → `{hooks, skills}`; `bad-hooks` 400, `bad-skill` 400, `skills-full` 400, `not-found` 404 (A3a) |
 | `GET /api/agent/chats` | task | the task's chats (index) |
 | `POST /api/agent/chat` | task | `{action: new | open | close | delete}`; delete removes the chat's journal and index entry (Claude Code's own transcript stays), so the UI confirms first |
 | `POST /api/agent/send` | task | send the batch and text (A4) |
