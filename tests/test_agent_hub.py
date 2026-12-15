@@ -228,6 +228,7 @@ class Send(Base):
         with self.assertRaises(agent_hub.HubError) as c:
             hub.send('s', 't', '   ')
         self.assertEqual(c.exception.code, 'empty')
+        self.assertEqual(hub.index.list('s', 't'), [], 'порожня відправка не заводить порожнього чату')
 
     def test_a_failed_open_shows_one_error_with_its_real_kind_and_no_second_process_card(self):
         hub = self.make('gone')
