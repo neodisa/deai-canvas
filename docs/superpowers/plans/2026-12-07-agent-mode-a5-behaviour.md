@@ -1844,13 +1844,31 @@ Replace with:
     Без живих процесів `claude` чи з не-локальним клієнтом — `None` БЕЗ жодного виклику `lsof`/`ps`; інакше не більше двох викликів на запит, кожен не довший за `TIMEOUT_S`."""
 ```
 
+**Edit 27: `tests/test_own_agent.py`** (test only: the real-process tests skip on the same fixed binaries the module runs, never on `PATH`; the code stays as built)
+
+Find (exactly once):
+
+```python
+@unittest.skipUnless(shutil.which('lsof') and shutil.which('ps') and not sys.platform.startswith('win'), 'needs lsof and ps')
+```
+
+Replace with:
+
+```python
+def _has_bin(name):
+    return any(os.path.isfile(c) and os.access(c, os.X_OK) for c in oa._BIN[name])      # ті самі фіксовані місця, що й у модулі: `which` дав би інший висновок
+
+
+@unittest.skipUnless(_has_bin('lsof') and _has_bin('ps') and not sys.platform.startswith('win'), 'needs lsof and ps')
+```
+
 - [ ] **Step 4: Run the tests**
 
 ```bash
 HOME="$(mktemp -d)" python3 -B -m unittest tests.test_own_agent
 ```
 
-Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The docstrings of the module speak of the `claude` process (the three comment edits above); the word «adapter» survives only in the NAMES of a few built tests, as the wording of the module's author («the process of the agent»), and names no separate adapter program; the scope guard has no pattern for it.
+Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The docstrings of the module speak of the `claude` process (the three comment edits above; Edit 27 changes only the skip condition of the tests); the word «adapter» survives only in the NAMES of a few built tests, as the wording of the module's author («the process of the agent»), and names no separate adapter program; the scope guard has no pattern for it.
 
 Known limitations, accepted and not changed here: `lsof` runs without `-b` and with a 2 s timeout, so on a stale network mount it can hold one request thread of a threaded server for the timeout (a hang needs `lsof` stuck uninterruptibly); a hook command that double-forks (detaches) is not a descendant any more and is not recognised, and then today's behaviour applies (the call is handled as a call from outside). Without `lsof` or `ps` recognition is silently off.
 
@@ -4184,7 +4202,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/live/agent-behaviour.test.mjs`. **Dedicated reviewer:** no.
 
-Eight tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
+Nine tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
 
 | # | What it proves |
 |---|---|
@@ -4196,6 +4214,7 @@ Eight tests and the guard of the real `~/.deai`, against the fake `claude`, each
 | 6 | Skills whose line would not hold every name whole: the checkbox that would overflow it does not flip, a short toast says so, and the server keeps the earlier choice (`skills-full`) |
 | 7 | Two fast clicks (the first save is held) both land; a read that goes out while a save is in flight does not undo the save; a stale read that answers late (held) is ignored |
 | 8 | A save fails and the re-read fails too: the hooks segment returns to the value the server holds |
+| 9 | A save of space A is held, Settings moves to space B, a skill click in B is held too, A is released, a second skill is clicked in B: never two B saves in flight at once, A's late answer does not repaint B, and after the release both B clicks are on the server |
 
 - [ ] **Step 1: Write the suite**
 
@@ -4221,8 +4240,9 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { DICT } from "../../app/i18n.js";
-import { guardRealDeai } from "./_spaces-kit.mjs";
-import { ROOT, boot as bootKit, field, openInside, send, P } from "./_agent-kit.mjs";
+import { VIEW, guardRealDeai, quietAgentsOffer, stop, waitBarReady } from "./_spaces-kit.mjs";
+import { ROOT, FAKE, MOCKUP, boot as bootKit, field, openInside, send, P } from "./_agent-kit.mjs";
+import { startServer } from "./fixture.mjs";
 
 const SECTION_PORT_BASE = 44000;
 const CHAT_PORT_BASE = 44100;
@@ -4232,6 +4252,7 @@ const STATES_PORT_BASE = 44400;
 const FULL_PORT_BASE = 44500;
 const RACE_PORT_BASE = 44600;
 const FAIL_PORT_BASE = 44700;
+const SWITCH_PORT_BASE = 44800;
 
 const UK = DICT.uk;
 let browser;
@@ -4268,6 +4289,23 @@ const seed = (server) => {
     SessionStart: [{ hooks: [{ type: "command", command: "echo hello" }] }] } });
 };
 const boot = (t, base, scenario, env = {}) => bootKit(browser, t, base, scenario, ["t1"], env);
+/** Два простори (`a` і `b`) в одному ізольованому канвасі: сторінка відкрита, `boot` з набору має лише один простір. */
+async function bootTwo(t, base, scenario) {
+  const server = await startServer(null, {
+    portBase: base, env: { DEAI_AGENT_CLAUDE_CMD: FAKE(scenario) },
+    spaces: [{ name: "Alpha", id: "a", color: "space-2", tasks: {} }, { name: "Beta", id: "b", color: "space-3", tasks: {} }],
+  });
+  t.after(() => stop(server.child));
+  const context = await browser.newContext({ viewport: VIEW });
+  t.after(() => context.close());
+  await quietAgentsOffer(context);
+  const page = await context.newPage();
+  page.__errors = [];
+  page.on("pageerror", (e) => page.__errors.push(String(e.message ?? e)));
+  await page.goto(`${server.url}/app/`);
+  await waitBarReady(page, 15000);
+  return { server, page };
+}
 const openAgentSection = async (page) => {
   await page.click('[data-act="settings"]');
   await page.click('.set-nav [data-v="agent"]');
@@ -4500,6 +4538,50 @@ test("8 запис не вдався і читання теж: сегмент х
   assert.equal((await getBehaviour(page)).hooks, "off");
 });
 
+test("9 запис простору A ще летить, а Налаштування вже в просторі B: два записи B не накладаються, відповідь A не малює B, обидва кліки B лягають", async (t) => {
+  const { server, page } = await bootTwo(t, SWITCH_PORT_BASE, "turn_text");
+  seed(server);
+  await openAgentSection(page);                                                     // поточний простір — A
+  const flight = { a: 0, b: 0 }, maxB = { n: 0 }, started = { a: 0, b: 0 };
+  const gates = {};                                                                 // `a`, `b1`: перший запис кожного простору тримається, поки тест не відкриє його
+  const hold = { a: true, b: true };
+  await page.route((u) => u.pathname === "/api/agent/behaviour", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const space = route.request().postDataJSON().space;
+    started[space] += 1;
+    flight[space] += 1;
+    if (space === "b") maxB.n = Math.max(maxB.n, flight.b);
+    if (hold[space]) { hold[space] = false; await new Promise((r) => { gates[space] = r; }); }
+    try { const resp = await route.fetch(); await route.fulfill({ response: resp }); } finally { flight[space] -= 1; }
+  });
+  const on = (n) => page.evaluate((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
+  // A: перший запис тримається
+  await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();
+  await waitFor(() => started.a === 1, 8000);
+  // Налаштування переходять у простір B (фішка простору → пункт «Beta»)
+  await page.click("#bar .space-chip");
+  await page.click('.dd--spaces [data-act="space"][data-val="b"]');
+  await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="alpha"]'), null, { timeout: 15000 });
+  assert.equal(await on("alpha"), false, "у B нічого не ввімкнено: вибір A сюди не потрапив");
+  // B: перший клік — теж тримається
+  await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();
+  await waitFor(() => started.b === 1, 8000);
+  // відпускаємо запис A: його відповідь належить старому простору
+  gates.a();
+  await sleep(800);
+  assert.equal(await on("alpha"), false, "відповідь A не перемалювала екран B своїми даними (B ще нічого не відповів)");
+  // другий клік у B, поки перший ще летить: нового POST немає
+  await page.locator(`${SEC} [data-agb-skill="beta"]`).click();
+  await sleep(500);
+  assert.equal(started.b, 1, "другий запис B не стартував, поки перший не відповів");
+  gates.b();                                                                        // перший запис B відповідає → іде останній бажаний стан
+  await page.waitForFunction(() => document.querySelectorAll('[data-agb="skills"] [aria-checked="true"]').length === 2, null, { timeout: 15000 });
+  assert.equal(maxB.n, 1, "ніколи не було двох записів B одночасно");
+  assert.deepEqual((await getBehaviour(page, "b")).skills.sort(), ["alpha", "beta"], "обидва кліки B на сервері");
+  assert.deepEqual((await getBehaviour(page, "a")).skills, ["alpha"], "запис A теж дійшов");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився (carry-over 18)
 ```
 
@@ -4511,17 +4593,17 @@ node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
 
-Expected: `# pass 9` (eight tests and the guard of the real `~/.deai`, which stays last; test 4 is reported as skipped, not failed, where `lsof` or `ps` is missing), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
+Expected: `# pass 10` (nine tests and the guard of the real `~/.deai`, which stays last; test 4 is reported as skipped, not failed, where `lsof` or `ps` is missing), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
 
 - [ ] **Step: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-latest-wins-dropped live-load-stale-answer live-save-partial-state live-save-failed-segment-stays live-skills-full-not-refused live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-state-loading-blank
+python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-latest-wins-dropped live-load-stale-answer live-save-partial-state live-save-failed-segment-stays live-flush-epoch-ignored live-skills-full-not-refused live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-state-loading-blank
 ```
 
-Expected: every line `killed`, then `rows: 16, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
+Expected: every line `killed`, then `rows: 17, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
 
 - [ ] **Step: Commit**
 
@@ -4574,7 +4656,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 9` (eight tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 198, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 199, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -4857,6 +4939,7 @@ _ROWS += [
     ('live-load-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  const before = behaviourSig(agbView());", "  const before = behaviourSig(agbView());", L(7)),
     ('live-save-partial-state', A, "hooks: sent.hooks, skills: sent.skills }", "hooks: sent.hooks }", L(7)),
     ('live-save-failed-segment-stays', A, "toast(errorText(code)); agbPaint(); }", "toast(errorText(code)); }", L(8)),
+    ('live-flush-epoch-ignored', A, "  if (epoch !== agb.epoch) return;", "", L(9)),
     ('live-skills-full-not-refused', B, "    if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.':\n        raise ValueError('skills-full')", "    if False:\n        raise ValueError('skills-full')", L(6)),
     ('live-all-hooks-still-off', 'app/agent_hub.py', 'hooks_off=lambda: self.hooks_off(e.space)', 'hooks_off=lambda: True', L(2)),
     ('live-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", L(2)),
@@ -5171,6 +5254,7 @@ if __name__ == '__main__':
 | `live-load-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; const before = beha…` | `live/agent-behaviour.test.mjs`, live test 7 |
 | `live-save-partial-state` | `app/app.js` | `hooks: sent.hooks, skills: sent.skills }` | `live/agent-behaviour.test.mjs`, live test 7 |
 | `live-save-failed-segment-stays` | `app/app.js` | `toast(errorText(code)); agbPaint(); }` | `live/agent-behaviour.test.mjs`, live test 8 |
+| `live-flush-epoch-ignored` | `app/app.js` | `if (epoch !== agb.epoch) return;` | `live/agent-behaviour.test.mjs`, live test 9 |
 | `live-skills-full-not-refused` | `app/agent_behaviour.py` | `if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.': rais…` | `live/agent-behaviour.test.mjs`, live test 6 |
 | `live-all-hooks-still-off` | `app/agent_hub.py` | `hooks_off=lambda: self.hooks_off(e.space)` | `live/agent-behaviour.test.mjs`, live test 2 |
 | `live-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `live/agent-behaviour.test.mjs`, live test 2 |
