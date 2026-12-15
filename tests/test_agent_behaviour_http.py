@@ -1,5 +1,6 @@
 """«Хуки» і «Скіли» по HTTP (A5, спека A3a): маршрути `/api/agent/behaviour` з охоронцем і те, що справді доходить до фальшивого `claude` справжнього чату
 (прапори процесу й рядки ходів). Сервер — у процесі тесту."""
+import http.client
 import json
 import os
 import shutil
@@ -59,6 +60,24 @@ class Routes(Machine):
         self.assertEqual(st, 200)
         self.assertEqual((d['ok'], d['hooks'], d['skills']), (True, 'off', []))
         self.assertEqual(d['found'], {'hooks': [], 'plugins': [], 'skills': []})
+
+    def cache_headers(self, method, path, body=None):
+        """Усі заголовки `Cache-Control` відповіді (за кількістю їх має бути рівно один) і статус."""
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        self.addCleanup(conn.close)
+        hdr = dict(self.hdr, **{'Content-Type': 'application/json'})
+        conn.request(method, path, body=json.dumps(body or {}) if method == 'POST' else None, headers=hdr)
+        r = conn.getresponse()
+        r.read()
+        return r.status, [v for k, v in r.getheaders() if k.lower() == 'cache-control']
+
+    def test_the_answer_with_the_hook_commands_is_never_kept_by_the_browser(self):
+        self.assertEqual(self.cache_headers('GET', self.path()), (200, ['no-store']))
+        self.assertEqual(self.cache_headers('GET', '/api/agent/behaviour?space=nobody'), (404, ['no-store']))
+
+    def test_the_post_answer_and_other_json_routes_keep_the_usual_cache_header(self):
+        self.assertEqual(self.cache_headers('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'off'}), (200, ['no-cache']))
+        self.assertEqual(self.cache_headers('GET', '/api/agent/runtime?busy=1'), (200, ['no-cache']))
 
     def test_found_lists_what_is_on_the_machine_and_marks_the_canvas_hook(self):
         self.skill('alpha', 'Alpha one')

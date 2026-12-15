@@ -6986,7 +6986,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
-    def _send_json(self, obj, status=200):
+    def _send_json(self, obj, status=200, no_store=False):
         try:
             body = json.dumps(obj, ensure_ascii=False).encode()
         except UnicodeEncodeError:
@@ -6997,6 +6997,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
+        if no_store:                              # відповідь несе команди хуків дизайнера: браузер не лишає її копії; `end_headers` свій `no-cache` вже не додає
+            self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(body)
 
@@ -7424,7 +7426,7 @@ class Handler(SimpleHTTPRequestHandler):
         hub = _agent(self.server.server_address[1])
         if path == 'behaviour':
             st, d = agent_routes.get_behaviour(hub, (q.get('space') or [''])[0])
-            self._send_json(dict(d, ok=st == 200), status=st)
+            self._send_json(dict(d, ok=st == 200), status=st, no_store=True)
             return
         if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби `claude` і входу
             self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working(), 'idleUpdate': dict(_IDLE_UPDATE)})

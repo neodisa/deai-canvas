@@ -2997,6 +2997,7 @@ Create `tests/test_agent_behaviour_http.py`:
 ```python
 """«Хуки» і «Скіли» по HTTP (A5, спека A3a): маршрути `/api/agent/behaviour` з охоронцем і те, що справді доходить до фальшивого `claude` справжнього чату
 (прапори процесу й рядки ходів). Сервер — у процесі тесту."""
+import http.client
 import json
 import os
 import shutil
@@ -3056,6 +3057,24 @@ class Routes(Machine):
         self.assertEqual(st, 200)
         self.assertEqual((d['ok'], d['hooks'], d['skills']), (True, 'off', []))
         self.assertEqual(d['found'], {'hooks': [], 'plugins': [], 'skills': []})
+
+    def cache_headers(self, method, path, body=None):
+        """Усі заголовки `Cache-Control` відповіді (за кількістю їх має бути рівно один) і статус."""
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        self.addCleanup(conn.close)
+        hdr = dict(self.hdr, **{'Content-Type': 'application/json'})
+        conn.request(method, path, body=json.dumps(body or {}) if method == 'POST' else None, headers=hdr)
+        r = conn.getresponse()
+        r.read()
+        return r.status, [v for k, v in r.getheaders() if k.lower() == 'cache-control']
+
+    def test_the_answer_with_the_hook_commands_is_never_kept_by_the_browser(self):
+        self.assertEqual(self.cache_headers('GET', self.path()), (200, ['no-store']))
+        self.assertEqual(self.cache_headers('GET', '/api/agent/behaviour?space=nobody'), (404, ['no-store']))
+
+    def test_the_post_answer_and_other_json_routes_keep_the_usual_cache_header(self):
+        self.assertEqual(self.cache_headers('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'off'}), (200, ['no-cache']))
+        self.assertEqual(self.cache_headers('GET', '/api/agent/runtime?busy=1'), (200, ['no-cache']))
 
     def test_found_lists_what_is_on_the_machine_and_marks_the_canvas_hook(self):
         self.skill('alpha', 'Alpha one')
@@ -3320,9 +3339,49 @@ Replace with:
 ```python
         if path == 'behaviour':
             st, d = agent_routes.get_behaviour(hub, (q.get('space') or [''])[0])
-            self._send_json(dict(d, ok=st == 200), status=st)
+            self._send_json(dict(d, ok=st == 200), status=st, no_store=True)        # команди хуків дизайнера: браузер не лишає копії
             return
         if path == 'runtime' and q.get('busy') == ['1']:
+```
+
+**Edit 51: `app/serve.py`** (the answer is not kept by the browser: a keyword of `_send_json`)
+
+Find (exactly once):
+
+```python
+    def _send_json(self, obj, status=200):
+```
+
+Replace with:
+
+```python
+    def _send_json(self, obj, status=200, no_store=False):
+```
+
+**Edit 52: `app/serve.py`** (the answer is not kept by the browser: the header; `end_headers` leaves a `Cache-Control` the response has already set)
+
+Find (exactly once):
+
+```python
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_text
+```
+
+Replace with:
+
+```python
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        if no_store:                              # відповідь несе команди хуків дизайнера: браузер не лишає її копії; `end_headers` свій `no-cache` вже не додає
+            self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_text
 ```
 
 
@@ -3339,10 +3398,10 @@ Expected: `OK`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" routes-bad-skill-code routes-bad-hooks-code routes-skills-full-code routes-null-means-unchanged routes-missing-skills-reset serve-behaviour-not-a-registry-route serve-behaviour-guard-removed serve-behaviour-get-guard-removed serve-post-behaviour-missing serve-get-behaviour-missing serve-behaviour-ok-flag
+python3 -B "$MUT/mutate.py" routes-bad-skill-code routes-bad-hooks-code routes-skills-full-code routes-null-means-unchanged routes-missing-skills-reset serve-behaviour-not-a-registry-route serve-behaviour-guard-removed serve-behaviour-get-guard-removed serve-post-behaviour-missing serve-get-behaviour-missing serve-behaviour-ok-flag serve-behaviour-get-cacheable
 ```
 
-Expected: every line `killed`, then `rows: 11, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 12, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -5077,7 +5136,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 213, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 214, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5275,7 +5334,8 @@ _ROWS += [
     ('serve-behaviour-get-guard-removed', S, "        if not self._agent_guard():\n            return\n        hub = _agent(self.server.server_address[1])\n        if path == 'behaviour':", "        hub = _agent(self.server.server_address[1])\n        if path == 'behaviour':", P(HTTP)),
     ('serve-post-behaviour-missing', S, "        if path == 'behaviour':\n            st, d = agent_routes.post_behaviour(hub, payload)", "        if False:\n            st, d = agent_routes.post_behaviour(hub, payload)", P(HTTP)),
     ('serve-get-behaviour-missing', S, "        if path == 'behaviour':\n            st, d = agent_routes.get_behaviour(", "        if False:\n            st, d = agent_routes.get_behaviour(", P(HTTP)),
-    ('serve-behaviour-ok-flag', S, "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=st == 200), status=st)", "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=True), status=st)", P(HTTP)),
+    ('serve-behaviour-ok-flag', S, "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=st == 200), status=st, no_store=True)", "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=True), status=st, no_store=True)", P(HTTP)),
+    ('serve-behaviour-get-cacheable', S, 'self._send_json(dict(d, ok=st == 200), status=st, no_store=True)', 'self._send_json(dict(d, ok=st == 200), status=st)', P(HTTP)),
     # ---- Task 3 і 6: упізнавання власного агента
     ('own-agents-empty-runs-lsof', O, "if not own or not peer or str(peer[0]) not in LOOPBACK:", "if not peer or str(peer[0]) not in LOOPBACK:", P(OWN)),
     ('own-foreign-client-runs-lsof', O, " or str(peer[0]) not in LOOPBACK:", ":", P(OWN)),
@@ -5616,6 +5676,7 @@ if __name__ == '__main__':
 | `serve-post-behaviour-missing` | `app/serve.py` | `if path == 'behaviour': st, d = agent_routes.post_behaviour(hub, payl…` | `test_agent_behaviour_http.py` |
 | `serve-get-behaviour-missing` | `app/serve.py` | `if path == 'behaviour': st, d = agent_routes.get_behaviour(` | `test_agent_behaviour_http.py` |
 | `serve-behaviour-ok-flag` | `app/serve.py` | `(q.get('space') or [''])[0]) self._send_json(dict(d, ok=st == 200), s…` | `test_agent_behaviour_http.py` |
+| `serve-behaviour-get-cacheable` | `app/serve.py` | `status=st, no_store=True` in the GET branch of `behaviour` | `test_agent_behaviour_http.py` |
 | `own-agents-empty-runs-lsof` | `app/own_agent.py` | `if not own or not peer or str(peer[0]) not in LOOPBACK:` | `test_own_agent.py` |
 | `own-foreign-client-runs-lsof` | `app/own_agent.py` | `or str(peer[0]) not in LOOPBACK:` | `test_own_agent.py` |
 | `own-windows-runs-lsof` | `app/own_agent.py` | `(platform or sys.platform).startswith('win') or` | `test_own_agent.py` |
