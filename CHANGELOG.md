@@ -7,7 +7,7 @@ All notable changes to Deai Canvas, newest first. Format follows
 
 Agent mode, the «Тут» way (stage A): the «Агент» panel can run Claude Code itself. Leave agent pins on the mockup, press send, and watch the agent work on them,
 answer its questions and see, pin by pin, what came back. Deai runs your own `claude`, installs nothing and never touches your Claude login.
-Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab may not show it.
+Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab does not show it.
 
 ### Додано
 - **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
@@ -18,7 +18,7 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   Pins of the batch no longer count as «waiting for the agent» in the three state lines of the agent, and the MCP `comments` tool lists them with `inBatch`.
 - **A chat with the agent.** «Працює…» with the current activity in words, «Деталі» for tool calls and thoughts, permission and question cards inline, an
   error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent. A conversation that
-  Claude Code no longer has says «Розмову вже не відкрити» and offers «Видалити». A chat survives a restart of the canvas: it reopens with its history and rules when you
+  Claude Code no longer has says «Розмову вже не відкрити» and offers «Видалити». A chat survives a restart of the canvas: it reopens with its history and its «Завжди для цього» choices when you
   come back to it.
   At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted.
 - **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
@@ -32,7 +32,7 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   older than the version Deai was tested with. The state is read when you open the section. Nothing is installed for you.
 - **A background question is announced once.** When an agent in another task waits for you, one toast names the task and offers «Відкрити» (several waiting
   agents are announced by one toast with their number; a question in the task whose chat you are looking at gives no toast while its card is in front of you), and the
-  Dock badge shows how many agents are waiting for you.
+  Dock badge shows how many agents are waiting for you. A task whose agent waits for your answer shows an amber dot on its tab (screen readers say «AI чекає на вас»).
 
 ### Змінено
 - **The update waits for the agents.** While agents work, the update dialog says in how many tasks and offers «Оновити, коли закінчать» (the update starts by itself when no
