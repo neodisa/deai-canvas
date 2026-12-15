@@ -814,6 +814,14 @@ test("25: другий чат у задачі, де йде хід, стає в �
   const c1 = await api(page, "t1", "POST", "chat", { action: "new" });
   const s1 = await api(page, "t1", "POST", "send", { text: "перший чат", chat: c1.chat.id });
   assert.equal(s1.ok, true, JSON.stringify(s1));
+  // Передумова: другий чат стає в чергу за ХОДОМ, ЩО ВЖЕ ЙДЕ. У вікні старту сховище ще каже `queued`, і друга відправка зливається в цей хід (гонка хаба, її виправлено окремо).
+  const until = Date.now() + 15000;
+  let started = false;
+  while (Date.now() < until && !started) {
+    started = (await api(page, "t1", "GET", "batch")).turns.some((x) => x.state === "running" && x.chat === c1.chat.id);
+    if (!started) await sleep(100);
+  }
+  assert.ok(started, "перший хід чату мав стати running за 15 с");
   const c2 = await api(page, "t1", "POST", "chat", { action: "new" });
   assert.notEqual(c2.chat.id, c1.chat.id);
   const s2 = await api(page, "t1", "POST", "send", { text: "другий чат", chat: c2.chat.id });
