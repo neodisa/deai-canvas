@@ -3432,6 +3432,8 @@ iso python3 -B -m unittest tests.test_agent_hub tests.test_agent_http tests.test
 
 **Known failures to RE-VERIFY, never to add silently.** Three tests are known to fail on a clean checkout for reasons outside this stage; each must be run ALONE and read, and `test_tasks_overview` is run alone too, only as a check (it is NOT a known failure), and the result recorded in the release PR (a half of the Python suite that errors must be traced to one of them by name: an error that is none of them is a defect):
 
+**The cause, found at the gate (15.12.2026).** All three come from the helper `iso`, not from the product (for `test_supabase_comments` the half run was read, not repeated without the export: its message names only the throwaway folder, which gained `update.json`): `iso` exports a throwaway `DEAI_HOME`, the guard `spaces_guard` then watches that folder as if it were a real registry, and any file the tests put there (`logs`, `update.json`) reads as "the real registry was touched"; the `OverviewSyncTest` test, which looks for a log file under `DEAI_HOME`, is red with the exported folder and green without it (measured on both trees; the path was not traced further). The real registry did not change in any run. Run these modules with only `HOME` thrown away (`env -u DEAI_HOME HOME="$(mktemp -d)" python3 -B -m unittest …`) and they are green.
+
 - `test_legacy_comments`, the `tearDownModule`;
 - `OverviewSyncTest.test_with_a_dashboard_record_child_starts_for_the_league_and_gets_no_config` (the class lives in `tests/test_legacy_comments.py`);
 - `test_supabase_comments`, the `tearDownModule`. It is ORDER-DEPENDENT: in the second half of the sorted run it errors in `tearDownModule` after its neighbours have run, and alone it is green. So a red `tearDownModule (tests.test_supabase_comments)` in the half run is recorded as the known error, and the run alone decides whether it is a defect;
@@ -3474,20 +3476,22 @@ git status --short
 
 Expected: no syntax error; the node suites green (`# fail 0`); each Python process ends `OK` except for the known failures above, which are the ONLY red tests; the live suite: one run per export, one file at a time. Criterion: no test goes from pass to fail (the `comm` line prints nothing, or only names that pass the re-run rule of Task 6 Step 2: a failure seen only on the head is re-run alone, twice, on both trees); record both failing lists (`live-base.txt`, `live-with.txt`) in the release notes for the owner; ports `# pass 2`; the three mutation tables (A2's, A3's and A4's) print only `killed` and no `ORPHAN`, and each leaves `git status` clean; `grep -c "claude-agent-acp" README.md` prints `0` (no adapter, no licence line for one); the two path counts are `0`; the status shows only the files of this plan and no stray file. A reboot or a cleaned temp directory loses `$MUT`, `$MUT_A2` and `$MUT_A3`: save the scripts of the Appendices again before this step.
 
-**Gate record (measured on the final code of stage A; fill the `<GATE>` marks from the real run, never from memory).** This is the ONE list of measured numbers of this plan; every other place only says what the run must show.
+**Gate record (measured on the final code of stage A; every number below comes from the run of 15.12.2026; a later re-run replaces them, never from memory).** This is the ONE list of measured numbers of this plan; every other place only says what the run must show.
 
 | Measure | Value |
 |---|---|
-| Head commit of the run | `<GATE>` |
-| Node suite (`# pass` / `# fail`) | `<GATE>` |
-| Python half 1 / half 2 / `bin` / `app` / stage groups | `<GATE>` |
-| The three known failures alone (`test_legacy_comments`, the `OverviewSyncTest` test, `test_supabase_comments`) and the check `test_tasks_overview` | `<GATE>` |
-| Live files run / failing files on the baseline / on the head / pass→fail | `<GATE>` |
-| Mutation table A2 (rows, killed, not killed) | `<GATE>` |
-| Mutation table A3 (rows, killed, not killed) | `<GATE>` |
-| Mutation table A4 (rows, killed, not killed; the table of Appendix A has 158 rows) | `<GATE>` |
-| Path hygiene counts (changed files / since the base) | `<GATE>` |
-| `grep -c "claude-agent-acp" README.md` | `<GATE>` |
+| Head commit of the run | `5cde4304` (baseline `dcc220d8`), 15.12.2026. After the run one test assertion was added (`7a567211`, see the A2 row) |
+| Node suite (`# pass` / `# fail`) | 4627 / 0; commenter 42 / 0; `inspector-core: OK`; live-ports 2 / 0 |
+| Python half 1 / half 2 / `bin` / `app` / stage groups | 2852 tests (1 failure, 1 error) / 4453 tests (1 error, 3 skipped) / 226 OK / 170 OK / 1125 OK. The three reds are the artifact explained under «Known failures» |
+| The three known failures alone (`test_legacy_comments`, the `OverviewSyncTest` test, `test_supabase_comments`) and the check `test_tasks_overview` | With `iso`: red, red, 149 OK. With only `HOME` thrown away: `test_legacy_comments` (the `OverviewSyncTest` test included) 53 OK on the baseline AND on the head. `test_tasks_overview` 81 OK |
+| Live files run / failing files on the baseline / on the head / pass→fail | 141 on the baseline, 142 on the head (`agent-flows` 26 / 0 is new) / 20 / the same 20 / 0. Tests: 2006 pass on the baseline, 2033 on the head. Two files were repeated alone: `comments-panel` 0 / 37 on both trees (the same 37; the first wait of `boot` never sees the «Коментарі» button), `pin-tools` four more times on each tree: 2–4 failures on both, two of them constant and the rest (`М-1`, the Tab test and others) come and go on the baseline as well as on the head |
+| Mutation table A2 (rows, killed, not killed) | 506 rows, 505 killed, 1 survived: `hub-send-without-anything`. The start-window fix had added a second emptiness check that hid the first one from its test. The code was right; `7a567211` adds the missing assertion and the row is killed (the A2 plan, last section, B2) |
+| Mutation table A3 (rows, killed, not killed) | 307 rows, 307 killed, 0. Its one `ORPHAN` line is the updater of the installed Chrome browser, matched by the process pattern, not a process of the tests |
+| Mutation table A4 (rows, killed, not killed; the table of Appendix A has 158 rows) | 158 rows, 158 killed, 0 |
+| Path hygiene counts (changed files / since the base) | 0 / 0 |
+| `grep -c "claude-agent-acp" README.md` | 0 |
+
+The 20 live files that fail on both trees (before stage A's last part and after it; a separate task after the release brings them back to green): `canvas`, `commenter-shot-local`, `comments-panel`, `flow-comments`, `flow-edits`, `flow-mode`, `flow-walk`, `gitlab-pull-older`, `island-wave4`, `iterations-list`, `pin-click-scroll`, `pin-tools`, `publish-not-task-link`, `settings-nav`, `spaces`, `tabs`, `tasks-home`, `teams-mute`, `update-apply`, `update`.
 
 - [ ] **Step 6: Commit**
 
