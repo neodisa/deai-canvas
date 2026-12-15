@@ -1010,8 +1010,9 @@ class Skills(Machine):
         root = os.path.join(self.cl, 'skills')
         for name in ('over', 'exact'):
             put(os.path.join(root, name, 'SKILL.md'), '---\ndescription: d\n---\n')
-        os.truncate(os.path.join(root, 'over', 'SKILL.md'), ab.SKILL_FILE_MAX + 1)               # розріджений файл: місця на диску майже не займає
-        os.truncate(os.path.join(root, 'exact', 'SKILL.md'), ab.SKILL_FILE_MAX)
+        cap = 10 * 1024 * 1024                                                                   # межа названа тут числом: тест не дивиться на сталу модуля, тож зміна самої сталої його червонить
+        os.truncate(os.path.join(root, 'over', 'SKILL.md'), cap + 1)                             # розріджений файл: місця на диску майже не займає
+        os.truncate(os.path.join(root, 'exact', 'SKILL.md'), cap)
         self.assertEqual([s['name'] for s in self.found()['skills']], ['exact'])
         with mock.patch.object(ab, 'SKILL_FILE_MAX', 50):
             put(os.path.join(root, 'small', 'SKILL.md'), '---\ndescription: d\n---\n')
@@ -2554,6 +2555,12 @@ Replace with:
         with mock.patch.object(spaces, 'agent_behaviour_of', return_value={'hooks': 'off', 'skills': []}) as got:      # реєстр цієї машини не читається
             self.assertEqual(host({}).skills_line('s-1'), '')
         got.assert_called_once_with('s-1')
+
+    def test_a_failed_read_of_the_choice_gives_an_empty_line_not_an_error(self):
+        import spaces
+        from unittest import mock
+        with mock.patch.object(spaces, 'agent_behaviour_of', side_effect=RuntimeError('registry unreadable')):      # збій читання: хід іде без рядка скілів
+            self.assertEqual(host({}).skills_line('s-1'), '')
 ```
 
 The other tests of `tests/test_agent_host.py` call `system_prompt`, which does not touch `hooks_off` or `skills_line`, so they need no such patch.
