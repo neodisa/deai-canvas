@@ -150,6 +150,29 @@ def post_way(hub, body):
         return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
 
 
+_MISSING = object()
+
+
+def get_behaviour(hub, space):
+    """`GET /api/agent/behaviour?space=` → `(status, {hooks, skills, found})` (A3a): вибір простору й що знайдено на машині."""
+    try:
+        return 200, hub.behaviour(space if isinstance(space, str) else '')
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code}
+
+
+def post_behaviour(hub, body):
+    """`POST /api/agent/behaviour {space, hooks?, skills?}` → `(status, {hooks, skills})`. Поле, якого нема в тілі, не міняється; поле зі значенням
+    `null` чи хибного типу — відмова (`bad-hooks`, `bad-skill`); список, що не вміститься в рядок ходу цілим, — `skills-full`. Працює й під час оновлення
+    (`begin_update`): пише лише `spaces.json` і нічого не стартує, тож `updating` тут не буває (свідомо)."""
+    hooks, skills = body.get('hooks', _MISSING), body.get('skills', _MISSING)
+    try:
+        return 200, hub.set_behaviour(_s(body, 'space', 64), None if hooks is _MISSING else (hooks if hooks is not None else {}),
+                                      None if skills is _MISSING else (skills if skills is not None else {}))
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
+
+
 def get(hub, runtime, space, task, path, fresh=False):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:

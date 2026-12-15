@@ -7197,7 +7197,7 @@ class Handler(SimpleHTTPRequestHandler):
     _REGISTRY_ROUTES = ('/api/task-new', '/api/task-switch', '/api/task-tags', '/api/task-rename', '/api/task-delete',
                         '/api/task-restore', '/api/task-purge', '/api/spaces',
                         '/api/space-peek', '/api/space-new', '/api/space-update', '/api/space-tool',
-                        '/api/space-switch', '/api/agent/way',
+                        '/api/space-switch', '/api/agent/way', '/api/agent/behaviour',
                         '/api/modules', '/api/module-ext', '/api/module-enable', '/api/module-disable',
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
@@ -7382,6 +7382,10 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.post_way(hub, payload)
             self._send_json(dict(d, ok=st == 200), status=st)
             return
+        if path == 'behaviour':
+            st, d = agent_routes.post_behaviour(hub, payload)
+            self._send_json(dict(d, ok=st == 200), status=st)
+            return
         if path in ('update-when-idle', 'update-stop'):
             self._agent_update(hub, stop=path == 'update-stop')
             return
@@ -7418,6 +7422,10 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._agent_guard():
             return
         hub = _agent(self.server.server_address[1])
+        if path == 'behaviour':
+            st, d = agent_routes.get_behaviour(hub, (q.get('space') or [''])[0])
+            self._send_json(dict(d, ok=st == 200), status=st)
+            return
         if path == 'runtime' and q.get('busy') == ['1']:           # легке читання для діалогу оновлення: без проби `claude` і входу
             self._send_json({'ok': True, 'busy': hub.busy(), 'tasks': hub.working(), 'idleUpdate': dict(_IDLE_UPDATE)})
             return
