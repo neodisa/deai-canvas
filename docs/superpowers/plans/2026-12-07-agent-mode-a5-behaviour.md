@@ -175,6 +175,19 @@ class Skills(unittest.TestCase):
         names = ['s%d' % i for i in range(ab.SKILLS_ON_MAX + 20)]
         self.assertEqual(ab.norm_skills(names), names[:ab.SKILLS_ON_MAX])
 
+    def test_a_request_list_whose_line_would_not_hold_every_name_is_refused_as_full(self):
+        fit = ['n%d-' % i + 'x' * 70 for i in range(3)]                              # три імені по 73 знаки вміщуються в 300
+        self.assertEqual(ab.check_skills(fit), fit)
+        for full in (fit + ['n3-' + 'x' * 70], ['k%02d-' % i + 'y' * 60 for i in range(12)], ['s%d' % i for i in range(ab.LINE_NAMES_MAX + 1)]):
+            with self.assertRaises(ValueError) as c:
+                ab.check_skills(full)
+            self.assertEqual(str(c.exception), 'skills-full', repr(full)[:30])
+        self.assertEqual(ab.check_skills(['s%d' % i for i in range(ab.LINE_NAMES_MAX)]), ['s%d' % i for i in range(ab.LINE_NAMES_MAX)])
+        self.assertEqual(ab.check_skills(fit + fit), fit, 'повтори зникають ДО перевірки місця')
+        with self.assertRaises(ValueError) as c:
+            ab.check_skills(['s%d' % i for i in range(ab.SKILLS_ON_MAX + 1)])
+        self.assertEqual(str(c.exception), 'bad-skill', 'межа `SKILLS_ON_MAX` лишається обороною: форма списку — раніше за місце')
+
     def test_a_request_list_must_be_a_list_of_valid_names_within_the_cap(self):
         self.assertEqual(ab.check_skills([]), [])
         self.assertEqual(ab.check_skills(['a', 'b', 'a']), ['a', 'b'])
@@ -305,7 +318,8 @@ class Behaviour(base.Env):
         sid = self.make()
         before = base._bytes(spaces.registry_path())
         for kw, code in (({'hooks': 'on'}, 'bad-hooks'), ({'hooks': ''}, 'bad-hooks'), ({'skills': 'a'}, 'bad-skill'), ({'skills': ['a b']}, 'bad-skill'),
-                         ({'skills': [3]}, 'bad-skill'), ({'hooks': 'all', 'skills': ['bad name']}, 'bad-skill')):
+                         ({'skills': [3]}, 'bad-skill'), ({'hooks': 'all', 'skills': ['bad name']}, 'bad-skill'),
+                         ({'hooks': 'all', 'skills': ['k%02d-' % i + 'y' * 60 for i in range(12)]}, 'skills-full')):
             with self.assertRaises(spaces.InputError) as c:
                 spaces.set_agent_behaviour(sid, **kw)
             self.assertEqual(c.exception.code, code, kw)
@@ -433,13 +447,16 @@ def check_hooks(v):
 
 
 def check_skills(v):
-    """Список з запиту: список дійсних імен (не більше `SKILLS_ON_MAX`), інакше `ValueError('bad-skill')`. Повтори мовчки зникають."""
+    """Список з запиту: список дійсних імен (не більше `SKILLS_ON_MAX`), інакше `ValueError('bad-skill')`. Повтори мовчки зникають. Список, чий рядок ходу
+    (`skills_line`, той самий, що йде в промпт) не вмістить усі імена цілими, — `ValueError('skills-full')`: дизайнерові не обіцяють скіл, якого агент не почує."""
     if not isinstance(v, list) or len(v) > SKILLS_ON_MAX or not all(valid_name(n) for n in v):
         raise ValueError('bad-skill')
     out = []
     for n in v:
         if n not in out:
             out.append(n)
+    if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.':
+        raise ValueError('skills-full')
     return out
 
 
@@ -548,10 +565,10 @@ Expected: `OK` (the existing `test_spaces` suite proves the registry still reads
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" norm-hooks-no-default norm-skills-keeps-invalid norm-skills-no-cap check-hooks-accepts-any check-skills-no-validity check-skills-no-cap check-skills-keeps-repeats name-regex-unbounded skills-line-no-clean skills-line-no-cap skills-line-chars-uncapped skills-line-invalid-kept spaces-defaults-layer-off spaces-bad-registry-raises spaces-stored-unnormalised spaces-set-unvalidated spaces-set-skills-unvalidated spaces-set-layer-off-writes spaces-set-unknown-silent spaces-set-writes-unchanged spaces-set-field-missing-resets
+python3 -B "$MUT/mutate.py" norm-hooks-no-default norm-skills-keeps-invalid norm-skills-no-cap check-hooks-accepts-any check-skills-no-validity check-skills-no-cap check-skills-keeps-repeats name-regex-unbounded skills-line-no-clean skills-line-no-cap skills-line-chars-uncapped skills-line-invalid-kept skills-line-sorted check-skills-no-fit-check spaces-defaults-layer-off spaces-bad-registry-raises spaces-stored-unnormalised spaces-set-unvalidated spaces-set-skills-unvalidated spaces-set-layer-off-writes spaces-set-unknown-silent spaces-set-writes-unchanged spaces-set-field-missing-resets
 ```
 
-Expected: every line `killed`, then `rows: 21, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 23, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -710,6 +727,26 @@ class Hooks(Machine):
             f.write(' ' * (ab.FILE_MAX + 1))
         self.assertEqual(self.found()['hooks'], [])
 
+    def test_a_deeply_nested_settings_file_does_not_lose_the_hooks_of_the_other_files(self):
+        deep = '[' * 100000 + ']' * 100000                                    # у межах `FILE_MAX`, але глибина валить розбір (`RecursionError`)
+        self.assertLess(len(deep), ab.FILE_MAX)
+        put(os.path.join(self.cl, 'settings.json'), deep)
+        self.settings({'hooks': {'Stop': [hook('echo project')]}}, 'project')
+        self.assertEqual([h['command'] for h in self.found()['hooks']], ['echo project'])
+
+    def test_a_file_that_fails_while_its_hooks_are_listed_does_not_lose_the_others(self):
+        self.settings({'hooks': {'Stop': [hook('echo user')]}})
+        self.settings({'hooks': {'Stop': [hook('echo project')]}}, 'project')
+        real = ab._hooks_of
+
+        def flaky(settings, source, out, canvas=None):
+            if source == 'user':
+                raise RuntimeError('boom')
+            return real(settings, source, out, canvas)
+        with mock.patch.object(ab, '_hooks_of', side_effect=flaky) as seen:
+            self.assertEqual([h['command'] for h in self.found()['hooks']], ['echo project'])
+        self.assertGreaterEqual(seen.call_count, 2, 'збійний файл справді був спробуваний')
+
     def test_only_a_regular_file_within_the_cap_is_read(self):
         fifo = os.path.join(self.tmp, 'pipe')
         os.mkfifo(fifo)                                       # канал не відкривається взагалі: читання зависло б
@@ -768,6 +805,16 @@ class CanvasMark(Machine):
         self.assertFalse(self.mark('python3 ' + ' '.join(scripts)))
         self.assertTrue(self.mark('python3 ' + ' '.join(reversed(scripts))))
 
+    def test_a_script_outside_the_home_and_the_space_is_never_opened(self):
+        elsewhere = put(os.path.join(self.tmp, 'elsewhere', 'x.py'), 'curl localhost:4999\n')
+        with mock.patch.object(ab, '_read_head') as read:
+            self.assertFalse(self.mark('python3 %s' % elsewhere))
+            link = os.path.join(self.home, 'tools', 'link.py')
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(elsewhere, link)                                       # посилання з домівки назовні — теж «назовні»
+            self.assertFalse(self.mark('python3 %s' % link))
+        read.assert_not_called()
+
     def test_only_script_like_files_are_read(self):
         put(os.path.join(self.home, 'tools', 'data.txt'), 'localhost:4999')
         self.assertFalse(self.mark('cat %s' % os.path.join(self.home, 'tools', 'data.txt')))
@@ -796,6 +843,44 @@ class Plugins(Machine):
         os.utime(old, (1, 1))
         self.plugin('p1@mk', hooks={'New': [hook('x')]}, installed=False, version='10.0.0')
         self.assertEqual(self.found()['plugins'], [{'id': 'p1@mk', 'events': ['New']}])
+
+    def test_the_plugin_registry_is_read_once_per_discovery_not_once_per_plugin(self):
+        for n in ('one', 'two', 'three'):
+            self.plugin('%s@mk' % n, hooks={'Stop': [hook('echo')]})
+        self.settings({'enabledPlugins': {'one@mk': True, 'two@mk': True, 'three@mk': True}})
+        real = ab._read_json
+        reg = os.path.join(self.pl, 'installed_plugins.json')
+        with mock.patch.object(ab, '_read_json', side_effect=real) as spy:
+            self.assertEqual(len(self.found()['plugins']), 3)
+        self.assertEqual([c.args[0] for c in spy.call_args_list].count(reg), 1)
+
+    def test_one_plugin_that_fails_is_skipped_and_the_others_are_listed(self):
+        self.plugin('good@mk', hooks={'Stop': [hook('echo')]})
+        self.plugin('bad@mk', hooks={'Stop': [hook('echo')]})
+        self.settings({'enabledPlugins': {'good@mk': True, 'bad@mk': True}})
+        real = ab._install_path
+
+        def flaky(home, pid, inst):
+            if pid == 'bad@mk':
+                raise OSError('vanished')
+            return real(home, pid, inst)
+        with mock.patch.object(ab, '_install_path', side_effect=flaky) as seen:
+            self.assertEqual([p['id'] for p in self.found()['plugins']], ['good@mk'])
+        self.assertEqual(seen.call_count, 2, 'збійний плагін справді був спробуваний')
+
+    def test_a_plugin_whose_hooks_cannot_be_read_does_not_hide_the_other_plugins(self):
+        self.plugin('good@mk', hooks={'Stop': [hook('echo')]})
+        self.plugin('bad@mk', hooks={'Stop': [hook('echo')]})
+        self.settings({'enabledPlugins': {'good@mk': True, 'bad@mk': True}})
+        real = ab._plugin_hook_sources
+
+        def flaky(path):
+            if os.sep + 'bad' + os.sep in path:
+                raise RuntimeError('boom')
+            return real(path)
+        with mock.patch.object(ab, '_plugin_hook_sources', side_effect=flaky) as seen:
+            self.assertEqual([p['id'] for p in self.found()['plugins']], ['good@mk'])
+        self.assertEqual(seen.call_count, 2)
 
     def test_the_registry_path_outside_the_plugins_folder_is_not_followed(self):
         self.settings({'enabledPlugins': {'p1@mk': True}})
@@ -856,6 +941,49 @@ class Plugins(Machine):
 
 
 class Skills(Machine):
+    def test_one_broken_skill_folder_does_not_lose_the_other_skills(self):
+        skill(os.path.join(self.cl, 'skills'), 'good', '---\ndescription: ok\n---\n')
+        skill(os.path.join(self.cl, 'skills'), 'bad', '---\ndescription: boom\n---\n')
+        real = ab._frontmatter
+
+        def flaky(text):
+            if 'boom' in text:
+                raise RuntimeError('boom')
+            return real(text)
+        with mock.patch.object(ab, '_frontmatter', side_effect=flaky) as seen:
+            self.assertEqual([s['name'] for s in self.found()['skills']], ['good'])
+        self.assertEqual(seen.call_count, 2, 'збійна тека справді була спробувана')
+
+    def test_a_folder_that_vanishes_while_listing_is_skipped_not_fatal(self):
+        skill(os.path.join(self.cl, 'skills'), 'good', '---\ndescription: ok\n---\n')
+        os.makedirs(os.path.join(self.cl, 'skills', 'ghost'))
+        real = ab._is_dir
+
+        def flaky(e):
+            if e.name == 'ghost':
+                raise OSError('vanished')
+            return real(e)
+        with mock.patch.object(ab, '_is_dir', side_effect=flaky):
+            self.assertEqual([s['name'] for s in self.found()['skills']], ['good'])
+
+    def test_a_skill_file_over_the_size_cap_is_not_a_skill_and_one_at_the_cap_is(self):
+        root = os.path.join(self.cl, 'skills')
+        for name in ('over', 'exact'):
+            put(os.path.join(root, name, 'SKILL.md'), '---\ndescription: d\n---\n')
+        os.truncate(os.path.join(root, 'over', 'SKILL.md'), ab.SKILL_FILE_MAX + 1)               # розріджений файл: місця на диску майже не займає
+        os.truncate(os.path.join(root, 'exact', 'SKILL.md'), ab.SKILL_FILE_MAX)
+        self.assertEqual([s['name'] for s in self.found()['skills']], ['exact'])
+        with mock.patch.object(ab, 'SKILL_FILE_MAX', 50):
+            put(os.path.join(root, 'small', 'SKILL.md'), '---\ndescription: d\n---\n')
+            put(os.path.join(root, 'big', 'SKILL.md'), '---\ndescription: d\n---\n' + 'x' * 100)
+            self.assertEqual(sorted(s['name'] for s in self.found()['skills']), ['small'])
+
+    def test_a_huge_folder_is_looked_at_only_up_to_the_scan_bound(self):
+        for i in range(8):
+            skill(os.path.join(self.cl, 'skills'), 's%d' % i, '---\ndescription: d\n---\n')
+        with mock.patch.object(ab, 'SCAN_MAX', 3):
+            self.assertEqual(len(self.found()['skills']), 3)
+
     def test_user_skills_and_enabled_plugin_skills_with_their_sources(self):
         skill(os.path.join(self.cl, 'skills'), 'beta', '---\nname: beta\ndescription: Beta does things\n---\nbody')
         skill(os.path.join(self.cl, 'skills'), 'alpha', '---\ndescription: "Alpha one"\n---\n')
@@ -986,6 +1114,7 @@ Create `app/agent_discover.py`:
 """Що є на машині для розділу «Режим агента» (спека A3a): хуки з налаштувань Claude Code, плагіни з хуками й скіли. Лише ЧИТАННЯ: Deai ці файли
 ніколи не пише. Кожне читання обмежене (розмір файла, кількість записів, довжина рядків). stdlib; нічого не знає про конкретні хуки чи скіли:
 «Канвас» ставиться за звертанням до API цього канваса, а не за іменем."""
+import itertools
 import json
 import os
 import re
@@ -998,6 +1127,7 @@ FILE_MAX = 256 * 1024        # JSON налаштувань, hooks.json, installe
 HEAD_MAX = 8 * 1024          # скільки читається з початку SKILL.md (шапка з name і description)
 SKILL_FILE_MAX = 10 * 1024 * 1024   # SKILL.md більший за це не читається зовсім (це не скіл, а сміття)
 SCRIPT_MAX = 64 * 1024       # скрипт хука, який перевіряється на звертання до канваса
+SCAN_MAX = 2000             # скільки записів теки переглядається до обмеження кількості (скілів чи версій плагіна): величезна тека не тримає запит
 HOOKS_MAX = 200
 PLUGINS_MAX = 100
 SKILLS_FOUND_MAX = 600
@@ -1038,7 +1168,7 @@ def _read_json(path, cap=FILE_MAX):
         with open(path, 'rb') as f:
             raw = f.read(cap + 1)
         v = json.loads(raw.decode('utf-8'))
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 — і `RecursionError` глибоко вкладеного JSON: один зіпсований файл не валить решту
         return None
     return v
 
@@ -1078,14 +1208,16 @@ def _script_paths(text, home, subs):
 
 def reaches_canvas(command, port, home='', subs=None):
     """Хук «звертається до канваса»: його команда (чи скрипт, який вона називає, не більший за `SCRIPT_MAX`) містить адресу API цього канваса —
-    `localhost`/`127.0.0.1` з портом канваса або шлях з `CANVAS_PATHS`. Ніякого імені хука чи команди тут нема: ознака загальна."""
+    `localhost`/`127.0.0.1` з портом канваса або шлях з `CANVAS_PATHS`. Скрипт читається, лише коли він (після `realpath`) лежить у домівці дизайнера чи в теці
+    простору: чужі скрипти не відкриваються. Ніякого імені хука чи команди тут нема: ознака загальна."""
     if not isinstance(command, str) or not command:
         return False
     text = command[:4000]
     if _mentions(text, port):
         return True
+    roots = [r for r in (home, (subs or {}).get('CLAUDE_PROJECT_DIR')) if isinstance(r, str) and r]
     for p in _script_paths(text, home, subs or {})[:3]:
-        if _regular(p, SCRIPT_MAX) is not None and _mentions(_read_head(p, SCRIPT_MAX), port):
+        if any(_inside(p, r) for r in roots) and _regular(p, SCRIPT_MAX) is not None and _mentions(_read_head(p, SCRIPT_MAX), port):
             return True
     return False
 
@@ -1143,11 +1275,10 @@ def _settings_files(home, space_path):
     return out
 
 
-def _install_path(home, pid):
+def _install_path(home, pid, inst):
     """Тека встановленого плагіна: з `installed_plugins.json`, інакше з кешу `plugins/cache/<маркетплейс>/<плагін>/<версія>`. Лише всередині `plugins/`."""
     pdir = os.path.join(home, '.claude', 'plugins')
-    d = _read_json(os.path.join(pdir, 'installed_plugins.json'))
-    entries = d.get('plugins', {}).get(pid) if isinstance(d, dict) and isinstance(d.get('plugins'), dict) else None
+    entries = inst.get('plugins', {}).get(pid) if isinstance(inst, dict) and isinstance(inst.get('plugins'), dict) else None
     for e in entries[:8] if isinstance(entries, list) else []:
         p = e.get('installPath') if isinstance(e, dict) else None
         if isinstance(p, str) and os.path.isabs(p) and os.path.isdir(p) and _inside(p, pdir):
@@ -1157,15 +1288,17 @@ def _install_path(home, pid):
         return None
     base = os.path.join(pdir, 'cache', market, name)
     try:
-        subs = [e for e in os.scandir(base) if e.is_dir()]
+        with os.scandir(base) as it:
+            subs = [e for e in itertools.islice(it, SCAN_MAX) if e.is_dir()]
+        subs.sort(key=lambda e: (e.stat().st_mtime, e.name))
     except OSError:
         return None
-    subs.sort(key=lambda e: (e.stat().st_mtime, e.name))
     return os.path.realpath(subs[-1].path) if subs and _inside(subs[-1].path, pdir) else None
 
 
 def enabled_plugins(home, space_path):
     """Увімкнені й встановлені плагіни: `[{id, name, path}]` (`enabledPlugins` ваших, проєктних і локальних налаштувань; пізніше слово — сильніше)."""
+    inst = _read_json(os.path.join(home, '.claude', 'plugins', 'installed_plugins.json'))      # один раз на пошук, а не на кожен плагін
     state = {}
     for _src, p in _settings_files(home, space_path):
         d = _read_json(p)
@@ -1175,14 +1308,17 @@ def enabled_plugins(home, space_path):
                 state[k] = v is True
     out = []
     for pid in sorted(k for k, v in state.items() if v)[:PLUGINS_MAX]:
-        path = _install_path(home, pid)
-        if path is None:
+        try:
+            path = _install_path(home, pid, inst)
+            if path is None:
+                continue
+            man = _read_json(os.path.join(path, '.claude-plugin', 'plugin.json'))
+            name = man.get('name') if isinstance(man, dict) else None
+            name = name if isinstance(name, str) and PART_RE.fullmatch(name) else pid.partition('@')[0]
+            if PART_RE.fullmatch(name):
+                out.append({'id': pid, 'name': name, 'path': path})
+        except Exception:  # noqa: BLE001 — один зіпсований плагін пропускається, решта лишається в списку
             continue
-        man = _read_json(os.path.join(path, '.claude-plugin', 'plugin.json'))
-        name = man.get('name') if isinstance(man, dict) else None
-        name = name if isinstance(name, str) and PART_RE.fullmatch(name) else pid.partition('@')[0]
-        if PART_RE.fullmatch(name):
-            out.append({'id': pid, 'name': name, 'path': path})
     return out
 
 
@@ -1228,23 +1364,42 @@ def _frontmatter(text):
     return out
 
 
+def _is_dir(e):
+    try:
+        return e.is_dir()
+    except OSError:
+        return False
+
+
+def _skill_of(e, prefix, source, seen):
+    """Скіл з однієї теки (`SKILL.md` у межах `SKILL_FILE_MAX`; назва з шапки чи з теки) або `None`."""
+    md = os.path.join(e.path, 'SKILL.md')
+    if _regular(md, SKILL_FILE_MAX) is None:
+        return None
+    fm = _frontmatter(_read_head(md, HEAD_MAX))
+    local = fm.get('name') if valid_name(fm.get('name')) else e.name
+    name = prefix + local
+    if valid_name(name) and name not in seen:
+        return {'name': name, 'source': source, 'desc': _one(fm.get('description'), DESC_MAX)}
+    return None
+
+
 def _skills_in(root, prefix, source, out, seen):
     try:
-        entries = sorted((e for e in os.scandir(root) if e.is_dir()), key=lambda e: e.name)
+        with os.scandir(root) as it:
+            entries = sorted((e for e in itertools.islice(it, SCAN_MAX) if _is_dir(e)), key=lambda e: e.name)
     except OSError:
         return
     for e in entries:
         if len(out) >= SKILLS_FOUND_MAX:
             return
-        md = os.path.join(e.path, 'SKILL.md')
-        if _regular(md, SKILL_FILE_MAX) is None:
+        try:
+            item = _skill_of(e, prefix, source, seen)
+        except Exception:  # noqa: BLE001 — одна зіпсована тека скіла пропускається, решта лишається в списку
             continue
-        fm = _frontmatter(_read_head(md, HEAD_MAX))
-        local = fm.get('name') if valid_name(fm.get('name')) else e.name
-        name = prefix + local
-        if valid_name(name) and name not in seen:
-            seen.add(name)
-            out.append({'name': name, 'source': source, 'desc': _one(fm.get('description'), DESC_MAX)})
+        if item:
+            seen.add(item['name'])
+            out.append(item)
 
 
 def found_skills(home, space_path, plugins=None):
@@ -1263,11 +1418,17 @@ def discover(home, space_path, port):
     canvas = lambda cmd: reaches_canvas(cmd, port, home=home, subs=subs)  # noqa: E731
     hooks = []
     for source, path in _settings_files(home, space_path):
-        _hooks_of(_read_json(path), source, hooks, canvas)
+        try:
+            _hooks_of(_read_json(path), source, hooks, canvas)
+        except Exception:  # noqa: BLE001 — збій одного файла налаштувань лишає хуки решти
+            continue
     plugins = enabled_plugins(home, space_path)
     withhooks = []
     for p in plugins:
-        events = sorted({e for d in _plugin_hook_sources(p['path']) for e in _events_of(d)})
+        try:
+            events = sorted({e for d in _plugin_hook_sources(p['path']) for e in _events_of(d)})
+        except Exception:  # noqa: BLE001 — збій читання хуків одного плагіна лишає решту плагінів
+            continue
         if events:
             withhooks.append({'id': p['id'], 'events': events})
     return {'hooks': hooks, 'plugins': withhooks, 'skills': found_skills(home, space_path, plugins)}
@@ -1287,10 +1448,10 @@ Expected: `OK`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" discover-regular-follows-fifo discover-no-size-cap discover-skill-file-cap discover-head-unbounded discover-unclean-text discover-no-field-cap discover-hooks-no-cap discover-command-uncapped discover-nonshell-kind-hidden discover-no-local-settings discover-relative-space-path discover-install-path-escapes discover-cache-symlink-escapes discover-cache-oldest-version discover-cache-part-unchecked discover-plugin-state-truthy discover-plugin-id-unchecked discover-plugins-no-cap discover-plugin-earlier-wins discover-manifest-hooks-escape discover-plugin-without-hooks-listed discover-frontmatter-no-blocks discover-frontmatter-quotes-kept discover-frontmatter-last-key-wins discover-skill-name-unchecked discover-skill-repeats discover-skills-no-cap discover-desc-uncapped discover-plugin-skill-unprefixed discover-project-dir-unknown canvas-paths-ignored canvas-port-prefix canvas-any-port canvas-script-uncapped canvas-script-any-extension canvas-script-count canvas-script-tilde
+python3 -B "$MUT/mutate.py" discover-regular-follows-fifo discover-no-size-cap discover-skill-file-cap discover-skill-file-cap-constant discover-read-json-narrow-except discover-settings-file-failure-aborts discover-plugin-failure-aborts discover-plugin-hooks-failure-aborts discover-skill-entry-failure-aborts discover-is-dir-failure-aborts discover-installed-read-per-plugin discover-scan-unbounded discover-head-unbounded discover-unclean-text discover-no-field-cap discover-hooks-no-cap discover-command-uncapped discover-nonshell-kind-hidden discover-no-local-settings discover-relative-space-path discover-install-path-escapes discover-cache-symlink-escapes discover-cache-oldest-version discover-cache-part-unchecked discover-plugin-state-truthy discover-plugin-id-unchecked discover-plugins-no-cap discover-plugin-earlier-wins discover-manifest-hooks-escape discover-plugin-without-hooks-listed discover-frontmatter-no-blocks discover-frontmatter-quotes-kept discover-frontmatter-last-key-wins discover-skill-name-unchecked discover-skill-repeats discover-skills-no-cap discover-desc-uncapped discover-plugin-skill-unprefixed discover-project-dir-unknown canvas-paths-ignored canvas-port-prefix canvas-any-port canvas-script-uncapped canvas-script-outside-roots-read canvas-script-any-extension canvas-script-count canvas-script-tilde
 ```
 
-Expected: every line `killed`, then `rows: 37, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 47, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -1601,20 +1762,68 @@ def identify(peer, server_port, own, run=_run, platform=None):
 ```
 
 
+The module above is carried exactly as it was built and reviewed (commits 36aa5c42 and eea2bbef); only its stale wording is corrected, in comments and docstrings, never in code:
+
+**Edit 24: `app/own_agent.py`** (comment only)
+
+Find (exactly once):
+
+```python
+до API канваса: запит із процесу, що є нащадком адаптера, який канвас сам запустив, — запит власного агента, і діє на ЗАДАЧУ АГЕНТА, а не на
+відкриту на екрані. Шлях: порт клієнта → pid (`lsof`) → ланцюжок батьків (`ps`) → адаптер зі списку живих. Лише macOS і Linux; на Windows упізнавання
+```
+
+Replace with:
+
+```python
+до API канваса: запит із процесу, що є нащадком процесу `claude`, який канвас сам запустив, — запит власного агента, і діє на ЗАДАЧУ АГЕНТА, а не на
+відкриту на екрані. Шлях: порт клієнта → pid (`lsof`) → ланцюжок батьків (`ps`) → процес `claude` зі списку живих. Лише macOS і Linux; на Windows упізнавання
+```
+
+**Edit 25: `app/own_agent.py`** (comment only)
+
+Find (exactly once):
+
+```python
+    """Ключ власного агента (`own`: `{pid адаптера: ключ}`), чий процес є предком клієнта цього зʼєднання (чи ним самим); інакше `None`.
+```
+
+Replace with:
+
+```python
+    """Ключ власного агента (`own`: `{pid процесу claude: ключ}`), чий процес є предком клієнта цього зʼєднання (чи ним самим); інакше `None`.
+```
+
+**Edit 26: `app/own_agent.py`** (comment only)
+
+Find (exactly once):
+
+```python
+    Без живих адаптерів чи з не-локальним клієнтом — `None` БЕЗ жодного виклику `lsof`/`ps`; інакше не більше двох викликів на запит, кожен не довший за `TIMEOUT_S`."""
+```
+
+Replace with:
+
+```python
+    Без живих процесів `claude` чи з не-локальним клієнтом — `None` БЕЗ жодного виклику `lsof`/`ps`; інакше не більше двох викликів на запит, кожен не довший за `TIMEOUT_S`."""
+```
+
 - [ ] **Step 4: Run the tests**
 
 ```bash
 HOME="$(mktemp -d)" python3 -B -m unittest tests.test_own_agent
 ```
 
-Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The word «adapter» in the docstrings and test names of this module is the module's own wording («the process of the agent»); it names no separate adapter program and the scope guard has no pattern for it.
+Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The docstrings of the module speak of the `claude` process (the three comment edits above); the word «adapter» survives only in the NAMES of a few built tests, as the wording of the module's author («the process of the agent»), and names no separate adapter program; the scope guard has no pattern for it.
+
+Known limitations, accepted and not changed here: `lsof` runs without `-b` and with a 2 s timeout, so on a stale network mount it can hold one request thread of a threaded server for the timeout (a hang needs `lsof` stuck uninterruptibly); a hook command that double-forks (detaches) is not a descendant any more and is not recognised, and then today's behaviour applies (the call is handled as a call from outside). Without `lsof` or `ps` recognition is silently off.
 
 - [ ] **Step: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" own-adapters-empty-runs-lsof own-foreign-client-runs-lsof own-windows-runs-lsof own-server-end-taken own-foreign-address-taken own-client-address-ignored own-bool-port-accepted own-path-lookup own-chain-cycle own-chain-depth own-chain-includes-init own-failure-raises own-run-unbounded own-run-failure-raises own-peer-port-wrong
+python3 -B "$MUT/mutate.py" own-agents-empty-runs-lsof own-foreign-client-runs-lsof own-windows-runs-lsof own-server-end-taken own-foreign-address-taken own-client-address-ignored own-bool-port-accepted own-path-lookup own-chain-cycle own-chain-depth own-chain-includes-init own-failure-raises own-run-unbounded own-run-failure-raises own-peer-port-wrong
 ```
 
 Expected: every line `killed`, then `rows: 15, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
@@ -1701,10 +1910,14 @@ class Hooks(base.Base):
     def test_a_setting_that_cannot_be_read_keeps_the_hooks_off(self):
         hub = self.make()
 
+        asked = []
+
         def boom(space):
+            asked.append(space)
             raise RuntimeError('x')
         self.host.hooks_off = boom
         self.one_turn(hub)
+        self.assertEqual(asked, ['s'], 'збійна функція справді була спробувана (інакше тест нічого не доводить)')
         self.assertEqual(self.settings(self.argvs()[0]), OFF)
 
     def test_only_false_turns_the_hooks_on(self):
@@ -1817,7 +2030,7 @@ class Wiring(base.Base):
 class Codes(base.Base):
     def test_node_errors_map_to_stable_codes_and_never_leak_text(self):
         hub = self.make()
-        for raised, want in (('unknown-space', 'not-found'), ('bad-skill', 'bad-skill'), ('bad-hooks', 'bad-hooks'), ('path /secret/x', 'not-found'), ('', 'not-found')):
+        for raised, want in (('unknown-space', 'not-found'), ('bad-skill', 'bad-skill'), ('bad-hooks', 'bad-hooks'), ('skills-full', 'skills-full'), ('path /secret/x', 'not-found'), ('', 'not-found')):
             def boom(*a, _c=raised):
                 raise Fail(_c)
             self.host.behaviour, self.host.set_behaviour = boom, boom
@@ -1834,7 +2047,7 @@ class Codes(base.Base):
         self.assertEqual(hub.set_behaviour('s', 'all', ['a']), {'hooks': 'all', 'skills': ['a']})
 
     def test_the_http_codes_of_the_new_errors(self):
-        self.assertEqual((agent_routes.CODES['bad-skill'], agent_routes.CODES['bad-hooks']), (400, 400))
+        self.assertEqual((agent_routes.CODES['bad-skill'], agent_routes.CODES['bad-hooks'], agent_routes.CODES['skills-full']), (400, 400, 400))
 
 
 if __name__ == '__main__':
@@ -1937,7 +2150,10 @@ class Choice(Host):
 
     def test_set_refuses_bad_shapes_and_an_unknown_space(self):
         self.skill('alpha')
-        for kw, code in (({'hooks': 'on'}, 'bad-hooks'), ({'skills': 'alpha'}, 'bad-skill'), ({'skills': ['a b']}, 'bad-skill')):
+        full = ['k%02d-' % i + 'y' * 60 for i in range(12)]
+        for n in full:
+            self.skill(n)
+        for kw, code in (({'hooks': 'on'}, 'bad-hooks'), ({'skills': 'alpha'}, 'bad-skill'), ({'skills': ['a b']}, 'bad-skill'), ({'skills': full}, 'skills-full')):
             with self.assertRaises(spaces.InputError) as c:
                 self.host.set_behaviour(self.sid, **kw)
             self.assertEqual(c.exception.code, code, kw)
@@ -1972,8 +2188,10 @@ class SkillsLine(Host):
 
     def test_no_skills_no_line_and_nothing_is_read_from_the_machine(self):
         self.skill('alpha')
-        with mock.patch.object(agent_discover, 'found_skills', side_effect=AssertionError('read')):
+        with mock.patch.object(agent_discover, 'found_skills') as read:         # простий `Mock`: виняток із нього `skills_line` проковтнув би й нічого б не довів
             self.assertEqual(self.host.skills_line(self.sid), '')
+            self.assertEqual(self.host.skills_on(self.sid), [])
+        read.assert_not_called()
 
     def test_the_switched_on_skills_are_one_line_in_the_order_they_were_switched_on(self):
         self.skill('alpha')
@@ -1999,8 +2217,9 @@ class SkillsLine(Host):
 
     def test_a_failing_read_gives_an_empty_line_and_never_raises(self):
         spaces.set_agent_behaviour(self.sid, skills=['alpha'])
-        with mock.patch.object(agent_discover, 'found_skills', side_effect=OSError('x')):
+        with mock.patch.object(agent_discover, 'found_skills', side_effect=OSError('x')) as read:
             self.assertEqual(self.host.skills_line(self.sid), '')
+        read.assert_called_once()                                               # збій справді стався і був проковтнутий
 
     def test_a_hand_edited_name_cannot_inject_a_line(self):
         reg = base._read(spaces.registry_path())
@@ -2017,11 +2236,13 @@ class SkillsLine(Host):
         self.assertIn('Deai Canvas agent mode', text)
         self.assertTrue(text.endswith('# guide'))
 
-    def test_many_long_names_still_fit_the_cap_of_the_prompt_builder_whole(self):
-        names = ['sk%02d-' % i + 'y' * 60 for i in range(20)]
+    def test_a_hand_edited_registry_with_many_long_names_still_fits_the_cap_of_the_prompt_builder_whole(self):
+        names = ['sk%02d-' % i + 'y' * 60 for i in range(20)]                     # через запит такий список не пройшов би (`skills-full`): це ручна правка реєстру
         for n in names:
             self.skill(n)
-        spaces.set_agent_behaviour(self.sid, skills=names)
+        reg = base._read(spaces.registry_path())
+        next(s for s in reg['spaces'] if s['id'] == self.sid)['agentSkills'] = names
+        base._write(spaces.registry_path(), reg)
         line = self.host.skills_line(self.sid)
         self.assertTrue(line.startswith('Use these skills for this work: sk00-'))
         self.assertLessEqual(len(line), agent_batch.SKILLS_LINE_MAX)
@@ -2091,7 +2312,7 @@ Replace with:
             raise HubError(self._behaviour_code(e))
 
     def set_behaviour(self, space, hooks=None, skills=None):
-        """Записати вибір → `{hooks, skills}`. Хибні значення — `bad-hooks` / `bad-skill` (скіл, якого нема на машині, теж `bad-skill`)."""
+        """Записати вибір → `{hooks, skills}`. Хибні значення — `bad-hooks` / `bad-skill` (скіл, якого нема на машині, теж `bad-skill`); список, що не вміститься в рядок ходу цілим, — `skills-full`."""
         try:
             return self.host.set_behaviour(space, hooks, skills)
         except ValueError as e:
@@ -2100,7 +2321,7 @@ Replace with:
     @staticmethod
     def _behaviour_code(e):
         code = getattr(e, 'code', '')
-        return 'not-found' if code == 'unknown-space' else code if code in ('bad-hooks', 'bad-skill') else 'not-found'
+        return 'not-found' if code == 'unknown-space' else code if code in ('bad-hooks', 'bad-skill', 'skills-full') else 'not-found'
 
     def own_agents(self):
         """Живі процеси `claude`, які канвас сам запустив: `{pid: {space, task, running}}`; `running` — у задачі йде хід (кінцевий синк ходу зробить своє).
@@ -2252,19 +2473,27 @@ Replace with:
     def get_way(self, space):
 ```
 
-**Edit 10: `tests/test_agent_host.py`** (the A2 test that pinned an empty line keeps its assertion and gets the name of what it still proves)
+**Edit 10: `tests/test_agent_host.py`** (the A2 test that pinned an empty line keeps its assertion and gets the name of what it still proves; the host now reads the stored choice, so the test must not read the real registry of the machine: it patches `spaces.agent_behaviour_of`)
 
 Find (exactly once):
 
 ```python
     def test_the_skills_line_is_empty_in_this_plan_and_takes_the_space(self):
+        self.assertEqual(host({}).skills_line('s-1'), '')
 ```
 
 Replace with:
 
 ```python
     def test_the_skills_line_is_empty_when_no_skill_is_switched_on_and_takes_the_space(self):
+        import spaces
+        from unittest import mock
+        with mock.patch.object(spaces, 'agent_behaviour_of', return_value={'hooks': 'off', 'skills': []}) as got:      # реєстр цієї машини не читається
+            self.assertEqual(host({}).skills_line('s-1'), '')
+        got.assert_called_once_with('s-1')
 ```
+
+The other tests of `tests/test_agent_host.py` call `system_prompt`, which does not touch `hooks_off` or `skills_line`, so they need no such patch.
 
 
 - [ ] **Step 5: Run the new tests and the A1/A2 suites they touch**
@@ -2279,11 +2508,11 @@ Expected: `OK`. The A1 and A2 tests pin the default («Вимкнені»: the `
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
-python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
 ```
 
-Expected: every line `killed`, then `rows: 20, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 21, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -2297,7 +2526,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/test_agent_behaviour_http.py`; modify `app/agent_routes.py`, `app/serve.py`. **Dedicated reviewer:** no.
 
-`GET /api/agent/behaviour?space=` returns `{hooks, skills, found}`; `POST /api/agent/behaviour {space, hooks?, skills?}` returns `{hooks, skills}`. Both are under the UI token (the route is added to `_REGISTRY_ROUTES`, which the A3 guard covers for both methods). A field that is absent is not changed; a field that is `null` or of a wrong type is refused (`bad-hooks`, `bad-skill`, 400). An unknown or missing space is `not-found` (404). The error map is A2's `CODES` with the two new codes. No change to `docs/agents/_internal.txt` is needed: `/api/agent` is already a listed prefix there.
+`GET /api/agent/behaviour?space=` returns `{hooks, skills, found}`; `POST /api/agent/behaviour {space, hooks?, skills?}` returns `{hooks, skills}`. Both are under the UI token (the route is added to `_REGISTRY_ROUTES`, which the A3 guard covers for both methods). A field that is absent is not changed; a field that is `null` or of a wrong type is refused (`bad-hooks`, `bad-skill`, 400). A list of skills whose line would not hold every name whole (`LINE_CHARS_MAX`, `LINE_NAMES_MAX`) is refused with the new code `skills-full` (400): the designer is never told that a skill is switched on when the agent could not hear it; the A2 cap of 300 characters is not raised here. An unknown or missing space is `not-found` (404). The error map is A2's `CODES` with the three new codes. The POST works while an update is being applied (`begin_update`), on purpose: it writes only `spaces.json` and starts nothing, so it does not answer `updating`. No change to `docs/agents/_internal.txt` is needed: `/api/agent` is already a listed prefix there.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2390,8 +2619,7 @@ class Routes(Machine):
     def test_the_choice_survives_a_restart_of_the_agent_node(self):
         self.skill('alpha')
         self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'all', 'skills': ['alpha']})
-        serve._AGENT.shutdown()
-        serve._AGENT = None
+        self._drop_hub()
         d = self.call('GET', self.path())[1]
         self.assertEqual((d['hooks'], d['skills']), ('all', ['alpha']))
         rec = next(s for s in json.loads(self.reg_text())['spaces'] if s['id'] == self.sid)
@@ -2415,6 +2643,23 @@ class Routes(Machine):
             st, d = self.call('POST', '/api/agent/behaviour', dict(body, space=self.sid))
             self.assertEqual((st, d['error'], d['ok']), (400, code, False), body)
         self.assertEqual(self.reg_text(), before)
+
+    def test_a_list_the_skills_line_cannot_hold_is_refused_as_full_and_writes_nothing(self):
+        names = ['k%02d-' % i + 'y' * 60 for i in range(12)]
+        for n in names:
+            self.skill(n)
+        before = self.reg_text()
+        st, d = self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'skills': names})
+        self.assertEqual((st, d['error'], d['ok']), (400, 'skills-full', False))
+        self.assertEqual(self.reg_text(), before)
+        self.assertEqual(self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'skills': names[:3]})[1]['skills'], names[:3])
+
+    def test_the_choice_can_be_saved_while_an_update_is_being_applied(self):
+        hub = serve._agent(self.port)
+        hub.begin_update()                                  # свідомо: запис пише лише `spaces.json` і нічого не стартує, тож `updating` тут не відповідають
+        self.addCleanup(hub.end_update)
+        st, d = self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'all'})
+        self.assertEqual((st, d['hooks']), (200, 'all'))
 
     def test_an_unknown_or_missing_space_is_404(self):
         for body in ({'space': 'ghost', 'hooks': 'all'}, {'hooks': 'all'}, {'space': 7, 'hooks': 'all'}):
@@ -2454,7 +2699,7 @@ class Chat(Machine):
         self.addCleanup(shutil.rmtree, d, True)
         self.log = os.path.join(d, 'fake.log')
         os.environ['DEAI_AGENT_CLAUDE_CMD'] = json.dumps(scenarios.seam_argv(scenarios.write_scenario(d, 'turn_text'), self.log))
-        serve._AGENT = None
+        self._drop_hub()                                   # новий вузол прочитає команду фальшивого `claude`; старий вимикається, а не губиться
 
     def rows(self, kind):
         try:
@@ -2536,7 +2781,7 @@ Find (exactly once):
 Replace with:
 
 ```python
-         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
+         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
 ```
 
 **Edit 12: `app/agent_routes.py`**
@@ -2565,7 +2810,8 @@ def get_behaviour(hub, space):
 
 def post_behaviour(hub, body):
     """`POST /api/agent/behaviour {space, hooks?, skills?}` → `(status, {hooks, skills})`. Поле, якого нема в тілі, не міняється; поле зі значенням
-    `null` чи хибного типу — відмова (`bad-hooks`, `bad-skill`)."""
+    `null` чи хибного типу — відмова (`bad-hooks`, `bad-skill`); список, що не вміститься в рядок ходу цілим, — `skills-full`. Працює й під час оновлення
+    (`begin_update`): пише лише `spaces.json` і нічого не стартує, тож `updating` тут не буває (свідомо)."""
     hooks, skills = body.get('hooks', _MISSING), body.get('skills', _MISSING)
     try:
         return 200, hub.set_behaviour(_s(body, 'space', 64), None if hooks is _MISSING else (hooks if hooks is not None else {}),
@@ -2645,10 +2891,10 @@ Expected: `OK`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" routes-bad-skill-code routes-bad-hooks-code routes-null-means-unchanged routes-missing-skills-reset serve-behaviour-not-guarded serve-post-behaviour-missing serve-get-behaviour-missing serve-behaviour-ok-flag
+python3 -B "$MUT/mutate.py" routes-bad-skill-code routes-bad-hooks-code routes-skills-full-code routes-null-means-unchanged routes-missing-skills-reset serve-behaviour-not-a-registry-route serve-behaviour-guard-removed serve-post-behaviour-missing serve-get-behaviour-missing serve-behaviour-ok-flag
 ```
 
-Expected: every line `killed`, then `rows: 8, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 10, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -2662,7 +2908,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/test_agent_behaviour_own.py`; modify `app/serve.py`, `tests/fixtures/claude/fake_claude.py`, `tests/fixtures/claude/scenarios.py`. **Dedicated reviewer:** yes (it changes which task an autosync commits).
 
-In `serve.py`: `Handler._own_agent()` asks `own_agent.identify` with the map `Hub.own_agents()` builds at that moment from the live `claude` processes of the agent node (no node yet, or any failure, means `None`, i.e. today's behaviour). `/api/autosync` from an own agent goes to `_own_autosync`: while a turn is running in that task the answer is `{ok, changed: false, reason: 'own-agent'}` (the turn-end sync of A2 covers it), otherwise the commit and sync act on the AGENT's task, never on the task open on screen. The hook-beat route (`/api/agent-state/<client>/<event>/<space>`) does not record a beat from an own agent, so it is not taken for an agent in the designer's own window. Requests from anywhere else are handled as before.
+In `serve.py`: `Handler._own_agent()` asks `own_agent.identify` with the map `Hub.own_agents()` builds at that moment from the live `claude` processes of the agent node (no node yet, or any failure, means `None`, i.e. today's behaviour). `/api/autosync` from an own agent goes to `_own_autosync` ONLY when the call names no task (the shape of a hook: no `/t/<id>/` prefix and no `X-Canvas-Task`, so `_task_override` is `None`): while a turn is running in that task the answer is `{ok, changed: false, reason: 'own-agent'}` (the turn-end sync of A2 covers it), otherwise the commit and sync act on the AGENT's task, never on the task open on screen. A call that names its task, such as the `sync` tool of the MCP server (it sends `X-Canvas-Task`), keeps today's behaviour: it syncs the named task now, even from an own agent, because the agent asked for that task on purpose. The hook-beat route (`/api/agent-state/<client>/<event>/<space>`) does not record a beat from an own agent, so it is not taken for an agent in the designer's own window. Requests from anywhere else are handled as before.
 
 The fake `claude` gets an op `spawn_http`: it starts a real child process (`sh -c` then `python3`), as a hook of Claude Code would be, which POSTs to the canvas on the port it reads from the `DEAI_PORT` of the permission-bridge entry of its `--mcp-config` (the value the runner gave the real bridge) and appends the status and body to the fake's log as a `http` row. `scenarios.hook_calls(space)` builds a scenario in which that child calls `/api/autosync` and the beat route of `space` and then the turn ends.
 
@@ -2692,6 +2938,9 @@ import scenarios  # noqa: E402  (теку `tests/fixtures/claude` у `sys.path` 
 
 setUpModule, tearDownModule = ht.setUpModule, ht.tearDownModule
 
+#: Упізнавання працює через `lsof` і `ps` (macOS, Linux): без них воно мовчки вимкнено, і тести зі справжнім онуком не мають що перевіряти.
+NEEDS_LSOF = unittest.skipUnless(shutil.which('lsof') and shutil.which('ps') and not sys.platform.startswith('win'), 'needs lsof and ps')
+
 
 class OwnAgent(bh.Machine):
     """Справжній онук фальшивого `claude` (через `sh`) викликає канвас, як хук Claude Code."""
@@ -2708,7 +2957,7 @@ class OwnAgent(bh.Machine):
     def hooks_turn(self):
         sc = scenarios.write_scenario(self.dir, scenarios.hook_calls(self.sid))
         os.environ['DEAI_AGENT_CLAUDE_CMD'] = json.dumps(scenarios.seam_argv(sc, self.log))
-        serve._AGENT = None
+        self._drop_hub()
         self.call('POST', '/t/a/api/agent/send', {'text': 'go'})
         self.assertTrue(ht.wait_for(self.last, 20))
         with open(self.log, encoding='utf-8') as f:
@@ -2718,6 +2967,7 @@ class OwnAgent(bh.Machine):
     def hook_beats(self):
         return [b for b in serve.CLAUDE_BEATS.values() if b.get('source') == 'hook']
 
+    @NEEDS_LSOF
     def test_an_autosync_from_the_agents_hook_is_not_applied_to_the_screen_task_while_the_turn_runs(self):
         got = self.hooks_turn()
         self.assertEqual(got['autosync']['status'], 200)
@@ -2725,6 +2975,7 @@ class OwnAgent(bh.Machine):
         self.assertEqual((body['reason'], body['changed']), ('own-agent', False))
         self.assertEqual(self.order, ['ai', 'push'], 'рівно один синк — кінцевий синк ходу; сам хук нічого не синкав')
 
+    @NEEDS_LSOF
     def test_a_hook_beat_from_the_agent_is_not_an_external_agent(self):
         got = self.hooks_turn()
         self.assertEqual(got['beat']['status'], 200)
@@ -2739,17 +2990,45 @@ class OwnAgent(bh.Machine):
         self.assertNotEqual(body.get('reason'), 'own-agent')
         self.assertEqual(self.order, ['ai', 'push'])
 
+    @NEEDS_LSOF
     def test_when_recognition_fails_today_behaviour_stays(self):
-        with mock.patch.object(own_agent, 'identify', return_value=None):
+        with mock.patch.object(own_agent, 'identify', return_value=None) as ident:
             got = self.hooks_turn()
+        self.assertGreaterEqual(ident.call_count, 2, 'упізнавання справді було спробуване для обох викликів')
         self.assertNotEqual(json.loads(got['autosync']['body']).get('reason'), 'own-agent')
         self.assertEqual(len(self.hook_beats()), 1)
 
+    @NEEDS_LSOF
     def test_a_crashing_recognition_is_not_recognised_and_never_breaks_the_request(self):
-        with mock.patch.object(own_agent, 'identify', side_effect=RuntimeError('x')):
+        with mock.patch.object(own_agent, 'identify', side_effect=RuntimeError('x')) as ident:
             got = self.hooks_turn()
+        self.assertGreaterEqual(ident.call_count, 2, 'збій справді стався для обох викликів і був проковтнутий')
         self.assertEqual((got['autosync']['status'], got['beat']['status']), (200, 200))
         self.assertEqual(len(self.hook_beats()), 1)
+
+    def test_a_call_that_names_its_task_is_never_redirected_even_from_the_own_agent(self):
+        """Інструмент `sync` MCP-сервера шле `X-Canvas-Task`: це свідомий виклик ЦІЄЇ задачі, і він синкає її негайно, як і раніше (I2 рев'ю)."""
+        serve._agent(self.port)
+        own = {'space': self.sid, 'task': 'agent-task', 'running': True}
+        with mock.patch.object(own_agent, 'identify', return_value=own) as ident, \
+                mock.patch.object(serve.Handler, '_own_autosync', side_effect=AssertionError('redirected')) as redirect:
+            for path, headers in (('/api/autosync', {'X-Canvas-Task': 'a'}), ('/t/a/api/autosync', {})):
+                self.order.clear()
+                st, body = self.call('POST', path, {}, headers)
+                self.assertEqual(st, 200, path)
+                self.assertNotEqual(body.get('reason'), 'own-agent', path)
+                self.assertEqual(self.order, ['ai', 'push'], 'названу задачу синковано справді (справжній `_autosync_task`/`autosync` з підмінами), %s' % path)
+        redirect.assert_not_called()
+        ident.assert_not_called()
+
+    def test_a_call_without_a_named_task_from_the_own_agent_is_redirected(self):
+        serve._agent(self.port)
+        own = {'space': self.sid, 'task': 'agent-task', 'running': True}
+        with mock.patch.object(own_agent, 'identify', return_value=own) as ident:
+            st, body = self.call('POST', '/api/autosync', {}, {})
+        self.assertEqual((st, body['reason'], body['changed']), (200, 'own-agent', False))
+        self.assertEqual(ident.call_count, 1)
+        self.assertEqual(self.order, [], 'на екранну задачу нічого не діяло')
 
     def test_an_idle_own_agent_syncs_its_own_task_not_the_screen_task(self):
         calls = []
@@ -2785,7 +3064,7 @@ class OwnAgent(bh.Machine):
         self.assertEqual(seen, maps)
 
     def test_without_a_node_there_is_nobody_to_recognise(self):
-        serve._AGENT = None
+        self._drop_hub()
         self.assertIsNone(serve.Handler._own_agent(mock.Mock(client_address=('127.0.0.1', 1), server=mock.Mock(server_address=('127.0.0.1', 1)))))
 
 
@@ -2949,7 +3228,7 @@ Replace with:
     def _agent_guard(self, stream=False, token=None):
 ```
 
-**Edit 22: `app/serve.py`** (own-agent recognition)
+**Edit 22: `app/serve.py`** (own-agent recognition: the block stands above the «за шляхом» comment, so that comment still sits directly above the code it describes)
 
 Find (exactly once):
 
@@ -2961,11 +3240,13 @@ Find (exactly once):
 Replace with:
 
 ```python
-        # Режим «за шляхом» (див. докстрінг): задачу запит не назвав, у тілі є `cwd`. З тіла — лише `cwd`; простір запиту стає знайденим.
-        own = self._own_agent()
+        # Власний агент канваса (A5, спека A3a): хук БЕЗ названої задачі діє на ЗАДАЧУ АГЕНТА, а не на відкриту на екрані. Виклик, що називає задачу
+        # (`/t/<id>/…` чи `X-Canvas-Task`, як в MCP-інструмента `sync`), лишається як є: він синкає названу задачу негайно, хто б його не слав.
+        own = self._own_agent() if self._task_override is None else None
         if own is not None:
             self._send_json(self._own_autosync(own))
             return
+        # Режим «за шляхом» (див. докстрінг): задачу запит не назвав, у тілі є `cwd`. З тіла — лише `cwd`; простір запиту стає знайденим.
         cwd = payload.get('cwd')
 ```
 
@@ -2996,11 +3277,11 @@ Expected: `OK`. The real-process tests of `test_agent_behaviour_own` take a few 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors serve-own-agent-never serve-own-agent-failure-raises serve-autosync-own-not-routed serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
-python3 -B "$MUT/mutate.py" serve-own-agent-never serve-own-agent-failure-raises serve-autosync-own-not-routed serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
+python3 -B "$MUT/mutate.py" --anchors serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
+python3 -B "$MUT/mutate.py" serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
 ```
 
-Expected: every line `killed`, then `rows: 8, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 10, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -3014,7 +3295,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Modify `app/i18n.js`. **Dedicated reviewer:** no.
 
-Fourteen keys with the prefix `agb`: the two part headings, the segment labels (`agbHooksOff` «Вимкнені», `agbHooksAll` «Усі»), the search label, the skill source labels (`agbSkillOwn` «Ваш», `agbSkillPlugin(name)` «Плагін …»), the hook source labels (`agbSrcUser`, `agbSrcSpace`, `agbSrcPlugin`), the «Канвас» badge and its tooltip, and the loading and failed texts. The failed state reuses A4's `agmRtRetry` («Повторити») for its action. No other captions are added.
+Sixteen keys with the prefix `agb`: the two part headings, the segment labels (`agbHooksOff` «Вимкнені», `agbHooksAll` «Усі»), the search label, the skill source labels (`agbSkillOwn` «Ваш», `agbSkillPlugin(name)` «Плагін …»), the hook source labels (`agbSrcUser`, `agbSrcSpace`, `agbSrcPlugin`), the «Канвас» badge and its tooltip, the loading and failed texts, and the two save texts (`agbSaveFailed`, `agbSkillsFull`: a refused save is told to the designer in a short toast, never as a raw code). The failed state reuses A4's `agmRetry` («Повторити») for its action. No other captions are added.
 
 - [ ] **Step 1: Add the keys** (the unit test of Task 8 pins them; `tests/i18n-keys.test.mjs` and `tests/i18n-literals.test.mjs` already guard parity and Cyrillic literals)
 
@@ -3044,6 +3325,8 @@ Replace with:
   agbCanvasTip: 'Хук звертається до канваса. Канвас упізнає свого агента й застосує його до задачі агента.',
   agbLoading: 'Читаю…',
   agbFailed: 'Не вдалося прочитати',
+  agbSaveFailed: 'Не вдалося зберегти вибір',
+  agbSkillsFull: 'Усі ці скіли не вміщуються в рядок для агента. Вимкніть якийсь, щоб увімкнути інший.',
 ```
 
 **Edit 29: `app/i18n.js`**
@@ -3072,6 +3355,8 @@ Replace with:
   agbCanvasTip: 'This hook calls the canvas. The canvas recognises its own agent and applies the call to that agent’s task.',
   agbLoading: 'Reading…',
   agbFailed: 'Could not read',
+  agbSaveFailed: 'Could not save the choice',
+  agbSkillsFull: 'These skills do not all fit in the line sent to the agent. Switch one off to switch another on.',
 ```
 
 
@@ -3109,7 +3394,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DICT, setLang } from "../app/i18n.js";
 import { buttonHTML } from "../app/ds-button.js";
-import { AGENT_SECTION_PARTS, agentSectionHTML } from "../app/agent-views.js";
+import { AGENT_SECTION_PARTS, agentSectionHTML, errorText } from "../app/agent-views.js";
 import { behaviourSig, hookRowsHTML, hooksPartHTML, orderedSkills, phase, skillListHTML, skillRowsHTML, skillsPartHTML, toggleSkill } from "../app/agent-behaviour-view.js";
 
 const EVIL = '<img src=x onerror=alert(1)>"\'';
@@ -3282,9 +3567,19 @@ test("англійська: заголовки, сегмент і стани з 
   assert.ok(skillsPartHTML(ready()).includes("Skills") && skillsPartHTML(ready()).includes('aria-label="Search skills"'));
 });
 
+test("відмови запису — короткий людський текст, а не сирий код; `not-found` лишається текстом A4 (його перечитують, а не показують)", () => {
+  assert.equal(errorText("bad-hooks"), DICT.uk.agbSaveFailed);
+  assert.equal(errorText("bad-skill"), DICT.uk.agbSaveFailed);
+  assert.equal(errorText("skills-full"), DICT.uk.agbSkillsFull);
+  assert.notEqual(errorText("skills-full"), DICT.uk.agmErrGeneric);
+  assert.equal(errorText("not-found"), DICT.uk.agmErrNoChat);
+  setLang("en");
+  assert.equal(errorText("skills-full"), DICT.en.agbSkillsFull);
+});
+
 test("кожен ключ є в обох мовах; підписи не порожні", () => {
   const keys = Object.keys(DICT.uk).filter((k) => k.startsWith("agb"));
-  assert.equal(keys.length, 14);
+  assert.equal(keys.length, 16);
   for (const k of keys) { assert.ok(k in DICT.en, k); assert.notEqual(DICT.uk[k], DICT.en[k], `${k}: переклад відрізняється`); }
 });
 ```
@@ -3443,6 +3738,21 @@ export const AGENT_SECTION_PARTS = [(v) => settingsAgentHTML(v.runtime, { failed
   (v) => hooksPartHTML(v.behaviour), (v) => skillsPartHTML(v.behaviour)];
 ```
 
+**Edit 30b: `app/agent-views.js`** (the codes of a refused save get their own short texts; an unknown code would show «Не вдалося виконати дію»)
+
+Find (exactly once):
+
+```js
+  process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
+```
+
+Replace with:
+
+```js
+  process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
+  "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
+```
+
 **Edit 32: `app/styles.css`**
 
 Find (exactly once):
@@ -3480,10 +3790,10 @@ Expected: `# fail 0`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" i18n-en-key-missing i18n-uk-key-missing i18n-canvas-tip-same view-phase-ignores-failure view-state-no-retry view-state-attribute-collides view-state-blank view-hooks-default-all view-hooks-list-always view-hooks-list-never view-canvas-badge-always view-canvas-tip-missing view-command-unescaped view-plugin-id-unescaped view-event-unescaped view-source-lookup-prototype view-hooks-in-skills-part view-skills-not-first view-skills-plugins-first view-skills-unsorted view-search-case-sensitive view-search-no-desc view-search-untrimmed view-checkbox-no-role view-checkbox-state-missing view-checkbox-mark-missing view-checkbox-name-unescaped view-skill-desc-unescaped view-skill-source-missing view-count-always view-toggle-never-removes view-sig-ignores-found view-empty-list-framed view-parts-not-in-section view-parts-order
+python3 -B "$MUT/mutate.py" i18n-en-key-missing i18n-uk-key-missing i18n-canvas-tip-same route-errors-skills-full-text view-phase-ignores-failure view-state-no-retry view-state-attribute-collides view-state-blank view-hooks-default-all view-hooks-list-always view-hooks-list-never view-canvas-badge-always view-canvas-tip-missing view-command-unescaped view-plugin-id-unescaped view-event-unescaped view-source-lookup-prototype view-plugin-source-label-wrong view-skills-not-first view-skills-plugins-first view-skills-unsorted view-search-case-sensitive view-search-no-desc view-search-untrimmed view-checkbox-no-role view-checkbox-state-missing view-checkbox-mark-missing view-checkbox-name-unescaped view-skill-desc-unescaped view-skill-source-missing view-count-always view-toggle-never-removes view-sig-ignores-found view-empty-list-framed view-parts-not-in-section view-parts-order
 ```
 
-Expected: every line `killed`, then `rows: 35, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 36, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -3497,7 +3807,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/agent-behaviour-wiring.test.mjs`; modify `app/app.js`, `tests/connections-wiring.test.mjs`. **Dedicated reviewer:** no.
 
-The holder `agb = {space, data, failed, seq, q, busy, segs}` is declared next to `agmRt` (Settings opens where no task controller exists, and `paintHome` reads state from its first call). `agbLoad()` reads the choice and what was found on every entry to Settings (in `loadConn`, and when the «Режим агента» section is entered), ignores a late answer with the `seq` guard and the space check, repaints only when the signature changed, and shows «Не вдалося прочитати» only when nothing was ever read (a failure after an answer keeps the answer). `agbSave(body)` ignores clicks while a write is in flight, applies the server's answer, and on a refusal shows the error toast (`errorText`) and repaints from what the server knows. The search input repaints only `#agb-skills` (the field keeps its node and focus; composition text waits for `compositionend`). `agbPaint` repaints only the two parts and puts the focus back on the same checkbox, the segment, or the search caret; `agbAttach` re-attaches the segment after each repaint and from `paintHome`. The error-toast and stale-token handling reuse `agmUiDead` like the runtime rows.
+The holder `agb = {space, data, failed, seq, q, busy, want, segs}` is declared next to `agmRt` (Settings opens where no task controller exists, and `paintHome` reads state from its first call). `agbLoad()` reads the choice and what was found on every entry to Settings (in `loadConn`, and when the «Режим агента» section is entered), ignores a late answer with the `seq` guard and the space check, repaints only when the signature changed, and shows «Не вдалося прочитати» only when nothing was ever read (a failure after an answer keeps the answer). A click (`agbChange`) updates the DESIRED state `agb.want` at once and the save (`agbFlush`) always sends the FULL desired state (hooks and skills together). The screen keeps showing what the server knows, so a refused toggle never flips. While a save is in flight the newest desired state waits in the one slot and is sent when the answer comes («latest wins»: two fast clicks both land, nothing is disabled). A save's answer is applied whatever load is in flight, then `agbLoad()` re-reads; a refusal shows the short toast of `errorText` (`not-found`, a deleted space, shows nothing) and re-reads, forcing a repaint from what the server knows (the DS segment may already have moved). The search input repaints only `#agb-skills` (the field keeps its node and focus; composition text waits for `compositionend`). `agbPaint` repaints only the two parts and puts the focus back on the same checkbox, the segment, or the search caret; `agbAttach` re-attaches the segment after each repaint and from `paintHome`. The error-toast and stale-token handling reuse `agmUiDead` like the runtime rows.
 
 - [ ] **Step 1: Write the failing test** (source pins: `app.js` does not run under node; the live suite of Task 10 proves the behaviour)
 
@@ -3520,17 +3830,20 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(SRC, /if \(ev\.target\.id === 'agb-q'\) \{ agbSearch\(ev\.target\.value, ev\.isComposing\); return; \}/);
   assert.match(SRC, /el\.addEventListener\('compositionend', \(ev\) => \{ if \(ev\.target\.id === 'agb-q'\) agbSearch\(ev\.target\.value, false\); \}\);/);
   assert.match(SRC, /behaviour: \{ data: agb\.data, failed: agb\.failed, q: agb\.q \}/);
-  const save = SRC.slice(SRC.indexOf("async function agbSave"), SRC.indexOf("const agbSetHooks"));
-  assert.match(save, /if \(agb\.busy \|\| !sid \|\| !agb\.data\) return;/);
-  assert.match(save, /const seq = \+\+agb\.seq;/);
-  assert.match(save, /if \(seq !== agb\.seq \|\| agb\.space !== sid\) return;/);
-  assert.match(save, /else agbPaint\(\);/, "відмова — повернення до того, що знає сервер");
-  const load = SRC.slice(SRC.indexOf("async function agbLoad"), SRC.indexOf("/** Запис вибору"));
+  const save = SRC.slice(SRC.indexOf("function agbChange"), SRC.indexOf("const agbSetHooks"));
+  assert.match(save, /agb\.want = \{ hooks: agb\.data\.hooks, skills: agb\.data\.skills, \.\.\.agb\.want, \.\.\.patch \};/, "клік міняє бажаний стан одразу");
+  assert.match(save, /if \(agb\.busy \|\| !sid \|\| !agb\.want\) return;/);
+  assert.match(save, /machinePost\('behaviour', \{ space: sid, hooks: sent\.hooks, skills: sent\.skills \}\)/, "запис завжди несе ЦІЛИЙ стан");
+  assert.match(save, /if \(r && agb\.want !== sent\) \{ agbFlush\(\); return; \}/, "новіший бажаний стан іде, щойно прийде відповідь («останній виграє»)");
+  assert.doesNotMatch(save, /seq !== agb\.seq|\+\+agb\.seq/, "відповідь запису застосовується незалежно від читань, що летять");
+  assert.match(save, /else if \(code !== 'not-found'\) toast\(errorText\(code\)\);/, "відмова — короткий тост; видалений простір тосту не дає");
+  assert.match(save, /agbLoad\(!r\);/, "після відповіді й після відмови — перечитати (відмова ще й перемальовує з того, що знає сервер)");
+  const load = SRC.slice(SRC.indexOf("async function agbLoad"), SRC.indexOf("/** Клік по сегменту"));
   assert.match(load, /if \(!sid \|\| connSec !== 'agent'\) return;/);
   assert.match(load, /if \(seq !== agb\.seq \|\| agb\.space !== sid\) return;/);
-  assert.match(load, /if \(behaviourSig\(agbView\(\)\) !== before\) agbPaint\(\);/, "перемальовка лише на зміну");
+  assert.match(load, /if \(force \|\| behaviourSig\(agbView\(\)\) !== before\) agbPaint\(\);/, "перемальовка лише на зміну (чи примусово після відмови запису)");
   assert.match(load, /agb\.data === null && !agb\.failed/, "збій при вже наявній відповіді лишає її");
-  assert.match(load, /if \(agb\.space !== sid\) \{ Object\.assign\(agb, \{ space: sid, data: null, failed: false, q: '', busy: false \}\); agb\.seq \+= 1; agbPaint\(\); \}/, "інший простір — спершу «Читаю…», не чужий вибір");
+  assert.match(load, /if \(agb\.space !== sid\) \{ Object\.assign\(agb, \{ space: sid, data: null, failed: false, q: '', busy: false, want: null \}\); agb\.seq \+= 1; agbPaint\(\); \}/, "інший простір — спершу «Читаю…», не чужий вибір");
   const search = SRC.slice(SRC.indexOf("function agbSearch"), SRC.indexOf("function agbAction"));
   assert.doesNotMatch(search, /paintHome|agbPaint/, "пошук не перемальовує сторінку");
 });
@@ -3575,7 +3888,7 @@ Replace with:
 ```js
 const agmRt = { data: null, failed: false, seq: 0 };
 /* «Хуки» і «Скіли» простору в «Режимі агента» (A5): відповідь `GET /api/agent/behaviour`, пошук, прапорець запису й ручки сегмента. Оголошено ТУТ: `paintHome` читає його з першого виклику. */
-const agb = { space: null, data: null, failed: false, seq: 0, q: '', busy: false, segs: [] };
+const agb = { space: null, data: null, failed: false, seq: 0, q: '', busy: false, want: null, segs: [] };
 ```
 
 **Edit 35: `app/app.js`**
@@ -3721,11 +4034,11 @@ function agbPaint(parts = ['hooks', 'skills']) {
   else if (seg) agbNode('hooks')?.querySelector('.ds-seg__item[aria-checked="true"]')?.focus({ preventScroll: true });
   else if (caret) { const q = document.getElementById('agb-q'); q?.focus({ preventScroll: true }); try { q?.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
 }
-/** Одне читання вибору й знайденого. Відповіді впорядковує `seq`; перемальовка лише коли побачене змінилось; збій без жодної відповіді — «Не вдалося прочитати» з «Повторити». */
-async function agbLoad() {
+/** Одне читання вибору й знайденого. Відповіді впорядковує `seq`; перемальовка лише коли побачене змінилось (`force` — після відмови запису: сегмент DS міг уже зсунутись); збій без жодної відповіді — «Не вдалося прочитати» з «Повторити». */
+async function agbLoad(force = false) {
   const sid = connState.spaceId;
   if (!sid || connSec !== 'agent') return;
-  if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false }); agb.seq += 1; agbPaint(); }
+  if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false, want: null }); agb.seq += 1; agbPaint(); }
   else if (agb.failed) { agb.failed = false; agbPaint(); }
   const seq = ++agb.seq;
   let next;
@@ -3737,25 +4050,34 @@ async function agbLoad() {
   if (seq !== agb.seq || agb.space !== sid) return;
   const before = behaviourSig(agbView());
   agb.data = next; agb.failed = false;
-  if (behaviourSig(agbView()) !== before) agbPaint();
+  if (force || behaviourSig(agbView()) !== before) agbPaint();
 }
-/** Запис вибору. Поки відповідь летить, нові кліки ігноруються; відмова — тост і повернення до того, що знає сервер. */
-async function agbSave(body) {
+/** Клік по сегменту чи прапорцю: бажаний стан міняється ОДРАЗУ й іде на сервер ЦІЛИМ (хуки й скіли разом); екран показує те, що знає сервер, тож відмовлений
+ *  перемикач не перекидається. Поки попередній запис летить, новіший бажаний стан чекає в одному місці й іде, щойно прийде відповідь («останній виграє»). */
+function agbChange(patch) {
+  if (!agb.space || !agb.data) return;
+  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };
+  agbFlush();
+}
+async function agbFlush() {
   const sid = agb.space;
-  if (agb.busy || !sid || !agb.data) return;
+  if (agb.busy || !sid || !agb.want) return;
   agb.busy = true;
-  const seq = ++agb.seq;
-  let r = null;
-  try { r = await agmClient.machinePost('behaviour', { space: sid, ...body }); } catch (e) { if (!agmUiDead(e)) toast(errorText(e?.code)); }
+  const sent = agb.want;
+  let r = null, code = null;
+  try { r = await agmClient.machinePost('behaviour', { space: sid, hooks: sent.hooks, skills: sent.skills }); } catch (e) { if (agmUiDead(e)) { agb.busy = false; return; } code = e?.code; }
   agb.busy = false;
-  if (seq !== agb.seq || agb.space !== sid) return;
+  if (agb.space !== sid) return;
+  if (r && agb.want !== sent) { agbFlush(); return; }
+  agb.want = null;
   if (r) {
     const before = behaviourSig(agbView());
     agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };
     if (behaviourSig(agbView()) !== before) agbPaint();
-  } else agbPaint();
+  } else if (code !== 'not-found') toast(errorText(code));
+  agbLoad(!r);
 }
-const agbSetHooks = (value) => { if (agb.data && agb.data.hooks !== value) agbSave({ hooks: value }); };
+const agbSetHooks = (value) => { if (agb.data && (agb.want?.hooks ?? agb.data.hooks) !== value) agbChange({ hooks: value }); };
 /** Пошук міняє лише список (поле лишається тим самим вузлом); під час складання тексту (IME) чекаємо кінця. */
 function agbSearch(value, composing) {
   if (composing) return;
@@ -3765,7 +4087,7 @@ function agbSearch(value, composing) {
 }
 function agbAction(v, b) {
   if (v === 'retry') agbLoad();
-  else if (v === 'skill' && agb.data) agbSave({ skills: toggleSkill(agb.data.skills, b?.dataset.agbSkill) });
+  else if (v === 'skill' && agb.data) agbChange({ skills: toggleSkill(agb.want?.skills ?? agb.data.skills, b?.dataset.agbSkill) });
 }
 ```
 
@@ -3801,10 +4123,10 @@ Expected: `# fail 0`, no syntax error.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-stale-answer app-save-refusal-keeps-ui app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old
+python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old
 ```
 
-Expected: every line `killed`, then `rows: 16, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 17, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -3818,7 +4140,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/live/agent-behaviour.test.mjs`. **Dedicated reviewer:** no.
 
-Five tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
+Seven tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
 
 | # | What it proves |
 |---|---|
@@ -3827,6 +4149,8 @@ Five tests and the guard of the real `~/.deai`, against the fake `claude`, each 
 | 3 | By default the recorded flags carry `--settings '{"disableAllHooks":true}'` and the turn has no skills line |
 | 4 | A real child process of the fake `claude` calls `/api/autosync` and the beat route: the answer is `own-agent`, and no external agent is shown for the task |
 | 5 | The «Читаю…» state while the read is held, then «Не вдалося прочитати» with «Повторити» after a failure, then the section after a successful retry |
+| 6 | Skills whose line would not hold every name whole: the checkbox that would overflow it does not flip, a short toast says so, and the server keeps the earlier choice (`skills-full`) |
+| 7 | Two fast clicks (the first save is held) both land; a read that goes out while a save is in flight does not undo the save; a stale read that answers late (held) is ignored |
 
 - [ ] **Step 1: Write the suite**
 
@@ -3840,6 +4164,8 @@ Create `tests/live/agent-behaviour.test.mjs`:
  *   2 «Усі» й скіли → новий чат: у прапорах нема `--settings`, а першим блоком ходу — рядок скілів (не в системному промпті); зміна між ходами доходить до наступного ходу без нового процесу
  *   3 типово: хуки вимкнено (`--settings`), рядка скілів нема
  *   4 власний агент: хук-онук фальшивого `claude` б'є по `/api/autosync` і по маршруту удару — це «власний агент», а не зовнішній
+ *   6 скіли не вміщуються в рядок: відмова `skills-full`, перемикач не перекидається, короткий тост
+ *   7 останній виграє: два швидкі кліки, читання посеред запису, запізніле читання
  *   5 стани: «Читаю…» поки відповіді нема; збій читання — «Не вдалося прочитати» і «Повторити», після чого розділ з'являється
  */
 import assert from "node:assert/strict";
@@ -3858,6 +4184,8 @@ const CHAT_PORT_BASE = 44100;
 const DEFAULT_PORT_BASE = 44200;
 const OWN_PORT_BASE = 44300;
 const STATES_PORT_BASE = 44400;
+const FULL_PORT_BASE = 44500;
+const RACE_PORT_BASE = 44600;
 
 const UK = DICT.uk;
 let browser;
@@ -3865,6 +4193,8 @@ test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Упізнавання власного агента працює через `lsof` і `ps`; без них воно мовчки вимкнено, і тест 4 нічого б не перевіряв. */
+const HAS_LSOF = (() => { try { execFileSync("sh", ["-c", "command -v lsof && command -v ps"], { stdio: "ignore" }); return true; } catch { return false; } })();
 /** Фальшивий `claude` із журналом: сценарій (назва з `SCENARIOS` чи `hook_calls` простору `space`) і `--log` лежать у тимчасовій теці; `DEAI_AGENT_CLAUDE_CMD` — початок команди, прапори `claude` дописує бігун. */
 function claude(name, space = "studio") {
   const dir = mkdtempSync(path.join(tmpdir(), "dc-beh-"));
@@ -4007,7 +4337,7 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   assert.deepEqual(page.__errors, []);
 });
 
-test("4 власний агент: хук-онук `claude` не стає зовнішнім агентом, а його autosync не б'є по задачі на екрані", async (t) => {
+test("4 власний агент: хук-онук `claude` не стає зовнішнім агентом, а його autosync не б'є по задачі на екрані", { skip: HAS_LSOF ? false : "needs lsof and ps" }, async (t) => {
   const a = claude("hook_calls", "studio");
   const { server, page } = await boot(t, OWN_PORT_BASE, null, a.env);
   await openInside(page);
@@ -4051,6 +4381,64 @@ test("5 стани: «Читаю…» поки відповіді нема; пі
   assert.deepEqual(page.__errors, []);
 });
 
+test("6 скіли не вміщуються в рядок: перемикач не перекидається, короткий тост, на сервері лишається попередній вибір", async (t) => {
+  const { server, page } = await boot(t, FULL_PORT_BASE, "turn_text");
+  const names = [1, 2, 3, 4].map((n) => `long${n}-` + "z".repeat(70));             // три таких імені вміщуються в 300 знаків рядка, четверте — ні
+  for (const n of names) skill(server.home, n, "d");
+  await openAgentSection(page);
+  const checked = (n) => page.locator(`${SEC} [data-agb-skill="${n}"]`).getAttribute("aria-checked");
+  for (const n of names.slice(0, 3)) {
+    await page.locator(`${SEC} [data-agb-skill="${n}"]`).click();
+    await page.waitForFunction((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
+  }
+  await page.locator(`${SEC} [data-agb-skill="${names[3]}"]`).click();
+  await page.getByText(UK.agbSkillsFull).waitFor({ timeout: 8000 });                // короткий людський тост, не сирий код
+  assert.equal(await checked(names[3]), "false", "відмовлений перемикач не перекинувся");
+  assert.equal(await checked(names[0]), "true");
+  assert.deepEqual((await getBehaviour(page)).skills, names.slice(0, 3), "на сервері лишився попередній вибір");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("7 останній виграє: два швидкі кліки обидва лягають, читання посеред запису й запізніле читання його не скасовують", async (t) => {
+  const { server, page } = await boot(t, RACE_PORT_BASE, "turn_text");
+  seed(server);
+  await openAgentSection(page);
+  let postDelay = 0;
+  let hold = null;                                                                  // `{gate, used}`: перше читання після цього тримається, поки тест не відкриє `gate`
+  await page.route((u) => u.pathname === "/api/agent/behaviour", async (route) => {
+    if (route.request().method() === "POST") { await sleep(postDelay); return route.continue(); }
+    if (hold && !hold.used) { hold.used = true; const resp = await route.fetch(); await hold.gate; return route.fulfill({ response: resp }); }
+    return route.continue();
+  });
+  const on = (n) => page.evaluate((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
+  const goAround = async () => { await page.click('.set-nav [data-v="app"]'); await page.click('.set-nav [data-v="agent"]'); };
+  // 1) перший запис тримається 400 мс, другий клік приходить, поки він летить: обидва мусять лягти
+  postDelay = 400;
+  await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();
+  await page.locator(`${SEC} [data-agb-skill="beta"]`).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-agb="skills"] [aria-checked="true"]').length === 2, null, { timeout: 15000 });
+  assert.deepEqual((await getBehaviour(page)).skills.sort(), ["alpha", "beta"], "обидва кліки дійшли до сервера");
+  // 2) читання йде, поки запис ще летить (сервер його ще не бачив): відповідь запису застосовується, а не губиться
+  postDelay = 600;
+  await page.locator(`${SEC} [data-agb-skill="gamma"]`).click();
+  await goAround();
+  await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="gamma"]')?.getAttribute("aria-checked") === "true", null, { timeout: 15000 });
+  await sleep(800);
+  assert.equal(await on("gamma"), true, "запис не скасовано читанням, що вийшло раніше за нього");
+  // 3) запізніле читання (тримається) не перекриває те, що записано після нього
+  postDelay = 0;
+  let open;
+  hold = { gate: new Promise((r) => { open = r; }), used: false };
+  await goAround();                                                                 // читання йде і тримається
+  await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();                    // alpha вимикається
+  await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="alpha"]')?.getAttribute("aria-checked") === "false", null, { timeout: 15000 });
+  open();                                                                           // старе читання відповідає (alpha в ньому ще увімкнено) — і має бути проігноровано
+  await sleep(600);
+  assert.equal(await on("alpha"), false, "запізніле читання не повернуло alpha");
+  assert.deepEqual((await getBehaviour(page)).skills.sort(), ["beta", "gamma"]);
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився (carry-over 18)
 ```
 
@@ -4062,17 +4450,17 @@ node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
 
-Expected: `# pass 6` (five tests and the guard of the real `~/.deai`, which stays last), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
+Expected: `# pass 8` (seven tests and the guard of the real `~/.deai`, which stays last; test 4 is reported as skipped, not failed, where `lsof` or `ps` is missing), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
 
 - [ ] **Step: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-ignores-answer live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-state-loading-blank
+python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-latest-wins-dropped live-load-stale-answer live-save-partial-state live-skills-full-not-refused live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-state-loading-blank
 ```
 
-Expected: every line `killed`, then `rows: 12, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
+Expected: every line `killed`, then `rows: 15, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
 
 - [ ] **Step: Commit**
 
@@ -4116,17 +4504,26 @@ Replace with:
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
+ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort > "$MUT/pids-before"      # процеси, що були ДО прогону (зокрема справжній канвас дизайнера)
 git status --short | head
 HOME="$(mktemp -d)" python3 -B -m unittest tests.test_agent_behaviour tests.test_agent_discover tests.test_spaces_behaviour tests.test_own_agent tests.test_agent_behaviour_hub tests.test_agent_behaviour_host tests.test_agent_behaviour_http tests.test_agent_behaviour_own tests.test_fake_claude tests.test_agent_hub tests.test_agent_host tests.test_agent_http tests.test_agent_guide_coverage tests.test_no_network 2>&1 | tail -3
 node --test tests/agent-behaviour.test.mjs tests/agent-behaviour-wiring.test.mjs tests/whats-new-data.test.mjs tests/i18n-keys.test.mjs tests/i18n-literals.test.mjs tests/live-ports.test.mjs tests/connections-wiring.test.mjs tests/agent-settings.test.mjs tests/agent-stage-a-scope.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-behaviour.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
-ps -axo pid,ppid,command | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | head
+ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 6` (five tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 172, not killed: 0, orphans: 0`; no process left. The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 8` (seven tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 194, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
+
+  - Claude Code spawns the commands of its hooks as non-detached descendants of the `claude` process, so own-agent recognition works with real hooks (a hook that double-forks is not recognised and falls back to today's behaviour).
+  - The plugin layout the discovery assumes: the value shapes of `enabledPlugins` and the layout of `installed_plugins.json` (Task 0 Step 5; the controller's read-only look).
+  - Whether the space's project and local settings load when the agent's cwd is a task folder. The list shows what is configured (spec A3a); this check records what really runs.
+  - `lsof` answers under 2 seconds on a machine with many open sockets.
+  - The live focus of the search field `agb-q` across repaints, IME composition included.
+
+- [ ] **Step 4: Commit**
 
 ```bash
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "docs(agent): release notes of the hooks and skills choice" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- CHANGELOG.md
@@ -4136,7 +4533,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 | Spec line | Where |
 |---|---|
-| «Хуки» segment, default «Вимкнені»; «Усі» passes no flag | Tasks 4, 8, 9 (`session_params`, `hooks-*` rows, live 2 and 3) |
+| «Хуки» segment, default «Вимкнені»; «Усі» passes no flag | Tasks 4, 8, 9 (`Hub.hooks_off`, `hub-hooks-*` rows, live 2 and 3) |
 | No per-hook choice; the list is read-only | Tasks 2, 8 (`hookRowsHTML` has no controls: pinned) |
 | List: user, project, local settings; plugin ids with events | Task 2 |
 | «Канвас» badge with a tooltip; generic mark | Tasks 2, 7, 8 |
@@ -4199,12 +4596,14 @@ _ROWS = [
     ('check-hooks-accepts-any', B, "    if v not in HOOKS:\n        raise ValueError('bad-hooks')", "    if False:\n        raise ValueError('bad-hooks')", P(BEH)),
     ('check-skills-no-validity', B, 'or not all(valid_name(n) for n in v):', ':', P(BEH)),
     ('check-skills-no-cap', B, 'or len(v) > SKILLS_ON_MAX ', '', P(BEH)),
-    ('check-skills-keeps-repeats', B, 'if n not in out:\n            out.append(n)\n    return out', 'out.append(n)\n    return out', P(BEH)),
+    ('check-skills-keeps-repeats', B, 'if n not in out:\n            out.append(n)\n    if out and', 'out.append(n)\n    if out and', P(BEH)),
     ('name-regex-unbounded', B, "{0,%d}' % (NAME_MAX - 1))", "{0,%d}' % (NAME_MAX + 500))", P(BEH)),
     ('skills-line-no-clean', B, 'agent_policy.clean_text(n, NAME_MAX).split()', 'n.split()', P(BEH)),
     ('skills-line-no-cap', B, 'len(out) >= LINE_NAMES_MAX or ', '', P(BEH)),
     ('skills-line-chars-uncapped', B, " or len(LINE_HEAD + ', '.join(out + [c]) + '.') > LINE_CHARS_MAX:", ':', P(BEH)),
     ('skills-line-invalid-kept', B, 'if not NAME_RE.fullmatch(c) or c in out:', 'if not c or c in out:', P(BEH)),
+    ('skills-line-sorted', B, "for n in names if isinstance(names, (list, tuple)) else []:\n        c = ", "for n in sorted(names) if isinstance(names, (list, tuple)) else []:\n        c = ", P(BEH)),
+    ('check-skills-no-fit-check', B, "    if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.':\n        raise ValueError('skills-full')", "    if False:\n        raise ValueError('skills-full')", P(BEH)),
     ('spaces-defaults-layer-off', 'app/spaces.py', "    out = {'hooks': agent_behaviour.HOOKS_DEFAULT, 'skills': []}\n    if not layer_on():\n        return out", "    out = {'hooks': agent_behaviour.HOOKS_DEFAULT, 'skills': []}\n    if False:\n        return out", P(SPC)),
     ('spaces-bad-registry-raises', 'app/spaces.py', "    except SpacesError:\n        return out\n    if sp:", "    except ZeroDivisionError:\n        return out\n    if sp:", P(SPC)),
     ('spaces-stored-unnormalised', 'app/spaces.py', "out = {'hooks': agent_behaviour.norm_hooks(sp.get('agentHooks')), 'skills': agent_behaviour.norm_skills(sp.get('agentSkills'))}", "out = {'hooks': sp.get('agentHooks') or 'off', 'skills': sp.get('agentSkills') or []}", P(SPC)),
@@ -4217,7 +4616,16 @@ _ROWS = [
     # ---- Task 2: що знайдено на машині (лише читання)
     ('discover-regular-follows-fifo', D, "        if not os.path.isfile(path):\n            return None\n", "", P(DIS)),
     ('discover-no-size-cap', D, 'return size if size <= cap else None', 'return size', P(DIS)),
-    ('discover-skill-file-cap', D, 'if _regular(md, SKILL_FILE_MAX) is None:\n            continue', 'if False:\n            continue', P(DIS)),
+    ('discover-skill-file-cap', D, 'if _regular(md, SKILL_FILE_MAX) is None:\n        return None', 'if False:\n        return None', P(DIS)),
+    ('discover-skill-file-cap-constant', D, 'SKILL_FILE_MAX = 10 * 1024 * 1024', 'SKILL_FILE_MAX = 10 ** 12', P(DIS)),
+    ('discover-read-json-narrow-except', D, 'except Exception:  # noqa: BLE001 — і `RecursionError`', 'except (OSError, ValueError):  # noqa: BLE001 — і `RecursionError`', P(DIS)),
+    ('discover-settings-file-failure-aborts', D, 'except Exception:  # noqa: BLE001 — збій одного файла налаштувань', 'except ZeroDivisionError:  # noqa: BLE001 — збій одного файла налаштувань', P(DIS)),
+    ('discover-plugin-failure-aborts', D, 'except Exception:  # noqa: BLE001 — один зіпсований плагін пропускається', 'except ZeroDivisionError:  # noqa: BLE001 — один зіпсований плагін пропускається', P(DIS)),
+    ('discover-plugin-hooks-failure-aborts', D, 'except Exception:  # noqa: BLE001 — збій читання хуків одного плагіна', 'except ZeroDivisionError:  # noqa: BLE001 — збій читання хуків одного плагіна', P(DIS)),
+    ('discover-skill-entry-failure-aborts', D, 'except Exception:  # noqa: BLE001 — одна зіпсована тека скіла пропускається', 'except ZeroDivisionError:  # noqa: BLE001 — одна зіпсована тека скіла пропускається', P(DIS)),
+    ('discover-is-dir-failure-aborts', D, 'return e.is_dir()\n    except OSError:', 'return e.is_dir()\n    except ZeroDivisionError:', P(DIS)),
+    ('discover-installed-read-per-plugin', D, 'path = _install_path(home, pid, inst)', "path = _install_path(home, pid, _read_json(os.path.join(home, '.claude', 'plugins', 'installed_plugins.json')))", P(DIS)),
+    ('discover-scan-unbounded', D, 'for e in itertools.islice(it, SCAN_MAX) if _is_dir(e))', 'for e in it if _is_dir(e))', P(DIS)),
     ('discover-head-unbounded', D, "return f.read(n).decode('utf-8', 'replace')", "return f.read().decode('utf-8', 'replace')", P(DIS)),
     ('discover-unclean-text', D, 'agent_policy.clean_text(v, 4000).split()', 'v.split()', P(DIS)),
     ('discover-no-field-cap', D, "return s if len(s) <= n else s[:n - 1] + '…'", "return s", P(DIS)),
@@ -4250,6 +4658,7 @@ _ROWS = [
     ('canvas-port-prefix', D, '(?!\\d)', '', P(DIS)),
     ('canvas-any-port', D, "return isinstance(port, int) and re.search(r'(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):%d(?!\\d)' % port, text) is not None", "return re.search(r'(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):\\d+', text) is not None", P(DIS)),
     ('canvas-script-uncapped', D, '_regular(p, SCRIPT_MAX) is not None and', '', P(DIS)),
+    ('canvas-script-outside-roots-read', D, 'any(_inside(p, r) for r in roots) and ', '', P(DIS)),
     ('canvas-script-any-extension', D, 'and t.lower().endswith(SCRIPT_EXT)', '', P(DIS)),
     ('canvas-script-count', D, "for p in _script_paths(text, home, subs or {})[:3]:", "for p in _script_paths(text, home, subs or {}):", P(DIS)),
     ('canvas-script-tilde', D, "        if t.startswith('~/'):\n            t = home + t[1:]", "        pass", P(DIS)),
@@ -4262,8 +4671,9 @@ _ROWS += [
     ('hub-hooks-none-source-is-on', 'app/agent_hub.py', 'return True if src is None else', 'return False if src is None else', P(HUB)),
     ('hub-hooks-failure-opens', 'app/agent_hub.py', 'запасне значення безпечне: хуки вимкнено\n            return True', 'запасне значення безпечне: хуки вимкнено\n            return False', P(HUB)),
     ('hub-hooks-truthy-is-on', 'app/agent_hub.py', 'src(space) is not False', 'bool(src(space))', P(HUB)),
-    ('hub-code-passes-unknown', 'app/agent_hub.py', "return 'not-found' if code == 'unknown-space' else code if code in ('bad-hooks', 'bad-skill') else 'not-found'", 'return code', P(HUB)),
-    ('hub-code-fallback', 'app/agent_hub.py', "else code if code in ('bad-hooks', 'bad-skill') else 'not-found'", 'else code', P(HUB)),
+    ('hub-code-passes-unknown', 'app/agent_hub.py', "return 'not-found' if code == 'unknown-space' else code if code in ('bad-hooks', 'bad-skill', 'skills-full') else 'not-found'", 'return code', P(HUB)),
+    ('hub-code-fallback', 'app/agent_hub.py', "else code if code in ('bad-hooks', 'bad-skill', 'skills-full') else 'not-found'", 'else code', P(HUB)),
+    ('hub-code-drops-skills-full', 'app/agent_hub.py', "('bad-hooks', 'bad-skill', 'skills-full')", "('bad-hooks', 'bad-skill')", P(HUB)),
     ('hub-own-always-idle', 'app/agent_hub.py', "'running': (e.space, e.task) in running}", "'running': False}", P(HUB)),
     ('hub-own-dead-listed', 'app/agent_hub.py', "            if pid:\n                out[pid]", "            if True:\n                out[pid]", P(HUB)),
     ('host-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", P(HOST)),
@@ -4278,16 +4688,18 @@ _ROWS += [
     ('host-set-skills-bad-names-code', 'app/agent_host.py', "            except ValueError as e:\n                raise spaces.InputError(str(e)) from e", "            except ValueError as e:\n                raise spaces.InputError('unknown-space') from e", P(HOST)),
     ('host-found-wrong-port', 'app/agent_host.py', 'discover(self._user_home(), self._space_path(space), self.port)', 'discover(self._user_home(), self._space_path(space), None)', P(HOST)),
     # ---- Task 5: маршрути
-    ('routes-bad-skill-code', 'app/agent_routes.py', "'bad-skill': 400, 'bad-hooks': 400,", "", P(HTTP)),
+    ('routes-bad-skill-code', 'app/agent_routes.py', "'bad-skill': 400, ", "", P(HTTP)),
     ('routes-bad-hooks-code', 'app/agent_routes.py', "'bad-hooks': 400,", "", P(HTTP)),
+    ('routes-skills-full-code', 'app/agent_routes.py', "'skills-full': 400, ", "", P(HTTP)),
     ('routes-null-means-unchanged', 'app/agent_routes.py', "None if hooks is _MISSING else (hooks if hooks is not None else {}),", "None if hooks is _MISSING or hooks is None else hooks,", P(HTTP)),
     ('routes-missing-skills-reset', 'app/agent_routes.py', "None if skills is _MISSING else (skills if skills is not None else {}))", "{} if skills is _MISSING else (skills if skills is not None else {}))", P(HTTP)),
-    ('serve-behaviour-not-guarded', S, "'/api/space-switch', '/api/agent/way', '/api/agent/behaviour',", "'/api/space-switch', '/api/agent/way',", P(HTTP)),
+    ('serve-behaviour-not-a-registry-route', S, "'/api/space-switch', '/api/agent/way', '/api/agent/behaviour',", "'/api/space-switch', '/api/agent/way',", P(HTTP)),
+    ('serve-behaviour-guard-removed', S, "        if not self._agent_guard():\n            return\n        hub = _agent(self.server.server_address[1])\n        path = self.path[len('/api/agent/'):]\n        if path == 'way':", "        hub = _agent(self.server.server_address[1])\n        path = self.path[len('/api/agent/'):]\n        if path == 'way':", P(HTTP)),
     ('serve-post-behaviour-missing', S, "        if path == 'behaviour':\n            st, d = agent_routes.post_behaviour(hub, payload)", "        if False:\n            st, d = agent_routes.post_behaviour(hub, payload)", P(HTTP)),
     ('serve-get-behaviour-missing', S, "        if path == 'behaviour':\n            st, d = agent_routes.get_behaviour(", "        if False:\n            st, d = agent_routes.get_behaviour(", P(HTTP)),
     ('serve-behaviour-ok-flag', S, "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=st == 200), status=st)", "(q.get('space') or [''])[0])\n            self._send_json(dict(d, ok=True), status=st)", P(HTTP)),
     # ---- Task 3 і 6: упізнавання власного агента
-    ('own-adapters-empty-runs-lsof', O, "if not own or not peer or str(peer[0]) not in LOOPBACK:", "if not peer or str(peer[0]) not in LOOPBACK:", P(OWN)),
+    ('own-agents-empty-runs-lsof', O, "if not own or not peer or str(peer[0]) not in LOOPBACK:", "if not peer or str(peer[0]) not in LOOPBACK:", P(OWN)),
     ('own-foreign-client-runs-lsof', O, " or str(peer[0]) not in LOOPBACK:", ":", P(OWN)),
     ('own-windows-runs-lsof', O, "(platform or sys.platform).startswith('win') or ", "", P(OWN)),
     ('own-server-end-taken', O, " and int(m.group(2)) == peer_port and int(m.group(4)) == server_port", "", P(OWN)),
@@ -4304,7 +4716,9 @@ _ROWS += [
     ('own-peer-port-wrong', O, "peer_pids(int(peer[1]), int(server_port), run, platform, addr=str(peer[0]))", "peer_pids(int(server_port), int(server_port), run, platform, addr=str(peer[0]))", P(OWN)),
     ('serve-own-agent-never', S, "return own_agent.identify(self.client_address, self.server.server_address[1], a.own_agents())", "return None", P(OWNH)),
     ('serve-own-agent-failure-raises', S, "        except Exception:  # noqa: BLE001\n            return None\n\n    def _own_autosync(self, own):", "        except ZeroDivisionError:\n            return None\n\n    def _own_autosync(self, own):", P(OWNH)),
-    ('serve-autosync-own-not-routed', S, "        own = self._own_agent()\n        if own is not None:\n            self._send_json(self._own_autosync(own))\n            return", "        own = None\n        if own is not None:\n            self._send_json(self._own_autosync(own))\n            return", P(OWNH)),
+    ('serve-own-map-cached', S, 'self.server.server_address[1], a.own_agents())', "self.server.server_address[1], a.__dict__.setdefault('_own_cache', a.own_agents()))", P(OWNH)),
+    ('serve-autosync-own-not-routed', S, "own = self._own_agent() if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", P(OWNH)),
+    ('serve-autosync-own-ignores-named-task', S, 'own = self._own_agent() if self._task_override is None else None', 'own = self._own_agent()', P(OWNH)),
     ('serve-own-autosync-running-syncs', S, "        if own['running']:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", "        if False:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", P(OWNH)),
     ('serve-own-autosync-screen-task', S, "_autosync_task(own['task'], row, own['space'])", "_autosync_task(own['task'], row, None)", P(OWNH)),
     ('serve-own-autosync-no-task', S, "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}", "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None, 'own': True}", P(OWNH)),
@@ -4317,6 +4731,7 @@ _ROWS += [
     ('i18n-en-key-missing', 'app/i18n.js', "  agbFailed: 'Could not read',\n", '', U(VIEW, 'i18n')),
     ('i18n-uk-key-missing', 'app/i18n.js', "  agbFailed: 'Не вдалося прочитати',\n", '', U(VIEW, 'i18n')),
     ('i18n-canvas-tip-same', 'app/i18n.js', "  agbCanvasTip: 'This hook calls the canvas. The canvas recognises its own agent and applies the call to that agent’s task.',", "  agbCanvasTip: 'Хук звертається до канваса. Канвас упізнає свого агента й застосує його до задачі агента.',", U(VIEW)),
+    ('route-errors-skills-full-text', 'app/agent-views.js', '"skills-full": "agbSkillsFull"', '"skills-full": "agmErrGeneric"', U(VIEW)),
     # ---- Task 8: розмітка частин (чиста, `agent-behaviour-view.js`)
     ('view-phase-ignores-failure', V, 'b && b.failed ? "failed" : "loading"', 'b && b.failed ? "loading" : "loading"', U(VIEW)),
     ('view-state-no-retry', V, 'const btn = failed ? ', 'const btn = false ? ', U(VIEW)),
@@ -4331,7 +4746,7 @@ _ROWS += [
     ('view-plugin-id-unescaped', V, '<span class="agb-mono">${esc(str(p.id))}</span>', '<span class="agb-mono">${str(p.id)}</span>', U(VIEW)),
     ('view-event-unescaped', V, 'badgeHTML({ text: str(e), size: "sm" })', 'str(e)', U(VIEW)),
     ('view-source-lookup-prototype', V, 'Object.hasOwn(SRC_KEYS, h.source) ? SRC_KEYS[h.source] : "agbSrcSpace"', 'SRC_KEYS[h.source] || "agbSrcSpace"', U(VIEW)),
-    ('view-hooks-in-skills-part', V, '"agbSrcPlugin"', '"agbSrcUser"', U(VIEW)),
+    ('view-plugin-source-label-wrong', V, '"agbSrcPlugin"', '"agbSrcUser"', U(VIEW)),
     ('view-skills-not-first', V, '(have.has(b.name) - have.has(a.name)) || ', '', U(VIEW)),
     ('view-skills-plugins-first', V, '(user(a) - user(b)) ||', '(user(b) - user(a)) ||', U(VIEW)),
     ('view-skills-unsorted', V, '|| (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)', '|| 0', U(VIEW)),
@@ -4359,27 +4774,31 @@ _ROWS += [
     ('app-search-ime', A, "el.addEventListener('compositionend', (ev) => { if (ev.target.id === 'agb-q') agbSearch(ev.target.value, false); });", "", U(WIR)),
     ('app-search-repaints-page', A, "  if (box && agb.data) box.innerHTML = skillListHTML(agbView());", "  if (box && agb.data) agbPaint();", U(WIR)),
     ('app-action-not-routed', A, "      case 'agb': agbAction(v, b); break;\n", "", U(WIR)),
-    ('app-save-busy-unchecked', A, "if (agb.busy || !sid || !agb.data) return;", "if (!sid || !agb.data) return;", U(WIR)),
-    ('app-save-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  if (r) {", "  if (r) {", U(WIR)),
-    ('app-save-refusal-keeps-ui', A, "  } else agbPaint();\n}", "  }\n}", U(WIR)),
+    ('app-save-busy-unchecked', A, "if (agb.busy || !sid || !agb.want) return;", "if (!sid || !agb.want) return;", U(WIR)),
+    ('app-save-latest-wins-dropped', A, "  if (r && agb.want !== sent) { agbFlush(); return; }\n", "", U(WIR)),
+    ('app-save-partial-state', A, "hooks: sent.hooks, skills: sent.skills }", "hooks: sent.hooks }", U(WIR)),
+    ('app-save-refusal-not-reread', A, "agbLoad(!r);", "agbLoad(false);", U(WIR)),
     ('app-load-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  const before = behaviourSig(agbView());", "  const before = behaviourSig(agbView());", U(WIR)),
-    ('app-load-always-repaints', A, "  if (behaviourSig(agbView()) !== before) agbPaint();\n}\n/** Запис вибору.", "  agbPaint();\n}\n/** Запис вибору.", U(WIR)),
+    ('app-load-always-repaints', A, "  if (force || behaviourSig(agbView()) !== before) agbPaint();\n}\n/** Клік по сегменту", "  agbPaint();\n}\n/** Клік по сегменту", U(WIR)),
     ('app-load-failure-wipes-data', A, "    if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint(); }", "    agb.data = null; agb.failed = true; agbPaint();", U(WIR)),
     ('app-load-other-section', A, "  if (!sid || connSec !== 'agent') return;", "  if (!sid) return;", U(WIR)),
-    ('app-space-change-keeps-old', A, "if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false }); agb.seq += 1; agbPaint(); }", "if (agb.space !== sid) { agb.space = sid; }", U(WIR)),
+    ('app-space-change-keeps-old', A, "if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false, want: null }); agb.seq += 1; agbPaint(); }", "if (agb.space !== sid) { agb.space = sid; }", U(WIR)),
 ]
 
 _ROWS += [
     # ---- Task 10: наскрізні (Chromium, фальшивий агент): ті самі межі, але перевірені цілим канвасом
     ('live-segment-not-attached', A, "  refocusMore(menuFor);\n  agbAttach();", "  refocusMore(menuFor);", L(1)),
     ('live-search-repaints-page', A, "  if (box && agb.data) box.innerHTML = skillListHTML(agbView());", "  if (box && agb.data) agbPaint();", L(1)),
-    ('live-save-ignores-answer', A, "    agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };", "    agb.data = { ...agb.data };", L(1)),
+    ('live-save-latest-wins-dropped', A, "  if (r && agb.want !== sent) { agbFlush(); return; }\n", "", L(7)),
+    ('live-load-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  const before = behaviourSig(agbView());", "  const before = behaviourSig(agbView());", L(7)),
+    ('live-save-partial-state', A, "hooks: sent.hooks, skills: sent.skills }", "hooks: sent.hooks }", L(7)),
+    ('live-skills-full-not-refused', B, "    if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.':\n        raise ValueError('skills-full')", "    if False:\n        raise ValueError('skills-full')", L(6)),
     ('live-all-hooks-still-off', 'app/agent_hub.py', 'hooks_off=lambda: self.hooks_off(e.space)', 'hooks_off=lambda: True', L(2)),
     ('live-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", L(2)),
     ('live-skills-order', B, "for n in names if isinstance(names, (list, tuple)) else []:\n        c = ", "for n in sorted(names) if isinstance(names, (list, tuple)) else []:\n        c = ", L(2)),
     ('live-default-hooks-on', 'app/agent_hub.py', 'return True if src is None else src(space) is not False', 'return False', L(3)),
     ('live-own-agent-never', S, "return own_agent.identify(self.client_address, self.server.server_address[1], a.own_agents())", "return None", L(4)),
-    ('live-own-autosync-not-routed', S, "        own = self._own_agent()\n        if own is not None:\n            self._send_json(self._own_autosync(own))\n            return", "        own = None\n        if own is not None:\n            self._send_json(self._own_autosync(own))\n            return", L(4)),
+    ('live-own-autosync-not-routed', S, "own = self._own_agent() if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", L(4)),
     ('live-own-beat-recorded', S, "and self._own_agent() is None:      # удар власного агента", ":      # удар власного агента", L(4)),
     ('live-state-no-retry', V, 'const btn = failed ? ', 'const btn = false ? ', L(5)),
     ('live-state-loading-blank', V, 'const text = esc(tr(failed ? "agbFailed" : "agbLoading"));', 'const text = "";', L(5)),
@@ -4480,6 +4899,10 @@ if __name__ == '__main__':
     is_live = lambda n: 'tests/live/agent-behaviour.test.mjs' in MUTATIONS[n][3]
     pick = {'all': lambda n: True, 'unit': lambda n: not is_live(n), 'live': is_live}       # `unit` — лише швидкі рядки, `live` — рядки з Chromium
     names = [n for n in MUTATIONS if pick[sys.argv[1]](n)] if sys.argv[1:2] and sys.argv[1] in pick else sys.argv[1:]
+    unknown = [n for n in names if n not in MUTATIONS]
+    if unknown:
+        print('UNKNOWN-ROW ' + ' '.join(unknown))
+        sys.exit(2)
     before = set(orphans())
     bad = 0
     for n in names:
@@ -4501,12 +4924,14 @@ if __name__ == '__main__':
 | `check-hooks-accepts-any` | `app/agent_behaviour.py` | `if v not in HOOKS: raise ValueError('bad-hooks')` | `test_agent_behaviour.py` |
 | `check-skills-no-validity` | `app/agent_behaviour.py` | `or not all(valid_name(n) for n in v):` | `test_agent_behaviour.py` |
 | `check-skills-no-cap` | `app/agent_behaviour.py` | `or len(v) > SKILLS_ON_MAX` | `test_agent_behaviour.py` |
-| `check-skills-keeps-repeats` | `app/agent_behaviour.py` | `if n not in out: out.append(n) return out` | `test_agent_behaviour.py` |
+| `check-skills-keeps-repeats` | `app/agent_behaviour.py` | `if n not in out: out.append(n) if out and` | `test_agent_behaviour.py` |
 | `name-regex-unbounded` | `app/agent_behaviour.py` | `{0,%d}' % (NAME_MAX - 1))` | `test_agent_behaviour.py` |
 | `skills-line-no-clean` | `app/agent_behaviour.py` | `agent_policy.clean_text(n, NAME_MAX).split()` | `test_agent_behaviour.py` |
 | `skills-line-no-cap` | `app/agent_behaviour.py` | `len(out) >= LINE_NAMES_MAX or` | `test_agent_behaviour.py` |
 | `skills-line-chars-uncapped` | `app/agent_behaviour.py` | `or len(LINE_HEAD + ', '.join(out + [c]) + '.') > LINE_CHARS_MAX:` | `test_agent_behaviour.py` |
 | `skills-line-invalid-kept` | `app/agent_behaviour.py` | `if not NAME_RE.fullmatch(c) or c in out:` | `test_agent_behaviour.py` |
+| `skills-line-sorted` | `app/agent_behaviour.py` | `for n in names if isinstance(names, (list, tuple)) else []: c =` | `test_agent_behaviour.py` |
+| `check-skills-no-fit-check` | `app/agent_behaviour.py` | `if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.': rais…` | `test_agent_behaviour.py` |
 | `spaces-defaults-layer-off` | `app/spaces.py` | `out = {'hooks': agent_behaviour.HOOKS_DEFAULT, 'skills': []} if not l…` | `test_spaces_behaviour.py` |
 | `spaces-bad-registry-raises` | `app/spaces.py` | `except SpacesError: return out if sp:` | `test_spaces_behaviour.py` |
 | `spaces-stored-unnormalised` | `app/spaces.py` | `out = {'hooks': agent_behaviour.norm_hooks(sp.get('agentHooks')), 'sk…` | `test_spaces_behaviour.py` |
@@ -4518,7 +4943,16 @@ if __name__ == '__main__':
 | `spaces-set-field-missing-resets` | `app/spaces.py` | `for key, val in (('agentHooks', h), ('agentSkills', sk)): if val is n…` | `test_spaces_behaviour.py` |
 | `discover-regular-follows-fifo` | `app/agent_discover.py` | `if not os.path.isfile(path): return None` | `test_agent_discover.py` |
 | `discover-no-size-cap` | `app/agent_discover.py` | `return size if size <= cap else None` | `test_agent_discover.py` |
-| `discover-skill-file-cap` | `app/agent_discover.py` | `if _regular(md, SKILL_FILE_MAX) is None: continue` | `test_agent_discover.py` |
+| `discover-skill-file-cap` | `app/agent_discover.py` | `if _regular(md, SKILL_FILE_MAX) is None: return None` | `test_agent_discover.py` |
+| `discover-skill-file-cap-constant` | `app/agent_discover.py` | `SKILL_FILE_MAX = 10 * 1024 * 1024` | `test_agent_discover.py` |
+| `discover-read-json-narrow-except` | `app/agent_discover.py` | `except Exception:  # noqa: BLE001 — і `RecursionError`` | `test_agent_discover.py` |
+| `discover-settings-file-failure-aborts` | `app/agent_discover.py` | `except Exception:  # noqa: BLE001 — збій одного файла налаштувань` | `test_agent_discover.py` |
+| `discover-plugin-failure-aborts` | `app/agent_discover.py` | `except Exception:  # noqa: BLE001 — один зіпсований плагін пропускаєт…` | `test_agent_discover.py` |
+| `discover-plugin-hooks-failure-aborts` | `app/agent_discover.py` | `except Exception:  # noqa: BLE001 — збій читання хуків одного плагіна` | `test_agent_discover.py` |
+| `discover-skill-entry-failure-aborts` | `app/agent_discover.py` | `except Exception:  # noqa: BLE001 — одна зіпсована тека скіла пропуск…` | `test_agent_discover.py` |
+| `discover-is-dir-failure-aborts` | `app/agent_discover.py` | `return e.is_dir() except OSError:` | `test_agent_discover.py` |
+| `discover-installed-read-per-plugin` | `app/agent_discover.py` | `path = _install_path(home, pid, inst)` | `test_agent_discover.py` |
+| `discover-scan-unbounded` | `app/agent_discover.py` | `for e in itertools.islice(it, SCAN_MAX) if _is_dir(e))` | `test_agent_discover.py` |
 | `discover-head-unbounded` | `app/agent_discover.py` | `return f.read(n).decode('utf-8', 'replace')` | `test_agent_discover.py` |
 | `discover-unclean-text` | `app/agent_discover.py` | `agent_policy.clean_text(v, 4000).split()` | `test_agent_discover.py` |
 | `discover-no-field-cap` | `app/agent_discover.py` | `return s if len(s) <= n else s[:n - 1] + '…'` | `test_agent_discover.py` |
@@ -4550,6 +4984,7 @@ if __name__ == '__main__':
 | `canvas-port-prefix` | `app/agent_discover.py` | `(?!\d)` | `test_agent_discover.py` |
 | `canvas-any-port` | `app/agent_discover.py` | `return isinstance(port, int) and re.search(r'(?:localhost\|127\.0\.0\.…` | `test_agent_discover.py` |
 | `canvas-script-uncapped` | `app/agent_discover.py` | `_regular(p, SCRIPT_MAX) is not None and` | `test_agent_discover.py` |
+| `canvas-script-outside-roots-read` | `app/agent_discover.py` | `any(_inside(p, r) for r in roots) and` | `test_agent_discover.py` |
 | `canvas-script-any-extension` | `app/agent_discover.py` | `and t.lower().endswith(SCRIPT_EXT)` | `test_agent_discover.py` |
 | `canvas-script-count` | `app/agent_discover.py` | `for p in _script_paths(text, home, subs or {})[:3]:` | `test_agent_discover.py` |
 | `canvas-script-tilde` | `app/agent_discover.py` | `if t.startswith('~/'): t = home + t[1:]` | `test_agent_discover.py` |
@@ -4559,7 +4994,8 @@ if __name__ == '__main__':
 | `hub-hooks-failure-opens` | `app/agent_hub.py` | `запасне значення безпечне: хуки вимкнено return True` | `test_agent_behaviour_hub.py` |
 | `hub-hooks-truthy-is-on` | `app/agent_hub.py` | `src(space) is not False` | `test_agent_behaviour_hub.py` |
 | `hub-code-passes-unknown` | `app/agent_hub.py` | `return 'not-found' if code == 'unknown-space' else code if code in ('…` | `test_agent_behaviour_hub.py` |
-| `hub-code-fallback` | `app/agent_hub.py` | `else code if code in ('bad-hooks', 'bad-skill') else 'not-found'` | `test_agent_behaviour_hub.py` |
+| `hub-code-fallback` | `app/agent_hub.py` | `else code if code in ('bad-hooks', 'bad-skill', 'skills-full') else '…` | `test_agent_behaviour_hub.py` |
+| `hub-code-drops-skills-full` | `app/agent_hub.py` | `('bad-hooks', 'bad-skill', 'skills-full')` | `test_agent_behaviour_hub.py` |
 | `hub-own-always-idle` | `app/agent_hub.py` | `'running': (e.space, e.task) in running}` | `test_agent_behaviour_hub.py` |
 | `hub-own-dead-listed` | `app/agent_hub.py` | `if pid: out[pid]` | `test_agent_behaviour_hub.py` |
 | `host-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `test_agent_behaviour_host.py` |
@@ -4573,15 +5009,17 @@ if __name__ == '__main__':
 | `host-set-unknown-space` | `app/agent_host.py` | `def set_behaviour(self, space, hooks=None, skills=None): if self._ent…` | `test_agent_behaviour_host.py` |
 | `host-set-skills-bad-names-code` | `app/agent_host.py` | `except ValueError as e: raise spaces.InputError(str(e)) from e` | `test_agent_behaviour_host.py` |
 | `host-found-wrong-port` | `app/agent_host.py` | `discover(self._user_home(), self._space_path(space), self.port)` | `test_agent_behaviour_host.py` |
-| `routes-bad-skill-code` | `app/agent_routes.py` | `'bad-skill': 400, 'bad-hooks': 400,` | `test_agent_behaviour_http.py` |
+| `routes-bad-skill-code` | `app/agent_routes.py` | `'bad-skill': 400,` | `test_agent_behaviour_http.py` |
 | `routes-bad-hooks-code` | `app/agent_routes.py` | `'bad-hooks': 400,` | `test_agent_behaviour_http.py` |
+| `routes-skills-full-code` | `app/agent_routes.py` | `'skills-full': 400,` | `test_agent_behaviour_http.py` |
 | `routes-null-means-unchanged` | `app/agent_routes.py` | `None if hooks is _MISSING else (hooks if hooks is not None else {}),` | `test_agent_behaviour_http.py` |
 | `routes-missing-skills-reset` | `app/agent_routes.py` | `None if skills is _MISSING else (skills if skills is not None else {}…` | `test_agent_behaviour_http.py` |
-| `serve-behaviour-not-guarded` | `app/serve.py` | `'/api/space-switch', '/api/agent/way', '/api/agent/behaviour',` | `test_agent_behaviour_http.py` |
+| `serve-behaviour-not-a-registry-route` | `app/serve.py` | `'/api/space-switch', '/api/agent/way', '/api/agent/behaviour',` | `test_agent_behaviour_http.py` |
+| `serve-behaviour-guard-removed` | `app/serve.py` | `if not self._agent_guard(): return hub = _agent(self.server.server_ad…` | `test_agent_behaviour_http.py` |
 | `serve-post-behaviour-missing` | `app/serve.py` | `if path == 'behaviour': st, d = agent_routes.post_behaviour(hub, payl…` | `test_agent_behaviour_http.py` |
 | `serve-get-behaviour-missing` | `app/serve.py` | `if path == 'behaviour': st, d = agent_routes.get_behaviour(` | `test_agent_behaviour_http.py` |
 | `serve-behaviour-ok-flag` | `app/serve.py` | `(q.get('space') or [''])[0]) self._send_json(dict(d, ok=st == 200), s…` | `test_agent_behaviour_http.py` |
-| `own-adapters-empty-runs-lsof` | `app/own_agent.py` | `if not own or not peer or str(peer[0]) not in LOOPBACK:` | `test_own_agent.py` |
+| `own-agents-empty-runs-lsof` | `app/own_agent.py` | `if not own or not peer or str(peer[0]) not in LOOPBACK:` | `test_own_agent.py` |
 | `own-foreign-client-runs-lsof` | `app/own_agent.py` | `or str(peer[0]) not in LOOPBACK:` | `test_own_agent.py` |
 | `own-windows-runs-lsof` | `app/own_agent.py` | `(platform or sys.platform).startswith('win') or` | `test_own_agent.py` |
 | `own-server-end-taken` | `app/own_agent.py` | `and int(m.group(2)) == peer_port and int(m.group(4)) == server_port` | `test_own_agent.py` |
@@ -4598,7 +5036,9 @@ if __name__ == '__main__':
 | `own-peer-port-wrong` | `app/own_agent.py` | `peer_pids(int(peer[1]), int(server_port), run, platform, addr=str(pee…` | `test_own_agent.py` |
 | `serve-own-agent-never` | `app/serve.py` | `return own_agent.identify(self.client_address, self.server.server_add…` | `test_agent_behaviour_own.py` |
 | `serve-own-agent-failure-raises` | `app/serve.py` | `except Exception:  # noqa: BLE001 return None def _own_autosync(self,…` | `test_agent_behaviour_own.py` |
-| `serve-autosync-own-not-routed` | `app/serve.py` | `own = self._own_agent() if own is not None: self._send_json(self._own…` | `test_agent_behaviour_own.py` |
+| `serve-own-map-cached` | `app/serve.py` | `self.server.server_address[1], a.own_agents())` | `test_agent_behaviour_own.py` |
+| `serve-autosync-own-not-routed` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None if o…` | `test_agent_behaviour_own.py` |
+| `serve-autosync-own-ignores-named-task` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-running-syncs` | `app/serve.py` | `if own['running']: return {'ok': True, 'changed': False, 'reason': 'o…` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-screen-task` | `app/serve.py` | `_autosync_task(own['task'], row, own['space'])` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-no-task` | `app/serve.py` | `return dict(out, own=True) if isinstance(out, dict) else {'ok': True,…` | `test_agent_behaviour_own.py` |
@@ -4607,6 +5047,7 @@ if __name__ == '__main__':
 | `i18n-en-key-missing` | `app/i18n.js` | `agbFailed: 'Could not read',` | `agent-behaviour.test.mjs`, `i18n.test.mjs` |
 | `i18n-uk-key-missing` | `app/i18n.js` | `agbFailed: 'Не вдалося прочитати',` | `agent-behaviour.test.mjs`, `i18n.test.mjs` |
 | `i18n-canvas-tip-same` | `app/i18n.js` | `agbCanvasTip: 'This hook calls the canvas. The canvas recognises its …` | `agent-behaviour.test.mjs` |
+| `route-errors-skills-full-text` | `app/agent-views.js` | `"skills-full": "agbSkillsFull"` | `agent-behaviour.test.mjs` |
 | `view-phase-ignores-failure` | `app/agent-behaviour-view.js` | `b && b.failed ? "failed" : "loading"` | `agent-behaviour.test.mjs` |
 | `view-state-no-retry` | `app/agent-behaviour-view.js` | `const btn = failed ?` | `agent-behaviour.test.mjs` |
 | `view-state-attribute-collides` | `app/agent-behaviour-view.js` | `data-agb-state="${failed` | `agent-behaviour.test.mjs` |
@@ -4620,7 +5061,7 @@ if __name__ == '__main__':
 | `view-plugin-id-unescaped` | `app/agent-behaviour-view.js` | `<span class="agb-mono">${esc(str(p.id))}</span>` | `agent-behaviour.test.mjs` |
 | `view-event-unescaped` | `app/agent-behaviour-view.js` | `badgeHTML({ text: str(e), size: "sm" })` | `agent-behaviour.test.mjs` |
 | `view-source-lookup-prototype` | `app/agent-behaviour-view.js` | `Object.hasOwn(SRC_KEYS, h.source) ? SRC_KEYS[h.source] : "agbSrcSpace"` | `agent-behaviour.test.mjs` |
-| `view-hooks-in-skills-part` | `app/agent-behaviour-view.js` | `"agbSrcPlugin"` | `agent-behaviour.test.mjs` |
+| `view-plugin-source-label-wrong` | `app/agent-behaviour-view.js` | `"agbSrcPlugin"` | `agent-behaviour.test.mjs` |
 | `view-skills-not-first` | `app/agent-behaviour-view.js` | `(have.has(b.name) - have.has(a.name)) \|\|` | `agent-behaviour.test.mjs` |
 | `view-skills-plugins-first` | `app/agent-behaviour-view.js` | `(user(a) - user(b)) \|\|` | `agent-behaviour.test.mjs` |
 | `view-skills-unsorted` | `app/agent-behaviour-view.js` | `\|\| (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)` | `agent-behaviour.test.mjs` |
@@ -4647,23 +5088,27 @@ if __name__ == '__main__':
 | `app-search-ime` | `app/app.js` | `el.addEventListener('compositionend', (ev) => { if (ev.target.id === …` | `agent-behaviour-wiring.test.mjs` |
 | `app-search-repaints-page` | `app/app.js` | `if (box && agb.data) box.innerHTML = skillListHTML(agbView());` | `agent-behaviour-wiring.test.mjs` |
 | `app-action-not-routed` | `app/app.js` | `case 'agb': agbAction(v, b); break;` | `agent-behaviour-wiring.test.mjs` |
-| `app-save-busy-unchecked` | `app/app.js` | `if (agb.busy \|\| !sid \|\| !agb.data) return;` | `agent-behaviour-wiring.test.mjs` |
-| `app-save-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; if (r) {` | `agent-behaviour-wiring.test.mjs` |
-| `app-save-refusal-keeps-ui` | `app/app.js` | `} else agbPaint(); }` | `agent-behaviour-wiring.test.mjs` |
+| `app-save-busy-unchecked` | `app/app.js` | `if (agb.busy \|\| !sid \|\| !agb.want) return;` | `agent-behaviour-wiring.test.mjs` |
+| `app-save-latest-wins-dropped` | `app/app.js` | `if (r && agb.want !== sent) { agbFlush(); return; }` | `agent-behaviour-wiring.test.mjs` |
+| `app-save-partial-state` | `app/app.js` | `hooks: sent.hooks, skills: sent.skills }` | `agent-behaviour-wiring.test.mjs` |
+| `app-save-refusal-not-reread` | `app/app.js` | `agbLoad(!r);` | `agent-behaviour-wiring.test.mjs` |
 | `app-load-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; const before = beha…` | `agent-behaviour-wiring.test.mjs` |
-| `app-load-always-repaints` | `app/app.js` | `if (behaviourSig(agbView()) !== before) agbPaint(); } /** Запис вибор…` | `agent-behaviour-wiring.test.mjs` |
+| `app-load-always-repaints` | `app/app.js` | `if (force \|\| behaviourSig(agbView()) !== before) agbPaint(); } /** Кл…` | `agent-behaviour-wiring.test.mjs` |
 | `app-load-failure-wipes-data` | `app/app.js` | `if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint()…` | `agent-behaviour-wiring.test.mjs` |
 | `app-load-other-section` | `app/app.js` | `if (!sid \|\| connSec !== 'agent') return;` | `agent-behaviour-wiring.test.mjs` |
 | `app-space-change-keeps-old` | `app/app.js` | `if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null,…` | `agent-behaviour-wiring.test.mjs` |
 | `live-segment-not-attached` | `app/app.js` | `refocusMore(menuFor); agbAttach();` | `live/agent-behaviour.test.mjs`, live test 1 |
 | `live-search-repaints-page` | `app/app.js` | `if (box && agb.data) box.innerHTML = skillListHTML(agbView());` | `live/agent-behaviour.test.mjs`, live test 1 |
-| `live-save-ignores-answer` | `app/app.js` | `agb.data = { ...agb.data, hooks: r.hooks, skills: r.skills };` | `live/agent-behaviour.test.mjs`, live test 1 |
+| `live-save-latest-wins-dropped` | `app/app.js` | `if (r && agb.want !== sent) { agbFlush(); return; }` | `live/agent-behaviour.test.mjs`, live test 7 |
+| `live-load-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; const before = beha…` | `live/agent-behaviour.test.mjs`, live test 7 |
+| `live-save-partial-state` | `app/app.js` | `hooks: sent.hooks, skills: sent.skills }` | `live/agent-behaviour.test.mjs`, live test 7 |
+| `live-skills-full-not-refused` | `app/agent_behaviour.py` | `if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.': rais…` | `live/agent-behaviour.test.mjs`, live test 6 |
 | `live-all-hooks-still-off` | `app/agent_hub.py` | `hooks_off=lambda: self.hooks_off(e.space)` | `live/agent-behaviour.test.mjs`, live test 2 |
 | `live-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `live/agent-behaviour.test.mjs`, live test 2 |
 | `live-skills-order` | `app/agent_behaviour.py` | `for n in names if isinstance(names, (list, tuple)) else []: c =` | `live/agent-behaviour.test.mjs`, live test 2 |
 | `live-default-hooks-on` | `app/agent_hub.py` | `return True if src is None else src(space) is not False` | `live/agent-behaviour.test.mjs`, live test 3 |
 | `live-own-agent-never` | `app/serve.py` | `return own_agent.identify(self.client_address, self.server.server_add…` | `live/agent-behaviour.test.mjs`, live test 4 |
-| `live-own-autosync-not-routed` | `app/serve.py` | `own = self._own_agent() if own is not None: self._send_json(self._own…` | `live/agent-behaviour.test.mjs`, live test 4 |
+| `live-own-autosync-not-routed` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None if o…` | `live/agent-behaviour.test.mjs`, live test 4 |
 | `live-own-beat-recorded` | `app/serve.py` | `and self._own_agent() is None:      # удар власного агента` | `live/agent-behaviour.test.mjs`, live test 4 |
 | `live-state-no-retry` | `app/agent-behaviour-view.js` | `const btn = failed ?` | `live/agent-behaviour.test.mjs`, live test 5 |
 | `live-state-loading-blank` | `app/agent-behaviour-view.js` | `const text = esc(tr(failed ? "agbFailed" : "agbLoading"));` | `live/agent-behaviour.test.mjs`, live test 5 |
