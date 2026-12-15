@@ -7173,6 +7173,8 @@ function agbSearch(value, composing) {
   agb.q = value;
   const box = homeNode()?.querySelector('#agb-skills');
   if (box && agb.data) box.innerHTML = skillListHTML(agbView());
+  const live = homeNode()?.querySelector('#agb-live');       // результат пошуку озвучує стала область поза списком (розмітка, що приходить зі своєю роллю, мовчить)
+  if (live) live.textContent = agb.data && agb.q.trim() && !box?.querySelector('[data-agb-skill]') ? t('filterNone') : '';
 }
 function agbAction(v, b) {
   if (v === 'retry') agbLoad();

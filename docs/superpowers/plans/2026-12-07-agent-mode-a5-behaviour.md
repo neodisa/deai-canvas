@@ -4069,7 +4069,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `app/agent-behaviour-view.js`, `tests/agent-behaviour.test.mjs`; modify `app/agent-views.js`, `app/styles.css`. **Dedicated reviewer:** no.
 
-The parts take one object `b = {data, failed, q}` (the answer of the route, the failure flag, the search text) and return an HTML string. **«Хуки»**: heading `h2.sub` and the DS segment «Вимкнені | Усі» in the head (`data-agb-seg="hooks"`, an unknown or missing value reads as «Вимкнені»); in «Усі», read-only rows: an event badge (and the «Канвас» badge, with its tooltip in a `data-tip` wrapper, only when the hook calls this canvas), the command in a monospace line, and where it comes from; then the plugins that have hooks (their events, the id); the «Канвас» mark is focusable (`tabindex="0" role="note"`, `aria-label` = its name and the tip) so that the tooltip opens from the keyboard and a screen reader hears it. **«Скіли»**: heading with the number switched on, the DS search field in the head, then one row per installed skill: name, description, source, and the checkbox button (`role="checkbox"`, `aria-checked`, the `.chk` mark, the ghost icon button of the DS). Switched-on skills come first, then the user's own, then by name; the search filters by name and description without regard to case. A list with nothing to show says so with the words the canvas already has (the key `filterNone`, no new string): one dim row, `.set-rows > .agb-state[data-agb-state="empty"]`, in «Усі» with neither hooks nor plugins, with no installed skills, and, announced as `role="status"`, for a search without a match; «Вимкнені» stays without any row. Long words from the machine (a skill name, a description or a plugin id without spaces) wrap (`overflow-wrap:anywhere`, `min-width:0`) and never stretch the page; the head of a part wraps and keeps the margin of the other section headings. Until the first answer the «Хуки» part shows a «Читаю…» row and the «Скіли» part is empty; after a failed first read the «Хуки» part shows «Не вдалося прочитати» with «Повторити». Everything that came from the machine (commands, ids, names, descriptions, sources) is escaped; the source of a hook is looked up with `Object.hasOwn`. `behaviourSig(b)` is the signature the glue compares to repaint only on change; the search text is not part of it, because the search repaints only the list.
+The parts take one object `b = {data, failed, q}` (the answer of the route, the failure flag, the search text) and return an HTML string. **«Хуки»**: heading `h2.sub` and the DS segment «Вимкнені | Усі» in the head (`data-agb-seg="hooks"`, an unknown or missing value reads as «Вимкнені»); in «Усі», read-only rows: an event badge (and the «Канвас» badge, with its tooltip in a `data-tip` wrapper, only when the hook calls this canvas), the command in a monospace line, and where it comes from; then the plugins that have hooks (their events, the id); the «Канвас» mark is focusable (`tabindex="0" role="note"`, `aria-label` = its name and the tip) so that the tooltip opens from the keyboard and a screen reader hears it. **«Скіли»**: heading with the number switched on, the DS search field in the head, then one row per installed skill: name, description, source, and the checkbox button (`role="checkbox"`, `aria-checked`, the `.chk` mark, the ghost icon button of the DS). Switched-on skills come first, then the user's own, then by name; the search filters by name and description without regard to case. A list with nothing to show says so with the words the canvas already has (the key `filterNone`, no new string): one dim row, `.set-rows > .agb-state[data-agb-state="empty"]`, in «Усі» with neither hooks nor plugins, with no installed skills, and for a search without a match; the row itself is not announced (a role that arrives with its markup is silent in VoiceOver): one persistent, visually hidden live region `#agb-live` (`aria-live="polite"`) stands in the «Скіли» part outside `#agb-skills`, and the search handler writes `filterNone` into it when nothing matches and clears it otherwise; «Вимкнені» stays without any row. Long words from the machine (a skill name, a description or a plugin id without spaces) wrap (`overflow-wrap:anywhere`, `min-width:0`) and never stretch the page; the head of a part wraps and keeps the margin of the other section headings. Until the first answer the «Хуки» part shows a «Читаю…» row and the «Скіли» part is empty; after a failed first read the «Хуки» part shows «Не вдалося прочитати» with «Повторити». Everything that came from the machine (commands, ids, names, descriptions, sources) is escaped; the source of a hook is looked up with `Object.hasOwn`. `behaviourSig(b)` is the signature the glue compares to repaint only on change; the search text is not part of it, because the search repaints only the list.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -4201,20 +4201,24 @@ test("пошук — за назвою й описом, без регістру,
   assert.deepEqual(orderedSkills(found.skills, [], "nothing like this"), []);
   assert.equal(orderedSkills(found.skills, [], "   ").length, 4);
   const none = skillListHTML(ready({ q: "nothing like this" }));
-  assert.match(none, /<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t" role="status">Нічого не знайдено<\/span><\/div><\/div>/, "нічого не знайдено — один рядок словами канваса, а не тиша");
+  assert.match(none, /<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">Нічого не знайдено<\/span><\/div><\/div>/, "нічого не знайдено — один рядок словами канваса, а не тиша");
+  assert.doesNotMatch(none, /role="status"/, "сам рядок не оголошується: розмітка, що приходить разом з ролью, мовчить у VoiceOver");
 });
 
 test("порожній список каже про це: «Усі» без хуків і плагінів, нічого не встановлено, пошук без збігу; «Вимкнені» мовчить; слова вже є в словнику", () => {
   const empty = { hooks: [], plugins: [], skills: [] };
   const hooks = hooksPartHTML(ready({ data: { hooks: "all", found: empty } }));
   assert.match(hooks, /data-agb-state="empty"[^>]*><span class="agb-state-t">Нічого не знайдено<\/span>/);
-  assert.doesNotMatch(hooks, /role="status"/, "стан без пошуку не оголошується");
+  assert.doesNotMatch(hooks, /role="status"|aria-live/, "стан без пошуку не оголошується");
   assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "off", found: empty } })), /agb-state|set-rows|set-row/, "«Вимкнені» — без жодного рядка");
   assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "all" } })), /data-agb-state="empty"/, "є що показати — стану «порожньо» нема");
   const skills = skillsPartHTML(ready({ data: { found: empty } }));
   assert.match(skills, /<div id="agb-skills"><div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">Нічого не знайдено<\/span>/);
   assert.doesNotMatch(skills, /data-agb-skill=/);
-  assert.match(skillListHTML(ready({ q: "zzz" })), /role="status"/, "результат пошуку оголошується");
+  const part = skillsPartHTML(ready({ q: "zzz" }));
+  assert.match(part, /<span id="agb-live" class="agb-live" aria-live="polite"><\/span>/, "одна стала прихована область оголошень у частині «Скіли»");
+  assert.ok(part.indexOf('id="agb-live"') < part.indexOf('id="agb-skills"') || part.indexOf('id="agb-live"') > part.indexOf('</div></section>') - 400, "область поза списком");
+  assert.doesNotMatch(part.slice(part.indexOf('id="agb-skills"')), /id="agb-live"|aria-live/, "область не всередині `#agb-skills`: її не замінює перемальовка списку");
   assert.doesNotMatch(skillListHTML(ready()), /data-agb-state/, "є скіли — стану нема");
   assert.equal(DICT.uk.filterNone, "Нічого не знайдено");
   assert.equal(Object.keys(DICT.uk).filter((k) => k.startsWith("agb")).length, 16, "нових рядків нема");
@@ -4365,8 +4369,8 @@ function stateRowHTML(b) {
   return `<div class="set-rows"><div class="agb-state" data-agb-state="${failed ? "failed" : "loading"}"><span class="agb-state-t" role="status">${text}</span>${btn}</div></div>`;
 }
 
-/** Порожній список: один приглушений рядок словами канваса («Нічого не знайдено»), а не тиша, що схожа на збій. Результат пошуку оголошується (`role="status"`). */
-const emptyRowHTML = (announce = false) => `<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t"${announce ? ' role="status"' : ""}>${esc(tr("filterNone"))}</span></div></div>`;
+/** Порожній список: один приглушений рядок словами канваса («Нічого не знайдено»), а не тиша, що схожа на збій. Не оголошується сам: `role`, що приходить разом із розміткою, мовчить; пошук оголошує стала область `#agb-live`. */
+const emptyRowHTML = () => `<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">${esc(tr("filterNone"))}</span></div></div>`;
 
 const SRC_KEYS = Object.freeze({ user: "agbSrcUser", project: "agbSrcSpace", local: "agbSrcSpace" });
 
@@ -4429,7 +4433,7 @@ export function skillRowsHTML(b) {
 /** Вміст `#agb-skills`: рамка зі списком; нема що показати (порожній пошук, нічого не встановлено) — рядок «Нічого не знайдено». Пошук міняє лише його. */
 export function skillListHTML(b) {
   const rows = skillRowsHTML(b);
-  return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML(str(b.q).trim() !== "");
+  return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();
 }
 
 /** Частина «Скіли»: заголовок із числом увімкнених і полем пошуку в голові, під ним список. Поки відповіді нема — порожньо (рядок стану в частині «Хуки»). */
@@ -4439,7 +4443,7 @@ export function skillsPartHTML(b) {
   const count = n ? ` ${badgeHTML({ text: String(n), tone: "accent", size: "sm" })}` : "";
   const search = fieldHTML({ label: tr("agbSkillsSearch"), icon: "search", value: str(b.q), attrs: 'id="agb-q" data-agb-q' });
   return `<section class="agb-part" data-agb="skills"><div class="th-head agb-head"><h2 class="sub">${esc(tr("agbSkills"))}${count}</h2>${search}</div>`
-    + `<div id="agb-skills">${skillListHTML(b)}</div></section>`;
+    + `<span id="agb-live" class="agb-live" aria-live="polite"></span><div id="agb-skills">${skillListHTML(b)}</div></section>`;
 }
 
 /** Підпис змін, від яких частина перемальовується: те саме — без перемальовки. */
@@ -4511,6 +4515,7 @@ h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;te
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
 .agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}
 .agb-head .sub{margin:0}
+.agb-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .agb-part .set-row-l{min-width:0}
 .agb-part .set-row-t,.agb-part .set-row-s,.agb-part .set-row-v{overflow-wrap:anywhere}
 .agb-ev{display:flex;flex-wrap:wrap;gap:4px}
@@ -4534,10 +4539,10 @@ Expected: `# fail 0`.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" i18n-en-key-missing i18n-uk-key-missing i18n-canvas-tip-same route-errors-skills-full-text view-phase-ignores-failure view-state-no-retry view-state-attribute-collides view-state-blank view-hooks-default-all view-hooks-list-always view-hooks-list-never view-canvas-badge-always view-canvas-tip-missing view-command-unescaped view-plugin-id-unescaped view-event-unescaped view-source-lookup-prototype view-plugin-source-label-wrong view-skills-not-first view-skills-plugins-first view-skills-unsorted view-search-case-sensitive view-search-no-desc view-search-untrimmed view-checkbox-no-role view-checkbox-state-missing view-checkbox-mark-missing view-checkbox-name-unescaped view-skill-desc-unescaped view-skill-source-missing view-count-always view-toggle-never-removes view-sig-ignores-found view-empty-list-framed view-hooks-empty-silent view-skills-empty-silent view-canvas-mark-not-focusable view-skill-name-attribute-raw view-parts-not-in-section view-parts-order
+python3 -B "$MUT/mutate.py" i18n-en-key-missing i18n-uk-key-missing i18n-canvas-tip-same route-errors-skills-full-text view-phase-ignores-failure view-state-no-retry view-state-attribute-collides view-state-blank view-hooks-default-all view-hooks-list-always view-hooks-list-never view-canvas-badge-always view-canvas-tip-missing view-command-unescaped view-plugin-id-unescaped view-event-unescaped view-source-lookup-prototype view-plugin-source-label-wrong view-skills-not-first view-skills-plugins-first view-skills-unsorted view-search-case-sensitive view-search-no-desc view-search-untrimmed view-checkbox-no-role view-checkbox-state-missing view-checkbox-mark-missing view-checkbox-name-unescaped view-skill-desc-unescaped view-skill-source-missing view-count-always view-toggle-never-removes view-sig-ignores-found view-empty-list-framed view-hooks-empty-silent view-skills-empty-silent view-canvas-mark-not-focusable view-skill-name-attribute-raw view-search-result-not-announced view-parts-not-in-section view-parts-order
 ```
 
-Expected: every line `killed`, then `rows: 40, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 41, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -4592,6 +4597,8 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(load, /if \(agb\.space !== sid\) \{ Object\.assign\(agb, \{ space: sid, data: null, failed: false, q: '', busy: false, want: null \}\); agb\.seq \+= 1; agb\.epoch \+= 1; agbPaint\(\); \}/, "інший простір — спершу «Читаю…», не чужий вибір");
   const search = SRC.slice(SRC.indexOf("function agbSearch"), SRC.indexOf("function agbAction"));
   assert.doesNotMatch(search, /paintHome|agbPaint/, "пошук не перемальовує сторінку");
+  assert.match(search, /const live = homeNode\(\)\?\.querySelector\('#agb-live'\);/, "пошук пише результат у сталу область");
+  assert.match(search, /if \(live\) live\.textContent = agb\.data && agb\.q\.trim\(\) && !box\?\.querySelector\('\[data-agb-skill\]'\) \? t\('filterNone'\) : '';/, "порожній список — «Нічого не знайдено», інакше область чиститься");
 });
 
 test("перемальовка частин не губить стан сторінки: фокус вертається на той самий прапорець (по імені), сторінка не гортається, поле пошуку тримає фокус і каретку", () => {
@@ -4842,6 +4849,8 @@ function agbSearch(value, composing) {
   agb.q = value;
   const box = homeNode()?.querySelector('#agb-skills');
   if (box && agb.data) box.innerHTML = skillListHTML(agbView());
+  const live = homeNode()?.querySelector('#agb-live');       // результат пошуку озвучує стала область поза списком (розмітка, що приходить зі своєю роллю, мовчить)
+  if (live) live.textContent = agb.data && agb.q.trim() && !box?.querySelector('[data-agb-skill]') ? t('filterNone') : '';
 }
 function agbAction(v, b) {
   if (v === 'retry') agbLoad();
@@ -4881,10 +4890,10 @@ Expected: `# fail 0`, no syntax error.
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old app-paint-skill-focus-lost app-paint-scrolls-to-focus app-paint-caret-lost
+python3 -B "$MUT/mutate.py" app-view-without-behaviour app-load-not-on-entry app-load-not-on-conn app-segment-not-attached app-search-not-wired app-search-ime app-search-repaints-page app-action-not-routed app-save-busy-unchecked app-save-latest-wins-dropped app-save-partial-state app-save-refusal-not-reread app-save-failed-not-repainted app-flush-epoch-ignored app-load-stale-answer app-load-always-repaints app-load-failure-wipes-data app-load-other-section app-space-change-keeps-old app-paint-skill-focus-lost app-paint-scrolls-to-focus app-paint-caret-lost app-search-silent
 ```
 
-Expected: every line `killed`, then `rows: 22, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 23, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -5408,7 +5417,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 226, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 228, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5678,9 +5687,10 @@ _ROWS += [
     ('view-count-always', V, 'const count = n ? ', 'const count = true ? ', U(VIEW)),
     ('view-toggle-never-removes', V, 'arr(on).includes(name) ? arr(on).filter((n) => n !== name) : [...arr(on), name]', '[...arr(on), name]', U(VIEW)),
     ('view-sig-ignores-found', V, '[b.data.hooks, b.data.skills, b.data.found]', '[b.data.hooks, b.data.skills]', U(VIEW)),
-    ('view-empty-list-framed', V, 'return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML(str(b.q).trim() !== "");', 'return `<div class="set-rows">${rows}</div>`;', U(VIEW)),
-    ('view-hooks-empty-silent', V, '`<div class="set-rows">${rows}</div>` : emptyRowHTML();', '`<div class="set-rows">${rows}</div>` : "";', U(VIEW)),
-    ('view-skills-empty-silent', V, 'emptyRowHTML(str(b.q).trim() !== "")', '""', U(VIEW)),
+    ('view-empty-list-framed', V, 'return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();', 'return `<div class="set-rows">${rows}</div>`;', U(VIEW)),
+    ('view-hooks-empty-silent', V, 'const list = rows === null ? "" : rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();', 'const list = rows === null ? "" : rows ? `<div class="set-rows">${rows}</div>` : "";', U(VIEW)),
+    ('view-skills-empty-silent', V, 'return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();', 'return rows ? `<div class="set-rows">${rows}</div>` : "";', U(VIEW)),
+    ('view-search-result-not-announced', V, '<span id="agb-live" class="agb-live" aria-live="polite"></span>', '', U(VIEW)),
     ('view-canvas-mark-not-focusable', V, ' tabindex="0" role="note" aria-label="${esc(`${tr("agbCanvas")}. ${tr("agbCanvasTip")}`)}"', '', U(VIEW)),
     ('view-skill-name-attribute-raw', V, 'data-agb-skill="${esc(s.name)}"', 'data-agb-skill="${s.name}"', U(VIEW)),
     ('view-parts-not-in-section', 'app/agent-views.js', '  (v) => hooksPartHTML(v.behaviour), (v) => skillsPartHTML(v.behaviour)];', '  (v) => skillsPartHTML(v.behaviour)];', U(VIEW)),
@@ -5706,6 +5716,7 @@ _ROWS += [
     ('app-paint-skill-focus-lost', A, "  if (skill) agbNode('skills')", "  if (false) agbNode('skills')", U(WIR)),
     ('app-paint-scrolls-to-focus', A, "[data-agb-skill=\"${CSS.escape(skill)}\"]`)?.focus({ preventScroll: true });", "[data-agb-skill=\"${CSS.escape(skill)}\"]`)?.focus();", U(WIR)),
     ('app-paint-caret-lost', A, "try { q?.setSelectionRange(caret[0], caret[1]); }", "try { }", U(WIR)),
+    ('app-search-silent', A, "  if (live) live.textContent = agb.data && agb.q.trim() && !box?.querySelector('[data-agb-skill]') ? t('filterNone') : '';\n", '', U(WIR)),
     ('app-load-other-section', A, "  if (!sid || connSec !== 'agent') return;", "  if (!sid) return;", U(WIR)),
     ('app-space-change-keeps-old', A, "if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null, failed: false, q: '', busy: false, want: null }); agb.seq += 1; agb.epoch += 1; agbPaint(); }", "if (agb.space !== sid) { agb.space = sid; }", U(WIR)),
 ]
@@ -6029,6 +6040,7 @@ if __name__ == '__main__':
 | `view-hooks-empty-silent` | `app/agent-behaviour-view.js` | the empty row of «Усі» without hooks or plugins | `agent-behaviour.test.mjs` |
 | `view-skills-empty-silent` | `app/agent-behaviour-view.js` | the empty row of the skills list (`emptyRowHTML(…)` becomes `""`) | `agent-behaviour.test.mjs` |
 | `view-canvas-mark-not-focusable` | `app/agent-behaviour-view.js` | `tabindex="0" role="note" aria-label=…` of the «Канвас» mark | `agent-behaviour.test.mjs` |
+| `view-search-result-not-announced` | `app/agent-behaviour-view.js` | the persistent `#agb-live` region of the «Скіли» part | `agent-behaviour.test.mjs` |
 | `view-skill-name-attribute-raw` | `app/agent-behaviour-view.js` | `data-agb-skill="${esc(s.name)}"` (the name unescaped in this one attribute) | `agent-behaviour.test.mjs` |
 | `view-parts-not-in-section` | `app/agent-views.js` | `(v) => hooksPartHTML(v.behaviour), (v) => skillsPartHTML(v.behaviour)…` | `agent-behaviour.test.mjs` |
 | `view-parts-order` | `app/agent-views.js` | `(v) => hooksPartHTML(v.behaviour), (v) => skillsPartHTML(v.behaviour)…` | `agent-behaviour.test.mjs` |
@@ -6051,6 +6063,7 @@ if __name__ == '__main__':
 | `app-load-failure-wipes-data` | `app/app.js` | `if (agb.data === null && !agb.failed) { agb.failed = true; agbPaint()…` | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-skill-focus-lost` | `app/app.js` | `if (skill) agbNode('skills')…` (the focus is not put back on the checkbox by name) | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-scrolls-to-focus` | `app/app.js` | `.focus({ preventScroll: true })` of the checkbox (the page would scroll to it) | `agent-behaviour-wiring.test.mjs` |
+| `app-search-silent` | `app/app.js` | the line of `agbSearch` that writes the search result into `#agb-live` | `agent-behaviour-wiring.test.mjs` |
 | `app-paint-caret-lost` | `app/app.js` | `q?.setSelectionRange(caret[0], caret[1])` (the search caret) | `agent-behaviour-wiring.test.mjs` |
 | `app-load-other-section` | `app/app.js` | `if (!sid \|\| connSec !== 'agent') return;` | `agent-behaviour-wiring.test.mjs` |
 | `app-space-change-keeps-old` | `app/app.js` | `if (agb.space !== sid) { Object.assign(agb, { space: sid, data: null,…` | `agent-behaviour-wiring.test.mjs` |

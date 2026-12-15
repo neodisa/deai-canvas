@@ -123,20 +123,24 @@ test("пошук — за назвою й описом, без регістру,
   assert.deepEqual(orderedSkills(found.skills, [], "nothing like this"), []);
   assert.equal(orderedSkills(found.skills, [], "   ").length, 4);
   const none = skillListHTML(ready({ q: "nothing like this" }));
-  assert.match(none, /<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t" role="status">Нічого не знайдено<\/span><\/div><\/div>/, "нічого не знайдено — один рядок словами канваса, а не тиша");
+  assert.match(none, /<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">Нічого не знайдено<\/span><\/div><\/div>/, "нічого не знайдено — один рядок словами канваса, а не тиша");
+  assert.doesNotMatch(none, /role="status"/, "сам рядок не оголошується: розмітка, що приходить разом з ролью, мовчить у VoiceOver");
 });
 
 test("порожній список каже про це: «Усі» без хуків і плагінів, нічого не встановлено, пошук без збігу; «Вимкнені» мовчить; слова вже є в словнику", () => {
   const empty = { hooks: [], plugins: [], skills: [] };
   const hooks = hooksPartHTML(ready({ data: { hooks: "all", found: empty } }));
   assert.match(hooks, /data-agb-state="empty"[^>]*><span class="agb-state-t">Нічого не знайдено<\/span>/);
-  assert.doesNotMatch(hooks, /role="status"/, "стан без пошуку не оголошується");
+  assert.doesNotMatch(hooks, /role="status"|aria-live/, "стан без пошуку не оголошується");
   assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "off", found: empty } })), /agb-state|set-rows|set-row/, "«Вимкнені» — без жодного рядка");
   assert.doesNotMatch(hooksPartHTML(ready({ data: { hooks: "all" } })), /data-agb-state="empty"/, "є що показати — стану «порожньо» нема");
   const skills = skillsPartHTML(ready({ data: { found: empty } }));
   assert.match(skills, /<div id="agb-skills"><div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">Нічого не знайдено<\/span>/);
   assert.doesNotMatch(skills, /data-agb-skill=/);
-  assert.match(skillListHTML(ready({ q: "zzz" })), /role="status"/, "результат пошуку оголошується");
+  const part = skillsPartHTML(ready({ q: "zzz" }));
+  assert.match(part, /<span id="agb-live" class="agb-live" aria-live="polite"><\/span>/, "одна стала прихована область оголошень у частині «Скіли»");
+  assert.ok(part.indexOf('id="agb-live"') < part.indexOf('id="agb-skills"') || part.indexOf('id="agb-live"') > part.indexOf('</div></section>') - 400, "область поза списком");
+  assert.doesNotMatch(part.slice(part.indexOf('id="agb-skills"')), /id="agb-live"|aria-live/, "область не всередині `#agb-skills`: її не замінює перемальовка списку");
   assert.doesNotMatch(skillListHTML(ready()), /data-agb-state/, "є скіли — стану нема");
   assert.equal(DICT.uk.filterNone, "Нічого не знайдено");
   assert.equal(Object.keys(DICT.uk).filter((k) => k.startsWith("agb")).length, 16, "нових рядків нема");

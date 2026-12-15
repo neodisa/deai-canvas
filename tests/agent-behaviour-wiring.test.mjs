@@ -32,6 +32,8 @@ test("проводка в app.js: читання при вході, ручки �
   assert.match(load, /if \(agb\.space !== sid\) \{ Object\.assign\(agb, \{ space: sid, data: null, failed: false, q: '', busy: false, want: null \}\); agb\.seq \+= 1; agb\.epoch \+= 1; agbPaint\(\); \}/, "інший простір — спершу «Читаю…», не чужий вибір");
   const search = SRC.slice(SRC.indexOf("function agbSearch"), SRC.indexOf("function agbAction"));
   assert.doesNotMatch(search, /paintHome|agbPaint/, "пошук не перемальовує сторінку");
+  assert.match(search, /const live = homeNode\(\)\?\.querySelector\('#agb-live'\);/, "пошук пише результат у сталу область");
+  assert.match(search, /if \(live\) live\.textContent = agb\.data && agb\.q\.trim\(\) && !box\?\.querySelector\('\[data-agb-skill\]'\) \? t\('filterNone'\) : '';/, "порожній список — «Нічого не знайдено», інакше область чиститься");
 });
 
 test("перемальовка частин не губить стан сторінки: фокус вертається на той самий прапорець (по імені), сторінка не гортається, поле пошуку тримає фокус і каретку", () => {

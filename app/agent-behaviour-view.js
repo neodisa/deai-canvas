@@ -27,8 +27,8 @@ function stateRowHTML(b) {
   return `<div class="set-rows"><div class="agb-state" data-agb-state="${failed ? "failed" : "loading"}"><span class="agb-state-t" role="status">${text}</span>${btn}</div></div>`;
 }
 
-/** Порожній список: один приглушений рядок словами канваса («Нічого не знайдено»), а не тиша, що схожа на збій. Результат пошуку оголошується (`role="status"`). */
-const emptyRowHTML = (announce = false) => `<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t"${announce ? ' role="status"' : ""}>${esc(tr("filterNone"))}</span></div></div>`;
+/** Порожній список: один приглушений рядок словами канваса («Нічого не знайдено»), а не тиша, що схожа на збій. Не оголошується сам: `role`, що приходить разом із розміткою, мовчить; пошук оголошує стала область `#agb-live`. */
+const emptyRowHTML = () => `<div class="set-rows"><div class="agb-state" data-agb-state="empty"><span class="agb-state-t">${esc(tr("filterNone"))}</span></div></div>`;
 
 const SRC_KEYS = Object.freeze({ user: "agbSrcUser", project: "agbSrcSpace", local: "agbSrcSpace" });
 
@@ -91,7 +91,7 @@ export function skillRowsHTML(b) {
 /** Вміст `#agb-skills`: рамка зі списком; нема що показати (порожній пошук, нічого не встановлено) — рядок «Нічого не знайдено». Пошук міняє лише його. */
 export function skillListHTML(b) {
   const rows = skillRowsHTML(b);
-  return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML(str(b.q).trim() !== "");
+  return rows ? `<div class="set-rows">${rows}</div>` : emptyRowHTML();
 }
 
 /** Частина «Скіли»: заголовок із числом увімкнених і полем пошуку в голові, під ним список. Поки відповіді нема — порожньо (рядок стану в частині «Хуки»). */
@@ -101,7 +101,7 @@ export function skillsPartHTML(b) {
   const count = n ? ` ${badgeHTML({ text: String(n), tone: "accent", size: "sm" })}` : "";
   const search = fieldHTML({ label: tr("agbSkillsSearch"), icon: "search", value: str(b.q), attrs: 'id="agb-q" data-agb-q' });
   return `<section class="agb-part" data-agb="skills"><div class="th-head agb-head"><h2 class="sub">${esc(tr("agbSkills"))}${count}</h2>${search}</div>`
-    + `<div id="agb-skills">${skillListHTML(b)}</div></section>`;
+    + `<span id="agb-live" class="agb-live" aria-live="polite"></span><div id="agb-skills">${skillListHTML(b)}</div></section>`;
 }
 
 /** Підпис змін, від яких частина перемальовується: те саме — без перемальовки. */
