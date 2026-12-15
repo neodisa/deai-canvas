@@ -132,6 +132,13 @@ class OwnAgent(bh.Machine):
         sync.assert_not_called()
         self.assertEqual((out['reason'], out['changed']), ('no-task', False))
 
+    def test_an_idle_own_agent_whose_sync_failed_is_told_error_not_no_task(self):
+        hub = serve._agent(self.port)
+        with mock.patch.object(hub.host, 'task', return_value={'dir': self.a_dir}), mock.patch.object(serve, '_autosync_task', return_value=None) as sync:
+            out = serve.Handler._own_autosync(None, {'space': 's', 'task': 't', 'running': False})
+        sync.assert_called_once()
+        self.assertEqual((out['reason'], out['changed'], out['ok'], out['own']), ('error', False, True, True), 'задача є, а синк не вдався: це не «задачі немає»')
+
     def test_a_running_own_agent_is_skipped_because_the_turn_end_sync_covers_it(self):
         with mock.patch.object(serve, '_autosync_task') as sync:
             out = serve.Handler._own_autosync(None, {'space': 's', 'task': 't', 'running': True})

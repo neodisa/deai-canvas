@@ -7380,8 +7380,12 @@ class Handler(SimpleHTTPRequestHandler):
             return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}
         a = _AGENT
         row = a.host.task(own['space'], own['task']) if a is not None else None
-        out = _autosync_task(own['task'], row, own['space']) if row else None
-        return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}
+        if not row:
+            return {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}
+        out = _autosync_task(own['task'], row, own['space'])
+        if isinstance(out, dict):
+            return dict(out, own=True)
+        return {'ok': True, 'changed': False, 'reason': 'error', 'ai': None, 'own': True}        # задача є, а крок не вдався (причина вже в stderr): це не «задачі немає»
 
     def _agent_guard(self, stream=False, token=None):
         ok, why = agent_routes.guard(self.headers, UI_TOKEN, self.server.server_address[1], stream=stream, query_token=token)

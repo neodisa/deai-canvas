@@ -3662,6 +3662,13 @@ class OwnAgent(bh.Machine):
         sync.assert_not_called()
         self.assertEqual((out['reason'], out['changed']), ('no-task', False))
 
+    def test_an_idle_own_agent_whose_sync_failed_is_told_error_not_no_task(self):
+        hub = serve._agent(self.port)
+        with mock.patch.object(hub.host, 'task', return_value={'dir': self.a_dir}), mock.patch.object(serve, '_autosync_task', return_value=None) as sync:
+            out = serve.Handler._own_autosync(None, {'space': 's', 'task': 't', 'running': False})
+        sync.assert_called_once()
+        self.assertEqual((out['reason'], out['changed'], out['ok'], out['own']), ('error', False, True, True), 'задача є, а синк не вдався: це не «задачі немає»')
+
     def test_a_running_own_agent_is_skipped_because_the_turn_end_sync_covers_it(self):
         with mock.patch.object(serve, '_autosync_task') as sync:
             out = serve.Handler._own_autosync(None, {'space': 's', 'task': 't', 'running': True})
@@ -3837,8 +3844,12 @@ Replace with:
             return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}
         a = _AGENT
         row = a.host.task(own['space'], own['task']) if a is not None else None
-        out = _autosync_task(own['task'], row, own['space']) if row else None
-        return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}
+        if not row:
+            return {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}
+        out = _autosync_task(own['task'], row, own['space'])
+        if isinstance(out, dict):
+            return dict(out, own=True)
+        return {'ok': True, 'changed': False, 'reason': 'error', 'ai': None, 'own': True}        # задача є, а крок не вдався (причина вже в stderr): це не «задачі немає»
 
     def _agent_guard(self, stream=False, token=None):
 ```
@@ -3892,11 +3903,11 @@ Expected: `OK`. The real-process tests of `test_agent_behaviour_own` take a few 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
-python3 -B "$MUT/mutate.py" serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-beat-own-recorded fake-claude-no-port
+python3 -B "$MUT/mutate.py" --anchors serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-own-autosync-failure-looks-like-no-task serve-beat-own-recorded fake-claude-no-port
+python3 -B "$MUT/mutate.py" serve-own-agent-never serve-own-agent-failure-raises serve-own-map-cached serve-autosync-own-not-routed serve-autosync-own-ignores-named-task serve-own-autosync-running-syncs serve-own-autosync-screen-task serve-own-autosync-no-task serve-own-autosync-failure-looks-like-no-task serve-beat-own-recorded fake-claude-no-port
 ```
 
-Expected: every line `killed`, then `rows: 10, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 11, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -5240,7 +5251,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 216, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 217, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5467,7 +5478,8 @@ _ROWS += [
     ('serve-autosync-own-ignores-named-task', S, 'own = Handler._own_agent(self) if self._task_override is None else None', 'own = Handler._own_agent(self)', P(OWNH)),
     ('serve-own-autosync-running-syncs', S, "        if own['running']:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", "        if False:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", P(OWNH)),
     ('serve-own-autosync-screen-task', S, "_autosync_task(own['task'], row, own['space'])", "_autosync_task(own['task'], row, None)", P(OWNH)),
-    ('serve-own-autosync-no-task', S, "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}", "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None, 'own': True}", P(OWNH)),
+    ('serve-own-autosync-failure-looks-like-no-task', S, "'reason': 'error', 'ai': None, 'own': True}", "'reason': 'no-task', 'ai': None, 'own': True}", P(OWNH)),
+    ('serve-own-autosync-no-task', S, "if not row:\n            return {'ok': True, 'changed': False, 'reason': 'no-task'", "if not row:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent'", P(OWNH)),
     ('serve-beat-own-recorded', S, "and Handler._own_agent(self) is None:      # удар власного агента", ":      # удар власного агента", P(OWNH)),
     ('fake-claude-no-port', 'tests/fixtures/claude/fake_claude.py', "(cfg.get('env') or {}).get('DEAI_PORT', 0)", "(cfg.get('env') or {}).get('DEAI_PT', 0)", P(OWNH, 'test_fake_claude')),
 ]
@@ -5809,7 +5821,8 @@ if __name__ == '__main__':
 | `serve-autosync-own-ignores-named-task` | `app/serve.py` | `own = Handler._own_agent(self) if self._task_override is None else None` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-running-syncs` | `app/serve.py` | `if own['running']: return {'ok': True, 'changed': False, 'reason': 'o…` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-screen-task` | `app/serve.py` | `_autosync_task(own['task'], row, own['space'])` | `test_agent_behaviour_own.py` |
-| `serve-own-autosync-no-task` | `app/serve.py` | `return dict(out, own=True) if isinstance(out, dict) else {'ok': True,…` | `test_agent_behaviour_own.py` |
+| `serve-own-autosync-no-task` | `app/serve.py` | the `'no-task'` answer for a missing task row | `test_agent_behaviour_own.py` |
+| `serve-own-autosync-failure-looks-like-no-task` | `app/serve.py` | the `'error'` answer of a failed sync of an existing task (told `'no-task'`) | `test_agent_behaviour_own.py` |
 | `serve-beat-own-recorded` | `app/serve.py` | `and Handler._own_agent(self) is None:      # удар власного агента` | `test_agent_behaviour_own.py` |
 | `fake-claude-no-port` | `tests/fixtures/claude/fake_claude.py` | `(cfg.get('env') or {}).get('DEAI_PORT', 0)` | `test_agent_behaviour_own.py`, `test_fake_claude.py` |
 | `i18n-en-key-missing` | `app/i18n.js` | `agbFailed: 'Could not read',` | `agent-behaviour.test.mjs`, `i18n.test.mjs` |
