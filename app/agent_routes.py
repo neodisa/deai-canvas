@@ -22,7 +22,7 @@ LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
 SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
-         'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
+         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
 
 
 def new_token():

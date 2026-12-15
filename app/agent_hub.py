@@ -129,9 +129,14 @@ class Hub:
         return d
 
     def hooks_off(self, space):
-        """Хуки `claude` у агентах канваса вимкнено (A1: `--settings '{"disableAllHooks":true}'`): синк і серцебиття сесії — лише ті, що дає
-        runner. Шов плану A5: він перевизначає цей метод (за простором); тут завжди так."""
-        return True                  # хуки агента канваса вимкнено (шов A5)
+        """Хуки `claude` у агентах цього простору вимкнено? (A1: `--settings '{"disableAllHooks":true}'`; A5, спека A3a: вибір дизайнера «Вимкнені» / «Усі»).
+        Питається щоразу, коли стартує процес чату (`Chat` кличе `Deps.hooks_off`). Лише відповідь `False` від мосту канваса лишає хуки; нема джерела
+        (`host` без `hooks_off`), збій читання чи будь-яке інше значення — вимкнено: це безпечний бік."""
+        src = getattr(self.host, 'hooks_off', None)
+        try:
+            return True if src is None else src(space) is not False
+        except Exception:  # noqa: BLE001 — запасне значення безпечне: хуки вимкнено
+            return True
 
     # ---------- чати ----------
 
@@ -884,6 +889,42 @@ class Hub:
                 else:
                     store.join_open(self.host.read_pins(space, task))
         return way
+
+    # ---------- «Хуки» і «Скіли» простору (A3a) ----------
+
+    def behaviour(self, space):
+        """`{hooks, skills, found}` простору (вибір + що знайдено на машині). Невідомий простір — `not-found`."""
+        try:
+            return self.host.behaviour(space)
+        except ValueError as e:                      # `spaces.InputError`
+            raise HubError(self._behaviour_code(e))
+
+    def set_behaviour(self, space, hooks=None, skills=None):
+        """Записати вибір → `{hooks, skills}`. Хибні значення — `bad-hooks` / `bad-skill` (скіл, якого нема на машині, теж `bad-skill`); список, що не вміститься в рядок ходу цілим, — `skills-full`."""
+        try:
+            return self.host.set_behaviour(space, hooks, skills)
+        except ValueError as e:
+            raise HubError(self._behaviour_code(e))
+
+    @staticmethod
+    def _behaviour_code(e):
+        code = getattr(e, 'code', '')
+        return 'not-found' if code == 'unknown-space' else code if code in ('bad-hooks', 'bad-skill', 'skills-full') else 'not-found'
+
+    def own_agents(self):
+        """Живі процеси `claude`, які канвас сам запустив: `{pid: {space, task, running}}`; `running` — у задачі йде хід (кінцевий синк ходу зробить своє).
+        Для упізнавання власного агента за процесом клієнта (`own_agent.identify`). Мапа будується на КОЖЕН виклик і лише з процесів, що живі зараз
+        (`Chat.pid()` дає pid, лише коли процес не вийшов): pid агента, що вийшов і дістався чужому процесу, не впізнається. Чат без процесу в мапі нема."""
+        with self._lock:
+            entries = list(self._entries.values())
+            running = set(self._running)
+        out = {}
+        for e in entries:
+            chat = e.chat
+            pid = chat.pid() if chat is not None else None       # поза замком хаба: `pid()` бере замок чату
+            if pid:
+                out[pid] = {'space': e.space, 'task': e.task, 'running': (e.space, e.task) in running}
+        return out
 
     # ---------- огляд ----------
 

@@ -75,8 +75,18 @@ class McpRecord(unittest.TestCase):
 
 
 class SkillsSeam(unittest.TestCase):
-    def test_the_skills_line_is_empty_in_this_plan_and_takes_the_space(self):
-        self.assertEqual(host({}).skills_line('s-1'), '')
+    def test_the_skills_line_is_empty_when_no_skill_is_switched_on_and_takes_the_space(self):
+        import spaces
+        from unittest import mock
+        with mock.patch.object(spaces, 'agent_behaviour_of', return_value={'hooks': 'off', 'skills': []}) as got:      # реєстр цієї машини не читається
+            self.assertEqual(host({}).skills_line('s-1'), '')
+        got.assert_called_once_with('s-1')
+
+    def test_a_failed_read_of_the_choice_gives_an_empty_line_not_an_error(self):
+        import spaces
+        from unittest import mock
+        with mock.patch.object(spaces, 'agent_behaviour_of', side_effect=RuntimeError('registry unreadable')):      # збій читання: хід іде без рядка скілів
+            self.assertEqual(host({}).skills_line('s-1'), '')
 
 
 class SystemPrompt(unittest.TestCase):

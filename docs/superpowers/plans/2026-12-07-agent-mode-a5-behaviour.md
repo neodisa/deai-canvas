@@ -1991,7 +1991,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 4: Session options: hooks, the skills line, the host and the hub
 
-**Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `tests/test_agent_host.py`. `app/agent_runner.py` is NOT edited. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
+**Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `app/agent_routes.py` (only the status table `CODES`), `tests/test_agent_host.py`. `app/agent_runner.py` is NOT edited. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
 
 What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters. What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call) for Task 6.
 
@@ -2659,6 +2659,22 @@ Replace with:
 The other tests of `tests/test_agent_host.py` call `system_prompt`, which does not touch `hooks_off` or `skills_line`, so they need no such patch.
 
 
+The hub answers with the codes `bad-skill`, `bad-hooks` and `skills-full` from this task on (the hub raises them), so their HTTP statuses come with it and the tests of this task can check them:
+
+**Edit 11: `app/agent_routes.py`**
+
+Find (exactly once):
+
+```python
+         'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
+```
+
+Replace with:
+
+```python
+         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
+```
+
 - [ ] **Step 5: Run the new tests and the A1/A2 suites they touch**
 
 ```bash
@@ -2681,7 +2697,7 @@ Expected: every line `killed`, then `rows: 21, not killed: 0, orphans: 0`. A `SU
 
 ```bash
 git add -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills choice reaches the claude flags and every turn's prompt" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py app/agent_hub.py app/agent_host.py tests/test_agent_host.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills choice reaches the claude flags and every turn's prompt" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py app/agent_hub.py app/agent_host.py app/agent_routes.py tests/test_agent_host.py
 ```
 
 
@@ -2689,7 +2705,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/test_agent_behaviour_http.py`; modify `app/agent_routes.py`, `app/serve.py`. **Dedicated reviewer:** no.
 
-`GET /api/agent/behaviour?space=` returns `{hooks, skills, found}`; `POST /api/agent/behaviour {space, hooks?, skills?}` returns `{hooks, skills}`. Both are under the UI token (the route is added to `_REGISTRY_ROUTES`, which the A3 guard covers for both methods). A field that is absent is not changed; a field that is `null` or of a wrong type is refused (`bad-hooks`, `bad-skill`, 400). A list of skills whose line would not hold every name whole (`LINE_CHARS_MAX`, `LINE_NAMES_MAX`) is refused with the new code `skills-full` (400): the designer is never told that a skill is switched on when the agent could not hear it; the A2 cap of 300 characters is not raised here. An unknown or missing space is `not-found` (404). The error map is A2's `CODES` with the three new codes. The POST works while an update is being applied (`begin_update`), on purpose: it writes only `spaces.json` and starts nothing, so it does not answer `updating`. No change to `docs/agents/_internal.txt` is needed: `/api/agent` is already a listed prefix there.
+`GET /api/agent/behaviour?space=` returns `{hooks, skills, found}`; `POST /api/agent/behaviour {space, hooks?, skills?}` returns `{hooks, skills}`. Both are under the UI token (the route is added to `_REGISTRY_ROUTES`, which the A3 guard covers for both methods). A field that is absent is not changed; a field that is `null` or of a wrong type is refused (`bad-hooks`, `bad-skill`, 400). A list of skills whose line would not hold every name whole (`LINE_CHARS_MAX`, `LINE_NAMES_MAX`) is refused with the new code `skills-full` (400): the designer is never told that a skill is switched on when the agent could not hear it; the A2 cap of 300 characters is not raised here. An unknown or missing space is `not-found` (404). The error map is A2's `CODES` with the three new codes (added in Task 4, Edit 11). The POST works while an update is being applied (`begin_update`), on purpose: it writes only `spaces.json` and starts nothing, so it does not answer `updating`. No change to `docs/agents/_internal.txt` is needed: `/api/agent` is already a listed prefix there.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2932,20 +2948,6 @@ HOME="$(mktemp -d)" python3 -B -m unittest tests.test_agent_behaviour_http
 Expected: failures (`404` where `200` is expected: the route does not exist; the chat tests see `--settings` and no skills line).
 
 - [ ] **Step 3: The route handlers**
-
-**Edit 11: `app/agent_routes.py`**
-
-Find (exactly once):
-
-```python
-         'bad-way': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
-```
-
-Replace with:
-
-```python
-         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
-```
 
 **Edit 12: `app/agent_routes.py`**
 

@@ -4,6 +4,8 @@ import os
 import time
 
 import agent_batch
+import agent_behaviour
+import agent_discover
 import agent_clients
 import agent_counts
 import agent_state
@@ -22,12 +24,14 @@ SYSTEM_PROMPT = (
 
 
 class CanvasHost:
-    def __init__(self, *, port, deai, home_env=None, beat, sync, guide=lambda space: '', beats=lambda: {}, ttl=lambda b: 180, tasks_of=agent_state._tasks_of):
+    def __init__(self, *, port, deai, home_env=None, beat, sync, guide=lambda space: '', beats=lambda: {}, ttl=lambda b: 180, tasks_of=agent_state._tasks_of,
+                 user_home=lambda: os.path.expanduser('~')):
         """`beat(task, phase, status, note, sess, source=, space=)` — `record_beat`; `sync(task_id, task_row, space)` — крок «коміт AI + пуш» на кінець
         ходу (`serve._autosync_task`); `guide(space)` — текст живого гайда простору."""
         self.port, self.deai, self.home_env = port, deai, home_env
         self._beats, self._ttl, self._guide = beats, ttl, guide
         self._beat, self._sync, self._tasks_of = beat, sync, tasks_of
+        self._user_home = user_home            # домівка дизайнера: той самий `expanduser('~')`, що в решті serve.py; ізольований прогін бачить тимчасову
 
     def _entry(self, space):
         try:
@@ -73,8 +77,13 @@ class CanvasHost:
         return text + ('\n\n' + guide if guide else '')
 
     def skills_line(self, space):
-        """Рядок навичок простору — початок тексту КОЖНОГО ходу (шов: його заповнює план A5, `agent_behaviour.skills_line`); у цьому плані порожній."""
-        return ''
+        """Рядок скілів простору — перший блок тексту КОЖНОГО ходу (A3a; `Hub._prompt` кладе його першим блоком, `build_prompt` тримає в межах своєї стелі). Не в
+        системний промпт: `claude` записує його раз на розмову, а вибір дизайнера міняється між ходами. Лише скіли, що ще є на машині; нічого не ввімкнено
+        чи збій читання — порожній рядок (хід іде без нього: скіли лишаються агентові доступними, як у терміналі)."""
+        try:
+            return agent_behaviour.skills_line(self.skills_on(space))
+        except Exception:  # noqa: BLE001
+            return ''
 
     def page_name(self, space, task, it, page):
         t = self.task(space, task)
@@ -95,6 +104,48 @@ class CanvasHost:
                     and b.get('status') == 'in_progress' and now - (b.get('at') or 0) <= self._ttl(b)):
                 return True
         return False
+
+    # ---------- «Хуки» і «Скіли» (A3a) ----------
+
+    def hooks_off(self, space):
+        """Хуки дизайнера вимкнено в цьому просторі? Типово так; лише збережене `all` їх лишає."""
+        return spaces.agent_behaviour_of(space)['hooks'] != 'all'
+
+    def _space_path(self, space):
+        entry = self._entry(space)
+        return entry.get('path') if entry else None
+
+    def found(self, space):
+        """Що знайдено на машині (лише читання): хуки, плагіни з хуками, скіли."""
+        return agent_discover.discover(self._user_home(), self._space_path(space), self.port)
+
+    def skills_on(self, space, found_skills=None):
+        """Увімкнені скіли простору, які ще є на машині (збережене імʼя вилученого скіла мовчки не діє). Нічого не ввімкнено — машина не читається."""
+        want = spaces.agent_behaviour_of(space)['skills']
+        if not want:
+            return []
+        have = {s['name'] for s in (agent_discover.found_skills(self._user_home(), self._space_path(space)) if found_skills is None else found_skills)}
+        return [n for n in want if n in have]
+
+    def behaviour(self, space):
+        if self._entry(space) is None:
+            raise spaces.InputError('unknown-space')
+        found = self.found(space)
+        return {'hooks': spaces.agent_behaviour_of(space)['hooks'], 'skills': self.skills_on(space, found['skills']), 'found': found}
+
+    def set_behaviour(self, space, hooks=None, skills=None):
+        if self._entry(space) is None:
+            raise spaces.InputError('unknown-space')
+        if skills is not None:
+            try:
+                want = agent_behaviour.check_skills(skills)
+            except ValueError as e:
+                raise spaces.InputError(str(e)) from e
+            have = {s['name'] for s in agent_discover.found_skills(self._user_home(), self._space_path(space))}
+            if any(n not in have for n in want):
+                raise spaces.InputError('bad-skill')
+        spaces.set_agent_behaviour(space, hooks, skills)
+        return {'hooks': spaces.agent_behaviour_of(space)['hooks'], 'skills': self.skills_on(space)}
 
     def get_way(self, space):
         return spaces.way_of(space)
