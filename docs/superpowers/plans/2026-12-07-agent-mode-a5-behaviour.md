@@ -4334,6 +4334,8 @@ const openAgentSection = async (page) => {
 const SEC = '[data-agb="skills"]';
 const rowsOf = (page) => page.locator(`${SEC} [data-agb-skill]`);
 const order = (page) => page.$$eval(`${SEC} [data-agb-skill]`, (els) => els.map((e) => e.dataset.agbSkill));
+// `route.fetch()` ходить з боку Node і не шле `Sec-Fetch-Site`, яке охоронець `/api/agent/*` вимагає (`same-origin`): без цього повторений запит дістає 403 `foreign-origin`.
+const sameOrigin = (route) => ({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } });
 const getBehaviour = (page, space = "studio") => page.evaluate(async (s) => {
   const r = await fetch(`/api/agent/behaviour?space=${s}`, { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" } });
   return r.json();
@@ -4450,7 +4452,7 @@ test("4 власний агент: хук-онук `claude` не стає зов
   await waitFor(() => logOf(a.log, "http").length >= 2, "both hook calls of the grandchild were answered", 30000);
   const by = Object.fromEntries(logOf(a.log, "http").map((h) => [h.tag, h]));
   assert.equal(by.autosync.status, 200);
-  assert.equal(JSON.parse(by.autosync.body).reason, "own-agent", "autosync власного агента впізнано");
+  assert.equal(JSON.parse(by.autosync.body).reason, "own-agent", `autosync власного агента впізнано; відповідь: ${by.autosync.body}`);     // тіло в повідомленні: за ним видно, чи впізнано (`own`) і чи ішов хід
   assert.equal(by.beat.status, 200);
   await page.waitForFunction(() => !document.querySelector('[data-agm-act="stop"]'), null, { timeout: 20000 });
   const batch = await page.evaluate(async () => (await fetch("/t/t1/api/agent/batch", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" } })).json());
@@ -4516,7 +4518,7 @@ test("7 останній виграє: два швидкі кліки обидв
     if (method === "GET") net.gets += 1;
     try {
       if (method === "POST") await sleep(postDelay);
-      const resp = await route.fetch();
+      const resp = await route.fetch(sameOrigin(route));
       if (method === "GET" && hold && !hold.used) { hold.used = true; await hold.gate; }
       await route.fulfill({ response: resp });
     } finally { net.open -= 1; }
@@ -4541,11 +4543,14 @@ test("7 останній виграє: два швидкі кліки обидв
   // 3) запізніле читання (тримається) не перекриває те, що записано після нього
   postDelay = 0;
   let open;
+  const g0 = net.gets;
   hold = { gate: new Promise((r) => { open = r; }), used: false };
   await goAround();                                                                 // читання йде і тримається
   await waitFor(() => hold.used, "the read of the section entry reached the route and is held");
   await page.locator(`${SEC} [data-agb-skill="alpha"]`).click();                    // alpha вимикається
   await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="alpha"]')?.getAttribute("aria-checked") === "false", null, { timeout: 15000 });
+  await waitFor(() => net.gets - g0 >= 2 && net.open === 1, "the re-read after the save has finished and only the held read is still open");   // без цього відповідь старого читання могла прийти ПЕРЕД перечитуванням, і охоронець `seq` нічого б не вирішував
+  await settle(page);
   open();                                                                           // старе читання відповідає (alpha в ньому ще увімкнено) — і має бути проігноровано
   await waitFor(() => net.open === 0, "the held read completed and nothing else is in flight");
   await settle(page);
@@ -4585,7 +4590,7 @@ test("9 запис простору A ще летить, а Налаштуван
     flight[space] += 1;
     if (space === "b") maxB.n = Math.max(maxB.n, flight.b);
     if (hold[space]) { hold[space] = false; await new Promise((r) => { gates[space] = r; }); }
-    try { const resp = await route.fetch(); await route.fulfill({ response: resp }); } finally { flight[space] -= 1; }
+    try { const resp = await route.fetch(sameOrigin(route)); await route.fulfill({ response: resp }); } finally { flight[space] -= 1; }
   });
   const on = (n) => page.evaluate((x) => document.querySelector(`[data-agb="skills"] [data-agb-skill="${x}"]`)?.getAttribute("aria-checked") === "true", n);
   // A: перший запис тримається
