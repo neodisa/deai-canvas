@@ -25,8 +25,8 @@
 
 ## What this plan changes in the tree (and why it reads the built code, not the spec text, where they differ)
 
-- Plans A1 to A4 are built: the agent is the designer's own `claude -p` with stream-json, run by `agent_runner.Chat`. This plan consumes the seams they left and does not edit the runner: `Deps.hooks_off` is called at every process start and `agent_stream.build_flags` turns it into `--settings '{"disableAllHooks":true}'` or into no flag; `Chat.pid()` is the pid of a live `claude` process (or `None` once it exited); `Hub.hooks_off(space)` (always `True` in A1) and `CanvasHost.skills_line(space)` (always empty in A2) are the two seams this plan fills.
-- «Хуки» is a flag of the process, so a change reaches a chat when its process next starts (a new chat, or an open chat after a spawn or a respawn with `--resume`). «Скіли» is the first block of each turn's prompt (`Hub._prompt` through `agent_batch.build_prompt(skills=…)`), so a change reaches an open chat at its next turn. The line is never in `--append-system-prompt`: Claude Code records the system prompt once per conversation. A running turn is never restarted for either choice. The line is held under the cap `build_prompt` enforces (`agent_batch.SKILLS_LINE_MAX`, 300 characters): names that do not fit are left out, never cut in the middle.
+- Plans A1 to A4 are built: the agent is the designer's own `claude -p` with stream-json, run by `agent_runner.Chat`. This plan consumes the seams they left and edits the runner in one place only (Task 4: the hooks flag joins the restart check of the model, mode and effort): `Deps.hooks_off` is called at every process start and `agent_stream.build_flags` turns it into `--settings '{"disableAllHooks":true}'` or into no flag; `Chat.pid()` is the pid of a live `claude` process (or `None` once it exited); `Hub.hooks_off(space)` (always `True` in A1) and `CanvasHost.skills_line(space)` (always empty in A2) are the two seams this plan fills.
+- «Хуки» is a flag of the process, so the runner treats it like the model, the mode and the effort: a change reaches a chat at its next turn (an idle process started with the other flag is stopped when the turn begins, and the turn starts a new one with `--resume`; a new chat takes it at once). «Скіли» is the first block of each turn's prompt (`Hub._prompt` through `agent_batch.build_prompt(skills=…)`), so a change reaches an open chat at its next turn too. The line is never in `--append-system-prompt`: Claude Code records the system prompt once per conversation. A running turn is never restarted for either choice. The line is held under the cap `build_prompt` enforces (`agent_batch.SKILLS_LINE_MAX`, 300 characters): names that do not fit are left out, never cut in the middle.
 - The route error code `bad-hooks` (400) is new: the spec lists only `bad-skill` (the spec's code list takes `bad-hooks`).
 - `found.skills[]` carries `desc` (the spec's route shape lists `{name, source}`): the UI shows the description beside the name, as the approved prototype does.
 - The project and local settings are read from the SPACE folder, as the spec says. The spec's step-0 notes say the space folder's `.claude/settings.local.json` does not load when the agent's `cwd` is a task folder, so a hook listed from that file may not run; the list therefore shows what is configured, and «Усі» means only that Deai does not disable anything.
@@ -41,7 +41,7 @@
 | `app/agent_discover.py` (new) | Read-only discovery: hooks of user, project and local settings, plugins with hooks, skills, the «Канвас» mark; every read capped |
 | `app/own_agent.py` (new) | Own-agent recognition: client port to pid (`lsof`), parent chain (`ps`), match against the live `claude` processes of the canvas |
 | `app/spaces.py` | `agent_behaviour_of`, `set_agent_behaviour`: the two fields in the space's registry record |
-| `app/agent_hub.py`, `app/agent_host.py` | the hub's `hooks_off` seam, `behaviour`/`set_behaviour` and `own_agents`; the host's discovery, `hooks_off`, `skills_line` and validation (`app/agent_runner.py` is not edited: A1 built `Deps.hooks_off` and `pid()`) |
+| `app/agent_hub.py`, `app/agent_host.py` | the hub's `hooks_off` seam, `behaviour`/`set_behaviour` and `own_agents`; the host's discovery, `hooks_off`, `skills_line` and validation (`app/agent_runner.py` gets only the hooks flag in its restart check, Task 4; A1 built `Deps.hooks_off` and `pid()`) |
 | `app/agent_routes.py`, `app/serve.py` | `GET`/`POST /api/agent/behaviour`; `_own_agent`, `_own_autosync`, the autosync and hook-beat branches |
 | `app/i18n.js` | the `agb*` strings |
 | `app/agent-behaviour-view.js` (new), `app/agent-views.js`, `app/styles.css` | the two parts (pure markup), their place in `AGENT_SECTION_PARTS`, the `agb-*` classes |
@@ -1991,11 +1991,11 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 4: Session options: hooks, the skills line, the host and the hub
 
-**Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `app/agent_routes.py` (only the status table `CODES`), `tests/test_agent_host.py`. `app/agent_runner.py` is NOT edited. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
+**Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `app/agent_routes.py` (only the status table `CODES`), `app/agent_runner.py` (the hooks flag joins the restart check), `tests/test_agent_host.py`, `tests/test_agent_runner.py` (a new class). `Deps.hooks_off` itself and `pid()` are A1's. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
 
-What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters. What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call) for Task 6.
+What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters; `Chat._changed` / `_restart_if_changed` already stop an idle process whose model, mode or effort changed (the next turn starts a new one with `--resume`). What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call; `own_processes` is the same map) for Task 6; and the runner joins the hooks flag to that restart check (`Chat._hooks_now`, read outside the chat's locks, any doubt means «Вимкнені»; the value the process was started with is kept in `_used['hooks_off']`).
 
-When a change applies follows from the seams: «Хуки» at the next process start of a chat (a new chat at once; an open chat when it is next spawned or respawned with `--resume`), «Скіли» at the next turn of any chat (the line is read for every turn; it is never part of `--append-system-prompt`, which Claude Code records once per conversation). A running turn is never restarted.
+When a change applies: both at the next turn of any chat, a new chat at once. «Хуки» is compared with the flag the process was started with at the start of every turn (and after every turn and every settings call): an idle process with the other flag is stopped and the turn starts a new one with `--resume` (about 3 s once, like a change of model). «Скіли» is read for every turn (the line is never part of `--append-system-prompt`, which Claude Code records once per conversation). A running turn is never restarted for either.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2052,7 +2052,8 @@ class Hooks(base.Base):
         (argv,) = self.argvs()
         self.assertNotIn('--settings', argv)
         self.assertNotIn('disableAllHooks', ' '.join(argv))
-        self.assertEqual(asked, ['s'])
+        self.assertTrue(asked)
+        self.assertEqual(set(asked), {'s'}, 'питають лише про цей простір')
 
     def test_off_in_the_space_sends_disable_all_hooks(self):
         hub = self.make()
@@ -2070,7 +2071,8 @@ class Hooks(base.Base):
             raise RuntimeError('x')
         self.host.hooks_off = boom
         self.one_turn(hub)
-        self.assertEqual(asked, ['s'], 'збійна функція справді була спробувана (інакше тест нічого не доводить)')
+        self.assertTrue(asked, 'збійна функція справді була спробувана (інакше тест нічого не доводить)')
+        self.assertEqual(set(asked), {'s'}, 'питають лише про цей простір')
         self.assertEqual(self.settings(self.argvs()[0]), OFF)
 
     def test_only_false_turns_the_hooks_on(self):
@@ -2094,6 +2096,27 @@ class Hooks(base.Base):
         self.assertEqual(self.settings(first), OFF)
         self.assertNotIn('--settings', second)
         self.assertEqual(second[second.index('--resume') + 1], SID)
+
+    def test_an_idle_chat_takes_the_change_at_its_next_message_in_both_directions(self):
+        hub = self.make('turn_text')
+        self.host.hooks_off = lambda space: False
+        self.one_turn(hub)
+        chat = self.chat_of('s', 't')
+        pid = chat.pid()
+        self.assertTrue(pid)
+        self.host.hooks_off = lambda space: True                   # дизайнер обрав «Вимкнені», а процес чату живий і простоює
+        self.one_turn(hub)
+        self.assertTrue(base.wait_for(lambda: chat.pid() != pid), 'старий процес зупинено')
+        first, second = self.argvs()
+        self.assertNotIn('--settings', first)
+        self.assertEqual(self.settings(second), OFF)
+        self.assertEqual(second[second.index('--resume') + 1], SID)
+        evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
+        self.assertEqual([e for e in evs if e['type'] == 'error'], [], 'зупинка заради нових прапорів не помилка')
+        self.host.hooks_off = lambda space: False
+        self.one_turn(hub)
+        self.assertEqual(len(self.argvs()), 3)
+        self.assertNotIn('--settings', self.argvs()[2])
 
     def test_a_running_turn_is_never_restarted_for_the_change(self):
         hub = self.make('long')
@@ -2411,13 +2434,150 @@ if __name__ == '__main__':
 ```
 
 
+The runner test of the same behaviour (the class goes before `Config`; the fixtures are those of `Harness`, nothing new):
+
+**Edit 44: `tests/test_agent_runner.py`**
+
+Find (exactly once):
+
+```python
+class Config(unittest.TestCase):
+```
+
+Replace with:
+
+```python
+class HooksChange(unittest.TestCase):
+    """«Хуки» — прапор процесу, тож зміну вибору підхоплює той самий механізм, що й модель, режим і рівень міркування: простій процес із чужими прапорами
+    зупиняється, а хід, що починається, запускає новий з `--resume`. Хід, що йде, ніколи не перезапускається."""
+
+    def test_a_change_reaches_an_idle_process_at_the_next_turn_in_both_directions(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        pid = h.chat._stream.pid
+        self.assertNotIn('--settings', h.argvs()[0])
+        h.deps.hooks_off = lambda: True                                        # дизайнер обрав «Вимкнені», поки процес простоює
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertFalse(alive(pid), 'старий процес зупинено')
+        self.assertEqual((len(h.argvs()), h.flag('--settings'), h.flag('--resume')), (2, '{"disableAllHooks":true}', SID))
+        self.assertEqual(h.of('error'), [], 'зупинка заради нових прапорів не помилка')
+        h.deps.hooks_off = lambda: False
+        h.go('three')
+        self.assertTrue(h.wait_kind('turn_end', 3))
+        self.assertEqual((len(h.argvs()), h.flag('--settings'), h.flag('--resume')), (3, None, SID))
+        self.assertEqual(h.of('error'), [])
+
+    def test_no_change_means_one_process(self):
+        h = Harness(self, 'two_turns', hooks_off=True)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        pid = h.chat._stream.pid
+        h.deps.hooks_off = lambda: True                                        # вибір читається знову, але той самий: прапори не змінились
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.chat._stream.pid), (1, pid))
+
+    def test_a_change_during_a_running_turn_waits_for_its_end(self):
+        h = Harness(self, 'long', hooks_off=True)
+        h.open()
+        h.go()
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        h.deps.hooks_off = lambda: False
+        h.chat._restart_if_changed()                                           # те, що робить кожен виклик налаштувань і кінець ходу
+        self.assertTrue(alive(pid), 'хід, що йде, не перезапускається')
+        self.assertEqual(h.chat.state, 'running')
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--settings')), (2, None))
+
+    def test_a_setting_that_cannot_be_read_while_the_hooks_are_on_turns_them_off_at_the_next_turn(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        asked = []
+
+        def boom():
+            asked.append(1)
+            raise RuntimeError('registry unreadable')
+        h.deps.hooks_off = boom
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(asked, 'збійна функція справді була спробувана')
+        self.assertEqual((len(h.argvs()), h.flag('--settings')), (2, '{"disableAllHooks":true}'))
+
+    def test_the_setting_is_never_read_under_a_lock_of_the_chat_and_a_slow_one_blocks_nothing(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        free, calls, inside = [], [], threading.Event()
+        slow = {'on': False}
+
+        def probe(lock):
+            got = []
+
+            def take():
+                ok = lock.acquire(timeout=0.5)
+                got.append(ok)
+                if ok:
+                    lock.release()
+            t = threading.Thread(target=take)
+            t.start()
+            t.join(2)
+            return got == [True]
+
+        def watched():
+            calls.append(1)
+            free.append((probe(h.chat._lock), probe(h.chat._elock)))           # чужий потік бере замок: якщо його тримає той, хто питає, — не візьме
+            if slow['on']:
+                inside.set()
+                time.sleep(0.8)
+            return True
+        h.deps.hooks_off = watched
+        slow['on'] = True
+        t = threading.Thread(target=lambda: h.go('two'), daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(5))
+        t0 = time.monotonic()
+        h.chat.pid()
+        h.chat.cancel()
+        self.assertLess(time.monotonic() - t0, 0.4, 'повільне читання вибору не тримає ні pid(), ні cancel()')
+        t.join(10)
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(calls)
+        self.assertTrue(all(a and b for a, b in free), free)
+
+    def test_a_model_change_and_a_hooks_change_together_give_one_new_process(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.hooks_off = lambda: True
+        self.assertEqual(h.chat.set_config('model', 'haiku'), {'held': False})
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--model'), h.flag('--settings')), (2, 'haiku', '{"disableAllHooks":true}'))
+
+
+class Config(unittest.TestCase):
+```
+
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-HOME="$(mktemp -d)" python3 -B -m unittest tests.test_agent_behaviour_hub tests.test_agent_behaviour_host
+HOME="$(mktemp -d)" python3 -B -m unittest tests.test_agent_behaviour_hub tests.test_agent_behaviour_host tests.test_agent_runner.HooksChange
 ```
 
-Expected: failures and errors (`own_agents` and `behaviour` do not exist; `hooks_off` still returns `True` for everything; `skills_line` still returns `''`).
+Expected: failures and errors (`own_agents` and `behaviour` do not exist; `hooks_off` still returns `True` for everything; `skills_line` still returns `''`; an idle process is not restarted when the hooks choice changes: `HooksChange` shows three failures, the hub test one).
 
 - [ ] **Step 3: The hub**
 
@@ -2675,6 +2835,129 @@ Replace with:
          'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
 ```
 
+**The runner.** «Хуки» is a flag of the process, so the runner treats it like the model, the mode and the effort: at the start of a turn (and after every turn, and after every settings call) it compares the choice with what the process was started with, and an idle process started with the other flag is stopped; the turn then starts a new one with `--resume`. The choice is read OUTSIDE the chat's locks (it comes from the disk), and any doubt means «Вимкнені». A running turn is never restarted. Edits 45 to 49 are the runner, Edit 50 makes `own_processes` the same map as `own_agents`:
+
+**Edit 45: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+            used = self._flags_for()
+            resume = self.spec.session_id
+```
+
+Replace with:
+
+```python
+            used = self._flags_for()
+            off = self._hooks_now()           # ОДИН виклик: і прапор процесу, і те, з чим його порівняють на наступному ході (поза замками: читає реєстр з диска)
+            used['hooks_off'] = off
+            resume = self.spec.session_id
+```
+
+**Edit 46: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+hooks_off=bool(self.deps.hooks_off()), append_prompt
+```
+
+Replace with:
+
+```python
+hooks_off=off, append_prompt
+```
+
+**Edit 47: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+    def _changed(self):
+```
+
+Replace with:
+
+```python
+    def _hooks_now(self):
+        """Чи вимкнені хуки зараз: що б не сталося з читанням вибору — вимкнені (будь-яка непевність означає «вимкнені»). Викликається ПОЗА `_lock` і
+        `_elock`: вибір читається з диска."""
+        try:
+            return bool(self.deps.hooks_off())
+        except Exception:  # noqa: BLE001 — збій читання не вмикає хуки
+            return True
+
+    def _changed(self):
+```
+
+**Edit 48: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+    def _restart_if_changed(self):
+        """Простій процес із чужими прапорами зупиняється; новий запуститься з `--resume` на наступному ході."""
+        with self._lock:
+            s = self._stream
+            stale = s is not None and self._changed() and self.state == 'idle'
+        if stale:
+            self._stop_process(only=s)
+```
+
+Replace with:
+
+```python
+    def _restart_if_changed(self):
+        """Простій процес із чужими прапорами (модель, режим, рівень міркування чи хуки) зупиняється; новий запуститься з `--resume` на наступному ході."""
+        off = self._hooks_now()
+        with self._lock:
+            s = self._stream
+            stale = s is not None and (self._changed() or self._used.get('hooks_off') != off) and self.state == 'idle'
+        if stale:
+            self._stop_process(only=s)
+```
+
+**Edit 49: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+        agent_stream.user_line(content)       # хибний вміст — `ValueError` ДО зміни стану
+```
+
+Replace with:
+
+```python
+        agent_stream.user_line(content)       # хибний вміст — `ValueError` ДО зміни стану
+        self._restart_if_changed()            # зміна вибору «Хуки» чи налаштувань доходить до простого процесу на цьому ході: новий запуститься з `--resume`
+```
+
+**Edit 50: `app/agent_hub.py`**
+
+Find (exactly once):
+
+```python
+    def own_processes(self):
+        """Живі процеси `claude`, які запустив цей канвас: `{pid: {space, task, running}}`, щоразу ЗАНОВО (pid живе доти, доки живий процес; у кеші
+        лишився б чужий pid). `running` — у задачі йде хід. Для упізнавання власного агента за процесом клієнта (план A5)."""
+        with self._lock:
+            out = {}
+            for e in self._entries.values():
+                pid = e.chat.pid() if e.chat is not None else None
+                if pid:
+                    out[pid] = {'space': e.space, 'task': e.task, 'running': (e.space, e.task) in self._running}
+            return out
+```
+
+Replace with:
+
+```python
+    def own_processes(self):
+        """Те саме, що `own_agents` (одна мапа живих процесів `claude`: pid → `{space, task, running}`)."""
+        return self.own_agents()
+```
+
 - [ ] **Step 5: Run the new tests and the A1/A2 suites they touch**
 
 ```bash
@@ -2687,17 +2970,17 @@ Expected: `OK`. The A1 and A2 tests pin the default («Вимкнені»: the `
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
-python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
 ```
 
-Expected: every line `killed`, then `rows: 21, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 28, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
 ```bash
 git add -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills choice reaches the claude flags and every turn's prompt" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py app/agent_hub.py app/agent_host.py app/agent_routes.py tests/test_agent_host.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): hooks and skills choice reaches the claude flags and every turn's prompt" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- tests/test_agent_behaviour_hub.py tests/test_agent_behaviour_host.py app/agent_hub.py app/agent_host.py app/agent_routes.py app/agent_runner.py tests/test_agent_host.py tests/test_agent_runner.py
 ```
 
 
@@ -2927,14 +3210,14 @@ class Chat(Machine):
         self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'skills': ['alpha']})
         self.start()
         self.turn('one')
-        self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'all', 'skills': ['beta', 'alpha']})
+        self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'skills': ['beta', 'alpha']})
         self.turn('two')
         self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'skills': []})
         self.turn('three')
         self.assertEqual(self.blocks(0), ['Use these skills for this work: alpha.', 'one'])
         self.assertEqual(self.blocks(1), ['Use these skills for this work: beta, alpha.', 'two'])
         self.assertEqual(self.blocks(2), ['three'])
-        self.assertEqual(len(self.rows('argv')), 1, 'процес не перезапускався: хуки лишились такими, з якими він стартував')
+        self.assertEqual(len(self.rows('argv')), 1, 'процес не перезапускався: зміна лише скілів його не чіпає, хуки лишились такими, з якими він стартував')
         self.assertEqual(self.flag(self.rows('argv')[0], '--settings'), '{"disableAllHooks":true}')
 ```
 
@@ -4773,8 +5056,8 @@ Replace with:
   no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (every hook your Claude Code would run in the terminal runs); in «Усі» the section lists what
   will run, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
   the skills your Claude Code loads, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
-  stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks reaches a chat when its process next starts (a new
-  chat takes it at once); a change of skills reaches the next message of an open chat. Deai only reads those files and never changes them.
+  stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks or of skills reaches a chat at its next message (a new
+  chat takes it at once); a running turn is never restarted. Deai only reads those files and never changes them.
 - **The canvas knows its own agent.** A hook that runs inside a canvas agent and calls `/api/autosync` is applied to the agent's task, not to the task open on screen
   (and is skipped while the turn-end sync covers it); a hook beat from a canvas agent is no longer taken for an agent in your own window. Recognised by the process of
   the caller (a descendant of a `claude` process the canvas started) on macOS and Linux; where it cannot be recognised, nothing changes.
@@ -4794,7 +5077,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 206, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 213, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -4823,7 +5106,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 | «Скіли»: list with description and source, switched-on first, search, count | Task 8 |
 | One line in the agent-mode text, names cleaned and capped | Tasks 1, 4 |
 | Storage next to the way in the registry record, per designer | Task 1 |
-| Hooks: a new chat at once, an open chat at its next process start, a running turn never restarted; skills: the next turn | Task 4 (`hooks_off` seam read at process start, `skills_line` read every turn) |
+| Hooks and skills: a new chat at once, an open chat at its next turn (the hooks flag is compared at the start of every turn and an idle process with the other flag is restarted with `--resume`; the skills line is read every turn), a running turn never restarted | Task 4 (`Chat._hooks_now` and `_restart_if_changed`, `skills_line` read every turn) |
 | Routes under the UI token; `bad-skill` 400 | Task 5 |
 | Tests: unit per module, HTTP, live with the recorded flags and prompt lines of the fake `claude`, recognition with a real child process | Tasks 1 to 6, 10 |
 
@@ -4963,6 +5246,13 @@ _ROWS += [
     ('hub-code-drops-skills-full', 'app/agent_hub.py', "('bad-hooks', 'bad-skill', 'skills-full')", "('bad-hooks', 'bad-skill')", P(HUB)),
     ('hub-own-always-idle', 'app/agent_hub.py', "'running': (e.space, e.task) in running}", "'running': False}", P(HUB)),
     ('hub-own-dead-listed', 'app/agent_hub.py', "            if pid:\n                out[pid]", "            if True:\n                out[pid]", P(HUB)),
+    ('runner-hooks-stale-branch-removed', 'app/agent_runner.py', " or self._used.get('hooks_off') != off", '', P('test_agent_runner')),
+    ('runner-hooks-turn-does-not-restart', 'app/agent_runner.py', "        self._restart_if_changed()            # зміна вибору «Хуки» чи налаштувань доходить до простого процесу на цьому ході: новий запуститься з `--resume`\n", '', P('test_agent_runner')),
+    ('runner-hooks-idle-ignored', 'app/agent_runner.py', "_used.get('hooks_off') != off) and self.state == 'idle'", "_used.get('hooks_off') != off) and (self.state == 'idle' or self._used.get('hooks_off') != off)", P('test_agent_runner')),
+    ('runner-hooks-used-not-stored', 'app/agent_runner.py', "            used['hooks_off'] = off\n", '', P('test_agent_runner')),
+    ('runner-hooks-error-means-on', 'app/agent_runner.py', "збій читання не вмикає хуки\n            return True", "збій читання не вмикає хуки\n            return False", P('test_agent_runner')),
+    ('runner-hooks-read-under-lock', 'app/agent_runner.py', "        off = self._hooks_now()\n        with self._lock:\n            s = self._stream\n", "        with self._lock:\n            off = self._hooks_now()\n            s = self._stream\n", P('test_agent_runner')),
+    ('hub-own-processes-not-the-same-map', 'app/agent_hub.py', "        return self.own_agents()\n", "        return {}\n", P('test_agent_hub')),
     ('host-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", P(HOST)),
     ('host-skills-line-failure-raises', 'app/agent_host.py', "agent_behaviour.skills_line(self.skills_on(space))\n        except Exception:  # noqa: BLE001\n            return ''", "agent_behaviour.skills_line(self.skills_on(space))\n        except ZeroDivisionError:  # noqa: BLE001\n            return ''", P(HOST)),
     ('host-skills-in-system-prompt', 'app/agent_host.py', "        return text + ('\\n\\n' + guide if guide else '')", "        return text + ('\\n\\n' + guide if guide else '') + self.skills_line(space)", P(HOST)),
@@ -5297,6 +5587,13 @@ if __name__ == '__main__':
 | `hub-code-drops-skills-full` | `app/agent_hub.py` | `('bad-hooks', 'bad-skill', 'skills-full')` | `test_agent_behaviour_hub.py` |
 | `hub-own-always-idle` | `app/agent_hub.py` | `'running': (e.space, e.task) in running}` | `test_agent_behaviour_hub.py` |
 | `hub-own-dead-listed` | `app/agent_hub.py` | `if pid: out[pid]` | `test_agent_behaviour_hub.py` |
+| `runner-hooks-stale-branch-removed` | `app/agent_runner.py` | `or self._used.get('hooks_off') != off` | `test_agent_runner.py` |
+| `runner-hooks-turn-does-not-restart` | `app/agent_runner.py` | `self._restart_if_changed()` in `run_turn` | `test_agent_runner.py` |
+| `runner-hooks-idle-ignored` | `app/agent_runner.py` | `and self.state == 'idle'` (the hooks branch also restarts a running turn) | `test_agent_runner.py` |
+| `runner-hooks-used-not-stored` | `app/agent_runner.py` | `used['hooks_off'] = off` | `test_agent_runner.py` |
+| `runner-hooks-error-means-on` | `app/agent_runner.py` | `except Exception: return True` in `_hooks_now` | `test_agent_runner.py` |
+| `runner-hooks-read-under-lock` | `app/agent_runner.py` | `off = self._hooks_now()` moved under `_lock` | `test_agent_runner.py` |
+| `hub-own-processes-not-the-same-map` | `app/agent_hub.py` | `return self.own_agents()` | `test_agent_hub.py` |
 | `host-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `test_agent_behaviour_host.py` |
 | `host-skills-line-failure-raises` | `app/agent_host.py` | `agent_behaviour.skills_line(self.skills_on(space)) except Exception: …` | `test_agent_behaviour_host.py` |
 | `host-skills-in-system-prompt` | `app/agent_host.py` | `return text + ('\n\n' + guide if guide else '')` | `test_agent_behaviour_host.py` |

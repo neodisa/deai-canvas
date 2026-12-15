@@ -447,6 +447,127 @@ class Turns(unittest.TestCase):
         self.assertEqual((h.flag('--resume'), h.spec.session_id, h.chat.state), (SID, SID, 'idle'))
 
 
+class HooksChange(unittest.TestCase):
+    """«Хуки» — прапор процесу, тож зміну вибору підхоплює той самий механізм, що й модель, режим і рівень міркування: простій процес із чужими прапорами
+    зупиняється, а хід, що починається, запускає новий з `--resume`. Хід, що йде, ніколи не перезапускається."""
+
+    def test_a_change_reaches_an_idle_process_at_the_next_turn_in_both_directions(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        pid = h.chat._stream.pid
+        self.assertNotIn('--settings', h.argvs()[0])
+        h.deps.hooks_off = lambda: True                                        # дизайнер обрав «Вимкнені», поки процес простоює
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertFalse(alive(pid), 'старий процес зупинено')
+        self.assertEqual((len(h.argvs()), h.flag('--settings'), h.flag('--resume')), (2, '{"disableAllHooks":true}', SID))
+        self.assertEqual(h.of('error'), [], 'зупинка заради нових прапорів не помилка')
+        h.deps.hooks_off = lambda: False
+        h.go('three')
+        self.assertTrue(h.wait_kind('turn_end', 3))
+        self.assertEqual((len(h.argvs()), h.flag('--settings'), h.flag('--resume')), (3, None, SID))
+        self.assertEqual(h.of('error'), [])
+
+    def test_no_change_means_one_process(self):
+        h = Harness(self, 'two_turns', hooks_off=True)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        pid = h.chat._stream.pid
+        h.deps.hooks_off = lambda: True                                        # вибір читається знову, але той самий: прапори не змінились
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.chat._stream.pid), (1, pid))
+
+    def test_a_change_during_a_running_turn_waits_for_its_end(self):
+        h = Harness(self, 'long', hooks_off=True)
+        h.open()
+        h.go()
+        self.assertTrue(h.wait_kind('line', 3))
+        pid = h.chat._stream.pid
+        h.deps.hooks_off = lambda: False
+        h.chat._restart_if_changed()                                           # те, що робить кожен виклик налаштувань і кінець ходу
+        self.assertTrue(alive(pid), 'хід, що йде, не перезапускається')
+        self.assertEqual(h.chat.state, 'running')
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--settings')), (2, None))
+
+    def test_a_setting_that_cannot_be_read_while_the_hooks_are_on_turns_them_off_at_the_next_turn(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        asked = []
+
+        def boom():
+            asked.append(1)
+            raise RuntimeError('registry unreadable')
+        h.deps.hooks_off = boom
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(asked, 'збійна функція справді була спробувана')
+        self.assertEqual((len(h.argvs()), h.flag('--settings')), (2, '{"disableAllHooks":true}'))
+
+    def test_the_setting_is_never_read_under_a_lock_of_the_chat_and_a_slow_one_blocks_nothing(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        free, calls, inside = [], [], threading.Event()
+        slow = {'on': False}
+
+        def probe(lock):
+            got = []
+
+            def take():
+                ok = lock.acquire(timeout=0.5)
+                got.append(ok)
+                if ok:
+                    lock.release()
+            t = threading.Thread(target=take)
+            t.start()
+            t.join(2)
+            return got == [True]
+
+        def watched():
+            calls.append(1)
+            free.append((probe(h.chat._lock), probe(h.chat._elock)))           # чужий потік бере замок: якщо його тримає той, хто питає, — не візьме
+            if slow['on']:
+                inside.set()
+                time.sleep(0.8)
+            return True
+        h.deps.hooks_off = watched
+        slow['on'] = True
+        t = threading.Thread(target=lambda: h.go('two'), daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(5))
+        t0 = time.monotonic()
+        h.chat.pid()
+        h.chat.cancel()
+        self.assertLess(time.monotonic() - t0, 0.4, 'повільне читання вибору не тримає ні pid(), ні cancel()')
+        t.join(10)
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(calls)
+        self.assertTrue(all(a and b for a, b in free), free)
+
+    def test_a_model_change_and_a_hooks_change_together_give_one_new_process(self):
+        h = Harness(self, 'two_turns', hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.hooks_off = lambda: True
+        self.assertEqual(h.chat.set_config('model', 'haiku'), {'held': False})
+        h.go('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual((len(h.argvs()), h.flag('--model'), h.flag('--settings')), (2, 'haiku', '{"disableAllHooks":true}'))
+
+
 class Config(unittest.TestCase):
     def test_a_changed_value_respawns_with_resume_and_new_flags_only_when_it_changed(self):
         h = Harness(self, 'two_turns')

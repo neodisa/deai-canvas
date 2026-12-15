@@ -48,7 +48,8 @@ class Hooks(base.Base):
         (argv,) = self.argvs()
         self.assertNotIn('--settings', argv)
         self.assertNotIn('disableAllHooks', ' '.join(argv))
-        self.assertEqual(asked, ['s'])
+        self.assertTrue(asked)
+        self.assertEqual(set(asked), {'s'}, 'питають лише про цей простір')
 
     def test_off_in_the_space_sends_disable_all_hooks(self):
         hub = self.make()
@@ -66,7 +67,8 @@ class Hooks(base.Base):
             raise RuntimeError('x')
         self.host.hooks_off = boom
         self.one_turn(hub)
-        self.assertEqual(asked, ['s'], 'збійна функція справді була спробувана (інакше тест нічого не доводить)')
+        self.assertTrue(asked, 'збійна функція справді була спробувана (інакше тест нічого не доводить)')
+        self.assertEqual(set(asked), {'s'}, 'питають лише про цей простір')
         self.assertEqual(self.settings(self.argvs()[0]), OFF)
 
     def test_only_false_turns_the_hooks_on(self):
@@ -90,6 +92,27 @@ class Hooks(base.Base):
         self.assertEqual(self.settings(first), OFF)
         self.assertNotIn('--settings', second)
         self.assertEqual(second[second.index('--resume') + 1], SID)
+
+    def test_an_idle_chat_takes_the_change_at_its_next_message_in_both_directions(self):
+        hub = self.make('turn_text')
+        self.host.hooks_off = lambda space: False
+        self.one_turn(hub)
+        chat = self.chat_of('s', 't')
+        pid = chat.pid()
+        self.assertTrue(pid)
+        self.host.hooks_off = lambda space: True                   # дизайнер обрав «Вимкнені», а процес чату живий і простоює
+        self.one_turn(hub)
+        self.assertTrue(base.wait_for(lambda: chat.pid() != pid), 'старий процес зупинено')
+        first, second = self.argvs()
+        self.assertNotIn('--settings', first)
+        self.assertEqual(self.settings(second), OFF)
+        self.assertEqual(second[second.index('--resume') + 1], SID)
+        evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
+        self.assertEqual([e for e in evs if e['type'] == 'error'], [], 'зупинка заради нових прапорів не помилка')
+        self.host.hooks_off = lambda space: False
+        self.one_turn(hub)
+        self.assertEqual(len(self.argvs()), 3)
+        self.assertNotIn('--settings', self.argvs()[2])
 
     def test_a_running_turn_is_never_restarted_for_the_change(self):
         hub = self.make('long')

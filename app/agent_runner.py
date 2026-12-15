@@ -276,9 +276,11 @@ class Chat:
             with self._lock:
                 self._cfg_path = cfg_path     # ОДРАЗУ після запису: збій далі не лишає файл із живим секретом
             used = self._flags_for()
+            off = self._hooks_now()           # ОДИН виклик: і прапор процесу, і те, з чим його порівняють на наступному ході (поза замками: читає реєстр з диска)
+            used['hooks_off'] = off
             resume = self.spec.session_id
             flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
-                                             hooks_off=bool(self.deps.hooks_off()), append_prompt=self.deps.system_prompt())
+                                             hooks_off=off, append_prompt=self.deps.system_prompt())
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -375,15 +377,24 @@ class Chat:
             self._restart_if_changed()
         return {'held': held}
 
+    def _hooks_now(self):
+        """Чи вимкнені хуки зараз: що б не сталося з читанням вибору — вимкнені (будь-яка непевність означає «вимкнені»). Викликається ПОЗА `_lock` і
+        `_elock`: вибір читається з диска."""
+        try:
+            return bool(self.deps.hooks_off())
+        except Exception:  # noqa: BLE001 — збій читання не вмикає хуки
+            return True
+
     def _changed(self):
         """Бажане значення відрізняється від прапорів живого процесу."""
         return any(self._want.get(k, self._used.get(k)) != self._used.get(k) for k in CONFIG_KEYS)
 
     def _restart_if_changed(self):
-        """Простій процес із чужими прапорами зупиняється; новий запуститься з `--resume` на наступному ході."""
+        """Простій процес із чужими прапорами (модель, режим, рівень міркування чи хуки) зупиняється; новий запуститься з `--resume` на наступному ході."""
+        off = self._hooks_now()
         with self._lock:
             s = self._stream
-            stale = s is not None and self._changed() and self.state == 'idle'
+            stale = s is not None and (self._changed() or self._used.get('hooks_off') != off) and self.state == 'idle'
         if stale:
             self._stop_process(only=s)
 
@@ -502,6 +513,7 @@ class Chat:
     def run_turn(self, content, on_end=None):
         """Почати хід у фоні. `content` — текст чи блоки `text`/`image` (base64). `Busy`, коли чат не вільний. `on_end(stopReason)` — по завершенні."""
         agent_stream.user_line(content)       # хибний вміст — `ValueError` ДО зміни стану
+        self._restart_if_changed()            # зміна вибору «Хуки» чи налаштувань доходить до простого процесу на цьому ході: новий запуститься з `--resume`
         with self._elock:
             with self._lock:
                 if self.state != 'idle':

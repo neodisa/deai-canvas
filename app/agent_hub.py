@@ -972,15 +972,8 @@ class Hub:
         return [{'space': s, 'task': t} for s, t in sorted(keys)]
 
     def own_processes(self):
-        """Живі процеси `claude`, які запустив цей канвас: `{pid: {space, task, running}}`, щоразу ЗАНОВО (pid живе доти, доки живий процес; у кеші
-        лишився б чужий pid). `running` — у задачі йде хід. Для упізнавання власного агента за процесом клієнта (план A5)."""
-        with self._lock:
-            out = {}
-            for e in self._entries.values():
-                pid = e.chat.pid() if e.chat is not None else None
-                if pid:
-                    out[pid] = {'space': e.space, 'task': e.task, 'running': (e.space, e.task) in self._running}
-            return out
+        """Те саме, що `own_agents` (одна мапа живих процесів `claude`: pid → `{space, task, running}`)."""
+        return self.own_agents()
 
     def update_when_idle(self, cb):
         """«Оновити, коли закінчать»: `cb` піде, щойно не лишиться ні ходу, ні черги (одразу, коли їх нема)."""
