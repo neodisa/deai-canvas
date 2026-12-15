@@ -1993,7 +1993,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/test_agent_behaviour_hub.py`, `tests/test_agent_behaviour_host.py`; modify `app/agent_hub.py`, `app/agent_host.py`, `app/agent_routes.py` (only the status table `CODES`), `app/agent_runner.py` (the hooks flag joins the restart check), `tests/test_agent_host.py`, `tests/test_agent_runner.py` (a new class). `Deps.hooks_off` itself and `pid()` are A1's. **Dedicated reviewer:** yes (it decides whether an agent runs the designer's hooks, and what the designer's skills choice puts into a prompt).
 
-What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters; `Chat._changed` / `_restart_if_changed` already stop an idle process whose model, mode or effort changed (the next turn starts a new one with `--resume`). What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call; `own_processes` is the same map) for Task 6; and the runner joins the hooks flag to that restart check (`Chat._hooks_now`, read outside the chat's locks, any doubt means «Вимкнені»; the value the process was started with is kept in `_used['hooks_off']`).
+What the built code already does: `Chat` asks `Deps.hooks_off()` every time a process starts (`agent_runner`, at the `build_flags` call), and `agent_stream.build_flags` turns `True` into `--settings '{"disableAllHooks":true}'` and `False` into no flag at all; the hub's `_chat_of_locked` wires `Deps.hooks_off` to `Hub.hooks_off(space)`, which A1 left as a constant `True`; `Hub._prompt` puts `host.skills_line(space)` first in the prompt of every turn (a failing line means no line) and `agent_batch.build_prompt` holds it under 300 characters; `Chat._changed` / `_restart_if_changed` already stop an idle process whose model, mode or effort changed (the next turn starts a new one with `--resume`). What this task adds: `Hub.hooks_off(space)` answers from the host (the space's stored choice) and falls back to «off» on every doubt; `CanvasHost.skills_line(space)` builds the line from the stored choice and the skills that are still installed; the host reads the user's home through one injectable seam (`user_home`, default `expanduser('~')`), validates a request (`bad-skill` for a name not found on the machine) and returns the choice plus what was found; the hub maps host errors to route codes and lists the live `claude` processes of the canvas (`own_agents`: pid to `{space, task, running}`, built from the processes that are alive at the moment of the call; `own_processes` is the same map) for Task 6; and the runner joins the hooks flag to that restart check (`Chat._hooks_now`, read outside the chat's locks, any doubt means «Вимкнені»; the value the process was started with is kept in `_used['hooks_off']`; the stop for new flags is `_stop_process(only=s, idle_only=True)`, which re-checks under its own lock that the chat is still idle, so a turn that started in the gap between the decision and the stop is never killed).
 
 When a change applies: both at the next turn of any chat, a new chat at once. «Хуки» is compared with the flag the process was started with at the start of every turn (and after every turn and every settings call): an idle process with the other flag is stopped and the turn starts a new one with `--resume` (about 3 s once, like a change of model). «Скіли» is read for every turn (the line is never part of `--append-system-prompt`, which Claude Code records once per conversation). A running turn is never restarted for either.
 
@@ -2567,6 +2567,62 @@ class HooksChange(unittest.TestCase):
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual((len(h.argvs()), h.flag('--model'), h.flag('--settings')), (2, 'haiku', '{"disableAllHooks":true}'))
 
+    def _gate(self, h):
+        """Затримка МІЖ рішенням «процес застарів» і зупинкою: перший виклик `_stop_process` стає на воротах, поки тест не відкриє їх (решта викликів ідуть без затримки)."""
+        at_stop, release, calls = threading.Event(), threading.Event(), []
+        real = h.chat._stop_process
+
+        def gated(*a, **k):
+            calls.append(k)
+            if len(calls) == 1:
+                at_stop.set()
+                release.wait(5)
+            return real(*a, **k)
+        h.chat._stop_process = gated
+        return at_stop, release, calls
+
+    def _a_turn_starts_in_the_gap(self, h, start):
+        """Простій процес, `start` (потік) вирішує його зупинити і стає на воротах; вибір вертається, і на ТОМУ САМОМУ процесі починається хід; ворота відкриваються."""
+        at_stop, release, calls = self._gate(h)
+        stream, pid = h.chat._stream, h.chat._stream.pid
+        t = threading.Thread(target=start, daemon=True)
+        t.start()
+        self.assertTrue(at_stop.wait(5), 'рішення «зупинити» було прийняте')
+        return stream, pid, release, calls, t
+
+    def _the_turn_survives(self, h, stream, pid, release, t):
+        release.set()
+        t.join(5)
+        self.assertIs(h.chat._stream, stream, 'хід, що почався, не втратив свій процес')
+        self.assertEqual(h.chat.state, 'running')
+        self.assertTrue(alive(pid))
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end', 2), 'хід закінчився сам, а не завис')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle', 5))
+        self.assertEqual((h.of('error'), len(h.argvs())), ([], 1), 'без помилки й без нового процесу')
+
+    def test_a_restart_decided_for_an_idle_process_never_stops_a_turn_that_started_in_the_gap(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('start'), {'op': 'wait'}]]}, hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.hooks_off = lambda: True                                        # вибір змінився: процес застарів
+        stream, pid, release, calls, t = self._a_turn_starts_in_the_gap(h, h.chat._restart_if_changed)
+        h.deps.hooks_off = lambda: False                                       # а тепер вернувся (інший читач бачив інше значення)
+        h.go('two')
+        self._the_turn_survives(h, stream, pid, release, t)
+
+    def test_a_setting_changed_in_the_gap_never_stops_a_turn_that_started_on_the_same_process(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('start'), {'op': 'wait'}]]}, hooks_off=True)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        stream, pid, release, calls, t = self._a_turn_starts_in_the_gap(h, lambda: h.chat.set_config('model', 'haiku'))
+        with h.chat._lock:
+            h.chat._want.clear()                                             
+        h.go('two')
+        self._the_turn_survives(h, stream, pid, release, t)
+
 
 class Config(unittest.TestCase):
 ```
@@ -2915,7 +2971,39 @@ Replace with:
             s = self._stream
             stale = s is not None and (self._changed() or self._used.get('hooks_off') != off) and self.state == 'idle'
         if stale:
-            self._stop_process(only=s)
+            self._stop_process(only=s, idle_only=True)         # між рішенням і зупинкою міг початися хід на тому самому процесі: його не зупиняємо
+```
+
+**Edit 48b: `app/agent_runner.py`**
+
+Find (exactly once):
+
+```python
+    def _stop_process(self, epoch=None, only=None):
+        """Зупинити поточний процес і закрити міст: секрет відкликано, відкриті запити відхилено, реєстр закрито, файл із секретом прибрано (усе під
+        одним замком із відчепленням потоку). Сама зупинка (SIGTERM, пільга, SIGKILL) іде в робочому потоці; його й повертаємо (`None`, коли
+        зупиняти нічого). `epoch`/`only`: зупиняти лише коли чат ще тієї епохи / процес ще той самий (інакше `False`, нічого не чіпаємо)."""
+        with self._lock:                      # «Стоп», хід і закриття можуть зупиняти процес одночасно: другий уже нічого не знайде
+            if (epoch is not None and epoch != self._epoch) or (only is not None and self._stream is not only):
+                return False
+            s, self._stream = self._stream, None
+```
+
+Replace with:
+
+```python
+    def _stop_process(self, epoch=None, only=None, idle_only=False):
+        """Зупинити поточний процес і закрити міст: секрет відкликано, відкриті запити відхилено, реєстр закрито, файл із секретом прибрано (усе під
+        одним замком із відчепленням потоку). Сама зупинка (SIGTERM, пільга, SIGKILL) іде в робочому потоці; його й повертаємо (`None`, коли
+        зупиняти нічого). `epoch`/`only`: зупиняти лише коли чат ще тієї епохи / процес ще той самий (інакше `False`, нічого не чіпаємо).
+        `idle_only` — для зупинки заради нових прапорів: рішення «процес застарів, чат простоює» приймається під замком, а зупинка — після нього, і хід, що
+        встиг початися на тому самому процесі, зупиняти не можна: тут же, під тим самим замком, `False`, коли чат уже не простоює."""
+        with self._lock:                      # «Стоп», хід і закриття можуть зупиняти процес одночасно: другий уже нічого не знайде
+            if (epoch is not None and epoch != self._epoch) or (only is not None and self._stream is not only):
+                return False
+            if idle_only and self.state != 'idle':
+                return False
+            s, self._stream = self._stream, None
 ```
 
 **Edit 49: `app/agent_runner.py`**
@@ -2970,11 +3058,11 @@ Expected: `OK`. The A1 and A2 tests pin the default («Вимкнені»: the `
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
-python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
-python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" --anchors hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
+python3 -B "$MUT/mutate.py" hub-deps-hooks-fixed hub-hooks-fixed hub-hooks-none-source-is-on hub-hooks-failure-opens hub-hooks-truthy-is-on hub-code-passes-unknown hub-code-fallback hub-code-drops-skills-full hub-own-always-idle hub-own-dead-listed runner-hooks-stale-branch-removed runner-hooks-turn-does-not-restart runner-hooks-idle-ignored runner-hooks-used-not-stored runner-hooks-error-means-on runner-hooks-read-under-lock runner-restart-ignores-a-started-turn runner-restart-does-not-ask-for-idle hub-own-processes-not-the-same-map host-skills-line-missing host-skills-line-failure-raises host-skills-in-system-prompt host-nothing-on-reads-disk host-hooks-always-off host-stale-skill-active host-skill-existence-unchecked host-behaviour-unknown-space host-set-unknown-space host-set-skills-bad-names-code host-found-wrong-port
 ```
 
-Expected: every line `killed`, then `rows: 28, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: every line `killed`, then `rows: 30, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step: Commit**
 
@@ -3238,6 +3326,22 @@ class Chat(Machine):
         self.assertEqual(self.blocks(2), ['three'])
         self.assertEqual(len(self.rows('argv')), 1, 'процес не перезапускався: зміна лише скілів його не чіпає, хуки лишились такими, з якими він стартував')
         self.assertEqual(self.flag(self.rows('argv')[0], '--settings'), '{"disableAllHooks":true}')
+
+    def test_a_change_of_hooks_over_http_reaches_the_open_chat_at_its_next_turn_in_both_directions(self):
+        self.start()
+        self.turn('one')
+        self.assertEqual(self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'all'})[0], 200)
+        self.turn('two')
+        self.assertEqual(self.call('POST', '/api/agent/behaviour', {'space': self.sid, 'hooks': 'off'})[0], 200)
+        self.turn('three')
+        argvs = self.rows('argv')
+        self.assertEqual(len(argvs), 3, 'кожна зміна хуків — новий процес на наступному ході')
+        self.assertEqual([self.flag(a, '--settings') for a in argvs], ['{"disableAllHooks":true}', None, '{"disableAllHooks":true}'])
+        self.assertEqual([self.flag(a, '--resume') is not None for a in argvs], [False, True, True], 'другий і третій процеси продовжують розмову')
+        self.assertEqual(self.flag(argvs[1], '--resume'), self.flag(argvs[2], '--resume'))
+        hub = serve._agent(self.port)
+        events = hub.ring(self.sid, 'a', hub.current_chat(self.sid, 'a')).since(0)
+        self.assertEqual([e for e in events if e['type'] == 'error'], [], 'зупинка заради нових прапорів не помилка')
 ```
 
 
@@ -5136,7 +5240,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 214, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 10` (nine tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 216, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5307,10 +5411,12 @@ _ROWS += [
     ('hub-own-dead-listed', 'app/agent_hub.py', "            if pid:\n                out[pid]", "            if True:\n                out[pid]", P(HUB)),
     ('runner-hooks-stale-branch-removed', 'app/agent_runner.py', " or self._used.get('hooks_off') != off", '', P('test_agent_runner')),
     ('runner-hooks-turn-does-not-restart', 'app/agent_runner.py', "        self._restart_if_changed()            # зміна вибору «Хуки» чи налаштувань доходить до простого процесу на цьому ході: новий запуститься з `--resume`\n", '', P('test_agent_runner')),
-    ('runner-hooks-idle-ignored', 'app/agent_runner.py', "_used.get('hooks_off') != off) and self.state == 'idle'", "_used.get('hooks_off') != off) and (self.state == 'idle' or self._used.get('hooks_off') != off)", P('test_agent_runner')),
-    ('runner-hooks-used-not-stored', 'app/agent_runner.py', "            used['hooks_off'] = off\n", '', P('test_agent_runner')),
+    ('runner-hooks-idle-ignored', 'app/agent_runner.py', ["_used.get('hooks_off') != off) and self.state == 'idle'", "            if idle_only and self.state != 'idle':\n                return False\n"], ["_used.get('hooks_off') != off) and (self.state == 'idle' or self._used.get('hooks_off') != off)", ''], P('test_agent_runner')),
+    ('runner-hooks-used-not-stored', 'app/agent_runner.py', "            used['hooks_off'] = off\n", '', P('test_agent_runner.HooksChange')),
     ('runner-hooks-error-means-on', 'app/agent_runner.py', "збій читання не вмикає хуки\n            return True", "збій читання не вмикає хуки\n            return False", P('test_agent_runner')),
     ('runner-hooks-read-under-lock', 'app/agent_runner.py', "        off = self._hooks_now()\n        with self._lock:\n            s = self._stream\n", "        with self._lock:\n            off = self._hooks_now()\n            s = self._stream\n", P('test_agent_runner')),
+    ('runner-restart-ignores-a-started-turn', 'app/agent_runner.py', "            if idle_only and self.state != 'idle':\n                return False\n", '', P('test_agent_runner')),
+    ('runner-restart-does-not-ask-for-idle', 'app/agent_runner.py', "self._stop_process(only=s, idle_only=True)", "self._stop_process(only=s)", P('test_agent_runner')),
     ('hub-own-processes-not-the-same-map', 'app/agent_hub.py', "        return self.own_agents()\n", "        return {}\n", P('test_agent_hub')),
     ('host-skills-line-missing', 'app/agent_host.py', 'return agent_behaviour.skills_line(self.skills_on(space))', "return ''", P(HOST)),
     ('host-skills-line-failure-raises', 'app/agent_host.py', "agent_behaviour.skills_line(self.skills_on(space))\n        except Exception:  # noqa: BLE001\n            return ''", "agent_behaviour.skills_line(self.skills_on(space))\n        except ZeroDivisionError:  # noqa: BLE001\n            return ''", P(HOST)),
@@ -5649,10 +5755,12 @@ if __name__ == '__main__':
 | `hub-own-dead-listed` | `app/agent_hub.py` | `if pid: out[pid]` | `test_agent_behaviour_hub.py` |
 | `runner-hooks-stale-branch-removed` | `app/agent_runner.py` | `or self._used.get('hooks_off') != off` | `test_agent_runner.py` |
 | `runner-hooks-turn-does-not-restart` | `app/agent_runner.py` | `self._restart_if_changed()` in `run_turn` | `test_agent_runner.py` |
-| `runner-hooks-idle-ignored` | `app/agent_runner.py` | `and self.state == 'idle'` (the hooks branch also restarts a running turn) | `test_agent_runner.py` |
-| `runner-hooks-used-not-stored` | `app/agent_runner.py` | `used['hooks_off'] = off` | `test_agent_runner.py` |
+| `runner-hooks-idle-ignored` | `app/agent_runner.py` | `and self.state == 'idle'` and the `idle_only` check of `_stop_process`, removed together (the hooks branch also restarts a running turn) | `test_agent_runner.py` |
+| `runner-hooks-used-not-stored` | `app/agent_runner.py` | `used['hooks_off'] = off` (every turn then restarts; the suite takes over two minutes under this mutation, so the row runs the class `HooksChange` only) | `test_agent_runner.py` (`HooksChange`) |
 | `runner-hooks-error-means-on` | `app/agent_runner.py` | `except Exception: return True` in `_hooks_now` | `test_agent_runner.py` |
 | `runner-hooks-read-under-lock` | `app/agent_runner.py` | `off = self._hooks_now()` moved under `_lock` | `test_agent_runner.py` |
+| `runner-restart-ignores-a-started-turn` | `app/agent_runner.py` | the `idle_only` condition of `_stop_process` (a stop for new flags kills a turn that started in the gap) | `test_agent_runner.py` |
+| `runner-restart-does-not-ask-for-idle` | `app/agent_runner.py` | `idle_only=True` in `_restart_if_changed` | `test_agent_runner.py` |
 | `hub-own-processes-not-the-same-map` | `app/agent_hub.py` | `return self.own_agents()` | `test_agent_hub.py` |
 | `host-skills-line-missing` | `app/agent_host.py` | `return agent_behaviour.skills_line(self.skills_on(space))` | `test_agent_behaviour_host.py` |
 | `host-skills-line-failure-raises` | `app/agent_host.py` | `agent_behaviour.skills_line(self.skills_on(space)) except Exception: …` | `test_agent_behaviour_host.py` |

@@ -567,6 +567,62 @@ class HooksChange(unittest.TestCase):
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual((len(h.argvs()), h.flag('--model'), h.flag('--settings')), (2, 'haiku', '{"disableAllHooks":true}'))
 
+    def _gate(self, h):
+        """Затримка МІЖ рішенням «процес застарів» і зупинкою: перший виклик `_stop_process` стає на воротах, поки тест не відкриє їх (решта викликів ідуть без затримки)."""
+        at_stop, release, calls = threading.Event(), threading.Event(), []
+        real = h.chat._stop_process
+
+        def gated(*a, **k):
+            calls.append(k)
+            if len(calls) == 1:
+                at_stop.set()
+                release.wait(5)
+            return real(*a, **k)
+        h.chat._stop_process = gated
+        return at_stop, release, calls
+
+    def _a_turn_starts_in_the_gap(self, h, start):
+        """Простій процес, `start` (потік) вирішує його зупинити і стає на воротах; вибір вертається, і на ТОМУ САМОМУ процесі починається хід; ворота відкриваються."""
+        at_stop, release, calls = self._gate(h)
+        stream, pid = h.chat._stream, h.chat._stream.pid
+        t = threading.Thread(target=start, daemon=True)
+        t.start()
+        self.assertTrue(at_stop.wait(5), 'рішення «зупинити» було прийняте')
+        return stream, pid, release, calls, t
+
+    def _the_turn_survives(self, h, stream, pid, release, t):
+        release.set()
+        t.join(5)
+        self.assertIs(h.chat._stream, stream, 'хід, що почався, не втратив свій процес')
+        self.assertEqual(h.chat.state, 'running')
+        self.assertTrue(alive(pid))
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end', 2), 'хід закінчився сам, а не завис')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle', 5))
+        self.assertEqual((h.of('error'), len(h.argvs())), ([], 1), 'без помилки й без нового процесу')
+
+    def test_a_restart_decided_for_an_idle_process_never_stops_a_turn_that_started_in_the_gap(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('start'), {'op': 'wait'}]]}, hooks_off=False)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.deps.hooks_off = lambda: True                                        # вибір змінився: процес застарів
+        stream, pid, release, calls, t = self._a_turn_starts_in_the_gap(h, h.chat._restart_if_changed)
+        h.deps.hooks_off = lambda: False                                       # а тепер вернувся (інший читач бачив інше значення)
+        h.go('two')
+        self._the_turn_survives(h, stream, pid, release, t)
+
+    def test_a_setting_changed_in_the_gap_never_stops_a_turn_that_started_on_the_same_process(self):
+        h = Harness(self, {'turns': [[scenarios.text('one')], [scenarios.text('start'), {'op': 'wait'}]]}, hooks_off=True)
+        h.open()
+        h.go('one')
+        self.assertTrue(h.wait_kind('turn_end'))
+        stream, pid, release, calls, t = self._a_turn_starts_in_the_gap(h, lambda: h.chat.set_config('model', 'haiku'))
+        with h.chat._lock:
+            h.chat._want.clear()                                             
+        h.go('two')
+        self._the_turn_survives(h, stream, pid, release, t)
+
 
 class Config(unittest.TestCase):
     def test_a_changed_value_respawns_with_resume_and_new_flags_only_when_it_changed(self):

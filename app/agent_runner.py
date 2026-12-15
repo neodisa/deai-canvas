@@ -326,12 +326,16 @@ class Chat:
             self._stoppers = [x for x in self._stoppers if x.is_alive()] + [t]
         return t
 
-    def _stop_process(self, epoch=None, only=None):
+    def _stop_process(self, epoch=None, only=None, idle_only=False):
         """Зупинити поточний процес і закрити міст: секрет відкликано, відкриті запити відхилено, реєстр закрито, файл із секретом прибрано (усе під
         одним замком із відчепленням потоку). Сама зупинка (SIGTERM, пільга, SIGKILL) іде в робочому потоці; його й повертаємо (`None`, коли
-        зупиняти нічого). `epoch`/`only`: зупиняти лише коли чат ще тієї епохи / процес ще той самий (інакше `False`, нічого не чіпаємо)."""
+        зупиняти нічого). `epoch`/`only`: зупиняти лише коли чат ще тієї епохи / процес ще той самий (інакше `False`, нічого не чіпаємо).
+        `idle_only` — для зупинки заради нових прапорів: рішення «процес застарів, чат простоює» приймається під замком, а зупинка — після нього, і хід, що
+        встиг початися на тому самому процесі, зупиняти не можна: тут же, під тим самим замком, `False`, коли чат уже не простоює."""
         with self._lock:                      # «Стоп», хід і закриття можуть зупиняти процес одночасно: другий уже нічого не знайде
             if (epoch is not None and epoch != self._epoch) or (only is not None and self._stream is not only):
+                return False
+            if idle_only and self.state != 'idle':
                 return False
             s, self._stream = self._stream, None
             self._secret.revoke()
@@ -396,7 +400,7 @@ class Chat:
             s = self._stream
             stale = s is not None and (self._changed() or self._used.get('hooks_off') != off) and self.state == 'idle'
         if stale:
-            self._stop_process(only=s)
+            self._stop_process(only=s, idle_only=True)         # між рішенням і зупинкою міг початися хід на тому самому процесі: його не зупиняємо
 
     def _apply_held(self):
         with self._lock:
