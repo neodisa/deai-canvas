@@ -288,6 +288,10 @@ def rec(sid):
 
 
 class Behaviour(base.Env):
+    def setUp(self):
+        super().setUp()
+        os.environ['DEAI_HOME'] = self.deai            # явно: охоронець `test_serve` вимагає власного `DEAI_HOME` у кожному файлі, що пише простори (`Env` його вже ставить і відновлює)
+
     def make(self):
         return spaces.create_space('P', 'space-2', os.path.join(self.home, 'deai-work', 'p'))
 
@@ -1844,7 +1848,7 @@ Replace with:
     Без живих процесів `claude` чи з не-локальним клієнтом — `None` БЕЗ жодного виклику `lsof`/`ps`; інакше не більше двох викликів на запит, кожен не довший за `TIMEOUT_S`."""
 ```
 
-**Edit 27: `tests/test_own_agent.py`** (test only: the real-process tests skip on the same fixed binaries the module runs, never on `PATH`; the code stays as built)
+**Edit 27: `tests/test_own_agent.py`** (test only: the real-process tests skip on the same fixed binaries the module runs, never on `PATH`, and get a 15 s `lsof` timeout; the code stays as built)
 
 Find (exactly once):
 
@@ -1860,6 +1864,7 @@ def _has_bin(name):
 
 
 @unittest.skipUnless(_has_bin('lsof') and _has_bin('ps') and not sys.platform.startswith('win'), 'needs lsof and ps')
+@mock.patch.object(oa, 'TIMEOUT_S', 15.0)      # справжній `lsof` під навантаженням усього набору іноді довший за 2 с — тест не вимірює швидкість
 ```
 
 - [ ] **Step 4: Run the tests**
@@ -1868,7 +1873,7 @@ def _has_bin(name):
 HOME="$(mktemp -d)" python3 -B -m unittest tests.test_own_agent
 ```
 
-Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The docstrings of the module speak of the `claude` process (the three comment edits above; Edit 27 changes only the skip condition of the tests); the word «adapter» survives only in the NAMES of a few built tests, as the wording of the module's author («the process of the agent»), and names no separate adapter program; the scope guard has no pattern for it.
+Expected: `OK` (23 tests). The three tests with a real grandchild process and a real socket are skipped where `lsof` or `ps` is missing (the output says `skipped`); on macOS and Linux they run. The docstrings of the module speak of the `claude` process (the three comment edits above; Edit 27 changes only the skip condition of the tests and gives their real `lsof` call 15 s instead of 2 s: under the load of the whole suite the 2 s once ran out and the grandchild was not found); the word «adapter» survives only in the NAMES of a few built tests, as the wording of the module's author («the process of the agent»), and names no separate adapter program; the scope guard has no pattern for it.
 
 Known limitations, accepted and not changed here: `lsof` runs without `-b` and with a 2 s timeout, so on a stale network mount it can hold one request thread of a threaded server for the timeout (a hang needs `lsof` stuck uninterruptibly); a hook command that double-forks (detaches) is not a descendant any more and is not recognised, and then today's behaviour applies (the call is handled as a call from outside). Without `lsof` or `ps` recognition is silently off.
 
@@ -2006,6 +2011,7 @@ class Hooks(base.Base):
         pid = chat.pid()
         self.host.hooks_off = lambda space: False
         self.assertEqual(chat.pid(), pid)
+        self.assertTrue(base.wait_for(lambda: len(self.argvs()) == 1), 'процес записав свої прапори: старт не повторювався')     # лог фальшивого `claude` з'являється трохи пізніше за pid
         self.assertEqual(len(self.argvs()), 1)
         self.assertEqual(self.turn_state('s', 't', t['id']), 'running')
         hub.cancel('s', 't')
@@ -2152,6 +2158,7 @@ def put(path, text):
 class Host(base.Env):
     def setUp(self):
         super().setUp()
+        os.environ['DEAI_HOME'] = self.deai            # явно: охоронець `test_serve` вимагає власного `DEAI_HOME` у кожному файлі, що пише простори
         self.uh = os.path.join(self.tmp, 'designer')
         self.sid = spaces.create_space('P', 'space-2', os.path.join(self.home, 'deai-work', 'p'))
         self.task_dir = tempfile.mkdtemp(dir=self.tmp)
@@ -3302,7 +3309,7 @@ Replace with:
 ```python
         # Власний агент канваса (A5, спека A3a): хук БЕЗ названої задачі діє на ЗАДАЧУ АГЕНТА, а не на відкриту на екрані. Виклик, що називає задачу
         # (`/t/<id>/…` чи `X-Canvas-Task`, як в MCP-інструмента `sync`), лишається як є: він синкає названу задачу негайно, хто б його не слав.
-        own = self._own_agent() if self._task_override is None else None
+        own = Handler._own_agent(self) if self._task_override is None else None
         if own is not None:
             self._send_json(self._own_autosync(own))
             return
@@ -3321,7 +3328,7 @@ Find (exactly once):
 Replace with:
 
 ```python
-            if (event == 'prompt' or 'prompt' not in agent_state.CLIENTS[client]) and self._own_agent() is None:      # удар власного агента — не зовнішній агент (A8a)
+            if (event == 'prompt' or 'prompt' not in agent_state.CLIENTS[client]) and Handler._own_agent(self) is None:      # удар власного агента — не зовнішній агент (A8a)
 ```
 
 
@@ -4886,12 +4893,12 @@ _ROWS += [
     ('serve-own-agent-never', S, "return own_agent.identify(self.client_address, self.server.server_address[1], a.own_agents())", "return None", P(OWNH)),
     ('serve-own-agent-failure-raises', S, "        except Exception:  # noqa: BLE001\n            return None\n\n    def _own_autosync(self, own):", "        except ZeroDivisionError:\n            return None\n\n    def _own_autosync(self, own):", P(OWNH)),
     ('serve-own-map-cached', S, 'self.server.server_address[1], a.own_agents())', "self.server.server_address[1], a.__dict__.setdefault('_own_cache', a.own_agents()))", P(OWNH)),
-    ('serve-autosync-own-not-routed', S, "own = self._own_agent() if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", P(OWNH)),
-    ('serve-autosync-own-ignores-named-task', S, 'own = self._own_agent() if self._task_override is None else None', 'own = self._own_agent()', P(OWNH)),
+    ('serve-autosync-own-not-routed', S, "own = Handler._own_agent(self) if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", P(OWNH)),
+    ('serve-autosync-own-ignores-named-task', S, 'own = Handler._own_agent(self) if self._task_override is None else None', 'own = Handler._own_agent(self)', P(OWNH)),
     ('serve-own-autosync-running-syncs', S, "        if own['running']:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", "        if False:\n            return {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None}", P(OWNH)),
     ('serve-own-autosync-screen-task', S, "_autosync_task(own['task'], row, own['space'])", "_autosync_task(own['task'], row, None)", P(OWNH)),
     ('serve-own-autosync-no-task', S, "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'no-task', 'ai': None, 'own': True}", "return dict(out, own=True) if isinstance(out, dict) else {'ok': True, 'changed': False, 'reason': 'own-agent', 'ai': None, 'own': True}", P(OWNH)),
-    ('serve-beat-own-recorded', S, "and self._own_agent() is None:      # удар власного агента", ":      # удар власного агента", P(OWNH)),
+    ('serve-beat-own-recorded', S, "and Handler._own_agent(self) is None:      # удар власного агента", ":      # удар власного агента", P(OWNH)),
     ('fake-claude-no-port', 'tests/fixtures/claude/fake_claude.py', "(cfg.get('env') or {}).get('DEAI_PORT', 0)", "(cfg.get('env') or {}).get('DEAI_PT', 0)", P(OWNH, 'test_fake_claude')),
 ]
 
@@ -4971,8 +4978,8 @@ _ROWS += [
     ('live-skills-order', B, "for n in names if isinstance(names, (list, tuple)) else []:\n        c = ", "for n in sorted(names) if isinstance(names, (list, tuple)) else []:\n        c = ", L(2)),
     ('live-default-hooks-on', 'app/agent_hub.py', 'return True if src is None else src(space) is not False', 'return False', L(3)),
     ('live-own-agent-never', S, "return own_agent.identify(self.client_address, self.server.server_address[1], a.own_agents())", "return None", L(4)),
-    ('live-own-autosync-not-routed', S, "own = self._own_agent() if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", L(4)),
-    ('live-own-beat-recorded', S, "and self._own_agent() is None:      # удар власного агента", ":      # удар власного агента", L(4)),
+    ('live-own-autosync-not-routed', S, "own = Handler._own_agent(self) if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", L(4)),
+    ('live-own-beat-recorded', S, "and Handler._own_agent(self) is None:      # удар власного агента", ":      # удар власного агента", L(4)),
     ('live-state-no-retry', V, 'const btn = failed ? ', 'const btn = false ? ', L(5)),
     ('live-state-loading-blank', V, 'const text = esc(tr(failed ? "agbFailed" : "agbLoading"));', 'const text = "";', L(5)),
 ]
@@ -5211,12 +5218,12 @@ if __name__ == '__main__':
 | `serve-own-agent-never` | `app/serve.py` | `return own_agent.identify(self.client_address, self.server.server_add…` | `test_agent_behaviour_own.py` |
 | `serve-own-agent-failure-raises` | `app/serve.py` | `except Exception:  # noqa: BLE001 return None def _own_autosync(self,…` | `test_agent_behaviour_own.py` |
 | `serve-own-map-cached` | `app/serve.py` | `self.server.server_address[1], a.own_agents())` | `test_agent_behaviour_own.py` |
-| `serve-autosync-own-not-routed` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None if o…` | `test_agent_behaviour_own.py` |
-| `serve-autosync-own-ignores-named-task` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None` | `test_agent_behaviour_own.py` |
+| `serve-autosync-own-not-routed` | `app/serve.py` | `own = Handler._own_agent(self) if self._task_override is None else None if o…` | `test_agent_behaviour_own.py` |
+| `serve-autosync-own-ignores-named-task` | `app/serve.py` | `own = Handler._own_agent(self) if self._task_override is None else None` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-running-syncs` | `app/serve.py` | `if own['running']: return {'ok': True, 'changed': False, 'reason': 'o…` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-screen-task` | `app/serve.py` | `_autosync_task(own['task'], row, own['space'])` | `test_agent_behaviour_own.py` |
 | `serve-own-autosync-no-task` | `app/serve.py` | `return dict(out, own=True) if isinstance(out, dict) else {'ok': True,…` | `test_agent_behaviour_own.py` |
-| `serve-beat-own-recorded` | `app/serve.py` | `and self._own_agent() is None:      # удар власного агента` | `test_agent_behaviour_own.py` |
+| `serve-beat-own-recorded` | `app/serve.py` | `and Handler._own_agent(self) is None:      # удар власного агента` | `test_agent_behaviour_own.py` |
 | `fake-claude-no-port` | `tests/fixtures/claude/fake_claude.py` | `(cfg.get('env') or {}).get('DEAI_PORT', 0)` | `test_agent_behaviour_own.py`, `test_fake_claude.py` |
 | `i18n-en-key-missing` | `app/i18n.js` | `agbFailed: 'Could not read',` | `agent-behaviour.test.mjs`, `i18n.test.mjs` |
 | `i18n-uk-key-missing` | `app/i18n.js` | `agbFailed: 'Не вдалося прочитати',` | `agent-behaviour.test.mjs`, `i18n.test.mjs` |
@@ -5286,7 +5293,7 @@ if __name__ == '__main__':
 | `live-skills-order` | `app/agent_behaviour.py` | `for n in names if isinstance(names, (list, tuple)) else []: c =` | `live/agent-behaviour.test.mjs`, live test 2 |
 | `live-default-hooks-on` | `app/agent_hub.py` | `return True if src is None else src(space) is not False` | `live/agent-behaviour.test.mjs`, live test 3 |
 | `live-own-agent-never` | `app/serve.py` | `return own_agent.identify(self.client_address, self.server.server_add…` | `live/agent-behaviour.test.mjs`, live test 4 |
-| `live-own-autosync-not-routed` | `app/serve.py` | `own = self._own_agent() if self._task_override is None else None if o…` | `live/agent-behaviour.test.mjs`, live test 4 |
-| `live-own-beat-recorded` | `app/serve.py` | `and self._own_agent() is None:      # удар власного агента` | `live/agent-behaviour.test.mjs`, live test 4 |
+| `live-own-autosync-not-routed` | `app/serve.py` | `own = Handler._own_agent(self) if self._task_override is None else None if o…` | `live/agent-behaviour.test.mjs`, live test 4 |
+| `live-own-beat-recorded` | `app/serve.py` | `and Handler._own_agent(self) is None:      # удар власного агента` | `live/agent-behaviour.test.mjs`, live test 4 |
 | `live-state-no-retry` | `app/agent-behaviour-view.js` | `const btn = failed ?` | `live/agent-behaviour.test.mjs`, live test 5 |
 | `live-state-loading-blank` | `app/agent-behaviour-view.js` | `const text = esc(tr(failed ? "agbFailed" : "agbLoading"));` | `live/agent-behaviour.test.mjs`, live test 5 |
