@@ -500,7 +500,7 @@ Every POST needs the UI token (A3), except the bridge route (per-chat secret, A3
 | `GET /api/agent/events` | task | SSE (A5) |
 | `POST /api/agent/way` | registry | `{space, way: "inside" | "outside"}` |
 
-Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`; 401 `auth`; 403 `ui-token`, `foreign-origin`, `bridge-secret`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
+Errors use the existing `{ok: false, error}` shape with stable codes and HTTP statuses: 404 `no-chat`, `not-found`; 409 `busy`, `runtime-not-ready`, `updating`; 429 `limit`; 400 `empty`, `bad-config`, `bad-option`, `bad-answer`, `bad-way`, `bad-request` (a JSON body that is not an object); 401 `auth`; 403 `ui-token`, `foreign-origin`, `bridge-secret`; 413 `body-too-large`; 502 `process`. They answer a request. What went wrong inside a running chat travels as an `error` event (A5).
 
 `GET /api/agent/chats` also returns the space's `way`. With no stored value, it is «Тут» when the runtime is ready, otherwise «Зовні» (decision 9).
 
@@ -594,6 +594,7 @@ The designer works on several tasks at once, with Claude Code now and other prov
 - **Self-update during turns.** The updater does not restart the canvas while any turn runs or is queued.
   - «Оновити» then says «Агенти працюють у N задачах» and offers «Оновити, коли закінчать» (the restart waits for the last turn) or «Зупинити й оновити».
   - Automatic update checks never restart over running turns.
+  - While an update is being applied the hub starts nothing: a send answers 409 `updating`, a queued turn waits, and the flag stays set through the restart.
 - **Sleep and wake.** The `claude` process survives sleep. The browser's `EventSource` reconnects and replays from `Last-Event-ID`; nothing is lost while the ring buffer holds it. If the buffer was overrun, the stream sends `reset` and the whole ring (A5); the chat shows what the ring holds, the latest part of the conversation.
 - **A silent agent.** No events for 20 minutes while a turn is `running` (not waiting on an ask) shows «Агент мовчить 20 хв» on the turn with «Зупинити» and «Чекати далі». Nothing is killed automatically.
 
