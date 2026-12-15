@@ -539,8 +539,7 @@ test("16: «Зупинити й оновити», новий процес — т
   await sleep(1500); u.boot = "new-boot";                                                          // діалогове очікування бачить новий процес: сторінку сам НЕ перезавантажує, а ставить той самий тост «Оновити сторінку», що й наглядач
   await page.waitForFunction((txt) => document.querySelector(".ds-toast__text")?.textContent === txt, UK.agmErrToken, { timeout: 20000 });
   const said = await page.evaluate(() => window.__upStatus);
-  assert.ok(said.includes(UK.upInstalled), `статус діалогу «Оновлення встановлено»: ${JSON.stringify(said)}`);
-  assert.ok(!said.includes(UK.upDone), "діалог не каже, що перезавантажує сторінку, якої він не перезавантажує");
+  assert.ok(!said.includes(UK.upDone), `діалог не каже, що перезавантажує сторінку, якої він не перезавантажує: ${JSON.stringify(said)}`);
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => window.__marker), 1, "сторінка сама не перезавантажена");
   assert.match(await page.evaluate(() => localStorage.getItem("deai.agentBack") ?? ""), /другий у черзі/, "текст лежить у сховищі до перезавантаження, яке робить людина");

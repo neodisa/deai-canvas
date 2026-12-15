@@ -36,15 +36,6 @@ test("довідка до `agents`: свій ключ у обох словник
   for (const lang of ["uk", "en"]) for (const k of ["upAgents_why", "upAgents_idle", "upAgents_stop", "upAgents_waiting", "upIdleLate", "upIdleRestarting", "upIdleFailed", "agmAskPerm", "agmAskQuest", "agmAskAway", "agmAskMany", "agmAskGo"]) assert.ok(DICT[lang][k] !== undefined, `${lang}.${k}`);
 });
 
-test("діалог агентів не каже, що перезавантажує сторінку: ключ `upInstalled` є в обох словниках одного типу й відрізняється від `upDone`", () => {
-  for (const lang of ["uk", "en"]) {
-    assert.equal(typeof DICT[lang].upInstalled, "string", lang);
-    assert.notEqual(DICT[lang].upInstalled, DICT[lang].upDone, lang);
-    assert.doesNotMatch(DICT[lang].upInstalled, /перезавант|reload/i, `${lang}: без «перезавантажую»`);
-  }
-  assert.equal(typeof DICT.uk.upInstalled, typeof DICT.en.upInstalled);
-});
-
 test("текст «Агенти працюють у N задачах» — за правилами числівника", () => {
   assert.equal(t("upAgents_why", 1), "Агенти працюють у 1 задачі");
   assert.equal(t("upAgents_why", 2), "Агенти працюють у 2 задачах");
@@ -265,7 +256,8 @@ test("назва задачі для тосту: лише поточний пр�
 test("діалог агентів сторінку сам НЕ перезавантажує: новий процес — «Оновлення встановлено» й той самий тост «Оновити сторінку», що в наглядача; текст лишається в сховищі", () => {
   const fn = /async function agentsUpdate[\s\S]*?\n}\n/.exec(appJs)[0];
   assert.doesNotMatch(fn, /location\.reload\(/);
-  assert.match(fn, /if \(out\.step === 'reload'\) \{ status\(t\('upInstalled'\)\); agmStale\(\); return undefined; \}/);
+  assert.match(fn, /if \(out\.step === 'reload'\) \{ agmStale\(\); return undefined; \}/);
+  assert.doesNotMatch(fn, /upDone/, "діалог агентів не пише «перезавантажую сторінку»: він її не перезавантажує (і закривається одразу, статус не встигав би зʼявитись)");
   assert.match(fn, /agmApplyBack\(agm, true\);/, "текст лишається в сховищі до перезавантаження, яке робить сама людина");
 });
 
