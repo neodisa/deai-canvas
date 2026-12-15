@@ -51,7 +51,7 @@
 | tests | `test_agent_behaviour`, `test_agent_discover`, `test_spaces_behaviour`, `test_own_agent`, `test_agent_behaviour_hub`, `test_agent_behaviour_host`, `test_agent_behaviour_http`, `test_agent_behaviour_own` (Python); `agent-behaviour`, `agent-behaviour-wiring` (node); live `agent-behaviour.test.mjs` |
 | release prep | `CHANGELOG.md` (`## [Unreleased]`) |
 
-Live port band of this plan: `44000`–`44999` (free in the tree), ten separate `*_PORT_BASE` constants (`44000` to `44900`, 100 apart) in `tests/live/agent-behaviour.test.mjs` (plan A3 owns `40000`–`40999`, plan A4 `42000`–`43199`; `tests/live-ports.test.mjs` sees every constant because each is its own `const … PORT_BASE = …;` line, at least 100 apart).
+Live port band of this plan: `44000`–`44999` (free in the tree), eleven separate `*_PORT_BASE` constants (`44000` to `44900`, 100 apart, and `43900` for the last test, because the band is full and plan A4 ends at `43199`) in `tests/live/agent-behaviour.test.mjs` (plan A3 owns `40000`–`40999`, plan A4 `42000`–`43199`; `tests/live-ports.test.mjs` sees every constant because each is its own `const … PORT_BASE = …;` line, at least 100 apart).
 
 ## Task 0: Pre-flight
 
@@ -5103,7 +5103,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Files:** Create `tests/live/agent-behaviour.test.mjs`. **Dedicated reviewer:** no.
 
-Ten tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
+Eleven tests and the guard of the real `~/.deai`, against the fake `claude`, each on its own isolated server (temporary `HOME` and `DEAI_HOME`, through `boot` of `tests/live/_agent-kit.mjs`; `.claude` files are written inside that temporary home; the command is the fake `claude` with `--log` in `DEAI_AGENT_CLAUDE_CMD`, honoured only by isolated servers). What the fake recorded is asserted: its flags (`argv`) and the lines of the prompt it received (`user`), never a recorded session request:
 
 | # | What it proves |
 |---|---|
@@ -5117,6 +5117,7 @@ Ten tests and the guard of the real `~/.deai`, against the fake `claude`, each o
 | 8 | A save fails and the re-read fails too: the hooks segment returns to the value the server holds |
 | 9 | A save of space A is held, Settings moves to space B, a skill click in B is held too, A is released, a second skill is clicked in B: never two B saves in flight at once, A's late answer does not repaint B, and after the release both B clicks are on the server |
 | 10 | A skill name of 80 characters and a description of 300 without spaces, a plugin id of 120 and a hook command of 300: at 1280, 900 and 380 px neither the document nor `.set-main` scrolls sideways |
+| 11 | Two windows of one server, «Усі» in both; the second chooses «Вимкнені»; a click on a skill in the first (stale) window writes the skill and the server keeps `off` |
 
 - [ ] **Step 1: Write the suite**
 
@@ -5133,6 +5134,7 @@ Create `tests/live/agent-behaviour.test.mjs`:
  *   6 скіли не вміщуються в рядок: відмова `skills-full`, перемикач не перекидається, короткий тост
  *   7 останній виграє: два швидкі кліки, читання посеред запису, запізніле читання
  *   5 стани: «Читаю…» поки відповіді нема; збій читання — «Не вдалося прочитати» і «Повторити», після чого розділ з'являється
+ *   11 застаріла вкладка: інша вкладка вимкнула хуки, а клік по скілу в старій їх не вмикає знову
  *   10 довгі слова без пробілів (імʼя й опис скіла, id плагіна, команда хука) не розпирають сторінку налаштувань ні на 1280, ні на 900, ні на 380 пікселів
  */
 import assert from "node:assert/strict";
@@ -5157,6 +5159,7 @@ const RACE_PORT_BASE = 44600;
 const FAIL_PORT_BASE = 44700;
 const SWITCH_PORT_BASE = 44800;
 const LONG_PORT_BASE = 44900;
+const STALE_PORT_BASE = 43900;                                          // смуга 44000–44999 вичерпана (десять баз); 43900 вільна: A4 закінчується на 43199
 
 const UK = DICT.uk;
 let browser;
@@ -5517,10 +5520,10 @@ test("9 запис простору A ще летить, а Налаштуван
 
 test("10 довгі слова без пробілів не розпирають сторінку налаштувань", async (t) => {
   const { server, page } = await boot(t, LONG_PORT_BASE, "turn_text");
-  const pid = `${"p".repeat(117)}@mk`;                                               // 120 символів без пробілів
+  const pid = `${"p".repeat(80)}@${"m".repeat(39)}`;                                  // 120 символів без пробілів (імʼя плагіна — до 80, маркетплейс — до 80)
   skill(server.home, "n".repeat(80), "d".repeat(300));
-  const root = path.join(server.home, ".claude", "plugins", "cache", "mk", "p".repeat(117), "1.0.0");
-  put(path.join(root, ".claude-plugin", "plugin.json"), { name: "p".repeat(117) });
+  const root = path.join(server.home, ".claude", "plugins", "cache", "m".repeat(39), "p".repeat(80), "1.0.0");
+  put(path.join(root, ".claude-plugin", "plugin.json"), { name: "p".repeat(80) });
   put(path.join(root, "hooks", "hooks.json"), { hooks: { Stop: [{ hooks: [{ type: "command", command: "echo" }] }] } });
   put(path.join(server.home, ".claude", "plugins", "installed_plugins.json"), { version: 2, plugins: { [pid]: [{ scope: "user", installPath: root, version: "1.0.0" }] } });
   put(path.join(server.home, ".claude", "settings.json"), { enabledPlugins: { [pid]: true },
@@ -5539,6 +5542,34 @@ test("10 довгі слова без пробілів не розпирають
   assert.deepEqual(page.__errors, []);
 });
 
+test("11 застаріла вкладка: хуки вимкнено в іншому вікні, а клік по скілу в старій вкладці їх не вмикає знову", async (t) => {
+  const { server, page } = await boot(t, STALE_PORT_BASE, "turn_text");
+  seed(server);
+  await openAgentSection(page);
+  await page.locator('[data-agb="hooks"] .ds-seg__item[data-value="all"]').click();
+  const serverHooks = (p, want) => p.waitForFunction(async (w) => (await (await fetch("/api/agent/behaviour?space=studio", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" } })).json()).hooks === w, want, { timeout: 15000 });
+  await serverHooks(page, "all");                                                    // вкладка A обрала «Усі»
+  const context = await browser.newContext({ viewport: VIEW });                      // друге вікно того самого канваса
+  t.after(() => context.close());
+  await quietAgentsOffer(context);
+  const other = await context.newPage();
+  other.__errors = [];
+  other.on("pageerror", (e) => other.__errors.push(String(e.message ?? e)));
+  await other.goto(`${server.url}/app/`);
+  await waitBarReady(other, 15000);
+  await openAgentSection(other);
+  await other.waitForSelector('[data-agb="hooks"] .ds-seg__item[data-value="off"]');
+  await other.locator('[data-agb="hooks"] .ds-seg__item[data-value="off"]').click();
+  await serverHooks(other, "off");
+  assert.equal(await page.locator('[data-agb="hooks"] .ds-seg__item[aria-checked="true"]').getAttribute("data-value"), "all", "вкладка A ще не знає: вона показує «Усі»");
+  await page.locator(`${SEC} [data-agb-skill="gamma"]`).click();                    // клік по скілу в застарілій вкладці
+  await page.waitForFunction(() => document.querySelector('[data-agb="skills"] [data-agb-skill="gamma"]')?.getAttribute("aria-checked") === "true", null, { timeout: 15000 });
+  const got = await getBehaviour(page);
+  assert.deepEqual([got.hooks, got.skills], ["off", ["gamma"]], "скіл записано, а хуки лишились вимкненими");
+  assert.equal(await page.locator('[data-agb="hooks"] .ds-seg__item[aria-checked="true"]').getAttribute("data-value"), "off", "після запису й перечитування вкладка A теж показує «Вимкнені»");
+  assert.deepEqual([page.__errors, other.__errors], [[], []]);
+});
+
 guardRealDeai();                                                   // ОСТАННІЙ тест модуля: справжній `~/.deai` не зʼявився і не змінився (carry-over 18)
 ```
 
@@ -5550,17 +5581,17 @@ node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
 
-Expected: `# pass 11` (ten tests and the guard of the real `~/.deai`, which stays last; test 4 is reported as skipped, not failed, where `lsof` or `ps` is missing), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
+Expected: `# pass 12` (eleven tests and the guard of the real `~/.deai`, which stays last; test 4 is reported as skipped, not failed, where `lsof` or `ps` is missing), `# fail 0`; the port guard `# fail 0`. If Chromium is not installed, say so in the report and run everything else: the suite is mandatory before a release, not before the commit of this task.
 
 - [ ] **Step: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-agent-a5-mut"
 python3 -B "$MUT/mutate.py" --anchors
-python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-latest-wins-dropped live-load-stale-answer live-save-partial-state live-save-failed-segment-stays live-flush-epoch-ignored live-skills-full-not-refused live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-long-words-stretch-the-page live-state-loading-blank
+python3 -B "$MUT/mutate.py" live-segment-not-attached live-search-repaints-page live-save-latest-wins-dropped live-load-stale-answer live-save-partial-state live-save-failed-segment-stays live-flush-epoch-ignored live-skills-full-not-refused live-all-hooks-still-off live-skills-line-missing live-skills-order live-default-hooks-on live-own-agent-never live-own-autosync-not-routed live-own-beat-recorded live-state-no-retry live-stale-tab-switches-hooks-on live-long-words-stretch-the-page live-state-loading-blank
 ```
 
-Expected: every line `killed`, then `rows: 18, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
+Expected: every line `killed`, then `rows: 19, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. These rows run Chromium: one row at a time, about a minute each.
 
 - [ ] **Step: Commit**
 
@@ -5613,7 +5644,7 @@ python3 -B "$MUT/mutate.py" all 2>&1 | tail -3
 ps -axo pid=,command= | grep -E "serve.py|fake_claude.py|ms-playwright" | grep -v grep | awk '{print $1}' | sort | comm -13 "$MUT/pids-before" -      # лише НОВІ процеси: справжній канвас дизайнера в «було» і ніколи не стає знахідкою
 ```
 
-Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 11` (ten tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 232, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
+Expected: empty `git status` for tracked files; `OK`; `# fail 0` for every node run; the live suite `# pass 12` (eleven tests and the guard of the real `~/.deai`); the last line of the mutation run `rows: 233, not killed: 0, orphans: 0`; no new process left (the command prints only pids that did not exist before the run). The full `tests/` run of the repository is long (over a quarter of an hour); run it once on the integration branch before a release, not per task.
 
 - [ ] **Step 3: The release hand checklist** (needs the real `claude`; none of it can run in the automated gates, so the stage A release checklist takes these items)
 
@@ -5928,7 +5959,7 @@ _ROWS += [
     ('live-search-repaints-page', A, "  if (box && agb.data) box.innerHTML = skillListHTML(agbView());", "  if (box && agb.data) agbPaint();", L(1)),
     ('live-save-latest-wins-dropped', A, "  if (r && agb.want !== sent) { agbFlush(); return; }\n", "", L(7)),
     ('live-load-stale-answer', A, "  if (seq !== agb.seq || agb.space !== sid) return;\n  const before = behaviourSig(agbView());", "  const before = behaviourSig(agbView());", L(7)),
-    ('live-save-partial-state', A, "hooks: sent.hooks, skills: sent.skills }", "hooks: sent.hooks }", L(7)),
+    ('live-save-partial-state', A, "{ space: sid, ...sent }", "{ space: sid, hooks: sent.hooks }", L(7)),
     ('live-save-failed-segment-stays', A, "toast(errorText(code)); agbPaint(); }", "toast(errorText(code)); }", L(8)),
     ('live-flush-epoch-ignored', A, "  if (epoch !== agb.epoch) return;", "", L(9)),
     ('live-skills-full-not-refused', B, "    if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.':\n        raise ValueError('skills-full')", "    if False:\n        raise ValueError('skills-full')", L(6)),
@@ -5940,6 +5971,7 @@ _ROWS += [
     ('live-own-autosync-not-routed', S, "own = Handler._own_agent(self) if self._task_override is None else None\n        if own is not None:", "own = None\n        if own is not None:", L(4)),
     ('live-own-beat-recorded', S, "and Handler._own_agent(self) is None:      # удар власного агента", ":      # удар власного агента", L(4)),
     ('live-state-no-retry', V, 'const btn = failed ? ', 'const btn = false ? ', L(5)),
+    ('live-stale-tab-switches-hooks-on', A, "  agb.want = { ...agb.want, ...patch };", "  agb.want = { hooks: agb.data.hooks, skills: agb.data.skills, ...agb.want, ...patch };", L(11)),
     ('live-long-words-stretch-the-page', 'app/styles.css', ".agb-part .set-row-t,.agb-part .set-row-s,.agb-part .set-row-v{overflow-wrap:anywhere}\n", '', L(10)),
     ('live-state-loading-blank', V, 'const text = esc(tr(failed ? "agbFailed" : "agbLoading"));', 'const text = "";', L(5)),
 ]
@@ -6276,7 +6308,7 @@ if __name__ == '__main__':
 | `live-search-repaints-page` | `app/app.js` | `if (box && agb.data) box.innerHTML = skillListHTML(agbView());` | `live/agent-behaviour.test.mjs`, live test 1 |
 | `live-save-latest-wins-dropped` | `app/app.js` | `if (r && agb.want !== sent) { agbFlush(); return; }` | `live/agent-behaviour.test.mjs`, live test 7 |
 | `live-load-stale-answer` | `app/app.js` | `if (seq !== agb.seq \|\| agb.space !== sid) return; const before = beha…` | `live/agent-behaviour.test.mjs`, live test 7 |
-| `live-save-partial-state` | `app/app.js` | `hooks: sent.hooks, skills: sent.skills }` | `live/agent-behaviour.test.mjs`, live test 7 |
+| `live-save-partial-state` | `app/app.js` | `{ space: sid, ...sent }` (the write names only `hooks`) | `live/agent-behaviour.test.mjs`, live test 7 |
 | `live-save-failed-segment-stays` | `app/app.js` | `toast(errorText(code)); agbPaint(); }` | `live/agent-behaviour.test.mjs`, live test 8 |
 | `live-flush-epoch-ignored` | `app/app.js` | `if (epoch !== agb.epoch) return;` | `live/agent-behaviour.test.mjs`, live test 9 |
 | `live-skills-full-not-refused` | `app/agent_behaviour.py` | `if out and skills_line(out) != LINE_HEAD + ', '.join(out) + '.': rais…` | `live/agent-behaviour.test.mjs`, live test 6 |
@@ -6288,5 +6320,6 @@ if __name__ == '__main__':
 | `live-own-autosync-not-routed` | `app/serve.py` | `own = Handler._own_agent(self) if self._task_override is None else None if o…` | `live/agent-behaviour.test.mjs`, live test 4 |
 | `live-own-beat-recorded` | `app/serve.py` | `and Handler._own_agent(self) is None:      # удар власного агента` | `live/agent-behaviour.test.mjs`, live test 4 |
 | `live-state-no-retry` | `app/agent-behaviour-view.js` | `const btn = failed ?` | `live/agent-behaviour.test.mjs`, live test 5 |
+| `live-stale-tab-switches-hooks-on` | `app/app.js` | `agbChange` builds the change on `agb.data` again (a write carries both fields) | `live/agent-behaviour.test.mjs`, live test 11 |
 | `live-long-words-stretch-the-page` | `app/styles.css` | `.agb-part .set-row-t,.agb-part .set-row-s,.agb-part .set-row-v{overflow-wrap:anywhere}` | `live/agent-behaviour.test.mjs`, live test 10 |
 | `live-state-loading-blank` | `app/agent-behaviour-view.js` | `const text = esc(tr(failed ? "agbFailed" : "agbLoading"));` | `live/agent-behaviour.test.mjs`, live test 5 |
