@@ -3,6 +3,42 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [Unreleased]
+
+Agent mode, the «Тут» way (stage A): the «Агент» panel can run Claude Code itself. Leave agent pins on the mockup, press send, and watch the agent work on them,
+answer its questions and see, pin by pin, what came back. Deai runs your own `claude`, installs nothing and never touches your Claude login.
+
+### Додано
+- **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
+  unchanged). A status line «Чат · Відкриті · В роботі · Готові» sits under the head; «Відкриті», «В роботі» and «Готові» are today's cards, filtered by state.
+  «Тут» can be chosen in every state of the environment: when it is not ready, a card with the one fitting action stands where the chat would be.
+- **A batch of pins.** An agent pin left in «Тут» joins the batch as a numbered chip with ×; × keeps the pin an open comment. The send button shows the batch
+  count inside it; while a turn runs, Stop sits beside it and send queues the next batch («Наступна пачка · N»). A pin edited after it was sent is marked.
+  Pins of the batch no longer count as «waiting for the agent» in the three state lines of the agent, and the MCP `comments` tool lists them with `inBatch`.
+- **A chat with the agent.** «Працює…» with the current activity in words, «Деталі» for tool calls and thoughts, permission and question cards inline, an
+  error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent.
+  At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted.
+- **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
+  The agent never runs with permissions skipped.
+- **Parallel work.** Up to three agents work at once on different tasks; a fourth turn waits for a free slot and starts by itself. A second send on a running
+  task is queued behind it and names the chat it waits for. When an agent of yours works in the same task from your own window, the send button warns you.
+- **Settings → «Режим агента».** A section in the space group of Settings, next to AGENTS.md. Its first row shows the state of the environment — whether Claude Code
+  was found and whether you are logged in — with the one action that fits: check again, or copy the login command; a quiet note appears when your Claude Code is newer or
+  older than the version Deai was tested with. The state is read when you open the section. Nothing is installed for you.
+- **A background question is announced once.** When an agent in another task waits for you, one toast names the task and offers «Відкрити» (several waiting
+  agents are announced by one toast with their number; a question in the task whose chat you are looking at gives no toast while its card is in front of you), and the
+  Dock badge shows how many agents are waiting for you.
+
+### Змінено
+- **The update waits for the agents.** While agents work, the update dialog says in how many tasks and offers «Оновити, коли закінчать» (the update starts by itself when no
+  turn and no queue is left) and «Зупинити й оновити» (turns are stopped; a text that had not been sent goes back into the field of its task). An update that cannot be
+  applied is refused before anything is stopped, and the dialog says why in words. «Зупинити й оновити» stops turns only while the update is still waiting: once it installs,
+  the dialog offers no action and says what is happening. While the update installs, the canvas says so; if it cannot restart itself, it tells you to restart it by hand.
+  When the new process is up, whether the dialog is still open or was closed, a toast offers «Оновити сторінку»; the page never reloads itself over what you were typing,
+  and a text that went back to its task survives the reload.
+- **A new guard on `/api/agent/*` and on the shell page.** Every agent route needs the UI token of the running canvas (`X-Deai-UI`, or a query token for the event stream);
+  the token reaches only a browser navigation to `/app/`, never a script, a frame or `curl`. After a restart the page shows a toast «Оновити сторінку» once.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover

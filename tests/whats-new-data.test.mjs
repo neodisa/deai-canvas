@@ -31,6 +31,11 @@ test("whats-new.json: ключі — версії, записи мають да�
 
 test("whats-new.json: запис цієї партії (0.43.0) є", () => { assert.ok(DATA["0.43.0"], "нема запису 0.43.0"); });
 
+test("whats-new.json: файл — від старих до нових, версії строго зростають (новий запис дописується в КІНЕЦЬ)", () => {
+  const keys = Object.keys(DATA);
+  for (let i = 1; i < keys.length; i++) assert.ok(cmpVer(keys[i - 1], keys[i]) < 0, `${keys[i - 1]} має стояти перед ${keys[i]}`);
+});
+
 test("whats-new.json: є запис поточної версії (до релізного бампу — запис 0.42.0)", () => {
   if (cmpVer(VERSION, "0.42.0") >= 0) assert.ok(DATA[VERSION], `нема запису для версії ${VERSION} з package.json`);
   else assert.ok(DATA["0.42.0"], "нема запису 0.42.0 (поки package.json нижчий за реліз)");
