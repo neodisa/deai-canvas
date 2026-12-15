@@ -34,6 +34,7 @@ import shutil
 import threading
 import unicodedata
 
+import agent_behaviour
 from atomic_io import WRITE_LOCK, atomic_write_json
 
 APP = os.path.dirname(os.path.abspath(__file__))
@@ -975,6 +976,47 @@ def set_way(sid, way):
         if sp.get('way') != way:
             sp['way'] = way
             _write_locked(reg)
+
+
+def agent_behaviour_of(sid):
+    """«Хуки» і «Скіли» простору в режимі агента (A3a): `{hooks: 'off' | 'all', skills: [імена]}` із запису реєстру, поруч зі способом. Нема запису, шар
+    вимкнено, реєстр нечитний чи значення зіпсоване — типове (`off`, нічого не ввімкнено)."""
+    out = {'hooks': agent_behaviour.HOOKS_DEFAULT, 'skills': []}
+    if not layer_on():
+        return out
+    try:
+        sp = next((s for s in _read_registry()['spaces'] if s.get('id') == sid), None)
+    except SpacesError:
+        return out
+    if sp:
+        out = {'hooks': agent_behaviour.norm_hooks(sp.get('agentHooks')), 'skills': agent_behaviour.norm_skills(sp.get('agentSkills'))}
+    return out
+
+
+def set_agent_behaviour(sid, hooks=None, skills=None):
+    """Записати вибір простору (`None` — поле не міняється). Хибне значення — `InputError('bad-hooks' | 'bad-skill')` і нічого не пишеться; невідомий простір —
+    `InputError('unknown-space')`; шар вимкнено — no-op (як `set_way`). Існування скіла на машині тут не перевіряється: це робить міст канваса. → нове значення."""
+    try:
+        h = agent_behaviour.check_hooks(hooks) if hooks is not None else None
+        sk = agent_behaviour.check_skills(skills) if skills is not None else None
+    except ValueError as e:
+        raise InputError(str(e)) from e
+    if not layer_on():
+        return agent_behaviour_of(sid)
+    with WRITE_LOCK:
+        reg = _read_registry()
+        try:
+            sp = _space(reg, sid)
+        except KeyError:
+            raise InputError('unknown-space')
+        changed = False
+        for key, val in (('agentHooks', h), ('agentSkills', sk)):
+            if val is not None and sp.get(key) != val:
+                sp[key] = val
+                changed = True
+        if changed:
+            _write_locked(reg)
+    return agent_behaviour_of(sid)
 
 
 def default_new_task_space():
