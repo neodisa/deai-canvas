@@ -11,9 +11,9 @@ const CSS = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8").repl
 const rule = (sel) => (CSS.match(new RegExp(`(?:^|\\})\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\{([^}]*)\\}`)) ?? [])[1];
 
 test("із «×»: чип-не-кнопка, текст із підказкою на обрізання, «×» — кнопка з назвою й підказкою", () => {
-  const html = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove Header", attrs: 'data-id="c1"', removeAttrs: 'data-act="rm"' });
+  const html = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove: Header", attrs: 'data-id="c1"', removeAttrs: 'data-act="rm"' });
   assert.match(html, /^<span class="ds-chip ds-chip--item" data-id="c1"><svg class="ico" width="14" height="14"[^>]*><use href="#i-element"\/><\/svg><span class="ds-chip__label" data-tip-overflow>Header<\/span>/);
-  assert.match(html, /<button type="button" class="ds-chip__x" aria-label="Remove Header" data-tip="Remove Header" data-act="rm"><svg class="ico" width="14" height="14"[^>]*><use href="#i-x"\/><\/svg><\/button><\/span>$/);
+  assert.match(html, /<button type="button" class="ds-chip__x" aria-label="Remove: Header" data-tip="Remove: Header" data-act="rm"><svg class="ico" width="14" height="14"[^>]*><use href="#i-x"\/><\/svg><\/button><\/span>$/);
   assert.equal(textOf(html), "Header");
 });
 
@@ -65,4 +65,13 @@ test("вітрина: чип-елемент — rest, «×» у hover і focus (
   assert.match(item[1].html, /class="ds-chip__x" data-ds-force="hover"/);
   assert.match(item[2].html, /class="ds-chip__x" data-ds-force="focus"/);
   assert.doesNotMatch(item[5].html, /<button/);
+});
+
+test("«×» чипа називає чип: у кожному випадку вітрини `aria-label` кнопки містить текст чипа («Remove: Header»), а не лише дію", () => {
+  const withX = CASES.filter((c) => c.component === "chip" && c.variant.startsWith("item") && /class="ds-chip__x"/.test(c.html));
+  assert.ok(withX.length >= 4, `випадків із «×»: ${withX.length}`);
+  for (const c of withX) {
+    const label = c.html.match(/<span class="ds-chip__label"[^>]*>([^<]*)<\/span>/)[1], x = c.html.match(/class="ds-chip__x"[^>]*aria-label="([^"]*)"/)[1];
+    assert.ok(x.includes(label) && x.length > label.length, `${c.variant}/${c.state}: «${x}» не називає чип «${label}»`);
+  }
 });

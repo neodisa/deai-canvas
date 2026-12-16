@@ -32,7 +32,8 @@ export function chipHTML({ label = "", icon = null, attrs = "" } = {}) {
 /**
  * Чип-елемент (вміст композера й очікувані піни «Зовні»): 24 px, не кнопка. Із `removeLabel` — з кнопкою «×» (24 px, зона натискання 28, кільце ДС,
  * підказка); без — лише для читання. `pin` — номер піна (бульбашка ДС), `icon` — іконка; довгий текст обрізається трикрапкою, повний — у підказці.
- * Усі тексти — від викликача. `attrs` — на чип, `removeAttrs` — на «×».
+ * Усі тексти — від викликача. `attrs` — на чип, `removeAttrs` — на «×». `removeLabel` мусить називати чип («Прибрати: Header»), а не лише дію: кнопка «×» читається
+ * сама, без чипа поруч, тож голе «Прибрати» не каже, що саме прибирають.
  */
 export function itemChipHTML({ label = "", icon = null, pin = null, removeLabel = "", attrs = "", removeAttrs = "" } = {}) {
   if (!label) throw new Error("item chip needs a label");

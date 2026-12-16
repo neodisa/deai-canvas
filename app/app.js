@@ -5837,7 +5837,7 @@ bar.addEventListener('contextmenu', (ev) => {
    загальний клік по документу (нижче), тож тут його не чіпаємо. Середня кнопка по вкладці — закрити її. */
 function onChromeClick(ev) {
   const el = ev.target.closest('[data-act]');
-  if (!el || el.disabled) return;
+  if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;   // заблокований інструмент «Флоу» — `aria-disabled`: клікається, тож відмова вже тут
   BAR_ACTIONS[el.dataset.act]?.(el.dataset.val, el, ev);
 }
 tabsEl.addEventListener('click', onChromeClick);

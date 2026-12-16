@@ -111,12 +111,16 @@ test("порядок у кадрі описано в коді: «спершу `s
 });
 
 /* ---- відкриття, що перенацілюється посеред руху (ревʼю: мутація лишалась живою) ---- */
-test("повторне відкриття посеред руху веде від поточної вирізки (computed), а не від малої рамки; без поточної — від малої", async () => {
+test("відкриття посеред закриття веде від поточної вирізки й прозорості (computed), а не від малої рамки; перше відкриття — від малої", async () => {
   const f = fakeIsland();
-  const a = setIslandTop(f.island, "one", f.env);
+  await settled(f, setIslandTop(f.island, "one", f.env));
+  const a = setIslandTop(f.island, null, f.env);
   f.island.computed.clipPath = "inset(40px 30px 0px 30px round 18px)";
+  topOf(f).computed.opacity = "0.4";
   const b = setIslandTop(f.island, "two", f.env);
+  assert.notEqual(b.animations, a.animations, "інший напрямок — нові анімації");
   assert.equal(b.animations[0].frames[0].clipPath, "inset(40px 30px 0px 30px round 18px)", "від того, що видно зараз");
+  assert.deepEqual(b.animations.at(-1).frames[0], { opacity: "0.4" });
   await settled(f, a, b);
   const g = fakeIsland();
   const c = setIslandTop(g.island, "one", g.env);
@@ -154,4 +158,99 @@ test("рівний рядок лишає ручні зміни поля, тож 
   const t = topOf(f), p = t.puts;
   await setIslandTop(f.island, "<input>", f.env).done;
   assert.equal(t.puts, p);
+});
+
+/* ---- R-2: повторний виклик у тому ж напрямку (план B2 кличе `setIslandTop` на кожному кадрі) ---- */
+test("відкриття, що вже йде: ще два виклики «відкрити» — ті самі анімації, той самий `done`, один таймер; вміст — найновіший", async () => {
+  const f = fakeIsland();
+  const a = setIslandTop(f.island, "one", f.env);
+  const made = f.anims().length, timers = f.timers.length;
+  const b = setIslandTop(f.island, "two", f.env);
+  const c = setIslandTop(f.island, "three", f.env);
+  assert.equal(f.anims().length, made, "нових анімацій нема");
+  assert.equal(f.timers.length, timers, "нового запасного таймера нема");
+  assert.equal(b.animations, a.animations);
+  assert.equal(c.animations, a.animations);
+  assert.equal(b.done, a.done);
+  assert.equal(c.done, a.done);
+  assert.ok(a.animations.length > 0 && a.animations.every((x) => x.playState === "running"), "рух не перезапущено й не знято");
+  assert.equal(topOf(f).html, "three");
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  await settled(f, a);
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  assert.equal(topOf(f).html, "three");
+  assert.equal(f.anims().length, made);
+  assert.ok(f.anims().every((x) => x.playState !== "running"));
+});
+
+test("закриття, що вже йде: ще два виклики «закрити» — ті самі анімації, той самий `done`, фокус не міряється знову; кінець — закрито", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "x", f.env));
+  const a = setIslandTop(f.island, null, f.env);
+  const made = f.anims().length, timers = f.timers.length;
+  const b = setIslandTop(f.island, null, f.env);
+  const c = setIslandTop(f.island, null, f.env);
+  assert.equal(f.anims().length, made);
+  assert.equal(f.timers.length, timers);
+  assert.equal(b.animations, a.animations);
+  assert.equal(c.done, a.done);
+  assert.ok(a.animations.every((x) => x.playState === "running"));
+  assert.equal(f.island.getAttribute("data-top"), "closing");
+  assert.equal(topOf(f).style.display, "", "секцію не ховали вдруге");
+  await settled(f, a);
+  assert.equal(topOf(f), undefined);
+  assert.equal(f.island.getAttribute("data-top"), null);
+});
+
+test("новий вміст посеред відкриття: показано одразу, рух не рушить і закінчується правильно (рядок, потім вузол)", async () => {
+  const f = fakeIsland();
+  const a = setIslandTop(f.island, "<i>1</i>", f.env);
+  const node = { name: "composer" };
+  const b = setIslandTop(f.island, node, f.env);
+  assert.deepEqual(topOf(f).childNodes, [node]);
+  assert.equal(b.animations, a.animations);
+  await settled(f, a);
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  assert.deepEqual(topOf(f).childNodes, [node]);
+  const calm = setIslandTop(f.island, node, f.env);
+  assert.deepEqual(calm.animations, []);
+});
+
+test("зміна напрямку під час руху працює як було: відкриття → закриття → відкриття, потім ті самі повтори", async () => {
+  const f = fakeIsland();
+  const o = setIslandTop(f.island, "a", f.env);
+  const c = setIslandTop(f.island, null, f.env);
+  assert.notEqual(c.animations, o.animations);
+  assert.ok(o.animations.every((x) => x.playState === "idle"), "відкриття знято");
+  const c2 = setIslandTop(f.island, null, f.env);
+  assert.equal(c2.animations, c.animations, "повтор закриття — ті самі");
+  const o2 = setIslandTop(f.island, "b", f.env);
+  assert.notEqual(o2.animations, c.animations);
+  assert.ok(c.animations.every((x) => x.playState === "idle"));
+  const o3 = setIslandTop(f.island, "c", f.env);
+  assert.equal(o3.animations, o2.animations);
+  await settled(f, o2);
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  assert.equal(topOf(f).html, "c");
+  assert.equal(f.island.children.filter((x) => x.className === "ds-island__top").length, 1);
+});
+
+test("повтор не зсуває кінцевий стан: запасний таймер першого виклику й далі ставить кінець, а запізніле `finished` нічого не ламає", async () => {
+  const f = fakeIsland();
+  const a = setIslandTop(f.island, "x", f.env);
+  setIslandTop(f.island, "y", f.env);
+  f.tick();
+  await a.done;
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  assert.equal(topOf(f).html, "y");
+  assert.ok(f.anims().every((x) => x.playState === "idle"));
+});
+
+test("секція, зібрана `topHTML` (не через `setIslandTop`), про рядок не знає: той самий рядок вставляється в неї один раз, далі — ні (стан у полях передають вузлом)", async () => {
+  const f = fakeIsland();
+  const top = f.doc.createElement(); top.className = "ds-island__top"; f.island.prepend(top); f.island.setAttribute("data-top", "open");
+  await setIslandTop(f.island, "<input>", f.env).done;
+  assert.equal(top.puts, 1, "перший виклик вставив");
+  await setIslandTop(f.island, "<input>", f.env).done;
+  assert.equal(top.puts, 1, "другий — ні");
 });

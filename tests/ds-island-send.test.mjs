@@ -58,22 +58,21 @@ test("без `send` розмітка без `data-cap` і без торця — 
   assert.doesNotMatch(html, /data-cap|ds-island__send/);
 });
 
-test("оновлення на місці: `setIslandAgent` кличе `syncSend`; зникнення торця переносить фокус на пігулку, а не губить його", () => {
+test("оновлення на місці: `setIslandAgent` кличе `syncSend`; новий торець вставляється, а не перестворюється (фокус при зникненні торця — поведінковий тест `ds-island-review`)", () => {
   const src = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
   const set = src.slice(src.indexOf("export function setIslandAgent("));
   assert.match(set, /syncSend\(island, agent\);/);
   const sync = src.slice(src.indexOf("function syncSend("), src.indexOf("export function setIslandAgent(") - 1);
-  assert.match(sync, /cur\.contains\(cur\.ownerDocument\.activeElement\)\) group\.querySelector\("\.ds-island__pill"\)\.focus\(\{ preventScroll: true \}\);\n      cur\.remove\(\);/);
   assert.match(sync, /group\.insertAdjacentHTML\("beforeend", sendHTML\(agent\.send\)\);/, "новий торець вставляється, острівець не перебудовується");
   assert.doesNotMatch(sync, /innerHTML|outerHTML|replaceWith/, "жодного перестворення вузла торця");
 });
 
-test("вітрина: торець у станах — вільний (rest, hover, focus), звичайний, зайнятий, у черзі (rest, hover, focus); `data-ds-force` лише на торці", () => {
+test("вітрина: торець у станах — вільний (rest, hover, focus), звичайний (rest, focus), зайнятий, у черзі (rest, hover, focus); `data-ds-force` лише на торці", () => {
   const send = CASES.filter((c) => c.component === "island" && c.variant === "send");
-  assert.deepEqual(send.map((c) => c.state), ["rest", "hover", "focus", "default", "busy", "queued", "queued-hover", "queued-focus"]);
+  assert.deepEqual(send.map((c) => c.state), ["rest", "hover", "focus", "default", "default-focus", "busy", "queued", "queued-hover", "queued-focus"]);
   for (const c of send) {
     const forced = c.html.match(/data-ds-force="([a-z]+)"/)?.[1];
-    assert.equal(forced, { hover: "hover", focus: "focus", "queued-hover": "hover", "queued-focus": "focus" }[c.state], c.state);
+    assert.equal(forced, { hover: "hover", focus: "focus", "default-focus": "focus", "queued-hover": "hover", "queued-focus": "focus" }[c.state], c.state);
     if (forced) assert.match(c.html, /data-island="send" data-ds-force=/, "примус — на торці, не на корені");
   }
   assert.match(send.find((c) => c.state === "queued").html, /aria-pressed="true"/);
@@ -91,24 +90,40 @@ test("CSS торця: капсула обрізає (overflow), пігулка �
   assert.match(rule('.ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"])'), /background-color:var\(--ds-hover\)/);
 });
 
-test("кільце фокуса торця — всередині (відʼємний відступ не менший за товщину), темне на світлому торці й світле на порожньому", () => {
+test("кільце фокуса торця — всередині (відʼємний відступ не менший за товщину); колір за видом: темне на світлому primary, звичайне `--ds-focus` на звичайному й на порожньому", () => {
   const ring = rule('.ds-island__send.ds-btn:is(:focus-visible,[data-ds-force~="focus"])');
-  assert.match(ring, /outline:2px solid var\(--ds-on-accent\);outline-offset:var\(--_in\)/);
+  assert.match(ring, /outline:2px solid var\(--ds-focus\);outline-offset:var\(--_in\)/, "основне правило — звичайне кільце");
+  assert.match(rule('.ds-island__send.ds-btn--primary:not([aria-pressed="true"]):is(:focus-visible,[data-ds-force~="focus"])'), /outline-color:var\(--ds-on-accent\)/);
   assert.match(rule('.ds-island__send.ds-btn[aria-pressed="true"]:is(:focus-visible,[data-ds-force~="focus"])'), /outline-color:var\(--ds-focus\)/);
   const inset = Number(/--_in:(-\d+)px/.exec(rule(".ds-island__send.ds-btn"))[1]);
   assert.ok(inset < 0 && -inset >= 2, `кільце 2 px лежить усередині: відступ ${inset}px`);
   assert.equal(inset, -4);
 });
 
-test("контраст кільця з токенів — у всіх просторах, контрастах і обох темах: світле торцеве 3:1 і більше (WCAG 1.4.11)", () => {
+/* колір кільця — з тих самих правил, що малюють торець (primary, звичайний, порожній «у черзі»), а не з пам'яті про те, яке правило де; тло під кільцем — заливка primary чи тло капсули */
+const SEND_RINGS = (() => {
+  const colour = (sel) => /outline(?:-color)?:(?:2px solid )?var\((--ds-[a-z0-9-]+)\)/.exec(rule(sel))?.[1];
+  const F = ':is(:focus-visible,[data-ds-force~="focus"])';
+  const base = colour(`.ds-island__send.ds-btn${F}`);
+  return {
+    primary: { ring: colour(`.ds-island__send.ds-btn--primary:not([aria-pressed="true"])${F}`) ?? base, surface: "--ds-accent" },
+    default: { ring: base, surface: "--ds-bg-raised" },
+    hollow: { ring: colour(`.ds-island__send.ds-btn[aria-pressed="true"]${F}`) ?? base, surface: "--ds-bg-raised" },
+  };
+})();
+
+test("контраст кільця з токенів — у всіх просторах, контрастах і обох темах: у трьох видах торця (primary, звичайний, порожній «у черзі») — 3:1 і більше (WCAG 1.4.11) проти тла, на якому кільце лежить", () => {
+  assert.equal(SEND_RINGS.primary.ring, "--ds-on-accent");
+  assert.equal(SEND_RINGS.default.ring, "--ds-focus");
+  assert.equal(SEND_RINGS.hollow.ring, "--ds-focus");
   let min = Infinity;
   for (const space of [1, 2, 3, 4, 5, 6]) for (const c of [0, 0.5, 1]) for (const scene of ["light", "dark"]) {
     const t = dsTheme(TOKENS, { space, contrast: c, scene });
-    const onFilled = contrast(t.rgb("--ds-on-accent"), t.rgb("--ds-accent"));      // кільце на заливці торця
-    const onHollow = contrast(t.rgb("--ds-focus"), t.rgb("--ds-bg-raised"));       // кільце на порожньому торці (тло капсули)
-    min = Math.min(min, onFilled, onHollow);
-    assert.ok(onFilled >= 3, `space ${space} contrast ${c} ${scene}: кільце на заливці ${onFilled.toFixed(2)}`);
-    assert.ok(onHollow >= 3, `space ${space} contrast ${c} ${scene}: кільце на порожньому ${onHollow.toFixed(2)}`);
+    for (const [kind, { ring, surface }] of Object.entries(SEND_RINGS)) {
+      const ratio = contrast(t.rgb(ring), t.rgb(surface));
+      min = Math.min(min, ratio);
+      assert.ok(ratio >= 3, `space ${space} contrast ${c} ${scene}: ${kind}: кільце ${ring} на ${surface} ${ratio.toFixed(2)}`);
+    }
   }
   assert.ok(Number.isFinite(min));
 });

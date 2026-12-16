@@ -23,3 +23,24 @@ test("острівець ДС несе сторону підказок сам: `
   assert.match(read("ds-island.js"), /<div class="ds-island" data-tip-side="above"/);
   assert.match(read("ds-tooltip.js"), /export function tipSide\(el\)/);
 });
+
+/* R-4: заблокований інструмент (`aria-disabled="true"`) клікається й фокусується, тож його відмовляє вже делегат кліку смуги й острівця (`onChromeClick`), не лише `flowEdit`.
+   Справжній код делегата, вирізаний з app.js, на заглушках. */
+const APP = read("app.js");
+const CHROME_SRC = APP.slice(APP.indexOf("function onChromeClick(ev) {"), APP.indexOf("\n}\n", APP.indexOf("function onChromeClick(ev) {")) + 3);
+const makeChrome = new Function("BAR_ACTIONS", `${CHROME_SRC}\nreturn onChromeClick;`);
+const clickOn = (attrs, calls) => {
+  const el = { dataset: { act: "fxtool", val: "decision" }, disabled: !!attrs.disabled, getAttribute: (n) => attrs[n] ?? null };
+  makeChrome({ fxtool: (val) => calls.push(val) })({ target: { closest: (sel) => (sel === "[data-act]" ? el : null) } });
+};
+test("делегат кліку острівця: `aria-disabled=\"true\"` відмовляє так само, як `disabled`; вільна кнопка діє", () => {
+  assert.ok(CHROME_SRC.startsWith("function onChromeClick") && CHROME_SRC.length > 80, "функцію вирізано");
+  const calls = [];
+  clickOn({}, calls);
+  assert.deepEqual(calls, ["decision"], "вільна кнопка діє");
+  clickOn({ disabled: true }, calls);
+  clickOn({ "aria-disabled": "true" }, calls);
+  assert.deepEqual(calls, ["decision"], "заблокована — ні");
+  clickOn({ "aria-disabled": "false" }, calls);
+  assert.deepEqual(calls, ["decision", "decision"], "aria-disabled=false — не замок");
+});

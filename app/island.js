@@ -43,6 +43,8 @@ export function islMenuTriggerHTML({ label, icon, controls, expanded = false, do
     + ` aria-label="${esc(dot ? `${label}, ${dot}` : label)}" data-tip="${esc(label)}">${ico(icon)}${ico("chevdown", 12)}`
     + `${dot ? '<span class="isl-menu__dot" aria-hidden="true"></span>' : ""}</button>`;
 }
+/** Назва кнопки (`aria-label`): оболонка з клавішею, яку читає `aria-keyshortcuts`, — назва без клавіші (інакше читач скаже її двічі); без `aria-keyshortcuts` (кирилиця, превʼю) — рядок як був. */
+const nameFor = (ds, text) => { const p = splitTip(text); return ds && ariaKeys(p.kbd) ? p.name : String(text ?? ""); };
 
 /** Кнопка «Коментарі»: нові від команди (амбер, `isl-count--new`) важливіші за «відкритих усього» — число одне, не два. */
 function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKey", ds = false) {
@@ -76,7 +78,7 @@ const FLOW_TOOLS = [["select", "fxToolSelect", ico("fxselect")], ["hand", "fgToo
 function flowToolBtns(tool, locked = false) {
   return FLOW_TOOLS.map((x) => {
     if (x === null) return '<span class="isl-sep" aria-hidden="true"></span>';
-    const [id, key, icon] = x, on = tool === id, tip = esc(t(key));
+    const [id, key, icon] = x, on = tool === id, tip = esc(nameFor(true, t(key)));
     return `<button class="isl-btn" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? ' aria-disabled="true"' : ""} aria-label="${tip}" ${tipFor(true, t(key))}>`
       + `${icon}</button>`;
   }).join("");
@@ -119,12 +121,12 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
       parts.push(`<div class="isl-modes" role="group" aria-label="${esc(t("islModes"))}">`
         + modes.map((m) => {
           const on = commentTool.mode === m;
-          const tip = esc(t(`islMode_${m}`));
+          const tip = esc(nameFor(true, t(`islMode_${m}`)));
           return `<button class="isl-btn" data-act="cmtmode" data-val="${esc(m)}" aria-pressed="${on}"`
             + ` aria-label="${tip}" ${tipFor(true, t(`islMode_${m}`))}>${ico(MODE_ICON[m])}</button>`;
         }).join("") + "</div>");
       if (commentTool.canFreeze) {
-        const tip = esc(t("islFreeze"));
+        const tip = esc(nameFor(true, t("islFreeze")));
         parts.push(`<button class="isl-btn isl-freeze${commentTool.freeze ? " isl-freeze--on" : ""}" data-act="cmtfreeze"`
           + ` aria-pressed="${!!commentTool.freeze}" aria-label="${tip}" ${tipFor(true, t("islFreeze"))}>${ico("freeze")}</button>`);
       }
@@ -136,7 +138,7 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     }
     parts.push('<span class="isl-sep" aria-hidden="true"></span>');
   }
-  const fb = esc(t("fbIsland"));
+  const fb = esc(nameFor(true, t("fbIsland")));
   parts.push(`<button class="isl-btn" data-act="feedback" aria-label="${fb}" ${tipFor(true, t("fbIsland"))}>${ico("bug")}</button>`);
   return parts.join("");
 }

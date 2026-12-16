@@ -74,11 +74,11 @@ function tagCases() {
   const chip = chipHTML({ label: "Budgets", icon: "page" });
   for (const state of ["rest", "hover", "focus"]) out.push({ component: "chip", variant: "page", state, html: at(chip, state) });
   /* чип-елемент: із «×» (вміст композера) і лише для читання (очікувані піни «Зовні»); стани «×» — примус на самій кнопці */
-  const item = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove Header" });
+  const item = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove: Header" });
   out.push({ component: "chip", variant: "item", state: "rest", html: item });
   for (const state of ["hover", "focus"]) out.push({ component: "chip", variant: "item-x", state, html: item.replace('class="ds-chip__x"', `class="ds-chip__x" data-ds-force="${state}"`) });
-  out.push({ component: "chip", variant: "item", state: "pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, removeLabel: "Remove comment 3" }) });
-  out.push({ component: "chip", variant: "item", state: "long", html: itemChipHTML({ label: "A very long element name that does not fit", icon: "element", removeLabel: "Remove" }) });
+  out.push({ component: "chip", variant: "item", state: "pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, removeLabel: "Remove: Make the header sticky" }) });
+  out.push({ component: "chip", variant: "item", state: "long", html: itemChipHTML({ label: "A very long element name that does not fit", icon: "element", removeLabel: "Remove: A very long element name that does not fit" }) });
   out.push({ component: "chip", variant: "item", state: "read-only", html: itemChipHTML({ label: "Make the header sticky", pin: 3 }) });
   return out;
 }
@@ -274,6 +274,7 @@ function islandCases() {
     /* Торець капсули (рішення 07.12): число несе сам торець; «у черзі» — порожній, `aria-pressed` */
     ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "send", state, html: sendAt(isl(`send-${state}`, "idle", { add: undefined, send: SEND }), state) })),
     { component: "island", variant: "send", state: "default", html: isl("send-default", "idle", { add: undefined, send: { ...SEND, kind: "default" } }) },
+    { component: "island", variant: "send", state: "default-focus", html: sendAt(isl("send-default-focus", "idle", { add: undefined, send: { ...SEND, kind: "default" } }), "focus") },
     { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
     ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
       html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),

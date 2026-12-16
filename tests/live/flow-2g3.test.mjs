@@ -329,7 +329,7 @@ test("8: EN — підказки інструментів острівця й п
   await settleFlow(en);
   const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("data-tip")} ${e.getAttribute("data-tip-kbd")}`))).join(" ");
   assert.ok(!CYR.test(tips), tips);
-  assert.match(tips, /Pointer · V/); assert.match(tips, /Hand · H/);
+  assert.match(tips, /Pointer Pointer V/); assert.match(tips, /Hand Hand H/);      // назва без клавіші (R-5), підказка й клавіша окремо
   await clickNode(en, "t"); await clickNode(en, "h", { shift: true });
   await en.waitForSelector(".fv-selbar");
   const txt = await en.locator(".fv-selbar").evaluate((el) => [el.textContent, ...[el, ...el.querySelectorAll("*")].flatMap((x) => ["aria-label", "title"].map((a) => x.getAttribute(a) ?? ""))].join(" "));

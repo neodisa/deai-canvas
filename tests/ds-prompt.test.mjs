@@ -82,6 +82,25 @@ test("attachPrompt: повторний клік скидає таймер; destr
   assert.equal(f.label.textContent, "Copy");
 });
 
+test("attachPrompt після destroy: ні назва, ні таймер, ні виділення, коли буфер відповів пізніше (вдало чи відмовою) — і повторний destroy нічого не псує", async () => {
+  for (const ok of [true, false]) {
+    const f = fakeRoot();
+    let answer;
+    const clipboard = { writeText: () => new Promise((res, rej) => { answer = ok ? res : () => rej(new Error("denied")); }) };
+    const api = attachPrompt(f.root, { clipboard, setTimeout: f.win.setTimeout, clearTimeout: f.win.clearTimeout });
+    const click = f.listeners.click();
+    api.destroy();
+    answer();
+    await click;
+    assert.equal(f.label.textContent, "Copy", `ok=${ok}: назву не чіпаємо`);
+    assert.equal(f.timers.length, 0, `ok=${ok}: таймер не ставимо`);
+    assert.equal(f.selection.added.length, 0, `ok=${ok}: нічого не виділяємо`);
+    assert.equal(f.ranges.length, 0);
+    api.destroy();
+    assert.equal(f.label.textContent, "Copy");
+  }
+});
+
 test("CSS: блок — вдавлене поле (--ds-bg-sunken, шов --ds-line-1); текст — моноширинний, виділяється одним кліком й переноситься будь-де; кнопка не стискається", () => {
   assert.match(CSS, /\.ds-prompt\{display:flex;align-items:flex-start;gap:var\(--ds-g-4\);padding:var\(--ds-g-4\);border-radius:var\(--ds-r-2\);background:var\(--ds-bg-sunken\);\s*box-shadow:inset 0 0 0 1px var\(--ds-line-1\)\}/);
   const t = CSS.match(/\.ds-prompt__text\{([^}]*)\}/)[1];

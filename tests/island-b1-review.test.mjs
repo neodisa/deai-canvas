@@ -121,3 +121,38 @@ test("Enter і клавіша інструмента під замком: ніч
   press(free, "d");
   assert.equal(free.api.tool, "decision");
 });
+
+/* R-5: назва кнопки не повторює клавішу, яку вже читає `aria-keyshortcuts` (інакше читач скаже її двічі: «Вказівник · V, V»). Превʼю лишається як було (там `title`, а не ДС-підказка). */
+const MODES5 = { mode: "text", freeze: false, modes: ["element", "text", "multi", "area"], canFreeze: true };
+const SHELL5 = [
+  { screen: "task", mode: "overview", flow: true, flowEdit: FE({}) },
+  { screen: "task", mode: "overview", flow: true, flowEdit: FE({ locked: true }) },
+  { screen: "task", mode: "layout", aim: true, commentTool: MODES5, inspectorOn: true, modTools: [{ key: "m/a", label: "Probe", letter: "J" }, { key: "m/b", label: "Cyr", letter: "Ж" }] },
+  { screen: "home" },
+];
+const buttons = (h) => [...h.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
+const attr = (b, n) => (b.match(new RegExp(` ${n}="([^"]*)"`)) ?? [])[1];
+test("кнопка острівця з `aria-keyshortcuts`: `aria-label` — назва без клавіші (uk й en); без `aria-keyshortcuts` (кирилиця) назва лишається як була", () => {
+  let seen = 0;
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    for (const opt of SHELL5) for (const b of buttons(islandToolsHTML(opt))) {
+      const label = attr(b, "aria-label"), kbd = attr(b, "data-tip-kbd");
+      if (attr(b, "aria-keyshortcuts") === undefined) { if (kbd) assert.ok(label.includes(kbd) || !label.includes(" · "), `${lang} ${b}`); continue; }
+      seen += 1;
+      assert.ok(!label.includes(` · ${kbd}`), `${lang}: назва «${label}» повторює клавішу «${kbd}»`);
+      if (attr(b, "data-act") === "fxtool") assert.equal(label, attr(b, "data-tip"), `${lang} ${attr(b, "data-val")}: назва = підказка без клавіші`);
+    }
+  }
+  setLang("uk");
+  assert.ok(seen >= 8, `перевірено ${seen} кнопок із клавішею`);
+  const fx = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({}) });
+  assert.match(btn(fx, "fxtool", "select"), / aria-label="Вказівник" data-tip="Вказівник" data-tip-kbd="V" aria-keyshortcuts="V">/);
+});
+
+test("превʼю: кнопки з `title` (без ДС-підказки) і з назвою, як була; клавіша лишається в `title`", () => {
+  const h = islandToolsHTML({ tools: ["cmt", "insp", "clean"], commentsOn: true });
+  assert.doesNotMatch(h, /aria-keyshortcuts|data-tip/);
+  assert.match(h, /aria-label="Коментарі, відкритих: 0" title="Коментарі · C"|aria-label="Коментарі" title="Коментарі · C"/);
+  assert.match(h, /aria-label="Інспектор" title="Інспектор · I · Alt/);
+});

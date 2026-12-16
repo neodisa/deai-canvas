@@ -40,9 +40,11 @@ export function attachPrompt(root, env = {}) {
   const clipboard = env.clipboard ?? win.navigator?.clipboard;
   const later = env.setTimeout ?? win.setTimeout.bind(win), cancel = env.clearTimeout ?? win.clearTimeout.bind(win);
   const btn = root.querySelector("[data-prompt-copy]"), label = btn.querySelector(".ds-btn__label"), code = root.querySelector(".ds-prompt__text");
-  let timer = 0;
+  let timer = 0, alive = true;
   const onClick = async () => {
-    if (await copyPrompt(code.textContent, clipboard)) {
+    const ok = await copyPrompt(code.textContent, clipboard);
+    if (!alive) return;                              // блок уже знято: пізня відповідь буфера нічого не чіпає
+    if (ok) {
       cancel(timer);
       label.textContent = root.getAttribute("data-copied-label");
       timer = later(() => { label.textContent = root.getAttribute("data-copy-label"); }, PROMPT_COPIED_MS);
@@ -55,5 +57,5 @@ export function attachPrompt(root, env = {}) {
     }
   };
   btn.addEventListener("click", onClick);
-  return { destroy() { cancel(timer); btn.removeEventListener("click", onClick); label.textContent = root.getAttribute("data-copy-label"); } };
+  return { destroy() { alive = false; cancel(timer); btn.removeEventListener("click", onClick); label.textContent = root.getAttribute("data-copy-label"); } };
 }

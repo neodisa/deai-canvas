@@ -319,14 +319,15 @@
 .ds-island__counter[aria-pressed="true"]{background:var(--ds-selected)}
 .ds-island__counter:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
 /* торець капсули (`agent.send`, рішення 07.12 «Зрощена»): капсула двоколірна — пігулка зліва, торець справа до самого краю. Капсула обрізає
-   зовнішнє кільце, тож фокус малюється всередині торця: темне на світлому торці, світле на порожньому «у черзі» (`aria-pressed`) */
+   зовнішнє кільце, тож фокус малюється всередині торця: `--ds-focus` на звичайному й на порожньому «у черзі» (`aria-pressed`), `--ds-on-accent` лише на заливці primary */
 .ds-island__agent[data-cap="send"]{overflow:hidden}
 .ds-island__agent[data-cap="send"]>.ds-island__pill{border-radius:var(--ds-r-full) 0 0 var(--ds-r-full)}
 .ds-island__send.ds-btn{--_h:var(--ds-h-3);--_in:-4px;--_edge:1.5px;flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4);
   border-radius:0 var(--ds-r-full) var(--ds-r-full) 0;box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}
 .ds-island__send.ds-btn--primary{box-shadow:none}
 .ds-island__send-n{font-weight:var(--ds-fw-3)}
-.ds-island__send.ds-btn:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-on-accent);outline-offset:var(--_in)}
+.ds-island__send.ds-btn:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:var(--_in)}
+.ds-island__send.ds-btn--primary:not([aria-pressed="true"]):is(:focus-visible,[data-ds-force~="focus"]){outline-color:var(--ds-on-accent)}
 .ds-island__send.ds-btn[aria-pressed="true"]{background-color:transparent;background-image:none;box-shadow:inset 0 0 0 var(--_edge) var(--ds-accent);color:var(--ds-fg-1)}
 .ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
 .ds-island__send.ds-btn[aria-pressed="true"]:is(:focus-visible,[data-ds-force~="focus"]){outline-color:var(--ds-focus)}

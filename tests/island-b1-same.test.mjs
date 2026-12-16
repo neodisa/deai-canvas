@@ -32,8 +32,8 @@ const MATRIX = {
   "preview-none": { tools: [] },
   "home-no-team": { screen: "home", team: false },
 };
-/** Розмітка без того, що змінилось свідомо: підказок (з `aria-keyshortcuts`), класу натиснутості і `aria-disabled` замість `disabled` у заблокованого інструмента «Флоу». */
-const strip = (html) => html.replace(/ (?:title|data-tip|data-tip-kbd|aria-keyshortcuts|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "").replace(/ aria-disabled="true"/g, " disabled");
+/** Розмітка без того, що змінилось свідомо: підказок (з `aria-keyshortcuts`), клавіші в назві кнопки інструмента «Флоу» (R-5: назву не повторює клавішу, її вже читає `aria-keyshortcuts`; тут її повернуто), класу натиснутості і `aria-disabled` замість `disabled` у заблокованого інструмента «Флоу». */
+const strip = (html) => html.replace(/(data-act="fxtool"[^>]*? aria-label=")([^"]*)(")([^>]*? data-tip-kbd="([^"]*)")/g, (_m, a, name, q, rest, key) => `${a}${name} · ${key}${q}${rest}`).replace(/ (?:title|data-tip|data-tip-kbd|aria-keyshortcuts|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "").replace(/ aria-disabled="true"/g, " disabled");
 const GOLD = {
   "uk:overview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 1\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">1</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
   "uk:overview-no-team": "<span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",

@@ -319,11 +319,13 @@ const play = (el, frames, opts) => { try { return el.animate(frames, opts); } ca
  * усіх анімацій (`allSettled`: скасована теж кінець) і від запасного таймера. Новіший виклик знімає попередній, не чіпаючи DOM.
  * Порядок у кадрі: СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop` — друга міряє місця дітей ряду, а перша їх міняє (торець зʼявляється, слово змінюється);
  * навпаки ковзання дітей поїхало б до застарілого місця. `setIslandAgent` секції не торкається (тест).
+ * Секція, зібрана `topHTML`, про рядок нічого не знає: перший такий самий рядок вставиться в неї ще раз (один раз), далі — ні. Вміст зі станом (поле, яке вводять)
+ * тому завжди передають ВУЗЛОМ, а не рядком.
  * Повертає `{ animations, done }`: `done` виконується, коли кінцевий вигляд поставлено (чи виклик витіснено новішим).
  */
 export function setIslandTop(island, content, env) {
   const doc = island.ownerDocument, win = doc.defaultView;
-  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null };
+  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null, done: null };
   TOP_RUNS.set(island, run);
   const row = island.querySelector(":scope > .ds-island__row");
   const kids = [...row.children];
@@ -337,10 +339,6 @@ export function setIslandTop(island, content, env) {
   const top0 = topNow();
   const fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
   const settled = island.getAttribute("data-top") === "open" && !moving;
-  const gen = ++run.gen;
-  const prev = run.finish;
-  run.finish = null;
-  prev?.(true);                                           // попередній виклик: анімації знято, «готово» виконано, DOM не чіпаємо
 
   /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
      в полі секції й зіпсував фокус). Новий рядок чи інший вузол — міняємо; `run.html` — що вставлено рядком востаннє (нова чи знята секція — нічого). */
@@ -355,6 +353,18 @@ export function setIslandTop(island, content, env) {
       run.html = null;
     }
   };
+  /* Повтор у тому ж напрямку (відкриття, що йде, і ще «відкрити»; закриття, що йде, і ще «закрити») нічого не перезапускає: вміст ставимо за тими самими
+     правилами, а анімації, їхній запасний таймер і `done` лишаються й повертаються ті самі. Покоління не змінюємо, тож `settle` першого виклику чинний.
+     План B2 кличе цю функцію на кожному кадрі, тож це — договір, а не оптимізація. Інший напрямок працює, як раніше (нижче). */
+  if (moving && top0 && island.getAttribute("data-top") === (open ? "open" : "closing")) {
+    if (open) put(top0);
+    return { animations: run.anims, done: run.done };
+  }
+  const gen = ++run.gen;
+  const prev = run.finish;
+  run.finish = null;
+  prev?.(true);                                           // попередній виклик: анімації знято, «готово» виконано, DOM не чіпаємо
+
   let resolve;
   const done = new Promise((r) => { resolve = r; });
   if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху
@@ -417,6 +427,7 @@ export function setIslandTop(island, content, env) {
   }
 
   run.anims = anims;
+  run.done = done;
   let timer = 0;
   const settle = (superseded = false) => {
     if (!superseded && run.gen !== gen) return;

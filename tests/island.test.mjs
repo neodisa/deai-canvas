@@ -238,17 +238,17 @@ test("інструменти: aria-pressed лише в активного; на�
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ tool: "decision" }) });
   const pressed = [...h.matchAll(/data-act="fxtool" data-val="([a-z]+)" aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
-  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D" aria-keyshortcuts="D"/);
+  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення" data-tip="Рішення" data-tip-kbd="D" aria-keyshortcuts="D"/);
   assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
   assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H" aria-keyshortcuts="H"/);
-  assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
+  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука" data-tip="Рука" data-tip-kbd="H" aria-keyshortcuts="H"/);
+  assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник" data-tip="Вказівник"/);
   assert.match(btn(h, "fxtool", "screen"), /<use href="#i-fxscreen"\/>/);
   assert.match(btn(h, "fxtool", "decision"), /<use href="#i-fxdecision"\/>/);
   assert.match(btn(h, "fxtool", "transition"), /<use href="#i-fxtransition"\/>/);
   assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
   setLang("en");
-  try { assert.match(btn(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() }), "fxtool", "screen"), /aria-label="Screen · S"/); } finally { setLang("uk"); }
+  try { assert.match(btn(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() }), "fxtool", "screen"), /aria-label="Screen" data-tip="Screen"/); } finally { setLang("uk"); }
 });
 
 test("Г1/P1: ↶ ↷ з острівця прибрано за будь-якого стану стеків (⌘Z і контекстне меню полотна лишаються)", () => {
