@@ -19,12 +19,12 @@ test("стани острівця й пози марки — таблиця сп
 
 test("острівець без агента: лише інструменти, без капсули й живої області", () => {
   assert.equal(islandHTML({ toolsHTML: "<b>T</b>", attrs: 'id="hud"' }),
-    '<div class="ds-island" id="hud"><div class="ds-island__row"><div class="ds-island__tools"><b>T</b></div></div></div>');
+    '<div class="ds-island" data-tip-side="above" id="hud"><div class="ds-island__row"><div class="ds-island__tools"><b>T</b></div></div></div>');
 });
 
 test("капсула: група з назвою, пігулка з маркою (слот із ключем), словом і назвою «назва: слово»; жива область поза кнопками", () => {
   const html = islandHTML({ agent: agent("working", { key: "k1" }), toolsHTML: "<b>T</b>" });
-  assert.match(html, /^<div class="ds-island" data-state="working"><div class="ds-island__row"><div class="ds-island__agent" role="group" aria-label="Agent">/);
+  assert.match(html, /^<div class="ds-island" data-tip-side="above" data-state="working"><div class="ds-island__row"><div class="ds-island__agent" role="group" aria-label="Agent">/);
   assert.match(html, /<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="false" aria-label="Agent: Working" data-tip="Agent">/);
   assert.match(html, /<span class="ds-island__mark" aria-hidden="true"><span class="am-slot" data-am-slot data-am-state="work" data-am-size="22" data-am-key="k1"><\/span><\/span>/);
   assert.match(html, /<\/div><div class="ds-island__tools"><b>T<\/b><\/div><\/div><div class="ds-island__live" role="status">Agent: working<\/div><\/div>$/);

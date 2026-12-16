@@ -67,6 +67,29 @@ export function transitionProps(prop, value) {
 /** Крок `@keyframes`: `from`, `to`, `40%` або їх перелік через кому. */
 const KEYFRAME_STEP = /^(?:from|to|\d+(?:\.\d+)?%)(?:\s*,\s*(?:from|to|\d+(?:\.\d+)?%))*$/;
 
+/** Баланс фігурних дужок: коментарі й рядки не рахуються. `null`, коли все гаразд; інакше `stray } at line N` (глибина нижче нуля), `unterminated comment at line N` (коментар без кінця) або `N unclosed {`. */
+export function braceViolation(css) {
+  let depth = 0;
+  let line = 1;
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i];
+    if (c === "\n") line++;
+    else if (c === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end < 0) return `unterminated comment at line ${line}`;
+      const stop = end + 2;
+      line += css.slice(i, stop).split("\n").length - 1;
+      i = stop - 1;
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== c) j += css[j] === "\\" ? 2 : 1;
+      i = j;
+    } else if (c === "{") depth++;
+    else if (c === "}" && --depth < 0) return `stray } at line ${line}`;
+  }
+  return depth ? `${depth} unclosed {` : null;
+}
+
 export function cssViolations(css) {
   const out = [];
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");

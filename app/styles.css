@@ -223,21 +223,21 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
 .isl-tools{display:inline-flex;align-items:center;gap:2px}
 .isl-btn{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:999px;background:none;color:inherit;cursor:pointer}
 .isl-btn:hover{background:rgba(255,255,255,.1)}
-.isl-btn--on{background:rgba(255,255,255,.18)}
+.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
 .isl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .isl-btn{position:relative}
 .isl-count{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--sel);color:var(--on-sel);font-size:10px;font-weight:600;line-height:15px;text-align:center;box-sizing:border-box}
 .isl-sep{width:1px;height:20px;margin:0 4px;background:rgba(255,255,255,.18)}
 .isl-modes{display:inline-flex;align-items:center;gap:2px}
-.isl-freeze--on{color:var(--open)}
+.isl-freeze--on{color:var(--open)}   /* «Заморозити» лишається як була: її натиснутість показує колір (`isl-freeze--on`), не тло; B2-3 замінює цю кнопку меню режимів */
 /* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
    База `.isl-btn` вище лишається: її вживає смуга превʼю. Наведення миттєве (М1). */
 .island:empty{display:none}
 .ds-island .isl-tools{display:flex;align-items:center;gap:var(--ds-g-1)}
 .ds-island .isl-btn{width:var(--ds-h-3);height:var(--ds-h-3);color:var(--ds-fg-1)}
 .ds-island .isl-btn:hover{background:var(--ds-hover)}
-.ds-island .isl-btn--on{background:var(--ds-selected)}
-.ds-island .isl-btn--on:hover{background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}
 .ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .ds-island .isl-sep{background:var(--ds-line-2)}
 /* «Задачі»: стан агента — про макет, якого там нема */
@@ -2904,8 +2904,8 @@ body.fx-printing #fx-print{display:block}
 .ag-editing .cmt-acts{margin-top:8px}
 /* Під замком проходу полотно лише читається: ручки вибору й «+»-порти не малюємо (контур `.cur` лишається). */
 .fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
-.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
-.isl-btn[data-act="fxtool"]:disabled:hover{background:none}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}
 
 /* flow-2g: Г1 */
 /* P8: крихти — тихі посилання з шевроном замість «/» (шапка полотна темна: токени оболонки) */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setLang } from "../app/i18n.js";
-import { islandToolsHTML, PREVIEW_TOOLS } from "../app/island.js";
+import { DICT, setLang } from "../app/i18n.js";
+import { islandToolsHTML, PREVIEW_TOOLS, splitTip } from "../app/island.js";
 import { ICONS } from "../app/icons.js";
 
 setLang("uk");
@@ -23,8 +23,8 @@ test("«Задачі» / «Налаштування»: лише баг", () => {
 
 test("інспектор — перемикач: aria-pressed за станом; імена й підказки з клавішею", () => {
   const on = islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true });
-  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
-  assert.match(on, /data-act="feedback" aria-label="Баг \/ ідея" title="Баг \/ ідея"/);
+  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
+  assert.match(on, /data-act="feedback" aria-label="Баг \/ ідея" data-tip="Баг \/ ідея"/);
   assert.match(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: false }), /aria-pressed="false"/);
 });
 
@@ -73,7 +73,7 @@ test("режими: натиснутий — за mode; невідомий ре�
     commentTool: { ...TOOL, mode: "multi", modes: ["element", "bogus", "multi"] } });
   assert.deepEqual(modeActs(h), ["element", "multi"]);
   assert.match(h, /data-act="cmtmode" data-val="multi" aria-pressed="true"/);
-  assert.match(h, /isl-btn isl-btn--on" data-act="cmtmode" data-val="multi"/);
+  assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
   assert.match(h, /data-act="cmtmode" data-val="element" aria-pressed="false"/);
   for (const id of [...h.matchAll(/#i-([a-z]+)/g)].map((m) => m[1])) assert.ok(ICONS[id], `іконки «${id}» нема у спрайті`);
 });
@@ -113,17 +113,21 @@ test("порядок: коментарі, режими, заморозка, ін
 
 /* ---- 0.32.0 Task 2: острівець превʼю (набір кнопок) ---- */
 const SEP = '<span class="isl-sep" aria-hidden="true"></span>';
-const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
-const INSP_BTN = (on) => `<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
-const BUG_BTN = '<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" title="Баг / ідея"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-bug"/></svg></button>';
+const CMT_BTN = (on, n, title = "Коментарі · C") => `<button class="isl-btn" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" title="${title}"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg>${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
+const INSP_BTN = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" title="Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-inspect"/></svg></button>`;
 const CLEAN_BTN = '<button class="isl-btn" data-act="clean" aria-label="Сховати інтерфейс" title="Сховати інтерфейс (⇧⌘\\)"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-clean"/></svg></button>';
+/* Оболонка Deai: підказку веде ДС (`data-tip`, клавіша — `data-tip-kbd`, довідка — `aria-description`); превʼю (`tools`) лишає `title` — у ньому DS-підказок нема. */
+const SVG = (id) => `<svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const DS_CMT = (on, n) => `<button class="isl-btn" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" data-tip="Коментарі">${SVG("comment")}${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
+const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
+const DS_BUG = `<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" data-tip="Баг / ідея">${SVG("bug")}</button>`;
 
 test("Deai без опції `tools` — розмітка байт у байт (0.42: кнопка «Коментарі» з title cmtTitle, без aria-keyshortcuts)", () => {
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsOn: true, commentsCount: 3 }),
-    CMT_BTN(true, 3, "Коментарі") + INSP_BTN(true) + SEP + BUG_BTN);
+    DS_CMT(true, 3) + DS_INSP(true) + SEP + DS_BUG);
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", commentsNew: 2 }),
-    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" title="Коментарі"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + BUG_BTN);
-  assert.equal(islandToolsHTML({ screen: "home" }), BUG_BTN);
+    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" data-tip="Коментарі"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + DS_BUG);
+  assert.equal(islandToolsHTML({ screen: "home" }), DS_BUG);
 });
 
 test("превʼю: `tools: ['clean']` — одна кнопка, без «баг», без AI і без зайвих роздільників", () => {
@@ -162,10 +166,10 @@ test("modTools: кнопки одразу після інспектора, aria-
   const h = islandToolsHTML({ screen: "task", mode: "layout", modTools: MT });
   assert.deepEqual(acts(h), ["comments", "inspector", "modtool", "modtool", "feedback"]);
   assert.ok(h.indexOf('data-act="inspector"') < h.indexOf('data-act="modtool"'));
-  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" title="Probe &lt;b&gt; \(J\)"/);
-  assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" title="Other"/);
+  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" data-tip="Probe &lt;b&gt;" data-tip-kbd="J" aria-keyshortcuts="J"/);
+  assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" data-tip="Other"/);
   assert.equal(h.includes("Probe <b>"), false);
-  assert.match(h, /class="isl-btn isl-btn--on" data-act="modtool"/);
+  assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
 });
 
 test("modTools: невідома іконка → puzzle, без винятку; «Огляд» і «Задачі» без модульних кнопок", () => {
@@ -234,16 +238,15 @@ test("інструменти: aria-pressed лише в активного; на�
   const h = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ tool: "decision" }) });
   const pressed = [...h.matchAll(/data-act="fxtool" data-val="([a-z]+)" aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
-  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" title="Рішення · D"/);
+  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D" aria-keyshortcuts="D"/);
   assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
   assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" title="Рука · H"/);
+  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H" aria-keyshortcuts="H"/);
   assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
   assert.match(btn(h, "fxtool", "screen"), /<use href="#i-fxscreen"\/>/);
   assert.match(btn(h, "fxtool", "decision"), /<use href="#i-fxdecision"\/>/);
   assert.match(btn(h, "fxtool", "transition"), /<use href="#i-fxtransition"\/>/);
-  assert.match(btn(h, "fxtool", "decision"), /isl-btn--on/);
-  assert.doesNotMatch(btn(h, "fxtool", "select"), /isl-btn--on/);
+  assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
   setLang("en");
   try { assert.match(btn(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE() }), "fxtool", "screen"), /aria-label="Screen · S"/); } finally { setLang("uk"); }
 });
@@ -261,7 +264,7 @@ test("Г1/P1: ↶ ↷ з острівця прибрано за будь-яко�
 test("острівець: приціл (aim) не міняє набір кнопок; набір превʼю не змінений й «+» не отримує (хвиля 4)", () => {
   for (const aim of [true, false]) assert.doesNotMatch(islandToolsHTML({ screen: "task", mode: "layout", team: true, aim }), /askagent/);
   assert.match(islandToolsHTML({ screen: "task", mode: "layout", team: true, commentsCount: 3 }), /data-act="comments"[^>]*>[\s\S]*?<span class="isl-count" aria-hidden="true">3<\/span>/, "число відкритих командних");
-  assert.match(islandToolsHTML({ screen: "task", mode: "layout", team: true }), /data-act="comments"[^>]*title="Коментарі"/, "0.42: title — cmtTitle, не «Коментар · C»");
+  assert.match(islandToolsHTML({ screen: "task", mode: "layout", team: true }), /data-act="comments"[^>]*data-tip="Коментарі"(?! data-tip-kbd)/, "0.42: підказка — cmtTitle без клавіші, не «Коментарі · C»");
   assert.doesNotMatch(islandToolsHTML({ screen: "task", mode: "layout", team: false }), /data-act="comments"/);
   assert.deepEqual(PREVIEW_TOOLS, ["cmt", "insp", "clean"]);
   assert.doesNotMatch(islandToolsHTML({ tools: ["cmt", "insp", "clean"] }), /askagent/, "превʼю G не отримує");
@@ -277,15 +280,68 @@ test("острівець (0.42): режими коментатора видно,
 
 test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A (навіть коли стеки непорожні); без нього — як було", () => {
   const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / aria-disabled="true"/, `${id} мусить бути вимкнений під проходом`);
   const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / (?:aria-)?disabled/);
 });
 
-test("кнопка «Коментарі» (0.42): без aria-keyshortcuts і в Deai, і в превʼю; title Deai — cmtTitle, превʼю — cmtKey", () => {
+test("кнопка «Коментарі» (0.42): без aria-keyshortcuts і в Deai, і в превʼю; підказка Deai — cmtTitle (data-tip), превʼю — cmtKey (title)", () => {
   const deai = islandToolsHTML({ screen: "task", mode: "layout", team: true });
-  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" title="Коментарі">/);
-  assert.equal(deai.includes("aria-keyshortcuts"), false, "C тепер приціл, а не ця кнопка");
+  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" data-tip="Коментарі">/);
+  assert.doesNotMatch(deai.match(/<button[^>]*data-act="comments"[^>]*>/)[0], /aria-keyshortcuts/, "C тепер приціл, а не ця кнопка");
   assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
   assert.match(islandToolsHTML({ tools: ["cmt"] }), /title="Коментарі · C"/, "превʼю лишає cmtKey");
+});
+
+/* ---- Stage B1: підказки ДС в острівці (назва + клавіша ДС), довідка — в aria-description ---- */
+test("splitTip: «Назва · K» → назва й клавіша; третя частина — довідка; «Назва (K)» — клавіша в дужках; решта — лише назва", () => {
+  assert.deepEqual(splitTip("Коментарі · C"), { name: "Коментарі", kbd: "C", help: "" });
+  assert.deepEqual(splitTip("Інспектор · I · Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід"),
+    { name: "Інспектор", kbd: "I", help: "Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід" });
+  assert.deepEqual(splitTip("Сховати інтерфейс (⇧⌘\\)"), { name: "Сховати інтерфейс", kbd: "⇧⌘\\", help: "" });
+  assert.deepEqual(splitTip("Баг / ідея"), { name: "Баг / ідея", kbd: "", help: "" });
+  assert.deepEqual(splitTip("Заморозити сторінку — меню й підказки не закриваються, поки коментуєте"),
+    { name: "Заморозити сторінку — меню й підказки не закриваються, поки коментуєте", kbd: "", help: "" }, "тире — не роздільник клавіші");
+  assert.deepEqual(splitTip("Назва · довге слово"), { name: "Назва · довге слово", kbd: "", help: "" }, "клавіша — не більше трьох знаків");
+  assert.deepEqual(splitTip("Назва · Escape"), { name: "Назва · Escape", kbd: "", help: "" }, "одне довге слово після «·» — не клавіша");
+  assert.deepEqual(splitTip("Назва · Esc"), { name: "Назва", kbd: "Esc", help: "" }, "три знаки — ще клавіша");
+});
+
+test("підказки інструментів у двох мовах: назва, клавіша й довідка разом дають увесь рядок — нічого не губиться мовчки", () => {
+  const keys = ["cmtTitle", "cmtKey", "inspectorKey", "fxToolSelect", "fxToolScreen", "fxToolDecision", "fxToolTransition", "fgToolHand",
+    "islandCleanKey", "fbIsland", "islMode_element", "islMode_text", "islMode_multi", "islMode_area", "islFreeze"];
+  for (const lang of ["uk", "en"]) for (const k of keys) {
+    const str = DICT[lang][k], { name, kbd, help } = splitTip(str);
+    assert.ok(name, `${lang}.${k}: назва`);
+    for (const part of [name, kbd, help].filter(Boolean)) assert.ok(str.includes(part), `${lang}.${k}: «${part}» є в рядку`);
+    assert.equal(str.length <= name.length + kbd.length + help.length + 8, true, `${lang}.${k}: поза трьома частинами лишились лише роздільники`);
+    if (/ · [A-Z]\b|\(/.test(str)) assert.ok(kbd, `${lang}.${k}: клавішу знайдено`);
+  }
+  assert.equal(splitTip(DICT.uk.inspectorKey).help.startsWith("Alt"), true, "довге довідкове — єдине, що йде не в підказку");
+});
+
+test("оболонка Deai: жодного `title`, кожна кнопка має data-tip; превʼю (`tools`) лишає `title` і data-tip не ставить", () => {
+  const FE = { tool: "select", locked: false };
+  const shell = [
+    islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsCount: 2, aim: true, commentTool: TOOL, team: true }),
+    islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE }),
+    islandToolsHTML({ screen: "task", mode: "layout", modTools: [{ key: "m1/p", label: "Probe", letter: "J", icon: "puzzle", on: false }] }),
+    islandToolsHTML({ screen: "home", mode: "layout" }),
+  ];
+  for (const h of shell) {
+    assert.equal(h.includes("title="), false, "title зникає: дві підказки одночасно");
+    assert.equal((h.match(/<button /g) ?? []).length, (h.match(/ data-tip="/g) ?? []).length, "кожна кнопка має data-tip");
+  }
+  const prev = islandToolsHTML({ tools: ["cmt", "insp", "clean"] });
+  assert.equal((prev.match(/<button /g) ?? []).length, (prev.match(/ title="/g) ?? []).length);
+  assert.equal(prev.includes("data-tip"), false, "у превʼю DS-підказок нема");
+});
+
+test("англійська: ті самі підказки — назва в data-tip, клавіша в data-tip-kbd", () => {
+  setLang("en");
+  try {
+    const h = islandToolsHTML({ screen: "task", mode: "layout", team: true });
+    assert.match(h, /data-act="comments" aria-pressed="false" aria-label="Comments" data-tip="Comments">/);
+    assert.match(h, /data-act="inspector" aria-pressed="false" aria-label="Inspector" data-tip="Inspector" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — distances/);
+  } finally { setLang("uk"); }
 });

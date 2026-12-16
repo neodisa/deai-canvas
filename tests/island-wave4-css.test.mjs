@@ -16,8 +16,8 @@ test("правила острівця хвилі 4 є й пишуть лише �
 
 test("інструменти всередині ds-island: токенні наведення/натиснуте/фокус/роздільник; наведення миттєве (М1)", () => {
   assert.match(rule(".ds-island .isl-btn:hover").body, /background:var\(--ds-hover\)/);
-  assert.match(rule(".ds-island .isl-btn--on").body, /background:var\(--ds-selected\)/);
-  assert.match(rule(".ds-island .isl-btn--on:hover").body, /background:var\(--ds-selected\)/);
+  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:var\(--ds-selected\)/);
+  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover').body, /background:var\(--ds-selected\)/);
   assert.match(rule(".ds-island .isl-btn:focus-visible").body, /outline:2px solid var\(--ds-focus\)/);
   assert.match(rule(".ds-island .isl-sep").body, /background:var\(--ds-line-2\)/);
   assert.match(rule(".ds-island .isl-btn").body, /width:var\(--ds-h-3\)[^}]*height:var\(--ds-h-3\)/);
@@ -49,4 +49,9 @@ test("`.island` — лише розміщення: вигляд дає .ds-islan
   assert.match(b, /position:absolute/); assert.match(b, /pointer-events:auto/);
   assert.doesNotMatch(b, /background|box-shadow|border-radius|padding|transition|color:/);
   assert.ok(!rules.some((r) => r.sel === ".island" && r !== rule(".island")), "друге правило `.island`");
+});
+
+test("натиснутість кнопок острівця — лише aria-pressed: класу `isl-btn--on` нема в стилях; `:where` лишає вагу класу, тож наведення (`.isl-btn:hover`) сильніше, як було", () => {
+  assert.doesNotMatch(css, /isl-btn--on/);
+  assert.match(rule('.isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:rgba\(255,255,255,\.18\)/, "база смуги превʼю");
 });

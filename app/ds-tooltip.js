@@ -32,6 +32,13 @@ export function tipText(el) {
   return el.hasAttribute("data-tip-overflow") && isTruncated(el) ? (el.textContent || "").trim() : "";
 }
 
+/** Сторона плашки: `data-tip-side` (`above` / `below`) самого елемента або найближчого предка — острівець ставить `above` на
+ *  корені, тож усі його підказки стоять над ним. Немає або невідома — `undefined`: `place` ставить під якорем і сам переносить. */
+export function tipSide(el) {
+  const v = el?.closest?.("[data-tip-side]")?.getAttribute("data-tip-side");
+  return v === "above" || v === "below" ? v : undefined;
+}
+
 /** Затримка показу в мс: 0, коли тултіп уже видно або група ще «тепла» (`now < warmUntil`), інакше — `delay`. */
 export function tipDelay({ now, visible = false, warmUntil = -Infinity, delay = TIP_DELAY }) {
   return visible || now < warmUntil ? 0 : delay;
@@ -52,19 +59,39 @@ export function mountTooltips(root, env = {}) {
   const tip = box.firstElementChild;
   tip.setAttribute("popover", "manual");
   doc.body.append(tip);
-  let cur = null, timer = 0, warmUntil = -Infinity;
+  let cur = null, timer = 0, warmUntil = -Infinity, mo = null;
   const visible = () => tip.matches(":popover-open");
-  const show = (el) => {
-    const text = tipText(el);
-    if (!text || !el.isConnected) return;
+  const paint = (el, text) => {
     box.innerHTML = tipHTML({ text, kbd: el.getAttribute("data-tip-kbd") });
     tip.replaceChildren(...box.firstElementChild.childNodes);
     if (!visible()) tip.showPopover();
-    placeEl(tip, el, { align: "center" });
+    placeEl(tip, el, { align: "center", side: tipSide(el) });
+  };
+  /* Видима підказка іде за своїм елементом: змінився `data-tip` чи `data-tip-kbd` — текст переписується й плашка ставиться знову (без нової затримки й
+     блимання); елемент зник із документа чи втратив текст — підказка ховається. Спостерігач один на монтування, живе лише поки плашку видно. */
+  const onMut = (records) => {
+    if (!cur || !visible()) return;
+    /* Без `tipText`: він міг би міряти розкладку на кожну пачку змін. Зник із документа чи втратив `data-tip` (а підказки-за-обрізанням тут нема) — ховаємо. */
+    if (!cur.isConnected || (!cur.getAttribute("data-tip") && !cur.hasAttribute("data-tip-overflow"))) { hide(); return; }
+    if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, tipText(cur));
+  };
+  const follow = (el) => {
+    if (!win.MutationObserver) return;
+    mo ??= new win.MutationObserver(onMut);
+    mo.disconnect();
+    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });
+    mo.observe(doc.body, { childList: true, subtree: true });
+  };
+  const show = (el) => {
+    const text = tipText(el);
+    if (!text || !el.isConnected) return;
+    paint(el, text);
+    follow(el);
   };
   const hide = () => {
     cancel(timer);
     cur = null;
+    mo?.disconnect();
     if (!visible()) return;
     tip.hidePopover();
     warmUntil = now() + TIP_WARM;

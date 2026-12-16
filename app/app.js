@@ -117,6 +117,7 @@ import { createSession, errArg, errField, outcome, previewFromConflict, previewT
 import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
+import { mountTooltips } from './ds-tooltip.js';
 import { mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
@@ -12529,6 +12530,7 @@ document.addEventListener('keydown', (ev) => {
 
 /* Підказки (0.40): одна плашка на весь застосунок; ховається, коли ручка панелі починає перетягування (подія `dc-tip-hide`). */
 mountTooltip(document);
+mountTooltips(islandEl);   // підказки острівця — DS (назва з клавішею, завжди над ним); загальна `tooltip.js` в `.island` мовчить
 
 /* Ручка ширини лівої панелі (0.40). `onResize`: подія `resize` вікна тут не приходить, тож «Огляд» вписуємо сам — лише коли камеру не рухали руками (`userMoved`); світ камери (`camWorld`) тут НЕ чіпаємо — його скидає тільки перемикач режиму (`setModeState`). */
 mountPanelResize({

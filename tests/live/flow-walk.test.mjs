@@ -100,7 +100,7 @@ test("під замком проходу: ручок вибору й порті�
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).click();
   const handles = () => page.evaluate(() => [...document.querySelectorAll("#flow-root .fv-handle")].filter((h) => getComputedStyle(h).display !== "none").length);
-  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
+  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.getAttribute("aria-disabled") === "true"));
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });
   assert.equal(await handles(), 4, "до проходу вибраний вузол має чотири ручки");
   const before = await tools();
@@ -111,6 +111,21 @@ test("під замком проходу: ручок вибору й порті�
   assert.equal(await handles(), 0, "під замком проходу видно ручки вибору");
   assert.equal(await page.locator(".fv-port").count(), 0, "під замком проходу портів нема");
   assert.deepEqual(await tools(), [true, true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
+  /* `aria-disabled` лишає кнопку клікабельною (підказка видна), тож відмову дає сам застосунок: клік і клавіша не міняють інструмент. */
+  const pressed = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"][aria-pressed="true"]')].map((b) => b.dataset.val));
+  assert.deepEqual(await pressed(), ["select"], "до спроби активний «Вказівник»");
+  /* Відмову видно не лише в кінці: застосунок міг би на мить взяти інструмент і одразу повернути «Вказівник» — слід лишається в старих значеннях класу сцени. */
+  await page.evaluate(() => {
+    window.__toolTrace = [];
+    const mo = new MutationObserver((rs) => { for (const r of rs) window.__toolTrace.push(r.oldValue ?? ""); });
+    mo.observe(document.querySelector(".fv-stage"), { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  });
+  await page.locator('#hud [data-act="fxtool"][data-val="screen"]').click({ force: true });   // для Playwright `aria-disabled` — «не активна»; клік шлемо примусово, як це зробив би вказівник
+  assert.deepEqual(await pressed(), ["select"], "клік по заблокованому «Екрану» не міняє інструмент");
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("d");
+  assert.deepEqual(await pressed(), ["select"], "клавіша D під замком не міняє інструмент");
+  assert.deepEqual(await page.evaluate(() => window.__toolTrace.filter((v) => /fv-tool-/.test(v))), [], "інструмент не брався навіть на мить");
   await page.keyboard.press("Escape");
   await walkGone(page);
   assert.equal(await handles(), 4, "після виходу ручки повернулись");
@@ -355,7 +370,7 @@ test("збій створення панельки проходу не лиша�
   await page.waitForFunction(() => window.__dcWalkBarFail === false);                      // збій спрацював
   assert.equal(await page.evaluate(() => window.__dcFvLock()), null, "замок `walk` лишився після збою");
   assert.equal(await page.locator(WALK).count(), 0, "напівзібрана панелька лишилась");
-  const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
+  const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.getAttribute("aria-disabled") === "true"));
   assert.equal(tools.length, 5);
   assert.ok(tools.every((d) => d === false), "інструменти створення острівця лишились вимкнені");
   await start(page);

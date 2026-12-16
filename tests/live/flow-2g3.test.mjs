@@ -327,7 +327,7 @@ test("8: EN — підказки інструментів острівця й п
   await en.click(MODE("flow"));
   await en.waitForSelector("#flow-root .fv-node");
   await settleFlow(en);
-  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.title}`))).join(" ");
+  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("data-tip")} ${e.getAttribute("data-tip-kbd")}`))).join(" ");
   assert.ok(!CYR.test(tips), tips);
   assert.match(tips, /Pointer · V/); assert.match(tips, /Hand · H/);
   await clickNode(en, "t"); await clickNode(en, "h", { shift: true });

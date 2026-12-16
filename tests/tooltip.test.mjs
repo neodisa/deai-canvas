@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isTruncated, mountTooltip, placeTip, tipText } from "../app/tooltip.js";
+import { isTruncated, legacyTarget, mountTooltip, placeTip, tipText } from "../app/tooltip.js";
 
 const el = (o = {}) => ({
   scrollWidth: 0, clientWidth: 0, textContent: "", attrs: {}, classes: [],
@@ -41,7 +41,7 @@ test("placeTip з center: плашка по центру елемента, пр�
 test("placeTip без center — як було (лівий край)", () => {
   assert.deepEqual(placeTip({ w: 60, h: 24, vw: 400, vh: 300, rect: { left: 10, right: 50, top: 20, bottom: 40 } }), { left: 10, top: 46 });
 });
-test("mountTooltip: підказка елемента всередині .island ставиться по центру; поза ним — за лівим краєм", async () => {
+test("mountTooltip: підказку елемента всередині .island веде ДС (`mountTooltips`), загальна мовчить; поза ним — за лівим краєм", async () => {
   const handlers = {}, tip = { classList: { add() {}, remove() {} }, style: {}, offsetWidth: 60, offsetHeight: 24, setAttribute() {}, textContent: "" };
   const doc = { defaultView: { innerWidth: 800, innerHeight: 600, addEventListener() {} }, body: { appendChild() {} }, createElement: () => tip,
     addEventListener(t, f) { handlers[t] = f; } };
@@ -54,7 +54,16 @@ test("mountTooltip: підказка елемента всередині .island
   const api = mountTooltip(doc, { delay: 0 });
   const over = async (el) => { handlers.pointerover({ target: el }); await new Promise((r) => setTimeout(r, 20)); };
   try {   // try/finally: інакше помилка перевірки лишає інтервал стеження й процес тестів не завершується
-    await over(mk(true));  assert.equal(tip.style.left, "120px");    // центр (100+200)/2 − 60/2
-    await over(mk(false)); assert.equal(tip.style.left, "100px");    // як було: лівий край
+    await over(mk(true));  assert.equal(tip.style.left, undefined, "в острівці загальна підказка нічого не показує");
+    await over(mk(false)); assert.equal(tip.style.left, "100px");    // поза острівцем — як було: лівий край
   } finally { api.hide(); }
+});
+
+test("legacyTarget: елемент усередині .island — не ціль загальної підказки; решта — як є; без елемента — null", () => {
+  const inside = { closest: (sel) => (sel === ".island" ? {} : null) };
+  const outside = { closest: () => null };
+  assert.equal(legacyTarget(inside), null);
+  assert.equal(legacyTarget(outside), outside);
+  assert.equal(legacyTarget(null), null);
+  assert.equal(legacyTarget(undefined), null);
 });

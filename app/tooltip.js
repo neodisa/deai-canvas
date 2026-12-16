@@ -20,6 +20,12 @@ export function tipText(el) {
   return el.matches(".row-name") && isTruncated(el) ? (el.textContent || "").trim() : "";
 }
 
+/** Ціль загальної підказки: усе всередині `.island` веде DS-підказка (`mountTooltips` на острівці, `ds-tooltip.js`) — тут нічого,
+ *  щоб дві плашки не показувались разом. */
+export function legacyTarget(el) {
+  return el && !el.closest?.(".island") ? el : null;
+}
+
 /** Позиція плашки: під елементом, притиснута до меж вікна; біля низу — над елементом. */
 export function placeTip({ rect, w, h, vw, vh, gap = 6, pad = 8, center = false }) {
   const x = center ? (rect.left + (rect.right ?? rect.left)) / 2 - w / 2 : rect.left;   // острівець: підказка під кнопкою по центру, а не зсунута до її лівого краю
@@ -44,7 +50,7 @@ export function mountTooltip(doc = document, { delay = TIP_DELAY } = {}) {
     tip.textContent = text;
     tip.classList.add("on");   // спершу робимо видимою — щоб виміряти, потім ставимо
     const { left, top } = placeTip({
-      rect: el.getBoundingClientRect(), w: tip.offsetWidth, h: tip.offsetHeight, vw: win.innerWidth, vh: win.innerHeight, center: !!el.closest?.(".island"),
+      rect: el.getBoundingClientRect(), w: tip.offsetWidth, h: tip.offsetHeight, vw: win.innerWidth, vh: win.innerHeight,
     });
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
@@ -53,7 +59,7 @@ export function mountTooltip(doc = document, { delay = TIP_DELAY } = {}) {
   };
   const arm = (el) => { hide(); cur = el; timer = setTimeout(() => show(el), delay); };
   doc.addEventListener("pointerover", (ev) => {
-    const el = ev.target.closest?.(TIP_SELECTOR);
+    const el = legacyTarget(ev.target.closest?.(TIP_SELECTOR));
     if (!el) { if (cur) hide(); return; }
     if (el !== cur) arm(el);
   }, true);

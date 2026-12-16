@@ -132,7 +132,7 @@ test("A: кнопка модуля — лише в «Макеті»; без мо
   await page.waitForSelector(BTN, { timeout: 15000 });
   const withMod = await islandHtml(page);
   assert.equal(stripMod(withMod), baseline, "острівець без кнопки модуля відрізняється від базової розмітки");
-  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" title="Probe \(J\)"/);
+  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" data-tip="Probe" data-tip-kbd="J" aria-keyshortcuts="J"/);
   assert.ok(withMod.indexOf('data-act="inspector"') < withMod.indexOf('data-act="modtool"'));
   await page.keyboard.press("Alt+M");                       // «Огляд»
   await page.waitForFunction(() => !document.getElementById("canvas").hidden, null, { timeout: 15000 });

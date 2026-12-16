@@ -1,7 +1,7 @@
 /* Тултіп (спека компонентів, 3.1 і 4): плашка, текст з атрибутів, «тепла» група — чисті функції. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { tipHTML, tipText, isTruncated, tipDelay, TIP_DELAY, TIP_WARM } from "../app/ds-tooltip.js";
+import { tipHTML, tipText, isTruncated, tipDelay, tipSide, TIP_DELAY, TIP_WARM } from "../app/ds-tooltip.js";
 import { textOf } from "./_ds-html.mjs";
 
 /** Підробка елемента: лише те, що читають `tipText` і `isTruncated`. */
@@ -35,4 +35,23 @@ test("затримка: перший показ — TIP_DELAY; поки видн
   assert.equal(tipDelay({ now: 1000, visible: true }), 0);
   assert.equal(tipDelay({ now: 1000, warmUntil: 1000 + 1 }), 0);
   assert.equal(tipDelay({ now: 1000, warmUntil: 1000 }), TIP_DELAY, "межа: тепло скінчилось");
+});
+
+/** Підробка предка з `closest`: повертає елемент із `data-tip-side`, якщо він є на шляху вгору. */
+const under = (side) => ({ closest: (sel) => (sel === "[data-tip-side]" && side !== undefined ? { getAttribute: (n) => (n === "data-tip-side" ? side : null) } : null) });
+
+test("сторона: `data-tip-side` найближчого предка — above / below; відсутній чи сторонній — undefined (тоді `place` ставить під якорем)", () => {
+  assert.equal(tipSide(under("above")), "above");
+  assert.equal(tipSide(under("below")), "below");
+  assert.equal(tipSide(under("left")), undefined, "невідома сторона не доходить до place (він кидає RangeError)");
+  assert.equal(tipSide(under(undefined)), undefined);
+  assert.equal(tipSide(null), undefined);
+  assert.equal(tipSide({}), undefined, "елемент без closest (текстовий вузол)");
+});
+
+test("mountTooltips: плашку ставить `placeEl(tip, el, { align: \"center\", side: tipSide(el) })` — сторона не губиться", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../app/ds-tooltip.js", import.meta.url), "utf8");
+  assert.match(src, /placeEl\(tip, el, \{ align: "center", side: tipSide\(el\) \}\);/);
+  assert.equal((src.match(/placeEl\(/g) ?? []).length, 1, "єдиний виклик");
 });

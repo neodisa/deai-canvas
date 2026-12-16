@@ -71,7 +71,7 @@ test("приклад «Нотатки сторінок»: панель, збер
   const pageBtn = (id) => page.locator(`.row[data-page="${id}"]`);
 
   // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
-  assert.match(await page.locator(BTN).getAttribute("title"), /^Нотатки \(O\)$/);
+  assert.deepEqual(await page.locator(BTN).evaluate((b) => [b.getAttribute("data-tip"), b.getAttribute("data-tip-kbd"), b.getAttribute("aria-keyshortcuts"), b.getAttribute("title")]), ["Нотатки", "O", "O", null]);
   await page.keyboard.press("o");
   await panelOpen();
   await panel().locator("#title").filter({ hasText: "Головна" }).waitFor({ timeout: 15000 });

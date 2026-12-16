@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { cssViolations, literals } from "./_ds-css.mjs";
+import { braceViolation, cssViolations, literals } from "./_ds-css.mjs";
 
 const CSS = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8");
 const kinds = (css) => cssViolations(css).map((v) => v.split(":")[0].split(" ")[0]);
@@ -76,4 +76,21 @@ test("зразки: кроки @keyframes — значення перевіря�
   assert.deepEqual(kinds("@keyframes ds-a{to{transform:translateX(var(--_x))}}"), ["move"]);
   assert.deepEqual(kinds("@keyframes spin{to{opacity:0}}"), ["keyframes"]);
   assert.deepEqual(kinds("from{color:var(--ds-fg-1)}.x{color:var(--ds-fg-1)}"), ["scope"], "поза @keyframes крок не рятує сусіда");
+});
+
+/* ───── дужки: зайва `}` у правилі парсер правил читає як кінець блоку, і жодне правило не скаржиться, а браузер губить решту файлу ───── */
+test("зразки: braceViolation — зайва `}` з номером рядка, незакрита `{`; дужки в коментарях і рядках не рахуються", () => {
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}"), null);
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}}"), "stray } at line 1");
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}\n.ds-b{color:var(--ds-fg-1)}\n}"), "stray } at line 3");
+  assert.equal(braceViolation("/* зайва }\nу коментарі */\n.ds-a{color:var(--ds-fg-1)}\n}"), "stray } at line 4");
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}\n/* не закрито }"), "unterminated comment at line 2");
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)"), "1 unclosed {");
+  assert.equal(braceViolation("@media (min-width:1px){.ds-a{color:var(--ds-fg-1)}"), "1 unclosed {");
+  assert.equal(braceViolation("/* { } } { */.ds-a::after{content:\"}{\"}.ds-b::after{content:'}'}"), null);
+  assert.equal(braceViolation(".ds-a::after{content:\"\\\"{\"}"), null, "екранована лапка не закриває рядок");
+});
+
+test("app/ds.css, app/styles.css, app/agent-mode.css і app/tokens.css: фігурні дужки збалансовані, коментарі закриті", () => {
+  for (const file of ["ds.css", "styles.css", "agent-mode.css", "tokens.css"]) assert.equal(braceViolation(readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8")), null, file);
 });
