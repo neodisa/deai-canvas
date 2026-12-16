@@ -807,7 +807,9 @@ test("Б17a-11. острівець «Флоу»: порядок [пігулка 
     for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
-      assert.equal(await page.locator(tool(v)).getAttribute("title"), want);
+      const tip = await page.locator(tool(v)).evaluate((b) => [b.getAttribute("data-tip"), b.getAttribute("data-tip-kbd")].filter(Boolean).join(" · "));
+      assert.equal(tip, want, "підказка ДС: назва й клавіша (data-tip + data-tip-kbd) дають той самий рядок");
+      assert.equal(await page.locator(tool(v)).getAttribute("title"), null, "native title нема: дві підказки разом не бувають");
     }
   } finally { await page.close(); }
 });

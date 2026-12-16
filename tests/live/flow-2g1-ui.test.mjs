@@ -328,19 +328,21 @@ test("7 (UI-17/19): рамка видимої області мінікарти 
   await page.close();
 });
 
-test("8 (UI-21): підказка пігулки «Агент» стоїть по центру пігулки (±2 px)", async () => {
+test("8 (UI-21): підказка пігулки «Агент» — ДС, над острівцем, по центру пігулки (±2 px); загальна підказка в острівці мовчить", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const pill = page.locator("#hud .ds-island__pill");
   const box = await pill.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForSelector("#dc-tip.on");
+  await page.waitForSelector(".ds-tip:popover-open");
   await page.waitForTimeout(100);
   const c = await page.evaluate(() => {
-    const t = document.getElementById("dc-tip").getBoundingClientRect(), p = document.querySelector("#hud .ds-island__pill").getBoundingClientRect();
-    return { tip: t.left + t.width / 2, pill: p.left + p.width / 2 };
+    const t = document.querySelector(".ds-tip").getBoundingClientRect(), p = document.querySelector("#hud .ds-island__pill").getBoundingClientRect();
+    return { tip: t.left + t.width / 2, pill: p.left + p.width / 2, above: t.bottom <= p.top, legacy: document.getElementById("dc-tip")?.classList.contains("on") ?? false };
   });
   assert.ok(Math.abs(c.tip - c.pill) <= 2, `підказка не по центру пігулки: ${JSON.stringify(c)}`);
+  assert.equal(c.above, true, "підказка острівця — над ним");
+  assert.equal(c.legacy, false, "загальна підказка в острівці мовчить: дві не показуються разом");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -406,13 +408,14 @@ test("11 (UI-13): форма піна на кнопці називає її «к
   await page.close();
 });
 
-test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця — aria-label із числом, без aria-keyshortcuts (C — приціл, не панель), title «Коментарі»", async () => {
+test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця — aria-label із числом, без aria-keyshortcuts (C — приціл, не панель), підказка ДС «Коментарі» (data-tip, без title)", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title") }));
+  const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title"), tip: e.getAttribute("data-tip") }));
   assert.match(b.label, /^Коментарі(, відкритих: \d+)?$/, `aria-label: ${b.label}`);
   assert.equal(b.ks, null, "0.42: кнопка — лише панель, гарячої клавіші нема");
-  assert.equal(b.title, "Коментарі");
+  assert.equal(b.tip, "Коментарі");
+  assert.equal(b.title, null, "дві підказки одночасно: title на кнопці острівця нема");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

@@ -6931,7 +6931,7 @@ _ROWS = [
     ('live-cast-token-strong', 'app/tokens.css', 'drop-shadow(0 8px 12px oklch(0 0 0/.25))', 'drop-shadow(0 8px 12px oklch(0 0 0/.6))', L('island-top', 'R-3 відкриття')),
     ('live-cast-not-removed', 'app/ds-island.js', '    castOff(run);\n    if (run.gen === gen)', '    if (run.gen === gen)', L('island-top', 'R-3 закриття')),
     ('live-blur-on-measure', 'app/ds-island.js', 'top.style.display = "none"; island.removeAttribute("data-top");', 'top.style.display = "none"; island.removeAttribute("data-top"); active?.blur();', L('island-top', 'R-7 міряння')),
-    ('live-locked-tool-changes', 'app/flow-edit.js', 'const to = toolActive() ? next : "select";', 'const to = next;', L('flow-walk', 'під замком проходу')),
+    ('live-locked-tool-changes', 'app/flow-edit.js', 'const toolActive = () => !dead && canEdit();', 'const toolActive = () => true;', L('flow-walk', 'під замком проходу')),
     ('live-tip-hides-on-repaint', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if (records.some((r) => r.type === "childList" && r.removedNodes.length) || (', L('island-b1', 'перемальовка ряду інструментів')),
     ('live-tip-stays-after-repaint', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if ((', L('island-b1', 'перемальовка ряду інструментів')),
 ]
@@ -7337,6 +7337,6 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `live-cast-token-strong` | `app/tokens.css` | the first layer of the token with alpha `.6` | `island-top.test.mjs` |
 | `live-cast-not-removed` | `app/ds-island.js` | `castOff(run);` removed from `settle` (live) | `island-top.test.mjs` |
 | `live-blur-on-measure` | `app/ds-island.js` | `active?.blur();` added to the measuring of a close | `island-top.test.mjs` |
-| `live-locked-tool-changes` | `app/flow-edit.js` | `setTool` takes the tool although the canvas cannot edit (the refusal removed) | live `flow-walk`: «під замком проходу» (a real click and a key press on a locked tool) |
+| `live-locked-tool-changes` | `app/flow-edit.js` | `toolActive` says yes although the canvas cannot edit: the key path (`onToolKey`) and `setTool` both lose their refusal (the click path has the second guard in `onChromeClick` since R1, so one layer alone is an equivalent mutant) | live `flow-walk`: «під замком проходу» (a key press on a locked tool changes the tool) |
 | `live-tip-hides-on-repaint` | `app/ds-tooltip.js` | the observer hides the tip at every repaint that removes nodes, not only when the element is gone | live `island-b1`: «перемальовка ряду інструментів» |
 | `live-tip-stays-after-repaint` | `app/ds-tooltip.js` | `if (!cur.isConnected ¦¦ (` | live `island-b1`: «перемальовка ряду інструментів» |

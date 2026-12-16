@@ -573,3 +573,112 @@ test("острівець: ті самі чипи й підпис — рядок 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* ───── Етап B1: торець капсули, число «Зовні», перелив, чип-елемент — стани в справжньому браузері ───── */
+const caseAt = (component, variant, state) => CASES.findIndex((c) => c.component === component && c.variant === variant && c.state === state);
+const styleOf = (page, i, sel, props) => page.locator(`[data-case="${i}"] ${sel}`).first()
+  .evaluate((el, ps) => { const cs = getComputedStyle(el); return Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])); }, props);
+
+test("B1 · торець: кільце фокуса ВСЕРЕДИНІ торця (відступ −4 px), темне на світлому й світле на порожньому «у черзі»; порожній — без заливки, з контуром", async () => {
+  const { page, errors } = await open();
+  const probe = (name) => page.evaluate((n) => { const d = document.createElement("i"); d.style.color = `var(${n})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, name);
+  const filled = await styleOf(page, caseAt("island", "send", "focus"), '[data-island="send"]', ["outline-offset", "outline-width", "outline-color", "outline-style"]);
+  assert.deepEqual([filled["outline-offset"], filled["outline-width"], filled["outline-style"]], ["-4px", "2px", "solid"]);
+  assert.equal(filled["outline-color"], await probe("--ds-on-accent"), "кільце на світлому торці — темне");
+  const queued = await styleOf(page, caseAt("island", "send", "queued-focus"), '[data-island="send"]', ["outline-color", "background-color", "box-shadow"]);
+  assert.equal(queued["outline-color"], await probe("--ds-focus"), "кільце на порожньому торці — світле");
+  assert.equal(queued["background-color"], "rgba(0, 0, 0, 0)", "порожній торець без заливки");
+  assert.match(queued["box-shadow"], /1\.5px/, "контур 1,5 px");
+  const rest = await styleOf(page, caseAt("island", "send", "rest"), '[data-island="send"]', ["border-top-right-radius", "border-top-left-radius", "height"]);
+  assert.equal(rest.height, "32px");
+  assert.equal(rest["border-top-left-radius"], "0px", "торець округлений лише справа");
+  assert.notEqual(rest["border-top-right-radius"], "0px");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("B1 · капсула з торцем обрізає (overflow hidden), пігулка округлена лише зліва; торець праворуч від пігулки й до самого краю капсули", async () => {
+  const { page } = await open();
+  const i = caseAt("island", "send", "rest");
+  const g = await page.locator(`[data-case="${i}"] .ds-island__agent`).evaluate((el) => {
+    const r = el.getBoundingClientRect(), s = el.querySelector('[data-island="send"]').getBoundingClientRect(), p = el.querySelector(".ds-island__pill").getBoundingClientRect();
+    return { overflow: getComputedStyle(el).overflow, pillRadius: getComputedStyle(el.querySelector(".ds-island__pill")).borderTopRightRadius, edge: Math.abs(r.right - s.right), after: s.left >= p.right - 0.5 };
+  });
+  assert.deepEqual([g.overflow, g.pillRadius, g.after], ["hidden", "0px", true]);
+  assert.ok(g.edge <= 0.5, `торець до самого краю капсули: ${g.edge}`);
+  await page.close();
+});
+
+test("B1 · число «Зовні»: нейтральний торець пігулки (--ds-press), нема кнопки й окремої підказки; пігулка без правого відступу", async () => {
+  const { page } = await open();
+  const i = caseAt("island", "tally", "rest");
+  const r = await page.locator(`[data-case="${i}"]`).evaluate((cell) => {
+    const t = cell.querySelector(".ds-island__tally"), pill = cell.querySelector(".ds-island__pill");
+    const probe = document.createElement("i"); probe.style.background = "var(--ds-press)"; document.body.append(probe);
+    const press = getComputedStyle(probe).backgroundColor; probe.remove();
+    return { bg: getComputedStyle(t).backgroundColor, press, padRight: getComputedStyle(pill).paddingRight, inButton: !!t.closest("button"), buttons: cell.querySelectorAll(".ds-island__agent button").length, h: t.getBoundingClientRect().height, ph: pill.getBoundingClientRect().height };
+  });
+  assert.equal(r.bg, r.press);
+  assert.deepEqual([r.padRight, r.inButton, r.buttons], ["0px", true, 1]);
+  assert.equal(r.h, r.ph, "торець на всю висоту пігулки");
+  await page.close();
+});
+
+test("B1 · перелив слова «у роботі»: градієнт у тексті, анімація `ds-island-shimmer`; під «менше руху» — рівний fg-2, анімації нема", async () => {
+  const i = caseAt("island", "shimmer", "working");
+  const live = await open();
+  const w = `[data-case="${i}"] .ds-island__w--busy`;
+  assert.deepEqual(await live.page.locator(w).evaluate((el) => { const cs = getComputedStyle(el); return [cs.animationName, cs.webkitBackgroundClip, cs.backgroundImage.startsWith("linear-gradient")]; }), ["ds-island-shimmer", "text", true]);
+  assert.equal(await live.page.locator(w).evaluate((el) => el.textContent), "Working…");
+  await live.page.close();
+  const still = await open({ reducedMotion: "reduce" });
+  const r = await still.page.locator(w).evaluate((el) => {
+    const cs = getComputedStyle(el), probe = document.createElement("i"); probe.style.color = "var(--ds-fg-2)"; document.body.append(probe);
+    const fg2 = getComputedStyle(probe).color; probe.remove();
+    return { anim: cs.animationName, color: cs.color, fg2, image: cs.backgroundImage };
+  });
+  assert.deepEqual([r.anim, r.image], ["none", "none"]);
+  assert.equal(r.color, r.fg2, "рівний колір fg-2");
+  await still.page.close();
+});
+
+test("B1 · чип-елемент: «×» 24 px, зона натискання 28 px (точка за краєм кнопки на 2 px — ще вона, на 3 — уже ні), кільце фокуса ДС усередині", async () => {
+  const { page } = await open();
+  const i = caseAt("chip", "item", "rest");
+  const r = await page.locator(`[data-case="${i}"] .ds-chip__x`).evaluate((x) => {
+    x.scrollIntoView({ block: "center", inline: "center" });          // elementFromPoint шукає лише у видимій частині вікна
+    const b = x.getBoundingClientRect(), y = b.top + b.height / 2;
+    const at = (dx) => document.elementFromPoint(b.right + dx, y) === x;
+    return { w: b.width, h: b.height, in2: at(1.5), out3: at(3) };
+  });
+  assert.deepEqual(r, { w: 24, h: 24, in2: true, out3: false });
+  const ring = await styleOf(page, caseAt("chip", "item-x", "focus"), ".ds-chip__x", ["outline-offset", "outline-width", "outline-style"]);
+  assert.deepEqual([ring["outline-offset"], ring["outline-width"], ring["outline-style"]], ["-2px", "2px", "solid"]);
+  const chip = await styleOf(page, i, ".ds-chip--item", ["height", "cursor"]);
+  assert.deepEqual([chip.height, chip.cursor], ["24px", "default"]);
+  await page.close();
+});
+
+test("B1 · вітрина не ширша за вікно: жодна секція не розтягує сторінку, а секція ширша за колонку гортається всередині себе", async () => {
+  const { page } = await open();
+  const r = await page.evaluate(() => {
+    const main = document.querySelector("main.g-main").getBoundingClientRect();
+    const secs = [...document.querySelectorAll(".g-main > section")].map((sec) => ({ id: sec.id, fits: sec.getBoundingClientRect().width <= main.width + 1,
+      wide: sec.scrollWidth > sec.clientWidth, scrolls: ["auto", "scroll"].includes(getComputedStyle(sec).overflowX) }));
+    return { page: document.documentElement.scrollWidth <= innerWidth, bad: secs.filter((x) => !x.fits || (x.wide && !x.scrolls)).map((x) => x.id), n: secs.length,
+      cards: document.querySelector("#motion .g-cards").getBoundingClientRect().width <= innerWidth };
+  });
+  assert.ok(r.n > 10, `секцій вітрини: ${r.n}`);
+  assert.deepEqual({ page: r.page, bad: r.bad, cards: r.cards }, { page: true, bad: [], cards: true });
+  await page.close();
+});
+
+test("B1 · чип-елемент для читання без кнопки; довгий текст обрізано трикрапкою й підказка показує повний; блок промпта намальовано", async () => {
+  const { page } = await open();
+  assert.equal(await page.locator(`[data-case="${caseAt("chip", "item", "read-only")}"] button`).count(), 0);
+  const long = page.locator(`[data-case="${caseAt("chip", "item", "long")}"] .ds-chip__label`);
+  assert.equal(await long.evaluate((el) => el.scrollWidth > el.clientWidth), true, "текст обрізано");
+  assert.equal(await long.evaluate((el) => getComputedStyle(el).textOverflow), "ellipsis");
+  assert.equal(await page.locator(".ds-prompt .ds-prompt__text").count(), 1);
+  await page.close();
+});
