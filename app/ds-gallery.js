@@ -231,6 +231,11 @@ const islandTools = () => buttonHTML({ label: "Comments", icon: "comment", iconO
 /** Агент острівця вітрини; `key` — власний годинник марки кожного екземпляра. */
 const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, name: "Agent", live: ISLAND_LIVE[state], key,
   add: { label: "Ask the agent", kbd: "G" }, ...more });
+/** Примус стану на торці капсули (`force` ставить його лише на корінь). */
+const sendAt = (html, state) => (state === "rest" ? html : html.replace('data-island="send"', `data-island="send" data-ds-force="${state}"`));
+const SEND = { text: "3", label: "Send the batch: 3 edits", tip: "Send · 3" };
+const SEND_BUSY = { text: "2", label: "Queue the batch: 2 edits", tip: "Next batch · 2 — goes after the current one", pressed: false };
+const SEND_QUEUED = { text: "2", label: "Queued: 2 edits. Press to cancel", tip: "Queued · 2", icon: "clock", pressed: true };
 const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
 
 function islandCases() {
@@ -243,6 +248,12 @@ function islandCases() {
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
     { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
     { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
+    /* Торець капсули (рішення 07.12): число несе сам торець; «у черзі» — порожній, `aria-pressed` */
+    ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "send", state, html: sendAt(isl(`send-${state}`, "idle", { add: undefined, send: SEND }), state) })),
+    { component: "island", variant: "send", state: "default", html: isl("send-default", "idle", { add: undefined, send: { ...SEND, kind: "default" } }) },
+    { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
+    ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
+      html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),
     /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
     { component: "island", variant: "counter", state: "open", html: isl("counter", "idle", { add: undefined, pressed: true, count: { text: 3, tone: "warn" }, counter: { label: "Agent panel", pressed: true } }) },
   ];

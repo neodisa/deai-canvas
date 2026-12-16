@@ -14,6 +14,8 @@
  */
 import { esc } from "./esc.js";
 import { buttonHTML } from "./ds-button.js";
+import { ICONS, ico } from "./icons.js";
+import { ariaKeys } from "./key-hint.js";
 import { badgeHTML, chipHTML } from "./ds-tag.js";
 import { swapText, rise, duration, cssCurve } from "./motion.js";
 import { agentMarkSlot, mountMarks } from "./agent-mark.js";
@@ -23,6 +25,8 @@ export const ISLAND_STATES = Object.freeze({
   idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
   editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off",
 });
+/** Види торця капсули (`agent.send`): `primary` — світла заливка («піде зараз»), `default` — звичайна кнопка. «У черзі» — не вид, а `pressed`. */
+export const SEND_KINDS = Object.freeze(["primary", "default"]);
 /** Крок черги чипів, мс (× `--ds-motion`). */
 export const CHIP_STAGGER = 24;
 /** Розмір марки в пігулці, px. */
@@ -34,12 +38,26 @@ export const ISLAND_INTRO_MS = 2440;
 const extra = (attrs) => (attrs ? ` ${attrs}` : "");
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/** Торець у нормалізованому вигляді: перевіряє вид і назву, дає значення за замовчуванням (одне джерело для розмітки й оновлення на місці). */
+function sendOf(send) {
+  const kind = send.kind ?? "primary";
+  if (!SEND_KINDS.includes(kind)) throw new RangeError(`island send kind: ${kind}`);
+  if (!send.label) throw new Error("island send needs a label");
+  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeError(`island send icon: ${send.icon}`);
+  return { kind, label: send.label, tip: send.tip ?? send.label, kbd: send.kbd ?? "", text: send.text == null ? "" : String(send.text),
+    icon: send.icon ?? "up", pressed: send.pressed == null ? null : !!send.pressed };
+}
+
 function checkAgent(agent) {
   if (!agent) return;
   if (!has(ISLAND_STATES, agent.state)) throw new RangeError(`island state: ${agent.state}`);
   if (!agent.words || !agent.words[agent.state]) throw new Error(`island agent needs a word for ${agent.state}`);
   if (!agent.name) throw new Error("island agent needs a name");
   if (!agent.live) throw new Error("island agent needs a live text");
+  if (agent.send) {
+    if (agent.add || agent.counter || agent.count) throw new Error("island send carries the count itself: no add, counter or count");
+    sendOf(agent.send);
+  }
 }
 
 /** Поза марки: `intro` — щойно почалась сесія (`appear` раз; викликач тримає його, доки марка вітається). */
@@ -114,18 +132,27 @@ function counterHTML(agent) {
     + ` aria-label="${esc(c.label)}" data-tip="${esc(c.label)}">${countHTML(agent.count)}</button>`;
 }
 
+/** Торець капсули (`agent.send`, рішення 07.12 «Зрощена»): правий край капсули цілком — кнопка «↑ N». `pressed`: нема — звичайна дія,
+ *  `false` — її можна поставити в чергу, `true` — стоїть у черзі (порожній торець). Підказка (`tip`) — коротка фраза, назва (`label`) — повна. */
+function sendHTML(send) {
+  const s = sendOf(send);
+  return `<button type="button" class="ds-btn ds-island__send${s.kind === "primary" ? " ds-btn--primary" : ""}" data-island="send"${extra(send.attrs)}`
+    + `${s.pressed == null ? "" : ` aria-pressed="${s.pressed}"`} aria-label="${esc(s.label)}" data-tip="${esc(s.tip)}"${s.kbd ? ` data-tip-kbd="${esc(s.kbd)}"` : ""}${ariaKeys(s.kbd) ? ` aria-keyshortcuts="${ariaKeys(s.kbd)}"` : ""}>`
+    + `${ico(s.icon, 16)}${s.text ? `<span class="ds-island__send-n">${esc(s.text)}</span>` : ""}</button>`;
+}
+
 function agentHTML(agent) {
   const word = agent.words[agent.state];
   const reserve = [...new Set(Object.values(agent.words))]
     .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
   const add = agent.add ? buttonHTML({ label: agent.add.label, icon: "plus", kind: "ghost", size: "sm", iconOnly: true,
     kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
-  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}">`
+  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}"${agent.send ? ' data-cap="send"' : ""}>`
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
-    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
-    + `${agent.counter ? counterHTML(agent) : ""}${add}</div>`;
+    + `${agent.counter ? counterHTML(agent) : ""}${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
 }
 
 /**
@@ -133,7 +160,8 @@ function agentHTML(agent) {
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
  * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
+ * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
  * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
  * «+» (`agent.add.attrs`) і лічильнику (`agent.counter.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
  * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
@@ -144,6 +172,37 @@ export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabe
   return `<div class="ds-island" data-tip-side="above"${agent ? ` data-state="${agent.state}"` : ""}${extra(attrs)}><div class="ds-island__row">`
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
     + `${chips.length ? chipsHTML(chips, chipsLabel) : ""}${agent ? `<div class="ds-island__live" role="status">${esc(agent.live)}</div>` : ""}</div>`;
+}
+
+/** Торець на місці (`agent.send`): зʼявився — вставляється, зник — знімається (фокус із нього йде на пігулку), лишився — той самий вузол міняє
+ *  вигляд, назву, число й іконку. Нічого не перебудовується: острівець, марка, жива область і фокус ті самі. */
+export function syncSend(island, agent) {
+  const group = island.querySelector(".ds-island__agent");
+  const cur = group.querySelector(':scope > [data-island="send"]');
+  if (!agent.send) {
+    if (cur) {
+      if (cur.contains(cur.ownerDocument.activeElement)) group.querySelector(".ds-island__pill").focus({ preventScroll: true });
+      cur.remove();
+    }
+    group.removeAttribute("data-cap");
+    return;
+  }
+  const s = sendOf(agent.send);
+  if (!cur) { group.insertAdjacentHTML("beforeend", sendHTML(agent.send)); group.setAttribute("data-cap", "send"); return; }
+  cur.classList.toggle("ds-btn--primary", s.kind === "primary");
+  if (s.pressed == null) cur.removeAttribute("aria-pressed"); else cur.setAttribute("aria-pressed", String(s.pressed));
+  cur.setAttribute("aria-label", s.label);
+  cur.setAttribute("data-tip", s.tip);
+  if (s.kbd) cur.setAttribute("data-tip-kbd", s.kbd); else cur.removeAttribute("data-tip-kbd");
+  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKeys(s.kbd)); else cur.removeAttribute("aria-keyshortcuts");
+  const n = cur.querySelector(":scope > .ds-island__send-n");
+  if (!s.text) n?.remove();
+  else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }
+  else cur.insertAdjacentHTML("beforeend", `<span class="ds-island__send-n">${esc(s.text)}</span>`);
+  if (cur.querySelector(":scope > svg use")?.getAttribute("href") !== `#i-${s.icon}`) {
+    cur.querySelector(":scope > svg")?.remove();
+    cur.insertAdjacentHTML("afterbegin", ico(s.icon, 16));
+  }
 }
 
 /**
@@ -171,6 +230,8 @@ export function setIslandAgent(island, agent, env) {
   const pill = island.querySelector(".ds-island__pill");
   pill.setAttribute("aria-label", labelOf(agent));
   pill.setAttribute("aria-pressed", String(!!agent.pressed));
+  pill.setAttribute("data-tip", agent.tip ?? agent.name);
+  if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
   const counter = island.querySelector('[data-island="count"]');
   if (counter) { counter.innerHTML = countHTML(agent.count); counter.setAttribute("aria-pressed", String(!!agent.counter?.pressed)); }
   else pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
@@ -178,6 +239,7 @@ export function setIslandAgent(island, agent, env) {
   if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
   const add = island.querySelector('[data-island="add"]');
   if (add) add.setAttribute("aria-pressed", String(!!agent.add?.pressed));
+  syncSend(island, agent);
   const live = island.querySelector(".ds-island__live[role=status]");
   if (live.textContent !== agent.live) live.textContent = agent.live;
   const old = island.querySelector(":scope > .ds-island__chips:not([data-leaving])");
