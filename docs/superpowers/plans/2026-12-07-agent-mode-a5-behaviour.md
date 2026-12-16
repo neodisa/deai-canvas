@@ -5687,7 +5687,7 @@ Replace with:
 - **«Хуки» and «Скіли» per space.** In Settings → «Режим агента» every space chooses how its agent works, in Claude Code's own words. «Хуки»: «Вимкнені» (the default:
   no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (Deai disables nothing; the hooks your Claude Code loads run); in «Усі» the section lists what
   is configured, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
-  the skills your Claude Code loads, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
+  your own skills and those of your enabled plugins, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
   stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks or of skills reaches a chat at its next message (a new
   chat takes it at once); a running turn is never restarted. Deai only reads those files and never changes them.
 - **The canvas knows its own agent.** A hook that runs inside a canvas agent and calls `/api/autosync` is applied to the agent's task, not to the task open on screen
