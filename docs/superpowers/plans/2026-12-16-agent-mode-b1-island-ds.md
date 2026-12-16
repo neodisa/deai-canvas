@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: run (16.12.2026).** Every block of this plan was applied by a program to a clean export of the base; the red and green numbers of every task were measured on a task-by-task replay (each task adds the two guard tests of Task 1). On the final tree: the whole node suite 4823 of 4823 green (base 4662), `commenter` 42 of 42, `inspector-core` OK, Python `tests` (in a git tree), `bin` and `app` green; the unit table 228 of 228 rows killed, the live table 28 of 28 killed. Live files that touch the island, tooltips, menus or pins: 11 named in Task 8 and Task 1 all green except what is red on the base too (`flow-edits` 7, 8, 38; `island-wave4` 10; `flow-mode` 1, 3, 7, 8 and three inner ones). Of the 51 other files, 41 are green and every red one is red on the base as well (`aim-polish` 6 and `pin-tools` 1, 5 and a floating third are flaky on the base; `commenter-shot-local`, `comments-panel` (all 37), `flow-comments`, `iterations-list`, `pin-click-scroll`, `tabs` 8, `update` 1 and 6 equal on both; `flow-walk` 5 equal; `update` 3 depends on the checkout being a git tree). The live run found and this plan now fixes: the live fixture of `island-b1` (blank routed page instead of the gallery page, `browserEnv`, shimmer reserve, keyboard focus, live-region selector), the gallery overflow (`app/ds.html`, two live rows), the readers of the old `disabled` in `flow-walk` (two edits), and two live rows that survived until their tests were sharpened. Both browser-chosen items are confirmed: a hovered locked Flow tool (`aria-disabled`) shows its tip, and the freeze button, the pressed states and the tools look pixel-identical to the base in 14 shell states (compared by pixels). Not run: the Python groups on the base, the shell on a real window of the owner. This line is deleted when the plan is merged.
+> **Status of the checks: run (16.12.2026), measured on commit `ab2bda8a` (the plan applies there with 0 bad anchors; the first run was on the earlier base `826884f5`, with the same results).** Every block of this plan was applied by a program to a clean export; the red and green numbers of every task were measured on a task-by-task replay (each task adds the two guard tests of Task 1). On the final tree: the whole node suite 4826 of 4826 green, `commenter` 42 of 42, `inspector-core` OK, Python `bin` and `app` green and `tests` green in a git tree; the unit table 229 of 229 rows killed, the live table 30 of 30 killed. Live files of Task 8 and the readers moved by Task 1 are green except what is red on the base too (`flow-edits` 7, 8, 38; `island-wave4` 10; `flow-mode` 1, 3, 7, 8 and three inner ones; `flow-walk` 5). `ds-ref` is red until the new keys are recorded (Task 8, Step 3a: 27 new keys per space, existing keys untouched; measured, then 4 of 4 green) and `palette-neutral` 2 of 2 is green. Of the 51 other files that touch the island, tooltips, menus or pins, 41 are green and every red one is red on the base as well (`aim-polish` 6 and `pin-tools` are flaky on the base; `commenter-shot-local`, `comments-panel`, `flow-comments`, `iterations-list`, `pin-click-scroll`, `tabs` 8, `update` 1 and 6 are equal on both; `update` 3 depends on the checkout being a git tree). The live run found and this plan now fixes: the live fixture of `island-b1` (blank routed page, `browserEnv`, shimmer reserve, keyboard focus, live-region selector), the gallery overflow (`app/ds.html`, two live rows), the readers of the old `disabled` in `flow-walk` and a real click and key press on a locked tool (one live row), the repaint test (the same buttons re-created three times, a repainted neighbour, an element that is gone; one live row), the stored gallery reference, and the brace guard for `agent-mode.css`, `tokens.css` and an unterminated comment (one row). Both browser-chosen items are confirmed: a hovered locked Flow tool (`aria-disabled`) shows its tip, and the freeze button, the pressed states and the tools look pixel-identical to the base in 14 shell states. Not run: the Python groups on the base, the shell in a real window of the owner. This line is deleted when the plan is merged.
 
 **Goal:** Give the island of the canvas, in the design system and nothing else, every part that stage B needs, without changing what the island looks like or does today: the design-system tooltip above the island with the key as a `kbd`, the send end-cap, the neutral count end-cap, the shimmer on the working word, the top section for the composer with its reveal motion, the «Коментарі» group with a mode menu (menu items of type `radio`, a menu `side`), the removable and read-only chips, the bubble's live dot and check, and the prompt block with «Скопіювати».
 
@@ -143,7 +143,7 @@ Also in this task (found by the independent review, so the code is written once 
 - **A locked Flow tool still shows its tooltip.** A `disabled` button may not get `pointerover`, so a locked tool takes `aria-disabled="true"` and keeps the disabled look (the two `fxtool:disabled` rules also match `[aria-disabled="true"]`). Click and key are still refused: `toolActive` is `!dead && canEdit()`, `setTool` maps to `select`, and `onToolKey` returns early; two tests run that real code (cut from `flow-edit.js`) on stubs, for a click and for Enter. A locked tool stays focusable. The live test (Task 8) hovers a locked tool; if Chromium does deliver the pointer event to a disabled button, the plan can go back to `disabled`.
 - **The freeze button keeps its look.** The three pressed rules exclude it: `:where([aria-pressed="true"]:not(.isl-freeze))` (same specificity, so hover still wins as before). Its pressed state is the colour `isl-freeze--on`. B2-3 replaces this button by the mode menu and the exclusion goes with it.
 - **`aria-keyshortcuts` beside `data-tip-kbd`.** `ariaKeys(kbd, mac)` of `key-hint.js` turns the shown key into the ARIA syntax: a single Latin letter or digit stays, «Esc» is `Escape`, «↵» is `Enter`, ⌘ is `Meta` on Apple and `Control` elsewhere (the same test `keyHint` uses); what ARIA cannot write (Cyrillic, symbols) gives an empty string and then no attribute is set, so the Cyrillic twin of a key is not announced.
-- **The readers of the old `title`** (live tests `module-example`, `module-tools`, `module-page`, `flow-2g3`) move to `data-tip`, `data-tip-kbd` and `aria-keyshortcuts`; they only change what they read and are syntax-checked here, run at the live gate. **The readers of the old `disabled`** of a locked Flow tool (`flow-walk`, two places: the tools under the walk lock) read `aria-disabled` instead (found at the live gate: the test saw five `false` where it wanted five `true`).
+- **The readers of the old `title`** (live tests `module-example`, `module-tools`, `module-page`, `flow-2g3`) move to `data-tip`, `data-tip-kbd` and `aria-keyshortcuts`; they only change what they read and are syntax-checked here, run at the live gate. **The readers of the old `disabled`** of a locked Flow tool (`flow-walk`, two places: the tools under the walk lock; a third edit adds a real click and a key press on a locked tool) read `aria-disabled` instead (found at the live gate: the test saw five `false` where it wanted five `true`).
 - **More goldens.** `island-b1-same` also holds the option sets the first draft missed (big counts, mod tools without a letter, with an unknown icon, a long letter and a `null` entry, bogus comment modes, no team, the transition tool, an unknown mode, the preview with each single tool and with none, home without a team), taken from the markup of the OLD code.
 
 - **A guard for stray braces in the CSS.** A stray `}` in a rule of `ds.css` is read by the rule linter as the end of the block and nothing complains, while the browser drops the rest of the file's rules after it (a draft edit of this very plan had one and every CSS test stayed green). `braceViolation` of `tests/_ds-css.mjs` counts the braces of a stylesheet (comments and strings skipped) and names a stray `}` with its line or a missing `}`; `tests/ds-css.test.mjs` pins its samples and applies it to `app/ds.css` and `app/styles.css`. It is a separate function: `cssViolations` and the lint's allow-lists are untouched. It lives in Task 1 because Task 1 is the first task that edits CSS.
@@ -185,14 +185,15 @@ test("зразки: braceViolation — зайва `}` з номером рядк
   assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}}"), "stray } at line 1");
   assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}\n.ds-b{color:var(--ds-fg-1)}\n}"), "stray } at line 3");
   assert.equal(braceViolation("/* зайва }\nу коментарі */\n.ds-a{color:var(--ds-fg-1)}\n}"), "stray } at line 4");
+  assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)}\n/* не закрито }"), "unterminated comment at line 2");
   assert.equal(braceViolation(".ds-a{color:var(--ds-fg-1)"), "1 unclosed {");
   assert.equal(braceViolation("@media (min-width:1px){.ds-a{color:var(--ds-fg-1)}"), "1 unclosed {");
   assert.equal(braceViolation("/* { } } { */.ds-a::after{content:\"}{\"}.ds-b::after{content:'}'}"), null);
   assert.equal(braceViolation(".ds-a::after{content:\"\\\"{\"}"), null, "екранована лапка не закриває рядок");
 });
 
-test("app/ds.css і app/styles.css: фігурні дужки збалансовані", () => {
-  for (const file of ["ds.css", "styles.css"]) assert.equal(braceViolation(readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8")), null, file);
+test("app/ds.css, app/styles.css, app/agent-mode.css і app/tokens.css: фігурні дужки збалансовані, коментарі закриті", () => {
+  for (const file of ["ds.css", "styles.css", "agent-mode.css", "tokens.css"]) assert.equal(braceViolation(readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8")), null, file);
 });
 ```
 
@@ -1084,6 +1085,35 @@ Replace with:
   const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.getAttribute("aria-disabled") === "true"));
 ```
 
+**Edit 20c: `tests/live/flow-walk.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  assert.deepEqual(await tools(), [true, true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
+```
+
+Replace with:
+
+```javascript
+  assert.deepEqual(await tools(), [true, true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
+  /* `aria-disabled` лишає кнопку клікабельною (підказка видна), тож відмову дає сам застосунок: клік і клавіша не міняють інструмент. */
+  const pressed = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"][aria-pressed="true"]')].map((b) => b.dataset.val));
+  assert.deepEqual(await pressed(), ["select"], "до спроби активний «Вказівник»");
+  /* Відмову видно не лише в кінці: застосунок міг би на мить взяти інструмент і одразу повернути «Вказівник» — слід лишається в старих значеннях класу сцени. */
+  await page.evaluate(() => {
+    window.__toolTrace = [];
+    const mo = new MutationObserver((rs) => { for (const r of rs) window.__toolTrace.push(r.oldValue ?? ""); });
+    mo.observe(document.querySelector(".fv-stage"), { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  });
+  await page.locator('#hud [data-act="fxtool"][data-val="screen"]').click({ force: true });   // для Playwright `aria-disabled` — «не активна»; клік шлемо примусово, як це зробив би вказівник
+  assert.deepEqual(await pressed(), ["select"], "клік по заблокованому «Екрану» не міняє інструмент");
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("d");
+  assert.deepEqual(await pressed(), ["select"], "клавіша D під замком не міняє інструмент");
+  assert.deepEqual(await page.evaluate(() => window.__toolTrace.filter((v) => /fv-tool-/.test(v))), [], "інструмент не брався навіть на мить");
+```
+
 **Edit 21: `tests/tooltip.test.mjs`**
 
 Find (exactly once):
@@ -1172,7 +1202,7 @@ export function cssViolations(css) {
 Replace with:
 
 ```javascript
-/** Баланс фігурних дужок: коментарі й рядки не рахуються. `null`, коли все гаразд; інакше `stray } at line N` (глибина нижче нуля) або `N unclosed {`. */
+/** Баланс фігурних дужок: коментарі й рядки не рахуються. `null`, коли все гаразд; інакше `stray } at line N` (глибина нижче нуля), `unterminated comment at line N` (коментар без кінця) або `N unclosed {`. */
 export function braceViolation(css) {
   let depth = 0;
   let line = 1;
@@ -1181,7 +1211,8 @@ export function braceViolation(css) {
     if (c === "\n") line++;
     else if (c === "/" && css[i + 1] === "*") {
       const end = css.indexOf("*/", i + 2);
-      const stop = end < 0 ? css.length : end + 2;
+      if (end < 0) return `unterminated comment at line ${line}`;
+      const stop = end + 2;
       line += css.slice(i, stop).split("\n").length - 1;
       i = stop - 1;
     } else if (c === '"' || c === "'") {
@@ -1739,11 +1770,11 @@ Expected: `# tests 193`, `# pass 193`, `# fail 0`, and no `not ok`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed css-stray-brace-ds css-stray-brace-styles css-unclosed-brace-ds brace-stray-ignored brace-unclosed-ignored brace-comment-counted brace-string-counted brace-escape-lost brace-line-lost brace-comment-lines-lost
-python3 -B "$MUT/mutate.py" tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed css-stray-brace-ds css-stray-brace-styles css-unclosed-brace-ds brace-stray-ignored brace-unclosed-ignored brace-comment-counted brace-string-counted brace-escape-lost brace-line-lost brace-comment-lines-lost
+python3 -B "$MUT/mutate.py" --anchors tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed css-stray-brace-ds css-stray-brace-styles css-unclosed-brace-ds brace-stray-ignored brace-unclosed-ignored brace-comment-counted brace-string-counted brace-escape-lost brace-line-lost brace-comment-lines-lost brace-unterminated-comment-ignored
+python3 -B "$MUT/mutate.py" tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed css-stray-brace-ds css-stray-brace-styles css-unclosed-brace-ds brace-stray-ignored brace-unclosed-ignored brace-comment-counted brace-string-counted brace-escape-lost brace-line-lost brace-comment-lines-lost brace-unterminated-comment-ignored
 ```
 
-Expected: `rows: 66, bad anchors: 0`, then every line `killed` and `rows: 66, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: `rows: 67, bad anchors: 0`, then every line `killed` and `rows: 67, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
@@ -5041,7 +5072,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 8: Live checks of the island parts (browser)
 
-**Files:** Create `tests/live/island-b1.test.mjs`; modify `app/ds.html`, `tests/live/ds-gallery.test.mjs`, `tests/live/flow-2g1-ui.test.mjs`, `tests/live/flow-edits.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `tests/live/island-b1.test.mjs`; modify `app/ds.html`, `tests/live/ds-gallery.test.mjs`, `tests/live/flow-2g1-ui.test.mjs`, `tests/live/flow-edits.test.mjs`, and the reference of the gallery `tests/_ds-ref/` (new keys and pictures, Step 3a). **Size:** M. **Dedicated reviewer:** no.
 
 The unit tasks proved markup, source and (through the fake DOM) the motion code. This task proves what only a browser can: the real tooltip placement above the island and inside the window (also at 420 px and with a very long name), that the general tooltip never shows beside it, the in-place updates on the real DOM (the same island, pill, mark and live region nodes, focus kept, the end-cap and the count and the shimmer on the same nodes), that no word moves the pill (M7, every state), the shimmer's reduced path, and the top section's real motion: ends clean (no stuck `clip-path`, no leftover animation), open-close-open and close-open-close fast, a hidden tab, a removed node, the focus of a field inside the section. Two existing live tests that read the old `title` of island buttons move to the new attributes (`flow-2g1-ui`, `flow-edits`).
 
@@ -5169,14 +5200,17 @@ test("B1 · чип-елемент: «×» 24 px, зона натискання 2
   await page.close();
 });
 
-test("B1 · вітрина не ширша за вікно: таблиця станів острівця гортається всередині своєї секції й не розтягує решту сторінки", async () => {
+test("B1 · вітрина не ширша за вікно: жодна секція не розтягує сторінку, а секція ширша за колонку гортається всередині себе", async () => {
   const { page } = await open();
   const r = await page.evaluate(() => {
-    const sec = document.querySelector("#c-island");
-    return { page: document.documentElement.scrollWidth <= innerWidth, section: sec.getBoundingClientRect().width <= document.querySelector("main.g-main").getBoundingClientRect().width,
-      scrolls: sec.scrollWidth > sec.clientWidth, cards: document.querySelector("#motion .g-cards").getBoundingClientRect().width <= innerWidth };
+    const main = document.querySelector("main.g-main").getBoundingClientRect();
+    const secs = [...document.querySelectorAll(".g-main > section")].map((sec) => ({ id: sec.id, fits: sec.getBoundingClientRect().width <= main.width + 1,
+      wide: sec.scrollWidth > sec.clientWidth, scrolls: ["auto", "scroll"].includes(getComputedStyle(sec).overflowX) }));
+    return { page: document.documentElement.scrollWidth <= innerWidth, bad: secs.filter((x) => !x.fits || (x.wide && !x.scrolls)).map((x) => x.id), n: secs.length,
+      cards: document.querySelector("#motion .g-cards").getBoundingClientRect().width <= innerWidth };
   });
-  assert.deepEqual(r, { page: true, section: true, scrolls: true, cards: true });
+  assert.ok(r.n > 10, `секцій вітрини: ${r.n}`);
+  assert.deepEqual({ page: r.page, bad: r.bad, cards: r.cards }, { page: true, bad: [], cards: true });
   await page.close();
 });
 
@@ -5399,14 +5433,33 @@ test("підказка іде за елементом: змінили data-tip �
   await page.close();
 });
 
-test("перемальовка ряду інструментів під відкритою підказкою: елемента нема — підказка ховається й не висить над зниклим", async () => {
+test("перемальовка ряду інструментів під відкритою підказкою: ті самі кнопки під вказівником (тричі) — підказка лишається над новою; перемальовано сусіда — лишається; елемента нема — ховається одразу й не висить над зниклим", async () => {
   const { page, errors } = await open();
   await page.locator('#host [data-tip="Comments"]').hover();
   await page.waitForSelector(".ds-tip:popover-open");
+  for (let n = 1; n <= 3; n++) {
+    const r = await page.evaluate(async () => {
+      const tools = document.querySelector("#host .ds-island__tools");
+      tools.innerHTML = window.__b1.tools;                              // застосунок перемальовує ряд на кожну зміну стану: нові кнопки, ті самі, під нерухомим вказівником
+      const seen = [];
+      for (let k = 0; k < 5; k++) { await new Promise((x) => setTimeout(x, 60)); seen.push(document.querySelector(".ds-tip").matches(":popover-open")); }
+      const b = document.querySelector('#host [data-tip="Comments"]').getBoundingClientRect(), t = document.querySelector(".ds-tip").getBoundingClientRect();
+      return { seen, dx: Math.abs(t.left + t.width / 2 - (b.left + b.width / 2)) };
+    });
+    assert.deepEqual(r.seen, [true, true, true, true, true], `перемальовка ${n}: підказка мусить лишатись відкритою`);
+    assert.ok(r.dx <= 2, `перемальовка ${n}: підказка стоїть над новою кнопкою (зсув ${r.dx} px)`);
+  }
+  const sibling = await page.evaluate(async () => {
+    const other = document.querySelector('#host [data-tip="Inspector"]');
+    other.replaceWith(other.cloneNode(true));                          // змінився сусід, а елемент підказки на місці: спостерігач не мусить ховати нічого
+    await Promise.resolve();
+    return document.querySelector(".ds-tip").matches(":popover-open");
+  });
+  assert.equal(sibling, true, "перемальовка сусіда не ховає підказку");
   const r = await page.evaluate(async () => {
     const tools = document.querySelector("#host .ds-island__tools");
-    tools.innerHTML = "<span>—</span>";                               // застосунок перемальовує ряд на кожну зміну стану; нової кнопки під вказівником нема, тож підказці не за чим іти
-    await new Promise((x) => setTimeout(x, 80));
+    tools.innerHTML = "<span>—</span>";                               // нової кнопки під вказівником нема, тож підказці не за чим іти
+    await Promise.resolve();                                           // спостерігач працює в мікрозадачі: раніше за будь-яку подію вказівника
     return document.querySelector(".ds-tip").matches(":popover-open");
   });
   assert.equal(r, false, "підказка не висить над зниклим елементом");
@@ -5772,26 +5825,44 @@ Expected: four `ok` lines; `# fail 0`.
 - [ ] **Step 3: Run the live tests, one file at a time**
 
 ```bash
-for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
+for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3 ds-ref palette-neutral; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
 ```
 
-Expected: every file `# fail 0`, except `flow-edits` (tests 7, 8, 38) and `island-wave4` (test 10), which are red on the base too and stay the same three and one.
+Expected: every file `# fail 0`, except `flow-edits` (tests 7, 8, 38) and `island-wave4` (test 10), which are red on the base too and stay the same three and one. `ds-ref` is red here on purpose until Step 3a: the new gallery cases have no reference yet.
+
+- [ ] **Step 3a: The gallery reference** (`tests/live/ds-ref.test.mjs`, `tests/_ds-ref/`)
+
+This task adds gallery cases (the chip item, the radio menu item, the island send/top/shimmer/tally states, the bubble live and check states, the prompt block), so the stored computed styles and section pictures of the gallery have to grow with them. Do it in this order, never `UPDATE_DS_REF=1` first:
+
+```bash
+node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/ds-ref.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|not ok|^    \+   '"
+```
+
+Expected: the two space tests (`space-1`, `space-4`) are red and the list names ONLY keys that are not in the reference yet: 27 per space (measured: `chip/item/rest`, `chip/item/pin`, `chip/item/long`, `chip/item/read-only`, `chip/item-x/hover`, `chip/item-x/focus`, `menu/radio/rest`, `menu/radio/focus`, `island/send/{rest,hover,focus,default,busy,queued,queued-hover,queued-focus}`, `island/top/rest`, `island/shimmer/{reading,working,editing,waiting}`, `island/tally/{rest,hover,focus}`, `bubble/live/ink`, `bubble/check/done`, `prompt/block/rest`). Every key of the list must be absent from `tests/_ds-ref/space-1.json`: a key that exists there and differs is a finding (an existing component changed), not something to accept; stop and find the cause. The other two tests (keys unique, the two spaces equal) stay green.
+
+```bash
+UPDATE_DS_REF=1 node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/ds-ref.test.mjs 2>&1 | grep -E "^# (pass|fail)"
+node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/ds-ref.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+git diff --numstat -- tests/_ds-ref/space-1.json tests/_ds-ref/space-4.json
+```
+
+Expected: `# fail 0`, then `# tests 4`, `# pass 4`, `# fail 0`; the numstat shows additions only (measured: 378 added and 0 removed lines in each JSON file, which is 27 keys of 14 lines). Look at the new and changed pictures before the commit: `git status --short tests/_ds-ref` lists them; measured, the sections `chip`, `menu`, `island` and `bubble` grow (taller, the new cases), `prompt.png` is new (both spaces), and every other section picture differs from the old one by less than 0.2 percent of its pixels (font smoothing; `reply` 0.13 percent). A different picture of a section that has no new case, with more than that, is a finding. Then `node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/palette-neutral.test.mjs` (`# fail 0`, it reads the same gallery).
 
 - [ ] **Step 4: Mutations of the live rows** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-tip-stays-after-repaint live-gallery-section-widens-page live-gallery-live-region-stretches-page
-python3 -B "$MUT/mutate.py" send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-tip-stays-after-repaint live-gallery-section-widens-page live-gallery-live-region-stretches-page
+python3 -B "$MUT/mutate.py" --anchors send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-locked-tool-changes live-tip-hides-on-repaint live-tip-stays-after-repaint live-gallery-section-widens-page live-gallery-live-region-stretches-page
+python3 -B "$MUT/mutate.py" send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-locked-tool-changes live-tip-hides-on-repaint live-tip-stays-after-repaint live-gallery-section-widens-page live-gallery-live-region-stretches-page
 ```
 
-Expected: `rows: 28, bad anchors: 0`, then every line `killed` and `rows: 28, not killed: 0, orphans: 0`. Each row runs ONE named live test, one after another.
+Expected: `rows: 30, bad anchors: 0`, then every line `killed` and `rows: 30, not killed: 0, orphans: 0`. Each row runs ONE named live test, one after another.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -- tests/live/island-b1.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(island): live checks of the island parts" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds.html tests/live/ds-gallery.test.mjs tests/live/flow-2g1-ui.test.mjs tests/live/flow-edits.test.mjs tests/live/island-b1.test.mjs
+git add -- tests/live/island-b1.test.mjs tests/_ds-ref
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(island): live checks of the island parts" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds.html tests/_ds-ref tests/live/ds-gallery.test.mjs tests/live/flow-2g1-ui.test.mjs tests/live/flow-edits.test.mjs tests/live/island-b1.test.mjs
 ```
 
 
@@ -5835,10 +5906,10 @@ python3 -B "$MUT/mutate.py" --anchors
 python3 -B "$MUT/mutate.py" unit
 python3 -B "$MUT/mutate.py" live
 for f in island-b1 module-example module-tools module-page flow-2g3 flow-walk; do node --check tests/live/$f.test.mjs && echo "$f ok"; done
-for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3 module-example module-tools module-page flow-mode; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
+for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3 ds-ref palette-neutral module-example module-tools module-page flow-mode; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
 ```
 
-Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 228, not killed: 0, orphans: 0` for `unit` and `rows: 28, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 plus the four that Task 1 moved to the new attributes, and `flow-mode`, which reads the same buttons). Files red on the base too: `flow-edits` 7, 8, 38, `island-wave4` 10, `flow-mode` 1, 3, 7, 8 and three inner ones; the numbers must stay the same. The two things the plan chose without a browser are confirmed (a hovered locked Flow tool shows its tip, tested in `island-b1`; the freeze button looks as before). When all of this is green, delete the «Status of the checks» line at the top of this plan.
+Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 229, not killed: 0, orphans: 0` for `unit` and `rows: 30, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 (`ds-ref` and `palette-neutral` included) plus the four that Task 1 moved to the new attributes, and `flow-mode`, which reads the same buttons). Files red on the base too: `flow-edits` 7, 8, 38, `island-wave4` 10, `flow-mode` 1, 3, 7, 8 and three inner ones; the numbers must stay the same. The two things the plan chose without a browser are confirmed (a hovered locked Flow tool shows its tip, tested in `island-b1`; the freeze button looks as before). When all of this is green, delete the «Status of the checks» line at the top of this plan.
 
 - [ ] **Step 3: Commit**
 
@@ -5977,6 +6048,7 @@ _ROWS = [
     ('brace-escape-lost', 'tests/_ds-css.mjs', 'j += css[j] === "\\\\" ? 2 : 1;', 'j += 1;', U('ds-css')),
     ('brace-line-lost', 'tests/_ds-css.mjs', 'if (c === "\\n") line++;', 'if (c === "\\n") line += 0;', U('ds-css')),
     ('brace-comment-lines-lost', 'tests/_ds-css.mjs', 'line += css.slice(i, stop).split("\\n").length - 1;', '', U('ds-css')),
+    ('brace-unterminated-comment-ignored', 'tests/_ds-css.mjs', '      if (end < 0) return `unterminated comment at line ${line}`;\n      const stop = end + 2;', '      const stop = end < 0 ? css.length : end + 2;', U('ds-css')),
     # ---- Task 2
     ('send-kind-unchecked', 'app/ds-island.js', 'if (!SEND_KINDS.includes(kind)) throw new RangeError(`island send kind: ${kind}`);', '', U('ds-island-send')),
     ('send-label-optional', 'app/ds-island.js', 'if (!send.label) throw new Error("island send needs a label");', '', U('ds-island-send')),
@@ -6173,6 +6245,8 @@ _ROWS = [
     ('live-top-same-html-reinserted', 'app/ds-island.js', '      if (run.html === content) return;\n', '', L('island-b1', 'той самий вміст секції')),
     ('live-gallery-section-widens-page', 'app/ds.html', '.g-main>section{position:relative;min-width:0;overflow-x:auto;padding:', '.g-main>section{padding:', L('ds-gallery', 'B1 · вітрина не ширша')),
     ('live-gallery-live-region-stretches-page', 'app/ds.html', '.g-main>section{position:relative;min-width:0;', '.g-main>section{min-width:0;', L('ds-gallery', 'B1 · вітрина не ширша')),
+    ('live-locked-tool-changes', 'app/flow-edit.js', 'const to = toolActive() ? next : "select";', 'const to = next;', L('flow-walk', 'під замком проходу')),
+    ('live-tip-hides-on-repaint', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if (records.some((r) => r.type === "childList" && r.removedNodes.length) || (', L('island-b1', 'перемальовка ряду інструментів')),
     ('live-tip-stays-after-repaint', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if ((', L('island-b1', 'перемальовка ряду інструментів')),
 ]
 
@@ -6286,7 +6360,7 @@ if __name__ == '__main__':
     sys.exit(1 if bad or left else 0)
 ````
 
-Rows (256 in all: 228 unit rows, 28 rows with a live test):
+Rows (259 in all: 229 unit rows, 30 rows with a live test):
 
 **Rows pinned by source text only.** Three kinds of row cannot be killed by a behaviour test in node, and the table says so instead of hiding it: the 46 rows on `ds.css` and `styles.css` (not counting the three `css-*-brace` rows, which are killed by `braceViolation` running over the file; the rules are read as text; the contrast and the pressed-state tests compute from the tokens and the rule text, the real look is seen in the browser), and these rows, whose behaviour needs a real DOM and is covered by the live tests of Tasks 8 and 9 and by the source regex today: `top-frame-order-doc`, `locked-tool-click-allowed`, `pill-tip-not-synced`, `pill-description-not-removed`. Every other unit row is killed by a test that runs the code (the builders, `syncSend`, `syncCount`, `setIslandTop` and `mountTooltips` on the fakes).
 
@@ -6358,6 +6432,7 @@ Rows (256 in all: 228 unit rows, 28 rows with a live test):
 | `brace-escape-lost` | `tests/_ds-css.mjs` | `j += css[j] === "\\" ? 2 : 1;` | `ds-css.test.mjs` |
 | `brace-line-lost` | `tests/_ds-css.mjs` | `if (c === "\n") line++;` | `ds-css.test.mjs` |
 | `brace-comment-lines-lost` | `tests/_ds-css.mjs` | `line += css.slice(i, stop).split("\n").length - 1;` removed | `ds-css.test.mjs` |
+| `brace-unterminated-comment-ignored` | `tests/_ds-css.mjs` | the refusal of a comment without an end removed (the comment then runs to the end of the text) | `ds-css.test.mjs` |
 | `send-kind-unchecked` | `app/ds-island.js` | `if (!SEND_KINDS.includes(kind)) throw new RangeError('island send k...` | `ds-island-send.test.mjs` |
 | `send-label-optional` | `app/ds-island.js` | `if (!send.label) throw new Error("island send needs a label");` | `ds-island-send.test.mjs` |
 | `send-tip-default-lost` | `app/ds-island.js` | `tip: send.tip ?? send.label` | `ds-island-send.test.mjs` |
@@ -6547,4 +6622,6 @@ Rows (256 in all: 228 unit rows, 28 rows with a live test):
 | `live-top-same-html-reinserted` | `app/ds-island.js` | `      if (run.html === content) return;⏎` | live `island-b1`: «той самий вміст секції» |
 | `live-gallery-section-widens-page` | `app/ds.html` | `.g-main>section{position:relative;min-width:0;overflow-x:auto;padding:` | live `ds-gallery`: «B1 · вітрина не ширша» |
 | `live-gallery-live-region-stretches-page` | `app/ds.html` | `.g-main>section{position:relative;min-width:0;` | live `ds-gallery`: «B1 · вітрина не ширша» |
+| `live-locked-tool-changes` | `app/flow-edit.js` | `setTool` takes the tool although the canvas cannot edit (the refusal removed) | live `flow-walk`: «під замком проходу» (a real click and a key press on a locked tool) |
+| `live-tip-hides-on-repaint` | `app/ds-tooltip.js` | the observer hides the tip at every repaint that removes nodes, not only when the element is gone | live `island-b1`: «перемальовка ряду інструментів» |
 | `live-tip-stays-after-repaint` | `app/ds-tooltip.js` | `if (!cur.isConnected ¦¦ (` | live `island-b1`: «перемальовка ряду інструментів» |
