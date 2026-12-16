@@ -57,6 +57,7 @@ export function fakeIsland({ hidden = false, move = 1, scale = 1 } = {}) {
   const agent = new El(doc, "ds-island__agent", pick("agent"));
   const tools = new El(doc, "ds-island__tools", pick("tools"));
   island.append(row); row.append(agent); row.append(tools);
+  island.parentElement = { style: { filter: "" } };           // обгортка острівця (`.island` в оболонці): на час маски її `filter` малює тінь
   doc.defaultView = {
     getComputedStyle: (el) => ({ clipPath: el.computed.clipPath ?? "none", opacity: el.computed.opacity ?? "1", getPropertyValue: (n) => (n === "--_r" ? " 18px " : "") }),
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].dead = true; },

@@ -300,6 +300,11 @@ export function topClip(inner, outer, radius) {
 }
 
 const TOP_RUNS = new WeakMap();
+/** Тінь на час маски (R-3): `clip-path` острівця зрізає його зовнішню тінь на весь рух і повертає її одразу в кінці, тож поки маска йде, тінь малює ОБГОРТКА острівця —
+ *  `filter` зі стилю ДС (слід за видимою, обрізаною формою). Ставимо там, де ставимо маску, знімаємо в `settle` (будь-який кінець); власний фільтр обгортки повертаємо. */
+const CAST = "var(--ds-e-2-cast)";
+const castOn = (island, run) => { const w = island.parentElement; if (!w || run.cast) return; run.cast = { w, prev: w.style.filter }; w.style.filter = CAST; };
+const castOff = (run) => { const c = run.cast; if (!c) return; run.cast = null; c.w.style.filter = c.prev; };
 
 /** Помилка створення анімації (`animate` кинув): `setIslandTop` її ловить, усе інше пропускає. */
 class AnimateFailed extends Error {}
@@ -325,7 +330,7 @@ const play = (el, frames, opts) => { try { return el.animate(frames, opts); } ca
  */
 export function setIslandTop(island, content, env) {
   const doc = island.ownerDocument, win = doc.defaultView;
-  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null, done: null };
+  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null, done: null, cast: null };
   TOP_RUNS.set(island, run);
   const row = island.querySelector(":scope > .ds-island__row");
   const kids = [...row.children];
@@ -402,6 +407,7 @@ export function setIslandTop(island, content, env) {
         if (move) {
           anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
             { duration: ms3, easing: cssCurve("out") }));
+          castOn(island, run);
           glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
         }
         anims.push(play(top, [{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
@@ -418,6 +424,7 @@ export function setIslandTop(island, content, env) {
         if (move) {
           anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
             { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
+          castOn(island, run);
           glide((k, i) => kids1[i].left - kids0[i].left, true);
         }
         anims.push(play(top, [{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
@@ -437,6 +444,7 @@ export function setIslandTop(island, content, env) {
     if (!superseded && run.gen !== gen) return;
     cancelLater(timer);
     for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }
+    castOff(run);
     if (run.gen === gen) { run.anims = []; run.finish = null; }
     if (!superseded && !open) { topNow()?.remove(); island.removeAttribute("data-top"); }
     resolve();

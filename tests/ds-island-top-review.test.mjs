@@ -299,3 +299,58 @@ test("зміна напрямку міряє (до зняття анімацій
   assert.deepEqual(c.animations.at(-1).frames[0], { opacity: "0.3" });
   assert.ok(o.animations.every((x) => x.playState === "idle"));
 });
+
+/* ---- R-3: тінь не стрибає. `clip-path` на острівці зрізає його зовнішню тінь на весь рух; поки маска йде, тінь малює обгортка (`filter` зі стилю ДС) ---- */
+const CAST = "var(--ds-e-2-cast)";
+const wrapOf = (f) => f.island.parentElement;
+test("тінь на час маски: `filter` обгортки ставиться з відкриттям і закриттям і знімається в кінці; власний фільтр обгортки повертається", async () => {
+  const f = fakeIsland();
+  wrapOf(f).style.filter = "none";
+  const o = setIslandTop(f.island, "x", f.env);
+  assert.equal(wrapOf(f).style.filter, CAST, "відкриття: тінь малює обгортка");
+  await settled(f, o);
+  assert.equal(wrapOf(f).style.filter, "none", "кінець відкриття: власний фільтр повернуто");
+  const c = setIslandTop(f.island, null, f.env);
+  assert.equal(wrapOf(f).style.filter, CAST, "закриття");
+  await settled(f, c);
+  assert.equal(wrapOf(f).style.filter, "none");
+});
+
+test("тінь: перерване відкриття→закриття лишає фільтр до кінця і повертає ВЛАСНИЙ, а не збережений проміжний; скасована ззовні анімація й запасний таймер теж знімають", async () => {
+  const f = fakeIsland();
+  wrapOf(f).style.filter = "grayscale(0)";
+  const o = setIslandTop(f.island, "x", f.env);
+  const c = setIslandTop(f.island, null, f.env);
+  assert.equal(wrapOf(f).style.filter, CAST, "ще в русі");
+  await settled(f, c);
+  assert.equal(wrapOf(f).style.filter, "grayscale(0)");
+  const g = fakeIsland();
+  const r = setIslandTop(g.island, "x", g.env);
+  g.anims().forEach((a) => a.cancel());
+  await r.done;
+  assert.equal(wrapOf(g).style.filter, "", "скасовано ззовні — кінець ставить settle");
+  const h = fakeIsland();
+  setIslandTop(h.island, "x", h.env);
+  h.tick();
+  assert.equal(wrapOf(h).style.filter, "", "запасний таймер");
+});
+
+test("тінь: повтор у тому ж напрямку фільтра не чіпає; без маски (менше руху, сховане вікно, відкрито й спокійно) фільтр не ставиться ніколи", async () => {
+  const f = fakeIsland();
+  const a = setIslandTop(f.island, "x", f.env);
+  wrapOf(f).style.filter = CAST;
+  setIslandTop(f.island, "y", f.env);
+  assert.equal(wrapOf(f).style.filter, CAST);
+  await settled(f, a);
+  const r = fakeIsland({ move: 0 }), seen = [];
+  const o = setIslandTop(r.island, "x", r.env); seen.push(wrapOf(r).style.filter); await settled(r, o);
+  const c = setIslandTop(r.island, null, r.env); seen.push(wrapOf(r).style.filter); await settled(r, c);
+  const h = fakeIsland({ hidden: true });
+  const q = setIslandTop(h.island, "x", h.env); seen.push(wrapOf(h).style.filter); await q.done;
+  const k = fakeIsland(); await settled(k, setIslandTop(k.island, "x", k.env));
+  setIslandTop(k.island, "again", k.env); seen.push(wrapOf(k).style.filter);
+  assert.deepEqual(seen, ["", "", "", ""]);
+  const lone = fakeIsland(); lone.island.parentElement = null;
+  await settled(lone, setIslandTop(lone.island, "x", lone.env));
+  assert.equal(topOf(lone) !== undefined, true, "острівець без обгортки не ламається");
+});
