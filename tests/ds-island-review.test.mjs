@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { islandHTML, setIslandAgent, syncSend } from "../app/ds-island.js";
+import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
 import { isMacPlatform } from "../app/key-hint.js";
 
 const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
@@ -157,4 +157,21 @@ test("syncSend: торець зникає — вузол знято і `data-cap
   syncSend(c.island, agent("idle"));
   assert.equal(c.group.writes, 0);
   assert.equal(c.group.getAttribute("data-cap"), null);
+});
+
+test("syncCount: торець-число — той самий вузол, міняється лише текст; ті самі цифри нічого не пишуть; поява й зникнення — через `innerHTML`", () => {
+  let textWrites = 0, t = "2";
+  const node = { get textContent() { return t; }, set textContent(v) { textWrites += 1; t = v; } };
+  const b2 = { writes: 0, html: "", querySelector: () => node, set innerHTML(v) { this.writes += 1; this.html = v; } };
+  syncCount(b2, { text: 2, cap: true, label: "2 waiting" });
+  assert.deepEqual([textWrites, b2.writes], [0, 0], "те саме число — жодного запису");
+  syncCount(b2, { text: 3, cap: true, label: "3 waiting" });
+  assert.deepEqual([t, textWrites, b2.writes], ["3", 1, 0], "інше число — лише текст того самого вузла");
+  const empty = { writes: 0, html: "", querySelector: () => null, set innerHTML(v) { this.writes += 1; this.html = v; } };
+  syncCount(empty, { text: 1, cap: true, label: "1 waiting" });
+  assert.match(empty.html, /<span class="ds-island__tally">1<\/span>/, "поява — розмітка");
+  syncCount(b2, null);
+  assert.equal(b2.html, "", "зникнення — порожньо");
+  syncCount(b2, { text: 4, tone: "warn" });
+  assert.match(b2.html, /ds-badge/, "бейдж без cap — як було");
 });

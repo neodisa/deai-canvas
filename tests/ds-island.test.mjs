@@ -142,5 +142,5 @@ test("0.42: setIslandAgent — з лічильником оновлює його
   const set = src.slice(src.indexOf("export function setIslandAgent("));
   assert.match(set, /const counter = island\.querySelector\('\[data-island="count"\]'\);/);
   assert.match(set, /if \(counter\) \{ counter\.innerHTML = countHTML\(agent\.count\); counter\.setAttribute\("aria-pressed", String\(!!agent\.counter\?\.pressed\)\); \}/);
-  assert.match(set, /else pill\.querySelector\("\.ds-island__count"\)\.innerHTML = countHTML\(agent\.count\);/);
+  assert.match(set, /else syncCount\(pill\.querySelector\("\.ds-island__count"\), agent\.count\);/);
 });

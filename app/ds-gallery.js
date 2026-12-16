@@ -233,6 +233,9 @@ const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, na
   add: { label: "Ask the agent", kbd: "G" }, ...more });
 /** Примус стану на торці капсули (`force` ставить його лише на корінь). */
 const sendAt = (html, state) => (state === "rest" ? html : html.replace('data-island="send"', `data-island="send" data-ds-force="${state}"`));
+/** Примус стану на пігулці (у ній торець-число «Зовні»). */
+const pillAt = (html, state) => (state === "rest" ? html : html.replace('data-island="agent"', `data-island="agent" data-ds-force="${state}"`));
+const TALLY = { text: 2, cap: true, label: "2 comments waiting" };
 const SEND = { text: "3", label: "Send the batch: 3 edits", tip: "Send · 3" };
 const SEND_BUSY = { text: "2", label: "Queue the batch: 2 edits", tip: "Next batch · 2 — goes after the current one", pressed: false };
 const SEND_QUEUED = { text: "2", label: "Queued: 2 edits. Press to cancel", tip: "Queued · 2", icon: "clock", pressed: true };
@@ -254,6 +257,8 @@ function islandCases() {
     { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
     ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
       html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),
+    /* «Зовні»: число — нейтральний торець самої пігулки, не кнопка; вся капсула — одна кнопка */
+    ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "tally", state, html: pillAt(isl(`tally-${state}`, "working", { add: undefined, count: TALLY }), state) })),
     /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
     { component: "island", variant: "counter", state: "open", html: isl("counter", "idle", { add: undefined, pressed: true, count: { text: 3, tone: "warn" }, counter: { label: "Agent panel", pressed: true } }) },
   ];

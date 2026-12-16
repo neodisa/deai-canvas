@@ -58,6 +58,10 @@ function checkAgent(agent) {
     if (agent.add || agent.counter || agent.count) throw new Error("island send carries the count itself: no add, counter or count");
     sendOf(agent.send);
   }
+  if (agent.count?.cap) {
+    if (!agent.count.label) throw new Error("island count cap needs a label (it joins the accessible name of the pill)");
+    if (agent.counter) throw new Error("island count cap lives in the pill: no separate counter");
+  }
 }
 
 /** Поза марки: `intro` — щойно почалась сесія (`appear` раз; викликач тримає його, доки марка вітається). */
@@ -65,8 +69,10 @@ const markOf = (agent) => (agent.intro && agent.state !== "off" ? "appear" : ISL
 /** Доступна назва пігулки: у спокої — назва панелі; інакше — назва й видиме слово (мітка в імені, WCAG 2.5.3); текст
  *  червоної крапки — теж тут (колір не єдиний носій, М11). */
 const labelOf = (agent) => (agent.state === "idle" ? agent.name : `${agent.name}: ${agent.words[agent.state]}`)
-  + (agent.alert ? `, ${agent.alert}` : "");
-const countHTML = (count) => (count ? badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }) : "");
+  + (agent.count?.cap ? `, ${agent.count.label}` : "") + (agent.alert ? `, ${agent.alert}` : "");
+/** Бейдж або — `count.cap` — нейтральний торець ПІГУЛКИ («Зовні»: число без стрілки, не кнопка; вся капсула — одна кнопка). */
+const countHTML = (count) => (!count ? "" : count.cap ? `<span class="ds-island__tally">${esc(String(count.text))}</span>`
+  : badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }));
 const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
 
 /**
@@ -160,7 +166,8 @@ function agentHTML(agent) {
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
  * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
+ * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
  * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
  * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
  * «+» (`agent.add.attrs`) і лічильнику (`agent.counter.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
@@ -172,6 +179,13 @@ export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabe
   return `<div class="ds-island" data-tip-side="above"${agent ? ` data-state="${agent.state}"` : ""}${extra(attrs)}><div class="ds-island__row">`
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
     + `${chips.length ? chipsHTML(chips, chipsLabel) : ""}${agent ? `<div class="ds-island__live" role="status">${esc(agent.live)}</div>` : ""}</div>`;
+}
+
+/** Число пігулки на місці: торець (`count.cap`) лишається тим самим вузлом, міняється лише текст; поява й зникнення — вставка й зняття. */
+export function syncCount(box, count) {
+  const tally = box.querySelector(":scope > .ds-island__tally");
+  if (count?.cap && tally) { if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }
+  box.innerHTML = countHTML(count);
 }
 
 /** Торець на місці (`agent.send`): зʼявився — вставляється, зник — знімається (фокус із нього йде на пігулку), лишився — той самий вузол міняє
@@ -234,7 +248,7 @@ export function setIslandAgent(island, agent, env) {
   if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
   const counter = island.querySelector('[data-island="count"]');
   if (counter) { counter.innerHTML = countHTML(agent.count); counter.setAttribute("aria-pressed", String(!!agent.counter?.pressed)); }
-  else pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);
+  else syncCount(pill.querySelector(".ds-island__count"), agent.count);
   pill.querySelector(".ds-island__alert")?.remove();
   if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
   const add = island.querySelector('[data-island="add"]');
