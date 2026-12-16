@@ -4,6 +4,7 @@
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
+import { bubbleHTML } from "./ds-bubble.js";
 
 export const TONES = Object.freeze(["neutral", "accent", "ok", "warn", "danger"]);
 
@@ -26,4 +27,17 @@ export function kbdHTML(keys) {
 export function chipHTML({ label = "", icon = null, attrs = "" } = {}) {
   return `<button type="button" class="ds-chip"${extra(attrs)}>${icon ? ico(icon, 14) : ""}`
     + `<span class="ds-chip__label">${esc(label)}</span></button>`;
+}
+
+/**
+ * Чип-елемент (вміст композера й очікувані піни «Зовні»): 24 px, не кнопка. Із `removeLabel` — з кнопкою «×» (24 px, зона натискання 28, кільце ДС,
+ * підказка); без — лише для читання. `pin` — номер піна (бульбашка ДС), `icon` — іконка; довгий текст обрізається трикрапкою, повний — у підказці.
+ * Усі тексти — від викликача. `attrs` — на чип, `removeAttrs` — на «×».
+ */
+export function itemChipHTML({ label = "", icon = null, pin = null, removeLabel = "", attrs = "", removeAttrs = "" } = {}) {
+  if (!label) throw new Error("item chip needs a label");
+  const lead = pin != null ? bubbleHTML({ n: pin }) : icon ? ico(icon, 14) : "";
+  const x = removeLabel
+    ? `<button type="button" class="ds-chip__x" aria-label="${esc(removeLabel)}" data-tip="${esc(removeLabel)}"${extra(removeAttrs)}>${ico("x", 14)}</button>` : "";
+  return `<span class="ds-chip ds-chip--item${removeLabel ? "" : " ds-chip--ro"}"${extra(attrs)}>${lead}<span class="ds-chip__label" data-tip-overflow>${esc(label)}</span>${x}</span>`;
 }

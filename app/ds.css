@@ -34,6 +34,19 @@
 .ds-chip__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-chip:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
 .ds-chip:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:1px}
+/* чип-елемент (вміст композера, очікувані піни «Зовні»): 24 px, не кнопка — без наведення й курсора; «×» — окрема кнопка 24 px із зоною натискання 28 px
+   (`::before` виходить за кнопку на `--ds-g-1`) і власним кільцем ДС усередині; довгий текст — трикрапка, повний — підказка */
+.ds-chip--item{--_h:var(--ds-h-1);--_w:16ch;gap:var(--ds-g-2);padding:0 var(--ds-g-1) 0 var(--ds-g-3);background-color:var(--ds-selected);box-shadow:none;
+  color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);font-weight:var(--ds-fw-1);cursor:default}
+.ds-chip--item:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-selected)}
+.ds-chip--item>.ico{color:var(--ds-fg-3)}
+.ds-chip--item .ds-chip__label{max-width:var(--_w)}
+.ds-chip--ro{padding-right:var(--ds-g-3)}
+.ds-chip__x{--_hit:calc(var(--ds-g-1) * -1);--_in:-2px;position:relative;display:inline-grid;place-items:center;flex:none;width:var(--ds-h-1);height:var(--ds-h-1);padding:0;
+  border:0;border-radius:var(--ds-r-full);background:none;color:var(--ds-fg-3);cursor:pointer}
+.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}
+.ds-chip__x:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover);color:var(--ds-fg-1)}
+.ds-chip__x:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:var(--_in)}
 
 /* ───── Кнопка ───── */
 .ds-btn{--_h:var(--ds-ctl);--_press:.02;display:inline-flex;align-items:center;justify-content:center;gap:var(--ds-g-3);
@@ -388,6 +401,18 @@
 .ds-bubble--ink::before{opacity:1;transition:none}
 .ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}
 .ds-bubble--done{background:none;color:var(--ds-fg-3);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+/* рядок агента в панелі: зелена крапка «у роботі» (`live`) і галочка «зроблено» замість номера (`check`); обидві — друга мова поруч зі словом рядка (М11) */
+.ds-bubble--live{--_dot:6px;--_off:-2px}
+.ds-bubble--live::after{content:"";position:absolute;top:var(--_off);right:var(--_off);width:var(--_dot);height:var(--_dot);border-radius:var(--ds-r-full);
+  background:var(--ds-ok);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper);pointer-events:none}
+.ds-bubble__check{position:relative;display:inline-flex}
+
+/* ───── Блок промпта («Зовні»): готовий текст і «Скопіювати»; текст виділяється одним кліком ───── */
+.ds-prompt{display:flex;align-items:flex-start;gap:var(--ds-g-4);padding:var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);
+  box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+.ds-prompt__text{flex:1;min-width:0;padding-top:var(--ds-g-2);color:var(--ds-fg-1);font-family:var(--ds-mono);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);
+  overflow-wrap:anywhere;user-select:all}
+.ds-prompt>.ds-btn{flex:none}
 
 /* ───── Картка коментаря (5.4: шар «нове» й чорнило номера гаснуть повільно; вирішити — flipKeyed; відповідь — rise) ───── */
 .ds-cmt{position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);

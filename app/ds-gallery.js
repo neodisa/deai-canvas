@@ -6,7 +6,8 @@
  */
 import { SPRITE } from "./icons.js";
 import { buttonHTML, splitButtonHTML, BUTTON_KINDS } from "./ds-button.js";
-import { badgeHTML, kbdHTML, chipHTML, TONES } from "./ds-tag.js";
+import { badgeHTML, kbdHTML, chipHTML, itemChipHTML, TONES } from "./ds-tag.js";
+import { promptHTML } from "./ds-prompt.js";
 import { fieldHTML } from "./ds-field.js";
 import { segmentHTML, attachSegment } from "./ds-segment.js";
 import { menuHTML, attachMenu } from "./ds-menu.js";
@@ -72,6 +73,13 @@ function tagCases() {
   out.push({ component: "kbd", variant: "combo", state: "rest", html: kbdHTML("⌘K") });
   const chip = chipHTML({ label: "Budgets", icon: "page" });
   for (const state of ["rest", "hover", "focus"]) out.push({ component: "chip", variant: "page", state, html: at(chip, state) });
+  /* чип-елемент: із «×» (вміст композера) і лише для читання (очікувані піни «Зовні»); стани «×» — примус на самій кнопці */
+  const item = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove Header" });
+  out.push({ component: "chip", variant: "item", state: "rest", html: item });
+  for (const state of ["hover", "focus"]) out.push({ component: "chip", variant: "item-x", state, html: item.replace('class="ds-chip__x"', `class="ds-chip__x" data-ds-force="${state}"`) });
+  out.push({ component: "chip", variant: "item", state: "pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, removeLabel: "Remove comment 3" }) });
+  out.push({ component: "chip", variant: "item", state: "long", html: itemChipHTML({ label: "A very long element name that does not fit", icon: "element", removeLabel: "Remove" }) });
+  out.push({ component: "chip", variant: "item", state: "read-only", html: itemChipHTML({ label: "Make the header sticky", pin: 3 }) });
   return out;
 }
 
@@ -302,7 +310,16 @@ function bubbleCases() {
     { component: "bubble", variant: "agent-wide", state: "ink", html: bubbleHTML({ n: 12, tone: "ink", agent: true }) },
     { component: "bubble", variant: "agent-logo", state: "ink", html: bubbleHTML({ tone: "ink", agent: true }) },
     { component: "bubble", variant: "wide", state: "paper", html: bubbleHTML({ n: 12 }) },
+    /* рядок агента в панелі: у роботі — чорнило із зеленою крапкою; зроблено — приглушена з галочкою замість номера */
+    { component: "bubble", variant: "live", state: "ink", html: bubbleHTML({ n: 2, tone: "ink", live: true }) },
+    { component: "bubble", variant: "check", state: "done", html: bubbleHTML({ n: 2, tone: "done", check: true }) },
   ];
+}
+
+/** Блок промпта «Зовні»: текст від викликача, назви кнопки — до й після копіювання. */
+const PROMPT = { text: "Take the open comments from Deai Canvas and work through them.", copyLabel: "Copy", copiedLabel: "Copied" };
+function promptCases() {
+  return [{ component: "prompt", variant: "block", state: "rest", html: promptHTML(PROMPT) }];
 }
 
 const CMT = { id: "g1", n: 3, author: "Anna", time: "12:04", text: "Make the header sticky on scroll." };
@@ -340,7 +357,7 @@ function replyCases() {
 }
 
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...commentCases(), ...replyCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...promptCases(), ...commentCases(), ...replyCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 
