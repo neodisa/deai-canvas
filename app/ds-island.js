@@ -331,13 +331,8 @@ export function setIslandTop(island, content, env) {
   const kids = [...row.children];
   const topNow = () => island.querySelector(":scope > .ds-island__top");
   const open = content != null;
-  /* Що видно зараз (разом з анімацією, що ще йде) — міряємо ДО її зняття. */
   const moving = run.anims.some((a) => a.playState === "running");
-  const frame0 = island.getBoundingClientRect();
-  const kids0 = kids.map((k) => k.getBoundingClientRect());
-  const clip0 = moving ? win.getComputedStyle(island).clipPath : "none";
   const top0 = topNow();
-  const fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
   const settled = island.getAttribute("data-top") === "open" && !moving;
 
   /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
@@ -360,6 +355,17 @@ export function setIslandTop(island, content, env) {
     if (open) put(top0);
     return { animations: run.anims, done: run.done };
   }
+  /* Міряємо лише тоді, коли рух справді почнеться (кожне читання розмірів чи стилю — примусова розкладка, а ця функція йде щокадру): не в спокої («відкрито» чи
+     «закрито»), не при повторі, не в схованому вікні. Що видно зараз (разом з анімацією, що ще йде) — ДО зняття попередніх анімацій (`prev` нижче). */
+  const quiet = (open && settled && top0) || (!open && !top0);
+  const animated = typeof island.animate === "function" && !doc.hidden;
+  let frame0 = null, kids0 = null, clip0 = "none", fade0 = null;
+  if (!quiet && animated) {
+    frame0 = island.getBoundingClientRect();
+    kids0 = kids.map((k) => k.getBoundingClientRect());
+    clip0 = moving ? win.getComputedStyle(island).clipPath : "none";
+    fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
+  }
   const gen = ++run.gen;
   const prev = run.finish;
   run.finish = null;
@@ -367,11 +373,9 @@ export function setIslandTop(island, content, env) {
 
   let resolve;
   const done = new Promise((r) => { resolve = r; });
-  if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху
-  if (!open && !top0) { resolve(); return { animations: [], done }; }
+  if (quiet) { if (open) put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху; закрити те, чого нема, — нічого
 
-  const radius = win.getComputedStyle(island).getPropertyValue("--_r").trim() || "0px";
-  const animated = typeof island.animate === "function" && !doc.hidden;
+  const radius = animated ? win.getComputedStyle(island).getPropertyValue("--_r").trim() || "0px" : "0px";
   const move = animated && canMove(env);
   const scale = env.scale ?? 1;
   const ms3 = duration(3, scale), ms2 = duration(2, scale);

@@ -254,3 +254,48 @@ test("секція, зібрана `topHTML` (не через `setIslandTop`), �
   await setIslandTop(f.island, "<input>", f.env).done;
   assert.equal(top.puts, 1, "другий — ні");
 });
+
+/* ---- R-11: міряємо лише тоді, коли рух справді почнеться (план B2 кличе `setIslandTop` на кожному кадрі: кожне читання розмірів чи стилю — примусова розкладка) ---- */
+function metered(f) {
+  const reads = { rect: 0, style: 0 };
+  for (const el of [f.island, f.row, f.agent, f.tools]) { const g = el.getBoundingClientRect.bind(el); el.getBoundingClientRect = () => { reads.rect += 1; return g(); }; }
+  const cs = f.doc.defaultView.getComputedStyle; f.doc.defaultView.getComputedStyle = (el) => { reads.style += 1; return cs(el); };
+  return reads;
+}
+const reset = (r) => { r.rect = 0; r.style = 0; };
+test("жодного читання розмірів чи стилю там, де руху не буде: відкрито й спокійно; повтор у тому ж напрямку (відкриття, закриття); закрити те, чого нема", async () => {
+  const f = fakeIsland(), r = metered(f);
+  const a = setIslandTop(f.island, "x", f.env);
+  assert.ok(r.rect > 0 && r.style > 0, "початок руху міряє");
+  reset(r);
+  setIslandTop(f.island, "y", f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "відкриття, що йде, і ще «відкрити»");
+  await settled(f, a);
+  reset(r);
+  setIslandTop(f.island, "z", f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "відкрито й спокійно");
+  const c = setIslandTop(f.island, null, f.env);
+  assert.ok(r.rect > 0 && r.style > 0, "початок закриття міряє");
+  reset(r);
+  setIslandTop(f.island, null, f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "закриття, що йде, і ще «закрити»");
+  await settled(f, c);
+  reset(r);
+  setIslandTop(f.island, null, f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "закрити те, чого нема");
+  const g = fakeIsland({ hidden: true }), rg = metered(g);
+  setIslandTop(g.island, "x", g.env);
+  assert.deepEqual(rg, { rect: 0, style: 0 }, "сховане вікно: руху нема, міряти нічого");
+});
+
+test("зміна напрямку міряє (до зняття анімацій) і веде з видимого місця", () => {
+  const f = fakeIsland(), r = metered(f);
+  const o = setIslandTop(f.island, "x", f.env);
+  f.island.computed.clipPath = "inset(30px 20px 0px 20px round 18px)"; topOf(f).computed.opacity = "0.3";
+  reset(r);
+  const c = setIslandTop(f.island, null, f.env);
+  assert.ok(r.rect > 0 && r.style >= 2, `міряє: ${JSON.stringify(r)}`);
+  assert.deepEqual(c.animations[0].frames[0], { clipPath: "inset(30px 20px 0px 20px round 18px)" });
+  assert.deepEqual(c.animations.at(-1).frames[0], { opacity: "0.3" });
+  assert.ok(o.animations.every((x) => x.playState === "idle"));
+});

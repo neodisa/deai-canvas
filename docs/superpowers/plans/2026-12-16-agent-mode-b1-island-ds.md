@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: run (16.12.2026), measured on commit `ab2bda8a` (the plan applies there with 0 bad anchors; the first run was on the earlier base `826884f5`, with the same results).** Every block of this plan was applied by a program to a clean export; the red and green numbers of every task were measured on a task-by-task replay (each task adds the two guard tests of Task 1). On the final tree: the whole node suite 4837 of 4837 green (4826 before the review R1), `commenter` 42 of 42, `inspector-core` OK, Python `bin` and `app` green and `tests` green in a git tree; the unit table 243 of 243 rows killed (229 before R1), the live table 30 of 30 killed (not re-run after R1: R-1, R-5 and the gallery key `island/send/default-focus` touch live and stored-reference numbers that the live gate re-measures). Live files of Task 8 and the readers moved by Task 1 are green except what is red on the base too (`flow-edits` 7, 8, 38; `island-wave4` 10; `flow-mode` 1, 3, 7, 8 and three inner ones; `flow-walk` 5). `ds-ref` is red until the new keys are recorded (Task 8, Step 3a: 27 new keys per space, existing keys untouched; measured, then 4 of 4 green) and `palette-neutral` 2 of 2 is green. Of the 51 other files that touch the island, tooltips, menus or pins, 41 are green and every red one is red on the base as well (`aim-polish` 6 and `pin-tools` are flaky on the base; `commenter-shot-local`, `comments-panel`, `flow-comments`, `iterations-list`, `pin-click-scroll`, `tabs` 8, `update` 1 and 6 are equal on both; `update` 3 depends on the checkout being a git tree). The live run found and this plan now fixes: the live fixture of `island-b1` (blank routed page, `browserEnv`, shimmer reserve, keyboard focus, live-region selector), the gallery overflow (`app/ds.html`, two live rows), the readers of the old `disabled` in `flow-walk` and a real click and key press on a locked tool (one live row), the repaint test (the same buttons re-created three times, a repainted neighbour, an element that is gone; one live row), the stored gallery reference, and the brace guard for `agent-mode.css`, `tokens.css` and an unterminated comment (one row). Both browser-chosen items are confirmed: a hovered locked Flow tool (`aria-disabled`) shows its tip, and the freeze button, the pressed states and the tools look pixel-identical to the base in 14 shell states. Review R1 of the code of Tasks 1 to 7 (16.12.2026) changed, in the code, the tests and these blocks together: the focus ring of the default send (R-1), a repeated `setIslandTop` call in the same direction (R-2), the click delegate refusing a locked tool (R-4), the name of a button not repeating its key (R-5), the section built by `topHTML` and an equal string (R-6), `attachPrompt` after `destroy` (R-8), the single behavioural row of the send focus (R-9), the chip's `removeLabel` (R-10), and the hand-off table. Not run: the Python groups on the base, the shell in a real window of the owner. This line is deleted when the plan is merged.
+> **Status of the checks: run (16.12.2026), measured on commit `ab2bda8a` (the plan applies there with 0 bad anchors; the first run was on the earlier base `826884f5`, with the same results).** Every block of this plan was applied by a program to a clean export; the red and green numbers of every task were measured on a task-by-task replay (each task adds the two guard tests of Task 1). On the final tree: the whole node suite 4839 of 4839 green (4826 before the reviews R1 and R2), `commenter` 42 of 42, `inspector-core` OK, Python `bin` and `app` green and `tests` green in a git tree; the unit table 248 of 248 rows killed (229 before R1), the live table 30 of 30 killed (not re-run after R1: R-1, R-5 and the gallery key `island/send/default-focus` touch live and stored-reference numbers that the live gate re-measures). Live files of Task 8 and the readers moved by Task 1 are green except what is red on the base too (`flow-edits` 7, 8, 38; `island-wave4` 10; `flow-mode` 1, 3, 7, 8 and three inner ones; `flow-walk` 5). `ds-ref` is red until the new keys are recorded (Task 8, Step 3a: 28 new keys per space, existing keys untouched; 27 measured, the 28th, `island/send/default-focus`, is to be recorded at the live gate; then 4 of 4 green) and `palette-neutral` 2 of 2 is green. Of the 51 other files that touch the island, tooltips, menus or pins, 41 are green and every red one is red on the base as well (`aim-polish` 6 and `pin-tools` are flaky on the base; `commenter-shot-local`, `comments-panel`, `flow-comments`, `iterations-list`, `pin-click-scroll`, `tabs` 8, `update` 1 and 6 are equal on both; `update` 3 depends on the checkout being a git tree). The live run found and this plan now fixes: the live fixture of `island-b1` (blank routed page, `browserEnv`, shimmer reserve, keyboard focus, live-region selector), the gallery overflow (`app/ds.html`, two live rows), the readers of the old `disabled` in `flow-walk` and a real click and key press on a locked tool (one live row), the repaint test (the same buttons re-created three times, a repainted neighbour, an element that is gone; one live row), the stored gallery reference, and the brace guard for `agent-mode.css`, `tokens.css` and an unterminated comment (one row). Both browser-chosen items are confirmed: a hovered locked Flow tool (`aria-disabled`) shows its tip, and the freeze button, the pressed states and the tools look pixel-identical to the base in 14 shell states. The unit numbers of this line (node suite, unit table, per-task counts) were measured on the tree of commit `d92ce522` (review R1) with the change of review R2 on top (the commit after it); the older numbers of the line were measured on `ab2bda8a`. Review R2: `setIslandTop` reads no rect and no style when nothing will move (R-11). Review R1 of the code of Tasks 1 to 7 (16.12.2026) changed, in the code, the tests and these blocks together: the focus ring of the default send (R-1), a repeated `setIslandTop` call in the same direction (R-2), the click delegate refusing a locked tool (R-4), the name of a button not repeating its key (R-5), the section built by `topHTML` and an equal string (R-6), `attachPrompt` after `destroy` (R-8), the single behavioural row of the send focus (R-9), the chip's `removeLabel` (R-10), and the hand-off table. Not run: the Python groups on the base, the shell in a real window of the owner. This line is deleted when the plan is merged.
 
 **Goal:** Give the island of the canvas, in the design system and nothing else, every part that stage B needs, without changing what the island looks like or does today: the design-system tooltip above the island with the key as a `kbd`, the send end-cap, the neutral count end-cap, the shimmer on the working word, the top section for the composer with its reveal motion, the «Коментарі» group with a mode menu (menu items of type `radio`, a menu `side`), the removable and read-only chips, the bubble's live dot and check, and the prompt block with «Скопіювати».
 
@@ -3778,6 +3778,51 @@ test("секція, зібрана `topHTML` (не через `setIslandTop`), �
   await setIslandTop(f.island, "<input>", f.env).done;
   assert.equal(top.puts, 1, "другий — ні");
 });
+
+/* ---- R-11: міряємо лише тоді, коли рух справді почнеться (план B2 кличе `setIslandTop` на кожному кадрі: кожне читання розмірів чи стилю — примусова розкладка) ---- */
+function metered(f) {
+  const reads = { rect: 0, style: 0 };
+  for (const el of [f.island, f.row, f.agent, f.tools]) { const g = el.getBoundingClientRect.bind(el); el.getBoundingClientRect = () => { reads.rect += 1; return g(); }; }
+  const cs = f.doc.defaultView.getComputedStyle; f.doc.defaultView.getComputedStyle = (el) => { reads.style += 1; return cs(el); };
+  return reads;
+}
+const reset = (r) => { r.rect = 0; r.style = 0; };
+test("жодного читання розмірів чи стилю там, де руху не буде: відкрито й спокійно; повтор у тому ж напрямку (відкриття, закриття); закрити те, чого нема", async () => {
+  const f = fakeIsland(), r = metered(f);
+  const a = setIslandTop(f.island, "x", f.env);
+  assert.ok(r.rect > 0 && r.style > 0, "початок руху міряє");
+  reset(r);
+  setIslandTop(f.island, "y", f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "відкриття, що йде, і ще «відкрити»");
+  await settled(f, a);
+  reset(r);
+  setIslandTop(f.island, "z", f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "відкрито й спокійно");
+  const c = setIslandTop(f.island, null, f.env);
+  assert.ok(r.rect > 0 && r.style > 0, "початок закриття міряє");
+  reset(r);
+  setIslandTop(f.island, null, f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "закриття, що йде, і ще «закрити»");
+  await settled(f, c);
+  reset(r);
+  setIslandTop(f.island, null, f.env);
+  assert.deepEqual(r, { rect: 0, style: 0 }, "закрити те, чого нема");
+  const g = fakeIsland({ hidden: true }), rg = metered(g);
+  setIslandTop(g.island, "x", g.env);
+  assert.deepEqual(rg, { rect: 0, style: 0 }, "сховане вікно: руху нема, міряти нічого");
+});
+
+test("зміна напрямку міряє (до зняття анімацій) і веде з видимого місця", () => {
+  const f = fakeIsland(), r = metered(f);
+  const o = setIslandTop(f.island, "x", f.env);
+  f.island.computed.clipPath = "inset(30px 20px 0px 20px round 18px)"; topOf(f).computed.opacity = "0.3";
+  reset(r);
+  const c = setIslandTop(f.island, null, f.env);
+  assert.ok(r.rect > 0 && r.style >= 2, `міряє: ${JSON.stringify(r)}`);
+  assert.deepEqual(c.animations[0].frames[0], { clipPath: "inset(30px 20px 0px 20px round 18px)" });
+  assert.deepEqual(c.animations.at(-1).frames[0], { opacity: "0.3" });
+  assert.ok(o.animations.every((x) => x.playState === "idle"));
+});
 ```
 
 Create `tests/ds-island-top.test.mjs`:
@@ -4189,13 +4234,8 @@ export function setIslandTop(island, content, env) {
   const kids = [...row.children];
   const topNow = () => island.querySelector(":scope > .ds-island__top");
   const open = content != null;
-  /* Що видно зараз (разом з анімацією, що ще йде) — міряємо ДО її зняття. */
   const moving = run.anims.some((a) => a.playState === "running");
-  const frame0 = island.getBoundingClientRect();
-  const kids0 = kids.map((k) => k.getBoundingClientRect());
-  const clip0 = moving ? win.getComputedStyle(island).clipPath : "none";
   const top0 = topNow();
-  const fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
   const settled = island.getAttribute("data-top") === "open" && !moving;
 
   /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
@@ -4218,6 +4258,17 @@ export function setIslandTop(island, content, env) {
     if (open) put(top0);
     return { animations: run.anims, done: run.done };
   }
+  /* Міряємо лише тоді, коли рух справді почнеться (кожне читання розмірів чи стилю — примусова розкладка, а ця функція йде щокадру): не в спокої («відкрито» чи
+     «закрито»), не при повторі, не в схованому вікні. Що видно зараз (разом з анімацією, що ще йде) — ДО зняття попередніх анімацій (`prev` нижче). */
+  const quiet = (open && settled && top0) || (!open && !top0);
+  const animated = typeof island.animate === "function" && !doc.hidden;
+  let frame0 = null, kids0 = null, clip0 = "none", fade0 = null;
+  if (!quiet && animated) {
+    frame0 = island.getBoundingClientRect();
+    kids0 = kids.map((k) => k.getBoundingClientRect());
+    clip0 = moving ? win.getComputedStyle(island).clipPath : "none";
+    fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
+  }
   const gen = ++run.gen;
   const prev = run.finish;
   run.finish = null;
@@ -4225,11 +4276,9 @@ export function setIslandTop(island, content, env) {
 
   let resolve;
   const done = new Promise((r) => { resolve = r; });
-  if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху
-  if (!open && !top0) { resolve(); return { animations: [], done }; }
+  if (quiet) { if (open) put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху; закрити те, чого нема, — нічого
 
-  const radius = win.getComputedStyle(island).getPropertyValue("--_r").trim() || "0px";
-  const animated = typeof island.animate === "function" && !doc.hidden;
+  const radius = animated ? win.getComputedStyle(island).getPropertyValue("--_r").trim() || "0px" : "0px";
   const move = animated && canMove(env);
   const scale = env.scale ?? 1;
   const ms3 = duration(3, scale), ms2 = duration(2, scale);
@@ -4331,17 +4380,17 @@ Replace with:
 node --test tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 168`, `# pass 168`, `# fail 0`, and no `not ok`.
+Expected: `# tests 170`, `# pass 170`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept top-repeat-open-restarts top-repeat-open-no-put top-repeat-any-direction top-repeat-new-done top-done-not-kept
-python3 -B "$MUT/mutate.py" topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept top-repeat-open-restarts top-repeat-open-no-put top-repeat-any-direction top-repeat-new-done top-done-not-kept
+python3 -B "$MUT/mutate.py" --anchors topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept top-repeat-open-restarts top-repeat-open-no-put top-repeat-any-direction top-repeat-new-done top-done-not-kept top-measures-when-settled top-measures-when-no-section top-measures-on-repeat top-measures-hidden top-radius-read-hidden
+python3 -B "$MUT/mutate.py" topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept top-repeat-open-restarts top-repeat-open-no-put top-repeat-any-direction top-repeat-new-done top-done-not-kept top-measures-when-settled top-measures-when-no-section top-measures-on-repeat top-measures-hidden top-radius-read-hidden
 ```
 
-Expected: `rows: 45, bad anchors: 0`, then every line `killed` and `rows: 45, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: `rows: 50, bad anchors: 0`, then every line `killed` and `rows: 50, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
@@ -6227,7 +6276,7 @@ for f in island-b1 module-example module-tools module-page flow-2g3 flow-walk; d
 for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3 ds-ref palette-neutral module-example module-tools module-page flow-mode; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
 ```
 
-Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 243, not killed: 0, orphans: 0` for `unit` and `rows: 30, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 (`ds-ref` and `palette-neutral` included) plus the four that Task 1 moved to the new attributes, and `flow-mode`, which reads the same buttons). Files red on the base too: `flow-edits` 7, 8, 38, `island-wave4` 10, `flow-mode` 1, 3, 7, 8 and three inner ones; the numbers must stay the same. The two things the plan chose without a browser are confirmed (a hovered locked Flow tool shows its tip, tested in `island-b1`; the freeze button looks as before). When all of this is green, delete the «Status of the checks» line at the top of this plan.
+Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 248, not killed: 0, orphans: 0` for `unit` and `rows: 30, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 (`ds-ref` and `palette-neutral` included) plus the four that Task 1 moved to the new attributes, and `flow-mode`, which reads the same buttons). Files red on the base too: `flow-edits` 7, 8, 38, `island-wave4` 10, `flow-mode` 1, 3, 7, 8 and three inner ones; the numbers must stay the same. The two things the plan chose without a browser are confirmed (a hovered locked Flow tool shows its tip, tested in `island-b1`; the freeze button looks as before). When all of this is green, delete the «Status of the checks» line at the top of this plan.
 
 - [ ] **Step 3: Commit**
 
@@ -6474,8 +6523,8 @@ _ROWS = [
     ('top-animations-not-cancelled', 'app/ds-island.js', '    cancelLater(timer);\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n', '    cancelLater(timer);\n', U('ds-island-top')),
     ('top-no-fallback-timer', 'app/ds-island.js', 'timer = later(() => settle(), Math.max(ms3, ms2) + 80);', '', U('ds-island-top')),
     ('top-waits-for-all-finished', 'app/ds-island.js', 'Promise.allSettled(anims.map((a) => a.finished)).then(() => settle());', 'Promise.all(anims.map((a) => a.finished)).then(() => settle());', U('ds-island-top')),
-    ('top-reopen-rebuilds', 'app/ds-island.js', 'if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }', '', U('ds-island-top')),
-    ('top-close-nothing-animates', 'app/ds-island.js', 'if (!open && !top0) { resolve(); return { animations: [], done }; }', '', U('ds-island-top')),
+    ('top-reopen-rebuilds', 'app/ds-island.js', 'if (quiet) { if (open) put(top0);', 'if (quiet && !open) { if (open) put(top0);', U('ds-island-top')),
+    ('top-close-nothing-animates', 'app/ds-island.js', 'if (quiet) { if (open) put(top0);', 'if (quiet && open) { if (open) put(top0);', U('ds-island-top')),
     ('top-node-recreated', 'app/ds-island.js', '      top.replaceChildren(content);\n', '      top.innerHTML = content.outerHTML;\n', U('ds-island-top')),
     ('css-top-width-percent', 'app/ds.css', '.ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}', '.ds-island[data-top]{--_top-w:560px;width:100%}', U('ds-island-top')),
     ('css-top-row-not-centred', 'app/ds.css', '.ds-island[data-top]>.ds-island__row{justify-content:center}', '.ds-island[data-top]>.ds-island__row{justify-content:flex-start}', U('ds-island-top')),
@@ -6500,6 +6549,11 @@ _ROWS = [
     ('top-repeat-any-direction', 'app/ds-island.js', 'island.getAttribute("data-top") === (open ? "open" : "closing")) {', 'island.getAttribute("data-top") !== null) {', U('ds-island-top-review')),
     ('top-repeat-new-done', 'app/ds-island.js', 'return { animations: run.anims, done: run.done };', 'return { animations: run.anims, done: Promise.resolve() };', U('ds-island-top-review')),
     ('top-done-not-kept', 'app/ds-island.js', '  run.done = done;\n', '', U('ds-island-top-review')),
+    ('top-measures-when-settled', 'app/ds-island.js', 'const quiet = (open && settled && top0) || (!open && !top0);', 'const quiet = (!open && !top0);', U('ds-island-top-review')),
+    ('top-measures-when-no-section', 'app/ds-island.js', 'const quiet = (open && settled && top0) || (!open && !top0);', 'const quiet = (open && settled && top0);', U('ds-island-top-review')),
+    ('top-measures-on-repeat', 'app/ds-island.js', '    if (open) put(top0);\n    return { animations: run.anims, done: run.done };', '    if (open) put(top0);\n    island.getBoundingClientRect();\n    return { animations: run.anims, done: run.done };', U('ds-island-top-review')),
+    ('top-measures-hidden', 'app/ds-island.js', 'if (!quiet && animated) {', 'if (!quiet) {', U('ds-island-top-review')),
+    ('top-radius-read-hidden', 'app/ds-island.js', 'const radius = animated ? win.getComputedStyle', 'const radius = true ? win.getComputedStyle', U('ds-island-top-review')),
     # ---- Task 6
     ('menu-radio-type-missing', 'app/ds-menu.js', '["item", "check", "radio", "header", "sep"]', '["item", "check", "header", "sep"]', U('ds-menu-radio')),
     ('menu-sides-wrong', 'app/ds-menu.js', 'Object.freeze(["above", "below"])', 'Object.freeze(["above", "below", "left"])', U('ds-menu-radio')),
@@ -6697,7 +6751,7 @@ if __name__ == '__main__':
     sys.exit(1 if bad or left else 0)
 ````
 
-Rows (273 in all: 243 unit rows, 30 rows with a live test):
+Rows (278 in all: 248 unit rows, 30 rows with a live test):
 
 **Rows pinned by source text only.** Three kinds of row cannot be killed by a behaviour test in node, and the table says so instead of hiding it: the 46 rows on `ds.css` and `styles.css` (not counting the three `css-*-brace` rows, which are killed by `braceViolation` running over the file; the rules are read as text; the contrast and the pressed-state tests compute from the tokens and the rule text, the real look is seen in the browser), and these rows, whose behaviour needs a real DOM and is covered by the live tests of Tasks 8 and 9 and by the source regex today: `top-frame-order-doc`, `locked-tool-click-allowed`, `pill-tip-not-synced`, `pill-description-not-removed`. Every other unit row is killed by a test that runs the code (the builders, `syncSend`, `syncCount`, `setIslandTop` and `mountTooltips` on the fakes).
 
@@ -6868,8 +6922,8 @@ Rows (273 in all: 243 unit rows, 30 rows with a live test):
 | `top-animations-not-cancelled` | `app/ds-island.js` | `    cancelLater(timer);⏎    for (const a of anims) { try { a.cancel...` | `ds-island-top.test.mjs` |
 | `top-no-fallback-timer` | `app/ds-island.js` | `timer = later(() => settle(), Math.max(ms3, ms2) + 80);` | `ds-island-top.test.mjs` |
 | `top-waits-for-all-finished` | `app/ds-island.js` | `Promise.allSettled(anims.map((a) => a.finished)).then(() => settle());` | `ds-island-top.test.mjs` |
-| `top-reopen-rebuilds` | `app/ds-island.js` | `if (open && settled && top0) { put(top0); resolve(); return { anima...` | `ds-island-top.test.mjs` |
-| `top-close-nothing-animates` | `app/ds-island.js` | `if (!open && !top0) { resolve(); return { animations: [], done }; }` | `ds-island-top.test.mjs` |
+| `top-reopen-rebuilds` | `app/ds-island.js` | `if (quiet) { if (open) put(top0);` becomes `if (quiet && !open) { …` | `ds-island-top.test.mjs` |
+| `top-close-nothing-animates` | `app/ds-island.js` | `if (quiet) { if (open) put(top0);` becomes `if (quiet && open) { …` | `ds-island-top.test.mjs` |
 | `top-node-recreated` | `app/ds-island.js` | `      top.replaceChildren(content);⏎` | `ds-island-top.test.mjs` |
 | `css-top-width-percent` | `app/ds.css` | `.ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}` | `ds-island-top.test.mjs` |
 | `css-top-row-not-centred` | `app/ds.css` | `.ds-island[data-top]>.ds-island__row{justify-content:center}` | `ds-island-top.test.mjs` |
@@ -6894,6 +6948,11 @@ Rows (273 in all: 243 unit rows, 30 rows with a live test):
 | `top-repeat-any-direction` | `app/ds-island.js` | `=== (open ? "open" : "closing")` becomes `!== null` | `ds-island-top-review.test.mjs` |
 | `top-repeat-new-done` | `app/ds-island.js` | `done: run.done` becomes `done: Promise.resolve()` | `ds-island-top-review.test.mjs` |
 | `top-done-not-kept` | `app/ds-island.js` | `  run.done = done;` removed | `ds-island-top-review.test.mjs` |
+| `top-measures-when-settled` | `app/ds-island.js` | `quiet` loses the «open and settled» kind | `ds-island-top-review.test.mjs` |
+| `top-measures-when-no-section` | `app/ds-island.js` | `quiet` loses the «close without a section» kind | `ds-island-top-review.test.mjs` |
+| `top-measures-on-repeat` | `app/ds-island.js` | a layout read added to the repeat shortcut | `ds-island-top-review.test.mjs` |
+| `top-measures-hidden` | `app/ds-island.js` | `&& animated` removed from the measuring guard | `ds-island-top-review.test.mjs` |
+| `top-radius-read-hidden` | `app/ds-island.js` | `animated ?` of the radius read becomes `true ?` | `ds-island-top-review.test.mjs` |
 | `menu-radio-type-missing` | `app/ds-menu.js` | `["item", "check", "radio", "header", "sep"]` | `ds-menu-radio.test.mjs` |
 | `menu-sides-wrong` | `app/ds-menu.js` | `Object.freeze(["above", "below"])` | `ds-menu-radio.test.mjs` |
 | `menu-radio-role` | `app/ds-menu.js` | `${radio ? "menuitemradio" : check ? "menuitemcheckbox" : "menuitem"}` | `ds-menu-radio.test.mjs` |
