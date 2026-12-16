@@ -233,6 +233,7 @@ const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, na
   add: { label: "Ask the agent", kbd: "G" }, ...more });
 /** Примус стану на торці капсули (`force` ставить його лише на корінь). */
 const sendAt = (html, state) => (state === "rest" ? html : html.replace('data-island="send"', `data-island="send" data-ds-force="${state}"`));
+const SHIMMER = { shimmer: true };
 /** Примус стану на пігулці (у ній торець-число «Зовні»). */
 const pillAt = (html, state) => (state === "rest" ? html : html.replace('data-island="agent"', `data-island="agent" data-ds-force="${state}"`));
 const TALLY = { text: 2, cap: true, label: "2 comments waiting" };
@@ -257,6 +258,9 @@ function islandCases() {
     { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
     ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
       html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),
+    /* слова «у роботі» — з трикрапкою під одним переливом (`shimmer`); резерв ширини несе їх теж */
+    ...["reading", "working", "editing"].map((state) => ({ component: "island", variant: "shimmer", state, html: isl(`shimmer-${state}`, state, SHIMMER) })),
+    { component: "island", variant: "shimmer", state: "waiting", html: isl("shimmer-waiting", "waiting", SHIMMER) },
     /* «Зовні»: число — нейтральний торець самої пігулки, не кнопка; вся капсула — одна кнопка */
     ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "tally", state, html: pillAt(isl(`tally-${state}`, "working", { add: undefined, count: TALLY }), state) })),
     /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */

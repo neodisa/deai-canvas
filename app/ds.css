@@ -286,6 +286,14 @@
 .ds-island__word{display:grid;justify-items:start;white-space:nowrap}
 .ds-island__w{grid-area:1/1}
 .ds-island__w[data-reserve]{visibility:hidden}
+/* перелив слова «у роботі» (`agent.shimmer`): один на слово разом із трикрапкою, без окремої анімації крапок. Рухається лише градієнт у тексті
+   (`background-position`, як перелив чату в `agent-mode.css`): розкладки він не чіпає. Тривалість × `--ds-move`: без руху — не йде; «менше руху» —
+   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива — `fg-2` (`fg-3` на справжньому тлі пігулки — капсула, наведення, натиснута — давав 3,2:1): 4,5:1 на всіх трьох тлах, тест із токенів. */
+.ds-island__w--busy{--_a:30%;--_b:70%;--_span:250%;--_from:100%;--_to:-50%;--_beats:7;color:transparent;-webkit-background-clip:text;background-clip:text;
+  background-image:linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b));background-size:var(--_span) 100%;
+  background-position:var(--_from) 0;animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move)) var(--ds-ease-in-out) infinite}
+@keyframes ds-island-shimmer{to{background-position:var(--_to) 0}}
+@media (prefers-reduced-motion:reduce){.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}}
 .ds-island__count{display:contents}
 /* лічильник окремою кнопкою (Deai 0.42, `agent.counter`): бейдж поруч із пігулкою, відкриває й закриває панель «Агент» */
 /* число «Зовні» — нейтральний торець пігулки (`count.cap`): без стрілки й заливки акцентом, тонкий шов; вся капсула — одна кнопка */
@@ -408,3 +416,12 @@
 .ds-reply[data-open] .ds-reply__foot{--_rows:1fr}
 .ds-reply__clip{min-height:0;overflow:hidden}
 .ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+
+/* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців
+   (число «Зовні» і кнопка надсилання) і контур порожнього торця «у черзі» */
+@media (forced-colors:active){
+  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}
+  .ds-island__send.ds-btn{border-left:1px solid ButtonText}
+  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}
+  .ds-island__tally{border-left:1px solid ButtonText}
+}

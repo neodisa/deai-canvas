@@ -25,6 +25,13 @@ export const ISLAND_STATES = Object.freeze({
   idle: "idle", reading: "scan", thinking: "think", working: "work", checking: "search", finishing: "write",
   editing: "fix", waiting: "ask", done: "done", stopped: "error", off: "off",
 });
+/** Стани «у роботі»: слово з трикрапкою під одним переливом (`agent.shimmer`). «Чекає», «Готово», «Зупинено», «Вимкнено» й спокій — без. */
+export const BUSY_STATES = Object.freeze(["reading", "thinking", "working", "checking", "finishing", "editing"]);
+const ELLIPSIS = "\u2026";
+/** Видиме слово стану: у роботі й з `agent.shimmer` — слово й трикрапка (її кладе ДС, не словник: у двох мовах вона та сама). */
+const busyOf = (agent, state = agent.state) => !!agent.shimmer && BUSY_STATES.includes(state);
+const wordOf = (agent, state = agent.state) => `${agent.words[state]}${busyOf(agent, state) ? ELLIPSIS : ""}`;
+
 /** Види торця капсули (`agent.send`): `primary` — світла заливка («піде зараз»), `default` — звичайна кнопка. «У черзі» — не вид, а `pressed`. */
 export const SEND_KINDS = Object.freeze(["primary", "default"]);
 /** Крок черги чипів, мс (× `--ds-motion`). */
@@ -148,25 +155,26 @@ function sendHTML(send) {
 }
 
 function agentHTML(agent) {
-  const word = agent.words[agent.state];
-  const reserve = [...new Set(Object.values(agent.words))]
+  const reserve = [...new Set(Object.keys(agent.words).map((s) => wordOf(agent, s)))]
     .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
   const add = agent.add ? buttonHTML({ label: agent.add.label, icon: "plus", kind: "ghost", size: "sm", iconOnly: true,
     kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
   return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}"${agent.send ? ' data-cap="send"' : ""}>`
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
     + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
-    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
+    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
     + `${agent.counter ? counterHTML(agent) : ""}${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
 }
 
 /**
  * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add, attrs }` або `null` (лише
- * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
+ * інструменти): `words` — слово для кожного стану мови (усі тримають ширину; з `shimmer: true` слова станів `BUSY_STATES` ідуть із трикрапкою
+ * під одним переливом, і в резерві теж зі нею — ширина пігулки не залежить від стану, М7), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
  * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `tip` і `description` — підказка пігулки (`data-tip`, типово `name`) і її довгий опис
+ * (`aria-description`; без нього атрибута нема): обидва `setIslandAgent` міняє на місці; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
  * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
  * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
  * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
@@ -240,7 +248,10 @@ export function setIslandAgent(island, agent, env) {
   const slot = island.querySelector(".ds-island__mark > [data-am-slot]");
   const mark = markOf(agent);
   if (slot.getAttribute("data-am-state") !== mark) { slot.setAttribute("data-am-state", mark); mountMarks(slot.parentElement); }
-  out.push(...swapText(island.querySelector(".ds-island__word"), agent.words[agent.state], env));
+  const box = island.querySelector(".ds-island__word");
+  out.push(...swapText(box, wordOf(agent), env));
+  /* `swapText` дає новому слову клас поточного: перелив — лише на слові «у роботі», і те саме слово в іншому стані його не тримає */
+  box.querySelector(":scope > .ds-island__w:not([data-reserve]):not([data-leaving])")?.classList.toggle("ds-island__w--busy", busyOf(agent));
   const pill = island.querySelector(".ds-island__pill");
   pill.setAttribute("aria-label", labelOf(agent));
   pill.setAttribute("aria-pressed", String(!!agent.pressed));

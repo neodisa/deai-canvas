@@ -5,12 +5,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
+import { dsTheme, contrast } from "./_ds-eval.mjs";
 import { isMacPlatform } from "../app/key-hint.js";
 
 const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
   editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
 const agent = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: `Agent: ${state}`, ...more });
 const SRC = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+const CSS = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const TOKENS = readFileSync(new URL("../app/tokens.css", import.meta.url), "utf8");
 
 /* ---- S5: значок валідується до будь-якої зміни ---- */
 test("значок торця: невідомий — помилка в розмітці й у `setIslandAgent` ДО першої зміни вузла острівця", () => {
@@ -34,6 +37,52 @@ test("`setIslandAgent` міняє підказку й опис пігулки н
   const set = SRC.slice(SRC.indexOf("export function setIslandAgent("));
   assert.match(set, /pill\.setAttribute\("data-tip", agent\.tip \?\? agent\.name\);/);
   assert.match(set, /if \(agent\.description\) pill\.setAttribute\("aria-description", agent\.description\); else pill\.removeAttribute\("aria-description"\);/);
+});
+
+/* ---- S3: контраст перелива на справжніх тлах ---- */
+const over = (bg, fg, a) => bg.map((b, i) => Math.round(b + (fg[i] - b) * a));
+test("контраст перелива: обидва кольори градієнта й рівний колір «менше руху» ≥ 4,5:1 на справжніх тлах пігулки — капсула, наведення, натиснута (обидві теми, усі простори й контрасти)", () => {
+  assert.match(CSS, /linear-gradient\(to right,var\(--ds-fg-2\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-2\) var\(--_b\)\)/);
+  let min = Infinity;
+  for (const space of [1, 2, 3, 4, 5, 6]) for (const c of [0, 0.5, 1]) for (const scene of ["light", "dark"]) {
+    const t = dsTheme(TOKENS, { space, contrast: c, scene });
+    const raised = t.rgb("--ds-bg-raised"), fg1 = t.rgb("--ds-fg-1");
+    const capsule = over(raised, fg1, 0.06);                                   // `--ds-hover` = fg-1 на 6 %
+    const bgs = { capsule, hover: over(capsule, fg1, 0.06), pressed: over(capsule, fg1, 0.11) };
+    for (const [bn, bg] of Object.entries(bgs)) for (const name of ["--ds-fg-2", "--ds-fg-1"]) {
+      const r = contrast(t.rgb(name), bg);
+      min = Math.min(min, r);
+      assert.ok(r >= 4.5, `space ${space} contrast ${c} ${scene} ${bn} ${name}: ${r.toFixed(2)}`);
+    }
+  }
+  assert.ok(Number.isFinite(min));
+});
+
+test("токен тла пігулки справді такий: `--ds-hover` — fg-1 на 6 %, `--ds-selected` — на 11 %, капсула — `--ds-hover` (інакше контрастний тест рахує не те)", () => {
+  assert.match(TOKENS, /--ds-hover:color-mix\(in oklch,var\(--ds-fg-1\) 6%,transparent\)/);
+  assert.match(TOKENS, /--ds-selected:color-mix\(in oklch,var\(--ds-fg-1\) 11%,transparent\)/);
+  assert.match(CSS, /\.ds-island__agent\{[^}]*background:var\(--ds-hover\)\}/);
+  assert.match(CSS, /\.ds-island__pill:is\(:hover,\[data-ds-force~="hover"\]\)\{background:var\(--ds-hover\)\}/);
+  assert.match(CSS, /\.ds-island__pill\[aria-pressed="true"\]\{background:var\(--ds-selected\)\}/);
+});
+
+/* ---- резерв: слово, яке ділять кілька станів «у роботі» ---- */
+test("резерв ширини: два стани «у роботі» з одним словом дають в резерві одне слово з трикрапкою, не два", () => {
+  const html = islandHTML({ agent: agent("idle", { shimmer: true, words: { ...WORDS, thinking: "Working" } }) });
+  const reserve = [...html.matchAll(/<span class="ds-island__w" data-reserve>([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.equal(reserve.filter((w) => w === "Working…").length, 1);
+  assert.equal(new Set(reserve).size, reserve.length, "жодного повтору в резерві");
+});
+
+/* ---- S9: forced-colors ---- */
+test("`forced-colors: active`: градієнта в тексті нема, шов торців і контур порожнього торця — справжні рамки (токен товщини, системні кольори)", () => {
+  const m = CSS.match(/@media \(forced-colors:active\)\{([\s\S]*?)\n\}/);
+  assert.ok(m, "блок forced-colors є");
+  const b = m[1];
+  assert.match(b, /\.ds-island__w--busy\{animation:none;color:CanvasText;background-image:none\}/);
+  assert.match(b, /\.ds-island__send\.ds-btn\{border-left:1px solid ButtonText\}/);
+  assert.match(b, /\.ds-island__send\.ds-btn\[aria-pressed="true"\]\{border:var\(--_edge\) solid Highlight\}/);
+  assert.match(b, /\.ds-island__tally\{border-left:1px solid ButtonText\}/);
 });
 
 /* ---- S8: syncSend і syncCount на підробному DOM ---- */
