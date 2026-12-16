@@ -5290,7 +5290,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - «Скопіювати команду» in the runtime card (`rt-copy`) copies `LOGIN_CMD` with the shell's existing `frCopy` helper (the clipboard first, a human toast on refusal; done key `upCopied`). A4's Settings row reuses the same helper.
 - Test hooks, in the style of the existing `window.__dc*`: `__dcAgm` (key, task, way of the held controller) and `__dcAgmPaint` (one `paintAgent()`) and `__dcAgmChat` (one chat repaint, the thing a stream event does).
 
-**Files:** Modify `app/app.js`.
+**Files:** Modify `app/app.js`; Create `tests/agent-mode-drop.test.mjs` (Step 1a).
 
 **Dedicated reviewer:** yes — lifecycle, gating and the send path in the shell.
 
@@ -5786,6 +5786,72 @@ Replace with:
   if (spaceId) agmDrafts.delete(`${spaceId}|${id}`);   // чернетка видаленої задачі не оживає, коли її повертають з кошика (після скидання стану: `agmDrop` міг її щойно зберегти)
 ```
 
+- [ ] **Step 1a: The test of `agmDrop` without a browser** (the flag of a composition in progress is cleared by `agmDrop` and, when the host is not wanted, by `agmPaintParts`; the live test 21 sees only the second one and only if it comes in time, so the first guard is proven here, by a test that does not depend on time: `agmDrop` is cut out of `app.js` by its markers and run on stubs, as in `tests/agent-behaviour-glue.test.mjs`)
+
+Create `tests/agent-mode-drop.test.mjs`:
+
+```js
+// `agmDrop` (A3, `app/app.js`): що робить скидання контролера режиму агента, доведено БЕЗ браузера й без часу. Функція вирізається з `app.js` за маркерами й виконується на заглушках
+// (як `agent-behaviour-glue.test.mjs`); маркер не знайдено — тест ПАДАЄ. Прапорець складання тексту (IME) скидає і `agmDrop`, і `agmPaintParts` (коли хоста не треба): живий тест 21 бачить лише
+// другий, і то якщо той устигне, тож перший доводиться тут.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+const i = SRC.indexOf("function agmDrop() {");
+assert.ok(i >= 0, "у app.js нема `function agmDrop() {`");
+const j = SRC.indexOf("\n}\n", i);
+assert.ok(j > i, "у app.js нема кінця `agmDrop`");
+const BODY = SRC.slice(i, j + 3);
+const make = new Function("deps", `const { agmDrafts, agmParts, agmDestroySegs, agentUi, agentEl, agentHost, cancelAnimationFrame, init } = deps;
+let agm = init.agm, agmHeadSig = 'sig', agmFrame = init.frame, agmComposing = init.composing;
+${BODY}
+return { drop: agmDrop, get: () => ({ agm, agmHeadSig, agmFrame, agmComposing }) };`);
+
+function setup({ composing = true, text = "half-typed", sending = false, withAgm = true, frame = 7 } = {}) {
+  const st = { disposed: 0, cleared: 0, cancelled: [], segs: 0 };
+  const agm = withAgm ? { key: "k1", state: { text, sending }, dispose: () => { st.disposed += 1; } } : null;
+  const deps = {
+    agmDrafts: new Map(), agmParts: new Set(["composer", "head"]), agmDestroySegs: () => { st.segs += 1; },
+    agentUi: { lead: "x", statusHTML: "y", tab: "chat" }, agentEl: { dataset: { agcTab: "chat", agcFail: "1" } },
+    agentHost: { replaceChildren: () => { st.cleared += 1; } }, cancelAnimationFrame: (f) => st.cancelled.push(f),
+    init: { agm, frame, composing },
+  };
+  return { ...make(deps), deps, st };
+}
+
+test("скидання посеред складання тексту: прапорець знято, контролер знищено ОДИН раз, частини й кадр очищено, хост спорожнено", () => {
+  const e = setup();
+  e.drop();
+  const s = e.get();
+  assert.deepEqual([s.agmComposing, s.agm, s.agmHeadSig, s.agmFrame], [false, null, "", 0]);
+  assert.deepEqual([e.st.disposed, e.st.cleared, e.st.segs, e.st.cancelled], [1, 1, 1, [7]]);
+  assert.equal(e.deps.agmParts.size, 0);
+  assert.deepEqual([e.deps.agentUi.lead, e.deps.agentUi.statusHTML, e.deps.agentUi.tab], ["", "", undefined]);
+  assert.deepEqual(e.deps.agentEl.dataset, {});
+});
+
+test("чернетка зберігається, а текст, що саме відправляється, чернеткою не стає", () => {
+  const kept = setup();
+  kept.drop();
+  assert.equal(kept.deps.agmDrafts.get("k1"), "half-typed");
+  const sent = setup({ sending: true });
+  sent.drop();
+  assert.equal(sent.deps.agmDrafts.size, 0);
+  const empty = setup({ text: "" });
+  empty.drop();
+  assert.equal(empty.deps.agmDrafts.size, 0);
+});
+
+test("без контролера скидання теж знімає прапорець і не падає; кадру нема — нічого не скасовується", () => {
+  const e = setup({ withAgm: false, frame: 0 });
+  assert.doesNotThrow(() => e.drop());
+  assert.equal(e.get().agmComposing, false);
+  assert.deepEqual([e.st.disposed, e.st.cancelled], [0, []]);
+});
+```
+
 - [ ] **Step 2: Syntax check and the whole unit suite**
 
 Run: `node --check app/app.js && node --test tests/*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"`
@@ -5797,8 +5863,8 @@ The live proof of this task is Task 11 (panel, gating, lifecycle, menus, token, 
 - [ ] **Step: Commit**
 
 ```bash
-git add -- app/app.js
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): wire the «Тут» panel into the shell" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js
+git add -- app/app.js tests/agent-mode-drop.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): wire the «Тут» panel into the shell" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js tests/agent-mode-drop.test.mjs
 ```
 
 ## Task 11: Live suite for the panel
@@ -7579,7 +7645,7 @@ MUTATIONS = {
     'app-draft-not-saved': ('app/app.js', "  if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.key, agm.state.text);", "", L('18')),
     'app-focus-head-not-restored': ('app/app.js', "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n  agmRefocus(fk);\n", "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n", L('19')),
     'app-focus-menu-not-restored': ('app/app.js', "  }\n  agmRefocus(fk);\n}\n/** Клавіатурний фокус", "  }\n}\n/** Клавіатурний фокус", L('20')),
-    'app-composing-not-reset-on-drop': ('app/app.js', "  agmComposing = false;\n  if (agm) agm.dispose();", "  if (agm) agm.dispose();", L('21')),
+    'app-composing-not-reset-on-drop': ('app/app.js', "  agmComposing = false;\n  if (agm) agm.dispose();", "  if (agm) agm.dispose();", U('agent-mode-drop')),
     'app-composing-not-reset-on-host-replace': ('app/app.js', "agentHost.replaceChildren(); agmComposing = false; return; }", "agentHost.replaceChildren(); return; }", L('30')),
     'app-fail-flag-load-failed-only': ('app/app.js', "if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1';", "if (agm?.loadFailed()) agentEl.dataset.agcFail = '1';", L('23')),
     'app-menu-open-not-wired': ('app/app.js', "trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });", '', L('1')),
@@ -7978,7 +8044,7 @@ sys.exit(1 if bad else 0)
 | `app-draft-not-saved` | `app/app.js` | `  if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.ke…` | live `agent-mode.test.mjs` (`^18:`) |
 | `app-focus-head-not-restored` | `app/app.js` | `  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }   agmRefo…` | live `agent-mode.test.mjs` (`^19:`) |
 | `app-focus-menu-not-restored` | `app/app.js` | `  }   agmRefocus(fk); } /** Клавіатурний фокус` | live `agent-mode.test.mjs` (`^20:`) |
-| `app-composing-not-reset-on-drop` | `app/app.js` | `  agmComposing = false;   if (agm) agm.dispose();` | live `agent-mode.test.mjs` (`^21:`) |
+| `app-composing-not-reset-on-drop` | `app/app.js` | `  agmComposing = false;   if (agm) agm.dispose();` | `agent-mode-drop.test.mjs` (a node test, no browser: the live test 21 depends on time when only this guard is removed) |
 | `app-composing-not-reset-on-host-replace` | `app/app.js` | `agentHost.replaceChildren(); agmComposing = false; return; }` | live `agent-mode.test.mjs` (`^30:`) |
 | `app-fail-flag-load-failed-only` | `app/app.js` | `if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail =…` | live `agent-mode.test.mjs` (`^23:`) |
 | `app-menu-open-not-wired` | `app/app.js` | `trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });` | live `agent-mode.test.mjs` (`^1:`) |
